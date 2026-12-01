@@ -5,7 +5,7 @@ import { standardDecoratorPlugin, vitestExecArgv } from './vitest.shared.ts'
 // Web browser lane: real host entry points, built-client interaction snapshots,
 // and replayed keyless e2e scenarios outside the unit/e2e includes. Linux PR CI
 // pins RSH_SNAPSHOT=replay and compares committed goldens; record/refresh remain
-// explicit local workflows. Real-model cases self-skip without DEEPSEEK_API_KEY.
+// explicit local workflows.
 try {
   // Node >= 21.7 native; throws when the file does not exist.
   process.loadEnvFile(new URL('.env', import.meta.url).pathname)
@@ -28,8 +28,7 @@ export default defineConfig({
       'rsh/Programs/Web/application/tests/**/*.snapshot.ts',
       'rsh/Modules/Community/experimental/inspector/tests/client-browser.e2e.ts',
     ],
-    // Local and record runs stay serial. CI runs workspace-mutating HMR and
-    // dynamic Cordis lifecycle coverage before parallelizing the remaining files.
+    // Local and record runs stay serial. CI opts into a bounded worker pool.
     testTimeout: 180_000,
     hookTimeout: 120_000,
     fileParallelism: false,

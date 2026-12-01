@@ -177,6 +177,7 @@ it.skipIf(MODE === 'record')('renders settled actions on completed messages only
       () => main.getByRole('button', { name: 'Good response' }).count(),
       { timeout: 10_000 },
     ).toBe(2)
+    await page.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 10_000 })
     expect(await page.getByRole('button', { name: 'Edit' }).count()).toBe(0)
     const snapshot = (await captureStableAria(page, '[data-slot="main"]', scaffold.workspaceCwd))
       .split(SEED_ID).join('{{seededId}}')

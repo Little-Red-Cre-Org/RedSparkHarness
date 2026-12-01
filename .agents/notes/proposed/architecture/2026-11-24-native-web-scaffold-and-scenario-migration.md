@@ -99,7 +99,13 @@ Retired as recorded blockers, with their `profile: web` manifest and goldens rem
 
 ## Follow-up
 
-The browser E2E scenarios no longer call `launchWebScaffold`. Its remaining consumers are `stress-tests/reasoning-chunks.stress.ts` and `rsh/Tests/benchmarks/long-session-browser/long-session.bench.ts`. Migrate or retire those consumers before deleting `rsh-web-app`, `rsh-base`, `gateway`, `remotes`, and the Cordis launch code together.
+The long-session benchmark and 100,000-chunk reasoning stress test now drive Native Hosts through `launchNativeWeb`. The unused `launchWebScaffold` and its Cordis setup and teardown are deleted. `scaffold.ts` retains the Session fixture and ARIA golden helpers shared by the Native tests.
+
+The Cordis process smokes and mutating hot-reload test invoked the retired `dsh web` CLI and are deleted with its prompt goldens. Native startup, conversation, and recorded round-trip cases own the surviving product paths. The Web snapshot runner can send all remaining files directly to its bounded worker pool.
+
+Two Chromium runs use three fresh Hosts each with 240 synthetic turns and 120 text deltas at 16 ms pacing. Across their medians, Session open took 1.29–1.33 s, scrolling to the first turn 181–183 ms, first Trajectory row 166–167 ms, first visible reply 1.02–1.09 s, draft input 5.59–5.89 s, and reply settlement 6.97–7.29 s. Chromium reported 6.94–7.25 s of main-thread task time, about 45.8 MiB of heap after forced GC, and 10,975 elements. Draft time measures typing the full draft and waiting for a render opportunity, starting when the first marker appears. The Native transcript loads the complete history during open, so hosted CI calibration must precede new time budgets. The reasoning stress test checks trusted draft input while the Host is busy and validates the durable reasoning disclosure. The Native Web renderer shows the settled reasoning block.
+
+Retirement of the compatibility packages still requires migrating or explicitly retiring nine assembled-jsdom snapshot files and the old Web presets integration test, and moving the Cloudflare worker preview and the client-runtime assembly roster off the `web-app` graph. The `base` bundle also supplies the compatibility Headless, SDK, and ACP profiles. Gateway and Remotes have remaining Cordis Host and client consumers, including the old session and workspace controllers. Follow their owning routes and client-package dependencies before removing the packages. Profile-tuple recognition of older user installations belongs to the profile migration and has a separate lifetime.
 
 All 17 scenarios in the phase-two migration list have a Native test owner. The four phase-two retirements remove Cordis assertions for the right sidebar, subagent activity sidebar, per-message rating dialog, and non-loopback welcome notice.
 
@@ -123,7 +129,7 @@ The Native scenarios assert their own controls and durable records. Cordis-speci
 
 - No `snapshots/web/` directory selects `profile: web`, and every migrated scenario passes under `RSH_SNAPSHOT=replay` while asserting `assertFixtureInventory(..., 'native-web')`.
 - The Native browser scenarios exercise their Host or fixture connection without launching a Cordis Web composition. Preserved recorded Session generations stay available to the Native tests and the Session corpus.
-- `rsh-web-app`, `rsh-base`, `gateway`, and `remotes` are deleted together with `launchWebScaffold`, after the remaining scenarios in `## Follow-up` move.
+- The remaining performance cases use the Native scaffold, and the unused Cordis browser scaffold is removed. The `rsh-web-app`, `rsh-base`, Gateway, and Remotes package retirements follow the compatibility consumers listed in `## Follow-up`.
 
 ## Risks
 

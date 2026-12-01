@@ -7,9 +7,10 @@ import react from '@vitejs/plugin-react'
 import { clientBuildEnvironmentDefines } from '../../../Scripts/client-build-environment.ts'
 
 const src = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url))
-const STANDALONE_ERROR = 'rsh/Programs/Web/application is not a standalone application: bare Vite cannot inject window.__RSH_BOOT__. '
-  + 'From a repository checkout, run `pnpm dsh web`; an installed package uses `dsh web`. '
-  + 'For client-plugin HMR, run `pnpm dsh web` together with `pnpm run dev:web`.'
+const STANDALONE_ERROR = 'rsh/Programs/Web/application is not a standalone application. '
+  + 'Run `pnpm run build` and then `pnpm run start:desktop` from the repository root to start the Native Host and renderer.'
+const COMPATIBILITY_STANDALONE_ERROR = 'The compatibility preview requires the worker bootstrap and packed VFS image. '
+  + 'Run `pnpm --filter @redspark/rsh-web-compatibility run build:preview` to build the deployable preview.'
 
 const CORDIS_BROWSER_PACKAGES = new Set([
   '@redspark/cordis', '@redspark/cordis-plugin-group', '@redspark/cordis-plugin-hmr',
@@ -65,11 +66,13 @@ function clientDocumentTitle(): Plugin {
 }
 
 /** Fail before a Vite dev or preview server can expose a shell without its Host bootstrap. */
-function rejectStandaloneServe(): Plugin {
+function rejectStandaloneServe(compatibility: boolean): Plugin {
   return {
     name: 'dsh-reject-standalone-web-serve',
     config(_config, env) {
-      if (env.command === 'serve') throw new Error(STANDALONE_ERROR)
+      if (env.command === 'serve') {
+        throw new Error(compatibility ? COMPATIBILITY_STANDALONE_ERROR : STANDALONE_ERROR)
+      }
     },
   }
 }
@@ -134,7 +137,7 @@ export function createWebViteConfig(compatibility: boolean): UserConfig {
   const outDir = compatibility
     ? src('../../../Compatibility/DSH/web/frontend/dist')
     : src('./dist')
-  const plugins: PluginOption[] = [rejectStandaloneServe(), clientDocumentTitle(), react()]
+  const plugins: PluginOption[] = [rejectStandaloneServe(compatibility), clientDocumentTitle(), react()]
   if (compatibility) plugins.push(renameCompatibilityIndex(), emitPreviewPage())
   else plugins.push(nativeBrowserGraphPlugin())
 

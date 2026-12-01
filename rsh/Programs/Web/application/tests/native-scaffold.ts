@@ -110,6 +110,8 @@ export interface NativeWebOptions {
   readonly workspaceFiles?: Readonly<Record<string, string>>
   /** Page viewport and locale; the defaults match the other browser scenarios. */
   readonly page?: { readonly width?: number; readonly height?: number; readonly locale?: string; readonly timezoneId?: string }
+  /** Run Chromium without a visible window unless explicitly disabled. */
+  readonly headless?: boolean
   /** Dismiss first-run onboarding after boot; defaults on. */
   readonly onboard?: boolean
 }
@@ -314,7 +316,7 @@ export async function launchNativeWeb(options: NativeWebOptions = {}): Promise<N
   let browser: Browser | undefined
   try {
     const url = await announcedUrl(child, () => stderr)
-    browser = await chromium.launch()
+    browser = await chromium.launch({ headless: options.headless ?? true })
     const page = await browser.newPage({
       locale: options.page?.locale ?? 'en-US',
       timezoneId: options.page?.timezoneId ?? 'UTC',

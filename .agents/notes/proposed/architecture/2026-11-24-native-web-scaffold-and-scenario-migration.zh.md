@@ -99,7 +99,13 @@ Status: proposed
 
 ## 后续
 
-浏览器 E2E 场景已停止调用 `launchWebScaffold`。剩余调用方为 `stress-tests/reasoning-chunks.stress.ts` 与 `rsh/Tests/benchmarks/long-session-browser/long-session.bench.ts`。先迁移或退役这两个调用方，再一并删除 `rsh-web-app`、`rsh-base`、`gateway`、`remotes` 和 Cordis 启动代码。
+长会话基准和 100,000 推理分片压力测试已通过 `launchNativeWeb` 驱动 Native Host。已删除无调用方的 `launchWebScaffold` 及 Cordis 启动和清理代码。`scaffold.ts` 保留 Native 测试共用的会话 fixture 与 ARIA golden 辅助函数。
+
+Cordis 进程冒烟与会修改工作区的热重载测试都调用已退役的 `dsh web` CLI，已连同旧提示词 golden 一并删除。仍存在的产品路径由 Native 启动、会话和记录回放用例覆盖。其余 Web 快照文件直接交给有并行上限的 worker 池。
+
+两次 Chromium 基线各启动三个新 Host，回放 240 轮合成历史，以及以 16 ms 间隔发送的 120 个文本增量。两次的中位数范围分别为打开会话 1.29–1.33 秒、滚到最早轮次 181–183 毫秒、Trajectory 首行出现 166–167 毫秒、首个回复可见 1.02–1.09 秒、下一条草稿输入 5.59–5.89 秒、回复结算 6.97–7.29 秒。Chromium 主线程任务耗时为 6.94–7.25 秒，强制 GC 后的堆内存约为 45.8 MiB，DOM 元素有 10,975 个。草稿耗时从首个回复标记可见开始，包含输完整条草稿和等待一次渲染机会。Native 会话打开时加载全部历史，因此需要在托管 CI 上重新校准耗时预算。推理压力测试验证 Host 忙碌时的真实草稿输入，并检查持久化后的推理详情。Native Web 渲染器显示结算后的推理块。
+
+兼容包退役仍需迁移或明确退役 9 个组装 jsdom 快照文件及旧 Web 预设集成测试，并把 Cloudflare worker 预览和 client-runtime 组装清单迁出 `web-app` 依赖图。`base` 组合还供兼容 Headless、SDK 和 ACP profile 使用。Gateway 和 Remotes 仍有 Cordis Host 与客户端调用方，包括旧的会话和工作区控制器。先处理相关路由和客户端包依赖，再删除这些包。识别用户旧安装的 profile 元组仍用于配置迁移，生命周期独立。
 
 阶段二清单中的 17 个场景均有 Native 测试承接。阶段二退役的四项覆盖 Cordis 右侧栏、子 Agent 活动侧栏、逐消息评分对话框与非回环欢迎提示。
 
@@ -123,7 +129,7 @@ Native 场景断言自身控件和持久记录。Cordis 的轮次导航轨道、
 
 - 没有任何 `snapshots/web/` 目录再选择 `profile: web`；每个迁移场景在 `RSH_SNAPSHOT=replay` 下通过，并断言 `assertFixtureInventory(..., 'native-web')`。
 - Native 浏览器场景通过各自的 Host 或固定连接运行。保留的录制 Session 代际仍由 Native 测试和 Session 语料使用。
-- `rsh-web-app`、`rsh-base`、`gateway` 与 `remotes` 与 `launchWebScaffold` 一起删除，时间点在 `## 后续` 中剩余场景迁移完成之后。
+- 剩余性能测试使用 Native scaffold，删除无调用方的 Cordis 浏览器 scaffold。`rsh-web-app`、`rsh-base`、Gateway 和 Remotes 在 `## 后续` 中所列的兼容调用方处理后退役。
 
 ## Risks
 
