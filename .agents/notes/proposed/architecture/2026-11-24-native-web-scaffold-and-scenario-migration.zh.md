@@ -109,7 +109,9 @@ Cordis 进程冒烟与会修改工作区的热重载测试都调用已退役的 
 
 Schedule 客户端声明 `@redspark/rsh-schedule` 为运行时依赖后，Worker 预览已能打包并启动。打包器按运行时声明收集依赖，并检查清单中各包发布的入口，其中包括导入 Schedule domain 的 Native 入口。
 
-尚有 4 个组装 jsdom 文件：`command-image-envelope`、`image-display`、`submission-echo` 和 `trajectory-image-display`。Native 会话已覆盖持久化的输入框图片，旧斜杠命令的图片参数、Host 接纳前的消息回显，以及共享旧缓存的轨迹图片仍需明确覆盖归属。旧 Web 预设集成测试、Cloudflare Worker 预览及 client-runtime 组装清单仍使用 `web-app` 依赖图。`base` 组合还供兼容 Headless、SDK 和 ACP profile 使用。Gateway 和 Remotes 仍有 Cordis Host 与客户端调用方，包括旧会话和工作区控制器。先处理相关路由和客户端包依赖，再删除这些包。识别用户旧安装的 profile 元组仍用于配置迁移，生命周期独立。
+最后 4 个组装 jsdom 测试及其共用的 `assembled-boot.ts` 已退役。`native-image-admission` 覆盖 Host 拒绝超尺寸图片后的草稿恢复、有序粘贴和拖放、数量上限，以及在对话和轨迹中打开两张已保存的图片。带图草稿按顺序进入 Native 消息路由，包括以斜杠命令开头的文本。Host 接纳后，对话显示一条持久化消息。轨迹复用会话授权的附件读取路径及缩略图、原图预览组件。退役的断言涉及 Cordis 命令的图片参数、接纳前的回显及其共享对象 URL 缓存。Native 的「在应用中打开」测试直接验证自身的路由超时。
+
+旧 Web 预设集成测试、Cloudflare Worker 预览、client-runtime 组装清单及兼容配置检查仍使用 `web-app` 依赖图。`base` 组合还供兼容 Headless、SDK 和 ACP profile 使用。Gateway 和 Remotes 仍有 Cordis Host 与客户端调用方，包括旧会话和工作区控制器。先处理相关路由和客户端包依赖，再删除这些包。识别用户旧安装的 profile 元组仍用于配置迁移，生命周期独立。
 
 阶段二清单中的 17 个场景均有 Native 测试承接。阶段二退役的四项覆盖 Cordis 右侧栏、子 Agent 活动侧栏、逐消息评分对话框与非回环欢迎提示。
 

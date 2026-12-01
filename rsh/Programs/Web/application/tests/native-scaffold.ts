@@ -74,7 +74,10 @@ export interface NativeWebOptions {
     readonly paceMs?: number
     readonly providers?: readonly {
       readonly id: string
-      readonly models: readonly { readonly id: string }[]
+      readonly models: readonly {
+        readonly id: string
+        readonly inputModalities?: readonly import('@redspark/rsh-llm').ModelModality[]
+      }[]
       /** Provider-owned retry policy, as the replay adapter's own config accepts it. */
       readonly retryPolicy?: import('@redspark/rsh-llm').RetryPolicyConfig
     }[]
@@ -427,7 +430,8 @@ function writeReplayModel(profileDir: string): void {
     '      install(context)',
     '      context.provide(\'modelDirectory\', {',
     '        providers: () => (input?.providers ?? []).map(entry => ({ id: entry.id, name: entry.id })),',
-    `        resolve: async (provider, id) => ({ provider, id, name: id, inputModalities: ${JSON.stringify(['text'])} }),`,
+    '        resolve: async (provider, id) => ({ provider, id, name: id,',
+    "          inputModalities: input?.providers?.find(entry => entry.id === provider)?.models?.find(model => model.id === id)?.inputModalities ?? ['text'] }),",
     '        catalog: async defaults => ({ default: defaults, routableProviders: (input?.providers ?? []).map(p => p.id),',
     '          failures: [], groups: (input?.providers ?? []).map(entry => ({ id: entry.id, name: entry.id,',
     '            models: entry.models.map(model => ({ id: model.id, name: model.id })) })) }),',

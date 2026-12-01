@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2026-11-24-native-web-scaffold-and-scenario-migration.md
-2026-11-24-native-web-scaffold-and-scenario-migration.md: f9de9bd939f31bd43ead7928124516ce257eaad6
-2026-11-24-native-web-scaffold-and-scenario-migration.zh.md: a5f77b52dac3ce1370fce1dfff70d5e4e2888c30
+2026-11-24-native-web-scaffold-and-scenario-migration.md: 44c604cdf1ce5a83ffe624ec35c3d7050af20158
+2026-11-24-native-web-scaffold-and-scenario-migration.zh.md: 1bf181f4fdc65a9fe254bc0356cda8c87849c7a6

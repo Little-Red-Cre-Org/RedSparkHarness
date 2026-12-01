@@ -24,7 +24,7 @@ import type {
 } from '@redspark/rsh-client-native-session/native'
 import { NativeConversationController } from './controller.ts'
 import type { ConversationSnapshot } from './controller.ts'
-import { NativeComposerAttachments, NativeComposerFiles, NativeComposerImagePicker } from './attachments.tsx'
+import { NativeComposerAttachments, NativeComposerFiles, NativeComposerImagePicker, NativeMessageImage } from './attachments.tsx'
 import { classifyAttachments, settleUpload, type AttachmentRejection, type StagedFileDraft } from './composer-files.ts'
 import { NativePendingSubmissions } from './submissions.tsx'
 import { NativeSessionGoal } from './goal.tsx'
@@ -600,6 +600,12 @@ function Conversation({ snapshot, useLocale, settingsActions, bindComposer, list
   </form>
   const errorCard = snapshot.error === undefined ? null : <ConversationError className={css.error} error={snapshot.error} t={t}
     onOpenModelSettings={requestNativeModelSettings} />
+  const trajectory = selected === undefined ? null : <NativeTrajectoryPanel key={selected} events={snapshot.events}
+    locale={activeLocale} renderImages={activeTab === 'trajectory' ? ({ images }) => images.map((image, index) =>
+      'attachment' in image
+        ? <NativeMessageImage key={`${image.attachment.attachmentId}:${index}`}
+          image={image.attachment} sessionId={selected} loadImage={loadImage} t={t} />
+        : null) : undefined} />
   return <>
     <main className={css.page}>
       <h1 className={css.visuallyHidden}>{t('title')}</h1>
@@ -655,7 +661,7 @@ function Conversation({ snapshot, useLocale, settingsActions, bindComposer, list
           </div>
           {errorCard}
           {selected === undefined ? null : <div role="tabpanel" id="native-trajectory-panel"
-            aria-labelledby="native-trajectory-tab" hidden><NativeTrajectoryPanel key={selected} events={snapshot.events} locale={activeLocale} /></div>}
+            aria-labelledby="native-trajectory-tab" hidden>{trajectory}</div>}
           {composer}
         </section>
         : <>
@@ -681,7 +687,7 @@ function Conversation({ snapshot, useLocale, settingsActions, bindComposer, list
           <div role="tabpanel" id="native-trajectory-panel" aria-labelledby="native-trajectory-tab"
             className={css.trajectoryTabPanel}
             hidden={activeTab !== 'trajectory'}>
-            <NativeTrajectoryPanel key={selected} events={snapshot.events} locale={activeLocale} />
+            {trajectory}
           </div>
           <div className={css.composerArea}>
             {snapshot.human === undefined ? null : <div className={css.human}><HumanInteraction key={snapshot.human.id}

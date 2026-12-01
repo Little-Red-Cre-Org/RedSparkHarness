@@ -11143,39 +11143,18 @@ importers:
 
   rsh/Programs/Web/application:
     devDependencies:
-      '@redspark/cordis-plugin-group':
-        specifier: workspace:^
-        version: link:../../../Core/vendor/group
-      '@redspark/rsh-client-modules':
-        specifier: workspace:^
-        version: link:../client/modules
-      '@redspark/rsh-client-store':
-        specifier: workspace:^
-        version: link:../client/store
-      '@redspark/rsh-client-ui-dockkit':
-        specifier: workspace:^
-        version: link:../client/ui-dockkit
       '@redspark/rsh-client-ui-primitives':
         specifier: workspace:^
         version: link:../client/ui-primitives
-      '@redspark/rsh-client-ui-slots':
-        specifier: workspace:^
-        version: link:../client/ui-slots
       '@redspark/rsh-client-web':
         specifier: workspace:^
         version: link:../client/web
-      '@redspark/rsh-cmdline':
-        specifier: workspace:^
-        version: link:../../../Compatibility/DSH/boot/cmdline
       '@redspark/rsh-experimental-webworker-runtime':
         specifier: workspace:^
         version: link:../../../Modules/Community/experimental/webworker-runtime
       '@redspark/rsh-http-routes':
         specifier: workspace:^
         version: link:../../../Core/util/http-routes
-      '@redspark/rsh-http-routes-cordis':
-        specifier: workspace:^
-        version: link:../../../Compatibility/DSH/bridge/http-routes-cordis
       '@redspark/rsh-launch-environment':
         specifier: workspace:^
         version: link:../../../Core/util/launch-environment

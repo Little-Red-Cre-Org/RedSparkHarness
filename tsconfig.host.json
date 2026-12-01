@@ -42,6 +42,7 @@
     "rsh/Programs/Web/application/tests/native-workspace-new-session-folding.e2e.ts",
     "rsh/Programs/Web/application/tests/native-home-path-tilde.e2e.ts",
     "rsh/Programs/Web/application/tests/native-max-tokens-notice.e2e.ts",
+    "rsh/Programs/Web/application/tests/native-image-admission.e2e.ts",
     "rsh/Programs/Web/application/tests/native-fresh-round-trip.e2e.ts",
     "rsh/Programs/Web/application/tests/preview-boot.e2e.ts",
     "rsh/Programs/Web/application/tests/native-rail-search-expand.e2e.ts",

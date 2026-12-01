@@ -18,10 +18,7 @@
     "src",
     "tests"
   ],
-  // The web e2e lane (scaffold + replay specs) boots the host spine and reads
-  // its Context merges — host-plane programs, checked in tsconfig.host.json;
-  // this client-registered project must not also hold them (one program
-  // cannot see both sides of the cordis Context merges).
+  // The browser drivers boot Host processes and are checked by tsconfig.host.json.
   "exclude": [
     "tests/native-browser-graph.spec.ts",
     "tests/native-bash-abort-row.e2e.ts",
@@ -56,6 +53,7 @@
     "tests/native-workspace-new-session-folding.e2e.ts",
     "tests/native-home-path-tilde.e2e.ts",
     "tests/native-max-tokens-notice.e2e.ts",
+    "tests/native-image-admission.e2e.ts",
     "tests/native-fresh-round-trip.e2e.ts",
     "tests/preview-boot.e2e.ts",
     "tests/native-rail-search-expand.e2e.ts",
@@ -87,16 +85,10 @@
       "path": "../../../Modules/Community/experimental/webworker-runtime/tsconfig.client.json"
     },
     {
-      "path": "../client/store"
-    },
-    {
       "path": "../client/web"
     },
     {
       "path": "../../../Compatibility/DSH/web/frontend"
-    },
-    {
-      "path": "../client/modules"
     }
   ]
 }

@@ -40,9 +40,10 @@ export function nativeTrajectoryTranslate(locale: 'en' | 'zh'): TrajectoryTransl
  * @param props - selected Session events and Native locale.
  * @returns the ledger and timeline.
  */
-export function NativeTrajectoryView({ events, locale }: {
+export function NativeTrajectoryView({ events, locale, renderImages = () => null }: {
   events: readonly SessionEvent[]
   locale: 'en' | 'zh'
+  renderImages?: TrajectoryTableProps['renderImages'] | undefined
 }) {
   const t = useMemo(() => nativeTrajectoryTranslate(locale), [locale])
   const snapshot = useMemo(() => buildTrajectorySnapshot(events), [events])
@@ -84,7 +85,7 @@ export function NativeTrajectoryView({ events, locale }: {
     <TrajectoryTimeline t={t} turns={turns} mode="sequence" range={range} onRangeChange={setRange}
       selectedIndex={selectedIndex} />
     <div className={css.ledger} style={{ '--dsh-trajectory-bottom-clearance': '0px' } as CSSProperties}>
-      <TrajectoryTable t={t} renderImages={() => null} turns={turns}
+      <TrajectoryTable t={t} renderImages={renderImages} turns={turns}
         timelineFocusIndexes={timelineFocusIndexes} onSelectedIndexChange={setSelectedIndex}
         collapsedTurns={collapsedTurns} onToggleTurn={toggleTurn}
         collapsedAssistants={collapsedAssistants} onToggleAssistant={toggleAssistant} />
