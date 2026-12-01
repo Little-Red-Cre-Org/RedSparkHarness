@@ -90,7 +90,6 @@ const GENERIC_SKIPS: readonly GenericSkip[] = [
   { file: 'rsh/Programs/Web/client/ui-agent-preset/tests/apply.client.spec.ts', upstream: ['cordis'] },
   { file: 'rsh/Programs/Web/client/ui-agent-preset/tests/locales.client.spec.ts', upstream: ['cordis'] },
   { file: 'rsh/Programs/Web/client/ui-agent-preset/tests/section.client.spec.tsx', upstream: ['cordis'] },
-  { file: 'rsh/Programs/Web/application/tests/agent-preset-authoring.e2e.ts', upstream: ['cordis'] },
   { file: 'rsh/Engine/preset/agent-presets/tests/session.spec.ts', upstream: ['cordis'] },
   // The preset's own composition: its header comment and its system prompt name
   // the preset a model mounts, so the scoped name would send the model after an

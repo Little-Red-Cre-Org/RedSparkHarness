@@ -91,13 +91,9 @@ export function groupNativeTranscriptEvents(
     if (turn !== undefined) currentTurn = turn
     if (cards.has(event.seq) || commands.has(event.seq) || event.type === 'tool-workflow/run-start'
       || transcriptMessage(event) !== null) {
-      // A settled slash command may run outside any turn, so its row anchors a
-      // session-scope segment rather than being dropped with unowned events.
-      if (turn !== undefined || event.type === 'tool-workflow/run-start' || commands.has(event.seq)) {
-        const previous = grouped.at(-1)
-        if (turn !== undefined && previous?.turn === turn) previous.events.push(event)
-        else grouped.push({ key: `${turn === undefined ? 'session' : `turn:${turn}`}:${event.seq}`, turn, events: [event] })
-      }
+      const previous = grouped.at(-1)
+      if (turn !== undefined && previous?.turn === turn) previous.events.push(event)
+      else grouped.push({ key: `${turn === undefined ? 'session' : `turn:${turn}`}:${event.seq}`, turn, events: [event] })
     }
     if (event.type === 'turn/end') currentTurn = undefined
   }

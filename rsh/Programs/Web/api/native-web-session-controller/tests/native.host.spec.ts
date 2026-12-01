@@ -1044,6 +1044,8 @@ it('creates, resumes and cancels one durable Session through the real browser RP
         expect(() => resolveNativeWebSessionConfig({ ...baseConfig, [key]: value })).toThrow(key)
       }
     }
+    expect(() => resolveNativeWebSessionConfig({ ...baseConfig, nativeOpen: 'yes' })).toThrow('nativeOpen')
+    expect(resolveNativeWebSessionConfig({ ...baseConfig, nativeOpen: false }).nativeOpen).toBe(false)
     await host.start()
     if (web === undefined) throw new Error('missing HTTP Host')
     const login = await fetch(web.connection.authenticatedUrl(web.url), { redirect: 'manual' })
@@ -1680,12 +1682,14 @@ it('lists native preset folders with standing compositions and returns an empty 
     catalog: () => ({ default: 'standard', folders: [
       { id: 'standard', name: 'Standard folder', trust: 'system', status: 'ready' },
       { id: 'user-ready', name: 'User ready', trust: 'user', status: 'ready' },
+      { id: 'shadowed', name: 'Shadowed folder', trust: 'user', status: 'needs-migration' },
       { id: 'legacy', name: 'Legacy', trust: 'user', status: 'needs-migration' },
       { id: 'broken', name: 'Broken', trust: 'system', status: 'invalid', problem: 'invalid file' },
     ] }),
     list: () => [
       { id: 'standard', name: 'Standard', scope },
       { id: 'profile-only', name: 'Profile only', scope },
+      { id: 'shadowed', name: 'Shadowed standing', scope },
     ],
   } as unknown as NativeAgentPresetOperations
   const config = resolveNativeWebSessionConfig({ cwd: process.cwd(), provider: 'fixture', model: 'fixture', systemPrompt: 'Answer.',
@@ -1710,6 +1714,7 @@ it('lists native preset folders with standing compositions and returns an empty 
       default: 'standard', presets: [
         { id: 'standard', name: 'Standard', source: 'system', status: 'ready' },
         { id: 'profile-only', name: 'Profile only', source: 'profile', status: 'ready' },
+        { id: 'shadowed', name: 'Shadowed standing', source: 'profile', status: 'ready' },
         { id: 'user-ready', name: 'User ready', source: 'user', status: 'ready' },
         { id: 'legacy', name: 'Legacy', source: 'user', status: 'needs-migration' },
         { id: 'broken', name: 'Broken', source: 'system', status: 'invalid', problem: 'invalid file' },

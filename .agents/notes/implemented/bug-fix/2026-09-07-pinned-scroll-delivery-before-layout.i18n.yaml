@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-09-07-pinned-scroll-delivery-before-layout.md
-2026-09-07-pinned-scroll-delivery-before-layout.md: fe9ece695fda56fc3d318e8a4c71e209024abddf
-2026-09-07-pinned-scroll-delivery-before-layout.zh.md: a48782c3bab35c3f404e47249b5ef978df291e1a
+2026-09-07-pinned-scroll-delivery-before-layout.md: ee1cfc6d74507e52fa72737c059a8ca1013e12c3
+2026-09-07-pinned-scroll-delivery-before-layout.zh.md: a6c8d901e126d4dce65442a780ed1603487d803c

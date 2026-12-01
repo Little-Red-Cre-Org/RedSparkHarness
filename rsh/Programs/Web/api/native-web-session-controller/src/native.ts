@@ -223,6 +223,8 @@ export interface Config extends TurnConfig {
     readonly maxLines: number
     readonly maxEntries: number
   }
+  /** Override platform desktop-opener detection; omitted follows {@link canOpenNativePath}. */
+  readonly nativeOpen?: boolean
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -462,12 +464,13 @@ function workspaceFileEntry(child: { name: string; type: WorkspaceDirectoryEntry
 export function resolveNativeWebSessionConfig(input: unknown): Config {
   const { maxPendingRequests, maxHistoryEvents, maxPromptChars, maxFollowBufferBytes, maxFollowers,
     maxPendingHumanRequests, maxCredentialRefsPerRead, maxSettingsOperations, authorizationKeys,
-    workspaceFiles, ...turn } = object(input)
-  const settingsLimits = z.strictObject({
+    workspaceFiles, nativeOpen, ...turn } = object(input)
+  const { nativeOpen: parsedNativeOpen, ...resolvedSettingsLimits } = z.strictObject({
     maxCredentialRefsPerRead: z.number().int().min(1).refine(Number.isSafeInteger).default(64),
     maxSettingsOperations: z.number().int().min(1).refine(Number.isSafeInteger).default(512),
     authorizationKeys: z.array(z.string()).default([]),
-  }).parse({ maxCredentialRefsPerRead, maxSettingsOperations, authorizationKeys })
+    nativeOpen: z.boolean().optional(),
+  }).parse({ maxCredentialRefsPerRead, maxSettingsOperations, authorizationKeys, nativeOpen })
   const fileLimits = z.strictObject({
     maxBytes: z.number().int().refine(Number.isSafeInteger).min(1).default(2 * 1024 * 1024),
     maxFileBytes: z.number().int().refine(Number.isSafeInteger).min(1).max(Number.MAX_SAFE_INTEGER - 1).default(32 * 1024 * 1024),
@@ -477,7 +480,9 @@ export function resolveNativeWebSessionConfig(input: unknown): Config {
   return { ...resolveNativeHeadlessConfig(turn), maxPendingRequests: positive(maxPendingRequests, 'maxPendingRequests'),
     maxHistoryEvents: positive(maxHistoryEvents, 'maxHistoryEvents'), maxPromptChars: positive(maxPromptChars, 'maxPromptChars'), maxFollowBufferBytes: positive(maxFollowBufferBytes, 'maxFollowBufferBytes'),
     maxFollowers: positive(maxFollowers, 'maxFollowers'),
-    maxPendingHumanRequests: positive(maxPendingHumanRequests, 'maxPendingHumanRequests'), ...settingsLimits, workspaceFiles: fileLimits }
+    maxPendingHumanRequests: positive(maxPendingHumanRequests, 'maxPendingHumanRequests'),
+    ...resolvedSettingsLimits, ...parsedNativeOpen === undefined ? {} : { nativeOpen: parsedNativeOpen },
+    workspaceFiles: fileLimits }
 }
 
 const endpoints = new Set(['session/list', 'session/history', 'session/create', 'session/prompt', 'session/cancel', 'session/status', 'session/start', 'session/await', 'session/attach', 'session/model-controls',
@@ -1789,13 +1794,17 @@ export class NativeWebSessionService {
     })
   }
 
+  private canOpenPath(): boolean {
+    return this.config.nativeOpen ?? canOpenNativePath()
+  }
+
   /**
    * Report the serving desktop's file-open capability for Declared files.
    * @returns Host name, availability, and the platform file manager.
    */
   presentHost(): Response {
     const fileManager = nativeFileManager()
-    return Response.json({ name: hostname(), available: fileManager !== null && canOpenNativePath(), fileManager },
+    return Response.json({ name: hostname(), available: fileManager !== null && this.canOpenPath(), fileManager },
       { headers: { 'cache-control': 'no-store' } })
   }
 
@@ -1822,7 +1831,7 @@ export class NativeWebSessionService {
       const seq = Number(seqText)
       const index = Number(indexText)
       if (!Number.isSafeInteger(seq) || !Number.isSafeInteger(index)) return new Response('Invalid declared-file coordinates.', { status: 400 })
-      if (!canOpenNativePath()) return new Response('Host desktop unavailable.', { status: 409 })
+      if (!this.canOpenPath()) return new Response('Host desktop unavailable.', { status: 409 })
       const fs = this.fileSystem
       if (fs === undefined) return new Response('Host desktop unavailable.', { status: 409 })
       const reader = await this.persistence.open(sessionId(idText), 'read', { signal })
@@ -2313,9 +2322,12 @@ export class NativeWebSessionService {
     const registered = new Set(standing.map(preset => preset.id))
     const presets: NativeAgentPresetListRow[] = standing.map((preset) => {
       const folder = folders.get(preset.id)
+      // A folder that cannot supply the composition — a legacy Cordis one, or
+      // an unreadable directory — is not what this row runs or what Duplicate
+      // would copy, so the profile keeps ownership of the row.
       return { id: preset.id, name: preset.name,
         ...preset.description === undefined ? {} : { description: preset.description },
-        source: folder?.trust ?? 'profile', status: 'ready' as const }
+        source: folder?.status === 'ready' ? folder.trust : 'profile', status: 'ready' as const }
     })
     for (const folder of catalog.folders) {
       if (registered.has(folder.id)) continue
@@ -2334,7 +2346,7 @@ export class NativeWebSessionService {
     }
     if (endpoint === 'agent-presets/can-open-directory') {
       nativeAgentPresetEmpty.parse(payload)
-      return canOpenNativePath()
+      return this.canOpenPath()
     }
     if (endpoint === 'agent-presets/read') {
       const { id } = nativeAgentPresetId.parse(payload)
@@ -2355,7 +2367,7 @@ export class NativeWebSessionService {
     if (endpoint === 'agent-presets/open-directory') {
       const { id } = nativeAgentPresetId.parse(payload)
       const path = this.agentPresetService(id).directory(id)
-      if (!canOpenNativePath()) return { opened: false, path }
+      if (!this.canOpenPath()) return { opened: false, path }
       await openNativePath(path, signal)
       return { opened: true }
     }
@@ -2691,7 +2703,7 @@ export const plugin: NativePlugin = {
       const { maxPendingRequests: _pending, maxHistoryEvents: _history, maxPromptChars: _prompt,
         maxFollowBufferBytes: _buffer, maxFollowers: _followers, maxPendingHumanRequests: _human,
         maxCredentialRefsPerRead: _credentialRefs, maxSettingsOperations: _settingsOperations,
-        authorizationKeys: _authorizationKeys, workspaceFiles: _workspaceFiles, ...turn } = config
+        authorizationKeys: _authorizationKeys, workspaceFiles: _workspaceFiles, nativeOpen: _nativeOpen, ...turn } = config
       const workspaceRegistry = context.require('workspaceRegistry')
       const settings = context.optional('settings')
       const defaultSettings = settings?.register<'agent-default-model', NativeDefaultModelSettings>(
