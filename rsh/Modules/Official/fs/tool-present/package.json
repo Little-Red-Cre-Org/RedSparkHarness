@@ -89,6 +89,12 @@
   "peerDependenciesMeta": {
     "@redspark/cordis": {
       "optional": true
+    },
+    "@redspark/rsh-agent": {
+      "optional": true
+    },
+    "@redspark/rsh-tools": {
+      "optional": true
     }
   }
 }
