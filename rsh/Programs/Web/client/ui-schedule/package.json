@@ -67,6 +67,9 @@
       "optional": true
     }
   },
+  "dependencies": {
+    "@redspark/rsh-schedule": "workspace:^"
+  },
   "devDependencies": {
     "@redspark/cordis": "workspace:^",
     "@redspark/rsh-api-session-controller": "workspace:^",
@@ -80,7 +83,6 @@
     "@redspark/rsh-client-ui-session": "workspace:^",
     "@redspark/rsh-client-ui-slots": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/rsh-schedule": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@testing-library/react": "^16.1.0",
     "@types/react": "~18.3.1",

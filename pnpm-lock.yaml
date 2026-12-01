@@ -13066,6 +13066,10 @@ importers:
         version: 18.3.1(react@18.3.1)
 
   rsh/Programs/Web/client/ui-schedule:
+    dependencies:
+      '@redspark/rsh-schedule':
+        specifier: workspace:^
+        version: link:../../../../Engine/schedule/schedule
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
@@ -13103,9 +13107,6 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../../Core/runtime-diagnostics/native-runtime
-      '@redspark/rsh-schedule':
-        specifier: workspace:^
-        version: link:../../../../Engine/schedule/schedule
       '@redspark/rsh-session':
         specifier: workspace:^
         version: link:../../../../Engine/core/session
