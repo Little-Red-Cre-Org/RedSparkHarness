@@ -81,4 +81,3 @@
   - button "Interject" [disabled]
   - button "Stop"
   - paragraph: 1 turn · 1 step · {{throughput}} tok/s · 15 tok
-  - paragraph: Enter queues for the next turn; Interject joins the next step. Shift+Enter adds a line.

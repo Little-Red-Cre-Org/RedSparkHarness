@@ -594,9 +594,9 @@ function Conversation({ snapshot, useLocale, settingsActions, bindComposer, list
       </ChatComposerToolbar>
     </ChatComposerCard>
     {selected === undefined ? null : <NativeStatusLine events={snapshot.events} locale={activeLocale} t={t} />}
-    {acceptsPending ? <p className={css.inputHint}>{t(files.length > 0 ? 'pendingTextOnly'
-      : pendingDefaultError ? 'busySendPreferenceUnavailable'
-        : pendingDefault === 'steer' ? 'pendingInputHintSteer' : 'pendingInputHint')}</p> : null}
+    {acceptsPending && (files.length > 0 || pendingDefaultError)
+      ? <p className={css.inputHint}>{t(files.length > 0 ? 'pendingTextOnly' : 'busySendPreferenceUnavailable')}</p>
+      : null}
   </form>
   const errorCard = snapshot.error === undefined ? null : <ConversationError className={css.error} error={snapshot.error} t={t}
     onOpenModelSettings={requestNativeModelSettings} />
