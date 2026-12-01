@@ -16,6 +16,7 @@ import { ToolCard, toolCardRecords } from './tool-cards.tsx'
 import { NativeMessageImage } from './attachments.tsx'
 import { foldNativeCommands, NativeCommandRow } from './command-row.tsx'
 import type { NativeCommandRecord } from './command-row.tsx'
+import css from './conversation.module.css'
 
 type Translate = TranslateNS<'nativeApplication'>
 
@@ -27,6 +28,7 @@ interface NativeTurn {
 
 function eventTurn(event: SessionEvent): number | undefined {
   switch (event.type) {
+    case 'turn/end':
     case 'step/start':
     case 'step/end':
     case 'assistant/message':
@@ -90,6 +92,7 @@ export function groupNativeTranscriptEvents(
     const turn = eventTurn(event) ?? currentTurn
     if (turn !== undefined) currentTurn = turn
     if (cards.has(event.seq) || commands.has(event.seq) || event.type === 'tool-workflow/run-start'
+      || event.type === 'turn/end' && event.data.reason.kind === 'max-tokens'
       || transcriptMessage(event) !== null) {
       const previous = grouped.at(-1)
       if (turn !== undefined && previous?.turn === turn) previous.events.push(event)
@@ -262,6 +265,12 @@ export function NativeTranscript({
   return <ChatTranscript>
     {turns.map(({ key, turn, events }) => {
       const rows = events.map((event) => {
+        if (event.type === 'turn/end' && event.data.reason.kind === 'max-tokens') {
+          return <div key={event.seq} className={css.outputLimit} role="status">
+            <strong>{t('outputLimit')}</strong>
+            <span>{t('outputLimitHint')}</span>
+          </div>
+        }
         const workflow = workflows.get(event.seq)
         if (workflow !== undefined) {
           const navigation = openSession === undefined ? {} : {

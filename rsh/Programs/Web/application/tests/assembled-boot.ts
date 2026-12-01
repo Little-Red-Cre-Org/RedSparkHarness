@@ -22,11 +22,6 @@ interface AssembledPlugin extends WebBootEntry {
   bundlePath: string
 }
 
-interface AssembledBootOptions {
-  /** Package ids omitted from this mounted composition. */
-  readonly exclude?: readonly string[]
-}
-
 interface ClientPackageManifest {
   name?: string
   exports?: Record<string, string | { default?: string }>
@@ -126,7 +121,7 @@ const PLUGINS = loadAssembledPlugins()
 
 const BOOTSTRAP_IDS = ['@redspark/rsh-client-modules'] as const
 
-/** Build the fixture graph after applying per-scenario package exclusions. */
+/** Build the fixture graph from its shipped Client packages. */
 function bootGraph(plugins: readonly AssembledPlugin[]): WebBootGraph {
   const bootstrapEntries = plugins
     .map(plugin => plugin.id)
@@ -251,17 +246,14 @@ export function installAssembledBootEnv(): void {
  * Mount the assembled application on the fixture transport; the teardown
  * registered by installAssembledBootEnv disposes it.
  * @param search - fixture query string used to select deterministic host behavior.
- * @param options - composition changes applied to this mount.
  */
-export function mountAssembledApp(search = '?fixture', options: AssembledBootOptions = {}): void {
-  const excluded = new Set(options.exclude)
-  const plugins = PLUGINS.filter(plugin => !excluded.has(plugin.id))
+export function mountAssembledApp(search = '?fixture'): void {
   history.replaceState(null, '', `/${search}`)
   const root = document.createElement('div')
   root.id = 'root'
   document.body.appendChild(root)
-  const graph = bootGraph(plugins)
-  const bundles = bundleTable(graph, plugins)
+  const graph = bootGraph(PLUGINS)
+  const bundles = bundleTable(graph, PLUGINS)
   win.__RSH_BOOT__ = graph
   const [facadeRow] = bootInjections(win.__RSH_BOOT__)
   if (facadeRow?.kind !== 'script') throw new Error('missing injected ModuleLoader facade row')
@@ -283,24 +275,3 @@ export function mountAssembledApp(search = '?fixture', options: AssembledBootOpt
     unmount = () => entry.dispose()
   })
 }
-
-/**
- * Match a CSS-module class by its logical name.
- * Module class names carry a per-build hash in one of two schemes —
- * ui-primitives emits `_<name>_<hash>` (name bounded by underscores),
- * feature bundles emit `<hash>_<name>` (name at the end) — and a longer name
- * containing this one must not match (`line` must not hit `lineNumber`).
- * @param el - element whose class list is inspected.
- * @param name - logical (unhashed) module class name.
- * @returns whether the element carries that module class.
- */
-export function hasClass(el: Element, name: string): boolean {
-  return [...el.classList].some(cls => cls === name || cls.endsWith(`_${name}`) || cls.startsWith(`_${name}_`) || cls.includes(`_${name}_`))
-}
-
-/**
- * Whether this run rewrites its golden instead of comparing against it, set by
- * the snapshot gate's `RSH_SNAPSHOT` mode (`record` re-runs the scenarios from
- * scratch, `refresh` re-derives the expected text from the existing ones).
- */
-export const REFRESHING_GOLDEN = process.env.RSH_SNAPSHOT === 'record' || process.env.RSH_SNAPSHOT === 'refresh'

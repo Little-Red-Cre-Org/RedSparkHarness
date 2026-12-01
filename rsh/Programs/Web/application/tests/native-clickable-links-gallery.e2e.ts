@@ -114,15 +114,15 @@ const CALLS: GalleryCall[] = [
   {
     name: 'grep',
     args: { pattern: 'linkColor' },
-    result: 'nine matches across three files',
+    result: 'Found 9 of 42 matches\n\n(Full grep result stored at: fixture://spill/grep. Read it to see every match.)',
     meta: {
       shape: 'matches',
       files: ['a/style.css', 'b/style.css', 'src/tokens.css'].map(path => ({
         path,
         matches: [3, 7, 11].map(lineNumber => ({ lineNumber, line: '  color: var(--linkColor);' })),
       })),
-      truncated: false,
-      total: 9,
+      truncated: true,
+      total: 42,
     },
   },
   {
@@ -370,6 +370,11 @@ it.skipIf(MODE === 'record')('renders every clickable link and artifact form of 
     expect(await page.locator(`${TRANSCRIPT} a[href^="ftp:"]`).count()).toBe(0)
     expect(await page.locator(`${TRANSCRIPT} a[href="${FETCH_URL}"]`).count()).toBe(1)
     expect(await page.locator(`${TRANSCRIPT} a[href="${GUIDE_URL}"]`).count()).toBe(2)
+    const grep = page.locator('[data-search="matches"]')
+    await grep.getByText('Showing 9 of 42 matches · 3 files', { exact: true }).waitFor()
+    await grep.getByRole('button', { name: 'Expand 4 more result lines' }).waitFor()
+    expect(await grep.getByRole('button', { name: 'b/style.css 3' }).count()).toBe(0)
+    await page.getByLabel('Session records').getByText('Found 9 of 42 matches', { exact: false }).waitFor()
 
     const snapshot = (await captureStableAria(page, '[data-slot="main"]', scaffold.workspaceCwd))
       .split(SEED_ID).join('{{seededId}}')

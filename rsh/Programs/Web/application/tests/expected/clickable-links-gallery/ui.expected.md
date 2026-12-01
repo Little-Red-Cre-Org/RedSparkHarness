@@ -60,13 +60,13 @@
       - button "Search linkColor" [expanded]:
         - img
         - text: Search linkColor
-      - text: 9 matches · 3 files
+      - text: Showing 9 of 42 matches · 3 files
       - button "Copy"
       - button "a/style.css 3" [expanded]
       - text: "3: color: var(--linkColor); 7: color: var(--linkColor); 11: color: var(--linkColor);"
       - button "Expand 4 more result lines": … 4 more lines
       - button "src/tokens.css 3" [expanded]
-      - text: "3: color: var(--linkColor); 7: color: var(--linkColor); 11: color: var(--linkColor);"
+      - text: "3: color: var(--linkColor); 7: color: var(--linkColor); 11: color: var(--linkColor); Found 9 of 42 matches (Full grep result stored at: fixture://spill/grep. Read it to see every match.)"
       - button "Search **/*.css":
         - img
         - img

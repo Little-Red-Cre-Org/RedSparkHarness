@@ -105,7 +105,11 @@ Cordis 进程冒烟与会修改工作区的热重载测试都调用已退役的 
 
 两次 Chromium 基线各启动三个新 Host，回放 240 轮合成历史，以及以 16 ms 间隔发送的 120 个文本增量。两次的中位数范围分别为打开会话 1.29–1.33 秒、滚到最早轮次 181–183 毫秒、Trajectory 首行出现 166–167 毫秒、首个回复可见 1.02–1.09 秒、下一条草稿输入 5.59–5.89 秒、回复结算 6.97–7.29 秒。Chromium 主线程任务耗时为 6.94–7.25 秒，强制 GC 后的堆内存约为 45.8 MiB，DOM 元素有 10,975 个。草稿耗时从首个回复标记可见开始，包含输完整条草稿和等待一次渲染机会。Native 会话打开时加载全部历史，因此需要在托管 CI 上重新校准耗时预算。推理压力测试验证 Host 忙碌时的真实草稿输入，并检查持久化后的推理详情。Native Web 渲染器显示结算后的推理块。
 
-兼容包退役仍需迁移或明确退役 9 个组装 jsdom 快照文件及旧 Web 预设集成测试，并把 Cloudflare worker 预览和 client-runtime 组装清单迁出 `web-app` 依赖图。`base` 组合还供兼容 Headless、SDK 和 ACP profile 使用。Gateway 和 Remotes 仍有 Cordis Host 与客户端调用方，包括旧的会话和工作区控制器。先处理相关路由和客户端包依赖，再删除这些包。识别用户旧安装的 profile 元组仍用于配置迁移，生命周期独立。
+已退役 5 个组装 jsdom 测试文件。`native-home-path-tilde` 验证工作区路径缩写和交给剪贴板的绝对路径。Native 链接展示用例验证 grep 截断摘要、隐藏的中间结果和完整结果的存储位置。`native-max-tokens-notice` 驱动达到输出上限的模型轮次，验证提示出现在保留的回答之后，且重载后仍可见。`native-conversation` 覆盖 Native 任务列表，旧 dock 任务条和独立进行中计数属于旧布局。Worker 预览测试验证仍在使用的 Cordis 构建图，Native 启动、会话、计划审阅和链接展示用例则接手原组装启动文件涉及的 Native 路径。
+
+Schedule 客户端声明 `@redspark/rsh-schedule` 为运行时依赖后，Worker 预览已能打包并启动。打包器按运行时声明收集依赖，并检查清单中各包发布的入口，其中包括导入 Schedule domain 的 Native 入口。
+
+尚有 4 个组装 jsdom 文件：`command-image-envelope`、`image-display`、`submission-echo` 和 `trajectory-image-display`。Native 会话已覆盖持久化的输入框图片，旧斜杠命令的图片参数、Host 接纳前的消息回显，以及共享旧缓存的轨迹图片仍需明确覆盖归属。旧 Web 预设集成测试、Cloudflare Worker 预览及 client-runtime 组装清单仍使用 `web-app` 依赖图。`base` 组合还供兼容 Headless、SDK 和 ACP profile 使用。Gateway 和 Remotes 仍有 Cordis Host 与客户端调用方，包括旧会话和工作区控制器。先处理相关路由和客户端包依赖，再删除这些包。识别用户旧安装的 profile 元组仍用于配置迁移，生命周期独立。
 
 阶段二清单中的 17 个场景均有 Native 测试承接。阶段二退役的四项覆盖 Cordis 右侧栏、子 Agent 活动侧栏、逐消息评分对话框与非回环欢迎提示。
 

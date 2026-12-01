@@ -17,6 +17,12 @@
   --dsh-composer-text-max-height: 272px;
 }
 
+.outputLimit {
+  display: grid;
+  gap: 2px;
+  color: var(--dsw-alias-state-warn-primary);
+}
+
 .header {
   display: flex;
   flex: none;
