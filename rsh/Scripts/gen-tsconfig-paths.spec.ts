@@ -121,13 +121,16 @@ describe('generated tsconfig package aliases', () => {
     expect(uncoveredPackages(['@redspark/rsh-a'], new Set(['@redspark/rsh-a']))).toEqual([])
   })
 
-  it('covers every workspace package in the committed config', () => {
+  it('covers workspace packages with root exports in the committed config', () => {
     const config = readFileSync(resolve(root, 'tsconfig.base.json'), 'utf8')
     // Includes the packages the generator skips because their name does not
     // match their directory: those carry hand-written aliases.
     const names = collectPackageNames()
     expect(names).toContain('@redspark/rsh-typert-protocol')
+    expect(names).not.toContain('@redspark/rsh-client-ui-conversation')
     expect(uncoveredPackages(names, mappedSpecifiers(config))).toEqual([])
+    expect(mappedPathAliases(config).get('@redspark/rsh-client-ui-conversation/tool-records'))
+      .toBe('./rsh/Programs/Web/client/ui-conversation/src/tool-records.ts')
   })
 
   it('maps every native package export to its source in the shared resolution config', () => {

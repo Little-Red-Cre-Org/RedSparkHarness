@@ -49,3 +49,9 @@ export const en: Record<ScheduleCatalogKey, string> = {
 
 /** Key domain of the Schedule catalog namespace. */
 export type ScheduleCatalogKey = keyof typeof zh
+
+declare module '@redspark/rsh-client-ui-slots' {
+  interface LocaleNamespaceMap {
+    'schedule.catalog': ScheduleCatalogKey
+  }
+}

@@ -57,10 +57,10 @@ The Native entry (`exports["./native"]`) has no projection registry, so it follo
 
 | File | Role |
 |---|---|
-| [`src/client/index.ts`](src/client/index.ts) | Browser entry: locale registration and Session-header slot contribution |
-| [`src/client/ScheduleCatalogAction.tsx`](src/client/ScheduleCatalogAction.tsx) | Visibility, ordering, formatting, popover, and keyboard behavior |
+| `src/client/index.ts` | Browser entry: locale registration and Session-header slot contribution |
+| `src/client/ScheduleCatalogAction.tsx` | Visibility, ordering, formatting, popover, and keyboard behavior |
 | [`src/client/locales.ts`](src/client/locales.ts) | English and Chinese catalog copy |
-| [`src/index.ts`](src/index.ts) | Empty Host apply that keeps the optional browser feature addressable by Loader |
+| `src/index.ts` | Empty Host apply that keeps the optional browser feature addressable by Loader |
 | — | No runtime invariant companion is published because this read-only client catalog owns no mutable cross-plugin state. |
 
 The [durable Web Schedule Agent Note](../../../../../.agents/notes/implemented/feature/2026-08-05-durable-web-schedule.md) owns the active projection and opt-in presentation boundary; this package owns the catalog's timing and accessibility behavior.

@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The [preview workflow](../workflows/build-preview-cloudflare.yml) builds pull-request previews on standard GitHub-hosted `ubuntu-24.04`. Runner sizing compares complete job cost, not price per minute or core count alone.
+The retired Cloudflare PR preview used standard GitHub-hosted ubuntu-24.04 runners. This page records how its runner cost and latency were measured.
 
 ## Table of Contents
 

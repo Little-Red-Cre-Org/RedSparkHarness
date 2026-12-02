@@ -89,22 +89,10 @@ function translate(locale: 'en' | 'zh'): TranslateNS<typeof NS> {
 }
 
 /**
- * Declared face of the shared composer notice, narrowed to the members it
- * reads. The original types against the chain slot's runtime props share,
- * which a Native host supplies directly.
- */
-type ReadOnlyComposerComponent = (props: {
-  matched: SubagentReadOnlyMatch
-  t: TranslateNS<typeof NS>
-}) => ReactElement
-
-const Composer = SubagentReadOnlyComposer as unknown as ReadOnlyComposerComponent
-
-/**
  * Explain why the normal composer is unavailable for an addressed child.
  * @param props - the selector's reason and an explicit locale.
  * @returns the read-only composer replacement.
  */
 export function NativeSubagentReadOnlyComposer({ matched, locale }: NativeSubagentReadOnlyComposerProps): ReactElement {
-  return <Composer matched={matched} t={translate(locale)} />
+  return <SubagentReadOnlyComposer matched={matched} t={translate(locale)} />
 }

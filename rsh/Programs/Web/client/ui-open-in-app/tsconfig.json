@@ -15,9 +15,6 @@
       "path": "../../../../Core/runtime-diagnostics/native-runtime"
     },
     {
-      "path": "../../api/session-controller/tsconfig.client.json"
-    },
-    {
       "path": "../../host/open-in-app"
     },
     {

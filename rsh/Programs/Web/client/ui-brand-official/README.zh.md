@@ -43,7 +43,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-标志通过 `ctx.slots.inject()` 在侧栏声明可用后注册，并在声明消失时撤回。浏览器半部是 [`src/client/index.ts`](src/client/index.ts)；node 半部是一个空 Loader 座位。浏览器标题是构建环境的事（`RSH_CLIENT_TITLE`），不在 slot 系统之内。
+标志通过 `ctx.slots.inject()` 在侧栏声明可用后注册，并在声明消失时撤回。浏览器半部是 `src/client/index.ts`；node 半部是一个空 Loader 座位。浏览器标题是构建环境的事（`RSH_CLIENT_TITLE`），不在 slot 系统之内。
 
 </details>
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { ThemeSnapshot } from '@redspark/rsh-client-ui-theme/client'
+import type { ThemeSnapshot } from '@redspark/rsh-client-ui-theme/theme-contract'
 import { DARK_ATTRIBUTE, ThemePresenter } from '@redspark/rsh-client-ui-layout/src/client/theme-presenter.ts'
 
 const LIGHT_THEME_COLOR = 'rgb(255, 255, 255)'

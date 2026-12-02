@@ -26,24 +26,16 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "@redspark/cordis-plugin-group": "workspace:^",
-    "@redspark/rsh-client-modules": "workspace:^",
     "@redspark/rsh-http-routes": "workspace:^",
-    "@redspark/rsh-http-routes-cordis": "workspace:^",
-    "@redspark/rsh-client-store": "workspace:^",
-    "@redspark/rsh-client-ui-dockkit": "workspace:^",
     "@redspark/rsh-client-ui-primitives": "workspace:^",
-    "@redspark/rsh-client-ui-slots": "workspace:^",
     "@redspark/rsh-client-web": "workspace:^",
     "@redspark/rsh-web-compatibility": "workspace:^",
-    "@redspark/rsh-cmdline": "workspace:^",
     "@redspark/rsh-pwsh-local": "workspace:^",
     "@types/node": "^22.0.0",
     "@types/react": "~18.3.1",
     "@types/react-dom": "~18.3.0",
     "@types/ws": "8.18.1",
     "@vitejs/plugin-react": "^4.0.0",
-    "http-server": "^14.1.1",
     "fflate": "^0.8.2",
     "playwright": "^1.49.0",
     "react": "^18.2.0",
@@ -52,7 +44,6 @@
     "vite": "^6.0.0",
     "vitest": "^4.1.8",
     "ws": "8.21.0",
-    "@redspark/rsh-launch-environment": "workspace:^",
-    "@redspark/rsh-experimental-webworker-runtime": "workspace:^"
+    "@redspark/rsh-launch-environment": "workspace:^"
   }
 }

@@ -25,9 +25,6 @@
       "path": "../../../../Core/vendor/cordis"
     },
     {
-      "path": "../../../../Programs/Web/api/gateway/tsconfig.host.json"
-    },
-    {
       "path": "../../../../Programs/Web/client/modules"
     },
     {

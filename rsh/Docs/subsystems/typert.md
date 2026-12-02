@@ -2,7 +2,7 @@
 
 English | [中文](typert.zh.md)
 
-Types shared by generated Remote artifacts, the Host Gateway, and consumer API assemblies. The [Typert Gateway Agent Note](../../../.agents/notes/implemented/architecture/2026-08-02-typert-remote-method-calls.md) owns the architecture and transport decisions; this page records the literal public contracts from [`dsh-typert-protocol`](../../Core/typert/protocol/src/types.ts) and [`dsh-api-gateway`](../../Programs/Web/api/gateway/src/types.ts).
+The [Typert protocol](../../Core/typert/protocol/src/types.ts) defines types shared by generated artifacts and compatibility consumers. The [original Gateway note](../../../.agents/notes/implemented/architecture/2026-08-02-typert-remote-method-calls.md) records the former Web transport.
 
 ## Lookup and Context declarations
 
@@ -137,77 +137,6 @@ Generated consumer declarations merge direct namespaces into the map inherited b
 interface TypertRemoteNamespaceMap {}
 ```
 
-## Host Gateway
-
-Connection decodes its carrier envelope before calling `ctx.typertGateway`. The request carries exact named wire fields and the carrier's cancellation signal separately; infrastructure and boundary failures ride `TypertGatewayError`, whose `gateway/*` codes are ordinary `RemoteError` codes, so the RPC adapter passes every structurally identified `RemoteError` through with its code and details intact and folds only unrecognized exceptions into `gateway/internal`.
-
-```ts type-equiv
-/** One Remote method request after a carrier has decoded its envelope. */
-interface InvokeRemoteRequest {
-  /** Remote namespace selected by the generated descriptor. */
-  readonly namespace: string
-  /** Exported Service method name. */
-  readonly method: string
-  /** Named wire values; fields must exactly match the descriptor. */
-  readonly args: Readonly<Record<string, unknown>>
-  /** Carrier or direct-caller cancellation injected only into cancellation-aware methods. */
-  readonly signal?: AbortSignal
-}
-```
-
-```ts type-equiv
-/** Stable infrastructure and boundary failures emitted before or after business execution. */
-type TypertGatewayErrorCode =
-  | 'gateway/ambiguous-endpoint'
-  | 'gateway/arguments-invalid'
-  | 'gateway/binding-invalid'
-  | 'gateway/context-failed'
-  | 'gateway/context-not-found'
-  | 'gateway/context-unavailable'
-  | 'gateway/definition-unavailable'
-  | 'gateway/input-invalid'
-  | 'gateway/invocation-unavailable'
-  | 'gateway/lookup-failed'
-  | 'gateway/lookup-not-found'
-  | 'gateway/lookup-unavailable'
-  | 'gateway/method-unavailable'
-  | 'gateway/provider-mismatch'
-  | 'gateway/result-invalid'
-  | 'gateway/service-unavailable'
-  | 'gateway/signature-invalid'
-```
-
-```ts type-equiv
-/** Host dispatcher consumed by Connection adapters. */
-interface TypertGateway {
-  /** Carrier adapter shared by WebSocket and in-process transports. */
-  readonly wireStream: TypertGatewayWireStream
-  /**
-   * Register the application-selected forwarded-event source.
-   * @param source - stream factory installed by the Remote assembly.
-   * @param host - stable Host facts included in each Client generation's opening frame.
-   * @returns disposer removing this exact source and cancelling its active streams.
-   */
-  registerRemoteEvents(
-    source: TypertRemoteEventSource,
-    host: RemoteEventHostInfo,
-  ): () => Promise<void>
-  /**
-   * Invoke one live Remote method without assuming a carrier or response envelope.
-   * @param request - decoded endpoint and named wire arguments.
-   * @returns the business result without output decoding.
-   * @throws {@link TypertGatewayError} for dispatch, provider, or boundary failures; lookup-policy and business errors retain identity.
-   */
-  invoke(request: InvokeRemoteRequest): Promise<unknown>
-  /**
-   * Open one live stream Remote method without assuming a physical carrier.
-   * @param request - decoded endpoint and named wire arguments.
-   * @returns a cancellation-aware iterable over the business results.
-   */
-  stream(request: InvokeRemoteRequest): Promise<AsyncIterable<unknown>>
-}
-```
-
 ## Consumer Remote
 
 `ctx.remote` exposes only namespaces contributed by imported `/remote` artifacts. `$mount()` installs generated descriptors and concrete methods as one fiber-owned operation. Each namespace is a traced `remote.<namespace>` Cordis child Service whose lifetime spans its mounted methods; no JavaScript Proxy or Host business Service type enters the consumer.
@@ -307,37 +236,4 @@ toJSONSchema(key: string, params?: z.core.ToJSONSchemaParams): z.core.JSONSchema
 Types: [TypertContribution](invariants.md) · [TypertFace](invariants.md) · [TypertPackageFilter](invariants.md) · [TypertPackageRecord](invariants.md) · [TypertSchemaFilter](invariants.md) · [TypertSchemaRecord](invariants.md)
 
 Source: [`rsh/Core/typert/registry/src/service.ts`](../../Core/typert/registry/src/service.ts)
-
-<a id="ctxtypertgateway--typertgatewayservice"></a>
-
-### `ctx.typertGateway` — `TypertGatewayService`
-
-Resolve strict generated definitions or conservative SRC markers against current Cordis Services and Typert providers.
-
-```ts cordis-catalog
-/**
- * Register the sole application-selected forwarded-event source.
- * @param source - stream factory installed by the Remote assembly.
- * @param host - stable Host facts included in each Client generation's opening frame.
- * @returns disposer removing this source and cancelling its active streams.
- */
-registerRemoteEvents( source: TypertRemoteEventSource, host: RemoteEventHostInfo, ): () => Promise<void>
-
-/**
- * Invoke one live Remote method through strict generated reflection or SRC markers.
- * @param request - decoded endpoint and exact named wire arguments.
- * @returns the business result without output decoding.
- * @throws {@link TypertGatewayError} for dispatch, provider, or boundary failures; lookup-policy and business errors retain identity.
- */
-async invoke(request: InvokeRemoteRequest): Promise<unknown>
-
-/**
- * Open one live stream Remote method without assuming a physical carrier.
- * @param request - decoded endpoint and named wire arguments.
- * @returns a cancellation-aware iterable over the business results.
- */
-async stream(request: InvokeRemoteRequest): Promise<AsyncIterable<unknown>>
-```
-
-Source: [`rsh/Programs/Web/api/gateway/src/index.ts`](../../Programs/Web/api/gateway/src/index.ts)
 <!-- END GENERATED cordis-surface -->

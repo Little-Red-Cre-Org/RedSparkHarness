@@ -1,12 +1,10 @@
 import { IconQuestionOutline14 } from '@redspark/rsh-client-ui-primitives'
-import type { Context } from '@redspark/cordis'
 import type { PropsLocale } from '@redspark/rsh-client-ui-slots'
-import type { ToolCallViewProps } from '../../contract/slots.ts'
+import type { ToolCallOwnerProps } from '../../../tool-renderer-types.ts'
 import type { AskQuestionCardModel } from '../models/ask-question-card-model.ts'
 import { singleResultText } from '../models/raw-tool-call.ts'
 import { toolRowModel } from '../models/tool-call-model.ts'
 import { ToolRow } from '../components/ToolRow.tsx'
-import { CONVERSATION_NS as NS } from '../../locale.ts'
 
 /** One result entry after validating the fields used by the transcript card. */
 interface AnswerEntry {
@@ -134,7 +132,7 @@ function answeredSummary(text: string, t: AskQuestionRowProps['t']): string | nu
   return t('ask.answered', { answered, total: answers.length })
 }
 
-type AskQuestionRowProps = ToolCallViewProps & PropsLocale<'conversation'>
+type AskQuestionRowProps = Pick<ToolCallOwnerProps, 'toolName' | 'block' | 'inspect'> & PropsLocale<'conversation'>
 
 /** Summarizes a pending, answered, cancelled, or interrupted question set. */
 export function AskQuestionRow({ toolName, block, inspect, t }: AskQuestionRowProps) {
@@ -193,15 +191,4 @@ export function AskQuestionRow({ toolName, block, inspect, t }: AskQuestionRowPr
       inspect={inspect}
     />
   )
-}
-
-/** Registers the ask-user-question conversation row. */
-export const askQuestionToolview = {
-  name: 'ask-question-toolview',
-  inject: ['slots'],
-  apply(ctx: Context): void {
-    ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
-      name: 'tool.call.toolview', key: 'ask_user_question', locale: NS,
-    }, AskQuestionRow))
-  },
 }

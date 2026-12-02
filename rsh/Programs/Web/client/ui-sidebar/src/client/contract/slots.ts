@@ -10,7 +10,7 @@
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@redspark/rsh-client-ui-slots'
 import type { ObservableSnapshot } from '@redspark/rsh-client-store'
 import type { WorkspaceId } from '@redspark/rsh-workspace-definition'
-import type { MainPanelId } from '@redspark/rsh-client-ui-layout/native'
+import type { MainPanelId, PanelInfo } from '@redspark/rsh-client-ui-layout/native'
 
 declare module '@redspark/rsh-client-ui-slots' {
   interface SlotMap {
@@ -125,7 +125,7 @@ export type SidebarRootInjected = {
   /** Select the global panel addressed by a sidebar row. */
   selectPanel: (id: MainPanelId) => void
   /** Private reactive sources bound to framework selector hooks. */
-  hooks: { panels: ObservableSnapshot<readonly SidebarPanelMetadata[]> }
+  hooks: { panels: ObservableSnapshot<readonly SidebarPanelMetadata[]>; panelInfo: ObservableSnapshot<PanelInfo> }
 }
 
 /**

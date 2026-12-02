@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this provider behind `ctx.sandbox` and a confined executor, and every command the executor spawns runs confined under the policy you resolve. The shipped [base bundle](../../../../Compatibility/DSH/bundle/base/cordis.patch.yml) owns the default policy and executor wiring.
+Mount this provider behind `ctx.sandbox` and a confined executor, and every command the executor spawns runs confined under the policy you resolve. The [compatibility fixture](../../../../Tests/test-support/loader-smoke/tests/fixtures/compat-headless.patch.yml) owns the default policy and executor wiring.
 
 ### When to choose it
 

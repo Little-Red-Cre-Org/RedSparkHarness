@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概述
 
-本组列出 `dsh --profile` 使用的可安装 patch 层。每个包都声明 `dsh.bundle.patch`；启动器会叠放这些 patch 文档来组装具名 profile。`web`、`rsh`、`headless`、`acp` 与 `sdk` profile 以 `dsh-base` 为基础，`sdk-minimal` 则由一个组合包提供完整配置树。领域包也可以在本目录之外声明附加层。
+这些兼容包通过 dsh.bundle.patch 声明可供 Cordis 使用的补丁层。产品 profile 由 Native 启动器定义。
 
 ## 目录
 
@@ -22,12 +22,10 @@ kind: "package-group"
 
 | 包 | 职责 | ctx key |
 |---|---|---|
-| [`base`](base/README.zh.md) | 基于 base 的 profile 共享核心 | —（仅 patch） |
 | [`acp-app`](acp-app/README.zh.md) | 基于 base、仅用于自动化的 ACP stdio 应用 | 挂载 ACP bridge |
-| [`web-app`](web-app/README.zh.md) | 基于 base 的浏览器应用层 | 挂载多条 Web 配置行 |
-| [`rsh`](rsh/README.zh.md) | 基于 base 的持久 RedSpark 终端应用 | `rsh-runner` |
-| [`headless`](headless/README.zh.md) | 基于 base 的一次性命令行任务应用 | `headless-runner` |
-| [`sdk-app`](sdk-app/README.zh.md) | 基于 base 的 SDK JSON-RPC stdio 应用 | 挂载 SDK 服务器 |
+| [`rsh`](rsh/README.zh.md) | 基于 Cordis 组合的持久 RedSpark 终端应用 | `rsh-runner` |
+| [`headless`](headless/README.zh.md) | 基于 Cordis 组合的一次性命令行任务应用 | `headless-runner` |
+| [`sdk-app`](sdk-app/README.zh.md) | 基于 Cordis 组合的 SDK JSON-RPC stdio 应用 | 挂载 SDK 服务器 |
 | [`sdk-minimal`](sdk-minimal/README.zh.md) | 不使用 base 或 Web 的独立极简 SDK 应用 | —（完整 patch 树） |
 
 内置组合包从 dsh 安装目录解析；树外（out-of-tree）组合包通过 `pnpm` 安装进 profile 目录，并在其 `cordis.patch.yml` 中添加一行组合包记录。

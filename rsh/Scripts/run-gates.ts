@@ -822,7 +822,6 @@ function builtBinSmokeGate(needs: string[] = ['build']): Gate {
     'rsh/Core/subprocess/subprocess-local/tests/spawn-runner-built.e2e.ts',
     'rsh/Compatibility/DSH/bridge/subagent-codex/tests/loader-composition.e2e.ts',
     'rsh/Modules/Official/subagent/subagent-claude-code/tests/loader-composition.e2e.ts',
-    'rsh/Programs/Web/api/remotes/tests/built-lib.e2e.ts',
     'rsh/Modules/Community/experimental/agent-team/tests/built-lib.e2e.ts',
     // Built execution consumers: the only automated proof that package-name
     // imports reach their lib/ entrypoints under plain Node. The e2e lane runs

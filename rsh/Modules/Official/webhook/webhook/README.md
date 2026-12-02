@@ -47,7 +47,7 @@ Load the Cordis provider on the Web Host plane after Agents, model defaults, age
 
 The package root is the Cordis compatibility provider. Only its Cordis and legacy-only Agent helper peers are marked optional; a Cordis profile must provide them, and the workspace CLI profile declares them explicitly. Native runtime and public declaration peers remain required at package level, including peers used only for types. The `dsh.native` service `requires` and `optional` lists describe Provider capabilities separately from package installation requirements. Native consumers can import the neutral `./definition` contract without installing Cordis, while consumers of `./native` must install its declared peers. Missing required peers fail during module resolution. Native Web supports the complete rule-to-Session path when its root has dynamic Workspace creation configured. The current SDK facade does not expose that creation capability, so the Native provider rejects that composition during installation; ACP facade support remains pending its separate integration.
 
-The [GitHub review guide](../../../../Docs/user/guide/github-review.md) shows a rule module, dedicated ingress port, secret setup, and Workspace routing.
+The [GitHub review guide](../../../../Docs/user/guide/github-review.md) describes the Native review rule and Workspace routing.
 
 <a id="model-experience"></a>
 ## Model Experience

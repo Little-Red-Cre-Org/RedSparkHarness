@@ -13,9 +13,8 @@ import { createSnapshotStore } from '@redspark/rsh-client-store'
 import { makeTranslate } from '@redspark/rsh-client-test-runtime'
 import { zh as commonZh } from '@redspark/rsh-client-locale/src/locales/zh.ts'
 import { zh } from '../src/client/locales.ts'
-import type {
-  InputTriggerCrumb, MenuState, TriggerHit,
-} from '@redspark/rsh-client-ui-input-trigger/client'
+import type { InputTriggerCrumb } from '../src/types.ts'
+import type { MenuState, TriggerHit } from '../src/core/contract.ts'
 import { MenuView } from '../src/client/MenuView.tsx'
 
 const hit: TriggerHit = {

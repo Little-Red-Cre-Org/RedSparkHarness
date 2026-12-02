@@ -15,7 +15,7 @@ const PARENT_TASK = 'PARENT_TASK_OPEN_CHILD'
 const CHILD_PROMPT = 'CHILD_PROMPT_HOLD'
 const REQUIRED = ['app', 'session-controller', 'agents', 'session-execution', 'tools', 'model-execution',
   'agent-presets', 'fs', 'sandbox-policy', 'storage', 'credentials', 'settings', 'storage-hub', 'storage-json',
-  'storage-domain', 'workspace', 'prompt', 'subagents', 'workflow', 'workflow-worker', 'workflow-tool']
+  'storage-domain', 'workspace', 'prompt', 'subagents', 'workflow', 'workflow-worker', 'workflow-tool', 'session-title']
 
 it('opens a running workflow child from the Native run disclosure', async () => {
   let page: Page | undefined
@@ -130,6 +130,12 @@ it('opens a running workflow child from the Native run disclosure', async () => 
       if (Date.now() > deadline) throw new Error('parent did not finish\n' + readStatus(status) + '\n' + stderr.slice(-1000))
       await new Promise(resolve => setTimeout(resolve, 100))
     }
+    await current.reload()
+    const parent = current.getByRole('treeitem', { name: new RegExp(PARENT_TASK, 'u') })
+    await parent.click()
+    const settled = current.locator('[data-workflow-run][data-run-status="completed"]')
+    await settled.waitFor({ timeout: 15000 })
+    expect(await settled.innerText()).toContain('snapshot-flow')
   } finally {
     if (!existsSync(release)) writeFileSync(release, 'go\n')
     await browser?.close()

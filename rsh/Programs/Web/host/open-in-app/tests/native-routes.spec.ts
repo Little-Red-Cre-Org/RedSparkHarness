@@ -11,8 +11,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { NativeContext } from '@redspark/rsh-native-runtime'
 import { createLaunchEnvironmentSnapshot } from '@redspark/rsh-launch-environment/native'
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 import { DEFAULT_ROUTE_CONFIG, plugin } from '../src/native.ts'
 import { OPEN_IN_APP_APPS_ROUTE, OPEN_IN_APP_ICON_PREFIX, OPEN_IN_APP_OPEN_ROUTE } from '../src/shared.ts'
 
@@ -66,17 +64,11 @@ describe('native open-in-app host row', () => {
     expect(routes).toEqual([])
   })
 
-  it('defaults to the deadlines the shipped cordis.yml sets', () => {
-    // Two literals would drift silently, so the Cordis patch is read back: a
-    // profile that configures nothing must behave exactly like the browser row.
-    const patch = readFileSync(fileURLToPath(new URL(
-      '../../../../../Compatibility/DSH/bundle/web-app/cordis.patch.yml', import.meta.url)), 'utf8')
-    const row = patch.slice(patch.indexOf('- id: open-in-app'))
-    const value = (name: string): number => Number(new RegExp(`\\s${name}:\\s*(\\d+)`, 'u').exec(row)?.[1])
+  it('keeps the published Native route deadlines', () => {
     expect(DEFAULT_ROUTE_CONFIG).toEqual({
-      probeTimeoutMs: value('probeTimeoutMs'),
-      iconTimeoutMs: value('iconTimeoutMs'),
-      launchWatchMs: value('launchWatchMs'),
+      probeTimeoutMs: 10_000,
+      iconTimeoutMs: 10_000,
+      launchWatchMs: 1_000,
     })
   })
 

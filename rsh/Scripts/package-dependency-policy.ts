@@ -10,10 +10,7 @@ import {
 const CLIENT_FACE_INCLUDE: readonly string[] = []
 
 /** Packages exempted from automatic Client/Host treatment despite declaring `dsh.client`. */
-const CLIENT_FACE_EXCLUDE: readonly string[] = [
-  '@redspark/rsh-api-session-controller',
-  '@redspark/rsh-api-workspace-controller',
-]
+const CLIENT_FACE_EXCLUDE: readonly string[] = []
 
 /** Explicit Host packages whose published dependency edges need manual classification. */
 const HOST_DEPENDENCY_PACKAGES: readonly string[] = [
@@ -22,6 +19,8 @@ const HOST_DEPENDENCY_PACKAGES: readonly string[] = [
   '@redspark/rsh-permission-presets',
   '@redspark/rsh-session',
   '@redspark/rsh-session-telemetry-otel',
+  '@redspark/rsh-session-log-export',
+  '@redspark/rsh-task-scheduler',
   '@redspark/rsh-webhook',
 ]
 
@@ -56,7 +55,10 @@ const PUBLISHED_TYPE_DEPENDENCIES = {
     '@redspark/rsh-client-native-session',
     '@redspark/rsh-native-tools',
   ],
-  '@redspark/rsh-client-ui-conversation': ['@redspark/rsh-llm', '@redspark/rsh-attachment', '@redspark/rsh-client-ui-slots'],
+  '@redspark/rsh-client-ui-conversation': [
+    '@redspark/rsh-llm', '@redspark/rsh-attachment', '@redspark/rsh-client-ui-slots', '@redspark/rsh-commands',
+    '@redspark/rsh-llm-retry', '@redspark/rsh-session', '@redspark/rsh-tool-todo', '@types/react',
+  ],
   '@redspark/rsh-client-ui-tool': ['@redspark/rsh-client-ui-conversation', '@redspark/rsh-client-ui-slots'],
   '@redspark/rsh-client-ui-attachment': ['@redspark/rsh-attachment', '@types/react'],
   '@redspark/rsh-client-ui-goal': [
@@ -92,7 +94,6 @@ const PUBLISHED_TYPE_DEPENDENCIES = {
     '@redspark/rsh-native-agent',
     '@redspark/rsh-native-runtime',
     '@redspark/rsh-native-session-execution',
-    '@redspark/rsh-typert-protocol',
   ],
 } as const satisfies Readonly<Record<string, readonly string[]>>
 
@@ -147,18 +148,7 @@ const NATIVE_SERVICE_PEER_DEPENDENCIES = {
 } as const satisfies Readonly<Record<string, Readonly<Record<string, string>>>>
 
 /** Development-only package relationships not represented by source imports. */
-const CONFIGURATION_ONLY_DEV_DEPENDENCIES = {
-  '@redspark/rsh-client-locale': ['@redspark/rsh-api-remotes'],
-  '@redspark/rsh-client-ui-conversation': [
-    '@redspark/rsh-api-remotes',
-    '@redspark/rsh-client-ui-workspace',
-  ],
-  '@redspark/rsh-client-ui-model-selection': ['@redspark/rsh-client-ui-input-trigger'],
-  '@redspark/rsh-client-ui-sidebar': ['@redspark/rsh-client-ui-workspace'],
-  '@redspark/rsh-client-ui-subagent': ['@redspark/rsh-client-ui-input-trigger'],
-  '@redspark/rsh-client-ui-theme': ['@redspark/rsh-api-remotes'],
-  '@redspark/rsh-client-ui-tool': ['@redspark/rsh-api-remotes'],
-} as const satisfies Readonly<Record<string, readonly string[]>>
+const CONFIGURATION_ONLY_DEV_DEPENDENCIES = {} as const satisfies Readonly<Record<string, readonly string[]>>
 
 /** Runtime dependencies retained by published Client packages. */
 const CLIENT_RUNTIME_DEPENDENCIES = {
@@ -172,7 +162,7 @@ const CLIENT_RUNTIME_DEPENDENCIES = {
   '@redspark/rsh-client-native-application': ['@redspark/rsh-client-ui-primitives', '@redspark/rsh-client-ui-attachment', '@redspark/rsh-client-ui-goal', '@redspark/rsh-client-ui-trajectory', '@redspark/rsh-client-ui-workflow-run', '@redspark/rsh-client-ui-skill'],
   '@redspark/rsh-client-ui-attachment': ['clsx', 'react-dom'],
   '@redspark/rsh-client-ui-goal': ['@redspark/rsh-goal'],
-  '@redspark/rsh-client-ui-trajectory': ['@tanstack/react-virtual', 'diff'],
+  '@redspark/rsh-client-ui-trajectory': ['@tanstack/react-virtual', 'diff', '@redspark/rsh-client-locale'],
   '@redspark/rsh-client-ui-sidebar': [
     'clsx',
     '@redspark/rsh-client-store',
@@ -190,12 +180,18 @@ const CLIENT_RUNTIME_DEPENDENCIES = {
   ],
   '@redspark/rsh-client-ui-settings': ['@redspark/schemastery'],
   '@redspark/rsh-client-ui-settings-plugin-inventory': ['@redspark/rsh-brand'],
-  '@redspark/rsh-client-file-upload': ['@redspark/rsh-util-crypto'],
   '@redspark/rsh-client-ui-open-in-app': [
     '@redspark/rsh-client-store',
     '@redspark/rsh-client-ui-primitives',
     '@redspark/rsh-host-open-in-app',
   ],
+  '@redspark/rsh-client-ui-approval': ['@redspark/rsh-client-locale'],
+  '@redspark/rsh-client-ui-deliverables': ['@redspark/rsh-client-locale', '@redspark/rsh-util-workspace-path'],
+  '@redspark/rsh-client-ui-settings-plugins': ['clsx'],
+  '@redspark/rsh-client-ui-skill': ['@redspark/rsh-client-locale'],
+  '@redspark/rsh-client-ui-subagent': ['@redspark/rsh-client-locale'],
+  '@redspark/rsh-client-ui-tool': ['@redspark/rsh-client-locale', '@redspark/rsh-util-workspace-path', '@redspark/rsh-spill-policy', 'clsx'],
+  '@redspark/rsh-client-ui-user-questions': ['@redspark/rsh-client-locale', 'clsx'],
 } as const satisfies Readonly<Record<string, readonly string[]>>
 
 /** Legacy Host peers omitted by the separately published native entry. */
@@ -249,6 +245,7 @@ export const OPTIONAL_NATIVE_HOST_PEERS: Readonly<Record<string, readonly string
 
 /** Client runtime peers whose values must resolve to the shared application instances. */
 export const SHARED_CLIENT_RUNTIME_PEERS: Readonly<Record<string, readonly string[]>> = {
+  '@redspark/rsh-client-ui-deliverables': ['@redspark/rsh-session'],
   '@redspark/rsh-client-ui-approval': ['react'],
   '@redspark/rsh-client-ui-user-questions': ['react'],
   '@redspark/rsh-client-ui-tool': ['react'],
@@ -286,7 +283,6 @@ const DUPLICATE_SAFE_PACKAGES: readonly string[] = [
  * prominent heading in the pull request description.
  */
 const SAFE_HOST_DEPENDENCY_EXPORTS = {
-  '@redspark/rsh-deque': ['Deque'],
   '@redspark/rsh-approval-definition': ['sessionApprovalPolicy'],
   '@redspark/rsh-approval-definition/legacy': ['APPROVAL_POLICIES', 'setApprovalPolicy'],
   '@redspark/rsh-commands/brand': ['CommandDefinitionId'],
@@ -296,34 +292,18 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
   '@redspark/rsh-sandbox-policy': ['SANDBOX_MODES', 'setSandboxMode'],
   '@redspark/rsh-subprocess/native': ['disposeChildConnection'],
   '@redspark/rsh-session-format': ['sessionFormatLogFilename'],
-  '@redspark/rsh-session/surface': ['isAppendSurfaceEvent'],
   '@redspark/rsh-timeout': ['MAX_TIMER_DELAY_MS'],
   '@redspark/schemastery': ['default'],
 } as const satisfies HostDependencyExports
 
 /** Runtime exports that require every consumer to resolve the provider's shared peer instance. */
 const PEER_REQUIRED_HOST_EXPORTS = {
-  '@redspark/rsh-goal/projection': ['foldGoal'],
-  '@redspark/rsh-client-ui-primitives': [
-    'Button', 'CodeBlock', 'DiffBlock', 'DisclosureRow', 'FileTypeIcon', 'IconApiOutline14', 'IconBrowseOutline16',
-    'IconCheckOutline14', 'IconChevronDownOutline14', 'IconChevronLeftOutline14', 'IconChevronRightOutline14',
-    'IconChevronUpOutline14', 'IconCloseFill14', 'IconCloseOutline16',
-    'IconCodeOutline16', 'IconEditOutline16', 'IconGoalOutline16', 'IconInspectOutline12', 'IconSearchOutline16', 'IconSparkle16',
-    'ReadBlock', 'SearchBlock', 'StateDot', 'TerminalBlock', 'WebBlock', 'diffTotals', 'fileExtension', 'fileSizeText',
-    'IconSettingsOutline16', 'IconUserOutline16', 'JsonTree', 'MarkdownText', 'Tooltip', 'extractMarkdownPlainText',
-    'Menu', 'Tag', 'LinkIcon', 'classifyLinkPath',
-    'IconFolderOpenOutline16', 'IconRightUpOutline16', 'IconSkillOutline16',
-  ],
-  '@redspark/rsh-util-workspace-path': ['abbreviateHomePath','relativizeToCwd','resolveWorkspacePath'],
-  '@redspark/rsh-spill-policy/notice': ['hasSpillNotice'],
-  '@redspark/rsh-client-ui-conversation/conversation-copy': ['en','zh'],
-  '@redspark/rsh-client-locale/dictionary': ['en','formatLocaleTemplate','zh'],
   '@redspark/rsh-errors': ['HarnessError', 'errorChain', 'isHarnessError'],
   '@redspark/rsh-llm': ['APP_IDENTITY', 'createUserMessage'],
   '@redspark/rsh-llm/native': ['APP_IDENTITY', 'createUserMessage', 'ReasoningEffortId', 'ToolCallId', 'fileHandleText'],
   '@redspark/rsh-anonymous-user-id': ['getOrCreateAnonymousUserId'],
   '@redspark/rsh-native-subagent/native': ['serializeNativeExternalJson'],
-  '@redspark/rsh-scope': ['carrierKeyOf', 'scopeOf', 'scopeTarget'],
+  '@redspark/rsh-scope': ['scopeOf', 'scopeTarget'],
   '@redspark/rsh-session': ['Session', 'SessionId'],
   '@redspark/rsh-session-telemetry': ['SessionTelemetryBackend', 'SessionTelemetryCoordinator'],
   '@redspark/rsh-session-telemetry/records': ['isFeedbackEvent', 'ledgerRecord'],

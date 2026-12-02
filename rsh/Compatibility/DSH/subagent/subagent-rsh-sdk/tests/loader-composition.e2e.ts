@@ -8,10 +8,10 @@
  */
 
 import { existsSync, realpathSync } from 'node:fs'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { type SessionEvent } from '@redspark/rsh-session'
 import { runLoaderSmoke } from '@redspark/rsh-loader-smoke'
@@ -19,9 +19,8 @@ import { runLoaderSmoke } from '@redspark/rsh-loader-smoke'
 const fixtureDir = new URL('./fixtures/loader/', import.meta.url)
 const driver = fileURLToPath(new URL('driver.ts', fixtureDir))
 const configPath = fileURLToPath(new URL('dsh-sdk.patch.yml', fixtureDir))
-const childConfigPath = fileURLToPath(new URL('child.patch.yml', fixtureDir))
-const childMockPath = fileURLToPath(new URL('child-mock-llm.ts', fixtureDir))
-const repoTsconfig = fileURLToPath(new URL('../../../../../tsconfig.json', import.meta.url))
+const childMockPath = fileURLToPath(new URL('child-mock-model.mjs', fixtureDir))
+const repoTsconfig = fileURLToPath(new URL('../../../../../../tsconfig.json', import.meta.url))
 
 async function jsonlFiles(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true })
@@ -52,9 +51,28 @@ async function childLaunch(failure = false): Promise<{
   env: Record<string, string>
 }> {
   const childHome = await mkdtemp(join(tmpdir(), 'dsh-sdk-subagent-home-'))
-  const childPatch = join(childHome, 'child.patch.yml')
-  await writeFile(childPatch, (await readFile(childConfigPath, 'utf8'))
-    .replace("'./child-mock-llm.ts'", JSON.stringify(pathToFileURL(childMockPath).href)))
+  const childPatch = join(childHome, 'child.patch.json')
+  try {
+    const packageName = 'sdk-test-child-model'
+    const pluginDir = join(childHome, 'profiles', 'sdk', 'node_modules', packageName)
+    await mkdir(pluginDir, { recursive: true })
+    await copyFile(childMockPath, join(pluginDir, 'native.mjs'))
+    await writeFile(join(pluginDir, 'package.json'), JSON.stringify({
+      name: packageName, version: '0.0.0', type: 'module', private: true,
+      exports: { './native': './native.mjs', './package.json': './package.json' },
+      dsh: { native: { apiVersion: 1, entry: './native', targets: ['host'], requires: [], optional: [], provides: ['model', 'modelDirectory'] } },
+    }))
+    await writeFile(childPatch, JSON.stringify({
+      formatVersion: 1,
+      installations: [
+        { id: 'pi-ai', disabled: true },
+        { id: 'test-model', scope: 'root', plugin: packageName },
+      ],
+    }))
+  } catch (error) {
+    await rm(childHome, { recursive: true, force: true })
+    throw error
+  }
   return {
     childHome,
     env: {
@@ -65,7 +83,7 @@ async function childLaunch(failure = false): Promise<{
   }
 }
 
-describe('SDK subagent routing and diagnostics through the production profile', () => {
+describe('SDK subagent routing and diagnostics with a Native child', () => {
   it('runs the selected child route in the parent session workspace', async () => {
     const child = await childLaunch()
     let events: SessionEvent[] = []

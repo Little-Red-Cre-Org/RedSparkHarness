@@ -22,3 +22,9 @@ export const en = {
   'chip.off.title': 'Plan mode off — click to turn on (/plan)',
   'chip.exitFailed': 'Failed to exit plan mode',
 } satisfies Record<PlanKey, string>
+
+declare module '@redspark/rsh-client-ui-slots' {
+  interface LocaleNamespaceMap {
+    plan: PlanKey
+  }
+}

@@ -30,9 +30,6 @@
       "path": "../ui-slots"
     },
     {
-      "path": "../../api/session-controller/tsconfig.client.json"
-    },
-    {
       "path": "../../../../Engine/core/agent"
     },
     {

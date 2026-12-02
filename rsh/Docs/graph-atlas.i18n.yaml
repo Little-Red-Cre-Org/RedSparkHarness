@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/graph-atlas.md
-graph-atlas.md: c3a532e190b224710e3be0091e333e9816da78f1
-graph-atlas.zh.md: d51796ab9091df2264bba471c48da91f148b9acc
+graph-atlas.md: 135a27c7e754e73fbd974bd493b5d2b0b7105cab
+graph-atlas.zh.md: 513ff9ecdf2fe16254201ae926bcbd874ae60f91

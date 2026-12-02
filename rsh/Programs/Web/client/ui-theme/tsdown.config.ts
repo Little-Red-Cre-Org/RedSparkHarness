@@ -1,9 +1,6 @@
-import { clientBundle, staticLinkedLeaf } from '../tsdown.client.ts'
+import { staticLinked } from '../tsdown.client.ts'
 
-const compatibility = clientBundle(
+export default staticLinked(
   '@redspark/rsh-client-ui-theme',
-  ['lib/types/index.js', 'lib/types/theme-contract.js'],
+  ['lib/types/native.js', 'lib/types/theme-contract.js'],
 )
-const native = staticLinkedLeaf('@redspark/rsh-client-ui-theme', ['lib/types/native.js'])
-
-export default (args: Parameters<typeof compatibility>[0]) => [...compatibility(args), ...native(args)]

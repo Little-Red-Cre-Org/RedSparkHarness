@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The `host/` group provides the web GUI's plain HTTP server, the SPA dist server that serves the built Web shell, the workspace-directory picking seam with its native, browse, and adaptive composition packages, the open-in-app application probe and launch routes, the read-only plugin inventory projection, and the read-only Native schedule projection. All nine packages are product packages; the browser transport lives in [`client/`](../client/README.md), and the composed application is [`rsh/Programs/CLI`](../../CLI/README.md) booting the [`dsh-base` bundle](../../../Compatibility/DSH/bundle/base/cordis.patch.yml) that serves the web app under `rsh/Programs/Web/application/`. The picker backends replace one another behind the shared seam.
+The `host/` group provides the web GUI's plain HTTP server, the SPA dist server that serves the built Web shell, the workspace-directory picking seam with its native, browse, and adaptive composition packages, the open-in-app application probe and launch routes, the read-only plugin inventory projection, and the read-only Native schedule projection. All nine packages are product packages; the browser transport lives in [`client/`](../client/README.md), and the composed application is [`rsh/Programs/CLI`](../../CLI/README.md) booting the `dsh-base` bundle that serves the web app under `rsh/Programs/Web/application/`. The picker backends replace one another behind the shared seam.
 
 ## Table of Contents
 

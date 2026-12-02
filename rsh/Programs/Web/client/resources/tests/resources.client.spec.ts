@@ -7,7 +7,7 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@redspark/cordis'
 import type { RemoteFailure, RemoteResult } from '@redspark/rsh-typert-protocol'
-import { RemoteError } from '@redspark/rsh-client-test-runtime'
+import { RemoteError } from '@redspark/rsh-typert-protocol'
 import { protocolOf, RESOURCE_SCHEME, ResourceRegistry } from '../src/client/resources.ts'
 import type { ResourceOpenContext, ResourceProvider } from '../src/client/contract.ts'
 

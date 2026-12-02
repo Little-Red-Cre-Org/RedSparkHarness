@@ -124,7 +124,10 @@ export class NativeAgentPresetRegistry implements NativeAgentPresetOperations {
       { agentPreset: id, reason: 'invalid preset id' })
     const folder = nativePresetFolder(this.roots, id)
     const standing = this.standings.get(id)?.preset
-    if (folder !== undefined) {
+    // A profile composition outranks a same-id folder it shadows: the folder is
+    // what the roster hides, so reporting it would describe a preset the user
+    // cannot select or copy.
+    if (folder !== undefined && (folder.status === 'ready' || standing === undefined)) {
       const content = await readNativePresetComposition(folder)
       const summary = this.catalog().folders.find(candidate => candidate.id === id)
       const status = summary?.status ?? folder.status

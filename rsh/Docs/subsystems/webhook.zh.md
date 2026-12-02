@@ -40,7 +40,7 @@ Cordis `@redspark/rsh-webhook-github` entry 会在注入的 `ctx.webServer` 上�
 
 完整 Native Web 支持要求所选 `rootExecution` Provider 配置动态 `workspaceRoutes` 和 `createWorkspaceRoute`，并提供 Workspace registry、Agent preset、permission preset 与可恢复 Session deletion。当前 SDK facade 未公开动态 Workspace 创建，因此 Native Webhook Provider 会拒绝该组合，不会静默把事件发送到 base root。ACP 接线不属于当前 Native Web 路径。Cordis 保留 compatibility runtime 与原有时序语义。
 
-[GitHub 评审指南](../user/guide/github-review.zh.md)介绍了在隔离的第二个 WebServer 上挂载 Cordis 路由，因此暴露 webhook 入口不会暴露浏览器 API。Native ingress 显式选择，并复用已有 Native Web listener。
+[GitHub 评审指南](../user/guide/github-review.zh.md)说明 Native 受信规则如何通过 Native Web 监听器接纳评审请求。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 

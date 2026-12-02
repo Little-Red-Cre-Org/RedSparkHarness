@@ -1,0 +1,75 @@
+- dialog "Settings":
+  - navigation:
+    - text: Settings
+    - button "General":
+      - img
+      - text: General
+    - button "Models":
+      - img
+      - text: Models
+    - button "Plugins":
+      - img
+      - text: Plugins
+    - button "Agent presets":
+      - img
+      - text: Agent presets
+  - button "Open settings file"
+  - button "Close settings":
+    - img
+    - text: Close settings
+  - heading "Models" [level=2]
+  - region "API models":
+    - heading "API models" [level=3]
+    - paragraph: Enter your API keys to use models from the following providers.
+    - list:
+      - listitem:
+        - text: DeepSeek
+        - button "Edit DeepSeek (deepseek)": Edit
+    - text: Provider
+    - combobox "Provider":
+      - option "amazon-bedrock"
+      - option "ant-ling"
+      - option "anthropic"
+      - option "azure-openai-responses"
+      - option "baseten"
+      - option "cerebras"
+      - option "cloudflare-ai-gateway"
+      - option "cloudflare-workers-ai"
+      - option "fireworks"
+      - option "github-copilot"
+      - option "google"
+      - option "google-vertex"
+      - option "groq"
+      - option "huggingface"
+      - option "kimi-coding"
+      - option "meta"
+      - option "minimax"
+      - option "minimax-cn" [selected]
+      - option "mistral"
+      - option "moonshotai"
+      - option "moonshotai-cn"
+      - option "nvidia"
+      - option "openai"
+      - option "opencode"
+      - option "opencode-go"
+      - option "openrouter"
+      - option "qwen-token-plan"
+      - option "qwen-token-plan-cn"
+      - option "qwen-token-plan-individual"
+      - option "radius"
+      - option "together"
+      - option "typesafe"
+      - option "vercel-ai-gateway"
+      - option "xai"
+      - option "xiaomi"
+      - option "xiaomi-token-plan-ams"
+      - option "xiaomi-token-plan-cn"
+      - option "xiaomi-token-plan-sgp"
+      - option "zai"
+      - option "zai-coding-cn"
+    - text: API key
+    - textbox "API key":
+      - /placeholder: Enter an API key, or leave blank to use environment authentication
+    - group: Customized settings
+    - button "Cancel"
+    - button "Apply"

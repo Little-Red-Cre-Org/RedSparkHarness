@@ -42,9 +42,6 @@
       "path": "../../../../Modules/Official/settings/settings"
     },
     {
-      "path": "../../api/remotes/tsconfig.client.json"
-    },
-    {
       "path": "../ui-sidebar"
     },
     {

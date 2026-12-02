@@ -7,11 +7,7 @@
   },
   "files": [
     "src/client/carrier.ts",
-    "src/client/contract.ts",
-    "src/client/index.ts",
-    "src/client/runtime.ts",
     "src/native.ts",
-    "src/protocol.ts",
     "src/types.ts"
   ],
   "references": [

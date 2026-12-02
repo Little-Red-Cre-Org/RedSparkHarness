@@ -9,10 +9,10 @@ import { unsupportedInbox } from '@redspark/rsh-agent-loop-testkit'
 
 const overlayPath = process.argv[2]
 if (overlayPath === undefined) throw new Error('dsh-badge snapshot requires an overlay path')
-const rootConfigPath = fileURLToPath(new URL('../../../../../Compatibility/DSH/bundle/base/tests/fixtures/root.cordis.yml', import.meta.url))
-const basePatchPath = fileURLToPath(new URL('../../../../../Compatibility/DSH/bundle/base/cordis.patch.yml', import.meta.url))
+const rootConfigPath = fileURLToPath(new URL('../../../../../Tests/test-support/loader-smoke/tests/fixtures/empty.cordis.yml', import.meta.url))
+const compatibilityPatchPath = fileURLToPath(new URL('../../../../../Tests/test-support/loader-smoke/tests/fixtures/compat-headless.patch.yml', import.meta.url))
 const ctx = await boot('dsh-badge-snapshot', rootConfigPath, [
-  ...loadOverlayPatches('dsh-badge-snapshot', basePatchPath),
+  ...loadOverlayPatches('dsh-badge-snapshot', compatibilityPatchPath),
   ...loadOverlayPatches('dsh-badge-snapshot', overlayPath),
 ])
 

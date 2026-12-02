@@ -4,7 +4,7 @@
 import { resolveConfigPath } from '@redspark/rsh-app-boot'
 import type {} from '@redspark/rsh-subagent'
 import type {} from '@redspark/rsh-tools'
-import { bootProductionProfile } from '../../../../../../../Tests/test-support/loader-smoke/tests/fixtures/production-profile.ts'
+import { bootCompatibilityHeadlessFixture } from '../../../../../../../Tests/test-support/loader-smoke/tests/fixtures/compatibility-headless.ts'
 
 const configPath = process.argv[2]
 const bundlePatchPath = process.argv[3]
@@ -13,9 +13,8 @@ if (configPath === undefined || bundlePatchPath === undefined) {
 }
 
 let starts = 0
-const ctx = await bootProductionProfile({
+const ctx = await bootCompatibilityHeadlessFixture({
   binName: 'subagent-codex-loader-composition',
-  profile: 'headless',
   overlayPaths: [
     resolveConfigPath(bundlePatchPath, undefined),
     resolveConfigPath(configPath, undefined),

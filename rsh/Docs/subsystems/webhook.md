@@ -40,7 +40,7 @@ After canonical path, preset, permission, and optional model admission, Workspac
 
 Complete Native Web support requires dynamic `workspaceRoutes` and `createWorkspaceRoute` on the selected `rootExecution` Provider, alongside Workspace registry, Agent and permission presets, and recoverable Session deletion. The current SDK facade does not expose dynamic Workspace creation, so the Native Webhook provider refuses that composition instead of silently sending events to a base root. ACP wiring is not part of the current Native Web path. Cordis keeps its compatibility runtime and timing semantics.
 
-The [GitHub review guide](../user/guide/github-review.md) documents the Cordis route on an isolated second WebServer so exposing webhook ingress does not expose the browser API. Native ingress is selected explicitly and reuses its existing Native Web listener.
+The [GitHub review guide](../user/guide/github-review.md) describes how a trusted Native rule admits a review request through the Native Web listener.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 

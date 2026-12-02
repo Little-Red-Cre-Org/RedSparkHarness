@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-09-10-guide-start-page-and-stat-pill-refinements.md
-2026-09-10-guide-start-page-and-stat-pill-refinements.md: b34aa2a84e4022d53592cffd2bcc83457192fe26
-2026-09-10-guide-start-page-and-stat-pill-refinements.zh.md: 92b4a63012eecdc1da2b6ee13057f5ec5d6e35c2
+2026-09-10-guide-start-page-and-stat-pill-refinements.md: d4067a3445b3752a26633b5296aaa3adf1654e94
+2026-09-10-guide-start-page-and-stat-pill-refinements.zh.md: 67aa2cecf0665cc8c1310220a611e8216e84150a

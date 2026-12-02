@@ -43,7 +43,7 @@ A deployment with its own identity leaves this package out and composes another 
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The mark registers through `ctx.slots.inject()` after its sidebar declaration becomes available and withdraws when that declaration disappears. The browser half is [`src/client/index.ts`](src/client/index.ts); the node half is an empty Loader seat. The browser title is a build-environment concern (`RSH_CLIENT_TITLE`), outside the slot system.
+The mark registers through `ctx.slots.inject()` after its sidebar declaration becomes available and withdraws when that declaration disappears. The browser half is `src/client/index.ts`; the node half is an empty Loader seat. The browser title is a build-environment concern (`RSH_CLIENT_TITLE`), outside the slot system.
 
 </details>
 

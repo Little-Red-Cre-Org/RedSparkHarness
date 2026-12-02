@@ -1,16 +1,13 @@
 /**
- * Repository knowledge for the packer: where this tree's workspaces, profile
- * composition, and config trees are, and how to report a pack.
+ * Repository knowledge for the packer: workspace discovery, config trees, and fixture overlays.
  *
  * The library half takes all of this as parameters. Keeping the lookup here is what
  * lets the same library pack a different tree, and what keeps `pack.ts` free of
  * assumptions about pnpm workspaces or the `dsh` CLI.
  * @module @redspark/rsh-experimental-webworker-packer/src/repository
  */
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
-import { loadOverlayPatches, PROFILE_TEMPLATES, renderConfigDump } from '@redspark/rsh-app-boot'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import type { ConfigTree, ImageTree, PackResult } from './pack.ts'
 
 /**
@@ -91,45 +88,6 @@ export function indexWorkspacePackages(repoRoot: string): Map<string, string> {
     if (existsSync(absolute)) visit(absolute)
   }
   return index
-}
-
-/**
- * Compose one shipped profile from its bundle layers, leaving `!!js`
- * unevaluated. Composition reads only the repository's own bundles, so the
- * image is the shipped profile: the machine's `$RSH_HOME` — its profile
- * manifest with locally installed bundles, and its patch files — cannot leak
- * this machine's plugins into the image or break the same-tree-same-bytes
- * guarantee.
- * @param repoRoot - Absolute repository root.
- * @param profile - Profile name reported in the dump's provenance comment.
- * @param fromDefaultProfile - Shipped template whose bundles compose the profile; defaults to `profile`.
- * @returns The composed YAML entry list.
- */
-export function composeProfile(repoRoot: string, profile: string, fromDefaultProfile?: string): string {
-  const templateName = fromDefaultProfile ?? profile
-  const template = PROFILE_TEMPLATES[templateName]
-  if (template === undefined) throw new Error(`vfs image: unknown profile template ${JSON.stringify(templateName)}`)
-  const packages = indexWorkspacePackages(repoRoot)
-  const layers = template.bundles.map((name) => {
-    const directory = packages.get(name)
-    if (directory === undefined) throw new Error(`vfs image: bundle ${name} is not a workspace package`)
-    const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as {
-      dsh?: { bundle?: { patch?: unknown } }
-    }
-    const patch = manifest.dsh?.bundle?.patch
-    if (typeof patch !== 'string' || patch === '') {
-      throw new Error(`vfs image: bundle ${name} declares no dsh.bundle.patch`)
-    }
-    return { label: name, patches: loadOverlayPatches('vfs image', resolve(directory, patch)) }
-  })
-  const home = mkdtempSync(join(tmpdir(), 'dsh-pack-root-'))
-  try {
-    const rootConfig = join(home, 'cordis.yml')
-    writeFileSync(rootConfig, '[]\n')
-    return renderConfigDump('vfs image', rootConfig, layers)
-  } finally {
-    rmSync(home, { recursive: true, force: true })
-  }
 }
 
 /**

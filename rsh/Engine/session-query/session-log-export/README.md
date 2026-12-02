@@ -75,7 +75,7 @@ This section explains how the package wires the export control and points at the
 
 ### Design split
 
-The package has three parts. The Cordis adapter ([`src/index.ts`](src/index.ts)) registers the `/export` command and contributes the exact `GET`/`HEAD /api/session.export` Fetch route to Connection. The Native Host provider ([`src/native.ts`](src/native.ts)) exposes `sessionLogExport` and drains accepted reads and ZIP producers during disposal. Both adapters use [`src/archive.ts`](src/archive.ts) for canonical reads and bounded ZIP production; the browser controls live in [`src/client/index.ts`](src/client/index.ts). The Web route remains the Cordis adapter, so its transport migration is outside this Native capability.
+The package has three parts. The Cordis adapter ([`src/index.ts`](src/index.ts)) registers the `/export` command and contributes the exact `GET`/`HEAD /api/session.export` Fetch route to Connection. The Native Host provider ([`src/native.ts`](src/native.ts)) exposes `sessionLogExport` and drains accepted reads and ZIP producers during disposal. Both adapters use [`src/archive.ts`](src/archive.ts) for canonical reads and bounded ZIP production; the browser controls live in `src/client/index.ts`. The Web route remains the Cordis adapter, so its transport migration is outside this Native capability.
 
 ### Download flow
 

@@ -200,43 +200,43 @@ describe('module requests', () => {
 
   it('rejects stale externals and accepts a runtime import outside client feature packages', () => {
     const gateway = {
-      ...declaration('@redspark/rsh-api-gateway'), manifest: 'rsh/Programs/Web/api/gateway/package.json',
+      ...declaration('@redspark/rsh-api-fixture-provider'), manifest: 'rsh/Programs/Web/api/fixture-provider/package.json',
     }
     const stale = { ...declaration('@redspark/rsh-api-stale', {
-      external: ['@redspark/rsh-api-gateway/client'],
+      external: ['@redspark/rsh-api-fixture-provider/client'],
     }), manifest: 'rsh/Programs/Web/api/stale/package.json' }
     const live = { ...declaration('@redspark/rsh-api-live', {
-      external: ['@redspark/rsh-api-gateway/client'],
+      external: ['@redspark/rsh-api-fixture-provider/client'],
       runtimeSourceUses: {
-        '@redspark/rsh-api-gateway': ['rsh/Programs/Web/api/live/src/client/index.ts'],
+        '@redspark/rsh-api-fixture-provider': ['rsh/Programs/Web/api/live/src/client/index.ts'],
       },
       runtimeSourceSpecifiers: {
-        '@redspark/rsh-api-gateway/client': ['rsh/Programs/Web/api/live/src/client/index.ts'],
+        '@redspark/rsh-api-fixture-provider/client': ['rsh/Programs/Web/api/live/src/client/index.ts'],
       },
     }), manifest: 'rsh/Programs/Web/api/live/package.json' }
     expect(collectClientPackageViolations(facts([], {
       declarations: [gateway, stale, live],
     }))).toEqual([
-      stale.manifest + ': dsh.client.external "@redspark/rsh-api-gateway/client"'
+      stale.manifest + ': dsh.client.external "@redspark/rsh-api-fixture-provider/client"'
       + ' has no runtime import or re-export in production source; remove the stale declaration',
     ])
   })
 
   it('requires the exact external subpath to be imported at runtime', () => {
     const gateway = {
-      ...declaration('@redspark/rsh-api-gateway'), manifest: 'rsh/Programs/Web/api/gateway/package.json',
+      ...declaration('@redspark/rsh-api-fixture-provider'), manifest: 'rsh/Programs/Web/api/fixture-provider/package.json',
     }
-    const subject = { ...declaration('@redspark/rsh-api-session-controller', {
-      external: ['@redspark/rsh-api-gateway/client'],
+    const subject = { ...declaration('@redspark/rsh-api-fixture-consumer', {
+      external: ['@redspark/rsh-api-fixture-provider/client'],
       runtimeSourceUses: {
-        '@redspark/rsh-api-gateway': ['rsh/Programs/Web/api/session-controller/src/client/index.ts'],
+        '@redspark/rsh-api-fixture-provider': ['rsh/Programs/Web/api/fixture-consumer/src/client/index.ts'],
       },
       runtimeSourceSpecifiers: {
-        '@redspark/rsh-api-gateway/remote': ['rsh/Programs/Web/api/session-controller/src/client/index.ts'],
+        '@redspark/rsh-api-fixture-provider/remote': ['rsh/Programs/Web/api/fixture-consumer/src/client/index.ts'],
       },
-    }), manifest: 'rsh/Programs/Web/api/session-controller/package.json' }
+    }), manifest: 'rsh/Programs/Web/api/fixture-consumer/package.json' }
     expect(collectClientPackageViolations(facts([], { declarations: [gateway, subject] }))).toEqual([
-      subject.manifest + ': dsh.client.external "@redspark/rsh-api-gateway/client"'
+      subject.manifest + ': dsh.client.external "@redspark/rsh-api-fixture-provider/client"'
       + ' has no runtime import or re-export in production source; remove the stale declaration',
     ])
   })

@@ -1,0 +1,13 @@
+- menu "Model and reasoning effort":
+  - group "DeepSeek":
+    - text: DeepSeek
+    - menuitemradio "DeepSeek V4.1 Flash"
+    - menuitemradio "DeepSeek V4 Pro"
+  - group "Origin Gateway":
+    - text: Origin Gateway
+    - menuitemradio "Origin Large" [checked]:
+      - text: Origin Large
+      - img
+  - group "Acme Gateway":
+    - text: Acme Gateway
+    - menuitemradio "Acme Large"

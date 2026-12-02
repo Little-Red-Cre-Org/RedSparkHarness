@@ -44,9 +44,6 @@ const PYTHON_RUNTIME_MANIFEST = 'rsh/Programs/SDK/python/sdk-runtime/package.jso
  */
 const CLI_MANIFEST_PACKAGE = '@redspark/rsh'
 const CLI_MANIFEST = 'rsh/Programs/CLI/package.json'
-const NATIVE_CLI_ROOT_IMPORTS = [
-  ['rsh/Compatibility/DSH/bundle/web-app/src/index.ts', '@redspark/rsh-subprocess', '@redspark/rsh-subprocess/native'],
-] as const
 type RuntimeClosureTarget = 'python-runtime' | 'native-cli'
 
 export interface RuntimeClosureResult {
@@ -103,7 +100,6 @@ export async function verifyRuntimeClosure(
     failures.push(...missingNativeSdkPlugins(root, runtimeDependencies, targets))
   } else {
     failures.push(...missingNativeCliPlugins(root, runtimeDependencies, targets, workspace))
-    failures.push(...await nativeCliRootImportViolations(root))
   }
   for (let index = 0; index < queue.length; index += 1) {
     const packageName = queue[index]
@@ -301,18 +297,6 @@ function missingNativeCliPlugins(
   }
   return [...missing.entries()].map(([plugin, profiles]) =>
     `${[...profiles].sort().join(', ')} -> ${plugin}`)
-}
-
-async function nativeCliRootImportViolations(root: string): Promise<string[]> {
-  const failures: string[] = []
-  for (const [sourcePath, specifier, replacement] of NATIVE_CLI_ROOT_IMPORTS) {
-    const source = await readFile(resolve(root, sourcePath), 'utf8')
-    const escaped = specifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    if (new RegExp(`(?:\\bfrom\\s*|\\bimport\\s*\\(\\s*)(['"])${escaped}\\1`).test(source)) {
-      failures.push(`${sourcePath}: import ${specifier} pulls its Cordis root entry; use ${replacement}`)
-    }
-  }
-  return failures
 }
 
 function isCordisPackage(packageName: string): boolean {

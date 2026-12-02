@@ -2,7 +2,7 @@
 
 English | [中文](conversation.zh.md)
 
-Conversation is the target-neutral assembly layer between a Client `SessionEventLikeEntry` window and browser views. [`ui-conversation`](../../Programs/Web/client/ui-conversation/README.md) owns the event and view registries, one identity-stable binding per `SessionBinding`, Turn/Step locations, incremental Context assembly, target sources, the shared shell, and input orchestration. Target packages such as [`ui-chat`](../../Programs/Web/client/ui-chat/README.md) and [`ui-trajectory`](../../Programs/Web/client/ui-trajectory/README.md) own their Definitions, final snapshots, and rendering.
+Conversation is the target-neutral assembly layer between a Client `SessionEventLikeEntry` window and browser views. [`ui-conversation`](../../Programs/Web/client/ui-conversation/README.md) owns the event and view registries, one identity-stable binding per `SessionBinding`, Turn/Step locations, incremental Context assembly, target sources, the shared shell, and input orchestration. Target packages such as `ui-chat` and [`ui-trajectory`](../../Programs/Web/client/ui-trajectory/README.md) own their Definitions, final snapshots, and rendering.
 
 This page defines the data model and the extension path for a business-owned Conversation node. The [Web Client architecture](web-client.md) places the subsystem between Client models and Slots; the [Conversation Node assembly decision](../../../.agents/notes/implemented/architecture/2026-08-09-client-conversation-node-assembly.md) owns its rationale.
 
@@ -255,4 +255,4 @@ Add focused tests that establish these outcomes:
 7. Scalar and packed Assistant history produce the same final State, timing boundaries, and target snapshot, while one packed run remains one Match through replace, prepend, Location replay, and registry rebuild.
 8. Creating a target source performs no builder work; explicit selection or the first subscription performs one complete replacement, later updates reach every active target, and repeated activation performs no replacement.
 
-Use [`rsh/Programs/Web/client/ui-chat/src/client/conversation-nodes/assistant.ts`](../../Programs/Web/client/ui-chat/src/client/conversation-nodes/assistant.ts) for streaming and interruption, [`inbox.ts`](../../Programs/Web/client/ui-chat/src/client/conversation-nodes/inbox.ts) plus [`message.ts`](../../Programs/Web/client/ui-chat/src/client/conversation-nodes/message.ts) for predecessor queries, and [`rsh/Programs/Web/client/ui-deliverables`](../../Programs/Web/client/ui-deliverables) for a Definition that publishes Turn data without creating its own Node.
+Use `rsh/Programs/Web/client/ui-chat/src/client/conversation-nodes/assistant.ts` for streaming and interruption, `inbox.ts` plus `message.ts` for predecessor queries, and [`rsh/Programs/Web/client/ui-deliverables`](../../Programs/Web/client/ui-deliverables) for a Definition that publishes Turn data without creating its own Node.

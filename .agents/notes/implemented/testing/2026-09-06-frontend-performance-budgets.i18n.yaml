@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/testing/2026-09-06-frontend-performance-budgets.md
-2026-09-06-frontend-performance-budgets.md: 6d4dda6fe371c4eb26dc497651c1d10874716e56
-2026-09-06-frontend-performance-budgets.zh.md: 2ec3dd607d2fa6ac5d7a7ce0f09e9310d1f7b1be
+2026-09-06-frontend-performance-budgets.md: b60b62b077d7321785184c8dd52b96e2cbc9a9d2
+2026-09-06-frontend-performance-budgets.zh.md: 3639c5b315438451feb2131bc103581682d6426c

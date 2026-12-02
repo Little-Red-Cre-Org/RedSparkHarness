@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概述
 
-`host/` 组提供 Web GUI 的普通 HTTP 服务器、服务已构建 Web 壳的 SPA dist 服务器、带原生／浏览／自适应组合包的工作区目录选择 seam、open-in-app 的应用探测与启动路由、只读插件清单投影，以及只读 Native 计划投影。这九个包都是产品包；浏览器传输位于 [`client/`](../client/README.zh.md)，组合应用是 [`rsh/Programs/CLI`](../../CLI/README.zh.md)，它启动 [`dsh-base` 组合包](../../../Compatibility/DSH/bundle/base/cordis.patch.yml) 来提供 `rsh/Programs/Web/application/` 下的 Web 应用。选择器后端可在共享 seam 后互相替换。
+`host/` 组提供 Web GUI 的普通 HTTP 服务器、服务已构建 Web 壳的 SPA dist 服务器、带原生／浏览／自适应组合包的工作区目录选择 seam、open-in-app 的应用探测与启动路由、只读插件清单投影，以及只读 Native 计划投影。这九个包都是产品包；浏览器传输位于 [`client/`](../client/README.zh.md)，组合应用是 [`rsh/Programs/CLI`](../../CLI/README.zh.md)，它启动 `dsh-base` 组合包 来提供 `rsh/Programs/Web/application/` 下的 Web 应用。选择器后端可在共享 seam 后互相替换。
 
 ## 目录
 

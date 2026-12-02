@@ -28,11 +28,7 @@ import { Config, createOpenInAppRoutes, type OpenInAppRejection, type OpenInAppR
 
 export { Config }
 
-/**
- * Deadlines a Native profile that sets none gets. They match the shipped
- * cordis.yml values so one product does not behave differently per carrier;
- * the suite reads that patch file back to keep the two from drifting.
- */
+/** Deadlines applied when the Native profile leaves route timings unset. */
 export const DEFAULT_ROUTE_CONFIG: OpenInAppRouteConfig = {
   probeTimeoutMs: 10_000,
   iconTimeoutMs: 10_000,

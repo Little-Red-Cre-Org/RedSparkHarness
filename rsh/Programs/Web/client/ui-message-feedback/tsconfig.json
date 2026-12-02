@@ -12,9 +12,6 @@
       "path": "../../../../Core/vendor/cordis"
     },
     {
-      "path": "../../api/remotes/tsconfig.client.json"
-    },
-    {
       "path": "../../../../Modules/Official/feedback/message-feedback"
     },
     {
@@ -27,9 +24,6 @@
       "path": "../locale"
     },
     {
-      "path": "../ui-chat"
-    },
-    {
       "path": "../ui-renderer"
     },
     {
@@ -37,6 +31,9 @@
     },
     {
       "path": "../ui-conversation"
+    },
+    {
+      "path": "../ui-layout"
     },
     {
       "path": "../ui-primitives"

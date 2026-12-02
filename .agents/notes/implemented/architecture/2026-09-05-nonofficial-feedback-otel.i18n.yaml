@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-09-05-nonofficial-feedback-otel.md
-2026-09-05-nonofficial-feedback-otel.md: e713a00b9e318a9d0eaeb4961ae8652fd26526dd
-2026-09-05-nonofficial-feedback-otel.zh.md: b6e813aba00829283824841b96d0596cb9c3b802
+2026-09-05-nonofficial-feedback-otel.md: a85759a01b58a6b99ca5e7c37fbd4b8886a12158
+2026-09-05-nonofficial-feedback-otel.zh.md: 4a72c744f2bea3373732c3db70ae7dbfcda4a23d

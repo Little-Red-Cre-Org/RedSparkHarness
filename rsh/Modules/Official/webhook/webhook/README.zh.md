@@ -47,7 +47,7 @@ Cordis Provider 在 Web Host plane 上加载于 Agents、模型默认值、agent
 
 包根入口是 Cordis compatibility Provider。只有 Cordis 和仅供旧 Agent 兼容入口使用的 helper peers 标记为 optional；Cordis profile 必须提供它们，仓库 CLI profile 已显式声明这些 peers。Native runtime 与公开声明所需 peers 在 package 层仍为必需，其中也包括仅用于类型的 peers。`dsh.native` 的 service `requires` 与 `optional` 分别描述 Provider 能力，不改变 package 安装依赖。Native consumer 可在不安装 Cordis 的情况下导入中立 `./definition` 契约；导入 `./native` 的 consumer 必须安装该入口声明的 peers。缺少必需 peer 时会在模块解析阶段失败。Native Web 在配置动态 Workspace 创建的 root 上支持完整规则到 Session 的路径。当前 SDK facade 未公开该创建能力，因此 Native Provider 会在安装时拒绝该组合；ACP facade 支持仍待其独立集成完成。
 
-[GitHub 评审指南](../../../../Docs/user/guide/github-review.zh.md)展示了规则模块、专用入口端口、密钥设置与 Workspace 路由。
+[GitHub 评审指南](../../../../Docs/user/guide/github-review.zh.md)说明 Native 评审规则和 Workspace 路由。
 
 <a id="model-experience"></a>
 ## 模型体验

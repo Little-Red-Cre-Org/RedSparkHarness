@@ -14,7 +14,7 @@
 | [模块依赖图](module-graph.zh.md) | `generated` |
 | [工具 schema 目录与包映射](tool-catalog.zh.md) | `generated` |
 | [能力 seam 与核心服务](capability-seams.zh.md) | `hybrid generated` |
-| [dsh 共享基础组合](../Programs/CLI/composition.md) | `hybrid generated` |
+| [Native Web 组合](../Programs/CLI/composition.md) | `generated` |
 | [事件生产方／消费方矩阵](event-producer-consumer.zh.md) | `hybrid generated` |
 | [agent（智能体）轮次与步骤生命周期](agent-lifecycle.zh.md) | `curated` |
 | [工具执行流水线](tool-execution-pipeline.zh.md) | `curated` |

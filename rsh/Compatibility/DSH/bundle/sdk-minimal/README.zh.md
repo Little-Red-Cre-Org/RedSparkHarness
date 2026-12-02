@@ -66,7 +66,6 @@ dsh --profile sdk
 
 - [Python SDK 示例](../../../../Programs/SDK/python/sdk/examples/README.zh.md)——选择 `dsh --profile sdk`，而不是本包已被拒绝的名称。
 - [SDK 应用 bundle](../sdk-app/README.zh.md)——完整与极简 SDK profile 复用的 JSON-RPC 应用层。
-- [Base bundle](../base/README.zh.md)——本 profile 刻意省略的完整产品基础。
 
 -----
 

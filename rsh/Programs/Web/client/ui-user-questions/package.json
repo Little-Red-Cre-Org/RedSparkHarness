@@ -11,36 +11,13 @@
     "directory": "rsh/Programs/Web/client/ui-user-questions"
   },
   "type": "module",
-  "main": "lib/index.js",
-  "types": "lib/types/index.d.ts",
   "exports": {
-    ".": {
-      "types": "./lib/types/index.d.ts",
-      "default": "./lib/index.js"
-    },
-    "./client": {
-      "types": "./lib/types/client/index.d.ts",
-      "default": "./lib/client.js"
-    },
     "./native": {
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
     },
     "./src/*": "./src/*",
     "./package.json": "./package.json"
-  },
-  "dsh": {
-    "client": {
-      "inject": [
-        "@redspark/rsh-api-remotes",
-        "@redspark/rsh-api-session-controller",
-        "@redspark/rsh-client-locale",
-        "@redspark/rsh-client-ui-conversation",
-        "@redspark/rsh-client-ui-renderer",
-        "@redspark/rsh-client-ui-session"
-      ],
-      "platform": "web"
-    }
   },
   "scripts": {
     "bundle": "tsdown",
@@ -49,17 +26,12 @@
   "license": "MIT",
   "peerDependencies": {
     "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-client-locale": "workspace:^",
-    "@redspark/rsh-client-ui-primitives": "workspace:^",
     "@redspark/rsh-user-questions": "workspace:^",
     "react": "^18.2.0"
   },
   "devDependencies": {
     "@redspark/cordis": "workspace:^",
     "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-api-remotes": "workspace:^",
-    "@redspark/rsh-api-session-controller": "workspace:^",
-    "@redspark/rsh-client-locale": "workspace:^",
     "@redspark/rsh-client-store": "workspace:^",
     "@redspark/rsh-system-prompt": "workspace:^",
     "@redspark/rsh-tools": "workspace:^",
@@ -76,18 +48,17 @@
     "@redspark/rsh-session": "workspace:^"
   },
   "files": [
-    "lib/index.js",
-    "lib/client.js",
     "lib/native.js",
     "lib/**/*.css",
     "lib/types/**/*.d.ts"
   ],
-  "dependencies": {
-    "clsx": "^2.0.0"
-  },
   "peerDependenciesMeta": {
     "@redspark/cordis": {
       "optional": true
     }
+  },
+  "dependencies": {
+    "clsx": "^2.0.0",
+    "@redspark/rsh-client-locale": "workspace:^"
   }
 }

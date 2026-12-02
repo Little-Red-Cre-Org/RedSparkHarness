@@ -51,7 +51,7 @@ The package contributes one entry to `conversation.session.header.actions` (`Job
 Read these pages when the job surface is not enough. They move from the browser list to the registry and the model-facing tool.
 
 - [dsh-tool-jobs](../../../../Engine/jobs/tool-jobs/README.md) — the model-facing jobs tool over the same registry.
-- [Session Controller](../../api/session-controller/README.md) — folds the `jobsBySession` mirror this package reads.
+- [Session Controller](../../api/native-web-session-controller/README.md) — folds the `jobsBySession` mirror this package reads.
 - [ui-subagent](../ui-subagent/README.md) — the subagent catalog, where a running one-shot background subagent also appears.
 - [Web client architecture](../../../../../.agents/notes/implemented/architecture/2026-07-19-gui-web-client-architecture.md) — how browser plugin rows load and register slots.
 

@@ -1,4 +1,4 @@
-import { clientBundle } from '../../../../Programs/Web/client/tsdown.client.ts'
+import { clientHostLibrary } from '../../../../Programs/Web/client/tsdown.client.ts'
 import { WorkspaceTypertGenerator } from '../../../../Core/typert/generator/lib/types/workspace.js'
 import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -21,4 +21,4 @@ const reflection = {
     }
   },
 }
-export default clientBundle(name, ['lib/types/index.js', 'lib/types/native.js'], { hostPhase: true, lib: { plugins: [reflection], outputOptions: { chunkFileNames: 'shared-[hash].js' } } })
+export default clientHostLibrary(name, ['lib/types/index.js', 'lib/types/native.js'], { plugins: [reflection], outputOptions: { chunkFileNames: 'shared-[hash].js' } })

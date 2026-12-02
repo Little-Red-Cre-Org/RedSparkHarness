@@ -11,8 +11,8 @@
  */
 import { createSnapshotStore } from '@redspark/rsh-client-store'
 import type { SnapshotStore } from '@redspark/rsh-client-store'
-import type { TokenSpan } from '@redspark/rsh-client-ui-input-trigger/client'
-import type { SelectOption } from './contract.ts'
+import type { TokenSpan } from '@redspark/rsh-client-ui-conversation/native-types'
+import type { SelectOption } from './contract-core.ts'
 
 /**
  * The command token segment snapshotted at shell-open time, replayed to the

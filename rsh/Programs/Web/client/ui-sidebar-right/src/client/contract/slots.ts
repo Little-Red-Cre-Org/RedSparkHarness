@@ -21,10 +21,10 @@
  * therefore live with their declarer.
  */
 import type {} from '@redspark/rsh-client-ui-slots'
-import type { RightbarOwnerProps } from '@redspark/rsh-client-ui-layout/client'
+import type { RightbarOwnerProps } from '@redspark/rsh-client-ui-layout/native'
 // The locale plugin's own merge carries the shared `common` vocabulary that the
 // lookup chain consults after this namespace misses.
-import type {} from '@redspark/rsh-client-locale/client'
+import type {} from '@redspark/rsh-client-locale/native'
 import type { PaneId, TabRecord } from '@redspark/rsh-client-ui-dockkit'
 import type { SlotHookFactory } from '@redspark/rsh-client-ui-slots'
 import type { TabHookContext } from '../tab-info.ts'

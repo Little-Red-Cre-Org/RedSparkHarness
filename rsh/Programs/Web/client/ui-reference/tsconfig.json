@@ -12,12 +12,6 @@
       "path": "../../../../Core/vendor/cordis"
     },
     {
-      "path": "../../api/remotes/tsconfig.client.json"
-    },
-    {
-      "path": "../../api/session-controller/tsconfig.client.json"
-    },
-    {
       "path": "../../../../Engine/context/file-reference"
     },
     {

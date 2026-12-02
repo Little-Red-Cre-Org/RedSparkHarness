@@ -7,17 +7,6 @@
     "bundle": {
       "patch": "cordis.patch.yml"
     },
-    "client": {
-      "platform": "web",
-      "inject": [
-        "@redspark/rsh-api-remotes",
-        "@redspark/rsh-client-ui-settings",
-        "@redspark/rsh-client-locale",
-        "@redspark/rsh-client-ui-sidebar",
-        "@redspark/rsh-client-ui-workspace",
-        "@redspark/rsh-client-ui-primitives"
-      ]
-    },
     "native": {
       "apiVersion": 1,
       "entry": "./native",
@@ -49,10 +38,6 @@
     },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
-    "./client": {
-      "types": "./lib/types/client/index.d.ts",
-      "default": "./lib/client.js"
-    },
     "./typert": {
       "types": "./lib/typert.host.d.ts",
       "default": "./lib/typert.host.js"
@@ -71,7 +56,6 @@
   },
   "files": [
     "lib/index.js",
-    "lib/client.js",
     "lib/native.js",
     "cordis.patch.yml",
     "lib/shared-*.js",
@@ -107,7 +91,6 @@
     "@redspark/rsh-native-session-execution": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/rsh-api-workspace-controller": "workspace:^",
     "@redspark/rsh-client-ui-renderer": "workspace:^",
     "@redspark/cordis": "workspace:^",
     "@redspark/rsh-agent": "workspace:^",
@@ -141,11 +124,9 @@
     "@redspark/rsh-client-ui-slots": "workspace:^",
     "@redspark/rsh-client-ui-settings": "workspace:^",
     "@redspark/rsh-client-locale": "workspace:^",
-    "@redspark/rsh-api-remotes": "workspace:^",
     "react": "^18.2.0",
     "@types/react": "~18.3.1",
     "@redspark/rsh-client-ui-sidebar": "workspace:^",
-    "@redspark/rsh-client-ui-workspace": "workspace:^",
     "@redspark/rsh-client-ui-primitives": "workspace:^",
     "@redspark/rsh-tool-goal": "workspace:^",
     "@redspark/rsh-session": "workspace:^",

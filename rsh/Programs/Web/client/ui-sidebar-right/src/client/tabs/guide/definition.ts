@@ -1,7 +1,7 @@
 /**
  * Stage one of the guide type's registration: what it IS.
  */
-import type { TranslateNS } from '@redspark/rsh-client-locale/client'
+import type { TranslateNS } from '@redspark/rsh-client-ui-slots'
 import type { SidebarRightTabDefinition } from '../../tab-registry.ts'
 import { GUIDE_KIND } from '../../contract/seed.ts'
 

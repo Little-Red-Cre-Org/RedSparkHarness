@@ -11,9 +11,6 @@
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
-  "bin": {
-    "dsh-pack-vfs-image": "./bin.js"
-  },
   "exports": {
     ".": {
       "types": "./lib/types/index.d.ts",
@@ -24,15 +21,11 @@
   },
   "files": [
     "lib/index.js",
-    "lib/bin.js",
-    "bin.js",
-    "lib/repository-*.js",
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
   "dependencies": {
     "@redspark/cordis-plugin-include": "workspace:^",
-        "@redspark/rsh-app-boot": "workspace:^",
     "@redspark/rsh-experimental-webworker-runtime": "workspace:^",
     "@redspark/rsh-home-paths": "workspace:^",
     "js-yaml": "^4.3.2",

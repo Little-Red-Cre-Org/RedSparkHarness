@@ -20,7 +20,6 @@ import {
   loadProfile,
   loadProfileDirectory,
   PROFILE_PATCH_FILENAME,
-  PROFILE_TEMPLATES,
   readProfileManifest,
   resolveBundleDir,
   resolveProfileDir,
@@ -118,16 +117,16 @@ describe('initProfile', () => {
   it('creates manifest, user patch layer, and pnpm workspace once, never overwriting', () => {
     const home = tmp()
     const dir = resolveProfileDir('tui', home)
-    initProfile(dir, ['@redspark/rsh-base'])
+    initProfile(dir, ['fixture-bundle'])
     const manifest = readProfileManifest('t', dir)
-    expect(manifest.dsh?.profile?.bundles).toEqual(['@redspark/rsh-base'])
+    expect(manifest.dsh?.profile?.bundles).toEqual(['fixture-bundle'])
     expect(manifest.dsh?.profile?.patchReload).toBe('live')
     expect(readFileSync(join(dir, PROFILE_PATCH_FILENAME), 'utf8')).toContain('[]')
     expect(readFileSync(join(dir, 'pnpm-workspace.yaml'), 'utf8')).toContain('nodeLinker: hoisted')
     // Re-init keeps user edits.
     writeFileSync(join(dir, PROFILE_PATCH_FILENAME), '- id: x\n  config: {}\n')
     initProfile(dir, ['other'], 'startup')
-    expect(readProfileManifest('t', dir).dsh?.profile?.bundles).toEqual(['@redspark/rsh-base'])
+    expect(readProfileManifest('t', dir).dsh?.profile?.bundles).toEqual(['fixture-bundle'])
     expect(readProfileManifest('t', dir).dsh?.profile?.patchReload).toBe('live')
     expect(readFileSync(join(dir, PROFILE_PATCH_FILENAME), 'utf8')).toContain('- id: x')
   })
@@ -224,91 +223,12 @@ describe('loadProfile', () => {
     expect(bare.patchReload).toBe('live')
   })
 
-  it('auto-initializes only shipped templates and fails loud otherwise', () => {
+  it('requires a previously initialized compatibility profile', () => {
     const anchor = stageInstallation({})
     const home = tmp()
     expect(() => loadProfile('t', 'custom', anchor, home))
       .toThrow('profile "custom" does not exist')
-    // The web template auto-initializes on first load. Bundle resolution
-    // cannot be asserted to fail here: the source-plane test runner resolves
-    // @redspark/* through tsconfig paths regardless of the staged anchor.
-    expect(PROFILE_TEMPLATES.web?.bundles).toContain('@redspark/rsh-base')
-    expect(PROFILE_TEMPLATES.web?.patchReload).toBe('live')
-    expect(PROFILE_TEMPLATES.headless?.patchReload).toBe('startup')
-    expect(PROFILE_TEMPLATES.acp).toEqual({
-      bundles: ['@redspark/rsh-base', '@redspark/rsh-acp-app'],
-      patchReload: 'startup',
-    })
-    expect(PROFILE_TEMPLATES.sdk).toEqual({
-      bundles: ['@redspark/rsh-base', '@redspark/rsh-sdk-app'],
-      patchReload: 'startup',
-    })
-    expect(PROFILE_TEMPLATES['sdk-minimal']).toEqual({
-      bundles: ['@redspark/rsh-sdk-minimal'],
-      patchReload: 'startup',
-    })
-    try {
-      loadProfile('t', 'web', anchor, home)
-    } catch {
-      // Resolution failure is the plain-Node outcome for this empty anchor.
-    }
-    expect(readProfileManifest('t', resolveProfileDir('web', home)).dsh?.profile?.bundles)
-      .toEqual([...PROFILE_TEMPLATES.web?.bundles ?? []])
-    expect(readProfileManifest('t', resolveProfileDir('web', home)).dsh?.profile?.patchReload)
-      .toBe('live')
-  })
-
-  it('normalizes only the exact installation-owned headless bundle tuple', () => {
-    const anchor = stageInstallation({
-      '@redspark/rsh-base': { patch: '[]\n' },
-      '@redspark/rsh-web-app': { patch: '[]\n' },
-      '@redspark/rsh-headless': { patch: '[]\n' },
-      'custom-bundle': { patch: '[]\n' },
-    })
-    const home = tmp()
-    const stock = resolveProfileDir('headless', home)
-    initProfile(stock, [
-      '@redspark/rsh-base', '@redspark/rsh-web-app', '@redspark/rsh-headless',
-    ])
-    const retiredManifest = readProfileManifest('t', stock)
-    delete retiredManifest.dsh!.profile!.patchReload
-    writeProfileManifest(stock, retiredManifest)
-    loadProfile('t', 'headless', anchor, home)
-    expect(readProfileManifest('t', stock).dsh?.profile).toEqual({
-      runtime: 'legacy',
-      bundles: ['@redspark/rsh-base', '@redspark/rsh-headless'],
-      patchReload: 'startup',
-    })
-
-    const customHome = tmp()
-    const custom = resolveProfileDir('headless', customHome)
-    initProfile(custom, [
-      '@redspark/rsh-base', '@redspark/rsh-web-app', '@redspark/rsh-headless', 'custom-bundle',
-    ])
-    loadProfile('t', 'headless', anchor, customHome)
-    expect(readProfileManifest('t', custom).dsh?.profile?.bundles).toEqual([
-      '@redspark/rsh-base', '@redspark/rsh-web-app', '@redspark/rsh-headless', 'custom-bundle',
-    ])
-  })
-
-  it('adds a shipped reload default only to an exact stock tuple and preserves explicit choices', () => {
-    const anchor = stageInstallation({
-      '@redspark/rsh-base': { patch: '[]\n' },
-      '@redspark/rsh-web-app': { patch: '[]\n' },
-    })
-    const stockHome = tmp()
-    const stock = resolveProfileDir('web', stockHome)
-    initProfile(stock, PROFILE_TEMPLATES.web?.bundles ?? [])
-    const stockManifest = readProfileManifest('t', stock)
-    delete stockManifest.dsh!.profile!.patchReload
-    writeProfileManifest(stock, stockManifest)
-    expect(loadProfile('t', 'web', anchor, stockHome).patchReload).toBe('live')
-    expect(readProfileManifest('t', stock).dsh?.profile?.patchReload).toBe('live')
-
-    const explicitHome = tmp()
-    const explicit = resolveProfileDir('web', explicitHome)
-    initProfile(explicit, PROFILE_TEMPLATES.web?.bundles ?? [], 'startup')
-    expect(loadProfile('t', 'web', anchor, explicitHome).patchReload).toBe('startup')
+    expect(() => loadProfile('t', 'web', anchor, home)).toThrow('profile "web" does not exist')
   })
 
   it('fails loud on an unknown patch reload value from disk', () => {

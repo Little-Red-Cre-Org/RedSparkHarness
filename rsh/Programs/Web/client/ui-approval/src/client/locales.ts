@@ -22,3 +22,9 @@ export const en = {
   allowOnce: 'Allow once',
   allowSession: 'Allow for this session',
 } satisfies Record<ApprovalKey, string>
+
+declare module '@redspark/rsh-client-ui-slots' {
+  interface LocaleNamespaceMap {
+    approval: ApprovalKey
+  }
+}

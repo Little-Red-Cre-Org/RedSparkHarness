@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-09-10-composer-reference-previews.md
-2026-09-10-composer-reference-previews.md: fde6ba4a6880aa051faf3233eb9c80b843c1d68e
-2026-09-10-composer-reference-previews.zh.md: bbced69cbc168caa85e8269af09c94278badddc6
+2026-09-10-composer-reference-previews.md: 187f20f563b40ae5adcc380dc65098bab12dd835
+2026-09-10-composer-reference-previews.zh.md: 2cabdca67ea7ed55278983e3ed3e0e5c0a8ac290

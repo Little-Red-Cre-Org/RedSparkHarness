@@ -51,7 +51,7 @@ Escape 关闭列表并把焦点交还触发器，在其外部按下指针同理�
 当任务界面本身无法满足需要时，请阅读以下页面。它们从浏览器列表进入注册表与面向模型的工具。
 
 - [dsh-tool-jobs](../../../../Engine/jobs/tool-jobs/README.zh.md)——同一注册表之上的面向模型任务工具。
-- [会话控制器](../../api/session-controller/README.zh.md)——折叠出本包读取的 `jobsBySession` 镜像。
+- [会话控制器](../../api/native-web-session-controller/README.zh.md)——折叠出本包读取的 `jobsBySession` 镜像。
 - [ui-subagent](../ui-subagent/README.zh.md)——subagent 目录，运行中的一次性后台 subagent 也会出现在那里。
 - [Web 客户端架构](../../../../../.agents/notes/implemented/architecture/2026-07-19-gui-web-client-architecture.zh.md)——浏览器插件行如何加载并注册 slot。
 

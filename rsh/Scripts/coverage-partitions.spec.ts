@@ -219,7 +219,7 @@ describe('coverage file inventory', () => {
       await mkdir(dirname(join(root, file)), { recursive: true })
       await writeFile(join(root, file), '')
     }
-    const retained = 'rsh/Programs/Web/api/gateway/tests/rpc.spec.ts'
+    const retained = 'rsh/Programs/Web/api/native-web-session-controller/tests/native.host.spec.ts'
     const inventory = parseListOutput(
       [...typertFiles, retained].map(file => `[thread-safe] ${file}`).join('\n'),
       root,

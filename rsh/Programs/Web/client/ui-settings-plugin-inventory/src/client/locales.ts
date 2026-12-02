@@ -82,3 +82,9 @@ export const en = {
   failed: 'Failed to start',
   unloading: 'Unloading',
 } satisfies Record<PluginInventoryLocaleKey, string>
+
+declare module '@redspark/rsh-client-ui-slots' {
+  interface LocaleNamespaceMap {
+    'settings.pluginInventory': PluginInventoryLocaleKey
+  }
+}

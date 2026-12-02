@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-09-05-sidebar-text-preview-and-file-tree.md
-2026-09-05-sidebar-text-preview-and-file-tree.md: fb920d222876916c8aef4d42d42ff441cd88db14
-2026-09-05-sidebar-text-preview-and-file-tree.zh.md: f339969e58ceefb47fb55d1a4d938e932bd72427
+2026-09-05-sidebar-text-preview-and-file-tree.md: 8e4e7bda142270236c8a106e83b481a8f54c97c4
+2026-09-05-sidebar-text-preview-and-file-tree.zh.md: fc5e915ad09141b80c928904d7adb0497e7d5069

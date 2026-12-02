@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/simplification/2026-09-05-base-default-file-editor.md
-2026-09-05-base-default-file-editor.md: bab6d9c12a10d3d4b9dad4fe1afa09ac765deb99
-2026-09-05-base-default-file-editor.zh.md: 08e748f29ebd66518ab80dae6081793cb3c5f03a
+2026-09-05-base-default-file-editor.md: bdf2d74afd234c233892addf5f3f0683e9d0adc9
+2026-09-05-base-default-file-editor.zh.md: dde0d9eb4ab41d583215ed45321d36fd3e1f719f

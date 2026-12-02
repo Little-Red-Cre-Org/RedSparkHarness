@@ -15,15 +15,6 @@
       "path": "../locale"
     },
     {
-      "path": "../../api/remotes/tsconfig.client.json"
-    },
-    {
-      "path": "../../api/session-controller/tsconfig.client.json"
-    },
-    {
-      "path": "../ui-chat"
-    },
-    {
       "path": "../ui-conversation"
     },
     {

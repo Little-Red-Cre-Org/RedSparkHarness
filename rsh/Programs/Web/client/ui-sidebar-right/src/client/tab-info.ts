@@ -1,6 +1,7 @@
 /** Slot-owned tab information derived from framework-bound store and navigation hooks. */
 import { useMemo } from 'react'
 import { findTabPane } from '@redspark/rsh-client-ui-dockkit'
+import type {} from '@redspark/rsh-client-ui-session/native'
 import type { TabId } from '@redspark/rsh-client-ui-dockkit'
 import type { KeyedSnapshotSelectorHook, PropsStore, SlotHookFactory } from '@redspark/rsh-client-ui-slots'
 import type { SidebarRightTabActions, SidebarRightTabNavigation, UseSidebarRightTabInfo } from './contract/slots.ts'

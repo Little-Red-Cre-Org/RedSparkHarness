@@ -66,7 +66,6 @@ The bundle's single insert is the complete application tree: SDK stdio startup a
 
 - [Python SDK example](../../../../Programs/SDK/python/sdk/examples/README.md) — selects `dsh --profile sdk`, not this package's refused name.
 - [SDK application bundle](../sdk-app/README.md) — the JSON-RPC application layer reused by full and minimal SDK profiles.
-- [Base bundle](../base/README.md) — the full product foundation that this profile deliberately omits.
 
 -----
 

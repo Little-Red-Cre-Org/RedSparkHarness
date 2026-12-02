@@ -37,7 +37,7 @@ it('inserts exactly one run at its start sequence and keeps the ordinary tool ro
   expect(container.querySelector('[data-chat-call-id="wf"]')).toBeTruthy()
   expect(screen.getByText('Reviewer').closest('button')).toBeNull()
   const ended = [...history, at(5, 'tool-workflow/agent-end', { runId: 'run', seq: 1, outcome: 'completed' }),
-    at(6, 'tool-workflow/run-end', { runId: 'run', stopReason: 'completed' }), at(7, 'turn/end', { turn: 1 })]
+    at(6, 'tool-workflow/run-end', { runId: 'run', stopReason: 'completed' }), at(7, 'turn/end', { turn: 1, reason: { kind: 'completed' } })]
   rerender(<NativeTranscript {...props} snapshot={{ sessions: [], events: ended, state: 'ready' }} />)
   expect(container.querySelectorAll('[data-workflow-run]')).toHaveLength(1)
   expect(container.querySelector('[data-workflow-run]')).toBe(panel)
@@ -51,7 +51,7 @@ it('keeps session-scope runs between their neighboring turns without colliding w
   const events = [at(0, 'tool-workflow/run-start', { runId: 'a', name: 'Scope A' }),
     at(1, 'turn/start', { turn: 1 }), at(2, 'step/start', { turn: 1, step: 1 }),
     at(3, 'tool/call', { turn: 1, step: 1, callId: 'ordinary', name: 'read', arguments: '{}' }),
-    at(4, 'turn/end', { turn: 1 }), at(5, 'tool-workflow/run-start', { runId: 'b', name: 'Scope B' }),
+    at(4, 'turn/end', { turn: 1, reason: { kind: 'completed' } }), at(5, 'tool-workflow/run-start', { runId: 'b', name: 'Scope B' }),
     at(6, 'turn/start', { turn: 0 }), at(7, 'tool-workflow/run-start', { runId: 'zero', name: 'Turn zero' })]
   const cards = new Map(toolCardRecords(events).map(record => [record.seq, record.block]))
   const groups = groupNativeTranscriptEvents(events, cards)

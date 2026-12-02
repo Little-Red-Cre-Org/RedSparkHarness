@@ -86,6 +86,11 @@ export const nativePackageDirectories: ReadonlySet<string> = new Set([
   'rsh/Programs/Web/host/native-schedule-controller',
   'rsh/Programs/Web/client/native-session',
   'rsh/Programs/Web/client/native-application',
+  'rsh/Programs/Web/client/ui-conversation',
+  'rsh/Programs/Web/client/ui-brand-official',
+  'rsh/Programs/Web/api/workspace-files',
+  'rsh/Programs/Web/host/directory-picker-auto',
+
   'rsh/Programs/Web/host/native-web-host',
   'rsh/Programs/ACP/packages/native-acp',
   'rsh/Programs/SDK/packages/native-server',
@@ -115,6 +120,10 @@ export const nativeProfileClientDirectories: ReadonlySet<string> = new Set([
 /** Explicit compiler faces for pure packages with a Host-only implementation. */
 export const nativePackageTargets: ReadonlyMap<string, readonly ('host' | 'client')[]> = new Map([
   ['rsh/Core/util/http-routes', ['host', 'client']],
+  ['rsh/Programs/Web/client/ui-brand-official', ['client']],
+  ['rsh/Programs/Web/client/ui-conversation', ['client']],
+  ['rsh/Programs/Web/api/workspace-files', ['host', 'client']],
+  ['rsh/Programs/Web/host/directory-picker-auto', ['host']],
   ['rsh/Programs/Web/client/ui-primitives', ['client']],
   ['rsh/Programs/TUI/native-tui', ['host']],
   ['rsh/Programs/TUI/terminal-ui', ['host']],
@@ -284,9 +293,7 @@ export const mixedNativeEntryDirectories: ReadonlyMap<string, string> = new Map(
   ['rsh/Modules/Official/hooks/hooks-codex', 'Cordis and Native bridges share the Codex config parser and the dialect payload vocabulary while each binds its own extension points'],
   ['rsh/Programs/Web/host/directory-picker-browse', 'Cordis and Native browse Providers share one-level listing, child creation, and fully qualified path refusal'],
   ['rsh/Programs/Web/host/directory-picker-native', 'Cordis and Native OS choosers share the platform dialog runner'],
-  ['rsh/Programs/Web/host/directory-picker-auto', 'Cordis and Native choosers share the boot-time native-or-browse decision'],
   ['rsh/Programs/Web/client/resources', 'Cordis host row and Native client entry share the browser resource registry and root keyed hook'],
-  ['rsh/Programs/Web/client/ui-brand-official', 'Cordis host row and Native client entry share the official brand mark and name components'],
   ['rsh/Programs/Web/client/ui-input-trigger', 'Cordis host row and Native client entry share slash and at detection, the candidate menu and hit state'],
   ['rsh/Programs/Web/client/ui-message-feedback', 'Cordis host row and Native client entry share the feedback controllers and entry components'],
   ['rsh/Programs/Web/client/ui-model-selection', 'Cordis host row and Native client entry share the model selection components and locale dictionaries'],
@@ -432,7 +439,6 @@ export const nativeCompatibilityOnlyPeers: ReadonlyMap<string, readonly string[]
 
 /** Cordis-free source subpaths exposed beside compatibility package exports. */
 export const nativeSafeSourceSubpaths: ReadonlyMap<string, readonly string[]> = new Map([
-  ['rsh/Programs/Web/api/session-controller', ['./client-event-types']],
   ['rsh/Engine/context/file-reference', ['./native', './prompt', './search', './grammar', './types']],
   // The URI codec and the shared reference types are the parts a Native leaf
   // needs: the package root imports the Cordis service.
@@ -449,7 +455,6 @@ export const nativeSafeSourceSubpaths: ReadonlyMap<string, readonly string[]> = 
   ['rsh/Modules/Official/feedback/command-feedback', ['./types', './native-definition']],
   ['rsh/Modules/Official/feedback/message-feedback', ['./types', './native-definition']],
   ['rsh/Engine/session/session-telemetry', ['./types', './records', './native-definition']],
-  ['rsh/Programs/Web/client/ui-conversation', ['./tool-records', './conversation-copy', './native-types']],
   ['rsh/Programs/Web/client/ui-tool', ['./native', './tool-renderer']],
   ['rsh/Programs/Web/client/ui-skill', ['./native']],
   ['rsh/Programs/Web/client/ui-approval', ['./native']],
@@ -462,7 +467,6 @@ export const nativeSafeSourceSubpaths: ReadonlyMap<string, readonly string[]> = 
   ['rsh/Modules/Official/fs/tool-present', ['./types']],
   ['rsh/Engine/subagent/subagent-protocol', ['./descriptor', './assistant-output']],
   ['rsh/Modules/Official/credentials/authorization', ['./types']],
-  ['rsh/Programs/Web/api/workspace-files', ['./native-types', './native-helpers']],
   ['rsh/Programs/Web/host/directory-picker', ['./types', './error', './native-capability']],
   ['rsh/Programs/Web/client/native-session', ['./follow-types', './model-controls', './human', './list-types', './jobs-types', './workspaces', './schedule-types']],
   ['rsh/Programs/Web/host/directory-picker-native', ['./native-picker']],
@@ -536,7 +540,6 @@ export const nativeSafeSourceEntryTargets: ReadonlyMap<string, readonly ('host' 
   ['rsh/Engine/session/session-telemetry/native-definition', ['host']],
   ['rsh/Programs/Web/api/workspace-files/native-helpers', ['host']],
   ['rsh/Programs/Web/client/web/native-wire', ['host']],
-  ['rsh/Programs/Web/api/session-controller/client-event-types', ['client']],
   ['rsh/Modules/Official/interaction/permission-presets/native-definition', ['host']],
   ['rsh/Engine/session/session-title/normalize', ['host']],
   ['rsh/Engine/session/session-projection/definition', ['host']],
@@ -546,9 +549,6 @@ export const nativeSafeSourceEntryTargets: ReadonlyMap<string, readonly ('host' 
   ['rsh/Core/subprocess/subprocess-local/child-connection', ['host']],
   ['rsh/Modules/Official/webhook/webhook/definition', ['host']],
   ['rsh/Modules/Official/webhook/webhook/types', ['host']],
-  ['rsh/Programs/Web/client/ui-conversation/tool-records', ['client']],
-  ['rsh/Programs/Web/client/ui-conversation/conversation-copy', ['client']],
-  ['rsh/Programs/Web/client/ui-conversation/native-types', ['client']],
   ['rsh/Engine/llm/llm-retry/types', ['client']],
   ['rsh/Programs/Web/client/ui-tool/tool-renderer', ['client']],
   ['rsh/Programs/Web/client/ui-tool/native', ['client']],

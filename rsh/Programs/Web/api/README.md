@@ -1,15 +1,15 @@
 ---
-description: "Package map for the application's Remote layer: typed Client-to-Host capability calls, results, and forwarded events, for users and maintainers navigating the group."
+description: "Native Web Host routes and shared workspace file types."
 kind: "package-group"
 ---
 
-# api/ — Remote API layers
+# api/ — Web Host APIs
 
 English | [中文](README.zh.md)
 
 ## Summary
 
-The `api/` group provides the application's Remote layer: a Client environment can call the business capabilities running on the Host — manage goals, run commands, list the plugin inventory, discover file and session references — as typed method calls, and receive the results or forwarded Host events. `remotes` decides which capabilities are exposed and how each call reaches the right session's agent; `gateway` carries the calls and their results between Client and Host. The stack runs over the application's shared Connection; streaming session data is deliberately outside it.
+Use the Web Host APIs to connect a Client to its Session, Workspace and settings operations. The package map leads to the route owners and the shared file response types.
 
 ## Table of Contents
 
@@ -22,29 +22,20 @@ The `api/` group provides the application's Remote layer: a Client environment c
 <a id="packages"></a>
 ## Packages
 
-The packages below provide the Remote layer; the package READMEs own the exhaustive contracts.
-
-| Package | Role | ctx key |
-|---|---|---|
-| [`remotes/`](remotes/README.md) | Chooses which Host capabilities and events the Client can consume. | — |
-| [`gateway/`](gateway/README.md) | Carries typed unary calls, multiplexed streams, and forwarded Host events. | `ctx.typertGateway` / `ctx.remote` |
-| [`session-controller/`](session-controller/README.md) | Owns Session commands, history streams, live control state, and Agent/Session identity policy. | `ctx.sessionController` / `ctx.remote.session` |
-| [`settings-controller/`](settings-controller/README.md) | Owns the configuration-surface reads and writes over the settings-domain seams. | `ctx.settingsController`, `ctx.credentialsController` / `ctx.remote.settings`, `ctx.remote.credentials` |
-| [`workspace-controller/`](workspace-controller/README.md) | Owns Workspace mutations and the complete Client Workspace projection. | `ctx.workspaceController` / `ctx.remote.workspace` |
-| [`workspace-files/`](workspace-files/README.md) | Owns bounded workspace file access — `stat`, paged `read`, `list`, and the instrumented-operation `changes` feed — and the Client `file` resource provider over it. | `ctx.workspaceFiles` / `ctx.remote.workspaceFiles` |
-
-Remote calls run Client → Host over the application's shared Connection. API Gateway owns Remote transport, while the controller packages own Session, configuration-surface, and Workspace behavior. Feature packages register exact Connection Fetch routes for responses that do not fit Remote invocation, such as streamed downloads.
+Package | Responsibility
+|---|---|
+| [`native-web-session-controller/`](native-web-session-controller/README.md) | Session and Workspace operations |
+| [`native-jobs-controller/`](native-jobs-controller/README.md) | Native job actions and subscriptions |
+| [`settings-controller/`](settings-controller/README.md) | Shared settings and credentials operations |
+| [`workspace-files/`](workspace-files/README.md) | File response types and page cutting |
 
 -----
 
 <a id="related-documentation"></a>
 ## Related documentation
 
-Start with the API Gateway reference to see the Remote model end to end, then the Typert subsystem page for the shared definitions and Connection for the physical carrier.
-
-- [API Gateway reference](../../../Docs/api-gateway.md) — the current-state reference for the Typert API Gateway: programming model, generation pipeline, and runtime invocation.
-- [Typert subsystem reference](../../../Docs/subsystems/typert.md) — the public contracts shared by protocol, Gateway, and consumer assemblies.
-- [Connection](../client/connection/README.md) — the RPC carrier, `/api` trust fence, and response envelopes behind every Remote call.
+- [Web API transport](../../../Docs/api-gateway.md)
+- [Web Client architecture](../../../Docs/subsystems/web-client.md)
 
 <a id="dev-note"></a>
 ## Dev Note

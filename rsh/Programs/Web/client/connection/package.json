@@ -43,7 +43,6 @@
   },
   "dsh": {
     "client": {
-      "inject": [],
       "platform": "web",
       "immediately": true
     },
@@ -82,11 +81,12 @@
     "@redspark/cordis": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": { "optional": true }
+    "@redspark/cordis": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-api-session-controller": "workspace:^",
     "@redspark/rsh-attachment": "workspace:^",
     "@redspark/rsh-commands": "workspace:^",
     "@redspark/rsh-credentials": "workspace:^",

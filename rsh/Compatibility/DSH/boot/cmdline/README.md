@@ -41,11 +41,11 @@ An app launched with no arguments sees an empty list — that is the honest answ
 
 ### Parsing your flags
 
-You bring your own commander program: declare your flags and your actions, and the package runs it against the inner arguments. Your action is the only place validation happens, and it publishes whatever your rows need. The plugin's Loader row carries no special marker:
+You bring your own commander program: declare your flags and your actions, and the package runs it against the inner arguments. Your action is the only place validation happens, and it publishes whatever your rows need. The startup plugin in this example uses an ordinary Loader row.
 
 ```yaml
 - id: web-startup
-  name: '@redspark/rsh-web-app/startup'
+  name: '@example/web-startup'
 ```
 
 Rows configured from the parsed values inject the published service and read it directly in their config:
@@ -59,7 +59,7 @@ Rows configured from the parsed values inject the published service and read it 
     port: !!js ctx.webStartup.port ?? 3080
 ```
 
-The outcomes: `dsh --profile web --port 8080` starts the server on port 8080 even when the config says 3080, because the flag wins. `--help` prints your app's help and exits 0 without starting anything; a rejected value (for example a non-numeric port) prints your error and exits nonzero, and no row that depends on the parsed values ever starts.
+The outcomes: `dsh --profile example --port 8080` starts the server on port 8080 even when the config says 3080, because the flag wins. `--help` prints your app's help and exits 0 without starting anything; a rejected value (for example a non-numeric port) prints your error and exits nonzero, and no row that depends on the parsed values ever starts.
 
 ### How flags beat config values
 
@@ -109,7 +109,6 @@ The parse path is one small family with two owners: `provideCmdline` freezes the
 Read these pages when the package-level contract is not enough. They move from the handoff mechanism to the apps that consume it.
 
 - [dsh-app-boot](../app-boot/README.md) — the boot sequence that provides these launcher values.
-- [dsh-web-app bundle](../../bundle/web-app/README.md) — an app that owns the Web flag family through this package.
 - [dsh-headless bundle](../../bundle/headless/README.md) — the one-shot runner that reads its task from the command line.
 
 -----

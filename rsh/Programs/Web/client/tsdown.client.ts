@@ -196,6 +196,19 @@ export function clientLibrary(id: string, libEntry: readonly string[]): BuildFac
 }
 
 /**
+ * Emit an existing package's Host artifacts after its Cordis browser entry retires.
+ * @param id - provider package name.
+ * @param libEntry - Host artifacts emitted by tsc.
+ * @param overrides - package-specific compilation options.
+ * @returns build config for the Host pass and standalone invocation.
+ */
+export function clientHostLibrary(id: string, libEntry: readonly string[], overrides?: UserConfig): BuildFaceConfig {
+  return ({ env }) => buildFace(env?.RSH_BUILD_FACE) === 'client'
+    ? [SKIP_WORKSPACE_BUILD]
+    : [clientLibraryConfig(id, libEntry, overrides)]
+}
+
+/**
  * Select arbitrary package-local configs only during the Client pass.
  * @param configs - Node-side configs emitted after Client tsc.
  * @returns ENV-selected tsdown config for the Client build face.

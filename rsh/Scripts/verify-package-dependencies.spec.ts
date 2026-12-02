@@ -200,30 +200,18 @@ function hostRuntimeFixture(): {
 
 describe('package dependency scope', () => {
   it('keeps the measured Host relay roster explicit', () => {
-    expect(PACKAGE_DEPENDENCY_POLICY.clientFaceExclude).toEqual([
-      '@redspark/rsh-api-session-controller',
-      '@redspark/rsh-api-workspace-controller',
-    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.clientFaceExclude).toEqual([])
     expect(PACKAGE_DEPENDENCY_POLICY.hostPackages).toEqual([
       '@redspark/rsh-codex-app-server',
       '@redspark/rsh-llm',
       '@redspark/rsh-permission-presets',
       '@redspark/rsh-session',
       '@redspark/rsh-session-telemetry-otel',
+      '@redspark/rsh-session-log-export',
+      '@redspark/rsh-task-scheduler',
       '@redspark/rsh-webhook',
     ])
-    expect(PACKAGE_DEPENDENCY_POLICY.configurationOnlyDevDependencies).toEqual({
-      '@redspark/rsh-client-locale': ['@redspark/rsh-api-remotes'],
-      '@redspark/rsh-client-ui-conversation': [
-        '@redspark/rsh-api-remotes',
-        '@redspark/rsh-client-ui-workspace',
-      ],
-      '@redspark/rsh-client-ui-model-selection': ['@redspark/rsh-client-ui-input-trigger'],
-      '@redspark/rsh-client-ui-sidebar': ['@redspark/rsh-client-ui-workspace'],
-      '@redspark/rsh-client-ui-subagent': ['@redspark/rsh-client-ui-input-trigger'],
-      '@redspark/rsh-client-ui-theme': ['@redspark/rsh-api-remotes'],
-      '@redspark/rsh-client-ui-tool': ['@redspark/rsh-api-remotes'],
-    })
+    expect(PACKAGE_DEPENDENCY_POLICY.configurationOnlyDevDependencies).toEqual({})
     expect(PACKAGE_DEPENDENCY_POLICY.clientRuntimeDependencies).toEqual({
       '@redspark/rsh-client-ui-primitives': [
         '@shikijs/langs', 'anser', 'clsx', 'katex', 'mdast-util-from-markdown', 'mdast-util-gfm', 'mdast-util-math',
@@ -250,7 +238,7 @@ describe('package dependency scope', () => {
       ],
       '@redspark/rsh-client-ui-attachment': ['clsx', 'react-dom'],
       '@redspark/rsh-client-ui-goal': ['@redspark/rsh-goal'],
-      '@redspark/rsh-client-ui-trajectory': ['@tanstack/react-virtual', 'diff'],
+      '@redspark/rsh-client-ui-trajectory': ['@tanstack/react-virtual', 'diff', '@redspark/rsh-client-locale'],
       '@redspark/rsh-client-ui-sidebar': [
         'clsx',
         '@redspark/rsh-client-store',
@@ -260,14 +248,21 @@ describe('package dependency scope', () => {
       '@redspark/rsh-client-ui-input-trigger': ['@redspark/rsh-file-reference'],
       '@redspark/rsh-client-ui-settings': ['@redspark/schemastery'],
       '@redspark/rsh-client-ui-settings-plugin-inventory': ['@redspark/rsh-brand'],
-      '@redspark/rsh-client-file-upload': ['@redspark/rsh-util-crypto'],
       '@redspark/rsh-client-ui-open-in-app': [
         '@redspark/rsh-client-store',
         '@redspark/rsh-client-ui-primitives',
         '@redspark/rsh-host-open-in-app',
       ],
+      '@redspark/rsh-client-ui-approval': ['@redspark/rsh-client-locale'],
+      '@redspark/rsh-client-ui-deliverables': ['@redspark/rsh-client-locale', '@redspark/rsh-util-workspace-path'],
+      '@redspark/rsh-client-ui-settings-plugins': ['clsx'],
+      '@redspark/rsh-client-ui-skill': ['@redspark/rsh-client-locale'],
+      '@redspark/rsh-client-ui-subagent': ['@redspark/rsh-client-locale'],
+      '@redspark/rsh-client-ui-tool': ['@redspark/rsh-client-locale', '@redspark/rsh-util-workspace-path', '@redspark/rsh-spill-policy', 'clsx'],
+      '@redspark/rsh-client-ui-user-questions': ['@redspark/rsh-client-locale', 'clsx'],
     })
     expect(PACKAGE_DEPENDENCY_POLICY.sharedClientRuntimePeers).toEqual({
+      '@redspark/rsh-client-ui-deliverables': ['@redspark/rsh-session'],
       '@redspark/rsh-client-ui-primitives': ['react', 'react-dom'],
       '@redspark/rsh-client-ui-renderer': ['react', 'react-dom', '@redspark/rsh-client-ui-slots'],
       '@redspark/rsh-client-ui-tool': ['react'],
@@ -344,6 +339,11 @@ describe('package dependency scope', () => {
         '@redspark/rsh-llm',
         '@redspark/rsh-attachment',
         '@redspark/rsh-client-ui-slots',
+        '@redspark/rsh-commands',
+        '@redspark/rsh-llm-retry',
+        '@redspark/rsh-session',
+        '@redspark/rsh-tool-todo',
+        '@types/react',
       ],
       '@redspark/rsh-client-ui-tool': [
         '@redspark/rsh-client-ui-conversation',
@@ -359,7 +359,6 @@ describe('package dependency scope', () => {
         '@redspark/rsh-native-agent',
         '@redspark/rsh-native-runtime',
         '@redspark/rsh-native-session-execution',
-        '@redspark/rsh-typert-protocol',
       ],
     })
     expect(PACKAGE_DEPENDENCY_POLICY.publishedTypePeerDependencies).toEqual({
@@ -413,7 +412,6 @@ describe('package dependency scope', () => {
       '@redspark/rsh-util-crypto',
       '@redspark/rsh-util-values',
     ])
-    expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-deque']).toEqual(['Deque'])
     expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-approval-definition']).toEqual([
       'sessionApprovalPolicy',
     ])
@@ -442,9 +440,7 @@ describe('package dependency scope', () => {
     expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/schemastery']).toEqual(['default'])
     expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-session/types']).toBeUndefined()
     expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-typert-protocol']).toBeUndefined()
-    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-scope']).toEqual([
-      'carrierKeyOf', 'scopeOf', 'scopeTarget',
-    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-scope']).toEqual(['scopeOf', 'scopeTarget'])
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-errors']).toEqual([
       'HarnessError', 'errorChain', 'isHarnessError',
     ])
@@ -1325,7 +1321,7 @@ describe('dependency sections', () => {
     const base = facts(manifest)
     const subject: PackageDependencyFacts = {
       ...base,
-      workspaceNames: new Set([...base.workspaceNames, '@redspark/rsh-api-remotes']),
+      workspaceNames: new Set([...base.workspaceNames, '@redspark/rsh-api-fixture-provider']),
     }
 
     expect(collectPackageDependencyViolations({

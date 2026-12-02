@@ -47,14 +47,6 @@ export const PROFILE_PATCH_FILENAME = 'cordis.patch.yml'
 /** Profile-private package links projected into its pnpm-managed node_modules. */
 const PROFILE_MODULE_FALLBACK_DIR = '.dsh-module-fallback'
 
-/** Installation-owned defaults used when a shipped profile is first opened. */
-export interface ProfileTemplate {
-  /** Ordered bundle layer list. */
-  bundles: readonly string[]
-  /** User patch-file lifecycle for the generated profile. */
-  patchReload: ProfilePatchReload
-}
-
 /** Package metadata accepted by the profile reader; local profiles need no published identity. */
 export type ProfileManifest = Partial<DshPackageManifest>
 
@@ -100,42 +92,6 @@ export function resolveProfileDir(name: string, home: string = resolveRshHome())
   }
   return join(home, PROFILES_DIR, name)
 }
-
-/** The shipped profile templates auto-initialized on first use, by name. */
-export const PROFILE_TEMPLATES: Record<string, ProfileTemplate> = {
-  acp: {
-    bundles: ['@redspark/rsh-base', '@redspark/rsh-acp-app'],
-    patchReload: 'startup',
-  },
-  web: {
-    bundles: ['@redspark/rsh-base', '@redspark/rsh-web-app'],
-    patchReload: 'live',
-  },
-  headless: {
-    bundles: ['@redspark/rsh-base', '@redspark/rsh-headless'],
-    patchReload: 'startup',
-  },
-  rsh: {
-    bundles: ['@redspark/rsh-base', '@redspark/rsh-rsh'],
-    patchReload: 'startup',
-  },
-  sdk: {
-    bundles: ['@redspark/rsh-base', '@redspark/rsh-sdk-app'],
-    patchReload: 'startup',
-  },
-  'sdk-minimal': {
-    bundles: ['@redspark/rsh-sdk-minimal'],
-    patchReload: 'startup',
-  },
-}
-
-/** Installation-owned bundle tuples normalized to the shipped template. */
-const INSTALLATION_OWNED_PROFILE_TUPLES: Record<string, readonly string[]> = {
-  headless: ['@redspark/rsh-base', '@redspark/rsh-web-app', '@redspark/rsh-headless'],
-}
-
-/** The bundle list a legacy Cordis profile init uses for a name with no shipped template. */
-export const DEFAULT_PROFILE_BUNDLES: readonly string[] = ['@redspark/rsh-base']
 
 /** Custom profiles retain the historical live patch-file behavior. */
 export const DEFAULT_PROFILE_PATCH_RELOAD: ProfilePatchReload = 'live'
@@ -753,41 +709,6 @@ export function writeProfileManifest(dir: string, manifest: ProfileManifest): vo
   writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest, undefined, 2) + '\n')
 }
 
-/** Return whether two bundle lists have the same values in the same order. */
-function sameBundles(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((value, index) => value === right[index])
-}
-
-/**
- * Normalize an exact installation-owned bundle tuple to its shipped template,
- * or add the shipped reload default to an exact current tuple. A changed value
- * is written back during profile loading while every other manifest field is
- * preserved; any other bundle list is user-owned and remains untouched.
- */
-function normalizeShippedProfile(name: string, dir: string, manifest: ProfileManifest): ProfileManifest {
-  const installationOwned = INSTALLATION_OWNED_PROFILE_TUPLES[name]
-  const template = PROFILE_TEMPLATES[name]
-  const bundles = manifest.dsh?.profile?.bundles
-  if (template === undefined || bundles === undefined) return manifest
-  const isRetiredTuple = installationOwned !== undefined && sameBundles(bundles, installationOwned)
-  const isCurrentTuple = sameBundles(bundles, template.bundles)
-  const needsReloadDefault = manifest.dsh?.profile?.patchReload === undefined && isCurrentTuple
-  if (!isRetiredTuple && !needsReloadDefault) return manifest
-  const normalized: ProfileManifest = {
-    ...manifest,
-    dsh: {
-      ...manifest.dsh,
-      profile: {
-        ...manifest.dsh?.profile,
-        bundles: [...template.bundles],
-        patchReload: manifest.dsh?.profile?.patchReload ?? template.patchReload,
-      },
-    },
-  }
-  writeProfileManifest(dir, normalized)
-  return normalized
-}
-
 /**
  * Resolve a package's root directory from one anchor without depending on the
  * package exporting `./package.json` (`require.resolve` would need that):
@@ -811,9 +732,7 @@ function packageDirFromAnchor(
 
 /**
  * Resolve one bundle package's directory: installation anchor first, then the
- * profile directory. The installation-first order is the contract that
- * `@redspark/rsh-base` (and every other in-box bundle) always comes from
- * the same installation as the running dsh, never from a profile-local copy.
+ * profile directory. If both anchors contain the bundle, the installation wins.
  * Resolution does not require the package to export `./package.json`.
  * @param binName - the diagnostic prefix on the thrown error.
  * @param packageName - the bundle's package name from `dsh.profile.bundles`.
@@ -900,15 +819,8 @@ export function loadProfile(
 ): Profile {
   const dir = resolveProfileDir(name, home)
   if (!existsSync(join(dir, 'package.json'))) {
-    const template = PROFILE_TEMPLATES[name]
-    if (template === undefined) {
-      throw new Error(
-        `${binName}: profile ${JSON.stringify(name)} does not exist; create it with --from-default-profile or install its bundles`,
-      )
-    }
-    initProfile(dir, template.bundles, template.patchReload)
+    throw new Error(`${binName}: profile ${JSON.stringify(name)} does not exist; initialize it with an explicit bundle list`)
   }
-  normalizeShippedProfile(name, dir, readProfileManifest(binName, dir))
   return loadProfileDirectory(binName, dir, installAnchor, options)
 }
 

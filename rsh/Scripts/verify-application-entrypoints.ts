@@ -24,18 +24,15 @@ interface DemoPolicy {
   readonly wrapper?: string
 }
 
-/** Public product launcher plus the private build-only WebWorker packer. */
+/** The public product launcher. */
 const MANIFEST_BIN_ALLOWLIST = new Map<string, ManifestBin>([
   ['rsh/Programs/CLI/package.json', { dsh: 'lib/bin.js' }],
-  ['rsh/Modules/Community/experimental/webworker-packer/package.json', { 'dsh-pack-vfs-image': './bin.js' }],
 ])
 
 /** Every JavaScript executable in an application or packaging workspace has one explicit role. */
 const EXECUTABLE_SOURCE_ALLOWLIST = new Map<string, string>([
   ['rsh/Programs/CLI/src/bin.ts', 'supported dsh application launcher'],
   ['rsh/Engine/context/time-context/tests/fixtures/driver.ts', 'test-only subprocess driver'],
-  ['rsh/Modules/Community/experimental/webworker-packer/bin.js', 'private build-only wrapper'],
-  ['rsh/Modules/Community/experimental/webworker-packer/src/bin.ts', 'private build-only implementation'],
   ['rsh/Programs/SDK/packages/client/tests/fake-runtime.ts', 'test-only SDK runtime peer'],
   ['rsh/Engine/session/session-telemetry-otel/tests/fixtures/driver.ts', 'test-only subprocess driver'],
   ['rsh/Modules/Official/shell/tool-pwsh/tests/fixtures/loader/driver.ts', 'test-only subprocess driver'],

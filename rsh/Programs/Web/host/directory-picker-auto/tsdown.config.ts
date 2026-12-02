@@ -2,7 +2,7 @@ import { defineConfig } from 'tsdown'
 
 export default defineConfig({
   tsconfig: 'tsconfig.json',
-  entry: ['lib/types/{index,native}.js'],
+  entry: ['lib/types/native.js'],
   outDir: 'lib',
   format: ['esm'],
   platform: 'node',
@@ -10,5 +10,4 @@ export default defineConfig({
   fixedExtension: false,
   dts: false,
   clean: false,
-  outputOptions: { chunkFileNames: 'shared-[hash].js' },
 })

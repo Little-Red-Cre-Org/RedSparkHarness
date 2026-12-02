@@ -25,9 +25,9 @@ dsh Web 客户端的侧边栏显示当前构建、启动会话、将导航折叠
 <a id="use-this-package"></a>
 ## 使用本包
 
-侧边栏是导航外壳：用户看到品牌、启动新会话、折叠轨道并到达 Settings。功能插件填充它的席位——ui-workspace 填充 `sidebar.workspaces`，ui-settings 在 `sidebar.settings` 注册触发行与设置面板。
+Native 侧边栏通过 `./native` 安装。侧边栏自身在 `sidebar.workspaces` 呈现工作区与会话列表，Native 应用在 `sidebar.settings` 提供设置入口。
 
-在 native-web profile 中，原生应用使用 Host 提供的 Session 列表和 Settings 面板填充这些席位。工作区分区按已注册的 `workspaceId` 分组，并跟随 Session 活动和 Workspace 变化；支持按最近活动/手动顺序排序、按 Workspace 分组或平铺、Session 搜索和归档，以及创建、选择、重命名和删除 Workspace。Workspace 路径不在配置根目录内时，sidebar 会询问是否信任该路径，并在批准后重试同一操作。从列表或搜索结果打开已有 Session 时，会先为其 Workspace 完成准入，因此尚未启动且未受信任的 Workspace 会在加载 Session 前询问是否信任。sidebar 按 RPC 错误码而不是错误类识别信任与系统目录拒绝。受保护的系统目录仍会被拒绝，并显示本地化的原因。折叠侧栏时也能打开目录浏览器。按 Workspace 分组并选择手动排序时，上移/下移按钮通过 Host 持久化 Workspace 和组内会话顺序；写入期间控件禁用，失败时保留 follow 提供的顺序。创建 Workspace 时使用共享的应用内目录浏览器。定时任务标题操作会打开只读列表；面板选中时会跟随 Host 变化。紧凑的语言和主题控件仍位于侧边栏页脚。Native tree 只有一个可移动的 treeitem Tab 停靠点：方向上/下键与 Home/End 移动焦点，方向右键展开已折叠的 Workspace，方向左键折叠已展开的 Workspace，Enter/Space 激活行。
+工作区分区按已注册的 `workspaceId` 分组，并跟随 Session 活动和 Workspace 变化；支持按最近活动/手动顺序排序、按 Workspace 分组或平铺、Session 搜索和归档，以及创建、选择、重命名和删除 Workspace。Workspace 路径不在配置根目录内时，sidebar 会询问是否信任该路径，并在批准后重试同一操作。从列表或搜索结果打开已有 Session 时，会先为其 Workspace 完成准入，因此尚未启动且未受信任的 Workspace 会在加载 Session 前询问是否信任。sidebar 按 RPC 错误码而不是错误类识别信任与系统目录拒绝。受保护的系统目录仍会被拒绝，并显示本地化的原因。折叠侧栏时也能打开目录浏览器。按 Workspace 分组并选择手动排序时，上移/下移按钮通过 Host 持久化 Workspace 和组内会话顺序；写入期间控件禁用，失败时保留 follow 提供的顺序。创建 Workspace 时使用共享的应用内目录浏览器。定时任务标题操作会打开只读列表；面板选中时会跟随 Host 变化。紧凑的语言和主题控件仍位于侧边栏页脚。Native tree 只有一个可移动的 treeitem Tab 停靠点：方向上/下键与 Home/End 移动焦点，方向右键展开已折叠的 Workspace，方向左键折叠已展开的 Workspace，Enter/Space 激活行。
 
 ### 品牌与 New Session
 
@@ -43,7 +43,7 @@ dsh Web 客户端的侧边栏显示当前构建、启动会话、将导航折叠
 
 ### 滚动条
 
-栏内的滚动条是一种指针可供性：只要指针不在栏内，外壳就把滚动条间接层重新绑定为 `transparent`；指针离开后滑块再保留 2 秒，因此没人指向的列表不会带着滚动条。避免行位移的空间预留属于滚动区域本身（ui-workspace），所以显示滑块不会引起重排。
+栏内的滚动条是一种指针可供性：只要指针不在栏内，外壳就把滚动条间接层重新绑定为 `transparent`；指针离开后滑块再保留 2 秒，因此没人指向的列表不会带着滚动条。避免行位移的空间预留属于滚动区域本身，所以显示滑块不会引起重排。
 
 -----
 
@@ -53,11 +53,11 @@ dsh Web 客户端的侧边栏显示当前构建、启动会话、将导航折叠
 <details>
 <summary>实现细节——点击展开</summary>
 
-外壳是纯组合：`SidebarRootComponentProps` 组合布局 owner share、全局 `useSessions` 与 `useWorkspaces` 钩子、已声明的品牌、`sidebar.workspaces` 与 `sidebar.settings` 子 slot，以及注入的导航回调。面板入口及其可选标题使用相同的组合方式。面板元数据由列表注册和 locale 变化派生；选中态属于布局存储。
+侧边栏组件接收布局几何、插槽回调和导航操作。布局提供可订阅的面板选中状态，侧边栏根据列表注册项和语言变化计算面板元数据。
 
 ### slot 纪律
 
-声明感知的 `slots.inject()` 让替换包无论先于还是后于侧边栏激活都能生效。页脚承载 `sidebar.settings` 席位：侧边栏只渲染固定在底部的布局 slot，并共享其栏状态（`wide`）。`/client` 导出接口只包含插件主体（`apply`/`inject`）及约定类型；SidebarRoot、行组件与树派生仍由 slot 注册封装在包内。
+`slots.inject()` 会等到拥有者声明插槽再注册。设置入口使用侧边栏提供的栏宽状态 `wide`。`./native` 发布插件入口和品牌槽的类型，行组件与树结构留在包内。
 
 </details>
 
@@ -68,8 +68,8 @@ dsh Web 客户端的侧边栏显示当前构建、启动会话、将导航折叠
 
 以下页面覆盖填充外壳席位的各个界面与组合模型。
 
-- [ui-workspace](../ui-workspace/README.zh.md)——渲染到 `sidebar.workspaces` 的 Workspace 与 Session 浏览器。
-- [ui-settings](../ui-settings/README.zh.md)——在 `sidebar.settings` 注册触发行与设置面板的设置领域底座。
+- [Native 侧边栏入口](src/native.ts)提供工作区和会话浏览器。
+- [Native 应用](../native-application/README.zh.md)提供设置入口与设置面板。
 - [ui-layout](../ui-layout/README.zh.md)——折叠所使用轨道与栏状态的布局 owner。
 - [ui-theme](../ui-theme/README.zh.md)——外壳所重新绑定的滚动条 token 间接层。
 - [slot 系统标准](../../../../../.agents/notes/implemented/architecture/2026-07-22-slot-type-chain-implementation.zh.md)——席位背后的组合模型。
@@ -92,8 +92,7 @@ dsh Web 客户端的侧边栏显示当前构建、启动会话、将导航折叠
 
 这些限制定义外壳拥有什么、其占位方拥有什么；它们是当前包约束。
 
-- **旧版 Workspace 浏览器仍由 ui-workspace 持有**：Native sidebar 在此组合 Host 行为，共享 Workspace/Session 行与目录浏览器组件。
-- **Native Workspace 行不支持拖动排序或移动 Session**：上移/下移按钮提供持久化排序；拖动手势与跨 Workspace 移动仍不可用。
+- 会话只能在所属工作区内调整顺序。
 - **Native Session 搜索只显示 Host 的一个结果页**：侧边栏未展示更多结果页。
 - **Native Schedule 列表为只读**：列表显示任务名称、状态、计划时间和下次执行时间，不显示提示词或管理操作。
 - **「New task completed」未读标记是本地查看状态**：完成时间 > 上次查看时间这一事实永远不会到达宿主。

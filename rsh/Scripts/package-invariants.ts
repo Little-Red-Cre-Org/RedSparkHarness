@@ -202,6 +202,7 @@ interface TsdownEntryScan {
 
 type TsdownConfigHelper =
   | 'clientBundle'
+  | 'clientHostLibrary'
   | 'clientLibrary'
   | 'clientOnly'
   | 'defineConfig'
@@ -248,7 +249,7 @@ function importedTsdownHelpers(
       const importedName = specifier.propertyName?.text ?? specifier.name.text
       const helper = moduleName === 'tsdown' && (importedName === 'defineConfig' || importedName === 'entry')
         ? importedName
-        : clientBuildImport && (importedName === 'clientBundle' || importedName === 'clientLibrary'
+        : clientBuildImport && (importedName === 'clientBundle' || importedName === 'clientLibrary' || importedName === 'clientHostLibrary'
           || importedName === 'clientOnly' || importedName === 'staticLinked' || importedName === 'staticLinkedLeaf')
           ? importedName
           : undefined
@@ -315,6 +316,11 @@ function inspectConfigExpression(expression: ts.Expression, context: TsdownEntry
     }
     case 'clientBundle':
       return inspectClientBundle(expression.arguments, context)
+    case 'clientHostLibrary': {
+      const entries = expression.arguments[1]
+      return expression.arguments.length >= 2 && expression.arguments.length <= 3 && entries !== undefined
+        ? inspectEntryValue(entries) : unsupportedEntryScan()
+    }
     case 'clientLibrary':
     case 'staticLinked':
     case 'staticLinkedLeaf': {

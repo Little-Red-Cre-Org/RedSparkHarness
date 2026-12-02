@@ -18,6 +18,7 @@ import {
   type PackageGraphNode,
 } from './package-graph.ts'
 import { TypeScriptProject } from './ts-project.ts'
+import { shippedNativeProfileComposition } from '../Programs/CLI/src/native-profile-template.ts'
 
 const root = resolve(import.meta.dirname, '..', '..')
 type Pkg = PackageGraphNode
@@ -38,10 +39,6 @@ interface ServiceRole {
   note: string
 }
 
-interface ExamplePlugin {
-  id: string
-  name: string
-}
 
 interface EventRelation {
   dispatchers: Map<string, Set<string>>
@@ -111,16 +108,8 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Durable binary attachment storage',
     mode: 'seam',
     implementations: ['attachment-local'],
-    consumers: ['api-session-controller', 'tool-fs', 'llm-pi-ai', 'llm-deepseek'],
+    consumers: ['tool-fs', 'llm-pi-ai', 'llm-deepseek'],
     note: 'The host commits accepted images before session events; provider adapters resolve authorized durable references into provider-native content.',
-  },
-  {
-    key: 'fileUploads',
-    pkg: 'client-file-upload',
-    title: 'Agent-scoped staged file uploads',
-    mode: 'core',
-    consumers: ['api-session-controller'],
-    note: 'Owns streaming intake, durable storage, and staged receipt lifetime; the Session controller binds receipts to accepted submissions.',
   },
   {
     key: 'llm',
@@ -165,27 +154,6 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Owns append-only Session instances and emits the durable session event feed.',
   },
   {
-    key: 'sessionController',
-    pkg: 'api-session-controller',
-    title: 'Host Session Remote controller',
-    mode: 'core',
-    note: 'Owns Session commands, cold reads, durable-event following, live control state, model catalogs, workspace opening, and Agent activation policy.',
-  },
-  {
-    key: 'sessionFileReferences',
-    pkg: 'api-session-controller',
-    title: 'Session-addressed file-reference Remote adapter',
-    mode: 'core',
-    note: 'Delegates file-reference discovery through the Session Controller\'s established Agent lookup policy.',
-  },
-  {
-    key: 'sessionSkillCatalog',
-    pkg: 'api-session-controller',
-    title: 'Session-addressed skill Remote adapter',
-    mode: 'core',
-    note: 'Lists the Session composition\'s user-invocable skills without activating a cold Agent.',
-  },
-  {
     key: 'credentialsController',
     pkg: 'api-settings-controller',
     title: 'Host credential-surface Remote controller',
@@ -207,27 +175,6 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Projects the user-settings seam onto the generated Remote namespace: the read is always redacted and every refusal is classified here, not on the seam Definition.',
   },
   {
-    key: 'workspaceFiles',
-    pkg: 'api-workspace-files',
-    title: 'Host workspace file Remote service',
-    mode: 'core',
-    note: 'Serves stat, paged text, byte windows, directory listings, and the change feed for files inside a Session\'s workspace root, confined by lstat, containment, and a stat re-check.',
-  },
-  {
-    key: 'workspaceController',
-    pkg: 'api-workspace-controller',
-    title: 'Host Workspace Remote controller',
-    mode: 'core',
-    note: 'Owns Workspace commands and reconnect-safe Workspace state delivery through the generated Remote namespace.',
-  },
-  {
-    key: 'directoryPickerController',
-    pkg: 'api-workspace-controller',
-    title: 'Host directory-picking Remote controller',
-    mode: 'core',
-    note: 'Carries the picking seam onto the wire: capability gating, cancellation, and the seam-coded failures a browser directory flow discriminates on.',
-  },
-  {
     key: 'invariants',
     pkg: 'invariants',
     title: 'Package-owned invariant registry',
@@ -240,15 +187,8 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'typert-registry',
     title: 'Runtime type registry',
     mode: 'core',
-    consumers: ['typert-loader', 'api-gateway'],
-    note: 'Plugins register live zod contributions directly or through dsh-typert-loader; the API gateway consumes invocation descriptors and providers, while other runtime consumers query schemas and reflection metadata at their own edges.',
-  },
-  {
-    key: 'typertGateway',
-    pkg: 'api-gateway',
-    title: 'Typert Host invocation gateway',
-    mode: 'core',
-    note: 'Associates generated Remote descriptors with live Cordis services, resolves registered identities, and exposes unary calls through the shared Connection RPC carrier.',
+    consumers: ['typert-loader'],
+    note: 'Plugins register live Zod contributions directly or through the Typert Loader. Compatibility consumers query schemas and reflection metadata.',
   },
   {
     key: 'sessionPersistence',
@@ -339,7 +279,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'workspace',
     title: 'Workspace entity registry',
     mode: 'core',
-    consumers: ['api-workspace-controller', 'api-session-controller'],
+    consumers: [],
     note: 'Owns WorkspaceId-branded records over the domain facility; stable sessionIds accounts drive Host RPC and GUI projections.',
   },
   {
@@ -357,7 +297,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'File reference discovery',
     mode: 'seam',
     implementations: ['file-reference-local'],
-    consumers: ['api-session-controller'],
+    consumers: [],
     note: 'The interface returns path-only completion candidates within an Agent cwd; providers own namespace access and ranking without reading file contents.',
   },
   {
@@ -425,7 +365,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'session-projection',
     title: 'Session projection units',
     mode: 'core',
-    consumers: ['api-session-controller', 'tool-todo', 'session-title'],
+    consumers: ['tool-todo', 'session-title'],
     note: 'Domains register state-driven fold units; the eager drive keeps per-session watermark states and the Session controller serves baselines and pushes changed values.',
   },
   {
@@ -433,7 +373,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'session-projection-cache',
     title: 'Persisted projection cache',
     mode: 'core',
-    consumers: ['api-session-controller', 'session-query', 'session-reference', 'subagent'],
+    consumers: ['session-query', 'session-reference', 'subagent'],
     note: 'Durably checkpoints projection unit states per session (throttled + turn/end/detach mandatory points) and serves the cold-read ladder: cache row + persistence tail replay, so listings never load full logs.',
   },
   {
@@ -458,7 +398,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'agent-default-model',
     title: 'Default Agent model selection',
     mode: 'core',
-    consumers: ['api-session-controller', 'headless'],
+    consumers: ['headless'],
     note: 'Layers the default ModelSelection through settings so direct and Host-backed Agent entry points share one state owner.',
   },
   {
@@ -466,7 +406,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'agent-loop',
     title: 'Concrete loop driver',
     mode: 'bundle',
-    consumers: ['base', 'sdk-minimal'],
+    consumers: ['sdk-minimal'],
     note: 'The one concrete loop plugin; extension packages depend on dsh-agent events and services, not on this package.',
   },
   {
@@ -630,7 +570,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Workspace-directory picking seam',
     mode: 'seam',
     implementations: ['host-directory-picker-native', 'host-directory-picker-browse'],
-    consumers: ['api-workspace-controller'],
+    consumers: [],
     note: 'Discriminated interaction capability: the native backend opens one OS chooser on the host display, the browse backend serves listing/creation primitives for the in-app browser; dual-face backends fill ui-workspace directory-flow slots from their browser halves (no wire advertisement).',
   },
   {
@@ -784,59 +724,29 @@ function renderCapabilitySeams(pkgs: Pkg[], services: readonly ServiceEntry[]): 
   return lines.join('\n')
 }
 
-function parseExampleCordis(rel: string): ExamplePlugin[] {
-  const text = readFileSync(resolve(root, rel), 'utf8')
-  const plugins: ExamplePlugin[] = []
-  let current: { id: string; name?: string } | null = null
-  const flush = (): void => {
-    if (current?.name) plugins.push({ id: current.id, name: current.name })
-  }
-  for (const line of text.split('\n')) {
-    // Top-level rows (`- id:`) and bundle-patch insert rows (`    - id:`).
-    const id = /^\s*-\s+id:\s+(.+?)\s*$/.exec(line)
-    if (id?.[1] !== undefined) {
-      flush()
-      current = { id: stripYamlScalar(id[1]) }
-      continue
-    }
-    const name = /^\s+name:\s+(.+?)\s*$/.exec(line)
-    if (name?.[1] !== undefined && current) current.name = stripYamlScalar(name[1])
-  }
-  flush()
-  return plugins
+const NATIVE_WEB_EXAMPLE = {
+  id: 'native_web',
+  rel: 'rsh/Programs/CLI/composition.md',
+  title: 'Native Web Composition',
+  config: 'rsh/Programs/CLI/src/native-profile-template.ts',
+  summary: 'The Host installations in the shipped native-web profile for Linux.',
 }
 
-function stripYamlScalar(value: string): string {
-  return value.trim().replace(/^['"]|['"]$/g, '')
-}
-
-const APP_EXAMPLES = [
-  {
-    id: 'dsh_base',
-    rel: 'rsh/Programs/CLI/composition.md',
-    title: 'DSH Base Composition',
-    label: 'rsh/Compatibility/DSH/bundle/base/cordis.patch.yml',
-    config: 'rsh/Compatibility/DSH/bundle/base/cordis.patch.yml',
-    summary: 'The dsh-base bundle patch shared by the web, headless, sdk, and acp profiles; their mode bundles and user layers patch over it, while sdk-minimal owns a separate standalone tree.',
-  },
-]
-
-type AppExample = typeof APP_EXAMPLES[number]
-
-function renderAppComposition(example: AppExample): string {
-  const plugins = parseExampleCordis(example.config)
-  const maintenance = 'hybrid: the patch row list is parsed from its `cordis.yml`; app package expansion is curated from package source'
+function renderAppComposition(): string {
+  const example = NATIVE_WEB_EXAMPLE
+  const plugins = shippedNativeProfileComposition(root, 'native-web', 'linux').installations
+  const maintenance = 'generated from the native-web Host profile template'
   const lines = generatedHeader(example.title)
   lines.push(
     example.summary,
     '',
     '```mermaid',
     'flowchart LR',
-    `  cfg["${escLabel(example.label)}<br/>cordis.yml"]`,
+    `  cfg["${escLabel(example.config)}<br/>native-web"]`,
   )
   for (const plugin of plugins) {
     const pluginNode = nodeId(`plugin_${example.id}`, plugin.id)
-    lines.push(`  ${pluginNode}["${escLabel(plugin.id)}<br/>${escLabel(plugin.name)}"]`)
+    lines.push(`  ${pluginNode}["${escLabel(plugin.id)}<br/>${escLabel(plugin.plugin)}"]`)
     lines.push(`  cfg --> ${pluginNode}`)
   }
   lines.push(
@@ -844,7 +754,7 @@ function renderAppComposition(example: AppExample): string {
     '',
     '| Plugin id | Package / module |',
     '| --- | --- |',
-    ...plugins.map(plugin => `| \`${plugin.id}\` | \`${plugin.name}\` |`),
+    ...plugins.map(plugin => `| \`${plugin.id}\` | \`${plugin.plugin}\` |`),
     '',
     `Source config: [\`${example.config}\`](${linkFromDoc(example.rel, example.config)}).`,
   )
@@ -1478,7 +1388,7 @@ function renderDocs(): GraphDoc[] {
   const { model } = projectCordisCatalog(root, CORDIS_CATALOG_POLICY)
   const docs: GraphDoc[] = [
     { rel: 'rsh/Docs/capability-seams.md', content: renderCapabilitySeams(pkgs, model.services) },
-    ...APP_EXAMPLES.map(example => ({ rel: example.rel, content: renderAppComposition(example) })),
+    { rel: NATIVE_WEB_EXAMPLE.rel, content: renderAppComposition() },
     { rel: 'rsh/Docs/event-producer-consumer.md', content: renderEventRelations(pkgs, model.events) },
     { rel: 'rsh/Docs/agent-lifecycle.md', content: renderLifecycle() },
     { rel: 'rsh/Docs/tool-execution-pipeline.md', content: renderToolPipeline() },
@@ -1490,14 +1400,14 @@ function renderDocs(): GraphDoc[] {
 function renderIndex(docs: GraphDoc[]): string {
   const labels: Record<string, string> = {
     'rsh/Docs/capability-seams.md': 'capability seams and core services',
-    'rsh/Programs/CLI/composition.md': 'dsh shared base composition',
+    'rsh/Programs/CLI/composition.md': 'Native Web composition',
     'rsh/Docs/event-producer-consumer.md': 'event producer/consumer matrix',
     'rsh/Docs/agent-lifecycle.md': 'agent turn and step lifecycle',
     'rsh/Docs/tool-execution-pipeline.md': 'tool execution pipeline',
   }
   const modes: Record<string, string> = {
     'rsh/Docs/capability-seams.md': 'hybrid generated',
-    'rsh/Programs/CLI/composition.md': 'hybrid generated',
+    'rsh/Programs/CLI/composition.md': 'generated',
     'rsh/Docs/event-producer-consumer.md': 'hybrid generated',
     'rsh/Docs/agent-lifecycle.md': 'curated',
     'rsh/Docs/tool-execution-pipeline.md': 'curated',

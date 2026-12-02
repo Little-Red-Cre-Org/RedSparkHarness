@@ -139,11 +139,7 @@ flowchart TD
     pkg_native_acp["native-acp"]
   end
   subgraph group_api["group: api"]
-    pkg_api_gateway["api-gateway"]
-    pkg_api_remotes["api-remotes"]
-    pkg_api_session_controller["api-session-controller"]
     pkg_api_settings_controller["api-settings-controller"]
-    pkg_api_workspace_controller["api-workspace-controller"]
     pkg_api_workspace_files["api-workspace-files"]
     pkg_native_jobs_controller["native-jobs-controller"]
     pkg_native_web_session_controller["native-web-session-controller"]
@@ -170,12 +166,10 @@ flowchart TD
   end
   subgraph group_bundle["group: bundle"]
     pkg_acp_app["acp-app"]
-    pkg_base["base"]
     pkg_headless["headless"]
     pkg_rsh["rsh"]
     pkg_sdk_app["sdk-app"]
     pkg_sdk_minimal["sdk-minimal"]
-    pkg_web_app["web-app"]
   end
   subgraph group_client["group: client"]
     pkg_client_connection["client-connection"]
@@ -187,16 +181,12 @@ flowchart TD
     pkg_client_native_session["client-native-session"]
     pkg_client_resources["client-resources"]
     pkg_client_store["client-store"]
-    pkg_client_ui_agent_preset["client-ui-agent-preset"]
     pkg_client_ui_approval["client-ui-approval"]
     pkg_client_ui_attachment["client-ui-attachment"]
     pkg_client_ui_brand_official["client-ui-brand-official"]
-    pkg_client_ui_chat["client-ui-chat"]
     pkg_client_ui_commands["client-ui-commands"]
     pkg_client_ui_conversation["client-ui-conversation"]
     pkg_client_ui_deliverables["client-ui-deliverables"]
-    pkg_client_ui_directory_picker_browse["client-ui-directory-picker-browse"]
-    pkg_client_ui_directory_picker_native["client-ui-directory-picker-native"]
     pkg_client_ui_dockkit["client-ui-dockkit"]
     pkg_client_ui_goal["client-ui-goal"]
     pkg_client_ui_input_trigger["client-ui-input-trigger"]
@@ -219,8 +209,6 @@ flowchart TD
     pkg_client_ui_settings_plugin_inventory["client-ui-settings-plugin-inventory"]
     pkg_client_ui_settings_plugins["client-ui-settings-plugins"]
     pkg_client_ui_sidebar["client-ui-sidebar"]
-    pkg_client_ui_sidebar_documentpreview["client-ui-sidebar-documentpreview"]
-    pkg_client_ui_sidebar_files["client-ui-sidebar-files"]
     pkg_client_ui_sidebar_right["client-ui-sidebar-right"]
     pkg_client_ui_skill["client-ui-skill"]
     pkg_client_ui_slots["client-ui-slots"]
@@ -230,7 +218,6 @@ flowchart TD
     pkg_client_ui_trajectory["client-ui-trajectory"]
     pkg_client_ui_user_questions["client-ui-user-questions"]
     pkg_client_ui_workflow_run["client-ui-workflow-run"]
-    pkg_client_ui_workspace["client-ui-workspace"]
     pkg_client_web["client-web"]
   end
   subgraph group_code_runtime["group: code-runtime"]
@@ -439,21 +426,7 @@ flowchart TD
   pkg_scope --> pkg_invariants
   pkg_attachment --> pkg_brand
   pkg_attachment --> pkg_native_runtime
-  pkg_client_ui_approval --> pkg_client_locale
-  pkg_client_ui_approval --> pkg_client_ui_primitives
-  pkg_client_ui_attachment --> pkg_client_ui_primitives
-  pkg_client_ui_deliverables --> pkg_client_locale
-  pkg_client_ui_deliverables --> pkg_client_ui_primitives
-  pkg_client_ui_deliverables --> pkg_util_workspace_path
   pkg_client_ui_renderer --> pkg_client_ui_slots
-  pkg_client_ui_settings_general --> pkg_client_ui_primitives
-  pkg_client_ui_settings_plugins --> pkg_client_ui_primitives
-  pkg_client_ui_skill --> pkg_client_locale
-  pkg_client_ui_skill --> pkg_client_ui_primitives
-  pkg_client_ui_subagent --> pkg_client_locale
-  pkg_client_ui_trajectory --> pkg_client_locale
-  pkg_client_ui_trajectory --> pkg_client_ui_primitives
-  pkg_client_ui_workflow_run --> pkg_client_ui_primitives
   pkg_credentials --> pkg_invariants
   pkg_credentials --> pkg_native_runtime
   pkg_e2b --> pkg_http_proxy
@@ -483,13 +456,11 @@ flowchart TD
   pkg_web --> pkg_llm
   pkg_web --> pkg_native_runtime
   pkg_web --> pkg_native_tools
-  pkg_api_remotes --> pkg_scope
   pkg_attachment_local --> pkg_attachment
   pkg_attachment_local --> pkg_home_paths
   pkg_attachment_local --> pkg_native_runtime
   pkg_compat_settings_definition --> pkg_settings_definition
   pkg_http_routes_cordis --> pkg_http_routes
-  pkg_client_file_upload --> pkg_scope
   pkg_authorization --> pkg_credentials
   pkg_authorization --> pkg_invariants
   pkg_authorization --> pkg_llm
@@ -531,26 +502,14 @@ flowchart TD
   pkg_spill --> pkg_llm
   pkg_spill --> pkg_native_runtime
   pkg_spill --> pkg_session
-  pkg_api_workspace_controller --> pkg_api_gateway
-  pkg_api_workspace_controller --> pkg_client_connection
-  pkg_api_workspace_controller --> pkg_host_directory_picker
-  pkg_api_workspace_controller --> pkg_session
-  pkg_api_workspace_controller --> pkg_storage_domain
-  pkg_api_workspace_controller --> pkg_typert_protocol
-  pkg_api_workspace_controller --> pkg_workspace
   pkg_app_boot --> pkg_home_paths
   pkg_app_boot --> pkg_launch_environment
   pkg_app_boot --> pkg_system_prompt
   pkg_client_native_session --> pkg_session
+  pkg_client_ui_deliverables --> pkg_session
   pkg_deepseek_account --> pkg_authorization
   pkg_deepseek_account --> pkg_credentials
   pkg_deepseek_account --> pkg_native_runtime
-  pkg_host_directory_picker_auto --> pkg_client_ui_directory_picker_browse
-  pkg_host_directory_picker_auto --> pkg_client_ui_directory_picker_native
-  pkg_host_directory_picker_auto --> pkg_host_directory_picker_browse
-  pkg_host_directory_picker_auto --> pkg_host_directory_picker_native
-  pkg_host_directory_picker_auto --> pkg_http_routes
-  pkg_host_directory_picker_auto --> pkg_http_routes_cordis
   pkg_host_frontend_static --> pkg_client_connection
   pkg_host_frontend_static --> pkg_http_routes
   pkg_host_frontend_static --> pkg_http_routes_cordis
@@ -906,10 +865,7 @@ flowchart TD
   pkg_headless --> pkg_agent_default_model
   pkg_headless --> pkg_llm
   pkg_headless --> pkg_session
-  pkg_client_ui_goal --> pkg_client_ui_primitives
   pkg_client_ui_goal --> pkg_goal
-  pkg_client_ui_user_questions --> pkg_client_locale
-  pkg_client_ui_user_questions --> pkg_client_ui_primitives
   pkg_client_ui_user_questions --> pkg_user_questions
   pkg_compaction --> pkg_brand
   pkg_compaction --> pkg_commands
@@ -1080,15 +1036,13 @@ flowchart TD
   pkg_api_settings_controller --> pkg_session
   pkg_api_settings_controller --> pkg_settings
   pkg_api_settings_controller --> pkg_typert_protocol
-  pkg_web_app --> pkg_http_routes
-  pkg_web_app --> pkg_http_routes_cordis
-  pkg_web_app --> pkg_shell_env
-  pkg_web_app --> pkg_system_prompt
-  pkg_client_ui_tool --> pkg_client_locale
-  pkg_client_ui_tool --> pkg_client_ui_conversation
-  pkg_client_ui_tool --> pkg_client_ui_primitives
-  pkg_client_ui_tool --> pkg_spill_policy
-  pkg_client_ui_tool --> pkg_util_workspace_path
+  pkg_client_native_application --> pkg_client_native_session
+  pkg_client_native_application --> pkg_client_ui_approval
+  pkg_client_native_application --> pkg_client_ui_tool
+  pkg_client_native_application --> pkg_client_ui_user_questions
+  pkg_client_native_application --> pkg_native_model_selection
+  pkg_client_native_application --> pkg_session
+  pkg_client_native_application --> pkg_tool_todo
   pkg_command_compact --> pkg_commands
   pkg_command_compact --> pkg_compaction
   pkg_message_feedback --> pkg_brand
@@ -1209,13 +1163,6 @@ flowchart TD
   pkg_acp --> pkg_session_persistence
   pkg_acp --> pkg_token_meter
   pkg_acp --> pkg_user_approval
-  pkg_client_native_application --> pkg_client_native_session
-  pkg_client_native_application --> pkg_client_ui_approval
-  pkg_client_native_application --> pkg_client_ui_tool
-  pkg_client_native_application --> pkg_client_ui_user_questions
-  pkg_client_native_application --> pkg_native_model_selection
-  pkg_client_native_application --> pkg_session
-  pkg_client_native_application --> pkg_tool_todo
   pkg_compaction_tool_result_pruner --> pkg_compaction
   pkg_compaction_tool_result_pruner --> pkg_llm
   pkg_compaction_tool_result_pruner --> pkg_session
@@ -1297,34 +1244,6 @@ flowchart TD
   pkg_hooks_claude_code --> pkg_session_projection
   pkg_hooks_claude_code --> pkg_subagent
   pkg_hooks_claude_code --> pkg_tools
-  pkg_api_session_controller --> pkg_agent
-  pkg_api_session_controller --> pkg_agent_default_model
-  pkg_api_session_controller --> pkg_agent_presets
-  pkg_api_session_controller --> pkg_api_gateway
-  pkg_api_session_controller --> pkg_attachment
-  pkg_api_session_controller --> pkg_client_connection
-  pkg_api_session_controller --> pkg_client_file_upload
-  pkg_api_session_controller --> pkg_commands
-  pkg_api_session_controller --> pkg_file_reference
-  pkg_api_session_controller --> pkg_fs
-  pkg_api_session_controller --> pkg_jobs
-  pkg_api_session_controller --> pkg_llm
-  pkg_api_session_controller --> pkg_native_command
-  pkg_api_session_controller --> pkg_scope
-  pkg_api_session_controller --> pkg_session
-  pkg_api_session_controller --> pkg_session_persistence
-  pkg_api_session_controller --> pkg_session_projection
-  pkg_api_session_controller --> pkg_session_projection_cache
-  pkg_api_session_controller --> pkg_session_query
-  pkg_api_session_controller --> pkg_session_title
-  pkg_api_session_controller --> pkg_skill
-  pkg_api_session_controller --> pkg_subagent
-  pkg_api_session_controller --> pkg_typert_protocol
-  pkg_api_session_controller --> pkg_typert_registry
-  pkg_api_session_controller --> pkg_util_time
-  pkg_api_session_controller --> pkg_util_values
-  pkg_api_session_controller --> pkg_util_workspace_path
-  pkg_api_session_controller --> pkg_workspace
   pkg_subagent_codex --> pkg_llm
   pkg_subagent_codex --> pkg_session
   pkg_subagent_codex --> pkg_subagent
@@ -1361,6 +1280,21 @@ flowchart TD
   pkg_session_telemetry_otel --> pkg_native_runtime
   pkg_session_telemetry_otel --> pkg_session
   pkg_session_telemetry_otel --> pkg_session_telemetry
+  pkg_client_test_runtime --> pkg_attachment
+  pkg_client_test_runtime --> pkg_client_connection
+  pkg_client_test_runtime --> pkg_client_hmr
+  pkg_client_test_runtime --> pkg_client_modules
+  pkg_client_test_runtime --> pkg_client_store
+  pkg_client_test_runtime --> pkg_client_ui_conversation
+  pkg_client_test_runtime --> pkg_client_ui_renderer
+  pkg_client_test_runtime --> pkg_client_ui_session
+  pkg_client_test_runtime --> pkg_client_ui_settings
+  pkg_client_test_runtime --> pkg_client_ui_slots
+  pkg_client_test_runtime --> pkg_remote_mock
+  pkg_client_test_runtime --> pkg_session
+  pkg_client_test_runtime --> pkg_subagent
+  pkg_client_test_runtime --> pkg_typert_protocol
+  pkg_client_test_runtime --> pkg_web_compatibility
   pkg_tool_ralph --> pkg_agent
   pkg_tool_ralph --> pkg_llm
   pkg_tool_ralph --> pkg_subagent
@@ -1382,25 +1316,6 @@ flowchart TD
   pkg_compat_settings_adapters --> pkg_agent_presets
   pkg_compat_settings_adapters --> pkg_compat_settings_definition
   pkg_compat_settings_adapters --> pkg_tool_subagent
-  pkg_client_test_runtime --> pkg_api_gateway
-  pkg_client_test_runtime --> pkg_api_session_controller
-  pkg_client_test_runtime --> pkg_api_workspace_controller
-  pkg_client_test_runtime --> pkg_attachment
-  pkg_client_test_runtime --> pkg_client_connection
-  pkg_client_test_runtime --> pkg_client_hmr
-  pkg_client_test_runtime --> pkg_client_modules
-  pkg_client_test_runtime --> pkg_client_store
-  pkg_client_test_runtime --> pkg_client_ui_chat
-  pkg_client_test_runtime --> pkg_client_ui_conversation
-  pkg_client_test_runtime --> pkg_client_ui_renderer
-  pkg_client_test_runtime --> pkg_client_ui_session
-  pkg_client_test_runtime --> pkg_client_ui_settings
-  pkg_client_test_runtime --> pkg_client_ui_slots
-  pkg_client_test_runtime --> pkg_remote_mock
-  pkg_client_test_runtime --> pkg_session
-  pkg_client_test_runtime --> pkg_subagent
-  pkg_client_test_runtime --> pkg_typert_protocol
-  pkg_client_test_runtime --> pkg_web_compatibility
 ```
 
 | 包 | 分组 | Peer 依赖 |
@@ -1437,7 +1352,6 @@ flowchart TD
 | [`subagent-protocol`](../Engine/subagent/subagent-protocol) | `subagent` | — |
 | [`web-compatibility`](../Compatibility/DSH/web/frontend) | `web` | — |
 | [`native-acp`](../Programs/ACP/packages/native-acp) | `acp` | — |
-| [`api-gateway`](../Programs/Web/api/gateway) | `api` | — |
 | [`api-workspace-files`](../Programs/Web/api/workspace-files) | `api` | — |
 | [`native-jobs-controller`](../Programs/Web/api/native-jobs-controller) | `api` | — |
 | [`native-web-session-controller`](../Programs/Web/api/native-web-session-controller) | `api` | — |
@@ -1445,23 +1359,21 @@ flowchart TD
 | [`code-runtime`](../Compatibility/DSH/bridge/compat-code-runtime) | `bridge` | — |
 | [`plugin-host`](../Compatibility/DSH/bridge/compat-plugin-host) | `bridge` | — |
 | [`acp-app`](../Compatibility/DSH/bundle/acp-app) | `bundle` | — |
-| [`base`](../Compatibility/DSH/bundle/base) | `bundle` | — |
 | [`rsh`](../Compatibility/DSH/bundle/rsh) | `bundle` | — |
 | [`sdk-app`](../Compatibility/DSH/bundle/sdk-app) | `bundle` | — |
 | [`sdk-minimal`](../Compatibility/DSH/bundle/sdk-minimal) | `bundle` | — |
 | [`client-connection`](../Programs/Web/client/connection) | `client` | — |
+| [`client-file-upload`](../Programs/Web/client/file-upload) | `client` | — |
 | [`client-hmr`](../Programs/Web/client/hmr) | `client` | — |
 | [`client-locale`](../Programs/Web/client/locale) | `client` | — |
 | [`client-modules`](../Programs/Web/client/modules) | `client` | — |
 | [`client-resources`](../Programs/Web/client/resources) | `client` | — |
 | [`client-store`](../Programs/Web/client/store) | `client` | — |
-| [`client-ui-agent-preset`](../Programs/Web/client/ui-agent-preset) | `client` | — |
+| [`client-ui-approval`](../Programs/Web/client/ui-approval) | `client` | — |
+| [`client-ui-attachment`](../Programs/Web/client/ui-attachment) | `client` | — |
 | [`client-ui-brand-official`](../Programs/Web/client/ui-brand-official) | `client` | — |
-| [`client-ui-chat`](../Programs/Web/client/ui-chat) | `client` | — |
 | [`client-ui-commands`](../Programs/Web/client/ui-commands) | `client` | — |
 | [`client-ui-conversation`](../Programs/Web/client/ui-conversation) | `client` | — |
-| [`client-ui-directory-picker-browse`](../Programs/Web/client/ui-directory-picker-browse) | `client` | — |
-| [`client-ui-directory-picker-native`](../Programs/Web/client/ui-directory-picker-native) | `client` | — |
 | [`client-ui-dockkit`](../Programs/Web/client/ui-dockkit) | `client` | — |
 | [`client-ui-input-trigger`](../Programs/Web/client/ui-input-trigger) | `client` | — |
 | [`client-ui-jobs`](../Programs/Web/client/ui-jobs) | `client` | — |
@@ -1477,15 +1389,19 @@ flowchart TD
 | [`client-ui-schedule`](../Programs/Web/client/ui-schedule) | `client` | — |
 | [`client-ui-session`](../Programs/Web/client/ui-session) | `client` | — |
 | [`client-ui-settings`](../Programs/Web/client/ui-settings) | `client` | — |
+| [`client-ui-settings-general`](../Programs/Web/client/ui-settings-general) | `client` | — |
 | [`client-ui-settings-models`](../Programs/Web/client/ui-settings-models) | `client` | — |
 | [`client-ui-settings-plugin-inventory`](../Programs/Web/client/ui-settings-plugin-inventory) | `client` | — |
+| [`client-ui-settings-plugins`](../Programs/Web/client/ui-settings-plugins) | `client` | — |
 | [`client-ui-sidebar`](../Programs/Web/client/ui-sidebar) | `client` | — |
-| [`client-ui-sidebar-documentpreview`](../Programs/Web/client/ui-sidebar-documentpreview) | `client` | — |
-| [`client-ui-sidebar-files`](../Programs/Web/client/ui-sidebar-files) | `client` | — |
 | [`client-ui-sidebar-right`](../Programs/Web/client/ui-sidebar-right) | `client` | — |
+| [`client-ui-skill`](../Programs/Web/client/ui-skill) | `client` | — |
 | [`client-ui-slots`](../Programs/Web/client/ui-slots) | `client` | — |
+| [`client-ui-subagent`](../Programs/Web/client/ui-subagent) | `client` | — |
 | [`client-ui-theme`](../Programs/Web/client/ui-theme) | `client` | — |
-| [`client-ui-workspace`](../Programs/Web/client/ui-workspace) | `client` | — |
+| [`client-ui-tool`](../Programs/Web/client/ui-tool) | `client` | — |
+| [`client-ui-trajectory`](../Programs/Web/client/ui-trajectory) | `client` | — |
+| [`client-ui-workflow-run`](../Programs/Web/client/ui-workflow-run) | `client` | — |
 | [`client-web`](../Programs/Web/client/web) | `client` | — |
 | [`code-runtime-process-sandbox`](../Modules/Official/code-runtime/code-runtime-process-sandbox) | `code-runtime` | — |
 | [`native-code-runtime`](../Modules/Official/code-runtime/native-code-runtime) | `code-runtime` | — |
@@ -1495,6 +1411,7 @@ flowchart TD
 | [`request-context-definition`](../Engine/context/request-context-definition) | `context` | — |
 | [`tmux-context-definition`](../Engine/context/tmux-context-definition) | `context` | — |
 | [`host-directory-picker`](../Programs/Web/host/directory-picker) | `host` | — |
+| [`host-directory-picker-auto`](../Programs/Web/host/directory-picker-auto) | `host` | — |
 | [`host-directory-picker-browse`](../Programs/Web/host/directory-picker-browse) | `host` | — |
 | [`host-directory-picker-native`](../Programs/Web/host/directory-picker-native) | `host` | — |
 | [`native-ide`](../Programs/Web/host/native-ide) | `host` | — |
@@ -1535,16 +1452,7 @@ flowchart TD
 | [`llm`](../Engine/llm/llm) | `llm` | [`errors`](../Core/util/errors), [`typert-protocol`](../Core/typert/protocol) |
 | [`scope`](../Engine/core/scope) | `core` | [`invariants`](../Core/runtime-diagnostics/invariants) |
 | [`attachment`](../Modules/Official/attachment/attachment) | `attachment` | [`brand`](../Core/util/brand), [`native-runtime`](../Core/runtime-diagnostics/native-runtime) |
-| [`client-ui-approval`](../Programs/Web/client/ui-approval) | `client` | [`client-locale`](../Programs/Web/client/locale), [`client-ui-primitives`](../Programs/Web/client/ui-primitives) |
-| [`client-ui-attachment`](../Programs/Web/client/ui-attachment) | `client` | [`client-ui-primitives`](../Programs/Web/client/ui-primitives) |
-| [`client-ui-deliverables`](../Programs/Web/client/ui-deliverables) | `client` | [`client-locale`](../Programs/Web/client/locale), [`client-ui-primitives`](../Programs/Web/client/ui-primitives), [`util-workspace-path`](../Core/util/workspace-path) |
 | [`client-ui-renderer`](../Programs/Web/client/ui-renderer) | `client` | [`client-ui-slots`](../Programs/Web/client/ui-slots) |
-| [`client-ui-settings-general`](../Programs/Web/client/ui-settings-general) | `client` | [`client-ui-primitives`](../Programs/Web/client/ui-primitives) |
-| [`client-ui-settings-plugins`](../Programs/Web/client/ui-settings-plugins) | `client` | [`client-ui-primitives`](../Programs/Web/client/ui-primitives) |
-| [`client-ui-skill`](../Programs/Web/client/ui-skill) | `client` | [`client-locale`](../Programs/Web/client/locale), [`client-ui-primitives`](../Programs/Web/client/ui-primitives) |
-| [`client-ui-subagent`](../Programs/Web/client/ui-subagent) | `client` | [`client-locale`](../Programs/Web/client/locale) |
-| [`client-ui-trajectory`](../Programs/Web/client/ui-trajectory) | `client` | [`client-locale`](../Programs/Web/client/locale), [`client-ui-primitives`](../Programs/Web/client/ui-primitives) |
-| [`client-ui-workflow-run`](../Programs/Web/client/ui-workflow-run) | `client` | [`client-ui-primitives`](../Programs/Web/client/ui-primitives) |
 | [`credentials`](../Modules/Official/credentials/credentials) | `credentials` | [`invariants`](../Core/runtime-diagnostics/invariants), [`native-runtime`](../Core/runtime-diagnostics/native-runtime) |
 | [`e2b`](../Modules/Official/e2b/e2b) | `e2b` | [`http-proxy`](../Core/util/http-proxy) |
 | [`anonymous-user-id`](../Core/identity/anonymous-user-id) | `identity` | [`brand`](../Core/util/brand), [`home-paths`](../Core/util/home-paths) |
@@ -1560,11 +1468,9 @@ flowchart TD
 | [`skill`](../Modules/Official/skill/skill) | `skill` | [`llm`](../Engine/llm/llm), [`scope`](../Engine/core/scope) |
 | [`codex-app-server`](../Modules/Official/subagent/codex-app-server) | `subagent` | [`llm`](../Engine/llm/llm), [`native-subagent`](../Engine/subagent/native-subagent) |
 | [`web`](../Modules/Official/web/web) | `web` | [`launch-environment`](../Core/util/launch-environment), [`llm`](../Engine/llm/llm), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-tools`](../Engine/core/native-tools) |
-| [`api-remotes`](../Programs/Web/api/remotes) | `api` | [`scope`](../Engine/core/scope) |
 | [`attachment-local`](../Modules/Official/attachment/attachment-local) | `attachment` | [`attachment`](../Modules/Official/attachment/attachment), [`home-paths`](../Core/util/home-paths), [`native-runtime`](../Core/runtime-diagnostics/native-runtime) |
 | [`compat-settings-definition`](../Compatibility/DSH/bridge/compat-settings-definition) | `bridge` | [`settings-definition`](../Core/settings/settings-definition) |
 | [`http-routes-cordis`](../Compatibility/DSH/bridge/http-routes-cordis) | `bridge` | [`http-routes`](../Core/util/http-routes) |
-| [`client-file-upload`](../Programs/Web/client/file-upload) | `client` | [`scope`](../Engine/core/scope) |
 | [`authorization`](../Modules/Official/credentials/authorization) | `credentials` | [`credentials`](../Modules/Official/credentials/credentials), [`invariants`](../Core/runtime-diagnostics/invariants), [`llm`](../Engine/llm/llm), [`native-runtime`](../Core/runtime-diagnostics/native-runtime) |
 | [`credentials-local`](../Modules/Official/credentials/credentials-local) | `credentials` | [`atomic-write`](../Core/util/atomic-write), [`credentials`](../Modules/Official/credentials/credentials), [`home-paths`](../Core/util/home-paths), [`launch-environment`](../Core/util/launch-environment), [`native-runtime`](../Core/runtime-diagnostics/native-runtime) |
 | [`subprocess-e2b`](../Modules/Official/e2b/subprocess-e2b) | `e2b` | [`e2b`](../Modules/Official/e2b/e2b), [`subprocess`](../Core/subprocess/subprocess), [`timeout`](../Core/util/timeout) |
@@ -1578,11 +1484,10 @@ flowchart TD
 | [`web-search-exa`](../Modules/Official/web/web-search-exa) | `web` | [`launch-environment`](../Core/util/launch-environment), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`web`](../Modules/Official/web/web) |
 | [`web-search-perplexity`](../Modules/Official/web/web-search-perplexity) | `web` | [`launch-environment`](../Core/util/launch-environment), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`web`](../Modules/Official/web/web) |
 | [`spill`](../Modules/Official/spill/spill) | `spill` | [`brand`](../Core/util/brand), [`llm`](../Engine/llm/llm), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`session`](../Engine/core/session) |
-| [`api-workspace-controller`](../Programs/Web/api/workspace-controller) | `api` | [`api-gateway`](../Programs/Web/api/gateway), [`client-connection`](../Programs/Web/client/connection), [`host-directory-picker`](../Programs/Web/host/directory-picker), [`session`](../Engine/core/session), [`storage-domain`](../Core/storage/storage-domain), [`typert-protocol`](../Core/typert/protocol), [`workspace`](../Modules/Official/workspace/workspace) |
 | [`app-boot`](../Compatibility/DSH/boot/app-boot) | `boot` | [`home-paths`](../Core/util/home-paths), [`launch-environment`](../Core/util/launch-environment), [`system-prompt`](../Engine/core/system-prompt) |
 | [`client-native-session`](../Programs/Web/client/native-session) | `client` | [`session`](../Engine/core/session) |
+| [`client-ui-deliverables`](../Programs/Web/client/ui-deliverables) | `client` | [`session`](../Engine/core/session) |
 | [`deepseek-account`](../Modules/Official/credentials/deepseek-account) | `credentials` | [`authorization`](../Modules/Official/credentials/authorization), [`credentials`](../Modules/Official/credentials/credentials), [`native-runtime`](../Core/runtime-diagnostics/native-runtime) |
-| [`host-directory-picker-auto`](../Programs/Web/host/directory-picker-auto) | `host` | [`client-ui-directory-picker-browse`](../Programs/Web/client/ui-directory-picker-browse), [`client-ui-directory-picker-native`](../Programs/Web/client/ui-directory-picker-native), [`host-directory-picker-browse`](../Programs/Web/host/directory-picker-browse), [`host-directory-picker-native`](../Programs/Web/host/directory-picker-native), [`http-routes`](../Core/util/http-routes), [`http-routes-cordis`](../Compatibility/DSH/bridge/http-routes-cordis) |
 | [`host-frontend-static`](../Programs/Web/host/frontend-static) | `host` | [`client-connection`](../Programs/Web/client/connection), [`http-routes`](../Core/util/http-routes), [`http-routes-cordis`](../Compatibility/DSH/bridge/http-routes-cordis) |
 | [`host-open-in-app`](../Programs/Web/host/open-in-app) | `host` | [`http-routes`](../Core/util/http-routes), [`http-routes-cordis`](../Compatibility/DSH/bridge/http-routes-cordis) |
 | [`host-webserver`](../Programs/Web/host/webserver) | `host` | [`http-routes`](../Core/util/http-routes), [`http-routes-cordis`](../Compatibility/DSH/bridge/http-routes-cordis) |
@@ -1651,8 +1556,8 @@ flowchart TD
 | [`hooks-codex`](../Modules/Official/hooks/hooks-codex) | `hooks` | [`agent`](../Engine/core/agent), [`hook-protocol`](../Modules/Official/hooks/hook-protocol), [`llm`](../Engine/llm/llm), [`native-headless`](../Engine/core/native-headless), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`native-tools`](../Engine/core/native-tools), [`request-context-definition`](../Engine/context/request-context-definition), [`session`](../Engine/core/session), [`session-projection`](../Engine/session/session-projection), [`tools`](../Engine/core/tools) |
 | [`task-scheduler`](../Modules/Official/automation/task-scheduler) | `automation` | [`goal`](../Engine/goal/goal), [`llm`](../Engine/llm/llm), [`session`](../Engine/core/session), [`tools`](../Engine/core/tools), [`typert-protocol`](../Core/typert/protocol) |
 | [`headless`](../Compatibility/DSH/bundle/headless) | `bundle` | [`agent`](../Engine/core/agent), [`agent-default-model`](../Engine/core/agent-default-model), [`llm`](../Engine/llm/llm), [`session`](../Engine/core/session) |
-| [`client-ui-goal`](../Programs/Web/client/ui-goal) | `client` | [`client-ui-primitives`](../Programs/Web/client/ui-primitives), [`goal`](../Engine/goal/goal) |
-| [`client-ui-user-questions`](../Programs/Web/client/ui-user-questions) | `client` | [`client-locale`](../Programs/Web/client/locale), [`client-ui-primitives`](../Programs/Web/client/ui-primitives), [`user-questions`](../Modules/Official/interaction/user-questions) |
+| [`client-ui-goal`](../Programs/Web/client/ui-goal) | `client` | [`goal`](../Engine/goal/goal) |
+| [`client-ui-user-questions`](../Programs/Web/client/ui-user-questions) | `client` | [`user-questions`](../Modules/Official/interaction/user-questions) |
 | [`compaction`](../Engine/compaction/compaction) | `compaction` | [`brand`](../Core/util/brand), [`commands`](../Modules/Official/interaction/commands), [`invariants`](../Core/runtime-diagnostics/invariants), [`llm`](../Engine/llm/llm), [`session`](../Engine/core/session) |
 | [`context-insight`](../Engine/context/context-insight) | `context` | [`commands`](../Modules/Official/interaction/commands), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`session`](../Engine/core/session), [`session-projection`](../Engine/session/session-projection) |
 | [`file-reference-local`](../Engine/context/file-reference-local) | `context` | [`agent`](../Engine/core/agent), [`file-reference`](../Engine/context/file-reference), [`system-prompt`](../Engine/core/system-prompt), [`tools`](../Engine/core/tools) |
@@ -1682,8 +1587,7 @@ flowchart TD
 | [`archify`](../Modules/Official/skill/archify) | `skill` | [`agent`](../Engine/core/agent), [`llm`](../Engine/llm/llm), [`shell-env`](../Modules/Official/shell/shell-env), [`skill`](../Modules/Official/skill/skill) |
 | [`session-query`](../Engine/session-query/session-query) | `session-query` | [`brand`](../Core/util/brand), [`llm`](../Engine/llm/llm), [`native-agent`](../Engine/core/native-agent), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`session`](../Engine/core/session), [`session-persistence`](../Engine/session/session-persistence), [`session-projection`](../Engine/session/session-projection), [`session-projection-cache`](../Engine/session/session-projection-cache), [`session-title`](../Engine/session/session-title), [`tool-todo`](../Modules/Official/todo/tool-todo) |
 | [`api-settings-controller`](../Programs/Web/api/settings-controller) | `api` | [`agent-presets`](../Engine/preset/agent-presets), [`authorization`](../Modules/Official/credentials/authorization), [`brand`](../Core/util/brand), [`credentials`](../Modules/Official/credentials/credentials), [`native-command`](../Core/util/native-command), [`session`](../Engine/core/session), [`settings`](../Modules/Official/settings/settings), [`typert-protocol`](../Core/typert/protocol) |
-| [`web-app`](../Compatibility/DSH/bundle/web-app) | `bundle` | [`http-routes`](../Core/util/http-routes), [`http-routes-cordis`](../Compatibility/DSH/bridge/http-routes-cordis), [`shell-env`](../Modules/Official/shell/shell-env), [`system-prompt`](../Engine/core/system-prompt) |
-| [`client-ui-tool`](../Programs/Web/client/ui-tool) | `client` | [`client-locale`](../Programs/Web/client/locale), [`client-ui-conversation`](../Programs/Web/client/ui-conversation), [`client-ui-primitives`](../Programs/Web/client/ui-primitives), [`spill-policy`](../Modules/Official/spill/spill-policy), [`util-workspace-path`](../Core/util/workspace-path) |
+| [`client-native-application`](../Programs/Web/client/native-application) | `client` | [`client-native-session`](../Programs/Web/client/native-session), [`client-ui-approval`](../Programs/Web/client/ui-approval), [`client-ui-tool`](../Programs/Web/client/ui-tool), [`client-ui-user-questions`](../Programs/Web/client/ui-user-questions), [`native-model-selection`](../Engine/llm/native-model-selection), [`session`](../Engine/core/session), [`tool-todo`](../Modules/Official/todo/tool-todo) |
 | [`command-compact`](../Engine/compaction/command-compact) | `compaction` | [`commands`](../Modules/Official/interaction/commands), [`compaction`](../Engine/compaction/compaction) |
 | [`message-feedback`](../Modules/Official/feedback/message-feedback) | `feedback` | [`brand`](../Core/util/brand), [`command-feedback`](../Modules/Official/feedback/command-feedback), [`llm`](../Engine/llm/llm), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`session`](../Engine/core/session), [`session-persistence`](../Engine/session/session-persistence), [`typert-protocol`](../Core/typert/protocol) |
 | [`host-plugin-inventory`](../Programs/Web/host/plugin-inventory) | `host` | [`agent-presets`](../Engine/preset/agent-presets), [`brand`](../Core/util/brand), [`typert-protocol`](../Core/typert/protocol) |
@@ -1699,7 +1603,6 @@ flowchart TD
 | [`session-query-sqlite`](../Engine/session-query/session-query-sqlite) | `session-query` | [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`session`](../Engine/core/session), [`session-persistence`](../Engine/session/session-persistence), [`session-projection`](../Engine/session/session-projection), [`session-projection-cache`](../Engine/session/session-projection-cache), [`session-query`](../Engine/session-query/session-query) |
 | [`tool-session-query`](../Engine/session-query/tool-session-query) | `session-query` | [`agent`](../Engine/core/agent), [`llm`](../Engine/llm/llm), [`native-agent`](../Engine/core/native-agent), [`native-prompt`](../Engine/core/native-prompt), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-tools`](../Engine/core/native-tools), [`session`](../Engine/core/session), [`session-projection`](../Engine/session/session-projection), [`session-query`](../Engine/session-query/session-query), [`system-prompt`](../Engine/core/system-prompt), [`timeout`](../Core/util/timeout), [`tools`](../Engine/core/tools) |
 | [`acp`](../Programs/ACP/packages/acp) | `acp` | [`agent`](../Engine/core/agent), [`attachment`](../Modules/Official/attachment/attachment), [`llm`](../Engine/llm/llm), [`mcp-client`](../Modules/Official/mcp/mcp-client), [`session`](../Engine/core/session), [`session-persistence`](../Engine/session/session-persistence), [`token-meter`](../Engine/llm/token-meter), [`user-approval`](../Compatibility/DSH/bridge/compat-user-approval) |
-| [`client-native-application`](../Programs/Web/client/native-application) | `client` | [`client-native-session`](../Programs/Web/client/native-session), [`client-ui-approval`](../Programs/Web/client/ui-approval), [`client-ui-tool`](../Programs/Web/client/ui-tool), [`client-ui-user-questions`](../Programs/Web/client/ui-user-questions), [`native-model-selection`](../Engine/llm/native-model-selection), [`session`](../Engine/core/session), [`tool-todo`](../Modules/Official/todo/tool-todo) |
 | [`compaction-tool-result-pruner`](../Engine/compaction/compaction-tool-result-pruner) | `compaction` | [`compaction`](../Engine/compaction/compaction), [`llm`](../Engine/llm/llm), [`session`](../Engine/core/session), [`token-meter`](../Engine/llm/token-meter) |
 | [`session-reference`](../Engine/context/session-reference) | `context` | [`agent`](../Engine/core/agent), [`compaction`](../Engine/compaction/compaction), [`llm`](../Engine/llm/llm), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`output-retention`](../Core/util/output-retention), [`session`](../Engine/core/session), [`session-projection`](../Engine/session/session-projection), [`session-projection-cache`](../Engine/session/session-projection-cache), [`session-query`](../Engine/session-query/session-query), [`session-title`](../Engine/session/session-title), [`spill`](../Modules/Official/spill/spill), [`system-prompt`](../Engine/core/system-prompt), [`typert-protocol`](../Core/typert/protocol) |
 | [`session-telemetry`](../Engine/session/session-telemetry) | `session` | [`agent`](../Engine/core/agent), [`command-feedback`](../Modules/Official/feedback/command-feedback), [`message-feedback`](../Modules/Official/feedback/message-feedback), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`session`](../Engine/core/session) |
@@ -1711,15 +1614,14 @@ flowchart TD
 | [`tool-subagent`](../Engine/subagent/tool-subagent) | `subagent` | [`agent`](../Engine/core/agent), [`invariants`](../Core/runtime-diagnostics/invariants), [`jobs`](../Engine/jobs/jobs), [`scope`](../Engine/core/scope), [`session`](../Engine/core/session), [`session-projection`](../Engine/session/session-projection), [`subagent`](../Engine/subagent/subagent), [`system-prompt`](../Engine/core/system-prompt), [`tools`](../Engine/core/tools) |
 | [`tool-subagent-control`](../Engine/subagent/tool-subagent-control) | `subagent` | [`llm`](../Engine/llm/llm), [`session`](../Engine/core/session), [`subagent`](../Engine/subagent/subagent), [`tools`](../Engine/core/tools) |
 | [`hooks-claude-code`](../Modules/Official/hooks/hooks-claude-code) | `hooks` | [`agent`](../Engine/core/agent), [`hook-protocol`](../Modules/Official/hooks/hook-protocol), [`llm`](../Engine/llm/llm), [`native-headless`](../Engine/core/native-headless), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-tools`](../Engine/core/native-tools), [`request-context-definition`](../Engine/context/request-context-definition), [`session`](../Engine/core/session), [`session-projection`](../Engine/session/session-projection), [`subagent`](../Engine/subagent/subagent), [`tools`](../Engine/core/tools) |
-| [`api-session-controller`](../Programs/Web/api/session-controller) | `api` | [`agent`](../Engine/core/agent), [`agent-default-model`](../Engine/core/agent-default-model), [`agent-presets`](../Engine/preset/agent-presets), [`api-gateway`](../Programs/Web/api/gateway), [`attachment`](../Modules/Official/attachment/attachment), [`client-connection`](../Programs/Web/client/connection), [`client-file-upload`](../Programs/Web/client/file-upload), [`commands`](../Modules/Official/interaction/commands), [`file-reference`](../Engine/context/file-reference), [`fs`](../Modules/Official/fs/fs), [`jobs`](../Engine/jobs/jobs), [`llm`](../Engine/llm/llm), [`native-command`](../Core/util/native-command), [`scope`](../Engine/core/scope), [`session`](../Engine/core/session), [`session-persistence`](../Engine/session/session-persistence), [`session-projection`](../Engine/session/session-projection), [`session-projection-cache`](../Engine/session/session-projection-cache), [`session-query`](../Engine/session-query/session-query), [`session-title`](../Engine/session/session-title), [`skill`](../Modules/Official/skill/skill), [`subagent`](../Engine/subagent/subagent), [`typert-protocol`](../Core/typert/protocol), [`typert-registry`](../Core/typert/registry), [`util-time`](../Core/util/time), [`util-values`](../Core/util/values), [`util-workspace-path`](../Core/util/workspace-path), [`workspace`](../Modules/Official/workspace/workspace) |
 | [`subagent-codex`](../Compatibility/DSH/bridge/subagent-codex) | `bridge` | [`llm`](../Engine/llm/llm), [`session`](../Engine/core/session), [`subagent`](../Engine/subagent/subagent), [`subprocess`](../Core/subprocess/subprocess), [`timeout`](../Core/util/timeout) |
 | [`compaction-basic`](../Engine/compaction/compaction-basic) | `compaction` | [`agent`](../Engine/core/agent), [`commands`](../Modules/Official/interaction/commands), [`compaction`](../Engine/compaction/compaction), [`compaction-tool-result-pruner`](../Engine/compaction/compaction-tool-result-pruner), [`llm`](../Engine/llm/llm), [`session`](../Engine/core/session), [`token-meter`](../Engine/llm/token-meter) |
 | [`agent-instructions`](../Engine/context/agent-instructions) | `context` | [`agent`](../Engine/core/agent), [`fs`](../Modules/Official/fs/fs), [`home-paths`](../Core/util/home-paths), [`llm`](../Engine/llm/llm), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-tools`](../Engine/core/native-tools), [`session`](../Engine/core/session), [`session-projection`](../Engine/session/session-projection), [`session-reference`](../Engine/context/session-reference), [`tools`](../Engine/core/tools) |
 | [`sdk-jsonrpc-server`](../Programs/SDK/packages/server) | `sdk` | [`agent`](../Engine/core/agent), [`attachment`](../Modules/Official/attachment/attachment), [`llm`](../Engine/llm/llm), [`llm-deepseek`](../Modules/Official/llm/llm-deepseek), [`scope`](../Engine/core/scope), [`sdk-protocol`](../Engine/subagent/sdk-protocol), [`session`](../Engine/core/session), [`subagent`](../Engine/subagent/subagent) |
 | [`session-telemetry-otel`](../Engine/session/session-telemetry-otel) | `session` | [`anonymous-user-id`](../Core/identity/anonymous-user-id), [`launch-environment`](../Core/util/launch-environment), [`llm`](../Engine/llm/llm), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`session`](../Engine/core/session), [`session-telemetry`](../Engine/session/session-telemetry) |
+| [`client-test-runtime`](../Tests/test-support/client-runtime) | `test-support` | [`attachment`](../Modules/Official/attachment/attachment), [`client-connection`](../Programs/Web/client/connection), [`client-hmr`](../Programs/Web/client/hmr), [`client-modules`](../Programs/Web/client/modules), [`client-store`](../Programs/Web/client/store), [`client-ui-conversation`](../Programs/Web/client/ui-conversation), [`client-ui-renderer`](../Programs/Web/client/ui-renderer), [`client-ui-session`](../Programs/Web/client/ui-session), [`client-ui-settings`](../Programs/Web/client/ui-settings), [`client-ui-slots`](../Programs/Web/client/ui-slots), [`remote-mock`](../Tests/test-support/remote-mock), [`session`](../Engine/core/session), [`subagent`](../Engine/subagent/subagent), [`typert-protocol`](../Core/typert/protocol), [`web-compatibility`](../Compatibility/DSH/web/frontend) |
 | [`tool-ralph`](../Engine/workflow/tool-ralph) | `workflow` | [`agent`](../Engine/core/agent), [`llm`](../Engine/llm/llm), [`subagent`](../Engine/subagent/subagent), [`system-prompt`](../Engine/core/system-prompt), [`tools`](../Engine/core/tools) |
 | [`workflow-worker-thread`](../Engine/workflow/workflow-worker-thread) | `workflow` | [`agent`](../Engine/core/agent), [`llm`](../Engine/llm/llm), [`session`](../Engine/core/session), [`subagent`](../Engine/subagent/subagent), [`tools`](../Engine/core/tools) |
 | [`subagent-fork-in-process`](../Engine/subagent/subagent-fork-in-process) | `subagent` | [`agent`](../Engine/core/agent), [`session`](../Engine/core/session), [`subagent`](../Engine/subagent/subagent), [`subagent-in-process-driver`](../Engine/subagent/subagent-in-process-driver) |
 | [`subagent-spawn-in-process`](../Engine/subagent/subagent-spawn-in-process) | `subagent` | [`subagent`](../Engine/subagent/subagent), [`subagent-in-process-driver`](../Engine/subagent/subagent-in-process-driver) |
 | [`compat-settings-adapters`](../Compatibility/DSH/bridge/compat-settings-adapters) | `bridge` | [`agent-default-model`](../Engine/core/agent-default-model), [`agent-loop`](../Engine/core/agent-loop), [`agent-presets`](../Engine/preset/agent-presets), [`compat-settings-definition`](../Compatibility/DSH/bridge/compat-settings-definition), [`tool-subagent`](../Engine/subagent/tool-subagent) |
-| [`client-test-runtime`](../Tests/test-support/client-runtime) | `test-support` | [`api-gateway`](../Programs/Web/api/gateway), [`api-session-controller`](../Programs/Web/api/session-controller), [`api-workspace-controller`](../Programs/Web/api/workspace-controller), [`attachment`](../Modules/Official/attachment/attachment), [`client-connection`](../Programs/Web/client/connection), [`client-hmr`](../Programs/Web/client/hmr), [`client-modules`](../Programs/Web/client/modules), [`client-store`](../Programs/Web/client/store), [`client-ui-chat`](../Programs/Web/client/ui-chat), [`client-ui-conversation`](../Programs/Web/client/ui-conversation), [`client-ui-renderer`](../Programs/Web/client/ui-renderer), [`client-ui-session`](../Programs/Web/client/ui-session), [`client-ui-settings`](../Programs/Web/client/ui-settings), [`client-ui-slots`](../Programs/Web/client/ui-slots), [`remote-mock`](../Tests/test-support/remote-mock), [`session`](../Engine/core/session), [`subagent`](../Engine/subagent/subagent), [`typert-protocol`](../Core/typert/protocol), [`web-compatibility`](../Compatibility/DSH/web/frontend) |

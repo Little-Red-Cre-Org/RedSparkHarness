@@ -11,11 +11,21 @@ import { LayoutController, type ILayout } from './client/service.ts'
 import type { PanelInfo } from './client/service.ts'
 import { ThemePresenter } from './client/theme-presenter.ts'
 
+/** Geometry supplied by the layout to the right sidebar. */
+export interface RightbarOwnerProps {
+  /** Width of the right sidebar in normal presentation. */
+  width: number
+  /** Width of the viewport in pixels. */
+  viewportWidth: number
+  /** Whether the current viewport can fit the right sidebar. */
+  canShow: boolean
+}
+
 declare module '@redspark/rsh-client-ui-slots' {
   interface SlotMap {
     sidebar: { kind: 'single'; scope: 'root'; owner: { collapsed: boolean; width: number } }
     main: { kind: 'keyed'; scope: 'root' }
-    rightbar: { kind: 'single'; scope: 'root'; owner: { width: number; viewportWidth: number; canShow: boolean } }
+    rightbar: { kind: 'single'; scope: 'root'; owner: RightbarOwnerProps }
     'shell.overlay': { kind: 'list'; scope: 'root' }
   }
 }
@@ -24,6 +34,8 @@ declare module '@redspark/rsh-client-ui-slots' {
 export interface NativeLayoutService extends ILayout {
   /** Current geometry and panel visibility. */
   readonly layoutInfo: HostObservable<LayoutInfo>
+  /** Observable main-panel selection. */
+  readonly panelInfo: HostObservable<PanelInfo>
   /** Toggle the optional right panel while preserving its last width. */
   toggleRightbar(): void
   /** Read whether the right panel is currently open. */
@@ -55,7 +67,12 @@ export const plugin: NativePlugin = {
       getSnapshot: () => instance.getSnapshot().layoutInfo,
       subscribe: listener => instance.subscribe(listener),
     }
+    const panelInfo: HostObservable<PanelInfo> = {
+      getSnapshot: () => instance.getSnapshot().panelInfo,
+      subscribe: listener => instance.subscribe(listener),
+    }
     const nativeLayout: NativeLayoutService = {
+      panelInfo,
       selectPanel: (id) => { layout.selectPanel(id) },
       beginNavigation: () => layout.beginNavigation(),
       toggleSidebar: () => { layout.toggleSidebar() },
@@ -71,11 +88,6 @@ export const plugin: NativePlugin = {
     }
     context.provide('clientNativeLayout', nativeLayout)
     context.own(() => { layout.dispose() })
-
-    const panelInfo: HostObservable<PanelInfo> = {
-      getSnapshot: () => instance.getSnapshot().panelInfo,
-      subscribe: listener => instance.subscribe(listener),
-    }
     const retainMainPanels = (): void => {
       instance.actions.retainMainPanels(slots.entries('main').flatMap(entry =>
         entry.options.key === undefined ? [] : [entry.options.key]))

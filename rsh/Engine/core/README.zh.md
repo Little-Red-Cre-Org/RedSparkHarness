@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概述
 
-使用 core 包可以构建或扩展能够记录持久会话历史、组装系统提示词、提供工具、选择默认模型并运行模型轮次的 agent。这些包定义每个组合都会使用的共享 API，而可执行的产品组合位于 [`rsh/Compatibility/DSH/bundle`](../../Compatibility/DSH/bundle/README.zh.md)。开发 agent 行为或替换其中一项能力时请选择本分组；需要默认可运行组合时，请从 [`dsh-base`](../../Compatibility/DSH/bundle/base/README.zh.md) 开始。
+使用 core 包可以构建或扩展能够记录持久会话历史、组装系统提示词、提供工具、选择默认模型并运行模型轮次的 agent。这些包定义每个组合都会使用的共享 API，而可执行的产品组合位于 [`rsh/Compatibility/DSH/bundle`](../../Compatibility/DSH/bundle/README.zh.md)。开发 agent 行为或替换其中一项能力时请选择本分组；需要默认可运行组合时，请从 [Native Web 组合](../../Programs/CLI/composition.md) 开始。
 
 ## 目录
 
@@ -48,7 +48,7 @@ kind: "package-group"
 - [工具子系统](../../Docs/subsystems/tools.zh.md)——工具执行流水线与呈现词汇。
 - [作用域注册子系统](../../Docs/subsystems/scope.zh.md)——这些注册表所依赖的作用域层原语。
 - [架构](../../Docs/architecture.zh.md)——轮次流与新行为归属。
-- [基础组合包](../../Compatibility/DSH/bundle/base/README.zh.md)——默认产品组合。
+- [Native Web 组合](../../Programs/CLI/composition.md)——默认产品组合。
 - [SDK 最小组合包](../../Compatibility/DSH/bundle/sdk-minimal/README.zh.md)——完整、独立且功能集经过刻意精简的组合。
 
 -----

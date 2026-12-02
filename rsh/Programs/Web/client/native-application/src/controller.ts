@@ -205,6 +205,43 @@ export class NativeConversationController {
         id, admission.lastSeq, observe, signal, onFollowError, detach))
   }
 
+  /**
+   * Follow a slash command's root turn or refresh its durable records while its Session stays selected.
+   * @param id - Session the command addressed.
+   * @returns completion after the turn settles, records refresh, or selection moves away.
+   */
+  async followCommandTurn(id: SessionId): Promise<void> {
+    const signal = this.lifetime.signal
+    const epoch = this.selectionEpoch
+    const isSelected = () => !signal.aborted && this.selectionEpoch === epoch && this.snapshot.selected === id
+      && this.snapshot.state !== 'loading'
+    if (!isSelected()) return
+    try {
+      const status = await this.client.status(id, signal)
+      if (!isSelected()) return
+      if (status.status === 'running' && this.snapshot.state === 'ready') {
+        await this.run(() => this.followTurn(id, this.snapshot.events.at(-1)?.seq ?? -1,
+          (turnSignal, admission, observe, onFollowError, detach) =>
+            this.client.attach(id, admission.lastSeq, observe, turnSignal, onFollowError, detach)))
+        return
+      }
+      const history = await this.client.history(id, signal)
+      if (!isSelected() || (history.events.at(-1)?.seq ?? -1) < (this.snapshot.events.at(-1)?.seq ?? -1)) return
+      this.publish({ header: history.header, events: history.events, inheritedEventCount: history.inheritedEventCount })
+    } catch (error: unknown) {
+      if (isSelected()) this.reportError(error)
+    }
+  }
+
+  /**
+   * Surface a refused composer submission without changing turn readiness.
+   * @param error - refusal the composer keeps its draft for.
+   */
+  reportError(error: unknown): void {
+    if (this.lifetime.signal.aborted) return
+    this.publish({ error: error instanceof Error ? error.message : String(error) })
+  }
+
   private beginSelection(): void {
     this.selectionEpoch++
     this.navigation++

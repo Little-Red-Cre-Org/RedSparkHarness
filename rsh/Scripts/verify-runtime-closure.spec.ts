@@ -247,7 +247,7 @@ describe('verifyRuntimeClosure', () => {
     expect(result.failures).toContain('runtime -> @scope/root -> @scope/required')
   })
 
-  it('checks native CLI profile dependencies, required peers, Cordis edges, and root imports', async () => {
+  it('checks native CLI profile dependencies, required peers, and Cordis edges', async () => {
     const plugins = nativeCliPlugins()
     const dependencies = Object.fromEntries(plugins.map(plugin => [plugin, 'workspace:^']))
     const root = fixture({
@@ -258,7 +258,6 @@ describe('verifyRuntimeClosure', () => {
       },
       'rsh/Programs/SDK/python/sdk-runtime/platforms.json': platforms,
       'rsh/Programs/CLI/src/bin.ts': "import('@redspark/rsh-launch-environment/layers')\n",
-      'rsh/Compatibility/DSH/bundle/web-app/src/index.ts': "import { scrubbedParentEnv } from '@redspark/rsh-subprocess/native'\n",
     })
     const workspacePaths = workspacePackages(root, [...new Set([
       ...plugins,
@@ -352,10 +351,6 @@ describe('verifyRuntimeClosure', () => {
         '@scope/required': 'workspace:^',
       },
     }, null, 2)}\n`)
-    writeFileSync(
-      join(root, 'rsh/Compatibility/DSH/bundle/web-app/src/index.ts'),
-      "import { scrubbedParentEnv } from '@redspark/rsh-subprocess'\n",
-    )
 
     const result = await verifyRuntimeClosure(root, 'rsh/Programs/CLI/package.json', 'native-cli')
 
@@ -364,7 +359,6 @@ describe('verifyRuntimeClosure', () => {
       expect.stringContaining(`${missingPlugin} [workspace package not found]`),
       expect.stringContaining('required Cordis peer @redspark/cordis'),
       expect.stringContaining('@scope/required'),
-      expect.stringContaining('rsh/Compatibility/DSH/bundle/web-app/src/index.ts: import @redspark/rsh-subprocess'),
     ]))
   })
 })

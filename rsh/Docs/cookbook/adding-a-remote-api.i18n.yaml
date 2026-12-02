@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/cookbook/adding-a-remote-api.md
-adding-a-remote-api.md: 446f9192f1848abf54dc11f3a418dfaeba91138c
-adding-a-remote-api.zh.md: 862762b4c1f81993535ba08a77ed8423764b2fee
+adding-a-remote-api.md: d81dd3fd4ab8ddca24b882dff52c91193197d1df
+adding-a-remote-api.zh.md: 242ac4c5162f4f2f9e75c5860b391d4a07d8f107
