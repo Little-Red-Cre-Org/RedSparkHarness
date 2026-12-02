@@ -5,15 +5,6 @@ import type { TranslateNS } from '@redspark/rsh-client-ui-slots'
 import { AskQuestionRow } from '../client/tool/toolviews/ask-question-row.tsx'
 import type { ToolCallBlock } from '@redspark/rsh-client-ui-conversation/tool-records'
 
-type AskQuestionRowComponent = (props: {
-  toolName: string
-  block: ToolCallBlock
-  inspect?: (() => void) | undefined
-  t: TranslateNS<'conversation'>
-}) => ReturnType<typeof AskQuestionRow>
-
-const Row = AskQuestionRow as unknown as AskQuestionRowComponent
-
 /**
  * Render an `ask_user_question` call with its pending, answered, cancelled, or interrupted summary.
  * @param props - raw Tool record, an explicit locale and an optional inspect action.
@@ -30,5 +21,5 @@ export function NativeAskQuestionRow({ block, locale, inspect }: {
     const template = key in dictionary ? dictionary[key as keyof typeof dictionary] : common[key as keyof typeof common]
     return formatLocaleTemplate(template, params)
   }
-  return <Row toolName="ask_user_question" block={block} t={t} {...inspect === undefined ? {} : { inspect }} />
+  return <AskQuestionRow toolName="ask_user_question" block={block} t={t} {...inspect === undefined ? {} : { inspect }} />
 }

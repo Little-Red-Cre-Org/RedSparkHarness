@@ -6,7 +6,7 @@
 import type { Context } from '@redspark/cordis'
 import { RemoteStreamCarrierError } from '@redspark/rsh-api-gateway/client'
 import { ok, type RemoteMock } from '@redspark/rsh-remote-mock'
-import { createClientTest, type TestClient, webApp } from '@redspark/rsh-client-test-runtime/src/assembly/index.ts'
+import { createClientTest, type TestClient, compatibilityRoster } from '@redspark/rsh-client-test-runtime/src/assembly/index.ts'
 import type { SessionId } from '@redspark/rsh-session/types'
 import type { RemoteResult } from '@redspark/rsh-typert-protocol'
 import { afterEach, describe, expect, vi, type MockInstance } from 'vitest'
@@ -14,7 +14,7 @@ import { ClientSessions } from '../src/client/sessions/service.ts'
 import type { SessionListValue } from '../src/types.ts'
 
 const SELF = '@redspark/rsh-api-session-controller'
-const ROSTER = webApp.closure([SELF])
+const ROSTER = compatibilityRoster.closure([SELF])
 const it = createClientTest({ roster: ROSTER })
 const EVENTS = '$events'
 const CONTROL = 'session/control'

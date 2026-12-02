@@ -9,7 +9,7 @@ import { describe, expect, onTestFinished, vi } from 'vitest'
 import type {} from '@redspark/rsh-client-ui-renderer/client'
 import { ok, type RemoteMock } from '@redspark/rsh-remote-mock'
 import type { SettingsNamespaceView } from '@redspark/rsh-settings/types'
-import { createClientTest, type TestClient, webApp } from '@redspark/rsh-client-test-runtime/src/assembly/index.ts'
+import { createClientTest, type TestClient, compatibilityRoster } from '@redspark/rsh-client-test-runtime/src/assembly/index.ts'
 import { resolveSlotLabel } from '@redspark/rsh-client-ui-slots'
 import { LOCALE_SETTINGS_NAMESPACE, LocaleSettingsSchema } from '@redspark/rsh-client-locale/src/locale-settings.ts'
 import { inject } from '../src/client/index.ts'
@@ -20,7 +20,7 @@ import type { SettingsDocumentActionInjected } from '../src/client/SettingsDocum
 
 const SELF = '@redspark/rsh-client-ui-settings-general'
 const SIDEBAR = '@redspark/rsh-client-ui-sidebar'
-const it = createClientTest({ roster: webApp })
+const it = createClientTest({ roster: compatibilityRoster })
 /** The whole roster's first boot pays the cold module transform of every plugin package. */
 const COLD_BOOT_TIMEOUT_MS = 60_000
 /** Dictionary namespace this plugin owns; every seat it fills declares it. */

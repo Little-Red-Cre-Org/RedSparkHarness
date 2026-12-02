@@ -9,7 +9,7 @@ import { RemoteStreamCarrierError, type ClientRemote } from '@redspark/rsh-api-g
 import { SessionId } from '@redspark/rsh-session/types'
 import { RemoteError } from '@redspark/rsh-typert-protocol'
 import { frames, openStream, type RemoteMock, type StreamScript } from '@redspark/rsh-remote-mock'
-import { createClientTest, type TestClient, webApp } from '@redspark/rsh-client-test-runtime/src/assembly/index.ts'
+import { createClientTest, type TestClient, compatibilityRoster } from '@redspark/rsh-client-test-runtime/src/assembly/index.ts'
 import {
   ClientWorkspaceModel,
   createWorkspaceStateStream,
@@ -22,9 +22,9 @@ import { FOLLOW, baseline, err, followGenerations, workspace, workspaceWorld } f
 
 const SELF = '@redspark/rsh-api-workspace-controller'
 /** The plugin as the web bundle composes it: itself plus the Gateway client, the Connection, and the Typert registry. */
-const PLUGIN_ROSTER = webApp.closure([SELF])
+const PLUGIN_ROSTER = compatibilityRoster.closure([SELF])
 /** A stream or model built by hand talks through the Gateway client alone. */
-const API_ROSTER = webApp.closure(['@redspark/rsh-api-gateway'])
+const API_ROSTER = compatibilityRoster.closure(['@redspark/rsh-api-gateway'])
 const pluginTest = createClientTest({ roster: PLUGIN_ROSTER })
 const it = createClientTest({ roster: API_ROSTER })
 /** The first client boot pays the cold module transform of the plugin cone. */

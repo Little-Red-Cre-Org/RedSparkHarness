@@ -3129,33 +3129,6 @@ export interface WebRuntimeConfig {
 
 来源：[`rsh/Modules/Official/web/web/src/index.ts:47`](../Modules/Official/web/web/src/index.ts)
 
-<a id="redsparkrsh-web-app"></a>
-
-## `@redspark/rsh-web-app`
-
-需要：`webServer`
-
-```ts config-catalog
-/** Plugin config: composed deployment settings plus per-invocation command-line values. */
-export interface Config {
-  /** Permit default-browser handoff after the Loader tree settles; an SSH launch suppresses it. */
-  openBrowser: boolean
-  /** Print the URL line on activation; a non-interactive layer can turn it off. */
-  printUrl: boolean
-  /**
-   * Register the model-visible surface context (the `app:web-surface` prompt
-   * section and the `RSH_WEB_URL` bash variable). A one-shot non-interactive
-   * layer can turn it off when its user is not in the GUI, so the
-   * orientation text would be false.
-   */
-  surfaceContext: boolean
-  /** Explicit `--trusted-host` authorities from this invocation. */
-  trustedHosts: string[]
-}
-```
-
-来源：[`rsh/Compatibility/DSH/bundle/web-app/src/index.ts:44`](../Compatibility/DSH/bundle/web-app/src/index.ts)
-
 <a id="redsparkrsh-web-fetch-http"></a>
 
 ## `@redspark/rsh-web-fetch-http`

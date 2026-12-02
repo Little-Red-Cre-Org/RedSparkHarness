@@ -10,7 +10,7 @@ import type { FileAttachmentRef, ImageAttachmentRef } from '@redspark/rsh-attach
 import { SessionSeq, type SessionEvent } from '@redspark/rsh-session/types'
 import type { SessionId } from '@redspark/rsh-api-remotes/client'
 import { RemoteError } from '@redspark/rsh-typert-protocol'
-import { createClientTest, webApp } from '@redspark/rsh-client-test-runtime/src/assembly/index.ts'
+import { createClientTest, compatibilityRoster } from '@redspark/rsh-client-test-runtime/src/assembly/index.ts'
 import type { PendingSubmissionRetirement } from '../src/client/contract/session.ts'
 import type { SessionRequestId } from '../src/types.ts'
 import { sessionBench } from './remote/bench.client.ts'
@@ -19,7 +19,7 @@ import {
 } from './remote/session.client.ts'
 
 /** A Session talks through the Gateway client; its dependency cone is the Typert registry and the Connection. */
-const API_ROSTER = webApp.closure(['@redspark/rsh-api-gateway'])
+const API_ROSTER = compatibilityRoster.closure(['@redspark/rsh-api-gateway'])
 const it = createClientTest({ roster: API_ROSTER })
 const SID = 'fk-s1' as SessionId
 /** The first client boot pays the cold module transform of the api cone. */

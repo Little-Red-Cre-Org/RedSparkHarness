@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * TestClient over the web profile's roster read from its bundles: production
+ * TestClient over the compatibility fixture roster: production
  * `bootClient` over in-process modules, every Remote call answered by a
  * `RemoteMock` installed as the Connection carrier, mount, HMR-style reload,
  * unload, and fail-loud teardown.
@@ -9,10 +9,10 @@ import type {} from '@redspark/rsh-client-ui-renderer/client'
 import { RemoteMock, ok, openStream } from '@redspark/rsh-remote-mock'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { AssemblyPlan, TestClientOptions } from '../src/assembly/index.ts'
-import { ClientRoster, TestClient, remoteDefaultResponses, webApp } from '../src/assembly/index.ts'
+import { ClientRoster, TestClient, remoteDefaultResponses, compatibilityRoster } from '../src/assembly/index.ts'
 
 /** The Gateway client and what it injects: the Typert registry and the Connection. */
-const API_ROSTER = webApp.closure(['@redspark/rsh-api-gateway'])
+const API_ROSTER = compatibilityRoster.closure(['@redspark/rsh-api-gateway'])
 const SIDEBAR = '@redspark/rsh-client-ui-sidebar'
 /** Declared by ui-sidebar, whose SlotMap merge is outside this package's compilation face. */
 const SIDEBAR_SETTINGS = 'sidebar.settings' as never
@@ -29,9 +29,9 @@ async function started(plan: AssemblyPlan, options?: TestClientOptions): Promise
 }
 
 describe('TestClient (jsdom)', () => {
-  it('boots the whole web-app roster, connects, mounts, and disposes with nothing unmatched', async () => {
+  it('boots the compatibility fixture roster, connects, mounts, and disposes with nothing unmatched', async () => {
     const mock = RemoteMock.create().load(remoteDefaultResponses)
-    const client = await TestClient.start({ roster: webApp }, mock, { mount: true })
+    const client = await TestClient.start({ roster: compatibilityRoster }, mock, { mount: true })
     onTestFinished(() => client.dispose())
     expect(client.ctx.slots.entries('settings.section').map(entry => entry.options.id)).toContain('task-scheduler')
     await vi.waitFor(() => { expect(mock.log.calls('taskScheduler/notifications').length).toBeGreaterThan(0) })
@@ -118,7 +118,7 @@ describe('TestClient (jsdom)', () => {
     const host = document.createElement('main')
     document.body.appendChild(host)
     const mock = RemoteMock.create().load(remoteDefaultResponses)
-    const client = await TestClient.start({ roster: webApp }, mock, { mount: host })
+    const client = await TestClient.start({ roster: compatibilityRoster }, mock, { mount: host })
     expect(client.container).toBe(host)
     expect(host.childElementCount).toBeGreaterThan(0)
     await client.dispose()
@@ -128,13 +128,13 @@ describe('TestClient (jsdom)', () => {
 
   it('boots with a provided row in place of the real plugin', async () => {
     const apply = vi.fn()
-    const client = await started({ roster: webApp, provide: { [BRAND]: { apply } } }, { mount: true })
+    const client = await started({ roster: compatibilityRoster, provide: { [BRAND]: { apply } } }, { mount: true })
     expect(apply).toHaveBeenCalledOnce()
     expect([...client.ctx.loader.entries()].some(entry => entry.options.name === BRAND)).toBe(true)
   })
 
   it('reload rebuilds the declaring entry; unload collapses it', async () => {
-    const client = await started({ roster: webApp }, { mount: true })
+    const client = await started({ roster: compatibilityRoster }, { mount: true })
     expect(client.ctx.slots.entries(SIDEBAR_SETTINGS)).toHaveLength(1)
     await client.reload(SIDEBAR)
     await client.flush()
@@ -147,7 +147,7 @@ describe('TestClient (jsdom)', () => {
 
   it('fails loud by teardown at the latest when a boot-time endpoint has no fixture', async () => {
     const mock = RemoteMock.create()
-    const run = TestClient.start({ roster: webApp }, mock, { mount: true }).then(client => client.dispose())
+    const run = TestClient.start({ roster: compatibilityRoster }, mock, { mount: true }).then(client => client.dispose())
     await expect(run).rejects.toThrow(/session\/control|workspace\/follow|session\/list|settings\/describe/)
   })
 
@@ -171,7 +171,7 @@ describe('TestClient (jsdom)', () => {
   it('reports the log when the connection never becomes ready', async () => {
     // No fixtures: workspace-controller's follow has no rule, so the proxy dispatches it as a unary call the mock
     // logs as unmatched, while $events never sends ready.
-    const roster = webApp.closure(['@redspark/rsh-api-workspace-controller'])
+    const roster = compatibilityRoster.closure(['@redspark/rsh-api-workspace-controller'])
     const mock = RemoteMock.create().stream('$events', openStream([]))
     await expect(TestClient.start({ roster }, mock, { connectTimeoutMs: 300 }))
       .rejects.toThrow(/connection state is \S+ after 300ms; unmatched: \[unary workspace\/follow\]; streams: \[.*\$events \(open\).*\]/)

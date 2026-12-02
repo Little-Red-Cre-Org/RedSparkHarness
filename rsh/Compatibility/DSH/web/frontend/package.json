@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-web-compatibility",
-  "description": "Cordis browser shell API and its separately built legacy and worker-preview pages",
+  "description": "Cordis browser shell API and its separately built legacy page",
   "version": "1.0.0",
   "license": "MIT",
   "publishConfig": {
@@ -27,15 +27,11 @@
     "lib/index.js",
     "dist",
     "!dist/**/*.map",
-    "!dist/preview.html",
-    "!dist/preview",
     "lib/types/**/*.d.ts"
   ],
   "scripts": {
     "build": "vite build --config vite.config.ts --mode compatibility",
-    "watch": "vite build --watch --no-emptyOutDir --config vite.config.ts --mode compatibility",
-    "build:preview": "pnpm --filter @redspark/rsh-experimental-webworker-runtime exec tsdown && pnpm --filter @redspark/rsh-experimental-webworker-packer exec tsdown && vite build --config vite.config.ts --mode compatibility && dsh-pack-vfs-image --out dist/preview/vfs-image.tar.gz",
-    "serve:preview": "http-server dist -a 0.0.0.0 -p 4173 -c-1"
+    "watch": "vite build --watch --no-emptyOutDir --config vite.config.ts --mode compatibility"
   },
   "dependencies": {
     "@redspark/cordis-plugin-loader": "workspace:^",
@@ -54,9 +50,7 @@
     "@types/react": "~18.3.1",
     "@types/react-dom": "~18.3.0",
     "@types/ws": "8.18.1",
-    "@redspark/rsh-experimental-webworker-packer": "workspace:^",
     "@vitejs/plugin-react": "^4.0.0",
-    "http-server": "^14.1.1",
     "playwright": "^1.49.0",
     "typescript": "^6.0.3",
     "vite": "^6.0.0",

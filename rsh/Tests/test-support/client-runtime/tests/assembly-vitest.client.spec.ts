@@ -2,9 +2,9 @@
 import { afterAll, describe, expect } from 'vitest'
 import { ok } from '@redspark/rsh-remote-mock'
 import type { SessionId } from '@redspark/rsh-session/types'
-import { createClientTest, webApp, type TestClient } from '../src/assembly/index.ts'
+import { createClientTest, compatibilityRoster, type TestClient } from '../src/assembly/index.ts'
 
-const test = createClientTest({ roster: webApp.closure(['@redspark/rsh-api-gateway']) })
+const test = createClientTest({ roster: compatibilityRoster.closure(['@redspark/rsh-api-gateway']) })
 const clients: TestClient[] = []
 const expired: (() => Promise<TestClient>)[] = []
 
@@ -56,7 +56,7 @@ describe('createClientTest', () => {
   })
 })
 
-const missingConnection = createClientTest({ roster: webApp.pick(['@redspark/rsh-typert-registry']) })
+const missingConnection = createClientTest({ roster: compatibilityRoster.pick(['@redspark/rsh-typert-registry']) })
 missingConnection('keeps a rejected startup with its caller and releases its globals', async ({ start }) => {
   expired.push(start)
   await expect(start()).rejects.toThrow('provides no `connection` service')

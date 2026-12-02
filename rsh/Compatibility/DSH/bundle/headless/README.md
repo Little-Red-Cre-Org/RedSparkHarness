@@ -43,7 +43,7 @@ The generated [configuration catalog](../../../../Docs/config-catalog.md#redspar
 
 ### When to use it
 
-Use headless for scripted or automated dsh runs — CI steps, batch jobs, quick answers from a terminal. Avoid it when you need a multi-turn interactive session or a GUI; the browser surface ([dsh-web-app](../web-app/README.md)) serves that. The process stays alive only for the run, opens no listening port, and exits on its own, so it fits pipelines that wait on the process.
+Use headless for scripted or automated dsh runs — CI steps, batch jobs, quick answers from a terminal. Avoid it when you need a multi-turn interactive session or a GUI; the [desktop application](../../../../Programs/Desktop/README.md) serves that. The process stays alive only for the run, opens no listening port, and exits on its own, so it fits pipelines that wait on the process.
 
 ### Help and task errors
 
@@ -97,7 +97,7 @@ Read these pages when you want to go deeper into the shared core, the sibling GU
 
 - [Bundle package map](../README.md) — the surfaces built on the same core.
 - [dsh-base](../base/README.md) — the shared core headless runs on.
-- [dsh-web-app](../web-app/README.md) — the interactive browser sibling for multi-turn work.
+- [RedSpark Harness Desktop](../../../../Programs/Desktop/README.md) — the interactive application for multi-turn work.
 - [dsh-cmdline](../../boot/cmdline/README.md) — how the launcher hands the command line to the app.
 - [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-headless) — every accepted config field and its source declaration.
 

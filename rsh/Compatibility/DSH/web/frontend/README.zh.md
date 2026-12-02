@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-Desktop Host 可通过本包继续提供 Cordis 浏览器外壳及其现有 Client 模块表。本包导出 `AppWebEntry`，并从共享应用源码构建旧版页面和仓库 worker preview。默认的无 Cordis 浏览器分发应使用 Native Web 包。
+Desktop Host 可通过本包继续提供 Cordis 浏览器外壳及其现有 Client 模块表。本包导出 `AppWebEntry`，并从共享应用源码构建旧版页面。默认的无 Cordis 浏览器分发应使用 Native Web 包。
 
 ## 目录
 
@@ -45,7 +45,7 @@ void entry.run()
 
 应用挂载或启动页报告失败后，`run()` 会完成。Host 若在独立页面嵌入此入口，必须从该页面的浏览器入口导入 `@redspark/rsh-client-web/base.css`。
 
-运行 `pnpm --filter @redspark/rsh-web-compatibility run build` 构建 `dist/index.html`。运行 `pnpm --filter @redspark/rsh-web-compatibility run build:preview` 构建 worker preview。`pnpm run build:web` 会依次构建 Native 和兼容分发包。
+运行 `pnpm --filter @redspark/rsh-web-compatibility run build` 构建 `dist/index.html`。`pnpm run build:web` 会依次构建 Native 和兼容分发包。
 
 -----
 
@@ -55,14 +55,14 @@ void entry.run()
 <details>
 <summary>实现细节——点击展开</summary>
 
-页面使用共享应用源码，本包拥有 Cordis 启动入口和静态模块表。DesktopHost 选择要提供的页面并处理兼容模块路由。Worker preview 使用单独的 Vite 入口和 VFS image。
+页面使用共享应用源码，本包拥有 Cordis 启动入口和静态模块表。DesktopHost 选择要提供的页面并处理兼容模块路由。
 
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 兼容外壳导出 |
 | [`src/boot.ts`](src/boot.ts) | `AppWebEntry` 启动与 loader 交接 |
 | [`src/platform.ts`](src/platform.ts) | Cordis 与静态 Client 模块表 |
-| [`vite.config.ts`](vite.config.ts) | 兼容页面和 worker-preview 产物 |
+| [`vite.config.ts`](vite.config.ts) | 兼容页面产物 |
 | [`../../../../Programs/Web/application/legacy.html`](../../../../Programs/Web/application/legacy.html) | 基于共享应用源码的旧版浏览器入口 |
 
 </details>
@@ -93,9 +93,8 @@ void entry.run()
 
 <a id="known-limitations-and-deferred-work"></a>
 
-Worker preview 的浏览器文件系统不提供 SQLite，因此不支持持久任务调度。
+- 兼容资源需要 Host 提供 Cordis Client 模块表，并在页面中嵌入启动数据。
 
-- **Worker preview 已禁用任务调度**——私有 worker 平台不提供 SQLite 持久化。
 
 <a id="dev-note"></a>
 ### 开发备注

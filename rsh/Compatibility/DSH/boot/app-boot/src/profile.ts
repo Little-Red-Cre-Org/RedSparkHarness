@@ -107,10 +107,6 @@ export const PROFILE_TEMPLATES: Record<string, ProfileTemplate> = {
     bundles: ['@redspark/rsh-base', '@redspark/rsh-acp-app'],
     patchReload: 'startup',
   },
-  web: {
-    bundles: ['@redspark/rsh-base', '@redspark/rsh-web-app'],
-    patchReload: 'live',
-  },
   headless: {
     bundles: ['@redspark/rsh-base', '@redspark/rsh-headless'],
     patchReload: 'startup',

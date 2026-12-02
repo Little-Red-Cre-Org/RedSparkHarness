@@ -1,14 +1,14 @@
 /** Real bundle dependency closures activate their requested client plugins without extra roster rows. */
 import { FiberState } from '@redspark/cordis'
 import { describe, expect, vi } from 'vitest'
-import { createClientTest, webApp } from '../src/assembly/index.ts'
+import { createClientTest, compatibilityRoster } from '../src/assembly/index.ts'
 
 const HMR = '@redspark/rsh-client-hmr'
 const MODULES = '@redspark/rsh-client-modules'
 const SESSIONS = '@redspark/rsh-api-session-controller'
 const FILE_UPLOAD = '@redspark/rsh-client-file-upload'
-const hmrRoster = webApp.closure([HMR])
-const sessionRoster = webApp.closure([SESSIONS])
+const hmrRoster = compatibilityRoster.closure([HMR])
+const sessionRoster = compatibilityRoster.closure([SESSIONS])
 const hmrTest = createClientTest({ roster: hmrRoster }, { awaitConnected: false })
 const sessionTest = createClientTest({ roster: sessionRoster })
 

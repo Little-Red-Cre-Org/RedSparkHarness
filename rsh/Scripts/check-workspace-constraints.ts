@@ -210,7 +210,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@redspark/rsh-client-ui-primitives': ['lib/**/*.css'],
   '@redspark/rsh-client-ui-dockkit': ['lib/**/*.css'],
   '@redspark/rsh-client-web': ['lib/boot-page.js', 'lib/**/*.css', 'lib/native-boot.js'],
-  '@redspark/rsh-web-compatibility': ['dist', '!dist/**/*.map', '!dist/preview.html', '!dist/preview'],
+  '@redspark/rsh-web-compatibility': ['dist', '!dist/**/*.map'],
   '@redspark/rsh-client-ui-theme': ['lib/theme-contract.js', 'lib/styles'],
   '@redspark/rsh-client-ui-sidebar-right': [
     'lib/native-ui.module.css',
@@ -407,7 +407,6 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // tsdown shares the repository/pack code between the lib entry and the bin
   // through a hashed chunk. The committed bin.js is the link target pnpm can
   // resolve at install time, before the build produces lib/bin.js.
-  '@redspark/rsh-experimental-webworker-packer': ['bin.js', 'lib/repository-*.js'],
 }
 const packageFileOverrides: Readonly<Record<string, readonly string[]>> = {
   // tsdown emits the SDK client's public entries and shared chunks together.

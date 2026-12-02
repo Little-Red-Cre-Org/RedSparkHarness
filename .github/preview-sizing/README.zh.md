@@ -4,7 +4,7 @@
 
 ## 摘要
 
-[预览工作流](../workflows/build-preview-cloudflare.yml) 在标准 GitHub 托管 `ubuntu-24.04` 上构建 PR（Pull Request）预览。运行器规格选择比较完整作业成本，而非仅比较每分钟价格或核心数。
+已退役的 Cloudflare PR 预览使用 GitHub 托管的 ubuntu-24.04 runner。本文记录当时的成本与延时测量方式。
 
 ## 目录
 

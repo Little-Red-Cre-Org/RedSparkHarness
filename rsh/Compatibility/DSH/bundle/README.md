@@ -24,7 +24,6 @@ This group maps the installable patch layers used by `dsh --profile`. Each packa
 |---|---|---|
 | [`base`](base/README.md) | Shared core for base-backed profiles | — (patch only) |
 | [`acp-app`](acp-app/README.md) | Automation-only ACP stdio application over base | mounts the ACP bridge |
-| [`web-app`](web-app/README.md) | Browser application layer over base | mounts Web rows |
 | [`rsh`](rsh/README.md) | Persistent RedSpark terminal application over base | `rsh-runner` |
 | [`headless`](headless/README.md) | One-shot command-line task application over base | `headless-runner` |
 | [`sdk-app`](sdk-app/README.md) | SDK JSON-RPC stdio application over base | mounts the SDK server |

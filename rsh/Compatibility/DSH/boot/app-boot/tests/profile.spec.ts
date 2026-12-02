@@ -229,11 +229,7 @@ describe('loadProfile', () => {
     const home = tmp()
     expect(() => loadProfile('t', 'custom', anchor, home))
       .toThrow('profile "custom" does not exist')
-    // The web template auto-initializes on first load. Bundle resolution
-    // cannot be asserted to fail here: the source-plane test runner resolves
-    // @redspark/* through tsconfig paths regardless of the staged anchor.
-    expect(PROFILE_TEMPLATES.web?.bundles).toContain('@redspark/rsh-base')
-    expect(PROFILE_TEMPLATES.web?.patchReload).toBe('live')
+    expect(() => loadProfile('t', 'web', anchor, home)).toThrow('profile "web" does not exist')
     expect(PROFILE_TEMPLATES.headless?.patchReload).toBe('startup')
     expect(PROFILE_TEMPLATES.acp).toEqual({
       bundles: ['@redspark/rsh-base', '@redspark/rsh-acp-app'],
@@ -247,15 +243,6 @@ describe('loadProfile', () => {
       bundles: ['@redspark/rsh-sdk-minimal'],
       patchReload: 'startup',
     })
-    try {
-      loadProfile('t', 'web', anchor, home)
-    } catch {
-      // Resolution failure is the plain-Node outcome for this empty anchor.
-    }
-    expect(readProfileManifest('t', resolveProfileDir('web', home)).dsh?.profile?.bundles)
-      .toEqual([...PROFILE_TEMPLATES.web?.bundles ?? []])
-    expect(readProfileManifest('t', resolveProfileDir('web', home)).dsh?.profile?.patchReload)
-      .toBe('live')
   })
 
   it('normalizes only the exact installation-owned headless bundle tuple', () => {
@@ -272,6 +259,7 @@ describe('loadProfile', () => {
     ])
     const retiredManifest = readProfileManifest('t', stock)
     delete retiredManifest.dsh!.profile!.patchReload
+    retiredManifest.dsh!.profile!.runtime = 'legacy'
     writeProfileManifest(stock, retiredManifest)
     loadProfile('t', 'headless', anchor, home)
     expect(readProfileManifest('t', stock).dsh?.profile).toEqual({
@@ -291,24 +279,25 @@ describe('loadProfile', () => {
     ])
   })
 
-  it('adds a shipped reload default only to an exact stock tuple and preserves explicit choices', () => {
+  it('adds a shipped reload default to an exact stock tuple and preserves explicit choices', () => {
+    const bundles = ['@redspark/rsh-base', '@redspark/rsh-headless']
     const anchor = stageInstallation({
       '@redspark/rsh-base': { patch: '[]\n' },
-      '@redspark/rsh-web-app': { patch: '[]\n' },
+      '@redspark/rsh-headless': { patch: '[]\n' },
     })
     const stockHome = tmp()
-    const stock = resolveProfileDir('web', stockHome)
-    initProfile(stock, PROFILE_TEMPLATES.web?.bundles ?? [])
+    const stock = resolveProfileDir('headless', stockHome)
+    initProfile(stock, bundles)
     const stockManifest = readProfileManifest('t', stock)
     delete stockManifest.dsh!.profile!.patchReload
     writeProfileManifest(stock, stockManifest)
-    expect(loadProfile('t', 'web', anchor, stockHome).patchReload).toBe('live')
-    expect(readProfileManifest('t', stock).dsh?.profile?.patchReload).toBe('live')
+    expect(loadProfile('t', 'headless', anchor, stockHome).patchReload).toBe('startup')
+    expect(readProfileManifest('t', stock).dsh?.profile?.patchReload).toBe('startup')
 
     const explicitHome = tmp()
-    const explicit = resolveProfileDir('web', explicitHome)
-    initProfile(explicit, PROFILE_TEMPLATES.web?.bundles ?? [], 'startup')
-    expect(loadProfile('t', 'web', anchor, explicitHome).patchReload).toBe('startup')
+    const explicit = resolveProfileDir('headless', explicitHome)
+    initProfile(explicit, bundles, 'live')
+    expect(loadProfile('t', 'headless', anchor, explicitHome).patchReload).toBe('live')
   })
 
   it('fails loud on an unknown patch reload value from disk', () => {

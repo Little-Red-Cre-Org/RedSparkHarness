@@ -1,8 +1,7 @@
 /**
  * Client roster: the ordered package-name rows a whole-client test boots, and
- * the plan that annotates one with the rows the test provides itself. `webApp`
- * and `bundleRoster` (`./bundle-roster.ts`) read rosters from the bundle patch
- * files; a spec may also build one inline with {@link ClientRoster.of}.
+ * the plan that annotates one with the rows the test provides itself. A spec
+ * may use `compatibilityRoster` or build one inline with {@link ClientRoster.of}.
  * @module @redspark/rsh-client-test-runtime/src/assembly/roster
  */
 import type { Context } from '@redspark/cordis'
@@ -88,9 +87,9 @@ export class ClientRoster {
 
   /**
    * The named rows plus every row they inject, transitively, in roster order: the rows a spec needs to boot the
-   * named plugins as the bundle composes them. The shell's platform modules (`PLATFORM_MODULES`, seeded statically
+   * named plugins together. The shell's platform modules (`PLATFORM_MODULES`, seeded statically
    * rather than loaded as rows) end the walk. An unknown name throws with the roster listed; a row injecting any
-   * other package outside the roster throws, since the bundle itself would not boot.
+   * other package outside the roster throws, since the resulting fixture would not boot.
    * @param names - package names whose dependency cone to keep.
    * @returns sub-roster.
    */

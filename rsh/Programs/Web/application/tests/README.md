@@ -18,6 +18,6 @@ The browser drivers type-check in the root `tsconfig.host.json`. They run in Nod
 
 Importing a Client package — a value or a type — pulls its whole TypeScript project, and every project it references, into the **Host build graph**. That has bitten this lane once already: four Client consumer packages reference `api/remotes`' Client face, which cannot compile until Host tsdown has generated `@redspark/rsh-goal/remote`, so the Host build phase ended up waiting on an artifact it produces itself.
 
-Use public browser output and wire data for Native assertions. [`preview-boot.e2e.ts`](preview-boot.e2e.ts) exercises the separately shipped compatibility Worker preview by packing its image and opening it in Chromium.
+Use public browser output and wire data for Native assertions.
 
 Nothing mechanically enforces this rule; keep it in review.

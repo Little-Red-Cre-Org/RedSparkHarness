@@ -235,7 +235,6 @@
       "@redspark/rsh-host-*/invariant": ["./rsh/Programs/Web/host/*/src/invariant.ts"],
       "@redspark/rsh-client-*/invariant": ["./rsh/Programs/Web/client/*/src/invariant.ts"],
       "@redspark/rsh-headless/startup": ["./rsh/Compatibility/DSH/bundle/headless/src/startup.ts"],
-      "@redspark/rsh-web-app/startup": ["./rsh/Compatibility/DSH/bundle/web-app/src/startup.ts"],
       "@redspark/rsh-client-*/client": ["./rsh/Programs/Web/client/*/src/client"],
       // One wildcard maps every @redspark/rsh-<name> to its source. Package
       // dir names are unique across groups, so first-on-disk-wins resolution is
@@ -604,7 +603,6 @@
       "@redspark/rsh-user-question-broker": ["./rsh/Modules/Official/interaction/user-question-broker/src"],
       "@redspark/rsh-user-questions": ["./rsh/Modules/Official/interaction/user-questions/src"],
       "@redspark/rsh-web": ["./rsh/Modules/Official/web/web/src"],
-      "@redspark/rsh-web-app": ["./rsh/Compatibility/DSH/bundle/web-app/src"],
       "@redspark/rsh-web-fetch-http": ["./rsh/Modules/Official/web/web-fetch-http/src"],
       "@redspark/rsh-web-search-deepseek": ["./rsh/Modules/Official/web/web-search-deepseek/src"],
       "@redspark/rsh-web-search-exa": ["./rsh/Modules/Official/web/web-search-exa/src"],

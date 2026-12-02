@@ -44,7 +44,6 @@
     "rsh/Programs/Web/application/tests/native-max-tokens-notice.e2e.ts",
     "rsh/Programs/Web/application/tests/native-image-admission.e2e.ts",
     "rsh/Programs/Web/application/tests/native-fresh-round-trip.e2e.ts",
-    "rsh/Programs/Web/application/tests/preview-boot.e2e.ts",
     "rsh/Programs/Web/application/tests/native-rail-search-expand.e2e.ts",
     "rsh/Programs/Web/application/tests/native-ptc-round.e2e.ts",
     "rsh/Programs/Web/application/tests/native-present-svg.e2e.ts",
@@ -335,7 +334,6 @@
     { "path": "./rsh/Compatibility/DSH/bundle/rsh" },
     { "path": "./rsh/Compatibility/DSH/bundle/sdk-app" },
     { "path": "./rsh/Compatibility/DSH/bundle/sdk-minimal" },
-    { "path": "./rsh/Compatibility/DSH/bundle/web-app" },
     // `verify-publish-payload` reads the client platform constants; the project reference
     // resolves them to declarations instead of adding the client sources to this program.
     { "path": "./rsh/Compatibility/DSH/web/frontend" },

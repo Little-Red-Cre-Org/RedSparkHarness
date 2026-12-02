@@ -2,11 +2,11 @@
 import type { ClientTransportHooks } from '@redspark/rsh-client-connection/client'
 import { RemoteMock } from '@redspark/rsh-remote-mock'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { TestClient, remoteDefaultResponses, webApp } from '../src/assembly/index.ts'
+import { TestClient, remoteDefaultResponses, compatibilityRoster } from '../src/assembly/index.ts'
 
 /** The Gateway client and what it injects: the Typert registry and the Connection. */
-const API_ROSTER = webApp.closure(['@redspark/rsh-api-gateway'])
-const TYPERT_ONLY = webApp.pick(['@redspark/rsh-typert-registry'])
+const API_ROSTER = compatibilityRoster.closure(['@redspark/rsh-api-gateway'])
+const TYPERT_ONLY = compatibilityRoster.pick(['@redspark/rsh-typert-registry'])
 const globals = globalThis as { __RSH_TRANSPORT__?: ClientTransportHooks }
 
 describe('TestClient (node environment)', () => {
@@ -50,7 +50,7 @@ describe('TestClient (node environment)', () => {
   })
 
   it('refuses a provide entry for the api-remotes row, whose services are the proxies', async () => {
-    const roster = webApp.closure(['@redspark/rsh-api-remotes'])
+    const roster = compatibilityRoster.closure(['@redspark/rsh-api-remotes'])
     await expect(TestClient.start({ roster, provide: { '@redspark/rsh-api-remotes': { apply() {} } } }, RemoteMock.create()))
       .rejects.toThrow('@redspark/rsh-api-remotes cannot be provided; its remote.<ns> services are the tier\'s proxies')
     expect(globals.__RSH_TRANSPORT__).toBeUndefined()

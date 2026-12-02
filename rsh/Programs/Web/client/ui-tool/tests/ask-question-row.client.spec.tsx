@@ -12,7 +12,8 @@ import type { ToolResultNode } from '@redspark/rsh-client-ui-chat/client'
 import { makeTranslate } from '@redspark/rsh-client-test-runtime'
 import { zh as commonZh } from '@redspark/rsh-client-locale/src/locales/zh.ts'
 // Export discipline: rsh/Programs/Web/client/AGENTS.md.
-import { AskQuestionRow, askQuestionToolview } from '../src/client/tool/toolviews/ask-question-row.tsx'
+import { askQuestionToolview } from '../src/client/apply.ts'
+import { AskQuestionRow } from '../src/client/tool/toolviews/ask-question-row.tsx'
 import { zh } from '@redspark/rsh-client-ui-conversation/src/client/locales.ts'
 
 afterEach(cleanup)

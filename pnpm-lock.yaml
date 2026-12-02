@@ -899,271 +899,6 @@ importers:
         specifier: workspace:^
         version: link:../../../../Core/vendor/include
 
-  rsh/Compatibility/DSH/bundle/web-app:
-    dependencies:
-      '@redspark/rsh-agent-presets':
-        specifier: workspace:^
-        version: link:../../../../Engine/preset/agent-presets
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/api/session-controller
-      '@redspark/rsh-api-settings-controller':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/api/settings-controller
-      '@redspark/rsh-api-workspace-controller':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/api/workspace-controller
-      '@redspark/rsh-api-workspace-files':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/api/workspace-files
-      '@redspark/rsh-app-boot':
-        specifier: workspace:^
-        version: link:../../boot/app-boot
-      '@redspark/rsh-authorization':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/credentials/authorization
-      '@redspark/rsh-client-connection':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/connection
-      '@redspark/rsh-client-file-upload':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/file-upload
-      '@redspark/rsh-client-hmr':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/hmr
-      '@redspark/rsh-client-locale':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/locale
-      '@redspark/rsh-client-modules':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/modules
-      '@redspark/rsh-client-resources':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/resources
-      '@redspark/rsh-client-ui-agent-preset':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-agent-preset
-      '@redspark/rsh-client-ui-approval':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-approval
-      '@redspark/rsh-client-ui-attachment':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-attachment
-      '@redspark/rsh-client-ui-brand-official':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-brand-official
-      '@redspark/rsh-client-ui-chat':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-chat
-      '@redspark/rsh-client-ui-commands':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-commands
-      '@redspark/rsh-client-ui-conversation':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-conversation
-      '@redspark/rsh-client-ui-deliverables':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-deliverables
-      '@redspark/rsh-client-ui-directory-picker-browse':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-directory-picker-browse
-      '@redspark/rsh-client-ui-directory-picker-native':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-directory-picker-native
-      '@redspark/rsh-client-ui-goal':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-goal
-      '@redspark/rsh-client-ui-input-trigger':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-input-trigger
-      '@redspark/rsh-client-ui-jobs':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-jobs
-      '@redspark/rsh-client-ui-layout':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-layout
-      '@redspark/rsh-client-ui-message-feedback':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-message-feedback
-      '@redspark/rsh-client-ui-model-selection':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-model-selection
-      '@redspark/rsh-client-ui-open-in-app':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-open-in-app
-      '@redspark/rsh-client-ui-permission-presets':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-permission-presets
-      '@redspark/rsh-client-ui-pet':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-pet
-      '@redspark/rsh-client-ui-plan':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-plan
-      '@redspark/rsh-client-ui-reference':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-reference
-      '@redspark/rsh-client-ui-renderer':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-renderer
-      '@redspark/rsh-client-ui-schedule':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-schedule
-      '@redspark/rsh-client-ui-session':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-session
-      '@redspark/rsh-client-ui-settings':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-settings
-      '@redspark/rsh-client-ui-settings-general':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-settings-general
-      '@redspark/rsh-client-ui-settings-models':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-settings-models
-      '@redspark/rsh-client-ui-settings-plugin-inventory':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-settings-plugin-inventory
-      '@redspark/rsh-client-ui-settings-plugins':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-settings-plugins
-      '@redspark/rsh-client-ui-sidebar':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-sidebar
-      '@redspark/rsh-client-ui-sidebar-documentpreview':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-sidebar-documentpreview
-      '@redspark/rsh-client-ui-sidebar-files':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-sidebar-files
-      '@redspark/rsh-client-ui-sidebar-right':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-sidebar-right
-      '@redspark/rsh-client-ui-skill':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-skill
-      '@redspark/rsh-client-ui-subagent':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-subagent
-      '@redspark/rsh-client-ui-theme':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-theme
-      '@redspark/rsh-client-ui-tool':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-tool
-      '@redspark/rsh-client-ui-trajectory':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-trajectory
-      '@redspark/rsh-client-ui-user-questions':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-user-questions
-      '@redspark/rsh-client-ui-workflow-run':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-workflow-run
-      '@redspark/rsh-client-ui-workspace':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-workspace
-      '@redspark/rsh-cmdline':
-        specifier: workspace:^
-        version: link:../../boot/cmdline
-      '@redspark/rsh-compat-settings-adapters':
-        specifier: workspace:^
-        version: link:../../bridge/compat-settings-adapters
-      '@redspark/rsh-file-reference':
-        specifier: workspace:^
-        version: link:../../../../Engine/context/file-reference
-      '@redspark/rsh-file-reference-local':
-        specifier: workspace:^
-        version: link:../../../../Engine/context/file-reference-local
-      '@redspark/rsh-host-directory-picker-auto':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/host/directory-picker-auto
-      '@redspark/rsh-host-directory-picker-browse':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/host/directory-picker-browse
-      '@redspark/rsh-host-directory-picker-native':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/host/directory-picker-native
-      '@redspark/rsh-host-frontend-static':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/host/frontend-static
-      '@redspark/rsh-host-open-in-app':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/host/open-in-app
-      '@redspark/rsh-host-plugin-inventory':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/host/plugin-inventory
-      '@redspark/rsh-host-webserver':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/host/webserver
-      '@redspark/rsh-http-routes':
-        specifier: workspace:^
-        version: link:../../../../Core/util/http-routes
-      '@redspark/rsh-http-routes-cordis':
-        specifier: workspace:^
-        version: link:../../bridge/http-routes-cordis
-      '@redspark/rsh-launch-environment':
-        specifier: workspace:^
-        version: link:../../../../Core/util/launch-environment
-      '@redspark/rsh-message-feedback':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/feedback/message-feedback
-      '@redspark/rsh-session-log-export':
-        specifier: workspace:^
-        version: link:../../../../Engine/session-query/session-log-export
-      '@redspark/rsh-session-reference':
-        specifier: workspace:^
-        version: link:../../../../Engine/context/session-reference
-      '@redspark/rsh-session-stats':
-        specifier: workspace:^
-        version: link:../../../../Engine/session/session-stats
-      '@redspark/rsh-session-turn-outline':
-        specifier: workspace:^
-        version: link:../../../../Engine/session/session-turn-outline
-      '@redspark/rsh-subprocess':
-        specifier: workspace:^
-        version: link:../../../../Core/subprocess/subprocess
-      '@redspark/rsh-task-scheduler':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/automation/task-scheduler
-      '@redspark/rsh-tool-subagent':
-        specifier: workspace:^
-        version: link:../../../../Engine/subagent/tool-subagent
-      '@redspark/rsh-web-compatibility':
-        specifier: workspace:^
-        version: link:../../web/frontend
-      '@redspark/rsh-workspace':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/workspace/workspace
-      '@redspark/schemastery':
-        specifier: link:../../../../Core/vendor/schemastery
-        version: link:../../../../Core/vendor/schemastery
-      commander:
-        specifier: ^15.0.0
-        version: 15.0.0
-      open:
-        specifier: ^11.0.0
-        version: 11.0.0
-    devDependencies:
-      '@redspark/cordis':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/cordis
-      '@redspark/cordis-plugin-include':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/include
-      '@redspark/cordis-plugin-loader':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/loader
-      '@redspark/rsh-shell-env':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/shell/shell-env
-      '@redspark/rsh-system-prompt':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/system-prompt
-
   rsh/Compatibility/DSH/subagent/subagent-acp:
     dependencies:
       '@agentclientprotocol/sdk':
@@ -1325,9 +1060,6 @@ importers:
       '@redspark/rsh-client-ui-renderer':
         specifier: workspace:^
         version: link:../../../../Programs/Web/client/ui-renderer
-      '@redspark/rsh-experimental-webworker-packer':
-        specifier: workspace:^
-        version: link:../../../../Modules/Community/experimental/webworker-packer
       '@redspark/rsh-http-routes':
         specifier: workspace:^
         version: link:../../../../Core/util/http-routes
@@ -1352,9 +1084,6 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^4.0.0
         version: 4.7.0(supports-color@9.4.0)(vite@6.4.3(@types/node@22.20.0)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.22.4)(yaml@2.9.0))
-      http-server:
-        specifier: ^14.1.1
-        version: 14.1.1(debug@4.4.3(supports-color@9.4.0))(supports-color@9.4.0)
       playwright:
         specifier: ^1.49.0
         version: 1.61.1
@@ -5226,9 +4955,6 @@ importers:
       '@redspark/cordis-plugin-include':
         specifier: workspace:^
         version: link:../../../../Core/vendor/include
-      '@redspark/rsh-app-boot':
-        specifier: workspace:^
-        version: link:../../../../Compatibility/DSH/boot/app-boot
       '@redspark/rsh-experimental-webworker-runtime':
         specifier: workspace:^
         version: link:../webworker-runtime
@@ -10702,15 +10428,15 @@ importers:
       '@redspark/rsh-session-title':
         specifier: workspace:^
         version: link:../../../../Engine/session/session-title
-      '@redspark/rsh-subagent-protocol':
-        specifier: workspace:^
-        version: link:../../../../Engine/subagent/subagent-protocol
       '@redspark/rsh-settings':
         specifier: workspace:^
         version: link:../../../../Modules/Official/settings/settings
       '@redspark/rsh-settings-definition':
         specifier: workspace:^
         version: link:../../../../Core/settings/settings-definition
+      '@redspark/rsh-subagent-protocol':
+        specifier: workspace:^
+        version: link:../../../../Engine/subagent/subagent-protocol
       '@redspark/rsh-user-questions':
         specifier: workspace:^
         version: link:../../../../Modules/Official/interaction/user-questions
@@ -11149,9 +10875,6 @@ importers:
       '@redspark/rsh-client-web':
         specifier: workspace:^
         version: link:../client/web
-      '@redspark/rsh-experimental-webworker-runtime':
-        specifier: workspace:^
-        version: link:../../../Modules/Community/experimental/webworker-runtime
       '@redspark/rsh-http-routes':
         specifier: workspace:^
         version: link:../../../Core/util/http-routes
@@ -11182,9 +10905,6 @@ importers:
       fflate:
         specifier: ^0.8.2
         version: 0.8.3
-      http-server:
-        specifier: ^14.1.1
-        version: 14.1.1(debug@4.4.3(supports-color@9.4.0))(supports-color@9.4.0)
       playwright:
         specifier: ^1.49.0
         version: 1.61.1
@@ -14621,9 +14341,6 @@ importers:
       '@testing-library/react':
         specifier: ^16.3.2
         version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      js-yaml:
-        specifier: ^4.3.2
-        version: 4.3.2
       vitest:
         specifier: ^4.1.8
         version: 4.1.8(@opentelemetry/api@1.9.1)(@types/node@25.9.3)(@vitest/coverage-v8@4.1.8)(happy-dom@20.11.6)(jsdom@29.1.1(@noble/hashes@2.3.0))(vite@8.0.16(@types/node@22.20.0)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.0))
@@ -14631,9 +14348,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../Core/vendor/cordis
-      '@redspark/cordis-plugin-include':
-        specifier: workspace:^
-        version: link:../../../Core/vendor/include
       '@redspark/cordis-plugin-loader':
         specifier: workspace:^
         version: link:../../../Core/vendor/loader
@@ -14652,9 +14366,6 @@ importers:
       '@redspark/rsh-attachment':
         specifier: workspace:^
         version: link:../../../Modules/Official/attachment/attachment
-      '@redspark/rsh-base':
-        specifier: workspace:^
-        version: link:../../../Compatibility/DSH/bundle/base
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../../../Programs/Web/client/connection
@@ -14706,12 +14417,6 @@ importers:
       '@redspark/rsh-typert-protocol':
         specifier: workspace:^
         version: link:../../../Core/typert/protocol
-      '@redspark/rsh-web-app':
-        specifier: workspace:^
-        version: link:../../../Compatibility/DSH/bundle/web-app
-      '@types/js-yaml':
-        specifier: ^4.0.9
-        version: 4.0.9
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
@@ -18243,10 +17948,6 @@ packages:
     engines: {node: '>=6.0.0'}
     hasBin: true
 
-  basic-auth@2.0.1:
-    resolution: {integrity: sha512-NF+epuEdnUYVlGuhaxbbq+dvJttwLnGY+YixlXlME5KpQ5W3CnXA5cVTneY3SPbPDRkcjMbifrwmFYcClgOZeg==}
-    engines: {node: '>= 0.8'}
-
   bidi-js@1.0.3:
     resolution: {integrity: sha512-RKshQI1R3YQ+n9YJz2QQ147P66ELpa1FQEg20Dk8oW9t2KgLbpDLLp9aGZ7y8WHSshDknG0bknqGw5/tyCs5tw==}
 
@@ -18321,10 +18022,6 @@ packages:
   builtin-modules@3.3.0:
     resolution: {integrity: sha512-zhaCDicdLuWN5UbN5IMnFqNMhNfo919sH85y2/ea+5Yg9TsTkeZxpL+JLbp6cgYFS4sRLp3YV4S6yDuqVWHYOw==}
     engines: {node: '>=6'}
-
-  bundle-name@4.1.0:
-    resolution: {integrity: sha512-tjwM5exMg6BGRI+kNmTntNsvdZS1X8BFYS6tnJ2hdH0kVxM6/eVZ2xy+FqStSWvYmtfFMDLIxurorHwDKfDz5Q==}
-    engines: {node: '>=18'}
 
   bytes@3.1.2:
     resolution: {integrity: sha512-/Nf7TyzTx6S3yRJObOAV7956r8cr2+Oj8AC5dt8wSP3BQAoeX58NoHyCU8P8zGkNXStjTSi6fzO6F0pBdcYbEg==}
@@ -18526,10 +18223,6 @@ packages:
   cors@2.8.6:
     resolution: {integrity: sha512-tJtZBBHA6vjIAaF6EnIaq6laBBP9aq/Y3ouVJjEfoHbRBcHBAHYcMh/w8LDrk2PvIMMq8gmopa5D4V8RmbrxGw==}
     engines: {node: '>= 0.10'}
-
-  corser@2.0.1:
-    resolution: {integrity: sha512-utCYNzRSQIZNPIcGZdQc92UVJYAhtGAteCFg0yRaFm8f0P+CPtyGyHXJcGXnffjCybUCEx3FQ2G7U3/o9eIkVQ==}
-    engines: {node: '>= 0.4.0'}
 
   cose-base@1.0.3:
     resolution: {integrity: sha512-s9whTXInMSgAp/NVXVNuVxVKzGH2qck3aQlVHxDCdAEPgtMKwc4Wq6/QKhgdEdgbLSi9rBTAcPoRa6JpiG4ksg==}
@@ -18752,14 +18445,6 @@ packages:
   deep-is@0.1.4:
     resolution: {integrity: sha512-oIPzksmTg4/MriiaYGO+okXDT7ztn/w3Eptv/+gSIdMdKsJo0u4CfYNFJPy+4SKMuCqGw2wxnA+URMg3t8a/bQ==}
 
-  default-browser-id@5.0.1:
-    resolution: {integrity: sha512-x1VCxdX4t+8wVfd1so/9w+vQ4vx7lKd2Qp5tDRutErwmR85OgmfX7RlLRMWafRMY7hbEiXIbudNrjOAPa/hL8Q==}
-    engines: {node: '>=18'}
-
-  default-browser@5.5.0:
-    resolution: {integrity: sha512-H9LMLr5zwIbSxrmvikGuI/5KGhZ8E2zH3stkMgM5LpOWDutGM2JZaj460Udnf1a+946zc7YBgrqEWwbk7zHvGw==}
-    engines: {node: '>=18'}
-
   defer-to-connect@2.0.1:
     resolution: {integrity: sha512-4tvttepXG1VaYGrRibk5EwJd1t4udunSOVMdLSAL6mId1ix438oPwPZMALY41FCijukO1L0twNcGsdzS7dHgDg==}
     engines: {node: '>=10'}
@@ -18767,10 +18452,6 @@ packages:
   define-data-property@1.1.4:
     resolution: {integrity: sha512-rBMvIzlpA8v6E+SJZoo++HAYqsLrkg7MSfIinMPFhmkorw7X+dOXVJQs+QT69zGkzMyfDnIMN2Wid1+NbL3T+A==}
     engines: {node: '>= 0.4'}
-
-  define-lazy-prop@3.0.0:
-    resolution: {integrity: sha512-N+MeXYoqr3pOgn8xfyRPREN7gHakLYjhsHhWGT3fWAiL4IkAt0iDw14QiiEm2bE30c5XX5q0FtAA3CK5f9/BUg==}
-    engines: {node: '>=12'}
 
   define-properties@1.2.1:
     resolution: {integrity: sha512-8QmQKqEASLd5nx0U1B1okLElbUuuttJ/AnYmRXbbbGDWh6uS208EjD4Xqq/I9wK7u0v6O08XhTWnt5XtEbR6Dg==}
@@ -19073,9 +18754,6 @@ packages:
     resolution: {integrity: sha512-i/2XbnSz/uxRCU6+NdVJgKWDTM427+MqYbkQzD321DuCQJUqOuJKIA0IM2+W2xtYHdKOmZ4dR6fExsd4SXL+WQ==}
     engines: {node: '>=6'}
 
-  eventemitter3@4.0.7:
-    resolution: {integrity: sha512-8guHBZCwKnFhYdHr2ysuRWErTwhoN2X8XELRlrRwpmfeY2jjuUN4taQMsULKUVo1K4DvZl+0pgfyoysHxvmvEw==}
-
   events-universal@1.0.1:
     resolution: {integrity: sha512-LUd5euvbMLpwOF8m6ivPCbhQeSiYVNb8Vs0fQ8QjXo0JTkEHpz8pxdQf0gStltaPpw0Cca8b39KxvK9cfKRiAw==}
 
@@ -19200,15 +18878,6 @@ packages:
 
   focus-trap@7.8.0:
     resolution: {integrity: sha512-/yNdlIkpWbM0ptxno3ONTuf+2g318kh2ez3KSeZN5dZ8YC6AAmgeWz+GasYYiBJPFaYcSAPeu4GfhUaChzIJXA==}
-
-  follow-redirects@1.16.0:
-    resolution: {integrity: sha512-y5rN/uOsadFT/JfYwhxRS5R7Qce+g3zG97+JrtFZlC9klX/W5hD7iiLzScI4nZqUS7DNUdhPgw4xI8W2LuXlUw==}
-    engines: {node: '>=4.0'}
-    peerDependencies:
-      debug: '*'
-    peerDependenciesMeta:
-      debug:
-        optional: true
 
   foreground-child@3.3.1:
     resolution: {integrity: sha512-gIXjKqtFuWEgzFRJA9WCQeSJLZDjgJUOMCMzxtvFq/37KojM1BFGufqsCy0r4qSQmYLsZYMeyRqzIWOMup03sw==}
@@ -19404,10 +19073,6 @@ packages:
   hast-util-whitespace@3.0.0:
     resolution: {integrity: sha512-88JUN06ipLwsnv+dVn+OIYOvAuvBMy/Qoi6O7mQHxdPXpjy+Cd6xRkWwux7DKO+4sYILtLBRIKgsdpS2gQc7qw==}
 
-  he@1.2.0:
-    resolution: {integrity: sha512-F/1DnUGPopORZi0ni+CvrCgHQ5FyEAHRLSApuYWMmrbSwoN2Mn/7k+Gl38gJnR7yyDZk6WLXwiGod1JOWNDKGw==}
-    hasBin: true
-
   hono@4.12.29:
     resolution: {integrity: sha512-1hNiRjawYrLq/4m3DQQjPGFg0VZkk4RjQJDff/excI6Dm9BiL75qxGrd7/c6YOxPdq6AscP3LiXhQ6fKFC1Waw==}
     engines: {node: '>=16.9.0'}
@@ -19421,10 +19086,6 @@ packages:
   hosted-git-info@4.1.0:
     resolution: {integrity: sha512-kyCuEOWjJqZuDbRHzL8V93NzQhwIB71oFWSyzVo+KPZI+pnQPPxucdkrOZvkLRnrf5URsQM+IJ09Dw29cRALIA==}
     engines: {node: '>=10'}
-
-  html-encoding-sniffer@3.0.0:
-    resolution: {integrity: sha512-oWv4T4yJ52iKrufjnyZPkrN0CH3QnrUqdB6In1g5Fe1mia8GmF36gnfNySxoZtxD5+NmYw1EElVXiBk93UeskA==}
-    engines: {node: '>=12'}
 
   html-encoding-sniffer@6.0.0:
     resolution: {integrity: sha512-CV9TW3Y3f8/wT0BRFc1/KAVQ3TUHiXmaAb6VW9vtiMFf7SLoMd1PdAc4W3KFOFETBJUb90KatHqlsZMWV+R9Gg==}
@@ -19450,15 +19111,6 @@ packages:
   http-proxy-agent@9.1.0:
     resolution: {integrity: sha512-2NxoveTT58mjYT4n3RPTEfCZGLMbidoO8XEieXfpSYxu+PQJ1qpx4ypwH6N+uF9twBPIvRRgvkvW5HUTYWENig==}
     engines: {node: '>= 20'}
-
-  http-proxy@1.18.1:
-    resolution: {integrity: sha512-7mz/721AbnJwIVbnaSv1Cz3Am0ZLT/UBwkC92VlxhXv/k/BBQfM2fXElQNC27BVGr0uwUpplYPQM9LnaBMR5NQ==}
-    engines: {node: '>=8.0.0'}
-
-  http-server@14.1.1:
-    resolution: {integrity: sha512-+cbxadF40UXd9T01zUHgA+rlo2Bg1Srer4+B4NwIHdaGxAGGv59nYRnGGDJ9LBk7alpS0US+J+bLLdQOOkJq4A==}
-    engines: {node: '>=12'}
-    hasBin: true
 
   http2-wrapper@1.0.3:
     resolution: {integrity: sha512-V+23sDMr12Wnz7iTcDeJr3O6AIxlnvT/bmaAAAP/Xda35C90p9599p0F1eHR/N1KILWSoWVAiOMFjBBXaXSMxg==}
@@ -19569,11 +19221,6 @@ packages:
     resolution: {integrity: sha512-evOr8xfXKxE6qSR0hSXL2r3sd7ALj8+7jQEUvPYcm5sgZFdJ+AYzT6yNmJenvIYQBgIGwfwz08sL8zoL7yq2BA==}
     engines: {node: '>= 0.4'}
 
-  is-docker@3.0.0:
-    resolution: {integrity: sha512-eljcgEDlEns/7AXFosB5K/2nCM4P7FQPkGc/DWLy5rmFEWvZayGrik1d9/QIY5nJ4f9YsVvBkA6kJpHn9rISdQ==}
-    engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
-    hasBin: true
-
   is-extglob@2.1.1:
     resolution: {integrity: sha512-SbKbANkN603Vi4jEZv49LeVJMn4yGwsbzZworEoyEiutsN3nJYdbO36zfhGJ6QEDpOZIFkDtnq5JRxmvl3jsoQ==}
     engines: {node: '>=0.10.0'}
@@ -19599,15 +19246,6 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  is-in-ssh@1.0.0:
-    resolution: {integrity: sha512-jYa6Q9rH90kR1vKB6NM7qqd1mge3Fx4Dhw5TVlK1MUBqhEOuCagrEHMevNuCcbECmXZ0ThXkRm+Ymr51HwEPAw==}
-    engines: {node: '>=20'}
-
-  is-inside-container@1.0.0:
-    resolution: {integrity: sha512-KIYLCCJghfHZxqjYBE7rEy0OBuTd5xCHS7tHVgvCLkx7StIoaxwNW3hCALgEUjFfeRk+MG/Qxmp/vtETEF3tRA==}
-    engines: {node: '>=14.16'}
-    hasBin: true
-
   is-plain-obj@4.1.0:
     resolution: {integrity: sha512-+Pgi+vMuUNkJyExiMBt5IlFoMyKnr5zhJ4Uspz58WOhBF5QoIZkFyNHIbBAtHwzVAgk5RtndVNsDRN61/mmDqg==}
     engines: {node: '>=12'}
@@ -19629,10 +19267,6 @@ packages:
   is-what@5.5.0:
     resolution: {integrity: sha512-oG7cgbmg5kLYae2N5IVd3jm2s+vldjxJzK1pcu9LfpGuQ93MQSzo0okvRna+7y5ifrD+20FE8FvjusyGaz14fw==}
     engines: {node: '>=18'}
-
-  is-wsl@3.1.1:
-    resolution: {integrity: sha512-e6rvdUCiQCAuumZslxRJWR/Doq4VpPR82kqclvcS0efgt430SlGIk05vdCN58+VrzgtIcfNODjozVielycD4Sw==}
-    engines: {node: '>=16'}
 
   isarray@1.0.0:
     resolution: {integrity: sha512-VLghIWNM6ELQzo7zwmcg0NmTVyWKYjvIeM83yjp0wRDTmUnrM678fQbcKBo6n2CJEF0szoG//ytg+TKla89ALQ==}
@@ -20200,11 +19834,6 @@ packages:
     resolution: {integrity: sha512-Lbgzdk0h4juoQ9fCKXW4by0UJqj+nOOrI9MJ1sSj4nI8aI2eo1qmvQEie4VD1glsS250n15LsWsYtCugiStS5A==}
     engines: {node: '>=18'}
 
-  mime@1.6.0:
-    resolution: {integrity: sha512-x0Vn8spI+wuJ1O6S7gnbaQg8Pxh4NNHb7KSINmEWKiPE4RKOplvijn+NkmYmmRgP68mc70j2EbeTFRsrswaQeg==}
-    engines: {node: '>=4'}
-    hasBin: true
-
   mime@2.6.0:
     resolution: {integrity: sha512-USPkMeET31rOMiarsBNIHZKLGgvKc/LrjofAnBlOttf5ajRvqiRA8QsenbcooctK6d6Ts6aqZXBA+XbkKthiQg==}
     engines: {node: '>=4.0.0'}
@@ -20439,10 +20068,6 @@ packages:
   oniguruma-to-es@4.3.6:
     resolution: {integrity: sha512-csuQ9x3Yr0cEIs/Zgx/OEt9iBw9vqIunAPQkx19R/fiMq2oGVTgcMqO/V3Ybqefr1TBvosI6jU539ksaBULJyA==}
 
-  open@11.0.0:
-    resolution: {integrity: sha512-smsWv2LzFjP03xmvFoJ331ss6h+jixfA4UUV/Bsiyuu4YJPfN+FIQGOIiv4w9/+MoHkfkJ22UIaQWRVFRfH6Vw==}
-    engines: {node: '>=20'}
-
   openai@7.19.0:
     resolution: {integrity: sha512-MX2s3u2L5racTO0CC/SWpCOasJQBCJrqLKXK+l82cAhdeF8mPMBEe/gxMm0ZFa2xpKpOFLRjxv5afYEZbBXmbQ==}
     engines: {node: '>=22.0.0'}
@@ -20472,10 +20097,6 @@ packages:
 
   openapi-typescript-helpers@0.0.15:
     resolution: {integrity: sha512-opyTPaunsklCBpTK8JGef6mfPhLSnyy5a0IN9vKtx3+4aExf+KxEqYwIy3hqkedXIB97u357uLMJsOnm3GVjsw==}
-
-  opener@1.5.2:
-    resolution: {integrity: sha512-ur5UIdyw5Y7yEj9wLzhqXiy6GZ3Mwx0yGI+5sMn2r0N0v3cKJvUmFH5yPP+WXh9e0xfyzyJX95D8l088DNFj7A==}
-    hasBin: true
 
   optionator@0.9.4:
     resolution: {integrity: sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g==}
@@ -20641,10 +20262,6 @@ packages:
   points-on-path@0.2.1:
     resolution: {integrity: sha512-25ClnWWuw7JbWZcgqY/gJ4FQWadKxGWk+3kR/7kD0tCaDtPPMj7oHu2ToLaVhfpnHrZzYby2w6tUA0eOIuUg8g==}
 
-  portfinder@1.0.38:
-    resolution: {integrity: sha512-rEwq/ZHlJIKw++XtLAO8PPuOQA/zaPJOZJ37BVuN97nLpMJeuDVLVGRwbFoBgLudgdTMP2hdRJP++H+8QOA3vg==}
-    engines: {node: '>= 10.12'}
-
   postcss@8.5.29:
     resolution: {integrity: sha512-49cGhUbXj8Qenv0iTMxA1cFBzxXoctpC9Ujd77t1WcbJIr6nF/eI7g/8MgxrYldFRuAXvja7xQRwavoW7kgrxQ==}
     engines: {node: ^10 || ^12 || >=14}
@@ -20653,10 +20270,6 @@ packages:
     resolution: {integrity: sha512-b9Eb8h2eVqNE8edvKdwqkrY6O7kAwmI8kcnBv1NScolYJbo59XUF0noFq+lxbC1yN20bmC0WBEbDC5H/7ASb0A==}
     engines: {node: '>=14.0.0'}
     hasBin: true
-
-  powershell-utils@0.1.0:
-    resolution: {integrity: sha512-dM0jVuXJPsDN6DvRpea484tCUaMiXWjuCn++HGTqUWzGDjv5tZkEZldAJ/UMlqRYGFrD/etByo4/xOuC/snX2A==}
-    engines: {node: '>=20'}
 
   preact@10.29.7:
     resolution: {integrity: sha512-DCHYrK/B10yUD3ZjLfhZ3WIE/9Vf9VFUODcRE2dRomTYDpJk6z6L9wecSfhfE6M9ZTHUdyQkoC46arIDhEV84Q==}
@@ -20841,9 +20454,6 @@ packages:
     resolution: {integrity: sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw==}
     engines: {node: '>=0.10.0'}
 
-  requires-port@1.0.0:
-    resolution: {integrity: sha512-KigOCHcocU3XODJxsu8i/j8T9tzT4adHiecwORRQ0ZZFcp7ahwXuRU1m+yuO90C5ZUyGeGfocHDI14M3L3yDAQ==}
-
   resedit@1.7.2:
     resolution: {integrity: sha512-vHjcY2MlAITJhC0eRD/Vv8Vlgmu9Sd3LX9zZvtGzU5ZImdTN3+d6e/4mnTyV8vEbyf1sgNIrWxhWlrys52OkEA==}
     engines: {node: '>=12', npm: '>=6'}
@@ -20934,10 +20544,6 @@ packages:
     resolution: {integrity: sha512-nLTrUKm2UyiL7rlhapu/Zl45FwNgkZGaCpZbIHajDYgwlJCOzLSk+cIPAnsEqV955GjILJnKbdQC1nVPz+gAYQ==}
     engines: {node: '>= 18'}
 
-  run-applescript@7.1.0:
-    resolution: {integrity: sha512-DPe5pVFaAsinSaV6QjQ6gdiedWDcRCbUuiQfQa2wmWV7+xC9bGulGI8+TdRmoFkAPaBXk8CrAbnlY2ISniJ47Q==}
-    engines: {node: '>=18'}
-
   rw@1.3.3:
     resolution: {integrity: sha512-PdhdWy89SiZogBLaw42zdeqtRJ//zFd2PgQavcICDUgJT5oW10QCRKbJ6bg4r0/UY2M6BWd5tkxuGFRvCkgfHQ==}
 
@@ -20974,9 +20580,6 @@ packages:
 
   search-insights@2.17.3:
     resolution: {integrity: sha512-RQPdCYTa8A68uM2jwxoY842xDhvx3E5LFL1LxvxCNMev4o5mLuokczhzjAgGwUZBAmOKZknArSxLKmXtIi2AxQ==}
-
-  secure-compare@3.0.1:
-    resolution: {integrity: sha512-AckIIV90rPDcBcglUwXPF3kg0P0qmPsPXAj6BBEENQE1p5yA1xfmDJzfi1Tappj37Pv2mVbKpL3Z1T+Nn7k1Qw==}
 
   semver-compare@1.0.0:
     resolution: {integrity: sha512-YM3/ITh2MJ5MtzaM429anh+x2jiLVjqILF4m4oyQB18W7Ggea7BfqdH/wGMK7dDiMghv/6WG7znWMwUDzJiXow==}
@@ -21435,10 +21038,6 @@ packages:
     resolution: {integrity: sha512-+QBBXBCvifc56fsbuxZQ6Sic3wqqc3WWaqxs58gvJrcOuN83HGTCwz3oS5phzU9LthRNE9VrJCFCLUgHeeFnfA==}
     engines: {node: '>=18'}
 
-  union@0.5.0:
-    resolution: {integrity: sha512-N6uOhuW6zO95P3Mel2I2zMsbsanvvtgn6jVqJv4vbVcz/JN0OkL9suomjQGmWtxJQXOCqUJvquc1sMeNz/IwlA==}
-    engines: {node: '>= 0.8.0'}
-
   unist-util-is@6.0.1:
     resolution: {integrity: sha512-LsiILbtBETkDz8I9p1dQ0uyRUWuaQzd/cuEeS1hoRSyW5E5XGmTzlwY1OrNzzakGowI9Dr/I8HVaw4hTtnxy8g==}
 
@@ -21480,9 +21079,6 @@ packages:
 
   uri-js@4.4.1:
     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
-
-  url-join@4.0.1:
-    resolution: {integrity: sha512-jk1+QP6ZJqyOiuEI9AEWQfju/nB2Pw466kbA0LEZljHwKeMgd9WrAEgEGxjPDD2+TNbbb37rTyhEfrCXfuKXnA==}
 
   use-sync-external-store@1.2.0:
     resolution: {integrity: sha512-eEgnFxGQ1Ife9bzYs6VLi8/4X6CObHMw9Qr9tPY43iKwsPw8xE8+EFsf/2cFZ5S3esXgpWgtSCtLNS41F+sKPA==}
@@ -21727,11 +21323,6 @@ packages:
     resolution: {integrity: sha512-BMhLD/Sw+GbJC21C/UgyaZX41nPt8bUTg+jWyDeg7e7YN4xOM05YPSIXceACnXVtqyEw/LMClUQMtMZ+PGGpqQ==}
     engines: {node: '>=20'}
 
-  whatwg-encoding@2.0.0:
-    resolution: {integrity: sha512-p41ogyeMUrw3jWclHWTQg1k05DSVXPLcVxRTYsXUk+ZooOCZLcoYgPZ/HL/D/N+uQPOtcp1me1WhBEaX02mhWg==}
-    engines: {node: '>=12'}
-    deprecated: Use @exodus/bytes instead for a more spec-conformant and faster implementation
-
   whatwg-mimetype@3.0.0:
     resolution: {integrity: sha512-nt+N2dzIutVRxARx1nghPKGv1xHikU7HKdfafKkLNLindmPU/ch3U31NOCGGA/dmPcmb1VlofO0vnKAcsm0o/Q==}
     engines: {node: '>=12'}
@@ -21803,10 +21394,6 @@ packages:
         optional: true
       utf-8-validate:
         optional: true
-
-  wsl-utils@0.3.1:
-    resolution: {integrity: sha512-g/eziiSUNBSsdDJtCLB8bdYEUMj4jR7AGeUo96p/3dTafgjHhpF4RiCFPiRILwjQoDXx5MqkBr4fwWtR3Ky4Wg==}
-    engines: {node: '>=20'}
 
   xml-name-validator@5.0.0:
     resolution: {integrity: sha512-EvGK8EJ3DhaHfbRlETOWAS5pO9MZITeauHKJyb8wyajUfQUenkIg2MvLDTZ4T/TgIcm3HU0TFBgWWboAZ30UHg==}
@@ -25209,10 +24796,6 @@ snapshots:
 
   baseline-browser-mapping@2.11.27: {}
 
-  basic-auth@2.0.1:
-    dependencies:
-      safe-buffer: 5.1.2
-
   bidi-js@1.0.3:
     dependencies:
       require-from-string: 2.0.2
@@ -25318,10 +24901,6 @@ snapshots:
       - supports-color
 
   builtin-modules@3.3.0: {}
-
-  bundle-name@4.1.0:
-    dependencies:
-      run-applescript: 7.1.0
 
   bytes@3.1.2: {}
 
@@ -25490,8 +25069,6 @@ snapshots:
     dependencies:
       object-assign: 4.1.1
       vary: 1.1.2
-
-  corser@2.0.1: {}
 
   cose-base@1.0.3:
     dependencies:
@@ -25738,13 +25315,6 @@ snapshots:
 
   deep-is@0.1.4: {}
 
-  default-browser-id@5.0.1: {}
-
-  default-browser@5.5.0:
-    dependencies:
-      bundle-name: 4.1.0
-      default-browser-id: 5.0.1
-
   defer-to-connect@2.0.1: {}
 
   define-data-property@1.1.4:
@@ -25753,8 +25323,6 @@ snapshots:
       es-errors: 1.3.0
       gopd: 1.2.0
     optional: true
-
-  define-lazy-prop@3.0.0: {}
 
   define-properties@1.2.1:
     dependencies:
@@ -26181,8 +25749,6 @@ snapshots:
 
   event-target-shim@5.0.1: {}
 
-  eventemitter3@4.0.7: {}
-
   events-universal@1.0.1:
     dependencies:
       bare-events: 2.9.2
@@ -26350,10 +25916,6 @@ snapshots:
   focus-trap@7.8.0:
     dependencies:
       tabbable: 6.5.0
-
-  follow-redirects@1.16.0(debug@4.4.3(supports-color@9.4.0)):
-    optionalDependencies:
-      debug: 4.4.3(supports-color@9.4.0)
 
   foreground-child@3.3.1:
     dependencies:
@@ -26614,8 +26176,6 @@ snapshots:
     dependencies:
       '@types/hast': 3.0.5
 
-  he@1.2.0: {}
-
   hono@4.12.29: {}
 
   hookable@5.5.3: {}
@@ -26625,10 +26185,6 @@ snapshots:
   hosted-git-info@4.1.0:
     dependencies:
       lru-cache: 6.0.0
-
-  html-encoding-sniffer@3.0.0:
-    dependencies:
-      whatwg-encoding: 2.0.0
 
   html-encoding-sniffer@6.0.0(@noble/hashes@2.3.0):
     dependencies:
@@ -26664,33 +26220,6 @@ snapshots:
       proxy-agent-negotiate: 1.1.0
     transitivePeerDependencies:
       - kerberos
-      - supports-color
-
-  http-proxy@1.18.1(debug@4.4.3(supports-color@9.4.0)):
-    dependencies:
-      eventemitter3: 4.0.7
-      follow-redirects: 1.16.0(debug@4.4.3(supports-color@9.4.0))
-      requires-port: 1.0.0
-    transitivePeerDependencies:
-      - debug
-
-  http-server@14.1.1(debug@4.4.3(supports-color@9.4.0))(supports-color@9.4.0):
-    dependencies:
-      basic-auth: 2.0.1
-      chalk: 4.1.2
-      corser: 2.0.1
-      he: 1.2.0
-      html-encoding-sniffer: 3.0.0
-      http-proxy: 1.18.1(debug@4.4.3(supports-color@9.4.0))
-      mime: 1.6.0
-      minimist: 1.2.8
-      opener: 1.5.2
-      portfinder: 1.0.38(supports-color@9.4.0)
-      secure-compare: 3.0.1
-      union: 0.5.0
-      url-join: 4.0.1
-    transitivePeerDependencies:
-      - debug
       - supports-color
 
   http2-wrapper@1.0.3:
@@ -26805,8 +26334,6 @@ snapshots:
     dependencies:
       hasown: 2.0.4
 
-  is-docker@3.0.0: {}
-
   is-extglob@2.1.1: {}
 
   is-fullwidth-code-point@3.0.0: {}
@@ -26823,12 +26350,6 @@ snapshots:
 
   is-in-ci@1.0.0: {}
 
-  is-in-ssh@1.0.0: {}
-
-  is-inside-container@1.0.0:
-    dependencies:
-      is-docker: 3.0.0
-
   is-plain-obj@4.1.0: {}
 
   is-potential-custom-element-name@1.0.1: {}
@@ -26840,10 +26361,6 @@ snapshots:
   is-unicode-supported@2.1.0: {}
 
   is-what@5.5.0: {}
-
-  is-wsl@3.1.1:
-    dependencies:
-      is-inside-container: 1.0.0
 
   isarray@1.0.0: {}
 
@@ -27582,8 +27099,6 @@ snapshots:
     dependencies:
       mime-db: 1.54.0
 
-  mime@1.6.0: {}
-
   mime@2.6.0: {}
 
   mimic-fn@2.1.0: {}
@@ -27790,15 +27305,6 @@ snapshots:
       regex: 6.1.0
       regex-recursion: 6.0.2
 
-  open@11.0.0:
-    dependencies:
-      default-browser: 5.5.0
-      define-lazy-prop: 3.0.0
-      is-in-ssh: 1.0.0
-      is-inside-container: 1.0.0
-      powershell-utils: 0.1.0
-      wsl-utils: 0.3.1
-
   openai@7.19.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.3)(undici@8.11.2)(ws@8.21.0)(zod@4.4.3):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.84
@@ -27812,8 +27318,6 @@ snapshots:
       openapi-typescript-helpers: 0.0.15
 
   openapi-typescript-helpers@0.0.15: {}
-
-  opener@1.5.2: {}
 
   optionator@0.9.4:
     dependencies:
@@ -27990,13 +27494,6 @@ snapshots:
       path-data-parser: 0.1.0
       points-on-curve: 0.2.0
 
-  portfinder@1.0.38(supports-color@9.4.0):
-    dependencies:
-      async: 3.2.6
-      debug: 4.4.3(supports-color@9.4.0)
-    transitivePeerDependencies:
-      - supports-color
-
   postcss@8.5.29:
     dependencies:
       nanoid: 3.3.20
@@ -28006,8 +27503,6 @@ snapshots:
   postject@1.0.0-alpha.6:
     dependencies:
       commander: 9.5.0
-
-  powershell-utils@0.1.0: {}
 
   preact@10.29.7: {}
 
@@ -28204,8 +27699,6 @@ snapshots:
 
   require-from-string@2.0.2: {}
 
-  requires-port@1.0.0: {}
-
   resedit@1.7.2:
     dependencies:
       pe-library: 0.4.1
@@ -28360,8 +27853,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  run-applescript@7.1.0: {}
-
   rw@1.3.3: {}
 
   sade@1.8.1:
@@ -28395,8 +27886,6 @@ snapshots:
       regexp-ast-analysis: 0.7.1
 
   search-insights@2.17.3: {}
-
-  secure-compare@3.0.1: {}
 
   semver-compare@1.0.0:
     optional: true
@@ -28904,10 +28393,6 @@ snapshots:
 
   unicorn-magic@0.3.0: {}
 
-  union@0.5.0:
-    dependencies:
-      qs: 6.15.3
-
   unist-util-is@6.0.1:
     dependencies:
       '@types/unist': 3.0.3
@@ -28959,8 +28444,6 @@ snapshots:
   uri-js@4.4.1:
     dependencies:
       punycode: 2.3.1
-
-  url-join@4.0.1: {}
 
   use-sync-external-store@1.2.0(react@18.3.1):
     dependencies:
@@ -29224,10 +28707,6 @@ snapshots:
 
   webidl-conversions@8.0.1: {}
 
-  whatwg-encoding@2.0.0:
-    dependencies:
-      iconv-lite: 0.6.3
-
   whatwg-mimetype@3.0.0: {}
 
   whatwg-mimetype@5.0.0: {}
@@ -29286,11 +28765,6 @@ snapshots:
   wrappy@1.0.2: {}
 
   ws@8.21.0: {}
-
-  wsl-utils@0.3.1:
-    dependencies:
-      is-wsl: 3.1.1
-      powershell-utils: 0.1.0
 
   xml-name-validator@5.0.0: {}
 

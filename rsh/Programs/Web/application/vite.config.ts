@@ -1,5 +1,3 @@
-import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import type { Plugin, PluginOption, UserConfig } from 'vite'
@@ -9,8 +7,6 @@ import { clientBuildEnvironmentDefines } from '../../../Scripts/client-build-env
 const src = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url))
 const STANDALONE_ERROR = 'rsh/Programs/Web/application is not a standalone application. '
   + 'Run `pnpm run build` and then `pnpm run start:desktop` from the repository root to start the Native Host and renderer.'
-const COMPATIBILITY_STANDALONE_ERROR = 'The compatibility preview requires the worker bootstrap and packed VFS image. '
-  + 'Run `pnpm --filter @redspark/rsh-web-compatibility run build:preview` to build the deployable preview.'
 
 const CORDIS_BROWSER_PACKAGES = new Set([
   '@redspark/cordis', '@redspark/cordis-plugin-group', '@redspark/cordis-plugin-hmr',
@@ -66,42 +62,13 @@ function clientDocumentTitle(): Plugin {
 }
 
 /** Fail before a Vite dev or preview server can expose a shell without its Host bootstrap. */
-function rejectStandaloneServe(compatibility: boolean): Plugin {
+function rejectStandaloneServe(): Plugin {
   return {
     name: 'dsh-reject-standalone-web-serve',
     config(_config, env) {
       if (env.command === 'serve') {
-        throw new Error(compatibility ? COMPATIBILITY_STANDALONE_ERROR : STANDALONE_ERROR)
+        throw new Error(STANDALONE_ERROR)
       }
-    },
-  }
-}
-
-/** Add the worker bootstrap entry to the separately published preview page. */
-function emitPreviewPage(): Plugin {
-  let bootstrapFile: string | undefined
-  let write = true
-  let outDir = src('./dist')
-  return {
-    name: 'dsh-emit-preview-page',
-    configResolved(config) {
-      write = config.build.write
-      outDir = config.build.outDir
-    },
-    generateBundle(_options, bundle) {
-      if (!write) return
-      for (const item of Object.values(bundle)) {
-        if (item.type === 'chunk' && item.isEntry && item.name === 'bootstrap') bootstrapFile = item.fileName
-      }
-      if (bootstrapFile === undefined) throw new Error('vite: preview bootstrap entry missing from the bundle')
-    },
-    async closeBundle() {
-      if (!write || bootstrapFile === undefined) return
-      const page = await readFile(join(outDir, 'index.html'), 'utf8')
-      const anchor = page.indexOf('<script type="module"')
-      if (anchor === -1) throw new Error('vite: built index.html lost its module entry tag')
-      const tag = `<script type="module" crossorigin src="./${bootstrapFile}"></script>`
-      await writeFile(join(outDir, 'preview.html'), `${page.slice(0, anchor)}${tag}${page.slice(anchor)}`)
     },
   }
 }
@@ -137,8 +104,8 @@ export function createWebViteConfig(compatibility: boolean): UserConfig {
   const outDir = compatibility
     ? src('../../../Compatibility/DSH/web/frontend/dist')
     : src('./dist')
-  const plugins: PluginOption[] = [rejectStandaloneServe(compatibility), clientDocumentTitle(), react()]
-  if (compatibility) plugins.push(renameCompatibilityIndex(), emitPreviewPage())
+  const plugins: PluginOption[] = [rejectStandaloneServe(), clientDocumentTitle(), react()]
+  if (compatibility) plugins.push(renameCompatibilityIndex())
   else plugins.push(nativeBrowserGraphPlugin())
 
   return {
@@ -153,12 +120,10 @@ export function createWebViteConfig(compatibility: boolean): UserConfig {
       sourcemap: true,
       rollupOptions: {
         input: compatibility
-          ? { index: src('./legacy.html'), bootstrap: src('./src/preview.ts') }
+          ? { index: src('./legacy.html') }
           : { index: src('./index.html') },
         output: {
-          entryFileNames(chunk): string {
-            return compatibility && chunk.name === 'bootstrap' ? 'preview/[name]-[hash].js' : 'assets/[name]-[hash].js'
-          },
+          entryFileNames: 'assets/[name]-[hash].js',
           chunkFileNames(chunk): string {
             if (chunk.name === 'index' || chunk.name === 'vendor') return 'assets/[name]-[hash].js'
             const isLangChunk = chunk.moduleIds.some(id => id.includes('/node_modules/@shikijs/langs/'))
@@ -180,9 +145,6 @@ export function createWebViteConfig(compatibility: boolean): UserConfig {
         },
       },
     },
-    ...(compatibility ? {
-      worker: { rollupOptions: { output: { entryFileNames: 'preview/[name]-[hash].js' } } },
-    } : {}),
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: compatibility

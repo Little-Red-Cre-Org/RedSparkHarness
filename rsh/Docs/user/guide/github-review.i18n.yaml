@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/user/guide/github-review.md
-github-review.md: bdcdd1beb8e1da67db4e584754cea602d3adbd22
-github-review.zh.md: 7db653be8385fb17553082a39dc62b2182b16d62
+github-review.md: 229fc8d2da5beb10ee61941dbcfc8b4ebbb72de5
+github-review.zh.md: fa5043f35a82cebb9dffd49d1703290184d405c0

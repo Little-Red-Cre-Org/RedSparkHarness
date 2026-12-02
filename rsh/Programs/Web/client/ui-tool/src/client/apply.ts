@@ -8,7 +8,7 @@ import type {} from '@redspark/rsh-client-ui-renderer/client'
 import type {} from '@redspark/rsh-client-ui-session/client'
 import { ToolCallTree } from './tool/ToolCallTree.tsx'
 import { CONVERSATION_NS as NS } from './locale.ts'
-import { askQuestionToolview } from './tool/toolviews/ask-question-row.tsx'
+import { AskQuestionRow } from './tool/toolviews/ask-question-row.tsx'
 import { bashToolviewSample } from './tool/toolviews/bash-sample.tsx'
 import { fileMutationToolview } from './tool/toolviews/file-mutation-row.tsx'
 import { readToolview } from './tool/toolviews/read-row.tsx'
@@ -16,6 +16,17 @@ import { readImageToolview } from './tool/toolviews/read-image-row.tsx'
 import { searchToolview } from './tool/toolviews/search-row.tsx'
 import { todoToolview } from './tool/toolviews/todo-row.tsx'
 import { webToolview } from './tool/toolviews/web-row.tsx'
+
+/** Registers the ask-user-question conversation row. */
+export const askQuestionToolview = {
+  name: 'ask-question-toolview',
+  inject: ['slots'],
+  apply(ctx: ClientContext): void {
+    ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+      name: 'tool.call.toolview', key: 'ask_user_question', locale: NS,
+    }, AskQuestionRow))
+  },
+}
 
 /** Required services: the slot registry and the Remote face carrying the Host home used for POSIX `~`. */
 export const inject = ['slots', 'remote']

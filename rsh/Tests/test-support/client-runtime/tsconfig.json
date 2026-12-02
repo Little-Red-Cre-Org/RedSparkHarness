@@ -16,9 +16,6 @@
       "path": "../../../Core/vendor/loader"
     },
     {
-      "path": "../../../Core/vendor/include"
-    },
-    {
       "path": "../../../Programs/Web/api/gateway/tsconfig.client.json"
     },
     {

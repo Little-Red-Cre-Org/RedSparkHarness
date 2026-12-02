@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Desktop Hosts can keep serving the Cordis browser shell and its existing Client module table through this package. It exports `AppWebEntry` and builds the legacy page and repository worker preview from shared application source. Use the Native Web package for the default Cordis-free browser distribution.
+Desktop Hosts can keep serving the Cordis browser shell and its existing Client module table through this package. It exports `AppWebEntry` and builds the legacy page from shared application source. Use the Native Web package for the default Cordis-free browser distribution.
 
 ## Table of Contents
 
@@ -45,7 +45,7 @@ void entry.run()
 
 `run()` resolves after the application mounts or the boot page reports a failure. A Host that embeds this entry in a separate page must import `@redspark/rsh-client-web/base.css` from its browser entry.
 
-Run `pnpm --filter @redspark/rsh-web-compatibility run build` to build `dist/index.html`. Run `pnpm --filter @redspark/rsh-web-compatibility run build:preview` to build the worker preview. `pnpm run build:web` builds the Native and compatibility distributions in sequence.
+Run `pnpm --filter @redspark/rsh-web-compatibility run build` to build `dist/index.html`. `pnpm run build:web` builds the Native and compatibility distributions in sequence.
 
 -----
 
@@ -55,14 +55,14 @@ Run `pnpm --filter @redspark/rsh-web-compatibility run build` to build `dist/ind
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The page uses shared application source, while this package owns the Cordis boot entry and static module table. DesktopHost selects the served page and handles the compatibility module route. The worker preview uses a separate Vite entry and VFS image.
+The page uses shared application source, while this package owns the Cordis boot entry and static module table. DesktopHost selects the served page and handles the compatibility module route.
 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Compatibility shell exports |
 | [`src/boot.ts`](src/boot.ts) | `AppWebEntry` startup and loader handoff |
 | [`src/platform.ts`](src/platform.ts) | Cordis and static Client module table |
-| [`vite.config.ts`](vite.config.ts) | Compatibility page and worker-preview outputs |
+| [`vite.config.ts`](vite.config.ts) | Compatibility page output |
 | [`../../../../Programs/Web/application/legacy.html`](../../../../Programs/Web/application/legacy.html) | Legacy browser entry over shared application source |
 
 </details>
@@ -91,11 +91,10 @@ None; this package does not assemble provider requests.
 
 ## Known Limitations and Deferred Work
 
+- The compatibility assets need a Host that supplies the Cordis Client module table and embeds its bootstrap data.
+
 <a id="known-limitations-and-deferred-work"></a>
 
-The worker preview omits persistent task scheduling because its browser filesystem has no SQLite backend.
-
-- **Task scheduling is disabled in the worker preview** — the private worker platform does not provide SQLite persistence.
 
 <a id="dev-note"></a>
 ### Dev Note

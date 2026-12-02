@@ -257,12 +257,7 @@ export default defineConfig({
         'rsh/Programs/Web/client/ui-layout/src/*',
         'rsh/Programs/Web/client/web/src/*',
         'rsh/Programs/Web/host/webserver/src/*',
-        // The browser-worker runtime and its image packer: the executing
-        // composition is a real dedicated Worker driven by the web browser lane
-        // (rsh/Programs/Web/application/tests/preview-boot.e2e.ts), which unit-process V8 coverage
-        // cannot observe. Unit specs cover the algorithmic cores; the assembled
-        // evidence is that boot. TODO(webworker): revisit when a browser-grade
-        // coverage lane exists.
+        // The experimental Worker runtime executes its image in a separate realm.
         'rsh/Modules/Community/experimental/webworker-runtime/src/**',
         'rsh/Modules/Community/experimental/webworker-packer/src/*',
         // Inspector execution adapters run in a Node Worker, the Host native

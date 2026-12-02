@@ -7,14 +7,14 @@
  */
 import { describe, expect, vi } from 'vitest'
 import type {} from '@redspark/rsh-client-ui-renderer/client'
-import { createClientTest, type TestClient, webApp } from '@redspark/rsh-client-test-runtime/src/assembly/index.ts'
+import { createClientTest, type TestClient, compatibilityRoster } from '@redspark/rsh-client-test-runtime/src/assembly/index.ts'
 import { inject } from '../src/client/index.ts'
 import type { SettingsRootInjected } from '../src/client/shell-contract.ts'
 import { SettingsRoot } from '../src/client/SettingsRoot.tsx'
 
 const SELF = '@redspark/rsh-client-ui-settings-general'
 const SIDEBAR = '@redspark/rsh-client-ui-sidebar'
-const it = createClientTest({ roster: webApp })
+const it = createClientTest({ roster: compatibilityRoster })
 /** The whole roster's first boot pays the cold module transform of every plugin package. */
 const COLD_BOOT_TIMEOUT_MS = 60_000
 
@@ -35,12 +35,12 @@ const CHILD_SPECS = {
 const CHILD_NAMES = Object.keys(CHILD_SPECS) as Array<keyof typeof CHILD_SPECS>
 
 /**
- * Section ids the web-app roster registers, in nav order: this package, then
+ * Section ids the compatibility fixture roster registers, in nav order: this package, then
  * task-scheduler, ui-settings-models, ui-settings-plugins, and ui-agent-preset. A plugin adding
  * a section changes this list.
  */
 const PRODUCT_SECTIONS: readonly string[] = ['general', 'task-scheduler', 'models', 'plugins', 'agent-presets']
-/** Onboarding steps the web-app roster registers, in coordinator order; both come from ui-settings-models. */
+/** Onboarding steps the compatibility fixture roster registers, in coordinator order; both come from ui-settings-models. */
 const PRODUCT_ONBOARDING: readonly { id: string; order: number }[] = [
   { id: 'welcome-notice', order: -100 },
   { id: 'deepseek-official', order: 0 },

@@ -11,7 +11,7 @@ import type { SessionId } from '@redspark/rsh-api-remotes/client'
 import { RemoteStreamCarrierError } from '@redspark/rsh-api-gateway/client'
 import { RemoteError, type RemoteResult } from '@redspark/rsh-typert-protocol'
 import { ok, type RemoteMock } from '@redspark/rsh-remote-mock'
-import { createClientTest, type TestClient, webApp } from '@redspark/rsh-client-test-runtime/src/assembly/index.ts'
+import { createClientTest, type TestClient, compatibilityRoster } from '@redspark/rsh-client-test-runtime/src/assembly/index.ts'
 import { JUMP_PAGE_MESSAGES, type Session } from '../src/client/sessions/session.ts'
 import { SessionEventStream } from '../src/client/transport.ts'
 import type { SessionFollowRequest, SessionPage, SessionPageRequest } from '../src/types.ts'
@@ -22,7 +22,7 @@ import {
 } from './remote/session.client.ts'
 
 /** A Session talks through the Gateway client; its dependency cone is the Typert registry and the Connection. */
-const API_ROSTER = webApp.closure(['@redspark/rsh-api-gateway'])
+const API_ROSTER = compatibilityRoster.closure(['@redspark/rsh-api-gateway'])
 const it = createClientTest({ roster: API_ROSTER })
 const SID = 'fk-s1' as SessionId
 const PARENT = 'fk-parent' as SessionId

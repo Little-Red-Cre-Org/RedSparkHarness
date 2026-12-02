@@ -2,11 +2,11 @@
 import { RemoteMock, frames, ok, openStream } from '@redspark/rsh-remote-mock'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import type { ClientPluginModule } from '../src/assembly/index.ts'
-import { TestClient, remoteDefaultResponses, webApp } from '../src/assembly/index.ts'
+import { TestClient, remoteDefaultResponses, compatibilityRoster } from '../src/assembly/index.ts'
 import { remoteNamespacesOf } from '../src/assembly/remote-proxies.ts'
 
 /** The api-remotes row and its cone (Gateway client, Typert registry, Connection); TestClient drops the api-remotes row itself. */
-const API_ROSTER = webApp.closure(['@redspark/rsh-api-remotes'])
+const API_ROSTER = compatibilityRoster.closure(['@redspark/rsh-api-remotes'])
 
 type RemoteFace = Record<string, Record<string, (...args: unknown[]) => unknown>>
 
