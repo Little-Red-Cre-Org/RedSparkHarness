@@ -35,7 +35,7 @@ describe('native command rows', () => {
   it('keeps a settled command outside any turn as its own session-scope row', () => {
     const events = [
       { type: 'turn/start', seq: 0, time: 0, data: { turn: 1 } } as unknown as SessionEvent,
-      { type: 'turn/end', seq: 1, time: 1, data: { turn: 1 } } as unknown as SessionEvent,
+      { type: 'turn/end', seq: 1, time: 1, data: { turn: 1, reason: { kind: 'completed' } } } as unknown as SessionEvent,
       run(2, 'cmd-1', 'feedback'), done(3, 'cmd-1', 'success', 'Feedback recorded.'),
     ]
     const commands = foldNativeCommands(events)

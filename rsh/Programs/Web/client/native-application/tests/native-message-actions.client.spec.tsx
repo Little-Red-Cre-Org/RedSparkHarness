@@ -49,7 +49,7 @@ function assistantMessage(messageId: string): SessionEvent[] {
         usage: { inputTokens: 10, outputTokens: 20 },
       },
     },
-    { seq: 3, time: 2_600, type: 'turn/end', data: { turn: 1 } },
+    { seq: 3, time: 2_600, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
   ] as unknown as SessionEvent[]
 }
 
