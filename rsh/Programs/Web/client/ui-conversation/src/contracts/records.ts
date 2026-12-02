@@ -1,5 +1,5 @@
-import type { ToolResultNode } from '@redspark/rsh-client-ui-conversation/tool-records'
-export type { ToolResultNode, RunningToolCall, ToolCallBlock } from '@redspark/rsh-client-ui-conversation/tool-records'
+import type { ToolResultNode } from '../tool-records.ts'
+export type { ToolResultNode, RunningToolCall, ToolCallBlock } from '../tool-records.ts'
 // Each publication replaces the top-level snapshot while preserving unchanged
 // substructure references. Stable node and location stores make old snapshots
 // live readers rather than time-point views.

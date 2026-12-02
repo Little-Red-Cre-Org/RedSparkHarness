@@ -44,6 +44,10 @@
   "files": [
     "lib/tool-records.js",
     "lib/conversation-copy.js",
-    "lib/types/**/*.d.ts"
+    "lib/types/native-types.d.ts",
+    "lib/types/tool-records.d.ts",
+    "lib/types/conversation-copy.d.ts",
+    "lib/types/locales.d.ts",
+    "lib/types/contracts/*.d.ts"
   ]
 }

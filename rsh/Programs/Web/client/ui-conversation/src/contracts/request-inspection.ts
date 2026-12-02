@@ -71,9 +71,7 @@ export interface RequestPromptInspection {
 }
 
 /**
- * The {@link inspectRequestPrompt} signature as a value seam: Chat and
- * Trajectory Definitions receive it from the uiConversation service because a
- * client bundle cannot value-import another plugin's module.
+ * Project the model-visible request and compare it to the preceding request.
  */
 export type RequestPromptInspector = (
   previous: ConversationPromptSnapshot | undefined,

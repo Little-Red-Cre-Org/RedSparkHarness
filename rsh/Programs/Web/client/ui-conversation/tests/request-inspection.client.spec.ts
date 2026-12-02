@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { SessionSeq } from '@redspark/rsh-session/types'
 import type { SessionEvent } from '@redspark/rsh-session/types'
-import type { SystemPromptNode } from '../src/client/contract/request-inspection.ts'
-import { inspectRequestPrompt } from '../src/client/contract/request-inspection.ts'
+import type { SystemPromptNode } from '../src/contracts/request-inspection.ts'
+import { inspectRequestPrompt } from '../src/contracts/request-inspection.ts'
 
 const CONFIG = { provider: 'test', model: 'test' }
 const READ_TOOL = { name: 'read', description: 'Read a file', parameters: { type: 'object' } }

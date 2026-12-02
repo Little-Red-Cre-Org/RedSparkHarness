@@ -206,37 +206,31 @@ export class NativeConversationController {
   }
 
   /**
-   * Re-read the selected Session's durable history after a Host append that no
-   * turn follow covers, such as a settled slash command.
-   * @param id - Session whose history to re-read.
-   * @returns completion after the refreshed events publish, or immediately when
-   *  the selection moved away or a newer history is already on screen.
-   */
-  async refreshHistory(id: SessionId): Promise<void> {
-    this.lifetime.signal.throwIfAborted()
-    const epoch = this.selectionEpoch
-    const history = await this.client.history(id, this.lifetime.signal)
-    if (this.selectionEpoch !== epoch || this.snapshot.selected !== id) return
-    if ((history.events.at(-1)?.seq ?? -1) < (this.snapshot.events.at(-1)?.seq ?? -1)) return
-    this.publish({ header: history.header, events: history.events, inheritedEventCount: history.inheritedEventCount })
-  }
-
-  /**
-   * Re-read durable history after a slash command, then follow the root turn the
-   * command left pending input for.
+   * Follow a slash command's root turn or refresh its durable records while its Session stays selected.
    * @param id - Session the command addressed.
-   * @returns completion after that turn settles, or after one history refresh.
+   * @returns completion after the turn settles, records refresh, or selection moves away.
    */
   async followCommandTurn(id: SessionId): Promise<void> {
-    this.lifetime.signal.throwIfAborted()
-    const status = await this.client.status(id, this.lifetime.signal)
-    if (status.status !== 'running' || this.snapshot.selected !== id || this.snapshot.state !== 'ready') {
-      await this.refreshHistory(id)
-      return
+    const signal = this.lifetime.signal
+    const epoch = this.selectionEpoch
+    const isSelected = () => !signal.aborted && this.selectionEpoch === epoch && this.snapshot.selected === id
+      && this.snapshot.state !== 'loading'
+    if (!isSelected()) return
+    try {
+      const status = await this.client.status(id, signal)
+      if (!isSelected()) return
+      if (status.status === 'running' && this.snapshot.state === 'ready') {
+        await this.run(() => this.followTurn(id, this.snapshot.events.at(-1)?.seq ?? -1,
+          (turnSignal, admission, observe, onFollowError, detach) =>
+            this.client.attach(id, admission.lastSeq, observe, turnSignal, onFollowError, detach)))
+        return
+      }
+      const history = await this.client.history(id, signal)
+      if (!isSelected() || (history.events.at(-1)?.seq ?? -1) < (this.snapshot.events.at(-1)?.seq ?? -1)) return
+      this.publish({ header: history.header, events: history.events, inheritedEventCount: history.inheritedEventCount })
+    } catch (error: unknown) {
+      if (isSelected()) this.reportError(error)
     }
-    return this.run(() => this.followTurn(id, this.snapshot.events.at(-1)?.seq ?? -1,
-      (signal, admission, observe, onFollowError, detach) =>
-        this.client.attach(id, admission.lastSeq, observe, signal, onFollowError, detach)))
   }
 
   /**

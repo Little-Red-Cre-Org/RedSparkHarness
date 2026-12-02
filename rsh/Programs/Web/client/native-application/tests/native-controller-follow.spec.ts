@@ -628,10 +628,16 @@ it('follows the root turn a slash command left pending input for', async () => {
 it('re-reads durable history when a slash command started no turn', async () => {
   const id = 'session-command-idle' as SessionId
   const appended: SessionEvent = { type: 'session/end-seed', seq: SessionSeq(1), time: 1, data: {} }
+  const pendingStatus = deferred<{ status: 'idle' }>()
+  let deferStatus = false
+  let statusReads = 0
   let historyReads = 0
   let attaches = 0
   const client = {
-    async status() { return { status: 'idle' as const } },
+    async status() {
+      statusReads++
+      return deferStatus ? pendingStatus.promise : { status: 'idle' as const }
+    },
     async *follow() { yield { type: 'baseline' as const, items: [] } },
     async modelControls() { return { catalog: null, canSelectModel: false, presets: [] } },
     async modeControls() { return { current: null, options: [], revision: null, locked: false, canSelect: false,
@@ -653,6 +659,17 @@ it('re-reads durable history when a slash command started no turn', async () => 
     expect(attaches).toBe(1)
     expect(historyReads).toBe(3)
     expect(controller.getSnapshot().events).toEqual([appended])
+
+    deferStatus = true
+    const settling = controller.followCommandTurn(id)
+    controller.clear()
+    pendingStatus.resolve({ status: 'idle' })
+    await settling
+    expect(historyReads).toBe(3)
+    const statusReadsAfterClear = statusReads
+    await controller.followCommandTurn(id)
+    expect(statusReads).toBe(statusReadsAfterClear)
+    expect(controller.getSnapshot().events).toEqual([])
   } finally {
     await controller.close()
   }

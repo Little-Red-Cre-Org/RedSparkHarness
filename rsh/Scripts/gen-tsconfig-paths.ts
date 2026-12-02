@@ -10,7 +10,7 @@
  * ESM hook each miss is an `ERR_MODULE_NOT_FOUND` that Node decorates with a
  * full CommonJS resolution walk, which dominated source-launch boot.
  *
- * This generator writes one explicit entry per package into a marked region of
+ * This generator writes explicit package and Native entry aliases into a marked region of
  * `tsconfig.base.json`, leaving every hand-written alias and comment outside
  * that region untouched. `--check` reports drift instead of writing, so a new
  * package that needs an alias fails a gate rather than silently resolving
@@ -60,21 +60,26 @@ interface PackageAlias {
   readonly hasInvariant: boolean
 }
 
-/**
- * Read a workspace manifest's declared name.
- * @param manifest - absolute path to a `package.json`.
- * @returns The declared name, or undefined when the file is absent or nameless.
- */
-function packageName(manifest: string): string | undefined {
+interface WorkspaceManifest {
+  readonly name?: unknown
+  readonly dsh?: { readonly native?: { readonly entry?: unknown } }
+  readonly exports?: Readonly<Record<string, unknown>>
+}
+
+function readWorkspaceManifest(manifest: string): WorkspaceManifest | undefined {
   let parsed: unknown
   try {
     parsed = JSON.parse(readFileSync(manifest, 'utf8'))
   } catch (_absentOrUnreadableManifest) {
     return undefined
   }
-  if (typeof parsed !== 'object' || parsed === null) return undefined
-  const name: unknown = (parsed as { name?: unknown }).name
-  return typeof name === 'string' ? name : undefined
+  return typeof parsed === 'object' && parsed !== null ? parsed as WorkspaceManifest : undefined
+}
+
+/** Root conditional exports and the legacy main field also allow bare imports. */
+function hasRootExport(manifest: WorkspaceManifest): boolean {
+  const exports = manifest.exports
+  return exports == null || Object.hasOwn(exports, '.') || !Object.keys(exports).some(key => key.startsWith('.'))
 }
 
 /** One workspace package directory and the name its manifest declares. */
@@ -82,6 +87,7 @@ interface WorkspacePackage {
   readonly relativePath: string
   readonly packageDir: string
   readonly name: string
+  readonly manifest: WorkspaceManifest
 }
 
 /**
@@ -95,13 +101,15 @@ function workspacePackages(): WorkspacePackage[] {
     const packageDir = resolve(ROOT, dirname(manifestPath))
     const relativePath = relative(ROOT, packageDir).split(sep).join('/')
     if (!ALIAS_ROOTS.some(root => relativePath === root || relativePath.startsWith(`${root}/`))) continue
-    const name = packageName(join(packageDir, 'package.json'))
-    if (name === undefined || !name.startsWith(PREFIX)) continue
+    const manifest = readWorkspaceManifest(join(packageDir, 'package.json'))
+    const name = manifest?.name
+    if (manifest === undefined || typeof name !== 'string' || !name.startsWith(PREFIX)) continue
     if (existsSync(join(packageDir, 'src'))) {
       found.push({
         relativePath: relativeManifest.slice(0, -'/package.json'.length),
         packageDir,
         name,
+        manifest,
       })
     }
   }
@@ -114,11 +122,7 @@ function workspacePackages(): WorkspacePackage[] {
  */
 export function collectNativeEntryAliases(): NativeEntryAlias[] {
   const aliases: NativeEntryAlias[] = []
-  for (const { relativePath, packageDir, name } of workspacePackages()) {
-    const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')) as {
-      dsh?: { native?: { entry?: unknown } }
-      exports?: Record<string, unknown>
-    }
+  for (const { relativePath, packageDir, name, manifest } of workspacePackages()) {
     const entries = new Set<string>(['./native'])
     const declaredEntry = manifest.dsh?.native?.entry
     if (typeof declaredEntry === 'string') entries.add(declaredEntry)
@@ -163,8 +167,8 @@ export function collectNativeEntryAliases(): NativeEntryAlias[] {
  */
 export function collectPackageAliases(): PackageAlias[] {
   const bySpecifier = new Map<string, PackageAlias & { directory: string }>()
-  for (const { relativePath, packageDir, name } of workspacePackages()) {
-    if (name !== `${PREFIX}${basename(packageDir)}`) continue
+  for (const { relativePath, packageDir, name, manifest } of workspacePackages()) {
+    if (name !== `${PREFIX}${basename(packageDir)}` || !hasRootExport(manifest)) continue
     const previous = bySpecifier.get(name)
     if (previous !== undefined) {
       throw new Error(
@@ -192,10 +196,11 @@ export function collectPackageAliases(): PackageAlias[] {
  * alias can — but they still have to be mapped by something, because deleting
  * the group wildcards removed the fallback that used to catch them.
  *
- * @returns Declared names of every `@redspark/rsh-` package carrying a `src` directory.
+ * @returns Declared names of packages with a source directory and a bare import.
  */
 export function collectPackageNames(): string[] {
   return workspacePackages()
+    .filter(({ manifest }) => hasRootExport(manifest))
     .map(({ name }) => name)
     .sort((left, right) => left.localeCompare(right))
 }

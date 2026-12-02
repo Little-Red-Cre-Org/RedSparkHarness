@@ -1,6 +1,6 @@
 /** Shared props for rendering authorized message images. */
 import type { ReactNode } from 'react'
-import type { MessageImageLoader, MessageImageSource } from '@redspark/rsh-client-ui-conversation/tool-records'
+import type { MessageImageLoader, MessageImageSource } from '../tool-records.ts'
 
 export type { MessageImageLoader, MessageImageSource }
 

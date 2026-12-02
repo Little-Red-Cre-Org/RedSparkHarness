@@ -25,6 +25,7 @@
   "license": "MIT",
   "files": [
     "lib/native-helpers.js",
-    "lib/types/**/*.d.ts"
+    "lib/types/native-helpers.d.ts",
+    "lib/types/types.d.ts"
   ]
 }

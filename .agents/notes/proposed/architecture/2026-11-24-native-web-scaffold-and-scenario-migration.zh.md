@@ -115,7 +115,7 @@ Cloudflare Worker PR 预览与部署工作流随 Cordis Web 组合包退役。Na
 
 阶段二清单中的 17 个场景均有 Native 测试承接。阶段二退役的四项覆盖 Cordis 右侧栏、子 Agent 活动侧栏、逐消息评分对话框与非回环欢迎提示。
 
-退役复核移除了已无引用的编辑器状态、Lexical 组件和样式表。发布的对话库保留 Native 契约、工具记录和复制辅助代码。桌面配置档迁移测试验证旧版默认配置升级后，生成的清单会移除两个已退役的组合包名称。会话打开性能测试的 17 个用例均通过。升级后首段历史读取耗时中位数为 31.2 ms，低于 120 ms 预算。
+退役复核移除了已无引用的编辑器状态、Lexical 组件、样式表和指向已删除入口的 TypeScript 别名。发布的对话库保留 Native 契约、工具记录和复制辅助代码。发布清单会排除上一次构建留下的声明文件。斜杠命令完成时，如果其会话已不再选中，客户端会跳过历史读取。桌面配置档迁移测试验证旧版默认配置升级后，生成的清单会移除两个已退役的组合包名称。会话打开性能测试的 17 个用例均通过。升级后首段历史读取耗时中位数为 31.2 ms，低于 120 ms 预算。
 
 - **已删除（5 个）：** `bash-abort-row`、`minimal-preset.snapshot`、`ptc-round`、`skill-tool-row`、`scaffold-hermetic`。前四个已有通过的 `native-*` 对照；`scaffold-hermetic` 只验证 Cordis 脚手架自身的隔离，随脚手架一起删除。
 - **迁到 Native：** `native-chat-continuous-conversation` 覆盖 12 个实时轮次与流式代码高亮。`native-chat-long-interactions` 覆盖长历史滚动、切换视图时保持工具调用对应关系、Session 隔离与轨迹虚拟化。`native-present` 覆盖打开和定位声明文件，以及源文件缺失提示。`native-schedule-after` 覆盖单次提醒投递，`native-schedule-catalog` 保留目录检查。`native-skill-user-invoke` 验证恢复调用文本、注入指令和回复。`native-workflow-open` 覆盖打开正在运行的子 Session，以及重载后恢复已结束的工作流。

@@ -136,7 +136,7 @@ it('asks through the composer, answers, and completes with the answer logged', a
     expect(await blue.getAttribute('aria-checked')).toBe('true')
     await custom.press('Enter')
     await page.locator(TRANSCRIPT).getByText('DONE', { exact: true }).waitFor({ timeout: 60_000 })
-    await expect.poll(() => page.getByText('Running…', { exact: true }).count(), { timeout: 60_000 }).toBe(0)
+    await page.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 60_000 })
 
     // World state: the tool result carries the chosen answer, and DONE lands.
     const history = await scaffold.rpc<History>('session/history', { sessionId })
@@ -184,6 +184,7 @@ it('expands to the cancellation verdict and original questions', async () => {
     await ask.getByText('Which color do you prefer?', { exact: true }).waitFor({ timeout: 10_000 })
     expect(await ask.getByText(/"questions"/).count()).toBe(0)
     expect(await ask.getByText('Error: the user cancelled ask_user_question', { exact: true }).count()).toBe(0)
+    await page.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 20_000 })
     await compareOrRefreshGolden(CANCELLED_EXPECTED,
       (await captureStableAria(page, TRANSCRIPT, scaffold.workspaceCwd)).split(CANCELLED_SEED_ID).join('{{seededId}}'), MODE)
     expect(scaffold.pageErrors).toEqual([])
