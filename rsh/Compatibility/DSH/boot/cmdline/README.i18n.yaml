@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Compatibility/DSH/boot/cmdline/README.md
-README.md: 18cd46ae98907d16f1a2493e6f10cde742884a96
-README.zh.md: fcd0bf1b5cea6d0e745a097cb6b608e14a7e6178
+README.md: 5c16022abca5271b54cd8f2cd4c1679aca86de8f
+README.zh.md: e56d7096a19edb1938b34c30d4fab3034411ee1b

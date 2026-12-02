@@ -281,8 +281,8 @@ describe('moduleTableExemption', () => {
   })
 
   it('exempts an exact dsh.client.external request', () => {
-    expect(moduleTableExemption('@redspark/rsh-api-gateway/client', {
-      dsh: { client: { external: ['@redspark/rsh-api-gateway/client'] } },
+    expect(moduleTableExemption('@redspark/rsh-api-fixture-provider/client', {
+      dsh: { client: { external: ['@redspark/rsh-api-fixture-provider/client'] } },
     })).toMatch(/dsh\.client\.external/u)
   })
 

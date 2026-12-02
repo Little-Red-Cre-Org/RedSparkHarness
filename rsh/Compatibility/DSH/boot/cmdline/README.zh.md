@@ -41,11 +41,11 @@ kind: "package-library"
 
 ### 解析你的 flag
 
-你自带自己的 commander program：声明你的 flag 与 action，本包会针对内层参数运行它。校验只发生在你的 action 中，并由它发布你的行所需的任何值。插件的 Loader 行不携带特殊标记：
+声明 Commander 程序的参数与 action，本包会对内层参数运行该程序。参数在 action 中校验，并由 action 发布其他行需要的值。示例中的启动插件使用普通的 Loader 行。
 
 ```yaml
 - id: web-startup
-  name: '@redspark/rsh-web-app/startup'
+  name: '@example/web-startup'
 ```
 
 由解析值配置的行注入发布的服务，并在其配置中直接读取它：
@@ -59,7 +59,7 @@ kind: "package-library"
     port: !!js ctx.webStartup.port ?? 3080
 ```
 
-结果：即使配置写的是 3080，`dsh --profile web --port 8080` 也会让服务器监听 8080 端口，因为 flag 优先。`--help` 打印你的应用帮助并以 0 退出、不启动任何内容；被拒绝的值（例如非数字端口）打印你的错误并以非零码退出，任何依赖解析值的行都不会启动。
+结果：即使配置写的是 3080，`dsh --profile example --port 8080` 也会让服务器监听 8080 端口，因为 flag 优先。`--help` 打印你的应用帮助并以 0 退出、不启动任何内容；被拒绝的值（例如非数字端口）打印你的错误并以非零码退出，任何依赖解析值的行都不会启动。
 
 ### flag 如何胜过配置值
 

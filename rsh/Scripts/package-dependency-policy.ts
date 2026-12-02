@@ -55,7 +55,10 @@ const PUBLISHED_TYPE_DEPENDENCIES = {
     '@redspark/rsh-client-native-session',
     '@redspark/rsh-native-tools',
   ],
-  '@redspark/rsh-client-ui-conversation': ['@redspark/rsh-llm', '@redspark/rsh-attachment', '@redspark/rsh-client-ui-slots'],
+  '@redspark/rsh-client-ui-conversation': [
+    '@redspark/rsh-llm', '@redspark/rsh-attachment', '@redspark/rsh-client-ui-slots', '@redspark/rsh-commands',
+    '@redspark/rsh-llm-retry', '@redspark/rsh-session', '@redspark/rsh-tool-todo', '@types/react',
+  ],
   '@redspark/rsh-client-ui-tool': ['@redspark/rsh-client-ui-conversation', '@redspark/rsh-client-ui-slots'],
   '@redspark/rsh-client-ui-attachment': ['@redspark/rsh-attachment', '@types/react'],
   '@redspark/rsh-client-ui-goal': [

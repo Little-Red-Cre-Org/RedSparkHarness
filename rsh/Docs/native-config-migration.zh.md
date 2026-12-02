@@ -18,7 +18,7 @@ Native CLI 检查 `rsh.profile.json` 中已安装且启用的插件，以及由�
 
 `sdk` 变成 `native-sdk`。非 Windows 上它安装 `@redspark/rsh-tool-bash-persistent`，sandbox mode 为 `danger-full-access`（`rsh/Programs/CLI/src/native-profile-template.ts:108-117`）。Windows 改为安装 `@redspark/rsh-tool-pwsh-persistent`。被拒绝的 `sdk-minimal` bundle 同时声明两个持久 shell 包。`@redspark/rsh-tool-str-replace-editor` 没有 `./native` 导出，所以没有任何已发布模板安装它。
 
-`native-sdk` 与 `native-acp` 在共享工具行之前返回（`rsh/Programs/CLI/src/native-profile-template.ts:263`）。因此新建的 `sdk` 目录没有文件工具、网页搜索或抓取、skill 工具、goal 工具、todo 工具、plan mode、spill policy、session-title 回退、settings 文件、telemetry 或 approval 插件。它的文件系统安装项是 `@redspark/rsh-fs-local`。Cordis 的 `sdk` 模板是 `@redspark/rsh-base` 加 `@redspark/rsh-sdk-app`；该 base patch 安装了这些缺失的行（`rsh/Compatibility/DSH/bundle/base/cordis.patch.yml`）。
+`native-sdk` 与 `native-acp` 在共享工具行之前返回（`rsh/Programs/CLI/src/native-profile-template.ts:263`）。因此新建的 `sdk` 目录没有文件工具、网页搜索或抓取、skill 工具、goal 工具、todo 工具、plan mode、spill policy、session-title 回退、settings 文件、telemetry 或 approval 插件。它的文件系统安装项是 `@redspark/rsh-fs-local`。已退役的 Cordis SDK 模板通过共用 base 组合包安装这些功能。
 
 `native-headless`、`native-web` 与 `native-tui` 安装 `@redspark/rsh-code-runtime-process-sandbox`（`rsh/Programs/CLI/src/native-profile-template.ts:459`）。`native-sdk` 与 `native-acp` 在该行之前返回。没有任何已发布模板安装 `@redspark/rsh-experimental-code-runtime-python`。
 

@@ -121,7 +121,7 @@ const SESSION_STORAGE_PACKAGE = '@redspark/rsh-session-persistence-jsonl'
 const RSH_PACKAGE = '@redspark/rsh'
 const CORE_BUILD_PACKAGE = '@redspark/rsh-subprocess-local'
 /** Bundle list of the retired Desktop starter profile, recognized only for automatic Native migration. */
-const DESKTOP_PROFILE_BUNDLES = ['@redspark/rsh-base', '@redspark/rsh-web-app'] as const
+const LEGACY_DESKTOP_STARTER_BUNDLES = ['@redspark/rsh-base', '@redspark/rsh-web-app'] as const
 const WORKSPACE_SETTINGS = 'nodeLinker: hoisted\nautoInstallPeers: false\nstrictDepBuilds: true\n'
 const PACKAGE_NAME_PATTERN = /^(?:@[a-z0-9][a-z0-9._~-]*\/[a-z0-9][a-z0-9._~-]*|[a-z0-9][a-z0-9._~-]*)$/u
 const VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.+_-]*$/u
@@ -199,7 +199,7 @@ function isLegacyStarterProfile(projectDir: string, lockPath: string): boolean {
     || Object.keys(value).sort().join(',') !== 'dependencies,dsh,name,private,version'
     || !isEmptyObject(value.dependencies) || !isRecord(value.dsh) || Object.keys(value.dsh).sort().join(',') !== 'profile'
     || !isRecord(value.dsh.profile) || Object.keys(value.dsh.profile).sort().join(',') !== 'bundles'
-    || JSON.stringify(value.dsh.profile.bundles) !== JSON.stringify(DESKTOP_PROFILE_BUNDLES)) return false
+    || JSON.stringify(value.dsh.profile.bundles) !== JSON.stringify(LEGACY_DESKTOP_STARTER_BUNDLES)) return false
   const workspacePath = join(projectDir, 'pnpm-workspace.yaml')
   if (existsSync(workspacePath) && readFileSync(workspacePath, 'utf8') !== workspaceFile({}, [])) return false
   const state = readDesktopProfileState(projectDir)

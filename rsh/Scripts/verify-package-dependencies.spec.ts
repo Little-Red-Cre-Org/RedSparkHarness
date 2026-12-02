@@ -339,6 +339,11 @@ describe('package dependency scope', () => {
         '@redspark/rsh-llm',
         '@redspark/rsh-attachment',
         '@redspark/rsh-client-ui-slots',
+        '@redspark/rsh-commands',
+        '@redspark/rsh-llm-retry',
+        '@redspark/rsh-session',
+        '@redspark/rsh-tool-todo',
+        '@types/react',
       ],
       '@redspark/rsh-client-ui-tool': [
         '@redspark/rsh-client-ui-conversation',
@@ -1316,7 +1321,7 @@ describe('dependency sections', () => {
     const base = facts(manifest)
     const subject: PackageDependencyFacts = {
       ...base,
-      workspaceNames: new Set([...base.workspaceNames, '@redspark/rsh-api-remotes']),
+      workspaceNames: new Set([...base.workspaceNames, '@redspark/rsh-api-fixture-provider']),
     }
 
     expect(collectPackageDependencyViolations({

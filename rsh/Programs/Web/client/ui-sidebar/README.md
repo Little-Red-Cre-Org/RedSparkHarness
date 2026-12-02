@@ -25,9 +25,9 @@ The dsh web client sidebar shows the active build, starts sessions, collapses na
 <a id="use-this-package"></a>
 ## Use this package
 
-The sidebar is the navigation shell: users see the brand, start new sessions, collapse the rail, and reach Settings. Feature plugins fill its seats — ui-workspace fills `sidebar.workspaces`, ui-settings registers the trigger row and settings panel at `sidebar.settings`.
+The Native sidebar installs through `./native`. It registers its Workspace and Session list in `sidebar.workspaces`. The Native application contributes the Settings entry through `sidebar.settings`.
 
-In the native-web profile, the native application fills these seats with a Host-backed Session roster and Settings panel. The workspace section groups rows by registered `workspaceId`, follows Session activity and Workspace changes, supports recent-activity/manual ordering, grouped or flat views, Session search and archive, and Workspace creation, selection, rename, and deletion. When a Workspace path is outside configured roots, the sidebar asks whether to trust that path and retries the same operation after approval. Opening an existing Session from the roster or search first admits its Workspace, so a cold untrusted Workspace asks for trust before the Session loads. The sidebar recognizes trust and system-directory refusals by RPC code, not error class. Protected system directories remain forbidden and show a localized reason. The directory browser also opens from the collapsed rail. In manual ordering with Workspace grouping, up/down buttons persist Workspace and group-member order through the Host; controls disable during a write and failed writes leave the followed order intact. Workspace creation uses the shared in-app directory browser. The scheduled-tasks header action opens a read-only list that follows Host changes while selected; compact language and theme controls stay in the sidebar footer. The Native tree has one roving treeitem tab stop: Arrow Up/Down and Home/End move focus, Arrow Right expands a collapsed Workspace, Arrow Left collapses an expanded Workspace, and Enter/Space activates rows.
+The workspace section groups rows by registered `workspaceId`, follows Session activity and Workspace changes, supports recent-activity/manual ordering, grouped or flat views, Session search and archive, and Workspace creation, selection, rename, and deletion. When a Workspace path is outside configured roots, the sidebar asks whether to trust that path and retries the same operation after approval. Opening an existing Session from the roster or search first admits its Workspace, so a cold untrusted Workspace asks for trust before the Session loads. The sidebar recognizes trust and system-directory refusals by RPC code, not error class. Protected system directories remain forbidden and show a localized reason. The directory browser also opens from the collapsed rail. In manual ordering with Workspace grouping, up/down buttons persist Workspace and group-member order through the Host; controls disable during a write and failed writes leave the followed order intact. Workspace creation uses the shared in-app directory browser. The scheduled-tasks header action opens a read-only list that follows Host changes while selected; compact language and theme controls stay in the sidebar footer. The Native tree has one roving treeitem tab stop: Arrow Up/Down and Home/End move focus, Arrow Right expands a collapsed Workspace, Arrow Left collapses an expanded Workspace, and Enter/Space activates rows.
 
 ### Brand and New Session
 
@@ -43,7 +43,7 @@ During a live collapse, the expanded content fades out at its current width, the
 
 ### Scrollbars
 
-Scrollbars in the column are a pointer affordance: the shell rebinds the scrollbar indirection to `transparent` whenever the pointer is outside the column and keeps the thumb drawn for 2s after the pointer leaves, so a list nobody is pointing at carries no bar. The reservation that keeps rows from moving belongs to the scrolling region (ui-workspace), so revealing a thumb never reflows.
+Scrollbars in the column are a pointer affordance: the shell rebinds the scrollbar indirection to `transparent` whenever the pointer is outside the column and keeps the thumb drawn for 2s after the pointer leaves, so a list nobody is pointing at carries no bar. The reservation that keeps rows from moving belongs to the scrolling region, so revealing a thumb never reflows.
 
 -----
 
@@ -53,11 +53,11 @@ Scrollbars in the column are a pointer affordance: the shell rebinds the scrollb
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The shell is pure composition: `SidebarRootComponentProps` composes the layout owner share, the global `useSessions` and `useWorkspaces` hooks, the declared brand, the `sidebar.workspaces` and `sidebar.settings` child slots, and injected navigation callbacks. Panel entries and their optional titles use the same composition path. Panel metadata is derived from list registrations and locale changes; selection belongs to the layout store.
+SidebarRoot receives layout geometry, slot render callbacks, and injected navigation actions. The layout provides observable panel selection. The sidebar derives panel metadata from list registrations and locale changes.
 
 ### Slot discipline
 
-Declaration-aware `slots.inject()` lets a replacing package activate before or after the sidebar. The foot is the `sidebar.settings` seat: the sidebar renders only the bottom-pinned layout slot and shares its column state (`wide`). The `/client` exports are the plugin body (`apply`/`inject`) plus the contract types only; SidebarRoot, the row components, and the tree derivation remain package-internal behind the slot registration.
+The Settings entry receives the column state `wide` through the declared `sidebar.settings` slot. The `./native` export exposes the plugin and the two brand owner types. Row components and tree derivation stay inside the sidebar package.
 
 </details>
 
@@ -68,8 +68,8 @@ Declaration-aware `slots.inject()` lets a replacing package activate before or a
 
 These pages cover the surfaces that fill the shell's seats and the composition model.
 
-- ui-workspace — the Workspace and Session browser rendered into `sidebar.workspaces`.
-- [ui-settings](../ui-settings/README.md) — the settings domain base registering the trigger row at `sidebar.settings`.
+- [Native Sidebar entry](src/native.ts) provides the Workspace and Session browser.
+- [Native application](../native-application/README.md) provides the Settings entry and panel.
 - [ui-layout](../ui-layout/README.md) — the layout owner whose rail and column state the collapse uses.
 - [ui-theme](../ui-theme/README.md) — the scrollbar token indirection the shell rebinds.
 - [Slot system standard](../../../../../.agents/notes/implemented/architecture/2026-07-22-slot-type-chain-implementation.md) — the composition model behind the seats.
@@ -92,8 +92,7 @@ None; this package neither assembles nor sends a provider request.
 
 These limits define what the shell owns versus what its occupants own; they are current package constraints.
 
-- **The legacy Workspace browser remains owned by ui-workspace** — the Native sidebar composes its Host-backed rows here and shares row and directory-browser presentation components.
-- **Native Workspace rows do not support drag reordering or moving Sessions** — up/down controls provide persisted ordering; drag gestures and cross-Workspace moves remain unavailable.
+- Sessions can be reordered within their own Workspace.
 - **Native Session search shows one Host page** — additional pages are not presented.
 - **The Native Schedule list is read-only** — it shows task names, states, schedule times, and next runs without prompts or management actions.
 - **"New task completed" unread marking is local viewing state** — completion-time > last-seen never reaches the host.

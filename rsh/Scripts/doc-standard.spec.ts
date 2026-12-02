@@ -86,6 +86,7 @@ const PACKAGE_LIBRARIES: Readonly<Record<string, string>> = {
   'rsh/Tests/test-support/agent-loop-testkit': 'Test helper library; mounts nothing into a product composition.',
   'rsh/Tests/test-support/client-runtime': 'Browser-side test infrastructure.',
   'rsh/Programs/Web/api/workspace-files': 'Shared file response types and bounded text paging without a plugin entry.',
+  'rsh/Programs/Web/client/ui-conversation': 'Conversation types, tool records, and dictionaries without a plugin entry.',
   'rsh/Tests/test-support/llm-mock-server': 'Test server library; substitutes provider wire behavior.',
   'rsh/Tests/test-support/loader-smoke': 'Test harness library; mounts nothing into a product composition.',
   'rsh/Tests/test-support/remote-mock': 'Browser-side test infrastructure; mounts nothing into a product composition.',
@@ -108,6 +109,11 @@ const PACKAGE_LIBRARIES: Readonly<Record<string, string>> = {
   'rsh/Core/util/values': 'Stateless lossless-JSON and immutable-value helpers.',
   'rsh/Core/util/workspace-path': 'Zero-dependency Workspace path formatter.',
   'rsh/Core/util/http-routes': 'Framework-neutral HTTP route contracts and a drainable table; plain module exports without a plugin entry.',
+}
+
+const SUBPATH_LIBRARY_ENTRIES: Readonly<Record<string, readonly string[]>> = {
+  'rsh/Programs/Web/api/workspace-files': ['src/types.ts', 'src/native-helpers.ts'],
+  'rsh/Programs/Web/client/ui-conversation': ['src/native-types.ts', 'src/tool-records.ts', 'src/conversation-copy.ts'],
 }
 
 function readFrontmatter(file: string): Record<string, unknown> {
@@ -367,9 +373,7 @@ describe('dsh-doc skill consolidation', () => {
     for (const [dir, reason] of Object.entries(PACKAGE_LIBRARIES)) {
       expect(reason.trim().length, `${dir}: library justification`).toBeGreaterThan(0)
       expect(declaresBundle(dir), `${dir}: a bundle declaration makes this package-bundle, not a library`).toBe(false)
-      const entries = dir === 'rsh/Programs/Web/api/workspace-files'
-        ? ['src/types.ts', 'src/native-helpers.ts']
-        : ['src/index.ts']
+      const entries = SUBPATH_LIBRARY_ENTRIES[dir] ?? ['src/index.ts']
       for (const entry of entries) {
         const path = resolve(root, dir, entry)
         expect(existsSync(path), `${dir}/${entry}: library entry`).toBe(true)

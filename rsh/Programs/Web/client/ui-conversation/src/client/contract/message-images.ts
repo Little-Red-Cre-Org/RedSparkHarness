@@ -1,4 +1,4 @@
-/** Cordis-free type contracts shared by native Conversation targets. */
+/** Shared props for rendering authorized message images. */
 import type { ReactNode } from 'react'
 import type { MessageImageLoader, MessageImageSource } from '@redspark/rsh-client-ui-conversation/tool-records'
 

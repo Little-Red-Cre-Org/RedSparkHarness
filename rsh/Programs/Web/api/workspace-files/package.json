@@ -13,8 +13,7 @@
   "type": "module",
   "exports": {
     "./native-types": {
-      "types": "./lib/types/types.d.ts",
-      "default": "./lib/types/types.js"
+      "types": "./lib/types/types.d.ts"
     },
     "./native-helpers": {
       "types": "./lib/types/native-helpers.d.ts",
@@ -26,7 +25,6 @@
   "license": "MIT",
   "files": [
     "lib/native-helpers.js",
-    "lib/types/**/*.js",
     "lib/types/**/*.d.ts"
   ]
 }

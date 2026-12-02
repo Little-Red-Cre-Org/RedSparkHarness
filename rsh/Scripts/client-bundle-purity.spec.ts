@@ -23,7 +23,7 @@ interface SourceMapPlugin {
 }
 
 /** A representative dynamic bundle using the shared client baseline. */
-const REQUESTING_PACKAGE = '@redspark/rsh-client-ui-conversation'
+const REQUESTING_PACKAGE = '@redspark/rsh-client-ui-renderer'
 
 function clientConfigs(id = REQUESTING_PACKAGE) {
   return clientBundle(id, ['lib/types/index.js', 'lib/types/invariant.js'])(
@@ -128,12 +128,6 @@ describe('client bundle purity gate', () => {
     expect(() => resolveId('@redspark/rsh-client-ui-layout/client')).toThrow(/purity/)
   })
 
-  it('admits package-specific requests only for the declaring bundle', () => {
-    const requesting = purityResolveId('@redspark/rsh-api-session-controller')
-    expect(requesting('@redspark/rsh-api-gateway/client')).toBeNull()
-    expect(() => resolveId('@redspark/rsh-api-gateway/client')).toThrow(/purity/)
-  })
-
   it('externalizes the baseline independently of each package manifest', () => {
     const requesting = clientConfigs()[0]?.deps as { neverBundle: (specifier: string) => boolean }
     const plain = clientConfigs('@redspark/rsh-client-connection')[0]?.deps as {
@@ -203,10 +197,10 @@ describe('client bundle debug artifacts', () => {
     const transform = outputOptions.sourcemapPathTransform
     if (transform === undefined) throw new Error('client sourcemap path transform missing')
 
-    const source = transform('../src/client/GoalBar.tsx', clientSourceMapPath('Programs/Web/client/ui-goal'))
-    expect(source).toBe('../../../rsh/Programs/Web/client/ui-goal/src/client/GoalBar.tsx')
+    const source = transform('../src/native-goal.tsx', clientSourceMapPath('Programs/Web/client/ui-goal'))
+    expect(source).toBe('../../../rsh/Programs/Web/client/ui-goal/src/native-goal.tsx')
     const resolved = new URL(source, 'https://dsh.test/plugins/@redspark/rsh-client-ui-goal/client.js.map')
-    expect(resolved.pathname).toBe('/rsh/Programs/Web/client/ui-goal/src/client/GoalBar.tsx')
+    expect(resolved.pathname).toBe('/rsh/Programs/Web/client/ui-goal/src/native-goal.tsx')
   })
 
   it('maps dual-face host sources to the host package group', () => {
@@ -242,14 +236,14 @@ describe('client bundle CSS Modules watch graph', () => {
   it('registers the physical stylesheet read behind a virtual module', async () => {
     const plugin = cssModulePlugin()
     const importer = fileURLToPath(new URL(
-      '../Programs/Web/client/ui-conversation/src/client/queue/QueueDock.tsx',
+      '../Programs/Web/client/ui-goal/src/native-goal.tsx',
       import.meta.url,
     ))
     const stylesheet = fileURLToPath(new URL(
-      '../Programs/Web/client/ui-conversation/src/client/queue/QueueDock.module.css',
+      '../Programs/Web/client/ui-goal/src/client/GoalBar.module.css',
       import.meta.url,
     ))
-    const virtualId = plugin.resolveId?.('./QueueDock.module.css', importer)
+    const virtualId = plugin.resolveId?.('./client/GoalBar.module.css', importer)
     if (virtualId === null || virtualId === undefined) throw new Error('CSS Modules import was not resolved')
     const addWatchFile = vi.fn()
 

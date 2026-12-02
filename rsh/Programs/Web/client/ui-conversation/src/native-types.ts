@@ -17,7 +17,7 @@ export type {
 export type { SystemPromptInspector, SystemPromptState } from './client/contract/system-prompt.ts'
 export type {
   MessageImageLoader, MessageImageSource, MessageImagesOwnerProps, RenderMessageImages,
-} from './client/contract/native-types.ts'
+} from './client/contract/message-images.ts'
 export type { RunningToolCall, ToolCallBlock, ToolResultNode } from './tool-records.ts'
 export type {
   ArbitrateKey, ArbitrateOutcome, BeginCommandRequest, CommandClaim, ConsumeTokenRequest,

@@ -186,9 +186,14 @@ it.each(['fresh', 'old-template', 'custom-profile', 'legacy-without-compat'] as 
 
     if (scenario === 'fresh' || scenario === 'old-template') {
       await expect(manager.applyRelease()).resolves.toBe(true)
-      expect(JSON.parse(readFileSync(packagePath, 'utf8'))).toMatchObject({
+      const migratedPackage = readFileSync(packagePath, 'utf8')
+      expect(JSON.parse(migratedPackage)).toMatchObject({
         dsh: { profile: { runtime: 'native', config: 'rsh.profile.json', configReload: 'startup' } },
       })
+      if (scenario === 'old-template') {
+        expect(migratedPackage).not.toContain('@redspark/rsh-base')
+        expect(migratedPackage).not.toContain('@redspark/rsh-web-app')
+      }
       const storage = nativeStorageConfig(profile)
       expect(storage.root).toBe(join(dirname(manager.paths.root), 'sessions'))
       expect(storage.compression).toBe(scenario === 'fresh' ? 'none' : 'zstd')
