@@ -6,9 +6,7 @@
     "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo"
   },
   "files": [
-    "src/index.ts",
-    "src/presented.ts",
-    "src/present-open.ts"
+    "src/presented.ts"
   ],
   "references": [
     {
@@ -31,9 +29,6 @@
     },
     {
       "path": "../../../../Modules/Official/fs/tool-present"
-    },
-    {
-      "path": "../../api/session-controller/tsconfig.host.json"
     },
     {
       "path": "../../api/workspace-files/tsconfig.host.json"

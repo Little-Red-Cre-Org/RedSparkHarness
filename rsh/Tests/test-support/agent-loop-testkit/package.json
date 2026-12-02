@@ -36,7 +36,6 @@
     "@redspark/rsh-tools": "workspace:^",
     "@redspark/cordis": "workspace:^"
   },
-  "dependencies": {},
   "devDependencies": {
     "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-agent-loop": "workspace:^",

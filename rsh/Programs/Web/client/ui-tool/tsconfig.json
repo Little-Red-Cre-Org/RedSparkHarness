@@ -15,12 +15,6 @@
       "path": "../../../../Modules/Official/attachment/attachment"
     },
     {
-      "path": "../../api/remotes/tsconfig.client.json"
-    },
-    {
-      "path": "../../api/workspace-controller/tsconfig.client.json"
-    },
-    {
       "path": "../../../../Core/vendor/cordis"
     },
     {
@@ -28,9 +22,6 @@
     },
     {
       "path": "../locale"
-    },
-    {
-      "path": "../ui-chat"
     },
     {
       "path": "../ui-conversation"

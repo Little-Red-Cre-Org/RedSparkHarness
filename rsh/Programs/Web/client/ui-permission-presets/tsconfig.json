@@ -39,12 +39,6 @@
       "path": "../../../../Modules/Official/interaction/permission-presets"
     },
     {
-      "path": "../../api/remotes/tsconfig.client.json"
-    },
-    {
-      "path": "../../api/session-controller/tsconfig.client.json"
-    },
-    {
       "path": "../ui-settings"
     },
     {

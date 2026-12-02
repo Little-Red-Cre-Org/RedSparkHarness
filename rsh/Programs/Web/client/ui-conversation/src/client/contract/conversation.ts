@@ -1,4 +1,4 @@
-import type { SessionEventLike } from '@redspark/rsh-api-session-controller/client-event-types'
+import type { SessionEventLike } from './event-types.ts'
 import type { SessionEvent } from '@redspark/rsh-session/types'
 
 /** Definition-local identity and lifecycle role extracted from one event. */

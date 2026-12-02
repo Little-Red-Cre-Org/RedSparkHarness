@@ -27,3 +27,9 @@ export const en = {
   'row.inspect': 'Inspect',
   'menu.userOnly': 'user-only',
 } satisfies Record<SkillKey, string>
+
+declare module '@redspark/rsh-client-ui-slots' {
+  interface LocaleNamespaceMap {
+    skill: SkillKey
+  }
+}

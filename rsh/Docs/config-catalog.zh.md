@@ -185,38 +185,6 @@ export interface Config {
 
 来源：[`rsh/Engine/core/agent-tool-presentation/src/index.ts:38`](../Engine/core/agent-tool-presentation/src/index.ts)
 
-<a id="redsparkrsh-api-gateway"></a>
-
-## `@redspark/rsh-api-gateway`
-
-需要：`typert`
-
-```ts config-catalog
-/** Gateway transport configuration. */
-export interface Config {
-  /** WebSocket Ping interval from 1 through 2,147,483,647 milliseconds. @default 2000 */
-  readonly websocketHeartbeatIntervalMs?: number
-}
-```
-
-来源：[`rsh/Programs/Web/api/gateway/src/index.ts:119`](../Programs/Web/api/gateway/src/index.ts)
-
-<a id="redsparkrsh-api-session-controller"></a>
-
-## `@redspark/rsh-api-session-controller`
-
-需要：`agentDefaultModel` · `agents` · `attachments` · `fileUploads` · `llm` · `sessions` · `sessionProjections` · `sessionQuery` · `typert` · `workspaceRegistry`
-
-```ts config-catalog
-/** Session Controller deployment policy. */
-export interface Config {
-  /** Override platform desktop-opener detection. */
-  readonly nativeOpen?: boolean
-}
-```
-
-来源：[`rsh/Programs/Web/api/session-controller/src/index.ts:71`](../Programs/Web/api/session-controller/src/index.ts)
-
 <a id="redsparkrsh-api-settings-controller"></a>
 
 ## `@redspark/rsh-api-settings-controller`
@@ -232,34 +200,6 @@ export interface Config {
 ```
 
 来源：[`rsh/Programs/Web/api/settings-controller/src/index.ts:39`](../Programs/Web/api/settings-controller/src/index.ts)
-
-<a id="redsparkrsh-api-workspace-files"></a>
-
-## `@redspark/rsh-api-workspace-files`
-
-Requires: `fs` · `sandboxPolicy` · `sessions` · `typert`
-
-```ts config-catalog
-/** Deployment caps on one page or one listing. */
-export interface Config {
-  /**
-   * Inclusive byte cap on one page's text and on one byte window.
-   *
-   * A page above this fails; it is not shortened, because a silently cut page
-   * reads as the whole page. A byte window asking for more is refused the same
-   * way. The file itself has no size cap: a caller pages through it.
-   */
-  readonly maxBytes: number
-  /** Inclusive byte cap on a complete-file read; larger files are refused, never truncated. */
-  readonly maxFileBytes: number
-  /** Default and largest page size in lines; a request asking for more is refused. */
-  readonly maxLines: number
-  /** Cap on returned directory entries; the rest is dropped and reported cut. */
-  readonly maxEntries: number
-}
-```
-
-来源：[`rsh/Programs/Web/api/workspace-files/src/index.ts:70`](../Programs/Web/api/workspace-files/src/index.ts)
 
 <a id="redsparkrsh-archify"></a>
 
@@ -3287,54 +3227,10 @@ export interface Config {
 
 - `@redspark/rsh-acp-app` — 需要 `cmdlineArgs`（[`rsh/Compatibility/DSH/bundle/acp-app/src/index.ts`](../Compatibility/DSH/bundle/acp-app/src/index.ts)）
 - `@redspark/rsh-agent`（[`rsh/Engine/core/agent/src/index.ts`](../Engine/core/agent/src/index.ts)）
-- `@redspark/rsh-api-remotes` — 需要 `typertGateway`（[`rsh/Programs/Web/api/remotes/src/index.ts`](../Programs/Web/api/remotes/src/index.ts)）
-- `@redspark/rsh-api-workspace-controller` — 需要 `typert` · `workspaceRegistry`（[`rsh/Programs/Web/api/workspace-controller/src/index.ts`](../Programs/Web/api/workspace-controller/src/index.ts)）
 - `@redspark/rsh-authorization` — 需要 `credentials`（[`rsh/Modules/Official/credentials/authorization/src/index.ts`](../Modules/Official/credentials/authorization/src/index.ts)）
-- `@redspark/rsh-client-file-upload` — 需要 `agents` · `attachments` · `commands` · `connection`（[`rsh/Programs/Web/client/file-upload/src/index.ts`](../Programs/Web/client/file-upload/src/index.ts)）
-- `@redspark/rsh-client-locale`（[`rsh/Programs/Web/client/locale/src/index.ts`](../Programs/Web/client/locale/src/index.ts)）
 - `@redspark/rsh-client-modules` — 需要 `loader`（[`rsh/Programs/Web/client/modules/src/index.ts`](../Programs/Web/client/modules/src/index.ts)）
 - `@redspark/rsh-client-resources`（[`rsh/Programs/Web/client/resources/src/index.ts`](../Programs/Web/client/resources/src/index.ts)）
-- `@redspark/rsh-client-ui-agent-preset`（[`rsh/Programs/Web/client/ui-agent-preset/src/index.ts`](../Programs/Web/client/ui-agent-preset/src/index.ts)）
-- `@redspark/rsh-client-ui-approval`（[`rsh/Programs/Web/client/ui-approval/src/index.ts`](../Programs/Web/client/ui-approval/src/index.ts)）
-- `@redspark/rsh-client-ui-attachment`（[`rsh/Programs/Web/client/ui-attachment/src/index.ts`](../Programs/Web/client/ui-attachment/src/index.ts)）
-- `@redspark/rsh-client-ui-brand-official`（[`rsh/Programs/Web/client/ui-brand-official/src/index.ts`](../Programs/Web/client/ui-brand-official/src/index.ts)）
-- `@redspark/rsh-client-ui-chat`（[`rsh/Programs/Web/client/ui-chat/src/index.ts`](../Programs/Web/client/ui-chat/src/index.ts)）
-- `@redspark/rsh-client-ui-commands`（[`rsh/Programs/Web/client/ui-commands/src/index.ts`](../Programs/Web/client/ui-commands/src/index.ts)）
-- `@redspark/rsh-client-ui-conversation`（[`rsh/Programs/Web/client/ui-conversation/src/index.ts`](../Programs/Web/client/ui-conversation/src/index.ts)）
-- `@redspark/rsh-client-ui-deliverables` — 需要 `systemPrompt` · `connection` · `sessionQuery` · `sessionController` · `workspaceFiles` · `fs` · `sandboxPolicy`（[`rsh/Programs/Web/client/ui-deliverables/src/index.ts`](../Programs/Web/client/ui-deliverables/src/index.ts)）
-- `@redspark/rsh-client-ui-directory-picker-browse`（[`rsh/Programs/Web/client/ui-directory-picker-browse/src/index.ts`](../Programs/Web/client/ui-directory-picker-browse/src/index.ts)）
-- `@redspark/rsh-client-ui-directory-picker-native`（[`rsh/Programs/Web/client/ui-directory-picker-native/src/index.ts`](../Programs/Web/client/ui-directory-picker-native/src/index.ts)）
-- `@redspark/rsh-client-ui-goal`（[`rsh/Programs/Web/client/ui-goal/src/index.ts`](../Programs/Web/client/ui-goal/src/index.ts)）
-- `@redspark/rsh-client-ui-input-trigger`（[`rsh/Programs/Web/client/ui-input-trigger/src/index.ts`](../Programs/Web/client/ui-input-trigger/src/index.ts)）
-- `@redspark/rsh-client-ui-jobs`（[`rsh/Programs/Web/client/ui-jobs/src/index.ts`](../Programs/Web/client/ui-jobs/src/index.ts)）
-- `@redspark/rsh-client-ui-layout`（[`rsh/Programs/Web/client/ui-layout/src/index.ts`](../Programs/Web/client/ui-layout/src/index.ts)）
-- `@redspark/rsh-client-ui-message-feedback`（[`rsh/Programs/Web/client/ui-message-feedback/src/index.ts`](../Programs/Web/client/ui-message-feedback/src/index.ts)）
-- `@redspark/rsh-client-ui-model-selection`（[`rsh/Programs/Web/client/ui-model-selection/src/index.ts`](../Programs/Web/client/ui-model-selection/src/index.ts)）
-- `@redspark/rsh-client-ui-open-in-app`（[`rsh/Programs/Web/client/ui-open-in-app/src/index.ts`](../Programs/Web/client/ui-open-in-app/src/index.ts)）
-- `@redspark/rsh-client-ui-permission-presets`（[`rsh/Programs/Web/client/ui-permission-presets/src/index.ts`](../Programs/Web/client/ui-permission-presets/src/index.ts)）
-- `@redspark/rsh-client-ui-pet`（[`rsh/Programs/Web/client/ui-pet/src/index.ts`](../Programs/Web/client/ui-pet/src/index.ts)）
-- `@redspark/rsh-client-ui-plan`（[`rsh/Programs/Web/client/ui-plan/src/index.ts`](../Programs/Web/client/ui-plan/src/index.ts)）
-- `@redspark/rsh-client-ui-reference`（[`rsh/Programs/Web/client/ui-reference/src/index.ts`](../Programs/Web/client/ui-reference/src/index.ts)）
 - `@redspark/rsh-client-ui-renderer`（[`rsh/Programs/Web/client/ui-renderer/src/index.ts`](../Programs/Web/client/ui-renderer/src/index.ts)）
-- `@redspark/rsh-client-ui-schedule`（[`rsh/Programs/Web/client/ui-schedule/src/index.ts`](../Programs/Web/client/ui-schedule/src/index.ts)）
-- `@redspark/rsh-client-ui-session`（[`rsh/Programs/Web/client/ui-session/src/index.ts`](../Programs/Web/client/ui-session/src/index.ts)）
-- `@redspark/rsh-client-ui-settings`（[`rsh/Programs/Web/client/ui-settings/src/index.ts`](../Programs/Web/client/ui-settings/src/index.ts)）
-- `@redspark/rsh-client-ui-settings-general`（[`rsh/Programs/Web/client/ui-settings-general/src/index.ts`](../Programs/Web/client/ui-settings-general/src/index.ts)）
-- `@redspark/rsh-client-ui-settings-models`（[`rsh/Programs/Web/client/ui-settings-models/src/index.ts`](../Programs/Web/client/ui-settings-models/src/index.ts)）
-- `@redspark/rsh-client-ui-settings-plugin-inventory`（[`rsh/Programs/Web/client/ui-settings-plugin-inventory/src/index.ts`](../Programs/Web/client/ui-settings-plugin-inventory/src/index.ts)）
-- `@redspark/rsh-client-ui-settings-plugins`（[`rsh/Programs/Web/client/ui-settings-plugins/src/index.ts`](../Programs/Web/client/ui-settings-plugins/src/index.ts)）
-- `@redspark/rsh-client-ui-sidebar`（[`rsh/Programs/Web/client/ui-sidebar/src/index.ts`](../Programs/Web/client/ui-sidebar/src/index.ts)）
-- `@redspark/rsh-client-ui-sidebar-documentpreview`（[`rsh/Programs/Web/client/ui-sidebar-documentpreview/src/index.ts`](../Programs/Web/client/ui-sidebar-documentpreview/src/index.ts)）
-- `@redspark/rsh-client-ui-sidebar-files`（[`rsh/Programs/Web/client/ui-sidebar-files/src/index.ts`](../Programs/Web/client/ui-sidebar-files/src/index.ts)）
-- `@redspark/rsh-client-ui-sidebar-right`（[`rsh/Programs/Web/client/ui-sidebar-right/src/index.ts`](../Programs/Web/client/ui-sidebar-right/src/index.ts)）
-- `@redspark/rsh-client-ui-skill`（[`rsh/Programs/Web/client/ui-skill/src/index.ts`](../Programs/Web/client/ui-skill/src/index.ts)）
-- `@redspark/rsh-client-ui-subagent`（[`rsh/Programs/Web/client/ui-subagent/src/index.ts`](../Programs/Web/client/ui-subagent/src/index.ts)）
-- `@redspark/rsh-client-ui-theme`（[`rsh/Programs/Web/client/ui-theme/src/index.ts`](../Programs/Web/client/ui-theme/src/index.ts)）
-- `@redspark/rsh-client-ui-tool`（[`rsh/Programs/Web/client/ui-tool/src/index.ts`](../Programs/Web/client/ui-tool/src/index.ts)）
-- `@redspark/rsh-client-ui-trajectory`（[`rsh/Programs/Web/client/ui-trajectory/src/index.ts`](../Programs/Web/client/ui-trajectory/src/index.ts)）
-- `@redspark/rsh-client-ui-user-questions`（[`rsh/Programs/Web/client/ui-user-questions/src/index.ts`](../Programs/Web/client/ui-user-questions/src/index.ts)）
-- `@redspark/rsh-client-ui-workflow-run`（[`rsh/Programs/Web/client/ui-workflow-run/src/index.ts`](../Programs/Web/client/ui-workflow-run/src/index.ts)）
-- `@redspark/rsh-client-ui-workspace`（[`rsh/Programs/Web/client/ui-workspace/src/index.ts`](../Programs/Web/client/ui-workspace/src/index.ts)）
 - `@redspark/rsh-command-compact` — 需要 `commands` · `compact`（[`rsh/Engine/compaction/command-compact/src/index.ts`](../Engine/compaction/command-compact/src/index.ts)）
 - `@redspark/rsh-command-feedback` — 需要 `commands`（[`rsh/Modules/Official/feedback/command-feedback/src/index.ts`](../Modules/Official/feedback/command-feedback/src/index.ts)）
 - `@redspark/rsh-command-goal` — 需要 `commands` · `goals`（[`rsh/Engine/goal/command-goal/src/index.ts`](../Engine/goal/command-goal/src/index.ts)）
@@ -3342,7 +3238,6 @@ export interface Config {
 - `@redspark/rsh-deepseek-llm-api-extensions`（[`rsh/Modules/Official/llm/deepseek-llm-api-extensions/src/index.ts`](../Modules/Official/llm/deepseek-llm-api-extensions/src/index.ts)）
 - `@redspark/rsh-fs-observation-policy`（[`rsh/Modules/Official/fs/fs-observation-policy/src/index.ts`](../Modules/Official/fs/fs-observation-policy/src/index.ts)）
 - `@redspark/rsh-goal-round-driver` — 需要 `agents` · `goals` · `sessions`（[`rsh/Engine/goal/goal-round-driver/src/index.ts`](../Engine/goal/goal-round-driver/src/index.ts)）
-- `@redspark/rsh-host-directory-picker-auto` — 需要 `webServer` · `loader`（[`rsh/Programs/Web/host/directory-picker-auto/src/index.ts`](../Programs/Web/host/directory-picker-auto/src/index.ts)）
 - `@redspark/rsh-host-directory-picker-native`（[`rsh/Programs/Web/host/directory-picker-native/src/index.ts`](../Programs/Web/host/directory-picker-native/src/index.ts)）
 - `@redspark/rsh-host-plugin-inventory` — 需要 `loader`（[`rsh/Programs/Web/host/plugin-inventory/src/index.ts`](../Programs/Web/host/plugin-inventory/src/index.ts)）
 - `@redspark/rsh-llm`（[`rsh/Engine/llm/llm/src/index.ts`](../Engine/llm/llm/src/index.ts)）

@@ -11,5 +11,5 @@ export type {
   ModelsDescribeFace, ModelsDescribeSnapshot, NativeModelsDescribeFace, ModelsRemoteFace, ModelsRemoteHost,
   ModelsSectionInjected, ModelsSectionProps,
   ModelsFooterOwnerProps, ProviderCardExtrasOwnerProps,
-  DeepSeekOnboardingInjected, WelcomeNoticeInjected, ModelsKey,
+  ModelsKey,
 } from './native-ui.tsx'

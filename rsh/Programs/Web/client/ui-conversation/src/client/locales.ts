@@ -1,4 +1,5 @@
 /** `conversation` namespace dictionaries. */
+import type {} from '@redspark/rsh-client-ui-slots'
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'conversation'

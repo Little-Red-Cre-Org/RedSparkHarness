@@ -69,17 +69,6 @@ Send 和 Stop 按钮禁用时不显示提示气泡，轮次结束后由 Stop 切
 
 `conversation.composer` 是通用 chain，其完整 owner currency 为：
 
-```ts type-equiv
-/** Owner values used to elect a composer takeover. */
-interface ComposerChainProps {
-  /** Current Session identity used by temporary business-owned entries. */
-  sessionId: SessionId | undefined
-  /** Current Session lifecycle state, absent without a selected Session. */
-  session: SessionSnapshot | undefined
-  /** Effective business-owned interaction awaiting the user in this Session. */
-  pendingInteraction: SessionPendingInteraction | undefined
-}
-```
 
 业务包仅可在一个 Remote waterfall request pending 期间安装 entry：
 

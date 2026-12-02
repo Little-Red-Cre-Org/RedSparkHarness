@@ -91,3 +91,9 @@ export const en: Record<DeliverablesKey, string> = {
 
 /** Union of this namespace's dictionary keys. */
 export type DeliverablesKey = keyof typeof zh
+
+declare module '@redspark/rsh-client-ui-slots' {
+  interface LocaleNamespaceMap {
+    deliverables: DeliverablesKey
+  }
+}

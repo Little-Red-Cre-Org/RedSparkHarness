@@ -40,6 +40,8 @@ it('replays the recorded turn, delivers the SVG, and renders its card', async ()
       // The title request shares the positional replay cursor; the recorded scripts are the main turn's.
       configure: row => row.id === 'session-title-llm' ? { ...row, disabled: true } : row,
       replay: { file: FIXTURE, overrideFile: override, paceMs: 0 },
+      // The transcript records model duration. Pin the Host clock for a zero-delay replay.
+      clockMs: Date.UTC(2025, 0, 1),
       page: { width: 1680, height: 1000, locale: 'zh-CN', timezoneId: 'Asia/Shanghai' },
     })
     try {

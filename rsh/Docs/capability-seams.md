@@ -12,12 +12,9 @@ flowchart LR
   pkg_attachment["attachment"]
   svc_attachments["ctx.attachments<br/>Durable binary attachment storage"]
   pkg_attachment_local["attachment-local"]
-  pkg_api_session_controller["api-session-controller"]
   pkg_tool_fs["tool-fs"]
   pkg_llm_pi_ai["llm-pi-ai"]
   pkg_llm_deepseek["llm-deepseek"]
-  pkg_client_file_upload["client-file-upload"]
-  svc_fileUploads["ctx.fileUploads<br/>Agent-scoped staged file uploads"]
   pkg_llm["llm"]
   svc_llm["ctx.llm<br/>LLM adapter registry"]
   pkg_llm_replay["llm-replay"]
@@ -40,25 +37,15 @@ flowchart LR
   pkg_subagent_in_process_driver["subagent-in-process-driver"]
   pkg_invariants["invariants"]
   pkg_message_feedback["message-feedback"]
-  svc_sessionController["ctx.sessionController<br/>Host Session Remote controller"]
-  svc_sessionFileReferences["ctx.sessionFileReferences<br/>Session-addressed file-reference Remote adapter"]
-  svc_sessionSkillCatalog["ctx.sessionSkillCatalog<br/>Session-addressed skill Remote adapter"]
   pkg_api_settings_controller["api-settings-controller"]
   svc_credentialsController["ctx.credentialsController<br/>Host credential-surface Remote controller"]
   svc_authorizationController["ctx.authorizationController<br/>Host account-authorization Remote controller"]
   svc_settingsController["ctx.settingsController<br/>Host settings-surface Remote controller"]
-  pkg_api_workspace_files["api-workspace-files"]
-  svc_workspaceFiles["ctx.workspaceFiles<br/>Host workspace file Remote service"]
-  pkg_api_workspace_controller["api-workspace-controller"]
-  svc_workspaceController["ctx.workspaceController<br/>Host Workspace Remote controller"]
-  svc_directoryPickerController["ctx.directoryPickerController<br/>Host directory-picking Remote controller"]
   svc_invariants["ctx.invariants<br/>Package-owned invariant registry"]
   pkg_scope["scope"]
   pkg_typert_registry["typert-registry"]
   svc_typert["ctx.typert<br/>Runtime type registry"]
   pkg_typert_loader["typert-loader"]
-  pkg_api_gateway["api-gateway"]
-  svc_typertGateway["ctx.typertGateway<br/>Typert Host invocation gateway"]
   svc_sessionPersistence["ctx.sessionPersistence<br/>Durable session persistence seam"]
   pkg_session_persistence_jsonl["session-persistence-jsonl"]
   pkg_tool_bash["tool-bash"]
@@ -222,22 +209,14 @@ flowchart LR
   pkg_agent_default_model --> svc_agentDefaultModel
   pkg_agent_loop --> svc_agentLoop
   pkg_agent_presets --> svc_agentPresets
-  pkg_api_gateway --> svc_typertGateway
-  pkg_api_session_controller --> svc_sessionController
-  pkg_api_session_controller --> svc_sessionFileReferences
-  pkg_api_session_controller --> svc_sessionSkillCatalog
   pkg_api_settings_controller --> svc_authorizationController
   pkg_api_settings_controller --> svc_credentialsController
   pkg_api_settings_controller --> svc_settingsController
-  pkg_api_workspace_controller --> svc_directoryPickerController
-  pkg_api_workspace_controller --> svc_workspaceController
-  pkg_api_workspace_files --> svc_workspaceFiles
   pkg_attachment --> svc_attachments
   pkg_attachment_local --> svc_attachments
   pkg_authorization --> svc_authorization
   pkg_bash_local --> svc_shell
   pkg_bash_sandbox --> svc_shell
-  pkg_client_file_upload --> svc_fileUploads
   pkg_client_modules --> svc_clientModules
   pkg_code_runtime --> svc_codeRuntime
   pkg_command_feedback --> svc_sessionFeedback
@@ -336,7 +315,6 @@ flowchart LR
   pkg_workflow --> svc_workflowEngine
   pkg_workflow_worker_thread --> svc_workflowEngine
   pkg_workspace --> svc_workspaceRegistry
-  svc_agentDefaultModel --> pkg_api_session_controller
   svc_agentDefaultModel --> pkg_headless
   svc_agentLoop --> pkg_sdk_minimal
   svc_agents --> pkg_acp
@@ -345,7 +323,6 @@ flowchart LR
   svc_approval --> pkg_acp
   svc_approval --> pkg_tool_bash
   svc_approval --> pkg_tools
-  svc_attachments --> pkg_api_session_controller
   svc_attachments --> pkg_llm_deepseek
   svc_attachments --> pkg_llm_pi_ai
   svc_attachments --> pkg_tool_fs
@@ -357,9 +334,6 @@ flowchart LR
   svc_credentials --> pkg_llm_deepseek
   svc_credentials --> pkg_llm_pi_ai
   svc_deepseekLlmApiExtensions --> pkg_llm_deepseek
-  svc_directoryPicker --> pkg_api_workspace_controller
-  svc_fileReferences --> pkg_api_session_controller
-  svc_fileUploads --> pkg_api_session_controller
   svc_fs --> pkg_tool_fs
   svc_invariants --> pkg_agent
   svc_invariants --> pkg_agent_loop
@@ -384,11 +358,9 @@ flowchart LR
   svc_sessionPersistence --> pkg_session_query
   svc_sessionPersistence --> pkg_session_query_sqlite
   svc_sessionPersistence --> pkg_tool_bash
-  svc_sessionProjectionCache --> pkg_api_session_controller
   svc_sessionProjectionCache --> pkg_session_query
   svc_sessionProjectionCache --> pkg_session_reference
   svc_sessionProjectionCache --> pkg_subagent
-  svc_sessionProjections --> pkg_api_session_controller
   svc_sessionProjections --> pkg_session_title
   svc_sessionProjections --> pkg_tool_todo
   svc_sessionQuery --> pkg_session_reference
@@ -442,7 +414,6 @@ flowchart LR
   svc_tools --> pkg_tool_terminal
   svc_tools --> pkg_tool_todo
   svc_tools --> pkg_tool_web
-  svc_typert --> pkg_api_gateway
   svc_typert --> pkg_typert_loader
   svc_userQuestions --> pkg_tool_ask_user
   svc_web --> pkg_tool_web
@@ -452,33 +423,23 @@ flowchart LR
   svc_webhookRuntime --> pkg_webhook_github
   svc_workflowEngine --> pkg_tool_ralph
   svc_workflowEngine --> pkg_tool_workflow
-  svc_workspaceRegistry --> pkg_api_session_controller
-  svc_workspaceRegistry --> pkg_api_workspace_controller
   svc_fs -. event gate .-> pkg_fs_observation_policy
 ```
 
 | ctx key | Role | Owner | Implementations | Direct consumers | Companion plugins | Note |
 | --- | --- | --- | --- | --- | --- | --- |
 | `ctx.taskScheduler` | `core` | [`task-scheduler`](../Modules/Official/automation/task-scheduler) | - | - | - | Owns authenticated task creation, lifecycle changes, run history, and reminder acknowledgement. |
-| `ctx.attachments` | `seam` | [`attachment`](../Modules/Official/attachment/attachment) | [`attachment-local`](../Modules/Official/attachment/attachment-local) | [`api-session-controller`](../Programs/Web/api/session-controller), [`tool-fs`](../Modules/Official/fs/tool-fs), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai), [`llm-deepseek`](../Modules/Official/llm/llm-deepseek) | - | The host commits accepted images before session events; provider adapters resolve authorized durable references into provider-native content. |
-| `ctx.fileUploads` | `core` | [`client-file-upload`](../Programs/Web/client/file-upload) | - | [`api-session-controller`](../Programs/Web/api/session-controller) | - | Owns streaming intake, durable storage, and staged receipt lifetime; the Session controller binds receipts to accepted submissions. |
+| `ctx.attachments` | `seam` | [`attachment`](../Modules/Official/attachment/attachment) | [`attachment-local`](../Modules/Official/attachment/attachment-local) | [`tool-fs`](../Modules/Official/fs/tool-fs), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai), [`llm-deepseek`](../Modules/Official/llm/llm-deepseek) | - | The host commits accepted images before session events; provider adapters resolve authorized durable references into provider-native content. |
 | `ctx.llm` | `seam` | [`llm`](../Engine/llm/llm) | [`llm-deepseek`](../Modules/Official/llm/llm-deepseek), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai), [`llm-replay`](../Tests/test-support/llm-replay) | [`agent-loop`](../Engine/core/agent-loop), [`compaction-basic`](../Engine/compaction/compaction-basic) | - | Adapters register provider implementations; the loop and compaction call the provider-neutral stream service. |
 | `ctx.deepseekLlmApiExtensions` | `seam` | [`deepseek-llm-api-extensions`](../Modules/Official/llm/deepseek-llm-api-extensions) | [`session-log-deepseek`](../Modules/Official/llm/session-log-deepseek), [`plugin-package-inventory-deepseek`](../Modules/Official/llm/plugin-package-inventory-deepseek) | [`llm-deepseek`](../Modules/Official/llm/llm-deepseek) | - | Plugins prepare independent top-level fields; the official adapter merges them and commits their delivery state after HTTP acceptance. |
 | `ctx.tokenMeter` | `core` | [`token-meter`](../Engine/llm/token-meter) | - | [`compaction-basic`](../Engine/compaction/compaction-basic) | - | Owns isolated per-session replay folds; pressure consumers share immutable revisioned measurements. |
 | `ctx.toolResultPruner` | `core` | [`compaction-tool-result-pruner`](../Engine/compaction/compaction-tool-result-pruner) | - | [`compaction-basic`](../Engine/compaction/compaction-basic) | - | Rewrites oversized current tool results through replayable single-node surface replacements before summary compaction. |
 | `ctx.sessions` | `core` | [`session`](../Engine/core/session) | - | [`agent-loop`](../Engine/core/agent-loop), [`agent`](../Engine/core/agent), [`session-persistence`](../Engine/session/session-persistence), [`session-query`](../Engine/session-query/session-query), [`session-query-sqlite`](../Engine/session-query/session-query-sqlite), [`subagent-in-process-driver`](../Engine/subagent/subagent-in-process-driver), [`invariants`](../Core/runtime-diagnostics/invariants), [`message-feedback`](../Modules/Official/feedback/message-feedback) | - | Owns append-only Session instances and emits the durable session event feed. |
-| `ctx.sessionController` | `core` | [`api-session-controller`](../Programs/Web/api/session-controller) | - | - | - | Owns Session commands, cold reads, durable-event following, live control state, model catalogs, workspace opening, and Agent activation policy. |
-| `ctx.sessionFileReferences` | `core` | [`api-session-controller`](../Programs/Web/api/session-controller) | - | - | - | Delegates file-reference discovery through the Session Controller's established Agent lookup policy. |
-| `ctx.sessionSkillCatalog` | `core` | [`api-session-controller`](../Programs/Web/api/session-controller) | - | - | - | Lists the Session composition's user-invocable skills without activating a cold Agent. |
 | `ctx.credentialsController` | `core` | [`api-settings-controller`](../Programs/Web/api/settings-controller) | - | - | - | Projects the credential-reference seam onto the generated Remote namespace: batch fan-out, view projection, and refusal mapping live here, not on the seam Definition. |
 | `ctx.authorizationController` | `core` | [`api-settings-controller`](../Programs/Web/api/settings-controller) | - | - | - | Exposes deployment-selected account flows as redacted metadata and browser-owned notice/prompt streams; credentials remain with their Host provider. |
 | `ctx.settingsController` | `core` | [`api-settings-controller`](../Programs/Web/api/settings-controller) | - | - | - | Projects the user-settings seam onto the generated Remote namespace: the read is always redacted and every refusal is classified here, not on the seam Definition. |
-| `ctx.workspaceFiles` | `core` | [`api-workspace-files`](../Programs/Web/api/workspace-files) | - | - | - | Serves stat, paged text, byte windows, directory listings, and the change feed for files inside a Session's workspace root, confined by lstat, containment, and a stat re-check. |
-| `ctx.workspaceController` | `core` | [`api-workspace-controller`](../Programs/Web/api/workspace-controller) | - | - | - | Owns Workspace commands and reconnect-safe Workspace state delivery through the generated Remote namespace. |
-| `ctx.directoryPickerController` | `core` | [`api-workspace-controller`](../Programs/Web/api/workspace-controller) | - | - | - | Carries the picking seam onto the wire: capability gating, cancellation, and the seam-coded failures a browser directory flow discriminates on. |
 | `ctx.invariants` | `core` | [`invariants`](../Core/runtime-diagnostics/invariants) | - | [`session`](../Engine/core/session), [`agent`](../Engine/core/agent), [`scope`](../Engine/core/scope), [`agent-loop`](../Engine/core/agent-loop) | - | Companion subpaths register owner-local checks; the service owns selection, uniqueness, child fibers, and package-attributed failures. |
-| `ctx.typert` | `core` | [`typert-registry`](../Core/typert/registry) | - | [`typert-loader`](../Core/typert/loader), [`api-gateway`](../Programs/Web/api/gateway) | - | Plugins register live zod contributions directly or through dsh-typert-loader; the API gateway consumes invocation descriptors and providers, while other runtime consumers query schemas and reflection metadata at their own edges. |
-| `ctx.typertGateway` | `core` | [`api-gateway`](../Programs/Web/api/gateway) | - | - | - | Associates generated Remote descriptors with live Cordis services, resolves registered identities, and exposes unary calls through the shared Connection RPC carrier. |
+| `ctx.typert` | `core` | [`typert-registry`](../Core/typert/registry) | - | [`typert-loader`](../Core/typert/loader) | - | Plugins register live Zod contributions directly or through the Typert Loader. Compatibility consumers query schemas and reflection metadata. |
 | `ctx.sessionPersistence` | `seam` | [`session-persistence`](../Engine/session/session-persistence) | [`session-persistence-jsonl`](../Engine/session/session-persistence-jsonl) | [`agent-loop`](../Engine/core/agent-loop), [`tool-bash`](../Modules/Official/shell/tool-bash), [`hooks-claude-code`](../Modules/Official/hooks/hooks-claude-code), [`hooks-codex`](../Modules/Official/hooks/hooks-codex), [`session-query`](../Engine/session-query/session-query), [`session-query-sqlite`](../Engine/session-query/session-query-sqlite), [`message-feedback`](../Modules/Official/feedback/message-feedback) | - | The JSONL backend persists the SessionEvent vocabulary as one artifact per Session. |
 | `ctx.settings` | `seam` | [`settings`](../Modules/Official/settings/settings) | [`settings-file`](../Modules/Official/settings/settings-file) | [`api-settings-controller`](../Programs/Web/api/settings-controller), [`llm-deepseek`](../Modules/Official/llm/llm-deepseek), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai) | - | Plugins register namespace schemas and resolve layered values; providers store the raw document. The LLM adapters register their entry config as the composition base under the user section; the settings controller serves redacted layered descriptors and writes the user layer. |
 | `ctx.subagentModelSelection` | `core` | [`tool-subagent`](../Engine/subagent/tool-subagent) | - | [`tool-subagent`](../Engine/subagent/tool-subagent) | - | Owns the default-off settings namespace that Agent-scoped delegation tools sample when composing a new top-level Session. |
@@ -489,9 +450,9 @@ flowchart LR
 | `ctx.storageDomain` | `core` | [`storage-domain`](../Core/storage/storage-domain) | - | [`workspace`](../Modules/Official/workspace/workspace) | - | Waits for every configured backend, then publishes the domain form as one lifecycle-bound service for typed durable state. |
 | `ctx.messageFeedback` | `core` | [`message-feedback`](../Modules/Official/feedback/message-feedback) | - | - | - | Owns per-assistant-message feedback in the canonical Session log, target validation, per-item compare-and-set, and the Host unary Remote contract. Feedback stays outside model history; log export follows the consumer policy. |
 | `ctx.sessionFeedback` | `core` | [`command-feedback`](../Modules/Official/feedback/command-feedback) | - | - | - | Records one Session-level remark with its category as a log-only feedback/record event on a live Session through the Host unary Remote contract; the /feedback command shares the same producer. |
-| `ctx.workspaceRegistry` | `core` | [`workspace`](../Modules/Official/workspace/workspace) | - | [`api-workspace-controller`](../Programs/Web/api/workspace-controller), [`api-session-controller`](../Programs/Web/api/session-controller) | - | Owns WorkspaceId-branded records over the domain facility; stable sessionIds accounts drive Host RPC and GUI projections. |
+| `ctx.workspaceRegistry` | `core` | [`workspace`](../Modules/Official/workspace/workspace) | - | - | - | Owns WorkspaceId-branded records over the domain facility; stable sessionIds accounts drive Host RPC and GUI projections. |
 | `ctx.sessionQuery` | `seam` | [`session-query`](../Engine/session-query/session-query) | [`session-query-sqlite`](../Engine/session-query/session-query-sqlite) | [`session-reference`](../Engine/context/session-reference), [`tool-session-query`](../Engine/session-query/tool-session-query) | - | The interface supplies exact reads, filters, and traces; its concrete backend adds full-text reconciliation, ranking, snippets, and cursor generations, while the model consumer owns workspace authority and cursor-free rendering. |
-| `ctx.fileReferences` | `seam` | [`file-reference`](../Engine/context/file-reference) | [`file-reference-local`](../Engine/context/file-reference-local) | [`api-session-controller`](../Programs/Web/api/session-controller) | - | The interface returns path-only completion candidates within an Agent cwd; providers own namespace access and ranking without reading file contents. |
+| `ctx.fileReferences` | `seam` | [`file-reference`](../Engine/context/file-reference) | [`file-reference-local`](../Engine/context/file-reference-local) | - | - | The interface returns path-only completion candidates within an Agent cwd; providers own namespace access and ranking without reading file contents. |
 | `ctx.sessionReferenceResolver` | `core` | [`session-reference`](../Engine/context/session-reference) | - | - | - | Projects bounded current-surface conversation snapshots into durable untrusted message context; host adapters own mention syntax. |
 | `ctx.sessionTitle` | `seam` | [`session-title`](../Engine/session/session-title) | [`session-title-first-prompt-llm`](../Engine/session/session-title-first-prompt-llm), [`session-title-all-prompts-llm`](../Engine/session/session-title-all-prompts-llm) | - | - | Owns the deterministic fallback, latest-title fold, and sole optional asynchronous provider registration. |
 | `ctx.systemPrompt` | `core` | [`system-prompt`](../Engine/core/system-prompt) | - | [`agent-loop`](../Engine/core/agent-loop), [`tools`](../Engine/core/tools), [`tool-fs`](../Modules/Official/fs/tool-fs), [`tool-terminal`](../Modules/Official/terminal/tool-terminal), [`tool-web`](../Modules/Official/web/tool-web) | - | Collects prompt sections and model-facing tool schemas for each step. |
@@ -500,11 +461,11 @@ flowchart LR
 | `ctx.planMode` | `core` | [`plan-mode`](../Modules/Official/plan/plan-mode) | - | - | - | Folds logged plan/mode state, flushes user selections at turn boundaries, renders deployment-owned guidance, registers /plan, and keeps the plan-exit schema stable across transitions. |
 | `ctx.agentPresets` | `core` | [`agent-presets`](../Engine/preset/agent-presets) | - | - | - | Discovers preset directories over trusted and user-authored roots and mounts one preset cordis.yml under an agent scope during creation, rejecting a row that never activates or that publishes into the root service realm. |
 | `ctx.commands` | `core` | [`commands`](../Modules/Official/interaction/commands) | - | - | - | Plugins register direct human commands without sending invocations to the model. |
-| `ctx.sessionProjections` | `core` | [`session-projection`](../Engine/session/session-projection) | - | [`api-session-controller`](../Programs/Web/api/session-controller), [`tool-todo`](../Modules/Official/todo/tool-todo), [`session-title`](../Engine/session/session-title) | - | Domains register state-driven fold units; the eager drive keeps per-session watermark states and the Session controller serves baselines and pushes changed values. |
-| `ctx.sessionProjectionCache` | `core` | [`session-projection-cache`](../Engine/session/session-projection-cache) | - | [`api-session-controller`](../Programs/Web/api/session-controller), [`session-query`](../Engine/session-query/session-query), [`session-reference`](../Engine/context/session-reference), [`subagent`](../Engine/subagent/subagent) | - | Durably checkpoints projection unit states per session (throttled + turn/end/detach mandatory points) and serves the cold-read ladder: cache row + persistence tail replay, so listings never load full logs. |
+| `ctx.sessionProjections` | `core` | [`session-projection`](../Engine/session/session-projection) | - | [`tool-todo`](../Modules/Official/todo/tool-todo), [`session-title`](../Engine/session/session-title) | - | Domains register state-driven fold units; the eager drive keeps per-session watermark states and the Session controller serves baselines and pushes changed values. |
+| `ctx.sessionProjectionCache` | `core` | [`session-projection-cache`](../Engine/session/session-projection-cache) | - | [`session-query`](../Engine/session-query/session-query), [`session-reference`](../Engine/context/session-reference), [`subagent`](../Engine/subagent/subagent) | - | Durably checkpoints projection unit states per session (throttled + turn/end/detach mandatory points) and serves the cold-read ladder: cache row + persistence tail replay, so listings never load full logs. |
 | `ctx.skills` | `seam` | [`skill`](../Modules/Official/skill/skill) | [`skill-badge`](../Modules/Official/skill/skill-badge), [`skill-filesystem`](../Modules/Official/skill/skill-filesystem) | [`tool-skill`](../Modules/Official/skill/tool-skill) | - | Merges provider skill catalogs; tool-skill renders the session-prefix catalog and loads complete skill bodies. |
 | `ctx.agents` | `core` | [`agent`](../Engine/core/agent) | - | [`agent-loop`](../Engine/core/agent-loop), [`acp`](../Programs/ACP/packages/acp), [`subagent-in-process-driver`](../Engine/subagent/subagent-in-process-driver) | - | Owns live Agent handles, the create/resume factory seam, and process-local initiator propagation. |
-| `ctx.agentDefaultModel` | `core` | [`agent-default-model`](../Engine/core/agent-default-model) | - | [`api-session-controller`](../Programs/Web/api/session-controller), [`headless`](../Compatibility/DSH/bundle/headless) | - | Layers the default ModelSelection through settings so direct and Host-backed Agent entry points share one state owner. |
+| `ctx.agentDefaultModel` | `core` | [`agent-default-model`](../Engine/core/agent-default-model) | - | [`headless`](../Compatibility/DSH/bundle/headless) | - | Layers the default ModelSelection through settings so direct and Host-backed Agent entry points share one state owner. |
 | `ctx.agentLoop` | `bundle` | [`agent-loop`](../Engine/core/agent-loop) | - | [`sdk-minimal`](../Compatibility/DSH/bundle/sdk-minimal) | - | The one concrete loop plugin; extension packages depend on dsh-agent events and services, not on this package. |
 | `ctx.goals` | `core` | [`goal`](../Engine/goal/goal) | - | - | - | Folds revisioned objective state from the session log and keeps live continuation activation process-local. |
 | `ctx.subprocess` | `seam` | [`subprocess`](../Core/subprocess/subprocess) | [`subprocess-local`](../Core/subprocess/subprocess-local), [`subprocess-e2b`](../Modules/Official/e2b/subprocess-e2b) | [`bash-local`](../Modules/Official/shell/bash-local), [`bash-sandbox`](../Modules/Official/shell/bash-sandbox), [`terminal-bash`](../Modules/Official/terminal/terminal-bash), [`lsp-stdio`](../Modules/Official/lsp/lsp-stdio), [`subagent-acp`](../Compatibility/DSH/subagent/subagent-acp), [`subagent-codex`](../Compatibility/DSH/bridge/subagent-codex), [`subagent-claude-code`](../Modules/Official/subagent/subagent-claude-code) | - | The bash executors, the PTY shell backend, the LSP host, and the out-of-process ACP, Codex, and Claude Code subagent backends spawn through ctx.subprocess; the service owns process coordinates, tree/session lifetime, stdio dispositions, terminal mechanics, and kill escalation. |
@@ -524,7 +485,7 @@ flowchart LR
 | `ctx.jobs` | `seam` | [`jobs`](../Engine/jobs/jobs) | [`jobs-local`](../Engine/jobs/jobs-local) | [`tool-bash`](../Modules/Official/shell/tool-bash), [`tool-terminal`](../Modules/Official/terminal/tool-terminal), [`tool-subagent`](../Engine/subagent/tool-subagent), [`tool-jobs`](../Engine/jobs/tool-jobs) | - | Producers (background bash, PTY sends, and subagent delegations) register running work; tool-jobs is the model-facing controller that reads, lists, and kills it; jobs-local is the process-local registry. |
 | `ctx.web` | `seam` | [`web`](../Modules/Official/web/web) | [`web-search-exa`](../Modules/Official/web/web-search-exa), [`web-search-perplexity`](../Modules/Official/web/web-search-perplexity), [`web-search-deepseek`](../Modules/Official/web/web-search-deepseek), [`web-fetch-http`](../Modules/Official/web/web-fetch-http) | [`tool-web`](../Modules/Official/web/tool-web) | - | Search and fetch providers register into one ctx.web seam; tool-web owns the stable model-facing names. |
 | `ctx.spillStore` | `seam` | [`spill`](../Modules/Official/spill/spill) | [`spill-local`](../Modules/Official/spill/spill-local) | [`spill-policy`](../Modules/Official/spill/spill-policy) | - | The backend saves oversized tool text and returns a model-facing locator plus retrieval hint; spill-policy is the tools/post-execute consumer that decides when to spill. |
-| `ctx.directoryPicker` | `seam` | [`host-directory-picker`](../Programs/Web/host/directory-picker) | [`host-directory-picker-native`](../Programs/Web/host/directory-picker-native), [`host-directory-picker-browse`](../Programs/Web/host/directory-picker-browse) | [`api-workspace-controller`](../Programs/Web/api/workspace-controller) | - | Discriminated interaction capability: the native backend opens one OS chooser on the host display, the browse backend serves listing/creation primitives for the in-app browser; dual-face backends fill ui-workspace directory-flow slots from their browser halves (no wire advertisement). |
+| `ctx.directoryPicker` | `seam` | [`host-directory-picker`](../Programs/Web/host/directory-picker) | [`host-directory-picker-native`](../Programs/Web/host/directory-picker-native), [`host-directory-picker-browse`](../Programs/Web/host/directory-picker-browse) | - | - | Discriminated interaction capability: the native backend opens one OS chooser on the host display, the browse backend serves listing/creation primitives for the in-app browser; dual-face backends fill ui-workspace directory-flow slots from their browser halves (no wire advertisement). |
 | `ctx.webServer` | `core` | [`host-webserver`](../Programs/Web/host/webserver) | - | [`client-connection`](../Programs/Web/client/connection), [`client-modules`](../Programs/Web/client/modules), [`client-hmr`](../Programs/Web/client/hmr) | - | Plain node:http carrier: named-route registry, index transform taps, and the static dist fallback; web-transport plugins register their own routes. |
 | `ctx.clientModules` | `core` | [`client-modules`](../Programs/Web/client/modules) | - | [`client-hmr`](../Programs/Web/client/hmr) | - | Composes the __RSH_BOOT__ entry graph from an incremental dsh.client scan, serves plugin bundles, and notifies rebuilt/graph-changed subscribers. |
 | `ctx.workflowEngine` | `seam` | [`workflow`](../Engine/workflow/workflow) | [`workflow-worker-thread`](../Engine/workflow/workflow-worker-thread) | [`tool-workflow`](../Engine/workflow/tool-workflow), [`tool-ralph`](../Engine/workflow/tool-ralph) | - | One engine per context, as in bash, with no named-provider registry; the general workflow and fixed Ralph consumers start runs whose agent() calls fan out through ctx.subagents. |

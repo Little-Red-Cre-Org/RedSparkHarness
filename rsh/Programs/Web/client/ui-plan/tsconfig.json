@@ -18,9 +18,6 @@
       "path": "../../../../Modules/Official/plan/plan-mode"
     },
     {
-      "path": "../../api/remotes/tsconfig.client.json"
-    },
-    {
       "path": "../locale"
     },
     {

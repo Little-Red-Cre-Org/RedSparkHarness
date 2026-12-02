@@ -16,15 +16,6 @@
       "path": "../../../Core/vendor/loader"
     },
     {
-      "path": "../../../Programs/Web/api/gateway/tsconfig.client.json"
-    },
-    {
-      "path": "../../../Programs/Web/api/session-controller/tsconfig.client.json"
-    },
-    {
-      "path": "../../../Programs/Web/api/workspace-controller/tsconfig.client.json"
-    },
-    {
       "path": "../../../Modules/Official/attachment/attachment"
     },
     {
@@ -38,9 +29,6 @@
     },
     {
       "path": "../../../Programs/Web/client/store"
-    },
-    {
-      "path": "../../../Programs/Web/client/ui-chat"
     },
     {
       "path": "../../../Programs/Web/client/ui-conversation"
@@ -62,9 +50,6 @@
     },
     {
       "path": "../../../Engine/subagent/subagent"
-    },
-    {
-      "path": "../../../Programs/Web/api/remotes/tsconfig.client.json"
     },
     {
       "path": "../../../Programs/Web/client/modules"

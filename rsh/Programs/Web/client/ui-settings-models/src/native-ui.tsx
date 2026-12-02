@@ -19,6 +19,7 @@ import type {} from './native-services.ts'
 import type {} from '@redspark/rsh-client-native-session/native'
 import type {} from '@redspark/rsh-client-locale/native'
 import type {} from '@redspark/rsh-client-ui-renderer/native'
+import type {} from '@redspark/rsh-client-native-application/native'
 // Type-only: pulls this package's SlotMap rows for the section's child seats.
 import type {} from './client/slot-contract.ts'
 import { ModelsSection } from './client/ModelsSection.tsx'
@@ -53,8 +54,6 @@ export type { ModelsSettingsState, ProviderDirectoryEntry, ProviderRow }
 export type { ModelsDescribeFace, ModelsDescribeSnapshot, NativeModelsDescribeFace, ModelsRemoteFace, ModelsRemoteHost }
 export type { ModelsSectionInjected, ModelsSectionProps } from './client/ModelsSection.tsx'
 export type { ModelsFooterOwnerProps, ProviderCardExtrasOwnerProps } from './client/slot-contract.ts'
-export type { DeepSeekOnboardingInjected } from './client/DeepSeekOnboardingDialog.tsx'
-export type { WelcomeNoticeInjected } from './client/WelcomeNotice.tsx'
 
 /**
  * The Models page as a Native composition binds it: one transport-bound store,

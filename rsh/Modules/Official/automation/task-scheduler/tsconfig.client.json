@@ -28,13 +28,7 @@
       "path": "../../../../Programs/Web/client/locale"
     },
     {
-      "path": "../../../../Programs/Web/api/remotes/tsconfig.client.json"
-    },
-    {
       "path": "../../../../Programs/Web/client/ui-sidebar"
-    },
-    {
-      "path": "../../../../Programs/Web/client/ui-workspace"
     },
     {
       "path": "../../../../Programs/Web/client/ui-primitives"

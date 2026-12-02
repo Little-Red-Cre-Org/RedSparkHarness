@@ -10,7 +10,7 @@ A delayed scroll sample compares positions from different layouts. While Chat is
 
 ## Decision
 
-[ChatView](../../../../rsh/Programs/Web/client/ui-chat/src/client/chat/ChatView.tsx) uses the existing observed-top comparison to sample non-reader pinned scroll deliveries synchronously through the same sample operation that clears pending work. This releases layout follow before further growth. Genuine reader movement remains pending until the existing interval or `scrollend`, even within the follow threshold: growth must not erase small gestures before they accumulate into a scroll-away. Immediate pinned samples use scroll metrics, not semantic-row geometry.
+ChatView uses the existing observed-top comparison to sample non-reader pinned scroll deliveries synchronously through the same sample operation that clears pending work. This releases layout follow before further growth. Genuine reader movement remains pending until the existing interval or `scrollend`, even within the follow threshold: growth must not erase small gestures before they accumulate into a scroll-away. Immediate pinned samples use scroll metrics, not semantic-row geometry.
 
 ## Alternatives considered
 
@@ -20,4 +20,4 @@ A delayed scroll sample compares positions from different layouts. While Chat is
 
 ## Consequences
 
-Pinned deliveries incur immediate scroll-metric reads. History reading retains its bounded sampling cadence, and explicit return-to-bottom deliveries clear any pending away sample. [Focused tests](../../../../rsh/Programs/Web/client/ui-chat/tests/chat-view.client.spec.tsx) cover shrink/regrowth before scrollend, observer growth without row measurements, repinning with a pending sample, timer and scrollend sampling, and unmount cancellation. The [Native migration note](../../proposed/architecture/2026-11-24-native-web-scaffold-and-scenario-migration.md) records browser test ownership.
+Pinned deliveries incur immediate scroll-metric reads. History reading retains its bounded sampling cadence, and explicit return-to-bottom deliveries clear any pending away sample. Focused tests cover shrink/regrowth before scrollend, observer growth without row measurements, repinning with a pending sample, timer and scrollend sampling, and unmount cancellation. The [Native migration note](../../proposed/architecture/2026-11-24-native-web-scaffold-and-scenario-migration.md) records browser test ownership.

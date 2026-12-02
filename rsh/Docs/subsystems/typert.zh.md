@@ -2,7 +2,7 @@
 
 [English](typert.md) | 中文
 
-以下类型由生成的 Remote 产物、Host Gateway 与消费方 API assembly 共用。[Typert Gateway Agent Note](../../../.agents/notes/implemented/architecture/2026-08-02-typert-remote-method-calls.zh.md) 负责架构与传输决策；本页记录 [`dsh-typert-protocol`](../../Core/typert/protocol/src/types.ts) 和 [`dsh-api-gateway`](../../Programs/Web/api/gateway/src/types.ts) 中公共约定的字面定义。
+[Typert 协议](../../Core/typert/protocol/src/types.ts) 定义生成产物与兼容层共享的类型。旧 Web Gateway 的传输设计见 [Agent Note](../../../.agents/notes/implemented/architecture/2026-08-02-typert-remote-method-calls.zh.md)。
 
 ## Lookup 与上下文声明
 
@@ -137,77 +137,6 @@ interface TypertRegistryContract {
 interface TypertRemoteNamespaceMap {}
 ```
 
-## Host Gateway
-
-Connection 会先解码 carrier envelope，再调用 `ctx.typertGateway`。请求将精确的具名 wire 字段与 carrier 的取消 signal 分开携带；基础设施与边界失败由 `TypertGatewayError` 承载，其 `gateway/*` 码就是普通的 `RemoteError` 码，因此 RPC 适配器会把每个经结构识别的 `RemoteError` 连同其 code 与 details 原样放行，只把无法识别的异常归并为 `gateway/internal`。
-
-```ts type-equiv
-/** One Remote method request after a carrier has decoded its envelope. */
-interface InvokeRemoteRequest {
-  /** Remote namespace selected by the generated descriptor. */
-  readonly namespace: string
-  /** Exported Service method name. */
-  readonly method: string
-  /** Named wire values; fields must exactly match the descriptor. */
-  readonly args: Readonly<Record<string, unknown>>
-  /** Carrier or direct-caller cancellation injected only into cancellation-aware methods. */
-  readonly signal?: AbortSignal
-}
-```
-
-```ts type-equiv
-/** Stable infrastructure and boundary failures emitted before or after business execution. */
-type TypertGatewayErrorCode =
-  | 'gateway/ambiguous-endpoint'
-  | 'gateway/arguments-invalid'
-  | 'gateway/binding-invalid'
-  | 'gateway/context-failed'
-  | 'gateway/context-not-found'
-  | 'gateway/context-unavailable'
-  | 'gateway/definition-unavailable'
-  | 'gateway/input-invalid'
-  | 'gateway/invocation-unavailable'
-  | 'gateway/lookup-failed'
-  | 'gateway/lookup-not-found'
-  | 'gateway/lookup-unavailable'
-  | 'gateway/method-unavailable'
-  | 'gateway/provider-mismatch'
-  | 'gateway/result-invalid'
-  | 'gateway/service-unavailable'
-  | 'gateway/signature-invalid'
-```
-
-```ts type-equiv
-/** Host dispatcher consumed by Connection adapters. */
-interface TypertGateway {
-  /** Carrier adapter shared by WebSocket and in-process transports. */
-  readonly wireStream: TypertGatewayWireStream
-  /**
-   * Register the application-selected forwarded-event source.
-   * @param source - stream factory installed by the Remote assembly.
-   * @param host - stable Host facts included in each Client generation's opening frame.
-   * @returns disposer removing this exact source and cancelling its active streams.
-   */
-  registerRemoteEvents(
-    source: TypertRemoteEventSource,
-    host: RemoteEventHostInfo,
-  ): () => Promise<void>
-  /**
-   * Invoke one live Remote method without assuming a carrier or response envelope.
-   * @param request - decoded endpoint and named wire arguments.
-   * @returns the business result without output decoding.
-   * @throws {@link TypertGatewayError} for dispatch, provider, or boundary failures; lookup-policy and business errors retain identity.
-   */
-  invoke(request: InvokeRemoteRequest): Promise<unknown>
-  /**
-   * Open one live stream Remote method without assuming a physical carrier.
-   * @param request - decoded endpoint and named wire arguments.
-   * @returns a cancellation-aware iterable over the business results.
-   */
-  stream(request: InvokeRemoteRequest): Promise<AsyncIterable<unknown>>
-}
-```
-
 ## 消费方 Remote
 
 `ctx.remote` 只暴露由已导入 `/remote` 产物贡献的 namespace。`$mount()` 会把生成的 descriptor 与具体方法作为一项由 fiber 持有的操作统一注册。每个 namespace 都是可追踪的 `remote.<namespace>` Cordis 子服务，其生命周期覆盖已挂载的方法；JavaScript Proxy 与 Host 业务服务类型都不会进入消费方。
@@ -307,37 +236,4 @@ toJSONSchema(key: string, params?: z.core.ToJSONSchemaParams): z.core.JSONSchema
 Types: [TypertContribution](invariants.zh.md) · [TypertFace](invariants.zh.md) · [TypertPackageFilter](invariants.zh.md) · [TypertPackageRecord](invariants.zh.md) · [TypertSchemaFilter](invariants.zh.md) · [TypertSchemaRecord](invariants.zh.md)
 
 Source: [`rsh/Core/typert/registry/src/service.ts`](../../Core/typert/registry/src/service.ts)
-
-<a id="ctxtypertgateway--typertgatewayservice"></a>
-
-### `ctx.typertGateway` — `TypertGatewayService`
-
-Resolve strict generated definitions or conservative SRC markers against current Cordis Services and Typert providers.
-
-```ts cordis-catalog
-/**
- * Register the sole application-selected forwarded-event source.
- * @param source - stream factory installed by the Remote assembly.
- * @param host - stable Host facts included in each Client generation's opening frame.
- * @returns disposer removing this source and cancelling its active streams.
- */
-registerRemoteEvents( source: TypertRemoteEventSource, host: RemoteEventHostInfo, ): () => Promise<void>
-
-/**
- * Invoke one live Remote method through strict generated reflection or SRC markers.
- * @param request - decoded endpoint and exact named wire arguments.
- * @returns the business result without output decoding.
- * @throws {@link TypertGatewayError} for dispatch, provider, or boundary failures; lookup-policy and business errors retain identity.
- */
-async invoke(request: InvokeRemoteRequest): Promise<unknown>
-
-/**
- * Open one live stream Remote method without assuming a physical carrier.
- * @param request - decoded endpoint and named wire arguments.
- * @returns a cancellation-aware iterable over the business results.
- */
-async stream(request: InvokeRemoteRequest): Promise<AsyncIterable<unknown>>
-```
-
-Source: [`rsh/Programs/Web/api/gateway/src/index.ts`](../../Programs/Web/api/gateway/src/index.ts)
 <!-- END GENERATED cordis-surface -->

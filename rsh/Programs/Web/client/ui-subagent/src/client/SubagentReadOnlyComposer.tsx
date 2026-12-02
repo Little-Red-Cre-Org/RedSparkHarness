@@ -1,4 +1,4 @@
-import type { PropsLocale, PropsRuntime } from '@redspark/rsh-client-ui-slots'
+import type { PropsLocale } from '@redspark/rsh-client-ui-slots'
 import { NS } from './locales.ts'
 import css from './SubagentReadOnlyComposer.module.css'
 
@@ -9,7 +9,7 @@ export interface SubagentReadOnlyMatch {
 
 /** Full chain props after the read-only subagent selector accepts the owner currency. */
 export type SubagentReadOnlyComposerProps =
-  PropsRuntime<'conversation.composer'> & { matched: SubagentReadOnlyMatch } & PropsLocale<typeof NS>
+  { matched: SubagentReadOnlyMatch } & PropsLocale<typeof NS>
 
 /**
  * Explain why the normal composer is unavailable for an addressed child.
@@ -18,7 +18,7 @@ export type SubagentReadOnlyComposerProps =
  */
 export function SubagentReadOnlyComposer({
   matched, t,
-}: Pick<SubagentReadOnlyComposerProps, 'matched' | 't'>) {
+}: SubagentReadOnlyComposerProps) {
   const oneShot = matched.reason === 'one-shot'
   return (
     <div className={css.frame} role="status">

@@ -11,35 +11,13 @@
     "directory": "rsh/Programs/Web/client/ui-attachment"
   },
   "type": "module",
-  "main": "lib/index.js",
-  "types": "lib/types/index.d.ts",
   "exports": {
-    ".": {
-      "types": "./lib/types/index.d.ts",
-      "default": "./lib/index.js"
-    },
-    "./client": {
-      "types": "./lib/types/client/index.d.ts",
-      "default": "./lib/client.js"
-    },
     "./native": {
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
     },
     "./src/*": "./src/*",
     "./package.json": "./package.json"
-  },
-  "dsh": {
-    "client": {
-      "inject": [
-        "@redspark/rsh-client-ui-chat",
-        "@redspark/rsh-client-ui-conversation",
-        "@redspark/rsh-client-ui-renderer",
-        "@redspark/rsh-client-ui-trajectory",
-        "@redspark/rsh-client-ui-tool"
-      ],
-      "platform": "web"
-    }
   },
   "scripts": {
     "bundle": "tsdown",
@@ -49,7 +27,6 @@
   "devDependencies": {
     "@redspark/cordis": "workspace:^",
     "@types/react-dom": "~18.3.0",
-    "@redspark/rsh-client-ui-chat": "workspace:^",
     "@redspark/rsh-client-ui-conversation": "workspace:^",
     "@redspark/rsh-client-ui-trajectory": "workspace:^",
     "@redspark/rsh-client-ui-renderer": "workspace:^",
@@ -59,8 +36,6 @@
     "@redspark/rsh-client-ui-tool": "workspace:^"
   },
   "files": [
-    "lib/index.js",
-    "lib/client.js",
     "lib/native.js",
     "lib/**/*.css",
     "lib/types/**/*.d.ts"
@@ -72,7 +47,6 @@
   },
   "peerDependencies": {
     "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-client-ui-primitives": "workspace:^",
     "react": "^18.2.0"
   },
   "dependencies": {

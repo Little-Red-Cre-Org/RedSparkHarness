@@ -1,6 +1,5 @@
 /** Cordis-free type contracts shared by native Conversation targets. */
 import type { ReactNode } from 'react'
-import type { PropsRuntime } from '@redspark/rsh-client-ui-slots'
 import type { MessageImageLoader, MessageImageSource } from '@redspark/rsh-client-ui-conversation/tool-records'
 
 export type { MessageImageLoader, MessageImageSource }
@@ -19,6 +18,3 @@ export interface MessageImagesOwnerProps {
 
 /** Slot-backed renderer used by Conversation targets without importing an attachment implementation. */
 export type RenderMessageImages = (owner: Omit<MessageImagesOwnerProps, 'loadImage'>) => ReactNode
-
-/** Base props of one target-owned Conversation View entry. */
-export type ConvViewProps = PropsRuntime<'conversation.view'>

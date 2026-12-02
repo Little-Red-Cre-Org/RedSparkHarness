@@ -18,9 +18,6 @@
       "path": "../ui-renderer"
     },
     {
-      "path": "../ui-chat"
-    },
-    {
       "path": "../ui-conversation"
     },
     {

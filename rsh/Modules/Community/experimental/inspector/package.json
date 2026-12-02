@@ -25,7 +25,6 @@
   },
   "dsh": {
     "client": {
-      "inject": [],
       "platform": "web",
       "immediately": true
     }

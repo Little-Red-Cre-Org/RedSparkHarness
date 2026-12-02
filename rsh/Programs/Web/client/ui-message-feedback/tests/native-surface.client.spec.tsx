@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { makeTranslate } from '@redspark/rsh-client-test-runtime'
 import { zh as commonZh } from '@redspark/rsh-client-locale/src/locales/zh.ts'
-import type { MessageId } from '@redspark/rsh-api-remotes/client'
+import type { MessageId } from '@redspark/rsh-llm/brand'
 import type {
   MessageFeedbackItem, MessageFeedbackPutRequest, MessageFeedbackVersion,
 } from '@redspark/rsh-message-feedback/types'

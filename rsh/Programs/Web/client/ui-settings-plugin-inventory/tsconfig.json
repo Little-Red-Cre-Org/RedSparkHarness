@@ -12,16 +12,10 @@
       "path": "../../../../Core/vendor/cordis"
     },
     {
-      "path": "../../api/remotes/tsconfig.client.json"
-    },
-    {
       "path": "../locale"
     },
     {
       "path": "../ui-settings"
-    },
-    {
-      "path": "../ui-agent-preset"
     },
     {
       "path": "../../../../Engine/preset/agent-presets/tsconfig.client.json"

@@ -8,7 +8,7 @@ export class NativeSessionHistoryCleanupError extends Error {}
 
 /** Selected authorities and explicit admission limits; no Agent activation or alternate writer. */
 export interface NativeSessionHistoryReadOptions {
-  readonly active: NativeActiveSessionOperations
+  readonly active: Pick<NativeActiveSessionOperations, 'owners' | 'owner'>
   readonly persistence: Pick<NativeSessionPersistenceOperations, 'open'>
   readonly maxHistoryEvents: number
   readonly label: string

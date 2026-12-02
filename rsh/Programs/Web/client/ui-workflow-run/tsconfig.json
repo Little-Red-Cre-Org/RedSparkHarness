@@ -15,13 +15,7 @@
       "path": "../locale"
     },
     {
-      "path": "../../api/session-controller/tsconfig.client.json"
-    },
-    {
       "path": "../store"
-    },
-    {
-      "path": "../ui-chat"
     },
     {
       "path": "../ui-conversation"

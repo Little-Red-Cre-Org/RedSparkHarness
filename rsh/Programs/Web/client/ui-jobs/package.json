@@ -1,98 +1,73 @@
 {
-    "name":  "@redspark/rsh-client-ui-jobs",
-    "description":  "Session-header background-job list: live registry state mirrored from session/jobs frames",
-    "version":  "1.0.0",
-    "type":  "module",
-    "main":  "lib/index.js",
-    "types":  "lib/types/index.d.ts",
-    "exports":  {
-                    ".":  {
-                              "types":  "./lib/types/index.d.ts",
-                              "default":  "./lib/index.js"
-                          },
-                    "./client":  {
-                                     "types":  "./lib/types/client/index.d.ts",
-                                     "default":  "./lib/client.js"
-                                 },
-                    "./src/*":  "./src/*",
-                    "./package.json":  "./package.json",
-                    "./native":  {
-                                     "types":  "./lib/types/native.d.ts",
-                                     "default":  "./lib/native.js"
-                                 }
-                },
-    "dsh":  {
-                "client":  {
-                               "inject":  [
-                                              "@redspark/rsh-client-locale",
-                                              "@redspark/rsh-client-ui-conversation",
-                                              "@redspark/rsh-client-ui-primitives"
-                                          ],
-                               "platform":  "web"
-                           },
-                "native":  {
-                               "apiVersion":  1,
-                               "entry":  "./native",
-                               "targets":  [
-                                               "client"
-                                           ],
-                               "requires":  [
-                                                "clientSlots",
-                                                "clientLocale",
-                                                "clientNativeSessionJobs",
-                                                "clientNativeConversation"
-                                            ],
-                               "optional":  [
-
-                                            ],
-                               "provides":  [
-
-                                            ]
-                           }
-            },
-    "scripts":  {
-                    "bundle":  "tsdown",
-                    "watch":  "tsdown --watch"
-                },
-    "license":  "MIT",
-    "repository":  {
-                       "type":  "git",
-                       "url":  "git+https://github.com/Little-Red-Cre-Org/RedSparkHarness.git",
-                       "directory":  "rsh/Programs/Web/client/ui-jobs"
-                   },
-    "publishConfig":  {
-                          "access":  "public"
-                      },
-    "peerDependencies":  {
-                             "@redspark/cordis":  "workspace:^"
-                         },
-    "peerDependenciesMeta":  {
-                                 "@redspark/cordis":  {
-                                                          "optional":  true
-                                                      }
-                             },
-    "devDependencies":  {
-                            "@redspark/rsh-client-locale":  "workspace:^",
-                            "@redspark/rsh-client-test-runtime":  "workspace:^",
-                            "@redspark/rsh-client-ui-conversation":  "workspace:^",
-                            "@redspark/rsh-client-ui-primitives":  "workspace:^",
-                            "@redspark/rsh-client-ui-slots":  "workspace:^",
-                            "@types/react":  "~18.3.1",
-                            "@redspark/cordis":  "workspace:^",
-                            "react":  "^18.2.0",
-                            "@redspark/rsh-api-session-controller":  "workspace:^",
-                            "@redspark/rsh-client-ui-renderer":  "workspace:^",
-                            "@redspark/rsh-client-ui-session":  "workspace:^",
-                            "@redspark/rsh-native-runtime":  "workspace:^",
-                            "@redspark/rsh-client-native-session":  "workspace:^",
-                            "@redspark/rsh-client-store":  "workspace:^",
-                            "@redspark/rsh-session":  "workspace:^"
-                        },
-    "files":  [
-                  "lib/index.js",
-                  "lib/client.js",
-                  "lib/native.js",
-                  "lib/**/*.css",
-                  "lib/types/**/*.d.ts"
-              ]
+  "name": "@redspark/rsh-client-ui-jobs",
+  "description": "Session-header background-job list: live registry state mirrored from session/jobs frames",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": {
+    "./src/*": "./src/*",
+    "./package.json": "./package.json",
+    "./native": {
+      "types": "./lib/types/native.d.ts",
+      "default": "./lib/native.js"
+    }
+  },
+  "dsh": {
+    "native": {
+      "apiVersion": 1,
+      "entry": "./native",
+      "targets": [
+        "client"
+      ],
+      "requires": [
+        "clientSlots",
+        "clientLocale",
+        "clientNativeSessionJobs",
+        "clientNativeConversation"
+      ],
+      "optional": [],
+      "provides": []
+    }
+  },
+  "scripts": {
+    "bundle": "tsdown",
+    "watch": "tsdown --watch"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Little-Red-Cre-Org/RedSparkHarness.git",
+    "directory": "rsh/Programs/Web/client/ui-jobs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "@redspark/cordis": "workspace:^"
+  },
+  "peerDependenciesMeta": {
+    "@redspark/cordis": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@redspark/rsh-client-locale": "workspace:^",
+    "@redspark/rsh-client-test-runtime": "workspace:^",
+    "@redspark/rsh-client-ui-conversation": "workspace:^",
+    "@redspark/rsh-client-ui-primitives": "workspace:^",
+    "@redspark/rsh-client-ui-slots": "workspace:^",
+    "@types/react": "~18.3.1",
+    "@redspark/cordis": "workspace:^",
+    "react": "^18.2.0",
+    "@redspark/rsh-client-ui-renderer": "workspace:^",
+    "@redspark/rsh-client-ui-session": "workspace:^",
+    "@redspark/rsh-native-runtime": "workspace:^",
+    "@redspark/rsh-client-native-session": "workspace:^",
+    "@redspark/rsh-client-store": "workspace:^",
+    "@redspark/rsh-session": "workspace:^"
+  },
+  "files": [
+    "lib/native.js",
+    "lib/**/*.css",
+    "lib/types/**/*.d.ts"
+  ]
 }

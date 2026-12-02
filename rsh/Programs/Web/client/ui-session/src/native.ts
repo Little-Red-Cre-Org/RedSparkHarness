@@ -27,6 +27,10 @@ export interface NativeMessageActionsOwnerProps {
 }
 
 declare module '@redspark/rsh-client-ui-slots' {
+  interface SessionStandardProps {
+    /** Session identity used for Session-scoped slot bindings. */
+    sessionId: SessionId
+  }
   interface SlotMap {
     /** Actions adjacent to the Native Session presentation header. */
     'native.conversation.actions': { kind: 'list'; scope: 'root' }

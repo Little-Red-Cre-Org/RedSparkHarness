@@ -11,17 +11,7 @@
     "directory": "rsh/Programs/Web/client/ui-subagent"
   },
   "type": "module",
-  "main": "lib/index.js",
-  "types": "lib/types/index.d.ts",
   "exports": {
-    ".": {
-      "types": "./lib/types/index.d.ts",
-      "default": "./lib/index.js"
-    },
-    "./client": {
-      "types": "./lib/types/client/index.d.ts",
-      "default": "./lib/client.js"
-    },
     "./native": {
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
@@ -29,26 +19,13 @@
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
-  "dsh": {
-    "client": {
-      "inject": [
-        "@redspark/rsh-api-session-controller",
-        "@redspark/rsh-client-locale",
-        "@redspark/rsh-client-ui-conversation",
-        "@redspark/rsh-client-ui-primitives",
-        "@redspark/rsh-client-ui-input-trigger"
-      ],
-      "platform": "web"
-    }
-  },
   "scripts": {
     "bundle": "tsdown",
     "watch": "tsdown --watch"
   },
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-client-locale": "workspace:^"
+    "@redspark/cordis": "workspace:^"
   },
   "devDependencies": {
     "@redspark/rsh-client-locale": "workspace:^",
@@ -63,20 +40,15 @@
     "@types/react-dom": "~18.3.0",
     "@redspark/cordis": "workspace:^",
     "react-dom": "^18.2.0",
-    "@redspark/rsh-api-session-controller": "workspace:^",
     "@redspark/rsh-client-connection": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-client-ui-renderer": "workspace:^",
-    "@redspark/rsh-client-ui-session": "workspace:^"
+    "@redspark/rsh-client-ui-session": "workspace:^",
+    "react": "^18.2.0"
   },
   "files": [
-    "lib/index.js",
-    "lib/client.js",
     "lib/native.js",
     "lib/**/*.css",
     "lib/types/**/*.d.ts"
-  ],
-  "dependencies": {
-    "react": "^18.2.0"
-  }
+  ]
 }

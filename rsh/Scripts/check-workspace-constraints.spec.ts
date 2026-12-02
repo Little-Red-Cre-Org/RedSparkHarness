@@ -421,9 +421,9 @@ describe('package payload constraints', () => {
     expect(expectedRshPackageFiles({ name: '@redspark/rsh-tool-todo' })).toContain('lib/client-native.js')
   })
 
-  it('keeps the Native archive bundle beside the Client entry', () => {
+  it('keeps the Native archive bundle beside the Host entry', () => {
     expect(expectedRshPackageFiles({ name: '@redspark/rsh-session-log-export' })).toEqual([
-      'lib/index.js', 'lib/native.js', 'lib/client.js', 'lib/shared-*.js', 'lib/types/**/*.d.ts',
+      'lib/index.js', 'lib/native.js', 'lib/shared-*.js', 'lib/types/**/*.d.ts',
     ])
   })
 
@@ -509,6 +509,6 @@ describe('package payload constraints', () => {
     expect(expectedRshPackageFiles({
       name: '@redspark/rsh-client-ui-approval',
       exports: { './native': nativeExport },
-    })).toEqual(['lib/index.js', 'lib/native.js', 'lib/**/*.css', 'lib/types/**/*.d.ts'])
+    })).toEqual(['lib/native.js', 'lib/**/*.css', 'lib/types/**/*.d.ts'])
   })
 })

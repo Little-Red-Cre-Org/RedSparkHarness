@@ -11,17 +11,7 @@
     "directory": "rsh/Programs/Web/client/ui-session"
   },
   "type": "module",
-  "main": "lib/index.js",
-  "types": "lib/types/index.d.ts",
   "exports": {
-    ".": {
-      "types": "./lib/types/index.d.ts",
-      "default": "./lib/index.js"
-    },
-    "./client": {
-      "types": "./lib/types/client/index.d.ts",
-      "default": "./lib/client.js"
-    },
     "./native": {
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
@@ -30,13 +20,6 @@
     "./package.json": "./package.json"
   },
   "dsh": {
-    "client": {
-      "inject": [
-        "@redspark/rsh-api-session-controller",
-        "@redspark/rsh-client-ui-renderer"
-      ],
-      "platform": "web"
-    },
     "native": {
       "apiVersion": 1,
       "entry": "./native",
@@ -75,7 +58,6 @@
   },
   "devDependencies": {
     "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-api-session-controller": "workspace:^",
     "@redspark/rsh-client-store": "workspace:^",
     "@redspark/rsh-client-ui-renderer": "workspace:^",
     "@types/react": "~18.3.1",
@@ -83,8 +65,6 @@
     "@redspark/rsh-llm": "workspace:^"
   },
   "files": [
-    "lib/index.js",
-    "lib/client.js",
     "lib/native.js",
     "lib/types/**/*.d.ts"
   ]

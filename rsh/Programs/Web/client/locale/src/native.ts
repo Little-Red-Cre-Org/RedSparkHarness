@@ -5,6 +5,8 @@ import type {} from '@redspark/rsh-client-ui-renderer/native'
 import { notifySubscribers } from '@redspark/rsh-client-store'
 import { en, zh, formatLocaleTemplate } from './dictionary.ts'
 
+export type { CommonKey } from './dictionary.ts'
+
 /** Built-in locale supported by this native Client entry. */
 export type NativeLocaleId = 'en' | 'zh'
 

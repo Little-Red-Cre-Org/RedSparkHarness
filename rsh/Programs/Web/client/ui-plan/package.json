@@ -11,17 +11,7 @@
     "directory": "rsh/Programs/Web/client/ui-plan"
   },
   "type": "module",
-  "main": "lib/index.js",
-  "types": "lib/types/index.d.ts",
   "exports": {
-    ".": {
-      "types": "./lib/types/index.d.ts",
-      "default": "./lib/index.js"
-    },
-    "./client": {
-      "types": "./lib/types/client/index.d.ts",
-      "default": "./lib/client.js"
-    },
     "./native": {
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
@@ -30,14 +20,6 @@
     "./package.json": "./package.json"
   },
   "dsh": {
-    "client": {
-      "inject": [
-        "@redspark/rsh-api-remotes",
-        "@redspark/rsh-client-locale",
-        "@redspark/rsh-client-ui-conversation"
-      ],
-      "platform": "web"
-    },
     "native": {
       "apiVersion": 1,
       "entry": "./native",
@@ -69,7 +51,6 @@
   },
   "devDependencies": {
     "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-api-remotes": "workspace:^",
     "@redspark/rsh-client-locale": "workspace:^",
     "@redspark/rsh-client-native-session": "workspace:^",
     "@redspark/rsh-client-store": "workspace:^",
@@ -86,8 +67,6 @@
     "react": "^18.2.0"
   },
   "files": [
-    "lib/index.js",
-    "lib/client.js",
     "lib/native.js",
     "lib/client/PlanModeControl.module.css",
     "lib/types/**/*.d.ts"

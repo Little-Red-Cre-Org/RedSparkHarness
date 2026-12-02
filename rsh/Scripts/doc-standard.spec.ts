@@ -85,6 +85,7 @@ const PACKAGE_LIBRARIES: Readonly<Record<string, string>> = {
   'rsh/Tests/test-support/session-snapshot': 'Test infrastructure; mounts nothing into a product composition.',
   'rsh/Tests/test-support/agent-loop-testkit': 'Test helper library; mounts nothing into a product composition.',
   'rsh/Tests/test-support/client-runtime': 'Browser-side test infrastructure.',
+  'rsh/Programs/Web/api/workspace-files': 'Shared file response types and bounded text paging without a plugin entry.',
   'rsh/Tests/test-support/llm-mock-server': 'Test server library; substitutes provider wire behavior.',
   'rsh/Tests/test-support/loader-smoke': 'Test harness library; mounts nothing into a product composition.',
   'rsh/Tests/test-support/remote-mock': 'Browser-side test infrastructure; mounts nothing into a product composition.',
@@ -366,11 +367,16 @@ describe('dsh-doc skill consolidation', () => {
     for (const [dir, reason] of Object.entries(PACKAGE_LIBRARIES)) {
       expect(reason.trim().length, `${dir}: library justification`).toBeGreaterThan(0)
       expect(declaresBundle(dir), `${dir}: a bundle declaration makes this package-bundle, not a library`).toBe(false)
-      const entry = resolve(root, dir, 'src/index.ts')
-      expect(existsSync(entry), `${dir}: library entry`).toBe(true)
-      const source = readFileSync(entry, 'utf8')
-      expect(source, `${dir}: entry must be a plain module, not a plugin`).not.toMatch(/export (?:default|\{[^}]*default[^}]*\} from)/u)
-      expect(source, `${dir}: entry must be a plain module, not a plugin`).not.toMatch(/export (?:async )?(?:function|const) apply\b/u)
+      const entries = dir === 'rsh/Programs/Web/api/workspace-files'
+        ? ['src/types.ts', 'src/native-helpers.ts']
+        : ['src/index.ts']
+      for (const entry of entries) {
+        const path = resolve(root, dir, entry)
+        expect(existsSync(path), `${dir}/${entry}: library entry`).toBe(true)
+        const source = readFileSync(path, 'utf8')
+        expect(source, `${dir}/${entry}: must be a plain module`).not.toMatch(/export (?:default|\{[^}]*default[^}]*\} from)/u)
+        expect(source, `${dir}/${entry}: must be a plain module`).not.toMatch(/export (?:async )?(?:function|const) apply\b/u)
+      }
     }
   })
 

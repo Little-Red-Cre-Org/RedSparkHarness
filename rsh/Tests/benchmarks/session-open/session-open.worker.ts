@@ -15,22 +15,12 @@ import SessionStore, {
 import type { AgentHandle } from '@redspark/rsh-agent'
 import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import SessionQueryEngine from '@redspark/rsh-session-query'
-import type {
-  SessionEventSearchPage,
-  SessionEventSearchRequest,
-  SessionSearchExecContext,
-  SessionSearchHit,
-  SessionSearchPage,
-  SessionSearchRequest,
-} from '@redspark/rsh-session-query'
 import * as SessionStatsPlugin from '@redspark/rsh-session-stats'
 import SessionTitleService from '@redspark/rsh-session-title'
 import * as SessionTurnOutlinePlugin from '@redspark/rsh-session-turn-outline'
 import TokenMeter from '@redspark/rsh-token-meter'
-// These Host-only adapters have no public Node export and are compiled into the benchmark worker.
-import { SessionHistoryController } from '../../../Programs/Web/api/session-controller/src/history.ts'
-import { installModelSelectionProjection } from '../../../Programs/Web/api/session-controller/src/model-selection-projection.ts'
+import { readNativeSessionHistory } from '@redspark/rsh-native-session-execution/read-history'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 import { assertBuiltBenchmarkRuntime } from '../support/built-worker.ts'
 import { SYNTHETIC_SESSION_ID } from './session-open.constants.ts'
 
@@ -76,22 +66,6 @@ export interface SessionOpenWorkerReport {
   readonly retained: BenchmarkMemoryDelta
 }
 
-class BenchmarkSessionQuery extends SessionQueryEngine {
-  override searchSessions(
-    _request: SessionSearchRequest,
-    _exec?: SessionSearchExecContext,
-  ): Promise<SessionSearchPage<SessionSearchHit>> {
-    return Promise.reject(new Error('search is outside the Session opening benchmark'))
-  }
-
-  override searchEvents(
-    _request: SessionEventSearchRequest,
-    _exec?: SessionSearchExecContext,
-  ): Promise<SessionEventSearchPage> {
-    return Promise.reject(new Error('search is outside the Session opening benchmark'))
-  }
-}
-
 function megabytes(bytes: number): number {
   return Math.round(bytes / 104_857.6) / 10
 }
@@ -129,10 +103,8 @@ function memoryDelta(
 }
 
 async function installProjectionSet(ctx: Context, agentLoopOwnsBoundary: boolean): Promise<void> {
-  // Mirrors projection owners mounted by the base and web-app bundles without timing profile boot.
   if (!agentLoopOwnsBoundary) ctx.sessionProjections.register(turnBoundaryProjectionDefinition)
   ctx.sessionProjections.register(agentPresetProjectionDefinition)
-  installModelSelectionProjection(ctx)
   await ctx.plugin(SessionTitleService, {
     fallbackMaxWords: 5,
     fallbackMaxBytes: 40,
@@ -147,14 +119,12 @@ async function installProjectionSet(ctx: Context, agentLoopOwnsBoundary: boolean
 class SessionBenchmarkHost {
   private preparation: SessionPreparation | undefined
   private agentHandle: AgentHandle | undefined
-  private historyAbort: AbortController | undefined
-  private historyIterator: AsyncIterator<unknown> | undefined
   private retained: unknown
 
   private constructor(
     private readonly ctx: Context,
     private readonly scenario: SessionOpenBenchmarkScenario,
-    private readonly history: SessionHistoryController | undefined,
+    private readonly history: JsonlSessionBackend | undefined,
   ) {}
 
   static async create(root: string, scenario: SessionOpenBenchmarkScenario): Promise<SessionBenchmarkHost> {
@@ -167,14 +137,7 @@ class SessionBenchmarkHost {
     }
     await installProjectionSet(ctx, agentScenario)
     await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
-    let history: SessionHistoryController | undefined
-    if (scenario === 'first-history') {
-      new BenchmarkSessionQuery(ctx)
-      history = new SessionHistoryController(ctx, (observation) => {
-        // First-history ends at snapshot delivery; Agent-resume owns live activation and retention.
-        observation[Symbol.dispose]()
-      })
-    }
+    const history = scenario === 'first-history' ? new JsonlSessionBackend({ root, compression: 'zstd' }) : undefined
     if (agentScenario) await ctx.plugin(AgentLoop, { agents: [] })
     return new SessionBenchmarkHost(ctx, scenario, history)
   }
@@ -202,8 +165,6 @@ class SessionBenchmarkHost {
   }
 
   async dispose(): Promise<void> {
-    this.historyAbort?.abort(new Error('Session opening benchmark complete'))
-    await this.historyIterator?.return?.()
     await this.agentHandle?.dispose()
     this.preparation?.[Symbol.dispose]()
     this.retained = undefined
@@ -263,20 +224,16 @@ class SessionBenchmarkHost {
   }
 
   private async measureFirstHistory(): Promise<{ readonly events: number }> {
-    const abort = new AbortController()
-    this.historyAbort = abort
-    const history = this.history
-    if (history === undefined) throw new Error('first-history benchmark did not initialize its controller')
-    const iterator = history.follow({
-      address: { kind: 'session', sessionId: SessionId(SYNTHETIC_SESSION_ID) },
-    }, abort.signal)[Symbol.asyncIterator]()
-    this.historyIterator = iterator as AsyncIterator<unknown>
-    const first = await iterator.next()
-    if (first.done || first.value.type !== 'snapshot') {
-      throw new Error('Session history did not produce an opening snapshot')
-    }
-    this.retained = { history, iterator, first }
-    return { events: first.value.records.length }
+    if (this.history === undefined) throw new Error('first-history benchmark did not initialize its reader')
+    const history = await readNativeSessionHistory(SessionId(SYNTHETIC_SESSION_ID), {
+      active: { owners: () => [], owner: () => undefined },
+      persistence: this.history,
+      maxHistoryEvents: 100_000,
+      label: 'session opening benchmark',
+      onCleanupFailure: () => {},
+    }, new AbortController().signal)
+    this.retained = history
+    return { events: history.events.length }
   }
 
   private async measureAgentResume(): Promise<{ readonly events: number }> {

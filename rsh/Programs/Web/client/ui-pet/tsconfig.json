@@ -24,9 +24,6 @@
       "path": "../../../../Engine/llm/llm-retry"
     },
     {
-      "path": "../../api/session-controller/tsconfig.client.json"
-    },
-    {
       "path": "../locale"
     },
     {

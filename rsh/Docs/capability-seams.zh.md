@@ -14,12 +14,9 @@ flowchart LR
   pkg_attachment["attachment"]
   svc_attachments["ctx.attachments<br/>Durable binary attachment storage"]
   pkg_attachment_local["attachment-local"]
-  pkg_api_session_controller["api-session-controller"]
   pkg_tool_fs["tool-fs"]
   pkg_llm_pi_ai["llm-pi-ai"]
   pkg_llm_deepseek["llm-deepseek"]
-  pkg_client_file_upload["client-file-upload"]
-  svc_fileUploads["ctx.fileUploads<br/>Agent-scoped staged file uploads"]
   pkg_llm["llm"]
   svc_llm["ctx.llm<br/>LLM adapter registry"]
   pkg_llm_replay["llm-replay"]
@@ -42,25 +39,15 @@ flowchart LR
   pkg_subagent_in_process_driver["subagent-in-process-driver"]
   pkg_invariants["invariants"]
   pkg_message_feedback["message-feedback"]
-  svc_sessionController["ctx.sessionController<br/>Host Session Remote controller"]
-  svc_sessionFileReferences["ctx.sessionFileReferences<br/>Session-addressed file-reference Remote adapter"]
-  svc_sessionSkillCatalog["ctx.sessionSkillCatalog<br/>Session-addressed skill Remote adapter"]
   pkg_api_settings_controller["api-settings-controller"]
   svc_credentialsController["ctx.credentialsController<br/>Host credential-surface Remote controller"]
   svc_authorizationController["ctx.authorizationController<br/>Host account-authorization Remote controller"]
   svc_settingsController["ctx.settingsController<br/>Host settings-surface Remote controller"]
-  pkg_api_workspace_files["api-workspace-files"]
-  svc_workspaceFiles["ctx.workspaceFiles<br/>Host workspace file Remote service"]
-  pkg_api_workspace_controller["api-workspace-controller"]
-  svc_workspaceController["ctx.workspaceController<br/>Host Workspace Remote controller"]
-  svc_directoryPickerController["ctx.directoryPickerController<br/>Host directory-picking Remote controller"]
   svc_invariants["ctx.invariants<br/>Package-owned invariant registry"]
   pkg_scope["scope"]
   pkg_typert_registry["typert-registry"]
   svc_typert["ctx.typert<br/>Runtime type registry"]
   pkg_typert_loader["typert-loader"]
-  pkg_api_gateway["api-gateway"]
-  svc_typertGateway["ctx.typertGateway<br/>Typert Host invocation gateway"]
   svc_sessionPersistence["ctx.sessionPersistence<br/>Durable session persistence seam"]
   pkg_session_persistence_jsonl["session-persistence-jsonl"]
   pkg_tool_bash["tool-bash"]
@@ -224,22 +211,14 @@ flowchart LR
   pkg_agent_default_model --> svc_agentDefaultModel
   pkg_agent_loop --> svc_agentLoop
   pkg_agent_presets --> svc_agentPresets
-  pkg_api_gateway --> svc_typertGateway
-  pkg_api_session_controller --> svc_sessionController
-  pkg_api_session_controller --> svc_sessionFileReferences
-  pkg_api_session_controller --> svc_sessionSkillCatalog
   pkg_api_settings_controller --> svc_authorizationController
   pkg_api_settings_controller --> svc_credentialsController
   pkg_api_settings_controller --> svc_settingsController
-  pkg_api_workspace_controller --> svc_directoryPickerController
-  pkg_api_workspace_controller --> svc_workspaceController
-  pkg_api_workspace_files --> svc_workspaceFiles
   pkg_attachment --> svc_attachments
   pkg_attachment_local --> svc_attachments
   pkg_authorization --> svc_authorization
   pkg_bash_local --> svc_shell
   pkg_bash_sandbox --> svc_shell
-  pkg_client_file_upload --> svc_fileUploads
   pkg_client_modules --> svc_clientModules
   pkg_code_runtime --> svc_codeRuntime
   pkg_command_feedback --> svc_sessionFeedback
@@ -338,7 +317,6 @@ flowchart LR
   pkg_workflow --> svc_workflowEngine
   pkg_workflow_worker_thread --> svc_workflowEngine
   pkg_workspace --> svc_workspaceRegistry
-  svc_agentDefaultModel --> pkg_api_session_controller
   svc_agentDefaultModel --> pkg_headless
   svc_agentLoop --> pkg_sdk_minimal
   svc_agents --> pkg_acp
@@ -347,7 +325,6 @@ flowchart LR
   svc_approval --> pkg_acp
   svc_approval --> pkg_tool_bash
   svc_approval --> pkg_tools
-  svc_attachments --> pkg_api_session_controller
   svc_attachments --> pkg_llm_deepseek
   svc_attachments --> pkg_llm_pi_ai
   svc_attachments --> pkg_tool_fs
@@ -359,9 +336,6 @@ flowchart LR
   svc_credentials --> pkg_llm_deepseek
   svc_credentials --> pkg_llm_pi_ai
   svc_deepseekLlmApiExtensions --> pkg_llm_deepseek
-  svc_directoryPicker --> pkg_api_workspace_controller
-  svc_fileReferences --> pkg_api_session_controller
-  svc_fileUploads --> pkg_api_session_controller
   svc_fs --> pkg_tool_fs
   svc_invariants --> pkg_agent
   svc_invariants --> pkg_agent_loop
@@ -386,11 +360,9 @@ flowchart LR
   svc_sessionPersistence --> pkg_session_query
   svc_sessionPersistence --> pkg_session_query_sqlite
   svc_sessionPersistence --> pkg_tool_bash
-  svc_sessionProjectionCache --> pkg_api_session_controller
   svc_sessionProjectionCache --> pkg_session_query
   svc_sessionProjectionCache --> pkg_session_reference
   svc_sessionProjectionCache --> pkg_subagent
-  svc_sessionProjections --> pkg_api_session_controller
   svc_sessionProjections --> pkg_session_title
   svc_sessionProjections --> pkg_tool_todo
   svc_sessionQuery --> pkg_session_reference
@@ -444,7 +416,6 @@ flowchart LR
   svc_tools --> pkg_tool_terminal
   svc_tools --> pkg_tool_todo
   svc_tools --> pkg_tool_web
-  svc_typert --> pkg_api_gateway
   svc_typert --> pkg_typert_loader
   svc_userQuestions --> pkg_tool_ask_user
   svc_web --> pkg_tool_web
@@ -454,33 +425,23 @@ flowchart LR
   svc_webhookRuntime --> pkg_webhook_github
   svc_workflowEngine --> pkg_tool_ralph
   svc_workflowEngine --> pkg_tool_workflow
-  svc_workspaceRegistry --> pkg_api_session_controller
-  svc_workspaceRegistry --> pkg_api_workspace_controller
   svc_fs -. event gate .-> pkg_fs_observation_policy
 ```
 
 | ctx 键 | 角色 | 所属包 | 实现 | 直接消费方 | 配套插件 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `ctx.taskScheduler` | `core` | [`task-scheduler`](../Modules/Official/automation/task-scheduler) | - | - | - | 负责经过身份验证的任务创建、状态变更、执行历史和提醒确认。 |
-| `ctx.attachments` | `seam` | [`attachment`](../Modules/Official/attachment/attachment) | [`attachment-local`](../Modules/Official/attachment/attachment-local) | [`api-session-controller`](../Programs/Web/api/session-controller), [`tool-fs`](../Modules/Official/fs/tool-fs), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai), [`llm-deepseek`](../Modules/Official/llm/llm-deepseek) | - | 宿主会在会话事件之前提交已接受的图片；提供方适配器将已授权的持久引用解析为提供方原生内容。 |
-| `ctx.fileUploads` | `core` | [`client-file-upload`](../Programs/Web/client/file-upload) | - | [`api-session-controller`](../Programs/Web/api/session-controller) | - | 负责流式接收、持久存储和暂存回执生命周期；Session Controller 将回执绑定到已接受的提交。 |
+| `ctx.attachments` | `seam` | [`attachment`](../Modules/Official/attachment/attachment) | [`attachment-local`](../Modules/Official/attachment/attachment-local) | [`tool-fs`](../Modules/Official/fs/tool-fs), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai), [`llm-deepseek`](../Modules/Official/llm/llm-deepseek) | - | 宿主会在会话事件之前提交已接受的图片；提供方适配器将已授权的持久引用解析为提供方原生内容。 |
 | `ctx.llm` | `seam` | [`llm`](../Engine/llm/llm) | [`llm-deepseek`](../Modules/Official/llm/llm-deepseek), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai), [`llm-replay`](../Tests/test-support/llm-replay) | [`agent-loop`](../Engine/core/agent-loop), [`compaction-basic`](../Engine/compaction/compaction-basic) | - | 适配器注册提供方实现；agent loop（智能体循环）与压缩功能调用提供方无关的流服务。 |
 | `ctx.deepseekLlmApiExtensions` | `seam` | [`deepseek-llm-api-extensions`](../Modules/Official/llm/deepseek-llm-api-extensions) | [`session-log-deepseek`](../Modules/Official/llm/session-log-deepseek), [`plugin-package-inventory-deepseek`](../Modules/Official/llm/plugin-package-inventory-deepseek) | [`llm-deepseek`](../Modules/Official/llm/llm-deepseek) | - | 插件准备彼此独立的顶层字段；官方适配器会合并这些字段，并在 HTTP 接受后提交其交付状态。 |
 | `ctx.tokenMeter` | `core` | [`token-meter`](../Engine/llm/token-meter) | - | [`compaction-basic`](../Engine/compaction/compaction-basic) | - | 拥有按会话隔离的回放折叠区；压力消费方共享不可变且带修订版本的测量结果。 |
 | `ctx.toolResultPruner` | `core` | [`compaction-tool-result-pruner`](../Engine/compaction/compaction-tool-result-pruner) | - | [`compaction-basic`](../Engine/compaction/compaction-basic) | - | 在摘要压缩前，通过可回放的单节点表层替换来改写过大的当前工具结果。 |
 | `ctx.sessions` | `core` | [`session`](../Engine/core/session) | - | [`agent-loop`](../Engine/core/agent-loop), [`agent`](../Engine/core/agent), [`session-persistence`](../Engine/session/session-persistence), [`session-query`](../Engine/session-query/session-query), [`session-query-sqlite`](../Engine/session-query/session-query-sqlite), [`subagent-in-process-driver`](../Engine/subagent/subagent-in-process-driver), [`invariants`](../Core/runtime-diagnostics/invariants), [`message-feedback`](../Modules/Official/feedback/message-feedback) | - | 拥有仅追加的 Session 实例，并发出持久的会话事件流。 |
-| `ctx.sessionController` | `core` | [`api-session-controller`](../Programs/Web/api/session-controller) | - | - | - | 负责 Session 命令、冷读取、持久事件跟随、实时控制状态、模型目录、workspace 打开与 Agent 激活策略。 |
-| `ctx.sessionFileReferences` | `core` | [`api-session-controller`](../Programs/Web/api/session-controller) | - | - | - | 通过 Session Controller 的既有 Agent lookup 策略委托文件引用发现。 |
-| `ctx.sessionSkillCatalog` | `core` | [`api-session-controller`](../Programs/Web/api/session-controller) | - | - | - | 在不激活冷 Agent 的前提下列出 Session 组合中允许用户调用的 skill。 |
 | `ctx.credentialsController` | `core` | [`api-settings-controller`](../Programs/Web/api/settings-controller) | - | - | - | 把凭据引用 seam 投影到生成的 Remote namespace：批量扇出、视图投影与拒绝映射都在这里，而不在 seam Definition 上。 |
 | `ctx.authorizationController` | `core` | [`api-settings-controller`](../Programs/Web/api/settings-controller) | - | - | - | 将部署选中的账号流程投影为脱敏元数据和浏览器持有的通知/问题流；凭据仍由 Host provider 持有。 |
 | `ctx.settingsController` | `core` | [`api-settings-controller`](../Programs/Web/api/settings-controller) | - | - | - | 把用户设置 seam 投影到生成的 Remote namespace：读取一律脱敏，所有拒绝在这里分类，而不在 seam Definition 上。 |
-| `ctx.workspaceFiles` | `core` | [`api-workspace-files`](../Programs/Web/api/workspace-files) | - | - | - | 为会话工作区根内的文件提供 stat、分页文本、字节窗口、目录列举与变更流，经 lstat、包含关系与 stat 重检限定。 |
-| `ctx.workspaceController` | `core` | [`api-workspace-controller`](../Programs/Web/api/workspace-controller) | - | - | - | 通过生成的 Remote namespace 负责 Workspace 命令和可在重连后收敛的 Workspace 状态投递。 |
-| `ctx.directoryPickerController` | `core` | [`api-workspace-controller`](../Programs/Web/api/workspace-controller) | - | - | - | 把选目录 seam 送上线：能力门禁、取消传播，以及浏览器目录流程用于分支判断的 seam 错误码。 |
 | `ctx.invariants` | `core` | [`invariants`](../Core/runtime-diagnostics/invariants) | - | [`session`](../Engine/core/session), [`agent`](../Engine/core/agent), [`scope`](../Engine/core/scope), [`agent-loop`](../Engine/core/agent-loop) | - | 配套子路径注册所属包本地的检查；该服务负责选择、唯一性、子 fiber，以及标明所属包的失败。 |
-| `ctx.typert` | `core` | [`typert-registry`](../Core/typert/registry) | - | [`typert-loader`](../Core/typert/loader), [`api-gateway`](../Programs/Web/api/gateway) | - | 插件直接或通过 dsh-typert-loader 注册实时 zod 贡献；API 网关消费调用描述符和提供方，其他运行时消费方则在各自边界查询 schema 与反射元数据。 |
-| `ctx.typertGateway` | `core` | [`api-gateway`](../Programs/Web/api/gateway) | - | - | - | 将生成的 Remote 描述符与实时 Cordis 服务关联，解析已注册的身份，并通过共享的 Connection RPC 载体提供一元调用。 |
+| `ctx.typert` | `core` | [`typert-registry`](../Core/typert/registry) | - | [`typert-loader`](../Core/typert/loader) | - | 插件直接或通过 Typert Loader 注册 Zod 数据。兼容调用方查询 Schema 和反射元数据。 |
 | `ctx.sessionPersistence` | `seam` | [`session-persistence`](../Engine/session/session-persistence) | [`session-persistence-jsonl`](../Engine/session/session-persistence-jsonl) | [`agent-loop`](../Engine/core/agent-loop), [`tool-bash`](../Modules/Official/shell/tool-bash), [`hooks-claude-code`](../Modules/Official/hooks/hooks-claude-code), [`hooks-codex`](../Modules/Official/hooks/hooks-codex), [`session-query`](../Engine/session-query/session-query), [`session-query-sqlite`](../Engine/session-query/session-query-sqlite), [`message-feedback`](../Modules/Official/feedback/message-feedback) | - | JSONL backend 把 SessionEvent 词汇持久化为每个 Session 一份产物。 |
 | `ctx.settings` | `seam` | [`settings`](../Modules/Official/settings/settings) | [`settings-file`](../Modules/Official/settings/settings-file) | [`api-settings-controller`](../Programs/Web/api/settings-controller), [`llm-deepseek`](../Modules/Official/llm/llm-deepseek), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai) | - | 插件注册命名空间 schema 并解析分层值；提供方存储原始文档。LLM（大语言模型）适配器在用户分区下将其入口配置注册为组合基础；settings controller 提供经过脱敏的分层描述符，并写入用户层。 |
 | `ctx.subagentModelSelection` | `core` | [`tool-subagent`](../Engine/subagent/tool-subagent) | - | [`tool-subagent`](../Engine/subagent/tool-subagent) | - | 拥有默认关闭的设置命名空间；Agent 作用域的委派工具会在组合新顶层 Session 时读取它。 |
@@ -491,9 +452,9 @@ flowchart LR
 | `ctx.storageDomain` | `core` | [`storage-domain`](../Core/storage/storage-domain) | - | [`workspace`](../Modules/Official/workspace/workspace) | - | 等待所有已配置后端就绪，然后将领域形态发布为一个受生命周期约束的服务，用于类型化持久状态。 |
 | `ctx.messageFeedback` | `core` | [`message-feedback`](../Modules/Official/feedback/message-feedback) | - | - | - | 拥有权威 Session 日志中的逐 assistant 消息反馈、目标校验、逐条目 compare-and-set 及 Host 一元 Remote 契约。反馈不进入模型历史；日志导出遵循消费方策略。 |
 | `ctx.sessionFeedback` | `core` | [`command-feedback`](../Modules/Official/feedback/command-feedback) | - | - | - | 通过 Host 一元 Remote 契约在 live Session 上把一条带分类的 Session 级评价记录为仅写日志的 feedback/record 事件；/feedback 命令共用同一个生产方。 |
-| `ctx.workspaceRegistry` | `core` | [`workspace`](../Modules/Official/workspace/workspace) | - | [`api-workspace-controller`](../Programs/Web/api/workspace-controller), [`api-session-controller`](../Programs/Web/api/session-controller) | - | 通过领域设施拥有带 WorkspaceId 品牌类型的记录；稳定的 sessionIds 账户驱动 Host RPC 与 GUI 投影。 |
+| `ctx.workspaceRegistry` | `core` | [`workspace`](../Modules/Official/workspace/workspace) | - | - | - | 通过领域设施拥有带 WorkspaceId 品牌类型的记录；稳定的 sessionIds 账户驱动 Host RPC 与 GUI 投影。 |
 | `ctx.sessionQuery` | `seam` | [`session-query`](../Engine/session-query/session-query) | [`session-query-sqlite`](../Engine/session-query/session-query-sqlite) | [`session-reference`](../Engine/context/session-reference), [`tool-session-query`](../Engine/session-query/tool-session-query) | - | 该接口提供精确读取、过滤和追踪；具体后端还提供全文协调、排序、摘要片段和游标世代，而模型消费方负责工作区权限与不含游标的渲染。 |
-| `ctx.fileReferences` | `seam` | [`file-reference`](../Engine/context/file-reference) | [`file-reference-local`](../Engine/context/file-reference-local) | [`api-session-controller`](../Programs/Web/api/session-controller) | - | 该接口返回 Agent cwd 内仅含路径的补全候选；提供方负责命名空间访问与排序，但不读取文件内容。 |
+| `ctx.fileReferences` | `seam` | [`file-reference`](../Engine/context/file-reference) | [`file-reference-local`](../Engine/context/file-reference-local) | - | - | 该接口返回 Agent cwd 内仅含路径的补全候选；提供方负责命名空间访问与排序，但不读取文件内容。 |
 | `ctx.sessionReferenceResolver` | `core` | [`session-reference`](../Engine/context/session-reference) | - | - | - | 将当前表层中有界的对话快照投影为持久但不可信的消息上下文；Host 适配器负责提及语法。 |
 | `ctx.sessionTitle` | `seam` | [`session-title`](../Engine/session/session-title) | [`session-title-first-prompt-llm`](../Engine/session/session-title-first-prompt-llm), [`session-title-all-prompts-llm`](../Engine/session/session-title-all-prompts-llm) | - | - | 负责确定性回退、最新标题折叠区，以及唯一的可选异步提供方注册。 |
 | `ctx.systemPrompt` | `core` | [`system-prompt`](../Engine/core/system-prompt) | - | [`agent-loop`](../Engine/core/agent-loop), [`tools`](../Engine/core/tools), [`tool-fs`](../Modules/Official/fs/tool-fs), [`tool-terminal`](../Modules/Official/terminal/tool-terminal), [`tool-web`](../Modules/Official/web/tool-web) | - | 为每个步骤收集提示词各部分和面向模型的工具 schema。 |
@@ -502,11 +463,11 @@ flowchart LR
 | `ctx.planMode` | `core` | [`plan-mode`](../Modules/Official/plan/plan-mode) | - | - | - | 折叠已记录的计划／模式状态，在轮次边界刷新用户选择，渲染由部署方拥有的指导信息，注册 /plan，并在状态转换期间保持计划退出 schema 稳定。 |
 | `ctx.agentPresets` | `core` | [`agent-presets`](../Engine/preset/agent-presets) | - | - | - | 在受信任根目录与用户创作根目录上发现 preset 目录，并在创建期把一份 preset cordis.yml 挂载到 agent 作用域之下，拒绝始终未激活或向根服务 realm 发布服务的行。 |
 | `ctx.commands` | `core` | [`commands`](../Modules/Official/interaction/commands) | - | - | - | 插件注册直接面向人的命令，而不会把调用发送给模型。 |
-| `ctx.sessionProjections` | `core` | [`session-projection`](../Engine/session/session-projection) | - | [`api-session-controller`](../Programs/Web/api/session-controller), [`tool-todo`](../Modules/Official/todo/tool-todo), [`session-title`](../Engine/session/session-title) | - | 各领域注册由状态驱动的折叠单元；主动驱动过程维护每个会话的水位状态，Session controller 提供 baseline 并推送发生变化的值。 |
-| `ctx.sessionProjectionCache` | `core` | [`session-projection-cache`](../Engine/session/session-projection-cache) | - | [`api-session-controller`](../Programs/Web/api/session-controller), [`session-query`](../Engine/session-query/session-query), [`session-reference`](../Engine/context/session-reference), [`subagent`](../Engine/subagent/subagent) | - | 按会话持久保存投影单元状态的检查点（节流检查点，以及轮次／结束／分离时的必选检查点），并提供冷读取阶梯：缓存行加持久化尾部回放，因此列表读取永远不需要加载完整日志。 |
+| `ctx.sessionProjections` | `core` | [`session-projection`](../Engine/session/session-projection) | - | [`tool-todo`](../Modules/Official/todo/tool-todo), [`session-title`](../Engine/session/session-title) | - | 各领域注册由状态驱动的折叠单元；主动驱动过程维护每个会话的水位状态，Session controller 提供 baseline 并推送发生变化的值。 |
+| `ctx.sessionProjectionCache` | `core` | [`session-projection-cache`](../Engine/session/session-projection-cache) | - | [`session-query`](../Engine/session-query/session-query), [`session-reference`](../Engine/context/session-reference), [`subagent`](../Engine/subagent/subagent) | - | 按会话持久保存投影单元状态的检查点（节流检查点，以及轮次／结束／分离时的必选检查点），并提供冷读取阶梯：缓存行加持久化尾部回放，因此列表读取永远不需要加载完整日志。 |
 | `ctx.skills` | `seam` | [`skill`](../Modules/Official/skill/skill) | [`skill-badge`](../Modules/Official/skill/skill-badge), [`skill-filesystem`](../Modules/Official/skill/skill-filesystem) | [`tool-skill`](../Modules/Official/skill/tool-skill) | - | 合并提供方的 skill（技能）目录；tool-skill 渲染会话前缀目录，并加载完整的 skill 正文。 |
 | `ctx.agents` | `core` | [`agent`](../Engine/core/agent) | - | [`agent-loop`](../Engine/core/agent-loop), [`acp`](../Programs/ACP/packages/acp), [`subagent-in-process-driver`](../Engine/subagent/subagent-in-process-driver) | - | 拥有实时 Agent 句柄、创建／恢复工厂 seam，以及进程本地的发起方传播。 |
-| `ctx.agentDefaultModel` | `core` | [`agent-default-model`](../Engine/core/agent-default-model) | - | [`api-session-controller`](../Programs/Web/api/session-controller), [`headless`](../Compatibility/DSH/bundle/headless) | - | 通过 settings 分层默认 `ModelSelection`，让直接入口与 Host 支撑的 Agent 入口共享同一个状态所有者。 |
+| `ctx.agentDefaultModel` | `core` | [`agent-default-model`](../Engine/core/agent-default-model) | - | [`headless`](../Compatibility/DSH/bundle/headless) | - | 通过 settings 分层默认 `ModelSelection`，让直接入口与 Host 支撑的 Agent 入口共享同一个状态所有者。 |
 | `ctx.agentLoop` | `bundle` | [`agent-loop`](../Engine/core/agent-loop) | - | [`sdk-minimal`](../Compatibility/DSH/bundle/sdk-minimal) | - | 唯一的具体循环插件；扩展包依赖 dsh-agent 的事件和服务，而不依赖此包。 |
 | `ctx.goals` | `core` | [`goal`](../Engine/goal/goal) | - | - | - | 从会话日志折叠带修订版本的目标状态，并将实时延续激活保留在进程本地。 |
 | `ctx.subprocess` | `seam` | [`subprocess`](../Core/subprocess/subprocess) | [`subprocess-local`](../Core/subprocess/subprocess-local), [`subprocess-e2b`](../Modules/Official/e2b/subprocess-e2b) | [`bash-local`](../Modules/Official/shell/bash-local), [`bash-sandbox`](../Modules/Official/shell/bash-sandbox), [`terminal-bash`](../Modules/Official/terminal/terminal-bash), [`lsp-stdio`](../Modules/Official/lsp/lsp-stdio), [`subagent-acp`](../Compatibility/DSH/subagent/subagent-acp), [`subagent-codex`](../Compatibility/DSH/bridge/subagent-codex), [`subagent-claude-code`](../Modules/Official/subagent/subagent-claude-code) | - | Bash 执行器、PTY shell 后端、LSP Host，以及进程外 ACP、Codex 和 Claude Code subagent 后端都通过 ctx.subprocess 执行 spawn；该服务负责进程坐标、进程树／会话生命周期、stdio 处置、终端机制和 kill 升级。 |
@@ -526,7 +487,7 @@ flowchart LR
 | `ctx.jobs` | `seam` | [`jobs`](../Engine/jobs/jobs) | [`jobs-local`](../Engine/jobs/jobs-local) | [`tool-bash`](../Modules/Official/shell/tool-bash), [`tool-terminal`](../Modules/Official/terminal/tool-terminal), [`tool-subagent`](../Engine/subagent/tool-subagent), [`tool-jobs`](../Engine/jobs/tool-jobs) | - | 生产方（后台 bash、PTY 发送和 subagent 委派）登记正在运行的工作；tool-jobs 是面向模型的控制器，用于读取、列出和终止这些工作；jobs-local 是进程本地注册表。 |
 | `ctx.web` | `seam` | [`web`](../Modules/Official/web/web) | [`web-search-exa`](../Modules/Official/web/web-search-exa), [`web-search-perplexity`](../Modules/Official/web/web-search-perplexity), [`web-search-deepseek`](../Modules/Official/web/web-search-deepseek), [`web-fetch-http`](../Modules/Official/web/web-fetch-http) | [`tool-web`](../Modules/Official/web/tool-web) | - | 搜索和抓取提供方注册到同一个 ctx.web seam；tool-web 负责稳定的面向模型名称。 |
 | `ctx.spillStore` | `seam` | [`spill`](../Modules/Official/spill/spill) | [`spill-local`](../Modules/Official/spill/spill-local) | [`spill-policy`](../Modules/Official/spill/spill-policy) | - | 后端保存过大的工具文本，并返回面向模型的定位信息和取回提示；spill-policy 是 tools/post-execute 消费方，负责决定何时 spill。 |
-| `ctx.directoryPicker` | `seam` | [`host-directory-picker`](../Programs/Web/host/directory-picker) | [`host-directory-picker-native`](../Programs/Web/host/directory-picker-native), [`host-directory-picker-browse`](../Programs/Web/host/directory-picker-browse) | [`api-workspace-controller`](../Programs/Web/api/workspace-controller) | - | 带判别标记的交互能力：原生后端在 Host 显示设备上打开一个操作系统选择器，浏览后端为应用内浏览器提供列表与创建原语；双端后端通过其浏览器侧填充 ui-workspace 目录流程的 slot（不通过协议发布）。 |
+| `ctx.directoryPicker` | `seam` | [`host-directory-picker`](../Programs/Web/host/directory-picker) | [`host-directory-picker-native`](../Programs/Web/host/directory-picker-native), [`host-directory-picker-browse`](../Programs/Web/host/directory-picker-browse) | - | - | 带判别标记的交互能力：原生后端在 Host 显示设备上打开一个操作系统选择器，浏览后端为应用内浏览器提供列表与创建原语；双端后端通过其浏览器侧填充 ui-workspace 目录流程的 slot（不通过协议发布）。 |
 | `ctx.webServer` | `core` | [`host-webserver`](../Programs/Web/host/webserver) | - | [`client-connection`](../Programs/Web/client/connection), [`client-modules`](../Programs/Web/client/modules), [`client-hmr`](../Programs/Web/client/hmr) | - | 普通的 node:http 载体：具名路由注册表、索引转换 tap，以及静态 dist 回退；Web 传输插件注册自己的路由。 |
 | `ctx.clientModules` | `core` | [`client-modules`](../Programs/Web/client/modules) | - | [`client-hmr`](../Programs/Web/client/hmr) | - | 通过增量 `dsh.client` 扫描组合 __RSH_BOOT__ 入口图，提供插件组合包，并通知重建／图变更订阅方。 |
 | `ctx.workflowEngine` | `seam` | [`workflow`](../Engine/workflow/workflow) | [`workflow-worker-thread`](../Engine/workflow/workflow-worker-thread) | [`tool-workflow`](../Engine/workflow/tool-workflow), [`tool-ralph`](../Engine/workflow/tool-ralph) | - | 每个上下文使用一个引擎，与 bash 相同，且没有具名提供方注册表；通用工作流与固定 Ralph 消费方启动运行，其中的 agent() 调用通过 ctx.subagents 扇出。 |

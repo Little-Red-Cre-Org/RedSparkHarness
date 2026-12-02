@@ -14,7 +14,7 @@ Status: implemented
 
 [输入框](../../../../rsh/Programs/Web/client/ui-conversation/README.zh.md)共用引用悬停样式，同时保留原子文件标签和可编辑的 `/name` 文本。点击不序列化或提交草稿。无效标签、选择手势及不可用的来源目标仍由编辑器处理；虚拟 skill 仍可调用，但没有文件预览。
 
-已发送消息的气泡保留日志中的 skill 调用证据作为装饰依据。[Chat 目标](../../../../rsh/Programs/Web/client/ui-chat/README.zh.md)在当前查看的 Session 中打开文件路径，并通过该 Session 的来源路由已加载的 skill 名称。共享用户文本组件将这些引用渲染为按钮，复用现有正文文件链接的悬停和聚焦样式；会话、目录和命令引用不提供导航。
+已发送消息的气泡保留日志中的 skill 调用证据作为装饰依据。Chat 目标在当前查看的 Session 中打开文件路径，并通过该 Session 的来源路由已加载的 skill 名称。共享用户文本组件将这些引用渲染为按钮，复用现有正文文件链接的悬停和聚焦样式；会话、目录和命令引用不提供导航。
 
 ## Alternatives considered
 

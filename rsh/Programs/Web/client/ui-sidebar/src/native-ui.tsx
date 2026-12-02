@@ -1068,7 +1068,7 @@ export const plugin: NativePlugin = {
         },
         toggleSidebar: () => { layout.toggleSidebar() },
         selectPanel: (id) => { layout.selectPanel(id) },
-        hooks: { panels },
+        hooks: { panels, panelInfo: layout.panelInfo },
       }),
     }, SidebarRoot)))
     context.own(slots.inject('sidebar.workspaces', () => slots.register({

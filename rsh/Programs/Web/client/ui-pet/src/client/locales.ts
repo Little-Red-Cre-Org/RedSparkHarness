@@ -72,3 +72,9 @@ export const en = {
   'settings.customName': 'Custom pet',
   'settings.remove': 'Remove selected custom pet',
 } satisfies Record<PetKey, string>
+
+declare module '@redspark/rsh-client-ui-slots' {
+  interface LocaleNamespaceMap {
+    pet: PetKey
+  }
+}

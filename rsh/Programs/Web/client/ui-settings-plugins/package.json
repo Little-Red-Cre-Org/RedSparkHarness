@@ -11,17 +11,7 @@
     "directory": "rsh/Programs/Web/client/ui-settings-plugins"
   },
   "type": "module",
-  "main": "lib/index.js",
-  "types": "lib/types/index.d.ts",
   "exports": {
-    ".": {
-      "types": "./lib/types/index.d.ts",
-      "default": "./lib/index.js"
-    },
-    "./client": {
-      "types": "./lib/types/client/index.d.ts",
-      "default": "./lib/client.js"
-    },
     "./native": {
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
@@ -29,28 +19,16 @@
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
-  "dsh": {
-    "client": {
-      "inject": [
-        "@redspark/rsh-client-locale",
-        "@redspark/rsh-client-ui-settings",
-        "@redspark/rsh-api-remotes"
-      ],
-      "platform": "web"
-    }
-  },
   "scripts": {
     "bundle": "tsdown",
     "watch": "tsdown --watch"
   },
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-client-ui-primitives": "workspace:^"
+    "@redspark/cordis": "workspace:^"
   },
   "devDependencies": {
     "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-api-remotes": "workspace:^",
     "@redspark/rsh-client-locale": "workspace:^",
     "@redspark/rsh-client-store": "workspace:^",
     "@redspark/rsh-client-test-runtime": "workspace:^",
@@ -58,17 +36,13 @@
     "@redspark/rsh-client-ui-settings": "workspace:^",
     "@redspark/rsh-client-ui-slots": "workspace:^",
     "@types/react": "~18.3.1",
-    "@redspark/rsh-client-ui-renderer": "workspace:^"
+    "@redspark/rsh-client-ui-renderer": "workspace:^",
+    "react": "^18.2.0",
+    "clsx": "^2.0.0"
   },
   "files": [
-    "lib/index.js",
-    "lib/client.js",
     "lib/native.js",
     "lib/**/*.css",
     "lib/types/**/*.d.ts"
-  ],
-  "dependencies": {
-    "react": "^18.2.0",
-    "clsx": "^2.0.0"
-  }
+  ]
 }

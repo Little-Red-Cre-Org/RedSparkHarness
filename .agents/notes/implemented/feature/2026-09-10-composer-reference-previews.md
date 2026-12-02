@@ -14,7 +14,7 @@ The [input-trigger source](../../../../rsh/Programs/Web/client/ui-input-trigger/
 
 The [composer](../../../../rsh/Programs/Web/client/ui-conversation/README.md) shares reference hover styles while preserving atomic file chips and editable `/name` text. Clicking does not serialize or submit the draft. Invalid chips, selection gestures, and unavailable source targets retain editor handling; virtual skills remain invocable without a file preview.
 
-Sent message bubbles retain their logged skill-invocation evidence for decoration. The [Chat target](../../../../rsh/Programs/Web/client/ui-chat/README.md) opens file paths in the viewed Session and routes loaded skill names through that Session's source. The shared user-text primitive renders these references as buttons with the existing prose file-link hover and focus style; it leaves session, directory, and command references inert.
+Sent message bubbles retain their logged skill-invocation evidence for decoration. The Chat target opens file paths in the viewed Session and routes loaded skill names through that Session's source. The shared user-text primitive renders these references as buttons with the existing prose file-link hover and focus style; it leaves session, directory, and command references inert.
 
 ## Alternatives considered
 

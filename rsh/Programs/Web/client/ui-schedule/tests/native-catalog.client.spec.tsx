@@ -175,7 +175,7 @@ describe('foldScheduleRows', () => {
     const corrupt = {
       ...createEvent('broken', 'Broken'),
       data: { version: 1, operation: 'create', schedule: { id: 'broken' } },
-    } as SessionEvent
+    } as unknown as SessionEvent
     expect(foldScheduleRows([corrupt], undefined, t)).toEqual([])
   })
 

@@ -11,17 +11,7 @@
     "directory": "rsh/Programs/Web/client/ui-sidebar-right"
   },
   "type": "module",
-  "main": "lib/index.js",
-  "types": "lib/types/index.d.ts",
   "exports": {
-    ".": {
-      "types": "./lib/types/index.d.ts",
-      "default": "./lib/index.js"
-    },
-    "./client": {
-      "types": "./lib/types/client/index.d.ts",
-      "default": "./lib/client.js"
-    },
     "./native": {
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
@@ -30,16 +20,6 @@
     "./package.json": "./package.json"
   },
   "dsh": {
-    "client": {
-      "inject": [
-        "@redspark/rsh-api-session-controller",
-        "@redspark/rsh-client-resources",
-        "@redspark/rsh-client-ui-conversation",
-        "@redspark/rsh-client-ui-layout",
-        "@redspark/rsh-client-ui-session"
-      ],
-      "platform": "web"
-    },
     "native": {
       "apiVersion": 1,
       "entry": "./native",
@@ -74,7 +54,6 @@
   },
   "devDependencies": {
     "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-api-session-controller": "workspace:^",
     "@redspark/rsh-client-locale": "workspace:^",
     "@redspark/rsh-client-native-session": "workspace:^",
     "@redspark/rsh-client-resources": "workspace:^",
@@ -99,8 +78,6 @@
     "clsx": "^2.0.0"
   },
   "files": [
-    "lib/index.js",
-    "lib/client.js",
     "lib/native.js",
     "lib/native-ui.module.css",
     "lib/native-files.module.css",

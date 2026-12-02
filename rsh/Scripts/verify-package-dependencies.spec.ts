@@ -200,30 +200,18 @@ function hostRuntimeFixture(): {
 
 describe('package dependency scope', () => {
   it('keeps the measured Host relay roster explicit', () => {
-    expect(PACKAGE_DEPENDENCY_POLICY.clientFaceExclude).toEqual([
-      '@redspark/rsh-api-session-controller',
-      '@redspark/rsh-api-workspace-controller',
-    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.clientFaceExclude).toEqual([])
     expect(PACKAGE_DEPENDENCY_POLICY.hostPackages).toEqual([
       '@redspark/rsh-codex-app-server',
       '@redspark/rsh-llm',
       '@redspark/rsh-permission-presets',
       '@redspark/rsh-session',
       '@redspark/rsh-session-telemetry-otel',
+      '@redspark/rsh-session-log-export',
+      '@redspark/rsh-task-scheduler',
       '@redspark/rsh-webhook',
     ])
-    expect(PACKAGE_DEPENDENCY_POLICY.configurationOnlyDevDependencies).toEqual({
-      '@redspark/rsh-client-locale': ['@redspark/rsh-api-remotes'],
-      '@redspark/rsh-client-ui-conversation': [
-        '@redspark/rsh-api-remotes',
-        '@redspark/rsh-client-ui-workspace',
-      ],
-      '@redspark/rsh-client-ui-model-selection': ['@redspark/rsh-client-ui-input-trigger'],
-      '@redspark/rsh-client-ui-sidebar': ['@redspark/rsh-client-ui-workspace'],
-      '@redspark/rsh-client-ui-subagent': ['@redspark/rsh-client-ui-input-trigger'],
-      '@redspark/rsh-client-ui-theme': ['@redspark/rsh-api-remotes'],
-      '@redspark/rsh-client-ui-tool': ['@redspark/rsh-api-remotes'],
-    })
+    expect(PACKAGE_DEPENDENCY_POLICY.configurationOnlyDevDependencies).toEqual({})
     expect(PACKAGE_DEPENDENCY_POLICY.clientRuntimeDependencies).toEqual({
       '@redspark/rsh-client-ui-primitives': [
         '@shikijs/langs', 'anser', 'clsx', 'katex', 'mdast-util-from-markdown', 'mdast-util-gfm', 'mdast-util-math',
@@ -260,7 +248,6 @@ describe('package dependency scope', () => {
       '@redspark/rsh-client-ui-input-trigger': ['@redspark/rsh-file-reference'],
       '@redspark/rsh-client-ui-settings': ['@redspark/schemastery'],
       '@redspark/rsh-client-ui-settings-plugin-inventory': ['@redspark/rsh-brand'],
-      '@redspark/rsh-client-file-upload': ['@redspark/rsh-util-crypto'],
       '@redspark/rsh-client-ui-open-in-app': [
         '@redspark/rsh-client-store',
         '@redspark/rsh-client-ui-primitives',
@@ -359,7 +346,6 @@ describe('package dependency scope', () => {
         '@redspark/rsh-native-agent',
         '@redspark/rsh-native-runtime',
         '@redspark/rsh-native-session-execution',
-        '@redspark/rsh-typert-protocol',
       ],
     })
     expect(PACKAGE_DEPENDENCY_POLICY.publishedTypePeerDependencies).toEqual({

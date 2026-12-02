@@ -106,7 +106,6 @@ const GENERIC_SKIPS: readonly GenericSkip[] = [
   { file: 'rsh/Docs/event-producer-consumer.zh.md', upstream: ['cordis'] },
   { file: 'rsh/Docs/subsystems/extensions.md', upstream: ['cordis'] },
   { file: 'rsh/Docs/subsystems/extensions.zh.md', upstream: ['cordis'] },
-  { file: 'rsh/Programs/Web/api/remotes/src/remote-events.ts', upstream: ['cordis'] },
   // The tarball's decompressed content and a `node_modules/<scope>/<name>` path
   // segment are both the bare name, not an import specifier.
   { file: 'rsh/Programs/Desktop/tests/core-package-set.spec.ts', upstream: ['cordis'] },

@@ -9,9 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../api/session-controller/tsconfig.client.json"
-    },
-    {
       "path": "../../../../Core/vendor/cordis"
     },
     {

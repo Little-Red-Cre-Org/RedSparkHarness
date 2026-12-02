@@ -2178,21 +2178,6 @@
     },
     {
       "doc": "rsh/Docs/subsystems/typert.md",
-      "symbol": "InvokeRemoteRequest",
-      "source": "rsh/Programs/Web/api/gateway/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/typert.md",
-      "symbol": "TypertGatewayErrorCode",
-      "source": "rsh/Programs/Web/api/gateway/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/typert.md",
-      "symbol": "TypertGateway",
-      "source": "rsh/Programs/Web/api/gateway/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/typert.md",
       "symbol": "TypertClientRemote",
       "source": "rsh/Core/typert/protocol/src/types.ts"
     },
@@ -2395,11 +2380,6 @@
       "doc": "rsh/Docs/subsystems/feedback.md",
       "symbol": "SessionFeedbackRecordResult",
       "source": "rsh/Modules/Official/feedback/command-feedback/src/types.ts"
-    },
-    {
-      "doc": "rsh/Programs/Web/client/ui-conversation/README.md",
-      "symbol": "ComposerChainProps",
-      "source": "rsh/Programs/Web/client/ui-conversation/src/client/contract/slots.ts"
     },
     {
       "doc": "rsh/Core/runtime-diagnostics/native-runtime/README.md",

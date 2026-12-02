@@ -75,7 +75,7 @@ Web 弹窗报告三个阶段：准备中、开始下载或失败。关闭弹窗�
 
 ### 设计拆分
 
-本包分为三部分。Cordis adapter（[`src/index.ts`](src/index.ts)）注册 `/export` 命令，并向 Connection 贡献精确的 `GET`/`HEAD /api/session.export` Fetch 路由。Native Host Provider（[`src/native.ts`](src/native.ts)）提供 `sessionLogExport`，并在释放时排空已接纳的读取与 ZIP producer。两个 adapter 都使用 [`src/archive.ts`](src/archive.ts) 读取规范日志并有界生成 ZIP；浏览器控件位于 [`src/client/index.ts`](src/client/index.ts)。Web 路由仍使用 Cordis adapter，因此其传输迁移不属于此 Native 能力。
+本包分为三部分。Cordis adapter（[`src/index.ts`](src/index.ts)）注册 `/export` 命令，并向 Connection 贡献精确的 `GET`/`HEAD /api/session.export` Fetch 路由。Native Host Provider（[`src/native.ts`](src/native.ts)）提供 `sessionLogExport`，并在释放时排空已接纳的读取与 ZIP producer。两个 adapter 都使用 [`src/archive.ts`](src/archive.ts) 读取规范日志并有界生成 ZIP；浏览器控件位于 `src/client/index.ts`。Web 路由仍使用 Cordis adapter，因此其传输迁移不属于此 Native 能力。
 
 ### 下载流程
 

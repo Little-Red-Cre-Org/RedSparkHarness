@@ -239,7 +239,6 @@
                                  "@redspark/rsh-agent":  "workspace:^",
                                  "@redspark/rsh-agent-default-model":  "workspace:^",
                                  "@redspark/rsh-agent-tool-presentation":  "workspace:^",
-                                 "@redspark/rsh-client-ui-agent-preset":  "workspace:^",
                                  "@redspark/rsh-hooks-claude-code":  "workspace:^",
                                  "@redspark/rsh-hooks-codex":  "workspace:^",
                                  "@redspark/rsh-jobs-local":  "workspace:^",

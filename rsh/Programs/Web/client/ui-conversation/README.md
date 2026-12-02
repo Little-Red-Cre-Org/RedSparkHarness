@@ -69,17 +69,6 @@ File chips and editable skill references share a whole-reference hover backgroun
 
 `conversation.composer` is a generic chain. Its complete owner currency is:
 
-```ts type-equiv
-/** Owner values used to elect a composer takeover. */
-interface ComposerChainProps {
-  /** Current Session identity used by temporary business-owned entries. */
-  sessionId: SessionId | undefined
-  /** Current Session lifecycle state, absent without a selected Session. */
-  session: SessionSnapshot | undefined
-  /** Effective business-owned interaction awaiting the user in this Session. */
-  pendingInteraction: SessionPendingInteraction | undefined
-}
-```
 
 A business package may install one entry only while a Remote waterfall request is pending:
 

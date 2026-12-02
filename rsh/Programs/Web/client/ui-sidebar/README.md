@@ -68,7 +68,7 @@ Declaration-aware `slots.inject()` lets a replacing package activate before or a
 
 These pages cover the surfaces that fill the shell's seats and the composition model.
 
-- [ui-workspace](../ui-workspace/README.md) — the Workspace and Session browser rendered into `sidebar.workspaces`.
+- ui-workspace — the Workspace and Session browser rendered into `sidebar.workspaces`.
 - [ui-settings](../ui-settings/README.md) — the settings domain base registering the trigger row at `sidebar.settings`.
 - [ui-layout](../ui-layout/README.md) — the layout owner whose rail and column state the collapse uses.
 - [ui-theme](../ui-theme/README.md) — the scrollbar token indirection the shell rebinds.

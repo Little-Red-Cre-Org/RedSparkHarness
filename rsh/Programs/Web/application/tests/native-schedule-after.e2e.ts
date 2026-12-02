@@ -58,9 +58,9 @@ it('dispatches a one-shot reminder without creating a second Session', async () 
         return history.value.events.filter(event => event.type === 'user/message'
           && event.data.source?.plugin === 'task-scheduler').map(event => event.data.id)
       }, { timeout: 15_000 }).toEqual([expect.stringMatching(/^reminder-/u)])
-      expect(await scaffold.rpc('session/list')).toMatchObject({ ok: true, value: [
-        expect.objectContaining({ header: expect.objectContaining({ id: sessionId }) }),
-      ] })
+      const afterReminder = await scaffold.rpc<readonly { readonly header: { readonly id: string } }[]>('session/list')
+      if (!afterReminder.ok) throw new Error(afterReminder.error.message)
+      expect(afterReminder.value.map(({ header }) => header.id)).toEqual([sessionId])
       await page.reload()
       await page.getByRole('treeitem', { name: new RegExp(prompt, 'u') }).click()
       await records.getByText(reminder, { exact: false }).first().waitFor()

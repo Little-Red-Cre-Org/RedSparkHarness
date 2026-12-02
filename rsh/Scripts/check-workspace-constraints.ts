@@ -323,7 +323,6 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // Browse is its own export. Each row bundles it, so no shared chunk is published.
   '@redspark/rsh-host-directory-picker-browse': ['lib/browse.js'],
   // The adaptive chooser and its Native entry share the boot-time decision.
-  '@redspark/rsh-host-directory-picker-auto': ['lib/shared-*.js'],
   // The Cordis row and the Native row are separate entries over one shared route
   // module, so tsdown publishes the chunk they share beside both bundles.
   '@redspark/rsh-host-open-in-app': ['lib/shared-*.js'],
@@ -408,6 +407,48 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // through a hashed chunk. The committed bin.js is the link target pnpm can
   // resolve at install time, before the build produces lib/bin.js.
 }
+/** Libraries exposing only named entry points. */
+const subpathOnlyLibraries = new Set([
+  '@redspark/rsh-api-workspace-files',
+  '@redspark/rsh-api-workspace-files',
+  '@redspark/rsh-client-file-upload',
+  '@redspark/rsh-client-locale',
+  '@redspark/rsh-client-ui-approval',
+  '@redspark/rsh-client-ui-attachment',
+  '@redspark/rsh-client-ui-brand-official',
+  '@redspark/rsh-client-ui-commands',
+  '@redspark/rsh-client-ui-conversation',
+  '@redspark/rsh-client-ui-deliverables',
+  '@redspark/rsh-client-ui-goal',
+  '@redspark/rsh-client-ui-input-trigger',
+  '@redspark/rsh-client-ui-jobs',
+  '@redspark/rsh-client-ui-layout',
+  '@redspark/rsh-client-ui-message-feedback',
+  '@redspark/rsh-client-ui-model-selection',
+  '@redspark/rsh-client-ui-open-in-app',
+  '@redspark/rsh-client-ui-permission-presets',
+  '@redspark/rsh-client-ui-pet',
+  '@redspark/rsh-client-ui-plan',
+  '@redspark/rsh-client-ui-reference',
+  '@redspark/rsh-client-ui-schedule',
+  '@redspark/rsh-client-ui-session',
+  '@redspark/rsh-client-ui-settings',
+  '@redspark/rsh-client-ui-settings-general',
+  '@redspark/rsh-client-ui-settings-models',
+  '@redspark/rsh-client-ui-settings-plugin-inventory',
+  '@redspark/rsh-client-ui-settings-plugins',
+  '@redspark/rsh-client-ui-sidebar',
+  '@redspark/rsh-client-ui-sidebar-right',
+  '@redspark/rsh-client-ui-skill',
+  '@redspark/rsh-client-ui-subagent',
+  '@redspark/rsh-client-ui-theme',
+  '@redspark/rsh-client-ui-tool',
+  '@redspark/rsh-client-ui-trajectory',
+  '@redspark/rsh-client-ui-user-questions',
+  '@redspark/rsh-client-ui-workflow-run',
+  '@redspark/rsh-host-directory-picker-auto',
+])
+
 const packageFileOverrides: Readonly<Record<string, readonly string[]>> = {
   // tsdown emits the SDK client's public entries and shared chunks together.
   '@redspark/rsh-sdk-client': ['lib/*.js', 'lib/types/**/*.d.ts'],
@@ -416,7 +457,7 @@ const packageFileOverrides: Readonly<Record<string, readonly string[]>> = {
     'LICENSE-REDSPARK-RESEARCH.txt', 'lib/index.js', 'lib/native.js', 'lib/shared-*.js', 'lib/types/**/*.d.ts',
   ],
   '@redspark/rsh-session-log-export': [
-    'lib/index.js', 'lib/native.js', 'lib/client.js', 'lib/shared-*.js', 'lib/types/**/*.d.ts',
+    'lib/index.js', 'lib/native.js', 'lib/shared-*.js', 'lib/types/**/*.d.ts',
   ],
 }
 
@@ -434,7 +475,7 @@ export function expectedRshPackageFiles(manifest: PackageManifest): readonly str
     ...(manifest.name ? packageFileExtras[manifest.name] ?? [] : []),
   ]
   return [
-    'lib/index.js',
+    ...subpathOnlyLibraries.has(manifest.name ?? '') ? [] : ['lib/index.js'],
     // Packages with an invariant export publish its runtime as a separate
     // bundle; the package-invariant gate validates the source/export pairing.
     ...manifest.exports?.['./invariant'] ? ['lib/invariant.js'] : [],
@@ -709,19 +750,25 @@ export function checkWorkspaceManifest({ dir, manifest }: WorkspaceManifest): st
     if (manifest.type !== 'module') {
       errors.push(`${label}: package.json must set "type": "module"`)
     }
-    if (manifest.main !== 'lib/index.js') {
-      errors.push(`${label}: package.json must set "main": "lib/index.js"`)
-    }
-    if (manifest.types !== 'lib/types/index.d.ts') {
-      errors.push(`${label}: package.json must set "types": "lib/types/index.d.ts"`)
-    }
-    const rootExport = manifest.exports?.['.']
-    const rootEntry = typeof rootExport === 'object' && rootExport !== null ? rootExport : undefined
-    if (rootEntry?.types !== './lib/types/index.d.ts') {
-      errors.push(`${label}: package.json exports["."].types must be "./lib/types/index.d.ts"`)
-    }
-    if (rootEntry?.default !== './lib/index.js') {
-      errors.push(`${label}: package.json exports["."].default must be "./lib/index.js"`)
+    if (subpathOnlyLibraries.has(label)) {
+      if (manifest.main !== undefined || manifest.types !== undefined || manifest.exports?.['.'] !== undefined) {
+        errors.push(`${label}: subpath-only library must not declare a root export, main, or types`)
+      }
+    } else {
+      if (manifest.main !== 'lib/index.js') {
+        errors.push(`${label}: package.json must set "main": "lib/index.js"`)
+      }
+      if (manifest.types !== 'lib/types/index.d.ts') {
+        errors.push(`${label}: package.json must set "types": "lib/types/index.d.ts"`)
+      }
+      const rootExport = manifest.exports?.['.']
+      const rootEntry = typeof rootExport === 'object' && rootExport !== null ? rootExport : undefined
+      if (rootEntry?.types !== './lib/types/index.d.ts') {
+        errors.push(`${label}: package.json exports["."].types must be "./lib/types/index.d.ts"`)
+      }
+      if (rootEntry?.default !== './lib/index.js') {
+        errors.push(`${label}: package.json exports["."].default must be "./lib/index.js"`)
+      }
     }
     const invariantRaw = manifest.exports?.['./invariant']
     const invariantExport = typeof invariantRaw === 'object' && invariantRaw !== null ? invariantRaw : undefined

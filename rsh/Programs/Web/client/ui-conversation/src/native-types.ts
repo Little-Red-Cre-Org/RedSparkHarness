@@ -16,7 +16,7 @@ export type {
 } from './client/contract/request-inspection.ts'
 export type { SystemPromptInspector, SystemPromptState } from './client/contract/system-prompt.ts'
 export type {
-  ConvViewProps, MessageImageLoader, MessageImageSource, MessageImagesOwnerProps, RenderMessageImages,
+  MessageImageLoader, MessageImageSource, MessageImagesOwnerProps, RenderMessageImages,
 } from './client/contract/native-types.ts'
 export type { RunningToolCall, ToolCallBlock, ToolResultNode } from './tool-records.ts'
 export type {

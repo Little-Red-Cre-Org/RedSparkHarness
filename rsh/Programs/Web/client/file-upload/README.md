@@ -50,11 +50,11 @@ The Host plugin provides `ctx.fileUploads`. It owns the authenticated streaming 
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Host streaming route, attachment-service admission, and Agent-scoped receipt lifecycle |
+| `src/index.ts` | Host streaming route, attachment-service admission, and Agent-scoped receipt lifecycle |
 | [`src/types.ts`](src/types.ts) | encoded request, receipt, and durable result types |
-| [`src/client/contract.ts`](src/client/contract.ts) | Client upload, progress, and page-hook types |
-| [`src/client/runtime.ts`](src/client/runtime.ts) | Dedicated Worker and page-owned carrier implementations |
-| [`src/client/index.ts`](src/client/index.ts) | Client plugin registration and `ctx.fileUpload` declaration |
+| `src/client/contract.ts` | Client upload, progress, and page-hook types |
+| `src/client/runtime.ts` | Dedicated Worker and page-owned carrier implementations |
+| `src/client/index.ts` | Client plugin registration and `ctx.fileUpload` declaration |
 | [`src/client/carrier.ts`](src/client/carrier.ts) | Shared Worker and page-owned Fetch carrier |
 | [`src/native.ts`](src/native.ts) | Native `clientFileUpload` service on the Native Session route |
 
@@ -68,7 +68,7 @@ The Host plugin provides `ctx.fileUploads`. It owns the authenticated streaming 
 ## Further Exploration
 
 - [Connection](../connection/README.md) — authenticated RPC, exact Host routes, and connection generations.
-- [Session Controller](../../api/session-controller/README.md) — prompt admission that consumes staged receipts.
+- [Session Controller](../../api/native-web-session-controller/README.md) — prompt admission that consumes staged receipts.
 - [Web Worker runtime](../../../../Modules/Community/experimental/webworker-runtime/README.md) — the page-to-Host Worker request tunnel.
 - [Client group map](../README.md) — browser services and UI feature packages.
 

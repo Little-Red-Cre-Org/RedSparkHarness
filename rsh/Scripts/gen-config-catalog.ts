@@ -625,7 +625,7 @@ export function collectConfigCatalog(scanRoot: string = root): CatalogEntry[] {
   const manifests: { dir: string; pkg: string }[] = []
   for (const manifestRel of globSync([...PACKAGE_MANIFEST_GLOBS], { cwd: scanRoot }).map(path => path.split(sep).join('/')).sort()) {
     const dir = manifestRel.slice(0, -'/package.json'.length)
-    const manifest = JSON.parse(readFileSync(resolve(scanRoot, manifestRel), 'utf8')) as { name?: string; os?: string[]; cpu?: string[] }
+    const manifest = JSON.parse(readFileSync(resolve(scanRoot, manifestRel), 'utf8')) as { name?: string; os?: string[]; cpu?: string[]; exports?: Record<string, unknown> }
     const pkg = manifest.name
     if (!pkg) {
       violations.push(`${manifestRel} has no "name".`)
@@ -636,6 +636,8 @@ export function collectConfigCatalog(scanRoot: string = root): CatalogEntry[] {
       // JavaScript at all — nothing to classify, no Config to catalog.
       continue
     }
+    // Subpath-only packages have no Cordis loader entry to classify.
+    if (manifest.exports !== undefined && !('.' in manifest.exports)) continue
     pkgDirByName.set(pkg, dir)
     manifests.push({ dir, pkg })
   }

@@ -295,8 +295,6 @@ export default defineConfig({
         'rsh/Programs/Web/client/connection/src/http-bridge.ts',
         // This assembly imports generated Host-for-Client code that exists
         // only in lib; the post-build built-bin smoke executes both entries.
-        'rsh/Programs/Web/api/remotes/src/index.ts',
-        'rsh/Programs/Web/api/remotes/src/client/index.ts',
         // The Team browser entry binds its source-covered mount lifecycle to
         // the generated Team Remote contribution, which likewise exists only in lib.
         // Slash/command/input round: per-file gaps deferred with the same

@@ -4853,12 +4853,6 @@ importers:
       '@redspark/rsh-agent-presets':
         specifier: workspace:^
         version: link:../../../../Engine/preset/agent-presets
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/api/remotes
-      '@redspark/rsh-api-workspace-controller':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/api/workspace-controller
       '@redspark/rsh-app-boot':
         specifier: workspace:^
         version: link:../../../../Compatibility/DSH/boot/app-boot
@@ -4886,9 +4880,6 @@ importers:
       '@redspark/rsh-client-ui-slots':
         specifier: workspace:^
         version: link:../../../../Programs/Web/client/ui-slots
-      '@redspark/rsh-client-ui-workspace':
-        specifier: workspace:^
-        version: link:../../../../Programs/Web/client/ui-workspace
       '@redspark/rsh-goal':
         specifier: workspace:^
         version: link:../../../../Engine/goal/goal
@@ -9210,9 +9201,6 @@ importers:
       '@redspark/rsh-agent-tool-presentation':
         specifier: workspace:^
         version: link:../../Engine/core/agent-tool-presentation
-      '@redspark/rsh-client-ui-agent-preset':
-        specifier: workspace:^
-        version: link:../Web/client/ui-agent-preset
       '@redspark/rsh-hooks-claude-code':
         specifier: workspace:^
         version: link:../../Modules/Official/hooks/hooks-claude-code
@@ -9988,55 +9976,6 @@ importers:
         specifier: ^18.2.0
         version: 18.3.31
 
-  rsh/Programs/Web/api/gateway:
-    dependencies:
-      '@redspark/rsh-deque':
-        specifier: workspace:^
-        version: link:../../../../Core/util/deque
-      '@redspark/rsh-timeout':
-        specifier: workspace:^
-        version: link:../../../../Core/util/timeout
-      '@redspark/rsh-typert-protocol':
-        specifier: workspace:^
-        version: link:../../../../Core/typert/protocol
-      '@redspark/schemastery':
-        specifier: link:../../../../Core/vendor/schemastery
-        version: link:../../../../Core/vendor/schemastery
-      ws:
-        specifier: ^8.21.0
-        version: 8.21.0
-    devDependencies:
-      '@redspark/cordis':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-brand':
-        specifier: workspace:^
-        version: link:../../../../Core/util/brand
-      '@redspark/rsh-client-connection':
-        specifier: workspace:^
-        version: link:../../client/connection
-      '@redspark/rsh-host-webserver':
-        specifier: workspace:^
-        version: link:../../host/webserver
-      '@redspark/rsh-http-routes':
-        specifier: workspace:^
-        version: link:../../../../Core/util/http-routes
-      '@redspark/rsh-http-routes-cordis':
-        specifier: workspace:^
-        version: link:../../../../Compatibility/DSH/bridge/http-routes-cordis
-      '@redspark/rsh-typert-registry':
-        specifier: workspace:^
-        version: link:../../../../Core/typert/registry
-      '@redspark/rsh-util-crypto':
-        specifier: workspace:^
-        version: link:../../../../Core/util/crypto
-      '@types/ws':
-        specifier: ^8.18.1
-        version: 8.18.1
-      zod:
-        specifier: ^4.4.3
-        version: 4.4.3
-
   rsh/Programs/Web/api/native-jobs-controller:
     dependencies:
       '@redspark/rsh-client-connection':
@@ -10216,248 +10155,6 @@ importers:
         specifier: workspace:^
         version: link:../../../../Modules/Official/webhook/webhook-github
 
-  rsh/Programs/Web/api/remotes:
-    dependencies:
-      '@redspark/rsh-deque':
-        specifier: workspace:^
-        version: link:../../../../Core/util/deque
-      '@redspark/rsh-session':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/session
-      '@redspark/rsh-util-values':
-        specifier: workspace:^
-        version: link:../../../../Core/util/values
-    devDependencies:
-      '@redspark/cordis':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-agent':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/agent
-      '@redspark/rsh-agent-presets':
-        specifier: workspace:^
-        version: link:../../../../Engine/preset/agent-presets
-      '@redspark/rsh-api-gateway':
-        specifier: workspace:^
-        version: link:../gateway
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../session-controller
-      '@redspark/rsh-api-settings-controller':
-        specifier: workspace:^
-        version: link:../settings-controller
-      '@redspark/rsh-api-workspace-controller':
-        specifier: workspace:^
-        version: link:../workspace-controller
-      '@redspark/rsh-api-workspace-files':
-        specifier: workspace:^
-        version: link:../workspace-files
-      '@redspark/rsh-client-connection':
-        specifier: workspace:^
-        version: link:../../client/connection
-      '@redspark/rsh-client-file-upload':
-        specifier: workspace:^
-        version: link:../../client/file-upload
-      '@redspark/rsh-command-feedback':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/feedback/command-feedback
-      '@redspark/rsh-commands':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/interaction/commands
-      '@redspark/rsh-compat-settings-definition':
-        specifier: workspace:^
-        version: link:../../../../Compatibility/DSH/bridge/compat-settings-definition
-      '@redspark/rsh-credentials':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/credentials/credentials
-      '@redspark/rsh-file-reference':
-        specifier: workspace:^
-        version: link:../../../../Engine/context/file-reference
-      '@redspark/rsh-goal':
-        specifier: workspace:^
-        version: link:../../../../Engine/goal/goal
-      '@redspark/rsh-host-plugin-inventory':
-        specifier: workspace:^
-        version: link:../../host/plugin-inventory
-      '@redspark/rsh-llm':
-        specifier: workspace:^
-        version: link:../../../../Engine/llm/llm
-      '@redspark/rsh-message-feedback':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/feedback/message-feedback
-      '@redspark/rsh-scope':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/scope
-      '@redspark/rsh-session-reference':
-        specifier: workspace:^
-        version: link:../../../../Engine/context/session-reference
-      '@redspark/rsh-settings':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/settings/settings
-      '@redspark/rsh-settings-definition':
-        specifier: workspace:^
-        version: link:../../../../Core/settings/settings-definition
-      '@redspark/rsh-subagent':
-        specifier: workspace:^
-        version: link:../../../../Engine/subagent/subagent
-      '@redspark/rsh-typert-protocol':
-        specifier: workspace:^
-        version: link:../../../../Core/typert/protocol
-      '@redspark/rsh-user-approval':
-        specifier: workspace:^
-        version: link:../../../../Compatibility/DSH/bridge/compat-user-approval
-      '@redspark/rsh-user-questions':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/interaction/user-questions
-      zod:
-        specifier: ^4.4.3
-        version: 4.4.3
-
-  rsh/Programs/Web/api/session-controller:
-    dependencies:
-      '@redspark/rsh-brand':
-        specifier: workspace:^
-        version: link:../../../../Core/util/brand
-      '@redspark/rsh-deque':
-        specifier: workspace:^
-        version: link:../../../../Core/util/deque
-      '@redspark/rsh-native-model-execution':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/native-model-execution
-      '@redspark/schemastery':
-        specifier: link:../../../../Core/vendor/schemastery
-        version: link:../../../../Core/vendor/schemastery
-      mime-types:
-        specifier: ^3.0.2
-        version: 3.0.2
-      zod:
-        specifier: ^4.4.3
-        version: 4.4.3
-    devDependencies:
-      '@redspark/cordis':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-agent':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/agent
-      '@redspark/rsh-agent-default-model':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/agent-default-model
-      '@redspark/rsh-agent-loop':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/agent-loop
-      '@redspark/rsh-agent-loop-testkit':
-        specifier: workspace:^
-        version: link:../../../../Tests/test-support/agent-loop-testkit
-      '@redspark/rsh-agent-presets':
-        specifier: workspace:^
-        version: link:../../../../Engine/preset/agent-presets
-      '@redspark/rsh-api-gateway':
-        specifier: workspace:^
-        version: link:../gateway
-      '@redspark/rsh-attachment':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/attachment/attachment
-      '@redspark/rsh-client-connection':
-        specifier: workspace:^
-        version: link:../../client/connection
-      '@redspark/rsh-client-file-upload':
-        specifier: workspace:^
-        version: link:../../client/file-upload
-      '@redspark/rsh-client-store':
-        specifier: workspace:^
-        version: link:../../client/store
-      '@redspark/rsh-client-test-runtime':
-        specifier: workspace:^
-        version: link:../../../../Tests/test-support/client-runtime
-      '@redspark/rsh-commands':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/interaction/commands
-      '@redspark/rsh-file-reference':
-        specifier: workspace:^
-        version: link:../../../../Engine/context/file-reference
-      '@redspark/rsh-fs':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/fs/fs
-      '@redspark/rsh-fs-local':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/fs/fs-local
-      '@redspark/rsh-jobs':
-        specifier: workspace:^
-        version: link:../../../../Engine/jobs/jobs
-      '@redspark/rsh-llm':
-        specifier: workspace:^
-        version: link:../../../../Engine/llm/llm
-      '@redspark/rsh-native-command':
-        specifier: workspace:^
-        version: link:../../../../Core/util/native-command
-      '@redspark/rsh-permission-presets':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/interaction/permission-presets
-      '@redspark/rsh-remote-mock':
-        specifier: workspace:^
-        version: link:../../../../Tests/test-support/remote-mock
-      '@redspark/rsh-scope':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/scope
-      '@redspark/rsh-session':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/session
-      '@redspark/rsh-session-persistence':
-        specifier: workspace:^
-        version: link:../../../../Engine/session/session-persistence
-      '@redspark/rsh-session-projection':
-        specifier: workspace:^
-        version: link:../../../../Engine/session/session-projection
-      '@redspark/rsh-session-projection-cache':
-        specifier: workspace:^
-        version: link:../../../../Engine/session/session-projection-cache
-      '@redspark/rsh-session-query':
-        specifier: workspace:^
-        version: link:../../../../Engine/session-query/session-query
-      '@redspark/rsh-session-title':
-        specifier: workspace:^
-        version: link:../../../../Engine/session/session-title
-      '@redspark/rsh-skill':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/skill/skill
-      '@redspark/rsh-storage':
-        specifier: workspace:^
-        version: link:../../../../Core/storage/storage
-      '@redspark/rsh-storage-domain':
-        specifier: workspace:^
-        version: link:../../../../Core/storage/storage-domain
-      '@redspark/rsh-storage-json':
-        specifier: workspace:^
-        version: link:../../../../Core/storage/storage-json
-      '@redspark/rsh-subagent':
-        specifier: workspace:^
-        version: link:../../../../Engine/subagent/subagent
-      '@redspark/rsh-typert-protocol':
-        specifier: workspace:^
-        version: link:../../../../Core/typert/protocol
-      '@redspark/rsh-typert-registry':
-        specifier: workspace:^
-        version: link:../../../../Core/typert/registry
-      '@redspark/rsh-util-crypto':
-        specifier: workspace:^
-        version: link:../../../../Core/util/crypto
-      '@redspark/rsh-util-time':
-        specifier: workspace:^
-        version: link:../../../../Core/util/time
-      '@redspark/rsh-util-values':
-        specifier: workspace:^
-        version: link:../../../../Core/util/values
-      '@redspark/rsh-util-workspace-path':
-        specifier: workspace:^
-        version: link:../../../../Core/util/workspace-path
-      '@redspark/rsh-workspace':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/workspace/workspace
-      '@types/mime-types':
-        specifier: ^3.0.1
-        version: 3.0.1
-
   rsh/Programs/Web/api/settings-controller:
     dependencies:
       '@redspark/rsh-compat-settings-definition':
@@ -10501,91 +10198,7 @@ importers:
         specifier: workspace:^
         version: link:../../../../Core/typert/protocol
 
-  rsh/Programs/Web/api/workspace-controller:
-    dependencies:
-      '@redspark/rsh-deque':
-        specifier: workspace:^
-        version: link:../../../../Core/util/deque
-      zod:
-        specifier: ^4.4.3
-        version: 4.4.3
-    devDependencies:
-      '@redspark/cordis':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-gateway':
-        specifier: workspace:^
-        version: link:../gateway
-      '@redspark/rsh-client-connection':
-        specifier: workspace:^
-        version: link:../../client/connection
-      '@redspark/rsh-client-store':
-        specifier: workspace:^
-        version: link:../../client/store
-      '@redspark/rsh-client-test-runtime':
-        specifier: workspace:^
-        version: link:../../../../Tests/test-support/client-runtime
-      '@redspark/rsh-host-directory-picker':
-        specifier: workspace:^
-        version: link:../../host/directory-picker
-      '@redspark/rsh-remote-mock':
-        specifier: workspace:^
-        version: link:../../../../Tests/test-support/remote-mock
-      '@redspark/rsh-session':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/session
-      '@redspark/rsh-storage-domain':
-        specifier: workspace:^
-        version: link:../../../../Core/storage/storage-domain
-      '@redspark/rsh-typert-protocol':
-        specifier: workspace:^
-        version: link:../../../../Core/typert/protocol
-      '@redspark/rsh-workspace':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/workspace/workspace
-
-  rsh/Programs/Web/api/workspace-files:
-    dependencies:
-      '@redspark/rsh-deque':
-        specifier: workspace:^
-        version: link:../../../../Core/util/deque
-      '@redspark/rsh-typert-protocol':
-        specifier: workspace:^
-        version: link:../../../../Core/typert/protocol
-      '@redspark/schemastery':
-        specifier: link:../../../../Core/vendor/schemastery
-        version: link:../../../../Core/vendor/schemastery
-      zod:
-        specifier: ^4.4.3
-        version: 4.4.3
-    devDependencies:
-      '@redspark/cordis':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-gateway':
-        specifier: workspace:^
-        version: link:../gateway
-      '@redspark/rsh-client-resources':
-        specifier: workspace:^
-        version: link:../../client/resources
-      '@redspark/rsh-client-ui-slots':
-        specifier: workspace:^
-        version: link:../../client/ui-slots
-      '@redspark/rsh-fs':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/fs/fs
-      '@redspark/rsh-sandbox-policy':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/sandbox/sandbox-policy
-      '@redspark/rsh-session':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/session
-      '@redspark/rsh-session-persistence':
-        specifier: workspace:^
-        version: link:../../../../Engine/session/session-persistence
-      '@redspark/rsh-util-workspace-path':
-        specifier: workspace:^
-        version: link:../../../../Core/util/workspace-path
+  rsh/Programs/Web/api/workspace-files: {}
 
   rsh/Programs/Web/application:
     devDependencies:
@@ -10662,9 +10275,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-attachment':
         specifier: workspace:^
         version: link:../../../../Modules/Official/attachment/attachment
@@ -10707,18 +10317,12 @@ importers:
 
   rsh/Programs/Web/client/file-upload:
     dependencies:
-      '@redspark/rsh-brand':
-        specifier: workspace:^
-        version: link:../../../../Core/util/brand
       '@redspark/rsh-typert-protocol':
         specifier: workspace:^
         version: link:../../../../Core/typert/protocol
       '@redspark/rsh-util-crypto':
         specifier: workspace:^
         version: link:../../../../Core/util/crypto
-      zod:
-        specifier: ^4.4.3
-        version: 4.4.3
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
@@ -10726,12 +10330,12 @@ importers:
       '@redspark/rsh-agent':
         specifier: workspace:^
         version: link:../../../../Engine/core/agent
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
       '@redspark/rsh-attachment':
         specifier: workspace:^
         version: link:../../../../Modules/Official/attachment/attachment
+      '@redspark/rsh-brand':
+        specifier: workspace:^
+        version: link:../../../../Core/util/brand
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
@@ -10750,6 +10354,9 @@ importers:
       '@redspark/rsh-session':
         specifier: workspace:^
         version: link:../../../../Engine/core/session
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
 
   rsh/Programs/Web/client/hmr:
     dependencies:
@@ -10791,9 +10398,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
@@ -11035,74 +10639,11 @@ importers:
         specifier: ~4.4.7
         version: 4.4.7(@types/react@18.3.31)(immer@10.2.0)(react@18.3.1)
 
-  rsh/Programs/Web/client/ui-agent-preset:
-    devDependencies:
-      '@redspark/cordis':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-agent-presets':
-        specifier: workspace:^
-        version: link:../../../../Engine/preset/agent-presets
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
-      '@redspark/rsh-client-connection':
-        specifier: workspace:^
-        version: link:../connection
-      '@redspark/rsh-client-locale':
-        specifier: workspace:^
-        version: link:../locale
-      '@redspark/rsh-client-store':
-        specifier: workspace:^
-        version: link:../store
-      '@redspark/rsh-client-test-runtime':
-        specifier: workspace:^
-        version: link:../../../../Tests/test-support/client-runtime
-      '@redspark/rsh-client-ui-conversation':
-        specifier: workspace:^
-        version: link:../ui-conversation
-      '@redspark/rsh-client-ui-primitives':
-        specifier: workspace:^
-        version: link:../ui-primitives
-      '@redspark/rsh-client-ui-renderer':
-        specifier: workspace:^
-        version: link:../ui-renderer
-      '@redspark/rsh-client-ui-session':
-        specifier: workspace:^
-        version: link:../ui-session
-      '@redspark/rsh-client-ui-settings':
-        specifier: workspace:^
-        version: link:../ui-settings
-      '@redspark/rsh-client-ui-slots':
-        specifier: workspace:^
-        version: link:../ui-slots
-      '@redspark/rsh-client-ui-workspace':
-        specifier: workspace:^
-        version: link:../ui-workspace
-      '@redspark/rsh-session':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/session
-      '@types/react':
-        specifier: ~18.3.1
-        version: 18.3.31
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
-
   rsh/Programs/Web/client/ui-approval:
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-locale':
         specifier: workspace:^
         version: link:../locale
@@ -11155,9 +10696,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-client-ui-chat':
-        specifier: workspace:^
-        version: link:../ui-chat
       '@redspark/rsh-client-ui-conversation':
         specifier: workspace:^
         version: link:../ui-conversation
@@ -11185,9 +10723,6 @@ importers:
 
   rsh/Programs/Web/client/ui-brand-official:
     devDependencies:
-      '@redspark/cordis':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/cordis
       '@redspark/rsh-client-ui-primitives':
         specifier: workspace:^
         version: link:../ui-primitives
@@ -11200,148 +10735,18 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../../Core/runtime-diagnostics/native-runtime
-      '@testing-library/react':
-        specifier: ^16.1.0
-        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
       react:
         specifier: ^18.2.0
         version: 18.3.1
-      react-dom:
-        specifier: ^18.2.0
-        version: 18.3.1(react@18.3.1)
-
-  rsh/Programs/Web/client/ui-chat:
-    dependencies:
-      '@redspark/schemastery':
-        specifier: link:../../../../Core/vendor/schemastery
-        version: link:../../../../Core/vendor/schemastery
-    devDependencies:
-      '@redspark/cordis':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-agent':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/agent
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
-      '@redspark/rsh-api-workspace-controller':
-        specifier: workspace:^
-        version: link:../../api/workspace-controller
-      '@redspark/rsh-api-workspace-files':
-        specifier: workspace:^
-        version: link:../../api/workspace-files
-      '@redspark/rsh-attachment':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/attachment/attachment
-      '@redspark/rsh-client-locale':
-        specifier: workspace:^
-        version: link:../locale
-      '@redspark/rsh-client-store':
-        specifier: workspace:^
-        version: link:../store
-      '@redspark/rsh-client-ui-approval':
-        specifier: workspace:^
-        version: link:../ui-approval
-      '@redspark/rsh-client-ui-conversation':
-        specifier: workspace:^
-        version: link:../ui-conversation
-      '@redspark/rsh-client-ui-input-trigger':
-        specifier: workspace:^
-        version: link:../ui-input-trigger
-      '@redspark/rsh-client-ui-layout':
-        specifier: workspace:^
-        version: link:../ui-layout
-      '@redspark/rsh-client-ui-primitives':
-        specifier: workspace:^
-        version: link:../ui-primitives
-      '@redspark/rsh-client-ui-renderer':
-        specifier: workspace:^
-        version: link:../ui-renderer
-      '@redspark/rsh-client-ui-session':
-        specifier: workspace:^
-        version: link:../ui-session
-      '@redspark/rsh-client-ui-settings':
-        specifier: workspace:^
-        version: link:../ui-settings
-      '@redspark/rsh-client-ui-sidebar-documentpreview':
-        specifier: workspace:^
-        version: link:../ui-sidebar-documentpreview
-      '@redspark/rsh-client-ui-sidebar-right':
-        specifier: workspace:^
-        version: link:../ui-sidebar-right
-      '@redspark/rsh-client-ui-slots':
-        specifier: workspace:^
-        version: link:../ui-slots
-      '@redspark/rsh-client-ui-workspace':
-        specifier: workspace:^
-        version: link:../ui-workspace
-      '@redspark/rsh-commands':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/interaction/commands
-      '@redspark/rsh-compaction':
-        specifier: workspace:^
-        version: link:../../../../Engine/compaction/compaction
-      '@redspark/rsh-compat-settings-definition':
-        specifier: workspace:^
-        version: link:../../../../Compatibility/DSH/bridge/compat-settings-definition
-      '@redspark/rsh-llm':
-        specifier: workspace:^
-        version: link:../../../../Engine/llm/llm
-      '@redspark/rsh-llm-retry':
-        specifier: workspace:^
-        version: link:../../../../Engine/llm/llm-retry
-      '@redspark/rsh-session':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/session
-      '@redspark/rsh-session-stats':
-        specifier: workspace:^
-        version: link:../../../../Engine/session/session-stats
-      '@redspark/rsh-session-turn-outline':
-        specifier: workspace:^
-        version: link:../../../../Engine/session/session-turn-outline
-      '@redspark/rsh-settings':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/settings/settings
-      '@redspark/rsh-token-meter':
-        specifier: workspace:^
-        version: link:../../../../Engine/llm/token-meter
-      '@redspark/rsh-tools':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/tools
-      '@redspark/rsh-util-workspace-path':
-        specifier: workspace:^
-        version: link:../../../../Core/util/workspace-path
-      '@types/react':
-        specifier: ~18.3.1
-        version: 18.3.31
-      '@types/react-dom':
-        specifier: ~18.3.0
-        version: 18.3.7(@types/react@18.3.31)
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
-      react-dom:
-        specifier: ^18.2.0
-        version: 18.3.1(react@18.3.1)
 
   rsh/Programs/Web/client/ui-commands:
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
@@ -11427,15 +10832,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
-      '@redspark/rsh-api-workspace-controller':
-        specifier: workspace:^
-        version: link:../../api/workspace-controller
       '@redspark/rsh-brand':
         specifier: workspace:^
         version: link:../../../../Core/util/brand
@@ -11466,9 +10862,6 @@ importers:
       '@redspark/rsh-client-ui-settings':
         specifier: workspace:^
         version: link:../ui-settings
-      '@redspark/rsh-client-ui-workspace':
-        specifier: workspace:^
-        version: link:../ui-workspace
       '@redspark/rsh-commands':
         specifier: workspace:^
         version: link:../../../../Modules/Official/interaction/commands
@@ -11532,15 +10925,9 @@ importers:
 
   rsh/Programs/Web/client/ui-deliverables:
     dependencies:
-      '@redspark/rsh-session':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/session
       '@redspark/rsh-typert-protocol':
         specifier: workspace:^
         version: link:../../../../Core/typert/protocol
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
@@ -11548,12 +10935,6 @@ importers:
       '@redspark/rsh-agent':
         specifier: workspace:^
         version: link:../../../../Engine/core/agent
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-api-workspace-files':
         specifier: workspace:^
         version: link:../../api/workspace-files
@@ -11569,9 +10950,6 @@ importers:
       '@redspark/rsh-client-test-runtime':
         specifier: workspace:^
         version: link:../../../../Tests/test-support/client-runtime
-      '@redspark/rsh-client-ui-chat':
-        specifier: workspace:^
-        version: link:../ui-chat
       '@redspark/rsh-client-ui-conversation':
         specifier: workspace:^
         version: link:../ui-conversation
@@ -11599,6 +10977,9 @@ importers:
       '@redspark/rsh-sandbox-policy':
         specifier: workspace:^
         version: link:../../../../Modules/Official/sandbox/sandbox-policy
+      '@redspark/rsh-session':
+        specifier: workspace:^
+        version: link:../../../../Engine/core/session
       '@redspark/rsh-session-query':
         specifier: workspace:^
         version: link:../../../../Engine/session-query/session-query
@@ -11614,72 +10995,9 @@ importers:
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
-
-  rsh/Programs/Web/client/ui-directory-picker-browse:
-    devDependencies:
-      '@redspark/cordis':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-client-locale':
-        specifier: workspace:^
-        version: link:../locale
-      '@redspark/rsh-client-test-runtime':
-        specifier: workspace:^
-        version: link:../../../../Tests/test-support/client-runtime
-      '@redspark/rsh-client-ui-primitives':
-        specifier: workspace:^
-        version: link:../ui-primitives
-      '@redspark/rsh-client-ui-renderer':
-        specifier: workspace:^
-        version: link:../ui-renderer
-      '@redspark/rsh-client-ui-slots':
-        specifier: workspace:^
-        version: link:../ui-slots
-      '@redspark/rsh-client-ui-workspace':
-        specifier: workspace:^
-        version: link:../ui-workspace
-      '@testing-library/react':
-        specifier: ^16.1.0
-        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@types/react':
-        specifier: ~18.3.1
-        version: 18.3.31
-      clsx:
-        specifier: ^2.0.0
-        version: 2.1.1
       react:
         specifier: ^18.2.0
         version: 18.3.1
-      react-dom:
-        specifier: ^18.2.0
-        version: 18.3.1(react@18.3.1)
-
-  rsh/Programs/Web/client/ui-directory-picker-native:
-    devDependencies:
-      '@redspark/cordis':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-client-ui-renderer':
-        specifier: workspace:^
-        version: link:../ui-renderer
-      '@redspark/rsh-client-ui-workspace':
-        specifier: workspace:^
-        version: link:../ui-workspace
-      '@testing-library/react':
-        specifier: ^16.1.0
-        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@types/react':
-        specifier: ~18.3.1
-        version: 18.3.31
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
-      react-dom:
-        specifier: ^18.2.0
-        version: 18.3.1(react@18.3.1)
 
   rsh/Programs/Web/client/ui-dockkit:
     devDependencies:
@@ -11720,21 +11038,12 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-locale':
         specifier: workspace:^
         version: link:../locale
       '@redspark/rsh-client-test-runtime':
         specifier: workspace:^
         version: link:../../../../Tests/test-support/client-runtime
-      '@redspark/rsh-client-ui-chat':
-        specifier: workspace:^
-        version: link:../ui-chat
       '@redspark/rsh-client-ui-conversation':
         specifier: workspace:^
         version: link:../ui-conversation
@@ -11778,9 +11087,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-locale':
         specifier: workspace:^
         version: link:../locale
@@ -11826,9 +11132,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-locale':
         specifier: workspace:^
         version: link:../locale
@@ -11911,9 +11214,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
@@ -11929,9 +11229,6 @@ importers:
       '@redspark/rsh-client-test-runtime':
         specifier: workspace:^
         version: link:../../../../Tests/test-support/client-runtime
-      '@redspark/rsh-client-ui-chat':
-        specifier: workspace:^
-        version: link:../ui-chat
       '@redspark/rsh-client-ui-commands':
         specifier: workspace:^
         version: link:../ui-commands
@@ -11992,12 +11289,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-locale':
         specifier: workspace:^
         version: link:../locale
@@ -12071,9 +11362,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
@@ -12122,12 +11410,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-locale':
         specifier: workspace:^
         version: link:../locale
@@ -12189,12 +11471,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
@@ -12267,9 +11543,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
       '@redspark/rsh-client-locale':
         specifier: workspace:^
         version: link:../locale
@@ -12407,12 +11680,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
@@ -12485,17 +11752,10 @@ importers:
         version: 18.3.1(react@18.3.1)
 
   rsh/Programs/Web/client/ui-schedule:
-    dependencies:
-      '@redspark/rsh-schedule':
-        specifier: workspace:^
-        version: link:../../../../Engine/schedule/schedule
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-locale':
         specifier: workspace:^
         version: link:../locale
@@ -12526,6 +11786,9 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../../Core/runtime-diagnostics/native-runtime
+      '@redspark/rsh-schedule':
+        specifier: workspace:^
+        version: link:../../../../Engine/schedule/schedule
       '@redspark/rsh-session':
         specifier: workspace:^
         version: link:../../../../Engine/core/session
@@ -12566,9 +11829,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-store':
         specifier: workspace:^
         version: link:../store
@@ -12594,9 +11854,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
       '@redspark/rsh-client-native-session':
         specifier: workspace:^
         version: link:../native-session
@@ -12633,16 +11890,10 @@ importers:
       '@redspark/schemastery':
         specifier: link:../../../../Core/vendor/schemastery
         version: link:../../../../Core/vendor/schemastery
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
@@ -12688,18 +11939,21 @@ importers:
       clsx:
         specifier: ^2.0.0
         version: 2.1.1
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
 
   rsh/Programs/Web/client/ui-settings-models:
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
       '@redspark/rsh-client-locale':
         specifier: workspace:^
         version: link:../locale
+      '@redspark/rsh-client-native-application':
+        specifier: workspace:^
+        version: link:../native-application
       '@redspark/rsh-client-native-session':
         specifier: workspace:^
         version: link:../native-session
@@ -12749,9 +12003,6 @@ importers:
       '@redspark/rsh-agent-presets':
         specifier: workspace:^
         version: link:../../../../Engine/preset/agent-presets
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
       '@redspark/rsh-client-locale':
         specifier: workspace:^
         version: link:../locale
@@ -12761,9 +12012,6 @@ importers:
       '@redspark/rsh-client-test-runtime':
         specifier: workspace:^
         version: link:../../../../Tests/test-support/client-runtime
-      '@redspark/rsh-client-ui-agent-preset':
-        specifier: workspace:^
-        version: link:../ui-agent-preset
       '@redspark/rsh-client-ui-primitives':
         specifier: workspace:^
         version: link:../ui-primitives
@@ -12796,20 +12044,10 @@ importers:
         version: 18.3.1(react@18.3.1)
 
   rsh/Programs/Web/client/ui-settings-plugins:
-    dependencies:
-      clsx:
-        specifier: ^2.0.0
-        version: 2.1.1
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
       '@redspark/rsh-client-locale':
         specifier: workspace:^
         version: link:../locale
@@ -12834,6 +12072,12 @@ importers:
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
+      clsx:
+        specifier: ^2.0.0
+        version: 2.1.1
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
 
   rsh/Programs/Web/client/ui-sidebar:
     dependencies:
@@ -12862,9 +12106,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-workspace-controller':
-        specifier: workspace:^
-        version: link:../../api/workspace-controller
       '@redspark/rsh-client-locale':
         specifier: workspace:^
         version: link:../locale
@@ -12883,159 +12124,18 @@ importers:
       '@redspark/rsh-client-ui-theme':
         specifier: workspace:^
         version: link:../ui-theme
-      '@redspark/rsh-client-ui-workspace':
-        specifier: workspace:^
-        version: link:../ui-workspace
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
       react:
         specifier: ^18.2.0
         version: 18.3.1
-
-  rsh/Programs/Web/client/ui-sidebar-documentpreview:
-    devDependencies:
-      '@redspark/cordis':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-gateway':
-        specifier: workspace:^
-        version: link:../../api/gateway
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-workspace-files':
-        specifier: workspace:^
-        version: link:../../api/workspace-files
-      '@redspark/rsh-client-locale':
-        specifier: workspace:^
-        version: link:../locale
-      '@redspark/rsh-client-resources':
-        specifier: workspace:^
-        version: link:../resources
-      '@redspark/rsh-client-store':
-        specifier: workspace:^
-        version: link:../store
-      '@redspark/rsh-client-test-runtime':
-        specifier: workspace:^
-        version: link:../../../../Tests/test-support/client-runtime
-      '@redspark/rsh-client-ui-dockkit':
-        specifier: workspace:^
-        version: link:../ui-dockkit
-      '@redspark/rsh-client-ui-primitives':
-        specifier: workspace:^
-        version: link:../ui-primitives
-      '@redspark/rsh-client-ui-renderer':
-        specifier: workspace:^
-        version: link:../ui-renderer
-      '@redspark/rsh-client-ui-session':
-        specifier: workspace:^
-        version: link:../ui-session
-      '@redspark/rsh-client-ui-sidebar-right':
-        specifier: workspace:^
-        version: link:../ui-sidebar-right
-      '@redspark/rsh-client-ui-slots':
-        specifier: workspace:^
-        version: link:../ui-slots
-      '@redspark/rsh-session':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/session
-      '@redspark/rsh-util-workspace-path':
-        specifier: workspace:^
-        version: link:../../../../Core/util/workspace-path
-      '@testing-library/react':
-        specifier: ^16.1.0
-        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@types/react':
-        specifier: ~18.3.1
-        version: 18.3.31
-      '@types/react-dom':
-        specifier: ~18.3.0
-        version: 18.3.7(@types/react@18.3.31)
-      clsx:
-        specifier: ^2.0.0
-        version: 2.1.1
-      pdfjs-dist:
-        specifier: 6.3.289
-        version: 6.3.289
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
-      react-dom:
-        specifier: ^18.2.0
-        version: 18.3.1(react@18.3.1)
-
-  rsh/Programs/Web/client/ui-sidebar-files:
-    devDependencies:
-      '@redspark/cordis':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-workspace-files':
-        specifier: workspace:^
-        version: link:../../api/workspace-files
-      '@redspark/rsh-client-locale':
-        specifier: workspace:^
-        version: link:../locale
-      '@redspark/rsh-client-store':
-        specifier: workspace:^
-        version: link:../store
-      '@redspark/rsh-client-test-runtime':
-        specifier: workspace:^
-        version: link:../../../../Tests/test-support/client-runtime
-      '@redspark/rsh-client-ui-dockkit':
-        specifier: workspace:^
-        version: link:../ui-dockkit
-      '@redspark/rsh-client-ui-primitives':
-        specifier: workspace:^
-        version: link:../ui-primitives
-      '@redspark/rsh-client-ui-renderer':
-        specifier: workspace:^
-        version: link:../ui-renderer
-      '@redspark/rsh-client-ui-session':
-        specifier: workspace:^
-        version: link:../ui-session
-      '@redspark/rsh-client-ui-sidebar-right':
-        specifier: workspace:^
-        version: link:../ui-sidebar-right
-      '@redspark/rsh-client-ui-slots':
-        specifier: workspace:^
-        version: link:../ui-slots
-      '@redspark/rsh-session':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/session
-      '@redspark/rsh-util-workspace-path':
-        specifier: workspace:^
-        version: link:../../../../Core/util/workspace-path
-      '@testing-library/react':
-        specifier: ^16.1.0
-        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@types/react':
-        specifier: ~18.3.1
-        version: 18.3.31
-      '@types/react-dom':
-        specifier: ~18.3.0
-        version: 18.3.7(@types/react@18.3.31)
-      clsx:
-        specifier: ^2.0.0
-        version: 2.1.1
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
-      react-dom:
-        specifier: ^18.2.0
-        version: 18.3.1(react@18.3.1)
 
   rsh/Programs/Web/client/ui-sidebar-right:
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-locale':
         specifier: workspace:^
         version: link:../locale
@@ -13104,20 +12204,10 @@ importers:
         version: 18.3.1(react@18.3.1)
 
   rsh/Programs/Web/client/ui-skill:
-    dependencies:
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
@@ -13157,6 +12247,9 @@ importers:
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
       react-dom:
         specifier: ^18.2.0
         version: 18.3.1(react@18.3.1)
@@ -13178,17 +12271,10 @@ importers:
         version: 18.3.1
 
   rsh/Programs/Web/client/ui-subagent:
-    dependencies:
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
@@ -13231,6 +12317,9 @@ importers:
       '@types/react-dom':
         specifier: ~18.3.0
         version: 18.3.7(@types/react@18.3.31)
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
       react-dom:
         specifier: ^18.2.0
         version: 18.3.1(react@18.3.1)
@@ -13240,16 +12329,10 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../../Core/runtime-diagnostics/native-runtime
-      '@redspark/schemastery':
-        specifier: link:../../../../Core/vendor/schemastery
-        version: link:../../../../Core/vendor/schemastery
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
@@ -13286,6 +12369,9 @@ importers:
       '@redspark/rsh-settings':
         specifier: workspace:^
         version: link:../../../../Modules/Official/settings/settings
+      '@redspark/schemastery':
+        specifier: link:../../../../Core/vendor/schemastery
+        version: link:../../../../Core/vendor/schemastery
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
@@ -13298,12 +12384,12 @@ importers:
 
   rsh/Programs/Web/client/ui-tool:
     dependencies:
+      '@redspark/rsh-client-ui-conversation':
+        specifier: workspace:^
+        version: link:../ui-conversation
       '@redspark/rsh-client-ui-slots':
         specifier: workspace:^
         version: link:../ui-slots
-      clsx:
-        specifier: ^2.0.0
-        version: 2.1.1
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
@@ -13311,12 +12397,6 @@ importers:
       '@redspark/rsh-agent':
         specifier: workspace:^
         version: link:../../../../Engine/core/agent
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-workspace-controller':
-        specifier: workspace:^
-        version: link:../../api/workspace-controller
       '@redspark/rsh-attachment':
         specifier: workspace:^
         version: link:../../../../Modules/Official/attachment/attachment
@@ -13329,12 +12409,6 @@ importers:
       '@redspark/rsh-client-test-runtime':
         specifier: workspace:^
         version: link:../../../../Tests/test-support/client-runtime
-      '@redspark/rsh-client-ui-chat':
-        specifier: workspace:^
-        version: link:../ui-chat
-      '@redspark/rsh-client-ui-conversation':
-        specifier: workspace:^
-        version: link:../ui-conversation
       '@redspark/rsh-client-ui-primitives':
         specifier: workspace:^
         version: link:../ui-primitives
@@ -13377,6 +12451,9 @@ importers:
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
+      clsx:
+        specifier: ^2.0.0
+        version: 2.1.1
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -13411,9 +12488,6 @@ importers:
       '@redspark/rsh-agent':
         specifier: workspace:^
         version: link:../../../../Engine/core/agent
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-attachment':
         specifier: workspace:^
         version: link:../../../../Modules/Official/attachment/attachment
@@ -13426,9 +12500,6 @@ importers:
       '@redspark/rsh-client-test-runtime':
         specifier: workspace:^
         version: link:../../../../Tests/test-support/client-runtime
-      '@redspark/rsh-client-ui-chat':
-        specifier: workspace:^
-        version: link:../ui-chat
       '@redspark/rsh-client-ui-primitives':
         specifier: workspace:^
         version: link:../ui-primitives
@@ -13458,10 +12529,6 @@ importers:
         version: 18.3.1(react@18.3.1)
 
   rsh/Programs/Web/client/ui-user-questions:
-    dependencies:
-      clsx:
-        specifier: ^2.0.0
-        version: 2.1.1
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
@@ -13469,12 +12536,6 @@ importers:
       '@redspark/rsh-agent':
         specifier: workspace:^
         version: link:../../../../Engine/core/agent
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
@@ -13517,6 +12578,9 @@ importers:
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
+      clsx:
+        specifier: ^2.0.0
+        version: 2.1.1
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -13526,9 +12590,6 @@ importers:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
       '@redspark/rsh-client-locale':
         specifier: workspace:^
         version: link:../locale
@@ -13538,9 +12599,6 @@ importers:
       '@redspark/rsh-client-test-runtime':
         specifier: workspace:^
         version: link:../../../../Tests/test-support/client-runtime
-      '@redspark/rsh-client-ui-chat':
-        specifier: workspace:^
-        version: link:../ui-chat
       '@redspark/rsh-client-ui-conversation':
         specifier: workspace:^
         version: link:../ui-conversation
@@ -13568,75 +12626,6 @@ importers:
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
-
-  rsh/Programs/Web/client/ui-workspace:
-    devDependencies:
-      '@redspark/cordis':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../api/session-controller
-      '@redspark/rsh-api-workspace-controller':
-        specifier: workspace:^
-        version: link:../../api/workspace-controller
-      '@redspark/rsh-client-connection':
-        specifier: workspace:^
-        version: link:../connection
-      '@redspark/rsh-client-locale':
-        specifier: workspace:^
-        version: link:../locale
-      '@redspark/rsh-client-store':
-        specifier: workspace:^
-        version: link:../store
-      '@redspark/rsh-client-test-runtime':
-        specifier: workspace:^
-        version: link:../../../../Tests/test-support/client-runtime
-      '@redspark/rsh-client-ui-conversation':
-        specifier: workspace:^
-        version: link:../ui-conversation
-      '@redspark/rsh-client-ui-layout':
-        specifier: workspace:^
-        version: link:../ui-layout
-      '@redspark/rsh-client-ui-primitives':
-        specifier: workspace:^
-        version: link:../ui-primitives
-      '@redspark/rsh-client-ui-renderer':
-        specifier: workspace:^
-        version: link:../ui-renderer
-      '@redspark/rsh-client-ui-session':
-        specifier: workspace:^
-        version: link:../ui-session
-      '@redspark/rsh-client-ui-sidebar':
-        specifier: workspace:^
-        version: link:../ui-sidebar
-      '@redspark/rsh-client-ui-slots':
-        specifier: workspace:^
-        version: link:../ui-slots
-      '@redspark/rsh-schedule':
-        specifier: workspace:^
-        version: link:../../../../Engine/schedule/schedule
-      '@redspark/rsh-session':
-        specifier: workspace:^
-        version: link:../../../../Engine/core/session
-      '@redspark/rsh-typert-protocol':
-        specifier: workspace:^
-        version: link:../../../../Core/typert/protocol
-      '@redspark/rsh-util-workspace-path':
-        specifier: workspace:^
-        version: link:../../../../Core/util/workspace-path
-      '@types/react':
-        specifier: ~18.3.1
-        version: 18.3.31
-      clsx:
-        specifier: ^2.0.0
-        version: 2.1.1
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -13694,36 +12683,12 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@redspark/cordis':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/cordis
-      '@redspark/cordis-plugin-include':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/include
-      '@redspark/cordis-plugin-loader':
-        specifier: workspace:^
-        version: link:../../../../Core/vendor/loader
-      '@redspark/rsh-client-ui-directory-picker-browse':
-        specifier: workspace:^
-        version: link:../../client/ui-directory-picker-browse
-      '@redspark/rsh-client-ui-directory-picker-native':
-        specifier: workspace:^
-        version: link:../../client/ui-directory-picker-native
       '@redspark/rsh-host-directory-picker-browse':
         specifier: workspace:^
         version: link:../directory-picker-browse
       '@redspark/rsh-host-directory-picker-native':
         specifier: workspace:^
         version: link:../directory-picker-native
-      '@redspark/rsh-host-webserver':
-        specifier: workspace:^
-        version: link:../webserver
-      '@redspark/rsh-http-routes':
-        specifier: workspace:^
-        version: link:../../../../Core/util/http-routes
-      '@redspark/rsh-http-routes-cordis':
-        specifier: workspace:^
-        version: link:../../../../Compatibility/DSH/bridge/http-routes-cordis
 
   rsh/Programs/Web/host/directory-picker-browse:
     dependencies:
@@ -13962,15 +12927,9 @@ importers:
       '@redspark/rsh-agent-presets':
         specifier: workspace:^
         version: link:../../Engine/preset/agent-presets
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../Programs/Web/api/session-controller
       '@redspark/rsh-client-store':
         specifier: workspace:^
         version: link:../../Programs/Web/client/store
-      '@redspark/rsh-client-ui-chat':
-        specifier: workspace:^
-        version: link:../../Programs/Web/client/ui-chat
       '@redspark/rsh-deque':
         specifier: workspace:^
         version: link:../../Core/util/deque
@@ -13980,6 +12939,9 @@ importers:
       '@redspark/rsh-llm-replay':
         specifier: workspace:^
         version: link:../test-support/llm-replay
+      '@redspark/rsh-native-session-execution':
+        specifier: workspace:^
+        version: link:../../Engine/core/native-session-execution
       '@redspark/rsh-sdk-client':
         specifier: workspace:^
         version: link:../../Programs/SDK/packages/client
@@ -13995,9 +12957,6 @@ importers:
       '@redspark/rsh-session-projection':
         specifier: workspace:^
         version: link:../../Engine/session/session-projection
-      '@redspark/rsh-session-query':
-        specifier: workspace:^
-        version: link:../../Engine/session-query/session-query
       '@redspark/rsh-session-stats':
         specifier: workspace:^
         version: link:../../Engine/session/session-stats
@@ -14071,18 +13030,6 @@ importers:
       '@redspark/cordis-plugin-loader':
         specifier: workspace:^
         version: link:../../../Core/vendor/loader
-      '@redspark/rsh-api-gateway':
-        specifier: workspace:^
-        version: link:../../../Programs/Web/api/gateway
-      '@redspark/rsh-api-remotes':
-        specifier: workspace:^
-        version: link:../../../Programs/Web/api/remotes
-      '@redspark/rsh-api-session-controller':
-        specifier: workspace:^
-        version: link:../../../Programs/Web/api/session-controller
-      '@redspark/rsh-api-workspace-controller':
-        specifier: workspace:^
-        version: link:../../../Programs/Web/api/workspace-controller
       '@redspark/rsh-attachment':
         specifier: workspace:^
         version: link:../../../Modules/Official/attachment/attachment
@@ -14101,9 +13048,6 @@ importers:
       '@redspark/rsh-client-store':
         specifier: workspace:^
         version: link:../../../Programs/Web/client/store
-      '@redspark/rsh-client-ui-chat':
-        specifier: workspace:^
-        version: link:../../../Programs/Web/client/ui-chat
       '@redspark/rsh-client-ui-conversation':
         specifier: workspace:^
         version: link:../../../Programs/Web/client/ui-conversation
@@ -16148,81 +15092,6 @@ packages:
     deprecated: 'Date-based versions are no longer published. This package has resumed semantic versioning at 1.0.0: install the latest version.'
     hasBin: true
 
-  '@napi-rs/canvas-android-arm64@1.0.8':
-    resolution: {integrity: sha512-5+nkh8i3gt6lqS/d2jTZ1xAn6tdgtB4Lf1mW6T0Qm5/rXNwBuV1sAEyLEWan5o9gJPU/GuvHR3rvSeZ+FaGrbw==}
-    engines: {node: '>= 10'}
-    cpu: [arm64]
-    os: [android]
-
-  '@napi-rs/canvas-darwin-arm64@1.0.8':
-    resolution: {integrity: sha512-7jQ47gi+fZ7KJmfc/5rNyy1CYw/cu4kZ0KPIYbo9UUgSdW0bKQJpt+WihEor6s4Lyp7+xc3a+3HeyXmAEbbnPg==}
-    engines: {node: '>= 10'}
-    cpu: [arm64]
-    os: [darwin]
-
-  '@napi-rs/canvas-darwin-x64@1.0.8':
-    resolution: {integrity: sha512-rRjDMZs9pIRKGxgijwezplKc1RnJsqUokrA9h88bbTkqQ+7ePj0ZN4ZnZDy8Vu0tXs7KRlI2tQLaK4mx9QlxHg==}
-    engines: {node: '>= 10'}
-    cpu: [x64]
-    os: [darwin]
-
-  '@napi-rs/canvas-linux-arm-gnueabihf@1.0.8':
-    resolution: {integrity: sha512-jGcCd+8ra6Q61xKqZeiItujTpp9a9eRLcQ0jW6qYNku+WpupqOPFPY0SrsuSnXFviJwkpKYT9p7QrB4lsf3LNQ==}
-    engines: {node: '>= 10'}
-    cpu: [arm]
-    os: [linux]
-
-  '@napi-rs/canvas-linux-arm64-gnu@1.0.8':
-    resolution: {integrity: sha512-od6I2Y7kU7i1SwZYG2EKW8rWz6JiedtPpko4WEe1DDsiikrfaotVBCRaUTM5/yeZKaZ92EatoAS+5xG+6uJlYA==}
-    engines: {node: '>= 10'}
-    cpu: [arm64]
-    os: [linux]
-    libc: [glibc]
-
-  '@napi-rs/canvas-linux-arm64-musl@1.0.8':
-    resolution: {integrity: sha512-yYkPbJDJiWj6N0gASA3CAvRypZmVpJnxU0DQg3aBhneLDQde9TPLKADsQkobNoJUtTT/lj46aWpzT48PDb3Qcg==}
-    engines: {node: '>= 10'}
-    cpu: [arm64]
-    os: [linux]
-    libc: [musl]
-
-  '@napi-rs/canvas-linux-riscv64-gnu@1.0.8':
-    resolution: {integrity: sha512-PB00MSKAp4VwK/xwe6duKxRKmH8UH4GIl1pqHSbxng0jnU9Dr7FwaDypDiqwNFZ774N+8G7mJLGuLtg9NTcQsg==}
-    engines: {node: '>= 10'}
-    cpu: [riscv64]
-    os: [linux]
-    libc: [glibc]
-
-  '@napi-rs/canvas-linux-x64-gnu@1.0.8':
-    resolution: {integrity: sha512-TWM2XWJoitLiIPCvgJh7SriC+L/T9qkYCVzC66AidsZy0QP1hkKzBzVwshCdcA3q6fIn3yE0ISbq4lMJSy8jFw==}
-    engines: {node: '>= 10'}
-    cpu: [x64]
-    os: [linux]
-    libc: [glibc]
-
-  '@napi-rs/canvas-linux-x64-musl@1.0.8':
-    resolution: {integrity: sha512-hb20MxKXXb5IB7AAwN8UHz9WRsa2HmdZfjsDCzjElwJoeV1aotVEwFU4FrFQcYQVzsJQLeaCc/2Qdt/0Q72mMg==}
-    engines: {node: '>= 10'}
-    cpu: [x64]
-    os: [linux]
-    libc: [musl]
-
-  '@napi-rs/canvas-win32-arm64-msvc@1.0.8':
-    resolution: {integrity: sha512-WwPN08IXE4SkL+FhJyPz/iFnycMAUkbphFIT4cmKLlvbSU0Zfn1R7BGJ3Hqky1S89QUYc0Q4IOScXb/42Re9wQ==}
-    engines: {node: '>= 10'}
-    cpu: [arm64]
-    os: [win32]
-
-  '@napi-rs/canvas-win32-x64-msvc@1.0.8':
-    resolution: {integrity: sha512-XkrVqKb+pxyba7kjy2LJvABFVBTE0DNpEl7MrG4OYUmaWarrXH+t54z/Czj2YxCKtizYTV4mg6phNm3x24qjhQ==}
-    engines: {node: '>= 10'}
-    cpu: [x64]
-    os: [win32]
-
-  '@napi-rs/canvas@1.0.8':
-    resolution: {integrity: sha512-/SaLcvlqGWdm0HSCWMgHu7cjJiQXfP8/mOY+6dUyV9flQz7sPBBZ+ed2zYtoukojPmxOaL7bm+d/G4GeWWoN7g==}
-    engines: {node: '>= 10'}
-
   '@napi-rs/wasm-runtime@1.1.5':
     resolution: {integrity: sha512-AWPoBRJ9tsnVhor4sjO7rkni+7p+2IAEFj6cx06UgP10jkQHqay/36uRV/bFkgrh18D9vb4cr8Q0Pthskgzy+Q==}
     peerDependencies:
@@ -17409,9 +16278,6 @@ packages:
 
   '@types/mdurl@2.0.0':
     resolution: {integrity: sha512-RGdgjQUZba5p6QEFAVx2OGb8rQDL/cPRG7GiedRzMcJ1tYnUANBncjbSB1NRGwbvjcPeikRABz2nshyPk1bhWg==}
-
-  '@types/mime-types@3.0.1':
-    resolution: {integrity: sha512-xRMsfuQbnRq1Ef+C+RKaENOxXX87Ygl38W1vDfPHRku02TgQr+Qd8iivLtAMcR0KF5/29xlnFihkTlbqFrGOVQ==}
 
   '@types/ms@2.1.0':
     resolution: {integrity: sha512-GsCCIZDE/p3i96vtEqx+7dBUGXrc7zeSK3wwPHIaRThS+9OhWIXRqzs4d6k1SVU8g91DrNRWxWUGhp5KXQb2VA==}
@@ -20179,10 +19045,6 @@ packages:
 
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
-
-  pdfjs-dist@6.3.289:
-    resolution: {integrity: sha512-ZHjSVpDa3D6izMq8/04lvkhkATUmL9px6ChPaXc1k6nU2Mrhlg1/7F0bdUqCwUjw3NsPTfPZsMDUU6ZIcRaeQw==}
-    engines: {node: '>=22.13.0 || >=24'}
 
   pe-library@0.4.1:
     resolution: {integrity: sha512-eRWB5LBz7PpDu4PUlwT0PhnQfTQJlDDdPa35urV4Osrm0t0AqQFGn+UIkU3klZvwJ8KPO3VbBFsXquA6p6kqZw==}
@@ -23151,54 +22013,6 @@ snapshots:
       - supports-color
       - zod
 
-  '@napi-rs/canvas-android-arm64@1.0.8':
-    optional: true
-
-  '@napi-rs/canvas-darwin-arm64@1.0.8':
-    optional: true
-
-  '@napi-rs/canvas-darwin-x64@1.0.8':
-    optional: true
-
-  '@napi-rs/canvas-linux-arm-gnueabihf@1.0.8':
-    optional: true
-
-  '@napi-rs/canvas-linux-arm64-gnu@1.0.8':
-    optional: true
-
-  '@napi-rs/canvas-linux-arm64-musl@1.0.8':
-    optional: true
-
-  '@napi-rs/canvas-linux-riscv64-gnu@1.0.8':
-    optional: true
-
-  '@napi-rs/canvas-linux-x64-gnu@1.0.8':
-    optional: true
-
-  '@napi-rs/canvas-linux-x64-musl@1.0.8':
-    optional: true
-
-  '@napi-rs/canvas-win32-arm64-msvc@1.0.8':
-    optional: true
-
-  '@napi-rs/canvas-win32-x64-msvc@1.0.8':
-    optional: true
-
-  '@napi-rs/canvas@1.0.8':
-    optionalDependencies:
-      '@napi-rs/canvas-android-arm64': 1.0.8
-      '@napi-rs/canvas-darwin-arm64': 1.0.8
-      '@napi-rs/canvas-darwin-x64': 1.0.8
-      '@napi-rs/canvas-linux-arm-gnueabihf': 1.0.8
-      '@napi-rs/canvas-linux-arm64-gnu': 1.0.8
-      '@napi-rs/canvas-linux-arm64-musl': 1.0.8
-      '@napi-rs/canvas-linux-riscv64-gnu': 1.0.8
-      '@napi-rs/canvas-linux-x64-gnu': 1.0.8
-      '@napi-rs/canvas-linux-x64-musl': 1.0.8
-      '@napi-rs/canvas-win32-arm64-msvc': 1.0.8
-      '@napi-rs/canvas-win32-x64-msvc': 1.0.8
-    optional: true
-
   '@napi-rs/wasm-runtime@1.1.5(@emnapi/core@1.11.0)(@emnapi/runtime@1.11.0)':
     dependencies:
       '@emnapi/core': 1.11.0
@@ -24190,8 +23004,6 @@ snapshots:
       '@types/unist': 3.0.3
 
   '@types/mdurl@2.0.0': {}
-
-  '@types/mime-types@3.0.1': {}
 
   '@types/ms@2.1.0': {}
 
@@ -27418,10 +26230,6 @@ snapshots:
   path-to-regexp@8.4.2: {}
 
   pathe@2.0.3: {}
-
-  pdfjs-dist@6.3.289:
-    optionalDependencies:
-      '@napi-rs/canvas': 1.0.8
 
   pe-library@0.4.1: {}
 

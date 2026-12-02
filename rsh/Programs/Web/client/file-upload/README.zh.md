@@ -50,11 +50,11 @@ Host 插件提供 `ctx.fileUploads`。它拥有经过认证的流式路由、编
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Host 流式路由、附件服务准入与按 Agent scope 管理的凭证生命周期 |
+| `src/index.ts` | Host 流式路由、附件服务准入与按 Agent scope 管理的凭证生命周期 |
 | [`src/types.ts`](src/types.ts) | 编码请求、凭证与持久结果类型 |
-| [`src/client/contract.ts`](src/client/contract.ts) | Client 上传、进度与页面钩子类型 |
-| [`src/client/runtime.ts`](src/client/runtime.ts) | 专用 Worker 与页面自有载体实现 |
-| [`src/client/index.ts`](src/client/index.ts) | Client 插件注册与 `ctx.fileUpload` 声明 |
+| `src/client/contract.ts` | Client 上传、进度与页面钩子类型 |
+| `src/client/runtime.ts` | 专用 Worker 与页面自有载体实现 |
+| `src/client/index.ts` | Client 插件注册与 `ctx.fileUpload` 声明 |
 | [`src/client/carrier.ts`](src/client/carrier.ts) | 共享的 Worker 与页面自有 Fetch 载体 |
 | [`src/native.ts`](src/native.ts) | Native Session 路由上的 `clientFileUpload` 服务 |
 
@@ -68,7 +68,7 @@ Host 插件提供 `ctx.fileUploads`。它拥有经过认证的流式路由、编
 ## 进一步探索
 
 - [Connection](../connection/README.zh.md)——认证 RPC、Host 精确路由与 connection generation。
-- [Session Controller](../../api/session-controller/README.zh.md)——消费暂存凭证的 prompt 准入。
+- [Session Controller](../../api/native-web-session-controller/README.zh.md)——消费暂存凭证的 prompt 准入。
 - [Web Worker runtime](../../../../Modules/Community/experimental/webworker-runtime/README.zh.md)——页面到 Host Worker 的请求隧道。
 - [客户端组地图](../README.zh.md)——浏览器服务与 UI 功能包。
 

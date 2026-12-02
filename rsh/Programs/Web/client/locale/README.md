@@ -89,9 +89,9 @@ The typed object form requires complete dictionaries for both built-in locales. 
 
 | File | Role |
 |---|---|
-| [`src/client/index.ts`](src/client/index.ts) | `LocaleRuntime`, dictionary registry, Language row registration, `locale/change` event |
-| [`src/index.ts`](src/index.ts) | Node half: registers the `locale` settings namespace |
-| [`src/locale-settings.ts`](src/locale-settings.ts) | The durable schema for `locale.preference` |
+| `src/client/index.ts` | `LocaleRuntime`, dictionary registry, Language row registration, `locale/change` event |
+| `src/index.ts` | Node half: registers the `locale` settings namespace |
+| `src/locale-settings.ts` | The durable schema for `locale.preference` |
 | [`src/locales/`](src/locales/) | The shipped `zh`/`en` dictionaries |
 
 </details>
