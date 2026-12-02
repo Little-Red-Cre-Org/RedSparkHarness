@@ -56,7 +56,7 @@ it.skipIf(MODE === 'record')('adds a catalog provider and stores its key write-o
     await expect.poll(async () => (await settingsDocument()).includes('minimax-cn: {}'), { timeout: 10_000 })
       .toBe(true)
     expect(await settingsDocument()).not.toContain('MINIMAX_CN_API_KEY')
-    expect(await dialog.getByRole('textbox', { name: 'API key', exact: true }).count()).toBe(0)
+    await key.waitFor({ state: 'detached', timeout: 10_000 })
 
     // A typed key lands in the credentials document under the derived
     // reference; the settings file keeps only that reference.
@@ -72,6 +72,7 @@ it.skipIf(MODE === 'record')('adds a catalog provider and stores its key write-o
     expect(await settingsDocument()).not.toContain(SECRET)
     await expect.poll(async () => (await readFile(join(scaffold.home, 'credentials.json'), 'utf8'))
       .includes(SECRET), { timeout: 10_000 }).toBe(true)
+    await editKey.waitFor({ state: 'detached', timeout: 10_000 })
     expect((await page.content()).includes(SECRET)).toBe(false)
 
     // The customized fold merges into the stored profile beside the reference.

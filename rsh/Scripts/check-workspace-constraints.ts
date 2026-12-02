@@ -163,7 +163,6 @@ function workspaceManifests(): WorkspaceManifest[] {
 }
 
 const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
-  '@redspark/rsh-api-workspace-files': ['lib/native-helpers.js'],
   '@redspark/rsh-approval-definition': ['lib/legacy.js'],
   '@redspark/rsh-command-feedback': ['lib/shared-*.js'],
   '@redspark/rsh-http-routes': ['lib/host.js', 'lib/shared-*.js'],
@@ -206,7 +205,6 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@redspark/rsh-client-ui-tool': ['lib/tool-renderer.js', 'lib/**/*.css'],
   '@redspark/rsh-client-ui-approval': ['lib/**/*.css'],
   '@redspark/rsh-client-ui-user-questions': ['lib/**/*.css'],
-  '@redspark/rsh-client-ui-conversation': ['lib/tool-records.js', 'lib/conversation-copy.js'],
   '@redspark/rsh-client-locale': ['lib/dictionary.js'],
   '@redspark/rsh-client-ui-primitives': ['lib/**/*.css'],
   '@redspark/rsh-client-ui-dockkit': ['lib/**/*.css'],
@@ -411,7 +409,6 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
 /** Libraries exposing only named entry points. */
 const subpathOnlyLibraries = new Set([
   '@redspark/rsh-api-workspace-files',
-  '@redspark/rsh-api-workspace-files',
   '@redspark/rsh-client-file-upload',
   '@redspark/rsh-client-locale',
   '@redspark/rsh-client-ui-approval',
@@ -451,6 +448,15 @@ const subpathOnlyLibraries = new Set([
 ])
 
 const packageFileOverrides: Readonly<Record<string, readonly string[]>> = {
+  // These entry-only libraries exclude declarations left by the retired Web client.
+  '@redspark/rsh-api-workspace-files': [
+    'lib/native-helpers.js', 'lib/types/native-helpers.d.ts', 'lib/types/types.d.ts',
+  ],
+  '@redspark/rsh-client-ui-conversation': [
+    'lib/tool-records.js', 'lib/conversation-copy.js', 'lib/types/native-types.d.ts',
+    'lib/types/tool-records.d.ts', 'lib/types/conversation-copy.d.ts', 'lib/types/locales.d.ts',
+    'lib/types/contracts/*.d.ts',
+  ],
   // tsdown emits the SDK client's public entries and shared chunks together.
   '@redspark/rsh-sdk-client': ['lib/*.js', 'lib/types/**/*.d.ts'],
   // This package must publish its exact RedSpark research license with its native entries.
