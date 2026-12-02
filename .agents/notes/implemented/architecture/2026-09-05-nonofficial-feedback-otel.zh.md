@@ -30,4 +30,4 @@ Status: implemented
 
 交接尽力而为，不代表采集端接受。同对象游标抑制重复捕获，但新冷快照和重启后的新反馈可能重复前缀；接收方按 `(session.id, session.format_version, event.seq)` 去重。没有持久化 OTel outbox、投递水位或 harness HTTP 重试承诺。入队后适用 SDK 批处理与丢失行为。OTel 与需主动开启的 DeepSeek 路径可能重叠。撤回导出删除事件，不是远端擦除。
 
-[OTel 测试](../../../../rsh/Engine/session/session-telemetry-otel/tests/otel.spec.ts)覆盖显式反馈捕获、提供方无关行为、生命周期静默、fork 同意、冷会话提交与直接调用拒绝。[协调器测试](../../../../rsh/Engine/session/session-telemetry/tests/telemetry.spec.ts)覆盖历史捕获；[基础配置测试](../../../../rsh/Compatibility/DSH/bundle/base/tests/base.spec.ts)固定挂载默认值。
+[OTel 测试](../../../../rsh/Engine/session/session-telemetry-otel/tests/otel.spec.ts)覆盖显式反馈捕获、提供方无关行为、生命周期静默、fork 同意、冷会话提交与直接调用拒绝。[协调器测试](../../../../rsh/Engine/session/session-telemetry/tests/telemetry.spec.ts)覆盖历史捕获；基础配置测试固定挂载默认值。

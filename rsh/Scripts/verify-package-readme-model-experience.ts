@@ -169,7 +169,6 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'rsh/Programs/Web/host/plugin-inventory': { kind: 'none', reason: 'Host-side read-only Loader projection; registers nothing model-facing.' },
   'rsh/Programs/Web/host/open-in-app': { kind: 'none', reason: 'Host routes opening desktop applications for a human; registers nothing model-facing.' },
   'rsh/Programs/Web/client/ui-open-in-app': { kind: 'none', reason: 'Browser-side split button opening the workspace directory for a human; registers nothing model-facing.' },
-  'rsh/Compatibility/DSH/bundle/base': { kind: 'indirect', reason: 'The bundle is a patch-list carrier; each inserted row\'s package owns its model-facing behavior.' },
   'rsh/Compatibility/DSH/bundle/headless': { kind: 'none', reason: 'The one-shot runner submits the task as an ordinary user message; prompts and tools belong to the composed base and headless bundles.' },
   'rsh/Compatibility/DSH/bundle/rsh': { kind: 'none', reason: 'The terminal submits ordinary user messages; its selected Agent preset owns prompts and tools.' },
   'rsh/Engine/llm/llm': { kind: 'none', reason: 'The adapter registry forwards already-assembled requests unchanged.' },

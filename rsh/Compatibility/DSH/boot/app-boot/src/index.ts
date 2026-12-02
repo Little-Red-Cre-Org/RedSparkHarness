@@ -27,14 +27,12 @@ declare module '@redspark/cordis' {
 
 export {
   composeEntries,
-  DEFAULT_PROFILE_BUNDLES,
   DEFAULT_PROFILE_PATCH_RELOAD,
   healProfilesModuleFallback,
   initProfile,
   loadProfile,
   loadProfileDirectory,
   PROFILE_PATCH_FILENAME,
-  PROFILE_TEMPLATES,
   PROFILES_DIR,
   readProfileManifest,
   resolveBundleDir,
@@ -44,7 +42,6 @@ export {
   type ProfileLayer,
   type ProfileManifest,
   type ProfileModuleFallbackOptions,
-  type ProfileTemplate,
 } from './profile.ts'
 
 /**

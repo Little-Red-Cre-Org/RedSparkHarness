@@ -1,4 +1,4 @@
-# Test-only ACP provider patch over the shipped headless profile. The parent
+# Test-only ACP provider patch over the compatibility headless fixture. The parent
 # omits `cwd` so both scenarios exercise parent-session inheritance.
 - id: headless-startup
   disabled: true
@@ -29,12 +29,12 @@
     - id: mock-llm
       name: './mock-delegating-llm.ts'
 
-    - id: subagent-acp
-      name: '@redspark/rsh-subagent-acp'
-      config:
-        providerName: acp
-        command: !!js process.execPath
-        args:
-          - !!js process.env.RSH_TEST_MOCK_ACP_SERVER
-        permission: reject
-        env: !!js "process.env.RSH_TEST_ACP_MODE === 'diagnostic' ? { MOCK_TEXT: 'partial loader answer', MOCK_STOP: 'max_turn_requests' } : { MOCK_ECHO_CWD: '1' }"
+
+- id: subagent-acp
+  config:
+    providerName: acp
+    command: !!js process.execPath
+    args:
+      - !!js process.env.RSH_TEST_MOCK_ACP_SERVER
+    permission: reject
+    env: !!js "process.env.RSH_TEST_ACP_MODE === 'diagnostic' ? { MOCK_TEXT: 'partial loader answer', MOCK_STOP: 'max_turn_requests' } : { MOCK_ECHO_CWD: '1' }"

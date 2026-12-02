@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-07-31-even-out-shipped-tool-rosters.md
-2026-07-31-even-out-shipped-tool-rosters.md: 436747e3188748bcb5978de2265cfec62c562f99
-2026-07-31-even-out-shipped-tool-rosters.zh.md: 7e08ed9ec60720f666d97f2caa72ceacc5563c50
+2026-07-31-even-out-shipped-tool-rosters.md: 924e328fbaacccd4bd9a34a0df7926378b55a24a
+2026-07-31-even-out-shipped-tool-rosters.zh.md: 3f5e8818edba15adfb28d2772898f397cee55e5b

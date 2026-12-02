@@ -8,7 +8,7 @@ const tsconfigPath = fileURLToPath(new URL('../../../../tsconfig.json', import.m
 const badgeAssetsPath = fileURLToPath(new URL('../../../Modules/Official/skill/skill-badge/assets/', import.meta.url))
 
 describe('dsh badge assembled snapshot', () => {
-  it('advertises and loads the opt-in bundled skill through the shipped app', async () => {
+  it('advertises and loads the opt-in bundled skill through the compatibility Loader fixture', async () => {
     const disabled = await runLoaderSmoke({
       label: 'disabled dsh badge skill snapshot',
       tempDirPrefix: 'headless-snapshot-dsh-badge-disabled-',

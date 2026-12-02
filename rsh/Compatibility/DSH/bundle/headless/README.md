@@ -96,7 +96,6 @@ No invariant companion is published because the runner's observable contract (fi
 Read these pages when you want to go deeper into the shared core, the sibling GUI, or the command-line handoff.
 
 - [Bundle package map](../README.md) — the surfaces built on the same core.
-- [dsh-base](../base/README.md) — the shared core headless runs on.
 - [RedSpark Harness Desktop](../../../../Programs/Desktop/README.md) — the interactive application for multi-turn work.
 - [dsh-cmdline](../../boot/cmdline/README.md) — how the launcher hands the command line to the app.
 - [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-headless) — every accepted config field and its source declaration.

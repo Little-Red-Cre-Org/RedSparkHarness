@@ -1,4 +1,4 @@
-/** Boot a test overlay over the shipped profile bundle layers. */
+/** Boot a test overlay over the compatibility agent fixture. */
 
 import { writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -11,11 +11,14 @@ import {
   boot,
   healProfilesModuleFallback,
   loadOverlayPatches,
-  loadProfile,
+  initProfile,
+  resolveProfileDir,
   type ProfileLayer,
 } from '@redspark/rsh-app-boot'
 
-const installAnchor = fileURLToPath(new URL('../../../../../Programs/CLI/package.json', import.meta.url))
+const installAnchor = fileURLToPath(new URL('../../package.json', import.meta.url))
+const compatibilityPatch = fileURLToPath(new URL('./compat-headless.patch.yml', import.meta.url))
+const headlessPatch = fileURLToPath(new URL('../../../../../Compatibility/DSH/bundle/headless/cordis.patch.yml', import.meta.url))
 
 function insertedPluginNames(entries: readonly EntryOptions[]): string[] {
   return entries.flatMap((entry) => {
@@ -49,53 +52,43 @@ function overlayModuleLayers(path: string, patches: readonly PatchOptions[]): Pr
   }))
 }
 
-/** Inputs for {@link bootProductionProfile}. */
-export interface ProductionProfileOptions {
+/** Inputs for {@link bootCompatibilityHeadlessFixture}. */
+export interface CompatibilityHeadlessFixtureOptions {
   /** Diagnostic prefix for profile and Loader failures. */
   readonly binName: string
-  /** Shipped profile whose bundle layers form the test tree. */
-  readonly profile: string
-  /** Test overlay files, named `*.patch.yml`, applied above the shipped bundle layers in order. */
+  /** Test overlay files, named `*.patch.yml`, applied above the compatibility fixture in order. */
   readonly overlayPaths: readonly string[]
   /** Optional host setup before any composed entry mounts. */
   readonly prepare?: (ctx: Context) => Promise<void> | void
 }
 
 /**
- * Load and compose one shipped profile with narrow test overlays.
+ * Compose the compatibility agent fixture with narrow test overlays.
  *
- * The helper owns no Cordis rows or defaults. Each overlay owns only the
+ * The compatibility fixtures own the shared Cordis rows. Each overlay owns the
  * test's provider, model, persistence directory, and subject-specific changes.
- * @param options - profile, overlay files, and optional host setup.
+ * @param options - overlay files and optional host setup.
  * @returns the settled Loader root context.
  */
-export async function bootProductionProfile(options: ProductionProfileOptions): Promise<Context> {
+export async function bootCompatibilityHeadlessFixture(options: CompatibilityHeadlessFixtureOptions): Promise<Context> {
   for (const path of options.overlayPaths) {
     if (!path.endsWith('.patch.yml')) {
       throw new Error(`${options.binName}: test overlay path must end in .patch.yml: ${path}`)
     }
   }
-  const profile = loadProfile(options.binName, options.profile, installAnchor, undefined, { userLayer: false })
-  const rootConfig = join(profile.dir, 'cordis.yml')
+  const dir = resolveProfileDir('headless')
+  initProfile(dir, [], 'startup')
+  const rootConfig = join(dir, 'cordis.yml')
   await writeFile(rootConfig, '[]\n')
 
-  const overlays = options.overlayPaths.map(path => loadOverlayPatches(options.binName, path))
-  // Overlay-only packages need profile module visibility in plain-Node mode,
-  // but these synthetic layers do not contribute Cordis patches.
-  const moduleLayers = options.overlayPaths.flatMap((path, index) => (
-    overlayModuleLayers(path, overlays[index] ?? [])
-  ))
+  const patchPaths = [compatibilityPatch, headlessPatch, ...options.overlayPaths]
+  const patches = patchPaths.map(path => loadOverlayPatches(options.binName, path))
+  const layers = patchPaths.flatMap((path, index) => overlayModuleLayers(path, patches[index] ?? []))
   await healProfilesModuleFallback({
     installAnchor,
-    profile: { ...profile, layers: [...profile.layers, ...moduleLayers] },
+    profile: {
+      name: 'headless', dir, layers, patchPath: rootConfig, patches: [], patchReload: 'startup',
+    },
   })
-  return boot(
-    options.binName,
-    rootConfig,
-    [
-      ...profile.layers.flatMap(layer => layer.patches),
-      ...overlays.flat(),
-    ],
-    options.prepare,
-  )
+  return boot(options.binName, rootConfig, patches.flat(), options.prepare)
 }

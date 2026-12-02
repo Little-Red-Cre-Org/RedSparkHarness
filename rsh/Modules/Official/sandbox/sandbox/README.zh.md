@@ -33,7 +33,7 @@ kind: "package-reference"
 
 ### 隔离命令
 
-挂载服务、后端与受限执行器；随附的组合由[基础组合包（base bundle）](../../../../Compatibility/DSH/bundle/base/cordis.patch.yml)定义。
+挂载服务、后端与受限执行器；随附的组合由[兼容配置示例](../../../../Tests/test-support/loader-smoke/tests/fixtures/compat-headless.patch.yml)展示了一个 Cordis 组合。
 
 ```yaml
 - id: sandbox

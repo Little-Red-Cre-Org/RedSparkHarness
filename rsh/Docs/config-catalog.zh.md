@@ -3399,7 +3399,6 @@ export interface Config {
 - `@redspark/rsh-app-boot`（[`rsh/Compatibility/DSH/boot/app-boot/src/index.ts`](../Compatibility/DSH/boot/app-boot/src/index.ts)）
 - `@redspark/rsh-approval-definition`（[`rsh/Engine/core/approval-definition/src/index.ts`](../Engine/core/approval-definition/src/index.ts)）
 - `@redspark/rsh-atomic-write`（[`rsh/Core/util/atomic-write/src/index.ts`](../Core/util/atomic-write/src/index.ts)）
-- `@redspark/rsh-base`（[`rsh/Compatibility/DSH/bundle/base/src/index.ts`](../Compatibility/DSH/bundle/base/src/index.ts)）
 - `@redspark/rsh-brand`（[`rsh/Core/util/brand/src/index.ts`](../Core/util/brand/src/index.ts)）
 - `@redspark/rsh-chunked-list`（[`rsh/Core/util/chunked-list/src/index.ts`](../Core/util/chunked-list/src/index.ts)）
 - `@redspark/rsh-client-native-application` ([`rsh/Programs/Web/client/native-application/src/index.ts`](../Programs/Web/client/native-application/src/index.ts))

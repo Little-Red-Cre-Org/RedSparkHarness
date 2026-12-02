@@ -18,6 +18,7 @@ import {
   type PackageGraphNode,
 } from './package-graph.ts'
 import { TypeScriptProject } from './ts-project.ts'
+import { shippedNativeProfileComposition } from '../Programs/CLI/src/native-profile-template.ts'
 
 const root = resolve(import.meta.dirname, '..', '..')
 type Pkg = PackageGraphNode
@@ -38,10 +39,6 @@ interface ServiceRole {
   note: string
 }
 
-interface ExamplePlugin {
-  id: string
-  name: string
-}
 
 interface EventRelation {
   dispatchers: Map<string, Set<string>>
@@ -466,7 +463,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'agent-loop',
     title: 'Concrete loop driver',
     mode: 'bundle',
-    consumers: ['base', 'sdk-minimal'],
+    consumers: ['sdk-minimal'],
     note: 'The one concrete loop plugin; extension packages depend on dsh-agent events and services, not on this package.',
   },
   {
@@ -784,59 +781,29 @@ function renderCapabilitySeams(pkgs: Pkg[], services: readonly ServiceEntry[]): 
   return lines.join('\n')
 }
 
-function parseExampleCordis(rel: string): ExamplePlugin[] {
-  const text = readFileSync(resolve(root, rel), 'utf8')
-  const plugins: ExamplePlugin[] = []
-  let current: { id: string; name?: string } | null = null
-  const flush = (): void => {
-    if (current?.name) plugins.push({ id: current.id, name: current.name })
-  }
-  for (const line of text.split('\n')) {
-    // Top-level rows (`- id:`) and bundle-patch insert rows (`    - id:`).
-    const id = /^\s*-\s+id:\s+(.+?)\s*$/.exec(line)
-    if (id?.[1] !== undefined) {
-      flush()
-      current = { id: stripYamlScalar(id[1]) }
-      continue
-    }
-    const name = /^\s+name:\s+(.+?)\s*$/.exec(line)
-    if (name?.[1] !== undefined && current) current.name = stripYamlScalar(name[1])
-  }
-  flush()
-  return plugins
+const NATIVE_WEB_EXAMPLE = {
+  id: 'native_web',
+  rel: 'rsh/Programs/CLI/composition.md',
+  title: 'Native Web Composition',
+  config: 'rsh/Programs/CLI/src/native-profile-template.ts',
+  summary: 'The Host installations in the shipped native-web profile for Linux.',
 }
 
-function stripYamlScalar(value: string): string {
-  return value.trim().replace(/^['"]|['"]$/g, '')
-}
-
-const APP_EXAMPLES = [
-  {
-    id: 'dsh_base',
-    rel: 'rsh/Programs/CLI/composition.md',
-    title: 'DSH Base Composition',
-    label: 'rsh/Compatibility/DSH/bundle/base/cordis.patch.yml',
-    config: 'rsh/Compatibility/DSH/bundle/base/cordis.patch.yml',
-    summary: 'The dsh-base bundle patch shared by the web, headless, sdk, and acp profiles; their mode bundles and user layers patch over it, while sdk-minimal owns a separate standalone tree.',
-  },
-]
-
-type AppExample = typeof APP_EXAMPLES[number]
-
-function renderAppComposition(example: AppExample): string {
-  const plugins = parseExampleCordis(example.config)
-  const maintenance = 'hybrid: the patch row list is parsed from its `cordis.yml`; app package expansion is curated from package source'
+function renderAppComposition(): string {
+  const example = NATIVE_WEB_EXAMPLE
+  const plugins = shippedNativeProfileComposition(root, 'native-web', 'linux').installations
+  const maintenance = 'generated from the native-web Host profile template'
   const lines = generatedHeader(example.title)
   lines.push(
     example.summary,
     '',
     '```mermaid',
     'flowchart LR',
-    `  cfg["${escLabel(example.label)}<br/>cordis.yml"]`,
+    `  cfg["${escLabel(example.config)}<br/>native-web"]`,
   )
   for (const plugin of plugins) {
     const pluginNode = nodeId(`plugin_${example.id}`, plugin.id)
-    lines.push(`  ${pluginNode}["${escLabel(plugin.id)}<br/>${escLabel(plugin.name)}"]`)
+    lines.push(`  ${pluginNode}["${escLabel(plugin.id)}<br/>${escLabel(plugin.plugin)}"]`)
     lines.push(`  cfg --> ${pluginNode}`)
   }
   lines.push(
@@ -844,7 +811,7 @@ function renderAppComposition(example: AppExample): string {
     '',
     '| Plugin id | Package / module |',
     '| --- | --- |',
-    ...plugins.map(plugin => `| \`${plugin.id}\` | \`${plugin.name}\` |`),
+    ...plugins.map(plugin => `| \`${plugin.id}\` | \`${plugin.plugin}\` |`),
     '',
     `Source config: [\`${example.config}\`](${linkFromDoc(example.rel, example.config)}).`,
   )
@@ -1478,7 +1445,7 @@ function renderDocs(): GraphDoc[] {
   const { model } = projectCordisCatalog(root, CORDIS_CATALOG_POLICY)
   const docs: GraphDoc[] = [
     { rel: 'rsh/Docs/capability-seams.md', content: renderCapabilitySeams(pkgs, model.services) },
-    ...APP_EXAMPLES.map(example => ({ rel: example.rel, content: renderAppComposition(example) })),
+    { rel: NATIVE_WEB_EXAMPLE.rel, content: renderAppComposition() },
     { rel: 'rsh/Docs/event-producer-consumer.md', content: renderEventRelations(pkgs, model.events) },
     { rel: 'rsh/Docs/agent-lifecycle.md', content: renderLifecycle() },
     { rel: 'rsh/Docs/tool-execution-pipeline.md', content: renderToolPipeline() },
@@ -1490,14 +1457,14 @@ function renderDocs(): GraphDoc[] {
 function renderIndex(docs: GraphDoc[]): string {
   const labels: Record<string, string> = {
     'rsh/Docs/capability-seams.md': 'capability seams and core services',
-    'rsh/Programs/CLI/composition.md': 'dsh shared base composition',
+    'rsh/Programs/CLI/composition.md': 'Native Web composition',
     'rsh/Docs/event-producer-consumer.md': 'event producer/consumer matrix',
     'rsh/Docs/agent-lifecycle.md': 'agent turn and step lifecycle',
     'rsh/Docs/tool-execution-pipeline.md': 'tool execution pipeline',
   }
   const modes: Record<string, string> = {
     'rsh/Docs/capability-seams.md': 'hybrid generated',
-    'rsh/Programs/CLI/composition.md': 'hybrid generated',
+    'rsh/Programs/CLI/composition.md': 'generated',
     'rsh/Docs/event-producer-consumer.md': 'hybrid generated',
     'rsh/Docs/agent-lifecycle.md': 'curated',
     'rsh/Docs/tool-execution-pipeline.md': 'curated',

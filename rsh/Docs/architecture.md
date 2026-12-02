@@ -24,7 +24,7 @@ A **bundle** is a distribution format for Cordis config rows and the code they m
 
 Each declares itself in its own `package.json` under a `dsh` field: `dsh.profile` lists a profile's bundles, and `dsh.bundle` points at a bundle's patch file.
 
-[`dsh-base`](../Compatibility/DSH/bundle/base/README.md) is the shared first layer of the legacy `headless`, `sdk`, and `acp` profiles: model adapters, tools, persistence, sandbox and approval policy, settings, credentials, telemetry. [`dsh-headless`](../Compatibility/DSH/bundle/headless/README.md) adds a one-shot runner with no server, [`dsh-sdk-app`](../Compatibility/DSH/bundle/sdk-app/README.md) adds the SDK JSON-RPC server, and [`dsh-acp-app`](../Compatibility/DSH/bundle/acp-app/README.md) adds the automation-only ACP server. [`dsh-sdk-minimal`](../Compatibility/DSH/bundle/sdk-minimal/README.md) is the exception: it owns its complete explicit SDK tree and skips `dsh-base`.
+[`dsh-headless`](../Compatibility/DSH/bundle/headless/README.md) is a legacy one-shot runner overlay, [`dsh-sdk-app`](../Compatibility/DSH/bundle/sdk-app/README.md) adds the SDK JSON-RPC server, and [`dsh-acp-app`](../Compatibility/DSH/bundle/acp-app/README.md) adds the automation-only ACP server. [`dsh-sdk-minimal`](../Compatibility/DSH/bundle/sdk-minimal/README.md) is the exception: it owns its complete explicit SDK tree and skips `dsh-base`.
 
 Layers apply to an empty entry list in this order: each bundle in the profile's listed order, then the profile's `cordis.patch.yml`, then the home-level one, then any `--patch` overlay. A patch targets a row by id and replaces its whole config, or inserts new rows.
 

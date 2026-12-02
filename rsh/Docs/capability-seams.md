@@ -131,7 +131,6 @@ flowchart LR
   svc_agentDefaultModel["ctx.agentDefaultModel<br/>Default Agent model selection"]
   pkg_headless["headless"]
   svc_agentLoop["ctx.agentLoop<br/>Concrete loop driver"]
-  pkg_base["base"]
   pkg_sdk_minimal["sdk-minimal"]
   pkg_goal["goal"]
   svc_goals["ctx.goals<br/>Same-session goal domain"]
@@ -339,7 +338,6 @@ flowchart LR
   pkg_workspace --> svc_workspaceRegistry
   svc_agentDefaultModel --> pkg_api_session_controller
   svc_agentDefaultModel --> pkg_headless
-  svc_agentLoop --> pkg_base
   svc_agentLoop --> pkg_sdk_minimal
   svc_agents --> pkg_acp
   svc_agents --> pkg_agent_loop
@@ -507,7 +505,7 @@ flowchart LR
 | `ctx.skills` | `seam` | [`skill`](../Modules/Official/skill/skill) | [`skill-badge`](../Modules/Official/skill/skill-badge), [`skill-filesystem`](../Modules/Official/skill/skill-filesystem) | [`tool-skill`](../Modules/Official/skill/tool-skill) | - | Merges provider skill catalogs; tool-skill renders the session-prefix catalog and loads complete skill bodies. |
 | `ctx.agents` | `core` | [`agent`](../Engine/core/agent) | - | [`agent-loop`](../Engine/core/agent-loop), [`acp`](../Programs/ACP/packages/acp), [`subagent-in-process-driver`](../Engine/subagent/subagent-in-process-driver) | - | Owns live Agent handles, the create/resume factory seam, and process-local initiator propagation. |
 | `ctx.agentDefaultModel` | `core` | [`agent-default-model`](../Engine/core/agent-default-model) | - | [`api-session-controller`](../Programs/Web/api/session-controller), [`headless`](../Compatibility/DSH/bundle/headless) | - | Layers the default ModelSelection through settings so direct and Host-backed Agent entry points share one state owner. |
-| `ctx.agentLoop` | `bundle` | [`agent-loop`](../Engine/core/agent-loop) | - | [`base`](../Compatibility/DSH/bundle/base), [`sdk-minimal`](../Compatibility/DSH/bundle/sdk-minimal) | - | The one concrete loop plugin; extension packages depend on dsh-agent events and services, not on this package. |
+| `ctx.agentLoop` | `bundle` | [`agent-loop`](../Engine/core/agent-loop) | - | [`sdk-minimal`](../Compatibility/DSH/bundle/sdk-minimal) | - | The one concrete loop plugin; extension packages depend on dsh-agent events and services, not on this package. |
 | `ctx.goals` | `core` | [`goal`](../Engine/goal/goal) | - | - | - | Folds revisioned objective state from the session log and keeps live continuation activation process-local. |
 | `ctx.subprocess` | `seam` | [`subprocess`](../Core/subprocess/subprocess) | [`subprocess-local`](../Core/subprocess/subprocess-local), [`subprocess-e2b`](../Modules/Official/e2b/subprocess-e2b) | [`bash-local`](../Modules/Official/shell/bash-local), [`bash-sandbox`](../Modules/Official/shell/bash-sandbox), [`terminal-bash`](../Modules/Official/terminal/terminal-bash), [`lsp-stdio`](../Modules/Official/lsp/lsp-stdio), [`subagent-acp`](../Compatibility/DSH/subagent/subagent-acp), [`subagent-codex`](../Compatibility/DSH/bridge/subagent-codex), [`subagent-claude-code`](../Modules/Official/subagent/subagent-claude-code) | - | The bash executors, the PTY shell backend, the LSP host, and the out-of-process ACP, Codex, and Claude Code subagent backends spawn through ctx.subprocess; the service owns process coordinates, tree/session lifetime, stdio dispositions, terminal mechanics, and kill escalation. |
 | `ctx.shell` | `seam` | [`shell`](../Modules/Official/shell/shell) | [`bash-local`](../Modules/Official/shell/bash-local), [`bash-sandbox`](../Modules/Official/shell/bash-sandbox), [`pwsh-local`](../Modules/Official/shell/pwsh-local) | [`tool-bash`](../Modules/Official/shell/tool-bash), [`tool-pwsh`](../Modules/Official/shell/tool-pwsh), [`hooks-claude-code`](../Modules/Official/hooks/hooks-claude-code), [`hooks-codex`](../Modules/Official/hooks/hooks-codex) | - | The model-facing shell tools and hook bridges consume this seam; sandboxed, remote, or PowerShell executors replace bash-local without touching them. |

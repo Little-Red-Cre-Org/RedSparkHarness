@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/architecture.md
-architecture.md: 1a154e9b08073055158c28f37d4aff78c2c4ded9
-architecture.zh.md: 07d1f9367e505dc3fab4d8489593c5cfac9cd6d9
+architecture.md: 2c848d54df3744e4ef78db34ee8967e19acbdd6d
+architecture.zh.md: 3a737fb10f8aa087917963361819e3030d98ad96

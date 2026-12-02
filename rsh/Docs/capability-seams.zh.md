@@ -133,7 +133,6 @@ flowchart LR
   svc_agentDefaultModel["ctx.agentDefaultModel<br/>Default Agent model selection"]
   pkg_headless["headless"]
   svc_agentLoop["ctx.agentLoop<br/>Concrete loop driver"]
-  pkg_base["base"]
   pkg_sdk_minimal["sdk-minimal"]
   pkg_goal["goal"]
   svc_goals["ctx.goals<br/>Same-session goal domain"]
@@ -341,7 +340,6 @@ flowchart LR
   pkg_workspace --> svc_workspaceRegistry
   svc_agentDefaultModel --> pkg_api_session_controller
   svc_agentDefaultModel --> pkg_headless
-  svc_agentLoop --> pkg_base
   svc_agentLoop --> pkg_sdk_minimal
   svc_agents --> pkg_acp
   svc_agents --> pkg_agent_loop
@@ -509,7 +507,7 @@ flowchart LR
 | `ctx.skills` | `seam` | [`skill`](../Modules/Official/skill/skill) | [`skill-badge`](../Modules/Official/skill/skill-badge), [`skill-filesystem`](../Modules/Official/skill/skill-filesystem) | [`tool-skill`](../Modules/Official/skill/tool-skill) | - | 合并提供方的 skill（技能）目录；tool-skill 渲染会话前缀目录，并加载完整的 skill 正文。 |
 | `ctx.agents` | `core` | [`agent`](../Engine/core/agent) | - | [`agent-loop`](../Engine/core/agent-loop), [`acp`](../Programs/ACP/packages/acp), [`subagent-in-process-driver`](../Engine/subagent/subagent-in-process-driver) | - | 拥有实时 Agent 句柄、创建／恢复工厂 seam，以及进程本地的发起方传播。 |
 | `ctx.agentDefaultModel` | `core` | [`agent-default-model`](../Engine/core/agent-default-model) | - | [`api-session-controller`](../Programs/Web/api/session-controller), [`headless`](../Compatibility/DSH/bundle/headless) | - | 通过 settings 分层默认 `ModelSelection`，让直接入口与 Host 支撑的 Agent 入口共享同一个状态所有者。 |
-| `ctx.agentLoop` | `bundle` | [`agent-loop`](../Engine/core/agent-loop) | - | [`base`](../Compatibility/DSH/bundle/base), [`sdk-minimal`](../Compatibility/DSH/bundle/sdk-minimal) | - | 唯一的具体循环插件；扩展包依赖 dsh-agent 的事件和服务，而不依赖此包。 |
+| `ctx.agentLoop` | `bundle` | [`agent-loop`](../Engine/core/agent-loop) | - | [`sdk-minimal`](../Compatibility/DSH/bundle/sdk-minimal) | - | 唯一的具体循环插件；扩展包依赖 dsh-agent 的事件和服务，而不依赖此包。 |
 | `ctx.goals` | `core` | [`goal`](../Engine/goal/goal) | - | - | - | 从会话日志折叠带修订版本的目标状态，并将实时延续激活保留在进程本地。 |
 | `ctx.subprocess` | `seam` | [`subprocess`](../Core/subprocess/subprocess) | [`subprocess-local`](../Core/subprocess/subprocess-local), [`subprocess-e2b`](../Modules/Official/e2b/subprocess-e2b) | [`bash-local`](../Modules/Official/shell/bash-local), [`bash-sandbox`](../Modules/Official/shell/bash-sandbox), [`terminal-bash`](../Modules/Official/terminal/terminal-bash), [`lsp-stdio`](../Modules/Official/lsp/lsp-stdio), [`subagent-acp`](../Compatibility/DSH/subagent/subagent-acp), [`subagent-codex`](../Compatibility/DSH/bridge/subagent-codex), [`subagent-claude-code`](../Modules/Official/subagent/subagent-claude-code) | - | Bash 执行器、PTY shell 后端、LSP Host，以及进程外 ACP、Codex 和 Claude Code subagent 后端都通过 ctx.subprocess 执行 spawn；该服务负责进程坐标、进程树／会话生命周期、stdio 处置、终端机制和 kill 升级。 |
 | `ctx.shell` | `seam` | [`shell`](../Modules/Official/shell/shell) | [`bash-local`](../Modules/Official/shell/bash-local), [`bash-sandbox`](../Modules/Official/shell/bash-sandbox), [`pwsh-local`](../Modules/Official/shell/pwsh-local) | [`tool-bash`](../Modules/Official/shell/tool-bash), [`tool-pwsh`](../Modules/Official/shell/tool-pwsh), [`hooks-claude-code`](../Modules/Official/hooks/hooks-claude-code), [`hooks-codex`](../Modules/Official/hooks/hooks-codex) | - | 面向模型的 shell 工具和钩子桥接消费此 seam；沙箱、远程或 PowerShell 执行器可以替换 bash-local，而无需改动这些消费方。 |

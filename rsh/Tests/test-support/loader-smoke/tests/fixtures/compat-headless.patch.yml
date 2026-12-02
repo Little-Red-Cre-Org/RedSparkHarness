@@ -1,16 +1,4 @@
-# The dsh-base bundle patch: the shared core of each base-backed profile, applied as
-# ONE insert over the empty profile root. Later bundle patches and the user's
-# profile cordis.patch.yml address these rows by id, with the last write
-# winning per row.
-#
-# A patch replaces the targeted row's whole `config` rather than merging into
-# it, so a row whose value differs by mode does NOT live here: it belongs to
-# each mode bundle, keeping any single row down to one bundle layer plus the
-# user's. Mode-specific rows appear below only with shared plugin identity and
-# neutral defaults; each mode bundle restates its complete configuration.
-#
-# Row order carries no load semantics (activation is service-availability
-# driven); the grouping is for readers.
+# Loader test fixture for compatibility agent and subagent integration cases.
 
 - insert:
     - id: timer
@@ -35,15 +23,6 @@
 
     - id: session-log-deepseek
       name: '@redspark/rsh-session-log-deepseek'
-
-    - id: typert
-      name: '@redspark/rsh-typert-registry'
-
-    - id: typert-loader
-      name: '@redspark/rsh-typert-loader'
-
-    - id: typert-gateway
-      name: '@redspark/rsh-api-gateway'
 
     - id: session-title
       name: '@redspark/rsh-session-title'

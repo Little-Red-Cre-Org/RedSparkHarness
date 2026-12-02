@@ -3,14 +3,13 @@
 
 import { resolveConfigPath } from '@redspark/rsh-app-boot'
 import { runFixtureTurn } from '@redspark/rsh-loader-smoke'
-import { bootProductionProfile } from '../../../../../../../Tests/test-support/loader-smoke/tests/fixtures/production-profile.ts'
+import { bootCompatibilityHeadlessFixture } from '../../../../../../../Tests/test-support/loader-smoke/tests/fixtures/compatibility-headless.ts'
 
 const configPath = process.argv[2]
 if (configPath === undefined) throw new Error('sdk-subagent cwd driver requires a config path')
 
-const ctx = await bootProductionProfile({
+const ctx = await bootCompatibilityHeadlessFixture({
   binName: 'sdk-subagent-cwd-e2e',
-  profile: 'headless',
   overlayPaths: [resolveConfigPath(configPath, undefined)],
 })
 try {

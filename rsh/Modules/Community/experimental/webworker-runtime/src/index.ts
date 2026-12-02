@@ -30,9 +30,6 @@ export {
 } from './transport/tunnel.ts'
 export { installProcessGlobal, type ProcessShim, type ProcessShimOptions } from './node/globals/process.ts'
 export {
-  createWorkerHost, type WorkerHost, type WorkerHostOptions,
-} from './worker-host.ts'
-export {
   DEFAULT_ROOT, IMAGE_CONFIG_PATH, IMAGE_EMPTY_DIRECTORIES, IMAGE_FILE_NAME, IMAGE_HOME_DIRECTORY,
   IMAGE_MANIFEST_PATH, IMAGE_OVERLAY_DIRECTORIES, LOWERING_VERSION, WRAPPER_PARAMS,
 } from './image-layout.ts'

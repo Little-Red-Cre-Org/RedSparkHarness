@@ -1,20 +1,12 @@
-/**
- * The shipped shell composition: the base bundle gates both shell stacks by
- * platform on its own rows (`disabled: !!js process.platform`), so exactly
- * one shell stack mounts per host. The same platform gates apply to shell
- * providers in the legacy presets.
- */
+/** Platform gating of shell providers in the Legacy Cordis presets. */
 
-import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import yaml from 'js-yaml'
 import { entryListSchema } from '@redspark/cordis-plugin-include'
 import { evaluate } from '@redspark/cordis-plugin-loader'
 import { SHIPPED_PRESET_ROOT } from '@redspark/rsh-agent-presets'
-import { composeEntries, initProfile, loadProfile, PROFILES_DIR } from '@redspark/rsh-app-boot'
 
 /**
  * The effective disabled state of one row on one platform: a `!!js` expression
@@ -27,33 +19,6 @@ function disabledOn(row: { disabled?: unknown }, platform: 'win32' | 'linux'): b
   }
   return value === true
 }
-
-describe('the shipped shell composition (real bundle layers)', () => {
-  let home: string
-  afterEach(() => { if (home !== undefined) rmSync(home, { recursive: true, force: true }) })
-  const anchor = fileURLToPath(new URL('../../../../../Programs/CLI/package.json', import.meta.url))
-
-  it('base-only profiles carry both stacks with the same platform gating', () => {
-    home = mkdtempSync(join(tmpdir(), 'dsh-windows-home-'))
-    initProfile(join(home, PROFILES_DIR, 'base-only'), ['@redspark/rsh-base'])
-    const profile = loadProfile('dsh', 'base-only', anchor, home)
-    const warnings: string[] = []
-    const rows = composeEntries(
-      profile.layers.map(layer => layer.patches),
-      message => warnings.push(message),
-    )
-    const byId = new Map(rows.map(row => [row.id, row]))
-    for (const id of ['bash-sandbox', 'tool-bash', 'pwsh-sandbox', 'tool-pwsh']) {
-      expect(byId.has(id), `row ${id}`).toBe(true)
-    }
-    // No web overlay: the tool rows keep their own gating too.
-    expect(disabledOn(byId.get('tool-bash')!, 'win32'), 'tool-bash on win32').toBe(true)
-    expect(disabledOn(byId.get('tool-bash')!, 'linux'), 'tool-bash on linux').toBe(false)
-    expect(disabledOn(byId.get('tool-pwsh')!, 'win32'), 'tool-pwsh on win32').toBe(false)
-    expect(disabledOn(byId.get('tool-pwsh')!, 'linux'), 'tool-pwsh on linux').toBe(true)
-    expect(warnings).toEqual([])
-  })
-})
 
 describe('shipped agent presets gate both shell tools by platform', () => {
   const presetRoot = SHIPPED_PRESET_ROOT

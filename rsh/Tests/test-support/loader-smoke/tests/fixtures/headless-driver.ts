@@ -5,7 +5,7 @@ import type { Context } from '@redspark/cordis'
 import { installFailLoud, loadEnv, resolveConfigPath } from '@redspark/rsh-app-boot'
 import { runFixtureTurn } from '@redspark/rsh-loader-smoke'
 import type { SessionEvent } from '@redspark/rsh-session'
-import { bootProductionProfile } from './production-profile.ts'
+import { bootCompatibilityHeadlessFixture } from './compatibility-headless.ts'
 
 const NAME = 'headless-test-driver'
 const [configPath, ...taskParts] = process.argv.slice(2)
@@ -17,9 +17,8 @@ const uninstallFailLoud = installFailLoud(NAME)
 let ctx: Context | undefined
 try {
   loadEnv(NAME)
-  ctx = await bootProductionProfile({
+  ctx = await bootCompatibilityHeadlessFixture({
     binName: NAME,
-    profile: 'headless',
     overlayPaths: [resolveConfigPath(configPath, undefined)],
   })
   const result = await runFixtureTurn(ctx, {

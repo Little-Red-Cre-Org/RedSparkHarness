@@ -13,7 +13,7 @@ import { gunzipSync } from 'node:zlib'
 import { resolveConfigPath } from '@redspark/rsh-app-boot'
 import { recordFeedback } from '@redspark/rsh-command-feedback'
 import { runFixtureTurn } from '@redspark/rsh-loader-smoke'
-import { bootProductionProfile } from '../../../../../Tests/test-support/loader-smoke/tests/fixtures/production-profile.ts'
+import { bootCompatibilityHeadlessFixture } from '../../../../../Tests/test-support/loader-smoke/tests/fixtures/compatibility-headless.ts'
 
 const configPath = process.argv[2]
 if (configPath === undefined) throw new Error('session-telemetry-otel driver requires a config path')
@@ -38,9 +38,8 @@ process.env.RSH_TELEMETRY_OTLP_URL = process.env.RSH_TELEMETRY_E2E_URL
 process.env.RSH_TELEMETRY_MODE = process.env.RSH_TELEMETRY_E2E_MODE ?? 'FEEDBACK_ONLY'
 
 try {
-  const ctx = await bootProductionProfile({
+  const ctx = await bootCompatibilityHeadlessFixture({
     binName: 'telemetry-otel-e2e',
-    profile: 'headless',
     overlayPaths: [resolveConfigPath(configPath, undefined)],
   })
   try {

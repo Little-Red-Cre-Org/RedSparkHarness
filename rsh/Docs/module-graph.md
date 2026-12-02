@@ -168,7 +168,6 @@ flowchart TD
   end
   subgraph group_bundle["group: bundle"]
     pkg_acp_app["acp-app"]
-    pkg_base["base"]
     pkg_headless["headless"]
     pkg_rsh["rsh"]
     pkg_sdk_app["sdk-app"]
@@ -1438,7 +1437,6 @@ flowchart TD
 | [`code-runtime`](../Compatibility/DSH/bridge/compat-code-runtime) | `bridge` | — |
 | [`plugin-host`](../Compatibility/DSH/bridge/compat-plugin-host) | `bridge` | — |
 | [`acp-app`](../Compatibility/DSH/bundle/acp-app) | `bundle` | — |
-| [`base`](../Compatibility/DSH/bundle/base) | `bundle` | — |
 | [`rsh`](../Compatibility/DSH/bundle/rsh) | `bundle` | — |
 | [`sdk-app`](../Compatibility/DSH/bundle/sdk-app) | `bundle` | — |
 | [`sdk-minimal`](../Compatibility/DSH/bundle/sdk-minimal) | `bundle` | — |

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use the core packages to build or extend an agent that records durable session history, assembles system prompts, exposes tools, selects a default model, and runs model turns. These packages define the shared APIs used by every composition, while executable product assemblies live under [`rsh/Compatibility/DSH/bundle`](../../Compatibility/DSH/bundle/README.md). Choose this group when developing agent behavior or replacing one of those capabilities; start with [`dsh-base`](../../Compatibility/DSH/bundle/base/README.md) when you need the default runnable composition.
+Use the core packages to build or extend an agent that records durable session history, assembles system prompts, exposes tools, selects a default model, and runs model turns. These packages define the shared APIs used by every composition, while executable product assemblies live under [`rsh/Compatibility/DSH/bundle`](../../Compatibility/DSH/bundle/README.md). Choose this group when developing agent behavior or replacing one of those capabilities; start with [Native Web composition](../../Programs/CLI/composition.md) when you need the default runnable composition.
 
 ## Table of Contents
 
@@ -48,7 +48,7 @@ Use the core packages to build or extend an agent that records durable session h
 - [Tools subsystem](../../Docs/subsystems/tools.md) — the tool execution pipeline and presentation vocabulary.
 - [Scoped registration subsystem](../../Docs/subsystems/scope.md) — the scoped-layer primitive these registries build on.
 - [Architecture](../../Docs/architecture.md) — the turn flow and where new behavior goes.
-- [Base bundle](../../Compatibility/DSH/bundle/base/README.md) — the default product composition.
+- [Native Web composition](../../Programs/CLI/composition.md) — the default product composition.
 - [SDK minimal bundle](../../Compatibility/DSH/bundle/sdk-minimal/README.md) — a complete standalone composition with a deliberately smaller feature set.
 
 -----

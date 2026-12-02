@@ -329,7 +329,6 @@
     { "path": "./rsh/Tests/test-support/agent-loop-testkit" },
     { "path": "./rsh/Programs/ACP/packages/acp" },
     { "path": "./rsh/Compatibility/DSH/bundle/acp-app" },
-    { "path": "./rsh/Compatibility/DSH/bundle/base" },
     { "path": "./rsh/Compatibility/DSH/bundle/headless" },
     { "path": "./rsh/Compatibility/DSH/bundle/rsh" },
     { "path": "./rsh/Compatibility/DSH/bundle/sdk-app" },

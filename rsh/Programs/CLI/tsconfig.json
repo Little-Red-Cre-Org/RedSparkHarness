@@ -24,9 +24,6 @@
       "path": "../../Compatibility/DSH/boot/cmdline"
     },
     {
-      "path": "../../Compatibility/DSH/bundle/base"
-    },
-    {
       "path": "../../Compatibility/DSH/bundle/headless"
     },
     {

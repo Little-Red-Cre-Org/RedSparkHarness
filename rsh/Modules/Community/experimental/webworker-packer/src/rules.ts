@@ -59,13 +59,7 @@ export const WORKER_RUNTIME_CLIENTS: readonly string[] = [
   'node_modules/@redspark/rsh-http-routes/lib/client.js',
 ]
 
-/**
- * Image specifiers the worker assembly requires directly, beyond the composed
- * roster: they are requested by worker-bundle code, so no image file
- * references them and the reachability sweep must seed them as roots. Keep in
- * step with the literal `require`/`resolve` calls in the runtime's
- * `worker-host.ts`.
- */
+/** Default roots for packing a compatibility Loader test image. */
 export const IMAGE_ENTRY_SEEDS: readonly string[] = [
   '@redspark/rsh-app-boot',
   '@redspark/rsh-cmdline',
