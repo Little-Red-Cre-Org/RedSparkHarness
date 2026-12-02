@@ -73,7 +73,7 @@ function readWorkspaceManifest(manifest: string): WorkspaceManifest | undefined 
   } catch (_absentOrUnreadableManifest) {
     return undefined
   }
-  return typeof parsed === 'object' && parsed !== null ? parsed as WorkspaceManifest : undefined
+  return typeof parsed === 'object' && parsed !== null ? parsed : undefined
 }
 
 /** Root conditional exports and the legacy main field also allow bare imports. */
