@@ -28,7 +28,6 @@
     "@redspark/cordis": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/rsh-client-locale": "workspace:^",
     "@redspark/rsh-client-test-runtime": "workspace:^",
     "@redspark/rsh-client-ui-conversation": "workspace:^",
     "@redspark/rsh-client-ui-input-trigger": "workspace:^",
@@ -50,5 +49,8 @@
     "lib/native.js",
     "lib/**/*.css",
     "lib/types/**/*.d.ts"
-  ]
+  ],
+  "dependencies": {
+    "@redspark/rsh-client-locale": "workspace:^"
+  }
 }

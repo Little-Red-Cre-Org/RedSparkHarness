@@ -30,7 +30,6 @@
   },
   "devDependencies": {
     "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-client-locale": "workspace:^",
     "@redspark/rsh-client-ui-conversation": "workspace:^",
     "@redspark/rsh-client-ui-primitives": "workspace:^",
     "@redspark/rsh-client-ui-renderer": "workspace:^",
@@ -51,5 +50,8 @@
     "@redspark/cordis": {
       "optional": true
     }
+  },
+  "dependencies": {
+    "@redspark/rsh-client-locale": "workspace:^"
   }
 }

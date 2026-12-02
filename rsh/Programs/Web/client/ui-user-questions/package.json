@@ -32,7 +32,6 @@
   "devDependencies": {
     "@redspark/cordis": "workspace:^",
     "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-client-locale": "workspace:^",
     "@redspark/rsh-client-store": "workspace:^",
     "@redspark/rsh-system-prompt": "workspace:^",
     "@redspark/rsh-tools": "workspace:^",
@@ -46,8 +45,7 @@
     "react": "^18.2.0",
     "@redspark/rsh-client-ui-conversation": "workspace:^",
     "@redspark/rsh-client-connection": "workspace:^",
-    "@redspark/rsh-session": "workspace:^",
-    "clsx": "^2.0.0"
+    "@redspark/rsh-session": "workspace:^"
   },
   "files": [
     "lib/native.js",
@@ -58,5 +56,9 @@
     "@redspark/cordis": {
       "optional": true
     }
+  },
+  "dependencies": {
+    "clsx": "^2.0.0",
+    "@redspark/rsh-client-locale": "workspace:^"
   }
 }

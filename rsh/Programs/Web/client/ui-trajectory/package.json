@@ -39,11 +39,11 @@
     "@redspark/rsh-session": "workspace:^",
     "@tanstack/react-virtual": "^3.14.9",
     "@types/react": "~18.3.1",
-    "diff": "^9.0.0"
+    "diff": "^9.0.0",
+    "@redspark/rsh-client-locale": "workspace:^"
   },
   "devDependencies": {
     "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-client-locale": "workspace:^",
     "@redspark/rsh-client-test-runtime": "workspace:^",
     "@redspark/rsh-client-ui-primitives": "workspace:^",
     "@redspark/rsh-compaction": "workspace:^",

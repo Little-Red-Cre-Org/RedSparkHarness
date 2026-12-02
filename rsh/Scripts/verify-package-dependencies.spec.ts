@@ -238,7 +238,7 @@ describe('package dependency scope', () => {
       ],
       '@redspark/rsh-client-ui-attachment': ['clsx', 'react-dom'],
       '@redspark/rsh-client-ui-goal': ['@redspark/rsh-goal'],
-      '@redspark/rsh-client-ui-trajectory': ['@tanstack/react-virtual', 'diff'],
+      '@redspark/rsh-client-ui-trajectory': ['@tanstack/react-virtual', 'diff', '@redspark/rsh-client-locale'],
       '@redspark/rsh-client-ui-sidebar': [
         'clsx',
         '@redspark/rsh-client-store',
@@ -253,8 +253,16 @@ describe('package dependency scope', () => {
         '@redspark/rsh-client-ui-primitives',
         '@redspark/rsh-host-open-in-app',
       ],
+      '@redspark/rsh-client-ui-approval': ['@redspark/rsh-client-locale'],
+      '@redspark/rsh-client-ui-deliverables': ['@redspark/rsh-client-locale', '@redspark/rsh-util-workspace-path'],
+      '@redspark/rsh-client-ui-settings-plugins': ['clsx'],
+      '@redspark/rsh-client-ui-skill': ['@redspark/rsh-client-locale'],
+      '@redspark/rsh-client-ui-subagent': ['@redspark/rsh-client-locale'],
+      '@redspark/rsh-client-ui-tool': ['@redspark/rsh-client-locale', '@redspark/rsh-util-workspace-path', '@redspark/rsh-spill-policy', 'clsx'],
+      '@redspark/rsh-client-ui-user-questions': ['@redspark/rsh-client-locale', 'clsx'],
     })
     expect(PACKAGE_DEPENDENCY_POLICY.sharedClientRuntimePeers).toEqual({
+      '@redspark/rsh-client-ui-deliverables': ['@redspark/rsh-session'],
       '@redspark/rsh-client-ui-primitives': ['react', 'react-dom'],
       '@redspark/rsh-client-ui-renderer': ['react', 'react-dom', '@redspark/rsh-client-ui-slots'],
       '@redspark/rsh-client-ui-tool': ['react'],
@@ -399,7 +407,6 @@ describe('package dependency scope', () => {
       '@redspark/rsh-util-crypto',
       '@redspark/rsh-util-values',
     ])
-    expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-deque']).toEqual(['Deque'])
     expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-approval-definition']).toEqual([
       'sessionApprovalPolicy',
     ])
@@ -428,9 +435,7 @@ describe('package dependency scope', () => {
     expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/schemastery']).toEqual(['default'])
     expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-session/types']).toBeUndefined()
     expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-typert-protocol']).toBeUndefined()
-    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-scope']).toEqual([
-      'carrierKeyOf', 'scopeOf', 'scopeTarget',
-    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-scope']).toEqual(['scopeOf', 'scopeTarget'])
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-errors']).toEqual([
       'HarnessError', 'errorChain', 'isHarnessError',
     ])

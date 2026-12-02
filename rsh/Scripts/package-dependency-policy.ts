@@ -159,7 +159,7 @@ const CLIENT_RUNTIME_DEPENDENCIES = {
   '@redspark/rsh-client-native-application': ['@redspark/rsh-client-ui-primitives', '@redspark/rsh-client-ui-attachment', '@redspark/rsh-client-ui-goal', '@redspark/rsh-client-ui-trajectory', '@redspark/rsh-client-ui-workflow-run', '@redspark/rsh-client-ui-skill'],
   '@redspark/rsh-client-ui-attachment': ['clsx', 'react-dom'],
   '@redspark/rsh-client-ui-goal': ['@redspark/rsh-goal'],
-  '@redspark/rsh-client-ui-trajectory': ['@tanstack/react-virtual', 'diff'],
+  '@redspark/rsh-client-ui-trajectory': ['@tanstack/react-virtual', 'diff', '@redspark/rsh-client-locale'],
   '@redspark/rsh-client-ui-sidebar': [
     'clsx',
     '@redspark/rsh-client-store',
@@ -182,6 +182,13 @@ const CLIENT_RUNTIME_DEPENDENCIES = {
     '@redspark/rsh-client-ui-primitives',
     '@redspark/rsh-host-open-in-app',
   ],
+  '@redspark/rsh-client-ui-approval': ['@redspark/rsh-client-locale'],
+  '@redspark/rsh-client-ui-deliverables': ['@redspark/rsh-client-locale', '@redspark/rsh-util-workspace-path'],
+  '@redspark/rsh-client-ui-settings-plugins': ['clsx'],
+  '@redspark/rsh-client-ui-skill': ['@redspark/rsh-client-locale'],
+  '@redspark/rsh-client-ui-subagent': ['@redspark/rsh-client-locale'],
+  '@redspark/rsh-client-ui-tool': ['@redspark/rsh-client-locale', '@redspark/rsh-util-workspace-path', '@redspark/rsh-spill-policy', 'clsx'],
+  '@redspark/rsh-client-ui-user-questions': ['@redspark/rsh-client-locale', 'clsx'],
 } as const satisfies Readonly<Record<string, readonly string[]>>
 
 /** Legacy Host peers omitted by the separately published native entry. */
@@ -235,6 +242,7 @@ export const OPTIONAL_NATIVE_HOST_PEERS: Readonly<Record<string, readonly string
 
 /** Client runtime peers whose values must resolve to the shared application instances. */
 export const SHARED_CLIENT_RUNTIME_PEERS: Readonly<Record<string, readonly string[]>> = {
+  '@redspark/rsh-client-ui-deliverables': ['@redspark/rsh-session'],
   '@redspark/rsh-client-ui-approval': ['react'],
   '@redspark/rsh-client-ui-user-questions': ['react'],
   '@redspark/rsh-client-ui-tool': ['react'],

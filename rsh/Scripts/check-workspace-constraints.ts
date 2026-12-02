@@ -163,6 +163,7 @@ function workspaceManifests(): WorkspaceManifest[] {
 }
 
 const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
+  '@redspark/rsh-api-workspace-files': ['lib/native-helpers.js'],
   '@redspark/rsh-approval-definition': ['lib/legacy.js'],
   '@redspark/rsh-command-feedback': ['lib/shared-*.js'],
   '@redspark/rsh-http-routes': ['lib/host.js', 'lib/shared-*.js'],

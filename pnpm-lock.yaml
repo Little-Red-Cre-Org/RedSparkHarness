@@ -10640,13 +10640,14 @@ importers:
         version: 4.4.7(@types/react@18.3.31)(immer@10.2.0)(react@18.3.1)
 
   rsh/Programs/Web/client/ui-approval:
+    dependencies:
+      '@redspark/rsh-client-locale':
+        specifier: workspace:^
+        version: link:../locale
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
         version: link:../../../../Core/vendor/cordis
-      '@redspark/rsh-client-locale':
-        specifier: workspace:^
-        version: link:../locale
       '@redspark/rsh-client-ui-conversation':
         specifier: workspace:^
         version: link:../ui-conversation
@@ -10925,9 +10926,15 @@ importers:
 
   rsh/Programs/Web/client/ui-deliverables:
     dependencies:
+      '@redspark/rsh-client-locale':
+        specifier: workspace:^
+        version: link:../locale
       '@redspark/rsh-typert-protocol':
         specifier: workspace:^
         version: link:../../../../Core/typert/protocol
+      '@redspark/rsh-util-workspace-path':
+        specifier: workspace:^
+        version: link:../../../../Core/util/workspace-path
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
@@ -10941,9 +10948,6 @@ importers:
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
-      '@redspark/rsh-client-locale':
-        specifier: workspace:^
-        version: link:../locale
       '@redspark/rsh-client-store':
         specifier: workspace:^
         version: link:../store
@@ -10989,9 +10993,6 @@ importers:
       '@redspark/rsh-tool-present':
         specifier: workspace:^
         version: link:../../../../Modules/Official/fs/tool-present
-      '@redspark/rsh-util-workspace-path':
-        specifier: workspace:^
-        version: link:../../../../Core/util/workspace-path
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
@@ -12044,6 +12045,10 @@ importers:
         version: 18.3.1(react@18.3.1)
 
   rsh/Programs/Web/client/ui-settings-plugins:
+    dependencies:
+      clsx:
+        specifier: ^2.0.0
+        version: 2.1.1
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
@@ -12072,9 +12077,6 @@ importers:
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
-      clsx:
-        specifier: ^2.0.0
-        version: 2.1.1
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -12204,6 +12206,10 @@ importers:
         version: 18.3.1(react@18.3.1)
 
   rsh/Programs/Web/client/ui-skill:
+    dependencies:
+      '@redspark/rsh-client-locale':
+        specifier: workspace:^
+        version: link:../locale
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
@@ -12211,9 +12217,6 @@ importers:
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
-      '@redspark/rsh-client-locale':
-        specifier: workspace:^
-        version: link:../locale
       '@redspark/rsh-client-test-runtime':
         specifier: workspace:^
         version: link:../../../../Tests/test-support/client-runtime
@@ -12271,6 +12274,10 @@ importers:
         version: 18.3.1
 
   rsh/Programs/Web/client/ui-subagent:
+    dependencies:
+      '@redspark/rsh-client-locale':
+        specifier: workspace:^
+        version: link:../locale
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
@@ -12278,9 +12285,6 @@ importers:
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
-      '@redspark/rsh-client-locale':
-        specifier: workspace:^
-        version: link:../locale
       '@redspark/rsh-client-test-runtime':
         specifier: workspace:^
         version: link:../../../../Tests/test-support/client-runtime
@@ -12384,12 +12388,24 @@ importers:
 
   rsh/Programs/Web/client/ui-tool:
     dependencies:
+      '@redspark/rsh-client-locale':
+        specifier: workspace:^
+        version: link:../locale
       '@redspark/rsh-client-ui-conversation':
         specifier: workspace:^
         version: link:../ui-conversation
       '@redspark/rsh-client-ui-slots':
         specifier: workspace:^
         version: link:../ui-slots
+      '@redspark/rsh-spill-policy':
+        specifier: workspace:^
+        version: link:../../../../Modules/Official/spill/spill-policy
+      '@redspark/rsh-util-workspace-path':
+        specifier: workspace:^
+        version: link:../../../../Core/util/workspace-path
+      clsx:
+        specifier: ^2.0.0
+        version: 2.1.1
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
@@ -12403,9 +12419,6 @@ importers:
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
-      '@redspark/rsh-client-locale':
-        specifier: workspace:^
-        version: link:../locale
       '@redspark/rsh-client-test-runtime':
         specifier: workspace:^
         version: link:../../../../Tests/test-support/client-runtime
@@ -12433,27 +12446,18 @@ importers:
       '@redspark/rsh-spill':
         specifier: workspace:^
         version: link:../../../../Modules/Official/spill/spill
-      '@redspark/rsh-spill-policy':
-        specifier: workspace:^
-        version: link:../../../../Modules/Official/spill/spill-policy
       '@redspark/rsh-system-prompt':
         specifier: workspace:^
         version: link:../../../../Engine/core/system-prompt
       '@redspark/rsh-tools':
         specifier: workspace:^
         version: link:../../../../Engine/core/tools
-      '@redspark/rsh-util-workspace-path':
-        specifier: workspace:^
-        version: link:../../../../Core/util/workspace-path
       '@testing-library/react':
         specifier: ^16.1.0
         version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
-      clsx:
-        specifier: ^2.0.0
-        version: 2.1.1
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -12463,6 +12467,9 @@ importers:
 
   rsh/Programs/Web/client/ui-trajectory:
     dependencies:
+      '@redspark/rsh-client-locale':
+        specifier: workspace:^
+        version: link:../locale
       '@redspark/rsh-client-ui-conversation':
         specifier: workspace:^
         version: link:../ui-conversation
@@ -12491,9 +12498,6 @@ importers:
       '@redspark/rsh-attachment':
         specifier: workspace:^
         version: link:../../../../Modules/Official/attachment/attachment
-      '@redspark/rsh-client-locale':
-        specifier: workspace:^
-        version: link:../locale
       '@redspark/rsh-client-store':
         specifier: workspace:^
         version: link:../store
@@ -12529,6 +12533,13 @@ importers:
         version: 18.3.1(react@18.3.1)
 
   rsh/Programs/Web/client/ui-user-questions:
+    dependencies:
+      '@redspark/rsh-client-locale':
+        specifier: workspace:^
+        version: link:../locale
+      clsx:
+        specifier: ^2.0.0
+        version: 2.1.1
     devDependencies:
       '@redspark/cordis':
         specifier: workspace:^
@@ -12539,9 +12550,6 @@ importers:
       '@redspark/rsh-client-connection':
         specifier: workspace:^
         version: link:../connection
-      '@redspark/rsh-client-locale':
-        specifier: workspace:^
-        version: link:../locale
       '@redspark/rsh-client-store':
         specifier: workspace:^
         version: link:../store
@@ -12578,9 +12586,6 @@ importers:
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
-      clsx:
-        specifier: ^2.0.0
-        version: 2.1.1
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -12673,6 +12678,12 @@ importers:
       '@redspark/rsh-host-directory-picker':
         specifier: workspace:^
         version: link:../directory-picker
+      '@redspark/rsh-host-directory-picker-browse':
+        specifier: workspace:^
+        version: link:../directory-picker-browse
+      '@redspark/rsh-host-directory-picker-native':
+        specifier: workspace:^
+        version: link:../directory-picker-native
       '@redspark/rsh-launch-environment':
         specifier: workspace:^
         version: link:../../../../Core/util/launch-environment
@@ -12682,13 +12693,6 @@ importers:
       zod:
         specifier: ^4.4.3
         version: 4.4.3
-    devDependencies:
-      '@redspark/rsh-host-directory-picker-browse':
-        specifier: workspace:^
-        version: link:../directory-picker-browse
-      '@redspark/rsh-host-directory-picker-native':
-        specifier: workspace:^
-        version: link:../directory-picker-native
 
   rsh/Programs/Web/host/directory-picker-browse:
     dependencies:

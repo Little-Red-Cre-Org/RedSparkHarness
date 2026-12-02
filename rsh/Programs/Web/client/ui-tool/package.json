@@ -34,7 +34,6 @@
   },
   "devDependencies": {
     "@redspark/rsh-code-runtime": "workspace:^",
-    "@redspark/rsh-spill-policy": "workspace:^",
     "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-native-code-runtime": "workspace:^",
@@ -44,7 +43,6 @@
     "@redspark/rsh-spill": "workspace:^",
     "@redspark/cordis": "workspace:^",
     "@redspark/rsh-client-connection": "workspace:^",
-    "@redspark/rsh-client-locale": "workspace:^",
     "@redspark/rsh-client-test-runtime": "workspace:^",
     "@redspark/rsh-client-ui-primitives": "workspace:^",
     "@testing-library/react": "^16.1.0",
@@ -53,9 +51,7 @@
     "react-dom": "^18.2.0",
     "@redspark/rsh-client-ui-renderer": "workspace:^",
     "@redspark/rsh-client-ui-session": "workspace:^",
-    "@redspark/rsh-util-workspace-path": "workspace:^",
-    "@redspark/rsh-attachment": "workspace:^",
-    "clsx": "^2.0.0"
+    "@redspark/rsh-attachment": "workspace:^"
   },
   "files": [
     "lib/native.js",
@@ -65,7 +61,11 @@
   ],
   "dependencies": {
     "@redspark/rsh-client-ui-slots": "workspace:^",
-    "@redspark/rsh-client-ui-conversation": "workspace:^"
+    "@redspark/rsh-client-ui-conversation": "workspace:^",
+    "clsx": "^2.0.0",
+    "@redspark/rsh-util-workspace-path": "workspace:^",
+    "@redspark/rsh-spill-policy": "workspace:^",
+    "@redspark/rsh-client-locale": "workspace:^"
   },
   "peerDependenciesMeta": {
     "@redspark/cordis": {

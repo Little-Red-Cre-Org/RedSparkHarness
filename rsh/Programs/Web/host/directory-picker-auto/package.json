@@ -35,7 +35,9 @@
     "@redspark/rsh-launch-environment": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "zod": "^4.4.3",
-    "@redspark/rsh-host-directory-picker": "workspace:^"
+    "@redspark/rsh-host-directory-picker": "workspace:^",
+    "@redspark/rsh-host-directory-picker-browse": "workspace:^",
+    "@redspark/rsh-host-directory-picker-native": "workspace:^"
   },
   "dsh": {
     "native": {
