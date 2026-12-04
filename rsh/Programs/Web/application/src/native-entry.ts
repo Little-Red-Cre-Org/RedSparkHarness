@@ -113,23 +113,47 @@ interface InstalledStyles {
   dispose(): void
 }
 
+const CLIENT_POLL_INTERVAL_MS = 500
+const CLIENT_POLL_REQUEST_TIMEOUT_MS = 5_000
+const CLIENT_POLL_MAX_RETRY_MS = 8_000
+
+function waitForPoll(delay: number, signal: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const onAbort = (): void => { window.clearTimeout(timer); resolve() }
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, delay)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 async function pollNativeClient(
   host: NativeClientHost,
-  initial: NativeClientBootWire,
+  reload: NonNullable<NativeClientBootWire['reload']>,
   signal: AbortSignal,
   replaceStyles: (styles: InstalledStyles) => void,
 ): Promise<void> {
-  if (initial.reload === undefined) return
-  let revision = initial.reload.revision
-  while (!signal.aborted) {
-    await new Promise<void>((resolve) => {
-      const timer = window.setTimeout(resolve, 500)
-      signal.addEventListener('abort', () => { window.clearTimeout(timer); resolve() }, { once: true })
-    })
-    const response = await fetch(initial.reload.endpoint, { headers: { accept: 'application/json' }, signal })
-    if (!response.ok) continue
-    const payload = await response.json() as unknown
-    if (!isRecord(payload) || !isRecord(payload.wire) || typeof payload.wire.reload !== 'object' || payload.wire.reload === null) continue
+  let revision = reload.revision
+  let delay = CLIENT_POLL_INTERVAL_MS
+  const stopped = (): boolean => signal.aborted
+  while (!stopped()) {
+    await waitForPoll(delay, signal)
+    if (stopped()) return
+    let payload: unknown
+    try {
+      const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(CLIENT_POLL_REQUEST_TIMEOUT_MS)])
+      const response = await fetch(reload.endpoint, { headers: { accept: 'application/json' }, signal: requestSignal })
+      if (!response.ok) throw new Error(`Client reload endpoint returned ${String(response.status)}`)
+      payload = await response.json() as unknown
+    } catch (error: unknown) {
+      if (stopped()) return
+      if (delay === CLIENT_POLL_INTERVAL_MS) console.warn('native web: Client reload observation failed', error)
+      delay = Math.min(delay * 2, CLIENT_POLL_MAX_RETRY_MS)
+      continue
+    }
+    delay = CLIENT_POLL_INTERVAL_MS
+    if (!isRecord(payload) || !isRecord(payload.wire) || !isRecord(payload.wire.reload)) continue
     try {
       const candidate = parseNativeClientBootWire(payload.wire, document.baseURI)
       if (candidate.reload?.revision === revision) continue
@@ -137,7 +161,7 @@ async function pollNativeClient(
       replaceStyles(styles)
       revision = candidate.reload?.revision ?? revision
     } catch (error: unknown) {
-      console.error('native web: Client live replacement rejected', error)
+      if (!stopped()) console.error('native web: Client live replacement rejected', error)
     }
   }
 }
@@ -155,6 +179,7 @@ async function replaceNativeClientEntry(host: NativeClientHost, wire: NativeClie
       } },
       selections: wire.selections,
     })
+    signal.throwIfAborted()
     return styles
   } catch (error) {
     styles.dispose()
@@ -238,22 +263,26 @@ export async function bootNativeClientEntry(
       ...(progress === undefined ? {} : { onEntryState: (id: string, state: NativeClientEntryState) => { progress.setState(id, state) } }),
     }
     const host = await bootNativeClient(options)
+    let observation: Promise<void> | undefined
     const result: NativeClientHost = {
       signal: host.signal,
       replace: composition => host.replace(composition),
       diagnostics: () => host.diagnostics(),
       stop: async () => {
         try { await host.stop() }
-        finally { activeStyles.dispose() }
+        finally {
+          try { await observation }
+          finally { activeStyles.dispose() }
+        }
       },
     }
-    if (wire.reload !== undefined && signal !== undefined) {
-      void pollNativeClient(result, wire, signal, (nextStyles) => {
+    if (wire.reload !== undefined) {
+      observation = pollNativeClient(result, wire.reload, host.signal, (nextStyles) => {
         const previousStyles = activeStyles
         activeStyles = nextStyles
         previousStyles.dispose()
       }).catch((error: unknown) => {
-        if (!signal.aborted) console.error('native web: Client live replacement failed', error)
+        if (!host.signal.aborted) console.error('native web: Client reload observation stopped', error)
       })
     }
     return result

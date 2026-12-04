@@ -2,8 +2,8 @@
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type { NativeActiveSessionOperations } from '@redspark/rsh-native-session-execution/active-session-protocol'
 import { SessionId } from '@redspark/rsh-session/native'
-import { CommandDefinitionId } from '@redspark/rsh-commands/brand'
-import type {} from '@redspark/rsh-commands/native'
+import { brandString } from '@redspark/rsh-brand'
+import type { CommandDefinitionId } from '@redspark/rsh-commands/native-types'
 import type {} from '@redspark/rsh-client-connection/native-host'
 import {
   DEFAULT_SESSION_LOG_COMPRESSION_LEVEL,
@@ -221,7 +221,7 @@ export const plugin: NativePlugin = {
       }))
       const commands = context.optional('commands')
       if (commands !== undefined) context.effect(commands.register({
-        definitionId: CommandDefinitionId('@redspark/rsh-session-log-export'),
+        definitionId: brandString<CommandDefinitionId>('@redspark/rsh-session-log-export'),
         name: 'export',
         description: 'Download this Session log as a ZIP archive',
         handler: invocation => Promise.resolve(invocation.rawInput.trim().length === 0

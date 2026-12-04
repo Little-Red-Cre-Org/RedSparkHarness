@@ -4,7 +4,6 @@ import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type {} from '@redspark/rsh-terminal/native'
 import type { NativeTerminalBackend, NativeTerminalSession } from '@redspark/rsh-terminal/native'
 import type {} from '@redspark/rsh-subprocess/native'
-import type {} from '@redspark/rsh-native-sandbox-policy/native'
 import type {} from '@redspark/rsh-sandbox/native'
 
 import { Config, resolveConfig, validateConfig, type ResolvedConfig } from './config.ts'

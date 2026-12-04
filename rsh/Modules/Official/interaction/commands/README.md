@@ -29,7 +29,7 @@ Compose this service when an interactive UI should let users drive agent-side be
 
 ### Register and dispatch
 
-Native plugins require `commands`, register with `context.require('commands').register(definition, context.scope)`, and own the disposer with `context.effect`. Names are unique within a scope. A descendant can shadow a parent definition. Use `list(scope)` to obtain discovery metadata without handlers.
+Native plugins require `commands`, register with `context.require('commands').register(definition, context.scope)`, and own the disposer with `context.effect`. Names are unique within a scope. A descendant can shadow a parent definition. Use `list(scope)` to obtain discovery metadata without handlers. Import the service types and branded identifiers from `./native-types`.
 
 Interactive Programs call `dispatch({ agent, session, line, attachments, signal })`. The Program admits image and file references in selection order before dispatch. A handler declaring `input.attachments` receives the frozen admitted array. Dispatch requires the current root Session and the exact Agent. Unrecognized syntax or names return `undefined`. The [commands subsystem](../../../../Docs/subsystems/commands.md) defines the public types.
 

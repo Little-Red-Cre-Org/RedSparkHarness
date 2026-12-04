@@ -304,6 +304,7 @@ function ciSharedStaticGates(): Gate[] {
     pnpmScript('core-package-set', 'verify-core-package-set', { label: 'core package set' }),
     pnpmScript('constraints', 'constraints'),
     pnpmScript('native-dependencies', 'verify-native-dependencies'),
+    pnpmScript('source-import-graph', 'verify-source-import-graph'),
     pnpmScript('package-dependencies', 'verify-package-dependencies', { label: 'package dependencies' }),
     pnpmScript('dsh-package-licenses', 'verify-dsh-package-licenses', { label: 'DSH package licenses' }),
     pnpmScript('package-invariants', 'verify-package-invariants', { label: 'package invariants' }),
@@ -324,6 +325,7 @@ function packagePublicationGates(): Gate[] {
   return [
     pnpmScript('constraints', 'constraints'),
     pnpmScript('native-dependencies', 'verify-native-dependencies'),
+    pnpmScript('source-import-graph', 'verify-source-import-graph'),
     pnpmScript('package-dependencies', 'verify-package-dependencies', { label: 'package dependencies' }),
     pnpmScript('package-invariants', 'verify-package-invariants', { label: 'package invariants' }),
   ]
@@ -715,6 +717,7 @@ function hygieneLeafGates(options: { artifactNeeds?: string[] } = {}): Gate[] {
     pnpmScript('publint', 'publint', artifactOptions),
     pnpmScript('constraints', 'constraints'),
     pnpmScript('native-dependencies', 'verify-native-dependencies'),
+    pnpmScript('source-import-graph', 'verify-source-import-graph'),
     pnpmScript('package-dependencies', 'verify-package-dependencies', { label: 'package dependencies' }),
     pnpmScript('application-entrypoints', 'verify-application-entrypoints', { label: 'application entrypoints' }),
     pnpmScript('core-package-set', 'verify-core-package-set', { label: 'core package set' }),

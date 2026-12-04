@@ -6,6 +6,7 @@
   },
   "include": ["src"],
   "references": [
+    { "path": "../../../../Engine/core/session" },
     { "path": "../../../../Core/runtime-diagnostics/native-runtime" },
     { "path": "../../client/connection/tsconfig.host.json" },
     { "path": "../../client/native-session" },

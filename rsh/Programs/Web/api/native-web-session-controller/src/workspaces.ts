@@ -12,9 +12,9 @@ import { SessionId as sessionId } from '@redspark/rsh-session/native'
 import type { SessionEvent } from '@redspark/rsh-session/types'
 import type { WorkspaceId } from '@redspark/rsh-workspace-definition'
 import { WorkspaceId as workspaceId, workspaceDomainState, workspaceRecord } from '@redspark/rsh-workspace/native'
-import type { Workspace, WorkspaceRegistryRuntime } from '@redspark/rsh-workspace/native'
+import type { Workspace, WorkspaceRegistry } from '@redspark/rsh-workspace-definition'
 import { readNativeSessionHistory } from '@redspark/rsh-native-session-execution/read-history'
-import type { NativeWorkspace, NativeWorkspaceBaseline, NativeWorkspaceFrame } from '@redspark/rsh-client-native-session/workspaces'
+import type { NativeWorkspace, NativeWorkspaceBaseline, NativeWorkspaceFrame } from '@redspark/rsh-client-native-session/workspace-protocol'
 import type { DomainChanged } from '@redspark/rsh-storage-domain/native'
 import type { NativeSettingsScope, NativeSettingsSection } from '@redspark/rsh-settings-definition/native'
 import { z } from 'zod'
@@ -140,7 +140,7 @@ export class NativeWebWorkspaceService {
    */
   constructor(
     private readonly context: Pick<NativeContext, 'on' | 'signal'>,
-    private readonly registry: WorkspaceRegistryRuntime,
+    private readonly registry: WorkspaceRegistry,
     private readonly executor: NativeHeadlessApplication,
     private readonly persistence: NativeSessionPersistenceOperations,
     private readonly active: NativeActiveSessionOperations,

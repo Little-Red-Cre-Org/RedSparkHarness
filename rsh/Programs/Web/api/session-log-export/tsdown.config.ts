@@ -1,4 +1,4 @@
-import { clientHostLibrary } from '../../../Programs/Web/client/tsdown.client.ts'
+import { clientHostLibrary } from '../../client/tsdown.client.ts'
 
 export default clientHostLibrary(
   '@redspark/rsh-session-log-export',

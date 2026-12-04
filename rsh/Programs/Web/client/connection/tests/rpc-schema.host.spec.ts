@@ -7,7 +7,7 @@ import {
   rpcMessageSchema,
   rpcResultSchema,
   serverResponseSchema,
-} from '../src/rpc-schema.ts'
+} from '../src/host/rpc-schema.ts'
 import { z } from 'zod'
 
 describe('Connection RPC schema', () => {

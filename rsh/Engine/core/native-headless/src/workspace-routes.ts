@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { isAbsolute, relative, resolve, parse } from 'node:path'
 import { brandString } from '@redspark/rsh-brand'
 import type { FileSystemOperations } from '@redspark/rsh-fs/native'
-import type { Workspace, WorkspaceId } from '@redspark/rsh-workspace/workspace-types'
-import type { NativeSandboxPolicy } from '@redspark/rsh-native-sandbox-policy'
+import type { Workspace, WorkspaceId } from '@redspark/rsh-workspace-definition'
+import type { SessionSandboxPolicy } from '@redspark/rsh-sandbox/native'
 import type { NativeRootRoute, NativeRootRouteId } from '@redspark/rsh-native-session-execution'
 
 /** Explicit deployment admission for dynamic routes, separate from operation permission. */
@@ -85,7 +85,7 @@ export class NativeWorkspaceRoutes {
   constructor(private readonly base: Readonly<NativeRootRoute>,
     private readonly configuration: NativeWorkspaceRouteConfiguration | undefined,
     private readonly registry: WorkspaceRouteRegistry | undefined, private readonly fs: Pick<FileSystemOperations, 'resolve' | 'processPath' | 'sandboxMode'>,
-    private readonly policy: NativeSandboxPolicy | undefined, private readonly lifetime: AbortSignal,
+    private readonly policy: SessionSandboxPolicy | undefined, private readonly lifetime: AbortSignal,
     private readonly busy: (route: NativeRootRouteId) => boolean) {
     if (configuration !== undefined && registry === undefined) throw new Error('workspaceRoutes requires the Workspace Registry')
   }

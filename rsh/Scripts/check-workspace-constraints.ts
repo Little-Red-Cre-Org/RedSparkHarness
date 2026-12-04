@@ -106,6 +106,7 @@ export interface PackageManifest {
   dependencies?: Record<string, string>
   optionalDependencies?: Record<string, string>
   dsh?: {
+    native?: unknown
     bundle?: {
       patch?: string
     }
@@ -113,6 +114,7 @@ export interface PackageManifest {
       apiVersion?: unknown
       role?: unknown
       capability?: unknown
+      definitionExports?: unknown
     }
   }
 }
@@ -292,7 +294,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@redspark/rsh-client-ui-settings-plugins': ['lib/**/*.css'],
   '@redspark/rsh-client-native-session': [
     'lib/list-types.js', 'lib/follow-types.js', 'lib/model-controls.js',
-    'lib/human.js', 'lib/workspaces.js', 'lib/schedule-types.js', 'lib/jobs-types.js', 'lib/native-*.js',
+    'lib/human.js', 'lib/workspaces.js', 'lib/workspace-protocol.js', 'lib/schedule-types.js', 'lib/jobs-types.js', 'lib/native-*.js',
     'lib/shared-*.js', 'lib/workspaces-*.js',
   ],
   '@redspark/rsh-host-directory-picker-native': ['lib/native-picker.js', 'lib/native-picker-*.js'],
@@ -835,6 +837,57 @@ function runtimeRoleOf(manifest: PackageManifest): RuntimeRole | undefined {
   return runtimeRoles.find(role => role === runtime.role)
 }
 
+function runtimeDefinitionExports(manifest: PackageManifest): readonly string[] {
+  const entries = manifest.dsh?.runtime?.definitionExports
+  if (!Array.isArray(entries)) return []
+  return entries.filter((entry): entry is string => typeof entry === 'string')
+}
+
+/**
+ * Check the ownership of a dependency or of an exact workspace import.
+ * @param consumer - importing package.
+ * @param target - referenced package.
+ * @param specifier - exact import, when checking source.
+ * @returns the violated ownership rule, if any.
+ */
+export function runtimeOwnershipViolation(
+  consumer: WorkspaceManifest,
+  target: WorkspaceManifest,
+  specifier?: string,
+): string | undefined {
+  const consumerLayer = runtimeLayerOf(consumer.dir)
+  const targetLayer = runtimeLayerOf(target.dir)
+  const consumerRole = runtimeRoleOf(consumer.manifest)
+  const targetRole = runtimeRoleOf(target.manifest)
+  const exports = runtimeDefinitionExports(target.manifest)
+  const usesDefinition = specifier === undefined
+    ? exports.length > 0
+    : exports.some(entry => specifier === `${target.manifest.name ?? ''}${entry.slice(1)}`)
+
+  if (consumerLayer === 'core' && targetLayer !== 'core') {
+    return 'Core packages may not consume Engine, module, compatibility, or Program packages'
+  }
+  if (consumerLayer === 'engine' && targetLayer === 'program') {
+    return 'Engine packages may not consume Program packages'
+  }
+  if (consumerLayer === 'engine' && targetLayer === 'compatibility') {
+    return 'Engine packages may not consume Compatibility packages'
+  }
+  if (consumerLayer === 'engine' && targetLayer === 'module' && targetRole !== 'definition' && !usesDefinition) {
+    return targetRole === 'provider' && exports.length === 0
+      ? 'Engine packages may not consume module Providers'
+      : 'Engine packages may only consume declared module Definitions'
+  }
+  if (consumerLayer === 'module' && targetLayer === 'program'
+    && !consumer.dir.startsWith('rsh/Modules/Community/experimental/')) {
+    return 'Module packages may not consume Program packages'
+  }
+  if (consumerLayer === 'module' && consumerRole === 'consumer' && targetLayer === 'module'
+    && targetRole === 'provider' && !usesDefinition) {
+    return 'module Consumers may not consume module Providers'
+  }
+}
+
 function runtimeExceptionKey(exception: RuntimeLayerException): string {
   return `${exception.consumer}\0${exception.section}\0${exception.dependency}`
 }
@@ -868,13 +921,21 @@ export function collectRuntimeLayerViolations(
   for (const entry of manifests) {
     const consumer = entry.manifest.name
     if (consumer === undefined) continue
-    const consumerLayer = runtimeLayerOf(entry.dir)
-    const consumerRole = runtimeRoleOf(entry.manifest)
     const runtime = entry.manifest.dsh?.runtime
     if (runtime !== undefined) {
       if (runtime.apiVersion !== 1 || runtimeRoleOf(entry.manifest) === undefined
         || typeof runtime.capability !== 'string' || runtime.capability.length === 0 || runtime.capability.trim() !== runtime.capability) {
         errors.push(`${consumer}: dsh.runtime must declare apiVersion 1, a supported role, and a non-blank capability`)
+      }
+      if (runtime.definitionExports !== undefined) {
+        const entries = runtimeDefinitionExports(entry.manifest)
+        const raw: unknown = runtime.definitionExports
+        const nativeEntry = (entry.manifest.dsh?.native as { entry?: unknown } | undefined)?.entry
+        if (!Array.isArray(raw) || entries.length === 0 || new Set(entries).size !== raw.length
+          || entries.some(name => !/^\.\/[a-z][a-z0-9/-]*$/u.test(name)
+            || name === nativeEntry || entry.manifest.exports?.[name] == null)) {
+          errors.push(`${consumer}: dsh.runtime.definitionExports must name distinct published Definition subpaths outside the Native installation entry`)
+        }
       }
     }
 
@@ -889,23 +950,7 @@ export function collectRuntimeLayerViolations(
           continue
         }
 
-        const targetLayer = runtimeLayerOf(target.dir)
-        const targetRole = runtimeRoleOf(target.manifest)
-        let violation: string | undefined
-        if (consumerLayer === 'core' && targetLayer !== 'core') {
-          violation = 'Core packages may not consume Engine, module, compatibility, or Program packages'
-        } else if (consumerLayer === 'engine' && targetLayer === 'program') {
-          violation = 'Engine packages may not consume Program packages'
-        } else if (consumerLayer === 'engine' && targetLayer === 'compatibility') {
-          violation = 'Engine packages may not consume Compatibility packages'
-        } else if (consumerLayer === 'engine' && targetLayer === 'module' && targetRole === 'provider') {
-          violation = 'Engine packages may not consume module Providers'
-        } else if (consumerLayer === 'module' && targetLayer === 'program'
-          && !entry.dir.startsWith('rsh/Modules/Community/experimental/')) {
-          violation = 'Module packages may not consume Program packages'
-        } else if (consumerLayer === 'module' && consumerRole === 'consumer' && targetLayer === 'module' && targetRole === 'provider') {
-          violation = 'module Consumers may not consume module Providers'
-        }
+        const violation = runtimeOwnershipViolation(entry, target)
         if (violation !== undefined) {
           errors.push(`${consumer}: ${section}.${dependency} violates runtime-layer policy: ${violation}`)
         }

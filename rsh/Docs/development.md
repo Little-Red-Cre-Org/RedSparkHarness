@@ -67,7 +67,7 @@ Host and Client stay two aggregate programs because both sides declaration-merge
 - A script that builds a repo-wide `ts.Program` seeds `tsconfig.host.json` or `tsconfig.client.json` explicitly — never the root solution, because flattening both aggregates into one program collides the `Context` merges.
 - A new package is registered in exactly one aggregate; split packages carry Host and Client leaf configs, and shared leaves are registered in both aggregates because each side must type-check the same source. Having both a Node loader entry and a browser entry is not a reason to split a package; an ordinary Client plugin produces both runtime artifacts during the Client build phase.
 
-Each split package-root `tsconfig.json` is a solution file. Aggregates and direct consumers reference the matching leaf. The `constraints` gate checks the inherited compiler face and effective options across the project reference graph. [Session archive export](../Engine/session-query/session-log-export/README.md) keeps Node archive production out of its browser controller.
+Each split package-root `tsconfig.json` is a solution file. Aggregates and direct consumers reference the matching leaf. The `constraints` gate checks the inherited compiler face and effective options across the project reference graph. [Session archive export](../Programs/Web/api/session-log-export/README.md) keeps Node archive production out of its browser controller.
 
 The root build follows the generated dependency order:
 

@@ -26,6 +26,7 @@
   },
   "files": ["lib/index.js", "lib/types/**/*.js", "lib/types/**/*.d.ts"],
   "license": "MIT",
+  "dsh": { "runtime": {"apiVersion": 1, "role": "definition", "capability": "attachments"} },
   "peerDependencies": {
     "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"

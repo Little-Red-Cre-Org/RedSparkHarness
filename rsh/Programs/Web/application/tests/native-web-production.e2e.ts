@@ -108,3 +108,53 @@ it('shows a visible error when Host profile data is absent', async () => {
     await page.close()
   }
 })
+
+it('reconnects live Client observation and replaces the mounted renderer in the same document', async () => {
+  const page = await browser.newPage()
+  const endpoint = '/api/native-client/reload'
+  const initial = {
+    formatVersion: 1,
+    bundle: '/.dsh/native-client/renderer.js',
+    styles: [],
+    modules: [{ id: 'renderer' }],
+    selections: [{ id: 'renderer', config: {} }],
+    reload: { endpoint, revision: 'first' },
+  }
+  const successor = {
+    ...initial,
+    bundle: '/.dsh/native-client/renderer-next.js',
+    reload: { endpoint, revision: 'second' },
+  }
+  const origin = 'https://dsh.example'
+  let polls = 0
+  let navigations = 0
+  page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) navigations++ })
+  try {
+    await routeBuiltApplication(page, initial)
+    await page.route(origin + successor.bundle, route => route.fulfill({
+      contentType: 'text/javascript',
+      body: PLUGIN_SOURCE.replace('native-client-ready', 'native-client-updated'),
+    }))
+    await page.route(origin + endpoint, async (route) => {
+      polls++
+      if (polls === 1) {
+        await route.abort('connectionfailed')
+        return
+      }
+      if (polls === 2) {
+        await route.fulfill({ status: 503 })
+        return
+      }
+      if (polls === 3) return
+      await route.fulfill({ json: { wire: successor } })
+    })
+    await page.goto(origin + '/native.html')
+    await page.waitForFunction(() => document.querySelector('#root')?.textContent === 'native-client-ready')
+    await page.waitForFunction(() => document.querySelector('#root')?.textContent === 'native-client-updated')
+    expect(polls).toBeGreaterThanOrEqual(4)
+    expect(navigations).toBe(1)
+    expect(await page.locator('#root').getAttribute('data-unmounted')).toBe('true')
+  } finally {
+    await page.close()
+  }
+})

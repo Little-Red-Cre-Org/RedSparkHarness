@@ -25,7 +25,9 @@
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
+  "dsh": { "runtime": {"apiVersion": 1, "role": "definition", "capability": "workspace"} },
   "dependencies": {
+    "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-session": "workspace:^"
   }

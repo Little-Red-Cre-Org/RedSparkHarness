@@ -349,7 +349,7 @@ describe('package dependency scope', () => {
         '@redspark/rsh-native-runtime',
         '@redspark/rsh-native-session-execution',
         '@redspark/rsh-permission-presets',
-        '@redspark/rsh-workspace',
+        '@redspark/rsh-workspace-definition',
       ],
     })
     expect(PACKAGE_DEPENDENCY_POLICY.nativeServicePeerDependencies).toEqual({
@@ -364,7 +364,6 @@ describe('package dependency scope', () => {
       },
       '@redspark/rsh-permission-presets': {
         agents: '@redspark/rsh-native-agent',
-        sandboxPolicy: '@redspark/rsh-native-sandbox-policy',
       },
     })
     expect(PACKAGE_DEPENDENCY_POLICY.duplicateSafePackages).toEqual([
@@ -374,9 +373,6 @@ describe('package dependency scope', () => {
     ])
     expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-approval-definition']).toEqual([
       'sessionApprovalPolicy',
-    ])
-    expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-commands/brand']).toEqual([
-      'CommandDefinitionId',
     ])
     expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-llm']).toBeUndefined()
     expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-llm/native']).toEqual(['boundContextSummary'])

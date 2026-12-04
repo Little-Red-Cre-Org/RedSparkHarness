@@ -10,6 +10,7 @@ import {
   checkExperimentalDependencyIsolation,
   checkExperimentalManifest,
   expectedRshPackageFiles,
+  runtimeOwnershipViolation,
   type WorkspaceManifest,
 } from './check-workspace-constraints.ts'
 
@@ -142,6 +143,36 @@ describe('runtime-layer constraints', () => {
       ...consumer,
       manifest: { ...consumer.manifest, peerDependencies: { '@redspark/rsh-fs': 'workspace:^' } },
     }])).toEqual([])
+  })
+
+  it('admits a mixed package only through its published Definition exports', () => {
+    const engine: WorkspaceManifest = {
+      dir: 'rsh/Engine/core/example',
+      manifest: { name: '@redspark/rsh-engine-example', dependencies: { '@redspark/rsh-fs-local': 'workspace:^' } },
+    }
+    const mixed: WorkspaceManifest = {
+      ...provider,
+      manifest: {
+        ...provider.manifest,
+        exports: { './definition': './lib/definition.js', './native': './lib/native.js' },
+        dsh: {
+          native: { entry: './native' },
+          runtime: { apiVersion: 1, role: 'provider', capability: 'filesystem', definitionExports: ['./definition'] },
+        },
+      },
+    }
+    expect(collectRuntimeLayerViolations([engine, mixed])).toEqual([])
+    expect(runtimeOwnershipViolation(engine, mixed, '@redspark/rsh-fs-local/definition')).toBeUndefined()
+    expect(runtimeOwnershipViolation(engine, mixed, '@redspark/rsh-fs-local/native')).toContain('declared module Definitions')
+    expect(runtimeOwnershipViolation(engine, mixed, '../../../Modules/Official/fs/fs-local/src/definition.ts'))
+      .toContain('declared module Definitions')
+
+    const runtime = mixed.manifest.dsh!.runtime!
+    for (const invalid of ['./native', './missing']) {
+      expect(collectRuntimeLayerViolations([{ ...mixed, manifest: {
+        ...mixed.manifest, dsh: { ...mixed.manifest.dsh, runtime: { ...runtime, definitionExports: [invalid] } },
+      } }])).toEqual([expect.stringContaining('must name distinct published Definition subpaths')])
+    }
   })
 
   it.each(['dependencies', 'optionalDependencies', 'peerDependencies'] as const)(

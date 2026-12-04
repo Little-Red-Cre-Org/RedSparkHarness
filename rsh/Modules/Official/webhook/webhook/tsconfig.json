@@ -8,6 +8,7 @@
     "src"
   ],
   "references": [
+    { "path": "../../../../Engine/workspace/workspace-definition" },
     {
       "path": "../../../../Core/util/brand"
     },

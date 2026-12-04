@@ -8,6 +8,7 @@
     "src"
   ],
   "references": [
+    { "path": "../../../Core/util/values" },
     {
       "path": "../../../Core/runtime-diagnostics/native-runtime"
     },
@@ -39,7 +40,7 @@
       "path": "../../core/native-jobs"
     },
     {
-      "path": "../../../Modules/Official/sandbox/native-sandbox-policy"
+      "path": "../../../Modules/Official/sandbox/sandbox"
     }
   ]
 }

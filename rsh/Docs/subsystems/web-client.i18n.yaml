@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/subsystems/web-client.md
-web-client.md: c56a1c1e9c3da2003ee59264bfbe6311e6f8571b
-web-client.zh.md: 901001c792a923cc09fae23894b98f3294dd723b
+web-client.md: 40bb674f39c5708d77ad3ab296a57c692d17f576
+web-client.zh.md: 2a6f05ce44f688ef8cc3ec8f1f83eb5c4a7422a2

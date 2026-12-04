@@ -2,7 +2,6 @@
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 export type {} from '@redspark/rsh-subprocess/native'
 export type {} from '@redspark/rsh-sandbox/native'
-export type {} from '@redspark/rsh-native-sandbox-policy/native'
 export type {} from '@redspark/rsh-native-code-runtime/native'
 import { resolveNativeWorkerThreadConfig } from '@redspark/rsh-native-code-runtime'
 import { ProcessSandboxCodeRuntime } from './index.ts'

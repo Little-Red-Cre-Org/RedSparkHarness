@@ -59,6 +59,7 @@
     "@redspark/rsh-settings-definition": "workspace:^"
   },
   "dependencies": {
+    "@redspark/rsh-session": "workspace:^",
     "@redspark/schemastery": "workspace:^"
   },
   "devDependencies": {

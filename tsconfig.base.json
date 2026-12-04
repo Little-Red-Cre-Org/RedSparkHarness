@@ -239,7 +239,7 @@
       "@redspark/rsh-util-time": ["./rsh/Core/util/time/src"],
       // session-log-export lives under session-query/, so the generated aliases map only its
       // bare name; the browser half needs this explicit subpath for source-mode dynamic imports.
-      "@redspark/rsh-session-log-export/client": ["./rsh/Engine/session-query/session-log-export/src/client"],
+      "@redspark/rsh-session-log-export/client": ["./rsh/Programs/Web/api/session-log-export/src/client"],
       // Keep the public Settings wire-type subpath on its exact source declaration.
       "@redspark/rsh-settings-definition/types": ["./rsh/Core/settings/settings-definition/src/types.ts"],
       "@redspark/rsh-approval-definition/legacy": ["./rsh/Engine/core/approval-definition/src/legacy.ts"],
@@ -356,7 +356,7 @@
       "@redspark/rsh-session-format-v2-to-v3": ["./rsh/Engine/session/session-format-v2-to-v3/src"],
       "@redspark/rsh-session-log-deepseek": ["./rsh/Modules/Official/llm/session-log-deepseek/src"],
       "@redspark/rsh-session-log-deepseek/invariant": ["./rsh/Modules/Official/llm/session-log-deepseek/src/invariant.ts"],
-      "@redspark/rsh-session-log-export": ["./rsh/Engine/session-query/session-log-export/src"],
+      "@redspark/rsh-session-log-export": ["./rsh/Programs/Web/api/session-log-export/src"],
       "@redspark/rsh-session-persistence": ["./rsh/Engine/session/session-persistence/src"],
       "@redspark/rsh-session-persistence-jsonl": ["./rsh/Engine/session/session-persistence-jsonl/src"],
       "@redspark/rsh-session-projection": ["./rsh/Engine/session/session-projection/src"],
@@ -454,6 +454,7 @@
       "@redspark/rsh-client-native-session/model-controls": ["./rsh/Programs/Web/client/native-session/src/model-controls.ts"],
       "@redspark/rsh-client-native-session/native": ["./rsh/Programs/Web/client/native-session/src/native.ts"],
       "@redspark/rsh-client-native-session/schedule-types": ["./rsh/Programs/Web/client/native-session/src/schedule-types.ts"],
+      "@redspark/rsh-client-native-session/workspace-protocol": ["./rsh/Programs/Web/client/native-session/src/workspace-protocol.ts"],
       "@redspark/rsh-client-native-session/workspaces": ["./rsh/Programs/Web/client/native-session/src/workspaces.ts"],
       "@redspark/rsh-client-resources/native": ["./rsh/Programs/Web/client/resources/src/native.ts"],
       "@redspark/rsh-client-ui-approval/native": ["./rsh/Programs/Web/client/ui-approval/src/native.ts"],
@@ -498,6 +499,7 @@
       "@redspark/rsh-command-feedback/native-definition": ["./rsh/Modules/Official/feedback/command-feedback/src/native-definition.ts"],
       "@redspark/rsh-command-goal/native": ["./rsh/Engine/goal/command-goal/src/native.ts"],
       "@redspark/rsh-commands/native": ["./rsh/Modules/Official/interaction/commands/src/native.ts"],
+      "@redspark/rsh-commands/native-types": ["./rsh/Modules/Official/interaction/commands/src/native-types.ts"],
       "@redspark/rsh-compaction-basic/native": ["./rsh/Engine/compaction/compaction-basic/src/native.ts"],
       "@redspark/rsh-compaction-tool-result-pruner/native": ["./rsh/Engine/compaction/compaction-tool-result-pruner/src/native.ts"],
       "@redspark/rsh-compaction/native": ["./rsh/Engine/compaction/compaction/src/native.ts"],
@@ -583,7 +585,7 @@
       "@redspark/rsh-schedule/native": ["./rsh/Engine/schedule/schedule/src/native.ts"],
       "@redspark/rsh-sdk-child/native": ["./rsh/Modules/Official/subagent/sdk-child/src/native.ts"],
       "@redspark/rsh-session-log-deepseek/native": ["./rsh/Modules/Official/llm/session-log-deepseek/src/native.ts"],
-      "@redspark/rsh-session-log-export/native": ["./rsh/Engine/session-query/session-log-export/src/native.ts"],
+      "@redspark/rsh-session-log-export/native": ["./rsh/Programs/Web/api/session-log-export/src/native.ts"],
       "@redspark/rsh-session-projection-cache/native": ["./rsh/Engine/session/session-projection-cache/src/native.ts"],
       "@redspark/rsh-session-projection/definition": ["./rsh/Engine/session/session-projection/src/definition.ts"],
       "@redspark/rsh-session-projection/native": ["./rsh/Engine/session/session-projection/src/native.ts"],

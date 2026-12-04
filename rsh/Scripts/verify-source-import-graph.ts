@@ -1,9 +1,10 @@
 /** Resolve workspace source edges in each compiler face and validate package ownership. */
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import { isBuiltin } from 'node:module'
-import { dirname, resolve, sep } from 'node:path'
+import { dirname, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
+import { runtimeOwnershipViolation, type WorkspaceManifest } from './check-workspace-constraints.ts'
 import { nativePackageDirectories } from './native-package-policy.ts'
 import { repositoryConfigHost } from './ts-project.ts'
 import { WORKSPACE_MANIFEST_GLOBS } from './workspace-manifest-globs.ts'
@@ -64,16 +65,10 @@ interface FaceSource {
   readonly options: ts.CompilerOptions
 }
 
-interface PackageManifest extends Record<string, unknown> {
-  name?: string
-  dependencies?: Record<string, string>
-  optionalDependencies?: Record<string, string>
-  peerDependencies?: Record<string, string>
-  devDependencies?: Record<string, string>
-}
+type PackageManifest = WorkspaceManifest['manifest']
 
 interface OwnedPackage extends SourceImportOwner {
-  readonly manifestPath: string
+  readonly workspace: WorkspaceManifest
 }
 
 function pathKey(path: string): string {
@@ -375,7 +370,7 @@ function readOwners(root: string): OwnedPackage[] {
     owners.push({
       name: manifest.name,
       directory: dirname(resolve(manifestPath)),
-      manifestPath,
+      workspace: { dir: relative(root, dirname(manifestPath)).split(sep).join('/'), manifest },
       dependencies: manifest.dependencies ?? {},
       optionalDependencies: manifest.optionalDependencies ?? {},
       peerDependencies: manifest.peerDependencies ?? {},
@@ -397,9 +392,55 @@ function readRepositoryTooling(root: string): SourceImportOwner {
   }
 }
 
+const webClient = 'rsh/Programs/Web/client/'
+const webHost = 'rsh/Programs/Web/host/'
+const connection = `${webClient}connection/src/`
+
+const hostClientExports = new Set([
+  '@redspark/rsh-client-connection/native-host',
+  '@redspark/rsh-client-connection/native-http-bridge',
+  '@redspark/rsh-client-native-session/follow-types',
+  '@redspark/rsh-client-native-session/human',
+  '@redspark/rsh-client-native-session/jobs-types',
+  '@redspark/rsh-client-native-session/list-types',
+  '@redspark/rsh-client-native-session/model-controls',
+  '@redspark/rsh-client-native-session/schedule-types',
+  '@redspark/rsh-client-native-session/workspace-protocol',
+  '@redspark/rsh-client-web/native-wire',
+])
+
+function isHostConnectionSource(path: string): boolean {
+  return path.startsWith(`${connection}host/`)
+    || path === `${connection}native-host.ts` || path === `${connection}native-http-bridge.ts`
+}
+
+/**
+ * Check that browser code and Host programs share only designated transport and protocol files.
+ * @param source - repository-relative importing file.
+ * @param target - repository-relative resolved source.
+ * @param specifier - exact source reference.
+ * @returns the violated rule, if any.
+ */
+export function webSourceOwnershipViolation(source: string, target: string, specifier: string): string | undefined {
+  const browserSource = source.startsWith('rsh/Programs/Web/application/src/')
+    || (source.startsWith(webClient) && !isHostConnectionSource(source))
+  if (browserSource) {
+    if (isHostConnectionSource(target) || (target.startsWith(webHost) && specifier !== '@redspark/rsh-host-open-in-app/shared')) {
+      return 'Web Client cannot consume Host implementation'
+    }
+    if (target.startsWith('rsh/Programs/Web/api/') && !target.startsWith('rsh/Programs/Web/api/workspace-files/')) {
+      return 'Web Client cannot consume Host controllers'
+    }
+  } else if (source.startsWith('rsh/Programs/') && target.startsWith(webClient)
+    && !hostClientExports.has(specifier) && !(isHostConnectionSource(source) && target.startsWith(connection))) {
+    return 'Web Host can only consume published Host transport and shared protocol exports'
+  }
+}
+
 /** Audit both compiler faces across every workspace package source in their referenced projects. */
 export function collectSourceImportGraphViolations(root: string): {
   violations: string[]
+  productionViolations: string[]
   edges: number
   owners: number
   sourceEntries: number
@@ -410,12 +451,15 @@ export function collectSourceImportGraphViolations(root: string): {
 } {
   const owners = readOwners(root)
   const ownerPaths = owners
+  const ownersByName = new Map(owners.map(owner => [owner.name, owner]))
   const repositoryTooling = readRepositoryTooling(root)
   const strictCordisOwners = new Set([...nativePackageDirectories]
     .map(directory => pathKey(resolve(root, directory))))
   const seenEdges = new Set<string>()
   const seenOwners = new Set<string>()
   const violations = new Set<string>()
+  const productionViolations = new Set<string>()
+  let productionSources = 0
   let sourceEntries = 0
   let computed = 0
   const cordisUses = new Map<string, CordisSourceUse>()
@@ -424,6 +468,9 @@ export function collectSourceImportGraphViolations(root: string): {
     for (const item of faceSources(root, face)) {
       const importer = ownerForPath(item.fileName, ownerPaths)
       if (importer === undefined) continue
+      const sourcePath = relative(root, item.fileName).split(sep).join('/')
+      const production = sourcePath.startsWith(`${importer.workspace.dir}/src/`) && !isTestOrFixtureSource(sourcePath)
+      if (production) productionSources++
       sourceEntries += 1
       seenOwners.add(importer.name)
       const source = ts.createSourceFile(item.fileName, readFileSync(item.fileName, 'utf8'), ts.ScriptTarget.Latest, true)
@@ -444,11 +491,31 @@ export function collectSourceImportGraphViolations(root: string): {
       for (const edge of currentEdges) {
         const key = `${face}\0${item.configPath}\0${item.fileName}\0${String(edge.line)}\0${edge.specifier ?? '<computed>'}\0${edge.kind}`
         sourceEdges.set(key, edge)
+        if (!production || edge.specifier === undefined) continue
+        const target = edge.targetOwner === undefined ? undefined : ownersByName.get(edge.targetOwner)
+        if (target === undefined) continue
+        const location = `${sourcePath}:${String(edge.line)}: ${face} ${edge.specifier}`
+        if (edge.resolvedWorkspacePath === undefined && !edge.specifier.endsWith('.css')) {
+          productionViolations.add(`${location}: workspace code must resolve to its source owner`)
+        }
+        if (target !== importer) {
+          if (dependencySections(importer, target.name).length === 0) {
+            productionViolations.add(`${location}: ${importer.name} must declare its workspace dependency`)
+          }
+          const violation = runtimeOwnershipViolation(importer.workspace, target.workspace, edge.specifier)
+          if (violation !== undefined) productionViolations.add(`${location}: ${violation}`)
+        }
+        if (edge.resolvedWorkspacePath !== undefined) {
+          const targetPath = relative(root, edge.resolvedWorkspacePath).split(sep).join('/')
+          const violation = webSourceOwnershipViolation(sourcePath, targetPath, edge.specifier)
+          if (violation !== undefined) productionViolations.add(`${location}: ${violation}`)
+        }
       }
     }
   }
   return {
     violations: [...violations].sort(),
+    productionViolations: productionSources === 0 ? ['no production compiler sources discovered'] : [...productionViolations].sort(),
     edges: seenEdges.size,
     owners: owners.length,
     sourceEntries,
@@ -464,6 +531,12 @@ export function collectSourceImportGraphViolations(root: string): {
 function main(): void {
   const root = resolve(import.meta.dirname, '..', '..')
   const result = collectSourceImportGraphViolations(root)
+  if (process.argv.includes('--check-production')) {
+    for (const violation of result.productionViolations) console.error(`${GATE}: ${violation}`)
+    if (result.productionViolations.length > 0) process.exitCode = 1
+    else console.log(`${GATE}: production workspace source dependencies and ownership pass`)
+    return
+  }
   const compatibilityRoot = `${pathKey(resolve(root, 'rsh/Compatibility/DSH'))}/`
   const compatibilityFindings = result.violations.filter((violation) => {
     const fileName = /^(.+?):\d+:/u.exec(violation)?.[1]

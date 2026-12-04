@@ -1,6 +1,6 @@
 /** Durable policy seeded onto a Native child at delegation. */
 import type { Session } from '@redspark/rsh-session/native'
-import { explicitSandboxMode, type SandboxMode } from '@redspark/rsh-native-sandbox-policy'
+import { explicitSandboxMode, type SandboxMode } from '@redspark/rsh-sandbox/native'
 
 /** Explicit parent overrides captured before the child's first await. */
 export interface DelegatedPolicySeed {

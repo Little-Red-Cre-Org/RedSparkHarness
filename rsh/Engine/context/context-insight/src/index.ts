@@ -13,7 +13,7 @@ import type { NativeContext, NativePlugin } from '@redspark/rsh-native-runtime'
 import type { ActivityState } from './activity.ts'
 import type { CompositionState } from './composition.ts'
 import type { RequestHistoryState } from './requests.ts'
-import { CommandDefinitionId } from '@redspark/rsh-commands/native'
+import { CommandDefinitionId } from '@redspark/rsh-commands/native-types'
 import type {} from '@redspark/rsh-session-projection/native'
 import {
   activityStateSchema, applyActivityEvent, initialActivityState,

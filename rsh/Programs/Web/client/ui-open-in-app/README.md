@@ -53,7 +53,7 @@ The Native entry (`exports["./native"]`) reuses that controller verbatim — bot
 ## Further Exploration
 
 - [dsh-host-open-in-app](../../host/open-in-app/README.md) — the host routes serving availability, icons, and launches, and the catalog behind them.
-- [dsh-session-log-export](../../../../Engine/session-query/session-log-export/README.md) — the sibling Session-header action.
+- [dsh-session-log-export](../../api/session-log-export/README.md) — the sibling Session-header action.
 - [Web client architecture](../../../../../.agents/notes/implemented/architecture/2026-07-19-gui-web-client-architecture.md) — how browser plugin rows load and register slots.
 
 -----

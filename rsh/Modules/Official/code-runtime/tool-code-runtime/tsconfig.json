@@ -24,7 +24,7 @@
       "path": "../../fs/fs"
     },
     {
-      "path": "../../sandbox/native-sandbox-policy"
+      "path": "../../sandbox/sandbox"
     }
   ]
 }

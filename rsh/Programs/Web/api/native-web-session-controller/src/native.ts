@@ -37,7 +37,7 @@ import type { SessionEvent, SessionHeader } from '@redspark/rsh-session/types'
 import { SessionId } from '@redspark/rsh-session/native'
 import { SessionLogOffset, SessionSeq } from '@redspark/rsh-session/types'
 import type { WorkspaceId } from '@redspark/rsh-workspace-definition'
-import type { WorkspaceRegistryRuntime } from '@redspark/rsh-workspace/native'
+import type { WorkspaceRegistry } from '@redspark/rsh-workspace-definition'
 import type {} from '@redspark/rsh-workspace/native'
 import type { NativeModelDirectory } from '@redspark/rsh-native-model-execution/model-directory'
 import type { ModelSelection } from '@redspark/rsh-native-model-execution/model-selection'
@@ -555,7 +555,7 @@ export interface NativeWebSelectionProviders {
   /** Ranked `@`-mention candidates; absent leaves the search endpoint empty. */
   readonly fileReferences?: NativeFileReferenceOperations | undefined
   readonly commandScope?: NativeScope | undefined
-  readonly workspaceRegistry?: WorkspaceRegistryRuntime | undefined
+  readonly workspaceRegistry?: WorkspaceRegistry | undefined
   readonly workspaceTrusted?: ((path: string) => boolean) | undefined
   readonly executionFor?: (agent: NativeAgent) => Pick<NativeAgentExecution, 'status'>
   /** Direct subagent catalog and continuation controls. Absent listings fail instead of inventing rows. */

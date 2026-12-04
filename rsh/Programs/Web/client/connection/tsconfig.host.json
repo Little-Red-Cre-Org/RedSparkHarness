@@ -7,17 +7,17 @@
   },
   "files": [
     "src/api-path.ts",
-    "src/api-request-trust.ts",
-    "src/browser-auth.ts",
-    "src/http-bridge.ts",
+    "src/host/api-request-trust.ts",
+    "src/host/browser-auth.ts",
+    "src/host/http-bridge.ts",
     "src/native-http-bridge.ts",
-    "src/host-core.ts",
+    "src/host/host-core.ts",
     "src/follow-bus.ts",
     "src/native-host.ts",
     "src/loopback-hostname.ts",
-    "src/rpc-schema.ts",
+    "src/host/rpc-schema.ts",
     "src/rpc.ts",
-    "src/native-request-owner.ts"
+    "src/host/native-request-owner.ts"
   ],
   "references": [
     {

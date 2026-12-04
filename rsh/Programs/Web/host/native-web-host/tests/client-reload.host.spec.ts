@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { prepareNativeClientBundle, type NativeClientBundle } from '@redspark/rsh-native-web-assets'
+import { NativeClientBuildError, prepareNativeClientBundle, type NativeClientBundle } from '@redspark/rsh-native-web-assets'
 import { NativeClientReloader } from '../src/client-reload.ts'
 
 it('publishes a source edit, keeps the last good bundle on failure and drains shutdown', async () => {
@@ -61,5 +61,31 @@ it('publishes a source edit, keeps the last good bundle on failure and drains sh
   } finally {
     await reloader.close()
     await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('rechecks a rejected build when a repair produces no watcher notification', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'rsh-client-recheck-'))
+  const bundle: NativeClientBundle = {
+    assets: new Map(),
+    watchFiles: [],
+    watchDirectories: [directory],
+    wire: { formatVersion: 1, bundle: '/.dsh/native-client/profile.js', styles: [], modules: [], selections: [] },
+  }
+  const repaired = { ...bundle, wire: { ...bundle.wire, bundle: '/.dsh/native-client/repaired.js' } }
+  const broken = new NativeClientBuildError(new SyntaxError('incomplete write'), [directory])
+  const build = vi.fn<() => Promise<NativeClientBundle>>().mockResolvedValue(bundle)
+  const publish = vi.fn()
+  const report = vi.fn(() => { build.mockResolvedValue(repaired) })
+  const reloader = new NativeClientReloader(bundle, build, publish, report)
+  try {
+    await reloader.ready()
+    build.mockRejectedValueOnce(broken)
+    await reloader.refresh()
+    expect(report).toHaveBeenCalledExactlyOnceWith(broken)
+    expect(publish.mock.calls).toEqual([[bundle], [repaired]])
+  } finally {
+    await reloader.close()
+    await rm(directory, { recursive: true, force: true })
   }
 })

@@ -58,6 +58,7 @@
     "@redspark/rsh-native-session-execution": "workspace:^"
   },
   "dsh": {
+    "runtime": {"apiVersion": 1, "role": "consumer", "capability": "todo", "definitionExports": ["./client-native"]},
     "native": {
       "apiVersion": 1,
       "entry": "./native",

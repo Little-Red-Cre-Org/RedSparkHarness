@@ -70,7 +70,7 @@ No model request content is created here.
 <a id="known-limitations-and-deferred-work"></a>
 
 - This package provides the HTTP carrier and Client boot only; native domain providers must still expose the Session, Agent, tools, and other product API channels.
-- `clientReload: live` observes compiled input, relative-import and unresolved package locations without following symlinks. A failed rebuild retains the published assets, wire and revision; shutdown drains watchers and accepted builds. This is Client graph replacement, not legacy plugin HMR. The CLI separately replaces the Host installation graph when its profile changes. See [native CLI profiles](../../../CLI/README.md#profiles).
+- `clientReload: live` observes compiled input and dependency directories. The Host waits for writes to settle and rechecks a failed build once while retaining the published revision. The open page bounds each revision request and retries failed polls with backoff. Shutdown drains the watcher and accepted builds.
 - Non-loopback binding requires explicit trusted authorities and does not make the listener suitable for an untrusted network by itself.
 
 <a id="dev-note"></a>

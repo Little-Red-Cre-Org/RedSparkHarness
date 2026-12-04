@@ -13,11 +13,12 @@ import { plugin as persistencePlugin } from '@redspark/rsh-session-persistence-j
 import type { NativeSessionPersistenceOperations } from '@redspark/rsh-session-persistence/native'
 import { SESSION_FORMAT_VERSION, SessionId } from '@redspark/rsh-session/native'
 import { logPath } from '../../../../../Engine/session/session-persistence-jsonl/src/format.ts'
-import { plugin, WorkspaceId, WorkspaceUnknownSessionError, type WorkspaceRegistryRuntime } from '../src/native.ts'
+import type { WorkspaceRegistry } from '@redspark/rsh-workspace-definition'
+import { plugin, WorkspaceId, WorkspaceUnknownSessionError } from '../src/native.ts'
 
 async function start(root: string, invariantConfig?: unknown) {
   const scope = new NativeScope()
-  let selected: { registry: WorkspaceRegistryRuntime; persistence: NativeSessionPersistenceOperations } | undefined
+  let selected: { registry: WorkspaceRegistry; persistence: NativeSessionPersistenceOperations } | undefined
   const consumer: NativePlugin = {
     apiVersion: 1, name: 'workspace-native-test-consumer', targets: ['host'],
     requires: ['workspaceRegistry', 'sessionPersistence'], provides: [],

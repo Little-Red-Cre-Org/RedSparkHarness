@@ -85,11 +85,11 @@ Connection 检查 Host、Origin 和浏览器会话授权。本包校验查询字
 
 当包级约定不够用时阅读以下页面。它们从 Web 控件逐步进入 Host 端点及相关的命令与会话接口。
 
-- [dsh-client-connection](../../../Programs/Web/client/connection/README.zh.md)——Host 端点使用的认证 Fetch 路由载体。
-- [命令子系统参考](../../../Docs/subsystems/commands.zh.md)——`/export` 命令注册的用户命令注册表。
-- [dsh-client-ui-commands](../../../Programs/Web/client/ui-commands/README.zh.md)——渲染并确认 `/export` 的浏览器命令界面。
-- [会话查询包映射](../README.zh.md)——本包所属的检索包族。
-- [Native 活动会话协议](../../core/native-session-execution/README.zh.md)——Native 归档读取前 flush 的确切活动所有者。
+- [dsh-client-connection](../../client/connection/README.zh.md)——Host 端点使用的认证 Fetch 路由载体。
+- [命令子系统参考](../../../../Docs/subsystems/commands.zh.md)——`/export` 命令注册的用户命令注册表。
+- [dsh-client-ui-commands](../../client/ui-commands/README.zh.md)——渲染并确认 `/export` 的浏览器命令界面。
+- [会话查询包映射](../../../../Engine/session-query/README.zh.md)——本包所属的检索包族。
+- [Native 活动会话协议](../../../../Engine/core/native-session-execution/README.zh.md)——Native 归档读取前 flush 的确切活动所有者。
 
 -----
 

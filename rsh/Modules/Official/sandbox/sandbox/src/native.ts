@@ -1,7 +1,52 @@
 /** Cordis-free process-confinement types, path rules, and unavailable error. */
 import { HarnessError } from '@redspark/rsh-errors'
 import type {} from '@redspark/rsh-native-runtime'
-import type { ConfinedArgv, ConfinedSandboxMode, SandboxPolicy } from './native-types.ts'
+import { SessionSeq, type Session } from '@redspark/rsh-session/native'
+import type { ConfinedArgv, ConfinedSandboxMode, SandboxExecutionPolicy, SandboxMode, SandboxPolicy } from './native-types.ts'
+
+/** Filesystem confinement selected by the Host for the calling Session. */
+export interface SessionSandboxPolicy {
+  /** Configured mode used before a Session selects an explicit mode. */
+  readonly defaultMode: SandboxMode
+  /** Resolve the Session mode and workspace, with configured defaults when absent.
+   * @param request - optional Session to inspect.
+   * @returns the effective mode and workspace for the operation.
+   */
+  resolve(request?: { session?: Session }): SandboxExecutionPolicy
+}
+
+const sessionModes = new WeakMap<Session, { nextSeq: number; mode: SandboxMode | undefined }>()
+
+function isSandboxMode(value: unknown): value is SandboxMode {
+  return value === 'read-only' || value === 'workspace-write' || value === 'danger-full-access'
+}
+
+function sessionMode(session: Session): SandboxMode | undefined {
+  const state = sessionModes.get(session) ?? { nextSeq: 0, mode: undefined }
+  for (; state.nextSeq < session.seq; state.nextSeq += 1) {
+    // oxlint-disable-next-line typescript/no-deprecated -- Native policy reads the live Session log; a projection Provider is not required.
+    const event = session.eventAt(SessionSeq(state.nextSeq))
+    if (event?.type === 'sandbox/mode') {
+      const mode = (event.data as { mode?: unknown } | undefined)?.mode
+      if (!isSandboxMode(mode)) {
+        throw new Error(`sandbox/mode event ${event.seq} has an invalid mode`)
+      }
+      state.mode = mode
+    }
+  }
+  sessionModes.set(session, state)
+  return state.mode
+}
+
+/**
+ * Latest explicit `sandbox/mode` recorded on a Session.
+ * @param session - the Session whose logged mode is requested.
+ * @returns that mode, or `undefined` when the Session never recorded one.
+ * @throws when recorded policy data has an invalid mode.
+ */
+export function explicitSandboxMode(session: Session): SandboxMode | undefined {
+  return sessionMode(session)
+}
 
 /** Native service implemented by a process-confinement Provider. */
 export interface ProcessSandbox {
@@ -42,6 +87,8 @@ export interface ProcessSandboxChildPaths {
 
 declare module '@redspark/rsh-native-runtime' {
   interface NativeServices {
+    /** Filesystem confinement policy for the selected Session. */
+    sandboxPolicy: SessionSandboxPolicy
     /** Selected process-confinement Provider for the current native scope. */
     sandbox: ProcessSandbox
   }

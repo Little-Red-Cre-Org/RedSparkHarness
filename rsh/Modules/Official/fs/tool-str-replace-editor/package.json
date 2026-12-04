@@ -53,8 +53,7 @@
     "@redspark/rsh-fs": "workspace:^",
     "@redspark/rsh-sandbox": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/rsh-native-tools": "workspace:^",
-    "@redspark/rsh-native-sandbox-policy": "workspace:^"
+    "@redspark/rsh-native-tools": "workspace:^"
   },
   "devDependencies": {
     "@redspark/rsh-fs": "workspace:^",

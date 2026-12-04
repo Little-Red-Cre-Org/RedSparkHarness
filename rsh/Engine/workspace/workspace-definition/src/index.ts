@@ -4,6 +4,7 @@
  * @module @redspark/rsh-workspace-definition
  */
 
+import type {} from '@redspark/rsh-native-runtime'
 import type { Branded } from '@redspark/rsh-brand'
 import type { SessionId } from '@redspark/rsh-session/types'
 
@@ -110,4 +111,83 @@ export interface Workspace {
  */
 export function WorkspaceId(id: string): WorkspaceId {
   return id as WorkspaceId
+}
+
+/** Workspace selection and durable operations provided to Native consumers. */
+export interface WorkspaceRegistry {
+  /** Session ids hidden from workspace and ungrouped lists in archive order. */
+  readonly archivedSessionIds: readonly SessionId[]
+
+  /**
+   * Create or reuse a workspace for an existing directory. The fully qualified
+   * path is canonicalized through `fs.realpath`; a relative, nonexistent, or
+   * non-directory path rejects. Repeated calls for the same canonical path
+   * return the existing entity without changing its title.
+   * A newly created workspace is prepended to the durable registry order.
+   * Different canonical paths may share a display title.
+   * @param path - Existing directory to own, in a fully qualified path spelling.
+   * @param title - Display title used only when a new record is created.
+   * @returns the existing or newly durable workspace.
+   */
+  create(path: string, title?: string): Promise<Workspace>
+
+  /**
+   * Look up a workspace by id.
+   * @param id - Workspace id.
+   * @returns the workspace, or `undefined` when unknown.
+   */
+  get(id: WorkspaceId): Workspace | undefined
+
+  /**
+   * Synchronous workspace projection in durable registry order. Every
+   * entity's `sessionIds` getter is already filtered by the startup/live
+   * canonical-cwd header index; this method performs no persistence reads.
+   * @returns a fresh ordered array of workspace entities.
+   */
+  list(): Workspace[]
+
+  /**
+   * Delete one workspace registration while retaining its directory and every
+   * session log. The durable order is updated before the table deletion; a
+   * failed table write restores the prior order and keeps the entity
+   * published. Unknown ids are an idempotent no-op for domain callers.
+   * @param id - Workspace registration to remove.
+   * @returns `true` when a record was deleted, `false` when it was unknown.
+   */
+  delete(id: WorkspaceId): Promise<boolean>
+
+  /**
+   * Move one workspace within the durable display order, DOM-insertBefore-like.
+   * With an anchor it lands before that workspace; without one it appends.
+   * @param id - Workspace to move.
+   * @param beforeId - Workspace anchor; omitted appends.
+   * @returns the complete committed workspace order.
+   */
+  insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>
+
+  /**
+   * Archive one session durably. The session must exist (live or in session
+   * persistence); its workspace accounting — or lack of one — is irrelevant.
+   * An already archived id resolves without writing.
+   * @param sessionId - The session to archive.
+   * @param signal - cancellation before domain write admission; a committed write is not rolled back.
+   * @returns resolution after durability.
+   */
+  archiveSession(sessionId: SessionId, signal?: AbortSignal): Promise<void>
+
+  /**
+   * Resolve by canonical directory path without creating or mutating a
+   * workspace. A missing path rejects during `realpath`; an existing unowned
+   * directory returns `undefined`.
+   * @param path - Existing directory path in a fully qualified spelling.
+   * @returns the workspace owning the canonical path, when one exists.
+   */
+  resolveByPath(path: string): Promise<Workspace | undefined>
+}
+
+declare module '@redspark/rsh-native-runtime' {
+  interface NativeServices {
+    /** Selected Workspace registry. */
+    workspaceRegistry: WorkspaceRegistry
+  }
 }

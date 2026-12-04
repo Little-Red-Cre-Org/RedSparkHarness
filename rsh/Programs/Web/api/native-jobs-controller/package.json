@@ -52,6 +52,7 @@
               ],
     "license":  "MIT",
     "dependencies":  {
+                         "@redspark/rsh-session": "workspace:^",
                          "@redspark/rsh-native-runtime":  "workspace:^",
                          "@redspark/rsh-client-connection":  "workspace:^",
                          "@redspark/rsh-native-agent":  "workspace:^",

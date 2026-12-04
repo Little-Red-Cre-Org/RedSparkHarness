@@ -25,7 +25,7 @@ Use `dsh-sandbox` to run a subprocess and everything it spawns under a per-call 
 <a id="use-this-package"></a>
 ## Use this package
 
-Compose this service with one backend and a confined consumer, and every command the consumer runs executes under the policy you resolve — you see only the confinement result and its enforcement completeness, never the platform runner.
+Compose this service with one backend and a confined consumer, and every command the consumer runs executes under the policy you resolve — you see only the confinement result and its enforcement completeness, never the platform runner. The `./native` entry declares the Session sandbox policy and reads the last explicit mode from the Session log.
 
 ### When to choose it
 

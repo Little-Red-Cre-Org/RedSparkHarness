@@ -4,7 +4,7 @@ import type { Dirent } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, posix, resolve, win32 } from 'node:path'
 import { pickNativeDirectory } from '@redspark/rsh-host-directory-picker-native/native-picker'
-import type { NativeDirectoryEntry, NativeDirectoryListing } from '@redspark/rsh-client-native-session/workspaces'
+import type { NativeDirectoryEntry, NativeDirectoryListing } from '@redspark/rsh-client-native-session/workspace-protocol'
 import { z } from 'zod'
 
 const empty = z.strictObject({})

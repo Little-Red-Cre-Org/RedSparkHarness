@@ -26,6 +26,7 @@ Package | Responsibility
 |---|---|
 | [`native-web-session-controller/`](native-web-session-controller/README.md) | Session and Workspace operations |
 | [`native-jobs-controller/`](native-jobs-controller/README.md) | Native job actions and subscriptions |
+| [`session-log-export/`](session-log-export/README.md) | Authenticated Session archive download and `/export` command |
 | [`workspace-files/`](workspace-files/README.md) | File response types and page cutting |
 
 -----

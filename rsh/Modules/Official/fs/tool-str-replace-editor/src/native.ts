@@ -3,7 +3,7 @@ import type { NativeContext, NativePlugin } from '@redspark/rsh-native-runtime'
 import type { FileSystemOperations, FsTarget } from '@redspark/rsh-fs/native'
 import type {} from '@redspark/rsh-fs/native'
 import type {} from '@redspark/rsh-native-tools/native'
-import type {} from '@redspark/rsh-native-sandbox-policy/native'
+import type {} from '@redspark/rsh-sandbox/native'
 import type { NativeToolExecution, NativeValueToolContribution } from '@redspark/rsh-native-tools'
 import {
   EDITOR_PARAMETER_TEXT,

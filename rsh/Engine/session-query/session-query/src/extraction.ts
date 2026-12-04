@@ -2,7 +2,7 @@
 
 import type { SessionEvent } from '@redspark/rsh-session/native'
 // Type-only: includes the first-party todo event consumed below.
-import type {} from '@redspark/rsh-tool-todo/native'
+import type {} from '@redspark/rsh-tool-todo/client-native'
 
 /**
  * Extract searchable semantic text from one first-party session event.

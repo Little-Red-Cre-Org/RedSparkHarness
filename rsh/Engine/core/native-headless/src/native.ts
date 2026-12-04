@@ -7,7 +7,7 @@ import { ResourceOwner } from '@redspark/rsh-native-runtime'
 import type { NativeAgentExecution, InboxTarget } from '@redspark/rsh-native-agent'
 import type { NativeAgentPresetOperations, NativeAgentPresetLease } from '@redspark/rsh-agent-presets/native'
 import { foldNativeAgentPresetFacts, type NativeAgentPresetSelectionRequest, type NativeAgentPresetFacts } from '@redspark/rsh-agent-presets/selection'
-import type { WorkspaceRegistryRuntime } from '@redspark/rsh-workspace/native'
+import type { WorkspaceRegistry } from '@redspark/rsh-workspace-definition'
 import type { NativeSessionConfiguration, NativeSessionDelegation, NativeSessionExecutionOperations,
   NativeActiveSessionOperations, NativeActiveSessionOwner, NativePromptToolPreparation,
   NativeRootSessionOperations, NativeProgramInteractionOwner,
@@ -48,8 +48,7 @@ import type { NativeExternalToolCall, NativeExternalToolInvocation, NativeExtern
 import type { NativePromptRegistry } from '@redspark/rsh-native-prompt'
 import { interpolatePromptText } from '@redspark/rsh-native-prompt'
 import { NativeAgentId, type NativeAgent, type NativeAgentRegistry } from '@redspark/rsh-native-agent'
-import type {} from '@redspark/rsh-native-sandbox-policy/native'
-import type { NativeSandboxPolicy } from '@redspark/rsh-native-sandbox-policy'
+import type { SessionSandboxPolicy } from '@redspark/rsh-sandbox/native'
 import {
   NativeApprovalRequestId,
   sessionApprovalPolicy,
@@ -191,7 +190,7 @@ interface ResolvedConfig extends Config {
 
 interface NativeHeadlessAuthority {
   /** Workspace registry taking precedence over the context's. */
-  readonly workspaceRegistry?: WorkspaceRegistryRuntime
+  readonly workspaceRegistry?: WorkspaceRegistry
   /** Attachment service selected by a caller whose context requires it. */
   readonly attachments?: AttachmentOperations
   readonly execution?: NativeSessionExecutionOperations
@@ -605,7 +604,7 @@ export class NativeHeadlessApplication implements NativeApplication {
     private readonly agents: NativeAgentRegistry,
     private readonly tools: NativeToolRegistry | undefined,
     private readonly promptSections: NativePromptRegistry | undefined,
-    private readonly sandboxPolicy: NativeSandboxPolicy | undefined,
+    private readonly sandboxPolicy: SessionSandboxPolicy | undefined,
     private readonly approval: NativeApprovalServiceDefinition | undefined,
     private readonly codeRuntime: NativeCodeRuntime | undefined,
     private readonly timeContext: NativeTimeContext | undefined,
@@ -615,7 +614,7 @@ export class NativeHeadlessApplication implements NativeApplication {
     private readonly modelSelection?: NativeModelSelectionOperations,
     private readonly defaultModelSelection?: () => Pick<LlmCallConfig, 'provider' | 'model' | 'reasoningEffort'> | undefined,
     private readonly agentPresets?: NativeAgentPresetOperations,
-    workspaceRegistry?: WorkspaceRegistryRuntime,
+    workspaceRegistry?: WorkspaceRegistry,
     private readonly executionScope: NativeScope = context.scope,
     private readonly agentInstructions?: NativeAgentInstructions,
     private readonly attachments?: AttachmentOperations,

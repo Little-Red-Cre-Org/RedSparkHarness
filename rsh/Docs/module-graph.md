@@ -113,7 +113,6 @@ flowchart TD
     pkg_hooks_codex["hooks-codex"]
   end
   subgraph group_session_query["group: session-query"]
-    pkg_session_log_export["session-log-export"]
     pkg_session_query["session-query"]
     pkg_session_query_sqlite["session-query-sqlite"]
     pkg_tool_session_query["tool-session-query"]
@@ -125,6 +124,7 @@ flowchart TD
     pkg_api_workspace_files["api-workspace-files"]
     pkg_native_jobs_controller["native-jobs-controller"]
     pkg_native_web_session_controller["native-web-session-controller"]
+    pkg_session_log_export["session-log-export"]
   end
   subgraph group_attachment["group: attachment"]
     pkg_attachment["attachment"]
@@ -362,6 +362,7 @@ flowchart TD
   pkg_launch_environment --> pkg_native_runtime
   pkg_deepseek_llm_api_extensions --> pkg_native_runtime
   pkg_llm --> pkg_errors
+  pkg_goal_round_driver --> pkg_invariants
   pkg_attachment --> pkg_brand
   pkg_attachment --> pkg_native_runtime
   pkg_client_ui_renderer --> pkg_client_ui_slots
@@ -381,6 +382,7 @@ flowchart TD
   pkg_subprocess --> pkg_http_proxy
   pkg_subprocess --> pkg_native_runtime
   pkg_terminal --> pkg_brand
+  pkg_tool_workflow --> pkg_invariants
   pkg_workspace --> pkg_invariants
   pkg_session --> pkg_llm
   pkg_skill --> pkg_llm
@@ -441,6 +443,7 @@ flowchart TD
   pkg_session_log_deepseek --> pkg_native_session_execution
   pkg_session_log_deepseek --> pkg_session
   pkg_goal --> pkg_brand
+  pkg_goal --> pkg_invariants
   pkg_goal --> pkg_llm
   pkg_goal --> pkg_session
   pkg_archify --> pkg_llm
@@ -638,7 +641,6 @@ flowchart TD
   pkg_tool_fs --> pkg_native_model_execution
   pkg_tool_fs --> pkg_native_prompt
   pkg_tool_fs --> pkg_native_runtime
-  pkg_tool_fs --> pkg_native_sandbox_policy
   pkg_tool_fs --> pkg_native_tools
   pkg_tool_fs --> pkg_sandbox
   pkg_tool_present --> pkg_fs
@@ -647,7 +649,6 @@ flowchart TD
   pkg_tool_present --> pkg_session
   pkg_tool_str_replace_editor --> pkg_fs
   pkg_tool_str_replace_editor --> pkg_native_runtime
-  pkg_tool_str_replace_editor --> pkg_native_sandbox_policy
   pkg_tool_str_replace_editor --> pkg_native_tools
   pkg_tool_str_replace_editor --> pkg_sandbox
   pkg_skill_filesystem --> pkg_fs
@@ -699,7 +700,6 @@ flowchart TD
   pkg_permission_presets --> pkg_commands
   pkg_permission_presets --> pkg_native_agent
   pkg_permission_presets --> pkg_native_runtime
-  pkg_permission_presets --> pkg_native_sandbox_policy
   pkg_permission_presets --> pkg_native_session_execution
   pkg_permission_presets --> pkg_sandbox
   pkg_lsp_stdio --> pkg_brand
@@ -800,14 +800,7 @@ flowchart TD
   pkg_webhook --> pkg_permission_presets
   pkg_webhook --> pkg_session
   pkg_webhook --> pkg_session_title
-  pkg_webhook --> pkg_workspace
-  pkg_session_log_export --> pkg_attachment
-  pkg_session_log_export --> pkg_commands
-  pkg_session_log_export --> pkg_native_runtime
-  pkg_session_log_export --> pkg_native_session_execution
-  pkg_session_log_export --> pkg_session
-  pkg_session_log_export --> pkg_session_persistence
-  pkg_session_log_export --> pkg_session_query
+  pkg_webhook --> pkg_workspace_definition
   pkg_session_query_sqlite --> pkg_native_runtime
   pkg_session_query_sqlite --> pkg_native_session_execution
   pkg_session_query_sqlite --> pkg_session
@@ -824,6 +817,13 @@ flowchart TD
   pkg_tool_session_query --> pkg_session_projection
   pkg_tool_session_query --> pkg_session_query
   pkg_tool_session_query --> pkg_timeout
+  pkg_session_log_export --> pkg_attachment
+  pkg_session_log_export --> pkg_commands
+  pkg_session_log_export --> pkg_native_runtime
+  pkg_session_log_export --> pkg_native_session_execution
+  pkg_session_log_export --> pkg_session
+  pkg_session_log_export --> pkg_session_persistence
+  pkg_session_log_export --> pkg_session_query
   pkg_session_reference --> pkg_compaction
   pkg_session_reference --> pkg_llm
   pkg_session_reference --> pkg_native_runtime
@@ -889,7 +889,6 @@ flowchart TD
 | [`native-session-execution`](../Engine/core/native-session-execution) | `core` | — |
 | [`native-tools`](../Engine/core/native-tools) | `core` | — |
 | [`command-goal`](../Engine/goal/command-goal) | `goal` | — |
-| [`goal-round-driver`](../Engine/goal/goal-round-driver) | `goal` | — |
 | [`tool-goal`](../Engine/goal/tool-goal) | `goal` | — |
 | [`skill-badge`](../Modules/Official/skill/skill-badge) | `skill` | — |
 | [`acp-protocol`](../Modules/Official/subagent/acp-protocol) | `subagent` | — |
@@ -987,7 +986,6 @@ flowchart TD
 | [`llm-mock-server`](../Tests/test-support/llm-mock-server) | `test-support` | — |
 | [`native-tui`](../Programs/TUI/native-tui) | `TUI` | — |
 | [`tool-ralph`](../Engine/workflow/tool-ralph) | `workflow` | — |
-| [`tool-workflow`](../Engine/workflow/tool-workflow) | `workflow` | — |
 | [`workflow`](../Engine/workflow/workflow) | `workflow` | — |
 | [`workflow-worker-thread`](../Engine/workflow/workflow-worker-thread) | `workflow` | — |
 | [`workspace-definition`](../Engine/workspace/workspace-definition) | `workspace` | — |
@@ -995,6 +993,7 @@ flowchart TD
 | [`launch-environment`](../Core/util/launch-environment) | `util` | [`native-runtime`](../Core/runtime-diagnostics/native-runtime) |
 | [`deepseek-llm-api-extensions`](../Modules/Official/llm/deepseek-llm-api-extensions) | `llm` | [`native-runtime`](../Core/runtime-diagnostics/native-runtime) |
 | [`llm`](../Engine/llm/llm) | `llm` | [`errors`](../Core/util/errors) |
+| [`goal-round-driver`](../Engine/goal/goal-round-driver) | `goal` | [`invariants`](../Core/runtime-diagnostics/invariants) |
 | [`attachment`](../Modules/Official/attachment/attachment) | `attachment` | [`brand`](../Core/util/brand), [`native-runtime`](../Core/runtime-diagnostics/native-runtime) |
 | [`client-ui-renderer`](../Programs/Web/client/ui-renderer) | `client` | [`client-ui-slots`](../Programs/Web/client/ui-slots) |
 | [`client-ui-user-questions`](../Programs/Web/client/ui-user-questions) | `client` | [`user-questions`](../Modules/Official/interaction/user-questions) |
@@ -1008,6 +1007,7 @@ flowchart TD
 | [`storage-sqlite`](../Core/storage/storage-sqlite) | `storage` | [`storage`](../Core/storage/storage) |
 | [`subprocess`](../Core/subprocess/subprocess) | `subprocess` | [`http-proxy`](../Core/util/http-proxy), [`native-runtime`](../Core/runtime-diagnostics/native-runtime) |
 | [`terminal`](../Modules/Official/terminal/terminal) | `terminal` | [`brand`](../Core/util/brand) |
+| [`tool-workflow`](../Engine/workflow/tool-workflow) | `workflow` | [`invariants`](../Core/runtime-diagnostics/invariants) |
 | [`workspace`](../Modules/Official/workspace/workspace) | `workspace` | [`invariants`](../Core/runtime-diagnostics/invariants) |
 | [`session`](../Engine/core/session) | `core` | [`llm`](../Engine/llm/llm) |
 | [`skill`](../Modules/Official/skill/skill) | `skill` | [`llm`](../Engine/llm/llm) |
@@ -1029,7 +1029,7 @@ flowchart TD
 | [`llm-retry`](../Engine/llm/llm-retry) | `llm` | [`brand`](../Core/util/brand), [`invariants`](../Core/runtime-diagnostics/invariants), [`llm`](../Engine/llm/llm), [`native-model-execution`](../Engine/core/native-model-execution), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`session`](../Engine/core/session), [`timeout`](../Core/util/timeout) |
 | [`plugin-package-inventory-deepseek`](../Modules/Official/llm/plugin-package-inventory-deepseek) | `llm` | [`deepseek-llm-api-extensions`](../Modules/Official/llm/deepseek-llm-api-extensions), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`session`](../Engine/core/session) |
 | [`session-log-deepseek`](../Modules/Official/llm/session-log-deepseek) | `llm` | [`deepseek-llm-api-extensions`](../Modules/Official/llm/deepseek-llm-api-extensions), [`invariants`](../Core/runtime-diagnostics/invariants), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`session`](../Engine/core/session) |
-| [`goal`](../Engine/goal/goal) | `goal` | [`brand`](../Core/util/brand), [`llm`](../Engine/llm/llm), [`session`](../Engine/core/session) |
+| [`goal`](../Engine/goal/goal) | `goal` | [`brand`](../Core/util/brand), [`invariants`](../Core/runtime-diagnostics/invariants), [`llm`](../Engine/llm/llm), [`session`](../Engine/core/session) |
 | [`archify`](../Modules/Official/skill/archify) | `skill` | [`llm`](../Engine/llm/llm), [`shell-env`](../Modules/Official/shell/shell-env), [`skill`](../Modules/Official/skill/skill) |
 | [`tool-skill`](../Modules/Official/skill/tool-skill) | `skill` | [`llm`](../Engine/llm/llm), [`skill`](../Modules/Official/skill/skill) |
 | [`sdk-protocol`](../Engine/subagent/sdk-protocol) | `subagent` | [`llm`](../Engine/llm/llm), [`native-session-execution`](../Engine/core/native-session-execution), [`session`](../Engine/core/session), [`subagent-protocol`](../Engine/subagent/subagent-protocol) |
@@ -1078,9 +1078,9 @@ flowchart TD
 | [`fs-local`](../Modules/Official/fs/fs-local) | `fs` | [`fs`](../Modules/Official/fs/fs) |
 | [`fs-observation-policy`](../Modules/Official/fs/fs-observation-policy) | `fs` | [`fs`](../Modules/Official/fs/fs) |
 | [`native-file-reference-local`](../Modules/Official/fs/native-file-reference-local) | `fs` | [`fs`](../Modules/Official/fs/fs), [`native-agent`](../Engine/core/native-agent), [`native-prompt`](../Engine/core/native-prompt), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`native-tools`](../Engine/core/native-tools), [`session`](../Engine/core/session) |
-| [`tool-fs`](../Modules/Official/fs/tool-fs) | `fs` | [`approval-definition`](../Engine/core/approval-definition), [`attachment`](../Modules/Official/attachment/attachment), [`fs`](../Modules/Official/fs/fs), [`llm`](../Engine/llm/llm), [`native-model-execution`](../Engine/core/native-model-execution), [`native-prompt`](../Engine/core/native-prompt), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-sandbox-policy`](../Modules/Official/sandbox/native-sandbox-policy), [`native-tools`](../Engine/core/native-tools), [`sandbox`](../Modules/Official/sandbox/sandbox) |
+| [`tool-fs`](../Modules/Official/fs/tool-fs) | `fs` | [`approval-definition`](../Engine/core/approval-definition), [`attachment`](../Modules/Official/attachment/attachment), [`fs`](../Modules/Official/fs/fs), [`llm`](../Engine/llm/llm), [`native-model-execution`](../Engine/core/native-model-execution), [`native-prompt`](../Engine/core/native-prompt), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-tools`](../Engine/core/native-tools), [`sandbox`](../Modules/Official/sandbox/sandbox) |
 | [`tool-present`](../Modules/Official/fs/tool-present) | `fs` | [`fs`](../Modules/Official/fs/fs), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-tools`](../Engine/core/native-tools), [`session`](../Engine/core/session) |
-| [`tool-str-replace-editor`](../Modules/Official/fs/tool-str-replace-editor) | `fs` | [`fs`](../Modules/Official/fs/fs), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-sandbox-policy`](../Modules/Official/sandbox/native-sandbox-policy), [`native-tools`](../Engine/core/native-tools), [`sandbox`](../Modules/Official/sandbox/sandbox) |
+| [`tool-str-replace-editor`](../Modules/Official/fs/tool-str-replace-editor) | `fs` | [`fs`](../Modules/Official/fs/fs), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-tools`](../Engine/core/native-tools), [`sandbox`](../Modules/Official/sandbox/sandbox) |
 | [`skill-filesystem`](../Modules/Official/skill/skill-filesystem) | `skill` | [`fs`](../Modules/Official/fs/fs), [`home-paths`](../Core/util/home-paths), [`skill`](../Modules/Official/skill/skill) |
 | [`sdk-child`](../Modules/Official/subagent/sdk-child) | `subagent` | [`attachment`](../Modules/Official/attachment/attachment), [`credentials`](../Modules/Official/credentials/credentials), [`llm`](../Engine/llm/llm), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-subagent`](../Engine/subagent/native-subagent), [`sdk-protocol`](../Engine/subagent/sdk-protocol), [`sdk-runtime`](../Engine/subagent/sdk-runtime), [`session`](../Engine/core/session), [`subagent-protocol`](../Engine/subagent/subagent-protocol) |
 | [`plan-mode`](../Modules/Official/plan/plan-mode) | `plan` | [`commands`](../Modules/Official/interaction/commands), [`llm`](../Engine/llm/llm), [`native-agent`](../Engine/core/native-agent), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`native-tools`](../Engine/core/native-tools), [`session`](../Engine/core/session), [`user-questions`](../Modules/Official/interaction/user-questions) |
@@ -1090,7 +1090,7 @@ flowchart TD
 | [`fs-e2b`](../Modules/Official/e2b/fs-e2b) | `e2b` | [`e2b`](../Modules/Official/e2b/e2b), [`fs`](../Modules/Official/fs/fs) |
 | [`message-feedback`](../Modules/Official/feedback/message-feedback) | `feedback` | [`brand`](../Core/util/brand), [`command-feedback`](../Modules/Official/feedback/command-feedback), [`llm`](../Engine/llm/llm), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`session`](../Engine/core/session), [`session-persistence`](../Engine/session/session-persistence) |
 | [`repeat-tool-reminder`](../Modules/Official/guard/repeat-tool-reminder) | `guard` | [`llm`](../Engine/llm/llm), [`native-agent`](../Engine/core/native-agent), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-tools`](../Engine/core/native-tools), [`session`](../Engine/core/session) |
-| [`permission-presets`](../Modules/Official/interaction/permission-presets) | `interaction` | [`commands`](../Modules/Official/interaction/commands), [`native-agent`](../Engine/core/native-agent), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-sandbox-policy`](../Modules/Official/sandbox/native-sandbox-policy), [`native-session-execution`](../Engine/core/native-session-execution), [`sandbox`](../Modules/Official/sandbox/sandbox) |
+| [`permission-presets`](../Modules/Official/interaction/permission-presets) | `interaction` | [`commands`](../Modules/Official/interaction/commands), [`native-agent`](../Engine/core/native-agent), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`sandbox`](../Modules/Official/sandbox/sandbox) |
 | [`lsp-stdio`](../Modules/Official/lsp/lsp-stdio) | `lsp` | [`brand`](../Core/util/brand), [`fs`](../Modules/Official/fs/fs), [`lsp`](../Modules/Official/lsp/lsp), [`subprocess`](../Core/subprocess/subprocess), [`timeout`](../Core/util/timeout) |
 | [`schedule`](../Engine/schedule/schedule) | `schedule` | [`brand`](../Core/util/brand), [`invariants`](../Core/runtime-diagnostics/invariants), [`llm`](../Engine/llm/llm), [`native-agent`](../Engine/core/native-agent), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`native-tools`](../Engine/core/native-tools), [`session`](../Engine/core/session), [`session-projection`](../Engine/session/session-projection), [`util-values`](../Core/util/values) |
 | [`session-title`](../Engine/session/session-title) | `session` | [`brand`](../Core/util/brand), [`invariants`](../Core/runtime-diagnostics/invariants), [`llm`](../Engine/llm/llm), [`native-agent`](../Engine/core/native-agent), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`session`](../Engine/core/session), [`session-projection`](../Engine/session/session-projection) |
@@ -1108,10 +1108,10 @@ flowchart TD
 | [`session-title-llm`](../Engine/session/session-title-llm) | `session` | [`llm`](../Engine/llm/llm), [`native-model-execution`](../Engine/core/native-model-execution), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`session`](../Engine/core/session), [`session-title`](../Engine/session/session-title), [`timeout`](../Core/util/timeout) |
 | [`bash-sandbox`](../Modules/Official/shell/bash-sandbox) | `shell` | [`bash-local`](../Modules/Official/shell/bash-local), [`sandbox`](../Modules/Official/sandbox/sandbox), [`shell`](../Modules/Official/shell/shell) |
 | [`pwsh-sandbox`](../Modules/Official/shell/pwsh-sandbox) | `shell` | [`pwsh-local`](../Modules/Official/shell/pwsh-local), [`sandbox`](../Modules/Official/sandbox/sandbox), [`shell`](../Modules/Official/shell/shell) |
-| [`webhook`](../Modules/Official/webhook/webhook) | `webhook` | [`agent-presets`](../Engine/preset/agent-presets), [`llm`](../Engine/llm/llm), [`native-model-execution`](../Engine/core/native-model-execution), [`native-model-selection`](../Engine/llm/native-model-selection), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`permission-presets`](../Modules/Official/interaction/permission-presets), [`session`](../Engine/core/session), [`session-title`](../Engine/session/session-title), [`workspace`](../Modules/Official/workspace/workspace) |
-| [`session-log-export`](../Engine/session-query/session-log-export) | `session-query` | [`attachment`](../Modules/Official/attachment/attachment), [`commands`](../Modules/Official/interaction/commands), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`session`](../Engine/core/session), [`session-persistence`](../Engine/session/session-persistence), [`session-query`](../Engine/session-query/session-query) |
+| [`webhook`](../Modules/Official/webhook/webhook) | `webhook` | [`agent-presets`](../Engine/preset/agent-presets), [`llm`](../Engine/llm/llm), [`native-model-execution`](../Engine/core/native-model-execution), [`native-model-selection`](../Engine/llm/native-model-selection), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`permission-presets`](../Modules/Official/interaction/permission-presets), [`session`](../Engine/core/session), [`session-title`](../Engine/session/session-title), [`workspace-definition`](../Engine/workspace/workspace-definition) |
 | [`session-query-sqlite`](../Engine/session-query/session-query-sqlite) | `session-query` | [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`session`](../Engine/core/session), [`session-persistence`](../Engine/session/session-persistence), [`session-projection`](../Engine/session/session-projection), [`session-projection-cache`](../Engine/session/session-projection-cache), [`session-query`](../Engine/session-query/session-query) |
 | [`tool-session-query`](../Engine/session-query/tool-session-query) | `session-query` | [`llm`](../Engine/llm/llm), [`native-agent`](../Engine/core/native-agent), [`native-prompt`](../Engine/core/native-prompt), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-tools`](../Engine/core/native-tools), [`session`](../Engine/core/session), [`session-projection`](../Engine/session/session-projection), [`session-query`](../Engine/session-query/session-query), [`timeout`](../Core/util/timeout) |
+| [`session-log-export`](../Programs/Web/api/session-log-export) | `api` | [`attachment`](../Modules/Official/attachment/attachment), [`commands`](../Modules/Official/interaction/commands), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../Engine/core/native-session-execution), [`session`](../Engine/core/session), [`session-persistence`](../Engine/session/session-persistence), [`session-query`](../Engine/session-query/session-query) |
 | [`session-reference`](../Engine/context/session-reference) | `context` | [`compaction`](../Engine/compaction/compaction), [`llm`](../Engine/llm/llm), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`output-retention`](../Core/util/output-retention), [`session`](../Engine/core/session), [`session-query`](../Engine/session-query/session-query), [`spill`](../Modules/Official/spill/spill) |
 | [`session-telemetry-otel`](../Engine/session/session-telemetry-otel) | `session` | [`anonymous-user-id`](../Core/identity/anonymous-user-id), [`launch-environment`](../Core/util/launch-environment), [`llm`](../Engine/llm/llm), [`native-runtime`](../Core/runtime-diagnostics/native-runtime), [`session-telemetry`](../Engine/session/session-telemetry) |
 | [`session-title-all-prompts-llm`](../Engine/session/session-title-all-prompts-llm) | `session` | [`llm`](../Engine/llm/llm), [`session`](../Engine/core/session), [`session-title`](../Engine/session/session-title), [`session-title-llm`](../Engine/session/session-title-llm) |

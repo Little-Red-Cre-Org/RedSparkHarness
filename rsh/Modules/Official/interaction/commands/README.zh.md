@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 注册与分派
 
-Native 插件声明依赖 `commands`，通过 `context.require('commands').register(definition, context.scope)` 注册命令，并用 `context.effect` 持有注销函数。命令名称在一个作用域内唯一。嵌套作用域可以覆盖父级命令。调用 `list(scope)` 获取不含处理器的发现信息。
+Native 插件声明依赖 `commands`，通过 `context.require('commands').register(definition, context.scope)` 注册命令，并用 `context.effect` 持有注销函数。命令名称在一个作用域内唯一。嵌套作用域可以覆盖父级命令。调用 `list(scope)` 获取不含处理器的发现信息。 从 `./native-types` 导入服务类型和带品牌的标识符。
 
 交互程序通过 `dispatch({ agent, session, line, attachments, signal })` 提交命令。程序负责在分派前接纳图片与文件引用，并保留选择顺序。声明 `input.attachments` 的处理器收到冻结的接纳数组。分派要求当前的根 Session 与确切 Agent。无效语法和未知名称返回 `undefined`。详细类型见[命令子系统](../../../../Docs/subsystems/commands.zh.md)。
 

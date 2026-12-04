@@ -8,6 +8,10 @@ The [Native Host](../Core/runtime-diagnostics/native-runtime/README.md) installs
 
 The Host owns installation order, scope visibility, admitted operations, and teardown. Plugins register contributions through the selected service and tie each disposer to their installation or Agent lifetime.
 
+## Package ownership
+
+[Core, Engine, Modules, and Programs](../README.md#package-groups) own infrastructure, Agent execution and durable data, capability implementations, and application composition respectively. Engine uses published Definitions from Modules. A Module that combines a Definition with an installation identifies its shared exports with `dsh.runtime.definitionExports`. [The production source check](../Scripts/verify-source-import-graph.ts) resolves the Host and Client compiler graphs and checks actual workspace dependencies, including type imports.
+
 ## Profiles and overlays
 
 A named profile selects the installations under the Harness home. Its `rsh.profile.json` declares scopes and installation rows. Each `--patch` applies a JSON overlay in command-line order, replacing a row’s complete config or adding a row by installation id.

@@ -5,8 +5,10 @@ import ts from 'typescript'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   collectCordisSourceUses,
+  collectSourceImportGraphViolations,
   collectSourceImportReferences,
   sourceImportViolations,
+  webSourceOwnershipViolation,
   type ResolvedSourceImportEdge,
   type SourceImportOwner,
 } from './verify-source-import-graph.ts'
@@ -54,6 +56,56 @@ afterEach(() => {
 })
 
 describe('verify-source-import-graph', () => {
+  it('checks actual production imports even when a forbidden edge is declared only for development', () => {
+    const root = mkdtempSync(join(tmpdir(), 'rsh-production-source-graph-'))
+    roots.push(root)
+    const engine = 'rsh/Engine/core/example'
+    const program = 'rsh/Programs/Web/api/example'
+    const utility = 'rsh/Core/util/example'
+    const createPackage = (directory: string, manifest: object, source: string): void => {
+      mkdirSync(join(root, directory, 'src'), { recursive: true })
+      writeFileSync(join(root, directory, 'package.json'), JSON.stringify(manifest))
+      writeFileSync(join(root, directory, 'src/index.ts'), source)
+    }
+    writeFileSync(join(root, 'package.json'), '{}')
+    writeFileSync(join(root, 'tsconfig.host.json'), JSON.stringify({
+      compilerOptions: {
+        module: 'ESNext',
+        moduleResolution: 'Bundler',
+        paths: {
+          '@test/program': [`./${program}/src/index.ts`],
+          '@test/utility': [`./${utility}/src/index.ts`],
+        },
+      },
+      files: [`${engine}/src/index.ts`],
+    }))
+    writeFileSync(join(root, 'tsconfig.client.json'), JSON.stringify({ files: [`${utility}/src/index.ts`] }))
+    createPackage(engine, { name: '@test/engine', devDependencies: { '@test/program': 'workspace:^' } },
+      "export type { Entry } from '@test/program'\nexport type { Value } from '@test/utility'\n")
+    createPackage(program, { name: '@test/program' }, 'export type Entry = string\n')
+    createPackage(utility, { name: '@test/utility' }, 'export type Value = string\n')
+    expect(collectSourceImportGraphViolations(root).productionViolations).toEqual([
+      `${engine}/src/index.ts:1: host @test/program: Engine packages may not consume Program packages`,
+      `${engine}/src/index.ts:2: host @test/utility: @test/engine must declare its workspace dependency`,
+    ])
+  })
+
+  it('keeps Host and browser implementations apart while allowing published protocol imports', () => {
+    const web = 'rsh/Programs/Web/'
+    const client = `${web}client/native-session/src/native.ts`
+    const host = `${web}api/native-web-session-controller/src/native.ts`
+    const connection = `${web}client/connection/src/`
+    expect(webSourceOwnershipViolation(client, connection + 'host/browser-auth.ts', '../host/browser-auth.ts'))
+      .toBe('Web Client cannot consume Host implementation')
+    expect(webSourceOwnershipViolation(client, host, '@redspark/rsh-native-web-session-controller/native'))
+      .toBe('Web Client cannot consume Host controllers')
+    expect(webSourceOwnershipViolation(host, client, '@redspark/rsh-client-native-session/native'))
+      .toBe('Web Host can only consume published Host transport and shared protocol exports')
+    expect(webSourceOwnershipViolation(host, connection + 'native-host.ts', '@redspark/rsh-client-connection/native-host'))
+      .toBeUndefined()
+    expect(webSourceOwnershipViolation(host, `${web}client/native-session/src/workspace-protocol.ts`,
+      '@redspark/rsh-client-native-session/workspace-protocol')).toBeUndefined()
+  })
   it('collects runtime, type, re-export, augmentation, and literal loader edges', () => {
     const code = [
       "import type { T } from '@test/target'",
