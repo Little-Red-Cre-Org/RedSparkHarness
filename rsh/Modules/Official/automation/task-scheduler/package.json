@@ -17,7 +17,9 @@
         "tools"
       ],
       "optional": [
-        "promptToolPreparation"
+        "promptToolPreparation",
+        "modelDirectory",
+        "modelSelection"
       ],
       "provides": [
         "taskScheduler",
@@ -70,6 +72,8 @@
     "@redspark/rsh-native-session-execution": "workspace:^"
   },
   "devDependencies": {
+    "@redspark/rsh-native-model-execution": "workspace:^",
+    "@redspark/rsh-native-model-selection": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
     "@redspark/rsh-goal": "workspace:^",
     "@redspark/rsh-goal-round-driver": "workspace:^",

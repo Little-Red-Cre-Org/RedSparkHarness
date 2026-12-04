@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-dsh Web 客户端的侧边栏显示当前构建、启动会话、将导航折叠为 56px 轨道、浏览 Workspace 与 Session，以及打开 Settings。它会将 Settings 入口固定在底部，并在隐藏空闲滚动条时避免浏览器行发生位移。New Session 优先使用显式选择的 Workspace，其次使用当前 Session 所属的 Workspace，再其次使用最近活跃的 Workspace；如果都不存在，则打开空白的 New Session 页面。部署可以替换品牌标记或名称，同时保留导航控件和轨道几何。native-web profile 使用相同的外壳承载原生 Session 行、只读实时定时任务列表与紧凑外观控件。
+dsh Web 客户端的侧边栏显示当前构建、启动会话、将导航折叠为 56px 轨道、浏览 Workspace 与 Session，以及打开 Settings。它会将 Settings 入口固定在底部，并在隐藏空闲滚动条时避免浏览器行发生位移。New Session 优先使用显式选择的 Workspace，其次使用当前 Session 所属的 Workspace，再其次使用最近活跃的 Workspace；如果都不存在，则打开空白的 New Session 页面。部署可以替换品牌标记或名称，同时保留导航控件和轨道几何。native-web profile 使用相同的外壳承载原生 Session 行、实时定时任务管理面板与紧凑外观控件。
 
 ## 目录
 
@@ -27,7 +27,7 @@ dsh Web 客户端的侧边栏显示当前构建、启动会话、将导航折叠
 
 Native 侧边栏通过 `./native` 安装。侧边栏自身在 `sidebar.workspaces` 呈现工作区与会话列表，Native 应用在 `sidebar.settings` 提供设置入口。
 
-工作区分区按已注册的 `workspaceId` 分组，并跟随 Session 活动和 Workspace 变化；支持按最近活动/手动顺序排序、按 Workspace 分组或平铺、Session 搜索和归档，以及创建、选择、重命名和删除 Workspace。Workspace 路径不在配置根目录内时，sidebar 会询问是否信任该路径，并在批准后重试同一操作。从列表或搜索结果打开已有 Session 时，会先为其 Workspace 完成准入，因此尚未启动且未受信任的 Workspace 会在加载 Session 前询问是否信任。sidebar 按 RPC 错误码而不是错误类识别信任与系统目录拒绝。受保护的系统目录仍会被拒绝，并显示本地化的原因。折叠侧栏时也能打开目录浏览器。按 Workspace 分组并选择手动排序时，上移/下移按钮通过 Host 持久化 Workspace 和组内会话顺序；写入期间控件禁用，失败时保留 follow 提供的顺序。创建 Workspace 时使用共享的应用内目录浏览器。定时任务标题操作会打开只读列表；面板选中时会跟随 Host 变化。紧凑的语言和主题控件仍位于侧边栏页脚。Native tree 只有一个可移动的 treeitem Tab 停靠点：方向上/下键与 Home/End 移动焦点，方向右键展开已折叠的 Workspace，方向左键折叠已展开的 Workspace，Enter/Space 激活行。
+工作区分区按已注册的 `workspaceId` 分组，并跟随 Session 活动和 Workspace 变化；支持按最近活动/手动顺序排序、按 Workspace 分组或平铺、Session 搜索和归档，以及创建、选择、重命名和删除 Workspace。Workspace 路径不在配置根目录内时，sidebar 会询问是否信任该路径，并在批准后重试同一操作。从列表或搜索结果打开已有 Session 时，会先为其 Workspace 完成准入，因此尚未启动且未受信任的 Workspace 会在加载 Session 前询问是否信任。sidebar 按 RPC 错误码而不是错误类识别信任与系统目录拒绝。受保护的系统目录仍会被拒绝，并显示本地化的原因。折叠侧栏时也能打开目录浏览器。按 Workspace 分组并选择手动排序时，上移/下移按钮通过 Host 持久化 Workspace 和组内会话顺序；写入期间控件禁用，失败时保留 follow 提供的顺序。创建 Workspace 时使用共享的应用内目录浏览器。定时任务入口会打开管理面板，可筛选计划、编辑任务并查看运行记录。紧凑的语言和主题控件仍位于侧边栏页脚。Native tree 只有一个可移动的 treeitem Tab 停靠点：方向上/下键与 Home/End 移动焦点，方向右键展开已折叠的 Workspace，方向左键折叠已展开的 Workspace，Enter/Space 激活行。
 
 ### 品牌与 New Session
 
@@ -94,7 +94,7 @@ Native 侧边栏通过 `./native` 安装。侧边栏自身在 `sidebar.workspace
 
 - 会话只能在所属工作区内调整顺序。
 - **Native Session 搜索只显示 Host 的一个结果页**：侧边栏未展示更多结果页。
-- **Native Schedule 列表为只读**：列表显示任务名称、状态、计划时间和下次执行时间，不显示提示词或管理操作。
+- 任务所属会话可用时，管理面板即可读取任务说明与运行历史，并管理任务。
 - **「New task completed」未读标记是本地查看状态**：完成时间 > 上次查看时间这一事实永远不会到达宿主。
 
 <a id="dev-note"></a>

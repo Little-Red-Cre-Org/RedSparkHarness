@@ -33,7 +33,6 @@ async function boot(options: {
   const liveSessions = new Set(options.liveSessions ?? ['owner'])
   const scheduler = {
     listSchedules: () => options.jobs(),
-    liveOwners: () => [...liveSessions].map(id => ({ session: { id } })),
     onSchedulesChanged(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
     async change(owner: { session: { id: string } }, id: string, state: string) {
       calls.push({ id, state })
@@ -64,9 +63,21 @@ async function boot(options: {
     apiVersion: 1, name: 'schedule-test-provider', targets: ['host'], requires: [], provides: ['taskScheduler'],
     resolve: () => (context) => { context.provide('taskScheduler', scheduler as never) },
   }
+  const sessionProvider: NativePlugin = {
+    apiVersion: 1, name: 'schedule-test-sessions', targets: ['host'], requires: [], provides: ['nativeWebSession'],
+    resolve: () => (context) => { context.provide('nativeWebSession', {
+      scheduledTaskOwners: async () => [...liveSessions].map(id => ({ id, workspace: '/workspace' })),
+      withInteractiveRoot: async (id: string, operation: (owner: { session: { id: string } }, signal: AbortSignal) => Promise<unknown>,
+        signal: AbortSignal) => {
+        if (!liveSessions.has(id)) throw new Error('The owning conversation is unavailable.')
+        return operation({ session: { id } }, signal)
+      },
+    } as never) },
+  }
   const host = new NativeHost(resolveInstallation([
     { plugin: carrier, scope, config: undefined },
     { plugin: schedulerProvider, scope, config: undefined },
+    { plugin: sessionProvider, scope, config: undefined },
     { plugin: scheduleController, scope, config: undefined },
   ], 'host'))
   await host.start()
@@ -153,13 +164,13 @@ it('pauses through the scheduler and answers with the new projection', async () 
   }
 })
 
-it('refuses to change a plan whose Session is not live', async () => {
+it('refuses to change a plan whose owning Session is unavailable', async () => {
   const runtime = await boot({ jobs: () => [row()], liveSessions: [] })
   try {
     const result = await runtime.dispatch('schedules/pause', { id: 'first' }, signal()) as
       { ok: boolean; error: { message: string } }
     expect(result.ok).toBe(false)
-    expect(result.error.message).toContain('not open')
+    expect(result.error.message).toContain('unavailable')
     // Permission boundary: nothing was handed to the scheduler at all.
     expect(runtime.calls).toEqual([])
   } finally {

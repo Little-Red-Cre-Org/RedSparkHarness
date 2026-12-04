@@ -30,6 +30,38 @@ import { fixture } from './native-fixture.ts'
 
 vi.setConfig({ testTimeout: 15_000 })
 
+it('persists a managed model and effort before dispatching the scheduled Agent turn', async () => {
+  const state = await fixture([textResponse('Scheduled report complete.')], undefined, true, 'high', undefined, false, true)
+  const signal = new AbortController().signal
+  const ownerId = SessionId('scheduled-model-owner')
+  try {
+    await state.app.executeSessionOperation({ id: ownerId, resume: false }, async (owner) => {
+      const draft = { title: 'Generate report', prompt: 'Summarize the release checklist.', delivery: 'agent' as const,
+        at: new Date(Date.now() + 1000).toISOString() }
+      await expect(state.schedules.saveManaged(owner, { ...draft,
+        selection: { provider: 'mock', model: 'scheduled', reasoningEffort: 'unsupported' } }, undefined, signal))
+        .rejects.toThrow('no longer offers this reasoning effort')
+      const saved = await state.schedules.saveManaged(owner, { ...draft,
+        selection: { provider: 'mock', model: 'scheduled', reasoningEffort: 'high' } }, undefined, signal)
+      expect(state.schedules.list(owner).map(task => task.id)).toEqual([saved.id])
+    }, signal)
+    const reader = new TaskStore(join(state.root, 'tasks.sqlite'))
+    try {
+      await vi.waitFor(() => { expect(reader.runs()[0]?.state, reader.runs()[0]?.detail).toBe('completed') }, { timeout: 5000 })
+      const receipt = reader.runs()[0]!
+      expect(receipt.sessionId).not.toBe(ownerId)
+      expect(state.model.requests).toEqual([expect.objectContaining({ model: 'scheduled', reasoningEffort: 'high' })])
+      const writer = await state.storage.open(SessionId(receipt.sessionId!), 'read')
+      try {
+        const { events } = await writer.read()
+        const selection = events.find(event => event.type === 'model/selection')
+        expect(selection?.data).toMatchObject({ provider: 'mock', model: 'scheduled', reasoningEffort: 'high' })
+        expect(selection?.seq).toBeLessThan(events.find(event => event.type === 'turn/end')!.seq)
+      } finally { await writer.close() }
+    } finally { reader.close() }
+  } finally { await state.close() }
+})
+
 let nextToolCall = 0
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -61,7 +93,7 @@ it('projects committed schedule metadata and notifies read-only observers', asyn
       const at = new Date(Date.now() + 8 * 60 * 60 * 1000 + 60_000).toISOString().replace(/Z$/u, '+08:00')
       const task = state.schedules.create(owner, { title: 'Later', prompt: 'Private task prompt.', at, everySeconds: 3600 }, signal)
       const [job] = state.schedules.listSchedules()
-      expect(job).toEqual({ id: task.id, sessionId: owner.session.id, title: 'Later', state: 'active',
+      expect(job).toEqual({ id: task.id, sessionId: owner.session.id, title: 'Later', state: 'active', delivery: 'agent',
         schedule: `${at}; every 3600s`, timeZone: 'UTC+08:00', nextRunAt: Date.parse(at) })
       expect(JSON.stringify(job)).not.toContain('Private task prompt.')
       expect(throwing).toHaveBeenCalledOnce()
@@ -113,7 +145,7 @@ it('preserves a v4 database and admits a persisted plan after restart only on it
     expect(upgraded.runs()).toEqual([legacyRun])
   } finally { upgraded.close() }
   const version = new DatabaseSync(legacyPath)
-  try { expect(version.prepare('PRAGMA user_version').get()?.['user_version']).toBe(5) }
+  try { expect(version.prepare('PRAGMA user_version').get()?.['user_version']).toBe(6) }
   finally { version.close() }
 
   const taskPath = join(root, 'tasks.sqlite')

@@ -64,8 +64,10 @@ export function delayedTime(seconds: number, now: number): string {
  * @param task - Task kind and instructions.
  * @returns Whether this task only delivers a personal reminder.
  */
-export function isDirectReminder(task: { kind?: string | undefined; prompt: string }): boolean {
-  if (task.kind === 'goal' || !/(?:提醒(?:一下)?我|叫我|通知我|给我(?:一个)?提醒)/u.test(task.prompt)) return false
+export function isDirectReminder(task: { kind?: string | undefined; prompt: string; delivery?: 'agent' | 'reminder' | undefined }): boolean {
+  if (task.kind === 'goal') return false
+  if (task.delivery !== undefined) return task.delivery === 'reminder'
+  if (!/(?:提醒(?:一下)?我|叫我|通知我|给我(?:一个)?提醒)/u.test(task.prompt)) return false
   const intent = task.prompt.search(/提醒(?:一下)?我|叫我|通知我|给我(?:一个)?提醒/u)
   if (/检查|运行|执行|修改|修复|生成|整理|搜索|读取|发送邮件/u.test(task.prompt.slice(0, intent))) return false
   if (/^(?:请)?\s*提醒我/u.test(task.prompt.trim())) return true
@@ -73,6 +75,50 @@ export function isDirectReminder(task: { kind?: string | undefined; prompt: stri
     return reminderDelay(task.prompt) !== undefined || reminderInterval(task.prompt) !== undefined
       || reminderAbsoluteTime(task.prompt) !== undefined
   } catch { return false }
+}
+
+const DAY_MS = 86_400_000
+const beijingWeekday = (time: number): number => new Date(time + 8 * 3_600_000).getUTCDay()
+
+/**
+ * Check the weekday at a given instant in Beijing.
+ * @param time - occurrence instant in Unix milliseconds.
+ * @returns true from Monday through Friday.
+ */
+export function isBeijingWorkday(time: number): boolean {
+  const day = beijingWeekday(time)
+  return day > 0 && day < 6
+}
+
+/**
+ * Find the most recent eligible occurrence since a plan became due.
+ * @param rule - interval and optional wall-clock calendar.
+ * @param due - first due occurrence, no later than now.
+ * @param now - current Unix time in milliseconds.
+ * @returns latest due occurrence, skipping weekends for a workday rule.
+ */
+export function latestOccurrence(rule: { everySeconds?: number | undefined; calendar?: string | undefined },
+  due: number, now: number): number {
+  if (rule.everySeconds === undefined) return due
+  const period = rule.everySeconds * 1000
+  const latest = due + Math.floor((now - due) / period) * period
+  if (rule.calendar !== 'weekdays') return latest
+  const day = beijingWeekday(latest)
+  return latest - (day === 0 ? 2 : day === 6 ? 1 : 0) * DAY_MS
+}
+
+/**
+ * Advance a repeating plan by one eligible occurrence.
+ * @param rule - interval and optional wall-clock calendar.
+ * @param at - prior occurrence, in Unix milliseconds.
+ * @returns the next occurrence or null for one-shot work.
+ */
+export function followingOccurrence(rule: { everySeconds?: number | undefined; calendar?: string | undefined }, at: number): number | null {
+  if (rule.everySeconds === undefined) return null
+  const next = at + rule.everySeconds * 1000
+  if (rule.calendar !== 'weekdays') return next
+  const day = beijingWeekday(next)
+  return next + (day === 6 ? 2 : day === 0 ? 1 : 0) * DAY_MS
 }
 
 /** Resolve a fixed repeat interval, including Beijing daily and weekly clocks.

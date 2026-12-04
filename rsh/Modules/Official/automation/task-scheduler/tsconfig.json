@@ -21,6 +21,12 @@
       "path": "../../../../Engine/llm/llm"
     },
     {
+      "path": "../../../../Engine/core/native-model-execution/tsconfig.host.json"
+    },
+    {
+      "path": "../../../../Engine/llm/native-model-selection/tsconfig.host.json"
+    },
+    {
       "path": "../../../../Core/runtime-diagnostics/native-runtime"
     },
     {

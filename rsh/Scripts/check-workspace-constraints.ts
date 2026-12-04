@@ -203,7 +203,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
     'lib/native-ui.module.css',
     'lib/native-files.module.css',
   ],
-  '@redspark/rsh-client-ui-sidebar': ['lib/client/SidebarRoot.module.css'],
+  '@redspark/rsh-client-ui-sidebar': ['lib/client/SidebarRoot.module.css', 'lib/schedule-manager.module.css'],
   '@redspark/rsh-client-ui-layout': ['lib/client/AppFrame.module.css'],
   '@redspark/rsh-client-ui-attachment': ['lib/**/*.css'],
   '@redspark/rsh-client-ui-goal': ['lib/**/*.css'],

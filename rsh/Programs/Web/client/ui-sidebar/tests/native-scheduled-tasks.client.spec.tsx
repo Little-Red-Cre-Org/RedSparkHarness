@@ -53,7 +53,7 @@ it('renders the empty baseline and updates the list from an upsert frame', async
   expect(await screen.findByText('No scheduled tasks.')).toBeTruthy()
   expect(screen.getByText('schedule.emptyHint')).toBeTruthy()
   act(() => { publish({ type: 'upsert', job }) })
-  expect(await screen.findByText('Check workspace')).toBeTruthy()
+  expect(await screen.findByRole('button', { name: 'Check workspace' })).toBeTruthy()
   expect(screen.getByText('Scheduled')).toBeTruthy()
   expect(screen.getByText('Next run')).toBeTruthy()
   view.unmount()
@@ -110,7 +110,7 @@ it('offers no control at all while the owning Session is closed', async () => {
   const t = (key: string): string => key
 
   render(<NativeScheduledTasksPanel client={client} close={() => {}} useLocale={useLocale} t={t} />)
-  expect(await screen.findByText('Check workspace')).toBeTruthy()
+  expect(await screen.findByRole('button', { name: 'Check workspace' })).toBeTruthy()
   // Hidden, not disabled: a greyed control still reads as "this could work",
   // and it cannot while the Session is shut.
   expect(screen.queryByRole('button', { name: /pause/i })).toBeNull()
@@ -132,7 +132,7 @@ it('offers pause but never resume for a Goal plan', async () => {
   const t = (key: string): string => key
 
   render(<NativeScheduledTasksPanel client={client} close={() => {}} useLocale={useLocale} t={t} />)
-  expect(await screen.findByText('Goal run')).toBeTruthy()
+  expect(await screen.findByRole('button', { name: 'Goal run' })).toBeTruthy()
   // Resuming a Goal needs an explicit human turn in that Session, which this
   // list is not; offering the button would only produce a guaranteed refusal.
   expect(screen.queryByRole('button', { name: /resume/i })).toBeNull()
@@ -193,5 +193,5 @@ it('shows a refusal next to its own card instead of blanking the list', async ()
   expect(await screen.findByRole('alert')).toBeTruthy()
   expect(screen.getByText(/exceed the schedule end time/u)).toBeTruthy()
   // The card itself survives: one refusal must not take the catalog down.
-  expect(screen.getByText('Check workspace')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Check workspace' })).toBeTruthy()
 })

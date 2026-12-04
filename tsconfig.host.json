@@ -64,6 +64,7 @@
     "rsh/Programs/Web/application/tests/native-agent-preset-authoring.e2e.ts",
     "rsh/Programs/Web/application/tests/native-schedule-after.e2e.ts",
     "rsh/Programs/Web/application/tests/native-schedule-catalog.e2e.ts",
+    "rsh/Programs/Web/application/tests/native-scheduled-task-manager.e2e.ts",
     "rsh/Programs/Web/application/tests/native-startup-auto-selection.e2e.ts",
     "rsh/Programs/Web/application/tests/native-bash-abort-row.e2e.ts",
     "rsh/Programs/Web/application/tests/native-skill-tool-row.e2e.ts",

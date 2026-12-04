@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The dsh web client sidebar shows the active build, starts sessions, collapses navigation to a 56px rail, browses Workspaces and Sessions, and opens Settings. It preserves a bottom-pinned Settings entry and hides idle scrollbars without moving browser rows. New Session uses an explicitly selected Workspace, then the current Session's Workspace, then the most recently active Workspace; if none exists, it opens a blank New Session page. Deployments can replace the brand mark or name while retaining navigation controls and rail geometry. The native-web profile shares the shell, with native Session rows, a live read-only scheduled-task list, and compact appearance controls.
+The dsh web client sidebar shows the active build, starts sessions, collapses navigation to a 56px rail, browses Workspaces and Sessions, and opens Settings. It preserves a bottom-pinned Settings entry and hides idle scrollbars without moving browser rows. New Session uses an explicitly selected Workspace, then the current Session's Workspace, then the most recently active Workspace; if none exists, it opens a blank New Session page. Deployments can replace the brand mark or name while retaining navigation controls and rail geometry. The native-web profile shares the shell, with native Session rows, a live scheduled-task manager, and compact appearance controls.
 
 ## Table of Contents
 
@@ -27,7 +27,7 @@ The dsh web client sidebar shows the active build, starts sessions, collapses na
 
 The Native sidebar installs through `./native`. It registers its Workspace and Session list in `sidebar.workspaces`. The Native application contributes the Settings entry through `sidebar.settings`.
 
-The workspace section groups rows by registered `workspaceId`, follows Session activity and Workspace changes, supports recent-activity/manual ordering, grouped or flat views, Session search and archive, and Workspace creation, selection, rename, and deletion. When a Workspace path is outside configured roots, the sidebar asks whether to trust that path and retries the same operation after approval. Opening an existing Session from the roster or search first admits its Workspace, so a cold untrusted Workspace asks for trust before the Session loads. The sidebar recognizes trust and system-directory refusals by RPC code, not error class. Protected system directories remain forbidden and show a localized reason. The directory browser also opens from the collapsed rail. In manual ordering with Workspace grouping, up/down buttons persist Workspace and group-member order through the Host; controls disable during a write and failed writes leave the followed order intact. Workspace creation uses the shared in-app directory browser. The scheduled-tasks header action opens a read-only list that follows Host changes while selected; compact language and theme controls stay in the sidebar footer. The Native tree has one roving treeitem tab stop: Arrow Up/Down and Home/End move focus, Arrow Right expands a collapsed Workspace, Arrow Left collapses an expanded Workspace, and Enter/Space activates rows.
+The workspace section groups rows by registered `workspaceId`, follows Session activity and Workspace changes, supports recent-activity/manual ordering, grouped or flat views, Session search and archive, and Workspace creation, selection, rename, and deletion. When a Workspace path is outside configured roots, the sidebar asks whether to trust that path and retries the same operation after approval. Opening an existing Session from the roster or search first admits its Workspace, so a cold untrusted Workspace asks for trust before the Session loads. The sidebar recognizes trust and system-directory refusals by RPC code, not error class. Protected system directories remain forbidden and show a localized reason. The directory browser also opens from the collapsed rail. In manual ordering with Workspace grouping, up/down buttons persist Workspace and group-member order through the Host; controls disable during a write and failed writes leave the followed order intact. Workspace creation uses the shared in-app directory browser. The scheduled-tasks header action opens a panel for filtering plans, editing schedules, and reviewing runs; compact language and theme controls stay in the sidebar footer. The Native tree has one roving treeitem tab stop: Arrow Up/Down and Home/End move focus, Arrow Right expands a collapsed Workspace, Arrow Left collapses an expanded Workspace, and Enter/Space activates rows.
 
 ### Brand and New Session
 
@@ -94,7 +94,7 @@ These limits define what the shell owns versus what its occupants own; they are 
 
 - Sessions can be reordered within their own Workspace.
 - **Native Session search shows one Host page** — additional pages are not presented.
-- **The Native Schedule list is read-only** — it shows task names, states, schedule times, and next runs without prompts or management actions.
+- Task management requires an available owning conversation.
 - **"New task completed" unread marking is local viewing state** — completion-time > last-seen never reaches the host.
 
 <a id="dev-note"></a>

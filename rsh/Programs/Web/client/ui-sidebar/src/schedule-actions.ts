@@ -28,7 +28,7 @@ export interface ScheduleControlFacts {
   /** Producer that owns the plan; absent on durable rows written before it was recorded. */
   readonly kind?: 'goal' | 'scheduled' | undefined
   /** Current admission state. */
-  readonly state: 'active' | 'paused' | 'failed'
+  readonly state: 'active' | 'paused' | 'failed' | 'completed'
 }
 
 /**
@@ -39,6 +39,7 @@ export interface ScheduleControlFacts {
  */
 export function scheduleActions(facts: ScheduleControlFacts): readonly ScheduleAction[] {
   if (!facts.controllable) return []
+  if (facts.state === 'completed') return ['delete']
   // A paused plan offers resume; anything else offers pause. A failed plan is
   // not paused, so it offers pause: stopping further attempts is meaningful and
   // the store treats it the same as any other admission change.

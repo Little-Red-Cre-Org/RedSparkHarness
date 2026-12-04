@@ -150,7 +150,7 @@ import type { NativeSessionFollowFrame } from './follow-types.ts'
 export type { NativeSessionFollowFrame } from './follow-types.ts'
 import type { NativeSessionListFrame, NativeSessionListItem, NativeSessionSearchPage, NativeSessionTitleProjection } from './list-types.ts'
 export type { NativeSessionListFrame, NativeSessionListItem, NativeSessionSearchItem, NativeSessionSearchPage, NativeSessionTitleProjection } from './list-types.ts'
-import type { NativeScheduleFrame, NativeScheduledJob } from './schedule-types.ts'
+import type { NativeScheduleDetail, NativeScheduleDraft, NativeScheduleFrame, NativeScheduleOptions, NativeScheduledJob } from './schedule-types.ts'
 export type { NativeScheduleFrame, NativeScheduledJob } from './schedule-types.ts'
 import type { NativeSessionJob, NativeSessionJobsFrame } from './jobs-types.ts'
 export type { NativeSessionJob, NativeSessionJobsFrame } from './jobs-types.ts'
@@ -162,8 +162,34 @@ export interface NativeSessionClientConfig {
 
 /** Browser access to persisted scheduled work. */
 export interface NativeScheduleClient {
+  /** Detailed management supplied by the Native transport. */
+  readonly manage?: {
+    /** @param signal - caller cancellation. @returns eligible owners and capabilities. */
+    options(signal?: AbortSignal): Promise<NativeScheduleOptions>
+    /** @param id - saved plan identity. @param signal - cancellation. @returns settings and retained runs. */
+    detail(id: string, signal?: AbortSignal): Promise<NativeScheduleDetail>
+    /** @param owner - live owning Session. @param draft - authored settings. @param signal - cancellation. @returns created id. */
+    create(owner: SessionId, draft: NativeScheduleDraft, signal?: AbortSignal): Promise<string>
+    /**
+     * Edit the plan at the observed revision.
+     * @param id - saved plan.
+     * @param revision - observed revision.
+     * @param draft - replacement settings.
+     * @param signal - cancellation.
+     * @returns saved id.
+     */
+    edit(id: string, revision: number, draft: NativeScheduleDraft, signal?: AbortSignal): Promise<string>
+    /**
+     * Resolve a finished receipt's conversation through its workspace.
+     * @param id - saved plan.
+     * @param runId - retained receipt id.
+     * @param signal - cancellation.
+     * @returns the Session to open.
+     */
+    openRun(id: string, runId: string, signal?: AbortSignal): Promise<SessionId>
+  }
   /**
-   * List active, paused, and failed scheduled plans.
+   * List retained scheduled plans and their states.
    * @param signal - caller cancellation.
    * @returns safe plan metadata without prompts or captured execution configuration.
    */
@@ -1096,7 +1122,10 @@ const accountBalanceSchema = z.discriminatedUnion('status', [
 ])
 const scheduledJobSchema = z.strictObject({
   id: z.string().min(1), sessionId: z.string().min(1), title: z.string(),
-  state: z.enum(['active', 'paused', 'failed']), schedule: z.string().min(1), timeZone: z.string().min(1),
+  state: z.enum(['active', 'paused', 'failed', 'completed']), schedule: z.string().min(1), timeZone: z.string().min(1),
+  calendar: z.enum(['daily', 'weekdays', 'weekly']).optional(), revision: z.number().int().nonnegative().optional(),
+  lastRunState: z.enum(['running', 'completed', 'failed', 'blocked', 'interrupted']).optional(),
+  delivery: z.enum(['agent', 'reminder']).optional(),
   nextRunAt: z.number().int().refine(Number.isSafeInteger).optional(),
   lastRunAt: z.number().int().refine(Number.isSafeInteger).optional(),
   // Absent for durable rows written before the producer was recorded.
@@ -1110,6 +1139,18 @@ const scheduleFrameSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('upsert'), job: scheduledJobSchema }),
   z.strictObject({ type: z.literal('remove'), id: z.string().min(1) }),
 ])
+const scheduleDetailsSchema = z.strictObject({
+  draft: z.strictObject({ title: z.string(), prompt: z.string(), at: z.string(), endAt: z.string().optional(),
+    everySeconds: z.number().int().positive().optional(), calendar: z.enum(['daily', 'weekdays', 'weekly']).optional(),
+    delivery: z.enum(['agent', 'reminder']).optional(), selection: z.strictObject({ provider: z.string(), model: z.string(),
+      reasoningEffort: z.string().optional() }).optional() }),
+  revision: z.number().int().nonnegative(),
+  runs: z.array(z.strictObject({ id: z.string().min(1), startedAt: z.number().int(), finishedAt: z.number().int().nullable(),
+    state: z.enum(['running', 'completed', 'failed', 'blocked', 'interrupted']), detail: z.string(),
+    sessionId: z.string().min(1).transform(value => value as SessionId).nullable() })),
+})
+const scheduleOptionsSchema = z.strictObject({ minEverySeconds: z.number().int().positive(), modelOverrides: z.boolean(),
+  owners: z.array(z.strictObject({ id: z.string().min(1).transform(value => value as SessionId), workspace: z.string() })) })
 const sessionJobSchema = z.strictObject({
   id: z.string().min(1), sessionId: z.string().min(1), kind: z.string().min(1), label: z.string(),
   status: z.enum(['running', 'stopping', 'completed', 'failed', 'cancelled']),
@@ -2226,6 +2267,14 @@ export function createNativeSessionClient(
 
 function createNativeScheduleClient(rpc: ClientConnectionRpc, config: NativeSessionClientConfig,
   lifetime: AbortSignal): NativeScheduleClient {
+  const request = async (endpoint: string, payload: unknown, signal?: AbortSignal): Promise<unknown> => {
+    const accepted = signal === undefined ? lifetime : AbortSignal.any([lifetime, signal])
+    const result = await rpc.call('/api', endpoint, payload, accepted)
+    if (!result.ok) throw new NativeSessionRpcError(result.error.code, result.error.message, result.error.details)
+    return result.value
+  }
+  const savedSchedule = z.strictObject({ id: z.string().min(1) })
+  const scheduledRunSession = z.strictObject({ sessionId: z.string().min(1).transform(id => id as SessionId) })
   /**
    * Apply one change and return the resulting list.
    *
@@ -2240,6 +2289,13 @@ function createNativeScheduleClient(rpc: ClientConnectionRpc, config: NativeSess
     return result.value.map(scheduleJob)
   }
   return {
+    manage: {
+      options: async signal => scheduleOptionsSchema.parse(await request('schedules/options', {}, signal)),
+      detail: async (id, signal) => scheduleDetailsSchema.parse(await request('schedules/detail', { id }, signal)),
+      create: async (owner, draft, signal) => savedSchedule.parse(await request('schedules/create', { owner, draft }, signal)).id,
+      edit: async (id, revision, draft, signal) => savedSchedule.parse(await request('schedules/edit', { id, revision, draft }, signal)).id,
+      openRun: async (id, runId, signal) => scheduledRunSession.parse(await request('schedules/open-run', { id, runId }, signal)).sessionId,
+    },
     async list(signal) {
       const accepted = signal === undefined ? lifetime : AbortSignal.any([lifetime, signal])
       const result = await rpc.call('/api', 'schedules/list', {}, accepted)
