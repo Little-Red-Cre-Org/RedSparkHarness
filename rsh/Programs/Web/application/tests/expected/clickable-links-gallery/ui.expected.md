@@ -10,6 +10,8 @@
   - tablist "Conversation views":
     - tab "Conversation" [selected]
     - tab "Trajectory"
+    - tab "Context"
+    - tab "Fleet"
   - tabpanel "Conversation":
     - region "Session records":
       - text: "Assemble the link gallery: write the report and styles, inspect the sources, and summarize. {{duration}} {{clock}}"

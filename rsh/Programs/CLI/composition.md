@@ -20,6 +20,10 @@ flowchart LR
   cfg --> plugin_native_web_storage_domain
   plugin_native_web_session_controller["session-controller<br/>@redspark/rsh-native-web-session-controller"]
   cfg --> plugin_native_web_session_controller
+  plugin_native_web_session_projections["session-projections<br/>@redspark/rsh-session-projection"]
+  cfg --> plugin_native_web_session_projections
+  plugin_native_web_context_insight["context-insight<br/>@redspark/rsh-context-insight"]
+  cfg --> plugin_native_web_context_insight
   plugin_native_web_commands["commands<br/>@redspark/rsh-commands"]
   cfg --> plugin_native_web_commands
   plugin_native_web_command_feedback["command-feedback<br/>@redspark/rsh-command-feedback"]
@@ -212,6 +216,8 @@ flowchart LR
 | `storage-json` | `@redspark/rsh-storage-json` |
 | `storage-domain` | `@redspark/rsh-storage-domain` |
 | `session-controller` | `@redspark/rsh-native-web-session-controller` |
+| `session-projections` | `@redspark/rsh-session-projection` |
+| `context-insight` | `@redspark/rsh-context-insight` |
 | `commands` | `@redspark/rsh-commands` |
 | `command-feedback` | `@redspark/rsh-command-feedback` |
 | `command-compact` | `@redspark/rsh-command-compact` |

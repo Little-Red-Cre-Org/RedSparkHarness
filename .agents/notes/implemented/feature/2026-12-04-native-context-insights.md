@@ -1,0 +1,29 @@
+# Agent Note: Native Context Insights
+
+Status: implemented
+
+English | [中文](2026-12-04-native-context-insights.zh.md)
+
+## Problem
+
+Users need to see what filled a model context, which requests account for usage, and how delegated Agents contributed. A Session transcript does not identify the context each request saw. A request header can also cover many requests, so counting headers alone understates activity.
+
+## Decision
+
+The [Context Insights client](../../../../rsh/Programs/Web/client/ui-context-insight/README.md) presents Session context, aggregate usage, and Agent families in the shared Native application. The Session controller supplies bounded summaries on demand and authorizes detailed reads through the existing Session and subagent routes. The durable log supplies the request sequence and collaboration records. Estimated composition and provider-reported usage answer different questions and keep independent units and labels.
+
+Context groups window occupancy and category totals at the start of the inspection. Selecting a date, request, or Agent reveals the records behind that point. The chart labels, legends, and event detail follow the same interaction across the main view and sidebar. [Claude Code context window](https://code.claude.com/docs/en/how-claude-code-works#the-context-window) · [Grafana trace view](https://grafana.com/docs/grafana/latest/visualizations/explore/trace-integration/)
+
+Overview dates use UTC and attribute model usage to the recorded start of the attempt. A selected day scopes totals, charts, and the Session list. The view identifies unreadable history alongside the reported totals. Summary requests finish their current page before reading newer revisions, so one active Session cannot cancel a pending read for another Session.
+
+Prompt pages retain the selected log sequence. The Host formats and estimates the requested entries and uses the remaining entries to determine whether a next page exists. Cost uses the installed catalog's USD list price when the provider and model are known. DeepSeek's documented legacy Flash names use the official Flash estimate. [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/)
+
+## Alternatives considered
+
+- **Load the upstream plugin bundle.** [dsh-context](https://github.com/bowenliang123/dsh-context) uses Cordis installation, Session compatibility adapters, and Cordis client service identities. The Native application has its own request authority and client installation model.
+- **Read every Session into the browser before summarizing it.** A summary requires counts and dates. Downloading prompts, tool arguments, and results would make its latency and memory use depend on the complete bodies of every Session.
+- **Show a character-derived estimate as measured usage.** Model tokenization and cache behavior vary by provider and route. The estimate can explain composition while the recorded provider samples carry billing quantities.
+
+## Consequences
+
+Stored Sessions supply the same evidence as live Sessions and need no active Agent to be inspected. Context details can reproduce recorded content, so they use the same access checks as history. Unavailable provider measurements and collaboration records remain unavailable in the view.

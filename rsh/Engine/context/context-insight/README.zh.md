@@ -11,7 +11,7 @@ kind: "package-reference"
 
 <a id="summary"></a>
 
-记录一个会话的上下文由什么构成、如何增长，以三个仅运行在 Host 侧的会话投影实现，可仅凭持久化日志重放，无需 Agent 存活。由 Cordis 的 `dsh-context` 插件移植而来：该插件附带一份 617 KB 的预构建浏览器半体，绑定了六个 Cordis 客户端服务，这些在 Native 部署中都不存在，因此保留下来的是持久化分析能力，而不是那份产物。
+使用 `/context` 查看会话组成和最近的请求头。Host 可以从已存会话重放三个分析投影，无需启动其 Agent。
 
 ## 目录
 
@@ -100,8 +100,8 @@ Composition — 18,204 chars ≈ 4,551 tokens
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **桌面端目前读不到这些状态。** 投影只能到达那些装配了 `session-projections` 的 profile，目前只有 `native-headless-query`。`native-web` 与 `native-tui` 没有投影注册表，因此要让它上桌面，需要在 Web Host 上新增一条投影通道——那是另一项同时涉及 Host 与客户端的改动。
-- **没有仪表盘。** Cordis 插件还渲染了跨会话的 Insights 页面、Context 标签页、Fleet 视图与右侧栏面板。这些没有移植；移植的只有持久化分析与命令。
+- **Host 投影。** 配置需安装 `session-projections` 才能使用这三个分析单元。
+- **Web 和桌面端。** [上下文洞察](../../../Programs/Web/client/ui-context-insight/README.zh.md)介绍图形界面及其用量数据。
 - **统计的是字符，不是提供方 token。** 这里没有可用的分词器，因此估算是按字符做的算术，而不是提供方自己的计数。当路由声明了 `contextWindow` 时，`request/context` 事件会携带它，报告会如实显示，但不会声称估算与之相符。
 - **不计算费用。** 原插件读取一份带价格的目录；本包没有，因此不报告任何金额。
 

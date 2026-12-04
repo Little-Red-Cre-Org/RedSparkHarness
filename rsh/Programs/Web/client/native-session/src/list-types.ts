@@ -1,3 +1,5 @@
+export type { NativeContextSnapshot, NativeContextSummary, NativeContextActivity, NativeContextCategory, NativeContextDetail, NativeContextDetailRequest, NativeContextPage, NativeContextStep } from './context-types.ts'
+export { NATIVE_CONTEXT_OVERVIEW_PAGE } from './context-types.ts'
 import type { SessionHeader, SessionId } from '@redspark/rsh-session/types'
 import type { WorkspaceId } from '@redspark/rsh-workspace-definition'
 

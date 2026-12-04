@@ -6,8 +6,8 @@ import type { NativeHeadlessApplication } from '@redspark/rsh-native-headless/na
 import type { NativeSubagentCatalogEntry, NativeSubagentOperations } from '@redspark/rsh-native-subagent'
 import type { AttachmentOperations } from '@redspark/rsh-attachment/native'
 import type { AdmittedPromptContentPart, PromptContentPart } from '@redspark/rsh-attachment/types'
-import { MessageId } from '@redspark/rsh-llm/native'
-import { SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@redspark/rsh-session/native'
+import { createAssistantMessage, createUserMessage, MessageId, ToolCallId } from '@redspark/rsh-llm/native'
+import { Session, SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@redspark/rsh-session/native'
 import type { SessionEvent, SessionHeader } from '@redspark/rsh-session/types'
 import { SessionPersistenceNotFoundError, type NativeSessionPersistenceOperations } from '@redspark/rsh-session-persistence/native'
 import { snapshotSubagentDescriptor } from '@redspark/rsh-subagent-protocol/descriptor'
@@ -99,6 +99,8 @@ interface HarnessOptions {
   readonly maxFollowers?: number
   readonly maxFollowBufferBytes?: number
   readonly maxPromptChars?: number
+  readonly maxHistoryEvents?: number
+  readonly archivedSessionIds?: readonly SessionId[]
   readonly forkImpl?: (request: NativeRootForkRequest) => Promise<SessionId>
   readonly executeRootTurn?: NativeHeadlessApplication['executeRootTurn']
   readonly executeSessionOperation?: NativeHeadlessApplication['executeSessionOperation']
@@ -110,6 +112,7 @@ function createHarness(options: HarnessOptions = {}) {
   const stored = new Map((options.stored ?? []).map(record => [record.header.id, record]))
   const detached: ((owner: NativeActiveSessionOwner) => Promise<void>)[] = []
   const stat = vi.fn(async (id: SessionId) => stored.get(id) === undefined ? undefined : { header: stored.get(id)!.header, revision: 'rev' })
+  const list = vi.fn(async () => [...stored.values()].map(record => ({ header: record.header, revision: 'rev' })))
   const opened: SessionId[] = []
   const forks: NativeRootForkRequest[] = []
   const resumed: { readonly id: SessionId; readonly resume: boolean; readonly route: string }[] = []
@@ -148,10 +151,11 @@ function createHarness(options: HarnessOptions = {}) {
   const lifetime = new AbortController()
   const selections = {
     subagents: options.subagents, attachments: options.attachments, executionFor: options.executionFor,
+    ...options.archivedSessionIds === undefined ? {} : { workspaceRegistry: { archivedSessionIds: options.archivedSessionIds } },
   } as NativeWebSelectionProviders
   const service = new NativeWebSessionService(executor,
     {
-      stat, list: async () => [...stored.values()].map(record => ({ header: record.header, revision: 'rev' })),
+      stat, list,
       open: async (id: SessionId) => {
         opened.push(id)
         options.onOpen?.(id)
@@ -166,7 +170,7 @@ function createHarness(options: HarnessOptions = {}) {
       },
     } as unknown as NativeSessionPersistenceOperations, active,
     resolveNativeWebSessionConfig({ cwd: process.cwd(), provider: 'fixture', model: 'fixture', systemPrompt: 'Answer.',
-      maxSteps: 1, builtinTools: false, maxPendingRequests: 4, maxHistoryEvents: 40,
+      maxSteps: 1, builtinTools: false, maxPendingRequests: 4, maxHistoryEvents: options.maxHistoryEvents ?? 40,
       maxPromptChars: options.maxPromptChars ?? 100, maxFollowBufferBytes: options.maxFollowBufferBytes ?? 100_000,
       maxFollowers: options.maxFollowers ?? 4, maxPendingHumanRequests: 2 }), lifetime.signal, selections)
   const rpc: ClientConnectionRpc = {
@@ -180,7 +184,7 @@ function createHarness(options: HarnessOptions = {}) {
   }
   const client = createNativeSessionClient(rpc, { maxFollowBufferChars: 100_000 })
   return {
-    owners, stored, stat, opened, forks, resumed, detached, service, client, get cancelled() { return cancelled },
+    owners, stored, stat, list, opened, forks, resumed, detached, service, client, get cancelled() { return cancelled },
     async detach(owner: NativeActiveSessionOwner) { await Promise.all(detached.map(listener => listener(owner))) },
     async close() {
       await client.close()
@@ -921,6 +925,184 @@ it('reads and follows an addressed subagent without changing ordinary history', 
     expect(swallowed).toEqual([])
   } finally {
     await overflow.close()
+    await fixture.close()
+  }
+})
+
+it('checks the parent and mode before reading a child context or prompt', async () => {
+  const parent = makeOwner(header('context-parent', 1, { cwd }))
+  const child = makeOwner(header('context-child', 2, { cwd, origin: 'subagent', parentSession: 'context-parent' }), {
+    invocation: 'delegated', events: continuableEvents('Context child'),
+  })
+  const fixture = createHarness({ owners: [parent, child] })
+  const address = { parentSessionId: SessionId('context-parent'), childSessionId: SessionId('context-child'),
+    mode: 'continuable' as const }
+  try {
+    await expect(fixture.client.subagentContext(address)).resolves.toMatchObject({ steps: [], pending: false })
+    await expect(fixture.client.subagentContext({
+      parentSessionId: address.parentSessionId, childSessionId: address.childSessionId,
+    })).resolves.toMatchObject({ steps: [], pending: false })
+    expect(fixture.resumed).toHaveLength(0)
+    await expect(fixture.client.subagentContextDetail(address, {})).resolves.toEqual({ cut: 1, items: [] })
+    expect((await rpcFailure(fixture.client.subagentContext({ ...address, mode: 'one-shot' }))).code).toBe('subagent/unauthorized')
+    expect((await rpcFailure(fixture.client.subagentContextDetail({
+      ...address, parentSessionId: SessionId('another-parent'),
+    }, {}))).code).toBe('subagent/unauthorized')
+    expect(fixture.list).not.toHaveBeenCalled()
+  } finally {
+    await fixture.close()
+  }
+})
+
+it('resolves the stored parent and child directly without enumerating unrelated histories', async () => {
+  const parent = header('stored-context-parent', 1, { cwd })
+  const child = header('stored-context-child', 2, { cwd, origin: 'subagent', parentSession: parent.id })
+  const foreign = header('foreign-context-child', 3, { cwd: `${cwd}/foreign`, origin: 'subagent', parentSession: parent.id })
+  const unrelated = header('unrelated-context-parent', 4, { cwd })
+  const fixture = createHarness({ stored: [
+    { header: parent, events: [] },
+    { header: child, events: continuableEvents('Stored child') },
+    { header: foreign, events: continuableEvents('Foreign child') },
+    { header: unrelated, events: [] },
+  ] })
+  try {
+    const address = { parentSessionId: parent.id, childSessionId: child.id }
+    await expect(fixture.client.subagentContextDetail(address, {})).resolves.toEqual({ cut: 1, items: [] })
+    expect(fixture.stat.mock.calls.map(([id]) => id)).toEqual([child.id, parent.id])
+    expect(fixture.opened).toEqual([child.id])
+    expect((await rpcFailure(fixture.client.subagentContext({ ...address, childSessionId: foreign.id }))).code)
+      .toBe('subagent/unauthorized')
+    expect((await rpcFailure(fixture.client.subagentContext({ ...address, childSessionId: SessionId('missing') }))).code)
+      .toBe('subagent/not-found')
+    expect((await rpcFailure(fixture.client.subagentContext({ ...address, parentSessionId: unrelated.id }))).code)
+      .toBe('subagent/unauthorized')
+    expect(fixture.opened).toEqual([child.id])
+    expect(fixture.list).not.toHaveBeenCalled()
+  } finally {
+    await fixture.close()
+  }
+})
+
+it('bounds lazy overview reads separately from the ordinary Session list', async () => {
+  const row = header('overview-session', 1, { cwd })
+  const missing = SessionId('overview-missing')
+  const fixture = createHarness({ stored: [{ header: row, events: [endSeed(0)] }] })
+  try {
+    expect(await fixture.client.contextOverview([row.id, missing])).toMatchObject([
+      { sessionId: row.id, summary: { days: [], missingUsage: 0 } }, { sessionId: missing },
+    ])
+    const before = fixture.opened.length
+    const rejected = await fixture.service.handle('session/context-overview', {
+      sessionIds: Array.from({ length: 17 }, (_, index) => `too-many-${index}`),
+    }, signal)
+    expect(rejected.ok).toBe(false)
+    expect(fixture.opened).toHaveLength(before)
+    const list = await fixture.client.list()
+    expect(list).toHaveLength(1)
+    expect(list[0]).not.toHaveProperty('context')
+  } finally {
+    await fixture.close()
+  }
+})
+
+it('validates each context page before opening root or child history', async () => {
+  const parent = header('validated-context-parent', 1, { cwd })
+  const child = header('validated-context-child', 2, { cwd, origin: 'subagent', parentSession: parent.id })
+  const fixture = createHarness({ stored: [
+    { header: parent, events: [endSeed(0)] },
+    { header: child, events: continuableEvents('Stored child') },
+  ] })
+  const address = { kind: 'subagent', parentSessionId: parent.id, childSessionId: child.id }
+  try {
+    const badRequests = [
+      ['session/context', { sessionId: parent.id, stepsBefore: -1 }],
+      ['session/context-detail', { sessionId: parent.id, cursor: -1 }],
+      ['session/context', { address, cursor: 0 }],
+      ['session/context-detail', { address, stepsBefore: 0 }],
+    ] as const
+    for (const [endpoint, payload] of badRequests) {
+      await expect(fixture.service.handle(endpoint, payload, signal)).resolves.toMatchObject({ ok: false })
+    }
+    expect(fixture.stat).not.toHaveBeenCalled()
+    expect(fixture.opened).toEqual([])
+    await expect(fixture.client.contextInsights(parent.id, signal, { stepsBefore: 0 })).resolves.toMatchObject({ steps: [] })
+    await expect(fixture.client.contextDetail(parent.id, { cursor: 0 }, signal)).resolves.toMatchObject({ items: [] })
+  } finally {
+    await fixture.close()
+  }
+})
+
+it.each([1, 2])('skips archived rows and propagates overview cancellation in a %i-row page', async (pageSize) => {
+  const archived = header('archived-overview', 1, { cwd })
+  const active = header('aborted-overview', 2, { cwd })
+  const next = header('next-overview', 3, { cwd })
+  const caller = new AbortController()
+  const reason = new Error('Overview caller cancelled')
+  const fixture = createHarness({
+    archivedSessionIds: [archived.id],
+    stored: [archived, active, next].map(header => ({ header, events: [endSeed(0)] })),
+    onOpen: () => { caller.abort(reason) },
+  })
+  try {
+    await expect(fixture.client.contextOverview([archived.id, archived.id])).resolves.toEqual([{ sessionId: archived.id }])
+    expect(fixture.opened).toEqual([])
+    const ids = [active.id, next.id].slice(0, pageSize)
+    await expect(fixture.client.contextOverview(ids, caller.signal)).rejects.toMatchObject({
+      code: 'native/session', message: reason.message,
+    })
+    expect(fixture.opened).toEqual([active.id])
+  } finally {
+    await fixture.close()
+  }
+})
+
+it.each([
+  { days: 32, prefix: 's', retained: 4 },
+  { days: 53, prefix: 's', retained: 2 },
+  { days: 56, prefix: '技', retained: 0 },
+])('preserves $days days of usage when limiting overview names to $retained', async ({ days, prefix, retained }) => {
+  const id = SessionId('sized-overview')
+  const session = Session.create(id)
+  const eventTimes: number[] = []
+  for (let day = 1; day <= days; day++) {
+    const at = day * 86_400_000
+    session.append('turn/start', { turn: day })
+    session.append('step/start', { turn: day, step: 1 })
+    session.append('assistant/message', { turn: day, step: 1, stream: [],
+      usage: { inputTokens: 6, outputTokens: 4, totalTokens: 10 },
+      message: createAssistantMessage({ source: { provider: 'test', model: 'fixture' }, content: [] }),
+    }, { surfaceOp: 'append' })
+    for (let index = 0; index < 8; index++) {
+      const name = `${index}-${prefix.repeat(90)}`
+      const program = `${index}-${'s'.repeat(90)}`
+      session.append('user/message', createUserMessage({ content: [{ type: 'text', text: name }],
+        source: { kind: 'skill-invocation', name, form: 'instructions' },
+      }), { surfaceOp: 'append' })
+      session.append('tool/call', { turn: day, step: 1, name,
+        callId: ToolCallId(`${day}-named-${index}`), arguments: '{}',
+      })
+      session.append('tool/call', { turn: day, step: 1, name: 'bash',
+        callId: ToolCallId(`${day}-program-${index}`), arguments: JSON.stringify({ command: program }),
+      })
+    }
+    const length = session.snapshotEvents().length
+    while (eventTimes.length < length) eventTimes.push(at)
+  }
+  const events = session.snapshotEvents().map((event, index) => ({ ...event, time: eventTimes[index] ?? event.time }))
+  const fixture = createHarness({ maxHistoryEvents: events.length,
+    stored: [{ header: header(id, 1, { cwd }), events }],
+  })
+  try {
+    const [row] = await fixture.client.contextOverview([id])
+    expect(row?.summary).toMatchObject({ ledgersTruncated: true, totals: { total: days * 10 } })
+    expect(row?.summary?.days).toHaveLength(days)
+    for (const day of row?.summary?.days ?? []) {
+      expect(day).toMatchObject({ tools: 16, usage: { total: 10 } })
+      expect(day.programs).toHaveLength(retained)
+      expect(day.skills).toHaveLength(retained)
+      expect(day.toolNames).toHaveLength(retained)
+    }
+  } finally {
     await fixture.close()
   }
 })

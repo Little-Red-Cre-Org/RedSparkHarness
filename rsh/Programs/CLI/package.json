@@ -78,6 +78,7 @@
                          "@redspark/rsh-client-ui-session":  "workspace:^",
                          "@redspark/rsh-client-ui-settings":  "workspace:^",
                          "@redspark/rsh-client-ui-sidebar":  "workspace:^",
+                         "@redspark/rsh-client-ui-context-insight":  "workspace:^",
                          "@redspark/rsh-client-ui-sidebar-right":  "workspace:^",
                          "@redspark/rsh-client-ui-pet":  "workspace:^",
                          "@redspark/rsh-client-ui-permission-presets":  "workspace:^",

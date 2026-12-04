@@ -204,6 +204,30 @@ export function catalogModels(provider: string): Map<string, Model<Api>> {
   return new Map(models.map(model => [model.id, model]))
 }
 
+const catalogPriceCache = new Map<string, ReadonlyMap<string, Model<Api>>>()
+
+/**
+ * Read the installed list price for a catalog provider and model id, including official route aliases.
+ * @param provider - recorded provider route id.
+ * @param model - recorded model id.
+ * @returns USD per million tokens for each billed bucket, or no catalog price.
+ */
+export function catalogTokenRates(provider: string, model: string): Readonly<ModelCost> | undefined {
+  const catalogId = provider === 'deepseek-official' ? 'deepseek' : provider
+  if (!catalogProviders().has(catalogId)) return undefined
+  let models = catalogPriceCache.get(catalogId)
+  if (models === undefined) {
+    models = catalogModels(catalogId)
+    catalogPriceCache.set(catalogId, models)
+  }
+  // DeepSeek serves these legacy names at the current Flash rate on its official API.
+  const catalogModel = provider === 'deepseek-official' && (model === 'deepseek-v4-flash' || model === 'deepseek-v4-flash-vision-exp')
+    ? 'deepseek-flash' : model
+  const cost = models.get(catalogModel)?.cost
+  if (cost === undefined || cost.input === 0 && cost.output === 0 && cost.cacheRead === 0 && cost.cacheWrite === 0) return undefined
+  return { ...cost }
+}
+
 /**
  * Selectable reasoning efforts for one model: each key is a level the model
  * offers (and selectors show), and its value is the wire spelling dispatch

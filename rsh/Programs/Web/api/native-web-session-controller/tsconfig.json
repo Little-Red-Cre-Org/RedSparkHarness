@@ -8,6 +8,11 @@
     "src"
   ],
   "references": [
+    { "path": "../../../../Engine/compaction/compaction" },
+    { "path": "../../../../Engine/core/native-tools/tsconfig.host.json" },
+    { "path": "../../../../Engine/llm/token-meter" },
+    { "path": "../../../../Engine/llm/llm-retry" },
+    { "path": "../../../../Modules/Official/shell/shell" },
     {
       "path": "../workspace-files/tsconfig.host.json"
     },

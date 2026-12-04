@@ -5,6 +5,7 @@ import type { CredentialKey, NativeCredentials, CredentialRecord } from '@redspa
 import type { DeepSeekAccount } from '@redspark/rsh-deepseek-account/native'
 import { isSiwcCredential } from './siwc.ts'
 import { CodexUsageStore } from './rate-limits.ts'
+import { deepseekApiBalance, type DeepSeekApiCredential } from './deepseek-api-balance.ts'
 
 declare module '@redspark/rsh-native-runtime' {
   interface NativeServices { accounts: NativeAccounts }
@@ -62,6 +63,10 @@ export interface NativeAccounts {
    * @returns DeepSeek wallets for its account key, or unsupported when that provider is absent.
    */
   balance(key: AccountKey, signal?: AbortSignal): Promise<AccountBalance>
+  /** @param signal - caller cancellation.
+   * @returns the official API key's wallet status, when addressable by this installation.
+   */
+  deepseekApiBalance?(signal?: AbortSignal): Promise<AccountBalance>
   /** @param key - account credential record address to remove.
    * @param signal - caller cancellation while the record deletion is queued.
    * @returns after the record is removed; DeepSeek Platform logout runs in the background.
@@ -100,12 +105,14 @@ export class NativeAccountsProvider implements NativeAccounts {
    * @param lifetime - cancellation for the Host installation.
    * @param deepseekAccount - optional Platform profile and balance provider.
    * @param codexUsage - process-local snapshots observed from Codex Responses calls.
+   * @param deepseekApiKey - resolves the selected official API route's credential on demand.
    */
   constructor(
     private readonly credentials: NativeCredentials,
     private readonly lifetime: AbortSignal,
     private readonly deepseekAccount?: DeepSeekAccount,
     private readonly codexUsage = new CodexUsageStore(),
+    private readonly deepseekApiKey?: (signal: AbortSignal) => Promise<DeepSeekApiCredential>,
   ) {}
 
   /** @param signal - caller cancellation.
@@ -194,6 +201,15 @@ export class NativeAccountsProvider implements NativeAccounts {
     if (result === null) return { status: 'signed-out' }
     if (result.status === 'failed') return { status: 'failed' }
     return { status: 'ready', wallets: result.value, bonusWallets: result.bonusWallets }
+  }
+
+  /** Read DeepSeek API balances using the official route's configured credential.
+   * @param signal - caller cancellation.
+   * @returns wallet data, or unsupported when no API route is addressable.
+   */
+  deepseekApiBalance(signal?: AbortSignal): Promise<AccountBalance> {
+    if (this.deepseekApiKey === undefined) return Promise.resolve({ status: 'unsupported' })
+    return deepseekApiBalance(this.deepseekApiKey, operationSignal(this.lifetime, signal))
   }
 
   /** @param key - account credential record address to remove.

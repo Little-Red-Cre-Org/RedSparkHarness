@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (rsh/Docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-native-context-insights.md
+2026-12-04-native-context-insights.md: 029469db1143a9fb5876b8957d140064ca39ff8d
+2026-12-04-native-context-insights.zh.md: 8ce8342f9716f8f27dadd43e72266b7b57f96c74

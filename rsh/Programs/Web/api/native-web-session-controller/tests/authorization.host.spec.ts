@@ -38,6 +38,24 @@ it('filters account listings to configured keys', async () => {
   expect(await emptyHost.handle('accounts/list', {})).toEqual({ ok: true, value: [] })
 })
 
+it('exposes official API wallets through the allowlisted DeepSeek account route', async () => {
+  const key = credentialKey('deepseek-account', 'default')
+  const balance = { status: 'ready' as const, wallets: [{ currency: 'CNY', balance: '3.00' }], bonusWallets: [] }
+  const deepseekApiBalance = vi.fn(async () => balance)
+  const accounts = { deepseekApiBalance } as unknown as NativeAccounts
+  const host = new NativeWebAccounts(accounts, [key])
+  const endpoint = 'accounts/deepseek-api-balance'
+  const signal = new AbortController().signal
+  await expect(new NativeWebAccounts(accounts, []).handle(endpoint, {}, signal)).resolves.toMatchObject({ ok: false })
+  await expect(host.handle(endpoint, { key }, signal)).resolves.toMatchObject({ ok: false })
+  expect(deepseekApiBalance).not.toHaveBeenCalled()
+  await expect(new NativeWebAccounts(undefined, [key]).handle(endpoint, {}, signal)).resolves.toEqual({
+    ok: true, value: { status: 'unsupported' },
+  })
+  await expect(host.handle(endpoint, {}, signal)).resolves.toEqual({ ok: true, value: balance })
+  expect(deepseekApiBalance).toHaveBeenCalledExactlyOnceWith(signal)
+})
+
 it('allows only configured keys and keeps a disconnected authorization attempt running', async () => {
   const key = credentialKey('llm-pi-ai', 'openai-codex')
   const otherKey = credentialKey('llm-pi-ai', 'anthropic')

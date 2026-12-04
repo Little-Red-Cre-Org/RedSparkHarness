@@ -45,6 +45,7 @@ const NATIVE_WEB_CLIENT_INSTALLATIONS = [
   { id: 'layout', plugin: '@redspark/rsh-client-ui-layout' },
   { id: 'sidebar', plugin: '@redspark/rsh-client-ui-sidebar' },
   { id: 'sidebar-right', plugin: '@redspark/rsh-client-ui-sidebar-right' },
+  { id: 'context-insight-ui', plugin: '@redspark/rsh-client-ui-context-insight' },
   { id: 'brand-official', plugin: '@redspark/rsh-client-ui-brand-official' },
   { id: 'input-trigger', plugin: '@redspark/rsh-client-ui-input-trigger' },
   { id: 'reference', plugin: '@redspark/rsh-client-ui-reference' },
@@ -389,6 +390,8 @@ export function shippedNativeProfileComposition(
         { id: 'command-compact', plugin: '@redspark/rsh-command-compact', scope: ROOT },
       ] : []),
       ...(profile === 'native-web' ? [
+        { id: 'session-projections', plugin: '@redspark/rsh-session-projection', scope: ROOT },
+        { id: 'context-insight', plugin: '@redspark/rsh-context-insight', scope: ROOT },
         { id: 'commands', plugin: '@redspark/rsh-commands', scope: ROOT },
         { id: 'command-feedback', plugin: '@redspark/rsh-command-feedback', scope: ROOT },
         { id: 'command-compact', plugin: '@redspark/rsh-command-compact', scope: ROOT },

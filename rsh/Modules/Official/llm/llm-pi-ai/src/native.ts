@@ -16,6 +16,7 @@ import { assertUsableApiKey, LlmError, resolveImageAttachmentAccess } from '@red
 import { PiAiAdapter } from './adapter.ts'
 import { NativeAccountsProvider } from './accounts.ts'
 import { CodexUsageStore } from './rate-limits.ts'
+import { DEEPSEEK_API_ORIGIN } from './deepseek-api-balance.ts'
 export type { AccountBalance, AccountKey, AccountSummary, AccountUsage, NativeAccounts, Quota, QuotaWindow } from './accounts.ts'
 import { assertServiceable, Config, resolveProfiles } from './config.ts'
 import type { PiAiProviderProfile } from './config.ts'
@@ -28,7 +29,7 @@ import type { StoredModelDiscoveryProfile } from './discovery.ts'
 const CODEX_ACCOUNT_KEY = credentialKey('llm-pi-ai', 'openai-codex')
 const DEEPSEEK_ACCOUNT_KEY = credentialKey('deepseek-account', 'default')
 const DEEPSEEK_ACCOUNT_ROUTE = 'deepseek-account'
-const DEEPSEEK_ACCOUNT_BASE_URL = 'https://api.deepseek.com/anthropic'
+const DEEPSEEK_ACCOUNT_BASE_URL = `${DEEPSEEK_API_ORIGIN}/anthropic`
 const SETTINGS_NAMESPACE = 'llm-pi-ai'
 const DEEPSEEK_ACCOUNT_PROFILE: PiAiProviderProfile = {
   displayName: 'DeepSeek Account',
@@ -209,7 +210,20 @@ export const plugin: NativePlugin = {
         },
       })
       context.own(() => adapter.dispose())
-      context.provide('accounts', new NativeAccountsProvider(credentials, context.signal, deepseekAccount, codexUsage))
+      context.provide('accounts', new NativeAccountsProvider(credentials, context.signal, deepseekAccount, codexUsage, async (signal) => {
+        let status: 'unsupported' | 'signed-out' = 'unsupported'
+        for (const route of ['deepseek', 'deepseek-official']) {
+          const profile = profiles.get(route)
+          if (profile === undefined || URL.parse(profile.baseURL ?? DEEPSEEK_API_ORIGIN)?.origin !== DEEPSEEK_API_ORIGIN) continue
+          status = 'signed-out'
+          const key = profile.apiKeyEnv === undefined
+            ? (await adapter.getProviderAuth(profile.provider, signal))?.auth.apiKey
+            : (await credentials.resolve(profile.apiKeyEnv))?.value
+          signal.throwIfAborted()
+          if (key !== undefined && key.length > 0) return { status: 'ready', key }
+        }
+        return { status }
+      }))
       const model = new NativeAdapterModel(adapter, context.signal)
       context.own(() => model.close())
       const directory = new NativeAdapterModelDirectory(adapter, () => [...profiles.keys()], context.signal)
@@ -329,3 +343,5 @@ export const plugin: NativePlugin = {
     }
   },
 }
+
+export { catalogTokenRates } from './catalog.ts'

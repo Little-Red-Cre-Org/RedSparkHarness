@@ -216,3 +216,14 @@ export const contextPressureProjectionDefinition = {
     }),
   },
 } satisfies ProjectionDefinition<'contextPressure', ContextPressureState>
+
+/**
+ * Reproduce the official context-occupancy projection for a complete log.
+ * @param events - durable events in Session sequence order.
+ * @returns provider-anchored occupancy and the latest advertised capacity.
+ */
+export function deriveContextPressure(events: readonly SessionEvent[]): ContextPressureProjection {
+  const definition = contextPressureProjectionDefinition
+  const state = events.reduce<ContextPressureState>((current, event) => definition.apply(current, event), definition.init())
+  return definition.wire.view(state)
+}

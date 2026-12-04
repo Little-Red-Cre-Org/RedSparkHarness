@@ -7,6 +7,7 @@ import { NativeSettings, type NativeSettingsSection } from '../../../settings/se
 import type { NativeModel } from '@redspark/rsh-native-model-execution'
 import type { NativeModelDirectory } from '@redspark/rsh-native-model-execution/model-directory'
 import type { NativeModelSettings } from '../src/model-settings.ts'
+import type { NativeAccounts } from '../src/accounts.ts'
 import { plugin as piAi } from '../src/native.ts'
 import type { DeepSeekAccount } from '../../../credentials/deepseek-account/src/native.ts'
 import { plugin as deepseekAccount } from '../../../credentials/deepseek-account/src/native.ts'
@@ -29,6 +30,62 @@ const cases = [
     inferenceOrigin: CUSTOM_DEEPSEEK_ORIGIN, baseURL: CUSTOM_DEEPSEEK_BASE_URL,
   },
 ] as const
+
+it.each([
+  { name: 'gateway only', official: false, primaryOfficial: false, configured: true, status: 'unsupported' },
+  { name: 'official route without key', official: true, primaryOfficial: false, configured: false, status: 'signed-out' },
+  { name: 'official route beside a gateway', official: true, primaryOfficial: false, configured: true, status: 'ready' },
+  { name: 'another official route without a key', official: true, primaryOfficial: true, configured: true, status: 'ready' },
+])('reads API balances with $name', async ({ official, primaryOfficial, configured, status }) => {
+  const resolve = vi.fn(async (ref: string) => ref === 'DEEPSEEK_OFFICIAL_KEY' && configured
+    ? { value: 'fixture-DEEPSEEK_OFFICIAL_KEY', source: 'store' as const } : undefined)
+  const credentials = {
+    resolve, describeRecord: async () => ({ configured: false, writable: false }),
+    onRecordUpdated: () => async () => {},
+  } as unknown as NativeCredentials
+  let accounts: NativeAccounts | undefined
+  const services: NativePlugin = {
+    apiVersion: 1, name: 'balance-fixture', targets: ['host'], requires: [],
+    provides: ['credentials', 'launchEnvironment'],
+    resolve: () => (context) => {
+      context.provide('credentials', credentials)
+      context.provide('launchEnvironment', createLaunchEnvironmentSnapshot([]))
+    },
+  }
+  const observer: NativePlugin = {
+    apiVersion: 1, name: 'balance-observer', targets: ['host'], requires: ['accounts'], provides: [],
+    resolve: () => (context) => { accounts = context.require('accounts') },
+  }
+  const scope = new NativeScope()
+  const host = new NativeHost(resolveInstallation([
+    { plugin: services, scope, config: undefined },
+    { plugin: piAi, scope, config: { providers: {
+      deepseek: primaryOfficial ? { apiKeyEnv: 'DEEPSEEK_PRIMARY_KEY' }
+        : { apiKeyEnv: 'GATEWAY_KEY', baseURL: CUSTOM_DEEPSEEK_BASE_URL },
+      ...official ? { 'deepseek-official': {
+        apiKeyEnv: 'DEEPSEEK_OFFICIAL_KEY', baseURL: 'https://api.deepseek.com/v1',
+        api: 'openai-completions', models: [{ id: 'deepseek-flash' }],
+      } } : {},
+    } } },
+    { plugin: observer, scope, config: undefined },
+  ], 'host'))
+  const fetch = vi.fn(async () => Response.json({ balance_infos: [{ currency: 'CNY', total_balance: '1.20' }] }))
+  vi.stubGlobal('fetch', fetch)
+  try {
+    await host.start()
+    expect(await accounts?.deepseekApiBalance?.()).toMatchObject({ status })
+    expect(resolve.mock.calls).toEqual([
+      ...primaryOfficial ? [['DEEPSEEK_PRIMARY_KEY']] : [], ...official ? [['DEEPSEEK_OFFICIAL_KEY']] : [],
+    ])
+    if (status === 'ready') expect(fetch).toHaveBeenCalledExactlyOnceWith('https://api.deepseek.com/user/balance', expect.objectContaining({
+      headers: { Authorization: 'Bearer fixture-DEEPSEEK_OFFICIAL_KEY' }, redirect: 'error',
+    }))
+    else expect(fetch).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllGlobals()
+    await host.stop()
+  }
+})
 
 describe('native account model routes', () => {
   it.each(cases)('keeps $provider routes current across startup and credential updates ($profile)', async ({

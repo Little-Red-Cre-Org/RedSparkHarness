@@ -10,6 +10,7 @@ const BUILTINS = {
   plan: '@redspark/rsh-plan-mode',
   feedback: '@redspark/rsh-command-feedback',
   compact: '@redspark/rsh-command-compact',
+  context: 'context-insight',
   permission: '@redspark/rsh-permission-presets',
   export: '@redspark/rsh-session-log-export',
 } as const

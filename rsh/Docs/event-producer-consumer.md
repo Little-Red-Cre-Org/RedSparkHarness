@@ -7,7 +7,7 @@ Native events coordinate live Host plugins. See the [persistence catalog](persis
 
 | Event | Mode | Declaration |
 | --- | --- | --- |
-| `accounts/changed` | `parallel` | [`rsh/Modules/Official/llm/llm-pi-ai/src/accounts.ts:16`](../Modules/Official/llm/llm-pi-ai/src/accounts.ts) |
+| `accounts/changed` | `parallel` | [`rsh/Modules/Official/llm/llm-pi-ai/src/accounts.ts:17`](../Modules/Official/llm/llm-pi-ai/src/accounts.ts) |
 | `agent/created` | `sync` | [`rsh/Engine/core/native-agent/src/lifecycle-types.ts:7`](../Engine/core/native-agent/src/lifecycle-types.ts) |
 | `agent/disposed` | `sync` | [`rsh/Engine/core/native-agent/src/lifecycle-types.ts:9`](../Engine/core/native-agent/src/lifecycle-types.ts) |
 | `authorization/settled` | `parallel` | [`rsh/Modules/Official/credentials/authorization/src/native.ts:41`](../Modules/Official/credentials/authorization/src/native.ts) |

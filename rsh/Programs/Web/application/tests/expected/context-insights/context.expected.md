@@ -1,0 +1,78 @@
+- tabpanel "Context":
+  - heading "Estimated next prompt" [level=3]
+  - paragraph: 7,941 / 128,000 tokens
+  - progressbar "Estimated next prompt"
+  - heading "Reported usage" [level=3]
+  - paragraph: 15,818 tokens
+  - term: Prompt
+  - definition: 15,707
+  - term: Output
+  - definition: "111"
+  - term: Cache reads
+  - definition: 15,488
+  - term: Cache hit rate
+  - definition: 98.6%
+  - paragraph: Some requests have incomplete usage.
+  - heading "Estimated cost" [level=3]
+  - paragraph: Unavailable
+  - paragraph: Some usage has no catalog price.
+  - region "Estimated composition":
+    - heading "Estimated composition" [level=3]
+    - text: "275"
+    - term: System prompts
+    - definition: 16 tokens5.8%
+    - term: Tool definitions
+    - definition: 0 tokens0%
+    - term: User messages
+    - definition: 33 tokens12%
+    - term: Injected messages
+    - definition: 126 tokens45.8%
+    - term: Skills
+    - definition: 0 tokens0%
+    - term: Reasoning
+    - definition: 57 tokens20.7%
+    - term: Answers
+    - definition: 5 tokens1.8%
+    - term: Tool calls
+    - definition: 23 tokens8.4%
+    - term: Tool results
+    - definition: 15 tokens5.5%
+  - heading "Request timeline" [level=3]
+  - button "Steps" [pressed]
+  - button "Turns"
+  - button "Total" [pressed]
+  - button "Change"
+  - button "Current context" [pressed]
+  - button "Fit requests"
+  - button "Zoom in": +
+  - button "Zoom out": −
+  - list:
+    - listitem:
+      - button "Turn 1 · Step 1 · Attempt 1": 2 1.1
+    - listitem:
+      - button "Turn 1 · Step 2 · Attempt 1": "1.2"
+  - list:
+    - listitem: System prompts
+    - listitem: Tool definitions
+    - listitem: User messages
+    - listitem: Injected messages
+    - listitem: Skills
+    - listitem: Reasoning
+    - listitem: Answers
+    - listitem: Tool calls
+    - listitem: Tool results
+  - button "Browse prompt"
+  - heading "Context events" [level=3]
+  - textbox "Filter content"
+  - list:
+    - listitem:
+      - group: Model change request/context
+    - listitem:
+      - group: Injection plugin
+  - heading "File activity" [level=3]
+  - paragraph: No matching entries.
+  - heading "Command executions" [level=3]
+  - textbox "Filter content"
+  - list:
+    - listitem:
+      - group: Command bashCompletedExit {{duration}}

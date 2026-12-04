@@ -47,25 +47,19 @@ import type { CommandCatalogFace } from './command-palette.tsx'
 import type {} from '@redspark/rsh-client-ui-commands/native'
 import { commandLineOfDraft } from './command-completion.ts'
 
-/**
- * The child-slot dispatcher this application's own registrations provide.
- *
- * Both keys are declared in the `main` entry's `children` table below, so the
- * framework hands the component a `renderSlot` narrowed to exactly them:
- * `native.conversation.actions` fills the header action row (owner props are
- * ignored), and `native.conversation.message.actions` fills one settled
- * assistant message's action row, addressed by that message's durable id.
- */
+/** Conversation actions, overlays, and tabs declared by the application's main slot. */
 type NativeConversationRenderSlot = {
   (key: 'native.conversation.actions', owner: object): ReactNode
   (key: 'native.conversation.message.actions', owner: NativeMessageActionsOwnerProps): ReactNode
   (key: 'native.conversation.overlay', owner: { readonly sessionId: SessionId }): ReactNode
+  (key: 'native.conversation.tab', owner: { readonly sessionId: SessionId }, options: { entryKey: string }): ReactNode
 }
 import type { NativeSettingsActions } from './settings-page.tsx'
 import { requestNativeModelSettings } from './settings-request.ts'
 import css from './conversation.module.css'
 
 type Translate = TranslateNS<'nativeApplication'>
+type ConversationTabEntry = { readonly key: string; readonly label: string }
 type WorkspaceStart = (trust?: boolean) => Promise<SessionId | undefined>
 
 function SubagentMenu({ sessions, runningCount, ready, selectSession, t }: {
@@ -118,6 +112,8 @@ declare module '@redspark/rsh-client-ui-slots' {
   interface SlotMap {
     /** Frame-owned central panel, keyed by a matching sidebar panel id. */
     main: { kind: 'keyed'; scope: 'root' }
+    /** One optional Session view added to the conversation tab strip. */
+    'native.conversation.tab': { kind: 'keyed'; scope: 'root'; owner: { readonly sessionId: SessionId } }
     /** One page inside the Plugins settings section. */
     'settings.plugins.tab': { kind: 'list'; scope: 'root'; owner: NativeSettingsPluginsTabOwnerProps }
     /** One settings page, filtered by the registrant's id. */
@@ -135,11 +131,12 @@ function legacyKeyCode(event: { readonly keyCode?: number }): number | undefined
   return event.keyCode
 }
 
-function Conversation({ snapshot, useLocale, settingsActions, bindComposer, listWorkspaces, chooseWorkspace, addWorkspace, listDirectory,
-  createDirectory, loadImage, send, cancel, answerHuman, selectModel, selectPreset, selectSession,
+function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindComposer, listWorkspaces, chooseWorkspace, addWorkspace,
+  listDirectory, createDirectory, loadImage, send, cancel, answerHuman, selectModel, selectPreset, selectSession,
   selectPlanMode, selectPermissionPreset, submitPending, changePending, editPending, refreshPendingSubmissions,
   refreshModelControls, keepDraft, takeDraft, followCommandTurn, reportError, commands, t, renderSlot }: {
   snapshot: ConversationSnapshot
+  extraTabs: readonly ConversationTabEntry[]
   useLocale: SnapshotSelectorHook<NativeLocaleSnapshot>
   settingsActions: NativeSettingsActions
   bindComposer: (surface: NativeComposerService | undefined) => void
@@ -183,10 +180,14 @@ function Conversation({ snapshot, useLocale, settingsActions, bindComposer, list
   const selectedRow = snapshot.sessions.find(session => session.header.id === selected)
   const childSessions = selected === undefined ? []
     : snapshot.sessions.filter(session => session.header.parentSession === selected && session.header.origin === 'subagent')
-  const [activeTab, setActiveTab] = useState<'conversation' | 'trajectory'>('conversation')
-  const conversationTabRef = useRef<HTMLButtonElement>(null)
-  const trajectoryTabRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => { setActiveTab('conversation') }, [selected])
+  const [tabSelection, setActiveTab] = useState('conversation')
+  const tabs = [{ key: 'conversation', label: t('chatMode') }, { key: 'trajectory', label: t('trajectoryTab') }, ...extraTabs]
+  const activeTab = tabs.some(tab => tab.key === tabSelection) ? tabSelection : 'conversation'
+  const [visitedSession, setVisitedSession] = useState(selected)
+  if (visitedSession !== selected) {
+    setVisitedSession(selected)
+    setActiveTab('conversation')
+  }
   const [draft, setDraft] = useState('')
   const draftRef = useRef(draft)
   const draftVersion = useRef(0)
@@ -301,18 +302,20 @@ function Conversation({ snapshot, useLocale, settingsActions, bindComposer, list
   const conversationTitle = selectedTitle?.status === 'resolved' ? selectedTitle.title
     : selectedTitle?.status === 'absent' ? t('untitledSession') : t('titleUnavailable')
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
-    let next: typeof activeTab
+    const current = tabs.findIndex(tab => tab.key === activeTab)
+    let next: number
     switch (event.key) {
-      case 'ArrowRight':
-      case 'ArrowLeft': next = activeTab === 'conversation' ? 'trajectory' : 'conversation'; break
-      case 'Home': next = 'conversation'; break
-      case 'End': next = 'trajectory'; break
+      case 'ArrowRight': next = (current + 1) % tabs.length; break
+      case 'ArrowLeft': next = (current + tabs.length - 1) % tabs.length; break
+      case 'Home': next = 0; break
+      case 'End': next = tabs.length - 1; break
       default: return
     }
+    const tab = tabs[next]
+    if (tab === undefined) return
     event.preventDefault()
-    setActiveTab(next)
-    const tabRef = next === 'conversation' ? conversationTabRef : trajectoryTabRef
-    tabRef.current?.focus()
+    setActiveTab(tab.key)
+    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
   }
   useEffect(() => {
     if (pendingPreset === undefined) return
@@ -626,16 +629,11 @@ function Conversation({ snapshot, useLocale, settingsActions, bindComposer, list
           </nav>
         </div>
         {selected === undefined ? null : <div role="tablist" aria-label={t('conversationTabs')} className={css.tabs}>
-          <button ref={conversationTabRef} id="native-conversation-tab" type="button" role="tab"
-            aria-controls="native-conversation-panel" aria-selected={activeTab === 'conversation'}
-            tabIndex={activeTab === 'conversation' ? 0 : -1} onKeyDown={onTabKeyDown}
-            data-active={activeTab === 'conversation' || undefined}
-            onClick={() => { setActiveTab('conversation') }}>{t('chatMode')}</button>
-          <button ref={trajectoryTabRef} id="native-trajectory-tab" type="button" role="tab"
-            aria-controls="native-trajectory-panel" aria-selected={activeTab === 'trajectory'}
-            tabIndex={activeTab === 'trajectory' ? 0 : -1} onKeyDown={onTabKeyDown}
-            data-active={activeTab === 'trajectory' || undefined}
-            onClick={() => { setActiveTab('trajectory') }}>{t('trajectoryTab')}</button>
+          {tabs.map(tab => <button key={tab.key} id={`native-${tab.key}-tab`} type="button" role="tab"
+            aria-controls={`native-${tab.key}-panel`} aria-selected={activeTab === tab.key}
+            tabIndex={activeTab === tab.key ? 0 : -1} onKeyDown={onTabKeyDown}
+            data-active={activeTab === tab.key || undefined}
+            onClick={() => { setActiveTab(tab.key) }}>{tab.label}</button>)}
         </div>}
       </header>
       {selected === undefined || !hasConversation && activeTab === 'conversation'
@@ -690,7 +688,12 @@ function Conversation({ snapshot, useLocale, settingsActions, bindComposer, list
             hidden={activeTab !== 'trajectory'}>
             {trajectory}
           </div>
-          <div className={css.composerArea}>
+          {extraTabs.map(tab =>
+            <div key={tab.key} role="tabpanel" id={`native-${tab.key}-panel`} aria-labelledby={`native-${tab.key}-tab`}
+              className={css.extensionTabPanel} hidden={activeTab !== tab.key}>
+              {activeTab === tab.key ? renderSlot('native.conversation.tab', { sessionId: selected }, { entryKey: tab.key }) : null}
+            </div>)}
+          <div className={css.composerArea} hidden={activeTab !== 'conversation' && activeTab !== 'trajectory'}>
             {snapshot.human === undefined ? null : <div className={css.human}><HumanInteraction key={snapshot.human.id}
               answerHuman={answerHuman} prompt={snapshot.human}
               disabled={snapshot.answeringHuman === true || snapshot.state !== 'sending'} locale={activeLocale} /></div>}
@@ -788,15 +791,37 @@ export const plugin: NativePlugin = {
           setFontSize: clientTheme.setFontSize.bind(clientTheme),
         }),
       }, NativeSidebarSettings)))
+      let extraTabs: readonly ConversationTabEntry[] = []
+      const extraTabListeners = new Set<() => void>()
+      const syncExtraTabs = (): void => {
+        const entries = slots.entries('native.conversation.tab').flatMap(({ options }) => {
+          const label = resolveSlotLabel(options.label)
+          return options.key === undefined || label === undefined ? []
+            : [{ key: options.key, label }]
+        })
+        if (entries.length === extraTabs.length && entries.every((entry, index) =>
+          entry.key === extraTabs.at(index)?.key && entry.label === extraTabs.at(index)?.label)) return
+        extraTabs = entries
+        for (const listener of extraTabListeners) listener()
+      }
+      context.own(slots.subscribe('native.conversation.tab', syncExtraTabs))
+      context.own(clientLocale.subscribe(syncExtraTabs))
       context.effect(slots.inject('main', () => slots.register({
         name: 'main', key: 'conversation', locale: 'nativeApplication',
         children: {
           'native.conversation.actions': { kind: 'list', scope: 'root' },
           'native.conversation.message.actions': { kind: 'list', scope: 'session' },
           'native.conversation.overlay': { kind: 'list', scope: 'root' },
+          'native.conversation.tab': { kind: 'keyed', scope: 'root' },
         },
         inject: () => ({
-          hooks: { conversation: controller, locale: clientLocale },
+          hooks: { conversation: controller, locale: clientLocale, extraTabs: {
+            getSnapshot: () => extraTabs,
+            subscribe: (listener: () => void) => {
+              extraTabListeners.add(listener)
+              return () => { extraTabListeners.delete(listener) }
+            },
+          } },
           settingsActions,
           bindComposer: (surface: NativeComposerService | undefined) => { composerSurface = surface },
           listWorkspaces: async () => (await workspaceClient.list(context.signal)).workspaces,
@@ -862,12 +887,13 @@ export const plugin: NativePlugin = {
           followCommandTurn: controller.followCommandTurn.bind(controller),
           reportError: controller.reportError.bind(controller),
         }),
-      }, ({ useConversation, useLocale, settingsActions, bindComposer, listWorkspaces, chooseWorkspace, addWorkspace, listDirectory,
-        createDirectory, loadImage, send, cancel, answerHuman, selectModel, selectPreset, selectSession,
+      }, ({ useConversation, useLocale, useExtraTabs, settingsActions, bindComposer, listWorkspaces, chooseWorkspace, addWorkspace,
+        listDirectory, createDirectory, loadImage, send, cancel, answerHuman, selectModel, selectPreset, selectSession,
         selectPlanMode, selectPermissionPreset, submitPending, changePending, editPending, refreshPendingSubmissions,
         refreshModelControls, keepDraft, takeDraft, followCommandTurn, reportError, t, renderSlot }: {
         useConversation: SnapshotSelectorHook<ConversationSnapshot>
         useLocale: SnapshotSelectorHook<NativeLocaleSnapshot>
+        useExtraTabs: SnapshotSelectorHook<readonly ConversationTabEntry[]>
         settingsActions: NativeSettingsActions
         bindComposer: (surface: NativeComposerService | undefined) => void
         listWorkspaces: () => Promise<readonly NativeWorkspace[]>
@@ -896,7 +922,7 @@ export const plugin: NativePlugin = {
         reportError: NativeConversationController['reportError']
         t: Translate
         renderSlot: NativeConversationRenderSlot
-      }) => <Conversation snapshot={useConversation(value => value)} useLocale={useLocale}
+      }) => <Conversation snapshot={useConversation(value => value)} useLocale={useLocale} extraTabs={useExtraTabs(value => value)}
         settingsActions={settingsActions} bindComposer={bindComposer} listWorkspaces={listWorkspaces} chooseWorkspace={chooseWorkspace}
         addWorkspace={addWorkspace} listDirectory={listDirectory} createDirectory={createDirectory}
         loadImage={loadImage} send={send}

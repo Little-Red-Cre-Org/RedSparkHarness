@@ -10,6 +10,8 @@
   - tablist "Conversation views":
     - tab "Conversation" [selected]
     - tab "Trajectory"
+    - tab "Context"
+    - tab "Fleet"
   - tabpanel "Conversation":
     - region "Session records":
       - text: "Use the bash tool to run exactly: echo WEB_E2E_OK. Then reply with the single word DONE and stop."

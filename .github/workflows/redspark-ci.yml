@@ -153,6 +153,11 @@ jobs:
         run: pnpm --filter @redspark/rsh-web-frontend exec playwright install chromium
       - name: Client tests (no API credentials)
         run: pnpm run test:gui --maxWorkers=2
+      - name: Context Insights browser replay
+        if: runner.os == 'Linux'
+        run: pnpm run test:web:built rsh/Programs/Web/application/tests/native-context-insights.e2e.ts
+        env:
+          RSH_SNAPSHOT: replay
 
   packed:
     name: SPH packed / ${{ matrix.os }}
