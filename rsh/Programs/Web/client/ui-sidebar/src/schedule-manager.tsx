@@ -80,14 +80,27 @@ interface EditorProps {
   t: Translate
 }
 
+interface EditorFields {
+  title: string
+  prompt: string
+  at: string
+  endAt: string
+  owner: string
+  delivery: 'agent' | 'reminder'
+  frequency: Frequency
+  interval: string
+  model: string
+  effort: string
+}
+
 function TaskEditor({ options, catalog, detail, owner, saving, cancel, submit, t }: EditorProps) {
   const initial = detail?.draft
   const now = Math.ceil((Date.now() + 60_000) / 60_000) * 60_000
-  const [fields, setFields] = useState({
+  const [fields, setFields] = useState<EditorFields>({
     title: initial?.title ?? '', prompt: initial?.prompt ?? '', at: inputTime(initial?.at ?? new Date(now).toISOString()),
     endAt: initial?.endAt === undefined ? '' : inputTime(initial.endAt),
     owner: String(owner ?? options.owners[0]?.id ?? ''), delivery: initial?.delivery ?? 'agent',
-    frequency: (initial?.calendar ?? (initial?.everySeconds === undefined ? 'once' : 'interval')) as Frequency,
+    frequency: initial?.calendar ?? (initial?.everySeconds === undefined ? 'once' : 'interval'),
     interval: String(initial?.everySeconds ?? options.minEverySeconds),
     model: initial?.selection === undefined ? '' : JSON.stringify([initial.selection.provider, initial.selection.model]),
     effort: initial?.selection?.reasoningEffort ?? '',
@@ -119,33 +132,33 @@ function TaskEditor({ options, catalog, detail, owner, saving, cancel, submit, t
   return <form className={css.editor} onSubmit={send}>
     <h2>{t(detail === undefined ? 'schedule.create' : 'schedule.edit')}</h2>
     <label>{t('schedule.title')}<input required maxLength={200} value={fields.title}
-      onChange={event => edit('title', event.target.value)} /></label>
+      onChange={(event) => { edit('title', event.target.value) }} /></label>
     <label>{t('schedule.instructions')}<textarea required rows={5} maxLength={32000} value={fields.prompt}
-      onChange={event => edit('prompt', event.target.value)} /></label>
+      onChange={(event) => { edit('prompt', event.target.value) }} /></label>
     {owner === undefined && <label>{t('schedule.owner')}<select aria-label={t('schedule.owner')} value={fields.owner}
-      onChange={event => edit('owner', event.target.value)}>
+      onChange={(event) => { edit('owner', event.target.value) }}>
       {options.owners.map(item => <option value={item.id} key={item.id}>{item.workspace || item.id}
         {item.workspace && options.owners.some(other => other.id !== item.id && other.workspace === item.workspace)
           ? ` · ${item.id.slice(-8)}` : ''}</option>)}
     </select></label>}
     <fieldset><legend>{t('schedule.timing')}</legend>
       <label>{t('schedule.repeat')}<select aria-label={t('schedule.repeat')} value={fields.frequency}
-        onChange={event => edit('frequency', event.target.value as Frequency)}>
+        onChange={(event) => { edit('frequency', event.target.value as Frequency) }}>
         {frequencies.map(item => <option key={item} value={item}>{t(`schedule.frequency.${item}`)}</option>)}
       </select></label>
       <label>{t('schedule.start')}<input required type="datetime-local" step={1} value={fields.at}
-        onChange={event => edit('at', event.target.value)} /></label>
+        onChange={(event) => { edit('at', event.target.value) }} /></label>
       {fields.frequency === 'interval' && <label>{t('schedule.intervalSeconds')}
         <input required type="number" min={options.minEverySeconds} value={fields.interval}
-          onChange={event => edit('interval', event.target.value)} /></label>}
+          onChange={(event) => { edit('interval', event.target.value) }} /></label>}
       <label>{t('schedule.end')}<input type="datetime-local" step={1} value={fields.endAt}
-        onChange={event => edit('endAt', event.target.value)} /></label>
+        onChange={(event) => { edit('endAt', event.target.value) }} /></label>
       <p>{t('schedule.beijing')}</p>
     </fieldset>
     <fieldset><legend>{t('schedule.execution')}</legend>
       <label>{t('schedule.delivery')}<select aria-label={t('schedule.delivery')} value={fields.delivery}
         disabled={(detail?.runs.length ?? 0) > 0}
-        onChange={event => edit('delivery', event.target.value as 'agent' | 'reminder')}>
+        onChange={(event) => { edit('delivery', event.target.value as 'agent' | 'reminder') }}>
         <option value="agent">{t('schedule.agent')}</option><option value="reminder">{t('schedule.reminder')}</option>
       </select></label>
       {fields.delivery === 'agent' && options.modelOverrides && <>
@@ -158,7 +171,7 @@ function TaskEditor({ options, catalog, detail, owner, saving, cancel, submit, t
           {choices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
         </select></label>
         {model !== undefined && model.efforts.length > 0 && <label>{t('schedule.effort')}<select aria-label={t('schedule.effort')} value={fields.effort}
-          onChange={event => edit('effort', event.target.value)}>
+          onChange={(event) => { edit('effort', event.target.value) }}>
           <option value="">{t('schedule.effortDefault')}</option>
           {model.efforts.map(effort => <option key={effort.id} value={effort.id}>{effort.name}</option>)}
         </select></label>}
@@ -229,7 +242,7 @@ export function NativeScheduledTasksPanel({ client, close, useLocale, t, modelCa
     const controller = new AbortController()
     void manage.options(controller.signal).then((value) => {
       if (!controller.signal.aborted) setOptions(value)
-    }).catch((error) => { if (!controller.signal.aborted) setFailure(message(error)) })
+    }).catch((error: unknown) => { if (!controller.signal.aborted) setFailure(message(error)) })
     return () => { controller.abort() }
   }, [manage, reload])
 
@@ -239,7 +252,7 @@ export function NativeScheduledTasksPanel({ client, close, useLocale, t, modelCa
     setDetailFailure(undefined)
     void manage.detail(selectedId, controller.signal).then((value) => {
       if (!controller.signal.aborted) setDetail({ id: selectedId, value })
-    }).catch((error) => { if (!controller.signal.aborted) setDetailFailure({ id: selectedId, message: message(error) }) })
+    }).catch((error: unknown) => { if (!controller.signal.aborted) setDetailFailure({ id: selectedId, message: message(error) }) })
     return () => { controller.abort() }
   }, [manage, selectedId, controllable, revision, lastRunAt, nextRunAt, state, lastRunState, reload])
 
@@ -248,7 +261,7 @@ export function NativeScheduledTasksPanel({ client, close, useLocale, t, modelCa
     const controller = new AbortController()
     void modelCatalog(controller.signal).then((value) => {
       if (!controller.signal.aborted) setModels(value)
-    }).catch((error) => { if (!controller.signal.aborted) setFailure(message(error)) })
+    }).catch((error: unknown) => { if (!controller.signal.aborted) setFailure(message(error)) })
     return () => { controller.abort() }
   }, [editor, modelCatalog, options?.modelOverrides])
 
@@ -298,9 +311,9 @@ export function NativeScheduledTasksPanel({ client, close, useLocale, t, modelCa
         {manage !== undefined && options?.owners.length === 0 && <p className={css.muted}>{t('schedule.needsOwner')}</p>}
         <div className={css.filters}>
           <input type="search" aria-label={t('schedule.search')} placeholder={t('schedule.search')}
-            disabled={editor !== undefined} value={query} onChange={event => setQuery(event.target.value)} />
+            disabled={editor !== undefined} value={query} onChange={(event) => { setQuery(event.target.value) }} />
           <select aria-label={t('schedule.filter')} disabled={editor !== undefined} value={filter}
-            onChange={event => setFilter(event.target.value as typeof filter)}>
+            onChange={(event) => { setFilter(event.target.value as typeof filter) }}>
             {filters.map(item => <option value={item} key={item}>{t(`schedule.filter.${item}`)}</option>)}
           </select>
         </div>

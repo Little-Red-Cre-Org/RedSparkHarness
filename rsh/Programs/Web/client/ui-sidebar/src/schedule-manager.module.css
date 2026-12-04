@@ -42,7 +42,7 @@
 .list, .detail {
   min-width: 0;
   background: var(--dsw-alias-bg-layer-1);
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: 16px;
   padding: 16px;
 }
@@ -66,7 +66,7 @@
   min-height: 34px;
   padding: 6px 9px;
   box-sizing: border-box;
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: 8px;
   font: inherit;
   color: var(--dsw-alias-label-primary);
@@ -82,7 +82,7 @@
   width: 100%;
   min-height: 36px;
   padding: 7px 9px;
-  border: 1px solid transparent;
+  border: 0.5px solid transparent;
   border-radius: 9px;
   background: transparent;
   color: var(--dsw-alias-label-primary);
@@ -94,12 +94,12 @@
 .row[aria-pressed='true'] { border-color: var(--dsw-alias-border-l2); }
 .rowCopy { display: grid; gap: 3px; }
 .rowCopy small { color: var(--dsw-alias-label-secondary); font-size: 0.78rem; }
-.dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--dsw-alias-label-tertiary); }
+.dot { width: 7px; height: 7px; flex: none; border-radius: 50%; corner-shape: round; background: var(--dsw-alias-label-tertiary); }
 .dot[data-state='active'] { background: var(--dsw-alias-state-business-primary); }
 .dot[data-state='failed'] { background: var(--dsw-alias-state-error-primary); }
 .badge { padding: 3px 8px; border-radius: 6px; font-size: 12px; background: var(--dsw-alias-bg-base); }
 .badge[data-state='failed'], .error { color: var(--dsw-alias-state-error-primary); }
-.next, .history { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--dsw-alias-border-l2); }
+.next, .history { margin-top: 16px; padding-top: 14px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
 .next { margin-bottom: 18px; }
 .actions { justify-content: flex-start; margin-top: 14px; }
 .timing, .muted, .blank, .editor fieldset p { color: var(--dsw-alias-label-secondary); }
@@ -112,7 +112,7 @@
 .run { margin-top: 10px; padding: 11px; background: var(--dsw-alias-bg-base); border-radius: 9px; }
 .run time { color: var(--dsw-alias-label-secondary); }
 .editor, .editor fieldset { display: grid; gap: 12px; }
-.editor fieldset { min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; }
+.editor fieldset { min-width: 0; margin: 0; padding: 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 10px; }
 .editor label { display: grid; gap: 5px; font-size: 13px; }
 .editor legend { font-size: 13px; font-weight: 600; }
 .editor fieldset p { font-size: 12px; }
