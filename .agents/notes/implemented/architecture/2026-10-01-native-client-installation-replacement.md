@@ -24,7 +24,7 @@ The mount request consumes the selected application and renderer. Replacement re
 
 ## Consequences
 
-The Client kernel can replace both configuration and explicitly supplied module exports. Native Web Host live mode observes the profile and compiled input directories, publishes a versioned wire through an authenticated Connection Fetch route, and updates the asset map only after a complete candidate bundle succeeds. The watcher settles writes and gives rejected builds a bounded recheck. The revision poll retries failed transport reads with backoff. The browser loads candidate styles and imports before committing replacement; a failed candidate leaves the current UI and its styles. The boot scope remains a single root; arbitrary legacy plugin reload and full Client migration remain outside this decision.
+The Client kernel can replace both configuration and explicitly supplied module exports. Native Web Host live mode observes the profile and compiled input directories, publishes a versioned wire through an authenticated Connection Fetch route, and updates the asset map only after a complete candidate bundle succeeds. The watcher settles writes and gives rejected builds a bounded recheck. Revision reads have a deadline and retry failed transport reads with backoff. The browser loads candidate styles and imports before committing replacement; a failed candidate leaves the current UI and its styles. The boot scope remains a single root; arbitrary legacy plugin reload and full Client migration remain outside this decision.
 
 ## Verification
 

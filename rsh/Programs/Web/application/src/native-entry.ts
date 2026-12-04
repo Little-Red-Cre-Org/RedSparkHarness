@@ -114,6 +114,7 @@ interface InstalledStyles {
 }
 
 const CLIENT_POLL_INTERVAL_MS = 500
+const CLIENT_POLL_REQUEST_TIMEOUT_MS = 5_000
 const CLIENT_POLL_MAX_RETRY_MS = 8_000
 
 function waitForPoll(delay: number, signal: AbortSignal): Promise<void> {
@@ -141,7 +142,8 @@ async function pollNativeClient(
     if (stopped()) return
     let payload: unknown
     try {
-      const response = await fetch(reload.endpoint, { headers: { accept: 'application/json' }, signal })
+      const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(CLIENT_POLL_REQUEST_TIMEOUT_MS)])
+      const response = await fetch(reload.endpoint, { headers: { accept: 'application/json' }, signal: requestSignal })
       if (!response.ok) throw new Error(`Client reload endpoint returned ${String(response.status)}`)
       payload = await response.json() as unknown
     } catch (error: unknown) {

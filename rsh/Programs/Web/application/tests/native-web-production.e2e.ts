@@ -145,12 +145,13 @@ it('reconnects live Client observation and replaces the mounted renderer in the 
         await route.fulfill({ status: 503 })
         return
       }
+      if (polls === 3) return
       await route.fulfill({ json: { wire: successor } })
     })
     await page.goto(origin + '/native.html')
     await page.waitForFunction(() => document.querySelector('#root')?.textContent === 'native-client-ready')
     await page.waitForFunction(() => document.querySelector('#root')?.textContent === 'native-client-updated')
-    expect(polls).toBeGreaterThanOrEqual(3)
+    expect(polls).toBeGreaterThanOrEqual(4)
     expect(navigations).toBe(1)
     expect(await page.locator('#root').getAttribute('data-unmounted')).toBe('true')
   } finally {

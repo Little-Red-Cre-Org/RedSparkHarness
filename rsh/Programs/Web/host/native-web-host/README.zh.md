@@ -70,7 +70,7 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 
 - 本包只提供 HTTP 载体和 Client 启动；原生领域 Provider 仍需提供 Session、Agent、工具及其他产品 API channel。
-- `clientReload: live` 监视已编译的输入和依赖目录。Host 等待写入稳定，构建失败后补查一次并保留已发布版本。页面对失败的轮询退避重试。关闭时等待文件监视和已接受的构建结束。
+- `clientReload: live` 监视已编译的输入和依赖目录。Host 等待写入稳定，构建失败后补查一次并保留已发布版本。页面为每次版本请求设置时限，并对失败的轮询退避重试。关闭时等待文件监视和已接受的构建结束。
 - 非 loopback 绑定必须显式提供受信 authority，本身不会让监听器适合不受信网络。
 
 <a id="dev-note"></a>
