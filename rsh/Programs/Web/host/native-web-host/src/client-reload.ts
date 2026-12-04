@@ -1,6 +1,9 @@
 /** Native Client rebuilds retain published assets until a complete successor is ready. */
+import { setTimeout as delay } from 'node:timers/promises'
 import { watch, type FSWatcher } from 'chokidar'
 import { NativeClientBuildError, type NativeClientBundle } from '@redspark/rsh-native-web-assets'
+
+const WATCH_SETTLE_MS = 100
 
 interface DirectoryObservation {
   readonly watcher: FSWatcher
@@ -14,7 +17,7 @@ export class NativeClientReloader {
   private directories: Set<string>
   private successor: DirectoryObservation | undefined
   private requested = false
-  private closing = false
+  private readonly lifetime = new AbortController()
   private pending: Promise<void> | undefined
   private closed: Promise<void> | undefined
   private readonly cleanupFailures: unknown[] = []
@@ -36,7 +39,10 @@ export class NativeClientReloader {
   }
 
   private observe(directories: ReadonlySet<string>): DirectoryObservation {
-    const watcher = watch([...directories], { ignoreInitial: true, persistent: false, depth: 0, followSymlinks: false })
+    const watcher = watch([...directories], {
+      ignoreInitial: true, persistent: false, depth: 0, followSymlinks: false,
+      awaitWriteFinish: { stabilityThreshold: WATCH_SETTLE_MS, pollInterval: 25 },
+    })
     const readiness = Promise.withResolvers<undefined>()
     let closed: Promise<void> | undefined
     watcher.once('ready', () => { readiness.resolve(undefined) })
@@ -56,7 +62,7 @@ export class NativeClientReloader {
    */
   async ready(): Promise<void> { await this.observation.ready; await this.refresh() }
 
-  private stopped(): boolean { return this.closing }
+  private stopped(): boolean { return this.lifetime.signal.aborted }
 
   private async observeSuccessor(next: Set<string>): Promise<boolean> {
     if (next.size === this.directories.size && [...next].every(directory => this.directories.has(directory))) return false
@@ -82,7 +88,7 @@ export class NativeClientReloader {
   }
 
   /**
-   * Coalesce queued changes without overlapping builds or adopting a result after shutdown.
+   * Coalesce queued changes and recheck a failed build once after filesystem notifications settle.
    * @returns the current accepted rebuild drain.
    */
   refresh(): Promise<void> {
@@ -90,8 +96,11 @@ export class NativeClientReloader {
     this.requested = true
     if (this.pending !== undefined) return this.pending
     this.pending = (async () => {
-      while (this.requested && !this.closing) {
+      let recheck = false
+      while ((this.requested || recheck) && !this.stopped()) {
+        const isRecheck = recheck && !this.requested
         this.requested = false
+        recheck = false
         try {
           const candidate = await this.build()
           if (this.stopped()) return
@@ -108,7 +117,15 @@ export class NativeClientReloader {
               continue
             }
           }
-          if (!this.stopped()) this.report(error)
+          if (this.stopped()) return
+          if (!isRecheck) this.report(error)
+          if (isRecheck) continue
+          recheck = true
+          try {
+            await delay(WATCH_SETTLE_MS, undefined, { signal: this.lifetime.signal })
+          } catch (error: unknown) {
+            if (!(error instanceof Error && error.name === 'AbortError' && this.stopped())) throw error
+          }
         }
       }
     })().finally(() => { this.pending = undefined })
@@ -121,7 +138,7 @@ export class NativeClientReloader {
    */
   close(): Promise<void> {
     if (this.closed !== undefined) return this.closed
-    this.closing = true
+    this.lifetime.abort()
     const drain = this.pending
     const observations = [this.observation, this.successor]
     this.closed = (async () => {

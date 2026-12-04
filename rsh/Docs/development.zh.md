@@ -71,7 +71,7 @@ Host 与 Client 保持两个 aggregate program，是因为两侧在相同键下�
 - 构造全仓 `ts.Program` 的脚本显式以 `tsconfig.host.json` 或 `tsconfig.client.json` 为种子——根 solution 永不作为种子，因为把两个 aggregate 展平进一个 program 会撞上 `Context` 合并冲突。
 - 新包只登记进一个 aggregate；拆分包携带 Host 与 Client leaf 配置，共享 leaf 因两侧需要对同一份源码做类型检查而登记进两个 aggregate。包同时具有 Node loader 入口和 browser 入口并不构成拆分理由；普通 Client 插件的两份运行时产物都在 Client 构建阶段生成。
 
-拆分包根目录的 `tsconfig.json` 作为 solution 文件。aggregate 与直接消费方引用对应的 leaf。`constraints` 检查项目引用图中各项目继承的编译端和生效的编译选项。[Session 归档导出](../Engine/session-query/session-log-export/README.zh.md) 将 Node 归档生成与浏览器控制器分开。
+拆分包根目录的 `tsconfig.json` 作为 solution 文件。aggregate 与直接消费方引用对应的 leaf。`constraints` 检查项目引用图中各项目继承的编译端和生效的编译选项。[Session 归档导出](../Programs/Web/api/session-log-export/README.zh.md) 将 Node 归档生成与浏览器控制器分开。
 
 根构建按生成依赖排序：
 

@@ -127,7 +127,7 @@ const PUBLISHED_TYPE_PEER_DEPENDENCIES = {
     '@redspark/rsh-native-runtime',
     '@redspark/rsh-native-session-execution',
     '@redspark/rsh-permission-presets',
-    '@redspark/rsh-workspace',
+    '@redspark/rsh-workspace-definition',
   ],
 } as const satisfies Readonly<Record<string, readonly string[]>>
 
@@ -144,7 +144,6 @@ const NATIVE_SERVICE_PEER_DEPENDENCIES = {
   },
   '@redspark/rsh-permission-presets': {
     agents: '@redspark/rsh-native-agent',
-    sandboxPolicy: '@redspark/rsh-native-sandbox-policy',
   },
 } as const satisfies Readonly<Record<string, Readonly<Record<string, string>>>>
 
@@ -249,7 +248,6 @@ const DUPLICATE_SAFE_PACKAGES: readonly string[] = [
  */
 const SAFE_HOST_DEPENDENCY_EXPORTS = {
   '@redspark/rsh-approval-definition': ['sessionApprovalPolicy'],
-  '@redspark/rsh-commands/brand': ['CommandDefinitionId'],
   '@redspark/rsh-llm/native': ['boundContextSummary'],
   '@redspark/rsh-json-rpc-line': ['JsonRpcLineTransport'],
   '@redspark/rsh-subprocess/native': ['disposeChildConnection'],

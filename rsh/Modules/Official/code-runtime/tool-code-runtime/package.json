@@ -21,7 +21,7 @@
     "@redspark/rsh-native-prompt": "workspace:^",
     "@redspark/rsh-code-runtime-definition": "workspace:^",
     "@redspark/rsh-fs": "workspace:^",
-    "@redspark/rsh-native-sandbox-policy": "workspace:^"
+    "@redspark/rsh-sandbox": "workspace:^"
   },
   "devDependencies": {
     "@redspark/rsh-fs-local": "workspace:^",

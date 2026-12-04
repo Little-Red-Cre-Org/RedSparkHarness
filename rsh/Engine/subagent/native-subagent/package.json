@@ -30,6 +30,7 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@redspark/rsh-util-values": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-agent": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
@@ -40,7 +41,7 @@
     "@redspark/rsh-subagent-protocol": "workspace:^",
     "@redspark/rsh-native-jobs": "workspace:^",
     "@redspark/rsh-native-model-execution": "workspace:^",
-    "@redspark/rsh-native-sandbox-policy": "workspace:^"
+    "@redspark/rsh-sandbox": "workspace:^"
   },
   "dsh": {
     "native": {

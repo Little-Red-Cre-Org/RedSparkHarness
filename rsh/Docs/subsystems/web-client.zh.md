@@ -12,6 +12,8 @@ Native Web 客户端展示由 Host 管理的会话。浏览器和桌面外壳运
 | 连接 | [Connection](../../Programs/Web/client/connection/README.zh.md)、[Native 会话客户端](../../Programs/Web/client/native-session/README.zh.md) | 传输请求与流、取消操作，并提供有类型的操作 |
 | 展示 | [Native 应用](../../Programs/Web/client/native-application/README.zh.md)、[插槽](slots.zh.md) | 管理会话选择、视图和草稿状态，提供 React 渲染和可选功能入口 |
 
+[Connection 包](../../Programs/Web/client/connection/README.zh.md) 将 Host 实现放在 `src/host/`，浏览器实现放在 `src/client/`。Host 程序使用其公开的 Host 入口和[共享 Session 协议导出](../../Programs/Web/client/native-session/README.zh.md)。Workspace 记录由 `workspace-protocol` 入口提供。
+
 ## 浏览器启动
 
 Web 入口启动 Native 客户端配置档，并安装启用的插件。[Native Web Host](../../Programs/Web/host/native-web-host/README.zh.md) 提供应用和连接地址。[CLI 配置档模板](../../Programs/CLI/src/native-profile-template.ts) 列出默认的 Host 与客户端入口。

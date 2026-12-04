@@ -8,6 +8,10 @@
 
 Host 负责安装顺序、作用域可见性、已接纳操作和清理。插件通过选定服务注册贡献，并将释放器关联到安装项或 Agent 的生命周期。
 
+## 包归属
+
+[Core、Engine、Modules 与 Programs](../README.zh.md#package-groups) 分别负责基础设施、Agent 执行和持久数据、能力实现及应用装配。Engine 使用 Modules 发布的 Definition。兼有 Definition 与安装入口的 Module 通过 `dsh.runtime.definitionExports` 标出共享导出。[生产源码检查](../Scripts/verify-source-import-graph.ts) 解析 Host 与 Client 编译图，并检查类型导入在内的实际工作区依赖。
+
 ## Profile 与覆盖文件
 
 `dsh` 从 Harness 主目录中选择具名 profile。profile 的 `rsh.profile.json` 声明作用域与安装项。`--patch` 按命令行顺序应用 JSON 覆盖文件，以安装项 ID 为目标，替换完整配置或增加安装项。

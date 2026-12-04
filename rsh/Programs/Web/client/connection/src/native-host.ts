@@ -2,10 +2,10 @@
 
 import type {} from '@redspark/rsh-native-runtime'
 import type { NativeCredentials } from '@redspark/rsh-credentials/native'
-import { assertTrustedAuthority } from './api-request-trust.ts'
-import { BrowserAuth } from './browser-auth.ts'
-import { HostConnectionRegistry } from './host-core.ts'
-import { DEFAULT_MAX_REQUEST_BODY_BYTES } from './http-bridge.ts'
+import { assertTrustedAuthority } from './host/api-request-trust.ts'
+import { BrowserAuth } from './host/browser-auth.ts'
+import { HostConnectionRegistry } from './host/host-core.ts'
+import { DEFAULT_MAX_REQUEST_BODY_BYTES } from './host/http-bridge.ts'
 import type { HostConnectionHandle } from './rpc.ts'
 
 declare module '@redspark/rsh-native-runtime' {
@@ -75,6 +75,6 @@ export async function createNativeHostConnectionRegistry(
 
 export { HostConnectionRegistry }
 export type { ConnectionFetchHandler, ConnectionRpcEndpointMatcher, ConnectionRpcHandler, ConnectionRpcResult, HostConnectionHandle } from './rpc.ts'
-export type { HostConnectionOwner } from './host-core.ts'
+export type { HostConnectionOwner } from './host/host-core.ts'
 
-export { NativeConnectionRequestOwner, NativeConnectionRequestAdmissionError } from './native-request-owner.ts'
+export { NativeConnectionRequestOwner, NativeConnectionRequestAdmissionError } from './host/native-request-owner.ts'

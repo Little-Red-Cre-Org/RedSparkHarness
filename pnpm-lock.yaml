@@ -830,9 +830,6 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../Core/runtime-diagnostics/native-runtime
-      '@redspark/rsh-native-sandbox-policy':
-        specifier: workspace:^
-        version: link:../../../Modules/Official/sandbox/native-sandbox-policy
       '@redspark/rsh-native-session-execution':
         specifier: workspace:^
         version: link:../native-session-execution
@@ -845,21 +842,24 @@ importers:
       '@redspark/rsh-request-context-definition':
         specifier: workspace:^
         version: link:../../context/request-context-definition
+      '@redspark/rsh-sandbox':
+        specifier: workspace:^
+        version: link:../../../Modules/Official/sandbox/sandbox
       '@redspark/rsh-session':
         specifier: workspace:^
         version: link:../session
       '@redspark/rsh-session-persistence':
         specifier: workspace:^
         version: link:../../session/session-persistence
+      '@redspark/rsh-session-reference':
+        specifier: workspace:^
+        version: link:../../context/session-reference
       '@redspark/rsh-tmux-context-definition':
         specifier: workspace:^
         version: link:../../context/tmux-context-definition
       '@redspark/rsh-util-values':
         specifier: workspace:^
         version: link:../../../Core/util/values
-      '@redspark/rsh-workspace':
-        specifier: workspace:^
-        version: link:../../../Modules/Official/workspace/workspace
       '@redspark/rsh-workspace-definition':
         specifier: workspace:^
         version: link:../../workspace/workspace-definition
@@ -882,6 +882,9 @@ importers:
       '@redspark/rsh-native-file-reference-local':
         specifier: workspace:^
         version: link:../../../Modules/Official/fs/native-file-reference-local
+      '@redspark/rsh-native-sandbox-policy':
+        specifier: workspace:^
+        version: link:../../../Modules/Official/sandbox/native-sandbox-policy
       '@redspark/rsh-native-subagent':
         specifier: workspace:^
         version: link:../../subagent/native-subagent
@@ -1482,58 +1485,6 @@ importers:
         specifier: workspace:^
         version: link:../../../Core/util/values
 
-  rsh/Engine/session-query/session-log-export:
-    dependencies:
-      '@redspark/rsh-session-format':
-        specifier: workspace:^
-        version: link:../../session/session-format
-      fflate:
-        specifier: ^0.8.2
-        version: 0.8.3
-    devDependencies:
-      '@redspark/rsh-attachment':
-        specifier: workspace:^
-        version: link:../../../Modules/Official/attachment/attachment
-      '@redspark/rsh-client-connection':
-        specifier: workspace:^
-        version: link:../../../Programs/Web/client/connection
-      '@redspark/rsh-commands':
-        specifier: workspace:^
-        version: link:../../../Modules/Official/interaction/commands
-      '@redspark/rsh-fs-local':
-        specifier: workspace:^
-        version: link:../../../Modules/Official/fs/fs-local
-      '@redspark/rsh-llm':
-        specifier: workspace:^
-        version: link:../../llm/llm
-      '@redspark/rsh-native-agent':
-        specifier: workspace:^
-        version: link:../../core/native-agent
-      '@redspark/rsh-native-headless':
-        specifier: workspace:^
-        version: link:../../core/native-headless
-      '@redspark/rsh-native-model-execution':
-        specifier: workspace:^
-        version: link:../../core/native-model-execution
-      '@redspark/rsh-native-runtime':
-        specifier: workspace:^
-        version: link:../../../Core/runtime-diagnostics/native-runtime
-      '@redspark/rsh-native-session-execution':
-        specifier: workspace:^
-        version: link:../../core/native-session-execution
-      '@redspark/rsh-session':
-        specifier: workspace:^
-        version: link:../../core/session
-      '@redspark/rsh-session-persistence':
-        specifier: workspace:^
-        version: link:../../session/session-persistence
-      '@redspark/rsh-session-persistence-jsonl':
-        specifier: workspace:^
-        version: link:../../session/session-persistence-jsonl
-      '@redspark/rsh-session-query':
-        specifier: workspace:^
-        version: link:../session-query
-
   rsh/Engine/session-query/session-query:
     dependencies:
       '@redspark/rsh-util-values':
@@ -2094,21 +2045,24 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../Core/runtime-diagnostics/native-runtime
-      '@redspark/rsh-native-sandbox-policy':
-        specifier: workspace:^
-        version: link:../../../Modules/Official/sandbox/native-sandbox-policy
       '@redspark/rsh-native-session-execution':
         specifier: workspace:^
         version: link:../../core/native-session-execution
       '@redspark/rsh-native-tools':
         specifier: workspace:^
         version: link:../../core/native-tools
+      '@redspark/rsh-sandbox':
+        specifier: workspace:^
+        version: link:../../../Modules/Official/sandbox/sandbox
       '@redspark/rsh-session':
         specifier: workspace:^
         version: link:../../core/session
       '@redspark/rsh-subagent-protocol':
         specifier: workspace:^
         version: link:../subagent-protocol
+      '@redspark/rsh-util-values':
+        specifier: workspace:^
+        version: link:../../../Core/util/values
 
   rsh/Engine/subagent/native-tool-subagent-list-agents:
     dependencies:
@@ -2327,6 +2281,9 @@ importers:
 
   rsh/Engine/workflow/workflow-worker-thread:
     dependencies:
+      '@redspark/rsh-brand':
+        specifier: workspace:^
+        version: link:../../../Core/util/brand
       '@redspark/rsh-llm':
         specifier: workspace:^
         version: link:../../llm/llm
@@ -2388,6 +2345,9 @@ importers:
       '@redspark/rsh-brand':
         specifier: workspace:^
         version: link:../../../Core/util/brand
+      '@redspark/rsh-native-runtime':
+        specifier: workspace:^
+        version: link:../../../Core/runtime-diagnostics/native-runtime
       '@redspark/rsh-session':
         specifier: workspace:^
         version: link:../../core/session
@@ -2468,6 +2428,9 @@ importers:
       '@redspark/rsh-native-tools':
         specifier: workspace:^
         version: link:../../../../Engine/core/native-tools
+      '@redspark/rsh-session':
+        specifier: workspace:^
+        version: link:../../../../Engine/core/session
       zod:
         specifier: ^4.4.3
         version: 4.4.3
@@ -2548,9 +2511,6 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../../Core/runtime-diagnostics/native-runtime
-      '@redspark/rsh-native-sandbox-policy':
-        specifier: workspace:^
-        version: link:../../sandbox/native-sandbox-policy
       '@redspark/rsh-sandbox':
         specifier: workspace:^
         version: link:../../sandbox/sandbox
@@ -2598,12 +2558,12 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../../Core/runtime-diagnostics/native-runtime
-      '@redspark/rsh-native-sandbox-policy':
-        specifier: workspace:^
-        version: link:../../sandbox/native-sandbox-policy
       '@redspark/rsh-native-tools':
         specifier: workspace:^
         version: link:../../../../Engine/core/native-tools
+      '@redspark/rsh-sandbox':
+        specifier: workspace:^
+        version: link:../../sandbox/sandbox
     devDependencies:
       '@redspark/rsh-fs-local':
         specifier: workspace:^
@@ -2857,9 +2817,6 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../../Core/runtime-diagnostics/native-runtime
-      '@redspark/rsh-native-sandbox-policy':
-        specifier: workspace:^
-        version: link:../../sandbox/native-sandbox-policy
     devDependencies:
       '@redspark/rsh-fs':
         specifier: workspace:^
@@ -3261,6 +3218,9 @@ importers:
       '@redspark/rsh-approval-definition':
         specifier: workspace:^
         version: link:../../../../Engine/core/approval-definition
+      '@redspark/rsh-brand':
+        specifier: workspace:^
+        version: link:../../../../Core/util/brand
       zod:
         specifier: ^4.4.3
         version: 4.4.3
@@ -3952,9 +3912,6 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../../Core/runtime-diagnostics/native-runtime
-      '@redspark/rsh-native-sandbox-policy':
-        specifier: workspace:^
-        version: link:../../sandbox/native-sandbox-policy
       '@redspark/rsh-shell-sandbox-core':
         specifier: workspace:^
         version: link:../shell-sandbox-core
@@ -4008,9 +3965,6 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../../Core/runtime-diagnostics/native-runtime
-      '@redspark/rsh-native-sandbox-policy':
-        specifier: workspace:^
-        version: link:../../sandbox/native-sandbox-policy
       '@redspark/rsh-shell-sandbox-core':
         specifier: workspace:^
         version: link:../shell-sandbox-core
@@ -4097,9 +4051,6 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../../Core/runtime-diagnostics/native-runtime
-      '@redspark/rsh-native-sandbox-policy':
-        specifier: workspace:^
-        version: link:../../sandbox/native-sandbox-policy
       '@redspark/rsh-native-tool-jobs':
         specifier: workspace:^
         version: link:../../../../Engine/jobs/native-tool-jobs
@@ -4174,9 +4125,6 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../../Core/runtime-diagnostics/native-runtime
-      '@redspark/rsh-native-sandbox-policy':
-        specifier: workspace:^
-        version: link:../../sandbox/native-sandbox-policy
       '@redspark/rsh-native-tool-jobs':
         specifier: workspace:^
         version: link:../../../../Engine/jobs/native-tool-jobs
@@ -4831,6 +4779,9 @@ importers:
 
   rsh/Modules/Official/web/web-search-deepseek:
     dependencies:
+      '@redspark/rsh-session':
+        specifier: workspace:^
+        version: link:../../../../Engine/core/session
       '@redspark/schemastery':
         specifier: link:../../../../Core/vendor/schemastery
         version: link:../../../../Core/vendor/schemastery
@@ -4940,6 +4891,9 @@ importers:
       '@redspark/rsh-workspace':
         specifier: workspace:^
         version: link:../../workspace/workspace
+      '@redspark/rsh-workspace-definition':
+        specifier: workspace:^
+        version: link:../../../../Engine/workspace/workspace-definition
 
   rsh/Modules/Official/webhook/webhook-github:
     dependencies:
@@ -5458,7 +5412,7 @@ importers:
         version: link:../../Modules/Official/llm/session-log-deepseek
       '@redspark/rsh-session-log-export':
         specifier: workspace:^
-        version: link:../../Engine/session-query/session-log-export
+        version: link:../Web/api/session-log-export
       '@redspark/rsh-session-persistence':
         specifier: workspace:^
         version: link:../../Engine/session/session-persistence
@@ -6414,6 +6368,9 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../../Core/runtime-diagnostics/native-runtime
+      '@redspark/rsh-session':
+        specifier: workspace:^
+        version: link:../../../../Engine/core/session
       zod:
         specifier: ^4.4.3
         version: 4.4.3
@@ -6451,6 +6408,9 @@ importers:
       '@redspark/rsh-credentials':
         specifier: workspace:^
         version: link:../../../../Modules/Official/credentials/credentials
+      '@redspark/rsh-file-reference':
+        specifier: workspace:^
+        version: link:../../../../Engine/context/file-reference
       '@redspark/rsh-fs':
         specifier: workspace:^
         version: link:../../../../Modules/Official/fs/fs
@@ -6578,6 +6538,61 @@ importers:
       '@redspark/rsh-webhook-github':
         specifier: workspace:^
         version: link:../../../../Modules/Official/webhook/webhook-github
+
+  rsh/Programs/Web/api/session-log-export:
+    dependencies:
+      '@redspark/rsh-brand':
+        specifier: workspace:^
+        version: link:../../../../Core/util/brand
+      '@redspark/rsh-session-format':
+        specifier: workspace:^
+        version: link:../../../../Engine/session/session-format
+      fflate:
+        specifier: ^0.8.2
+        version: 0.8.3
+    devDependencies:
+      '@redspark/rsh-attachment':
+        specifier: workspace:^
+        version: link:../../../../Modules/Official/attachment/attachment
+      '@redspark/rsh-client-connection':
+        specifier: workspace:^
+        version: link:../../client/connection
+      '@redspark/rsh-commands':
+        specifier: workspace:^
+        version: link:../../../../Modules/Official/interaction/commands
+      '@redspark/rsh-fs-local':
+        specifier: workspace:^
+        version: link:../../../../Modules/Official/fs/fs-local
+      '@redspark/rsh-llm':
+        specifier: workspace:^
+        version: link:../../../../Engine/llm/llm
+      '@redspark/rsh-native-agent':
+        specifier: workspace:^
+        version: link:../../../../Engine/core/native-agent
+      '@redspark/rsh-native-headless':
+        specifier: workspace:^
+        version: link:../../../../Engine/core/native-headless
+      '@redspark/rsh-native-model-execution':
+        specifier: workspace:^
+        version: link:../../../../Engine/core/native-model-execution
+      '@redspark/rsh-native-runtime':
+        specifier: workspace:^
+        version: link:../../../../Core/runtime-diagnostics/native-runtime
+      '@redspark/rsh-native-session-execution':
+        specifier: workspace:^
+        version: link:../../../../Engine/core/native-session-execution
+      '@redspark/rsh-session':
+        specifier: workspace:^
+        version: link:../../../../Engine/core/session
+      '@redspark/rsh-session-persistence':
+        specifier: workspace:^
+        version: link:../../../../Engine/session/session-persistence
+      '@redspark/rsh-session-persistence-jsonl':
+        specifier: workspace:^
+        version: link:../../../../Engine/session/session-persistence-jsonl
+      '@redspark/rsh-session-query':
+        specifier: workspace:^
+        version: link:../../../../Engine/session-query/session-query
 
   rsh/Programs/Web/api/workspace-files: {}
 
@@ -8645,6 +8660,9 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../../Core/runtime-diagnostics/native-runtime
+      '@redspark/rsh-native-web-host':
+        specifier: workspace:^
+        version: link:../native-web-host
       zod:
         specifier: ^4.4.3
         version: 4.4.3

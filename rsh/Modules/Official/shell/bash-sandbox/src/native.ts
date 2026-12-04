@@ -2,7 +2,6 @@
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type {} from '@redspark/rsh-subprocess/native'
 import type {} from '@redspark/rsh-sandbox/native'
-import type {} from '@redspark/rsh-native-sandbox-policy/native'
 export type {} from '@redspark/rsh-bash-local/native'
 export type { Config } from '@redspark/rsh-bash-local/native'
 import { LocalBashController, resolveConfig } from '@redspark/rsh-bash-local/native'

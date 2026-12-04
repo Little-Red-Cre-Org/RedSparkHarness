@@ -8,7 +8,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Little-Red-Cre-Org/RedSparkHarness.git",
-    "directory": "rsh/Engine/session-query/session-log-export"
+    "directory": "rsh/Programs/Web/api/session-log-export"
   },
   "type": "module",
   "main": "lib/index.js",
@@ -37,6 +37,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-session-format": "workspace:^",
     "fflate": "^0.8.2"
   },

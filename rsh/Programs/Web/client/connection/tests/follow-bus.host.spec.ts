@@ -1,7 +1,7 @@
 /** JSON /api responses share one follow bus; unary calls keep their own request. */
 
 import { describe, expect, it, vi } from 'vitest'
-import type { BrowserAuth } from '../src/browser-auth.ts'
+import type { BrowserAuth } from '../src/host/browser-auth.ts'
 import { randomUuid } from '../src/client/random-uuid.ts'
 import { createWebConnectionRpc } from '../src/client/rpc.ts'
 import { createFollowBusClient, FOLLOW_BUS_FRAME_OVERHEAD_BYTES, FOLLOW_BUS_ID_HEADER, FOLLOW_BUS_PATH } from '../src/follow-bus.ts'

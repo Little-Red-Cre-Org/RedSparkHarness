@@ -85,11 +85,11 @@ Connection checks Host, Origin, and browser-session authorization. This package 
 
 Read these pages when the package-level contract is not enough. They move from the Web control to the host endpoint and the surrounding command and session surfaces.
 
-- [dsh-client-connection](../../../Programs/Web/client/connection/README.md) — the authenticated Fetch-route carrier used by the Host endpoint.
-- [Commands subsystem reference](../../../Docs/subsystems/commands.md) — the human-command registry the `/export` command registers on.
-- [dsh-client-ui-commands](../../../Programs/Web/client/ui-commands/README.md) — the browser command surface that renders and acknowledges `/export`.
-- [Session Query package map](../README.md) — the retrieval family this package belongs to.
-- [Native active-session protocol](../../core/native-session-execution/README.md) — the exact live owner flushed before a Native archive read.
+- [dsh-client-connection](../../client/connection/README.md) — the authenticated Fetch-route carrier used by the Host endpoint.
+- [Commands subsystem reference](../../../../Docs/subsystems/commands.md) — the human-command registry the `/export` command registers on.
+- [dsh-client-ui-commands](../../client/ui-commands/README.md) — the browser command surface that renders and acknowledges `/export`.
+- [Session Query package map](../../../../Engine/session-query/README.md) — the retrieval family this package belongs to.
+- [Native active-session protocol](../../../../Engine/core/native-session-execution/README.md) — the exact live owner flushed before a Native archive read.
 
 -----
 

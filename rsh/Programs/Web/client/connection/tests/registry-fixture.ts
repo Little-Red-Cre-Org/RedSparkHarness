@@ -1,6 +1,6 @@
 import { ResourceOwner } from '@redspark/rsh-native-runtime'
-import type { BrowserAuth } from '../src/browser-auth.ts'
-import { HostConnectionRegistry } from '../src/host-core.ts'
+import type { BrowserAuth } from '../src/host/browser-auth.ts'
+import { HostConnectionRegistry } from '../src/host/host-core.ts'
 import type { HostConnectionHandle } from '../src/rpc.ts'
 
 /**

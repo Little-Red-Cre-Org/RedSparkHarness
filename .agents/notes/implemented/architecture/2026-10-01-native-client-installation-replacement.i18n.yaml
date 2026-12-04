@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-10-01-native-client-installation-replacement.md
-2026-10-01-native-client-installation-replacement.md: d3e06823b3e72a5122dc48479126d1775236eb3a
-2026-10-01-native-client-installation-replacement.zh.md: b4ba05271a84cc037259b42c3e229203da644d18
+2026-10-01-native-client-installation-replacement.md: b51e324fcb5ea4981ab0ba56ab15872add52a542
+2026-10-01-native-client-installation-replacement.zh.md: 3dfda02485c205eea2a5e3a067a02da38015e9c4

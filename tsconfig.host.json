@@ -178,7 +178,7 @@
     { "path": "./rsh/Engine/session/session-stats" },
     { "path": "./rsh/Engine/session-query/session-query" },
     { "path": "./rsh/Engine/session-query/session-query-sqlite" },
-    { "path": "./rsh/Engine/session-query/session-log-export/tsconfig.host.json" },
+    { "path": "./rsh/Programs/Web/api/session-log-export/tsconfig.host.json" },
     { "path": "./rsh/Core/settings/settings-definition" },
     { "path": "./rsh/Modules/Official/settings/settings" },
     { "path": "./rsh/Modules/Official/settings/settings-file" },

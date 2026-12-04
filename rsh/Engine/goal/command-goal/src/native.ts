@@ -1,6 +1,6 @@
 /** Direct human Goal commands over the selected native Goal Definition. */
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
-import { CommandDefinitionId, type NativeCommandInvocation, type CommandResult } from '@redspark/rsh-commands/native'
+import { CommandDefinitionId, type NativeCommandInvocation, type CommandResult } from '@redspark/rsh-commands/native-types'
 import { GoalError, type NativeGoalOperations } from '@redspark/rsh-goal/native'
 import type { NativeGoalContinuationOperations } from '@redspark/rsh-goal-round-driver/native'
 import { createUserMessage } from '@redspark/rsh-llm/native'

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { BrowserAuth } from '../src/browser-auth.ts'
+import type { BrowserAuth } from '../src/host/browser-auth.ts'
 import { connectionFixture } from './registry-fixture.ts'
 
 describe('Connection exact Fetch routes', () => {

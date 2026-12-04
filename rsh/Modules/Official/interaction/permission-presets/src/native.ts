@@ -1,8 +1,8 @@
 /** Native permission presets persist through the exact Program-owned Session writer. */
 import { z } from 'zod'
 import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
-import { CommandDefinitionId } from '@redspark/rsh-commands/brand'
-import type {} from '@redspark/rsh-commands/native'
+import { brandString } from '@redspark/rsh-brand'
+import type { CommandDefinitionId } from '@redspark/rsh-commands/native-types'
 import type { SessionAppendInput } from '@redspark/rsh-session/native'
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import { sessionApprovalPolicy } from '@redspark/rsh-approval-definition'
@@ -10,7 +10,7 @@ import type {} from '@redspark/rsh-sandbox/native-types'
 import type {} from './native-definition.ts'
 import type { NativePermissionPresetControls, NativePermissionPresetOperations, NativePermissionPresetSpec } from './native-definition.ts'
 import { CUSTOM_PRESET, defaultPermissionPresets } from './presets.ts'
-import type {} from '@redspark/rsh-native-sandbox-policy/native'
+import type {} from '@redspark/rsh-sandbox/native'
 
 const presetSpec = z.strictObject({
   sandbox: z.enum(['read-only', 'workspace-write', 'danger-full-access']),
@@ -145,7 +145,7 @@ export const plugin: NativePlugin = {
       if (commands !== undefined) {
         const names = Object.keys(presets)
         context.effect(commands.register({
-          definitionId: CommandDefinitionId('@redspark/rsh-permission-presets'),
+          definitionId: brandString<CommandDefinitionId>('@redspark/rsh-permission-presets'),
           name: 'permission',
           description: 'Switch the permission preset (sandbox mode + approval policy)',
           input: { hint: '<preset>' },

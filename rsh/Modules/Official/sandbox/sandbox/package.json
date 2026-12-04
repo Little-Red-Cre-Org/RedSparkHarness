@@ -42,6 +42,7 @@
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
+  "dsh": { "runtime": {"apiVersion": 1, "role": "definition", "capability": "sandbox"} },
   "peerDependencies": {
     "@redspark/rsh-session": "workspace:^"
   },

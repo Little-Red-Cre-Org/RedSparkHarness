@@ -58,7 +58,6 @@
   "dependencies": {
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-subprocess": "workspace:^",
-    "@redspark/rsh-native-sandbox-policy": "workspace:^",
     "@redspark/rsh-shell-sandbox-core": "workspace:^"
   },
   "devDependencies": {

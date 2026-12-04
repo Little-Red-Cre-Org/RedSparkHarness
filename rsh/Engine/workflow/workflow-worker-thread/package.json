@@ -38,6 +38,7 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-agent": "workspace:^",
     "@redspark/rsh-native-subagent": "workspace:^",

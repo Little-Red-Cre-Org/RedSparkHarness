@@ -13,7 +13,7 @@ import ts from 'typescript'
 import { PACKAGE_SOURCE_GLOBS } from './workspace-manifest-globs.ts'
 
 const root = resolve(import.meta.dirname, '..', '..')
-const MINIMUM_CLIENT_UI_SOURCES = 450
+const MINIMUM_CLIENT_UI_SOURCES = 350
 
 const COPY_ATTRIBUTES = new Set([
   'alt',

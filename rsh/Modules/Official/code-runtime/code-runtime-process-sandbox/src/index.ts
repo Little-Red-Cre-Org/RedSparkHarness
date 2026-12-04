@@ -9,7 +9,7 @@ import {
 } from '@redspark/rsh-native-code-runtime'
 import { classifyRunnerFailure, isRunnerSpawnFailure, SandboxUnavailableError, type ProcessSandbox } from '@redspark/rsh-sandbox/native'
 import type { SubprocessHandle, SubprocessOperations } from '@redspark/rsh-subprocess/native'
-import type { NativeSandboxPolicy } from '@redspark/rsh-native-sandbox-policy'
+import type { SessionSandboxPolicy } from '@redspark/rsh-sandbox/native'
 
 interface LiveRun {
   stop(failure: CodeRunFailure): void
@@ -75,7 +75,7 @@ export class ProcessSandboxCodeRuntime implements NativeCodeRuntime {
   constructor(
     private readonly subprocess: SubprocessOperations,
     private readonly sandbox: ProcessSandbox,
-    private readonly policy: NativeSandboxPolicy,
+    private readonly policy: SessionSandboxPolicy,
     private readonly config: ResolvedNativeWorkerThreadCodeRuntimeConfig,
   ) {}
 

@@ -1,7 +1,7 @@
 /** Runtime validation for Connection RPC envelopes. */
 
 import { z } from 'zod'
-import type { ClientRequest, RpcId, RpcMessage, ServerResponse } from './rpc.ts'
+import type { ClientRequest, RpcId, RpcMessage, ServerResponse } from '../rpc.ts'
 
 /** Correlation id after wire validation. */
 export const rpcIdSchema = z.string() as unknown as z.ZodType<RpcId>

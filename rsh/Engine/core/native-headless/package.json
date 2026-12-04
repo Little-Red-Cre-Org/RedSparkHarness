@@ -75,6 +75,7 @@
   ],
   "license": "MIT",
   "devDependencies": {
+    "@redspark/rsh-native-sandbox-policy": "workspace:^",
     "@redspark/rsh-fs-sandbox": "workspace:^",
     "@redspark/rsh-task-scheduler": "workspace:^",
     "@redspark/rsh-tool-code-runtime": "workspace:^",
@@ -98,6 +99,7 @@
     "zod": "^4.4.3"
   },
   "dependencies": {
+    "@redspark/rsh-session-reference": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-util-values": "workspace:^",
     "@redspark/rsh-native-agent": "workspace:^",
@@ -107,7 +109,7 @@
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
     "@redspark/rsh-native-prompt": "workspace:^",
-    "@redspark/rsh-native-sandbox-policy": "workspace:^",
+    "@redspark/rsh-sandbox": "workspace:^",
     "@redspark/rsh-approval-definition": "workspace:^",
     "@redspark/rsh-code-runtime-definition": "workspace:^",
     "@redspark/rsh-native-time-context": "workspace:^",
@@ -116,7 +118,6 @@
     "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
     "@redspark/rsh-agent-presets": "workspace:^",
-    "@redspark/rsh-workspace": "workspace:^",
     "@redspark/rsh-workspace-definition": "workspace:^",
     "@redspark/rsh-native-model-selection": "workspace:^",
     "@redspark/rsh-agent-instructions": "workspace:^",

@@ -1,0 +1,25 @@
+{
+  "extends": "../../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo"
+  },
+  "files": [
+    "src/archive.ts",
+    "src/index.ts",
+    "src/native.ts"
+  ],
+  "references": [
+    { "path": "../../../../Core/util/brand" },
+    { "path": "../../../../Core/runtime-diagnostics/native-runtime" },
+    { "path": "../../../../Modules/Official/attachment/attachment" },
+    { "path": "../../../../Engine/core/session" },
+    { "path": "../../../../Engine/core/native-session-execution/tsconfig.active-session-protocol.json" },
+    { "path": "../../../../Modules/Official/interaction/commands" },
+    { "path": "../../client/connection/tsconfig.host.json" },
+    { "path": "../../../../Engine/session/session-format" },
+    { "path": "../../../../Engine/session/session-persistence/tsconfig.host.json" },
+    { "path": "../../../../Engine/session-query/session-query" }
+  ]
+}

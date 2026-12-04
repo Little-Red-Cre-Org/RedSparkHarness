@@ -32,6 +32,10 @@
     },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
+    "./native-types": {
+      "types": "./lib/types/native-types.d.ts",
+      "default": "./lib/types/native-types.js"
+    },
     "./native": {
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
@@ -79,6 +83,7 @@
     }
   },
   "dsh": {
+    "runtime": {"apiVersion": 1, "role": "provider", "capability": "commands", "definitionExports": ["./native-types", "./brand", "./facts"]},
     "native": {
       "apiVersion": 1,
       "entry": "./native",

@@ -64,6 +64,7 @@
     "@redspark/rsh-session-persistence-jsonl": "workspace:^"
   },
   "dsh": {
+    "runtime": {"apiVersion": 1, "role": "provider", "capability": "workspace"},
     "native": {
       "apiVersion": 1,
       "entry": "./native",

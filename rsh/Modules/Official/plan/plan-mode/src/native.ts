@@ -26,7 +26,6 @@ import type { NativeActiveSessionOwner } from '@redspark/rsh-native-session-exec
 import type {} from '@redspark/rsh-native-session-execution/native'
 import type { SessionEvent } from '@redspark/rsh-session/types'
 import type {} from '@redspark/rsh-native-tools/native'
-import { UserQuestionError } from '@redspark/rsh-user-questions/native'
 import type {} from './common.ts'
 import {
   EXIT_APPROVED_TEXT, EXIT_DESCRIPTION, EXIT_PLAN_ARGUMENT_DESCRIPTION, EXIT_PLAN_MODE, PLAN_COMMAND_DESCRIPTION,
@@ -130,6 +129,7 @@ export const plugin: NativePlugin = {
       const sessions = context.require('activeSessions')
       const commands = context.optional('commands')
       const questions = context.optional('userQuestions')
+      const questionError = questions === undefined ? undefined : (await import('@redspark/rsh-user-questions/native')).UserQuestionError
       // Pending selections outlive one owner attachment, so they are keyed by Session id.
       const selections = new PlanModeSelections<string>(new Map(), active => active ? enterText : planSwitchText(false))
       const states = new Map<NativeAgent, {
@@ -299,7 +299,7 @@ export const plugin: NativePlugin = {
             ask: questions === undefined
               ? undefined
               : question => questions.ask({ agent: call.agent, session: call.session, questions: [question], signal: call.signal }),
-            dismissed: cause => cause instanceof UserQuestionError && cause.code === 'ASK_CANCELLED',
+            dismissed: cause => questionError !== undefined && cause instanceof questionError && cause.code === 'ASK_CANCELLED',
             reloaded: () => context.signal.aborted,
           })
           selections.approveExit(owner.session.id)

@@ -20,6 +20,8 @@ profile 包必须声明非空 npm `name` 与 `version` 字段以及有效的 `ds
 
 原生 profile runtime 标记以及 CLI 对 settings 和环境变量的迁移规则见[原生配置迁移参考](../../../Docs/native-config-migration.zh.md)。Native 启动会在加载 profile 插件前安装配置的全局代理，并在 Host 关闭后释放它。
 
+替换 Web 监听器安装会关闭其连接，并重新绑定配置的地址。操作系统分配的端口可能改变。源地址变化时，打开新输出的 URL。独立安装变更时，未受影响的监听器继续提供服务。Client profile 的编辑走 [Client 重载路径](../../Web/host/native-web-host/README.zh.md#known-limitations-and-deferred-work)。
+
 ### 模板初始化
 
 `dsh --profile <name> --from-default-profile <template>` 会显式从随附 Native 模板之一创建新的 profile：四个标准别名或八个 `native-*` 名称之一。已退役的 `web` 名称与 `sdk-minimal` 会在启动前被拒绝。请使用 `rescue` 这类自定义目标名称；目标不能使用随附 profile 名称，且其完整目录必须不存在或为空。launcher 会以独占方式领取该目录，因此残留文件和另一个并发创建者都会在不作修改的情况下被拒绝。它写入该模板针对当前平台生成的 Native 组合，并在 `native-web` 时写入 `rsh.client.json`。目标名称会记录为 profile 名称；模板列表之后的变化不会改写新 profile。

@@ -35,9 +35,6 @@ export function resolveNativeWorkspaceConfiguration(input: unknown): NativeWorks
   }).strict().parse(input ?? {}))
 }
 
-declare module '@redspark/rsh-native-runtime' {
-  interface NativeServices { workspaceRegistry: WorkspaceRegistryRuntime }
-}
 
 /** Native Provider retains the shared v2 record, global archive order, and existing domain write queues. */
 export const plugin: NativePlugin = {

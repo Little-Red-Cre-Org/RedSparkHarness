@@ -1,9 +1,9 @@
 /** Carrier-independent Host Connection registry for native Hosts. */
 
 import { isTrustedApiRequest } from './api-request-trust.ts'
-import { API_PATH } from './api-path.ts'
-import { createFollowBusHub, FOLLOW_BUS_PATH } from './follow-bus.ts'
-import { RpcId, type ClientRequest, type RpcId as RpcIdType } from './rpc.ts'
+import { API_PATH } from '../api-path.ts'
+import { createFollowBusHub, FOLLOW_BUS_PATH } from '../follow-bus.ts'
+import { RpcId, type ClientRequest, type RpcId as RpcIdType } from '../rpc.ts'
 import { clientRequestSchema } from './rpc-schema.ts'
 import type { BrowserAuth } from './browser-auth.ts'
 import { DEFAULT_MAX_REQUEST_BODY_BYTES } from './http-bridge.ts'
@@ -19,7 +19,7 @@ import type {
   ConnectionRequestRejection,
   ConnectionTrustRequest,
   HostConnectionHandle,
-} from './rpc.ts'
+} from '../rpc.ts'
 
 const INVALID_REQUEST_RPC_ID = RpcId('invalid-request')
 const CHANNEL_PATTERN = /^\/[A-Za-z0-9._~-]+$/

@@ -8,7 +8,7 @@ export type {} from '@redspark/rsh-native-prompt/native'
 export type {} from '@redspark/rsh-native-tools/native'
 export type {} from '@redspark/rsh-code-runtime-definition'
 export type {} from '@redspark/rsh-fs/native'
-export type {} from '@redspark/rsh-native-sandbox-policy/native'
+export type {} from '@redspark/rsh-sandbox/native'
 import { ToolArgsError } from '@redspark/rsh-native-tools/json-schema'
 import { renderCodeOutput } from '@redspark/rsh-native-tools/code-output'
 

@@ -77,8 +77,7 @@
     "@redspark/rsh-sandbox": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-agent": "workspace:^",
-    "@redspark/rsh-native-session-execution": "workspace:^",
-    "@redspark/rsh-native-sandbox-policy": "workspace:^"
+    "@redspark/rsh-native-session-execution": "workspace:^"
   },
   "peerDependenciesMeta": {
     "@redspark/rsh-commands": {
@@ -86,6 +85,7 @@
     }
   },
   "dependencies": {
+    "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-approval-definition": "workspace:^",
     "zod": "^4.4.3"
   },

@@ -6,7 +6,7 @@
  */
 
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
-import { CommandDefinitionId } from '@redspark/rsh-commands/native'
+import { CommandDefinitionId } from '@redspark/rsh-commands/native-types'
 import type {} from '@redspark/rsh-compaction/native'
 import { COMPACT_COMMAND_DESCRIPTION, COMPACT_COMMAND_NAME, COMPACT_DEFINITION_ID, executeCompact } from './common.ts'
 

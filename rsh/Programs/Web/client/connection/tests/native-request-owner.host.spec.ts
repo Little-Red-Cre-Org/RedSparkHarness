@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { NativeConnectionRequestAdmissionError, NativeConnectionRequestOwner } from '../src/native-request-owner.ts'
+import { NativeConnectionRequestAdmissionError, NativeConnectionRequestOwner } from '../src/host/native-request-owner.ts'
 
 it('bounds admitted callbacks and waits for their cancellation cleanup', async () => {
   const lifetime = new AbortController()

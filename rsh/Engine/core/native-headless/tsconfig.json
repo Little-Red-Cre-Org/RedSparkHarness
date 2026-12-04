@@ -8,6 +8,7 @@
     "src"
   ],
   "references": [
+    { "path": "../../context/session-reference" },
     {
       "path": "../../../Core/util/values"
     },
@@ -33,7 +34,7 @@
       "path": "../native-prompt"
     },
     {
-      "path": "../../../Modules/Official/sandbox/native-sandbox-policy"
+      "path": "../../../Modules/Official/sandbox/sandbox"
     },
     {
       "path": "../approval-definition"
@@ -61,9 +62,6 @@
     },
     {
       "path": "../../preset/agent-presets/tsconfig.host.json"
-    },
-    {
-      "path": "../../../Modules/Official/workspace/workspace/tsconfig.host.json"
     },
     {
       "path": "../../workspace/workspace-definition"

@@ -63,7 +63,6 @@
     "@redspark/rsh-native-jobs": "workspace:^",
     "@redspark/rsh-native-tool-jobs": "workspace:^",
     "@redspark/rsh-shell-env": "workspace:^",
-    "@redspark/rsh-native-sandbox-policy": "workspace:^",
     "@redspark/rsh-pwsh-local": "workspace:^",
     "@redspark/rsh-approval-definition": "workspace:^"
   },

@@ -1,5 +1,5 @@
 /** Shipped Native Web cancels a hung stream and reports provider failures through the durable turn. */
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,7 +27,7 @@ interface Harness {
 }
 
 async function boot(override?: (sidecarHome: string) => ReplayOverrideDoc | readonly ReplayEntry[],
-  retry?: { readonly maxRetries: number }): Promise<Harness> {
+  retry?: { readonly maxRetries: number }, prepareProfile?: (profileDir: string) => void): Promise<Harness> {
   const sidecarDir = override === undefined ? undefined : await mkdtemp(join(tmpdir(), 'rsh-native-live-'))
   let overridePath: string | undefined
   if (override !== undefined) {
@@ -37,6 +37,7 @@ async function boot(override?: (sidecarHome: string) => ReplayOverrideDoc | read
   const scaffold = await launchNativeWeb({
     drop: ['pi-ai'],
     configure: row => row.id === 'session-title-llm' ? { ...row, disabled: true } : row,
+    ...(prepareProfile === undefined ? {} : { prepareProfile }),
     replay: {
       file: FIXTURE,
       paceMs: 1,
@@ -60,6 +61,31 @@ async function boot(override?: (sidecarHome: string) => ReplayOverrideDoc | read
     if (sidecarDir !== undefined) await rm(sidecarDir, { recursive: true, force: true })
     throw error
   }
+}
+
+function installReloadMarker(directory: string): void {
+  const pluginDir = join(directory, 'node_modules/reload-marker')
+  mkdirSync(pluginDir, { recursive: true })
+  writeFileSync(join(pluginDir, 'package.json'), JSON.stringify({
+    name: 'reload-marker',
+    version: '1.0.0',
+    type: 'module',
+    exports: { './native': './native.js', './package.json': './package.json' },
+    dsh: { native: { apiVersion: 1, entry: './native', targets: ['client'], requires: [], optional: [], provides: [] } },
+  }))
+  writeFileSync(join(pluginDir, 'native.js'), `
+export const plugin = {
+  apiVersion: 1, name: 'reload-marker', targets: ['client'], requires: [], provides: [],
+  resolve(value) { return (context) => {
+    document.documentElement.dataset.reloadMarker = value.marker
+    context.own(() => { delete document.documentElement.dataset.reloadMarker })
+  } },
+}
+`)
+  const profile = join(directory, 'rsh.client.json')
+  const value = JSON.parse(readFileSync(profile, 'utf8')) as { installations: unknown[] }
+  value.installations.push({ id: 'reload-marker', plugin: 'reload-marker', config: { marker: 'before' } })
+  writeFileSync(profile, JSON.stringify(value))
 }
 
 async function close(harness: Harness | undefined): Promise<void> {
@@ -95,13 +121,13 @@ function turnEnds(events: readonly SessionEvent[]): string[] {
     .map(event => event.data.reason.kind)
 }
 
-it.skipIf(MODE === 'record')('cancels a hung stream and keeps its frozen partial', async () => {
+it.skipIf(MODE === 'record')('keeps a running Session through live Client replacement and cancels its hung stream', async () => {
   expect(fixtureUserPrompts(await readFile(FIXTURE, 'utf8'))).toEqual([PROMPT])
   let marker = ''
   const harness = await boot((sidecarHome) => {
     marker = join(sidecarHome, '.hang-ready')
     return { patches: [{ at: 0, entry: { kind: 'hang', readyFile: marker } }] }
-  })
+  }, undefined, installReloadMarker)
   try {
     const { page } = harness.scaffold
     onTestFailed(() => saveFailureShot(page, 'web-e2e-native-cancel'))
@@ -117,6 +143,23 @@ it.skipIf(MODE === 'record')('cancels a hung stream and keeps its frozen partial
       .filter({ hasText: RUNNING_DRAFT })
     await row.waitFor({ timeout: 15_000 })
     await row.getByText('Queued', { exact: true }).waitFor({ timeout: 10_000 })
+
+    // Replace only the marker's installation while the real Session and its browser follow are active.
+    const clientProfile = join(harness.scaffold.profileDir, 'rsh.client.json')
+    const current = JSON.parse(await readFile(clientProfile, 'utf8')) as {
+      installations: { id: string; config?: unknown }[]
+    }
+    const mark = current.installations.find(installation => installation.id === 'reload-marker')
+    if (mark === undefined) throw new Error('live reload fixture has no marker')
+    mark.config = { marker: 'after' }
+    const root = page.locator('html')
+    expect(await root.getAttribute('data-reload-marker')).toBe('before')
+    const urlBeforeReload = page.url()
+    await writeFile(clientProfile, JSON.stringify(current))
+    await expect.poll(() => root.getAttribute('data-reload-marker'), { timeout: 30_000 }).toBe('after')
+    expect(page.url()).toBe(urlBeforeReload)
+    expect(await row.count()).toBe(1)
+    expect(turnEnds(await history(harness))).toEqual([])
 
     await page.getByRole('button', { name: 'Stop', exact: true }).click()
     const events = await settled(harness)

@@ -14,7 +14,7 @@ The native Client boot kernel exposes startup and stop only. Recreating it after
 
 The mount request consumes the selected application and renderer. Replacement releases that consumer before changed Providers, so a React root unmounts before its application unregisters slots and before a successor claims the container. Unchanged renderer and SlotRuntime instances remain active. Import or resolution refusal preserves the current UI; cleanup or activation failure closes the Host without restoring disposed services. `host.signal` exposes whole-composition cancellation.
 
-`stop()` closes preparation admission immediately and waits for already admitted imports and runtime cleanup to settle, even when cleanup fails. Imports that settle after cancellation cannot activate a successor. Concurrent replacements prepare against the last committed request map. The browser entry forwards the same operation and owns its initial styles until stop.
+`stop()` closes preparation admission immediately and waits for already admitted imports and runtime cleanup to settle, even when cleanup fails. Imports that settle after cancellation cannot activate a successor. Concurrent replacements prepare against the last committed request map. The browser entry owns cancellation of the revision poll and removes the active styles after its replacement work settles.
 
 ## Alternatives considered
 
@@ -24,7 +24,7 @@ The mount request consumes the selected application and renderer. Replacement re
 
 ## Consequences
 
-The Client kernel can replace both configuration and explicitly supplied module exports. Native Web Host live mode observes the profile and compiled input directories, publishes a versioned wire through an authenticated Connection Fetch route, and updates the asset map only after a complete candidate bundle succeeds. The browser loads candidate styles and imports before committing replacement; a failed candidate leaves the current UI and its styles. The boot scope remains a single root; arbitrary legacy plugin reload and full Client migration remain outside this decision.
+The Client kernel can replace both configuration and explicitly supplied module exports. Native Web Host live mode observes the profile and compiled input directories, publishes a versioned wire through an authenticated Connection Fetch route, and updates the asset map only after a complete candidate bundle succeeds. The watcher settles writes and gives rejected builds a bounded recheck. The revision poll retries failed transport reads with backoff. The browser loads candidate styles and imports before committing replacement; a failed candidate leaves the current UI and its styles. The boot scope remains a single root; arbitrary legacy plugin reload and full Client migration remain outside this decision.
 
 ## Verification
 

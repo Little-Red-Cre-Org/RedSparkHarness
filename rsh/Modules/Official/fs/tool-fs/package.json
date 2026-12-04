@@ -70,7 +70,6 @@
     "@redspark/rsh-native-model-execution": "workspace:^",
     "@redspark/rsh-native-prompt": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/rsh-native-sandbox-policy": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
     "@redspark/rsh-sandbox": "workspace:^"
   },

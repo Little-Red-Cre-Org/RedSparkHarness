@@ -1,5 +1,5 @@
 ---
-description: "Framework-independent Workspace identity and consumer operations shared by routing and storage Providers."
+description: "Shared Workspace identity and Native Registry operations for routing and storage Providers."
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package owns the WorkspaceId brand, its stateless constructor and the Workspace consumer interface. Engine routing uses the same identity as the official Workspace Provider without depending on that Provider's storage or execution adapters.
+Import the Workspace identity and registry operations to route Sessions and look up registered directories through the selected Provider.
 
 
 ## Table of Contents
@@ -31,7 +31,7 @@ Import WorkspaceId to admit an external workspace identifier after parser valida
 
 ## Implementation
 
-The public values and types are framework independent and shared by Host and Client. The official dsh-workspace/workspace-types export re-exports this Definition. There is one WorkspaceId brand and one Workspace interface; no new registry, domain, Session writer or durable format is introduced.
+The Workspace Definition declares the `workspaceRegistry` Native service and its consumer operations. The official Workspace Provider owns the registry implementation and durable records.
 
 No ./invariant installer is needed: the constructor has no state or independently observable relationship. Record membership and directory validation belong to the selected Provider.
 

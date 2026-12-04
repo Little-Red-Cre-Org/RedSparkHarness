@@ -11,7 +11,7 @@ import type { NativeAgentPresetOperations } from '@redspark/rsh-agent-presets/na
 import type { NativeModelDirectory } from '@redspark/rsh-native-model-execution/model-directory'
 import type { NativeModelSelectionOperations } from '@redspark/rsh-native-model-selection/native'
 import type { NativePermissionPresetOperations } from '@redspark/rsh-permission-presets/native-definition'
-import type { WorkspaceRegistryRuntime } from '@redspark/rsh-workspace/native'
+import type { WorkspaceRegistry } from '@redspark/rsh-workspace-definition'
 import type { WebhookRuleId } from './brand.ts'
 import type { NativeWebhookRuleOperations } from './native-definition.ts'
 import type { VerifiedWebhookDelivery, WebhookRule, WebhookSessionRequest } from './types.ts'
@@ -97,7 +97,7 @@ export class NativeWebhookRuleRegistry implements NativeWebhookRuleOperations {
   private closePromise: Promise<void> | undefined
 
   constructor(private readonly root: NativeRootExecutionOperations,
-    private readonly workspaces: WorkspaceRegistryRuntime,
+    private readonly workspaces: WorkspaceRegistry,
     private readonly presets: NativeAgentPresetOperations,
     private readonly permissions: NativePermissionPresetOperations,
     private readonly models?: NativeModelSelectionOperations,

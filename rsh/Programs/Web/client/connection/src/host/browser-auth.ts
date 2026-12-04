@@ -7,7 +7,7 @@ import type {
   ConnectionIndexRequest,
   ConnectionIndexResponse,
   ConnectionTrustRequest,
-} from './rpc.ts'
+} from '../rpc.ts'
 
 /** Fixed record address with two valid credential-key segments. */
 const AUTH_RECORD_KEY = brandString<CredentialKey>('client-connection/browser-session')

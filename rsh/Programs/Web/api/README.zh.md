@@ -26,6 +26,7 @@ kind: "package-group"
 |---|---|
 | [`native-web-session-controller/`](native-web-session-controller/README.zh.md) | 会话与工作区操作 |
 | [`native-jobs-controller/`](native-jobs-controller/README.zh.md) | Native 任务操作与订阅 |
+| [`session-log-export/`](session-log-export/README.zh.md) | 经过认证的 Session 归档下载和 `/export` 命令 |
 | [`workspace-files/`](workspace-files/README.zh.md) | 文件响应类型和分页处理 |
 
 -----

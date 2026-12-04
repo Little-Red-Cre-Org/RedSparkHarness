@@ -4,9 +4,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
-import type { BrowserAuth } from '../src/browser-auth.ts'
+import type { BrowserAuth } from '../src/host/browser-auth.ts'
 import { FOLLOW_BUS_PATH } from '../src/follow-bus.ts'
-import { bridge } from '../src/http-bridge.ts'
+import { bridge } from '../src/host/http-bridge.ts'
 import { connectionFixture } from './registry-fixture.ts'
 
 const OPEN_CONTENT_LENGTH = String(Buffer.byteLength('{"type":"open"}\n'))

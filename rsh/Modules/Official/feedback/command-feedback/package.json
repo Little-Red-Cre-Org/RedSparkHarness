@@ -12,6 +12,7 @@
   },
   "type": "module",
   "dsh": {
+    "runtime": {"apiVersion": 1, "role": "provider", "capability": "feedback", "definitionExports": ["./native-definition"]},
     "native": {
       "apiVersion": 1,
       "entry": "./native",

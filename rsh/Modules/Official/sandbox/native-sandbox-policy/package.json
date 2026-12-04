@@ -5,7 +5,9 @@
   "publishConfig": { "access": "public" },
   "repository": { "type": "git", "url": "git+https://github.com/Little-Red-Cre-Org/RedSparkHarness.git", "directory": "rsh/Modules/Official/sandbox/native-sandbox-policy" },
   "type": "module",
-  "dsh": { "native": { "apiVersion": 1, "entry": "./native", "targets": ["host"], "requires": [], "optional": [], "provides": ["sandboxPolicy"] } },
+  "dsh": {
+    "runtime": {"apiVersion": 1, "role": "provider", "capability": "session-sandbox-policy"},
+"native": { "apiVersion": 1, "entry": "./native", "targets": ["host"], "requires": [], "optional": [], "provides": ["sandboxPolicy"] } },
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
   "exports": {

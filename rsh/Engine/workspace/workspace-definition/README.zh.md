@@ -1,5 +1,5 @@
 ---
-description: "供路由和存储 Provider 共享的、与框架无关的 Workspace 身份及消费者操作。"
+description: "供路由和存储 Provider 共享的 Workspace 身份与 Native 注册表操作。"
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-本包拥有 WorkspaceId 品牌类型、无状态构造函数和 Workspace 消费者接口。Engine 路由与官方 Workspace Provider 使用相同身份，无需依赖该 Provider 的存储或执行适配器。
+导入 Workspace 身份与注册表操作后，可通过选定的 Provider 为 Session 选择路由并查询已注册的目录。
 
 
 ## 目录
@@ -31,7 +31,7 @@ kind: "package-library"
 
 ## 实现
 
-公开值和类型与框架无关，由 Host 和 Client 共享。官方 dsh-workspace/workspace-types 导出重新导出本 Definition。WorkspaceId 品牌和 Workspace 接口各有唯一声明，不引入新的 registry、domain、Session writer 或持久化格式。
+Workspace Definition 声明 Native 服务 `workspaceRegistry` 及消费者操作。官方 Workspace Provider 负责注册表实现与持久记录。
 
 本包不需要 ./invariant 安装器：构造函数没有状态，也没有可独立观测的关系。记录成员归属及目录验证属于所选 Provider。
 

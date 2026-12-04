@@ -13,8 +13,8 @@
  * belongs to the webserver config, and this fence is not an auth layer.
  */
 
-import { isLoopbackHostname } from './loopback-hostname.ts'
-import type { ConnectionTrustRequest } from './rpc.ts'
+import { isLoopbackHostname } from '../loopback-hostname.ts'
+import type { ConnectionTrustRequest } from '../rpc.ts'
 
 function header(headers: ConnectionTrustRequest['headers'], name: string): string | undefined {
   if (headers instanceof Headers) return headers.get(name) ?? undefined

@@ -1,7 +1,7 @@
 /** Native sandboxing filesystem Provider with installation-owned cancellation and draining. */
 
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
-import type { NativeSandboxPolicy } from '@redspark/rsh-native-sandbox-policy'
+import type { SessionSandboxPolicy } from '@redspark/rsh-sandbox/native'
 import type {} from '@redspark/rsh-fs/native'
 import { FsError } from '@redspark/rsh-fs/types'
 import type { FsEditOutcome, FsEditRequest, FsTarget, FsVersion, FsWriteIntent, FsWriteOutcome } from '@redspark/rsh-fs/types'
@@ -9,16 +9,13 @@ import type { SandboxExecutionPolicy, SandboxMode } from '@redspark/rsh-sandbox/
 import { LocalFileSystemBackend, resolveLocalFilesystemConfig } from '@redspark/rsh-fs-local/backend'
 import { checkedSandboxTarget } from './policy.ts'
 
-declare module '@redspark/rsh-native-runtime' {
-  interface NativeServices { sandboxPolicy: NativeSandboxPolicy }
-}
 
 class NativeSandboxedFileSystem extends LocalFileSystemBackend {
   private readonly mutations = new Set<Promise<unknown>>()
   private closing = false
   private drain: Promise<void> | undefined
 
-  constructor(config: ConstructorParameters<typeof LocalFileSystemBackend>[0], private readonly policy: NativeSandboxPolicy) {
+  constructor(config: ConstructorParameters<typeof LocalFileSystemBackend>[0], private readonly policy: SessionSandboxPolicy) {
     super(config)
   }
 

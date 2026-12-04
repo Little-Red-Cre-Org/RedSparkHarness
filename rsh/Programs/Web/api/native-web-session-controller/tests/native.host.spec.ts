@@ -17,14 +17,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import z from '@redspark/schemastery'
-import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin, type NativeServices } from '@redspark/rsh-native-runtime'
 import { plugin as sandboxedFilesystem } from '../../../../../Modules/Official/fs/fs-sandbox/src/native.ts'
 import { plugin as storage } from '@redspark/rsh-session-persistence-jsonl/native'
 import { plugin as agents } from '@redspark/rsh-native-agent/native'
 import { NativeAgentId, type NativeAgentExecution } from '@redspark/rsh-native-agent'
 import type { NativeActiveSessionOperations, NativeActiveSessionOwner, NativeRootExecutionOperations } from '@redspark/rsh-native-session-execution'
 import type { NativeApprovalAnswerer, NativeApprovalAnswererRequest, NativeApprovalServiceDefinition } from '@redspark/rsh-approval-definition'
-import type { NativeSandboxPolicy } from '@redspark/rsh-native-sandbox-policy/native'
 import { plugin as execution } from '@redspark/rsh-native-session-execution/native'
 import { plugin as modelExecution } from '@redspark/rsh-native-model-execution/native'
 import { plugin as modelSelection } from '@redspark/rsh-native-model-selection/native'
@@ -733,8 +732,8 @@ it('creates, resumes and cancels one durable Session through the real browser RP
   let webhookPromptContainsDelivery = false
   let activeSessionsService: NativeActiveSessionOperations | undefined
   const webhookRootOwners: NativeActiveSessionOwner[] = []
-  let sandboxPolicyService: NativeSandboxPolicy | undefined
-  let workspaceRegistryService: import('../../../../../Modules/Official/workspace/workspace/src/native.ts').WorkspaceRegistryRuntime | undefined
+  let sandboxPolicyService: NativeServices['sandboxPolicy'] | undefined
+  let workspaceRegistryService: NativeServices['workspaceRegistry'] | undefined
   let rootExecutionService: NativeRootExecutionOperations | undefined
   let approvalService: NativeApprovalServiceDefinition | undefined
   let hostStop: Promise<void> | undefined

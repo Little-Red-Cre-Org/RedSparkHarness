@@ -8,6 +8,7 @@
     "src"
   ],
   "references": [
+    { "path": "../../../../Engine/core/session" },
     {
       "path": "../../../../Core/util/launch-environment"
     },

@@ -18,6 +18,8 @@ The shipped `native-web` profile selects `dsh.profile.configReload: live`; it wa
 
 Native profile runtime markers and the CLI's settings/environment migration rules are listed in the [native configuration migration reference](../../../Docs/native-config-migration.md). Native startup installs the configured global proxy before loading profile plugins and disposes it after Host shutdown.
 
+Replacing the Web listener installation closes its connections and binds the configured address again. An OS-assigned port may change. Open the newly printed URL if the origin changes. Unchanged listeners keep serving during independent installation changes. Edits to the Client profile use the [Client reload path](../../Web/host/native-web-host/README.md#known-limitations-and-deferred-work).
+
 ### Template initialization
 
 `dsh --profile <name> --from-default-profile <template>` explicitly initializes a new profile from one of the shipped Native templates: the four standard aliases or one of the eight `native-*` names. The retired `web` name and `sdk-minimal` are refused before boot. Use a custom target name such as `rescue`; the target name cannot be a shipped profile name, and its complete profile directory must be absent or empty. The launcher claims that directory exclusively, so residual files and another concurrent creator are rejected without modification. It writes the template's Native composition for the requested platform, plus `rsh.client.json` for `native-web`. The target name is recorded as the profile name; later template-list changes do not rewrite the new profile.
