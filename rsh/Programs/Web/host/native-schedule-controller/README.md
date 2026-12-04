@@ -28,7 +28,7 @@ The Native Web profile installs this controller after `task-scheduler`. It requi
 
 `schedule` contains the stored RFC 3339 start time and, for repeating work, its fixed elapsed-time interval. `timeZone` preserves that timestamp's explicit UTC offset as `UTC±HH:mm`, or `UTC` for `Z` and `+00:00`. Completed one-shot plans stay in the list so users can reach their receipts.
 
-`schedules/options` lists eligible workspace conversations and editor capabilities. `schedules/detail` loads each plan and its retained receipts through its owning Session’s workspace route. `schedules/create`, `schedules/edit`, `schedules/pause`, `schedules/resume`, and `schedules/delete` use that route and the scheduler’s owner policy. An edit supplies the last loaded revision. The Client Consumer is `clientNativeSchedule` from [Native Session](../../client/native-session/README.md).
+`schedules/options` lists eligible workspace conversations and editor capabilities. `schedules/detail` loads each plan and its retained receipts through its owning Session’s workspace route. `schedules/create`, `schedules/edit`, `schedules/pause`, `schedules/resume`, and `schedules/delete` use that route and the scheduler’s owner policy. An edit supplies the last loaded revision. `schedules/open-run` verifies a finished receipt before associating its execution Session with the plan’s Workspace for navigation. The Client Consumer is `clientNativeSchedule` from [Native Session](../../client/native-session/README.md).
 
 <a id="invariants"></a>
 ## Invariants

@@ -359,7 +359,11 @@ export function NativeScheduledTasksPanel({ client, close, useLocale, t, modelCa
                   <time dateTime={new Date(run.startedAt).toISOString()}>{formatTime(run.startedAt, locale, job.timeZone)}</time></div>
                 {run.detail !== '' && <p>{run.detail}</p>}
                 {run.sessionId !== null && run.state !== 'running' && openSession !== undefined && <Button variant="outline" disabled={saving}
-                  onClick={() => { if (run.sessionId !== null) open(run.sessionId) }}>{t('schedule.openRun')}</Button>}
+                  onClick={() => {
+                    if (run.sessionId === null) return
+                    if (manage === undefined) open(run.sessionId)
+                    else void mutate(async () => { await openSession(await manage.openRun(job.id, run.id)) })
+                  }}>{t('schedule.openRun')}</Button>}
               </article>)}
             </section>}
           </>}

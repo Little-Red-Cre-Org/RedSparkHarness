@@ -28,7 +28,7 @@ Native Web profile 会在 `task-scheduler` 之后安装本控制器。它需要 
 
 `schedule` 包含已保存的 RFC 3339 开始时间；对重复任务，还包含固定的经过时间间隔。`timeZone` 将该时间戳中的显式 UTC 偏移保留为 `UTC±HH:mm`；对 `Z` 和 `+00:00` 使用 `UTC`。已完成的一次性计划会保留在清单中，以便查看回执。
 
-`schedules/options` 提供可用的工作区会话及编辑器支持的功能。`schedules/detail` 通过任务所属会话的工作区路由加载计划及回执。`schedules/create`、`schedules/edit`、`schedules/pause`、`schedules/resume` 和 `schedules/delete` 沿用该路由与调度器的会话归属校验。编辑请求携带最近加载的计划修订号。Client Consumer 是 [Native Session](../../client/native-session/README.zh.md) 提供的 `clientNativeSchedule`。
+`schedules/options` 提供可用的工作区会话及编辑器支持的功能。`schedules/detail` 通过任务所属会话的工作区路由加载计划及回执。`schedules/create`、`schedules/edit`、`schedules/pause`、`schedules/resume` 和 `schedules/delete` 沿用该路由与调度器的会话归属校验。编辑请求携带最近加载的计划修订号。`schedules/open-run` 校验已结束的运行回执，然后将执行会话关联到计划的工作区以便打开。Client Consumer 是 [Native Session](../../client/native-session/README.zh.md) 提供的 `clientNativeSchedule`。
 
 <a id="invariants"></a>
 ## 不变量

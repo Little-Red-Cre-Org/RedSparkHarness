@@ -179,6 +179,14 @@ export interface NativeScheduleClient {
      * @returns saved id.
      */
     edit(id: string, revision: number, draft: NativeScheduleDraft, signal?: AbortSignal): Promise<string>
+    /**
+     * Resolve a finished receipt's conversation through its workspace.
+     * @param id - saved plan.
+     * @param runId - retained receipt id.
+     * @param signal - cancellation.
+     * @returns the Session to open.
+     */
+    openRun(id: string, runId: string, signal?: AbortSignal): Promise<SessionId>
   }
   /**
    * List retained scheduled plans and their states.
@@ -2266,6 +2274,7 @@ function createNativeScheduleClient(rpc: ClientConnectionRpc, config: NativeSess
     return result.value
   }
   const savedSchedule = z.strictObject({ id: z.string().min(1) })
+  const scheduledRunSession = z.strictObject({ sessionId: z.string().min(1).transform(id => id as SessionId) })
   /**
    * Apply one change and return the resulting list.
    *
@@ -2285,6 +2294,7 @@ function createNativeScheduleClient(rpc: ClientConnectionRpc, config: NativeSess
       detail: async (id, signal) => scheduleDetailsSchema.parse(await request('schedules/detail', { id }, signal)),
       create: async (owner, draft, signal) => savedSchedule.parse(await request('schedules/create', { owner, draft }, signal)).id,
       edit: async (id, revision, draft, signal) => savedSchedule.parse(await request('schedules/edit', { id, revision, draft }, signal)).id,
+      openRun: async (id, runId, signal) => scheduledRunSession.parse(await request('schedules/open-run', { id, runId }, signal)).sessionId,
     },
     async list(signal) {
       const accepted = signal === undefined ? lifetime : AbortSignal.any([lifetime, signal])

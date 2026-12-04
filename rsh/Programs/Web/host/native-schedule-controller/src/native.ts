@@ -20,9 +20,10 @@ const scheduleDraft = z.strictObject({
 })
 const createRequest = z.strictObject({ owner: z.string().min(1), draft: scheduleDraft })
 const editRequest = z.strictObject({ id: z.string().min(1), revision: z.number().int().nonnegative(), draft: scheduleDraft })
+const runRequest = z.strictObject({ id: z.string().min(1), runId: z.string().min(1) })
 const scheduleEndpoints = new Set([
   'schedules/list', 'schedules/pause', 'schedules/resume', 'schedules/delete',
-  'schedules/options', 'schedules/detail', 'schedules/create', 'schedules/edit',
+  'schedules/options', 'schedules/detail', 'schedules/create', 'schedules/edit', 'schedules/open-run',
 ])
 
 function sameJob(left: NativeScheduledJob, right: NativeScheduledJob): boolean {
@@ -100,7 +101,7 @@ class NativeScheduleFeed implements AsyncIterator<NativeScheduleFrame> {
 
 class NativeScheduleController {
   constructor(private readonly scheduler: NativeTaskSchedulerOperations,
-    private readonly sessions: Pick<NativeWebSessionService, 'scheduledTaskOwners' | 'withInteractiveRoot'>,
+    private readonly sessions: Pick<NativeWebSessionService, 'scheduledTaskOwners' | 'withInteractiveRoot' | 'linkScheduledReceipt'>,
     private readonly lifetime: AbortSignal) {}
 
   private async project(signal: AbortSignal): Promise<readonly NativeScheduledJob[]> {
@@ -122,7 +123,8 @@ class NativeScheduleController {
         return { ok: true as const, value: await this.project(signal) }
       }
       if (endpoint === 'schedules/options' || endpoint === 'schedules/detail'
-        || endpoint === 'schedules/create' || endpoint === 'schedules/edit') return await this.manage(endpoint, payload, signal)
+        || endpoint === 'schedules/create' || endpoint === 'schedules/edit'
+        || endpoint === 'schedules/open-run') return await this.manage(endpoint, payload, signal)
       const change = scheduleChange.parse(payload)
       return await this.change(endpoint, change.id, signal)
     } catch {
@@ -149,7 +151,8 @@ class NativeScheduleController {
         return { ok: true as const, value: { id: task.id } }
       }
       const edit = endpoint === 'schedules/edit' ? editRequest.parse(payload) : undefined
-      const { id } = edit ?? scheduleChange.parse(payload)
+      const openRun = endpoint === 'schedules/open-run' ? runRequest.parse(payload) : undefined
+      const { id } = edit ?? openRun ?? scheduleChange.parse(payload)
       const plan = this.scheduler.listSchedules().find(candidate => candidate.id === id)
       if (plan === undefined) throw new Error('Task no longer exists.')
       return await this.sessions.withInteractiveRoot(plan.sessionId, async (owner, accepted) => {
@@ -158,6 +161,15 @@ class NativeScheduleController {
         if (edit !== undefined) {
           const saved = await this.scheduler.saveManaged(owner, edit.draft, { id: task.id, revision: edit.revision }, accepted)
           return { ok: true as const, value: { id: saved.id } }
+        }
+        if (openRun !== undefined) {
+          const run = this.scheduler.history(owner, task.id).find(receipt => receipt.id === openRun.runId)
+          if (run === undefined || run.state === 'running' || run.sessionId === null) {
+            throw new Error('The scheduled run conversation is unavailable.')
+          }
+          const sessionId = run.sessionId as typeof plan.sessionId
+          await this.sessions.linkScheduledReceipt(owner, sessionId, accepted)
+          return { ok: true as const, value: { sessionId } }
         }
         const { title, prompt, at, endAt, everySeconds, calendar, delivery, selection } = task
         const runs = this.scheduler.history(owner, task.id).map(run => ({

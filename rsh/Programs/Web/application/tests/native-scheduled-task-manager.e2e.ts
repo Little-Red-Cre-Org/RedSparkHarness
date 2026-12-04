@@ -1,6 +1,9 @@
 /** The browser manages a persistent reminder through the Native scheduler. */
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { ReplayEntry } from '@redspark/rsh-llm-replay'
 import { expect, it, onTestFailed } from 'vitest'
 import { launchNativeWeb } from './native-scaffold.ts'
 import { assertFixtureInventory, captureStableAria, compareOrRefreshGolden, webSnapshotMode } from './scaffold.ts'
@@ -78,3 +81,37 @@ it.skipIf(mode === 'record')('creates, edits, filters, and handles a scheduled c
     await scaffold.close()
   }
 }, 120_000)
+
+it('opens a completed Agent run from its receipt using the original workspace route', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'rsh-scheduled-run-link-'))
+  try {
+    const reply = 'The scheduled workspace report is ready.'
+    const replay: ReplayEntry[] = [{ kind: 'chunks', chunks: [
+      { type: 'block-start', index: 0, blockType: 'text' },
+      { type: 'text-delta', index: 0, text: reply },
+      { type: 'block-end', index: 0, block: { type: 'text', text: reply } },
+      { type: 'finish', reason: { kind: 'stop' } },
+    ] }]
+    const file = join(directory, 'replay.json')
+    await writeFile(file, JSON.stringify(replay))
+    const scaffold = await launchNativeWeb({ drop: ['pi-ai', 'session-title-llm'], replay: { file, overrideFile: file } })
+    try {
+      const { page } = scaffold
+      await connectNativeWorkspace(page, scaffold.workspaceCwd)
+      await page.getByRole('button', { name: 'Scheduled tasks', exact: true }).click()
+      const manager = page.getByRole('region', { name: 'Scheduled tasks', exact: true })
+      const details = manager.getByRole('region', { name: 'Task details', exact: true })
+      await manager.getByRole('button', { name: 'New task', exact: true }).click()
+      await details.getByLabel('Task name', { exact: true }).fill('Workspace report')
+      await details.getByLabel('Instructions', { exact: true }).fill('Summarize the workspace.')
+      const at = new Date(Date.now() + 5000 + 8 * 3_600_000).toISOString().slice(0, 19)
+      await details.getByLabel('First run', { exact: true }).fill(at.endsWith(':00') ? at.slice(0, 16) : at)
+      await details.getByRole('button', { name: 'Save task', exact: true }).click()
+      const run = details.getByRole('region', { name: 'Run history' }).getByRole('button', { name: 'Open run conversation' })
+      await run.waitFor({ timeout: 30_000 })
+      await run.click()
+      await page.getByLabel('Session records').getByText(reply, { exact: true }).waitFor()
+      expect(scaffold.pageErrors).toEqual([])
+    } finally { await scaffold.close() }
+  } finally { await rm(directory, { recursive: true, force: true }) }
+}, 90_000)

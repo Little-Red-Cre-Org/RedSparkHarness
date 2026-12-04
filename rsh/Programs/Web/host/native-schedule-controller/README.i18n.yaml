@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Programs/Web/host/native-schedule-controller/README.md
-README.md: d3c17a63f8be60b0b21ba3c1980b3bf01192f320
-README.zh.md: 9731c71cca79cc888f2a5baeb6eb6fb8d5029065
+README.md: e1497bf73bfa768eed54d07bcac70d1f46b905d6
+README.zh.md: 19ce9559356c245d4049c9d01c9034451d823f74

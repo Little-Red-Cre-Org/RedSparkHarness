@@ -2402,7 +2402,7 @@ export class NativeWebSessionService {
     const inWorkspace = new Set(registry?.list().flatMap(workspace => workspace.sessionIds))
     return [...headers.values()]
       .filter(header => header.origin !== 'subagent' && !scheduled.has(header.id) && (planOwners === undefined
-        ? !archived.has(header.id) && (registry === undefined || inWorkspace.has(header.id))
+        ? !header.id.startsWith('scheduled-') && !archived.has(header.id) && (registry === undefined || inWorkspace.has(header.id))
         : planOwners.has(header.id)))
       .sort((left, right) => right.createdAt - left.createdAt)
       .flatMap(({ id, cwd }) => cwd === undefined ? [] : [{ id, workspace: cwd }])
@@ -2429,6 +2429,26 @@ export class NativeWebSessionService {
       }
       return operation(activeOwner, accepted)
     }, signal)
+  }
+
+  /**
+   * Associate a scheduler-verified receipt Session with the plan's workspace for normal navigation.
+   * @param owner - admitted interactive Session that owns the plan.
+   * @param runSessionId - Session recorded in that plan's persisted receipt.
+   * @param signal - cancellation for checking the stored Session.
+   */
+  async linkScheduledReceipt(owner: NativeActiveSessionOwner, runSessionId: SessionId, signal: AbortSignal): Promise<void> {
+    if (runSessionId === owner.session.id) return
+    const route = this.executor.rootExecution.capture(owner)
+    const stored = await this.persistence.stat(runSessionId, { signal })
+    signal.throwIfAborted()
+    if (stored === undefined || stored.header.cwd !== route.configuration.cwd) {
+      throw new Error('The scheduled run conversation is unavailable in this workspace.')
+    }
+    if (route.workspaceId === undefined) return
+    const workspace = this.selections.workspaceRegistry?.get(route.workspaceId)
+    if (workspace === undefined) throw new Error('The scheduled run workspace is unavailable.')
+    await workspace.attachSession(runSessionId)
   }
 
   private async listSessions(signal: AbortSignal): Promise<NativeSessionListItem[]> {
