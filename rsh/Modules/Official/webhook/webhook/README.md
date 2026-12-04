@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-webhook` provides trusted programmatic webhook rules through either the Cordis `ctx.webhookRuntime` or the explicit Native `./native` provider. Both expose `register(rule)` and dispatch verified deliveries; adapter packages own provider authentication. A rule may decline with `null` or request one ordinary root Session inside an admitted Workspace.
+`@redspark/rsh-webhook` runs trusted programmatic rules for Native Web. Adapters authenticate deliveries. A rule can return `null` or request one ordinary root Session in an admitted Workspace.
 
 ## Table of Contents
 
@@ -38,14 +38,12 @@ Registration is an effect. Its awaitable disposer first hides the rule, then abo
 
 Native creates the Session through the selected Program's root maintenance and execution operations, then attaches it to the Workspace and durably enqueues a normal user message with `source.kind: "webhook"` plus provider, source, delivery, and rule provenance. The inbox-spliced event is the admission commit point. Native `202` waits for that event, not for model completion. Afterward the Program settles the turn, retires the exact idle Agent and temporary route, and keeps the durable Session history and Workspace link. A failure before inbox admission drains only the fresh execution created for that request and recoverably removes its Session; a successfully created Workspace record can remain.
 
-The Cordis compatibility provider keeps its existing `Agent.followup()` commit point and process-local fire-and-forget behavior. It does not add a Native Agent or Session authority.
-
 <a id="composition"></a>
 ## Composition
 
-Load the Cordis provider on the Web Host plane after Agents, model defaults, agent presets, permission presets, titles, and the Workspace registry. User-authored rule plugins inject `webhookRuntime` and yield the disposer returned by `register()` through their own effect. Native compositions load `@redspark/rsh-webhook/native` with the selected `rootExecution`, Workspace registry, Agent preset and permission preset Providers, recoverable Session deletion, and dynamic `workspaceRoutes` enabled on that root. Explicit model requests additionally require model selection and model directory Providers.
+Install `@redspark/rsh-webhook` in a Native profile with `rootExecution`, a Workspace registry, Agent presets, and permission presets. The selected root must support dynamic Workspace routes and recoverable Session deletion. Rules with explicit models also need model selection and directory services.
 
-The package root is the Cordis compatibility provider. Only its Cordis and legacy-only Agent helper peers are marked optional; a Cordis profile must provide them, and the workspace CLI profile declares them explicitly. Native runtime and public declaration peers remain required at package level, including peers used only for types. The `dsh.native` service `requires` and `optional` lists describe Provider capabilities separately from package installation requirements. Native consumers can import the neutral `./definition` contract without installing Cordis, while consumers of `./native` must install its declared peers. Missing required peers fail during module resolution. Native Web supports the complete rule-to-Session path when its root has dynamic Workspace creation configured. The current SDK facade does not expose that creation capability, so the Native provider rejects that composition during installation; ACP facade support remains pending its separate integration.
+Rule plugins require `webhookRules` and manage registrations with `context.effect()`. Adapters import delivery and rule types from `./definition`.
 
 The [GitHub review guide](../../../../Docs/user/guide/github-review.md) describes the Native review rule and Workspace routing.
 
@@ -77,7 +75,6 @@ The initial prompt begins a new Session, so it establishes rather than invalidat
 - **No completion acknowledgement** — Native `202` means every non-null rule action reached durable inbox admission. It does not report model completion. A multi-rule failure may follow a sibling action that was already accepted; accepted messages remain durable.
 - **Profile capability is explicit** — the current Native Web composition supports full Session requests. SDK currently lacks the root's dynamic Workspace creation capability and ACP integration is pending; the Native provider refuses installation without the required route operation.
 
-
 <a id="dev-note"></a>
 ### Dev Note
 
@@ -87,3 +84,5 @@ The initial prompt begins a new Session, so it establishes rather than invalidat
 None.
 
 </details>
+
+No invariant companion is published. The rule runtime checks the Session cwd and Workspace ownership before prompt admission. A failed check uses the same rollback as the other pre-admission checks.

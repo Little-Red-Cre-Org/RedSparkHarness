@@ -4,9 +4,8 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-session'
-import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
+import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 import {
   runBuiltBenchmarkWorker,
   type BuiltBenchmarkWorkerRun,
@@ -325,19 +324,18 @@ describe('Session opening benchmark prerequisites', () => {
 
   it('migrates the generated workload and reopens its successor without changing V0', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-session-bench-fixture-'))
-    const contexts: Context[] = []
-    const mount = async () => {
-      const ctx = new Context()
-      contexts.push(ctx)
-      await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
-      return ctx.sessionPersistence
+    const backends: JsonlSessionBackend[] = []
+    const mount = () => {
+      const backend = new JsonlSessionBackend({ root, compression: 'zstd' })
+      backends.push(backend)
+      return backend
     }
     try {
       const facts = await writeSyntheticReleasedV0Session(root, { turns: 2, textDeltas: 12 })
       expect({ events: facts.events, rows: facts.rows, frames: facts.frames }).toEqual({ events: 54, rows: 28, frames: 29 })
       const original = await readFile(facts.path)
       const directory = join(root, SYNTHETIC_SESSION_DIRECTORY)
-      const persistence = await mount()
+      const persistence = mount()
       const read = await persistence.open(SessionId(SYNTHETIC_SESSION_ID), 'read')
       const initial = await read.read()
       const session = Session.fromRestore(read.header.id, initial.events, read.header, read.inheritedEventCount, initial.eventState)
@@ -358,13 +356,13 @@ describe('Session opening benchmark prerequisites', () => {
       expect((await writer.read()).events).toEqual(initial.events)
       await writer.close()
       expect(await readdir(directory)).toContain(SYNTHETIC_CURRENT_FILENAME)
-      const reopened = await (await mount()).open(SessionId(SYNTHETIC_SESSION_ID), 'read')
+      const reopened = await (mount()).open(SessionId(SYNTHETIC_SESSION_ID), 'read')
       expect((await reopened.read()).events).toEqual(initial.events)
       await reopened.close()
       expect(await readFile(facts.path)).toEqual(original)
     } finally {
       try {
-        for (const ctx of contexts.reverse()) await ctx.fiber.dispose()
+        for (const backend of backends.reverse()) await backend.close()
       } finally {
         await rm(root, { recursive: true, force: true })
       }

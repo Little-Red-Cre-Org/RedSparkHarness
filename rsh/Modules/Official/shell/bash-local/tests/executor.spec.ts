@@ -1,13 +1,14 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { LocalBashExecutor } from '@redspark/rsh-bash-local'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
-import type { SubprocessHandle, SubprocessOutputReader } from '@redspark/rsh-subprocess'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { NativeHost, NativeScope, resolveInstallation, type InstallationRequest, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { LocalSubprocessController } from '@redspark/rsh-subprocess-local/src/controller.ts'
+import type { LocalBashController, Config } from '../src/controller.ts'
+import { plugin } from '../src/native.ts'
+import type { SubprocessHandle, SubprocessOutputReader } from '@redspark/rsh-subprocess/native'
 import { MAX_TIMER_DELAY_MS } from '@redspark/rsh-timeout'
-import type { ShellProcess } from '@redspark/rsh-shell'
+import type { ShellProcess } from '@redspark/rsh-shell/native'
 
 const spillDir = mkdtempSync(join(tmpdir(), 'dsh-bash-exec-spec-'))
 
@@ -15,14 +16,43 @@ afterAll(() => {
   rmSync(spillDir, { recursive: true, force: true })
 })
 
-async function setup(config: ConstructorParameters<typeof LocalBashExecutor>[1] = {}) {
-  const ctx = new Context()
-  await ctx.plugin(LocalSubprocessRuntime)
-  ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
-  // A short kill grace via the REAL config path, so escalation tests stay fast.
-  await ctx.plugin(LocalBashExecutor, { graceMs: 200, ...config })
-  const bash = ctx.shell as LocalBashExecutor
-  return { ctx, bash }
+const hosts: NativeHost[] = []
+
+afterEach(async () => {
+  const results = await Promise.allSettled(hosts.splice(0).map(host => host.stop()))
+  const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason as unknown] : [])
+  if (errors.length > 0) throw new AggregateError(errors, 'Bash fixture cleanup failed')
+})
+
+async function setup(config: Config = {}) {
+  const scope = new NativeScope()
+  const controller = new LocalSubprocessController((message) => { process.emitWarning(message) })
+  controller.internals = { spillDir }
+  const subprocess: NativePlugin = {
+    apiVersion: 1, name: 'fixture-subprocess', targets: ['host'], requires: [], provides: ['subprocess'],
+    resolve: () => (context) => {
+      context.provide('subprocess', controller)
+      context.own(() => controller.dispose())
+    },
+  }
+  let bash: LocalBashController | undefined
+  const selectShell: NativePlugin = {
+    apiVersion: 1, name: 'fixture-bash', targets: ['host'], requires: ['shell'], provides: [],
+    resolve: () => (context) => { bash = context.require('shell') as LocalBashController },
+  }
+  const managed: InstallationRequest = { plugin: subprocess, scope, config: undefined }
+  const installation = resolveInstallation([
+    managed, { plugin, scope, config: { graceMs: 200, ...config } }, { plugin: selectShell, scope, config: undefined },
+  ], 'host')
+  const host = new NativeHost(installation)
+  hosts.push(host)
+  await host.start()
+  if (bash === undefined) throw new Error('Bash fixture requires the shell Provider')
+  return {
+    bash, subprocess: controller,
+    closeShell: () => host.replace(resolveInstallation([managed], 'host')),
+    closeSubprocess: () => host.stop(),
+  }
 }
 
 /**
@@ -41,7 +71,7 @@ async function readUntil(proc: ShellProcess, expected: string, timeoutMs = 5_000
   throw new Error(`process output did not include ${JSON.stringify(expected)}; accumulated ${JSON.stringify(all)}`)
 }
 
-describe('LocalBashExecutor.run', () => {
+describe('LocalBashController.run', () => {
   it('resolves with output and the effective timeout', async () => {
     const { bash } = await setup({ timeoutMs: 5_000 })
     const result = await bash.run(bash.resolve({ command: 'echo hi' }))
@@ -163,7 +193,7 @@ describe('LocalBashExecutor.run', () => {
   })
 })
 
-describe('LocalBashExecutor.start (background process handles)', () => {
+describe('LocalBashController.start (background process handles)', () => {
   it('start returns immediately with a running handle that settles as completed', async () => {
     const { bash } = await setup()
     const before = Date.now()
@@ -294,7 +324,7 @@ describe('LocalBashExecutor.start (background process handles)', () => {
   })
 
   it('reports both unread stderr and an asynchronous provider rejection exactly once', async () => {
-    const { ctx, bash } = await setup()
+    const { subprocess, bash } = await setup()
     const emptyReader: SubprocessOutputReader = {
       readFrom: () => ({ text: '', nextOffset: 0, lossy: false }),
     }
@@ -306,7 +336,7 @@ describe('LocalBashExecutor.start (background process handles)', () => {
         lossy: false,
       }),
     }
-    vi.spyOn(ctx.subprocess, 'spawn').mockReturnValue({
+    vi.spyOn(subprocess, 'spawn').mockReturnValue({
       stdin: undefined,
       stdout: undefined,
       stderr: undefined,
@@ -327,7 +357,7 @@ describe('LocalBashExecutor.start (background process handles)', () => {
   })
 
   it('settles an unprintable provider rejection instead of rejecting done', async () => {
-    const { ctx, bash } = await setup()
+    const { subprocess, bash } = await setup()
     const emptyReader: SubprocessOutputReader = {
       readFrom: () => ({ text: '', nextOffset: 0, lossy: false }),
     }
@@ -335,7 +365,7 @@ describe('LocalBashExecutor.start (background process handles)', () => {
     Object.defineProperty(providerError, Symbol.toPrimitive, {
       value: () => { throw new Error('provider formatting must not escape') },
     })
-    vi.spyOn(ctx.subprocess, 'spawn').mockReturnValue({
+    vi.spyOn(subprocess, 'spawn').mockReturnValue({
       stdin: undefined,
       stdout: undefined,
       stderr: undefined,
@@ -363,12 +393,8 @@ describe('LocalBashExecutor.start (background process handles)', () => {
 })
 
 describe('process lifecycle ownership (the subprocess service, not the executor)', () => {
-  it('a background process survives executor-fiber disposal and dies with the subprocess service', async () => {
-    const ctx = new Context()
-    const managerFiber = await ctx.plugin(LocalSubprocessRuntime)
-    ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
-    const executorFiber = await ctx.plugin(LocalBashExecutor, { graceMs: 200 })
-    const bash = ctx.shell as LocalBashExecutor
+  it('a background process survives shell Provider removal and dies with the subprocess service', async () => {
+    const { bash, closeShell, closeSubprocess } = await setup()
 
     // The child prints its own pid ($$ = the detached bash group leader) so
     // the test can probe liveness through the public read API alone.
@@ -378,24 +404,20 @@ describe('process lifecycle ownership (the subprocess service, not the executor)
 
     // Executor reload/disposal leaves background work running — the
     // handle stays live and readable, mirroring the job runtime's
-    // registrations-outlive-producer-fibers contract.
-    await executorFiber.dispose()
+    // registrations-outlive-producer-installation contract.
+    await closeShell()
     expect(proc.status).toBe('running')
     expect(() => process.kill(pid, 0)).not.toThrow()
 
     // Service disposal kills the group and AWAITS its exit (no orphans).
-    await managerFiber.dispose()
+    await closeSubprocess()
     expect(() => process.kill(pid, 0)).toThrow()
     await proc.done
     expect(proc.status).toBe('killed')
   })
 
   it('service disposal escalates to SIGKILL for TERM-trapping children and settles handles', async () => {
-    const ctx = new Context()
-    const managerFiber = await ctx.plugin(LocalSubprocessRuntime)
-    ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
-    await ctx.plugin(LocalBashExecutor, { graceMs: 200 })
-    const bash = ctx.shell as LocalBashExecutor
+    const { bash, closeSubprocess } = await setup()
 
     const finished = bash.start(bash.resolve({ command: 'echo done' }))
     await finished.done
@@ -403,7 +425,7 @@ describe('process lifecycle ownership (the subprocess service, not the executor)
     const trapping = bash.start(bash.resolve({ command: 'trap \'\' TERM; echo armed; sleep 60' }))
     await readUntil(trapping, 'armed')
 
-    await managerFiber.dispose()
+    await closeSubprocess()
     // A settled process was untouched; the live one died by escalation.
     expect(finished.status).toBe('completed')
     await trapping.done

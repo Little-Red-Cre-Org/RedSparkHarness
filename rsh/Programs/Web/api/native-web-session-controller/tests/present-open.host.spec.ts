@@ -1,4 +1,5 @@
 /** Native declared-file routes verify Session facts before opening the Host desktop. */
+import type {} from '@redspark/rsh-tool-present/types'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { SessionId, SessionSeq } from '@redspark/rsh-session/native'
 import type { SessionEvent } from '@redspark/rsh-session/types'

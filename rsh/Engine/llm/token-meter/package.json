@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-token-meter",
-  "description": "Replay-aware token measurement service (ctx.tokenMeter) for the RedSpark Harness",
+  "description": "Replay-aware Native token measurement and Session projections for RedSpark Harness",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -38,7 +38,7 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
+    "@redspark/rsh-attachment": "workspace:^",
     "@redspark/rsh-compaction": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-llm-retry": "workspace:^",
@@ -47,13 +47,12 @@
   },
   "dependencies": {
     "@redspark/rsh-util-values": "workspace:^",
-    "@redspark/schemastery": "workspace:^",
     "zod": "^4.4.3",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-model-execution": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
+    "@redspark/rsh-attachment": "workspace:^",
     "@redspark/rsh-compaction": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-llm-retry": "workspace:^",
@@ -73,13 +72,12 @@
         "tokenMeter"
       ],
       "apiVersion": 1,
-      "optional": []
+      "optional": [
+        "sessionProjections"
+      ]
     }
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
     "@redspark/rsh-compaction": {
       "optional": true
     },

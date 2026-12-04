@@ -48,7 +48,7 @@ Mount the plugin with no required configuration. The defaults below define what 
 | `normalizedImageMaxBytes` | `4 MiB` | Encoded-byte target; the smallest quality-ladder output is kept when none fits |
 | `imageCompressionConcurrency` | `2` | FIFO limit for concurrent normalization and request transforms |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-attachment-local) is the exhaustive source for every accepted field and its JSDoc.
+The generated [configuration catalog](src/config.ts) is the exhaustive source for every accepted field and its JSDoc.
 
 ### Where your images are stored and how long they last
 
@@ -88,7 +88,7 @@ Admission accepts up to 20 images and 200 MiB of source bytes per message; one s
 
 Request versions live below `<RSH_HOME>/cache/attachments/request-images/`, resolved by `rshCachePath`; an explicit `rshHome` setting applies to both cache and durable storage. Clearing this cache between requests preserves durable attachments, and later reads regenerate the variants. `readImageRequest` scales without enlargement to a route pixel budget, then applies a separate encoded-byte target through the same alpha routing and quality ladder. Its cache identity includes the attachment id, transform version, budgets, and fixed encoder settings; cached bytes are header-probed for format, 8-bit sRGB/sRGBA, dimensions, and alpha facts, and a mismatch regenerates the entry. Concurrent callers share one transform and cache write, while cancellation stops shared work only when no waiter remains. `imageHostPath` derives the normalized object's host path, and the mounted filesystem may map that path into its execution world without writing it to durable history.
 
-The published `./backend` entry admits images and verbatim files, reads durable objects, and derives request variants without loading Cordis. The `./native` entry installs that backend as a scoped Host attachment Provider and drains accepted operations when removed; the legacy Cordis service delegates storage to the same backend. The smaller `./request-store` entry reads existing durable images and derives request variants, accepting a positive concurrency or a shared queue. The backend shares source-batch limits and ordered prompt promotion with the Attachment Definition through its pure `./admission` entry.
+The published `./backend` entry admits images and verbatim files, reads durable objects, and derives request variants without loading Cordis. The `./native` entry installs that backend as a scoped Host attachment Provider and drains accepted operations when removed. The smaller `./request-store` entry reads existing durable images and derives request variants, accepting a positive concurrency or a shared queue. The backend shares source-batch limits and ordered prompt promotion with the Attachment Definition through its pure `./admission` entry.
 
 The native Provider rejects new work during removal and waits for accepted operations and open-stream cleanup. Cancelled image callers settle promptly, while Provider removal waits for their underlying transforms and cache writes, including predecessors replaced under the same variant key. Image batches wait for every accepted preparation before reporting one original error or aggregating multiple failures, and publish nothing if preparation fails. Operation failures remain with their callers; a stream cleanup failure rejects the shared close promise, preserving a single failure or aggregating multiple failures.
 
@@ -98,9 +98,9 @@ Generic-file bytes have one canonical object at `<RSH_HOME>/attachments/v1/file-
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis service adapter and schema |
+| [`src/index.ts`](src/index.ts) | Public exports for the Native Provider and storage operations |
 | [`src/config.ts`](src/config.ts) | Shared local configuration defaults and native validation |
-| [`src/backend.ts`](src/backend.ts) | Shared Cordis-free image and file storage operations |
+| [`src/backend.ts`](src/backend.ts) | Durable image and file storage operations |
 | [`src/native.ts`](src/native.ts) | Native Host Provider registration and operation draining |
 | [`src/store.ts`](src/store.ts) | Content-addressed write and verified read: staging, hard-link publish, fsync chain, digest verification |
 | [`src/file-store.ts`](src/file-store.ts) | Verbatim streamed file writes, verified streamed reads, and safe stored filenames |
@@ -120,9 +120,9 @@ Generic-file bytes have one canonical object at `<RSH_HOME>/attachments/v1/file-
 
 For the full service contract and payload types, read the subsystem reference; for the capability this storage backs, read the seam package.
 
-- [Attachment subsystem reference](../../../../Docs/subsystems/attachment.md) — service contract, payload types, and the `ctx.attachments` Cordis surface.
+- [Attachment subsystem reference](../../../../Docs/subsystems/attachment.md) — attachment operations and payload types.
 - [Attachment seam package](../attachment/README.md) — the image attachment capability this storage backs.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-attachment-local) — every accepted config field and its source declaration.
+- [Generated configuration catalog](src/config.ts) — every accepted config field and its source declaration.
 - [Home paths resolution](../../../../Core/util/home-paths/README.md) — how `RSH_HOME` resolves from explicit config, environment, and the user home.
 
 -----

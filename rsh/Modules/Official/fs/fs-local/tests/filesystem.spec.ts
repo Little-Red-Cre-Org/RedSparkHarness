@@ -12,29 +12,23 @@ import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, unlink, utimes, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Context } from '@redspark/cordis'
-import { LocalFileSystem } from '@redspark/rsh-fs-local'
-import { FsVersion } from '@redspark/rsh-fs'
-import type { FsTarget } from '@redspark/rsh-fs'
+import { LocalFileSystemBackend, resolveLocalFilesystemConfig } from '@redspark/rsh-fs-local/backend'
+import { FsVersion, type FsTarget } from '@redspark/rsh-fs/types'
 
 let dir: string
-let ctx: Context
-let fs: LocalFileSystem
-let fiber: Awaited<ReturnType<Context['plugin']>>
+let fs: LocalFileSystemBackend
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'dsh-fs-'))
-  ctx = new Context()
-  fiber = await ctx.plugin(LocalFileSystem, { cwd: dir })
-  fs = ctx.fs as LocalFileSystem
+  fs = new LocalFileSystemBackend(resolveLocalFilesystemConfig({ cwd: dir }))
 })
 afterEach(async () => {
-  await fiber.dispose()
+  await fs.close()
   await rm(dir, { recursive: true, force: true })
 })
 
-function lockCount(localFs: LocalFileSystem): number {
-  return (localFs as unknown as { backend: { locks: Map<string, Promise<unknown>> } }).backend.locks.size
+function lockCount(localFs: LocalFileSystemBackend): number {
+  return (localFs as unknown as { locks: Map<string, Promise<unknown>> }).locks.size
 }
 
 /** The version the backend currently reports for a resolved target. */
@@ -45,18 +39,13 @@ async function versionOf(target: FsTarget): Promise<FsVersion> {
 }
 
 async function remountWithDiffLimit(diffBasisMaxBytes: number): Promise<void> {
-  await fiber.dispose()
-  fiber = await ctx.plugin(LocalFileSystem, { cwd: dir, diffBasisMaxBytes })
-  fs = ctx.fs as LocalFileSystem
+  await fs.close()
+  fs = new LocalFileSystemBackend(resolveLocalFilesystemConfig({ cwd: dir, diffBasisMaxBytes }))
 }
 
-describe('registration', () => {
-  it('registers LocalFileSystem as ctx.fs with a default cwd', async () => {
-    const bare = new Context()
-    const bareFiber = await bare.plugin(LocalFileSystem)
-    expect((bare.fs as LocalFileSystem).config.cwd).toBe(process.cwd())
-    expect((bare.fs as LocalFileSystem).config.diffBasisMaxBytes).toBe(10 * 1024 * 1024)
-    await bareFiber.dispose()
+describe('backend configuration', () => {
+  it('defaults the backend working directory and diff limit', () => {
+    expect(resolveLocalFilesystemConfig(undefined)).toMatchObject({ cwd: process.cwd(), diffBasisMaxBytes: 10 * 1024 * 1024 })
   })
 
   it('maps only absolute host paths into its process path namespace', () => {
@@ -70,17 +59,11 @@ describe('registration', () => {
       bufferConstants.MAX_LENGTH,
       bufferConstants.MAX_STRING_LENGTH,
     )
-    const valid = new Context()
-    const validFiber = await valid.plugin(LocalFileSystem, { diffBasisMaxBytes: maxDiffBasisBytes })
-    expect((valid.fs as LocalFileSystem).config.diffBasisMaxBytes).toBe(maxDiffBasisBytes)
-    await validFiber.dispose()
-
+    expect(resolveLocalFilesystemConfig({ diffBasisMaxBytes: maxDiffBasisBytes }).diffBasisMaxBytes).toBe(maxDiffBasisBytes)
     for (const diffBasisMaxBytes of [0, -1, 1.5, maxDiffBasisBytes + 1, Number.MAX_SAFE_INTEGER + 1]) {
-      const invalid = new Context()
-      await expect(invalid.plugin(LocalFileSystem, { diffBasisMaxBytes })).rejects.toThrow(
+      expect(() => resolveLocalFilesystemConfig({ diffBasisMaxBytes })).toThrow(
         `fs-local: diffBasisMaxBytes must be a positive safe integer no greater than ${maxDiffBasisBytes}`,
       )
-      await invalid.fiber.dispose()
     }
   })
 })
@@ -196,7 +179,7 @@ describe('metadata cancellation', () => {
     const statRelease = Promise.withResolvers<undefined>()
     const lstatStarted = Promise.withResolvers<undefined>()
     const lstatRelease = Promise.withResolvers<undefined>()
-    let isolatedCtx: Context | undefined
+    let isolatedFs: LocalFileSystemBackend | undefined
     vi.resetModules()
     vi.doMock('node:fs/promises', async (importOriginal) => {
       const actual = await importOriginal<typeof import('node:fs/promises')>()
@@ -216,10 +199,8 @@ describe('metadata cancellation', () => {
     })
 
     try {
-      const { LocalFileSystem: IsolatedLocalFileSystem } = await import('../src/index.ts')
-      isolatedCtx = new Context()
-      await isolatedCtx.plugin(IsolatedLocalFileSystem, { cwd: dir })
-      const isolatedFs = isolatedCtx.fs as InstanceType<typeof IsolatedLocalFileSystem>
+      const { LocalFileSystemBackend: Backend, resolveLocalFilesystemConfig: resolve } = await import('../src/backend.ts')
+      isolatedFs = new Backend(resolve({ cwd: dir }))
       const target = await isolatedFs.resolve('slow.txt')
       const statController = new AbortController()
       const lstatController = new AbortController()
@@ -238,7 +219,7 @@ describe('metadata cancellation', () => {
     } finally {
       statRelease.resolve(undefined)
       lstatRelease.resolve(undefined)
-      await isolatedCtx?.fiber.dispose()
+      await isolatedFs?.close()
       vi.doUnmock('node:fs/promises')
       vi.resetModules()
     }
@@ -812,15 +793,5 @@ describe('symlink targetKey identity', () => {
     const viaLink = await fs.resolve('link.txt')
     await expect(fs.editText(viaLink, { oldString: 'hello', newString: 'bye', replaceAll: false }, { version: stale }))
       .rejects.toMatchObject({ code: 'FS_STALE_VERSION' })
-  })
-})
-
-describe('HMR / disposal', () => {
-  it('disposing the fiber withdraws ctx.fs', async () => {
-    const local = new Context()
-    const localFiber = await local.plugin(LocalFileSystem, { cwd: dir })
-    expect(local.fs).toBeDefined()
-    await localFiber.dispose()
-    expect(local.fs).toBeUndefined()
   })
 })

@@ -2,7 +2,7 @@
  * Native installation of the model-facing `lsp` tool.
  *
  * Argument checks, coordinate conversion, and rendering live in the Cordis-free `render.ts`, and the
- * caps, timeout budget, prompt text, and load-time checks live in the Cordis-free `config.ts`.
+ * caps, timeout budget, prompt text, and load-time checks live in the `config.ts`.
  * This entry binds that core to the native tool registry and the native LSP service. The session
  * workspace is the invocation session's cwd. Call-deadline enforcement belongs to the tool-call
  * timeout guard, which reads `timeoutMs`.
@@ -154,30 +154,33 @@ function canonicalResult(result: LspQueryResult): LspQueryResult {
   }
 }
 
+/** Model-visible LSP tool schema shared by the registry and documentation. */
+export const lspToolSchema: NativeValueToolContribution['schema'] = {
+  name: 'lsp',
+  description:
+    'Query a language server for precise code navigation. operation is one of goToDefinition, findReferences, goToImplementation, hover. line and character are one-based UTF-16 cursor coordinates. findReferences includes the declaration.',
+  parameters: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      operation: {
+        type: 'string',
+        enum: [...LSP_OPERATIONS],
+        description: 'goToDefinition, findReferences, goToImplementation, or hover.',
+      },
+      file_path: { type: 'string', description: 'The source file to query, relative to the workspace or absolute.' },
+      line: { type: 'integer', description: 'One-based line of the cursor.' },
+      character: { type: 'integer', description: 'One-based UTF-16 column of the cursor.' },
+    },
+    required: ['operation', 'file_path', 'line', 'character'],
+  },
+}
+
 /** Model-facing `lsp` tool over the selected native LSP service. */
 function lspTool(lsp: LspService, config: ResolvedConfig): NativeValueToolContribution {
   return {
     timeoutMs: config.timeoutMs,
-    schema: {
-      name: 'lsp',
-      description:
-        'Query a language server for precise code navigation. operation is one of goToDefinition, findReferences, goToImplementation, hover. line and character are one-based UTF-16 cursor coordinates. findReferences includes the declaration.',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          operation: {
-            type: 'string',
-            enum: [...LSP_OPERATIONS],
-            description: 'goToDefinition, findReferences, goToImplementation, or hover.',
-          },
-          file_path: { type: 'string', description: 'The source file to query, relative to the workspace or absolute.' },
-          line: { type: 'integer', description: 'One-based line of the cursor.' },
-          character: { type: 'integer', description: 'One-based UTF-16 column of the cursor.' },
-        },
-        required: ['operation', 'file_path', 'line', 'character'],
-      },
-    },
+    schema: lspToolSchema,
     output: {
       schema: OUTPUT_SCHEMA,
       render(_call, value) {

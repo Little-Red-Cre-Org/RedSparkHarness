@@ -1,5 +1,5 @@
 ---
-description: "The Native persona row registers preset prompt sections without a Cordis runtime."
+description: "Registers scoped persona prefix and suffix prompt sections for an Agent preset."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-persona` is the Native row for preset persona text. It registers the prefix and suffix sections directly on the preset scope's prompt registry, using the same owner as the Cordis `dsh-persona` row.
+`dsh-native-persona` registers persona prefix and suffix sections in an Agent preset’s prompt registry.
 
 ## Table of Contents
 
@@ -23,7 +23,7 @@ English | [中文](README.zh.md)
 
 The row accepts the shared persona configuration: a required `prefix`, an optional `suffix`, and the optional `complete` and `includeRuntimeContext` flags. It must be installed in a preset scope that can read `promptSections`. The Native web and TUI templates install it on the `standard` and `minimal` scopes.
 
-`nativePromptSections` presents the Native prompt registry through the shared `PersonaPromptSections` contract and registers sections on the installation scope rather than the registry root. The row imports no Cordis package.
+The prefix and suffix shadow the deployment defaults in that scope. Unloading restores the parent values and releases the preset’s runtime-context suppression.
 
 <a id="model-experience"></a>
 ## Model Experience
@@ -46,4 +46,4 @@ No invariant companion is published. Prompt ownership remains with the consuming
 <a id="dev-note"></a>
 ### Dev Note
 
-`@redspark/rsh-persona/native` owns the two persona sections, complete-prompt policy, and runtime-context suppression. Section names come from `@redspark/rsh-system-prompt/sections`; this row supplies the Native registry's orders. The Cordis entry and this Native installer differ in their registry adapter and how they bind the returned disposers: `ctx.effect` for Cordis and `NativeContext.effect` here.
+`promptSections` supplies the section names and order. The preset installation owns each registration and releases it on unload.

@@ -25,15 +25,15 @@ This package lets web-client features expose editable preferences backed by the 
 <a id="use-this-package"></a>
 ## Use this package
 
-Feature plugins use this package to store and edit their preferences without re-implementing transport or schema handling. Mount it once per composition; it injects the `remote` service with its `settings` namespace and owns the single `settings.describe` reader in the browser.
+A composition installs this provider once. Feature plugins obtain `clientNativeSettings` from their Native installation context.
 
 ### Binding a namespace
 
-A feature calls `ctx.settingsScope.bind(spec)` with a per-namespace spec and gets a scope derived from the shared document mirror. The scope snapshot carries the resolved section, composition `base`, raw `user`, revision, writability, and host/memory mode; a field is overridden when it is present in `user`, even when its value equals `base`, and `unset` clears that override. Writes go through the scope: `set` and `unset` submit one operation, while `mutate` submits several ordered operations atomically. Each write is fenced by the namespace revision as `expectedRevision`, so a concurrent write from another surface is refused instead of silently overwritten. A staged editor can supply the revision where its draft began as a fixed fence; otherwise the scope uses the latest queued or mirrored revision.
+Call `clientNativeSettings.bind(spec)` to get a namespace scope and its disposer. Register the disposer with the consumer installation. The scope exposes the effective value, the composition base, the raw user overrides, and the revision. `set` and `unset` submit a single operation. `mutate` submits ordered operations atomically. A staged editor can supply the revision it read at the start of editing as `expectedRevision`. The Host rejects a write if the revision has changed.
 
 ### Filling the settings slots
 
-A settings surface registers into the slot types this package declares. The shell (`sidebar.settings` occupant, navigation, chrome) lives in ui-settings-general; feature pages register `settings.section` contributions; the Plugins section hosts `settings.plugins.tab` pages; onboarding steps register `settings.onboarding`. Cross-namespace surfaces (schema introspection, the served-namespace directory, `hasDocument`) read the same mirror through `ctx.settingsScope.describe()`.
+The settings shell in ui-settings-general draws the chrome and navigation. Feature pages contribute `settings.section`, tabs in the Plugins page use `settings.plugins.tab`, and first-run steps use `settings.onboarding`. Features that read multiple namespaces call `clientNativeSettings.describe()` for the shared mirror.
 
 ### Observable success and failures
 
@@ -51,19 +51,15 @@ The package realizes one ownership rule: the browser keeps one shared mirror of 
 
 ### The describe mirror
 
-The plugin injects `remote` with its `settings` namespace, resolves Host persistence once from the fixed `remote.$host` facts, and owns the one `settings.describe` reader in the browser: a shared mirror refreshed on every forwarded `settings/document-updated` event and on `connection/reset` (the first connection included, closing the window where a commit lands between the eager read and the SSE subscription). Cross-namespace surfaces read it through `ctx.settingsScope.describe()`, a read/fold face (`getSnapshot`/`subscribe`/`ensure`, plus `acceptView` folding a write answer in).
+The provider reads the Host settings document through `clientNativeSession.settingsDescribe`. It refreshes the mirror when the Host settings stream reports a change or reconnects. The describe face provides `getSnapshot`, `subscribe`, and `ensure`. Consumers can fold a write result into that mirror through `acceptView`.
 
 ### Scope derivation
 
-`ctx.settingsScope.bind(spec)` returns a per-namespace scope derived from the mirror on the caller's context: the scope's disposer belongs to the calling fiber, binding adds no wire read, and a row's activation never blocks on the settings transport. Writes stay per-scope: `set` and `unset` are single-operation forms of `mutate`, which copies and queues several ordered field operations behind one namespace revision as `expectedRevision`. A committed mutation folds its answer in, a rejected or failed latest mutation triggers one recovery read, and a superseded one leaves recovery to its successor. This Cordis client retires with the browser lane, so nothing here pins a startup read count; a new direct `settings.describe` caller still bypasses the mirror.
+Binding a namespace reads the shared mirror and starts no request. The scope queues writes behind the namespace revision and submits them through `clientNativeSession.settingsMutate`. A successful write updates the mirror. A failed latest write triggers one recovery read. A queued successor can recover a superseded write.
 
 ### Schema service
 
-`ctx.settingsSchema` performs synchronous schema rehydration, validation, and immutable path editing for settings plugins. Without a `decode` in the spec, a section that is not a plain object, fails its rehydrated schema, or carries a schema envelope this client cannot rehydrate publishes no value at all.
-
-### The Native half
-
-`settings-engine.ts` and `schema-operations.ts` hold the document fold, the revision-fenced write queue, the per-namespace derivation, and the schema operations with no Cordis reference. The Cordis entry binds them to `ctx.remote.settings` and publishes `ctx.settingsScope`/`ctx.settingsSchema`; the `./native` entry binds the same engine to `clientNativeSession.settingsDescribe`/`settingsMutate` and publishes `clientNativeSettings`, whose `bind` returns the scope together with its disposer. The Native invalidation source is the Host's `settingsEvents` stream, which carries the document commit and reconnection facts the Cordis half receives as `settings/document-updated` and `connection/reset`. A Native scope is always durable, because its `/api` carrier is the Host's own.
+The `clientNativeSettings.schema` operations rehydrate serialized schema nodes, validate values, and edit paths immutably. A spec can supply its own decoder. The default decoder requires a plain object and a rehydratable schema that accepts the value.
 
 </details>
 
@@ -98,7 +94,7 @@ None; this package neither assembles nor sends a provider request.
 
 These limits define where the settings transport cannot reach; they are current package constraints.
 
-- **Non-loopback pages get no durable settings** — this Client keeps Host persistence disabled there, so a scope starts `unavailable` and never crosses the wire; every row it backs is inert even though Connection authentication covers the API.
+- **Host-mediated access** — the Host controls which namespaces a connection can read or write.
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -110,4 +106,6 @@ None.
 
 </details>
 
-**Runtime invariant:** No companion is published. A presentation shell projecting the settings.section ledger into navigation — it emits no cordis events and owns no cross-plugin mutable relation; slot declaration/registration conflicts already fail loud in the slot core at load time.
+**Runtime invariant:** The package derives its document and revisions from the Host settings API. Scope and write behavior are covered by the settings provider tests.
+
+No invariant companion is published. Section registrations alter only the settings page registry, which also supplies the rendered section list.

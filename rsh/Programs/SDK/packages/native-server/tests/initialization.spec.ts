@@ -114,7 +114,8 @@ it('runs without the optional subagent Provider and drains admitted model work a
     apiVersion: 1, name: 'minimal-sdk-carrier', targets: ['host'],
     requires: ['fs', 'sessionPersistence', 'model', 'modelExecution', 'agents', 'sessionExecution', 'activeSessions', 'attachments'],
     optional: ['subagents', 'tools', 'promptSections', 'sandboxPolicy', 'approval', 'codeRuntime', 'timeContext', 'tmuxContext', 'agentInstructions',
-      'modelSelection', 'agentPresets', 'workspaceRegistry', 'commands'], provides: ['application', 'rootExecution'],
+      'modelSelection', 'agentPresets', 'workspaceRegistry', 'commands', 'requestContexts', 'sessionReference'],
+    provides: ['application', 'rootExecution'],
     resolve: () => (context) => {
       carrierContext = context
       app = new NativeSdkApplication(context, { systemPrompt: 'fixture', maxSteps: 1 }, input, output)

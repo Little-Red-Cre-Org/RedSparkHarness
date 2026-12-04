@@ -25,9 +25,9 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Load this plugin in any composition where the agent should keep PowerShell state between commands — the persistent counterpart of `dsh-tool-pwsh` for work that needs cross-call state. It registers the `pwsh` tool and requires the `ctx.tools` and `ctx.terminals` services plus an owning agent session at execution time.
+Load this plugin in any composition where the agent should keep PowerShell state between commands — the persistent counterpart of `dsh-tool-pwsh` for work that needs cross-call state. It registers the `pwsh` tool and requires the `tools` and `terminals` services plus an owning agent session at execution time.
 
-The `./native` entry registers the same `pwsh` tool on a Native host. It requires the native `agents`, `terminals`, and `tools` services plus a terminal backend named by `backendType`. A Native composition selects `@redspark/rsh-tool-pwsh-persistent/native`; the package root remains the Cordis plugin and loads only when `apply` runs. `@redspark/cordis`, `@redspark/rsh-agent`, and `@redspark/rsh-tools` are optional peers, so a Cordis composition must still install them, while a Native composition does not.
+The `./native` entry registers `pwsh` in a Native Host with `agents`, `terminals`, `tools`, and the selected `backendType`.
 
 ### When to choose it
 
@@ -38,11 +38,19 @@ Choose the persistent tool when work depends on cross-call PowerShell state, and
 The default `shell` backend starts a PowerShell shell through a `dsh-terminal-bash` instance configured with `shellDialect: pwsh`; deployments may register another pwsh-dialect PTY backend and select it by name.
 
 ```yaml
-- name: '@redspark/rsh-terminal'
-- name: '@redspark/rsh-terminal-bash'
-  config:
-    shellDialect: pwsh
-- name: '@redspark/rsh-tool-pwsh-persistent'
+installations:
+  - id: terminals
+    plugin: '@redspark/rsh-terminal'
+    scope: root
+  - id: terminal-backend
+    plugin: '@redspark/rsh-terminal-bash'
+    scope: root
+    config:
+      type: shell
+      shellDialect: pwsh
+  - id: persistent-pwsh
+    plugin: '@redspark/rsh-tool-pwsh-persistent'
+    scope: root
 ```
 
 | Field | Default | Meaning |
@@ -52,7 +60,7 @@ The default `shell` backend starts a PowerShell shell through a `dsh-terminal-ba
 | `maxOutputChars` | `16,000` | Maximum retained command-output characters; fixed diagnostics are added afterward |
 | `description` | `Run commands in a persistent PowerShell shell. State, including the current directory and exported environment variables, persists across calls for this agent.` | Model-facing environment contract; deployments may describe their environment |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-pwsh-persistent) is the exhaustive source for every accepted field and its JSDoc.
+See [configuration](src/persistent-core.ts) for declarations and default values.
 
 ### What the agent can rely on
 
@@ -60,7 +68,7 @@ Commands share one shell per agent, so cwd, `$env:` variables, functions, and ba
 
 ### What can go wrong
 
-A call without an owning agent session fails with `pwsh requires an owning agent session`, and a composition without a pwsh-dialect PTY backend activates the tool but fails its first call with `no PTY backend registered for "shell"`. A model redefinition of the `prompt` function removes the readiness marker, and the shell then settles on the silence tier instead of the marker fast path. Raw ESC characters inside a command are consumed by PSReadLine before execution and are unsupported. A timeout or cancellation closes the uncertain shell, discards the result, and reports the reset.
+Opening the shell fails when the selected PTY backend is missing.
 
 -----
 
@@ -84,13 +92,12 @@ This section explains the design decisions behind the tool and points at the cod
 | File | Role |
 |---|---|
 | [`src/persistent-core.ts`](src/persistent-core.ts) | Runtime-neutral shell reuse, prompt setup, marker extraction and rendering |
-| [`src/index.ts`](src/index.ts) | Cordis adapter: tool registration and the owner-scoped terminal port |
 | [`src/native.ts`](src/native.ts) | Native adapter: the same tool over the native terminal registry |
 | — | No runtime invariant companion is published; the core's private owner-to-shell cache has no observable event or data relation. Shell reuse remains observable through tool execution. Lifecycle tests prove its cleanup without adding a public API solely for an invariant. |
 
 ### Command flow
 
-A first command spawns the shell through the selected terminal port (`ctx.terminals.spawn` on Cordis, `terminals.open` on Native), installs the `prompt` override, and waits for readiness. Each command is wrapped into one physical line — `Write-Output` of the start marker, the body escaped with backtick escapes into a double-quoted string, and `Write-Output` of the end marker plus the exit status — so PSReadLine's echo of a wrapped line cannot fabricate completion. The tool polls the scrollback in 1,000-line pages until the end marker or a completed prompt appears, extracts the span, strips the echoed wrapper and prompts, and renders it with any status marker. A timeout aborts the deadline, captures the partial output, and resets the shell.
+A first command spawns the shell through the selected terminal port (`terminals.open`), installs the `prompt` override, and waits for readiness. Each command is wrapped into one physical line — `Write-Output` of the start marker, the body escaped with backtick escapes into a double-quoted string, and `Write-Output` of the end marker plus the exit status — so PSReadLine's echo of a wrapped line cannot fabricate completion. The tool polls the scrollback in 1,000-line pages until the end marker or a completed prompt appears, extracts the span, strips the echoed wrapper and prompts, and renders it with any status marker. A timeout aborts the deadline, captures the partial output, and resets the shell.
 
 </details>
 
@@ -102,13 +109,12 @@ A first command spawns the shell through the selected terminal port (`ctx.termin
 Read these pages when the package-level contract is not enough. They move from the terminal family to the seam, the backends, and the design notes behind the persistent-shell design.
 
 - [terminal package map](../../terminal/README.md) — the persistent PTY capability family.
-- [terminal seam](../../terminal/terminal/README.md) — the `ctx.terminals` service behind the tool.
+- [terminal seam](../../terminal/terminal/README.md) — the `terminals` service behind the tool.
 - [terminal-bash backend](../../terminal/terminal-bash/README.md) — the default backend, configured with `shellDialect: pwsh`.
 - [pwsh persistent PTY Agent Note](../../../../../.agents/notes/archived/architecture/2026-08-11-pwsh-persistent-pty.md) — the pwsh-side session design and its rationale.
-- [Native persistent PowerShell](../../../../../.agents/notes/implemented/architecture/2026-11-13-native-persistent-pwsh.md) — the runtime-neutral core and the Cordis and Native adapters.
+- [Native persistent PowerShell](../../../../../.agents/notes/implemented/architecture/2026-11-13-native-persistent-pwsh.md) — the runtime-neutral core and the Native adapter.
 - [Persistent PTY sessions Agent Note](../../../../../.agents/notes/implemented/feature/2026-07-16-persistent-pty-sessions.md) — the owner-scoped session design and its rationale.
 - [Generated tool catalog](../../../../Docs/tool-catalog.md#redsparkrsh-tool-pwsh-persistent) — the exact `pwsh` argument schema.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-pwsh-persistent) — every accepted config field and its source declaration.
 
 -----
 

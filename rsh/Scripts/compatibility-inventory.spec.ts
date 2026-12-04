@@ -1,9 +1,9 @@
 /** Inventory classification and rejection of missing lifecycle evidence. */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { collectCompatibilityPackageRows, collectLoaderBaseline, type CompatibilityPackageRow } from './compatibility-inventory.ts'
+import { collectCompatibilityPackageRows, type CompatibilityPackageRow } from './compatibility-inventory.ts'
 import type { CordisSourceUse } from './verify-source-import-graph.ts'
 
 const roots: string[] = []
@@ -78,7 +78,7 @@ describe('compatibility inventory', () => {
 
   it('separates compatibility and test owners from packages still requiring migration', () => {
     const manifests = [
-      { path: 'rsh/Compatibility/DSH/bridge/example', name: '@test/compat' },
+      { path: 'rsh/Core/vendor/example', name: '@test/compat' },
       { path: 'rsh/Tests/test-support/example', name: '@test/fixture' },
       { path: 'rsh/Engine/core/example', name: '@test/engine' },
     ].map(({ path, name }) => ({ path, manifest: { name, dependencies: { '@redspark/cordis': 'workspace:^' } } }))
@@ -99,22 +99,5 @@ describe('compatibility inventory', () => {
       classification: 'migration-required',
       cordisRequirements: [{ name: '@redspark/cordis', section: 'optionalDependencies', range: '^4', optional: true }],
     })
-  })
-
-  it('rejects a baseline whose source or test evidence is absent', () => {
-    const rows = collectLoaderBaseline(resolve(import.meta.dirname, '../..'))
-    const root = fixture([])
-    for (const file of new Set(rows.flatMap(row => [...row.evidence, ...row.tests]))) {
-      mkdirSync(dirname(join(root, file)), { recursive: true })
-      writeFileSync(join(root, file), '')
-    }
-    expect(collectLoaderBaseline(root)).toEqual(rows)
-    const source = rows[0]!.evidence[0]!
-    const regression = rows[0]!.tests[0]!
-    rmSync(join(root, source))
-    expect(() => collectLoaderBaseline(root)).toThrow(source)
-    writeFileSync(join(root, source), '')
-    rmSync(join(root, regression))
-    expect(() => collectLoaderBaseline(root)).toThrow(regression)
   })
 })

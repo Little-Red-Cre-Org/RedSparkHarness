@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Host-backed user interfaces use `dsh-file-reference` to offer `@file` completion: a UI asks for path candidates for the addressed agent, the model types `@path` or `@"path with spaces"`, and picking a candidate inserts the matching mention as ordinary prompt text. The seam itself owns no filesystem access — a concrete provider such as `@redspark/rsh-file-reference-local` supplies candidates, ranking, caching, and invalidation. Selecting a candidate never reads or attaches file contents; the model must call a filesystem tool to inspect a file. Session Controller exposes the same discovery to browser consumers through the `fileReferences/list` Remote.
+Host-backed user interfaces use `@redspark/rsh-file-reference` to offer `@file` completion: a UI asks for path candidates for the addressed agent, the model types `@path` or `@"path with spaces"`, and picking a candidate inserts the matching mention as ordinary prompt text. The seam itself owns no filesystem access — a concrete provider such as `@redspark/rsh-native-file-reference-local` supplies candidates, ranking, caching, and invalidation. Selecting a candidate never reads or attaches file contents; the model must call a filesystem tool to inspect a file. Session Controller exposes the same discovery to browser consumers through the `fileReferences/list` Remote.
 
 ## Table of Contents
 
@@ -33,11 +33,11 @@ An `@path` token at the start of input or after whitespace triggers completion; 
 
 ### Getting candidates
 
-`ctx.fileReferences.list(agent, query, signal)` returns path-only file and directory candidates for one agent's working directory, deterministically ranked by the provider. Directory mentions render with a trailing `/` so completion can descend another level. Browser consumers call the Session Controller adapter as `ctx.remote.fileReferences.list`; the trailing signal cancels a slow autocomplete.
+`fileReferences.list(agent, session, query, signal)` returns path-only file and directory candidates for one agent's working directory, deterministically ranked by the provider. Directory mentions render with a trailing `/` so completion can descend another level. Browser consumers call the Session Controller adapter as `fileReferences/list`; the trailing signal cancels a slow autocomplete.
 
 ### Pairing with a provider
 
-For Native Host profiles, mount `@redspark/rsh-native-file-reference-local`; for Cordis profiles, mount `@redspark/rsh-file-reference-local`. Other namespaces (remote or virtual filesystems) need a provider whose discovery matches the effective tool. When the addressed agent can call `read`, a provider may install the stable `FILE_REFERENCE_PROMPT` guidance that tells the model to read a referenced file before claiming to have inspected it.
+For local file discovery, install `@redspark/rsh-native-file-reference-local` in the Native Host profile. Other namespaces (remote or virtual filesystems) need a provider whose discovery matches the effective tool. When the addressed agent can call `read`, a provider may install the stable `FILE_REFERENCE_PROMPT` guidance that tells the model to read a referenced file before claiming to have inspected it.
 
 -----
 
@@ -51,15 +51,15 @@ This section explains the design of the seam; the observable behavior is covered
 
 ### Design concept
 
-The package separates an abstract discovery service from a shared, browser-safe mention grammar, with providers owning namespace access, ranking, caching, and invalidation. The service remains wire-neutral; `dsh-api-session-controller` owns the `fileReferences/list` Remote adapter and delegates to the active provider after resolving its Agent.
+The package separates an abstract discovery service from a shared, browser-safe mention grammar, with providers owning namespace access, ranking, caching, and invalidation. The service remains wire-neutral; `dsh-api-session-controller` owns the `fileReferences/list` Remote adapter and delegates to the active provider after resolving its exact Agent and active Session.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis `FileReferenceService` and public exports |
-| [`src/native.ts`](src/native.ts) | Cordis-free Native `NativeFileReferenceOperations` declaration |
-| [`src/prompt.ts`](src/prompt.ts) | Stable `FILE_REFERENCE_PROMPT` shared by both providers |
+| [`src/index.ts`](src/index.ts) | Public discovery and mention exports |
+| [`src/native.ts`](src/native.ts) | Native `NativeFileReferenceOperations` declaration |
+| [`src/prompt.ts`](src/prompt.ts) | Stable `FILE_REFERENCE_PROMPT` for providers |
 | [`src/search-core.ts`](src/search-core.ts) | Provider-neutral bounded ranking and traversal algorithm |
 | [`src/grammar.ts`](src/grammar.ts) | `activeAtToken` recognition and `formatFileMention` rendering |
 | [`src/types.ts`](src/types.ts) | `FileReferenceCandidate` path-only result type |
@@ -79,7 +79,6 @@ The UI recognizes an active `@` token through `activeAtToken`, calls `list` with
 Read these pages when the package-level contract is not enough. They move from the shipped provider to the shared reference surface and the tools the candidates point at.
 
 - [Native local file-reference provider](../../../Modules/Official/fs/native-file-reference-local/README.md) — the Native Host implementation over its selected filesystem service.
-- [Cordis local file-reference provider](../file-reference-local/README.md) — the Cordis local-workspace implementation of this seam.
 - [Session-reference subsystem](../../../Docs/subsystems/session-reference.md) — the shared file-reference and session-reference contracts behind host UIs.
 - [Context group map](../README.md) — sibling request-context packages.
 - [Filesystem tool catalog](../../../Docs/tool-catalog.md#redsparkrsh-tool-fs) — the `read` tool that referenced paths are meant for.

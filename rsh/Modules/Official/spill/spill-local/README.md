@@ -25,27 +25,25 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this backend in a composition that spills text to the local filesystem. It registers as the `ctx.spillStore` service that the `dsh-spill-policy` plugin and other callers use.
-
-`dsh-spill` and NativeRuntime remain required peer dependencies because this package implements their provider seams. Cordis stays optional for package-manager installation; native compositions can select `./native` without installing Cordis.
+Mount this backend in a composition that spills text to the local filesystem. It registers as the `spillStore` service that the `dsh-spill-policy` plugin and other callers use.
 
 ### Minimal configuration
 
 Loading the plugin with no config is safe: files land in a lazily-created private (0700) per-process directory under the OS temp directory. Set `root` when the files must live under a known location.
 
-```yaml
-- name: '@redspark/rsh-spill-local'
-  config:
-    root: /absolute/path/to/spill
-    cleanupPeriodDays: 30
+```json
+{
+  "id": "spill-store",
+  "plugin": "@redspark/rsh-spill-local",
+  "scope": "root",
+  "config": { "root": "/absolute/path/to/spill", "cleanupPeriodDays": 30 }
+}
 ```
 
 | Field | Default | Meaning |
 |---|---|---|
 | `root` | private 0700 temp dir | Root directory for spill files; set to keep them under a known location |
 | `cleanupPeriodDays` | `30` | File age in days before the one-shot startup cleanup may delete it; `0` disables cleanup |
-
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-spill-local) is the exhaustive source for every accepted field.
 
 ### What you get back
 
@@ -78,15 +76,15 @@ This section explains the design decisions behind the backend; the observable be
 
 ### Design philosophy
 
-The backend owns storage details only, on one principle: **a spilled artifact must be private and unredirectable**. The root is private (0700), the session directory is a stable hash, the leaf name is unpredictable, and the write is exclusive and owner-only. The storage mechanics live in a Cordis-free module so they are unit-testable without a context.
+The backend owns storage details only, on one principle: **a spilled artifact must be private and unredirectable**. The root is private (0700), the session directory is a stable hash, the leaf name is unpredictable, and the write is exclusive and owner-only. The storage module implements the exclusive write and session-directory rules.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `Config`, the `LocalSpillStore` service, cleanup lifecycle, locator and retrieval-hint assembly |
+| [`src/native.ts`](src/native.ts) | Native installation, configuration, writes and startup cleanup |
 | [`src/cleanup.ts`](src/cleanup.ts) | One-shot age sweep, filesystem-identity checks, symlink and ownership safeguards |
-| [`src/store.ts`](src/store.ts) | Cordis-free storage mechanics: private root, session directory, safe-name encoding, exclusive write |
+| [`src/store.ts`](src/store.ts) | Storage mechanics: private root, session directory, safe-name encoding, exclusive write |
 | — | No runtime invariant companion is published; this package exposes no independent event sequence or mutable data relation beyond contracts enforced at its owning seam. |
 
 ### File naming and write
@@ -123,13 +121,12 @@ No direct invalidation; the named consumer owns any request-prefix changes.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-
 These limits define when the local backend is a poor fit or needs operational care. They are current package constraints.
 
 - **A long-lived deployment is not swept until restart** — the one-shot sweep runs only after activation, so files that cross the age cutoff during a run are reclaimed on the next start.
-- **Locators require a co-located filesystem consumer** — a remote or virtual deployment needs another `SpillStore` backend whose locator and retrieval hint are meaningful there.
+- **Locators require a co-located filesystem consumer** — a remote or virtual deployment needs another `SpillOperations` backend whose locator and retrieval hint are meaningful there.
 
-The `./native` Provider uses the same private roots, session directories, exclusive writes, locator guidance and startup sweep as the Cordis service. Its `root` and `cleanupPeriodDays` fields retain the same defaults; unknown configuration fields fail at load. Provider disposal closes admission and awaits accepted saves and the startup sweep. Native file search can retrieve a saved complete result by passing the returned locator to `grep`; a filesystem consumer may impose additional read confinement.
+Unknown configuration fields fail activation. Disposal closes admission and waits for accepted saves and startup cleanup. The selected filesystem policy governs read access to each returned locator.
 
 <a id="dev-note"></a>
 ### Dev Note

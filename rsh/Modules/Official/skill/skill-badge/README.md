@@ -29,14 +29,17 @@ Enable the plugin to make the `dsh-badge` skill available in the session skill c
 
 ### When to choose it
 
-Choose this provider when content produced with RedSpark Harness should carry official attribution badges, and the deployment wants the badge skill available to agents without storing it in a local skill directory. Skip it when the badge is irrelevant to the deployment — the plugin is disabled by default and adds nothing until enabled.
+Choose this provider when content produced with RedSpark Harness should carry official attribution badges, and the deployment wants the badge skill available to agents without storing it in a local skill directory. Skip it when the badge is irrelevant to the deployment.
 
 ### Enable the plugin
 
-The plugin has no configuration. Add its composition row to a composition; the shipped CLI composition carries the row as `disabled: true`, so enable it explicitly there.
+The plugin has no configuration. Add the installation row to a Native profile to expose the badge. Set `disabled: true` on the row to hide it.
 
 ```yaml
-- name: '@redspark/rsh-skill-badge'
+installations:
+  - id: skill-badge
+    plugin: '@redspark/rsh-skill-badge'
+    scope: root
 ```
 
 After enabling, `dsh-badge` appears in the available skills of the session catalog. The skill covers remote Markdown badges (Shields.io-based) and a packaged PNG badge asset for targets that cannot fetch remote images reliably.
@@ -68,7 +71,8 @@ The provider is an immutable, synchronously registered skill source: it register
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry and the immutable provider: one candidate, resource base, body load |
+| [`src/index.ts`](src/index.ts) | Immutable provider, resource base and body loading |
+| [`src/native.ts`](src/native.ts) | Registration owned by the Native installation |
 | — | No runtime invariant companion is published; the package owns one immutable provider registration, while the skill registry owns registration uniqueness and lifecycle checks. |
 | [`assets/`](assets/) | Packaged skill body (`dsh-badge.md`) and PNG asset (`dsh-badge.png`) |
 

@@ -17,27 +17,22 @@ import type {
   SDKMessage,
   SDKSystemMessage,
 } from '@anthropic-ai/claude-agent-sdk'
-import { Context } from '@redspark/cordis'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import type { Agent } from '@redspark/rsh-agent'
-import type { NativeContext } from '@redspark/rsh-native-runtime'
+import type { NativeHost, NativeContext } from '@redspark/rsh-native-runtime'
 import type {
   NativeExternalSubagentDriver,
   NativeExternalSubagentModelOperations,
   NativeExternalSubagentRequest,
 } from '@redspark/rsh-native-subagent/native'
-import type { SessionId } from '@redspark/rsh-session'
-import SubagentRuntime from '@redspark/rsh-subagent'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
+import type { SessionId } from '@redspark/rsh-session/native'
 import type {
   SubprocessHandle,
   SubprocessOutcome,
   SubprocessSpawnSpec,
-} from '@redspark/rsh-subprocess'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
-import * as claudeCode from '../src/index.ts'
+} from '@redspark/rsh-subprocess/native'
+import { realRuntime } from './real-runtime-fixture.ts'
 import { plugin as nativeClaudeCode } from '../src/native.ts'
-import type { ClaudeCodePermissionMode } from '../src/run.ts'
+import { DEFAULT_CLAUDE_CODE_PERMISSION_MODE, startClaudeCodeProductRun, type ClaudeCodePermissionMode, type ClaudeCodeRunSpec } from '../src/controller.ts'
 import {
   startMessagesFixture,
   type MessagesBehavior,
@@ -114,7 +109,7 @@ const fakeKey = 'dsh-fake-anthropic-key'
 
 const roots: string[] = []
 const fixtures: MessagesFixture[] = []
-const contexts: Context[] = []
+const hosts: NativeHost[] = []
 
 // Ambient Anthropic model env leaks into the real CLI and overrides the
 // fixture settings.json on developer machines; delete it for this file and
@@ -133,7 +128,7 @@ afterAll(() => {
 })
 
 afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
+  await Promise.all(hosts.splice(0).map(host => host.stop()))
   await Promise.all(fixtures.splice(0).map(fixture => fixture.close()))
   for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
@@ -143,11 +138,9 @@ afterEach(async () => {
 })
 
 interface RealHarness {
-  readonly ctx: Context
   readonly handles: SubprocessHandle[]
   readonly spawnSpecs: SubprocessSpawnSpec[]
-  readonly parent: Agent
-  readonly workspace: string
+  readonly spec: ClaudeCodeRunSpec
   readonly env: Record<string, string>
 }
 
@@ -199,60 +192,20 @@ async function realInstanceFixture(
   return { fixture, workspace, env }
 }
 
-interface RealRuntime {
-  readonly ctx: Context
-  readonly handles: SubprocessHandle[]
-  readonly spawnSpecs: SubprocessSpawnSpec[]
-}
-
-async function realRuntime(
-  beforeSpawn?: (spec: SubprocessSpawnSpec) => void,
-): Promise<RealRuntime> {
-  const ctx = new Context()
-  contexts.push(ctx)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(LocalSubprocessRuntime)
-  const handles: SubprocessHandle[] = []
-  const spawnSpecs: SubprocessSpawnSpec[] = []
-  const spawn = ctx.subprocess.spawn.bind(ctx.subprocess)
-  vi.spyOn(ctx.subprocess, 'spawn').mockImplementation((spec) => {
-    spawnSpecs.push(spec)
-    beforeSpawn?.(spec)
-    const handle = spawn(spec)
-    handles.push(handle)
-    return handle
-  })
-  return { ctx, handles, spawnSpecs }
-}
-
 async function realHarness(
   behavior: MessagesBehavior,
-  permissionMode?: ClaudeCodePermissionMode,
+  permissionMode: ClaudeCodePermissionMode = DEFAULT_CLAUDE_CODE_PERMISSION_MODE,
   nativeAllow: readonly string[] = [],
-): Promise<{
-  readonly harness: RealHarness
-  readonly fixture: MessagesFixture
-}> {
+): Promise<{ readonly harness: RealHarness; readonly fixture: MessagesFixture }> {
   const instance = await realInstanceFixture(behavior, nativeAllow)
-  const { ctx, handles, spawnSpecs } = await realRuntime()
-  await ctx.plugin(claudeCode, {
-    env: instance.env,
-    ...permissionMode === undefined ? {} : { permissionMode },
-    disposeGraceMs: 3_000,
-  })
-  const parent = {
-    id: 'real-parent',
-    session: { header: { cwd: instance.workspace } },
-  } as unknown as Agent
+  const { subprocess, handles, spawnSpecs } = await realRuntime(hosts)
   return {
     harness: {
-      ctx,
-      handles,
-      spawnSpecs,
-      parent,
-      workspace: instance.workspace,
-      env: instance.env,
+      handles, spawnSpecs, env: instance.env,
+      spec: {
+        env: instance.env, cwd: instance.workspace, permissionMode, disposeGraceMs: 3_000,
+        spawn: spec => subprocess.spawn(spec),
+      },
     },
     fixture: instance.fixture,
   }
@@ -298,11 +251,7 @@ function startRequest(
   prompt: string,
   signal = new AbortController().signal,
 ) {
-  return harness.ctx.subagents.start('claude-code', {
-    prompt: [{ type: 'text', text: prompt }],
-    parent: harness.parent,
-    signal,
-  })
+  return startClaudeCodeProductRun(prompt, harness.spec, signal)
 }
 
 describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 fixture', {
@@ -324,10 +273,7 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
     expect(version.stdout.trim()).toBe('2.1.263 (Claude Code)')
 
     const run = await startRequest(harness, task)
-    await expect(run.result).resolves.toEqual({
-      output: [{ type: 'text', text: sentinel }],
-      stopReason: 'completed',
-    })
+    await expect(run.result).resolves.toBe(sentinel)
     await run.dispose()
 
     const initMessage = observedSdkMessages.find(
@@ -380,101 +326,51 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
       },
     }, 'bypassPermissions')
     const run = await startRequest(harness, 'Exercise the SDK max-turns result.')
-    const result = await run.result
+    await expect(run.result).rejects.toThrow('product: Claude Code; stage: query-run; category: limit')
     expect(observedSdkMessages
       .filter(message => message.type === 'result')
       .map(message => message.subtype)).toEqual(['error_max_turns'])
-    expect(result).toMatchObject({
-      output: [],
-      stopReason: 'error',
-    })
-    expect(result.diagnostic).toContain(
-      'product: Claude Code; stage: query-run; category: limit',
-    )
     expect(readFileSync(target, 'utf8')).toBe('real-sdk-max-turns')
-    expect(result.diagnostic).not.toContain(target)
-    expect(result.diagnostic).not.toContain('real-sdk-max-turns')
+    expect(run.collectDiagnostic()).not.toContain(target)
+    expect(run.collectDiagnostic()).not.toContain('real-sdk-max-turns')
     await run.dispose()
     expect(fixture.requests).toHaveLength(1)
     await expectQuiescent(harness.handles)
   })
 
-  it('runs two named instances concurrently and unloads one without revoking its run', async () => {
-    const safeInstance = await realInstanceFixture({ kind: 'hold' })
-    const bypassInstance = await realInstanceFixture({
-      kind: 'complete',
-      text: 'NAMED_BYPASS_RESULT',
-    })
-    const { ctx, handles, spawnSpecs } = await realRuntime()
-    const safeFiber = await ctx.plugin(claudeCode, {
-      providerName: 'claude-safe',
-      model: 'claude-safe-model',
-      env: safeInstance.env,
-      permissionMode: 'dontAsk',
-      disposeGraceMs: 3_000,
-    })
-    const bypassFiber = await ctx.plugin(claudeCode, {
-      providerName: 'claude-bypass',
-      model: 'claude-bypass-model',
-      env: bypassInstance.env,
-      permissionMode: 'bypassPermissions',
-      disposeGraceMs: 3_000,
-    })
-    const safeParent = {
-      id: 'safe-parent',
-      session: { header: { cwd: safeInstance.workspace } },
-    } as unknown as Agent
-    const bypassParent = {
-      id: 'bypass-parent',
-      session: { header: { cwd: bypassInstance.workspace } },
-    } as unknown as Agent
-    const safeController = new AbortController()
-
-    const [safeRun, bypassRun] = await Promise.all([
-      ctx.subagents.start('claude-safe', {
-        prompt: [{ type: 'text', text: 'Hold the safe instance.' }],
-        parent: safeParent,
-        signal: safeController.signal,
-      }),
-      ctx.subagents.start('claude-bypass', {
-        prompt: [{ type: 'text', text: 'Complete the bypass instance.' }],
-        parent: bypassParent,
-        signal: new AbortController().signal,
-      }),
+  it('isolates the model, environment and cancellation of two concurrent product queries', async () => {
+    const first = await realInstanceFixture({ kind: 'hold' })
+    const second = await realInstanceFixture({ kind: 'complete', text: 'SIBLING_RESULT' })
+    const { subprocess, handles, spawnSpecs } = await realRuntime(hosts)
+    const controller = new AbortController()
+    const base = {
+      permissionMode: 'dontAsk' as const, disposeGraceMs: 3_000,
+      spawn: (spec: SubprocessSpawnSpec) => subprocess.spawn(spec),
+    }
+    const [firstRun, secondRun] = await Promise.all([
+      startClaudeCodeProductRun('Hold the first query.', {
+        ...base, cwd: first.workspace, env: first.env, model: 'claude-first-model',
+      }, controller.signal),
+      startClaudeCodeProductRun('Complete the second query.', {
+        ...base, cwd: second.workspace, env: second.env, model: 'claude-second-model',
+      }, new AbortController().signal),
     ])
-    await safeInstance.fixture.requestStarted
-    await safeFiber.dispose()
-    expect(ctx.subagents.list()).toEqual(['claude-bypass'])
-    await expect(ctx.subagents.start('claude-safe', {
-      prompt: [{ type: 'text', text: 'This start must fail.' }],
-      parent: safeParent,
-      signal: new AbortController().signal,
-    })).rejects.toMatchObject({ code: 'NO_PROVIDER' })
-
-    await expect(bypassRun.result).resolves.toEqual({
-      output: [{ type: 'text', text: 'NAMED_BYPASS_RESULT' }],
-      stopReason: 'completed',
-    })
-    safeController.abort(new Error('cancel only the published safe run'))
-    await expect(safeRun.result).resolves.toEqual({
-      output: [],
-      stopReason: 'aborted',
-    })
-    await Promise.all([safeRun.dispose(), bypassRun.dispose()])
-    expect(safeInstance.fixture.requests).toHaveLength(1)
-    expect(bypassInstance.fixture.requests).toHaveLength(1)
-    expect(safeInstance.fixture.requests[0]?.body.model).toBe('claude-safe-model')
-    expect(bypassInstance.fixture.requests[0]?.body.model).toBe('claude-bypass-model')
-    expect(safeInstance.fixture.requests[0]?.body.messages)
-      .not.toEqual(bypassInstance.fixture.requests[0]?.body.messages)
-    expect(spawnSpecs.map(spec => spec.env?.CLAUDE_CONFIG_DIR).sort())
-      .toEqual([
-        safeInstance.env.CLAUDE_CONFIG_DIR,
-        bypassInstance.env.CLAUDE_CONFIG_DIR,
+    try {
+      await first.fixture.requestStarted
+      controller.abort(new Error('cancel first query'))
+      await expect(firstRun.result).rejects.toThrow('Product subagent failure')
+      await expect(secondRun.result).resolves.toBe('SIBLING_RESULT')
+      expect(first.fixture.requests).toHaveLength(1)
+      expect(second.fixture.requests).toHaveLength(1)
+      expect(first.fixture.requests[0]?.body.model).toBe('claude-first-model')
+      expect(second.fixture.requests[0]?.body.model).toBe('claude-second-model')
+      expect(spawnSpecs.map(spec => spec.env?.CLAUDE_CONFIG_DIR).sort()).toEqual([
+        first.env.CLAUDE_CONFIG_DIR, second.env.CLAUDE_CONFIG_DIR,
       ].sort())
+    } finally {
+      await Promise.all([firstRun.dispose(), secondRun.dispose()])
+    }
     await expectQuiescent(handles)
-    await bypassFiber.dispose()
-    expect(ctx.subagents.list()).toEqual([])
   })
 
   it('maps a real CLI process failure to its exit outcome', async () => {
@@ -484,10 +380,9 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
     expect(harness.handles).toHaveLength(1)
     harness.handles[0]!.terminate()
     const outcome = await harness.handles[0]!.done
-    const result = await run.result
-    expect(result.output).toEqual([])
-    expect(result.stopReason).toBe('error')
-    expect(result.diagnostic).toBe(expectedObservedFailure(outcome))
+    const failure = await run.result.catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(Error)
+    expect((failure as Error).message).toContain(expectedObservedFailure(outcome))
     await run.dispose()
     expect(fixture.requests).toHaveLength(1)
     expect(fixture.requests[0]!.headers['x-api-key']).toBe(fakeKey)
@@ -509,7 +404,7 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
       finalText: 'The outside read was denied.',
     })
     fixtures.push(fixture)
-    const runtime = await realRuntime((spec) => {
+    const runtime = await realRuntime(hosts, (spec) => {
       const configDir = spec.env?.['CLAUDE_CONFIG_DIR']
       expect(configDir).toBeDefined()
       const settingsPath = join(configDir!, 'settings.json')
@@ -534,7 +429,7 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
         if (name === 'sandbox') {
           return { confineChildProcess: () => { throw new Error('unexpected sandbox call') } }
         }
-        if (name === 'subprocess') return runtime.ctx.subprocess
+        if (name === 'subprocess') return runtime.subprocess
         throw new Error(`unexpected Native service ${name}`)
       },
       provide: (name: string, service: unknown) => {
@@ -638,7 +533,7 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
 
   it('classifies direct Native disposal as cancellation and settles the SDK child', async () => {
     const { fixture, workspace } = await realInstanceFixture({ kind: 'hold' })
-    const runtime = await realRuntime()
+    const runtime = await realRuntime(hosts)
     const providerLifetime = new AbortController()
     const caller = new AbortController()
     const owned: Array<() => void | Promise<void>> = []
@@ -648,7 +543,7 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
       require: (name: string) => {
         if (name === 'credentials') return { resolve: async () => ({ value: fakeKey }) }
         if (name === 'sandbox') return { confineChildProcess: () => { throw new Error('unexpected sandbox call') } }
-        if (name === 'subprocess') return runtime.ctx.subprocess
+        if (name === 'subprocess') return runtime.subprocess
         throw new Error(`unexpected Native service ${name}`)
       },
       provide: (name: string, service: unknown) => {
@@ -732,16 +627,14 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
     expect(existsSync(target)).toBe(false)
     harness.handles[0]!.terminate()
     const outcome = await harness.handles[0]!.done
-    const result = await run.result
-    expect(result.output).toEqual([])
-    expect(result.stopReason).toBe('error')
-    const diagnosticLines = result.diagnostic?.split('\n') ?? []
+    await expect(run.result).rejects.toThrow('Product subagent failure')
+    const diagnosticLines = run.collectDiagnostic()?.split('\n') ?? []
     expect(diagnosticLines[0]).toBe(expectedObservedFailure(outcome))
     expect(diagnosticLines[1]).toBe(
       'Claude Code unattended decision (mode: dontAsk; request: tool permission; decision: denied): Claude Code denied the request before an interactive prompt',
     )
-    expect(result.diagnostic).not.toContain(target)
-    expect(result.diagnostic).not.toContain('SECRET_TOKEN')
+    expect(run.collectDiagnostic()).not.toContain(target)
+    expect(run.collectDiagnostic()).not.toContain('SECRET_TOKEN')
     await run.dispose()
     await expectQuiescent(harness.handles)
   })
@@ -760,10 +653,7 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
       finalText: 'write complete',
     }, 'bypassPermissions')
     const run = await startRequest(harness, 'Write the requested fixture file.')
-    await expect(run.result).resolves.toEqual({
-      output: [{ type: 'text', text: 'write complete' }],
-      stopReason: 'completed',
-    })
+    await expect(run.result).resolves.toBe('write complete')
     expect(readFileSync(target, 'utf8')).toBe('bypass write completed')
     await run.dispose()
     await expectQuiescent(harness.handles)
@@ -777,10 +667,7 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
       finalText: 'PLAN_ONLY_RESULT',
     }, 'plan', ['ExitPlanMode'])
     const run = await startRequest(harness, 'Design the fixture change without implementing it.')
-    await expect(run.result).resolves.toEqual({
-      output: [{ type: 'text', text: 'PLAN_ONLY_RESULT' }],
-      stopReason: 'completed',
-    })
+    await expect(run.result).resolves.toBe('PLAN_ONLY_RESULT')
     expect(fixture.requests).toHaveLength(2)
     expect(JSON.stringify(fixture.requests[1]?.body.messages))
       .toContain('ExitPlanMode is disabled for this session')
@@ -798,10 +685,7 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
     )
     await fixture.requestStarted
     controller.abort(new Error('real product cancellation'))
-    await expect(run.result).resolves.toEqual({
-      output: [],
-      stopReason: 'aborted',
-    })
+    await expect(run.result).rejects.toThrow('Product subagent failure')
     await run.dispose()
     await expectQuiescent(harness.handles)
   })

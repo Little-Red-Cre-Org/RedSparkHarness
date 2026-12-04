@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-挂载 `@redspark/rsh-llm-retry`，可在持久 agent 步骤边界重试失败的模型请求。提供方的 `retryPolicy` 设置可选择有界的 normal mode 重试或无上限的 always mode 重试；计划的尝试会在退避前写入会话日志，取消后历史仍保持一致。重试会在同一个打开的轮次内重跑失败步骤，而直接 `ctx.llm.stream()` 调用仍只尝试一次。不依赖 Cordis 的 `./native` 安装器在每个随附原生配置中应用相同策略。每次重试都会产生另一次提供方请求计费，always mode 会持续到成功、取消或释放。
+安装 `@redspark/rsh-llm-retry` 可恢复失败的模型步骤。提供方的 `retryPolicy` 选择有限重试或 always 模式。排程和开始事件记录在原步骤中。
 
 ## 目录
 
@@ -29,12 +29,14 @@ kind: "package-reference"
 
 ### 何时选择
 
-当组合运行 agent loop（智能体循环）并需要持久请求恢复时选择它。本插件是无配置的函数插件；`dsh-llm-deepseek` 与 `dsh-llm-pi-ai` 等提供方适配器拥有各自路由的 `retryPolicy`，多提供方适配器把它放进每个 provider profile。当调用不经 agent loop、直接走 `ctx.llm.stream()` 时跳过它：这些消费方仍是单次尝试，因为原始流无法持久地区分已发出的分片。
+在使用 `modelExecution` 的 Native Host 安装此插件。各适配器通过 `retryPolicy` 为自身路由指定策略，多提供方适配器按各自配置指定。应用直接调用提供方流时须自行处理恢复。
 
 ### 最小配置
 
 ```yaml
-- name: '@redspark/rsh-llm-deepseek'
+- id: deepseek
+  scope: root
+  plugin: '@redspark/rsh-llm-deepseek'
   config:
     apiKeyEnv: DEEPSEEK_API_KEY
     retryPolicy:
@@ -44,7 +46,9 @@ kind: "package-reference"
         maxDelayMs: 30000
         jitterRatio: 0.2
 
-- name: '@redspark/rsh-llm-retry'
+- id: llm-retry
+  scope: root
+  plugin: '@redspark/rsh-llm-retry'
 ```
 
 省略 `retryPolicy` 时使用 normal mode：对 `EMPTY_RESPONSE`、`RATE_LIMIT`、`SERVER`、`TIMEOUT` 与 `TRANSPORT` 最多重试五次，退避从 500 毫秒到 10 秒、带 10% 抖动。normal mode 可以更改其有界预算、合格 code 与退避；always mode 先询问下游恢复，然后无尝试上限地重试每个模型请求失败，只在成功、取消或插件释放时停止。
@@ -59,7 +63,7 @@ kind: "package-reference"
 
 ### 原生配置
 
-`./native` 安装器不接受任何设置，需要所选的 `modelExecution` 服务，并注册一个恢复策略。它写入相同的 `llm/retry` 与 `llm/retry-started` 事件，在等待前持久化每一条，并使用相同的合格性、预算、延迟与抖动规则。提供方策略来自所选模型；未声明策略的模型获得与 Cordis LLM 运行时相同的 normal 默认值。原生模型执行会同时提交终止性的错误 finish 与抛出异常的适配器；当没有策略重试抛出的失败时，本轮保留原始错误。每次失败的尝试都会记录为 `assistant/attempt`，实时流观察者会先看到失败尝试的分片，再看到重试尝试的分片。
+插件通过 `modelExecution` 注册一次恢复策略。执行器根据选定提供方解析重试策略。失败的尝试保存在 `assistant/attempt` 中，重试会重新组装同一步的输入。
 
 -----
 
@@ -73,17 +77,16 @@ kind: "package-reference"
 
 ### 设计理念
 
-执行器建立在一条规定之上：**先持久、后等待，打开步骤边界。** 任何定时器启动之前，重试就已通过会话日志计划，因此崩溃或取消永远不会留下不可见的待处理重试。恢复运行在 agent loop 的 `agent/request-error` waterfall（瀑布式事件），即打开步骤扩展点上，而不是包装 `ctx.llm.stream()`——原始流无法持久地区分已发出的分片，而 loop 可以在同一个打开的轮次内重跑失败步骤。
+执行器通过 `modelExecution.onRecovery` 注册恢复操作。等待前持久化排程，发起下一次请求前持久化开始事件。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 函数插件：waterfall 监听器、策略查找、退避、持久事件追加 |
 | [`src/history.ts`](src/history.ts) | 从会话日志查找持久重试历史 |
 | [`src/types.ts`](src/types.ts) | 浏览器安全的 `llm/retry` 与 `llm/retry-started` 事件载荷类型 |
 | [`src/brand.ts`](src/brand.ts) | 事件载荷共享的 `RetryId` 品牌 |
-| [`src/core.ts`](src/core.ts) | 两个入口共享的运行时无关重试决策、延迟计算与可取消等待 |
+| [`src/core.ts`](src/core.ts) | 提供方路由的重试决策、延迟计算与可取消等待 |
 | [`src/native.ts`](src/native.ts) | 基于 `modelExecution.onRecovery` 的原生安装器 |
 
 ### 恢复流程
@@ -92,11 +95,11 @@ kind: "package-reference"
 
 ### 原生恢复
 
-[`src/native.ts`](src/native.ts) 运行 [`src/core.ts`](src/core.ts) 中同一个 `recoverWithRetry` 算法。它不使用 Cordis 会话投影，而是在内存中保存每个会话当前轮次与步骤的重试历史，并在新步骤开始时清除。后注册的恢复策略先运行，每个策略至多委派下一个一次，与 Cordis waterfall 一致。移除安装会中止进行中的等待，并等待已在运行的恢复结束。
+Native 安装器按会话、步骤、提供方与策略保存重试计数。后注册的恢复策略先执行，每项最多委派一次。卸载会取消等待并等待已接纳的恢复任务结束。
 
 ### Waterfall 组合
 
-本插件是 `agent/request-error` waterfall 中的一个监听器。always mode 的"下游优先"姿态意味着，之后忽略取消且永不结算的策略也会阻止回退、轮次完全停稳与插件释放完成；成功、取消或释放会在活动委派恢复达到完全停稳后停止 always mode。
+执行器通过 `modelExecution.onRecovery` 注册恢复操作。等待前持久化排程，发起下一次请求前持久化开始事件。
 
 </details>
 
@@ -139,7 +142,7 @@ kind: "package-reference"
 
 这些限制说明执行器在哪里停止、由未来工作接续。它们是当前包约束，不是通用重试对比或任务积压。
 
-- **agent 轮次是唯一重试边界**——直接 `ctx.llm.stream()` 消费方仍是单次尝试，因为原始流无法持久地区分已发出的分片。
+- **重试范围。** 恢复策略在模型执行步骤生效。直接读取提供方流的调用方自行管理恢复。
 - **always mode 会重试永久性失败**——认证、配额、无效请求、协议与不可恢复的上下文错误会持续到成功、取消或释放；部署方负责提供方专属的成本与延迟控制。
 - **有界插件预算相加**——normal mode 只统计其配置的 code 与精确提供方策略，而上下文溢出压缩（compaction）拥有独立预算。任何重叠策略都必须定义注册顺序行为。
 - **恢复策略按 waterfall 顺序组合**——always mode 先接受下游重试，再应用其回退。之后忽略取消且永不结算的策略也会阻止回退、轮次完全停稳与插件释放完成。
@@ -155,6 +158,6 @@ kind: "package-reference"
 本开发备注是不具权威性的工作上下文：维护者备注与开放问题。已交付的行为与既定理由以上文、包代码和相关 Agent Note 为准。
 
 - 重试编号只在同一提供方与完整策略键的事件间延续，因此限额、code 成员或退避不同的路由替换会开启自己的历史；该键包含每个影响行为的字段，并因资格判断使用集合成员而对 normal mode code 排序。
-- 单独发布的 `./invariant` 伴生插件会对照会话日志校验每次计划的重试——点名当前打开轮次与最新闭合步骤、匹配失败请求的持久提供方，并要求每个 `llm/retry-started` 事件点名一次带相同重试 id、轮次、步骤与重试编号的先前计划尝试。
+- 诊断 Native Host 通过 `./invariant` 调用 `registerInvariant(invariants, activeSessions)`。检查排程与当前开放轮次、步骤和提供方一致，并要求开始事件匹配唯一的已排程尝试。
 
 </details>

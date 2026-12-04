@@ -24,7 +24,7 @@ import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl'
 import type { NativeToolApprovalAuthority, NativeToolApprovalRequest, NativeToolExecution } from '@redspark/rsh-native-tools'
 import type { NativeToolDelegationContext } from '@redspark/rsh-native-tools/types'
 import type { StreamChunk } from '@redspark/rsh-llm'
-import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse, toolCallResponse } from '../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import { plugin as appPlugin } from '../../../core/native-headless/src/native.ts'
 import type { NativeWorkflowObserver, NativeWorkflowOperations, WorkflowRun } from '@redspark/rsh-workflow/native'
 
@@ -80,6 +80,7 @@ class NativeWorkflowAdapter extends MockAdapter {
 
 interface FixtureOptions {
   readonly withRalph?: boolean
+  readonly ralphMaxRounds?: number
   readonly observerFailure?: 'sync' | 'async'
   readonly childDisposeGate?: { readonly wait: Promise<void>; readonly onDispose: (id: string) => void }
   readonly childDisposeFailure?: { readonly reason: unknown }
@@ -149,7 +150,7 @@ async function fixture(script: AdapterScript, waitAt: ReadonlySet<number> = new 
     { plugin: workerPlugin, scope, config: { subagentProvider: 'spawn', disposeGraceMs: options.disposeGraceMs ?? 5000 } },
     { plugin: workflowToolPlugin, scope, config: { provider: 'worker-thread' } },
     ...(options.withRalph ? [{ plugin: ralphToolPlugin, scope, config: {
-      workflowProvider: 'worker-thread', subagentProvider: 'spawn', maxRounds: 1,
+      workflowProvider: 'worker-thread', subagentProvider: 'spawn', maxRounds: options.ralphMaxRounds ?? 1,
     } }] : []),
     { plugin: localFilesystemPlugin, scope, config: { cwd: workspace } },
     { plugin: policyPlugin, scope, config: undefined },
@@ -262,6 +263,42 @@ it('runs the native Ralph Consumer from a real structured child report', async (
     expect(childId).not.toBe('')
     expect(state.agents.get(NativeAgentId(childId))).toBeUndefined()
     expect(state.adapter.requests).toHaveLength(4)
+  } finally {
+    await state.host.stop()
+    await rm(state.directory, { recursive: true, force: true })
+  }
+})
+
+it('starts separate empty-seed Ralph children with only the previous report as handoff', async () => {
+  const state = await fixture([
+    toolCallResponse('ralph', 'ralph', { objective: 'Inspect the shared workspace', maxRounds: 2 }),
+    toolCallResponse('first-report', 'structured_output', {
+      status: 'continue', summary: 'FIRST REPORT MARKER', evidence: ['first observation'], nextSteps: ['Check the tests'], blocker: '',
+    }),
+    toolCallResponse('second-report', 'structured_output', {
+      status: 'complete', summary: 'SECOND REPORT MARKER', evidence: ['tests inspected'], nextSteps: [], blocker: '',
+    }),
+    textResponse('Ralph reported completion.'),
+  ], new Set(), { withRalph: true, ralphMaxRounds: 2 })
+  try {
+    await state.host.run(state.scope, { kind: 'native-ralph-two-rounds' }, invocation =>
+      state.app.run(['PARENT TURN MARKER: run a Ralph loop'], invocation.signal))
+    const first = JSON.stringify(state.adapter.requests[1])
+    const second = JSON.stringify(state.adapter.requests[2])
+    expect(first).toContain('Inspect the shared workspace')
+    expect(first).not.toContain('FIRST REPORT MARKER')
+    expect(second).toContain('Inspect the shared workspace')
+    expect(second).toContain('FIRST REPORT MARKER')
+    expect(second).not.toContain('PARENT TURN MARKER')
+    const sessions = await readSessions(state.sessions)
+    const parent = sessions.find(session => session.events.some(event => event.type === 'tool-workflow/run-start'))
+    const children = parent?.events.filter(event => event.type === 'tool-workflow/agent-start').map(event => event.data.childId) ?? []
+    expect(new Set(children).size).toBe(2)
+    for (const id of children) {
+      const child = sessions.find(session => session.id === id)
+      expect(child?.events.some(event => event.type === 'session/end-seed')).toBeFalsy()
+      expect(child?.events.at(-1)?.type).toBe('turn/end')
+    }
   } finally {
     await state.host.stop()
     await rm(state.directory, { recursive: true, force: true })

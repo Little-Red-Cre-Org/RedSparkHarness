@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-session-log-export` 让 Web 用户可以把 Session 树与附件下载为 ZIP。Native Host 消费者可以请求相同的规范归档字节流，并自行选择交付方式。本包不选择 Host 路径或传输方式。设置与用法在前，随后说明实现细节。
+在 Web 中输入 `/export` 可把当前会话、子会话与引用的附件下载为 ZIP。Native Host 调用方可打开同一格式的字节流。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当 Web 用户需要下载会话，或 Native Host 消费者需要归档流时使用本包。挂载 Web 插件以提供 Session Header 操作和 `/export`；若需程序化访问，则选择 Native 入口并提供 Session 查询、持久化、附件和活动会话服务。
+Web profile 加载 `@redspark/rsh-session-log-export`。其他 Native Host 可选装同一提供方，并提供会话查询、持久化、附件与活动会话服务。
 
 ### 何时选择
 
@@ -33,14 +33,7 @@ kind: "package-reference"
 
 ### 组合
 
-```yaml
-- id: session-log-download
-  name: '@redspark/rsh-session-log-export'
-```
-
-Web bundle 将本包与 Connection、`dsh-commands`、`dsh-client-ui-commands` 和 `dsh-client-ui-conversation` 一起挂载。
-
-Native Host 入口提供 `sessionLogExport`。调用 `createArchive(sessionId, { includeDescendants, signal })`；若根 Session 不存在则返回 `undefined`，否则返回归档文件名与字节流。
+提供方注册 `sessionLogExport`。调用 `createArchive(sessionId, { includeDescendants, signal })` 会在根会话存在时返回文件名与 ZIP 字节流。Web 连接启用时，提供方注册经认证的下载路由。
 
 ### 配置
 
@@ -57,11 +50,11 @@ Native Host 入口提供 `sessionLogExport`。调用 `createArchive(sessionId, {
 
 ### 预期行为
 
-Web 弹窗报告三个阶段：准备中、开始下载或失败。关闭弹窗不会取消正在进行的下载，该操作随后结束时弹窗也不会重新打开。每个会话同时只允许一项浏览器下载，重复操作共用该任务。两种 Host 路径都会在读取规范持久化前 flush 实时 Session；Native 导出会检查整个读取期间的确切活动所有者是否保持不变。每份逻辑日志使用当前 generation 的规范文件名（v0 为 `session.jsonl`，其他版本为 `session.vN.jsonl`），每个子会话目录下也遵循同一规则。图片使用 `media/<attachmentId>.<ext>`，通用文件使用 `files/<digest-prefix>/<digest>/<name>`。通用文件以有界分块读取并压缩，因此导出大型上传文件时不会把它完整缓冲进内存。
+下载之前，浏览器使用 `HEAD` 检查根日志是否可读。导出在读取活跃会话前刷写其确切所有者。归档内的日志使用当前代的规范文件名（v0 为 `session.jsonl`，其他版本为 `session.vN.jsonl`）。图片路径为 `media/<attachmentId>.<ext>`，通用文件路径为 `files/<digest-prefix>/<digest>/<name>`。通用文件以有界块读取和压缩。
 
 ### 失败
 
-当 ZIP 流式传输开始前的预检失败时——例如 Host 端点不可达或配置错误——弹窗显示准备阶段错误。浏览器接受 GET 后发生的子会话或附件读取失败由浏览器下载管理器报告，不通过弹窗报告。Native 调用方会从 `createArchive` 收到根日志准备错误；后续的子会话或附件错误会使返回流失败，Provider 释放时会中止并排空已接纳的归档工作。
+根日志准备失败时，程序化调用会拒绝，Web 预检会返回错误。收到 ZIP 流后，子会话与附件读取失败由浏览器下载管理器报告。提供方释放时取消并等待已接纳的读取和生产任务。
 
 -----
 
@@ -75,13 +68,13 @@ Web 弹窗报告三个阶段：准备中、开始下载或失败。关闭弹窗�
 
 ### 设计拆分
 
-本包分为三部分。Cordis adapter（[`src/index.ts`](src/index.ts)）注册 `/export` 命令，并向 Connection 贡献精确的 `GET`/`HEAD /api/session.export` Fetch 路由。Native Host Provider（[`src/native.ts`](src/native.ts)）提供 `sessionLogExport`，并在释放时排空已接纳的读取与 ZIP producer。两个 adapter 都使用 [`src/archive.ts`](src/archive.ts) 读取规范日志并有界生成 ZIP；浏览器控件位于 `src/client/index.ts`。Web 路由仍使用 Cordis adapter，因此其传输迁移不属于此 Native 能力。
+[`src/native.ts`](src/native.ts) 注册归档服务、Web 路由和命令，并拥有导出的生命周期。[`src/archive.ts`](src/archive.ts) 读取规范日志并有界生成 ZIP。
 
 ### 下载流程
 
-两条入口都会先向 `/api/session.export?...` 发出 `HEAD` 预检请求，然后把 GET URL 交给浏览器下载管理器，JavaScript 不缓冲 ZIP。一个控制器按会话持有一项进行中的下载，把并发操作折叠进该任务，并在插件释放时取消预检。弹窗状态存放在按会话键控的快照存储中，因此按钮与命令按会话共享一个弹窗。
+Web 在命令记录完成后先请求 `HEAD /api/session.export`。预检成功后，浏览器下载管理器请求 GET 并接收 ZIP 流。每个会话的并发预检共享同一请求。
 
-Host 路由是由该功能拥有的精确 Fetch 路由贡献。Connection 应用 Host/Origin 与浏览器会话检查并桥接流式 `Response`；本包拥有查询校验、活动会话 flush、基于句柄的日志读取与附件读取、ZIP 生成和 HTTP 状态语义。
+Connection 检查 Host、Origin 和浏览器会话授权。本包校验查询字段，并在流式读取期间保留确切的活动会话所有者检查。
 
 </details>
 
@@ -125,8 +118,7 @@ Host 路由是由该功能拥有的精确 Fetch 路由贡献。Connection 应用
 这些限制说明本包何时不合适，或何时需要特别的运维注意。它们是当前包约束，不是任务积压。
 
 - **流，而非目标位置写入器**——Native 调用方选择传输或路径，浏览器选择下载位置。
-- **Web 路由仍由 Cordis 持有**——Native 服务不会注册或替换 `/api/session.export`；Web 传输迁移由其载体所有者负责。
-- **预检只报告流式传输前的失败**——浏览器接受 GET 后发生的子会话或附件读取失败由浏览器下载管理器报告，不通过弹窗报告。
+- **预检只报告流式传输前的失败**——浏览器接受 GET 后发生的子会话或附件读取失败由浏览器下载管理器报告。
 
 <a id="dev-note"></a>
 ### 开发备注

@@ -31,7 +31,7 @@ export function createNativeRetryPlugin(internals: RetryInternals = {}): NativeP
         const execution = context.require('modelExecution')
         const lifetime = new AbortController()
         const active = new Set<Promise<unknown>>()
-        // Chains reset when a Session moves to another step, matching the Cordis projection reset at step/start.
+        // Each open step has its own retry budget and chain identities.
         const states = new WeakMap<Session, StepRetryState>()
         const stepState = (session: Session, turn: number, step: number): Map<string, RetryStateEntry> => {
           const current = states.get(session)

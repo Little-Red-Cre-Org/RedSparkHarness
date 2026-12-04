@@ -13,28 +13,23 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node
 import { existsSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
-import { Context } from '@redspark/cordis'
-import { FsError, FsTargetKey } from '@redspark/rsh-fs'
-import type { FsTarget } from '@redspark/rsh-fs'
-import SandboxPolicyService from '@redspark/rsh-sandbox-policy'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import type { SandboxMode } from '@redspark/rsh-sandbox'
-import { SandboxedFileSystem } from '@redspark/rsh-fs-sandbox'
+import { FsError, FsTargetKey, type FsTarget } from '@redspark/rsh-fs/types'
+import type { NativeHost } from '@redspark/rsh-native-runtime'
+import type { FileSystemOperations } from '@redspark/rsh-fs/native'
+import type { SandboxMode } from '@redspark/rsh-sandbox/native-types'
 import { assertWorkspaceOutsideTemp } from '../../../../../Scripts/snapshot-workspace-parent.ts'
+import { mountSandboxedFs } from './fixture.ts'
 
 let base: string
 let workspace: string
 let outside: string
-let ctx: Context
-let fs: SandboxedFileSystem
-let fiber: Awaited<ReturnType<Context['plugin']>>
+let fs: FileSystemOperations
+let host: NativeHost | undefined
 
 async function boot(mode: SandboxMode): Promise<void> {
-  ctx = new Context()
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: workspace })
-  fiber = await ctx.plugin(SandboxedFileSystem, { cwd: workspace })
-  fs = ctx.fs as SandboxedFileSystem
+  const mounted = await mountSandboxedFs({ cwd: workspace, workspaceRoot: workspace, mode })
+  host = mounted.host
+  fs = mounted.fs
 }
 
 beforeEach(async ({ onTestFinished }) => {
@@ -49,7 +44,8 @@ beforeEach(async ({ onTestFinished }) => {
   await mkdir(outside)
 })
 afterEach(async () => {
-  await fiber?.dispose()
+  await host?.stop()
+  host = undefined
 })
 
 /** Resolve a path through the backend and return its target. */
@@ -174,17 +170,13 @@ describe('workspace-write with the filesystem root as the workspace (a root endi
   it('grants writes anywhere on that volume', async () => {
     // A degenerate but valid config: the filesystem root containing the target.
     // It exercises the separator-suffixed-root branch on POSIX and Windows.
-    const rootCtx = new Context()
-    await rootCtx.plugin(SessionProjectionRegistry)
-    await rootCtx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: parse(base).root })
-    const rootFiber = await rootCtx.plugin(SandboxedFileSystem, { cwd: workspace })
-    const rootFs = rootCtx.fs as SandboxedFileSystem
+    const { host: rootHost, fs: rootFs } = await mountSandboxedFs({ cwd: workspace, workspaceRoot: parse(base).root, mode: 'workspace-write' })
     try {
       const path = join(base, 'anywhere.txt') // outside temp — allowed only via the filesystem root
       await rootFs.writeText(await rootFs.resolve(path), 'anywhere')
       expect(await readFile(path, 'utf8')).toBe('anywhere')
     } finally {
-      await rootFiber.dispose()
+      await rootHost.stop()
     }
   })
 })
@@ -216,18 +208,6 @@ describe('the per-call policy override (escalation)', () => {
     const path = join(outside, 'granted-full.txt')
     await fs.writeText(await target(path), 'full', undefined, undefined, { mode: 'danger-full-access', workspaceRoot: workspace })
     expect(await readFile(path, 'utf8')).toBe('full')
-  })
-})
-
-describe('registration and HMR safety', () => {
-  it('registers as ctx.fs and unregisters cleanly from a child fiber', async () => {
-    await boot('workspace-write')
-    expect(ctx.fs).toBeInstanceOf(SandboxedFileSystem)
-    await fiber.dispose()
-    expect(ctx.get('fs')).toBeUndefined()
-    // Re-mount below the disposed one to prove no lingering registration.
-    fiber = await ctx.plugin(SandboxedFileSystem, { cwd: workspace })
-    expect(ctx.fs).toBeInstanceOf(SandboxedFileSystem)
   })
 })
 

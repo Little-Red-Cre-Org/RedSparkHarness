@@ -58,7 +58,7 @@ Web GUI 允许用户通过 `/model` 弹窗或 composer 模型控件切换既有�
 
 - [ui-commands](../ui-commands/README.zh.md)——`/model` 贡献项注册进的 popupSelect 外壳。
 - [ui-conversation](../ui-conversation/README.zh.md)——声明 composer 的 `conversation.input.model` 位与 composer 阻塞块。
-- [dsh-agent-default-model](../../../../Engine/core/agent-default-model/README.zh.md)——为从未选择的会话提供默认模型的默认模型服务。
+- [Native Web Session controller](../../api/native-web-session-controller/README.zh.md)——为从未选择的会话提供默认模型的默认模型服务。
 - [客户端包映射](../README.zh.md)——相邻的浏览器 UI 包。
 
 -----

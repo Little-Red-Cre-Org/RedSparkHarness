@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `@redspark/rsh-launch-environment` to resolve launch-time environment values without trusting the flattened `process.env`. It freezes inherited process values, the invocation directory's `.env`, and the Harness home's `.env`, then returns the winning value and its source in a fixed trust order. Callers can exclude layers for sensitive lookups; an omitted layer stays unreachable regardless of later ordering changes. The snapshot is immutable, but every layer is still copied into `process.env`, so it does not isolate subprocesses. Import it as a library; it cannot be mounted from `cordis.yml`.
+Use `@redspark/rsh-launch-environment` to resolve launch-time environment values without trusting the flattened `process.env`. It freezes inherited process values, the invocation directory's `.env`, and the Harness home's `.env`, then returns the winning value and its source in a fixed trust order. Callers can exclude layers for sensitive lookups; an omitted layer stays unreachable regardless of later ordering changes. The snapshot is immutable, but every layer is still copied into `process.env`, so it does not isolate subprocesses. Import it as a library to read a launch snapshot.
 
 ## Table of Contents
 
@@ -26,7 +26,7 @@ Use `@redspark/rsh-launch-environment` to resolve launch-time environment values
 
 Resolve user-facing values through the snapshot instead of `process.env` whenever the layers are not equally trusted — for example a credential override a caller must never take from a project directory.
 
-Native Hosts and Clients import `./native` for the snapshot types, constructor, and SSH detection without loading Cordis. The root entry additionally supplies `launchEnvironmentOf(ctx)` for Cordis consumers. A native Host passes its launch snapshot directly to providers.
+Native Hosts and Clients import `./native` for the snapshot types, constructor, and SSH detection. The root entry additionally supplies `launchEnvironmentOf(reader)` for callers with a Host accessor. A native Host passes its launch snapshot directly to providers.
 
 `./layers` exposes `loadLayeredEnv(binName, cwd, warn, homeDirectory)` for Node launchers. It validates both discovered files before applying either, preserves inherited > project > home precedence and source attribution, and rejects bootstrap-only variables except home-owned proxy settings. Callers with an owned home path pass it explicitly; other callers use the selected process home. Native `dsh` loads these layers before importing plugins and owns one snapshot Provider in each root scope; Client-only profiles do not receive this Host Provider.
 
@@ -35,8 +35,8 @@ Native Hosts and Clients import `./native` for the snapshot types, constructor, 
 ```ts
 import { launchEnvironmentOf } from '@redspark/rsh-launch-environment'
 
-declare const ctx: import('@redspark/cordis').Context
-const endpoint = launchEnvironmentOf(ctx).get('DEEPSEEK_BASE_URL')?.value
+declare const reader: import('@redspark/rsh-launch-environment').LaunchEnvironmentReader
+const endpoint = launchEnvironmentOf(reader).get('DEEPSEEK_BASE_URL')?.value
 ```
 
 `get(name)` searches every layer, most trusted first. `getFrom(name, sources)` searches only the named layers without changing that trust order — a caller that must never accept a layer leaves it out of the list, so no future reordering can let it back in.
@@ -55,7 +55,7 @@ Names match the way the platform matches them: exactly on POSIX, case-insensitiv
 
 ### When no launcher booted the tree
 
-`launchEnvironmentOf(ctx)` returns the launcher's snapshot when the product CLI booted the tree, and otherwise the inherited environment as the only layer. The fallback does not weaken the rules: an SDK host or a bare `cordis.yml` discovered no files, so everything it has is the environment it was launched with.
+`launchEnvironmentOf(reader)` returns the launcher's snapshot when the product CLI booted the tree, and otherwise the inherited environment as the only layer. A host that supplies no snapshot reads only its inherited process environment.
 
 -----
 
@@ -71,7 +71,7 @@ The snapshot is built on one separation: the launcher owns which files exist, an
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `createLaunchEnvironmentSnapshot`, `launchEnvironmentOf`, and the `ctx.launchEnvironment` slot |
+| [`src/index.ts`](src/index.ts) | `createLaunchEnvironmentSnapshot`, `launchEnvironmentOf`, and the optional launch snapshot accessor |
 | — | No runtime invariant companion is published; the snapshot is frozen before any fiber starts and this package owns no event stream or mutable runtime data; its lookup and rejection rules are enforced by unit tests. |
 
 ### How the snapshot stays frozen
@@ -91,7 +91,7 @@ The snapshot is built on one separation: the launcher owns which files exist, an
 
 Read these pages when you need the launcher that builds the snapshot or the consumers that resolve through it.
 
-- [Boot package](../../../Compatibility/DSH/boot/app-boot/README.md) — the launcher that fills `ctx.launchEnvironment` before any config entry mounts.
+- [CLI](../../../Programs/CLI/README.md) — the launcher that supplies `launchEnvironment` to Native profiles.
 - [Credentials store](../../../Modules/Official/credentials/credentials-local/README.md) — resolves stored credentials against the snapshot's layers.
 - [DeepSeek provider](../../../Modules/Official/llm/llm-deepseek/README.md) — reads provider configuration through the launch environment.
 
@@ -104,7 +104,7 @@ Read these pages when you need the launcher that builds the snapshot or the cons
 
 These limits define when the snapshot is not a security boundary. They are current package constraints, not a task backlog.
 
-- **The snapshot is not a subprocess boundary** — every layer is also materialized into `process.env`, so ordinary project variables reach child processes under [`dsh-subprocess`](../../subprocess/subprocess/README.md)'s scrub; the product launcher's [`.env` contract](../../../Compatibility/DSH/boot/app-boot/README.md) rejects bootstrap variables before materialization.
+- **The snapshot is not a subprocess boundary** — every layer is also materialized into `process.env`, so ordinary project variables reach child processes under [`dsh-subprocess`](../../subprocess/subprocess/README.md)'s scrub; the product launcher's [`.env` contract](../../../Programs/CLI/README.md) rejects bootstrap variables before materialization.
 - **No per-workspace layer** — the project layer is the invoking directory, fixed at launch; a workspace selected later in the Web UI contributes nothing, deliberately, because following it would let a model's own workspace change the harness environment mid-session.
 
 <a id="dev-note"></a>

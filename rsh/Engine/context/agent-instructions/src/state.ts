@@ -240,7 +240,7 @@ function relativeScope(projectRoot: string, dir: string): string {
  * @param resolved - normalized plugin configuration.
  * @param versionCache - per-session scope metadata used to skip unchanged reads.
  * @param fileSystem - provider used for current file probes.
- * @param options - authoritative claimed context, pending scope hints, touched paths, and baseline participation.
+ * @param options - authoritative claimed context, touched paths, and baseline participation.
  * @returns rendered context plus deferred cache updates, or undefined when unchanged/unavailable.
  */
 export async function reconcileInstructionContext(
@@ -250,7 +250,6 @@ export async function reconcileInstructionContext(
   fileSystem: FileSystem,
   options: {
     authorityMessages: readonly UserMessage[]
-    scopeMessages: readonly UserMessage[]
     touchedPaths: readonly string[]
     includeBaselineScopes: boolean
     excludedBaselineScopes?: ReadonlySet<string>
@@ -279,14 +278,6 @@ export async function reconcileInstructionContext(
   for (const dir of ancestorChain(projectRoot, cwd)) addProjectScopes(baselineScopes, dir)
   if (options.includeBaselineScopes) {
     for (const scope of baselineScopes) scopes.add(scope)
-  }
-  for (const message of options.scopeMessages) {
-    /* v8 ignore next -- the plugin passes its workspace-only pending projection. */
-    if (!isWorkspaceContextSource(message.source)) continue
-    for (const change of workspaceInstructionChanges(message.source)) {
-      if (!options.includeBaselineScopes && baselineScopes.has(change.scope)) continue
-      scopes.add(change.scope)
-    }
   }
   for (const scope of effective.keys()) {
     if (!options.includeBaselineScopes && baselineScopes.has(scope)) continue

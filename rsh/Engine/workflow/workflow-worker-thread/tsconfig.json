@@ -9,37 +9,13 @@
   ],
   "references": [
     {
-      "path": "../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../Core/vendor/schemastery"
-    },
-    {
-      "path": "../../core/agent"
-    },
-    {
-      "path": "../../../Core/util/brand"
-    },
-    {
       "path": "../../llm/llm"
     },
     {
       "path": "../../core/session"
     },
     {
-      "path": "../../subagent/subagent"
-    },
-    {
-      "path": "../../core/tools"
-    },
-    {
       "path": "../workflow/tsconfig.host.json"
-    },
-    {
-      "path": "../../../Core/util/http-proxy"
     },
     {
       "path": "../../../Core/runtime-diagnostics/native-runtime"

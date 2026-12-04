@@ -1,43 +1,46 @@
-import { createAssistantMessage, createUserMessage } from '@redspark/rsh-llm'
+import { createAssistantMessage, createUserMessage } from '@redspark/rsh-llm/native'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context, type Fiber } from '@redspark/cordis'
 import { DatabaseSync } from 'node:sqlite'
 import { chmod, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import SessionStore, { SessionLogOffset, SessionSeq, SESSION_FORMAT_VERSION, SessionId } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import type { SessionEvent, SessionHeader, SessionId as SessionIdType } from '@redspark/rsh-session'
-import SessionPersistence, {
+import { Session, SessionLogOffset, SessionSeq, SESSION_FORMAT_VERSION, SessionId } from '@redspark/rsh-session/native'
+import type { SessionEvent, SessionHeader, SessionId as SessionIdType } from '@redspark/rsh-session/native'
+import {
   SessionPersistenceNotFoundError,
   SessionPersistenceRevision,
   SessionReadOnlyError,
-} from '@redspark/rsh-session-persistence'
+} from '@redspark/rsh-session-persistence/native'
 import type {
+  NativeSessionPersistenceOperations,
   SessionAccess,
   SessionHandle,
   SessionHandleReadOptions,
   SessionHandleReadResult,
   SessionPersistenceListOptions,
   SessionPersistenceSnapshot,
-} from '@redspark/rsh-session-persistence'
+} from '@redspark/rsh-session-persistence/native'
 import type {
   SessionQueryLiveSource,
   SessionQuerySource,
 } from '@redspark/rsh-session-query/source'
-import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
+import type { NativeActiveSessionOperations } from '@redspark/rsh-native-session-execution/active-session-protocol'
+import { resolveNativeSessionQuerySqliteConfig } from '../src/native.ts'
 import { resolveSessionQuerySqliteConfig, SqliteSessionQueryCore } from '../src/core.ts'
-import SqliteSessionQueryEngine, {
-  SESSION_QUERY_SQLITE_SCHEMA_VERSION,
-} from '@redspark/rsh-session-query-sqlite'
+import { SESSION_QUERY_SQLITE_SCHEMA_VERSION, type SessionQuerySqliteConfig } from '../src/core.ts'
 import {
+  createNativeSessionQueryRuntime,
+  createNativeSessionQuerySource,
+  type NativeSessionQuerySource,
+  type SessionQueryOperations,
   SESSION_QUERY_DEFAULT_PERSISTED_INSPECT_CONCURRENCY,
   SessionQueryError,
   SessionSearchCursor,
   type SessionAvailability,
   type SessionQueryErrorCode,
   type SessionSearchRequest,
-} from '@redspark/rsh-session-query'
+} from '@redspark/rsh-session-query/native'
 
 const temporaryDirectories: string[] = []
 
@@ -49,11 +52,13 @@ interface SqliteCoreTestAccess {
   _ensureReady(signal: AbortSignal | undefined): Promise<void>
 }
 
-function coreTestAccess(service: SqliteSessionQueryEngine): SqliteCoreTestAccess {
+function coreTestAccess(service: SqliteQueryFixture): SqliteCoreTestAccess {
   return (service as unknown as { _core: SqliteCoreTestAccess })._core
 }
 
 afterEach(async () => {
+  await Promise.all([...fixtures].map(fixture => fixture.close()))
+  fixtures.clear()
   for (const directory of temporaryDirectories.splice(0)) {
     await rm(directory, { recursive: true, force: true })
   }
@@ -138,7 +143,7 @@ class TestHandle implements SessionHandle {
   }
 }
 
-class TestPersistence extends SessionPersistence {
+class TestPersistence implements NativeSessionPersistenceOperations {
   static entries = new Map<SessionIdType, { meta: SessionHeader; events: SessionEvent[] }>()
   static revisions = new Map<SessionIdType, number>()
   static nextRevision = 0
@@ -213,40 +218,169 @@ class TestPersistence extends SessionPersistence {
   }
 }
 
-async function liveContext(config: ConstructorParameters<typeof SqliteSessionQueryEngine>[1] = { path: ':memory:' }): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SqliteSessionQueryEngine, config)
-  return ctx
+interface SqliteQueryFixture extends SessionQueryOperations {
+  readonly config: ReturnType<typeof resolveNativeSessionQuerySqliteConfig>
+  readonly _core: SqliteSessionQueryCore
+  close(): Promise<void>
+}
+
+const fixtures = new Set<SqliteFixture>()
+class SqliteFixture {
+  private readonly live = new Map<Session, SessionEvent[]>()
+  private store: NativeSessionPersistenceOperations | undefined
+  private binding: ReturnType<NativeSessionQuerySource['persistenceBinding']> = { identity: {} }
+  private search: SqliteQueryFixture | undefined
+  private readonly backendDisposers: Array<() => Promise<void>> = []
+  readonly sessions = {
+    prepare: (id: SessionIdType, options: {
+      meta?: Partial<SessionHeader>
+      seed?: SessionEvent[]
+      inheritedEventCount?: SessionLogOffset
+    } = {}) =>
+      Session.create(id, options.seed, header(id, 1, options.meta), options.inheritedEventCount),
+    enter: (session: Session) => {
+      const committed: SessionEvent[] = []
+      for (let sequence = 0; sequence < session.seq; sequence += 1) {
+        const event = session.eventAt(SessionSeq(sequence))
+        if (event === undefined) throw new Error('missing fixture event')
+        committed.push(event)
+      }
+      this.live.set(session, committed)
+      const release = session.onAppend((event) => { committed.push(event) })
+      return () => {
+        release()
+        this.live.delete(session)
+      }
+    },
+    create: (id: SessionIdType, options: {
+      meta?: Partial<SessionHeader>
+      seed?: SessionEvent[]
+      inheritedEventCount?: SessionLogOffset
+    } = {}) => {
+      const session = this.sessions.prepare(id, options)
+      this.sessions.enter(session)
+      return session
+    },
+    list: () => [...this.live.keys()],
+  }
+
+  constructor() { fixtures.add(this) }
+
+  get hasQuery(): boolean { return this.search !== undefined }
+
+  get sessionQuery(): SqliteQueryFixture {
+    if (this.search === undefined) throw new Error('SQLite fixture query is unavailable')
+    return this.search
+  }
+
+  get sessionPersistence(): NativeSessionPersistenceOperations {
+    if (this.store === undefined) throw new Error('SQLite fixture persistence is unavailable')
+    return this.store
+  }
+
+  rebind(): void {
+    const active = { owners: () => [] } as unknown as NativeActiveSessionOperations
+    this.binding = createNativeSessionQuerySource(active, this.store).persistenceBinding()
+  }
+
+  usePersistence(store: NativeSessionPersistenceOperations, close: () => Promise<void> = async () => {}) {
+    this.store = store
+    this.rebind()
+    let disposing: Promise<void> | undefined
+    const dispose = () => {
+      if (this.store === store) {
+        this.store = undefined
+        this.rebind()
+      }
+      return disposing ??= close()
+    }
+    this.backendDisposers.push(dispose)
+    return { dispose }
+  }
+
+  useTestPersistence() { return this.usePersistence(new TestPersistence()) }
+
+  useJsonl(root: string) {
+    const backend = new JsonlSessionBackend({ root, compression: 'none' })
+    return this.usePersistence(backend, () => backend.close())
+  }
+
+  async start(config: SessionQuerySqliteConfig) {
+    const resolved = resolveNativeSessionQuerySqliteConfig(config)
+    const source: NativeSessionQuerySource = {
+      persistenceBinding: () => this.binding,
+      liveOwners: () => this.sessions.list().map((session) => {
+        const events = this.live.get(session)
+        if (events === undefined) throw new Error('live SQLite fixture has no event journal')
+        return {
+          sessionId: session.id,
+          session,
+          header: session.header,
+          inheritedEventCount: session.inheritedEventCount,
+          capturedEventCount: SessionLogOffset(events.length),
+          ownerToken: session,
+          async readEvents(count, signal) {
+            signal?.throwIfAborted()
+            return events.slice(0, count)
+          },
+        }
+      }),
+    }
+    const core = new SqliteSessionQueryCore(resolved, source)
+    const runtime = createNativeSessionQueryRuntime(source, { ...resolved, search: core })
+    let disposal: Promise<void> | undefined
+    const dispose = () => disposal ??= Promise.all([core.close(), runtime.close()]).then(() => {})
+    try {
+      await core.open()
+    } catch (error: unknown) {
+      await dispose()
+      throw error
+    }
+    this.search = Object.assign(runtime.operations, { config: resolved, _core: core, close: dispose })
+    return { dispose }
+  }
+
+  async close(): Promise<void> {
+    try {
+      await this.search?.close()
+    } finally {
+      await Promise.all(this.backendDisposers.map(dispose => dispose()))
+    }
+  }
+}
+
+async function liveContext(config: SessionQuerySqliteConfig = { path: ':memory:' }): Promise<SqliteFixture> {
+  const fixture = new SqliteFixture()
+  await fixture.start(config)
+  return fixture
 }
 
 describe('SQLite session search', () => {
-  it('defaults and validates opening policy and persisted inspection concurrency through its Cordis config', async () => {
+  it('defaults and validates opening policy and persisted inspection concurrency through Native config', async () => {
     const defaultCtx = await liveContext()
-    expect((defaultCtx.sessionQuery as SqliteSessionQueryEngine).config.openAt).toBe('startup')
-    expect((defaultCtx.sessionQuery as SqliteSessionQueryEngine).config.persistedReadConcurrency)
+    expect(defaultCtx.sessionQuery.config.openAt).toBe('startup')
+    expect(defaultCtx.sessionQuery.config.persistedReadConcurrency)
       .toBe(SESSION_QUERY_DEFAULT_PERSISTED_INSPECT_CONCURRENCY)
 
     const configuredValue = 2
-    const configured = new SqliteSessionQueryEngine.Config({
+    const configured = resolveNativeSessionQuerySqliteConfig({
       path: ':memory:',
       openAt: 'first-search',
       persistedReadConcurrency: configuredValue,
     })
     expect(configured.openAt).toBe('first-search')
     expect(configured.persistedReadConcurrency).toBe(configuredValue)
-    const configuredCtx = await liveContext(configured)
-    expect((configuredCtx.sessionQuery as SqliteSessionQueryEngine).config.persistedReadConcurrency)
+    const configuredCtx = await liveContext({ path: ':memory:', openAt: 'first-search', persistedReadConcurrency: configuredValue })
+    expect(configuredCtx.sessionQuery.config.persistedReadConcurrency)
       .toBe(configuredValue)
 
     for (const persistedReadConcurrency of [0, Number.MAX_SAFE_INTEGER + 1]) {
-      expect(() => new SqliteSessionQueryEngine.Config({
+      expect(() => resolveNativeSessionQuerySqliteConfig({
         path: ':memory:',
         persistedReadConcurrency,
       })).toThrow()
     }
-    expect(() => new SqliteSessionQueryEngine.Config({
+    expect(() => resolveNativeSessionQuerySqliteConfig({
       path: ':memory:',
       openAt: 'later' as never,
     })).toThrow()
@@ -254,10 +388,10 @@ describe('SQLite session search', () => {
 
   it('mounts and disposes first-search mode without opening its database', async () => {
     const path = await temporaryPath('unopened.db')
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    const search = await ctx.plugin(SqliteSessionQueryEngine, {
+    const ctx = new SqliteFixture()
+
+
+    const search = await ctx.start({
       path,
       openAt: 'first-search',
     })
@@ -269,11 +403,11 @@ describe('SQLite session search', () => {
 
   it('refuses search in never mode while inherited reads and traces keep working', async () => {
     const path = await temporaryPath('never-mode.db')
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    const search = await ctx.plugin(SqliteSessionQueryEngine, { path, openAt: 'never' })
-    const service = ctx.sessionQuery as SqliteSessionQueryEngine
+    const ctx = new SqliteFixture()
+
+
+    const search = await ctx.start({ path, openAt: 'never' })
+    const service = ctx.sessionQuery
     expect(service.config.openAt).toBe('never')
 
     const parent = SessionId('never-parent')
@@ -299,14 +433,14 @@ describe('SQLite session search', () => {
   })
 
   it('opens once on the first search and reuses readiness for later searches', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SqliteSessionQueryEngine, {
+    const ctx = new SqliteFixture()
+
+
+    await ctx.start({
       path: ':memory:',
       openAt: 'first-search',
     })
-    const service = ctx.sessionQuery as SqliteSessionQueryEngine
+    const service = ctx.sessionQuery
     const internals = coreTestAccess(service)
     const open = vi.spyOn(internals, '_open')
 
@@ -317,14 +451,14 @@ describe('SQLite session search', () => {
   })
 
   it('shares one readiness promise across concurrent first searches', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SqliteSessionQueryEngine, {
+    const ctx = new SqliteFixture()
+
+
+    await ctx.start({
       path: ':memory:',
       openAt: 'first-search',
     })
-    const service = ctx.sessionQuery as SqliteSessionQueryEngine
+    const service = ctx.sessionQuery
     const internals = coreTestAccess(service)
     const originalOpen = internals._open.bind(internals)
     const release = Promise.withResolvers<undefined>()
@@ -550,7 +684,7 @@ describe('SQLite session search', () => {
       })),
     ])
     const ctx = await liveContext()
-    const persistence = await ctx.plugin(TestPersistence)
+    const persistence = ctx.useTestPersistence()
     ctx.sessions.create(SessionId('a-live'), {
       seed: messageEvents('needle needle', 10),
       meta: { createdAt: persisted.createdAt },
@@ -663,7 +797,7 @@ describe('SQLite session search', () => {
     const page = await ctx.sessionQuery.searchSessions({ query: 'needle', limit: 1 })
     if (page.nextCursor === undefined) throw new Error('expected cursor')
 
-    const persistence = await ctx.plugin(TestPersistence)
+    const persistence = ctx.useTestPersistence()
     await persistence.dispose()
 
     await expect(ctx.sessionQuery.searchSessions({
@@ -728,11 +862,8 @@ describe('SQLite session search', () => {
       { path: ':memory:', openAt: 'later' },
       { path: ':memory:', journalMode: 'memory' },
     ]) {
-      const direct = new Context()
-      await direct.plugin(SessionStore)
-      expect(() => new SqliteSessionQueryEngine(direct, config as never))
+      expect(() => resolveNativeSessionQuerySqliteConfig(config))
         .toThrow(expectCode('SESSION_QUERY_INVALID_CONFIG'))
-      expect(direct.sessionQuery).toBeUndefined()
     }
   })
 
@@ -1010,8 +1141,8 @@ describe('SQLite reconciliation and source lifecycle', () => {
       const replacement = header('post-read-replacement')
       TestPersistence.reset([{ meta: baseline, events: messageEvents('baseline needle') }])
       const ctx = await liveContext()
-      const persistence = await ctx.plugin(TestPersistence)
-      let replacementPersistence: Fiber | undefined
+      const persistence = ctx.useTestPersistence()
+      let replacementPersistence: ReturnType<SqliteFixture['useTestPersistence']> | undefined
       const controller = new AbortController()
       const afterListStarted = Promise.withResolvers<undefined>()
       const releaseAfterList = Promise.withResolvers<undefined>()
@@ -1020,7 +1151,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
       try {
         await expect(ctx.sessionQuery.searchSessions({ query: 'baseline' }))
           .resolves.toMatchObject({ items: [{ header: baseline, persisted: true }] })
-        const internals = coreTestAccess(ctx.sessionQuery as SqliteSessionQueryEngine)
+        const internals = coreTestAccess(ctx.sessionQuery)
         const readPersistedRows = () => internals._db.prepare(
           'SELECT id, generation FROM persisted_sessions ORDER BY id',
         ).all()
@@ -1052,7 +1183,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
         if (mode === 'source replacement') {
           await persistence.dispose()
           TestPersistence.reset([{ meta: replacement, events: messageEvents('replacement needle') }])
-          replacementPersistence = await ctx.plugin(TestPersistence)
+          replacementPersistence = ctx.useTestPersistence()
         }
         releaseAfterList.resolve(undefined)
 
@@ -1079,7 +1210,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
       } finally {
         releaseAfterList.resolve(undefined)
         TestPersistence.listEffect = undefined
-        await (ctx.sessionQuery as SqliteSessionQueryEngine).close()
+        await ctx.sessionQuery.close()
         await persistence.dispose()
         await replacementPersistence?.dispose()
       }
@@ -1175,7 +1306,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     const durable = header('owned')
     TestPersistence.reset([{ meta: durable, events: messageEvents('durable needle') }])
     const ctx = await liveContext()
-    const persistence = await ctx.plugin(TestPersistence)
+    const persistence = ctx.useTestPersistence()
     let release!: () => void
     TestPersistence.listGate = new Promise<void>((resolve) => { release = resolve })
     let markStarted!: () => void
@@ -1211,7 +1342,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     ])
     const ctx = await liveContext()
     await expect(ctx.sessionQuery.searchSessions({ query: 'durable' })).resolves.toEqual({ items: [] })
-    const persistenceFiber = await ctx.plugin(TestPersistence)
+    const persistenceFiber = ctx.useTestPersistence()
 
     await expect(ctx.sessionQuery.searchSessions({ query: 'durable' }))
       .resolves.toMatchObject({ items: [{ header: durable, live: false, persisted: true }] })
@@ -1220,7 +1351,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
       content: [{ type: 'text', text: 'live needle' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
     const detach = ctx.sessions.enter(live)
-    ctx.sessions.announce(live)
+
 
     await expect(ctx.sessionQuery.searchSessions({ query: 'persisted' })).resolves.toEqual({ items: [] })
     await expect(ctx.sessionQuery.searchSessions({ query: 'live' }))
@@ -1250,8 +1381,8 @@ describe('SQLite reconciliation and source lifecycle', () => {
       meta: { createdAt: shared.createdAt },
     })
     const detach = ctx.sessions.enter(live)
-    ctx.sessions.announce(live)
-    const persistence = await ctx.plugin(TestPersistence)
+
+    const persistence = ctx.useTestPersistence()
 
     await expect(ctx.sessionQuery.searchSessions({
       query: 'live',
@@ -1271,7 +1402,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
   it('retries when a live owner attaches during persistence observation', async () => {
     TestPersistence.reset()
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    ctx.useTestPersistence()
     TestPersistence.listEffect = () => {
       TestPersistence.listEffect = undefined
       ctx.sessions.create(SessionId('attached'), { seed: messageEvents('attached needle') })
@@ -1286,7 +1417,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     const persistedEvents = messageEvents('persisted needle')
     TestPersistence.reset([{ meta: shared, events: persistedEvents }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    ctx.useTestPersistence()
     TestPersistence.readEffect = () => {
       ctx.sessions.create(shared.id, {
         seed: messageEvents('live needle'),
@@ -1305,8 +1436,8 @@ describe('SQLite reconciliation and source lifecycle', () => {
     const ctx = await liveContext()
     const first = ctx.sessions.prepare(SessionId('first'), { seed: messageEvents('first needle') })
     const detachFirst = ctx.sessions.enter(first)
-    ctx.sessions.announce(first)
-    await ctx.plugin(TestPersistence)
+
+    ctx.useTestPersistence()
     TestPersistence.listEffect = () => {
       TestPersistence.listEffect = undefined
       detachFirst()
@@ -1324,8 +1455,8 @@ describe('SQLite reconciliation and source lifecycle', () => {
       { ...messageEvents('durable needle again', 2)[0]!, seq: SessionSeq(1) },
     ] }])
     const ctx = await liveContext({ path: ':memory:', defaultLimit: 1, maxLimit: 2 })
-    const persistence = await ctx.plugin(TestPersistence)
-    const internals = coreTestAccess(ctx.sessionQuery as SqliteSessionQueryEngine)
+    const persistence = ctx.useTestPersistence()
+    const internals = coreTestAccess(ctx.sessionQuery)
     const reconcile = internals._reconcile.bind(internals)
     const boundary = vi.spyOn(internals, '_reconcile').mockImplementation(async (signal) => {
       const binding = await reconcile(signal)
@@ -1349,7 +1480,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     const durable = header('racing')
     TestPersistence.reset([{ meta: durable, events: messageEvents('durable needle') }])
     const ctx = await liveContext()
-    const persistenceFiber = await ctx.plugin(TestPersistence)
+    const persistenceFiber = ctx.useTestPersistence()
     let release!: () => void
     TestPersistence.listGate = new Promise<void>((resolve) => { release = resolve })
     let markStarted!: () => void
@@ -1371,7 +1502,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     const durable = header('replacement')
     TestPersistence.reset([{ meta: durable, events: messageEvents('durable needle') }])
     const ctx = await liveContext()
-    const prior = await ctx.plugin(TestPersistence)
+    const prior = ctx.useTestPersistence()
     let rejectPrior!: (reason: unknown) => void
     TestPersistence.listGate = new Promise<void>((_resolve, reject) => { rejectPrior = reject })
     let markStarted!: () => void
@@ -1385,7 +1516,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     await started
     await prior.dispose()
     TestPersistence.listGate = undefined
-    const replacement = await ctx.plugin(TestPersistence)
+    const replacement = ctx.useTestPersistence()
     rejectPrior(new Error('stale prior binding'))
     await expect(search).resolves.toMatchObject({ items: [{ header: durable }] })
     await replacement.dispose()
@@ -1396,14 +1527,14 @@ describe('SQLite reconciliation and source lifecycle', () => {
     TestPersistence.reset([{ meta: durable, events: messageEvents('old content') }])
     const revision = TestPersistence.revisions.get(durable.id)!
     const ctx = await liveContext()
-    const prior = await ctx.plugin(TestPersistence)
+    const prior = ctx.useTestPersistence()
     await expect(ctx.sessionQuery.searchSessions({ query: 'old' }))
       .resolves.toMatchObject({ items: [{ header: durable }] })
     await prior.dispose()
 
     TestPersistence.set({ meta: durable, events: messageEvents('new needle') })
     TestPersistence.revisions.set(durable.id, revision)
-    const replacement = await ctx.plugin(TestPersistence)
+    const replacement = ctx.useTestPersistence()
     const page = await ctx.sessionQuery.searchSessions({ query: 'new needle' })
     expect(TestPersistence.reads.get(durable.id)).toBe(2)
     expect(page).toMatchObject({ items: [{ header: durable }] })
@@ -1416,7 +1547,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     const durable = header('successful-unmount')
     TestPersistence.reset([{ meta: durable, events: messageEvents('durable needle') }])
     const ctx = await liveContext()
-    const persistence = await ctx.plugin(TestPersistence)
+    const persistence = ctx.useTestPersistence()
     let lists = 0
     TestPersistence.listEffect = async () => {
       lists += 1
@@ -1432,7 +1563,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     const added = header('added-during-list')
     TestPersistence.reset([{ meta: first, events: messageEvents('first needle') }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    ctx.useTestPersistence()
     TestPersistence.listEffect = () => {
       TestPersistence.listEffect = undefined
       TestPersistence.set({ meta: added, events: messageEvents('added needle') })
@@ -1448,7 +1579,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     const durable = header('continuous-mutation')
     TestPersistence.reset([{ meta: durable, events: messageEvents('durable needle') }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    ctx.useTestPersistence()
     let lists = 0
     TestPersistence.listEffect = () => {
       lists += 1
@@ -1464,19 +1595,13 @@ describe('SQLite reconciliation and source lifecycle', () => {
     const durable = header('live-boundary-retry')
     TestPersistence.reset([{ meta: durable, events: messageEvents('durable needle') }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
-    const internals = ctx.sessionQuery as unknown as {
-      _persistenceBinding: { identity: symbol; service?: SessionPersistence }
-    }
+    ctx.useTestPersistence()
     const originalList = ctx.sessions.list.bind(ctx.sessions)
     let bumped = false
     const list = vi.spyOn(ctx.sessions, 'list').mockImplementation(() => {
       if (!bumped) {
         bumped = true
-        internals._persistenceBinding = {
-          ...internals._persistenceBinding,
-          identity: Symbol(),
-        }
+        ctx.rebind()
       }
       return originalList()
     })
@@ -1491,7 +1616,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     const durable = header('invalid-snapshot')
     TestPersistence.reset([{ meta: durable, events: messageEvents('durable needle') }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    ctx.useTestPersistence()
 
     TestPersistence.listOverride = () => 'not-an-array' as never
     await expect(ctx.sessionQuery.searchSessions({ query: 'needle' }))
@@ -1524,7 +1649,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     const shared = header('conflict', 10, { delegationDepth: 1 })
     TestPersistence.reset([{ meta: shared, events: messageEvents('persisted needle') }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    ctx.useTestPersistence()
     ctx.sessions.create(shared.id, {
       seed: messageEvents('live needle'),
       meta: { createdAt: 10, delegationDepth: 2 },
@@ -1544,11 +1669,11 @@ describe('SQLite reconciliation and source lifecycle', () => {
       { meta: changed, events: messageEvents('old needle') },
       { meta: deleted, events: messageEvents('deleted needle') },
     ])
-    const first = new Context()
-    await first.plugin(SessionStore)
-    await first.plugin(SessionProjectionRegistry)
-    const firstPersistence = await first.plugin(TestPersistence)
-    const firstSearch = await first.plugin(SqliteSessionQueryEngine, { path })
+    const first = new SqliteFixture()
+
+
+    const firstPersistence = first.useTestPersistence()
+    const firstSearch = await first.start({ path })
     await first.sessionQuery.searchSessions({ query: 'needle' })
     expect(Object.fromEntries(TestPersistence.reads)).toEqual({ unchanged: 1, changed: 1, deleted: 1 })
     await first.sessionQuery.searchSessions({ query: 'needle' })
@@ -1565,11 +1690,11 @@ describe('SQLite reconciliation and source lifecycle', () => {
     TestPersistence.entries.delete(deleted.id)
     TestPersistence.set({ meta: changed, events: messageEvents('changed needle') })
     TestPersistence.set({ meta: added, events: messageEvents('added needle') })
-    const second = new Context()
-    await second.plugin(SessionStore)
-    await second.plugin(SessionProjectionRegistry)
-    const secondPersistence = await second.plugin(TestPersistence)
-    const secondSearch = await second.plugin(SqliteSessionQueryEngine, { path })
+    const second = new SqliteFixture()
+
+
+    const secondPersistence = second.useTestPersistence()
+    const secondSearch = await second.start({ path })
     const result = await second.sessionQuery.searchSessions({ query: 'needle' })
     expect(result.items.map(item => item.header.id).sort()).toEqual([added.id, changed.id, unchanged.id].sort())
     expect(Object.fromEntries(TestPersistence.reads)).toEqual({
@@ -1595,21 +1720,21 @@ describe('SQLite reconciliation and source lifecycle', () => {
     const path = await temporaryPath()
     const shared = header('shared', 10)
     TestPersistence.reset([{ meta: shared, events: messageEvents('persisted needle') }])
-    const first = new Context()
-    await first.plugin(SessionStore)
-    await first.plugin(SessionProjectionRegistry)
-    const persistence = await first.plugin(TestPersistence)
+    const first = new SqliteFixture()
+
+
+    const persistence = first.useTestPersistence()
     const live = first.sessions.create(shared.id, { seed: messageEvents('live needle'), meta: { createdAt: 10 } })
-    const search = await first.plugin(SqliteSessionQueryEngine, { path })
+    const search = await first.start({ path })
     await expect(first.sessionQuery.searchEvents({ sessionId: live.id, query: 'live' })).resolves.toMatchObject({ items: [{}] })
     await search.dispose()
     await persistence.dispose()
 
-    const second = new Context()
-    await second.plugin(SessionStore)
-    await second.plugin(SessionProjectionRegistry)
-    const persistenceAgain = await second.plugin(TestPersistence)
-    const searchAgain = await second.plugin(SqliteSessionQueryEngine, { path })
+    const second = new SqliteFixture()
+
+
+    const persistenceAgain = second.useTestPersistence()
+    const searchAgain = await second.start({ path })
     await expect(second.sessionQuery.searchSessions({ query: 'live' })).resolves.toEqual({ items: [] })
     await expect(second.sessionQuery.searchSessions({ query: 'persisted' }))
       .resolves.toMatchObject({ items: [{ header: shared, live: false, persisted: true }] })
@@ -1622,7 +1747,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     const durable = header('repair')
     TestPersistence.reset([{ meta: durable, events: messageEvents('before repair') }])
     const ctx = await liveContext()
-    const persistence = await ctx.plugin(TestPersistence)
+    const persistence = ctx.useTestPersistence()
     await expect(ctx.sessionQuery.searchSessions({ query: 'before' }))
       .resolves.toMatchObject({ items: [{ header: durable }] })
     // An external writer (resume-time torn-tail repair, or another append)
@@ -1640,7 +1765,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
   it('recovers on the next search after source and SQLite transaction failures', async () => {
     TestPersistence.reset([{ meta: header('durable'), events: messageEvents('durable needle') }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    ctx.useTestPersistence()
     TestPersistence.failure = 'offline'
     await expect(ctx.sessionQuery.searchSessions({ query: 'needle' }))
       .rejects.toThrow(expectCode('SESSION_QUERY_PERSISTENCE_FAILED'))
@@ -1655,7 +1780,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
 
     const live = ctx.sessions.create(SessionId('live'), { seed: messageEvents('base') })
     await ctx.sessionQuery.searchEvents({ sessionId: live.id, query: 'base' })
-    const db = coreTestAccess(ctx.sessionQuery as SqliteSessionQueryEngine)._db
+    const db = coreTestAccess(ctx.sessionQuery)._db
     db.exec('PRAGMA query_only = ON')
     live.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'retry needle' }], source: { kind: 'user' },
@@ -1683,7 +1808,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     expect((await stat(path)).mode & 0o777).toBe(0o600)
     expect((await stat(`${path}-wal`)).mode & 0o777).toBe(0o600)
     expect((await stat(`${path}-shm`)).mode & 0o777).toBe(0o600)
-    await (ctx.sessionQuery as SqliteSessionQueryEngine).close()
+    await ctx.sessionQuery.close()
   })
 
   it('creates a persistent rollback journal owner-only', async () => {
@@ -1694,7 +1819,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
 
     expect((await stat(path)).mode & 0o777).toBe(0o600)
     expect((await stat(`${path}-journal`)).mode & 0o777).toBe(0o600)
-    await (ctx.sessionQuery as SqliteSessionQueryEngine).close()
+    await ctx.sessionQuery.close()
   })
 
   it('preserves the mode of an existing database file', async () => {
@@ -1707,33 +1832,33 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     await ctx.sessionQuery.searchSessions({ query: 'needle' })
 
     expect((await stat(path)).mode & 0o777).toBe(0o644)
-    await (ctx.sessionQuery as SqliteSessionQueryEngine).close()
+    await ctx.sessionQuery.close()
   })
 
   it('surfaces filesystem failures while pre-creating the database', async () => {
     const path = `${await temporaryPath()}\0`
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
+    const ctx = new SqliteFixture()
 
-    await expect(ctx.plugin(SqliteSessionQueryEngine, { path })).rejects.toMatchObject({
+
+
+    await expect(ctx.start({ path })).rejects.toMatchObject({
       code: 'SESSION_QUERY_INDEX_FAILED',
       cause: { code: 'ERR_INVALID_ARG_VALUE' },
     })
-    expect(ctx.sessionQuery).toBeUndefined()
+    expect(ctx.hasQuery).toBe(false)
   })
 
   it('resets a recognized incompatible schema but refuses unknown or foreign tables', { timeout: 20_000 }, async () => {
     const stalePath = await temporaryPath('stale.db')
     const staleOwner = await liveContext({ path: stalePath })
-    await (staleOwner.sessionQuery as SqliteSessionQueryEngine).close()
+    await staleOwner.sessionQuery.close()
     const stale = new DatabaseSync(stalePath)
     stale.exec(`PRAGMA user_version = ${SESSION_QUERY_SQLITE_SCHEMA_VERSION - 1}`)
     stale.close()
     const staleCtx = await liveContext({ path: stalePath })
     staleCtx.sessions.create(SessionId('live'), { seed: messageEvents('needle') })
     await staleCtx.sessionQuery.searchSessions({ query: 'needle' })
-    await (staleCtx.sessionQuery as SqliteSessionQueryEngine).close()
+    await staleCtx.sessionQuery.close()
     const rebuilt = new DatabaseSync(stalePath)
     expect((rebuilt.prepare('PRAGMA user_version').get() as { user_version: number }).user_version)
       .toBe(SESSION_QUERY_SQLITE_SCHEMA_VERSION)
@@ -1741,18 +1866,18 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
 
     const augmentedPath = await temporaryPath('augmented.db')
     const augmentedOwner = await liveContext({ path: augmentedPath })
-    await (augmentedOwner.sessionQuery as SqliteSessionQueryEngine).close()
+    await augmentedOwner.sessionQuery.close()
     const augmented = new DatabaseSync(augmentedPath)
     augmented.exec('CREATE TABLE unrelated(value TEXT)')
     augmented.exec("INSERT INTO unrelated VALUES ('safe')")
     augmented.exec('PRAGMA user_version = 999')
     augmented.close()
-    const augmentedCtx = new Context()
-    await augmentedCtx.plugin(SessionStore)
-    await augmentedCtx.plugin(SessionProjectionRegistry)
-    await expect(augmentedCtx.plugin(SqliteSessionQueryEngine, { path: augmentedPath }))
+    const augmentedCtx = new SqliteFixture()
+
+
+    await expect(augmentedCtx.start({ path: augmentedPath }))
       .rejects.toThrow(expectCode('SESSION_QUERY_INDEX_FAILED'))
-    expect(augmentedCtx.sessionQuery).toBeUndefined()
+    expect(augmentedCtx.hasQuery).toBe(false)
     const stillAugmented = new DatabaseSync(augmentedPath)
     expect(stillAugmented.prepare('SELECT value FROM unrelated').get()).toEqual({ value: 'safe' })
     expect(stillAugmented.prepare('PRAGMA user_version').get()).toEqual({ user_version: 999 })
@@ -1760,19 +1885,19 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
 
     const currentAugmentedPath = await temporaryPath('current-augmented.db')
     const currentAugmentedOwner = await liveContext({ path: currentAugmentedPath })
-    await (currentAugmentedOwner.sessionQuery as SqliteSessionQueryEngine).close()
+    await currentAugmentedOwner.sessionQuery.close()
     const currentAugmented = new DatabaseSync(currentAugmentedPath)
     currentAugmented.exec('CREATE TABLE unrelated(value TEXT)')
     currentAugmented.exec("INSERT INTO unrelated VALUES ('safe')")
     currentAugmented.close()
-    const currentAugmentedCtx = new Context()
-    await currentAugmentedCtx.plugin(SessionStore)
-    await currentAugmentedCtx.plugin(SessionProjectionRegistry)
-    await expect(currentAugmentedCtx.plugin(SqliteSessionQueryEngine, {
+    const currentAugmentedCtx = new SqliteFixture()
+
+
+    await expect(currentAugmentedCtx.start({
       path: currentAugmentedPath,
       journalMode: 'delete',
     })).rejects.toThrow(expectCode('SESSION_QUERY_INDEX_FAILED'))
-    expect(currentAugmentedCtx.sessionQuery).toBeUndefined()
+    expect(currentAugmentedCtx.hasQuery).toBe(false)
     const stillCurrentAugmented = new DatabaseSync(currentAugmentedPath)
     expect(stillCurrentAugmented.prepare('SELECT value FROM unrelated').get()).toEqual({ value: 'safe' })
     expect(stillCurrentAugmented.prepare('PRAGMA user_version').get())
@@ -1786,12 +1911,12 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     foreign.exec('CREATE TABLE canonical(value TEXT)')
     foreign.exec("INSERT INTO canonical VALUES ('safe')")
     foreign.close()
-    const foreignCtx = new Context()
-    await foreignCtx.plugin(SessionStore)
-    await foreignCtx.plugin(SessionProjectionRegistry)
-    await expect(foreignCtx.plugin(SqliteSessionQueryEngine, { path: foreignPath, journalMode: 'delete' }))
+    const foreignCtx = new SqliteFixture()
+
+
+    await expect(foreignCtx.start({ path: foreignPath, journalMode: 'delete' }))
       .rejects.toThrow(expectCode('SESSION_QUERY_INDEX_FAILED'))
-    expect(foreignCtx.sessionQuery).toBeUndefined()
+    expect(foreignCtx.hasQuery).toBe(false)
     const stillForeign = new DatabaseSync(foreignPath)
     expect(stillForeign.prepare('SELECT value FROM canonical').get()).toEqual({ value: 'safe' })
     expect(stillForeign.prepare('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'wal' })
@@ -1803,14 +1928,14 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     wildcard.exec('CREATE TABLE sqliteX(value TEXT)')
     wildcard.exec("INSERT INTO sqliteX VALUES ('safe')")
     wildcard.close()
-    const wildcardCtx = new Context()
-    await wildcardCtx.plugin(SessionStore)
-    await wildcardCtx.plugin(SessionProjectionRegistry)
-    await expect(wildcardCtx.plugin(SqliteSessionQueryEngine, {
+    const wildcardCtx = new SqliteFixture()
+
+
+    await expect(wildcardCtx.start({
       path: wildcardPath,
       journalMode: 'delete',
     })).rejects.toThrow(expectCode('SESSION_QUERY_INDEX_FAILED'))
-    expect(wildcardCtx.sessionQuery).toBeUndefined()
+    expect(wildcardCtx.hasQuery).toBe(false)
     const stillWildcard = new DatabaseSync(wildcardPath)
     expect(stillWildcard.prepare('SELECT value FROM sqliteX').get()).toEqual({ value: 'safe' })
     expect(stillWildcard.prepare('PRAGMA application_id').get()).toEqual({ application_id: 0 })
@@ -1822,12 +1947,12 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     const otherApp = new DatabaseSync(otherAppPath)
     otherApp.exec('PRAGMA application_id = 123')
     otherApp.close()
-    const otherAppCtx = new Context()
-    await otherAppCtx.plugin(SessionStore)
-    await otherAppCtx.plugin(SessionProjectionRegistry)
-    await expect(otherAppCtx.plugin(SqliteSessionQueryEngine, { path: otherAppPath }))
+    const otherAppCtx = new SqliteFixture()
+
+
+    await expect(otherAppCtx.start({ path: otherAppPath }))
       .rejects.toThrow(expectCode('SESSION_QUERY_INDEX_FAILED'))
-    expect(otherAppCtx.sessionQuery).toBeUndefined()
+    expect(otherAppCtx.hasQuery).toBe(false)
   })
 
   it('fails plugin initialization without an unhandled rejection or partial service', async () => {
@@ -1839,14 +1964,14 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     const onUnhandled = (reason: unknown) => { unhandled.push(reason) }
     process.on('unhandledRejection', onUnhandled)
     try {
-      const ctx = new Context()
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(SessionProjectionRegistry)
-      await expect(ctx.plugin(SqliteSessionQueryEngine, { path }))
+      const ctx = new SqliteFixture()
+
+
+      await expect(ctx.start({ path }))
         .rejects.toThrow(expectCode('SESSION_QUERY_INDEX_FAILED'))
       await new Promise<void>((resolve) => { setImmediate(resolve) })
       expect(unhandled).toEqual([])
-      expect(ctx.sessionQuery).toBeUndefined()
+      expect(ctx.hasQuery).toBe(false)
     } finally {
       process.off('unhandledRejection', onUnhandled)
     }
@@ -1858,24 +1983,24 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     foreign.exec('CREATE TABLE canonical(value TEXT)')
     foreign.close()
 
-    const lazyCtx = new Context()
-    await lazyCtx.plugin(SessionStore)
-    await lazyCtx.plugin(SessionProjectionRegistry)
-    const lazy = await lazyCtx.plugin(SqliteSessionQueryEngine, {
+    const lazyCtx = new SqliteFixture()
+
+
+    const lazy = await lazyCtx.start({
       path,
       openAt: 'first-search',
     })
-    expect(lazyCtx.sessionQuery).toBeInstanceOf(SqliteSessionQueryEngine)
+    expect(lazyCtx.sessionQuery.config.openAt).toBe('first-search')
     await expect(lazyCtx.sessionQuery.searchSessions({ query: 'needle' }))
       .rejects.toThrow(expectCode('SESSION_QUERY_INDEX_FAILED'))
     await lazy.dispose()
 
-    const eagerCtx = new Context()
-    await eagerCtx.plugin(SessionStore)
-    await eagerCtx.plugin(SessionProjectionRegistry)
-    await expect(eagerCtx.plugin(SqliteSessionQueryEngine, { path }))
+    const eagerCtx = new SqliteFixture()
+
+
+    await expect(eagerCtx.start({ path }))
       .rejects.toThrow(expectCode('SESSION_QUERY_INDEX_FAILED'))
-    expect(eagerCtx.sessionQuery).toBeUndefined()
+    expect(eagerCtx.hasQuery).toBe(false)
   })
 
   it.each(['sessions', 'events'] as const)(
@@ -1884,7 +2009,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
       const durable = header(`signal-${scope}`)
       TestPersistence.reset([{ meta: durable, events: messageEvents('signal needle') }])
       const ctx = await liveContext()
-      await ctx.plugin(TestPersistence)
+      ctx.useTestPersistence()
       const controller = new AbortController()
 
       const result = scope === 'sessions'
@@ -1906,7 +2031,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
       const durable = header(`pre-aborted-${scope}`)
       TestPersistence.reset([{ meta: durable, events: messageEvents('needle') }])
       const ctx = await liveContext()
-      await ctx.plugin(TestPersistence)
+      ctx.useTestPersistence()
       const controller = new AbortController()
       controller.abort(new Error(`pre-aborted ${scope}`))
 
@@ -1927,7 +2052,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     const durable = header('cooperative-list-abort')
     TestPersistence.reset([{ meta: durable, events: messageEvents('needle') }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    ctx.useTestPersistence()
     const started = Promise.withResolvers<AbortSignal>()
     const abortObserved = Promise.withResolvers<undefined>()
     const cleanup = Promise.withResolvers<undefined>()
@@ -1965,7 +2090,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     const durable = header('serialized-list-abort')
     TestPersistence.reset([{ meta: durable, events: messageEvents('needle') }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    ctx.useTestPersistence()
     const cleanup = Promise.withResolvers<undefined>()
     const started = Promise.withResolvers<undefined>()
     TestPersistence.listGate = cleanup.promise
@@ -2008,7 +2133,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
       { meta: second, events: messageEvents('second needle') },
     ])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    ctx.useTestPersistence()
     const started = Promise.withResolvers<AbortSignal>()
     const cleanup = Promise.withResolvers<undefined>()
     TestPersistence.readEffect = async (_entry, signal) => {
@@ -2042,7 +2167,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
   it('cancels both queued and in-flight source waits without committing them', async () => {
     TestPersistence.reset()
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    ctx.useTestPersistence()
 
     const boundaryController = new AbortController()
     const boundary = ctx.sessionQuery.searchSessions({ query: 'needle' }, { signal: boundaryController.signal })
@@ -2051,7 +2176,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
 
     const readyController = new AbortController()
     readyController.abort()
-    const internals = coreTestAccess(ctx.sessionQuery as SqliteSessionQueryEngine)
+    const internals = coreTestAccess(ctx.sessionQuery)
     await expect(internals._ensureReady(readyController.signal))
       .rejects.toThrow(expectCode('SESSION_QUERY_ABORTED'))
 
@@ -2100,7 +2225,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     releaseActive()
     await expect(active).rejects.toThrow(expectCode('SESSION_QUERY_ABORTED'))
 
-    const db = coreTestAccess(ctx.sessionQuery as SqliteSessionQueryEngine)._db
+    const db = coreTestAccess(ctx.sessionQuery)._db
     expect(db.prepare('SELECT COUNT(*) AS count FROM persisted_sessions').get()).toEqual({ count: 0 })
     await expect(ctx.sessionQuery.searchSessions({ query: 'needle' }))
       .resolves.toMatchObject({ items: [{ header: { id: SessionId('uncommitted') } }] })
@@ -2112,7 +2237,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
   ])('normalizes a rejected readiness wait before mapping it to an index error', async (failure, detail) => {
     TestPersistence.reset()
     const ctx = await liveContext()
-    const internals = coreTestAccess(ctx.sessionQuery as SqliteSessionQueryEngine)
+    const internals = coreTestAccess(ctx.sessionQuery)
     internals._ready = Promise.resolve().then(() => {
       throw failure
     })
@@ -2124,7 +2249,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
   it('maps a rejected readiness wait to cancellation when its signal is aborted', async () => {
     TestPersistence.reset()
     const ctx = await liveContext()
-    const internals = coreTestAccess(ctx.sessionQuery as SqliteSessionQueryEngine)
+    const internals = coreTestAccess(ctx.sessionQuery)
     const readiness: PromiseWithResolvers<void> = Promise.withResolvers()
     internals._ready = readiness.promise
     const controller = new AbortController()
@@ -2135,14 +2260,14 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
       readiness.reject(new Error('startup open failed'))
       await expect(pending).rejects.toThrow(expectCode('SESSION_QUERY_ABORTED'))
     } finally {
-      await (ctx.sessionQuery as SqliteSessionQueryEngine).close()
+      await ctx.sessionQuery.close()
     }
   })
 
   it('checks cancellation after readiness before reconciliation accesses SQLite', async () => {
     TestPersistence.reset()
     const ctx = await liveContext()
-    const internals = coreTestAccess(ctx.sessionQuery as SqliteSessionQueryEngine)
+    const internals = coreTestAccess(ctx.sessionQuery)
     const readiness = Promise.withResolvers<undefined>()
     internals._ready = readiness.promise
     const readyWaitStarted = Promise.withResolvers<undefined>()
@@ -2179,8 +2304,8 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
       markStarted()
     }
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
-    const search = ctx.sessionQuery as SqliteSessionQueryEngine
+    ctx.useTestPersistence()
+    const search = ctx.sessionQuery
     const accepted = search.searchSessions({ query: 'needle' })
     await started
     const queued = search.searchSessions({ query: 'needle' })
@@ -2197,37 +2322,14 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     expect(search.close()).toBe(closing)
   })
 
-  it('awaits optional-persistence child-fiber quiescence on disposal', async () => {
-    TestPersistence.reset()
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    const search = await ctx.plugin(SqliteSessionQueryEngine, { path: ':memory:' })
-    const persistence = await ctx.plugin(TestPersistence)
-    const optional = (ctx.sessionQuery as unknown as {
-      _optionalPersistenceFiber: Fiber
-    })._optionalPersistenceFiber
-    let release!: () => void
-    const cleanup = new Promise<void>((resolve) => { release = resolve })
-    optional.ctx.effect(() => () => cleanup)
-
-    let settled = false
-    const disposing = search.dispose().then(() => { settled = true })
-    await Promise.resolve()
-    expect(settled).toBe(false)
-    release()
-    await disposing
-    await persistence.dispose()
-  })
-
   it('combines the real JSONL persistence backend with the real search service keylessly', async () => {
     const persistenceRoot = await temporaryPath('sessions')
     const searchPath = await temporaryPath('derived.db')
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    const persistence = await ctx.plugin(JsonlSessionPersistence, { root: persistenceRoot, compression: 'none' })
-    const search = await ctx.plugin(SqliteSessionQueryEngine, { path: searchPath })
+    const ctx = new SqliteFixture()
+
+
+    const persistence = ctx.useJsonl(persistenceRoot)
+    const search = await ctx.start({ path: searchPath })
     const meta = header('real', 10, { cwd: '/work' })
     const writer = await ctx.sessionPersistence.create(meta)
     await writer.append(messageEvents('real JSONL needle'))
@@ -2252,44 +2354,44 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     const persistenceRootB = await temporaryPath('sessions-b')
     const searchPath = await temporaryPath('derived-collision.db')
     const shared = header('same-id', 10)
-    const storeSession = async (ctx: Context, events: SessionEvent[]): Promise<void> => {
+    const storeSession = async (ctx: SqliteFixture, events: SessionEvent[]): Promise<void> => {
       const writer = await ctx.sessionPersistence.create(shared)
       await writer.append(events)
       await writer.close()
     }
 
-    const first = new Context()
-    await first.plugin(SessionStore)
-    await first.plugin(SessionProjectionRegistry)
-    const persistenceA = await first.plugin(JsonlSessionPersistence, { root: persistenceRootA, compression: 'none' })
+    const first = new SqliteFixture()
+
+
+    const persistenceA = first.useJsonl(persistenceRootA)
     await storeSession(first, messageEvents('alpha source'))
     const openA = vi.spyOn(first.sessionPersistence, 'open')
-    const searchA = await first.plugin(SqliteSessionQueryEngine, { path: searchPath })
+    const searchA = await first.start({ path: searchPath })
     await expect(first.sessionQuery.searchSessions({ query: 'alpha' }))
       .resolves.toMatchObject({ items: [{ header: shared }] })
     expect(openA).toHaveBeenCalledTimes(1)
     await searchA.dispose()
     await persistenceA.dispose()
 
-    const reopened = new Context()
-    await reopened.plugin(SessionStore)
-    await reopened.plugin(SessionProjectionRegistry)
-    const persistenceAAgain = await reopened.plugin(JsonlSessionPersistence, { root: persistenceRootA, compression: 'none' })
+    const reopened = new SqliteFixture()
+
+
+    const persistenceAAgain = reopened.useJsonl(persistenceRootA)
     const reopenedOpen = vi.spyOn(reopened.sessionPersistence, 'open')
-    const searchAAgain = await reopened.plugin(SqliteSessionQueryEngine, { path: searchPath })
+    const searchAAgain = await reopened.start({ path: searchPath })
     await expect(reopened.sessionQuery.searchSessions({ query: 'alpha' }))
       .resolves.toMatchObject({ items: [{ header: shared }] })
     expect(reopenedOpen).not.toHaveBeenCalled()
     await searchAAgain.dispose()
     await persistenceAAgain.dispose()
 
-    const second = new Context()
-    await second.plugin(SessionStore)
-    await second.plugin(SessionProjectionRegistry)
-    const persistenceB = await second.plugin(JsonlSessionPersistence, { root: persistenceRootB, compression: 'none' })
+    const second = new SqliteFixture()
+
+
+    const persistenceB = second.useJsonl(persistenceRootB)
     await storeSession(second, messageEvents('bravo source'))
     const openB = vi.spyOn(second.sessionPersistence, 'open')
-    const searchB = await second.plugin(SqliteSessionQueryEngine, { path: searchPath })
+    const searchB = await second.start({ path: searchPath })
     await expect(second.sessionQuery.searchSessions({ query: 'bravo' }))
       .resolves.toMatchObject({ items: [{ header: shared }] })
     await expect(second.sessionQuery.searchSessions({ query: 'alpha' })).resolves.toEqual({ items: [] })

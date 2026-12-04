@@ -75,3 +75,79 @@ it('cancels an unpublished allocation and closes a late result before owner rele
     await agents.dispose()
   }
 })
+
+it('keeps a pending name reserved until rollback closes an unpublished terminal', async () => {
+  const scope = new NativeScope()
+  const agents = new NativeAgentRegistry({ emit() {} })
+  const terminals = new NativeTerminalRegistry(agents)
+  const owner = { id: NativeAgentId('rollback-owner'), scope }
+  const release = agents.register(owner)
+  const cleanupStarted = Promise.withResolvers<undefined>()
+  const finishCleanup = Promise.withResolvers<undefined>()
+  const firstFailure = new Error('status observation failed')
+  let spawns = 0
+  const remove = terminals.registerBackend({
+    type: 'shell',
+    async spawn() {
+      spawns++
+      if (spawns === 1) return {
+        pid: 8, status: () => { throw firstFailure },
+        async close() { cleanupStarted.resolve(undefined); await finishCleanup.promise },
+      }
+      return { pid: 9, status: () => 'running', close: () => Promise.resolve() }
+    },
+  })
+  const open = () => terminals.open(owner, {} as Session, 'shell', undefined, undefined, 'main')
+  const failed = open()
+  try {
+    await cleanupStarted.promise
+    expect(terminals.list(owner)).toEqual([])
+    await expect(open()).rejects.toThrow('duplicate name')
+    finishCleanup.resolve(undefined)
+    await expect(failed).rejects.toBe(firstFailure)
+
+    const next = await open()
+    expect(terminals.list(owner)).toEqual([next])
+    expect(next).toMatchObject({ sessionId: 'pty-2', name: 'main', pid: 9 })
+  } finally {
+    finishCleanup.resolve(undefined)
+    await Promise.allSettled([failed])
+    await remove()
+    await release()
+    await terminals.dispose()
+    await agents.dispose()
+  }
+})
+
+it('preserves caller cancellation when the backend rejects an unpublished allocation', async () => {
+  const scope = new NativeScope()
+  const agents = new NativeAgentRegistry({ emit() {} })
+  const terminals = new NativeTerminalRegistry(agents)
+  const owner = { id: NativeAgentId('cancel-owner'), scope }
+  const release = agents.register(owner)
+  const entered = Promise.withResolvers<undefined>()
+  const caller = new AbortController()
+  const reason = new Error('open cancelled')
+  const remove = terminals.registerBackend({
+    type: 'abortable',
+    spawn({ signal }) {
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => { reject(new Error('provider interrupted')) }, { once: true })
+        entered.resolve(undefined)
+      })
+    },
+  })
+  try {
+    const opened = terminals.open(owner, {} as Session, 'abortable', undefined, caller.signal)
+    await entered.promise
+    caller.abort(reason)
+    await expect(opened).rejects.toBe(reason)
+    expect(terminals.list(owner)).toEqual([])
+  } finally {
+    caller.abort(reason)
+    await remove()
+    await release()
+    await terminals.dispose()
+    await agents.dispose()
+  }
+})

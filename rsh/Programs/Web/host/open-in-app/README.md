@@ -33,12 +33,13 @@ Choose it for a Web deployment whose users work beside a local editor, Git GUI, 
 
 ### Minimal configuration
 
-```yaml
-- name: '@redspark/rsh-host-open-in-app'
-  config:
-    probeTimeoutMs: 10000
-    iconTimeoutMs: 10000
-    launchWatchMs: 1000
+```json
+{
+  "formatVersion": 1,
+  "installations": [
+    { "id": "open-in-app", "plugin": "@redspark/rsh-host-open-in-app", "scope": "root" }
+  ]
+}
 ```
 
 | Field | Default | Meaning |
@@ -47,7 +48,7 @@ Choose it for a Web deployment whose users work beside a local editor, Git GUI, 
 | `iconTimeoutMs` | required | Per-command deadline in milliseconds for icon-extraction host commands (`plutil`/`sips` on macOS, the PowerShell extraction on Windows). |
 | `launchWatchMs` | required | Early-failure watch window per launch: a launcher still running when the window closes counts as launched and keeps running, so this bounds how long the open route holds a successful launch. |
 
-The three deadlines are independent so tuning one operation never changes another's response time; timeouts are failure bounds, not latency budgets, so the conservative resolution/icon values cost nothing when commands are healthy. The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-host-open-in-app) is the exhaustive source for every accepted field.
+The three deadlines are independent so tuning one operation never changes another's response time; timeouts are failure bounds, not latency budgets, so the conservative resolution/icon values cost nothing when commands are healthy.
 
 ### The catalog and how it resolves
 
@@ -89,7 +90,7 @@ The package splits into a data table and three roles. [`src/catalog.ts`](src/cat
 - [dsh-client-ui-open-in-app](../../client/ui-open-in-app/README.md) — the browser split button consuming these routes.
 - [dsh-subprocess](../../../../Core/subprocess/subprocess/README.md) — the capability providing in-process PATH resolution and the scrubbed child environment.
 - [dsh-native-command](../../../../Core/util/native-command/README.md) — the no-shell host command runner for resolution and icon commands.
-- [dsh-host-webserver](../webserver/README.md) — the Cordis route carrier the three endpoints register on.
+- [dsh-host-webserver](../native-web-host/README.md) — the Native HTTP carrier the three endpoints register on.
 - [rsh-http-routes](../../../../Core/util/http-routes/README.md) — the route table both carriers dispatch through.
 - [Host package map](../README.md) — the GUI-host family this package belongs to.
 

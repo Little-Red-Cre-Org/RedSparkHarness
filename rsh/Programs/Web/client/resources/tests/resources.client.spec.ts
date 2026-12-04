@@ -5,11 +5,9 @@
  * never by timing.
  */
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import type { RemoteFailure, RemoteResult } from '@redspark/rsh-typert-protocol'
-import { RemoteError } from '@redspark/rsh-typert-protocol'
+import { ResourceOwner } from '@redspark/rsh-native-runtime'
 import { protocolOf, RESOURCE_SCHEME, ResourceRegistry } from '../src/client/resources.ts'
-import type { ResourceOpenContext, ResourceProvider } from '../src/client/contract.ts'
+import type { ResourceFrame, ResourceFrameFailure, ResourceOpenContext, ResourceProvider } from '../src/client/contract.ts'
 
 declare module '@redspark/rsh-client-ui-slots' {
   interface ResourceProtocolMap {
@@ -24,22 +22,22 @@ const A = `${RESOURCE_SCHEME}://feed/one`
 interface Feed {
   readonly ctx: ResourceOpenContext
   push(value: string): void
-  fail(error: RemoteFailure): void
+  fail(error: ResourceFrameFailure): void
   end(): void
   /** Whether the consumer returned the iterator (its `finally` ran). */
   readonly returned: boolean
   readonly closed: Promise<undefined>
 }
 
-type Step = { readonly kind: 'frame'; readonly frame: RemoteResult<string> } | { readonly kind: 'end' }
+type Step = { readonly kind: 'frame'; readonly frame: ResourceFrame<string> } | { readonly kind: 'end' }
 
-function createFeed(ctx: ResourceOpenContext): { feed: Feed; stream: AsyncIterable<RemoteResult<string>> } {
+function createFeed(ctx: ResourceOpenContext): { feed: Feed; stream: AsyncIterable<ResourceFrame<string>> } {
   const steps: Step[] = []
   let wake: (() => void) | undefined
   let returned = false
   const closed = Promise.withResolvers<undefined>()
   const notify = (): void => { wake?.(); wake = undefined }
-  async function* stream(): AsyncGenerator<RemoteResult<string>> {
+  async function* stream(): AsyncGenerator<ResourceFrame<string>> {
     try {
       for (;;) {
         if (steps.length === 0) await new Promise<void>((resolve) => { wake = resolve })
@@ -85,11 +83,17 @@ function scriptedProvider() {
 const settle = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0) })
 
 function bench() {
-  const ctx = new Context()
-  const registry = new ResourceRegistry(ctx)
+  const owner = new ResourceOwner()
+  const registry = new ResourceRegistry({
+    effect(setup) {
+      const release = owner.effect(setup())
+      return () => { void release() }
+    },
+  })
   const scripted = scriptedProvider()
+  onTestFinished(() => owner.dispose())
   const snapshot = (address = A) => registry.source(address).getSnapshot()
-  return { ctx, registry, ...scripted, snapshot }
+  return { owner, registry, ...scripted, snapshot }
 }
 
 describe('protocolOf', () => {
@@ -162,29 +166,23 @@ describe('ResourceRegistry providers', () => {
     expect(b.provider.open).not.toHaveBeenCalled()
   })
 
-  it('drops a registration when the registering fiber is disposed', async () => {
+  it('drops one registration when its contributor is disposed', async () => {
     const b = bench()
-    const fiber = b.ctx.plugin({
-      apply: (child: Context) => { child.effect(() => b.registry.register(b.provider), 'spec: feed provider') },
-    })
-    await fiber.await()
+    const contributor = new ResourceOwner()
+    contributor.effect(b.registry.register(b.provider))
     expect(b.snapshot().status).toBe('loading')
-    await fiber.dispose()
+    await contributor.dispose()
     expect(b.snapshot().status).toBe('none')
     expect(() => b.registry.register(scriptedProvider().provider)).not.toThrow()
   })
 
-  it('drops every registration when the registry\'s own fiber is disposed', async () => {
-    const root = new Context()
-    let registry: ResourceRegistry | undefined
-    const fiber = root.plugin({ apply: (child: Context) => { registry = new ResourceRegistry(child) } })
-    await fiber.await()
-    const { provider } = scriptedProvider()
-    registry!.register(provider)
-    registry!.source(A).subscribe(() => {})
-    expect(provider.open).toHaveBeenCalledTimes(1)
-    await fiber.dispose()
-    expect(registry!.source(A).getSnapshot().status).toBe('none')
+  it('drops every registration when the registry owner is disposed', async () => {
+    const b = bench()
+    b.registry.register(b.provider)
+    b.registry.source(A).subscribe(() => {})
+    expect(b.provider.open).toHaveBeenCalledTimes(1)
+    await b.owner.dispose()
+    expect(b.snapshot().status).toBe('none')
   })
 })
 
@@ -308,7 +306,7 @@ describe('ResourceRegistry streams', () => {
     source.subscribe(() => {})
     b.last().push('v1')
     await vi.waitFor(() => { expect(source.getSnapshot().value).toBe('v1') })
-    const failure = new RemoteError('gateway/bad-request', 'refused', {})
+    const failure = { code: 'gateway/bad-request', message: 'refused' }
     b.last().fail(failure)
     await vi.waitFor(() => { expect(source.getSnapshot().status).toBe('failed') })
     expect(source.getSnapshot()).toMatchObject({ value: 'v1', failure })
@@ -322,7 +320,7 @@ describe('ResourceRegistry streams', () => {
     b.registry.register(b.provider)
     const source = b.registry.source(A)
     source.subscribe(() => {})
-    b.last().fail(new RemoteError('gateway/bad-request', 'refused', {}))
+    b.last().fail({ code: 'gateway/bad-request', message: 'refused' })
     await vi.waitFor(() => { expect(source.getSnapshot().status).toBe('failed') })
     expect(source.getSnapshot()).toMatchObject({ value: undefined, failure: { code: 'gateway/bad-request' } })
   })
@@ -334,7 +332,7 @@ describe('ResourceRegistry streams', () => {
     const unsubscribe = source.subscribe(() => {})
     const feed = b.last()
     unsubscribe()
-    feed.fail(new RemoteError('gateway/internal', 'after abort', {}))
+    feed.fail({ code: 'gateway/internal', message: 'after abort' })
     await settle()
     await settle()
     expect(source.getSnapshot()).toMatchObject({ status: 'loading', failure: undefined })
@@ -386,7 +384,7 @@ describe('ResourceRegistry stream generations', () => {
     await vi.waitFor(() => { expect(source.getSnapshot().value).toBe('current data') })
     const current = source.getSnapshot()
     if (kind === 'value') oldFeed.push('late old data')
-    else oldFeed.fail(new RemoteError('gateway/internal', 'late old failure', {}))
+    else oldFeed.fail({ code: 'gateway/internal', message: 'late old failure' })
     await oldFeed.closed
     expect(oldFeed.returned).toBe(true)
     expect(source.getSnapshot()).toBe(current)
@@ -411,7 +409,7 @@ describe('ResourceRegistry stream generations', () => {
     await vi.waitFor(() => { expect(source.getSnapshot().value).toBe('replacement data') })
     const current = source.getSnapshot()
     if (kind === 'value') oldFeed.push('late old data')
-    else oldFeed.fail(new RemoteError('gateway/internal', 'late old failure', {}))
+    else oldFeed.fail({ code: 'gateway/internal', message: 'late old failure' })
     await oldFeed.closed
     expect(oldFeed.returned).toBe(true)
     expect(source.getSnapshot()).toBe(current)

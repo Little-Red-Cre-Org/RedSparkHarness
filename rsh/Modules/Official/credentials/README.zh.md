@@ -27,7 +27,7 @@ kind: "package-group"
 | 包 | 角色 | 服务 |
 |---|---|---|
 | [`credentials/`](credentials/README.zh.md) | 在运行时存储、查询与移除机密，而配置只写名字 | `ctx.credentials` |
-| [`credentials-local/`](credentials-local/README.zh.md) | 默认本机存储：一个私有 YAML 文件，环境覆盖优先 | 注册 `ctx.credentials` |
+| [`credentials-local/`](credentials-local/README.zh.md) | 默认本机存储：一个私有 YAML 文件，环境覆盖优先 | 提供 `credentials` |
 | [`authorization/`](authorization/README.zh.md) | 由插件拥有、通过询问人来取得凭据的 flow | `ctx.authorization` |
 | [`deepseek-account/`](deepseek-account/README.zh.md) | 原生 DeepSeek Platform 登录、资料和钱包余额 | `deepseekAccount` |
 
@@ -40,7 +40,7 @@ kind: "package-group"
 
 - [凭据子系统参考](../../../Docs/subsystems/credentials.zh.md)——`CredentialRef` 与 `CredentialKey`、按操作解析、可安全用于 UI 的 `CredentialInfo`、授权 flow 与生成的 Cordis 接口面。
 - [能力 seam](../../../Docs/capability-seams.zh.md)——本家族遵循的 Service Definition / Service Provider / Consumer 拆分。
-- [生成配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-credentials-local)——本地存储的每个受支持字段。
+- [本地凭据配置](./credentials-local/README.zh.md#configuration)列出字段和默认值。
 
 <a id="dev-note"></a>
 ## 开发备注

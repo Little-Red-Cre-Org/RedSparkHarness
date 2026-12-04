@@ -41,10 +41,10 @@ kind: "package-reference"
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
+| `provider` | — | 选定的工作流执行 Provider。 |
 | `toolName` | `workflow` | 要注册的面向模型工具名称。 |
+| `promptOrder` | `600` | 提示词段顺序。 |
 | `maxResultChars` | `50000` | 渲染结果上限；更长的 JSON 会被截断并附上提示。 |
-
-生成的[配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-tool-workflow)是每个受支持字段的穷尽式真源。
 
 Native 组合会挂载 `@redspark/rsh-tool-workflow/native`，并传入一个在作用域内 Native workflow Definition 可见的 `provider` 名称；worker Provider 需要单独安装。根调用会在返回结果前将运行与子 agent 进度记录到调用方 Session。
 
@@ -60,7 +60,7 @@ Native 组合会挂载 `@redspark/rsh-tool-workflow/native`，并传入一个在
 
 ### 设计理念
 
-消费方拥有模型侧 schema、`tool:<toolName>` 系统提示词指导与结果包络；Cordis 与 Native 安装分别通过各自的 workflow Definition 选择执行实现。使用指导以提示词段的形式随工具插件交付，绝不放入部署 persona。
+Consumer 在选定作用域内注册面向模型的 schema 和提示词指导，并将每次运行交给所配置的工作流 Provider。
 
 ### 运行生命周期
 
@@ -78,7 +78,7 @@ Native 组合会挂载 `@redspark/rsh-tool-workflow/native`，并传入一个在
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：工具注册、运行生命周期、记录器接线 |
+| [`src/foreground.ts`](src/foreground.ts) | 前台运行时序与调用方会话记录 |
 | [`src/native.ts`](src/native.ts) | Native 工具注册、有作用域的 Provider 选择与根 Session 进度记录 |
 | [`src/types.ts`](src/types.ts) | 四个 log-only 记录事件 payload 及其 `SessionEventMap` 声明 |
 | [`src/invariant.ts`](src/invariant.ts) | 不变式配套入口：持久工作流记录协议校验 |
@@ -113,7 +113,7 @@ Native 组合会挂载 `@redspark/rsh-tool-workflow/native`，并传入一个在
 ##### 工作流指导
 
 ```markdown
-Use the <toolName> tool ONLY when the user explicitly asks for a workflow or for large multi-agent orchestration: you write a JavaScript script (the tool description documents the exact format) that fans work out across many subagents with phases and structured results. For one or two delegations, prefer plain subagent calls.
+Use the <toolName> tool only when the user explicitly requests a workflow or large multi-agent orchestration. For one or two delegations, prefer subagent calls.
 ```
 
 #### Token 影响

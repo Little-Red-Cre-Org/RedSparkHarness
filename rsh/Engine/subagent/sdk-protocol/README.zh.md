@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-`dsh-sdk-protocol` 定义 Harness 运行时与 SDK 客户端共用的具名请求、结果和通知类型，并从 [Core](../../../Core/util/json-rpc-line/README.zh.md) 重新导出 JSON-RPC 行传输。服务端是 [`dsh-sdk-jsonrpc-server`](../../../Programs/SDK/packages/server/README.zh.md) 插件；客户端是 TypeScript 的 [`dsh-sdk-client`](../../../Programs/SDK/packages/client/README.zh.md) 与 [Python SDK](../../../Programs/SDK/python/README.zh.md)（后者复现这些类型但不导入它们）。实现或调试 SDK 协议端时使用本库；它不注册插件或配置。
+`dsh-sdk-protocol` 定义 Harness 运行时与 SDK 客户端共用的具名请求、结果和通知类型，并从 [Core](../../../Core/util/json-rpc-line/README.zh.md) 重新导出 JSON-RPC 行传输。服务端是 [`@redspark/rsh-native-sdk-server`](../../../Programs/SDK/packages/native-server/README.zh.md) 插件；客户端是 TypeScript 的 [`dsh-sdk-client`](../../../Programs/SDK/packages/client/README.zh.md) 与 [Python SDK](../../../Programs/SDK/python/README.zh.md)（后者复现这些类型但不导入它们）。实现或调试 SDK 协议端时使用本库；它不注册插件或配置。
 
 ## 目录
 
@@ -96,10 +96,10 @@ kind: "package-library"
 
 当协议约定不够用时阅读以下页面。它们从服务插件进入客户端与可运行应用。
 
-- [JSON-RPC 服务插件](../../../Programs/SDK/packages/server/README.zh.md) — 通过 stdio 服务该协议的运行时插件。
+- [JSON-RPC 服务插件](../../../Programs/SDK/packages/native-server/README.zh.md) — 通过 stdio 服务该协议的运行时插件。
 - [TypeScript SDK 客户端](../../../Programs/SDK/packages/client/README.zh.md) — 驱动该协议的客户端。
 - [Python SDK](../../../Programs/SDK/python/README.zh.md) — 复现这些结构的 Python 对应实现。
-- [SDK 应用组合包](../../../Compatibility/DSH/bundle/sdk-app/README.zh.md) — 启动服务器的 `dsh --profile sdk` 应用。
+- [Native SDK server](../../../Programs/SDK/packages/native-server/README.zh.md) 通过 JSON-RPC 服务 SDK profile。
 
 -----
 
@@ -120,7 +120,7 @@ kind: "package-library"
 这些限制说明协议未覆盖或未承诺的内容。它们是当前包约束，不是与其他协议格式的对比或任务积压。
 
 - **无协议版本协商**——握手只携带 `serverInfo.version`（`0.0.1`，客户端不校验）；处于预发布阶段，无兼容承诺。
-- **无独立会话关闭方法**——native-sdk 支持按 Session 取消、引导与已结束轮次分叉，但 wire contract 不支持脱离 runtime 单独关闭协议 Session；见 [JSON-RPC 服务插件](../../../Programs/SDK/packages/server/README.zh.md)。
+- **无独立会话关闭方法**——native-sdk 支持按 Session 取消、引导与已结束轮次分叉，但 wire contract 不支持脱离 runtime 单独关闭协议 Session；见 [JSON-RPC 服务插件](../../../Programs/SDK/packages/native-server/README.zh.md)。
 - **没有通用的服务端主动请求映射**——`approval/request` 是唯一映射请求，仅在 SDK child 绑定真实 Native parent approval authority 时使用；不支持其他 runtime 主动请求。
 
 <a id="dev-note"></a>

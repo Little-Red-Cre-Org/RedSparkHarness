@@ -25,15 +25,15 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-功能插件用本包存储与编辑自己的偏好设置，而无需重新实现传输层或 schema 处理。每个组合挂载一次即可；它注入 `remote` 服务及其 `settings` 命名空间，并持有浏览器中唯一的 `settings.describe` 读取方。
+每个组合安装一次此提供方。功能插件通过自己的 Native 安装上下文获取 `clientNativeSettings`。
 
 ### 绑定命名空间
 
-功能调用 `ctx.settingsScope.bind(spec)` 并传入按命名空间的 spec，得到一个由共享文档镜像派生的 scope。scope 快照携带解析后的分区、组合 `base`、原始 `user`、revision、可写性以及 host/内存模式；字段只要出现在 `user` 中即视为覆盖，即使其值与 `base` 相等，`unset` 会清除该覆盖。写入经 scope 进行：`set` 与 `unset` 提交一个操作，`mutate` 则原子提交多个有序操作。每次写入都以命名空间 revision 作为 `expectedRevision` 围栏，因此来自另一界面的并发写入会被拒绝，而不是被静默覆盖。暂存编辑器可以把开始草拟时读取的 revision 作为固定围栏传入；否则 scope 使用最新排队或镜像 revision。
+调用 `clientNativeSettings.bind(spec)` 可取得命名空间 scope 和释放函数。消费方将释放函数注册在自己的安装上下文中。scope 提供有效值、组合默认值、用户原始覆盖值和 revision。`set` 和 `unset` 提交单项操作，`mutate` 原子提交有序操作。暂存编辑器可将开始编辑时读取的 revision 作为 `expectedRevision`，Host 会拒绝版本已变更的写入。
 
 ### 填充设置 slot
 
-设置界面会注册进本包声明的 slot 类型。外壳（`sidebar.settings` 占位方、导航、界面框架）位于 ui-settings-general；功能页面注册 `settings.section` 贡献；「插件」分区承载 `settings.plugins.tab` 页面；首次使用引导步骤注册 `settings.onboarding`。跨命名空间的表面（schema 内省、已服务命名空间目录、`hasDocument`）通过 `ctx.settingsScope.describe()` 读同一面镜像。
+ui-settings-general 负责设置外壳和导航。功能页面贡献 `settings.section`，插件页标签使用 `settings.plugins.tab`，首次使用引导步骤使用 `settings.onboarding`。跨命名空间的功能可调用 `clientNativeSettings.describe()` 读取共享镜像。
 
 ### 可观察的成功与失败
 
@@ -51,19 +51,15 @@ kind: "package-reference"
 
 ### Describe 镜像
 
-插件注入 `remote` 及其 `settings` 命名空间，从固定的 `remote.$host` 事实一次性解析 Host 持久化模式，并持有浏览器中唯一的 `settings.describe` 读取方：一面共享镜像，在每次转发的 `settings/document-updated` 事件与 `connection/reset` 时刷新（首次连接也包含在内，关闭「提交落在急切读取与 SSE 订阅之间」的窗口）。跨命名空间表面通过 `ctx.settingsScope.describe()` 读它，这是一个读取/折叠面（`getSnapshot`/`subscribe`/`ensure`，另有把写应答折入的 `acceptView`）。
+提供方通过 `clientNativeSession.settingsDescribe` 读取 Host 设置文档。Host 设置流通知变更或重连时，提供方刷新镜像。describe 接口提供 `getSnapshot`、`subscribe` 和 `ensure`，消费方也可用 `acceptView` 将写入结果并入镜像。
 
 ### Scope 派生
 
-`ctx.settingsScope.bind(spec)` 在调用方的 context 上返回一个由镜像派生的按命名空间 scope：scope 的 disposer 归调用方 fiber 所有，绑定不新增任何线路读取，某一行的激活绝不会阻塞在设置传输层上。写入仍归各 scope：`set` 与 `unset` 是 `mutate` 的单操作形式，后者会复制操作列表，并把多个有序字段操作排在同一个作为 `expectedRevision` 的命名空间 revision 之后。提交成功的 mutation 把应答折回镜像，被拒绝或失败的最新 mutation 触发一次恢复读取，被取代的 mutation 把恢复留给后继者。该 Cordis 客户端随浏览器 lane 一起退役，因此这里不再钉住启动读取次数；新增直连 `settings.describe` 的调用仍会绕过镜像。
+绑定命名空间从共享镜像读取数据，不发起请求。scope 按命名空间 revision 排队，通过 `clientNativeSession.settingsMutate` 提交写入。成功写入会更新镜像，最新写入失败会触发一次恢复读取。排队的后续操作可以恢复已被取代的写入。
 
 ### Schema 服务
 
-`ctx.settingsSchema` 为设置插件执行同步 schema 重建、校验与不可变路径编辑。若 spec 未提供 `decode`，则分区不是普通对象、未通过其重建后的 schema 校验、或携带本客户端无法重建的 schema 信封时，一律不发布任何值。
-
-### Native 半边
-
-`settings-engine.ts` 与 `schema-operations.ts` 承载文档折叠、按 revision 围栏的写入队列、按命名空间派生以及 schema 操作，且不引用 Cordis。Cordis 入口把它们绑到 `ctx.remote.settings`，并发布 `ctx.settingsScope`/`ctx.settingsSchema`；`./native` 入口把同一引擎绑到 `clientNativeSession.settingsDescribe`/`settingsMutate`，并发布 `clientNativeSettings`，其 `bind` 同时返回 scope 与释放它的 disposer。Native 侧的失效来源是 Host 的 `settingsEvents` 流，它承载了 Cordis 半边分别以 `settings/document-updated` 与 `connection/reset` 收到的文档提交与重连事实。Native scope 始终是持久的，因为其 `/api` 载体就是 Host 自身的。
+`clientNativeSettings.schema` 操作负责重建序列化 schema 节点、校验值和不可变路径编辑。spec 可指定自己的解码器。默认解码器要求值为普通对象，且可重建的 schema 接受该值。
 
 </details>
 
@@ -98,7 +94,7 @@ kind: "package-reference"
 
 这些限制说明设置传输层够不到的地方；它们是当前包约束。
 
-- **非 loopback 页面没有持久化设置**：本 Client 在那里禁用 Host 持久化，因此 scope 以 `unavailable` 起步且从不跨线路；尽管 Connection 认证覆盖 API，它支撑的每一行仍在那里无效。
+- **由 Host 管理访问** — Host 决定连接可以读写哪些命名空间。
 
 <a id="dev-note"></a>
 ### 开发备注
@@ -110,4 +106,6 @@ kind: "package-reference"
 
 </details>
 
-**运行时不变式：** 不发布伴生入口。本包只把 `settings.section` ledger 投影为导航，不发出 Cordis 事件，也不持有跨插件可变关系；slot core 会在加载时拒绝冲突。
+**运行时不变式：** 本包使用 Host 设置 API 提供的文档和 revision。设置提供方测试覆盖 scope 与写入行为。
+
+不发布不变量配套入口。设置分区注册只修改设置页注册表，所渲染的分区列表也由这个注册表提供。

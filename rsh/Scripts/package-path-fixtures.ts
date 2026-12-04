@@ -1,7 +1,5 @@
 /** Synthetic workspace paths owned by tests, not repository source references. */
 const FIXTURE_REFERENCES: Readonly<Record<string, RegExp>> = {
-  'rsh/Core/typert/generator/tests/type-model.spec.ts': /^packages\/client(?:\/|$)/,
-  'rsh/Core/typert/generator/tests/tsdown-plugin.spec.ts': /^packages\/core\/tools(?:\/|$)/,
   'rsh/Programs/Web/client/modules/tests/node-half.client.spec.ts': /^packages\/client\/generated-/,
 }
 

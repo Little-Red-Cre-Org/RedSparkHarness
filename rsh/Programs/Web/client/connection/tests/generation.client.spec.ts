@@ -1,37 +1,19 @@
-import { Context } from '@redspark/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  apply,
-  type ConnectionGenerationSource,
-  type ConnectionHandle,
-} from '../src/client/index.ts'
+import { createConnectionHandle } from '../src/client/native-core.ts'
+import type { ConnectionGenerationSource } from '../src/client/connection.ts'
 
-type BrowserGlobal = {
-  location?: { hostname: string; search: string }
-}
-
-const contexts = new Set<Context>()
+const connections = new Set<ReturnType<typeof createConnectionHandle>>()
 
 afterEach(async () => {
-  vi.restoreAllMocks()
-  delete (globalThis as BrowserGlobal).location
-  await Promise.all([...contexts].map(async ctx => ctx.fiber.dispose()))
-  contexts.clear()
+  await Promise.all([...connections].map(connection => connection.dispose()))
+  connections.clear()
 })
-
-async function mount(): Promise<ConnectionHandle> {
-  ;(globalThis as BrowserGlobal).location = { hostname: 'localhost', search: '?fixture' }
-  const ctx = new Context()
-  contexts.add(ctx)
-  await ctx.plugin({ apply, inject: [] })
-  const connection = ctx.get('connection') as ConnectionHandle | undefined
-  if (connection === undefined) throw new Error('fixture did not provide Connection')
-  return connection
-}
 
 describe('Connection generation facts', () => {
   it('publishes ready-frame Host facts and retracts them when the loop stops', async () => {
-    const connection = await mount()
+    const runtime = createConnectionHandle()
+    connections.add(runtime)
+    const connection = runtime.handle
     const source: ConnectionGenerationSource = (signal, ready) => {
       ready({ home: '/home/from-ready' })
       return new Promise<void>((resolve) => {

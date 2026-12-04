@@ -85,6 +85,9 @@
     },
     {
       "path": "../../../../Core/util/crypto"
+    },
+    {
+      "path": "../ui-commands"
     }
   ]
 }

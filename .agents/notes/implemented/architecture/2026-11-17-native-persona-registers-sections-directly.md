@@ -14,8 +14,6 @@ English | [中文](2026-11-17-native-persona-registers-sections-directly.zh.md)
 
 `@redspark/rsh-native-persona` requires only the preset scope's `promptSections` capability. It presents that registry through `PersonaPromptSections` and imports no Cordis package. The package drops `@redspark/rsh-cordis-bridge` and its Cordis peer dependency.
 
-`cordisHostingNativeReferences` now lists only `rsh/Core/runtime-diagnostics/cordis-bridge`; `native-persona` is no longer an admitted Cordis host.
-
 ## Alternatives considered
 
 **Keep the bridge and delete Cordis later.** Rejected. The bridge makes every shipped Web and TUI persona row a runtime Cordis consumer, so the first deletion step would break Native startup before any legacy package was removed.
@@ -24,4 +22,4 @@ English | [中文](2026-11-17-native-persona-registers-sections-directly.zh.md)
 
 ## Consequences
 
-A Native profile can activate its persona row with no Cordis package installed. The Cordis `dsh-persona` plugin keeps the same configuration, section names, ordering, and suppression behavior. `@redspark/rsh-cordis-bridge` remains for Native entries that explicitly host a Cordis plugin, but no shipped Native profile does so.
+A Native profile can activate its persona row with no Cordis package installed. The Cordis `dsh-persona` plugin keeps the same configuration, section names, ordering, and suppression behavior.

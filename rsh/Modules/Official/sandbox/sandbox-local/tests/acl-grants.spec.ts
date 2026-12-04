@@ -9,10 +9,9 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
 import type { SandboxPolicy } from '@redspark/rsh-sandbox'
 import { SessionId } from '@redspark/rsh-session'
-import { LocalSandboxProvider } from '@redspark/rsh-sandbox-local'
+import { mountLocalSandbox } from './fixture.ts'
 
 /** Cross-file state shared with the vi.mock factory (hoisting contract). */
 const mockState = vi.hoisted(() => ({
@@ -65,12 +64,8 @@ vi.mock('@redspark/rsh-sandbox-windows-acl', () => {
 
 const WORKSPACE_SID = 'S-1-4-42-42'
 
-async function setup() {
-  const ctx = new Context()
-  const fiber = await ctx.plugin(LocalSandboxProvider, {})
-  const sandbox = ctx.sandbox as LocalSandboxProvider
-  sandbox.internals = { platform: 'win32', windowsAclRunnerArgs: ['node', 'windows-acl-runner.js'] }
-  return { ctx, sandbox, fiber }
+function setup() {
+  return mountLocalSandbox({}, { platform: 'win32', windowsAclRunnerArgs: ['node', 'windows-acl-runner.js'] })
 }
 
 function workspaceRoot(): string {
@@ -104,7 +99,7 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
 
   it('workspace-write materializes one standing workspace grant and one private temp capability, then reuses both', async () => {
     try {
-      const { sandbox, fiber } = await setup()
+      const { sandbox, host } = await setup()
       const ws = workspaceRoot()
       scratch.push(ws)
       const policy: SandboxPolicy = { mode: 'workspace-write', workspaceRoot: ws, sessionId: SessionId('sess-1') }
@@ -137,7 +132,7 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
       expect(sandbox.confine(['pwsh', '/Command', 'x'], policy).argv).toEqual(confined.argv)
       expect(mockState.grants).toHaveLength(2)
 
-      await fiber.dispose()
+      await host.stop()
       expect(mockState.grants.every(grant => grant.disposed)).toBe(true)
       expect(existsSync(tempDir ?? '')).toBe(false)
     } finally {
@@ -147,7 +142,7 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
 
   it('read-only materializes no capability; upgrade creates them and downgrade leaves them reusable', async () => {
     try {
-      const { sandbox, fiber } = await setup()
+      const { sandbox, host } = await setup()
       const ws = workspaceRoot()
       scratch.push(ws)
       const readOnly: SandboxPolicy = { mode: 'read-only', workspaceRoot: ws, sessionId: SessionId('switch') }
@@ -172,7 +167,7 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
       expect(mockState.grants.every(grant => !grant.disposed)).toBe(true)
       expect(sandbox.confine(['true'], workspaceWrite).argv).toEqual(upgraded.argv)
 
-      await fiber.dispose()
+      await host.stop()
     } finally {
       cleanup()
     }
@@ -197,8 +192,8 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
       expect(existsSync(firstTemp)).toBe(true)
       expect(existsSync(secondTemp)).toBe(true)
 
-      await second.fiber.dispose()
-      await first.fiber.dispose()
+      await second.host.stop()
+      await first.host.stop()
     } finally {
       cleanup()
     }
@@ -206,7 +201,7 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
 
   it('forks and workspace changes receive distinct temp capabilities while each workspace grant is reused', async () => {
     try {
-      const { sandbox, fiber } = await setup()
+      const { sandbox, host } = await setup()
       const wsA = workspaceRoot()
       const wsB = workspaceRoot()
       scratch.push(wsA, wsB)
@@ -219,7 +214,7 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
       expect(flag(moved.argv, '--temp')).not.toBe(flag(parent.argv, '--temp'))
       expect(mockState.grants).toHaveLength(5) // workspace A + two temps + workspace B + one temp
 
-      await fiber.dispose()
+      await host.stop()
     } finally {
       cleanup()
     }
@@ -300,7 +295,7 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
 
   it('agentless calls pass a temp root and no capabilities; the runner owns the private child lifecycle', async () => {
     try {
-      const { sandbox, fiber } = await setup()
+      const { sandbox, host } = await setup()
       const policy: SandboxPolicy = { mode: 'workspace-write', workspaceRoot: '/ws' }
       expect(sandbox.prepareWritableTempRoot(policy)).toBeUndefined()
       const confined = sandbox.confine(['pwsh', '/Command', 'x'], policy)
@@ -313,15 +308,15 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
         'pwsh', '/Command', 'x',
       ])
       expect(mockState.grants).toHaveLength(0)
-      await fiber.dispose()
+      await host.stop()
     } finally {
       cleanup()
     }
   })
 
-  it('provider teardown reports grant and directory cleanup failures without aborting teardown', async () => {
+  it('provider teardown reports failures from grant revocation and directory cleanup', async () => {
     try {
-      const { ctx, sandbox, fiber } = await setup()
+      const { sandbox, host } = await setup()
       const ws = workspaceRoot()
       scratch.push(ws)
       const confined = sandbox.confine(['true'], {
@@ -330,12 +325,11 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
       const tempDir = flag(confined.argv, '--temp') ?? ''
       mockState.disposeFailure = new Error('revoke exploded')
       sandbox.internals.rmTempDir = () => { throw new Error('rm exploded') }
-      const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
-
-      await fiber.dispose()
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('cleanup completed with 3 failure(s)'))
-      expect(warn).toHaveBeenCalledWith(expect.objectContaining({ message: 'revoke exploded' }))
-      expect(warn).toHaveBeenCalledWith(expect.objectContaining({ message: 'rm exploded' }))
+      const failure: unknown = await host.stop().catch((error: unknown) => error)
+      expect(failure).toBeInstanceOf(AggregateError)
+      const messages = (error: unknown): string[] => error instanceof AggregateError
+        ? [error.message, ...error.errors.flatMap(messages)] : error instanceof Error ? [error.message] : []
+      expect(messages(failure)).toEqual(expect.arrayContaining(['sandbox-local: windows-acl grant cleanup failed', 'revoke exploded', 'rm exploded']))
       expect(existsSync(tempDir)).toBe(true) // injected removal failed; test cleanup reclaims it
     } finally {
       cleanup()

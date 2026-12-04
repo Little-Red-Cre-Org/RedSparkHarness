@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-session-query` 让应用代码可以列出、过滤、读取和搜索会话历史，检查带边界的事件上下文，并追踪会话或事件关系。读取优先使用实时会话而非持久化副本，并返回来自同一次一致观察的脱离存储克隆。Cordis-free Native Host 入口复用相同查询 Definition 和精确读取实现；SQLite Native Provider 从同一来源组合这些读取与排序全文搜索。
+在 Native Host 中查询活动与已存储的会话历史，查看有界事件上下文并追踪关系。读取优先使用活动 owner，并返回同一次一致观察的快照。SQLite Provider 在同一组来源上提供排序全文搜索。
 
 ## 目录
 
@@ -25,16 +25,16 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当 Cordis 应用代码需要读取或搜索会话历史、而不直接触碰会话服务或存储后端时，使用 `ctx.sessionQuery`。已发布组合挂载 `@redspark/rsh-session-query-sqlite`（[README](../session-query-sqlite/README.zh.md)）提供排序全文搜索。Native Host 组合可使用本包的 Cordis-free `./native` API；SQLite Native `./native` Provider 则从 `activeSessions` 与可选持久化服务提供组合查询服务。
+从包根入口或 `./native` 安装精确查询 Provider，并向 Host 请求 `sessionQuery`。程序需要排序全文搜索时，选择 [`@redspark/rsh-session-query-sqlite`](../session-query-sqlite/README.zh.md) 作为唯一 Provider。两个入口都公开同一个 `SessionQueryOperations` 接口。
 
-导入 `./native` 需要安装 `dsh-native-agent` peer，以解析其 turn-boundary projection Definition；安装该 peer 不会挂载 Native Provider。
+导入 Provider 需要 `@redspark/rsh-native-agent` peer，以解析轮次边界投影定义。
 
 ### 你可以做什么
 
 | 操作 | 你得到什么 |
 |---|---|
 | `listSessions()` | 每个逻辑会话，最新的在前，带 `live` 与 `persisted` 可用性标志 |
-| `readSession(id)` | 完整的脱离运行时原始日志，不会让该会话变为实时；Cordis 和 Native 冷读会对其进行回放校验 |
+| `readSession(id)` | 完整的脱离运行时原始日志，不会让该会话变为实时；冷读会对其进行回放校验 |
 | `filterSessions(filters)` | 匹配 AND 连接的元数据与可用性谓词的会话 |
 | `filterEvents(id, filters)` | 匹配元数据与字面文本谓词的语义事件文档 |
 | `readTitleSnapshots(ids)` | 每个会话的最新折叠标题，绑定到其来源 header |
@@ -84,9 +84,9 @@ Native runtime 实现相同的 `SessionQueryOperations` Definition，包括精�
 
 本服务建立在一个分离与三项承诺之上：
 
-- **实时优先的逻辑语料库。** 每次读取都解析一个一致的观察：实时 `ctx.sessions` 优先，可选的 `ctx.sessionPersistence` 补充其余部分，冲突的不可变 header 宁可失败也不合并。
+- **活动历史优先。** 活动 owner 提供实时历史，选定的持久化 Provider 提供冷历史。不可变 header 冲突会使读取失败。
 - **脱离存储的结果。** 所有返回的 header、事件与记录都是克隆；不暴露实时状态，也不保留订阅。
-- **精确读取具体，搜索抽象。** 读取、过滤与追踪在此只实现一次；两个全文方法是由后端拥有的唯一抽象表面。
+- **共享精确读取。** 搜索后端向处理精确读取、过滤与追踪的同一 runtime 提供两个全文搜索操作。
 - **一次规范的表层折叠。** `listEvents`、`readSurface` 与 `traceEvent` 使用同一个 `dsh-session` 折叠校验整个日志，因此搜索与追踪和模型历史推导一致。
 
 决策历史记录在[统一服务决策](../../../../.agents/notes/archived/architecture/2026-07-23-unified-session-query-service.md)、[追踪笔记](../../../../.agents/notes/archived/feature/2026-07-13-session-query-tracing.md)与 [SQLite 提供方笔记](../../../../.agents/notes/archived/feature/2026-07-10-sqlite-session-query-provider.md)中。
@@ -95,13 +95,11 @@ Native runtime 实现相同的 `SessionQueryOperations` Definition，包括精�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/definition.ts`](src/definition.ts) | Cordis-free `SessionQueryOperations` Definition，由 Native 与 Cordis Provider 共用 |
-| [`src/index.ts`](src/index.ts) | Cordis Provider、Legacy query 适配器与配置校验 |
-| [`src/native.ts`](src/native.ts) | Cordis-free Native 查询 runtime 与共享服务导出 |
+| [`src/definition.ts`](src/definition.ts) | `SessionQueryOperations` 服务接口 |
+| [`src/index.ts`](src/index.ts) | 包根入口导出 |
+| [`src/native.ts`](src/native.ts) | Native 查询 runtime 与共享服务导出 |
 | [`src/native-source.ts`](src/native-source.ts) | 带固定 live 切点的 active-owner 与持久化适配器 |
 | [`src/native-observation.ts`](src/native-observation.ts) | Native 来源选择、租约、修订校验与投影快照 |
-| [`src/corpus.ts`](src/corpus.ts) | 实时优先的语料库解析、可选持久化绑定、批量投影 |
-| [`src/observation.ts`](src/observation.ts) | 实时优先的定点观察，带按修订键控的有界 prepared-Session 缓存 |
 | [`src/cold-read.ts`](src/cold-read.ts) | 基于句柄的冷日志读取，附内存中的中断轮次闭合事件 |
 | [`src/types.ts`](src/types.ts) | 公共记录、过滤器、请求与分页类型 |
 | [`src/config.ts`](src/config.ts) | 继承配置与封闭的 `SessionQueryError` 分类体系 |
@@ -114,15 +112,15 @@ Native runtime 实现相同的 `SessionQueryOperations` Definition，包括精�
 
 ### 语料库解析
 
-`SessionCorpus` 通过 fiber 绑定可选的 `ctx.sessionPersistence`，并实时优先解析每次读取：已知实时目标直接快照，不查询持久化；否则先列出会话，再通过短生命周期的读取句柄完整读出日志，并在克隆前重新检查是否出现实时挂载。写入者在轮次中途崩溃的冷日志用 `interruptedTurnClosers` 在内存中补齐——读取从不修改持久化。列表与加载观察之间会断言 header 兼容性。批量标题读取执行一次元数据列表与有界并发读取，把逐会话失败隔离，而取消会拒绝整个批次。
+列表合并来自稳定持久化绑定的存储记录与当前活动 owner。定点读取仅在无活动 owner 时查询持久化。冷读取在返回前关闭句柄，并在内存中补齐中断轮次。批量标题读取限制并发数并返回各会话的错误，取消时等待已经开始的工作结束，再返回调用方的取消原因。
 
 ### 观察缓存
 
-`observeSession` 不经过列表预检直接构建定点观察。实时观察以当前日志长度固定 cut，并在首次读取时才物化 `events`，因此只需要 header、cursor 或 projection 的消费者永远不会复制日志；日志只会追加，所以延后的首次读取得到的仍然正好是该前缀。冷路径先对存储会话执行 `stat`，再查询自有的有界缓存，缓存键为持久化实例加 `stat` 修订：修订未变则复用已恢复的未发布 Session，不再重读日志；修订变化或持久化实例被替换则经句柄 seam 重新加载并替换条目。缓存保留 `preparedSessionCacheSize` 个条目并按最久未用淘汰，被活跃观察租约钉住的条目从不被淘汰；读取中途转为实时的会话会重试实时路径。
+观察在等待读取日志前固定活动 owner 和事件数。owner 在读取期间脱离时，读取器会重新选择当前来源。冷观察比较读取前后的持久化绑定和修订。有界缓存复用匹配的修订，并按最久未使用顺序淘汰未被租约固定的修订。观察租约固定修订直到释放。匹配的可选 checkpoint 行可缩短投影回放。
 
 ### 读取与追踪
 
-Cordis `readSession` 会通过 `Session.fromRestore` 回放校验脱离存储的副本，不获取 writer，也不把校验 Session 注册到活动会话；它返回原始事件，不包含本地恢复标记。Native 冷读也会回放校验，Native 活动读取则使用由驻留 Session 验证过的历史。`readSurface`、`listEvents` 与 `traceEvent` 共用一次 `foldSurface` 遍历，把事件分类为 `current`、`shadowed` 或 `log-only`，并校验从零开始且连续的 seq、表层标记的适用性以及替换或引用完整性；任何违规都以 `SESSION_QUERY_INVALID_SURFACE` 失败。追踪是一次性的：会话血缘只读取一次语料库并确定性遍历父级与后代树；事件追踪沿位置替换者跟进到最终节点，同时保持被引用源事件链接不传递。
+精确日志、表层和窗口读取使用 `Session.fromRestore` 校验脱离运行时的冷历史，返回值省略本地恢复标记。`listEvents` 折叠原始切点，`traceEvent` 在校验表层和事件关系前检查目标是否存在。会话血缘读取一次语料库，并按确定的顺序遍历父级与后代。
 
 </details>
 
@@ -158,9 +156,8 @@ Cordis `readSession` 会通过 `Session.fromRestore` 回放校验脱离存储的
 这些限制说明本包何时不合适，或何时需要特别的运维注意。它们是当前包约束，不是任务积压。
 
 - **无调用方授权**——这是上下文范围内的可信基础设施；模型工具或 UI 必须限制调用方可检查的会话。
-- **无提供方协调器或回退**——服务在搜索上是抽象的，组合必须挂载具体后端；没有搜索提供方注册表或回退实现。
-- **搜索需要选择一个后端**——Native 精确查询 Provider 会以 `SESSION_QUERY_SEARCH_DISABLED` 拒绝搜索；SQLite 包为 Cordis 与 Native 提供搜索实现，同一组合只选择一个 Provider。
-- **精确读取会检查完整历史**——Cordis 精确读取与 Native 冷读会回放校验完整日志；Native 活动读取使用驻留 Session 已验证的历史。surface 投影和事件追踪仍会检查所有相关事件，因此超大历史会产生逐次读取成本；`listSessions` 保持轻量。
+- **搜索需要选择一个后端**——Native 精确查询 Provider 会以 `SESSION_QUERY_SEARCH_DISABLED` 拒绝搜索；SQLite Provider 提供排序搜索。
+- **精确读取会检查完整历史**——冷快照与窗口读取会校验完整日志；Native 活动读取使用驻留 Session 已验证的历史。surface 投影和事件追踪仍会检查所有相关事件，因此超大历史会产生逐次读取成本；`listSessions` 保持轻量。
 - **字面文本扫描，而非全文搜索**——`text` 过滤器用正则表达式扫描提取出的文档且不提供排名；带排名的搜索需要挂载后端。
 
 <a id="dev-note"></a>

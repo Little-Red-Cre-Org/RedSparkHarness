@@ -89,6 +89,20 @@ describe('desktop package-set selection', () => {
     ])
   })
 
+  it.each(['@redspark/cordis', '@redspark/rsh-typert-protocol'])(
+    'rejects a shipped edge to %s', (legacy) => {
+      const available = new Map<string, PackedDesktopPackage>([
+        ['@redspark/rsh', packed('@redspark/rsh', {
+          optionalDependencies: { [legacy]: '1.0.0' },
+        })],
+        [DESKTOP_HOST_PACKAGE, packed(DESKTOP_HOST_PACKAGE)],
+        [legacy, packed(legacy)],
+      ])
+
+      expect(() => selectDesktopPackageSets(available)).toThrow(`declares legacy framework package ${legacy}`)
+    },
+  )
+
   it('rejects a required internal package absent from the packed release inputs', () => {
     const available = new Map<string, PackedDesktopPackage>([
       ['@redspark/rsh', packed('@redspark/rsh', {

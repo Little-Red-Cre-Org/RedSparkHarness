@@ -1,4 +1,4 @@
-/** Cordis-free service ports shared by both session-query tool installers. */
+/** Service ports used by the Native Session query tools. */
 import type { SessionQueryOperations } from '@redspark/rsh-session-query/native'
 import type { Session } from '@redspark/rsh-session/native'
 import type { TurnBoundaryProjection } from '@redspark/rsh-native-agent/turn-boundary'
@@ -12,8 +12,8 @@ export interface SessionQueryToolServices {
   readonly warn?: (message: string) => void
 }
 
-/** Caller facts that both tool runtimes expose to the shared operations. */
+/** Exact Session and cancellation supplied by the Native tool call. */
 export interface SessionQueryToolInvocation {
-  readonly agent?: { readonly session: Session } | undefined
+  readonly session: Session
   readonly signal: AbortSignal
 }

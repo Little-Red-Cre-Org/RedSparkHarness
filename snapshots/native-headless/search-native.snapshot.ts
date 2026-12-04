@@ -96,7 +96,7 @@ export const plugin = { apiVersion: 1, name: 'search-model', targets: ['host'], 
  } }) } }`)
   try {
     const child = await execa(process.execPath, ['--import', pathToFileURL(join(root,
-      'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href,
+      'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href,
       join(root, 'rsh/Programs/CLI/lib/bin.js'), '--profile', 'native-headless', task],
     { env: { ...process.env, RSH_HOME: home }, reject: false, timeout: 30_000 })
     expect(child.timedOut).toBe(false)

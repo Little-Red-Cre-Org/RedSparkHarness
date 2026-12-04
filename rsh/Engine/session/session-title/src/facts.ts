@@ -1,7 +1,5 @@
 /**
- * Cordis-free session-title facts shared by the framework service and the
- * native consumer: the durable event, the provider contract, message
- * extraction, result validation, and the log fold.
+ * Durable title events, provider input, result validation, and log folding.
  *
  * @module @redspark/rsh-session-title/facts
  */

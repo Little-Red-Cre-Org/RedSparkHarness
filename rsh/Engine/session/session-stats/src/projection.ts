@@ -24,8 +24,8 @@
  */
 
 import { z } from 'zod'
-import { assistantStreamFirstTokenTime } from '@redspark/rsh-llm'
-import type { ProjectionDefinition } from '@redspark/rsh-session-projection'
+import { assistantStreamFirstTokenTime } from '@redspark/rsh-llm/native'
+import type { ProjectionDefinition } from '@redspark/rsh-session-projection/definition'
 
 
 /** Accumulated whole-log figures (the view is exactly these totals). */

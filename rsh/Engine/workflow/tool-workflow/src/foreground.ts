@@ -20,22 +20,34 @@ export async function runNativeForegroundWorkflow(workflow: NativeWorkflowOperat
   const call = request.parent
   let records = Promise.resolve()
   const recording: { failure?: { error: unknown } } = {}
-  const record = (operation: () => Promise<unknown>): void => {
-    records = records.then(async () => { if (recording.failure === undefined) await operation() }).catch((error: unknown) => {
+  const record = (operation: (runId: WorkflowRunId) => Promise<unknown>): void => {
+    records = records.then(async () => { if (recording.failure === undefined) await operation(runId) }).catch((error: unknown) => {
       recording.failure = { error }
       run.cancel('workflow durable recording failed')
     })
   }
-  const observer: NativeWorkflowObserver = {
-    phase: () => {}, log: () => {},
-    agentStart: (agent) => { if (call.parent === undefined) record(() => call.appendEvent('tool-workflow/agent-start', { runId,
-      seq: agent.seq, label: agent.label, childId: agent.childId, ...agent.phase === undefined ? {} : { phase: agent.phase },
-    })) },
-    agentEnd: (agent) => { if (call.parent === undefined) record(() => call.appendEvent('tool-workflow/agent-end', { runId, seq: agent.seq, outcome: agent.outcome })) },
-  }
-  const run = workflow.start(provider, { ...request, observer })
+  const earlyRecords: Parameters<typeof record>[0][] = []
+  let recordMember: typeof record = (operation) => { earlyRecords.push(operation) }
+  const observer: NativeWorkflowObserver | undefined = call.parent === undefined ? {
+    phase: () => {},
+    log: () => {},
+    agentStart: ({ seq, label, childId, phase }) => {
+      recordMember(runId => call.appendEvent('tool-workflow/agent-start', {
+        runId, seq, label, childId, ...phase === undefined ? {} : { phase },
+      }))
+    },
+    agentEnd: ({ seq, outcome }) => {
+      recordMember(runId => call.appendEvent('tool-workflow/agent-end', { runId, seq, outcome }))
+    },
+  } : undefined
+  const run = workflow.start(provider, { ...request, ...observer === undefined ? {} : { observer } })
   const runId = run.id
-  if (call.parent === undefined) record(() => call.appendEvent('tool-workflow/run-start', { runId, name: run.meta.name }))
+  if (observer !== undefined) {
+    record(() => call.appendEvent('tool-workflow/run-start', { runId, name: run.meta.name }))
+    earlyRecords.forEach(record)
+    earlyRecords.length = 0
+    recordMember = record
+  }
   const [result] = await Promise.allSettled([run.result])
   const [cleanup] = await Promise.allSettled([Promise.resolve().then(() => run.dispose())])
   await records

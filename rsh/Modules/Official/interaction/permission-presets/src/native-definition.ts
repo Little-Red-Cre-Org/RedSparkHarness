@@ -2,9 +2,9 @@
 import type { NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type { PresetSpec } from './presets.ts'
-import type {} from './types.ts'
+export type { PermissionSelect, PresetOption } from './types.ts'
 
-/** The same two durable policy knobs bundled by the Cordis permission service. */
+/** A named sandbox-mode and approval-policy pair. */
 export type NativePermissionPresetSpec = Readonly<Omit<PresetSpec, 'name' | 'description'> & {
   name?: string | undefined
   description?: string | undefined

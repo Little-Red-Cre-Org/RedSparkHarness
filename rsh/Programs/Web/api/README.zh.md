@@ -26,7 +26,6 @@ kind: "package-group"
 |---|---|
 | [`native-web-session-controller/`](native-web-session-controller/README.zh.md) | 会话与工作区操作 |
 | [`native-jobs-controller/`](native-jobs-controller/README.zh.md) | Native 任务操作与订阅 |
-| [`settings-controller/`](settings-controller/README.zh.md) | 共享设置与凭据操作 |
 | [`workspace-files/`](workspace-files/README.zh.md) | 文件响应类型和分页处理 |
 
 -----

@@ -1,12 +1,4 @@
-/**
- * Native installation of the model-facing `web_search` and `web_fetch` tools. Both entries call the
- * same framework-free core (argument validation, query fan-out and merge, rendering, presentation
- * meta, prompt guidance); this module only binds that core to the native tool and prompt registries.
- * Call-deadline enforcement belongs to the tool-call timeout guard, exactly as on the Cordis path,
- * so the tools honor the invocation signal and do not arm their own timer.
- * @module @redspark/rsh-tool-web/native
- */
-
+/** Register Native web tool schemas, execution, and scope-aware prompt guidance. */
 import type { NativePlugin, NativeScope } from '@redspark/rsh-native-runtime'
 import type { NativeValueToolContribution } from '@redspark/rsh-native-tools'
 import type {} from '@redspark/rsh-native-tools/native'
@@ -47,7 +39,6 @@ function searchTool(web: NativeWebService, config: ResolvedConfig): NativeValueT
     schema: {
       name: 'web_search', description: webSearchDescription(maxQueries),
       parameters: {
-        // Byte-identical to the Cordis definition's model-visible parameters.
         type: 'object',
         properties: { queries: { type: 'array', description: webSearchQueriesDescription(maxQueries), items: { type: 'string' } } },
         required: ['queries'],
@@ -132,7 +123,7 @@ function fetchTool(web: NativeWebService, config: ResolvedConfig): NativeValueTo
 }
 
 /**
- * Validate native configuration with the Cordis schema and reject fields it does not declare.
+ * Validate native configuration against the tool schema and reject fields it does not declare.
  * @param input - untrusted profile configuration.
  * @returns the validated, fully defaulted configuration.
  */

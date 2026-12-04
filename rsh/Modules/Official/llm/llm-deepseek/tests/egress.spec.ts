@@ -1,7 +1,12 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { installProxyFromEnvironment } from '@redspark/rsh-http-proxy'
+import { nativeDeepSeekFixture } from './native-fixture.ts'
+import { assemble } from './assemble.ts'
 
 let seen: string[] = []
 let proxy: Server
@@ -28,37 +33,24 @@ function proxyEnv(): { get(name: string): { value: string } | undefined } {
 async function observe(run: () => Promise<unknown>): Promise<string[]> {
   seen = []
   const dispose = await installProxyFromEnvironment(proxyEnv(), () => undefined)
-  try { await run().catch(() => undefined) } finally { await dispose() }
+  try { await run() } finally { await dispose() }
   return seen
 }
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import LlmRuntime from '@redspark/rsh-llm'
-import DeepSeekLlmApiExtensionRegistry from '@redspark/rsh-deepseek-llm-api-extensions'
-import * as LlmDeepSeek from '../src/index.ts'
-
-let home: string
-beforeAll(() => {
-  home = mkdtempSync(join(tmpdir(), 'dsh-deepseek-egress-'))
-  vi.stubEnv('RSH_HOME', home)
-  vi.stubEnv('DEEPSEEK_API_KEY', 'probe-key')
-})
-afterAll(() => {
-  vi.unstubAllEnvs()
-  rmSync(home, { recursive: true, force: true })
-})
-
-/** Drive the shipping adapter's chat-completions request at an unresolvable endpoint. */
+/** Drive the selected official adapter through the Native launch environment. */
 async function streamOnce(): Promise<void> {
-  const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
-  await ctx.plugin(LlmDeepSeek, { baseURL: 'http://deepseek-probe.invalid/v1', models: [{ id: 'm' }] })
-  for await (const _chunk of ctx.llm.stream({ provider: 'deepseek-official', model: 'm', messages: [] })) {
-    // The endpoint never answers; the proxy record is the assertion.
+  const home = await mkdtemp(join(tmpdir(), 'rsh-native-deepseek-egress-'))
+  try {
+    const fixture = await nativeDeepSeekFixture({
+      home, config: { baseURL: 'http://deepseek-probe.invalid/v1', models: [{ id: 'm' }] },
+      environment: { DEEPSEEK_API_KEY: 'probe-key' },
+    })
+    try {
+      await expect(assemble(fixture.current.model, { model: 'm', messages: [] })).rejects.toMatchObject({ code: 'SERVER', failure: { status: 502 } })
+    } finally {
+      await fixture.close()
+    }
+  } finally {
+    await rm(home, { recursive: true, force: true })
   }
 }
 

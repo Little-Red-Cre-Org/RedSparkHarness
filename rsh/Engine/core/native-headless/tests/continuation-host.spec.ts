@@ -27,7 +27,7 @@ import { NativeSessionProjectionRegistry, type NativeProjectionDefinition } from
 import { createUserMessage, type UserMessage } from '@redspark/rsh-llm/native'
 import type { NativeAgentInstructions } from '@redspark/rsh-agent-instructions/native'
 import type { NativeRequestContexts } from '@redspark/rsh-request-context-definition'
-import { MockAdapter, textResponse, toolCallResponse } from '../../agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse, toolCallResponse } from '../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import { NativeHeadlessApplication, plugin as appPlugin } from '../src/native.ts'
 import { NativeContinuationActivation } from '../src/continuation-activation.ts'
 import { NativeContinuationSession } from '../src/continuation-session.ts'

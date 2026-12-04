@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-Schedule 会把持久提醒作为普通后续消息发送到同一会话。你可以按延迟或绝对时间创建一次性提醒，按固定间隔重复提醒，列出待处理提醒，也可以取消提醒。提醒会在重启后保留，但交付需要 live 根 agent；会话关闭时，提醒会保持逾期，直到会话恢复。Schedule 不发送电子邮件、短信、推送或浏览器通知。启用 Cordis Schedule overlay 可提供提醒工具和活动提醒目录；在 Native Host profile 中选择 Native 入口则提供提醒工具。侧边栏闹钟显示已知的活动提醒，但不能证明提醒交付当前正在运行。
+Schedule 会把持久提醒作为普通后续消息发送到同一会话。你可以按延迟或绝对时间创建一次性提醒，也可以按固定间隔重复提醒、列出待处理提醒或将其取消。重启会保留提醒，提醒会在根 Agent 恢复会话后继续交付。在 profile 中安装 Schedule 插件即可启用三个管理工具。
 
 ## 目录
 
@@ -25,23 +25,18 @@ Schedule 会把持久提醒作为普通后续消息发送到同一会话。你�
 <a id="use-this-package"></a>
 ## 使用本包
 
-当你希望提醒作为消息出现在同一会话中时使用 Schedule——例如「30 分钟后提醒我跟进迁移」或「构建运行期间每小时检查一次」。agent 会通过它的普通工具为你创建、列出和取消提醒；根据宿主启用 Cordis overlay 或 Native profile 插件。
+当你希望提醒作为消息出现在同一会话中时使用 Schedule——例如「30 分钟后提醒我跟进迁移」或「构建运行期间每小时检查一次」。agent 会通过它的普通工具为你创建、列出和取消提醒；在 profile 中启用 Schedule 插件。
 
 ### 何时选择
 
 当你希望提醒以消息形式在同一 live 会话中交付时，选择 Schedule。当交付必须到达会话之外时请避开它——没有电子邮件、短信、推送或浏览器通知——或者当你需要「每个工作日 9 点」这类日历规则时：重复提醒只按固定间隔运行。
 
+<a id="enable-reminders"></a>
 ### 启用 Schedule
-
-把 Schedule overlay 添加到 `dsh web` 会话；提醒工具随即出现在会话中，模型可以立即使用它们：
-
-```sh
-dsh web --patch rsh/Programs/CLI/config/examples/schedule/cordis.yml
-```
 
 让模型「10 分钟后提醒我审阅 PR」，它会回复提醒的 id、目标时间与 `scheduled` 状态。如果那一刻存储无法确认，工具会报告 `persistence_uncertain` 并建议重新列出，而不是声称成功。
 
-Cordis overlay 安装在加载后创建的根 Agent 上。Native profile 可以通过在 `rsh.profile.json` 中添加以下安装项，显式启用独立的 Native Host 入口：
+在 profile 的 `rsh.profile.json` 中添加以下安装项：
 
 ```json
 {
@@ -51,11 +46,11 @@ Cordis overlay 安装在加载后创建的根 Agent 上。Native profile 可以�
 }
 ```
 
-Native profile 必须提供 `activeSessions` 和 `tools`；省略 `config` 或使用空对象。Native Schedule 附加到现有和未来的确切根 Session owner，不附加到委托 Agent。随附 Native profile 不会自动启用 Schedule。
+profile 需要 `activeSessions` 和 `tools`。请省略 `config` 或使用空对象。自定义 Web profile 的步骤见 [Web 配置指南](../../../Docs/user/guide/schedule.zh.md)。
 
 ### 安排提醒
 
-一次性提醒有两种形式：延时后——例如「30 分钟后」——或绝对时间，可以给出带显式偏移量的时刻，如 `2026-09-01T15:00:00+08:00`，也可以给出带命名时区（如 `Europe/Berlin`）的本地日期与时间（只有加载 time-context overlay 时才应用浏览器时区）。重复提醒按至少 5 分钟的固定间隔运行，并与你首次设置的时间保持对齐。每条提醒都需要在触发时展示的内容。
+一次性提醒有两种形式：延时后——例如「30 分钟后」——或绝对时间，可以给出带显式偏移量的时刻，如 `2026-09-01T15:00:00+08:00`，也可以给出带命名时区（如 `Europe/Berlin`）的本地日期与时间（profile 提供请求时区上下文时才应用浏览器时区）。重复提醒按至少 5 分钟的固定间隔运行，并与你首次设置的时间保持对齐。每条提醒都需要在触发时展示的内容。
 
 创建成功会返回带 id、目标时间、状态与交付模式的提醒；`schedule_list` 按创建顺序显示所有待处理提醒；按 id 取消会移除待处理提醒，未知或已结束的 id 会报告 `schedule_not_found` 且不改变任何内容。
 
@@ -77,11 +72,11 @@ Native profile 必须提供 `activeSessions` 和 `tools`；省略 `config` 或�
 
 ### 作用域与组合
 
-包有独立的 Cordis 与 Native Host 入口。`src/index.ts` 保留 Cordis overlay，要求 agent、session、tool 和 persistence 服务，并安装在插件加载后创建的根 Agent 上。`src/native.ts` 要求 `activeSessions` 和 `tools`，附加到现有和未来的确切根 Session owner，并拒绝来自委托 Agent 或其他 Session 的调用。Cordis 与 invariant 入口拥有仅供 Cordis 使用的 peers；因此 Native-only 消费者无需安装这些可选 peers。两个入口复用同一持久事件 fold 与串行管理操作；任何入口都不会安装到 child Agent。
+Host 插件需要 `activeSessions` 和 `tools`。它会附加到现有和后续发布的根 Session owner，并将工具调用限制在实际拥有该会话的 Agent 和 Session。
 
-Time-context 不是 Schedule 的依赖。官方 Web overlay 挂载 `@redspark/rsh-time-context`，让模型能够按浏览器请求本地时区解释自然语言；但模型仍必须向 `schedule_create` 传入显式偏移量或 `time_zone`；Schedule 绝不会从模型上下文导入或推断该值。
+Native Web 包含 `@redspark/rsh-native-time-context`，模型可按浏览器随请求提交的时区解释自然语言。模型调用 Schedule 时仍需提供显式数字偏移量或 `time_zone`。
 
-Session projection 是可选能力。`ctx.sessionProjections` 存在时，插件会注册严格的 `schedule` 单元并公开完整的活动 `ScheduleRecord[]`；不带注册表的 headless 组合仍保留相同工具与 runtime。浏览器安全的记录词汇可从纯类型导出 `@redspark/rsh-schedule/client` 获取。随附 Web bundle 通过 disabled row 解析 `ui-schedule`，显式 Schedule overlay 再与 Host Schedule 服务一起启用该 row。
+profile 提供 `sessionProjections` 时，Schedule 注册 `schedule` 折叠并公开完整的活动记录。浏览器可使用纯类型导出 `@redspark/rsh-schedule/client` 中的记录类型。
 
 ### 设计理念
 
@@ -96,14 +91,11 @@ Session projection 是可选能力。`ctx.sessionProjections` 存在时，插件
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`inject`、`agent/created` 观察、按根的 runtime 与工具安装 |
+| [`src/index.ts`](src/index.ts) | Host 插件和公开的事件折叠导出 |
 | [`src/native.ts`](src/native.ts) | Native Host 入口：精确根 owner 附加、timer projection 与工具 scope |
-| [`src/tools.ts`](src/tools.ts) | Cordis 工具定义及共享操作适配器 |
 | [`src/operations.ts`](src/operations.ts) | 共享管理校验、preflight 与持久变更 |
 | [`src/types.ts`](src/types.ts) | 持久值与管理结果、错误的公共类型 |
 | [`src/domain.ts`](src/domain.ts) | 严格解码、折叠、时间校验、framing、occurrence 算术 |
-| [`src/runtime.ts`](src/runtime.ts) | Cordis live timer owner：maintenance 认领、follow-up、dispatch barrier |
-| [`src/persistence.ts`](src/persistence.ts) | Schedule 对共享会话持久化 barrier 的使用 |
 | [`src/projection.ts`](src/projection.ts) | 可选的 seed-aware Session projection 与严格检查点 schema |
 | [`src/client.ts`](src/client.ts) | 浏览器安全的纯类型 `ScheduleRecord` 导出 |
 | [`src/transaction.ts`](src/transaction.ts) | 读取与持久变更的 agent 范围串行化 |
@@ -125,13 +117,11 @@ projection 只携带持久记录。它不持久化或传输 scheduled／overdue 
 
 ### 管理流水线
 
-一条 Agent 范围的队列把每项已接纳的管理事务与 live owner 的到期事务从 preflight 到任何 post-append barrier 全程串行化。`schedule_create` 建立检查点、分配永不复用的 id、追加 create 事件，再次建立检查点；被取消的调用方在追加前停止。每次成功的管理 preflight 还会要求 live owner 重新计算，这会在先前的 post-append barrier 返回 `persistence_uncertain` 后恢复所保留的 create 或 delete 批次。Cordis 与 Native Host 工具共同使用 [`src/operations.ts`](src/operations.ts) 和 [`src/transaction.ts`](src/transaction.ts)。
+一条 Agent 范围的队列把每项已接纳的管理事务与 live owner 的到期事务从 preflight 到任何 post-append barrier 全程串行化。`schedule_create` 建立检查点、分配永不复用的 id、追加 create 事件，再次建立检查点；被取消的调用方在追加前停止。每次成功的管理 preflight 还会要求 live owner 重新计算，这会在先前的 post-append barrier 返回 `persistence_uncertain` 后恢复所保留的 create 或 delete 批次。
 
-Cordis 中每项从折叠结果读取或作出判断的操作都会先等待 `ctx.sessions.flush(session)`；Native Host 使用同一确切 owner 的 flush 与事件读取。持久化路径缺失、被拒绝或已分离时返回 `persistence_uncertain`，create 与实际 delete 在追加后还会等待第二个 barrier 再确认变更。只依赖输入形状的失败会在序列化事务之前被验证。输入、时间与持久化失败会返回一组封闭的稳定版本 1 错误代码；[`src/types.ts`](src/types.ts) 定义错误联合及各错误说明，而 [`src/operations.ts`](src/operations.ts) 执行管理校验。
+读取或作出判断前，工具先等待活动 Session owner 刷新，再读取已提交历史。创建和实际删除在追加后还需等待第二次刷新。写入被拒绝或 owner 已分离时返回 `persistence_uncertain`。输入、时间和持久化失败使用 [`src/types.ts`](src/types.ts) 中的版本 1 错误代码。
 
 ### live owner
-
-Cordis runtime 将长等待拆分为有界 timer 段，每次唤醒后重新读取墙钟。到期工作认领 idle maintenance phase，采样一个决策时点，在 `followup()` 前构造完整转义 framing，只在同步入队返回后追加 dispatch，释放 maintenance 后等待持久化。错过的固定速率间隔不会逐项枚举：整数运算选择每条记录最新的到期且与创建锚点对齐的发生时点，并直接推进到第一个未来目标。
 
 Native Host runtime 为每个确切的 live 根 owner 保持 timer projection。到期 timer 会重新折叠已提交历史，再调用 owner 的 `runIdle`；若 Session 轮次正忙，等待中的终结 idle hook 会在唯一 writer 释放前，通过同一 Agent FIFO 再次检查。Native runtime 等待 `enqueue` 确认持久准入后才追加并 flush dispatch 事件。dispatch 表示 follow-up 已入队并被记录，不表示模型成功或用户已读取回答。cold Session 不会被唤醒；根 owner 恢复后才处理逾期提醒。owner 或插件释放时会取消 timer 并 drain 已接纳工作，但不会删除持久记录。
 
@@ -162,7 +152,7 @@ Native Host runtime 为每个确切的 live 根 owner 保持 timer projection。
 
 #### 模型看到什么
 
-Cordis overlay 会向其加载后创建的 live 根 Agent 提供三个生成的工具 schema。对于 Native profile，owner 附加会在首个模型请求捕获工具快照前完成；若 profile 的工具 allowlist 允许，这个请求就会包含三个 schema。[生成的工具目录](../../../Docs/tool-catalog.zh.md#redsparkrsh-schedule)拥有精确的参数与结果 schema。工具结果包含上文所述的规范 JSON 值。
+根 owner 会在首次模型请求获取工具 schema 前完成附加。profile 允许这些工具时，模型会看到 [生成的工具目录](../../../Docs/tool-catalog.zh.md#redsparkrsh-schedule) 中的三个 schema，并收到规范 JSON 结果。
 
 #### Token 影响
 
@@ -222,7 +212,6 @@ reminders_json: <JSON.stringify(reminders)>
 
 <a id="known-limitations-and-deferred-work"></a>
 
-
 这些限制说明 Schedule 何时不适合你的使用场景，或何时需要在运维中特别注意。它们是当前包约束，不是通用提醒服务对比或任务积压。
 
 - **仅限会话本地交付**——提醒只有在原会话 live 时才能准时运行；cold 会话不会收到外部通知，只有恢复后才会处理逾期记录。
@@ -231,7 +220,6 @@ reminders_json: <JSON.stringify(reminders)>
 - **固定间隔，而非日历规则**——`every_seconds` 与创建锚点对齐，且运行频率不能高于每 5 分钟一次；协议不包含日历表达式或 Cron 表达式。
 - **只追赶最新一次**——逾期 Every 记录只贡献其最新一个到期发生时点，因此 Schedule 绝不会回放因错过间隔而形成的积压。
 - **存在狭窄的崩溃重复窗口**——同步 follow-up 获得准入后、dispatch 检查点完成前发生崩溃，可能使提醒重复；本包不承诺模型完成、用户确认或副作用恰好执行一次。
-- **Cordis 加载顺序边界**——兼容 overlay 安装在加载后创建的根 Agent 上。Native Host 入口会附加到现有和未来的根 owner，但必须由 profile 显式安装，且不会附加到委托 Agent。
 - **目录只是只读当前状态**——可选 Web 界面没有历史记录，也不具备变更、重试或确认语义；终结记录会消失，交付仍然是普通对话输出。
 
 <a id="dev-note"></a>

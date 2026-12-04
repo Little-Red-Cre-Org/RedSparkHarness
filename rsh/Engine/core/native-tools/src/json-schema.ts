@@ -2,7 +2,8 @@
  * Enforced JSON Schema subset shared by tool outputs, generated PTC mode
  * types, subagents, and workflows. The subset accepts any JSON root, an
  * annotation-only schema for unconstrained JSON, one scalar `type`, object
- * `properties`/`required`/boolean `additionalProperties`, array `items`,
+ * `properties`/`required`/boolean `additionalProperties`, array `items` with size bounds,
+ * inclusive numeric bounds,
  * type-correct scalar `enum`/`const`, and exact-one `oneOf`.
  *
  * Unsupported or misplaced keywords reject rather than being accepted without
@@ -41,6 +42,16 @@ export interface JsonSchemaNode {
   additionalProperties?: boolean
   /** Item schema (`type: 'array'` only); absent accepts any JSON item. */
   items?: JsonSchemaNode
+  /** Inclusive lower bound for a number or integer. */
+  minimum?: number
+  /** Inclusive upper bound for a number or integer. */
+  maximum?: number
+  /** Minimum number of array items. */
+  minItems?: number
+  /** Maximum number of array items. */
+  maxItems?: number
+  /** Format annotation carried to consumers such as an MCP server. */
+  format?: string
   /** Allowed values for a scalar node. */
   enum?: JsonSchemaScalar[]
   /** The single allowed value for a scalar node. */
@@ -86,6 +97,8 @@ export class JsonSchemaError extends HarnessError {
   }
 }
 
+const NUMBER_BOUNDS = ['minimum', 'maximum'] as const
+const ARRAY_BOUNDS = ['minItems', 'maxItems'] as const
 const CONSTRAINT_KEYWORDS = new Set([
   'type',
   'oneOf',
@@ -93,10 +106,13 @@ const CONSTRAINT_KEYWORDS = new Set([
   'required',
   'additionalProperties',
   'items',
+  ...NUMBER_BOUNDS,
+  ...ARRAY_BOUNDS,
   'enum',
   'const',
 ])
-const ANNOTATION_KEYWORDS = new Set(['description', 'title', 'default', 'examples'])
+const ANNOTATION_KEYWORDS = new Set(['description', 'title', 'default', 'examples', 'format'])
+const CONSTRAINT_KEYWORD_LIST = [...CONSTRAINT_KEYWORDS].join('/')
 const SCHEMA_TYPES: readonly JsonSchemaType[] = ['object', 'array', 'string', 'number', 'integer', 'boolean', 'null']
 
 /* jscpd:ignore-start -- this realm boundary mirrors the session-owned lossless-JSON intrinsic test */
@@ -210,7 +226,7 @@ type SchemaWalkTask =
   | { kind: 'object-tail'; node: Record<string, unknown>; path: string; properties: unknown }
 
 /** Keywords that are invalid beside `oneOf`. */
-const ONE_OF_SIBLING_KEYWORDS = ['properties', 'required', 'additionalProperties', 'items', 'enum', 'const'] as const
+const ONE_OF_SIBLING_KEYWORDS = ['properties', 'required', 'additionalProperties', 'items', 'enum', 'const', ...NUMBER_BOUNDS, ...ARRAY_BOUNDS] as const
 
 /** Validate object-only fields after its property schemas have been visited. */
 function checkObjectSchemaTail(
@@ -277,13 +293,16 @@ function checkSchemaNode(root: unknown, rootPath: string, violations: string[], 
         }
         continue
       }
-      violations.push(`${path}.${key} is not a supported keyword (subset: type/oneOf/properties/required/additionalProperties/items/enum/const + annotations)`)
+      violations.push(`${path}.${key} is not a supported keyword (subset: ${CONSTRAINT_KEYWORD_LIST} + annotations)`)
     }
     if (Object.hasOwn(node, 'description') && typeof node.description !== 'string') {
       violations.push(`${path}.description must be a string`)
     }
     if (Object.hasOwn(node, 'title') && typeof node.title !== 'string') {
       violations.push(`${path}.title must be a string`)
+    }
+    if (Object.hasOwn(node, 'format') && typeof node.format !== 'string') {
+      violations.push(`${path}.format must be a string`)
     }
 
     const hasType = Object.hasOwn(node, 'type')
@@ -325,12 +344,32 @@ function checkSchemaNode(root: unknown, rootPath: string, violations: string[], 
       required: ['object'],
       additionalProperties: ['object'],
       items: ['array'],
+      minItems: ['array'],
+      maxItems: ['array'],
+      minimum: ['number', 'integer'],
+      maximum: ['number', 'integer'],
       enum: ['string', 'number', 'integer', 'boolean', 'null'],
       const: ['string', 'number', 'integer', 'boolean', 'null'],
     }
     for (const [key, types] of Object.entries(allowedFor)) {
       if (Object.hasOwn(node, key) && !types.includes(schemaType)) {
         violations.push(`${path}.${key} is not supported on type "${schemaType}"`)
+      }
+    }
+
+    if (schemaType === 'array') {
+      for (const key of ARRAY_BOUNDS) {
+        const value = node[key]
+        if (Object.hasOwn(node, key) && (!isJsonNumber(value) || !Number.isInteger(value) || value < 0)) {
+          violations.push(`${path}.${key} must be a nonnegative integer`)
+        }
+      }
+    }
+    if (schemaType === 'number' || schemaType === 'integer') {
+      for (const key of NUMBER_BOUNDS) {
+        if (Object.hasOwn(node, key) && !isJsonNumber(node[key])) {
+          violations.push(`${path}.${key} must be a finite JSON number`)
+        }
       }
     }
 
@@ -484,6 +523,16 @@ function valueFrame(node: JsonSchemaNode, value: unknown, path: string): ValueFr
   }
 }
 
+/** Report violated inclusive bounds on a number or item count. */
+function checkBounds(
+  value: number, path: string, minimum: number | undefined, maximum: number | undefined, subject = '',
+): string[] {
+  const violations: string[] = []
+  if (minimum !== undefined && value < minimum) violations.push(`"${diagnosticPath(path)}"${subject} must be at least ${minimum}`)
+  if (maximum !== undefined && value > maximum) violations.push(`"${diagnosticPath(path)}"${subject} must be at most ${maximum}`)
+  return violations
+}
+
 /** Validate one scalar node after its primitive type check. */
 function checkScalarValue(node: JsonSchemaNode, value: unknown, path: string): string[] {
   const allowed = Object.hasOwn(node, 'enum') ? node.enum : undefined
@@ -492,6 +541,10 @@ function checkScalarValue(node: JsonSchemaNode, value: unknown, path: string): s
   }
   if (Object.hasOwn(node, 'const') && value !== node.const) {
     return [`"${diagnosticPath(path)}" must be ${JSON.stringify(node.const)}`]
+  }
+  if (typeof value === 'number') {
+    return checkBounds(value, path, Object.hasOwn(node, 'minimum') ? node.minimum : undefined,
+      Object.hasOwn(node, 'maximum') ? node.maximum : undefined)
   }
   return []
 }
@@ -610,7 +663,9 @@ function checkValue(schema: JsonSchemaNode, value: unknown, path: string): strin
           frame.kind = 'array'
           frame.children = children
           frame.childIndex = 0
-          frame.violations = []
+          frame.violations = checkBounds(frame.value.length, frame.path,
+            Object.hasOwn(frame.node, 'minItems') ? frame.node.minItems : undefined,
+            Object.hasOwn(frame.node, 'maxItems') ? frame.node.maxItems : undefined, ' item count')
           frame.phase = 'children'
           break
         }

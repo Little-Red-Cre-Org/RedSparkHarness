@@ -3,52 +3,39 @@ import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { Session, SessionId } from '@redspark/rsh-session'
-import AgentRegistry from '@redspark/rsh-agent'
-import type { Agent } from '@redspark/rsh-agent'
-import TerminalSessionService from '@redspark/rsh-terminal'
-import type { TerminalSendOperation } from '@redspark/rsh-terminal'
-import SandboxProvider from '@redspark/rsh-sandbox'
-import type { ConfinedArgv, SandboxPolicy } from '@redspark/rsh-sandbox'
-import SandboxPolicyService from '@redspark/rsh-sandbox-policy'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
-import { resolvePwshPath } from '@redspark/rsh-pwsh-local/src/resolve.ts'
-import * as ptyLocal from '@redspark/rsh-terminal-bash'
-import { unsupportedInbox } from '@redspark/rsh-agent-loop-testkit'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { NativeAgentId, plugin as agentsPlugin } from '@redspark/rsh-native-agent'
+import { SESSION_FORMAT_VERSION, Session, SessionId } from '@redspark/rsh-session/native'
+import { plugin as terminalsPlugin, type NativeTerminalRegistry } from '@redspark/rsh-terminal/native'
+import type { TerminalSendOperation } from '@redspark/rsh-terminal/protocol'
+import type { ConfinedArgv, ProcessSandbox, SandboxPolicy } from '@redspark/rsh-sandbox/native'
+import { plugin as sandboxPolicyPlugin } from '@redspark/rsh-native-sandbox-policy/native'
+import { plugin as subprocessPlugin } from '@redspark/rsh-subprocess-local/native'
+import { resolvePwshPath } from '@redspark/rsh-pwsh-local/resolve'
+import { plugin as backendPlugin } from '../src/native.ts'
 
 const roots: string[] = []
-const contexts: Context[] = []
+const hosts: NativeHost[] = []
 
 afterEach(async () => {
-  for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+  try {
+    await Promise.all(hosts.splice(0).map(host => host.stop()))
+  } finally {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+  }
 })
 
-class PassthroughSandbox extends SandboxProvider {
+class RecordingSandbox implements ProcessSandbox {
   calls: { argv: readonly string[]; policy: SandboxPolicy }[] = []
 
   confine(argv: readonly string[], policy: SandboxPolicy): ConfinedArgv {
     this.calls.push({ argv, policy })
     return { argv: [...argv], enforcement: 'full', denialSignatures: [], runnerFailureRules: [] }
   }
-}
 
-function stubAgent(ctx: Context, rawId: string): Agent {
-  const id = SessionId(rawId)
-  const scope = ctx.plugin(() => {})
-  const session = Session.create(id)
-  const agent: Agent = {
-    id, options: {}, session, inbox: unsupportedInbox(),
-    status: 'idle',
-    ctx: scope.ctx,
-    send: () => {},
-    followup: () => {}, steer: () => {}, inject: () => {}, cancel() {},
-    runMaintenance: task => task(new AbortController().signal),
-    whenIdle: () => Promise.resolve(),
+  confineChildProcess(): ConfinedArgv {
+    throw new Error('terminal fixture does not confine SDK child processes')
   }
-  return agent
 }
 
 async function harness(
@@ -56,31 +43,48 @@ async function harness(
   timing: { idleSilenceMs?: number; handoffGraceMs?: number; timeoutMs?: number } = {},
   dialect: 'bash' | 'pwsh' = 'bash',
 ) {
-  const root = mkdtempSync(join(tmpdir(), 'dsh-pty-local-'))
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'rsh-pty-local-')))
   roots.push(root)
-  const ctx = new Context()
-  contexts.push(ctx)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(TerminalSessionService)
-  await ctx.plugin(PassthroughSandbox)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: root })
-  await ctx.plugin(LocalSubprocessRuntime)
-  const fiber = await ctx.plugin(ptyLocal, {
-    shellDialect: dialect,
-    pollIntervalMs: 10,
-    exactProbeAfterMs: 20,
-    idleSilenceMs: timing.idleSilenceMs ?? 250,
-    handoffGraceMs: timing.handoffGraceMs ?? 250,
-    timeoutMs: timing.timeoutMs ?? 2_000,
-    disposeGraceMs: 500,
-    scrollbackLines: 100,
-    scrollbackMaxBytes: 32_768,
-    maxReadBytes: 16_384,
-  })
-  const agent = stubAgent(ctx, `agent-${mode}`)
-  ctx.agents.register(agent)
-  return { ctx, root, agent, fiber, sandbox: ctx.sandbox as PassthroughSandbox }
+  const scope = new NativeScope()
+  const agent = { id: NativeAgentId(`agent-${mode}`), scope: new NativeScope(scope) }
+  const id = SessionId(agent.id)
+  const session = Session.create(id, [], { id, version: SESSION_FORMAT_VERSION, createdAt: 0, cwd: root, isSeeded: false })
+  const sandbox = new RecordingSandbox()
+  const sandboxProvider: NativePlugin = {
+    apiVersion: 1, name: 'test-pty-sandbox', targets: ['host'], requires: [], provides: ['sandbox'],
+    resolve: () => (context) => { context.provide('sandbox', sandbox) },
+  }
+  let terminals: NativeTerminalRegistry | undefined
+  const observer: NativePlugin = {
+    apiVersion: 1, name: 'test-pty-owner', targets: ['host'], requires: ['agents', 'terminals'], provides: [],
+    resolve: () => (context) => {
+      context.effect(context.require('agents').register(agent))
+      terminals = context.require('terminals')
+    },
+  }
+  const backend = { plugin: backendPlugin, scope, config: {
+    type: 'shell', shellDialect: dialect, pollIntervalMs: 10, exactProbeAfterMs: 20,
+    idleSilenceMs: timing.idleSilenceMs ?? 250, handoffGraceMs: timing.handoffGraceMs ?? 250,
+    timeoutMs: timing.timeoutMs ?? 2_000, graceMs: 500, scrollbackLines: 100,
+    scrollbackMaxBytes: 32_768, maxReadBytes: 16_384,
+  } }
+  const host = new NativeHost(resolveInstallation([
+    { plugin: agentsPlugin, scope, config: undefined },
+    { plugin: terminalsPlugin, scope, config: undefined },
+    { plugin: sandboxProvider, scope, config: undefined },
+    { plugin: sandboxPolicyPlugin, scope, config: { mode, workspaceRoot: root } },
+    { plugin: subprocessPlugin, scope, config: undefined },
+    { plugin: observer, scope, config: undefined },
+    backend,
+  ], 'host'))
+  hosts.push(host)
+  await host.start()
+  if (terminals === undefined) throw new Error('PTY fixture is missing the terminal registry')
+  const registry = terminals
+  return { terminals, root, agent, session, sandbox, removeBackend: () => host.remove(backend),
+    open: (options: { name?: string; cwd?: string } = {}) =>
+      registry.open(agent, session, 'shell', options.cwd, host.signal, options.name),
+  }
 }
 
 // TerminalSendOperation.append drops output once the operation settles, so this only
@@ -140,18 +144,18 @@ describe.skipIf(process.platform === 'win32')('terminal-bash real shell', () => 
     const previous = process.env.RSH_TEST_SECRET
     process.env.RSH_TEST_SECRET = 'must-not-leak'
     try {
-      const { ctx, root, agent } = await harness('danger-full-access')
-      const created = await ctx.terminals.spawn(agent, { type: 'shell', name: 'main', cwd: root })
+      const { terminals, root, agent, open } = await harness('danger-full-access')
+      const created = await open({ name: 'main', cwd: root })
       expect(created.motd).toContain('dsh> ')
 
-      const first = ctx.terminals.startSend(agent, created.sessionId, { text: 'export KEEP=ok; cd /', submit: true })
+      const first = terminals.startSend(agent, created.sessionId, { text: 'export KEEP=ok; cd /', submit: true })
       expect((await first.done).waitReason).toBe('stdin_read')
-      const second = ctx.terminals.startSend(agent, created.sessionId, { text: 'printf "cwd=%s keep=%s secret=%s\\n" "$PWD" "$KEEP" "${RSH_TEST_SECRET-unset}"', submit: true })
+      const second = terminals.startSend(agent, created.sessionId, { text: 'printf "cwd=%s keep=%s secret=%s\\n" "$PWD" "$KEEP" "${RSH_TEST_SECRET-unset}"', submit: true })
       expect((await second.done).viewport).toContain('cwd=/ keep=ok secret=unset')
 
-      expect(ctx.terminals.read(agent, created.sessionId, { offset: 0, count: 20 }).text).toContain('cwd=/ keep=ok secret=unset')
-      expect(await ctx.terminals.kill(agent, created.sessionId)).toBe(true)
-      expect(ctx.terminals.list(agent)).toEqual([])
+      expect(terminals.read(agent, created.sessionId, { offset: 0, count: 20 }).text).toContain('cwd=/ keep=ok secret=unset')
+      expect(await terminals.close(agent, created.sessionId)).toBe(true)
+      expect(terminals.list(agent)).toEqual([])
     } finally {
       if (previous === undefined) delete process.env.RSH_TEST_SECRET
       else process.env.RSH_TEST_SECRET = previous
@@ -162,31 +166,31 @@ describe.skipIf(process.platform === 'win32')('terminal-bash real shell', () => 
     // The silence tier is pushed beyond every assertion below, so each settle
     // proves prompt-based readiness survives the override rather than the
     // inferred_idle fallback absorbing a broken prompt.
-    const { ctx, agent } = await harness('danger-full-access', {
+    const { terminals, agent, open } = await harness('danger-full-access', {
       idleSilenceMs: 5_000,
       timeoutMs: 8_000,
     })
-    const created = await ctx.terminals.spawn(agent, { type: 'shell' })
+    const created = await open()
 
-    const override = ctx.terminals.startSend(agent, created.sessionId, { text: 'PS1=broken-prompt', submit: true })
+    const override = terminals.startSend(agent, created.sessionId, { text: 'PS1=broken-prompt', submit: true })
     expect((await override.done).waitReason).toBe('stdin_read')
 
-    const after = ctx.terminals.startSend(agent, created.sessionId, { text: 'printf "healed=[%s]\\n" "$PS1"', submit: true })
+    const after = terminals.startSend(agent, created.sessionId, { text: 'printf "healed=[%s]\\n" "$PS1"', submit: true })
     const result = await after.done
     expect(result.waitReason).toBe('stdin_read')
     expect(result.viewport).toContain('healed=[dsh> ]')
-    await ctx.terminals.kill(agent, created.sessionId)
+    await terminals.close(agent, created.sessionId)
   }, 20_000)
 
   it.skipIf(process.platform !== 'linux')('recognizes a foreground read opened through /dev/tty', async () => {
-    const { ctx, root, agent } = await harness('danger-full-access', {
+    const { terminals, root, agent, open } = await harness('danger-full-access', {
       idleSilenceMs: 5_000,
       timeoutMs: 8_000,
     })
-    const created = await ctx.terminals.spawn(agent, { type: 'shell' })
+    const created = await open()
     const readerPidFile = join(root, 'tty-reader.pid')
 
-    const waiting = ctx.terminals.startSend(agent, created.sessionId, {
+    const waiting = terminals.startSend(agent, created.sessionId, {
       text: `bash -c 'exec </dev/tty; printf "%s" "$BASHPID" > "$1"; printf "WAITING\\n"; read -r answer; printf "ANSWER=%s\\n" "$answer"' dsh "${readerPidFile}"`,
       submit: true,
     })
@@ -196,36 +200,53 @@ describe.skipIf(process.platform === 'win32')('terminal-bash real shell', () => 
     expect(readerPid).toBeGreaterThan(0)
     expect(result.waitReason).toBe(canReadLinuxProcessSyscall(readerPid) ? 'stdin_read' : 'inferred_idle')
 
-    const answer = ctx.terminals.startSend(agent, created.sessionId, { text: 'accepted', submit: true })
+    const answer = terminals.startSend(agent, created.sessionId, { text: 'accepted', submit: true })
     const answered = await answer.done
     expect(answered.waitReason).toBe('stdin_read')
     expect(answered.viewport).toContain('ANSWER=accepted')
-    await ctx.terminals.kill(agent, created.sessionId)
+    await terminals.close(agent, created.sessionId)
   }, 20_000)
 
   it('wraps the exact shell argv under confined policy and unregisters on reload', async () => {
-    const { ctx, root, agent, fiber, sandbox } = await harness('workspace-write')
-    const created = await ctx.terminals.spawn(agent, { type: 'shell' })
+    const { terminals, root, agent, removeBackend, sandbox, open } = await harness('workspace-write')
+    const created = await open()
     expect(sandbox.calls).toEqual([{
-      argv: ['/bin/bash', '--noprofile', '--norc', '-i'],
+      argv: [expect.stringMatching(/(?:^|[/\\])bash$/), '--noprofile', '--norc', '-i'],
       policy: { mode: 'workspace-write', workspaceRoot: realpathSync.native(root), sessionId: 'agent-workspace-write' },
     }])
-    await fiber.dispose()
-    expect(ctx.terminals.listBackends()).toEqual([])
-    expect(ctx.terminals.list(agent)).toHaveLength(1)
-    await ctx.terminals.kill(agent, created.sessionId)
+    await removeBackend()
+    expect(terminals.list(agent)).toEqual([])
+    await expect(open()).rejects.toThrow('no backend registered')
+    expect(processIsRunning(created.pid)).toBe(false)
+  }, 10_000)
+
+  it('blocks a sandbox mode change from PTY allocation until awaited closure', async () => {
+    const { terminals, agent, session, open } = await harness('danger-full-access')
+    const allocation = open()
+    try {
+      expect(() => session.append('sandbox/mode', { mode: 'read-only' })).toThrow('while persistent terminals are open or being created')
+      session.append('sandbox/mode', { mode: 'danger-full-access' })
+      const created = await allocation
+      expect(() => session.append('sandbox/mode', { mode: 'read-only' })).toThrow('while persistent terminals are open or being created')
+      expect(session.snapshotEvents().filter(event => event.type === 'sandbox/mode')).toHaveLength(1)
+
+      await terminals.close(agent, created.sessionId)
+      expect(session.append('sandbox/mode', { mode: 'read-only' }).data).toEqual({ mode: 'read-only' })
+    } finally {
+      await Promise.allSettled([allocation])
+    }
   }, 10_000)
 
   it('signals a foreground command and kills a TERM-ignoring background descendant', async () => {
-    const { ctx, agent } = await harness('danger-full-access')
-    const created = await ctx.terminals.spawn(agent, { type: 'shell' })
+    const { terminals, agent, open } = await harness('danger-full-access')
+    const created = await open()
 
-    const foreground = ctx.terminals.startSend(agent, created.sessionId, { text: 'sleep 60', submit: true })
+    const foreground = terminals.startSend(agent, created.sessionId, { text: 'sleep 60', submit: true })
     await new Promise(resolve => setTimeout(resolve, 50))
-    expect((await ctx.terminals.signal(agent, created.sessionId, 'SIGINT')).delivered).toBe(true)
+    expect((await terminals.signal(agent, created.sessionId, 'SIGINT')).delivered).toBe(true)
     expectReadyForNextSend((await foreground.done).waitReason)
 
-    const background = ctx.terminals.startSend(agent, created.sessionId, {
+    const background = terminals.startSend(agent, created.sessionId, {
       text: 'sh -c \'trap "" TERM; sleep 60\' & echo CHILD=$!',
       submit: true,
     })
@@ -234,17 +255,17 @@ describe.skipIf(process.platform === 'win32')('terminal-bash real shell', () => 
     expect(child).toBeDefined()
     const pid = Number(child)
     expect(() => process.kill(pid, 0)).not.toThrow()
-    await ctx.terminals.kill(agent, created.sessionId)
+    await terminals.close(agent, created.sessionId)
     expect(() => process.kill(pid, 0)).toThrow()
   }, 10_000)
 
   it('quiesces a disowned same-session descendant after the shell exits naturally', async () => {
-    const { ctx, root, agent } = await harness('danger-full-access')
-    const created = await ctx.terminals.spawn(agent, { type: 'shell' })
+    const { terminals, root, agent, open } = await harness('danger-full-access')
+    const created = await open()
     const pidFile = join(root, 'disowned.pid')
     let pid: number | undefined
     try {
-      const background = ctx.terminals.startSend(agent, created.sessionId, {
+      const background = terminals.startSend(agent, created.sessionId, {
         text: `sh -c 'trap "" TERM; printf "%s" "$$" > "$1"; sleep 60' dsh "${pidFile}" & disown`,
         submit: true,
       })
@@ -256,17 +277,17 @@ describe.skipIf(process.platform === 'win32')('terminal-bash real shell', () => 
         if (childPid > 0) break
         await new Promise(resolve => setTimeout(resolve, 10))
       }
-      expect(existsSync(pidFile), ctx.terminals.read(agent, created.sessionId, { offset: 0, count: 100 }).text).toBe(true)
+      expect(existsSync(pidFile), terminals.read(agent, created.sessionId, { offset: 0, count: 100 }).text).toBe(true)
       expect(childPid).toBeGreaterThan(0)
       pid = childPid
       expect(() => process.kill(childPid, 0)).not.toThrow()
-      await ctx.terminals.startSend(agent, created.sessionId, { text: 'exit', submit: true }).done
+      await terminals.startSend(agent, created.sessionId, { text: 'exit', submit: true }).done
       const deadline = Date.now() + 2_000
-      while (ctx.terminals.list(agent)[0]?.status.kind !== 'exited' && Date.now() < deadline) {
+      while (terminals.list(agent)[0]?.status !== 'exited' && Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 10))
       }
-      expect(ctx.terminals.list(agent)[0]?.status.kind).toBe('exited')
-      await ctx.terminals.kill(agent, created.sessionId)
+      expect(terminals.list(agent)[0]?.status).toBe('exited')
+      await terminals.close(agent, created.sessionId)
       expect(processIsRunning(childPid)).toBe(false)
     } finally {
       if (pid !== undefined) {
@@ -280,11 +301,11 @@ describe.skipIf(process.platform === 'win32')('terminal-bash real shell', () => 
   }, 10_000)
 
   it('cancels a slow-starting raw-mode foreground process with a real SIGINT', async () => {
-    const { ctx, agent } = await harness('danger-full-access', {
+    const { terminals, agent, open } = await harness('danger-full-access', {
       idleSilenceMs: 10_000,
       timeoutMs: 15_000,
     })
-    const created = await ctx.terminals.spawn(agent, { type: 'shell' })
+    const created = await open()
     const controller = new AbortController()
     const ready = 'RAW_READY'
     // Delay readiness beyond the shared harness's short send bound so this
@@ -292,7 +313,7 @@ describe.skipIf(process.platform === 'win32')('terminal-bash real shell', () => 
     // The interactive shell echoes the command, so only child output may contain the readiness marker.
     const command = 'python3 -c \'import signal,sys,termios,time; signal.signal(signal.SIGINT, lambda *_: (print("SIGINT_SEEN", flush=True), sys.exit(0))); attrs=termios.tcgetattr(0); attrs[3] &= ~termios.ISIG; termios.tcsetattr(0, termios.TCSANOW, attrs); time.sleep(2.1); print("RAW_" + "READY", flush=True); time.sleep(60)\''
     expect(command).not.toContain(ready)
-    const foreground = ctx.terminals.startSend(agent, created.sessionId, {
+    const foreground = terminals.startSend(agent, created.sessionId, {
       text: command,
       submit: true,
       signal: controller.signal,
@@ -304,13 +325,13 @@ describe.skipIf(process.platform === 'win32')('terminal-bash real shell', () => 
     const afterReady = 'AFTER_SIGINT'
     const afterCommand = 'printf "AFTER_%s\\n" SIGINT'
     expect(afterCommand).not.toContain(afterReady)
-    const after = ctx.terminals.startSend(agent, created.sessionId, {
+    const after = terminals.startSend(agent, created.sessionId, {
       text: afterCommand,
       submit: true,
     })
     await waitForOutput(after, afterReady, 15_000)
     expectReadyForNextSend((await after.done).waitReason)
-    await ctx.terminals.kill(agent, created.sessionId)
+    await terminals.close(agent, created.sessionId)
   }, 35_000)
 })
 
@@ -324,12 +345,12 @@ describe.skipIf(!hasPwsh)('terminal-bash pwsh real shell', () => {
     const previous = process.env.RSH_TEST_SECRET
     process.env.RSH_TEST_SECRET = 'must-not-leak'
     try {
-      const { ctx, root, agent } = await harness('danger-full-access', {
+      const { terminals, root, agent, open } = await harness('danger-full-access', {
         idleSilenceMs: 300,
         handoffGraceMs: 300,
         timeoutMs: 8_000,
       }, 'pwsh')
-      const created = await ctx.terminals.spawn(agent, { type: 'shell', name: 'main', cwd: root })
+      const created = await open({ name: 'main', cwd: root })
       expect(created.motd).toContain('dsh> ')
 
       const releaseFile = join(root, 'release-command')
@@ -337,7 +358,7 @@ describe.skipIf(!hasPwsh)('terminal-bash pwsh real shell', () => {
       const barrier = holdCommand
         ? `while (-not [IO.File]::Exists('${releaseFile.replaceAll("'", "''")}')) { [Threading.Thread]::Sleep(10) }; `
         : ''
-      const first = ctx.terminals.startSend(agent, created.sessionId, {
+      const first = terminals.startSend(agent, created.sessionId, {
         text: barrier + '$env:KEEP = "ok"; Set-Location /',
         submit: true,
       })
@@ -345,7 +366,7 @@ describe.skipIf(!hasPwsh)('terminal-bash pwsh real shell', () => {
       const expected = `keep=ok cwd=${parse(root).root} secret=END`
       const command = "Write-Output ('keep={0} cwd={1} secret={2}END' -f $env:KEEP, (Get-Location).Path, $env:RSH_TEST_SECRET)"
       expect(command).not.toContain(expected)
-      const second = ctx.terminals.startSend(agent, created.sessionId, { text: command, submit: true })
+      const second = terminals.startSend(agent, created.sessionId, { text: command, submit: true })
       const result = await second.done
       expect(['stdin_read', 'inferred_idle']).toContain(result.waitReason)
       if (holdCommand) {
@@ -356,11 +377,11 @@ describe.skipIf(!hasPwsh)('terminal-bash pwsh real shell', () => {
 
       // A silence-settled send stops collecting output; scrollback still receives
       // the command's later output. Only the child can produce this formatted token.
-      const read = () => ctx.terminals.read(agent, created.sessionId, { offset: 0, count: 100 }).text
+      const read = () => terminals.read(agent, created.sessionId, { offset: 0, count: 100 }).text
       await expect.poll(read, { timeout: 8_000 }).toContain(expected)
       expect(read()).not.toContain('must-not-leak')
-      expect(await ctx.terminals.kill(agent, created.sessionId)).toBe(true)
-      expect(ctx.terminals.list(agent)).toEqual([])
+      expect(await terminals.close(agent, created.sessionId)).toBe(true)
+      expect(terminals.list(agent)).toEqual([])
     } finally {
       if (previous === undefined) delete process.env.RSH_TEST_SECRET
       else process.env.RSH_TEST_SECRET = previous
@@ -368,32 +389,32 @@ describe.skipIf(!hasPwsh)('terminal-bash pwsh real shell', () => {
   }, 30_000)
 
   it('pins UTF-8 output encoding so non-ASCII output survives the byte decode', async () => {
-    const { ctx, root, agent } = await harness('danger-full-access', {
+    const { terminals, root, agent, open } = await harness('danger-full-access', {
       idleSilenceMs: 300,
       handoffGraceMs: 300,
       timeoutMs: 8_000,
     }, 'pwsh')
-    const created = await ctx.terminals.spawn(agent, { type: 'shell', name: 'main', cwd: root })
+    const created = await open({ name: 'main', cwd: root })
     // The bootstrap itself must have pinned both encodings: the session byte
     // decode is UTF-8, so an un-pinned console writing its host code page
     // garbles every non-ASCII byte that follows.
-    const pinned = ctx.terminals.startSend(agent, created.sessionId, {
+    const pinned = terminals.startSend(agent, created.sessionId, {
       text: '"console=" + [Console]::OutputEncoding.WebName + " out=" + $OutputEncoding.WebName',
       submit: true,
     })
     const pinnedResult = await pinned.done
     expectReadyForNextSend(pinnedResult.waitReason)
-    const read = () => ctx.terminals.read(agent, created.sessionId, { offset: 0, count: 100 }).text
+    const read = () => terminals.read(agent, created.sessionId, { offset: 0, count: 100 }).text
     await expect.poll(read, { timeout: 8_000 }).toContain('console=utf-8 out=utf-8')
     // Char codes keep the submitted line ASCII-only, so the assertion is a
     // pure output-decode check.
-    const sent = ctx.terminals.startSend(agent, created.sessionId, {
+    const sent = terminals.startSend(agent, created.sessionId, {
       text: "[Console]::Write([char]0x4E2D + [char]0x6587 + ' encoding-ok')",
       submit: true,
     })
     const result = await sent.done
     expectReadyForNextSend(result.waitReason)
     await expect.poll(read, { timeout: 8_000 }).toContain('中文 encoding-ok')
-    await ctx.terminals.kill(agent, created.sessionId)
+    await terminals.close(agent, created.sessionId)
   }, 30_000)
 })

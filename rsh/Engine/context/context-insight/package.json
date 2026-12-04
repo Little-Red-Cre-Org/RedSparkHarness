@@ -19,7 +19,11 @@
       "default": "./lib/index.js"
     },
     "./src/*": "./src/*",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./native": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    }
   },
   "files": [
     "lib/index.js",
@@ -40,5 +44,21 @@
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-projection": "workspace:^"
+  },
+  "dsh": {
+    "native": {
+      "apiVersion": 1,
+      "entry": "./native",
+      "targets": [
+        "host"
+      ],
+      "requires": [
+        "sessionProjections"
+      ],
+      "optional": [
+        "commands"
+      ],
+      "provides": []
+    }
   }
 }

@@ -1,5 +1,5 @@
 ---
-description: "ctx.web 的 Perplexity 搜索提供方：部署方如何挂载 OpenAI 兼容的 Perplexity 搜索，获得生成答案与引用。"
+description: "Native Web 能力的 Perplexity 搜索提供方：部署方如何挂载 OpenAI 兼容的 Perplexity 搜索，获得生成答案与引用。"
 kind: "package-reference"
 ---
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在已加载 web 服务的组合中挂载本提供方；它以 `perplexity` 搜索提供方身份注册，因此当它是唯一可用的搜索后端时，`ctx.web.search()` 会自动解析到它——也可以用 `searchProvider: perplexity` 固定。
+在已加载 web 服务的组合中挂载本提供方；它以 `perplexity` 搜索提供方身份注册，因此当它是唯一可用的搜索后端时，`web.search()` 会自动解析到它——也可以用 `searchProvider: perplexity` 固定。
 
 ### 何时选择
 
@@ -35,11 +35,13 @@ kind: "package-reference"
 
 加载 web 服务与本提供方；API 密钥回退到启动环境中的 `$PERPLEXITY_API_KEY`，其余设置都有安全默认值。
 
-```yaml
-- name: '@redspark/rsh-web'
-- name: '@redspark/rsh-web-search-perplexity'
-  config:
-    apiKey: !!js process.env.PERPLEXITY_API_KEY
+```json
+{
+  "formatVersion": 1,
+  "installations": [
+    { "id": "search-perplexity", "plugin": "@redspark/rsh-web-search-perplexity", "scope": "root" }
+  ]
+}
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -50,7 +52,6 @@ kind: "package-reference"
 | `maxTokens` | `1024` | 生成答案 token 上限（`max_tokens`）；必须是正整数 |
 | `searchRecency` | （未设置） | 以 `search_recency_filter` 发送的新近程度窗口：`day`、`week`、`month` 或 `year`。未设置时不发送过滤条件 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-web-search-perplexity)是每个受支持字段及其 JSDoc 的穷尽式真源。
 
 ### 搜索返回什么
 
@@ -62,7 +63,7 @@ kind: "package-reference"
 
 ### 原生入口
 
-原生组合导入 `./native`。该入口依赖 `web` 与 `launchEnvironment`，以与 Cordis 入口相同的配置与 `$PERPLEXITY_API_KEY` 回退注册同一个 `perplexity` Provider。移除安装时会取消已接受的搜索，并等待其结束。随附的原生组合不安装它；如需使用，请添加该行并固定 `searchProvider: perplexity`（[Agent Note](../../../../../.agents/notes/implemented/architecture/2026-10-08-native-web-tools.zh.md)）。
+`./native` 使用 `web` 和 `launchEnvironment`。移除此安装会取消已开始的搜索并等待结束。在 web 安装项设置 `searchProvider: perplexity` 即可选用。[Native Web 工具](../../../../../.agents/notes/implemented/architecture/2026-10-08-native-web-tools.zh.md)
 
 -----
 
@@ -107,7 +108,7 @@ kind: "package-reference"
 - [web 包映射](../README.zh.md)——六包家族与各角色。
 - [dsh-web](../web/README.zh.md)——本提供方注册进入的 web 服务。
 - [dsh-tool-web](../tool-web/README.zh.md)——渲染本提供方来源的面向模型 `web_search` 工具。
-- [生成配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-web-search-perplexity)——每个受支持配置字段及其源声明。
+
 - [web 能力 seam 决策](../../../../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.zh.md)——搜索与抓取为何共用一项提供方选择服务。
 
 -----

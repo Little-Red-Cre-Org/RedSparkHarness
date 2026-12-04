@@ -25,9 +25,9 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-凡模型应当能够暂停等待人类决定的场景，都可组合此插件：它提供 `ask_user_question` 工具，并且需要带有接受作用域请求的 answerer 的 `ctx.userQuestions` seam。没有 answerer 接受时，工具调用会以错误失败，而不是降级。
+`ask_user_question` 需要 Native `tools` 与 `userQuestions` 服务和可见的回答者。没有回答者接受请求时，工具返回结构化错误。
 
-原生 `./native` 入口向选定的 `tools` 注册表贡献值工具，并依赖 `userQuestions`。需要另外选择待回答问题的 broker Provider 与认证回答传输。Program 使用既有 `tool/result` writer 记录最终回答或错误；此 Consumer 不创建 Session 事件或 writer。工具、回答者、Agent 或 Host 移除时取消并排空已接受的问题。
+包根入口和 `./native` 导出同一个安装器。组合需要安装待处理提问 Broker 和经认证的回答通道。Program 通过现有 writer 记录最终回答或错误。移除工具、回答者、Agent 或 Host 时，已经接受的问题会取消，关闭操作等待它们完成清理。
 
 ### 何时调用该工具
 
@@ -75,12 +75,12 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 工具注册：`ask_user_question` schema、执行路径、结果渲染 |
+| [`src/index.ts`](src/index.ts) | 包根入口导出 |
 | — | 不发布运行时不变式伴生入口；此模型侧适配器没有独立的生命周期流；执行关系由其调用的能力 seam 负责。 |
 
 ### 消费方角色
 
-该插件以 `['tools', 'userQuestions']` 注入，在 `ctx.tools` 上注册一个 `defineTool` 条目。`execute` 把模型参数映射为 `AskUserQuestionRequest`，转发确切的调用 agent 与当前轮次的信号，并把接受的回答映射回规范的 `answers` 数组。身份检查、意图校验、waterfall（瀑布式事件）分派与错误分类由 seam 拥有；本包只做转换。
+安装器注册一个值工具，把模型参数映射为提问请求并传递确切的调用 Agent、Session 和轮次取消信号。提问注册表校验身份和请求意图，并选择可见的回答者。工具将接受的回答序列化为 `answers`。
 
 ### 结果渲染
 

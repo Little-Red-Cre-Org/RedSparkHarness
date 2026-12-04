@@ -123,7 +123,12 @@ def test_stage_runtime_copies_platform_payload(
 
     build_python_release.stage_runtime(destination, "1.2.3", executable, executable.name)
 
-    runtime_dir = destination / "src" / "redspark_harness_runtime" / "runtime"
+    module = destination / "src" / "redspark_harness_runtime"
+    assert json.loads((module / "redspark-harness-runtime.json").read_text()) == {
+        "name": "redspark-harness-runtime-bin",
+        "version": "1.2.3",
+    }
+    runtime_dir = module / "runtime"
     assert {
         path.name: path.read_bytes()
         for path in runtime_dir.glob("redspark-harness-sdk-runtime-*")

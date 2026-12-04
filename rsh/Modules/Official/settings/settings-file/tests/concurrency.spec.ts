@@ -3,12 +3,11 @@
 // neither knows the other's cache, so only the read-modify-write cycle under
 // the `<file>.lock` sibling keeps both namespaces alive on disk.
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
 import z from '@redspark/schemastery'
 import { chmod, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { FileSettingsProvider } from '../src/index.ts'
+import { registerTestSection, startFileSettings } from './native-fixture.ts'
 
 const AlphaSchema: z<{ value: number }> = z.object({ value: z.number().default(0) })
 const BetaSchema: z<{ value: number }> = z.object({ value: z.number().default(0) })
@@ -25,22 +24,19 @@ async function tempDir(): Promise<string> {
   return dir
 }
 
-async function boot(config: ConstructorParameters<typeof FileSettingsProvider>[1]): Promise<Context> {
-  const ctx = new Context()
-  const fiber = ctx.plugin(FileSettingsProvider, config)
-  cleanups.push(async () => { await fiber.dispose() })
-  await fiber
-  return ctx
+async function boot(config: unknown) {
+  const installed = await startFileSettings(config)
+  cleanups.push(installed.close)
+  return installed
 }
-
 describe('cross-instance writes', () => {
   it('keeps both namespaces when two providers write the same document concurrently', async () => {
     const dir = await tempDir()
     const path = join(dir, 'settings.yaml')
     const first = await boot({ path, watch: false })
     const second = await boot({ path, watch: false })
-    const alpha = first.settings.register('alpha', AlphaSchema)
-    const beta = second.settings.register('beta', BetaSchema)
+    const alpha = registerTestSection(first.settings, 'alpha', AlphaSchema)
+    const beta = registerTestSection(second.settings, 'beta', BetaSchema)
     const rounds = [1, 2, 3, 4, 5]
     await Promise.all([
       (async () => { for (const value of rounds) await alpha.update({ value }) })(),
@@ -51,8 +47,8 @@ describe('cross-instance writes', () => {
     expect(text).toContain('beta:')
     // A third instance resolves both final values from the shared document.
     const third = await boot({ path, watch: false })
-    expect(third.settings.register('alpha', AlphaSchema).get()).toEqual({ value: 5 })
-    expect(third.settings.register('beta', BetaSchema).get()).toEqual({ value: 5 })
+    expect(registerTestSection(third.settings, 'alpha', AlphaSchema).get()).toEqual({ value: 5 })
+    expect(registerTestSection(third.settings, 'beta', BetaSchema).get()).toEqual({ value: 5 })
   })
 })
 
@@ -61,7 +57,7 @@ describe('writer lock', () => {
     const dir = await tempDir()
     const path = join(dir, 'settings.yaml')
     const ctx = await boot({ path, watch: false })
-    const scope = ctx.settings.register('alpha', AlphaSchema)
+    const scope = registerTestSection(ctx.settings, 'alpha', AlphaSchema)
     await writeFile(`${path}.lock`, 'holder\n')
     const release = setTimeout(() => { void rm(`${path}.lock`, { force: true }) }, 120)
     cleanups.push(async () => { clearTimeout(release) })
@@ -74,7 +70,7 @@ describe('writer lock', () => {
     const path = join(dir, 'settings.yaml')
     await writeFile(path, 'alpha:\n  value: 4\n')
     const ctx = await boot({ path, watch: false })
-    const scope = ctx.settings.register('alpha', AlphaSchema)
+    const scope = registerTestSection(ctx.settings, 'alpha', AlphaSchema)
     const lockPath = `${path}.lock`
     await writeFile(lockPath, 'slow-holder\n')
     const past = (Date.now() - 60_000) / 1000
@@ -89,7 +85,7 @@ describe('writer lock', () => {
     const dir = await tempDir()
     const path = join(dir, 'settings.yaml')
     const ctx = await boot({ path, watch: false })
-    const scope = ctx.settings.register('alpha', AlphaSchema)
+    const scope = registerTestSection(ctx.settings, 'alpha', AlphaSchema)
     await chmod(dir, 0o500)
     cleanups.push(() => chmod(dir, 0o700))
     await expect(scope.update({ value: 1 })).rejects.toThrow(/EACCES|permission/)

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-spill` 让插件和工具通过公开的 `ctx.spillStore` API 保存超大文本，并取得不透明定位信息、精确字节数与取回指引。当完整结果必须保持可取回、同时又不能填满模型上下文时选择它。配置 `dsh-spill-local` 可获得本地持久化；当超大工具结果应变为有界预览时，再添加 `dsh-spill-policy`。该 API 不提供保留、替换、取回或搜索操作。存储故障会使保存操作拒绝，由调用方决定保留内联内容还是让操作失败。
+`dsh-spill` 让插件和工具通过公开的 `spillStore` API 保存超大文本，并取得不透明定位信息、精确字节数与取回指引。当完整结果必须保持可取回、同时又不能填满模型上下文时选择它。配置 `dsh-spill-local` 可获得本地持久化；当超大工具结果应变为有界预览时，再添加 `dsh-spill-policy`。该 API 不提供保留、替换、取回或搜索操作。存储故障会使保存操作拒绝，由调用方决定保留内联内容还是让操作失败。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-保存 spill 产物的组合需要挂载一个后端——仅本包本身不存储任何内容。`dsh-spill-policy` 决定工具结果何时 spill；`dsh-session-reference` 直接保存截断后的会话引用 transcript（文本记录），不需要该策略。调用方使用 `ctx.spillStore.saveText()` 并明确指定归属；可选消费方通过 `ctx.get("spillStore")` 获取后端。
+为安装作用域选用一个 `spillStore` 提供方。Spill 策略选择需要保留的工具结果。Session 引用也可通过同一服务保存截断的记录。
 
 ### 何时选择
 
@@ -35,24 +35,25 @@ kind: "package-reference"
 
 把后端与策略一起挂载；设置 `maxInlineBytes` 后，任何过大的纯文本工具结果都会自动变成预览加定位信息。
 
-```yaml
-- name: '@redspark/rsh-spill-local'
-- name: '@redspark/rsh-spill-policy'
-  config:
-    maxInlineBytes: 50000
+```json
+[
+  { "id": "spill-store", "plugin": "@redspark/rsh-spill-local", "scope": "root" },
+  { "id": "spill-policy", "plugin": "@redspark/rsh-spill-policy", "scope": "root",
+    "config": { "maxInlineBytes": 50000 } }
+]
 ```
 
 ### 保存文本
 
-挂载后端后，用所属会话、来源描述、建议文件名与完整文本调用 `ctx.spillStore.saveText()`：
+挂载后端后，用所属会话、来源描述、建议文件名与完整文本调用 `spillStore.saveText()`：
 
 ```text
-const ref = await ctx.spillStore.saveText({
-  owner: { sessionId: 'session-1' },
-  source: { kind: 'tool', toolName: 'web_fetch', callId: 'call-1', label: 'result' },
+const ref = await spillStore.saveText({
+  owner: { sessionId },
+  source: { kind: 'tool', toolName: 'web_fetch', callId, label: 'result' },
   suggestedName: 'web_fetch.txt',
   content: fullText,
-})
+}, signal)
 ```
 
 返回的 `SpillRef` 携带三个字段：`locator`，后端产生的面向模型的不透明句柄（对 `dsh-spill-local` 是本地文件路径，对其他后端可能是 URI 或键）；`bytes`，写入的精确 UTF-8 字节数；`retrievalHint`，消费方展示给模型的指引——对本地后端而言是读取或搜索该路径。消费方将定位信息与指引一同呈现，绝不自行解析定位信息。
@@ -87,7 +88,7 @@ const ref = await ctx.spillStore.saveText({
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：抽象 `SpillStore` 服务及其 `saveText` 约定 |
+| [`src/native.ts`](src/native.ts) | `SpillOperations` 接口与 `spillStore` 服务定义 |
 | [`src/types.ts`](src/types.ts) | 词汇：`SaveTextSpill`、`SpillRef`、带品牌类型 `SpillLocator`、`SpillOwner`、`SpillSource` |
 | — | 不发布运行时不变式伴生入口；除归属 seam 强制执行的约定外，本包不暴露独立的事件序列或可变数据关系。 |
 
@@ -97,7 +98,7 @@ const ref = await ctx.spillStore.saveText({
 
 ### 生命周期
 
-后端继承 `SpillStore` 并以插件方式加载，注册为 `ctx.spillStore`；每个上下文只有一个实现，第二次加载会失败。执行 dispose（资源释放）时会释放该服务。抽象类本身不注册任何内容——本包只提供约定与词汇。
+提供方实现 `SpillOperations`，并在 Native 安装作用域提供 `spillStore`。Native Host 负责选用服务，并在释放时关闭请求接收。
 
 </details>
 
@@ -129,7 +130,6 @@ spill 消费方将后端的定位信息与取回指引渲染给模型，从而�
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 这些限制说明 spill 存储服务单独使用时在哪些方面不完整。它们是当前的包约束。
 

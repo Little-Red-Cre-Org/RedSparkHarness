@@ -3,14 +3,15 @@
  * credential through one neutral conversation of notices, prompts, answers and
  * cancellation, and commit it through the selected `credentials` Provider.
  *
- * Unlike the Cordis service, a native attempt is never orphaned: cancelling it,
- * removing its flow, or disposing the Provider aborts the flow's signal and
- * settles only after `run()` and the credential writes it admitted have
- * finished. The key stays claimed until then.
+ * Cancelling an attempt, removing its flow, or disposing the Provider
+ * signals cancellation and retains the credential key until the attempt
+ * and its admitted writes finish.
  *
  * @module @redspark/rsh-authorization/native
  */
 
+import type {} from '@redspark/rsh-invariants/native'
+import { registerInvariant } from './invariant.ts'
 import { brandString } from '@redspark/rsh-brand'
 import type { NativeContext, NativePlugin, NativeScope } from '@redspark/rsh-native-runtime'
 import type { CredentialKey, NativeCredentials } from '@redspark/rsh-credentials/native'
@@ -35,8 +36,9 @@ declare module '@redspark/rsh-native-runtime' {
      * @mode parallel
      * @param key - the credential record the attempt was authorizing.
      * @param settlement - how it ended, including `failed`.
+     * @param attemptId - exact released attempt, even if a later one already holds the key.
      */
-    'authorization/settled': { mode: 'parallel'; args: [key: CredentialKey, settlement: AuthorizationSettlement]; result: void }
+    'authorization/settled': { mode: 'parallel'; args: [key: CredentialKey, settlement: AuthorizationSettlement, attemptId: AuthorizationAttemptId]; result: void }
   }
 }
 
@@ -429,7 +431,7 @@ export class NativeAuthorizationProvider implements NativeAuthorization {
     } else this.push(state, { type: 'settled', settlement })
 
     try {
-      await this.context.events.parallel(this.scope, 'authorization/settled', state.key, settlement)
+      await this.context.events.parallel(this.scope, 'authorization/settled', state.key, settlement, state.attempt.id)
     } catch (error) {
       console.warn('authorization: settled listener failed', error)
     }
@@ -445,15 +447,18 @@ export const plugin: NativePlugin = {
   name: '@redspark/rsh-authorization',
   targets: ['host'],
   requires: ['credentials'],
+  optional: ['invariants'],
   provides: ['authorization'],
   resolve(input) {
     if (input !== undefined && (typeof input !== 'object' || input === null || Array.isArray(input) || Object.keys(input).length > 0)) {
       throw new TypeError('authorization: configuration must be undefined or an empty object')
     }
-    return (context) => {
+    return async (context) => {
       const credentials = context.require('credentials')
       const service = new NativeAuthorizationProvider(context.scope, credentials, context)
       context.own(() => service.dispose())
+      const invariants = context.optional('invariants')
+      if (invariants !== undefined) context.effect(await registerInvariant(invariants, service))
       context.effect(credentials.onRecordUpdated((key) => { service.recordUpdated(key) }))
       context.provide('authorization', service)
     }

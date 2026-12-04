@@ -25,6 +25,7 @@ it('executes and cold-resumes a native Desktop Session over private framed pipes
   const deployment = join(home, 'deployment')
   let host: DesktopHostProcess | undefined
   let backend: DesktopBackendController<DesktopHostProcess> | undefined
+  const diagnostics: string[] = []
   try {
     const fixture = process.env.RSH_SNAPSHOT === 'refresh' ? undefined
       : readFileSync(join(scenario, sessionFixtureName(0, SESSION_FORMAT_VERSION)), 'utf8').trim().split('\n')
@@ -33,28 +34,36 @@ it('executes and cold-resumes a native Desktop Session over private framed pipes
       .map(event => event.data?.content?.find(block => block.type === 'text')?.text)
       ?? ['Native desktop input.', 'Continue the native desktop conversation.']
     if (inputs.length !== 2 || inputs.some(text => text === undefined)) throw new Error('recorded Desktop Session requires two user inputs')
-    const sessionConfig = shippedNativeProfileComposition(home, 'native-web').installations
-      .find(row => row.plugin === '@redspark/rsh-native-web-session-controller')?.config
+    const shipped = shippedNativeProfileComposition(home, 'native-web').installations
+    const sessionConfig = shipped.find(row => row.plugin === '@redspark/rsh-native-web-session-controller')?.config
+    const workspaceStorage = shipped.filter(row => ['storage-hub', 'storage-json', 'storage-domain', 'workspace'].includes(row.id))
     if (sessionConfig === undefined) throw new Error('shipped native-web omitted Session settings')
     const deployed = await execa('pnpm', ['--config.node-linker=hoisted', '--config.enable-global-virtual-store=false', '--config.inject-workspace-packages=true', '--filter', '@redspark/rsh-desktop-host', 'deploy', '--prod', deployment], { cwd: repository, reject: false })
-    // Deploy rewrites the reviewed workspace script's file locator to an absolute URI.
     const script = '@redspark/rsh-subprocess-local'
-    const locator = script + '@' + pathToFileURL(join(repository, 'rsh/Core/subprocess/subprocess-local')).href
-    const workspaceFile = join(deployment, 'pnpm-workspace.yaml')
-    const settings = readFileSync(workspaceFile, 'utf8')
-    const pending = settings.split('\n').filter(line => line.includes('set this to true or false'))
-    expect(pending).toEqual(["  '" + locator + "': set this to true or false"])
-    expect(readFileSync(join(repository, 'pnpm-workspace.yaml'), 'utf8')).toContain("'" + script + "@file:rsh/Core/subprocess/subprocess-local': true")
-    expect(deployed.stderr + deployed.stdout).toContain('ERR_PNPM_IGNORED_BUILDS')
-    writeFileSync(workspaceFile, settings.replace(pending[0]!, "  '" + locator + "': true"))
-    const rebuilt = await execa('pnpm', ['--dir', deployment, 'rebuild', script], { cwd: repository, reject: false })
-    expect(rebuilt.exitCode, rebuilt.stderr).toBe(0)
+    const reviewed = "  '" + script + "@file:rsh/Core/subprocess/subprocess-local': true"
+    expect(readFileSync(join(repository, 'pnpm-workspace.yaml'), 'utf8')).toContain(reviewed)
+    if (deployed.exitCode !== 0) {
+      // Deploy uses an absolute locator for this workspace package.
+      const locator = script + '@' + pathToFileURL(join(repository, 'rsh/Core/subprocess/subprocess-local')).href
+      const ignored = (deployed.stderr + deployed.stdout).split('\n').find(line => line.includes('ERR_PNPM_IGNORED_BUILDS'))
+      expect(ignored?.trimEnd().split('Ignored build scripts: ').at(1)).toBe(locator)
+      const workspaceFile = join(deployment, 'pnpm-workspace.yaml')
+      const settings = readFileSync(workspaceFile, 'utf8')
+      const pending = settings.split('\n').filter(line => line.includes('set this to true or false'))
+      const absolute = '  ' + JSON.stringify(locator) + ': true'
+      if (pending.length > 0) expect(pending).toEqual(["  '" + locator + "': set this to true or false"])
+      const approval = pending[0] ?? reviewed
+      expect(settings).toContain(approval)
+      writeFileSync(workspaceFile, settings.replace(approval, () => absolute))
+      const rebuilt = await execa('pnpm', ['--dir', deployment, 'rebuild', script], { cwd: repository, reject: false })
+      expect(rebuilt.exitCode, rebuilt.stderr).toBe(0)
+    }
     const modules = join(deployment, 'node_modules')
     cpSync(modules, join(runtime, 'node_modules'), { recursive: true, dereference: true,
       filter: path => desktopRuntimeFileExclusion(relative(modules, path), process) === undefined })
     const hostPackage = join(runtime, 'node_modules/@redspark/rsh-desktop-host')
     mkdirSync(hostPackage)
-    for (const file of ['lib', 'config', 'package.json']) cpSync(join(deployment, file), join(hostPackage, file), { recursive: true, dereference: true })
+    for (const file of ['lib', 'package.json']) cpSync(join(deployment, file), join(hostPackage, file), { recursive: true, dereference: true })
     writeFileSync(join(runtime, 'package.json'), JSON.stringify({ name: 'desktop-runtime-snapshot', private: true, type: 'module' }))
     const version = JSON.parse(readFileSync(join(hostPackage, 'package.json'), 'utf8')).version as string
     const shared = readdirSync(join(runtime, 'node_modules/@redspark')).map(name => '@redspark/' + name)
@@ -101,18 +110,24 @@ it('executes and cold-resumes a native Desktop Session over private framed pipes
       ['credentials', 'credentials-local', { path: join(home, 'credentials.json') }],
     ] as const
     writeFileSync(join(project, 'rsh.profile.json'), JSON.stringify({ formatVersion: 1, scopes: [{ id: 'root' }], installations: [
+      ...workspaceStorage,
       ...rows.map(([id, name, config]) => ({ id, plugin: `@redspark/rsh-${name}`, scope: 'root', ...config === undefined ? {} : { config } })),
       { id: 'model', plugin: 'desktop-fixture-model', scope: 'root' },
     ] }))
     const manager = new DesktopProjectManager(paths, { node: process.execPath, pnpm: 'unused', dsh: runtime })
-    const start = (onFailure?: (error: Error) => void): DesktopHostProcess => new DesktopHostProcess(process.execPath, runtime, project, undefined, { ...process.env, RSH_HOME: home }, onFailure)
+    const start = (onFailure?: (error: Error) => void): DesktopHostProcess => new DesktopHostProcess(
+      process.execPath, runtime, project, undefined, { ...process.env, RSH_HOME: home }, onFailure,
+      (_label, detail) => { diagnostics.push(String(detail)) },
+    )
     const sessionId = 'native-desktop-recorded'
     const manifestPath = join(project, 'package.json')
     const manifest = readFileSync(manifestPath, 'utf8')
     const refusal = async (message: string): Promise<void> => {
       host = start()
-      await expect(host.start()).rejects.toThrow(message)
+      diagnostics.length = 0
+      await expect(host.start()).rejects.toThrow()
       await host.stop()
+      expect(diagnostics.join('\n')).toContain(message)
       host = undefined
       expect(existsSync(join(home, 'activated.txt'))).toBe(false)
     }
@@ -131,10 +146,9 @@ it('executes and cold-resumes a native Desktop Session over private framed pipes
     await refusal('invalid package desktop-fixture-model')
     unlinkSync(model)
     renameSync(outside, model)
-    expect(manager.supportsLegacyPluginManagement()).toBe(false)
+    diagnostics.length = 0
     backend = new DesktopBackendController(onFailure => { manager.assertProfileRuntime(project); return start(onFailure) }, () => {})
     await backend.start(async () => { expect(await manager.applyRelease()).toBe(true) })
-    await expect(manager.mutate({ type: 'plugins-disable-all' }, { beforeChange: async () => { throw new Error('must not stop Host') }, afterChange: async () => {} })).rejects.toThrow('native profiles do not support compatibility plugin management')
     host = backend.host
     if (host === undefined) throw new Error('Desktop backend omitted its ready Host')
     const page = await host.fetch(new Request('dsh-app://app/'))
@@ -177,6 +191,9 @@ it('executes and cold-resumes a native Desktop Session over private framed pipes
       writeFileSync(join(scenario, 'system-prompt.expected.md'), formatSystemPromptSnapshot(prompts[0]!, prompts.slice(1)))
       writeFileSync(join(scenario, 'tool-schemas.expected.json'), formatToolSchemasSnapshot(schemas[0]!, schemas.slice(1)))
     } else expect(normalized).toBe(readFileSync(join(scenario, name), 'utf8'))
+  } catch (error) {
+    if (diagnostics.length === 0) throw error
+    throw new Error(diagnostics.join('\n'), { cause: error })
   } finally {
     await backend?.close()
     await host?.stop()

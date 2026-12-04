@@ -47,20 +47,11 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-atomic-write": "workspace:^",
     "@redspark/rsh-home-paths": "workspace:^",
     "@redspark/rsh-settings": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-settings-definition": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/rsh-native-runtime": {
-      "optional": true
-    }
   },
   "dependencies": {
     "@redspark/rsh-util-values": "workspace:^",
@@ -69,7 +60,6 @@
     "yaml": "^2.9.0"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-atomic-write": "workspace:^",
     "@redspark/rsh-home-paths": "workspace:^",
     "@redspark/rsh-settings": "workspace:^",

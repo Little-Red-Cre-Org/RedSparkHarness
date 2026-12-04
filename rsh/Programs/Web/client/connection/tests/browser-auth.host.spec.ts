@@ -2,7 +2,6 @@
 
 import { createHmac } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { CredentialProvider } from '@redspark/rsh-credentials'
 import { BrowserAuth } from '../src/browser-auth.ts'
 import type { ConnectionIndexRequest, ConnectionIndexResponse } from '../src/rpc.ts'
 import { RecordCredentials } from './browser-credentials.ts'
@@ -47,16 +46,12 @@ function response(): { value: ConnectionIndexResponse; state: ResponseState } {
   }
 }
 
-function credentials(store: RecordCredentials): CredentialProvider {
-  return store as unknown as CredentialProvider
-}
-
 function createAuth(
   store: RecordCredentials,
   maxAgeDays = 30,
   processOwner: object = {},
 ): Promise<BrowserAuth> {
-  return BrowserAuth.create(processOwner, credentials(store), maxAgeDays)
+  return BrowserAuth.create(processOwner, store, maxAgeDays)
 }
 
 function request(url: string, authority = '127.0.0.1:3080', init?: {

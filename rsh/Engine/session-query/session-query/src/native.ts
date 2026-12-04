@@ -52,9 +52,16 @@ export {
   SESSION_QUERY_READ_WINDOW_MAX,
 } from './config.ts'
 export { SessionSearchCursor } from './cursor.ts'
-export { buildSessionEventSearchDocuments } from './documents.ts'
+export { buildSessionEventRecords, buildSessionEventSearchDocuments } from './documents.ts'
+export { readColdSessionLog, type ColdSessionLog } from './cold-read.ts'
 export { extractSessionEventText } from './extraction.ts'
-export { materializeSessionEventResultFilters, materializeSessionResultFilters } from './filters.ts'
+export {
+  compileSessionTextFilter,
+  filterSessionEventDocuments,
+  filterSessionResults,
+  materializeSessionEventResultFilters,
+  materializeSessionResultFilters,
+} from './filters.ts'
 export { assertSessionHeadersCompatible } from './sources.ts'
 export { eventRecords, traceEvent, traceSession } from './tracing.ts'
 export { createNativeSessionQuerySource } from './native-source.ts'
@@ -235,7 +242,8 @@ class NativeSessionQuery implements SessionQueryOperations {
 
   /** @inheritdoc */
   async listEvents(sessionId: SessionId): Promise<SessionEventRecord[]> {
-    return this.withObservation(sessionId, undefined, observation => eventRecords(sessionId, observation.events))
+    const log = await this.reader.readLog(sessionId)
+    return eventRecords(sessionId, log.events)
   }
 
   /** @inheritdoc */
@@ -263,10 +271,9 @@ class NativeSessionQuery implements SessionQueryOperations {
   /** @inheritdoc */
   async traceEvent(request: SessionEventTraceRequest, signal?: AbortSignal): Promise<SessionEventTraceObservation> {
     const { sessionId, seq } = request
-    return this.withObservation(sessionId, signal, observation => ({
-      session: structuredClone(observation.header),
-      ...traceEvent(sessionId, observation.events, seq),
-    }))
+    const log = await this.reader.readLog(sessionId, signal)
+    signal?.throwIfAborted()
+    return { session: log.header, ...traceEvent(sessionId, log.events, seq) }
   }
 
   /** @inheritdoc */

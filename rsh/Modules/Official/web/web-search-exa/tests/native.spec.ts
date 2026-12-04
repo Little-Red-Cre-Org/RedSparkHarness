@@ -1,4 +1,4 @@
-/** The native Exa provider keeps the Cordis configuration, key fallback, and request shape. */
+/** Exa endpoint, query options, credentials, and disposal through the Native web service. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
 import { createLaunchEnvironmentSnapshot, launchEnvironmentProvider } from '@redspark/rsh-launch-environment/native'
@@ -57,6 +57,18 @@ describe('native web-search-exa', () => {
     expect(((fetchSpy.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<string, string>)['authorization']).toBe('Bearer config-key')
     const missing = await boot(undefined)
     await expect(missing.web.search({ query: 'hello' }, operation())).rejects.toMatchObject({ code: 'WEB_PROVIDER_CONFIGURED_UNAVAILABLE' })
+  })
+
+  it('applies the configured search options to the default Exa endpoint', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ results: [] }))
+    const { web } = await boot({ searchType: 'keyword', highlightsPerResult: 2, numResults: 9 }, { EXA_API_KEY: 'env-key' })
+    await web.search({ query: 'hello' }, operation())
+    const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('https://api.exa.ai/search')
+    if (typeof init.body !== 'string') throw new TypeError('expected JSON search request')
+    expect(JSON.parse(init.body)).toMatchObject({
+      type: 'keyword', contents: { highlights: { highlightsPerUrl: 2 } }, numResults: 9,
+    })
   })
 
   it('removal cancels an admitted search and unregisters the provider', async () => {

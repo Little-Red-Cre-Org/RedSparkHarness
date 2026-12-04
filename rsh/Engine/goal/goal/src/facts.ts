@@ -1,5 +1,5 @@
-/** Cordis-free durable Goal events, replay state and message attribution. */
-import type { GoalId, GoalRef, GoalSnapshot, GoalView } from './types.ts'
+/** Durable Goal events, replay state and message attribution. */
+import type { GoalId, GoalRef, GoalSnapshot } from './types.ts'
 
 /** Goal state-changing verbs recorded in the durable source change. */
 export type GoalOperation =
@@ -70,14 +70,6 @@ export interface FoldedGoal {
   readonly updatedAt?: number
   /** Latest mutation ref, including a clear tombstone. */
   readonly lastRef?: GoalRef
-}
-
-/** Live notification after one durable goal mutation commits. */
-export interface GoalChanged {
-  readonly operation: GoalOperation
-  readonly ref: GoalRef
-  /** Absent for a clear tombstone. */
-  readonly goal?: GoalView
 }
 
 /** Stable error codes for rejected goal reads and mutations. */

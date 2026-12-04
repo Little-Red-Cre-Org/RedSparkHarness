@@ -17,7 +17,7 @@ import { ToolCallId } from '@redspark/rsh-llm'
 import { plugin as questionsPlugin } from '@redspark/rsh-user-questions/native'
 import { plugin as brokerPlugin } from '@redspark/rsh-user-question-broker/native'
 import { NativeQuestionBroker, type NativePendingQuestion } from '@redspark/rsh-user-questions/broker'
-import { MockAdapter, textResponse, toolCallResponse } from '../../../../../Engine/core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse, toolCallResponse } from '../../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import { plugin } from '../src/native.ts'
 
 it('persists human answers and replaces the broker after draining its pending presentation', async () => {

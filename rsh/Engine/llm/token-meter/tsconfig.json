@@ -9,13 +9,7 @@
   ],
   "references": [
     {
-      "path": "../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../Core/vendor/schemastery"
+      "path": "../../../Modules/Official/attachment/attachment"
     },
     {
       "path": "../llm"

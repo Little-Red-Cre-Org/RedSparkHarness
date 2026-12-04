@@ -1,24 +1,16 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import SessionStore, { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@redspark/rsh-session'
-import type { SessionEvent, SessionHeader } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import { apply as applySchedule } from '../src/index.ts'
+import { describe, expect, it } from 'vitest'
+import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq, type SessionEvent, type SessionHeader } from '@redspark/rsh-session/native'
+import { NativeSessionProjectionRegistry } from '@redspark/rsh-session-projection/native'
 import { foldScheduleEvents, ScheduleId, ScheduleLogError } from '../src/domain.ts'
 import { scheduleProjectionDefinition, type ScheduleProjectionState } from '../src/projection.ts'
 import type { ScheduleRecord } from '../src/types.ts'
 
-const contexts: Context[] = []
 const RESTORE_HEADER: SessionHeader = {
   version: SESSION_FORMAT_VERSION,
   id: SessionId('schedule-projection'),
   createdAt: 0,
   isSeeded: false,
 }
-
-afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
-})
 
 function afterRecord(id: string, prompt = id): ScheduleRecord {
   return {
@@ -118,85 +110,52 @@ describe('Schedule Session projection', () => {
     expect(projected.active.map(record => record.id)).toEqual(['child-at', 'child-every'])
   })
 
-  it('restores checkpoints, folds a bounded tail, and fails loud on damaged durable data', async () => {
-    const ctx = new Context()
-    contexts.push(ctx)
-    await ctx.plugin(SessionProjectionRegistry)
-    ctx.sessionProjections.register(scheduleProjectionDefinition)
+  it('restores checkpoints, folds a bounded tail, and fails loud on damaged durable data', () => {
+    const registry = new NativeSessionProjectionRegistry()
+    registry.register(scheduleProjectionDefinition)
 
     const first = created(afterRecord('one'), SessionSeq(0))
     const second = created(atRecord('two'), SessionSeq(1))
-    const initial = ctx.sessionProjections.restore(
-      {}, [first, second], SessionLogOffset(0), RESTORE_HEADER, SessionLogOffset(0),
-    )
-    expect(initial.snapshot.values.schedule?.map(record => record.id)).toEqual(['one', 'two'])
+    const input = { header: RESTORE_HEADER, inheritedEventCount: SessionLogOffset(0) }
+    const initial = registry.observe({ ...input, checkpoint: {}, events: [first, second], baseSeq: SessionLogOffset(0) })
+    expect(initial.values.schedule?.map(record => record.id)).toEqual(['one', 'two'])
 
     const removed = change({ version: 1, operation: 'delete', id: 'one' }, SessionSeq(2))
-    const resumed = ctx.sessionProjections.restore(
-      initial.checkpoint,
-      [second, removed],
-      SessionLogOffset(1),
-      RESTORE_HEADER,
-      SessionLogOffset(0),
-    )
-    expect(resumed.snapshot.values.schedule?.map(record => record.id)).toEqual(['two'])
+    const resumed = registry.observe({ ...input, checkpoint: initial.checkpoint, events: [second, removed], baseSeq: SessionLogOffset(1) })
+    expect(resumed.values.schedule?.map(record => record.id)).toEqual(['two'])
     expect(resumed.checkpoint.schedule).toMatchObject({ ver: 2, seq: 2 })
 
-    expect(() => ctx.sessionProjections.restore(
-      {},
-      [change({ version: 1, operation: 'delete', id: 'missing' }, SessionSeq(0))],
-      SessionLogOffset(0),
-      RESTORE_HEADER,
-      SessionLogOffset(0),
-    )).toThrow(ScheduleLogError)
+    expect(() => registry.observe({
+      ...input, checkpoint: {}, baseSeq: SessionLogOffset(0),
+      events: [change({ version: 1, operation: 'delete', id: 'missing' }, SessionSeq(0))],
+    })).toThrow(ScheduleLogError)
   })
 
-  it('rejects malformed or internally inconsistent checkpoint states', async () => {
-    const ctx = new Context()
-    contexts.push(ctx)
-    await ctx.plugin(SessionProjectionRegistry)
-    ctx.sessionProjections.register(scheduleProjectionDefinition)
+  it('rejects malformed or internally inconsistent checkpoint states', () => {
+    const registry = new NativeSessionProjectionRegistry()
+    registry.register(scheduleProjectionDefinition)
     const row = (val: unknown) => ({ schedule: { ver: 2, seq: SessionSeq(0), val } })
 
-    expect(ctx.sessionProjections.viewCheckpoint(row({
+    expect(registry.viewCheckpoint(row({
       inheritedEventCount: 0,
       active: [{ ...afterRecord('bad-time'), scheduledAt: 'not-an-instant' }],
       seenIds: ['bad-time'],
     }))).toEqual({})
-    expect(ctx.sessionProjections.viewCheckpoint(row({
+    expect(registry.viewCheckpoint(row({
       inheritedEventCount: 0,
       active: [afterRecord('missing')],
       seenIds: [],
     }))).toEqual({})
-    expect(ctx.sessionProjections.viewCheckpoint(row({
+    expect(registry.viewCheckpoint(row({
       inheritedEventCount: 0,
       active: [afterRecord('duplicate'), afterRecord('duplicate')],
       seenIds: ['duplicate', 'duplicate'],
     }))).toEqual({})
-    expect(ctx.sessionProjections.viewCheckpoint(row({
+    expect(registry.viewCheckpoint(row({
       inheritedEventCount: 0,
       active: [],
       seenIds: [' bad-id'],
     }))).toEqual({})
   })
 
-  it('registers only while the Schedule plugin fiber is live', async () => {
-    const ctx = new Context()
-    contexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    const fiber = ctx.plugin({ apply: applySchedule })
-    await fiber.await()
-
-    const session = ctx.sessions.create()
-    session.append('schedule/change', {
-      version: 1,
-      operation: 'create',
-      schedule: afterRecord('live'),
-    })
-    expect(ctx.sessionProjections.snapshot(session).values.schedule).toHaveLength(1)
-
-    await fiber.dispose()
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({})
-  })
 })

@@ -1,12 +1,13 @@
 // A temp-file write failure cannot be timed from outside. The `fs/promises` API
 // injects it once so the test can prove that the writer lock still releases.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
+import { NativeHost, NativeScope, resolveInstallation } from '@redspark/rsh-native-runtime'
 import z from '@redspark/schemastery'
 import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { FileSettingsProvider } from '../src/index.ts'
+import { plugin } from '../src/native.ts'
+import { registerTestSection, startFileSettings } from './native-fixture.ts'
 
 const state = vi.hoisted(() => ({
   failTempWrite: false,
@@ -58,55 +59,56 @@ async function tempDir(): Promise<string> {
   return dir
 }
 
-async function boot(config: ConstructorParameters<typeof FileSettingsProvider>[1]): Promise<Context> {
-  const ctx = new Context()
-  const fiber = ctx.plugin(FileSettingsProvider, config)
-  cleanups.push(async () => { await fiber.dispose() })
-  await fiber
-  return ctx
+async function boot(config: unknown) {
+  const installed = await startFileSettings(config)
+  cleanups.push(installed.close)
+  return installed
 }
 
 describe('writer-lock failure cleanup', () => {
-  it('skips publication when an in-flight document create completes during teardown', async () => {
+  it('drains an in-flight exclusive document create during Host shutdown', async () => {
     const dir = await tempDir()
     const path = join(dir, 'settings.yaml')
-    const ctx = new Context()
-    const fiber = ctx.plugin(FileSettingsProvider, { path, watch: false })
-    cleanups.push(async () => { await fiber.dispose() })
-    await fiber
-    const settings = ctx.settings
-    settings.register('alpha', AlphaSchema)
-    const published: number[] = []
-    ctx.on('settings/document-updated', (_ns, revision) => { published.push(revision) })
-    let markStarted!: () => void
-    const started = new Promise<void>((resolve) => { markStarted = resolve })
-    let releaseCreate!: () => void
-    state.continueDocumentCreate = new Promise<void>((resolve) => { releaseCreate = resolve })
-    state.documentCreateStarted = markStarted
+    const scope = new NativeScope()
+    const host = new NativeHost(resolveInstallation([{ plugin, scope, config: { path, watch: false } }], 'host'))
+    const started = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    state.documentCreateStarted = () => { started.resolve(undefined) }
+    state.continueDocumentCreate = release.promise
     state.holdDocumentCreate = true
+    const published: number[] = []
+    host.events.on(scope, 'settings/document-updated', (_ns, revision) => { published.push(revision) })
 
-    const preparing = settings.prepareDocument()
-    await started
-    let disposed = false
-    const disposing = fiber.dispose()
-    void disposing.then(() => { disposed = true })
-    await vi.waitFor(() => {
-      expect((settings as unknown as { closed: boolean }).closed).toBe(true)
-    })
-    expect(disposed).toBe(false)
-    releaseCreate()
-    await expect(preparing).resolves.toBe(path)
-    await disposing
-    expect(await readFile(path, 'utf8')).toBe('')
-    expect(published).toEqual([])
+    const mounting = host.start()
+    void mounting.catch(() => undefined)
+    try {
+      await started.promise
+      let stopped = false
+      const stopping = host.stop().then(() => { stopped = true }, (error: unknown) => {
+        stopped = true
+        return error
+      })
+      await Promise.resolve()
+      expect(stopped).toBe(false)
+      release.resolve(undefined)
+      await expect(mounting).rejects.toMatchObject({ name: 'AbortError' })
+      await expect(stopping).resolves.toMatchObject({ name: 'AbortError' })
+      expect(stopped).toBe(true)
+      expect(await readFile(path, 'utf8')).toBe('')
+      expect(published).toEqual([])
+    } finally {
+      release.resolve(undefined)
+      await host.stop().catch((error: unknown) => {
+        if (!(error instanceof Error) || error.name !== 'AbortError') throw error
+      })
+    }
   })
 
   it('surfaces an exclusive document-create failure and releases the lock', async () => {
     const dir = await tempDir()
     const path = join(dir, 'settings.yaml')
-    const ctx = await boot({ path, watch: false })
     state.failDocumentCreate = true
-    await expect(ctx.settings.prepareDocument()).rejects.toThrow(/ENOSPC/)
+    await expect(boot({ path, watch: false })).rejects.toThrow(/ENOSPC/)
     await expect(access(`${path}.lock`)).rejects.toThrow()
   })
 
@@ -115,7 +117,7 @@ describe('writer-lock failure cleanup', () => {
     const path = join(dir, 'settings.yaml')
     await writeFile(path, 'alpha:\n  value: 1\n')
     const ctx = await boot({ path, watch: false })
-    const scope = ctx.settings.register('alpha', AlphaSchema)
+    const scope = registerTestSection(ctx.settings, 'alpha', AlphaSchema)
     state.failTempWrite = true
     await expect(scope.update({ value: 9 })).rejects.toThrow(/ENOSPC/)
     // The document is untouched and the writer lock was released on the way out.

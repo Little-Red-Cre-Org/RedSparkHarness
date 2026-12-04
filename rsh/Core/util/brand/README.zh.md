@@ -57,7 +57,7 @@ const seq = brandNumber<SessionSeq>(7)
 
 ### 何时添加品牌
 
-为跨包边界且可能被混淆的值添加品牌——`dsh-llm` 中的 `ToolCallId`、`dsh-session` 中由 agent（智能体）和会话共享的 `SessionId`、`dsh-jobs` 中的 `JobId`，以及 `dsh-session` 中的 `SessionSeq` 与 `SessionLogOffset`。保持局部或无法混淆的值不需要这种抽象。
+为跨包边界且可能被混淆的值添加品牌——`dsh-llm` 中的 `ToolCallId`、`dsh-session` 中由 agent（智能体）和会话共享的 `SessionId`、`dsh-jobs` 中的 `NativeJobId`，以及 `dsh-session` 中的 `SessionSeq` 与 `SessionLogOffset`。保持局部或无法混淆的值不需要这种抽象。
 
 -----
 
@@ -82,7 +82,7 @@ const seq = brandNumber<SessionSeq>(7)
 
 ### 为何保持无依赖
 
-把这些 helper 放在独立包中，意味着 `dsh-jobs` 可以为 `JobId` 添加品牌，而无需导入不相关的能力包；每个能力仍然拥有其具体 id 的含义与校验。
+把这些 helper 放在独立包中，意味着 `dsh-jobs` 可以为 `NativeJobId` 添加品牌，而无需导入不相关的能力包；每个能力仍然拥有其具体 id 的含义与校验。
 
 </details>
 
@@ -95,7 +95,7 @@ const seq = brandNumber<SessionSeq>(7)
 
 - [核心子系统](../../../Docs/subsystems/core.zh.md)——共享 `SessionId` 品牌与类型规则的记录位置。
 - [LSP 子系统](../../../Docs/subsystems/lsp.zh.md)——构建在本原语之上的品牌化提供方 id `LspProviderId`。
-- [jobs 包](../../../Engine/jobs/jobs/README.zh.md)——由 jobs 能力拥有的 `JobId` 品牌。
+- [jobs 包](../../../Engine/core/native-jobs/README.zh.md)——由 jobs 能力拥有的 `NativeJobId` 品牌。
 
 -----
 

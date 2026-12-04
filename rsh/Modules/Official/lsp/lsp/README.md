@@ -1,5 +1,5 @@
 ---
-description: "The LSP capability seam (ctx.lsp): provider selection by file extension, four normalized code-navigation operations, and structured errors, for users and maintainers composing or extending code navigation."
+description: "The LSP capability seam (lsp): provider selection by file extension, four normalized code-navigation operations, and structured errors, for users and maintainers composing or extending code navigation."
 kind: "package-reference"
 ---
 
@@ -74,7 +74,7 @@ This section explains the design decisions behind the seam and where the code re
 
 ### Design philosophy
 
-- **Capability seam, Service Definition role.** The package owns `ctx.lsp` and the provider registry; providers register capabilities, not tools, and `dsh-tool-lsp` is the only owner of the model-facing surface.
+- **Capability seam, Service Definition role.** The package owns `lsp` and the provider registry; providers register capabilities, not tools, and `dsh-tool-lsp` is the only owner of the model-facing surface.
 - **Atomic registration.** `registerProvider()` validates and conflict-checks everything before mutating: an invalid or conflicting registration publishes nothing, and its disposer releases the id and every extension reservation together.
 - **Order-independent selection.** `query()` routes by the file's final extension, normalized to lowercase leading-dot form; registration and HMR order never change routing. The language id only synchronizes the transient document and never participates in selection.
 - **Closed vocabulary.** The four-operation union is closed — adding an operation is a compile-enforced change across the seam, providers, and the tool. There is no JSON-RPC escape hatch, and every request field is required, so there is no `resolve()` step.
@@ -84,7 +84,7 @@ This section explains the design decisions behind the seam and where the code re
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis plugin entry publishing the `Lsp` service |
+| [`src/native.ts`](src/native.ts) | Native Provider publishes the extension registry |
 | [`src/native.ts`](src/native.ts) | Native Provider entry over the same `LspRegistry`, `finalExtension`, and `LspError` codes |
 | [`src/types.ts`](src/types.ts) | Seam vocabulary: request, result, provider, and service contracts |
 | [`src/brand.ts`](src/brand.ts) | `LspProviderId` branded-id type and factory |
@@ -122,7 +122,6 @@ No direct invalidation; `dsh-tool-lsp` owns request-prefix changes.
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 These limits define the seam's current scope. They are package constraints, not a task backlog.
 

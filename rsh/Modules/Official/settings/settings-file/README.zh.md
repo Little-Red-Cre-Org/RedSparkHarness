@@ -25,18 +25,22 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当组合需要一份用户可编辑的设置文档时，挂载此提供方。常用路径是显式的：挂载提供方、经 `ctx.settings` 注册 namespace，然后让用户编辑文档或让配置界面经服务写入。
+当组合需要一份用户可编辑的设置文档时，挂载此提供方。常用路径是显式的：挂载提供方、经 `settings` 注册 namespace，然后让用户编辑文档或让配置界面经服务写入。
 
 ### 何时选择
 
 把它当作默认的用户设置存储：一份用户可以在任意编辑器中打开的人类可读文档，变更无需重启即可生效。当文档中的注释与排版很重要时也选它，因为写入会保留它们。非文件存储（例如远程设置后端）不随本包提供；那需要另一个提供方。
 
+<a id="configuration"></a>
 ### 最小配置
 
-```yaml
-- name: '@redspark/rsh-settings-file'
-  config:
-    path: /absolute/path/to/settings.yaml
+```json
+{
+  "id": "settings",
+  "plugin": "@redspark/rsh-settings-file",
+  "scope": "root",
+  "config": { "path": "/absolute/path/to/settings.yaml" }
+}
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -46,9 +50,9 @@ kind: "package-reference"
 | `watch` | `true` | 监听文档并热发布外部编辑 |
 | `debounceMs` | `100` | watcher 写入稳定窗口（毫秒） |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-settings-file)是每个受支持字段及其 JSDoc 的穷尽式真源。
+[文件设置配置](src/native.ts)定义字段与默认值。
 
-原生 Host 入口通过 `@redspark/rsh-settings/native` 提供相同的文件位置、YAML/JSON 格式、原子读改写与外部编辑监听。它保留未知 namespace 分节，拒绝覆盖非法文件；原生 Consumer 负责校验自己的 namespace。`@redspark/rsh-settings-file/native` 还导出 `resolveNativeSettingsConfig` 和 `parseNativeSettingsDocument`，供需要复用 Provider 路径与解析规则、但不启动 Host 的读取方使用。每个已注册用户分节变化时都会携带递增后的 revision 发出 `settings/document-updated`，即使解析值保持相等。
+原生 Host 入口通过 `@redspark/rsh-settings/native` 提供相同的文件位置、YAML/JSON 格式、原子读改写与外部编辑监听。它保留未知 namespace 分节，拒绝覆盖非法文件；原生 Consumer 负责校验自己的 namespace。`@redspark/rsh-settings-file/native` 还导出 `resolveNativeSettingsConfig` 和 `parseNativeSettingsDocument`，供需要复用 Provider 路径与解析规则、但不启动 Host 的读取方使用。每个已注册用户分节变化时都会携带递增后的 revision 发出 `settings/document-updated`，即使解析值保持相等。仅含注释的 YAML 按空文档加载。
 
 ### 编辑文档
 
@@ -56,7 +60,7 @@ kind: "package-reference"
 
 ### 经服务写入
 
-经 `ctx.settings` 的写入绝不会丢失并发变更：仍在途中的外部编辑、watcher 漏掉的变更或另一个进程的写入，都会在写入落地前并入文档。YAML 编辑是叶子级 diff：只设置变化的值、只删除被移除的键，因此每个未触碰节点以及每个被改键值对的键上的注释、锚点与排版都得以保留；被改的数组或其他非 map 值整体替换。JSON 文档重新序列化，无注释。若磁盘上的文档已变为非法，写入会明确报错，而不是覆盖用户的手工编辑。
+经 `settings` 的写入绝不会丢失并发变更：仍在途中的外部编辑、watcher 漏掉的变更或另一个进程的写入，都会在写入落地前并入文档。YAML 编辑是叶子级 diff：只设置变化的值、只删除被移除的键，因此每个未触碰节点以及每个被改键值对的键上的注释、锚点与排版都得以保留；被改的数组或其他非 map 值整体替换。JSON 文档重新序列化，无注释。若磁盘上的文档已变为非法，写入会明确报错，而不是覆盖用户的手工编辑。
 
 锁有 2 秒的获取期限，带指数退避；超时的竞争者不会移除现有锁，因为锁龄无法区分崩溃的所有者与被暂停但仍存活的写入方——遗留锁恢复须由操作者执行。文档以 `0600` 权限创建在仅属主可访问的 `0700` 目录下，并通过一个绝不跟随预埋符号链接的随机后缀临时文件原子替换。
 
@@ -65,7 +69,7 @@ kind: "package-reference"
 - 不支持的扩展名在加载时报错——格式由扩展名决定（`.yaml`、`.yml`、`.json`）。
 - 文档缺失即空存储；删除文件即回到该状态。
 - 运行中磁盘文档非法不会阻塞任何操作，但保留最后可用分节；写入拒绝覆盖它。
-- `prepareDocument()` 在原生编辑器打开前，把缺失的文档物化为空的仅属主可访问文件。
+- Provider 启动时会创建缺失的空文件，权限仅限所有者。
 
 -----
 
@@ -85,13 +89,13 @@ kind: "package-reference"
 - **写入持有跨进程写锁。** 读-渲染-rename 流程在以 `wx` 创建的同级 `<file>.lock` 保护下运行，带指数退避与 2 秒的获取期限；读取方从不取锁，因为 rename 提交是原子的。
 - **YAML 编辑是叶子级 diff。** 只设置变化的值、只删除被移除的键，保留未触碰节点上的注释、锚点与排版。
 - **重载与写入共享一条操作链。** watcher 刷新与来自各 namespace 队列的 persist 按队列顺序逐个执行；每次渲染都基于上一次操作提交后的文本。
-- **按内容抑制自写。** 提供方缓存最后可用文本；watcher 事件内容与缓存相同（含自己的写入）即为 no-op。
+- **抑制自写通知。** 刚提交过的分节再次被 watcher 读取时，内容相同，不会再次发布。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 提供方：spec 解析、加载/解析、写锁下的读-改-写、watcher 生命周期、YAML/JSON 渲染 |
+| [`src/index.ts`](src/index.ts) | 公开的 Native 安装入口和文档解析接口 |
 | [`src/native.ts`](src/native.ts) | 原生提供方：文件存储、锁、监听器与 Host 生命周期 |
 | [`src/yaml-patch.ts`](src/yaml-patch.ts) | 共用的保留注释的 YAML 叶节点编辑 |
 | — | 不发布运行时不变式伴生入口；文件往返、watcher 时序与原子写入行为由包测试证明，进程内提交关系归 `@redspark/rsh-settings` 所有。 |
@@ -102,7 +106,7 @@ kind: "package-reference"
 
 ### 渲染路径
 
-YAML 渲染把缓存文本解析成可变的保留注释树，再对一个 namespace 施加叶子级编辑；JSON 渲染替换一个 namespace 键后以两个空格缩进重新序列化。在 Chokidar 打开目标之前，提供方对层级最深的现有祖先路径执行 realpath 解析，再拼回缺失的后缀，从而避免 Windows 在 libuv 内部混用 8.3 别名与长格式事件路径。
+文件锁内，Provider 按叶节点修改当前 YAML 文档，或将当前 JSON 文档以两个空格缩进重新序列化。监听开始前会规范化目标路径。
 
 </details>
 
@@ -118,14 +122,14 @@ YAML 渲染把缓存文本解析成可变的保留注释树，再对一个 names
 - [设置包映射](../README.zh.md)——用户设置能力的两个包。
 - [原子写入](../../../../Core/util/atomic-write/README.zh.md)——每次写入都使用的写锁与原子替换。
 - [主目录路径](../../../../Core/util/home-paths/README.zh.md)——`$RSH_HOME` 解析与规范化监听路径。
-- [生成配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-settings-file)——每个受支持配置字段及其源声明。
+- [文件设置配置](src/native.ts)列出字段与默认值。
 
 -----
 
 <a id="model-experience"></a>
 ## 模型体验
 
-间接生效：存储值会影响的任何面向模型的行为均由 `ctx.settings` 的消费方负责；文件提供方只存储并发布 namespace 分节，自身不注册任何面向模型的内容。
+间接生效：存储值会影响的任何面向模型的行为均由 `settings` 的消费方负责；文件提供方只存储并发布 namespace 分节，自身不注册任何面向模型的内容。
 
 #### KV Cache 影响
 
@@ -138,7 +142,7 @@ YAML 渲染把缓存文本解析成可变的保留注释树，再对一个 names
 
 这些限制说明本提供方何时不合适或需要特别的运维注意。它们是当前包约束，不是任务积压。
 
-- **同 namespace 冲突仍是后写胜出**——写锁加读-改-写让并发写入者不会丢掉彼此的 namespace，但两个写入者编辑同一个 namespace 时仍以较后的写入为准；没有按值合并，也没有修订检查。
+- **修订检查。** 同一 Host 根据观察到的 namespace 修订拒绝陈旧写入。文件锁保护跨进程的读改写，保留未修改的分节。
 - **漏掉的 watcher 事件在下一个信号前保持不可见**——读取从不重新 stat 文件，因此 watcher 漏报的变更只会在下一个事件、下一次写入或重启时被并入。
 - **注释保留仅限 YAML 且仅限 map 形状**——JSON 文档重新序列化，无注释，且被改数组内部的注释（或行内附着在被改标量值上的注释）随其所描述的值一同被换掉。
 - **无值间接引用**——分节存字面值；面向密钥的 `${env:VAR}` 式引用是暂缓实现的 seam 层功能。

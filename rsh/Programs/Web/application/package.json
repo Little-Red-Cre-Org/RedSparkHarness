@@ -26,10 +26,10 @@
   },
   "license": "MIT",
   "devDependencies": {
+    "@redspark/rsh-permission-presets": "workspace:^",
     "@redspark/rsh-http-routes": "workspace:^",
     "@redspark/rsh-client-ui-primitives": "workspace:^",
     "@redspark/rsh-client-web": "workspace:^",
-    "@redspark/rsh-web-compatibility": "workspace:^",
     "@redspark/rsh-pwsh-local": "workspace:^",
     "@types/node": "^22.0.0",
     "@types/react": "~18.3.1",

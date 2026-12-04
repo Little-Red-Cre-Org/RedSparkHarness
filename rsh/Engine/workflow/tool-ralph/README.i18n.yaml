@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Engine/workflow/tool-ralph/README.md
-README.md: fd2b47d8b05135d5d8592d404951c7f01e54bfef
-README.zh.md: 26e138f75fadc056c9249c69ae803b6409e9b187
+README.md: c693631a7d46ba6abaa3c78aacb62d2fcd948b66
+README.zh.md: 3754debb806233fbdebb80985e31c777a7666690

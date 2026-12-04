@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-lsp-stdio",
-  "description": "Generic stdio language-server provider for the RedSpark Harness LSP capability seam (ctx.lsp) — spawns configured servers, translates JSON-RPC, and serves transient-open goToDefinition/findReferences/goToImplementation/hover queries in the host filesystem namespace",
+  "description": "Generic stdio language-server provider for the RedSpark Harness LSP capability seam (ctx.lsp) \u2014 spawns configured servers, translates JSON-RPC, and serves transient-open goToDefinition/findReferences/goToImplementation/hover queries in the host filesystem namespace",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -20,7 +20,7 @@
     },
     "./native": {
       "types": "./lib/types/native.d.ts",
-      "default": "./lib/types/native.js"
+      "default": "./lib/native.js"
     },
     "./src/*": "./src/*",
     "./package.json": "./package.json"
@@ -29,20 +29,26 @@
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
-      "requires": ["fs", "lsp", "subprocess"],
+      "targets": [
+        "host"
+      ],
+      "requires": [
+        "fs",
+        "lsp",
+        "subprocess"
+      ],
       "optional": [],
       "provides": []
     }
   },
   "files": [
     "lib/index.js",
-    "lib/types/**/*.js",
+    "lib/native.js",
+    "lib/shared-*.js",
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-fs": "workspace:^",
     "@redspark/rsh-lsp": "workspace:^",
@@ -55,7 +61,6 @@
     "@redspark/schemastery": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-fs": "workspace:^",
     "@redspark/rsh-fs-local": "workspace:^",
@@ -66,8 +71,5 @@
     "typescript": "^6.0.3",
     "typescript-language-server": "^5.0.0",
     "@redspark/rsh-native-runtime": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": { "optional": true }
   }
 }

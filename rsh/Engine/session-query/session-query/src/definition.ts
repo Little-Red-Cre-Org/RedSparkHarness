@@ -1,4 +1,4 @@
-/** Cordis-free Definition shared by Cordis and Native session-query Providers. */
+/** Shared exact and indexed Session query operations. */
 
 import type { SessionId } from '@redspark/rsh-session/native'
 import type { SessionTitleSnapshot } from '@redspark/rsh-session-title/native'

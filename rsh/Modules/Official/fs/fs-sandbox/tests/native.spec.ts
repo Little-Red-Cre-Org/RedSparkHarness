@@ -12,14 +12,13 @@ import { plugin as sandboxPolicyPlugin } from '../../../sandbox/native-sandbox-p
 import { plugin } from '../src/native.ts'
 import { assertWorkspaceOutsideTemp } from '../../../../../Scripts/snapshot-workspace-parent.ts'
 
-it('matches the native entry declaration while retaining the Cordis runtime face', () => {
+it('matches the published Native entry declaration', () => {
   const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
-    dsh: { native: unknown; runtime: unknown }
+    dsh: { native: unknown }
     exports: Record<string, unknown>
   }
   const metadata = parseNativeEntryManifest(manifest.dsh.native, new Set(Object.keys(manifest.exports)))
   expect(validateNativePluginEntry(plugin, metadata)).toBe(plugin)
-  expect(manifest.dsh.runtime).toMatchObject({ apiVersion: 1, role: 'provider', capability: 'filesystem' })
 })
 
 it('confines native writes and edits per call, then cancels and drains owned filesystem work on stop', async () => {

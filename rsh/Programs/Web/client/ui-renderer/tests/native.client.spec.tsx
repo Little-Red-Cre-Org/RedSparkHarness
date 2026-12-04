@@ -18,7 +18,7 @@ const application: NativePlugin = {
   resolve: () => (context) => {
     const slots = context.require('clientSlots')
     activeSlots = slots
-    context.own(slots.inject('root', () => {
+    context.effect(slots.inject('root', () => {
       injectedStarts += 1
       return () => { injectedStops += 1 }
     }))

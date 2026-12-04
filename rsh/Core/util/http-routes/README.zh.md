@@ -66,8 +66,6 @@ await routes.close() // removes all routes and drains admitted handlers
 ## 进一步探索
 
 - [HTTP routes 子系统](../../../Docs/subsystems/http-routes.zh.md)——路由匹配、listener 所有权与 disposer 语义。
-- [Cordis HTTP 兼容库](../../../Compatibility/DSH/bridge/http-routes-cordis/README.zh.md)——旧式 `ctx.webServer` 约定。
-- [WebServer 包](../../../Programs/Web/host/webserver/README.zh.md)——Cordis listener Provider 与传输行为。
 
 -----
 

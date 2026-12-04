@@ -25,10 +25,10 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-人工控件可在动作前添加 `--expected-ref=<URI 编码的 JSON>`。未观察到 Goal 时传 `null`，已有 Goal 时传 `{id, revision}`。格式错误或标识、修订号已变化会在领域修改前返回错误。未携带此前置条件的斜线命令保持按当前状态执行的语义。原生与兼容处理器均将提供的引用传给唯一 Goal 服务；此前置条件不授予模型、文件系统或自动恢复权限。
+带状态检查的用户控件在动作前附加 `--expected-ref=<URI 编码的 JSON>`。解码值为 `null` 时表示观察到没有 Goal，为 `{id, revision}` 时表示观察到对应的 Goal。引用无效或标识、版本已改变时，在状态变更前返回错误。无引用的斜杠命令使用当前状态。命令将精确引用交给 Goal 服务。模型权限、文件访问与自动继续由各自的控件管理。
 
 
-在挂载了命令适配器的交互式部署中使用 `dsh-command-goal`——随附的 Web 客户端是参考实现。它让用户无需模型轮次即可直接控制 goal 生命周期：命令在 UI 命令平面执行，适配器直接渲染其结果。
+Native 终端注册 `/goal`，用户可以直接控制 Goal，无需消耗一个模型轮次。终端显示命令结果。
 
 ### 命令参考
 
@@ -45,7 +45,7 @@ kind: "package-reference"
 
 ### 输入语法
 
-只有控制词（`clear`、`pause`、`resume`、`edit`）占据完整输入时才被识别；其他任何非空后缀都是目标，因此 `/goal pause after verification` 会创建该字面目标。`edit` 内联接收替换内容，并拒绝直接替换未完成的 goal。可预期的领域拒绝会变成稳定的直接命令错误，不暴露带品牌类型的 id 或 revision；意外实现失败仍会让分发失败，使适配器能将其报告为命令失败。
+只有控制词（`clear`、`pause`、`resume`、`edit`）占据完整输入时才被识别；其他任何非空后缀都是目标，因此 `/goal pause after verification` 会创建该字面目标。`edit` 内联接收替换内容，并拒绝直接替换未完成的 goal。可预期的领域拒绝会变成稳定的直接命令错误，不暴露带品牌类型的 id 或 revision；命令注册表使用原始消息记录意外的命令错误。
 
 ### 附件
 
@@ -57,14 +57,17 @@ kind: "package-reference"
 
 ```yaml
 - id: commands
-  name: '@redspark/rsh-commands'
+  scope: root
+  plugin: '@redspark/rsh-commands'
 - id: goal
-  name: '@redspark/rsh-goal'
+  scope: root
+  plugin: '@redspark/rsh-goal'
 - id: command-goal
-  name: '@redspark/rsh-command-goal'
+  scope: root
+  plugin: '@redspark/rsh-command-goal'
 ```
 
-随附的 `dsh` 基础配置启用持久 goal 栈与此命令。Web bundle 把 goal 服务与 driver 保留在 Host，禁用基础命令 producer，并在 `standard`、`code` 和 `cordis` agent preset 中挂载 producer；`minimal` 会省略它。ACP（Agent Client Protocol）自动化应用启用领域与模型工具，但不挂载命令适配器。独立的 `sdk-minimal` profile 省略完整 goal 栈，因此其结果 API 仍在一个关联的物理轮次后结束。
+Native 终端配置会安装此命令。Web 与 SDK 通过专用 Goal 控件访问同一持久化 Goal 服务。ACP 和无头配置各自组合面向模型的 Goal 工具。
 
 -----
 
@@ -79,14 +82,14 @@ kind: "package-reference"
 ### 设计
 
 - **语法，而非自由文本。** 解析器只在控制词（`clear`、`pause`、`resume`、`edit`）填满整个输入时识别它们；其他任何非空后缀都是目标。单独的 `edit` 无效，且 `edit` 拒绝直接替换未完成的 goal。
-- **领域拒绝变成稳定错误。** `GoalError` 结果会转换为带固定消息的直接命令错误；意外失败会重新抛出，使适配器报告命令失败而非领域结果。渲染输出绝不暴露带品牌类型的 id 或 revision。
+- **领域拒绝变成稳定错误。** `GoalError` 结果会转换为带固定消息的直接命令错误；注册表使用原始消息记录意外故障。渲染输出绝不暴露带品牌类型的 id 或 revision。
 - **附件随目标提交。** create 或 edit 成功时，命令提交一条用户 followup 消息，按选择顺序携带已准入的图片块与文件块，再附加固定文本 `Reference attachments for the goal objective.`。其他路径不提交消息，因此分发方 composer 保留草稿和附件卡。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：命令语法、状态渲染、附件提交 |
+| [`src/native.ts`](src/native.ts) | 命令注册与已接收附件的提交 |
 | — | 不发布运行时不变式伴生入口；此命令适配器不拥有事件流或状态投影；已接受的变更由 goal 领域检查，命令分发行为由包测试覆盖。 |
 
 ### 原生 profile
@@ -135,7 +138,7 @@ kind: "package-reference"
 - **仅纯文本交互**——通用命令注册表没有模态编辑表单或替换确认回调；内联 edit 与显式 clear 能在不同适配器中保持明确且一致的破坏性意图。
 - **没有逐命令 Round 上限参数**——`defaultMaxGoalRounds` 仍是部署配置；用户直接请求时，可以要求模型通过另行授权的 goal 工具编辑 `max_goal_rounds`。
 - **没有持续状态组件**——裸 `/goal` 是可移植的观察接口；不提供适配器专用徽标或重连后可恢复的命令输出。
-- **随附应用中只有 Web 命令适配器使用此命令**——无头、ACP 自动化和 JSON-RPC 适配器不消费 `ctx.commands`。如果组合中包含面向模型的 goal 工具，普通提示词仍能授权它们。
+- **终端命令适配器**。已安装的命令供 Native 终端使用。其他应用公开各自配置选定的控件。
 
 <a id="dev-note"></a>
 ### 开发备注

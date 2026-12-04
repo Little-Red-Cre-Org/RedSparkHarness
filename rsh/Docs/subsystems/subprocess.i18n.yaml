@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/subsystems/subprocess.md
-subprocess.md: 1429f9945d5c8438d6feec61ec3f6611744768a2
-subprocess.zh.md: 82a1020870a15751b9692bda720343f8b90aff61
+subprocess.md: b05bcfc83cfbc663706dd93f7a3a8289e888b419
+subprocess.zh.md: e55923b4a1432fa776a8f9c2ef609f0227664152

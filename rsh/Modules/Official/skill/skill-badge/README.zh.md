@@ -29,14 +29,17 @@ agent（智能体）可以通过该内置提供方加载官方「powered by dsh�
 
 ### 何时选择
 
-当用 RedSpark Harness 生成的内容应携带官方署名徽章、且部署方希望该徽章 skill 对 agent 可用而无需存入本地 skill 目录时，选择此提供方。当徽章与部署无关时，请跳过——插件默认禁用，启用前不增加任何东西。
+需要为生成的内容提供官方徽章时使用本提供方。
 
 ### 启用插件
 
-该插件没有配置。把它的组合行加入组合即可；随附 CLI 组合以 `disabled: true` 携带该行，因此在那里需要显式启用。
+在 Native profile 中加入此条目即可提供徽章。设置 `disabled: true` 可隐藏它。
 
 ```yaml
-- name: '@redspark/rsh-skill-badge'
+installations:
+  - id: skill-badge
+    plugin: '@redspark/rsh-skill-badge'
+    scope: root
 ```
 
 启用后，`dsh-badge` 会出现在会话目录的可用 skill 中。该 skill 覆盖远程 Markdown 徽章（基于 Shields.io）和随包分发的 PNG 徽章资源，后者用于无法可靠获取远程图片的目标环境。
@@ -68,7 +71,8 @@ agent（智能体）可以通过该内置提供方加载官方「powered by dsh�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口与不可变提供方：一个候选项、资源基底、正文加载 |
+| [`src/index.ts`](src/index.ts) | 不可变提供方、资源基底与正文加载 |
+| [`src/native.ts`](src/native.ts) | Native 安装负责注册与释放 |
 | — | 不发布运行时不变式伴生入口；本包只持有一个不可变的提供方注册，注册唯一性与生命周期检查由 skill 注册表负责。 |
 | [`assets/`](assets/) | 随包分发的 skill 正文（`dsh-badge.md`）与 PNG 资源（`dsh-badge.png`） |
 
@@ -94,7 +98,7 @@ agent（智能体）可以通过该内置提供方加载官方「powered by dsh�
 
 #### KV Cache 影响
 
-该插件默认禁用，不会改变任何请求。启用后，其目录条目和任何已加载正文都会在各自插入点改变提供方的 KV 前缀。
+目录条目和已加载的正文会在各自插入点改变模型请求的 KV 前缀。
 
 ## 已知限制与延期工作
 

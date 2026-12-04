@@ -10,18 +10,6 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Engine/core/agent"
-    },
-    {
-      "path": "../../../../Engine/llm/llm"
-    },
-    {
       "path": "../../../../Core/runtime-diagnostics/native-runtime"
     },
     {

@@ -10,7 +10,7 @@ The compatibility file-upload plugin stores a Session file by posting Blob and s
 
 ## Decision
 
-`@redspark/rsh-client-file-upload` provides `clientFileUpload`. The Native entry and the compatibility plugin share the background Worker and the page-owned Fetch hook. The Native entry posts Blob, stream, and exact-byte bodies to `POST /api/native-session/file-upload` and returns a `NativeSessionFileReceipt`. Business and transport failures reject with `NativeFileUploadError`; there is no `RemoteResult`. Exact bytes are wrapped in a Blob so the same carrier can report progress. A `?fixture` page without `__RSH_FILE_UPLOAD__` still refuses the upload. The entry accepts no configuration and is installed on the shipped native-web client composition.
+`@redspark/rsh-client-file-upload` provides `clientFileUpload`. The package uses a background Worker or the page-owned Fetch hook. The Native entry posts Blob, stream, and exact-byte bodies to `POST /api/native-session/file-upload` and returns a `NativeSessionFileReceipt`. Business and transport failures reject with `NativeFileUploadError`; there is no `RemoteResult`. Exact bytes are wrapped in a Blob so the same carrier can report progress. A `?fixture` page without `__RSH_FILE_UPLOAD__` still refuses the upload. The entry accepts no configuration and is installed on the shipped native-web client composition.
 
 ## Alternatives considered
 
@@ -24,4 +24,4 @@ The Native host does not expose `remote.fileUploads`. Sending exact bytes throug
 
 ## Consequences
 
-Native plugins can require `clientFileUpload` and observe progress. The compatibility plugin still uses the Cordis route and the Remote fallback for exact bytes, so existing Cordis callers do not change. A page-owned Fetch hook still does not emit XHR progress; only the dedicated Worker does. Uploads remain not resumable.
+Native plugins can require `clientFileUpload` and observe progress. The package publishes the Native entry and the page-owned Fetch hook types. The published manifest lists the browser runtime and declaration dependencies, and the Native dependency check covers the complete package. A page-owned Fetch hook still does not emit XHR progress; only the dedicated Worker does. Uploads remain not resumable.

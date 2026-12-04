@@ -1,31 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
 import {
-  LlmRuntime, LlmAdapter, createMessage, createUserMessage, projectFilesToText,
-} from '@redspark/rsh-llm'
-import type { GenerateOptions, LlmImageRequestPricing, Message, StreamChunk, TokenUsage, UserMessage } from '@redspark/rsh-llm'
-import { AttachmentId } from '@redspark/rsh-attachment'
-import type { FileAttachmentRef, ImageAttachmentRef } from '@redspark/rsh-attachment'
-import { Session, SessionId, canonicalHeader } from '@redspark/rsh-session'
-import type { EpochHeader } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import TokenMeter from '@redspark/rsh-token-meter'
+  createMessage, createUserMessage, fileHandleText, projectFilesToText,
+} from '@redspark/rsh-llm/native'
+import type { LlmImageRequestPricing, Message, TokenUsage, UserMessage } from '@redspark/rsh-llm/native'
+import { AttachmentId } from '@redspark/rsh-attachment/brand'
+import type { FileAttachmentRef, ImageAttachmentRef } from '@redspark/rsh-attachment/types'
+import { Session, canonicalHeader } from '@redspark/rsh-session/native'
+import type { EpochHeader } from '@redspark/rsh-session/native'
+import { projectionFixture, type ProjectionFixture } from './projection-fixture.ts'
+import { ReplayTokenMeter } from '../src/meter-core.ts'
 import { estimateContent, estimateMessage } from '../src/estimate.ts'
-
-/** Adapter double declaring fixed per-occurrence image prices for one route. */
-class PricingAdapter extends LlmAdapter {
-  constructor(private readonly pricing: (model: string) => LlmImageRequestPricing | undefined) {
-    super()
-  }
-
-  override imageRequestPricing(_provider: string, model: string): LlmImageRequestPricing | undefined {
-    return this.pricing(model)
-  }
-
-  async * stream(_options: GenerateOptions): AsyncIterable<StreamChunk> {
-    throw new Error('the pricing adapter double does not stream')
-  }
-}
 
 const VISUAL_TOKENS = 100
 const HANDLE_TEXT = 'Image handle text'
@@ -68,24 +52,19 @@ function header(model: string): EpochHeader {
 }
 
 interface Harness {
-  ctx: Context
-  meter: TokenMeter
+  ctx: ProjectionFixture
+  meter: ReplayTokenMeter
   session: Session
 }
 
 async function harness(pricing: (model: string) => LlmImageRequestPricing | undefined): Promise<Harness> {
-  const ctx = new Context()
-  new SessionProjectionRegistry(ctx)
-  ctx.provide('attachments', {
-    fileHostPath: (ref: FileAttachmentRef) => `/host/${ref.name}`,
-  } as never)
-  ctx.provide('fs', {
-    processPathFromHostPath: (path: string) => path.replace('/host/', '/sandbox/'),
-  } as never)
-  const llm = new LlmRuntime(ctx)
-  llm.registerAdapter(['mock'], new PricingAdapter(pricing))
-  const meter = new TokenMeter(ctx)
-  return { ctx, meter, session: Session.create(SessionId('route-priced')) }
+  const ctx = projectionFixture()
+  ctx.install()
+  const meter = new ReplayTokenMeter({
+    imageRequestPricing: (_provider, model) => pricing(model),
+    fileRequestText: () => ref => fileHandleText(ref, `/sandbox/${ref.name}`),
+  })
+  return { ctx, meter, session: ctx.createSession() }
 }
 
 /** Route price of one image-bearing message under the fixed pricing double. */

@@ -29,7 +29,6 @@ SDK 家族让另一进程通过按换行分帧的 JSON-RPC 驱动完整的 RedSp
 | [`sdk-protocol`](../../../Engine/subagent/sdk-protocol/README.zh.md) | Engine 所有的按换行分帧 JSON-RPC 传输与具名 wire 类型 |
 | [`sdk-runtime`](../../../Engine/subagent/sdk-runtime/README.zh.md) | Engine 所有的 TypeScript Session API 与 provider-neutral SDK runtime |
 | [`client/`](client/README.zh.md) | Program facade：选择同版本 `dsh` launcher 并保留公开 TypeScript SDK API |
-| [`server/`](server/README.zh.md) | `jsonrpc` 插件：通过 stdio 为进程外 SDK 客户端提供服务 |
 | [`native-server/`](native-server/README.zh.md) | 显式选择的原生 SDK profile 应用：使用共享 Session 执行器 |
 
 -----
@@ -40,10 +39,10 @@ SDK 家族让另一进程通过按换行分帧的 JSON-RPC 驱动完整的 RedSp
 先从 Python SDK（客户端约定的姊妹实现）开始，再看可运行应用与组边界背后的决策记录。
 
 - [Python SDK](../python/README.zh.md)——采用同一种协议并附带打包运行时的 Python 对应实现。
-- [SDK 应用组合包](../../../Compatibility/DSH/bundle/sdk-app/README.zh.md)——启动 JSON-RPC 服务器的 `dsh --profile sdk` 应用。
+- [Native SDK server](native-server/README.zh.md) 通过 JSON-RPC 服务 SDK profile。
 - [架构](../../../Docs/architecture.zh.md) — 打包后的 Python 客户端为何启动相同的具名 profile。
 - [SDK 项目工具链移除](../../../../.agents/notes/archived/simplification/2026-08-11-remove-sdk-project-toolchain.md) — 本组为何从不创建、配置或构建开发者项目。
-- [SDK subagent 提供方](../../../Compatibility/DSH/subagent/subagent-rsh-sdk/README.zh.md) — harness 内部使用 TypeScript 客户端的提供方。
+- [SDK subagent 提供方](../../../Modules/Official/subagent/sdk-child/README.zh.md) — harness 内部使用 TypeScript 客户端的提供方。
 
 <a id="dev-note"></a>
 ## 开发备注

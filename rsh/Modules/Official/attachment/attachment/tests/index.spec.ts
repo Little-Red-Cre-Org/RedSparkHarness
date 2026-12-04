@@ -1,4 +1,3 @@
-import { Context } from '@redspark/cordis'
 import { describe, expect, it } from 'vitest'
 import AttachmentStore, {
   AttachmentError,
@@ -109,7 +108,7 @@ function image(value: number, mediaType: ImageMediaType = 'image/png'): SaveImag
 
 describe('AttachmentStore.saveImages', () => {
   it('validates the complete batch before saving in input order', async () => {
-    const store = new RecordingStore(new Context())
+    const store = new RecordingStore()
 
     const refs = await store.saveImages([image(1), image(2)])
 
@@ -118,7 +117,7 @@ describe('AttachmentStore.saveImages', () => {
   })
 
   it('rejects count, aggregate bytes, and deployment media types before validation', async () => {
-    const store = new RecordingStore(new Context())
+    const store = new RecordingStore()
 
     await expect(store.saveImages([image(1), image(2), image(3)]))
       .rejects.toMatchObject({ code: 'TOO_MANY_IMAGES' })
@@ -132,7 +131,7 @@ describe('AttachmentStore.saveImages', () => {
   })
 
   it('starts no writes when any member fails validation', async () => {
-    const store = new RecordingStore(new Context())
+    const store = new RecordingStore()
     store.rejectValidationAt = 2
 
     await expect(store.saveImages([image(1), image(2)]))
@@ -141,7 +140,7 @@ describe('AttachmentStore.saveImages', () => {
   })
 
   it('returns no partial references when storage fails after an earlier commit', async () => {
-    const store = new RecordingStore(new Context())
+    const store = new RecordingStore()
     store.rejectSaveAt = 2
 
     await expect(store.saveImages([image(1), image(2)]))
@@ -152,8 +151,8 @@ describe('AttachmentStore.saveImages', () => {
 
 describe('AttachmentStore.readImageRequest', () => {
   it('reports unsupported request projection while preserving cancellation', async () => {
-    const store = new UnsupportedProjectionStore(new Context())
-    const ref = await new RecordingStore(new Context()).saveImage(image(1))
+    const store = new UnsupportedProjectionStore()
+    const ref = await new RecordingStore().saveImage(image(1))
     await expect(store.readImageRequest(ref, { maxPixels: 1, maxBytes: 1 }))
       .rejects.toMatchObject({ code: 'ATTACHMENT_PROJECTION_UNSUPPORTED' })
     const controller = new AbortController()
@@ -163,7 +162,7 @@ describe('AttachmentStore.readImageRequest', () => {
   })
 
   it('rejects generic-file storage and exposes no provider-owned host path by default', async () => {
-    const store = new RecordingStore(new Context())
+    const store = new RecordingStore()
     const ref = await store.saveImage(image(1))
     expect(store.imageHostPath(ref)).toBeUndefined()
     await expect(store.saveFile({ data: Uint8Array.of(1), name: 'notes.txt' }))
@@ -194,7 +193,7 @@ describe('AttachmentStore.readImageRequest', () => {
 
 describe('AttachmentStore file admission', () => {
   it('decodes encoded files through the service and exposes attachment errors', async () => {
-    const store = new RecordingFileStore(new Context())
+    const store = new RecordingFileStore()
 
     await expect(store.admitEncodedFile({ data: 'AQID', name: 'notes.bin' })).resolves.toMatchObject({
       name: 'notes.bin',

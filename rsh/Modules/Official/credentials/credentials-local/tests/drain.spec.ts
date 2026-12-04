@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { credentialKey, credentialRef } from '@redspark/rsh-credentials'
-import { LocalCredentialProvider } from '../src/index.ts'
+import { credentialKey, credentialRef } from '@redspark/rsh-credentials/native'
+import { startCredentials } from './native-fixture.ts'
 
 // The atomic write is the gated asynchronous hold point inside a queued
 // write; gating it makes the dispose-versus-queued-write race fully
@@ -43,9 +42,8 @@ describe('write-drain teardown', () => {
   it('lets the in-flight write land and fails the queued one after disposal', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-credentials-drain-'))
     cleanups.push(() => rm(dir, { recursive: true, force: true }))
-    const ctx = new Context()
-    const fiber = ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
-    await fiber
+    const ctx = await startCredentials({ path: join(dir, '.credentials.yaml'), watch: false })
+    cleanups.push(ctx.close)
     const service = ctx.credentials
 
     let release!: () => void
@@ -59,7 +57,7 @@ describe('write-drain teardown', () => {
     // Attach the rejection handler up front: the queued write fails while the
     // drain is still awaited, before any later `await expect` could run.
     const secondRejects = expect(service.set(OTHER, 'two')).rejects.toThrow(/disposed before the queued/)
-    const disposal = fiber.dispose()
+    const disposal = ctx.close()
     // Give the drain disposer its first turn (set closed) before opening the gate.
     await new Promise(resolvePause => setTimeout(resolvePause, 10))
     release()
@@ -74,9 +72,8 @@ describe('write-drain teardown', () => {
   it('fails a queued record write after disposal on the same terms', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-credentials-drain-record-'))
     cleanups.push(() => rm(dir, { recursive: true, force: true }))
-    const ctx = new Context()
-    const fiber = ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
-    await fiber
+    const ctx = await startCredentials({ path: join(dir, '.credentials.yaml'), watch: false })
+    cleanups.push(ctx.close)
     const service = ctx.credentials
 
     let release!: () => void
@@ -88,7 +85,7 @@ describe('write-drain teardown', () => {
     const queuedModify = expect(service.modifyRecord(OTHER_RECORD, () => Promise.resolve({ kind: 'api-key' })))
       .rejects.toThrow(/disposed before the queued/)
     const queuedDelete = expect(service.deleteRecord(OTHER_RECORD)).rejects.toThrow(/disposed before the queued/)
-    const disposal = fiber.dispose()
+    const disposal = ctx.close()
     await new Promise(resolvePause => setTimeout(resolvePause, 10))
     release()
     await disposal

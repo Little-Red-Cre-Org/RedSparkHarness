@@ -45,11 +45,9 @@ kind: "package-reference"
 |---|---|---|
 | `maxEntries` | `1,000` | 单个列举层级的完整结果上限；隐藏行计入该上限 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-host-directory-picker-browse)是每个受支持字段及其 JSDoc 的穷尽式真源。
-
 ### 原生入口
 
-`./native` 是提供 `directoryBrowse` 的 Host 插件，不依赖其他 Native 服务。`list(path, signal)` 与 `createDirectory(path, name)` 调用与 Cordis 服务相同的文件系统函数，包括拒绝非完全限定路径。配置是严格对象，唯一字段是 `maxEntries`（默认 1,000）。它没有工作目录字段：未知字段会使校验失败，而不是解析到进程工作目录之下。该入口不导入 Cordis。
+`./native` 提供 `directoryBrowse` 和浏览版 `directoryPicker`。它拒绝非绝对路径，配置只接受 `maxEntries` 字段。
 
 -----
 
@@ -76,7 +74,7 @@ kind: "package-reference"
 | 文件 | 职责 |
 |---|---|
 | [`src/browse.ts`](src/browse.ts) | 共享的文件系统列举与创建：完全限定路径、有界窗口、中止竞争 |
-| [`src/index.ts`](src/index.ts) | Cordis `BrowseDirectoryPicker`；调用共享的列举与创建函数 |
+| [`src/index.ts`](src/index.ts) | Native 提供方与目录遍历导出 |
 | [`src/native.ts`](src/native.ts) | Native 插件：严格的 `maxEntries` 配置与 `directoryBrowse` 服务 |
 | — | 不发布运行时不变式伴生入口；每次列举或创建都是一次无状态的文件系统往返；文件系统本身保存的状态具有权威性。 |
 
@@ -93,7 +91,6 @@ kind: "package-reference"
 - [目录选择能力 seam 决策](../../../../../.agents/notes/archived/architecture/2026-07-28-directory-picker-capability-seam.md)——列举与创建背后的策略裁决。
 - [原生后端](../directory-picker-native/README.zh.md)——面向本地操作者的 OS 选择器替代方案。
 - [自适应选择器](../directory-picker-auto/README.zh.md)——两个后端之间的启动时判定。
-- [生成配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-host-directory-picker-browse)——每个受支持配置字段及其源声明。
 
 -----
 
@@ -109,7 +106,6 @@ kind: "package-reference"
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 这些限制说明浏览交互在何处不完整或有意不限定范围。它们是当前包约束，不是任务积压。
 

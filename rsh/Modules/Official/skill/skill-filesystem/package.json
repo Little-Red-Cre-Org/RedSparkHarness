@@ -45,11 +45,7 @@
   "peerDependencies": {
     "@redspark/rsh-fs": "workspace:^",
     "@redspark/rsh-home-paths": "workspace:^",
-    "@redspark/rsh-skill": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": { "optional": true }
+    "@redspark/rsh-skill": "workspace:^"
   },
   "dependencies": {
     "chokidar": "^5.0.0",
@@ -61,7 +57,6 @@
     "@redspark/rsh-fs": "workspace:^",
     "@redspark/rsh-fs-local": "workspace:^",
     "@redspark/rsh-home-paths": "workspace:^",
-    "@redspark/rsh-skill": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-skill": "workspace:^"
   }
 }

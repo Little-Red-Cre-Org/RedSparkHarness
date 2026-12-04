@@ -26,26 +26,18 @@ kind: "package-library"
 
 ### 适用场景
 
-原生审批 Provider 和应用从根入口导入服务契约。`compat-user-approval` 与 `dsh-tools` 导入 `/legacy`；它们面向 Cordis 的类型将 `ApprovalServiceDefinition<Agent>` 专门化，因此实现仍能访问存活 Agent、其 Session 及其作用域注入能力。
+Native 审批 Provider 和应用使用根入口的服务 Definition。`/legacy` 类型保留已发布的审批审计记录及兼容注册表测试。
 
 ### 入口
 
 根入口和 legacy 入口分别保留 `native-approval/*` 记录与兼容 `approval/*` 记录。调用方必须使用所选 Provider 对应的契约；本包不会把一种历史转换成另一种。
 
-```ts
-import type { Agent } from '@redspark/rsh-agent'
-import type { ApprovalServiceDefinition } from '@redspark/rsh-approval-definition/legacy'
-
-type CordisApproval = ApprovalServiceDefinition<Agent>
-```
-
-兼容桥接使用原始存活 Agent 对象实现这个专门化类型。
 
 <a id="implementation"></a>
 
 ## 实现方式
 
-根入口声明原生请求和应答者操作。`/legacy` 入口声明兼容请求与结果类型、通用 Agent owner 参数，以及在同一个 Cordis-free Session 对象上读取或追加策略事件的辅助函数。Cordis 分派与模型上下文更新由 `compat-user-approval` 负责；原生 Session 写入与工具结果投影由所选原生应用负责。
+根入口导出 Native 请求、应答者操作和持久 Session 策略折叠。选中的 Program 记录审计事件并提供工具结果。
 
 `NativeApprovalAnswererResult` 为已准入的可复用范围增加 `{ outcome: 'allowed-once', remember: 'session' }`。`NativeApprovalSessionGrant` 携带原始 `sessionId` 与精确 `scopeKey`，由消费方写入者作为可选决定元数据保存。回答者不能定义新范围，复制历史也不会转移原 Session 身份。
 
@@ -57,7 +49,6 @@ type CordisApproval = ApprovalServiceDefinition<Agent>
 
 - [审批子系统](../../../Docs/subsystems/approval.zh.md)
 - [原生审批 Provider](../../../Modules/Official/interaction/native-approval/README.zh.md)
-- [Cordis 审批桥接](../../../Compatibility/DSH/bridge/compat-user-approval/README.zh.md)
 - [审批所有权决策](../../../../.agents/notes/implemented/architecture/2026-09-23-native-tool-approval.zh.md)
 
 <a id="model-experience"></a>

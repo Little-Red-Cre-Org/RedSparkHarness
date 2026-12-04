@@ -180,7 +180,7 @@ async function withModelChoiceRunner(replies: ContentBlock[][],
       },
       async invoke(patch, args) {
         const result = await execa(process.execPath, [
-          '--import', pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href,
+          '--import', pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href,
           join(root, 'rsh/Programs/CLI/lib/bin.js'), '--profile', 'native-model-choice', '--patch', patch, ...args,
         ], { env: { ...process.env, RSH_HOME: selectedHome, MODEL_CHOICE_KEY: 'model-choice-key' }, reject: false, timeout: 30_000 })
         return { ...result.exitCode === undefined ? {} : { exitCode: result.exitCode }, stderr: result.stderr, stdout: result.stdout }

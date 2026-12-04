@@ -1,45 +1,64 @@
-/**
- * Host routes over a real WebServer booted through the vendored Loader
- * (the REAL-composition requirement), asserting the HTTP surface: the
- * connection trust fence, the one-pass catalog resolution the routes share,
- * icon serving with caching, the open route's wire validation, and the
- * stale-launcher (ENOENT) refresh. Host commands, launches, and PATH
- * resolution are faked through the package `internals` seam; the connection
- * service is a controllable stub (its real provider is the browser
- * composition); the filesystem is real.
- */
+/** Native host routes over loopback HTTP and a real route table. OS discovery and launches use fixtures. */
 
+import { once } from 'node:events'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { createServer, type Server } from 'node:http'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import Loader from '@redspark/cordis-plugin-loader'
-import Include from '@redspark/cordis-plugin-include'
-import WebServer from '@redspark/rsh-host-webserver'
+import type { HostConnectionHandle } from '@redspark/rsh-client-connection/native-host'
+import { HttpRouteTable } from '@redspark/rsh-http-routes/native'
 import type { NativeCommandRunner } from '@redspark/rsh-native-command'
 import {
-  createLaunchEnvironmentSnapshot, RSH_LAUNCH_ENVIRONMENT_KEY, type LaunchEnvironmentLayerInput,
-} from '@redspark/rsh-launch-environment'
-import * as OpenInApp from '../src/index.ts'
+  createLaunchEnvironmentSnapshot, launchEnvironmentProvider, type LaunchEnvironmentLayerInput,
+} from '@redspark/rsh-launch-environment/native'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { plugin } from '../src/native.ts'
 import { internals } from '../src/internals.ts'
 import type { OpenInAppLauncher } from '../src/resolver.ts'
 
 let root: string | undefined
-let context: Context | undefined
+let server: Server | undefined
+let host: NativeHost | undefined
+let removeRoutes: (() => Promise<void>) | undefined
 /** Answer the connection stub gives every route until a test changes it. */
 const trust: { rejection: 401 | 403 | undefined } = { rejection: undefined }
 
-afterEach(async () => {
-  await context?.fiber.dispose()
-  context = undefined
-  if (root !== undefined) await rm(root, { recursive: true, force: true })
+async function closeFixture(): Promise<void> {
+  const ownedHost = host
+  const ownedServer = server
+  const ownedRoot = root
+  host = undefined
+  server = undefined
   root = undefined
-  internals.catalog = {}
-  trust.rejection = undefined
-  vi.unstubAllEnvs()
+  removeRoutes = undefined
+  try {
+    await ownedHost?.stop()
+  } finally {
+    try {
+      if (ownedServer?.listening === true) {
+        await new Promise<void>((resolve, reject) => {
+          ownedServer.close((error) => {
+            if (error === undefined) resolve()
+            else reject(error)
+          })
+        })
+      }
+    } finally {
+      if (ownedRoot !== undefined) await rm(ownedRoot, { recursive: true, force: true })
+    }
+  }
+}
+
+afterEach(async () => {
+  try {
+    await closeFixture()
+  } finally {
+    internals.catalog = {}
+    trust.rejection = undefined
+    vi.unstubAllEnvs()
+  }
 })
 
 /** PATH-resolution fake answering from a fixed name-to-path table. */
@@ -47,53 +66,59 @@ function pathTable(entries: Record<string, string> = {}): (name: string) => Prom
   return name => Promise.resolve(entries[name] ?? null)
 }
 
-/** Boot webserver + open-in-app rows through the real Loader. */
-async function boot(layers: readonly LaunchEnvironmentLayerInput[] = []): Promise<string> {
+/** Install the route Provider before opening the listener on a kernel-assigned port. */
+async function boot(layers: readonly LaunchEnvironmentLayerInput[] = [], onBody?: () => void): Promise<string> {
   internals.catalog = { env: {}, ...internals.catalog }
-  root = await mkdtemp(join(tmpdir(), 'dsh-open-in-app-loader-'))
-  const configPath = join(root, 'cordis.yml')
-  await writeFile(configPath, [
-    "- name: '@redspark/rsh-host-webserver'",
-    '  config:',
-    "    host: '127.0.0.1'",
-    '    port: 0',
-    "- name: '@redspark/rsh-host-open-in-app'",
-    '  config:',
-    '    probeTimeoutMs: 5000',
-    '    iconTimeoutMs: 5000',
-    '    launchWatchMs: 1000',
-    '',
-  ].join('\n'))
-
-  context = new Context()
-  context.provide(RSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot(layers))
-  context.baseUrl = pathToFileURL(root).href + '/'
-  context.provide('connection', { requestRejection: () => trust.rejection } as never)
-  // The plugin resolves PATH names through the composition's subprocess
-  // capability; the not-found rejection is the provider's real signal.
-  context.provide('subprocess', {
-    resolveExecutable: () => Promise.reject(new Error('spec host resolves nothing')),
-  } as never)
-  await context.plugin(Loader)
-  context.loader.builtins.include = Include
-  const modules = new Map<string, unknown>([
-    ['@redspark/rsh-host-webserver', WebServer],
-    ['@redspark/rsh-host-open-in-app', OpenInApp],
-  ])
-  context.loader.internal = {
-    version: 'v2',
-    async import(specifier: string) {
-      if (!modules.has(specifier)) throw new Error(`unexpected Loader import: ${specifier}`)
-      return modules.get(specifier)
+  root = await mkdtemp(join(tmpdir(), 'dsh-open-in-app-native-'))
+  const table = new HttpRouteTable()
+  const scope = new NativeScope()
+  const routes = { plugin, scope, config: { probeTimeoutMs: 5000, iconTimeoutMs: 5000, launchWatchMs: 1000 } }
+  const connection: HostConnectionHandle = {
+    rpc: { handle: vi.fn(), intercept: vi.fn() },
+    fetch: { register: vi.fn() },
+    createSharedFetchHandler: vi.fn(),
+    requestRejection: () => trust.rejection,
+    authorizeIndex: vi.fn(),
+    authenticatedUrl: vi.fn(),
+  }
+  const carrier: NativePlugin = {
+    apiVersion: 1, name: 'open-in-app-test-carrier', targets: ['host'],
+    requires: [], optional: [], provides: ['httpRoutes', 'hostConnection', 'subprocess'],
+    resolve: () => (context) => {
+      context.own(() => table.close())
+      context.provide('httpRoutes', table)
+      context.provide('hostConnection', connection)
+      context.provide('subprocess', {
+        resolveExecutable: () => Promise.reject(new Error('spec host resolves nothing')),
+        spawn: vi.fn(),
+        spawnTerminal: vi.fn(),
+      })
     },
-  } as unknown as NonNullable<typeof context.loader.internal>
-  await context.loader.create({
-    name: 'cordis:include',
-    config: { path: pathToFileURL(configPath).href },
+  }
+  const installed = new NativeHost(resolveInstallation([
+    { plugin: carrier, scope, config: undefined },
+    { plugin: launchEnvironmentProvider(createLaunchEnvironmentSnapshot(layers)), scope, config: undefined },
+    routes,
+  ], 'host'))
+  host = installed
+  await installed.start()
+  removeRoutes = () => installed.remove(routes)
+  server = createServer((request, response) => {
+    const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname
+    if (onBody !== undefined && pathname === '/open-in-app/open') request.once('data', onBody)
+    void table.dispatch(pathname, request, response).then((handled) => {
+      if (!handled) {
+        response.statusCode = 404
+        response.end()
+      }
+    }, (error: unknown) => { response.destroy(error instanceof Error ? error : new Error(String(error))) })
   })
-  await context.loader.await()
-  expect([...context.loader.entries()].filter(entry => entry.fiber === undefined && !entry.disabled)).toEqual([])
-  return `http://127.0.0.1:${String(context.webServer.port)}`
+  const listening = once(server, 'listening')
+  server.listen(0, '127.0.0.1')
+  await listening
+  const address = server.address()
+  if (address === null || typeof address === 'string') throw new Error('missing listener address')
+  return `http://127.0.0.1:${String(address.port)}`
 }
 
 /**
@@ -130,7 +155,7 @@ async function cursorBundle(home: string): Promise<void> {
   await writeFile(join(home, 'Applications', 'Cursor.app', 'Contents', 'Resources', 'AppIcon.icns'), 'icns')
 }
 
-describe('open-in-app host routes (real Loader composition)', () => {
+describe('open-in-app Native host routes', () => {
   it.each(['project-env', 'user-env'] as const)('ignores materialized SSH markers from %s', async (source) => {
     vi.stubEnv('SSH_CONNECTION', 'stale-connection')
     vi.stubEnv('SSH_TTY', '/dev/pts/stale')
@@ -166,10 +191,6 @@ describe('open-in-app host routes (real Loader composition)', () => {
     expect(run).not.toHaveBeenCalled()
     expect(resolveExecutable).not.toHaveBeenCalled()
     expect(launch).not.toHaveBeenCalled()
-  })
-
-  it('keeps the function-plugin runtime surface to Loader exports', () => {
-    expect(Object.keys(OpenInApp).sort()).toEqual(['Config', 'apply', 'inject', 'name'])
   })
 
   it('answers the connection rejection on every route, before any resolution runs', async () => {
@@ -383,8 +404,7 @@ describe('open-in-app host routes (real Loader composition)', () => {
       await rm(home, { recursive: true, force: true })
     }
 
-    await context?.fiber.dispose()
-    context = undefined
+    await closeFixture()
     internals.catalog = { platform: 'aix', resolveExecutable: pathTable() }
     const emptyBase = await boot()
     expect(await (await fetch(`${emptyBase}/open-in-app/apps`)).json()).toEqual({ apps: [] })
@@ -435,32 +455,31 @@ describe('open-in-app host routes (real Loader composition)', () => {
     }
   })
 
-  it('answers 400 when the connection dies mid-body', async () => {
+  it('keeps serving after a client disconnects mid-body', async () => {
     internals.catalog = { platform: 'aix', resolveExecutable: pathTable() }
-    const base = await boot()
+    const bodyObserved = Promise.withResolvers<undefined>()
+    const base = await boot([], () => { bodyObserved.resolve(undefined) })
     const port = Number(new URL(base).port)
-    // A declared body the client never finishes: destroying the socket makes
-    // the request stream error inside readBoundedBody.
-    const status = await new Promise<string>((resolve, reject) => {
-      const socket = connect(port, '127.0.0.1', () => {
-        socket.write([
-          'POST /open-in-app/open HTTP/1.1',
-          'host: 127.0.0.1',
-          'content-type: application/json',
-          'content-length: 100',
-          '',
-          '{"app":',
-        ].join('\r\n'))
-        setTimeout(() => { socket.destroy() }, 50)
-      })
-      let answer = ''
-      socket.on('data', (chunk) => { answer += String(chunk) })
-      socket.on('close', () => { resolve(answer) })
-      socket.on('error', reject)
-    })
-    // The server sent its refusal before our destroy landed, or the exchange
-    // simply died first — either way the handler must not crash the process.
-    expect(status === '' || status.startsWith('HTTP/1.1 400')).toBe(true)
+    const socket = connect(port, '127.0.0.1')
+    const closed = once(socket, 'close')
+    let answer = ''
+    socket.on('data', (chunk) => { answer += String(chunk) })
+    try {
+      await once(socket, 'connect')
+      socket.write([
+        'POST /open-in-app/open HTTP/1.1',
+        'host: 127.0.0.1',
+        'content-type: application/json',
+        'content-length: 100',
+        '',
+        '{"app":',
+      ].join('\r\n'))
+      await Promise.race([bodyObserved.promise, closed.then(() => { throw new Error('client closed before the request body arrived') })])
+    } finally {
+      socket.destroy()
+      await closed
+    }
+    expect(answer === '' || answer.startsWith('HTTP/1.1 400')).toBe(true)
     expect((await fetch(`${base}/open-in-app/apps`)).status).toBe(200)
   })
 
@@ -477,14 +496,12 @@ describe('open-in-app host routes (real Loader composition)', () => {
     expect(await (await fetch(`${base}/open-in-app/apps`)).json()).toEqual({ apps: [] })
   })
 
-  it('removes all three routes when the plugin row is disposed (HMR safety)', async () => {
+  it('removes all three routes when the Native installation is removed', async () => {
     internals.catalog = { platform: 'aix', resolveExecutable: pathTable() }
     const base = await boot()
     expect((await fetch(`${base}/open-in-app/apps`)).status).toBe(200)
-    const entry = [...(context as Context).loader.entries()]
-      .find(candidate => candidate.options.name === '@redspark/rsh-host-open-in-app')
-    await entry?.fiber?.dispose()
-    // The webserver survives; the routes are gone (its 404 fallback answers).
+    if (removeRoutes === undefined) throw new Error('expected an open-in-app installation')
+    await removeRoutes()
     expect((await fetch(`${base}/open-in-app/apps`)).status).toBe(404)
     expect((await fetch(`${base}/open-in-app/icon/cursor`)).status).toBe(404)
     expect((await fetch(`${base}/open-in-app/open`, { method: 'POST' })).status).toBe(404)

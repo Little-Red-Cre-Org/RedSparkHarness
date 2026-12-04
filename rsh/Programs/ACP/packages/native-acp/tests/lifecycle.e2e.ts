@@ -23,7 +23,7 @@ import { NATIVE_ACP_SUBAGENT_METADATA_KEY, readNativeAcpSubagentPermissionReques
 import { plugin as approvalPlugin } from '@redspark/rsh-native-approval/native'
 import { ToolCallId, type StreamChunk } from '@redspark/rsh-llm/native'
 import { SessionId } from '@redspark/rsh-session/native'
-import { MockAdapter, textResponse } from '../../../../../Engine/core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse } from '../../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import { plugin as carrierPlugin, NativeAcpApplication } from '../src/native.ts'
 
 const root = fileURLToPath(new URL('../../../../../../', import.meta.url))

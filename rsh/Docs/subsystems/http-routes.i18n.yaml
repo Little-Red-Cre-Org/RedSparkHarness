@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/subsystems/http-routes.md
-http-routes.md: f98d4185e3f69250d05a0916b8fd61b5b1aeacb0
-http-routes.zh.md: 1f1f43f4a888702b5b4bbd8503c2c1f12a9e62bc
+http-routes.md: 2d5cb0efaf8d7292f8d6e37d1fab1d467dad8eaa
+http-routes.zh.md: 9d99fbd7db1b2fb6f4bb2f8f718a8bbe60a03af9

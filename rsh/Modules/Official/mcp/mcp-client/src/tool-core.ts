@@ -1,5 +1,5 @@
 /**
- * Tool bridge: discovers MCP tools, registers them on the harness ToolRuntime
+ * Tool bridge: discovers MCP tools, registers them on the harness tool registry
  * under deterministic server-qualified public names, and handles re-sync when
  * the server's tool list changes.
  *
@@ -27,7 +27,7 @@ import type { JsonValue } from '@redspark/rsh-util-values'
 
 /** Cancellation identity retained across execution and finalization. */
 export interface McpExecution { readonly signal: AbortSignal }
-/** Generation-local tool operations shared by both installers. */
+/** Generation-local operations for one registered MCP tool. */
 export interface McpToolDefinition<E extends McpExecution> {
   name: string
   description: string
@@ -56,7 +56,7 @@ export interface McpToolPorts<E extends McpExecution> {
   }
   logger: { error(message: string): void }
   /** @param exec - exact admitted invocation. @returns real durable store after model capability validation. */
-  resolveImageAdmission(exec: E): Promise<AttachmentOperations>
+  resolveImageAdmission(exec: E): Promise<Pick<AttachmentOperations, 'saveImages'>>
 }
 
 /** Resolved options relevant to tool bridging. */
@@ -149,7 +149,7 @@ function callToolUncached(
  *
  * @param serverName - Stable local namespace from plugin config.
  * @param rawName - The MCP server's own tool name.
- * @returns The globally unique, model-facing ToolRuntime name.
+ * @returns The globally unique, model-facing tool registry name.
  */
 export function publicToolName(serverName: string, rawName: string): string {
   const joined = `mcp__${serverName}__${rawName}`
@@ -160,7 +160,7 @@ export function publicToolName(serverName: string, rawName: string): string {
 }
 
 /**
- * Sync the MCP server's tool list into the harness ToolRuntime.
+ * Sync the MCP server's tool list into the harness tool registry.
  *
  * Two phases keep the swap safe:
  *
@@ -261,7 +261,7 @@ interface McpContentBlock {
   uri?: string
 }
 
-/** Async rich projection staged for one exact ToolRuntime execution. */
+/** Async rich projection staged for one exact tool registry execution. */
 interface PreparedProjection {
   /** Canonical MCP value returned by execute before registry materialization. */
   value: McpResult
@@ -293,7 +293,7 @@ function supportedOutputSchema(candidate: unknown): JsonSchemaNode | undefined {
  * @param structuredSchema - supported structured-output schema, when advertised.
  * @param taskRequired - whether this MCP tool requires unsupported task execution.
  * @param opts - bridge timeout and namespace options.
- * @returns a complete ToolRuntime definition.
+ * @returns a complete tool registry definition.
  */
 function createDefinition<E extends McpExecution>(
   client: Client,
@@ -354,7 +354,7 @@ function createOutput(rawName: string, structuredSchema: JsonSchemaNode | undefi
  * per-page schema cache from pre-validating a different contract.
  *
  * When the MCP server returns `isError: true`, the executor throws so that
- * the ToolRuntime's catch path produces an `isError` result for the model.
+ * the Session owner can record the failed call for the model.
  */
 function createExecutor<E extends McpExecution>(
   client: Client,
@@ -397,7 +397,7 @@ function createExecutor<E extends McpExecution>(
     const content = result.content as unknown as JsonValue[]
     const text = extractText(content, rawName)
 
-    // MCP isError → throw so ToolRuntime produces an isError result for the model.
+    // Reject before projecting or storing model-visible content.
     if (result.isError === true) {
       throw new Error(text)
     }
@@ -487,7 +487,7 @@ async function prepareImageProjection<E extends McpExecution>(
     }))
   }
 
-  let attachments: AttachmentOperations
+  let attachments: Pick<AttachmentOperations, 'saveImages'>
   try {
     attachments = await ctx.resolveImageAdmission(exec)
     exec.signal.throwIfAborted()

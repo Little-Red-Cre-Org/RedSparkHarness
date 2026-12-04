@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-session-snapshot` provides the shared support behind keyless recorded-session tests (`pnpm run test:snapshot`): closed manifests, typed identity redaction, normalization, workspace comparison, fixture guards, and adapters for headless, native headless, SDK, ACP, and Web owners. The ACP adapter launches the tested profile as a real subprocess, drives a deterministic input script, and registers the complete record, replay, and refresh suite. Every scenario owns enough committed evidence to prove model-visible output and filesystem effects without trusting the agent's report. The package entry imports vitest and is therefore available only inside a vitest run.
+This package validates recorded Session fixtures and supplies Native profile test composition. Use it to select released generations, normalize transcripts, compare workspace state, and pin the exact system prompt and tool schemas seen by the model.
 
 ## Table of Contents
 
@@ -31,53 +31,13 @@ The manifest `profile` is the exact public `dsh` profile name; compatibility sce
 
 The `snapshots/web/` corpus folder groups browser `web` and Native Web `native-web` scenarios; each manifest retains the exact public profile name.
 
-This package turns a `dsh` profile scenario into a keyless snapshot suite: write a scenario table and a fixtures directory, call the matching adapter once, and the kit owns launching or composing the profile, driving the scenario, comparing normalized output, and guarding the committed fixtures.
+Each replay starts through the scenario’s shipped Native profile and compares the observed Session log against the committed input and expected output.
 
 `profile: desktop` identifies the existing Electron private Host lifecycle; its owner uses the real Desktop backend controller and Session round trip without adding an application entrypoint.
 
-### Writing a snapshot suite
+### Composing a Native replay
 
-The closed profile manifest accepts the public `headless`, `sdk`, and `acp` profile names plus explicit `native-*` aliases.
-
-`materializeProfilePatch` keeps relative plugin paths anchored to the authored patch. Its optional `packageResolutionAnchor` selects the file from which bare plugin dependencies resolve; omission uses the authored patch. Repository Headless and SDK snapshot suites select the CLI package manifest so test-only dependencies remain available when temporary profiles run built artifacts.
-
-A consuming `*.snapshot.ts` is the scenario table plus one factory call. `AgentUnderTest` supplies absolute `binScript`, optional `libBinScript`, and `tsconfigPath` paths because the subprocess cwd sits outside the repository. `configPath` is optional: a shipped profile with no overlay needs none, and omitting it for a `--config` launch fails loudly.
-
-```ts
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import {
-  defineAcpSnapshotSuite,
-  type Scenario,
-  type SnapshotSuiteOptions,
-} from '@redspark/rsh-session-snapshot'
-
-function snapshotMode(value: string | undefined): SnapshotSuiteOptions['mode'] {
-  switch (value) {
-    case undefined:
-    case '':
-    case 'replay': return 'replay'
-    case 'record': return 'record'
-    case 'refresh': return 'refresh'
-    default: throw new Error(`unknown RSH_SNAPSHOT mode: ${value}`)
-  }
-}
-
-const SCENARIOS: Scenario[] = [
-  { name: 'text-turn', hasModelTurn: true, recorded: true, pinsHeader: true },
-]
-
-defineAcpSnapshotSuite({
-  agent: { // absolute paths, resolved from the suite's own location
-    binScript: fileURLToPath(new URL('../../../Programs/CLI/src/bin.ts', import.meta.url)),
-    profile: 'acp',
-    tsconfigPath: fileURLToPath(new URL('../../../../tsconfig.json', import.meta.url)),
-  },
-  snapshotsDir: join(dirname(fileURLToPath(import.meta.url)), 'snapshots'),
-  scenarios: SCENARIOS, // exactly one entry per header class sets pinsHeader
-  mode: snapshotMode(process.env.RSH_SNAPSHOT),
-})
-```
+For a headless replay, `assembleNativeScenario` creates an isolated Harness home and writes the Native profile manifest. ACP, SDK, Web, and Desktop adapters use their public entrypoints and share the normalization and fixture checks. [Recorded snapshot ownership](../../../../snapshots/AGENTS.md)
 
 Each recorded-session directory carries a closed `snapshot.yml` manifest plus canonical parent and contiguous child roles. Parent filenames are `session[.vN].jsonl`; children are `session.<ordinal>[.vN].jsonl`; v0 omits `.v0`, positive versions use lowercase `.vN`, and every filename agrees with its header. A role may retain older generations, but the harness selects the numerically highest one. An owning manifest may declare `sessionFormat.version` plus one or more closed `coverage` names to keep that historical generation as an explicit migration fixture; absence tracks the current writer. The manifest also names the scenario, selected profile, composition/header class, recording source, and only the replay, platform, permission, environment, workspace, or input facts the completed Session cannot reconstruct. Storage guards check tool results and portable paths in every selected parent and child role. Prompt/schema scrubbing, message identity, and prompt-before-request ordering apply to current generations; retained predecessors keep their historical representation. The adapter registers expected-output, Session-log, and optional `workspace.expected/` comparisons; guards reject orphan directories, missing roles, noncanonical names, absolute paths, malformed manifests, and platform-specific separators.
 
@@ -122,26 +82,24 @@ This section explains the design of the kit; the observable behavior is fully co
 
 ### Design
 
-The shared core owns manifests, generation-qualified role selection, workspace setup/comparison, typed identity mapping, normalizers, and fixture invariants. The ACP adapter adds four composable layers: launcher, scenario harness, normalizers, and suite factory. `launchAcpTestAgent` boots a source profile under tsx or a built `lib` profile under plain Node, connects the SDK client over a raw-byte stdout tee, collects Session updates and stderr, fails closed on unhandled permission requests, and owns shutdown. `runScenario` drives ACP JSON-RPC stdio and harvests the numerically highest persisted raw JSONL generation for every Session directory. The pure normalizers replace cwd paths and typed identities with stable tokens, zero times, expand physical provenance ranges, and scrub system-prompt text and tool-schema bulk. `defineAcpSnapshotSuite` registers comparisons, generation-qualified fixture write-back, and the live uniformity guard.
+The shared code parses scenario manifests, reads the selected Session generation for each role, normalizes its records, and compares the workspace. The scenario owns the selected application profile and replay transport.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/launcher.ts`](src/launcher.ts) | Subprocess/client launcher and shutdown ownership |
-| [`src/harness.ts`](src/harness.ts) | Scripted scenario driver and session-log harvest |
 | [`src/manifest.ts`](src/manifest.ts) | Closed `snapshot.yml` schema, collection, and ownership rules |
 | [`src/session-files.ts`](src/session-files.ts) | Canonical parent/child generation grammar, header agreement, and highest-role selection |
 | [`src/identity.ts`](src/identity.ts) | Typed first-seen identity tokenization across parent and child logs |
 | [`src/normalize.ts`](src/normalize.ts) | Pure normalizers and scrubbing helpers |
 | [`src/workspace.ts`](src/workspace.ts) | Scenario workspace setup and complete expected-state comparison |
-| [`src/suite.ts`](src/suite.ts) | Scenario-table suite factory, fixture guards, record/refresh write-back |
-| [`src/index.ts`](src/index.ts) | Package entry re-exporting the four layers |
+| [`src/suite.ts`](src/suite.ts) | Model-input sidecars and Session fixture assertions |
+| [`src/index.ts`](src/index.ts) | Public replay and fixture helpers |
 | — | No runtime invariant companion is published; this test-support package owns no production event stream or mutable data; consuming test suites exercise its behavior. |
 
 ### Data flow
 
-A scenario runs the agent under the launcher, feeds it the input script through the harness, and captures stdout plus the persisted logs. The normalizers canonicalize those captures — ids to first-seen sequence, UUID `parentEpoch` and `rootEpoch` values from `subagent/external-start` and `subagent/external-operation` records to `{{epoch:n}}`, generated cwd to `{{cwd}}`, `system/message` text to `{{system}}` and header tool schemas to `{{tools}}` — so recorded and fresh runs compare structurally. The identity mapper assigns epoch tokens only from those exact lifecycle fields and preserves repeated values. The session-log normalizer zeros Engine-owned clocks only at `subagent/external-start.data.startedAt`, root `data.at` on all six `subagent/external-operation` variants, and `subagent/external-end.data.finishedAt`; nested fields with the same clock names are not zeroed. The factory then compares normalized stdout and re-persisted logs against committed fixtures, or writes them back in record/refresh mode, and its guards reject malformed or drifting fixtures before any comparison result is trusted.
+A Native scenario starts its application, drives the public interface, and collects the observed records. The helpers normalize volatile identifiers and compare durable behavior with committed fixtures.
 
 </details>
 
@@ -153,7 +111,6 @@ A scenario runs the agent under the launcher, feeds it the input script through 
 Read these pages when the package-level contract is not enough. They move from the snapshot kit to the model fixture source, the launch mechanics, and the policy that requires the tier.
 
 - [llm-replay](../llm-replay/README.md) — the keyless model fixture source replay mode consumes.
-- [loader-smoke](../loader-smoke/README.md) — the mode-aware subprocess launch mechanics the launcher builds on.
 - [Testing policy](../../../Docs/testing.md) — the keyless snapshot tier, when it is required, and the fixture ownership rules.
 - [Test-support group map](../README.md) — sibling harnesses and support packages.
 
@@ -175,7 +132,7 @@ None; this package neither assembles nor sends a provider request.
 
 These limits define when the kit needs special care. They are current package constraints, not a task backlog.
 
-- **Session harvest requires raw JSONL mode** — `runScenario` collects persisted `.jsonl` logs, so snapshot configs set the JSONL backend's `compression: 'none'`; compressed JSONL has no snapshot-harvest path.
+- **Replay uses raw JSONL** — configure `compression: none` when the scenario reads logs directly from persistence.
 - **Built mode requires current artifacts** — run `pnpm run build` before selecting `RSH_EXAMPLE_MODE=lib`; source mode remains the zero-build path.
 - **ACP remains for protocol behavior** — cancellation and permission round trips whose stimulus is the ACP client stay on that adapter; assembled one-shot and persistent-control behavior uses headless and SDK adapters.
 

@@ -33,12 +33,13 @@ kind: "package-reference"
 
 ### 最小配置
 
-```yaml
-- name: '@redspark/rsh-host-open-in-app'
-  config:
-    probeTimeoutMs: 10000
-    iconTimeoutMs: 10000
-    launchWatchMs: 1000
+```json
+{
+  "formatVersion": 1,
+  "installations": [
+    { "id": "open-in-app", "plugin": "@redspark/rsh-host-open-in-app", "scope": "root" }
+  ]
+}
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -47,7 +48,7 @@ kind: "package-reference"
 | `iconTimeoutMs` | 必填 | 图标提取主机命令（macOS 的 `plutil`/`sips`、Windows 的 PowerShell 提取）的逐命令期限（毫秒）。 |
 | `launchWatchMs` | 必填 | 每次启动的早期失败看护窗口：窗口关闭时仍在运行的启动器计为已启动并继续运行，因此它约束的是 open 路由挂起一次成功启动的时长。 |
 
-三个期限彼此独立，调整一种操作的超时不会改变其他操作的响应时间；超时是失败上界而非延迟预算，命令健康时保守的解析/图标期限没有任何代价。生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-host-open-in-app)是所有可接受字段的详尽来源。
+三个期限彼此独立，调整一种操作的超时不会改变其他操作的响应时间；超时是失败上界而非延迟预算，命令健康时保守的解析/图标期限没有任何代价。
 
 ### 目录及其解析方式
 
@@ -89,7 +90,7 @@ kind: "package-reference"
 - [dsh-client-ui-open-in-app](../../client/ui-open-in-app/README.zh.md)——消费这三条路由的浏览器分体按钮。
 - [dsh-subprocess](../../../../Core/subprocess/subprocess/README.zh.md)——提供进程内 PATH 解析与清理过的子进程环境的能力。
 - [dsh-native-command](../../../../Core/util/native-command/README.zh.md)——解析与图标命令的免 shell 主机命令运行器。
-- [dsh-host-webserver](../webserver/README.zh.md)——三条端点在其上注册的 Cordis 路由载体。
+- [dsh-host-webserver](../native-web-host/README.zh.md)——三条端点在其上注册的 Cordis 路由载体。
 - [rsh-http-routes](../../../../Core/util/http-routes/README.zh.md)——两个载体共同派发的路由表。
 - [Host 包地图](../README.zh.md)——本包所属的 GUI 主机家族。
 

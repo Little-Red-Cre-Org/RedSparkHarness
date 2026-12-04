@@ -2,154 +2,84 @@
 
 English | [中文](index.zh.md)
 
-This page has two parts: a concept reference for the three-role capability pattern, followed by an advanced tutorial that builds one capability. Complete the [basic plugin path](../basic/index.md) and [services tutorial](../framework/service.md) first.
+A replaceable capability has a Service Definition, a Service Provider, and a Consumer. After the [basic plugin path](../basic/index.md) and [services tutorial](../framework/service.md), put these roles in three modules.
 
-## Concept reference
+## Service Definition
 
-When a capability is general enough to need replaceable providers, such as Bash execution, Harness separates three roles: a **Service Definition**, a **Service Provider**, and a **Consumer**. Put the roles in separate packages when they need to evolve or be replaced independently; a package may otherwise own more than one role. The complete capability is its seam. No individual role is a seam.
+Declare the request and result types and add the service key to the Native Host service map.
 
-## Bash example
+```ts
+import type {} from '@redspark/rsh-native-runtime'
 
-The Bash execution capability consists of:
+interface ExampleTransform {
+  execute(input: string): Promise<string>
+}
 
-- **Service Definition** (`dsh-shell`) — defines the Cordis service and Bash request and result types
-- **Service Provider** (`dsh-bash-local`) — executes commands on the local machine
-- **Consumer** (`dsh-tool-bash`) — exposes the capability as a model-callable tool
-
-```
-┌─────────────┐     ┌──────────────────┐     ┌──────────────┐
-│  dsh-shell   │────▶│  dsh-bash-local  │     │ dsh-tool-bash│
-│(definition) │     │    (provider)     │     │(consumer/tool)│
-└─────────────┘     └──────────────────┘     └──────────────┘
-       ▲                                            │
-       └────────────────────────────────────────────┘
-                    inject: ['shell']
-```
-
-## Benefits of the split
-
-### Replace providers
-
-One Service Definition can have multiple providers selected through `cordis.yml`:
-
-```yaml
-# Local execution
-- name: '@redspark/rsh-bash-local'
-
-# Replace this row with another package that provides the same service.
-```
-
-The Service Definition and tool remain unchanged while the provider changes.
-
-### Evolve independently
-
-- The Service Definition changes rarely after callers depend on its contract.
-- Service Providers can improve performance and security independently.
-- Consumers can change how they present the capability to the model.
-
-### Decouple dependencies
-
-- The Service Provider depends on the Service Definition.
-- The Consumer depends on the Service Definition.
-- The Service Provider and Consumer **do not depend on each other**.
-
-The [capability-seam reference](../../../capability-seams.md) owns the current built-in families and package links.
-
-## Tutorial: develop a three-role capability
-
-### Step 1: write the Service Definition
-
-```ts ignore-check
-// rsh/my-cap/my-cap/src/index.ts
-import { Service, type Context } from '@redspark/cordis'
-
-declare module '@redspark/cordis' {
-  interface Context {
-    myCap: MyCapService
+declare module '@redspark/rsh-native-runtime' {
+  interface NativeServices {
+    exampleTransform: ExampleTransform
   }
 }
-
-export abstract class MyCapService extends Service {
-  constructor(ctx: Context) {
-    super(ctx, 'myCap')
-  }
-
-  /** Execute the capability. */
-  abstract execute(request: MyCapRequest): Promise<MyCapResult>
-}
-
-export interface MyCapRequest {
-  input: string
-}
-
-export interface MyCapResult {
-  output: string
-}
 ```
 
-### Step 2: write a Service Provider
+## Local Provider
 
-```ts ignore-check
-// rsh/my-cap/my-cap-local/src/index.ts
-import type { Context } from '@redspark/cordis'
-import { MyCapService, type MyCapRequest, type MyCapResult } from '@redspark/rsh-my-cap'
+This Provider accepts text and returns uppercase text. Export it as the Provider package’s Native entry.
 
-class MyCapLocal extends MyCapService {
-  async execute(request: MyCapRequest): Promise<MyCapResult> {
-    // Local provider behavior.
-    return { output: request.input.toUpperCase() }
-  }
-}
+```ts
+import type { NativePlugin } from '@redspark/rsh-native-runtime'
 
-export const name = 'my-cap-local'
-
-export function apply(ctx: Context) {
-  ctx.plugin(MyCapLocal)
-}
+export const plugin = {
+  apiVersion: 1,
+  name: 'example-transform-local',
+  targets: ['host'],
+  requires: [],
+  provides: ['exampleTransform'],
+  resolve: () => context => {
+    context.provide('exampleTransform', {
+      async execute(input) {
+        return input.toUpperCase()
+      },
+    })
+  },
+} satisfies NativePlugin
 ```
 
-### Step 3: write a consumer
+## Tool Consumer
 
-```ts ignore-check
-// rsh/my-cap/tool-my-cap/src/index.ts
-import type { Context } from '@redspark/cordis'
-import { defineTool } from '@redspark/rsh-tools'
+Declare the required services and register the model tool in the current installation scope. The effect releases the tool when the installation stops.
 
-export const name = 'tool-my-cap'
-export const inject = ['tools', 'myCap']
+```ts
+import type { NativePlugin } from '@redspark/rsh-native-runtime'
+import type {} from '@redspark/rsh-native-tools/native'
 
-export function apply(ctx: Context) {
-  ctx.tools.register(defineTool({
-    name: 'my_cap',
-    description: 'Execute my capability.',
-    parameters: {
-      input: { type: 'string', required: true },
-    },
-    output: {
-      schema: { type: 'string' },
-      render: (_args, value) => [{ type: 'text', text: value }],
-    },
-    async execute(args) {
-      const result = await ctx.myCap.execute({ input: args.input })
-      return result.output
-    },
-  }))
-}
+export const plugin = {
+  apiVersion: 1,
+  name: 'example-transform-tool',
+  targets: ['host'],
+  requires: ['exampleTransform', 'tools'],
+  provides: [],
+  resolve: () => context => {
+    const transform = context.require('exampleTransform')
+    context.effect(context.require('tools').register({
+      schema: {
+        name: 'example_transform',
+        description: 'Uppercase a text value.',
+        parameters: {
+          type: 'object',
+          properties: { input: { type: 'string' } },
+          required: ['input'],
+        },
+      },
+      async execute(call) {
+        const { input } = call.arguments as { input: string }
+        return { content: [{ type: 'text', text: await transform.execute(input) }], isError: false }
+      },
+    }, context.scope))
+  },
+} satisfies NativePlugin
 ```
 
-### Compose them in cordis.yml
+## Install
 
-```yaml
-- name: '@redspark/rsh-my-cap-local'
-- name: '@redspark/rsh-tool-my-cap'
-```
-
-## Design points
-
-- **Do not split preemptively** — use separate packages only when the roles need to evolve independently. A simple tool plugin does not.
-- **The Service Definition owns Request/Result types** — Service Providers and Consumers depend only on the Service Definition package.
-- **Explicit > implicit** — resolve defaults in an explicit `resolve(request): Spec` step rather than hiding `?? default` expressions inside `run()`.
-
-## Next steps
-
-- [LLM adapter](./llm-adapter.md) — implement an LLM provider
+Install the Provider and Consumer in the same Native profile scope. Each package declares `dsh.native` metadata matching its entry. See the [capability seams](../../../capability-seams.md) and [model adapter](./llm-adapter.md).

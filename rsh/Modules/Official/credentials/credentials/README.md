@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-credentials` keeps secrets out of settings and `cordis.yml` by using references such as `DEEPSEEK_API_KEY`. It stores durable authorization grants and provider values; rotated keys apply to the next request. Configuration UIs can report presence, source, and writability without exposing values. Empty keys are absent, while empty records are deliberate. Native Host and Client consumers use `./native` for references, record types, key constructors, and the `NativeCredentials` interface; a composition supplies the provider. The root export serves Cordis consumers.
+`dsh-credentials` keeps secrets out of settings and Native profiles by using references such as `DEEPSEEK_API_KEY`. It stores durable authorization grants and provider values; rotated keys apply to the next request. Configuration UIs can report presence, source, and writability without exposing values. Empty keys are absent, while empty records are deliberate. Native Host and Client consumers use `./native` for references, record types, key constructors, and the `NativeCredentials` interface; a composition supplies the provider.
 
 ## Table of Contents
 
@@ -35,27 +35,30 @@ Use a credential store whenever configuration must stay free of secret values: s
 
 Load the local store package with a document path:
 
-```yaml
-- name: '@redspark/rsh-credentials-local'
-  config:
-    path: /absolute/path/to/.credentials.yaml
+```json
+{
+  "id": "credentials",
+  "plugin": "@redspark/rsh-credentials-local",
+  "scope": "root",
+  "config": { "path": "/absolute/path/to/.credentials.yaml" }
+}
 ```
 
-The local store README owns the full configuration surface; the generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-credentials-local) is the exhaustive field list.
+[Local credentials configuration](../credentials-local/README.md#configuration) lists the fields and defaults.
 
 ### Storing, checking, and removing keys
 
 ```ts
-import type { Context } from '@redspark/cordis'
-import { credentialRef } from '@redspark/rsh-credentials'
+import type { NativeCredentials } from '@redspark/rsh-credentials/native'
+import { credentialRef } from '@redspark/rsh-credentials/native'
 
-declare const ctx: Context
+declare const credentials: NativeCredentials
 
 const ref = credentialRef('DEEPSEEK_API_KEY')          // POSIX shell identifier, branded
-const hit = await ctx.credentials.resolve(ref)         // { value, source } | undefined
-const info = await ctx.credentials.describe(ref)       // { configured, source?, writable } — never the value
-await ctx.credentials.set(ref, 'sk-…')                 // rejects while a read-only source shadows the ref
-await ctx.credentials.unset(ref)                       // no-op when absent; same shadowing rule
+const hit = await credentials.resolve(ref)         // { value, source } | undefined
+const info = await credentials.describe(ref)       // { configured, source?, writable } — never the value
+await credentials.set(ref, 'sk-…')                 // rejects while a read-only source shadows the ref
+await credentials.unset(ref)                       // no-op when absent; same shadowing rule
 ```
 
 Store a key with `set`, remove it with `unset`, check its status with `describe`, and read the current value with `resolve` when an operation needs it. `describe` reports whether the key is set, where it comes from, and whether you can write to it — it never returns the value.
@@ -65,17 +68,17 @@ Store a key with `set`, remove it with `unset`, check its status with `describe`
 A plugin addresses each record by `<scope>/<id>` — its own registered name plus an id it chooses, such as a provider route key — and reads, modifies, or removes what it holds:
 
 ```ts
-import type { Context } from '@redspark/cordis'
-import { credentialKey } from '@redspark/rsh-credentials'
+import type { NativeCredentials } from '@redspark/rsh-credentials/native'
+import { credentialKey } from '@redspark/rsh-credentials/native'
 
-declare const ctx: Context
+declare const credentials: NativeCredentials
 
 const key = credentialKey('llm-pi-ai', 'openai-codex')   // <owner>/<id>, branded
-const hit = await ctx.credentials.readRecord(key)        // CredentialRecord | undefined
-await ctx.credentials.describeRecord(key)                // { configured, kind?, writable } — never the value
-await ctx.credentials.listRecords()                      // [{ key, kind }] — never values
-await ctx.credentials.modifyRecord(key, async () => ({ kind: 'grant', payload: { token: '…' } }))
-await ctx.credentials.deleteRecord(key)                  // no-op when absent
+const hit = await credentials.readRecord(key)        // CredentialRecord | undefined
+await credentials.describeRecord(key)                // { configured, kind?, writable } — never the value
+await credentials.listRecords()                      // [{ key, kind }] — never values
+await credentials.modifyRecord(key, async () => ({ kind: 'grant', payload: { token: '…' } }))
+await credentials.deleteRecord(key)                  // no-op when absent
 ```
 
 `modifyRecord` is the only write path: it hands your mutation the record as it stands at the moment the write is exclusive, and returning `undefined` leaves the entry untouched. Records have no empty-value rule — a record carrying neither a key nor environment values states that its owner confirmed ambient authentication — and a configuration UI can enumerate every record to show what you are authorized for and find records a removed plugin left behind.
@@ -84,7 +87,7 @@ Credential providers expose owner-scoped JSON metadata through `readMetadata` an
 
 ### Using a key in configuration
 
-A settings section or `cordis.yml` entry names a key instead of containing it — an LLM adapter, for example, takes `apiKeyEnv`:
+A settings section or Native profile entry names a key instead of containing it — an LLM adapter, for example, takes `apiKeyEnv`:
 
 ```yaml
 apiKeyEnv: DEEPSEEK_API_KEY
@@ -112,17 +115,17 @@ This section explains the design decisions behind the package and points at the 
 
 One doctrine and four consequences:
 
-- **Configuration carries references, never secrets.** A settings section or `cordis.yml` entry names a credential; the value behind the reference lives with a provider. The settings document stays safe to sync and to render, `describe()` answers without holding a value, and rotating a secret touches no configuration file.
+- **Configuration carries references, never secrets.** A settings section or Native profile entry names a credential; the value behind the reference lives with a provider. The settings document stays safe to sync and to render, `describe()` answers without holding a value, and rotating a secret touches no configuration file.
 - **Consumers resolve per operation.** Resolution is a per-call read with no cross-operation cache; that read is the hot-update mechanism.
 - **An empty stored value is absent.** `resolve` skips it, `describe` reports it unconfigured — a blank can never masquerade as a configured secret.
 - **Records are durable, and presence is the fact.** A record is stored per `<scope>/<id>` and survives restarts; the empty-value rule does not apply, so an `api-key` record carrying neither a key nor environment values is a deliberate statement, not a blank.
-- **Listener failures are contained.** `notifyUpdated` fans `credentials/reference-updated` out so every listener runs; a sync throw or async rejection is logged without changing the committed operation's outcome, except `INVARIANT`-coded failures, which rethrow after every listener ran.
+- **Native update notifications.** The Host publishes reference changes after the Provider commits them.
 
 ### Credential change notifications
 
 `credentials/reference-updated (ref)` fires after a committed change to a provider-managed source — a `set`, an `unset`, or an external edit observed in storage. Ambient process-environment changes are not observable and never emit. Consumers do not need the event (they re-resolve per operation); it exists for configuration UIs refreshing a "configured" badge.
 
-Cordis emits `credentials/record-updated (key)` after a committed record write or removal, or an external edit adopted from storage. Native Host consumers subscribe with `NativeCredentials.onRecordUpdated` on the selected service instance. Both paths pass only the branded record address, never its payload; Native listeners run synchronously after the provider updates its committed snapshot, while their asynchronous work does not delay the write.
+Native Host consumers use `onRecordUpdated()` on the selected Provider to observe committed record changes by key.
 
 ### Record write and read paths
 
@@ -135,17 +138,16 @@ Metadata operations use the provider's owner-scoped write lock but do not create
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Service Definition: the `credentialRef`/`credentialKey` brands, `ResolvedCredential`/`CredentialRecordInfo`, the abstract provider over both key spaces, contained fan-out |
-| [`src/types.ts`](src/types.ts) | Cordis event declarations and client-safe credential brands and record types |
+| [`src/types.ts`](src/types.ts) | Host and browser credential identities and data types |
 | [`src/native.ts`](src/native.ts) | Native Host service Definition: selected-provider record notifications and durable record operations |
-| [`src/invariant.ts`](src/invariant.ts) | Invariant companion: `credentials/reference-updated` only fires while a credentials service is live |
 
 ### Client-safe types
 
-The `./types` subpath export holds the Cordis event declarations together with the `CredentialRef` and `CredentialKey` brands, the stored-record union they name, and the `CredentialInfo` reference view a configuration surface reads, and the package root re-exports them. Native Host consumers import the `./native` Definition, which pairs selected-provider notifications with the record methods.
+The `./types` subpath exports credential identities and data types shared by browser and Host programs.
 
 ### Lifecycle
 
-The service is a Cordis `Service` registered by the provider: disposing the mounting fiber removes `ctx.credentials`. The invariant companion checks that `credentials/reference-updated` never fires without a live service — an emission after disposal means a provider leaked work past its teardown quiescence.
+The Native Host owns the selected Provider’s lifetime. File Provider tests check that shutdown drains accepted writes and stops publication.
 
 </details>
 
@@ -156,7 +158,7 @@ The service is a Cordis `Service` registered by the provider: disposing the moun
 
 Read these pages when the package-level contract is not enough. They move from the shared subsystem vocabulary to the shipped store and the capability architecture.
 
-- [Credentials subsystem reference](../../../../Docs/subsystems/credentials.md) — `CredentialRef`/`CredentialKey`, per-operation resolution, UI-safe info, provider layers, and the generated Cordis surface.
+- [Credentials subsystem reference](../../../../Docs/subsystems/credentials.md) — `CredentialRef`/`CredentialKey`, per-operation resolution, UI-safe info, provider layers, and the Native service surface.
 - [Local credentials store](../credentials-local/README.md) — the default on-machine store: where keys and records live and how the environment layers rank.
 - [Capability seams](../../../../Docs/capability-seams.md) — the Service Definition / Service Provider / Consumer split this package follows.
 
@@ -182,6 +184,8 @@ These limits define when this package is a poor fit or needs special care. They 
 - **References are environment-variable-shaped** — one flat POSIX-identifier namespace, because a reference doubles as the environment name it resolves through. Records carry the richer `<owner>/<id>` addressing.
 - **Process-environment changes are invisible** — no notification can fire for a variable changed in the launching shell; a UI only re-reads `describe()` on its own navigation.
 - **A record's owner is its scope, and nothing verifies the scope is mounted** — the seam stores what it is given and reports what it stores; recognizing an orphan is the caller's join between `listRecords()` and whatever registry owns that scope, and the seam has no registry of its own to check against.
+
+No invariant companion is published because the credential service defines request-time resolution and each store validates the records it owns.
 
 <a id="dev-note"></a>
 ### Dev Note

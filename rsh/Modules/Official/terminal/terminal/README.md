@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-terminal` provides persistent, owner-scoped terminal sessions to the harness: a session keeps shell or REPL state across tool calls, and every operation is fenced to the exact agent that created it. It provides the `ctx.terminals` service, which mints opaque session ids, routes session creation through registered backends, and waits for quiescent cleanup when an owner or the service disposes. It defines no terminal mechanics itself: backends such as the shipped `dsh-terminal-bash` own spawning and readiness, and the model-facing tools in `dsh-tool-terminal` own presentation. Sessions are process-local: they do not survive a harness restart.
+`dsh-terminal` provides persistent, owner-scoped terminal sessions to the harness: a session keeps shell or REPL state across tool calls, and every operation is fenced to the exact agent that created it. It provides the `terminals` service, which mints opaque session ids, routes session creation through registered backends, and waits for quiescent cleanup when an owner or the service disposes. It defines no terminal mechanics itself: backends such as the shipped `dsh-terminal-bash` own spawning and readiness, and the model-facing tools in `dsh-tool-terminal` own presentation. Sessions are process-local: they do not survive a harness restart.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-The native `./native` entry provides owner-scoped allocation, listing, interactive sends, retained reads, foreground signals and awaited cleanup through `terminals`. Its backend retains the shared terminal protocol in `./protocol`; `./error` publishes failures without loading Cordis. Agent release, backend removal and Host shutdown abort admission and await Provider-observed cleanup. Sessions remain process-local. The [native interaction decision](../../../../../.agents/notes/implemented/architecture/2026-10-05-native-terminal-interaction.md) records ownership and implementation reuse.
+The native `./native` entry provides owner-scoped allocation, listing, interactive sends, retained reads, foreground signals and awaited cleanup through `terminals`. Its backend retains the shared terminal protocol in `./protocol`; `./error` publishes failures from the shared error vocabulary. Agent release, backend removal and Host shutdown abort admission and await Provider-observed cleanup. Sessions remain process-local. The [native interaction decision](../../../../../.agents/notes/implemented/architecture/2026-10-05-native-terminal-interaction.md) records ownership and implementation reuse. A failed open closes any unpublished PTY before releasing its name.
 
 Mount `@redspark/rsh-terminal` whenever a composition needs terminal sessions whose state survives across tool calls. The service alone does nothing useful: pair it with a backend such as `@redspark/rsh-terminal-bash` and a tool package such as `@redspark/rsh-tool-terminal`, and load all three in one composition.
 
@@ -38,9 +38,10 @@ Choose persistent terminals for work whose state lives in the terminal rather th
 Load the session service together with a backend and a tool package:
 
 ```yaml
-- name: '@redspark/rsh-terminal'
-- name: '@redspark/rsh-terminal-bash'
-- name: '@redspark/rsh-tool-terminal'
+installations:
+  - id: terminals
+    plugin: '@redspark/rsh-terminal'
+    scope: root
 ```
 
 A backend provides one stable type — the shipped shell backend provides `shell` — and the tools open sessions by that type. The shell backend additionally requires the sandbox, sandbox-policy, and subprocess providers; see its [README](../terminal-bash/README.md) for the full composition.
@@ -75,8 +76,8 @@ The service owns everything except terminal mechanics: session identity, publica
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `TerminalSessionService`: backend registry, spawn/send/read/signal/kill/list, owner cleanups, disposal |
-| [`src/types.ts`](src/types.ts) | Shared contracts: backend interface, session types, wait reasons, signal set, error codes |
+| [`src/native.ts`](src/native.ts) | Native registry, ownership, and cleanup |
+| [`src/protocol.ts`](src/protocol.ts) | PTY interaction and cleanup errors |
 | — | No runtime invariant companion is published; backend and owner-scoped session registries are private mutable state, and the service exposes neither an independent lifecycle stream nor an unscoped snapshot. |
 
 ### Data model and lifecycle
@@ -85,9 +86,9 @@ Each published session is a record of its id, owner, optional name, backend type
 
 ### Ownership and cleanup rules
 
-- Fencing uses the exact `Agent` object: `hasOwnerActivity(owner)` spans unpublished setup through final close with no publication gap, so lifecycle policy can fence the owner precisely.
+- Allocation reserves the session name until startup succeeds or unpublished cleanup finishes.
 - A backend that cannot clean partial startup resources rejects with `TerminalBackendCleanupError`; the service retains that failure as tracked owner activity until owner or service disposal consumes and reports it.
-- Caller cancellation keeps its exact `AbortSignal.reason`; `kill()` and disposal resolve only after the backend's captured process tree is quiescent.
+- Caller cancellation keeps its exact `AbortSignal.reason`; `close()` and disposal resolve only after the backend's captured process tree is quiescent.
 
 ### Send reservation
 
@@ -102,7 +103,7 @@ The service reserves a session synchronously for one active send before returnin
 
 Read these pages when the package-level contract is not enough. They move from the shared terminal model to the shipped backend, the tools, and the design evidence.
 
-- [Terminal subsystem reference](../../../../Docs/subsystems/terminal.md) — shared types, backend and session contracts, and the generated `ctx.terminals` surface.
+- [Terminal subsystem reference](../../../../Docs/subsystems/terminal.md) — shared types, backend and session contracts, .
 - [terminal/ package map](../README.md) — the three-package family and how it composes.
 - [terminal-bash backend](../terminal-bash/README.md) — the shipped shell backend that provides the `shell` type.
 - [tool-terminal tools](../tool-terminal/README.md) — the six model-facing tools that operate sessions.

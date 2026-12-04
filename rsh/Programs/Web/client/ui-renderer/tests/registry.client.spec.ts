@@ -1,15 +1,8 @@
-/**
- * SlotRegistry terminal-design account:
- * built-in 'root', the three load-time throws (duplicate declaration /
- * undeclared contribution / cross-scope store handle), the renderer installation
- * contract (double install / not installed / non-root key), store instance
- * resolution and lifecycle on the ledger axis, and the entry-unload cascade.
- */
-import { Context } from '@redspark/cordis'
+import { ResourceOwner } from '@redspark/rsh-native-runtime'
 import { describe, expect, it, vi } from 'vitest'
 import type { FC } from 'react'
-import type { ScopedStandardSourceBinding, SlotRendererHost } from '@redspark/rsh-client-ui-slots'
-import { SlotRegistry } from '../src/client/registry.ts'
+import type { ScopedStandardSourceBinding, SlotMap, SlotRendererHost } from '@redspark/rsh-client-ui-slots'
+import { SlotRuntime } from '../src/slot-runtime.ts'
 
 // Test-only slot keys (merged so the typed entries/spec faces accept them).
 declare module '@redspark/rsh-client-ui-slots' {
@@ -23,11 +16,7 @@ declare module '@redspark/rsh-client-ui-slots' {
 
 const C: FC<object> = () => null
 
-/**
- * Register/install/renderSlot through a type-erased view: the typed register
- * face rides wave-1 ui-slots types (red until that wave lands); the runtime
- * semantics under test are final.
- */
+/** Exercise registration failures involving declarations outside the typed SlotMap. */
 interface ErasedService {
   register(options: object, component: unknown): () => void
   inject(name: string, callback: () => (() => void) | Iterable<() => void>): () => void
@@ -36,19 +25,13 @@ interface ErasedService {
 }
 
 interface Bench {
-  ctx: Context
-  svc: SlotRegistry
+  svc: SlotRuntime
   erased: ErasedService
 }
 
-async function boot(): Promise<Bench> {
-  const ctx = new Context()
-  const fiber = ctx.plugin(SlotRegistry)
-  await fiber
-  // Service accessor (ctx.get reads the reflect store, which Service-class
-  // plugins do not write; the accessor is the product path).
-  const svc = ctx.slots
-  return { ctx, svc, erased: svc as unknown as ErasedService }
+function boot(onMutation?: (key: string) => void): Bench {
+  const svc = new SlotRuntime(onMutation)
+  return { svc, erased: svc }
 }
 
 /** Engine-shaped instance stub (bare-source form: subscribe/getSnapshot + baked actions + clearPersisted). */
@@ -91,31 +74,31 @@ function captureHost(bench: Bench, children?: object): SlotRendererHost {
   return host
 }
 
-function scopedBinding(_ctx: Context, key: string) {
-  const ctx = new Context()
+function scopedBinding(key: string): { binding: ScopedStandardSourceBinding; owner: ResourceOwner } {
+  const owner = new ResourceOwner()
   const binding: ScopedStandardSourceBinding = {
     key,
     lifetime: {
-      identity: ctx,
-      onDispose: (dispose) => { ctx.effect(() => () => { dispose() }) },
+      identity: owner,
+      onDispose: (dispose) => { owner.own(dispose) },
     },
     hooks: {},
     keyedHooks: {},
     props: {},
   }
-  return { binding, fiber: ctx.fiber }
+  return { binding, owner }
 }
 
 describe("built-in 'root'", () => {
-  it('is declared at construction: spec readable, occupancy open, no plugin needed', async () => {
-    const bench = await boot()
+  it('is declared at construction: spec readable, occupancy open, no plugin needed', () => {
+    const bench = boot()
     expect(bench.svc.spec('root')).toEqual({ kind: 'single', scope: 'root' })
     expect(() => bench.erased.register({ name: 'root' }, C)).not.toThrow()
     expect(bench.svc.entries('root')).toHaveLength(1)
   })
 
-  it('rejects a second declaration of root, attributing the built-in row', async () => {
-    const bench = await boot()
+  it('rejects a second declaration of the built-in root slot', () => {
+    const bench = boot()
     expect(() => bench.erased.register({
       name: 'root', children: { 'root': { kind: 'single', scope: 'root' } },
     }, C)).toThrow(/already declared.*built-in/)
@@ -123,13 +106,13 @@ describe("built-in 'root'", () => {
 })
 
 describe('load-time validation', () => {
-  it('throws on contributing into an undeclared slot', async () => {
-    const bench = await boot()
+  it('throws on contributing into an undeclared slot', () => {
+    const bench = boot()
     expect(() => bench.erased.register({ name: 't.host' }, C)).toThrow(/slot "t.host" is not declared/)
   })
 
-  it('throws on a duplicate declaration, naming the slot and the prior declarant', async () => {
-    const bench = await boot()
+  it('throws on a duplicate declaration, naming the slot and the prior declarant', () => {
+    const bench = boot()
     bench.erased.register({ name: 'root', children: { 't.host': { kind: 'single', scope: 'root' } } }, C)
     bench.erased.register({
       name: 't.host', children: { 't.rows': { kind: 'list', scope: 'root' } },
@@ -139,8 +122,8 @@ describe('load-time validation', () => {
     }, C)).toThrow(/slot "t.rows" is already declared.*"t.host"/)
   })
 
-  it('throws when one store handle is bound to two scopes', async () => {
-    const bench = await boot()
+  it('throws when one store handle is bound to two scopes', () => {
+    const bench = boot()
     bench.erased.register({
       name: 'root',
       children: {
@@ -154,8 +137,8 @@ describe('load-time validation', () => {
       .toThrow(/one handle, one scope/)
   })
 
-  it('commits nothing when the core rejects the entry (children stay undeclared)', async () => {
-    const bench = await boot()
+  it('commits nothing when the core rejects the entry (children stay undeclared)', () => {
+    const bench = boot()
     bench.erased.register({ name: 'root' }, C) // 'root' single slot now occupied
     expect(() => bench.erased.register({
       name: 'root', children: { 't.host': { kind: 'single', scope: 'root' } },
@@ -167,7 +150,7 @@ describe('load-time validation', () => {
 
 describe('declaration injection', () => {
   it('activates immediately and ignores ordinary entry mutations', async () => {
-    const bench = await boot()
+    const bench = boot()
     bench.erased.register({
       name: 'root', children: { 't.rows': { kind: 'list', scope: 'root' } },
     }, C)
@@ -182,7 +165,7 @@ describe('declaration injection', () => {
   })
 
   it('waits for declaration, cleans up on collapse, and reruns after redeclaration', async () => {
-    const bench = await boot()
+    const bench = boot()
     const cleanup = vi.fn()
     const setup = vi.fn(() => {
       const unregister = bench.erased.register({ name: 't.host' }, C)
@@ -209,7 +192,7 @@ describe('declaration injection', () => {
   })
 
   it('observes a same-tick collapse and redeclaration through the declaration epoch', async () => {
-    const bench = await boot()
+    const bench = boot()
     const firstFrame = bench.erased.register({
       name: 'root', children: { 't.host': { kind: 'single', scope: 'root' } },
     }, C)
@@ -230,29 +213,21 @@ describe('declaration injection', () => {
   })
 
   it('plugin disposal removes an active injection and prevents a waiting one from resurrecting', async () => {
-    const active = await boot()
+    const active = boot()
     active.erased.register({
       name: 'root', children: { 't.host': { kind: 'single', scope: 'root' } },
     }, C)
-    const activeFiber = active.ctx.plugin({
-      name: 'active-injection',
-      inject: ['slots'],
-      apply: (ctx: Context) => { ctx.slots.inject('t.host', () => ctx.slots.register({ name: 't.host' }, C)) },
-    })
-    await activeFiber.await()
+    const activeOwner = new ResourceOwner()
+    activeOwner.effect(active.svc.inject('t.host', () => active.svc.register({ name: 't.host' }, C)))
     expect(active.svc.entries('t.host')).toHaveLength(1)
-    await activeFiber.dispose()
+    await activeOwner.dispose()
     expect(active.svc.entries('t.host')).toHaveLength(0)
 
-    const waiting = await boot()
+    const waiting = boot()
     const setup = vi.fn(() => waiting.erased.register({ name: 't.host' }, C))
-    const waitingFiber = waiting.ctx.plugin({
-      name: 'waiting-injection',
-      inject: ['slots'],
-      apply: (ctx: Context) => { ctx.slots.inject('t.host', setup) },
-    })
-    await waitingFiber.await()
-    await waitingFiber.dispose()
+    const waitingOwner = new ResourceOwner()
+    waitingOwner.effect(waiting.svc.inject('t.host', setup))
+    await waitingOwner.dispose()
     waiting.erased.register({
       name: 'root', children: { 't.host': { kind: 'single', scope: 'root' } },
     }, C)
@@ -260,8 +235,8 @@ describe('declaration injection', () => {
     expect(setup).not.toHaveBeenCalled()
   })
 
-  it('rolls back earlier yielded registrations when generator setup fails', async () => {
-    const bench = await boot()
+  it('rolls back earlier yielded registrations when generator setup fails', () => {
+    const bench = boot()
     bench.erased.register({
       name: 'root',
       children: {
@@ -278,7 +253,7 @@ describe('declaration injection', () => {
   })
 
   it('contains and wraps a delayed setup failure so later slot listeners still run', async () => {
-    const bench = await boot()
+    const bench = boot()
     const failures: unknown[] = []
     const onLoud = (error: unknown): void => { failures.push(error) }
     process.on('uncaughtException', onLoud)
@@ -308,8 +283,8 @@ describe('declaration injection', () => {
     }
   })
 
-  it('skips a stopped controller retained by the current declaration snapshot', async () => {
-    const bench = await boot()
+  it('skips a stopped controller retained by the current declaration snapshot', () => {
+    const bench = boot()
     let stopLater = (): void => {}
     const first = vi.fn(() => {
       stopLater()
@@ -326,8 +301,8 @@ describe('declaration injection', () => {
     expect(later).not.toHaveBeenCalled()
   })
 
-  it('keeps a nested redeclaration activation when the outer collapse resumes', async () => {
-    const bench = await boot()
+  it('keeps a nested redeclaration activation when the outer collapse resumes', () => {
+    const bench = boot()
     const disposeFrame = bench.erased.register({
       name: 'root', children: { 't.host': { kind: 'single', scope: 'root' } },
     }, C)
@@ -352,20 +327,14 @@ describe('declaration injection', () => {
   })
 
   it('cancels a waiting injection when its contributor is already unloading', async () => {
-    const bench = await boot()
+    const bench = boot()
     const setup = vi.fn(() => bench.erased.register({ name: 't.host' }, C))
     let release = (): void => {}
     const blocked = new Promise<void>((resolve) => { release = resolve })
     const pauseUnload = vi.fn(async () => { await blocked })
-    const contributor = bench.ctx.plugin({
-      name: 'unloading-injection',
-      inject: ['slots'],
-      apply: (ctx: Context) => {
-        ctx.slots.inject('t.host', setup)
-        ctx.effect(() => pauseUnload, 'pause contributor unload')
-      },
-    })
-    await contributor.await()
+    const contributor = new ResourceOwner()
+    contributor.effect(bench.svc.inject('t.host', setup))
+    contributor.own(pauseUnload)
     const disposing = contributor.dispose()
     expect(() => bench.erased.register({
       name: 'root', children: { 't.host': { kind: 'single', scope: 'root' } },
@@ -377,29 +346,28 @@ describe('declaration injection', () => {
   })
 
   it('supports dynamic plugin replacement without retaining the old rendered entry', async () => {
-    const bench = await boot()
+    const bench = boot()
     bench.erased.register({
       name: 'root', children: { 't.host': { kind: 'single', scope: 'root' } },
     }, C)
     const componentA = (): null => null
     const componentB = (): null => null
-    const mount = (name: string, component: FC<object>) => bench.ctx.plugin({
-      name,
-      inject: ['slots'],
-      apply: (ctx: Context) => { ctx.slots.inject('t.host', () => ctx.slots.register({ name: 't.host' }, component)) },
-    })
-    const first = mount('replacement-a', componentA)
-    await first.await()
+    const mount = (component: FC<object>): ResourceOwner => {
+      const owner = new ResourceOwner()
+      owner.effect(bench.svc.inject('t.host', () => bench.svc.register({ name: 't.host' }, component)))
+      return owner
+    }
+    const first = mount(componentA)
     expect(bench.svc.entries('t.host')[0]?.component).toBe(componentA)
     await first.dispose()
     expect(bench.svc.entries('t.host')).toHaveLength(0)
-    const second = mount('replacement-b', componentB)
-    await second.await()
+    const second = mount(componentB)
     expect(bench.svc.entries('t.host')[0]?.component).toBe(componentB)
+    await second.dispose()
   })
 
   it('releases service-layer store state when the declaration collapses', async () => {
-    const bench = await boot()
+    const bench = boot()
     let host: SlotRendererHost | undefined
     bench.erased.install({ renderRoot: (value: SlotRendererHost) => { host = value; return null } })
     const disposeFrame = bench.erased.register({
@@ -418,39 +386,39 @@ describe('declaration injection', () => {
     }, C)
     bench.erased.register({ name: 't.panel', store: handle }, C)
     const panelEntry = host.entriesOf('t.panel')[0]
-    const scope = scopedBinding(bench.ctx, 's1')
+    const scope = scopedBinding('s1')
     expect(host.storeOf(panelEntry as never, scope.binding)).toBeDefined()
     expect(handle.create).toHaveBeenLastCalledWith('s1')
-    await scope.fiber.dispose()
+    await scope.owner.dispose()
   })
 })
 
 describe('renderer install seam', () => {
-  it('throws on renderSlot before install (boot-order guidance)', async () => {
-    const bench = await boot()
+  it('throws on renderSlot before install (boot-order guidance)', () => {
+    const bench = boot()
     expect(() => bench.erased.renderSlot('root', {})).toThrow(/renderer not installed/)
   })
 
-  it('throws on double install', async () => {
-    const bench = await boot()
+  it('throws on double install', () => {
+    const bench = boot()
     bench.erased.install({ renderRoot: () => null })
     expect(() => { bench.erased.install({ renderRoot: () => null }) }).toThrow(/already installed/)
   })
 
-  it('throws on any non-root key (single ctx-level entry)', async () => {
-    const bench = await boot()
+  it('throws on any non-root key (single ctx-level entry)', () => {
+    const bench = boot()
     bench.erased.install({ renderRoot: () => null })
     expect(() => bench.erased.renderSlot('t.host', {})).toThrow(/only renders 'root'/)
   })
 
-  it("throws on renderSlot('root') before any root registration", async () => {
-    const bench = await boot()
+  it("throws on renderSlot('root') before any root registration", () => {
+    const bench = boot()
     bench.erased.install({ renderRoot: () => null })
     expect(() => bench.erased.renderSlot('root', {})).toThrow(/no registration/)
   })
 
-  it('renders through the installed renderer and returns its product', async () => {
-    const bench = await boot()
+  it('renders through the installed renderer and returns its product', () => {
+    const bench = boot()
     const renderRoot = vi.fn(() => 'tree')
     bench.erased.install({ renderRoot })
     bench.erased.register({ name: 'root' }, C)
@@ -460,8 +428,8 @@ describe('renderer install seam', () => {
 })
 
 describe('host face', () => {
-  it('serves entriesOf/specOf/isLive off the ledger and flips isLive on disposal', async () => {
-    const bench = await boot()
+  it('serves entriesOf/specOf/isLive off the ledger and flips isLive on disposal', () => {
+    const bench = boot()
     const host = captureHost(bench, { 't.host': { kind: 'single', scope: 'root' } })
     const dispose = bench.erased.register({ name: 't.host' }, C)
     const rootEntry = host.entriesOf('root')[0]
@@ -476,8 +444,8 @@ describe('host face', () => {
     expect(host.entriesOf('t.host')).toHaveLength(0)
   })
 
-  it('publishes and retracts domain-owned root standard sources atomically', async () => {
-    const bench = await boot()
+  it('publishes and retracts domain-owned root standard sources atomically', () => {
+    const bench = boot()
     const host = captureHost(bench)
     const source = { getSnapshot: () => 1, subscribe: () => () => undefined }
     const changed = vi.fn()
@@ -495,8 +463,8 @@ describe('host face', () => {
     expect(changed).toHaveBeenCalledTimes(2)
   })
 
-  it('rejects duplicate final root prop names without publishing a partial binding', async () => {
-    const bench = await boot()
+  it('rejects duplicate final root prop names without publishing a partial binding', () => {
+    const bench = boot()
     const host = captureHost(bench)
     const source = { getSnapshot: () => 1, subscribe: () => () => undefined }
     bench.svc.provideRoot({ hooks: { feature: source } })
@@ -511,7 +479,7 @@ describe('host face', () => {
   })
 
   it('publishes scope-adapter install and disposal revisions', async () => {
-    const bench = await boot()
+    const bench = boot()
     const host = captureHost(bench)
     const absent = { key: undefined, hooks: {}, keyedHooks: {}, props: {} }
     const adapter = {
@@ -520,12 +488,8 @@ describe('host face', () => {
     }
     const changed = vi.fn()
     host.scopeRevision.subscribe(changed)
-    const owner = bench.ctx.plugin({
-      name: 'session-scope-owner',
-      inject: ['slots'],
-      apply: (ctx: Context) => { ctx.slots.installScope('session', adapter) },
-    })
-    await owner.await()
+    const owner = new ResourceOwner()
+    owner.own(bench.svc.installScope('session', adapter))
     expect(host.scopeRevision.getSnapshot()).toBe(1)
     expect(changed).toHaveBeenCalledOnce()
     expect(host.scope('session')).toBe(adapter)
@@ -541,7 +505,7 @@ describe('host face', () => {
 describe('store instance axis', () => {
   /** Boot with 'root' occupied and the three test children declared. */
   async function storeBench() {
-    const bench = await boot()
+    const bench = boot()
     const host = captureHost(bench, {
       't.host': { kind: 'single', scope: 'root' },
       't.maybe': { kind: 'single', scope: 'session-maybe' },
@@ -571,8 +535,8 @@ describe('store instance axis', () => {
     const { handle } = fakeHandle()
     bench.erased.register({ name: 't.panel', store: handle }, C)
     const [entry] = host.entriesOf('t.panel')
-    const scope1 = scopedBinding(bench.ctx, 's1')
-    const scope2 = scopedBinding(bench.ctx, 's2')
+    const scope1 = scopedBinding('s1')
+    const scope2 = scopedBinding('s2')
     const s1 = host.storeOf(entry as never, scope1.binding)
     const s2 = host.storeOf(entry as never, scope2.binding)
     expect(s1).not.toBe(s2)
@@ -580,7 +544,7 @@ describe('store instance axis', () => {
     expect(handle.create).toHaveBeenCalledWith('s1')
     expect(handle.create).toHaveBeenCalledWith('s2')
     expect(() => host.storeOf(entry as never, undefined)).toThrow(/requires a session id/)
-    await Promise.all([scope1.fiber.dispose(), scope2.fiber.dispose()])
+    await Promise.all([scope1.owner.dispose(), scope2.owner.dispose()])
   })
 
   it('mints a fresh handle per register for the factory (exclusive) form', async () => {
@@ -614,14 +578,14 @@ describe('store instance axis', () => {
     const { handle, created } = fakeHandle()
     bench.erased.register({ name: 't.panel', store: handle }, C)
     const [entry] = host.entriesOf('t.panel')
-    const scope = scopedBinding(bench.ctx, 's1')
+    const scope = scopedBinding('s1')
     const s1 = host.storeOf(entry as never, scope.binding)
     expect(s1).toBe(created[0]) // the resolved instance is the fake the handle minted
-    await scope.fiber.dispose()
+    await scope.owner.dispose()
     expect(created[0]?.clearPersisted).toHaveBeenCalledTimes(1)
-    const replacement = scopedBinding(bench.ctx, 's1')
+    const replacement = scopedBinding('s1')
     expect(host.storeOf(entry as never, replacement.binding)).not.toBe(s1)
-    await replacement.fiber.dispose()
+    await replacement.owner.dispose()
   })
 
   it('clears persisted state for scoped stores that were never materialized', async () => {
@@ -630,10 +594,10 @@ describe('store instance axis', () => {
     const scoped = fakeHandle()
     bench.erased.register({ name: 't.host', store: root.handle }, C)
     bench.erased.register({ name: 't.panel', store: scoped.handle }, C)
-    const scope = scopedBinding(bench.ctx, 's1')
+    const scope = scopedBinding('s1')
 
     bench.svc.bindStoreScope(scope.binding)
-    await scope.fiber.dispose()
+    await scope.owner.dispose()
 
     expect(root.handle.create).not.toHaveBeenCalled()
     expect(scoped.handle.create).toHaveBeenCalledOnce()
@@ -641,20 +605,20 @@ describe('store instance axis', () => {
     expect(scoped.created[0]?.clearPersisted).toHaveBeenCalledOnce()
   })
 
-  it('leaves scoped Store cleanup with the newest Context generation', async () => {
+  it('leaves scoped Store cleanup with the newest owner', async () => {
     const { bench } = await storeBench()
     const { handle, created } = fakeHandle()
     bench.erased.register({ name: 't.panel', store: handle }, C)
-    const first = scopedBinding(bench.ctx, 's1')
-    const replacement = scopedBinding(bench.ctx, 's1')
+    const first = scopedBinding('s1')
+    const replacement = scopedBinding('s1')
 
     bench.svc.bindStoreScope(first.binding)
     bench.svc.bindStoreScope(first.binding)
     bench.svc.bindStoreScope(replacement.binding)
-    await first.fiber.dispose()
+    await first.owner.dispose()
     expect(handle.create).not.toHaveBeenCalled()
 
-    await replacement.fiber.dispose()
+    await replacement.owner.dispose()
     expect(handle.create).toHaveBeenCalledOnce()
     expect(created[0]?.clearPersisted).toHaveBeenCalledOnce()
   })
@@ -671,23 +635,23 @@ describe('store instance axis', () => {
     const { handle, created } = fakeHandle()
     bench.erased.register({ name: 't.maybe', store: handle }, C)
     const [entry] = host.entriesOf('t.maybe')
-    const scope = scopedBinding(bench.ctx, 's1')
+    const scope = scopedBinding('s1')
     const before = host.storeOf(entry as never, scope.binding)
 
-    await scope.fiber.dispose()
+    await scope.owner.dispose()
 
     expect(created[0]?.clearPersisted).toHaveBeenCalledOnce()
-    const replacement = scopedBinding(bench.ctx, 's1')
+    const replacement = scopedBinding('s1')
     const after = host.storeOf(entry as never, replacement.binding)
     expect(after).not.toBe(before)
     expect(handle.create).toHaveBeenLastCalledWith('s1')
-    await replacement.fiber.dispose()
+    await replacement.owner.dispose()
   })
 })
 
 describe('entry-unload cascade', () => {
-  it('kills declared children, their contributions, and the ledger rows with the entry', async () => {
-    const bench = await boot()
+  it('kills declared children, their contributions, and the ledger rows with the entry', () => {
+    const bench = boot()
     let host: SlotRendererHost | undefined
     bench.erased.install({
       renderRoot: (h: SlotRendererHost) => { host = h; return 'rendered' },
@@ -716,27 +680,21 @@ describe('entry-unload cascade', () => {
     }, C)).not.toThrow()
   })
 
-  it('cascades through cordis fiber disposal (plugin unload = full cleanup)', async () => {
-    const bench = await boot()
+  it('disposes an entry with its owner while keeping its declaration', async () => {
+    const bench = boot()
     bench.erased.register({
       name: 'root', children: { 't.host': { kind: 'single', scope: 'root' } },
     }, C)
-    const fiber = bench.ctx.plugin({
-      name: 'occupant',
-      inject: ['slots'],
-      apply: (pluginCtx: Context) => {
-        ;(pluginCtx.slots as unknown as ErasedService).register({ name: 't.host' }, C)
-      },
-    })
-    await fiber.await()
+    const owner = new ResourceOwner()
+    owner.own(bench.svc.register({ name: 't.host' }, C))
     expect(bench.svc.entries('t.host')).toHaveLength(1)
-    await fiber.dispose()
+    await owner.dispose()
     expect(bench.svc.entries('t.host')).toHaveLength(0)
     expect(bench.svc.spec('t.host')).toBeDefined() // declarer still live; slot stays declared
   })
 
-  it('disposer is idempotent (stale second call is a no-op)', async () => {
-    const bench = await boot()
+  it('disposer is idempotent (stale second call is a no-op)', () => {
+    const bench = boot()
     const dispose = bench.erased.register({
       name: 'root', children: { 't.host': { kind: 'single', scope: 'root' } },
     }, C)
@@ -748,15 +706,21 @@ describe('entry-unload cascade', () => {
   })
 })
 
-describe('event bridge', () => {
-  it("re-emits entry writes and child declarations as 'slots/changed'", async () => {
-    const bench = await boot()
-    const seen: string[] = []
-    bench.ctx.on('slots/changed', (key) => { seen.push(key) })
+describe('mutation observer', () => {
+  it('reports entry writes and child declarations after applying the mutation', () => {
+    const seen: { key: string; declared: boolean; count: number }[] = []
+    const bench = boot((key) => {
+      const name = key as keyof SlotMap
+      seen.push({ key, declared: bench.svc.spec(name) !== undefined, count: bench.svc.entries(name).length })
+    })
     bench.erased.register({
       name: 'root', children: { 't.rows': { kind: 'list', scope: 'root' } },
     }, C)
     bench.erased.register({ name: 't.rows', id: 'a' }, C)
-    expect(seen).toEqual(['root', 't.rows', 't.rows'])
+    expect(seen).toEqual([
+      { key: 'root', declared: true, count: 1 },
+      { key: 't.rows', declared: true, count: 0 },
+      { key: 't.rows', declared: true, count: 1 },
+    ])
   })
 })

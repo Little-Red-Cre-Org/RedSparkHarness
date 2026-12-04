@@ -2,27 +2,19 @@
 
 import { performance } from 'node:perf_hooks'
 import { scheduler } from 'node:timers/promises'
-import { Context } from '@redspark/cordis'
-import AgentLoop, { turnBoundaryProjectionDefinition } from '@redspark/rsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@redspark/rsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@redspark/rsh-agent-presets'
-import SessionStore, {
-  interruptedTurnClosers,
-  SessionId,
-  SessionLogOffset,
-  SessionPreparation,
-} from '@redspark/rsh-session'
-import type { AgentHandle } from '@redspark/rsh-agent'
-import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import * as SessionStatsPlugin from '@redspark/rsh-session-stats'
-import SessionTitleService from '@redspark/rsh-session-title'
-import * as SessionTurnOutlinePlugin from '@redspark/rsh-session-turn-outline'
-import TokenMeter from '@redspark/rsh-token-meter'
+import { turnBoundaryProjectionDefinition } from '@redspark/rsh-native-agent/turn-boundary'
+import { interruptedTurnClosers, Session, SessionId, SessionLogOffset } from '@redspark/rsh-session/native'
+import { NativeSessionProjectionRegistry } from '@redspark/rsh-session-projection/native'
+import { sessionStatsProjectionDefinition } from '@redspark/rsh-session-stats'
+import { registerSessionTitleProjections } from '@redspark/rsh-session-title'
+import { turnOutlineProjectionDefinition } from '@redspark/rsh-session-turn-outline'
+import { registerTokenMeterProjections } from '@redspark/rsh-token-meter'
 import { readNativeSessionHistory } from '@redspark/rsh-native-session-execution/read-history'
 import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 import { assertBuiltBenchmarkRuntime } from '../support/built-worker.ts'
-import { SYNTHETIC_SESSION_ID } from './session-open.constants.ts'
+import { BENCHMARK_ROUTE, startBenchmarkHost } from '../agent-continuation/native-host.ts'
+import { SYNTHETIC_SESSION_CWD, SYNTHETIC_SESSION_ID } from './session-open.constants.ts'
 
 /** Worker scenario selected by the parent benchmark. */
 export type SessionOpenBenchmarkScenario =
@@ -102,44 +94,33 @@ function memoryDelta(
   }
 }
 
-async function installProjectionSet(ctx: Context, agentLoopOwnsBoundary: boolean): Promise<void> {
-  if (!agentLoopOwnsBoundary) ctx.sessionProjections.register(turnBoundaryProjectionDefinition)
-  ctx.sessionProjections.register(agentPresetProjectionDefinition)
-  await ctx.plugin(SessionTitleService, {
-    fallbackMaxWords: 5,
-    fallbackMaxBytes: 40,
-    maxTitleBytes: 80,
-  })
-  await ctx.plugin(SessionStatsPlugin)
-  await ctx.plugin(SessionTurnOutlinePlugin)
-  await ctx.plugin(TokenMeter)
-}
-
-/** Owns one initialized Host and the live endpoint retained through its final GC sample. */
+/** Owns the initialized reader and the endpoint retained through the final GC sample. */
 class SessionBenchmarkHost {
-  private preparation: SessionPreparation | undefined
-  private agentHandle: AgentHandle | undefined
   private retained: unknown
 
   private constructor(
-    private readonly ctx: Context,
+    private readonly storage: JsonlSessionBackend,
+    private readonly projections: NativeSessionProjectionRegistry,
     private readonly scenario: SessionOpenBenchmarkScenario,
-    private readonly history: JsonlSessionBackend | undefined,
+    private readonly program: Awaited<ReturnType<typeof startBenchmarkHost>> | undefined,
   ) {}
 
   static async create(root: string, scenario: SessionOpenBenchmarkScenario): Promise<SessionBenchmarkHost> {
-    const ctx = new Context()
-    const agentScenario = scenario === 'agent-resume'
-    if (agentScenario) await mountAgentLoopTestDependencies(ctx)
-    else {
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SessionStore)
-    }
-    await installProjectionSet(ctx, agentScenario)
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
-    const history = scenario === 'first-history' ? new JsonlSessionBackend({ root, compression: 'zstd' }) : undefined
-    if (agentScenario) await ctx.plugin(AgentLoop, { agents: [] })
-    return new SessionBenchmarkHost(ctx, scenario, history)
+    const program = scenario === 'agent-resume' ? await startBenchmarkHost({
+      cwd: SYNTHETIC_SESSION_CWD, root,
+      model: {
+        resolveModel: async (provider, id) => ({ provider, id, name: id }),
+        async * stream() { throw new Error('Session opening benchmark cannot dispatch a model turn') },
+      },
+    }) : undefined
+    const projections = new NativeSessionProjectionRegistry()
+    projections.register(turnBoundaryProjectionDefinition)
+    projections.register(agentPresetProjectionDefinition)
+    registerSessionTitleProjections(projections)
+    projections.register(sessionStatsProjectionDefinition)
+    projections.register(turnOutlineProjectionDefinition)
+    registerTokenMeterProjections(projections)
+    return new SessionBenchmarkHost(new JsonlSessionBackend({ root, compression: 'zstd' }), projections, scenario, program)
   }
 
   async measure(): Promise<SessionOpenWorkerReport> {
@@ -165,10 +146,8 @@ class SessionBenchmarkHost {
   }
 
   async dispose(): Promise<void> {
-    await this.agentHandle?.dispose()
-    this.preparation?.[Symbol.dispose]()
     this.retained = undefined
-    await this.ctx.fiber.dispose()
+    try { await this.program?.host.stop() } finally { await this.storage.close() }
   }
 
   private runScenario(): Promise<{
@@ -191,43 +170,31 @@ class SessionBenchmarkHost {
     readonly phases: NonNullable<SessionOpenWorkerReport['phases']>
   }> {
     let phaseStarted = performance.now()
-    const handle = await this.ctx.sessionPersistence.open(SessionId(SYNTHETIC_SESSION_ID), 'read')
+    const handle = await this.storage.open(SessionId(SYNTHETIC_SESSION_ID), 'read')
     const openMs = performance.now() - phaseStarted
     phaseStarted = performance.now()
     const read = await handle.read()
     await handle.close()
     const readMs = performance.now() - phaseStarted
     phaseStarted = performance.now()
-    const repaired = [...read.events, ...interruptedTurnClosers(read.events)]
-    const seed = repaired
-    const preparation = SessionPreparation.create(this.ctx.sessions.prepare(SessionId(SYNTHETIC_SESSION_ID), {
-      seed,
-      meta: structuredClone(handle.header),
-      inheritedEventCount: handle.inheritedEventCount,
-      eventState: read.eventState,
-    }))
-    this.preparation = preparation
+    const events = [...read.events, ...interruptedTurnClosers(read.events)]
+    const session = Session.fromRestore(handle.header.id, events, handle.header, handle.inheritedEventCount, read.eventState)
     const sessionRestoreMs = performance.now() - phaseStarted
     phaseStarted = performance.now()
-    const projection = this.ctx.sessionProjections.hydrate(
-      preparation.session,
-      {},
-      seed,
-      SessionLogOffset(0),
-    )
+    const projection = this.projections.observe({ session, header: session.header,
+      inheritedEventCount: handle.inheritedEventCount, checkpoint: {}, events, baseSeq: SessionLogOffset(0) })
     const projectionMs = performance.now() - phaseStarted
-    this.retained = { preparation, projection, seed }
+    this.retained = { session, projection }
     return {
-      events: preparation.session.seq,
+      events: session.seq,
       phases: { openMs, readMs, sessionRestoreMs, projectionMs },
     }
   }
 
   private async measureFirstHistory(): Promise<{ readonly events: number }> {
-    if (this.history === undefined) throw new Error('first-history benchmark did not initialize its reader')
     const history = await readNativeSessionHistory(SessionId(SYNTHETIC_SESSION_ID), {
       active: { owners: () => [], owner: () => undefined },
-      persistence: this.history,
+      persistence: this.storage,
       maxHistoryEvents: 100_000,
       label: 'session opening benchmark',
       onCleanupFailure: () => {},
@@ -237,18 +204,18 @@ class SessionBenchmarkHost {
   }
 
   private async measureAgentResume(): Promise<{ readonly events: number }> {
-    const handle = await this.ctx.agents.resume({
-      resumeSessionId: SessionId(SYNTHETIC_SESSION_ID),
-      agentOptions: { provider: 'bench', model: 'bench' },
-    })
-    this.agentHandle = handle
-    this.retained = handle
-    return { events: handle.agent.session.seq }
+    if (this.program === undefined) throw new Error('Native Session benchmark requires a root executor')
+    return this.program.rootExecution.maintenance({
+      route: BENCHMARK_ROUTE, id: SessionId(SYNTHETIC_SESSION_ID), resume: true,
+    }, async (owner) => {
+      this.retained = { agent: owner.agent, session: owner.session }
+      return { events: owner.session.seq }
+    }, new AbortController().signal)
   }
 }
 
 assertBuiltBenchmarkRuntime(import.meta.url, {
-  '@redspark/rsh-session-persistence-jsonl': import.meta.resolve('@redspark/rsh-session-persistence-jsonl'),
+  '@redspark/rsh-session-persistence-jsonl/native': import.meta.resolve('@redspark/rsh-session-persistence-jsonl/native'),
 })
 
 const [root, scenarioValue] = process.argv.slice(2)

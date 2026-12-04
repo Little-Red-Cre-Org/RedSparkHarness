@@ -1,10 +1,4 @@
-/**
- * Native installation of the anonymous public HTTP(S) fetch provider. It registers into the
- * selected `web` service with the same limits, destination policy, and provider id as the Cordis
- * plugin.
- * @module @redspark/rsh-web-fetch-http/native
- */
-
+/** Install the anonymous public HTTP(S) fetch provider into the selected Native web service. */
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type {} from '@redspark/rsh-web/native'
 import { Config, resolveHttpFetchLimits } from './config.ts'
@@ -15,7 +9,7 @@ export { HttpFetchProvider, LOCAL_FETCH_PROVIDER_ID } from './provider.ts'
 export type { HttpFetchLimits, HttpFetchResolver } from './provider.ts'
 
 /**
- * Validate native configuration with the Cordis schema and reject fields it does not declare.
+ * Validate native configuration against the provider schema and reject fields it does not declare.
  * @param input - untrusted profile configuration.
  * @returns the defaulted configuration.
  */

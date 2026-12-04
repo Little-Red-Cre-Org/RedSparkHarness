@@ -12,12 +12,6 @@
       "path": "../../../Core/util/brand"
     },
     {
-      "path": "../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../Core/vendor/cordis"
-    },
-    {
       "path": "../../llm/llm"
     },
     {
@@ -31,6 +25,9 @@
     },
     {
       "path": "../../../Core/runtime-diagnostics/native-runtime"
+    },
+    {
+      "path": "../../core/native-session-execution/tsconfig.host.json"
     }
   ]
 }

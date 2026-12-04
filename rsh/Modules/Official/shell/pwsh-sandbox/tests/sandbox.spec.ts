@@ -1,5 +1,5 @@
 /**
- * Consumer-side `SandboxPwshExecutor` tests. A fake Cordis sandbox service
+ * PowerShell confinement through the Native shell Provider. A recording sandbox Provider
  * makes wrapping, policy hand-off, fail-closed propagation, and fact stamping
  * deterministic; real-provider integration lives in `tests/acl.e2e.ts`.
  * Requires pwsh for the integration block (skips without it — same gate as
@@ -10,15 +10,16 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
-import { Context, Service } from '@redspark/cordis'
-import { SandboxProvider, SandboxUnavailableError } from '@redspark/rsh-sandbox'
-import type { ConfinedArgv, RunnerFailureRule, SandboxExecutionPolicy, SandboxPolicy } from '@redspark/rsh-sandbox'
-import { resolvePwshPath } from '@redspark/rsh-pwsh-local'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import { SandboxPolicyService } from '@redspark/rsh-sandbox-policy'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
-import { SandboxPwshExecutor } from '../src/index.ts'
+import { afterAll, afterEach, describe, expect, it } from 'vitest'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { LocalSubprocessController } from '@redspark/rsh-subprocess-local/src/controller.ts'
+import { NativeSandboxPolicy } from '@redspark/rsh-native-sandbox-policy/native'
+import { plugin } from '../src/native.ts'
+import { SandboxUnavailableError } from '@redspark/rsh-sandbox/native'
+import type { ConfinedArgv, ProcessSandbox, RunnerFailureRule, SandboxExecutionPolicy, SandboxPolicy } from '@redspark/rsh-sandbox/native'
+import { resolvePwshPath } from '@redspark/rsh-pwsh-local/native'
+import type { ShellOperations } from '@redspark/rsh-shell/native'
+import type { SubprocessOperations } from '@redspark/rsh-subprocess/native'
 import { classifyRunnerFailure, isRunnerSpawnFailure, matchesSignature } from '../src/helpers.ts'
 
 // The same probe pwsh-local's suites and the vitest coverage exemption use:
@@ -40,40 +41,58 @@ interface ConfineCall {
 const passthrough = (argv: readonly string[]): ConfinedArgv =>
   ({ argv: [...argv], enforcement: 'full', denialSignatures: ['access is denied', 'access to the path'], runnerFailureRules: [] })
 
-/** A subprocess service whose spawn() throws SYNCHRONOUSLY — the paths the async service never produces. */
-function throwingSubprocessRuntime(error: unknown): new (ctx: Context) => Service {
-  return class extends Service {
-    constructor(ctx: Context) {
-      super(ctx, 'subprocess')
-    }
+const hosts: NativeHost[] = []
+afterEach(async () => {
+  await Promise.all(hosts.splice(0).map(host => host.stop()))
+})
 
-    spawn(): never {
-      throw error
-    }
+function throwingSubprocessRuntime(error: unknown): SubprocessOperations {
+  return {
+    resolveExecutable: async command => command,
+    spawn: () => { throw error },
+    spawnTerminal: async () => { throw new Error('terminal not requested') },
   }
 }
 
 async function setup(
   behavior: (argv: readonly string[], policy: SandboxPolicy) => ConfinedArgv = passthrough,
-  subprocess: new (ctx: Context) => Service = LocalSubprocessRuntime,
-): Promise<{ executor: SandboxPwshExecutor; calls: ConfineCall[] }> {
+  subprocessOverride?: SubprocessOperations,
+): Promise<{ executor: ShellOperations; calls: ConfineCall[] }> {
+  const mode = 'workspace-write'
+  const workspaceRoot = spillDir
+  const execConfig = {}
+  const controller = new LocalSubprocessController((message) => { process.emitWarning(message) })
+  controller.internals = { spillDir }
   const calls: ConfineCall[] = []
-  class FakeSandboxProvider extends SandboxProvider {
-    confine(argv: readonly string[], policy: SandboxPolicy): ConfinedArgv {
-      calls.push({ argv: [...argv], policy })
-      return behavior(argv, policy)
-    }
+  const confine: ProcessSandbox['confine'] = (argv, policy) => {
+    calls.push({ argv: [...argv], policy })
+    return behavior(argv, policy)
   }
-  const ctx = new Context()
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(FakeSandboxProvider)
-  await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: spillDir })
-  await ctx.plugin(subprocess)
-  if (ctx.subprocess instanceof LocalSubprocessRuntime) {
-    ctx.subprocess.internals = { spillDir }
+  const scope = new NativeScope()
+  let shell: ShellOperations | undefined
+  const infrastructure: NativePlugin = {
+    apiVersion: 1, name: 'fixture-shell-services', targets: ['host'], requires: [],
+    provides: ['subprocess', 'sandbox', 'sandboxPolicy'],
+    resolve: () => (context) => {
+      context.provide('subprocess', subprocessOverride ?? controller)
+      context.provide('sandbox', { confine, confineChildProcess: confine })
+      context.provide('sandboxPolicy', new NativeSandboxPolicy({ mode, workspaceRoot }))
+      context.own(() => controller.dispose())
+    },
   }
-  await ctx.plugin(SandboxPwshExecutor, { graceMs: 200 })
-  return { executor: ctx.shell as SandboxPwshExecutor, calls }
+  const select: NativePlugin = {
+    apiVersion: 1, name: 'fixture-shell-consumer', targets: ['host'], requires: ['shell'], provides: [],
+    resolve: () => (context) => { shell = context.require('shell') },
+  }
+  const host = new NativeHost(resolveInstallation([
+    { plugin: infrastructure, scope, config: undefined },
+    { plugin, scope, config: { graceMs: 200, ...execConfig } },
+    { plugin: select, scope, config: undefined },
+  ], 'host'))
+  hosts.push(host)
+  await host.start()
+  if (shell === undefined) throw new Error('missing Native shell')
+  return { executor: shell, calls }
 }
 
 describe('helpers (pure)', () => {
@@ -151,7 +170,7 @@ describe('helpers (pure)', () => {
   })
 })
 
-describe.skipIf(!pwshAvailable())('SandboxPwshExecutor', () => {
+describe.skipIf(!pwshAvailable())('Native PowerShell sandbox', () => {
   // Denial device for the POSIX classification cases: a mode-0555 directory
   // INSIDE a temp scratch tree (the same device as bash-sandbox's suites) —
   // unit tests never attempt writes outside the system temp directory. On

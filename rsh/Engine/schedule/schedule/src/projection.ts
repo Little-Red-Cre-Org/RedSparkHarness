@@ -4,9 +4,9 @@
  */
 
 import { z } from 'zod'
-import { SessionLogOffset } from '@redspark/rsh-session'
-import type { SessionLogOffset as SessionLogOffsetType } from '@redspark/rsh-session'
-import type { ProjectionDefinition } from '@redspark/rsh-session-projection'
+import { SessionLogOffset } from '@redspark/rsh-session/types'
+import type { SessionLogOffset as SessionLogOffsetType } from '@redspark/rsh-session/types'
+import type { ProjectionDefinition } from '@redspark/rsh-session-projection/definition'
 import { applyScheduleChanges, decodeScheduleChange } from './domain.ts'
 import type { FoldedSchedules } from './domain.ts'
 import type { ScheduleChange, ScheduleId, ScheduleRecord } from './types.ts'

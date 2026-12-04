@@ -1,24 +1,10 @@
-/**
- * Tests for the LOCAL spill backend: `saveText` writes a session-scoped file and
- * returns a locator + byte length + retrieval hint, filename sanitization
- * neutralizes traversal, the configured `root` is honored (and the private
- * default when omitted), and a storage failure rejects. The startup cleanup
- * sweep expires old files, prunes stale roots, skips symlinks/unknown entries,
- * discovers prior default roots, contains filesystem failures, and is awaited on
- * disposal without blocking activation. The Cordis-free store and cleanup
- * helpers are exercised directly for their edge cases.
- */
-
+/** Private spill writes and retention across owned and discovered roots. */
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, normalize } from 'node:path'
-import { ToolCallId } from '@redspark/rsh-llm'
-import { SessionId } from '@redspark/rsh-session'
-import type { SaveTextSpill } from '@redspark/rsh-spill'
-import LocalSpillStore, {
+import {
   DEFAULT_ROOT_PREFIX,
   discoverDefaultRoots,
   encodeSegment,
@@ -47,16 +33,6 @@ function writeAged(path: string, content: string, ageDays: number): void {
   writeFileSync(path, content)
   const when = (Date.now() - ageDays * DAY_MS) / 1000
   utimesSync(path, when, when)
-}
-
-function request(overrides: Partial<SaveTextSpill> = {}): SaveTextSpill {
-  return {
-    owner: { sessionId: SessionId('sess-1') },
-    source: { kind: 'tool', toolName: 'web_fetch', callId: ToolCallId('call-1'), label: 'result' },
-    suggestedName: 'web_fetch.txt',
-    content: 'the full body',
-    ...overrides,
-  }
 }
 
 describe('encodeSegment', () => {
@@ -136,116 +112,8 @@ describe('privateRoot', () => {
   })
 })
 
-describe('LocalSpillStore service', () => {
-  // These tests exercise save/root resolution, not cleanup; disabling the sweep
-  // (cleanupPeriodDays: 0) keeps them from scanning/sweeping the real tmpdir.
-  it('registers as ctx.spillStore and saves under the configured root', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LocalSpillStore, { root, cleanupPeriodDays: 0 })
-    const ref = await ctx.spillStore.saveText(request())
-    expect(dirname(ref.locator)).toBe(sessionDir(root, 'sess-1'))
-    expect(readFileSync(ref.locator, 'utf8')).toBe('the full body')
-    expect(ref.bytes).toBe(Buffer.byteLength('the full body', 'utf8'))
-    expect(ref.retrievalHint).toBe('Use read with offset/limit, or grep this path to search within it.')
-  })
-
-  it('resolves a relative configured root to absolute', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LocalSpillStore, { root: '.', cleanupPeriodDays: 0 })
-    expect(isAbsolute((ctx.spillStore as LocalSpillStore).root)).toBe(true)
-  })
-
-  it('falls back to the private root when none is configured', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LocalSpillStore, { cleanupPeriodDays: 0 })
-    expect((ctx.spillStore as LocalSpillStore).root).toBe(privateRoot())
-  })
-
-  it('rejects when the root is not writable (missing parent, exclusive open)', async () => {
-    const ctx = new Context()
-    // A file (not a dir) as the root makes mkdir under it fail — a real storage error.
-    const filePath = (await saveTextFile({ root, sessionId: 's', suggestedName: 'f', content: 'x' })).path
-    await ctx.plugin(LocalSpillStore, { root: filePath, cleanupPeriodDays: 0 })
-    await expect(ctx.spillStore.saveText(request())).rejects.toThrow()
-  })
-
-  it('rejects a negative or fractional cleanupPeriodDays at load', async () => {
-    await expect(new Context().plugin(LocalSpillStore, { root, cleanupPeriodDays: -1 }))
-      .rejects.toThrow()
-    await expect(new Context().plugin(LocalSpillStore, { root, cleanupPeriodDays: 1.5 }))
-      .rejects.toThrow()
-  })
-
-  it('defaults cleanupPeriodDays to 30', async () => {
-    const ctx = new Context()
-    // Point discovery at an empty isolated base so the default sweep does not
-    // touch the real tmpdir; assert only that the default landed on config.
-    const emptyBase = mkdtempSync(join(tmpdir(), 'dsh-empty-'))
-    class Isolated extends LocalSpillStore {
-      protected override defaultRootsBase(): string { return emptyBase }
-    }
-    try {
-      const fiber = await ctx.plugin(Isolated, { root })
-      const store = ctx.spillStore as LocalSpillStore
-      await fiber.dispose()
-      expect(store.config.cleanupPeriodDays).toBe(30)
-    } finally {
-      rmSync(emptyBase, { recursive: true, force: true })
-    }
-  })
-
-  it('the default discovery base is the OS tmpdir', async () => {
-    // Every hermetic sweep test overrides defaultRootsBase(); pin its production
-    // default here (scan the OS tmpdir) without letting the sweep touch tmpdir.
-    class Exposed extends LocalSpillStore {
-      base(): string { return this.defaultRootsBase() }
-      protected override async gatherRoots(): Promise<SweepRoot[]> { return [] }
-    }
-    const ctx = new Context()
-    const fiber = await ctx.plugin(Exposed, { root, cleanupPeriodDays: 30 })
-    const store = ctx.spillStore as Exposed
-    await fiber.dispose()
-    expect(store.base()).toBe(tmpdir())
-  })
-
-  it('routes a sweep filesystem failure to ctx.logger.warn (service warn wiring)', async () => {
-    // A root that is a FILE, not a directory, is rejected by the real sweep.
-    // The service's warn closure must forward that failure to
-    // ctx.logger.warn, and disposal must still settle cleanly.
-    const filePath = join(root, 'not-a-dir'); writeFileSync(filePath, 'x')
-    const ctx = new Context()
-    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    class Discovering extends LocalSpillStore {
-      protected override async gatherRoots(): Promise<SweepRoot[]> { return [{ path: this.root, pruneWhenEmpty: false }] }
-    }
-    const fiber = await ctx.plugin(Discovering, { root: filePath, cleanupPeriodDays: 30 })
-    await fiber.dispose()
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('skipped unsafe root'))
-  })
-})
-
-/**
- * A store whose sweep covers exactly the roots handed in (no real-tmpdir scan) —
- * the hermetic seam for the cleanup tests. `barrier`, when set, holds the async
- * gather open so a test can prove disposal awaits the sweep.
- */
-class SweptStore extends LocalSpillStore {
-  static sweepRoots: SweepRoot[] = []
-  static barrier: Promise<void> | undefined
-  protected override async gatherRoots(): Promise<SweepRoot[]> {
-    if (SweptStore.barrier) await SweptStore.barrier
-    return SweptStore.sweepRoots
-  }
-}
-
-/** Sweep the given roots via the fiber-owned startup sweep; `root` is the active (non-pruned) root. */
-async function runSweep(roots: SweepRoot[], cleanupPeriodDays = 30): Promise<void> {
-  SweptStore.sweepRoots = roots
-  SweptStore.barrier = undefined
-  const ctx = new Context()
-  const fiber = await ctx.plugin(SweptStore, { root, cleanupPeriodDays })
-  // Disposal awaits the fiber-owned sweep, so after this the sweep has run.
-  await fiber.dispose()
+async function runSweep(roots: SweepRoot[]): Promise<void> {
+  await sweepSpillRoots({ roots, cutoffMs: Date.now() - 30 * DAY_MS, warn: () => {} })
 }
 
 /** The active configured root as a non-pruned sweep target (the common single-root case). */
@@ -275,14 +143,6 @@ describe('startup cleanup sweep', () => {
     const cutoffMs = statSync(boundary).mtimeMs
     await sweepSpillRoots({ roots: [active(root)], cutoffMs, warn: () => {} })
     expect(existsSync(boundary)).toBe(true)
-  })
-
-  it('disabled (cleanupPeriodDays: 0) sweeps nothing', async () => {
-    const dir = sessionDir(root, 'sess-1')
-    mkdirSync(dir, { recursive: true })
-    const old = join(dir, 'old.txt'); writeAged(old, 'x', 400)
-    await runSweep([active(root)], 0)
-    expect(existsSync(old)).toBe(true)
   })
 
   it('prunes empty active session directories after deleting expired files', async () => {
@@ -416,13 +276,8 @@ describe('startup cleanup sweep', () => {
     const cfgDir = sessionDir(root, 'sess-1')
     mkdirSync(cfgDir, { recursive: true })
     const cfgOld = join(cfgDir, 'old.txt'); writeAged(cfgOld, 'x', 40)
-    class Discovering extends LocalSpillStore {
-      protected override defaultRootsBase(): string { return fakeTmp }
-    }
     try {
-      const ctx = new Context()
-      const fiber = await ctx.plugin(Discovering, { root, cleanupPeriodDays: 30 })
-      await fiber.dispose()
+      await runSweep(await gatherSweepRoots(root, () => {}, fakeTmp))
       expect(existsSync(priorOld)).toBe(false)
       expect(existsSync(cfgOld)).toBe(false)
       // The discovered prior-default root is pruned; the configured root is kept.
@@ -443,13 +298,8 @@ describe('startup cleanup sweep', () => {
     const dir = sessionDir(activeDefault, 'sess-1')
     mkdirSync(dir, { recursive: true })
     const old = join(dir, 'old.txt'); writeAged(old, 'x', 40)
-    class Discovering extends LocalSpillStore {
-      protected override defaultRootsBase(): string { return fakeTmp }
-    }
     try {
-      const ctx = new Context()
-      const fiber = await ctx.plugin(Discovering, { root: activeDefault, cleanupPeriodDays: 30 })
-      await fiber.dispose()
+      await runSweep(await gatherSweepRoots(activeDefault, () => {}, fakeTmp))
       expect(existsSync(old)).toBe(false)
       // Active root survives even though its name matches the discovered shape.
       expect(existsSync(activeDefault)).toBe(true)
@@ -497,31 +347,6 @@ describe('startup cleanup sweep', () => {
     expect(roots).toEqual([])
     expect(existsSync(old)).toBe(true)
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('skipped unsafe root'))
-  })
-
-  it('does not block activation but is awaited on disposal (quiescence)', async () => {
-    const dir = sessionDir(root, 'sess-1')
-    mkdirSync(dir, { recursive: true })
-    const old = join(dir, 'old.txt'); writeAged(old, 'x', 40)
-
-    // Hold the sweep open behind a barrier we control.
-    let release!: () => void
-    SweptStore.sweepRoots = [active(root)]
-    SweptStore.barrier = new Promise<void>((resolve) => { release = resolve })
-
-    const ctx = new Context()
-    const fiber = await ctx.plugin(SweptStore, { root, cleanupPeriodDays: 30 })
-    // Activation returned while the sweep is still parked: service is usable and
-    // the old file is untouched so far.
-    expect(existsSync(old)).toBe(true)
-    const ref = await ctx.spillStore.saveText(request())
-    expect(readFileSync(ref.locator, 'utf8')).toBe('the full body')
-
-    // Disposal must AWAIT the sweep: release the barrier, and dispose only
-    // settles after the sweep deleted the old file.
-    release()
-    await fiber.dispose()
-    expect(existsSync(old)).toBe(false)
   })
 
   it('an unsafe root is contained (logged, never thrown)', async () => {

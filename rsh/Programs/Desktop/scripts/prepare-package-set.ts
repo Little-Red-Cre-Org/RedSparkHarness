@@ -21,6 +21,7 @@ import {
   parseDesktopCorePackageSet,
   type DesktopCorePackageRecord,
 } from '../src/core-package-set.ts'
+import { LEGACY_FRAMEWORK_PACKAGE_PATTERN } from '../../../Scripts/native-package-policy.ts'
 import { capture } from '../../../Scripts/release/process.ts'
 import { tarballFiles } from '../../../Scripts/release/tarball.ts'
 import { resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
@@ -80,6 +81,9 @@ function selectClosure(
 ): PackedDesktopPackage[] {
   const selected = new Map<string, PackedDesktopPackage>()
   const follow = (owner: string, dependency: string, kind: 'dependency' | 'peer' | 'optional'): void => {
+    if (LEGACY_FRAMEWORK_PACKAGE_PATTERN.test(dependency)) {
+      throw new Error(`desktop package set: ${owner} declares legacy framework package ${dependency}`)
+    }
     if (available.has(dependency)) visit(dependency)
     else if (kind !== 'optional' && dependency.startsWith('@redspark/')) {
       throw new Error(`desktop package set: ${owner} requires unpacked internal package ${dependency}`)

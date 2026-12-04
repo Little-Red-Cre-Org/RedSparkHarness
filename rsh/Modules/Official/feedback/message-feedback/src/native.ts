@@ -117,29 +117,12 @@ class NativeMessageFeedback implements NativeMessageFeedbackOperations {
     this.signal.throwIfAborted()
     signal?.throwIfAborted()
     const live = this.liveOwner(sessionId)
-    if (live !== undefined) {
-      return this.trackLiveOperation(live, async () => {
-        const events = await live.readEvents(signal === undefined ? undefined : { signal })
-        return operation(events, async (mutation) => {
-          signal?.throwIfAborted()
-          const committed = mutation === undefined ? undefined : live.append(mutation.type, mutation.data)
-          await live.flush()
-          if (committed !== undefined) {
-            const durable = await live.readCommittedEvents(committed.seq + 1)
-            if (!isDeepStrictEqual(durable[committed.seq], committed)) {
-              throw new Error(`message-feedback: feedback prefix is not durable for live Session '${sessionId}'`)
-            }
-            await this.notify({ owner: live, scope: live.agent.scope,
-              inspection: { meta: live.session.header, inheritedEventCount: SessionLogOffset(live.inheritedEventCount), events: durable } })
-          }
-        })
-      })
-    }
-    if (await this.persistence.stat(sessionId, signal === undefined ? undefined : { signal }) === undefined) {
-      const attached = this.liveOwner(sessionId)
-      if (attached !== undefined) return this.withSession(sessionId, write, operation, signal)
-      return rejected({ code: 'session-not-found', sessionId })
-    }
+    if (live !== undefined) return this.withLiveSession(live, operation, signal)
+    const stored = await this.persistence.stat(sessionId, signal === undefined ? undefined : { signal })
+    signal?.throwIfAborted()
+    const attached = this.liveOwner(sessionId)
+    if (attached !== undefined) return this.withLiveSession(attached, operation, signal)
+    if (stored === undefined) return rejected({ code: 'session-not-found', sessionId })
     let handle
     try { handle = await this.persistence.open(sessionId, write ? 'write' : 'read', signal === undefined ? undefined : { signal }) }
     catch (error: unknown) {
@@ -164,6 +147,28 @@ class NativeMessageFeedback implements NativeMessageFeedbackOperations {
         }
       })
     } finally { await handle.close() }
+  }
+
+  private withLiveSession<T>(
+    live: NativeActiveSessionOwner, operation: Operation<T>, signal: AbortSignal | undefined,
+  ): Promise<T> {
+    const sessionId = live.session.id
+    return this.trackLiveOperation(live, async () => {
+      const events = await live.readEvents(signal === undefined ? undefined : { signal })
+      return operation(events, async (mutation) => {
+        signal?.throwIfAborted()
+        const committed = mutation === undefined ? undefined : live.append(mutation.type, mutation.data)
+        await live.flush()
+        if (committed !== undefined) {
+          const durable = await live.readCommittedEvents(committed.seq + 1)
+          if (!isDeepStrictEqual(durable[committed.seq], committed)) {
+            throw new Error(`message-feedback: feedback prefix is not durable for live Session '${sessionId}'`)
+          }
+          await this.notify({ owner: live, scope: live.agent.scope,
+            inspection: { meta: live.session.header, inheritedEventCount: SessionLogOffset(live.inheritedEventCount), events: durable } })
+        }
+      })
+    })
   }
 
   private liveOwner(sessionId: SessionId): NativeActiveSessionOwner | undefined {

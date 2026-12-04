@@ -1002,7 +1002,7 @@ export const plugin: NativePlugin = {
     context.own(locale.register('nativeSidebar', { en: nativeSidebarEn, zh: nativeSidebarZh }))
 
     const scheduledTasksPanelId = 'scheduled-tasks' as MainPanelId
-    context.own(slots.inject('main', () => slots.register({
+    context.effect(slots.inject('main', () => slots.register({
       name: 'main', key: scheduledTasksPanelId, locale: 'nativeSidebar',
       inject: () => ({
         client: scheduleClient,
@@ -1028,7 +1028,7 @@ export const plugin: NativePlugin = {
     }
     context.own(slots.subscribe('sidebar.panellist', syncPanels))
     context.own(locale.subscribe(syncPanels))
-    context.own(slots.inject('sidebar', () => slots.register({
+    context.effect(slots.inject('sidebar', () => slots.register({
       name: 'sidebar', locale: 'sidebar',
       children: {
         'sidebar.brand.mark': { kind: 'single', scope: 'root' },
@@ -1071,7 +1071,7 @@ export const plugin: NativePlugin = {
         hooks: { panels, panelInfo: layout.panelInfo },
       }),
     }, SidebarRoot)))
-    context.own(slots.inject('sidebar.workspaces', () => slots.register({
+    context.effect(slots.inject('sidebar.workspaces', () => slots.register({
       name: 'sidebar.workspaces', locale: 'nativeSidebar',
       inject: (): NativeWorkspacesInjected => ({
         hooks: { conversation: controller, workspaceRegistry, homeDirectory },
@@ -1146,7 +1146,7 @@ export const plugin: NativePlugin = {
         renameWorkspace={renameWorkspace} deleteWorkspace={deleteWorkspace}
         reorderWorkspace={reorderWorkspace} reorderSession={reorderSession}
         collapseNarrow={collapseNarrow} toggleSidebar={toggleSidebar} t={t} />))))
-    context.own(slots.inject('sidebar.header.action', () => slots.register({
+    context.effect(slots.inject('sidebar.header.action', () => slots.register({
       name: 'sidebar.header.action', id: 'scheduled-tasks', order: 10, locale: 'nativeSidebar',
       inject: () => ({ open: () => { layout.selectPanel(scheduledTasksPanelId) } }),
     }, ({ wide, open, t }: { wide: boolean; open: () => void; t: NativeSidebarTranslate }) => (

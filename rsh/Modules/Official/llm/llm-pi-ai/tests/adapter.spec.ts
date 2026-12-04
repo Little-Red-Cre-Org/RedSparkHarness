@@ -1,15 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Context, Service } from '@redspark/cordis'
-import { AttachmentId, AttachmentStore, ImageVariantId } from '@redspark/rsh-attachment'
+import { AttachmentId, ImageVariantId } from '@redspark/rsh-attachment/brand'
 import type {
   ImageAttachmentLimits,
   ImageAttachmentRef,
   ImageRequestPolicy,
   RequestImageAttachment,
-  SaveImageAttachment,
   StoredImageAttachment,
-} from '@redspark/rsh-attachment'
-import LlmRuntime, { createUserMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, ReasoningEffortId, userAgent } from '@redspark/rsh-llm'
+} from '@redspark/rsh-attachment/native'
+import { createUserMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, ReasoningEffortId, userAgent } from '@redspark/rsh-llm/native'
 import * as LlmPiAi from '@redspark/rsh-llm-pi-ai'
 import { PiAiAdapter } from '@redspark/rsh-llm-pi-ai'
 import { MAX_TIMER_DELAY_MS } from '@redspark/rsh-timeout'
@@ -18,9 +16,16 @@ import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { DEFAULT_MAX_REQUEST_IMAGE_BYTES, resolveProfiles } from '../src/config.ts'
 import { memoryAuth } from './auth-double.ts'
 import { assemble } from './assemble.ts'
+import { imageAttachmentFixture, startNativePiAi } from './native-fixture.ts'
+import { LocalFileSystemBackend, resolveLocalFilesystemConfig } from '@redspark/rsh-fs-local/backend'
+import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
 
+const hosts: Awaited<ReturnType<typeof startNativePiAi>>[] = []
+const signal = new AbortController().signal
+
 afterEach(async () => {
+  await Promise.all(hosts.splice(0).map(host => host.close()))
   vi.unstubAllEnvs()
   await closeMockServers()
 })
@@ -35,24 +40,30 @@ const IMAGE_REF: ImageAttachmentRef = {
 const HOST_IMAGE_PATH = '/host/.dsh/attachments/objects/aa/object'
 const MODEL_IMAGE_PATH = '/model/.dsh/attachments/objects/aa/object'
 
-class MappedFileSystem extends Service {
-  constructor(ctx: Context) {
-    super(ctx, 'fs')
-  }
-
-  processPathFromHostPath(hostPath: string): string | undefined {
+class MappedFileSystem extends LocalFileSystemBackend {
+  override processPathFromHostPath(hostPath: string): string | undefined {
     return hostPath === HOST_IMAGE_PATH ? MODEL_IMAGE_PATH : undefined
   }
 }
 
-async function harness(baseURL: string, overrides: Record<string, unknown> = {}): Promise<Context> {
-  vi.stubEnv('PI_TEST_KEY', 'test-key')
-  const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LlmPiAi, {
-    providers: { deepseek: { apiKeyEnv: 'PI_TEST_KEY', baseURL, ...overrides } },
+async function configured(config: unknown, providers?: readonly { plugin: NativePlugin }[]) {
+  const host = await startNativePiAi({
+    config, ...(providers === undefined ? {} : { providers }),
+    environment: {
+      PI_TEST_KEY: process.env.PI_TEST_KEY, PI_CUSTOM_REF_KEY: process.env.PI_CUSTOM_REF_KEY,
+      DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
+    },
   })
-  return ctx
+  hosts.push(host)
+  return {
+    get llm() { return host.current.model },
+    get directory() { return host.current.directory },
+    replace: host.replace,
+  }
+}
+
+async function harness(baseURL: string, overrides: Record<string, unknown> = {}) {
+  return configured({ providers: { deepseek: { apiKeyEnv: 'PI_TEST_KEY', baseURL, ...overrides } } })
 }
 
 /** Direct adapter over the real profile resolver, with a fixed key per call. */
@@ -96,18 +107,16 @@ describe('PiAiAdapter provider routing', () => {
     let providers: Record<string, LlmPiAi.PiAiProviderProfile> = {
       deepseek: { apiKeyEnv: 'PI_TEST_KEY', baseURL: first.url },
     }
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    ctx.llm.registerAdapter(['deepseek'], new PiAiAdapter({
+    const adapter = new PiAiAdapter({
       profiles: () => resolveProfiles(providers),
       resolveApiKey: () => Promise.resolve('test-key'),
       auth: memoryAuth(),
-    }))
+    })
 
-    const prepared = await ctx.llm.prepareCall({ provider: 'deepseek', model: 'deepseek-flash' })
+    const prepared = await adapter.prepareCall('deepseek', 'deepseek-flash')
     providers = { deepseek: { apiKeyEnv: 'PI_TEST_KEY', baseURL: second.url } }
     const chunks: unknown[] = []
-    for await (const chunk of prepared.stream({ ...prepared.config, messages: [] })) chunks.push(chunk)
+    for await (const chunk of prepared.stream({ provider: 'deepseek', model: 'deepseek-flash', messages: [] })) chunks.push(chunk)
 
     expect(chunks.length).toBeGreaterThan(0)
     expect(first.requests).toHaveLength(1)
@@ -186,11 +195,7 @@ describe('PiAiAdapter provider routing', () => {
 
   it('preserves omitted profile options when constructing the adapter directly', async () => {
     const server = await mockServer([{ events: textEvents }])
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    ctx.llm.registerAdapter(['deepseek'], adapterOf({
-      deepseek: { apiKeyEnv: 'PI_TEST_KEY', baseURL: server.url },
-    }))
+    const ctx = { llm: adapterOf({ deepseek: { apiKeyEnv: 'PI_TEST_KEY', baseURL: server.url } }) }
 
     const result = await assemble(ctx, { model: 'deepseek-flash', messages: [] })
 
@@ -231,9 +236,7 @@ describe('PiAiAdapter provider routing', () => {
 
   it('uses the catalog API implementation, including OpenAI Responses', async () => {
     const server = await mockServer([{ status: 401, body: JSON.stringify({ error: { message: 'expected mock failure' } }) }])
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmPiAi, {
+    const ctx = await configured({
       providers: { openai: { apiKeyEnv: 'PI_TEST_KEY', baseURL: `${server.url}/v1` } },
     })
     const result = await assemble(ctx, { provider: 'openai', model: 'gpt-4.1', messages: [] })
@@ -241,7 +244,7 @@ describe('PiAiAdapter provider routing', () => {
     expect(server.paths).toEqual(['/v1/responses'])
   })
 
-  it('resolves attachment and filesystem services mounted after the adapter when dispatching an image', async () => {
+  it('uses the selected Native attachment and filesystem Providers when dispatching an image', async () => {
     const server = await mockServer([{ status: 401, body: JSON.stringify({ error: { message: 'expected mock failure' } }) }])
     const attachmentId = AttachmentId(`sha256:${'a'.repeat(64)}`)
     const ref: ImageAttachmentRef = {
@@ -272,7 +275,7 @@ describe('PiAiAdapter provider routing', () => {
       })
     ))
 
-    class LateAttachmentStore extends AttachmentStore {
+    class MappedAttachmentStore {
       readonly imageLimits: ImageAttachmentLimits = {
         maxImageBytes: 1,
         maxImagesPerMessage: 1,
@@ -282,23 +285,12 @@ describe('PiAiAdapter provider routing', () => {
         mediaTypes: ['image/png'],
       }
 
-      validateImage(_input: SaveImageAttachment): Promise<void> {
-        return Promise.reject(new Error('not used'))
-      }
-
-      saveImage(_input: SaveImageAttachment): Promise<ImageAttachmentRef> {
-        return Promise.reject(new Error('not used'))
-      }
 
       readImage(value: ImageAttachmentRef): Promise<StoredImageAttachment> {
         return readImage(value)
       }
 
-      override imageHostPath(_ref: ImageAttachmentRef): string {
-        return HOST_IMAGE_PATH
-      }
-
-      override readImageRequest(
+      readImageRequest(
         value: ImageAttachmentRef,
         policy: ImageRequestPolicy,
         signal?: AbortSignal,
@@ -307,13 +299,18 @@ describe('PiAiAdapter provider routing', () => {
       }
     }
 
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmPiAi, {
+    const support: NativePlugin = {
+      apiVersion: 1, name: 'pi-ai-image-path-fixture', targets: ['host'], requires: [], provides: ['attachments', 'fs'],
+      resolve: () => (context) => {
+        const fs = new MappedFileSystem(resolveLocalFilesystemConfig(undefined))
+        context.provide('attachments', imageAttachmentFixture(new MappedAttachmentStore(), () => HOST_IMAGE_PATH))
+        context.provide('fs', fs)
+        context.own(() => fs.close())
+      },
+    }
+    const ctx = await configured({
       providers: { openai: { apiKeyEnv: 'PI_TEST_KEY', baseURL: `${server.url}/v1` } },
-    })
-    await ctx.plugin(LateAttachmentStore)
-    await ctx.plugin(MappedFileSystem)
+    }, [{ plugin: support }])
 
     const result = await assemble(ctx, {
       provider: 'openai',
@@ -343,9 +340,7 @@ describe('PiAiAdapter provider routing', () => {
       { status: 500, body: JSON.stringify({ error: { message: 'hidden SDK retry' } }) },
       { status: 500, body: JSON.stringify({ error: { message: 'second hidden SDK retry' } }) },
     ])
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmPiAi, {
+    const ctx = await configured({
       providers: { openai: { apiKeyEnv: 'PI_TEST_KEY', baseURL: `${server.url}/v1` } },
     })
 
@@ -357,9 +352,7 @@ describe('PiAiAdapter provider routing', () => {
 
   it('uses OpenAI Responses against an Azure project v1 path with its API key header', async () => {
     const server = await mockServer([{ status: 401, body: JSON.stringify({ error: { message: 'expected mock failure' } }) }])
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmPiAi, {
+    const ctx = await configured({
       providers: {
         openai: {
           apiKeyEnv: 'PI_TEST_KEY',
@@ -445,9 +438,7 @@ describe('provider profile lifecycle', () => {
   })
 
   it('registers every profile atomically and unregisters on dispose', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    const fiber = await ctx.plugin(LlmPiAi, {
+    const ctx = await configured({
       providers: {
         openai: {
           retryPolicy: {
@@ -458,46 +449,42 @@ describe('provider profile lifecycle', () => {
         anthropic: {},
       },
     })
-    expect(ctx.llm.listProviders()).toEqual([
+    expect(ctx.directory.providers()).toEqual([
       { id: 'openai', name: 'openai' },
       { id: 'anthropic', name: 'anthropic' },
     ])
-    expect(ctx.llm.providerRetryPolicy('openai')).toEqual({
+    expect(ctx.llm.retryPolicy!('openai')).toEqual({
       mode: 'always',
       initialDelayMs: 25,
       maxDelayMs: 100,
       jitterRatio: 0.2,
     })
-    expect(ctx.llm.providerRetryPolicy('anthropic')).toMatchObject({
+    expect(ctx.llm.retryPolicy!('anthropic')).toMatchObject({
       mode: 'normal',
       maxRetries: 5,
     })
-    await fiber.dispose()
-    expect(ctx.llm.listProviders()).toEqual([])
+    await ctx.replace({})
+    expect(ctx.directory.providers()).toEqual([])
   })
 
   it('exposes the installed pi-ai model catalog through provider-neutral metadata', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmPiAi, { providers: { openai: {} } })
-    const models = await ctx.llm.listModels('openai')
-    expect(models.find(model => model.id === 'gpt-4.1')).toEqual({
-      provider: 'openai', id: 'gpt-4.1', name: 'GPT-4.1',
-      inputModalities: ['text', 'image'],
+    const ctx = await configured({ providers: { openai: {} } })
+    const catalog = await ctx.directory.catalog({ provider: 'openai', model: 'gpt-4.1' }, signal)
+    expect(catalog.groups.map(group => group.id)).toEqual(['openai'])
+    expect(catalog.groups[0]?.models.find(model => model.id === 'gpt-4.1')).toEqual({
+      id: 'gpt-4.1', name: 'GPT-4.1',
     })
-    expect(models.every(model => model.provider === 'openai')).toBe(true)
-    const info = await ctx.llm.resolveModelInfo('openai', 'gpt-4.1')
+    const info = await ctx.directory.resolve('openai', 'gpt-4.1', signal)
+    expect(info.inputModalities).toEqual(['text', 'image'])
     expect(typeof info.context?.contextWindow).toBe('number')
   })
 
   it('exposes pi-ai model thinking levels verbatim without inventing a provider default', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmPiAi, {
+    const ctx = await configured({
       providers: { deepseek: {}, openai: {} },
     })
 
-    await expect(ctx.llm.resolveModelInfo('deepseek', 'deepseek-flash'))
+    await expect(ctx.directory.resolve('deepseek', 'deepseek-flash', signal))
       .resolves.toMatchObject({
         reasoning: {
           efforts: [
@@ -508,7 +495,7 @@ describe('provider profile lifecycle', () => {
           ],
         },
       })
-    const extended = await ctx.llm.resolveModelInfo('openai', 'gpt-5.6-sol')
+    const extended = await ctx.directory.resolve('openai', 'gpt-5.6-sol', signal)
     expect(extended.reasoning?.efforts.map(effort => effort.id)).toEqual([
       ReasoningEffortId('off'),
       ReasoningEffortId('low'),
@@ -521,16 +508,14 @@ describe('provider profile lifecycle', () => {
     // one: pi-ai reports the single level `off`, which translates to omitting
     // the reasoning option — exactly what naming no effort already does. The
     // capability is reported unavailable rather than offering that control.
-    expect((await ctx.llm.resolveModelInfo('openai', 'gpt-4.1')).reasoning).toBeUndefined()
+    expect((await ctx.directory.resolve('openai', 'gpt-4.1', signal)).reasoning).toBeUndefined()
   })
 
   it('uses a supported profile reasoning value as the model default and rejects an unsupported one', async () => {
-    const supported = new Context()
-    await supported.plugin(LlmRuntime)
-    await supported.plugin(LlmPiAi, {
+    const supported = await configured({
       providers: { deepseek: { reasoning: 'max' } },
     })
-    await expect(supported.llm.resolveModelInfo('deepseek', 'deepseek-flash'))
+    await expect(supported.directory.resolve('deepseek', 'deepseek-flash', signal))
       .resolves.toMatchObject({ reasoning: { defaultEffort: ReasoningEffortId('max') } })
 
     // A profile level this model cannot take DESCRIBES as no default rather
@@ -538,12 +523,10 @@ describe('provider profile lifecycle', () => {
     // that throws takes its whole provider out of every picker — one mis-set
     // field would hide every model on the route, including the ones that do
     // support the level. The request path below is where it is refused.
-    const unsupported = new Context()
-    await unsupported.plugin(LlmRuntime)
-    await unsupported.plugin(LlmPiAi, {
+    const unsupported = await configured({
       providers: { deepseek: { reasoning: 'medium' } },
     })
-    const described = await unsupported.llm.resolveModelInfo('deepseek', 'deepseek-flash')
+    const described = await unsupported.directory.resolve('deepseek', 'deepseek-flash', signal)
     expect(described.reasoning?.defaultEffort).toBeUndefined()
     expect(described.reasoning?.efforts.length).toBeGreaterThan(0)
     await expect(assemble(unsupported, {
@@ -552,19 +535,15 @@ describe('provider profile lifecycle', () => {
       finish: { kind: 'error', failure: { code: 'UNSUPPORTED_REASONING_EFFORT' } },
     })
 
-    const disabled = new Context()
-    await disabled.plugin(LlmRuntime)
-    await disabled.plugin(LlmPiAi, {
+    const disabled = await configured({
       providers: { deepseek: { reasoning: 'off' } },
     })
-    await expect(disabled.llm.resolveModelInfo('deepseek', 'deepseek-flash'))
+    await expect(disabled.directory.resolve('deepseek', 'deepseek-flash', signal))
       .resolves.toMatchObject({ reasoning: { defaultEffort: ReasoningEffortId('off') } })
   })
 
   it('serves declared reasoning efforts to selectors and honours the profile default', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmPiAi, {
+    const ctx = await configured({
       providers: {
         'acme-gateway': {
           apiKeyEnv: 'PI_TEST_KEY',
@@ -583,7 +562,7 @@ describe('provider profile lifecycle', () => {
 
     // Declared levels reach the same seam catalog metadata does, so the
     // effort picker works for a model pi-ai has never heard of.
-    await expect(ctx.llm.resolveModelInfo('acme-gateway', 'acme-think')).resolves.toMatchObject({
+    await expect(ctx.directory.resolve('acme-gateway', 'acme-think', signal)).resolves.toMatchObject({
       reasoning: {
         efforts: [
           { id: ReasoningEffortId('off'), name: 'Off' },
@@ -598,9 +577,7 @@ describe('provider profile lifecycle', () => {
   it('sends the declared wire spelling and refuses undeclared levels before network I/O', async () => {
     vi.stubEnv('PI_TEST_KEY', 'test-key')
     const server = await mockServer([{ events: textEvents }])
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmPiAi, {
+    const ctx = await configured({
       providers: {
         'acme-gateway': {
           apiKeyEnv: 'PI_TEST_KEY',
@@ -641,9 +618,7 @@ describe('provider profile lifecycle', () => {
   it('dispatches the compat-switched dialect on a declared route', async () => {
     vi.stubEnv('PI_TEST_KEY', 'test-key')
     const server = await mockServer([{ events: textEvents }, { events: textEvents }])
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmPiAi, {
+    const ctx = await configured({
       providers: {
         'acme-gateway': {
           apiKeyEnv: 'PI_TEST_KEY',
@@ -679,9 +654,7 @@ describe('provider profile lifecycle', () => {
   it('keeps the system role on a declared route whose gateway rejects the developer one', async () => {
     vi.stubEnv('PI_TEST_KEY', 'test-key')
     const server = await mockServer([{ events: textEvents }, { events: textEvents }])
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmPiAi, {
+    const ctx = await configured({
       providers: {
         'acme-gateway': {
           apiKeyEnv: 'PI_TEST_KEY',
@@ -719,9 +692,7 @@ describe('provider profile lifecycle', () => {
   it('sends a declared off value as the effort parameter instead of omitting it', async () => {
     vi.stubEnv('PI_TEST_KEY', 'test-key')
     const server = await mockServer([{ events: textEvents }])
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmPiAi, {
+    const ctx = await configured({
       providers: {
         'acme-gateway': {
           apiKeyEnv: 'PI_TEST_KEY',
@@ -752,9 +723,7 @@ describe('provider profile lifecycle', () => {
   it('holds back reasoning_effort when the endpoint cannot take it', async () => {
     vi.stubEnv('PI_TEST_KEY', 'test-key')
     const server = await mockServer([{ events: textEvents }])
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmPiAi, {
+    const ctx = await configured({
       providers: {
         'acme-gateway': {
           apiKeyEnv: 'PI_TEST_KEY',
@@ -790,7 +759,7 @@ describe('provider profile lifecycle', () => {
     expect(server.headers[0]?.authorization).toBe('Bearer ambient-key')
   })
 
-  it('falls back to the ambient environment for apiKeyEnv without the credentials seam', async () => {
+  it('resolves an explicit credential reference from the Native launch snapshot', async () => {
     vi.stubEnv('PI_CUSTOM_REF_KEY', 'custom-ref-key')
     const server = await mockServer([{ events: textEvents }])
     const ctx = await harness(server.url, { apiKey: undefined, apiKeyEnv: 'PI_CUSTOM_REF_KEY' })
@@ -870,9 +839,7 @@ describe('provider profile lifecycle', () => {
     async (field) => {
       const legacy = { [field]: 2 }
       expect(() => resolveProfiles({ openai: legacy })).toThrow(/removed.*agent recovery/i)
-      const ctx = new Context()
-      await ctx.plugin(LlmRuntime)
-      await expect(ctx.plugin(LlmPiAi, { providers: { openai: legacy } }))
+      await expect(configured({ providers: { openai: legacy } }))
         .rejects.toThrow(/removed.*agent recovery/i)
     },
   )
@@ -889,9 +856,7 @@ describe('provider profile lifecycle', () => {
       { maxRequestImageBytes: Number.NaN },
     ]
     for (const entry of invalid) {
-      const ctx = new Context()
-      await ctx.plugin(LlmRuntime)
-      await expect(ctx.plugin(LlmPiAi, { providers: { openai: { ...entry } } }))
+      await expect(configured({ providers: { openai: { ...entry } } }))
         .rejects.toThrow()
     }
   })
@@ -901,12 +866,9 @@ describe('provider profile lifecycle', () => {
       openai: { retryPolicy: { mode: 'always', backoff: { jitterRatio: -1 } } },
     })).toThrow(/retryPolicy\.backoff\.jitterRatio/)
 
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await expect(ctx.plugin(LlmPiAi, {
+    await expect(configured({
       providers: { openai: { retryPolicy: { mode: 'normal', maxRetries: -1 } } },
     })).rejects.toThrow(/retryPolicy/)
-    expect(ctx.llm.listProviders()).toEqual([])
   })
 
   it('constructs the adapter directly and rejects routes it does not own', async () => {

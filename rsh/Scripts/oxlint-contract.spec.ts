@@ -73,7 +73,7 @@ probePromise()
         await writeFile(path, source)
         paths.push([label, relative(repositoryRoot, path), tsconfig])
       }
-      const clientScript = 'rsh/Scripts/client-bundle-purity.spec.ts'
+      const clientScript = 'rsh/Scripts/client-sourcemaps.client.spec.ts'
 
       const result = runOxlint([
         '--config',
@@ -164,9 +164,6 @@ export const longProbe = 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 +
     if (!isRecord(parsed) || !isUnknownArray(parsed.overrides)) {
       throw new Error('.oxlintrc.json must contain an overrides array')
     }
-    expect(parsed.ignorePatterns).toEqual(expect.arrayContaining([
-      'rsh/Core/typert/generator/tests/fixtures/type-model/**',
-    ]))
     const stylisticOverride = parsed.overrides.find((value: unknown) =>
       isRecord(value) && isRecord(value.rules) && '@stylistic/max-len' in value.rules)
     if (!isRecord(stylisticOverride) || !isRecord(stylisticOverride.rules)) {
@@ -187,24 +184,6 @@ export const longProbe = 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 +
       }],
       '@stylistic/max-len': ['error', { code: 140, ignoreUrls: true, ignoreStrings: true, ignoreTemplateLiterals: true }],
     })
-    const typeGraphOverride = parsed.overrides.find((value: unknown) =>
-      isRecord(value)
-      && isUnknownArray(value.files)
-      && value.files.includes('rsh/Core/typert/generator/tests/fixtures/type-model/packages/host/src/models.ts'))
-    expect(typeGraphOverride).toMatchObject({
-      rules: { '@stylistic/quotes': 'off' },
-    })
-  })
-
-  it('checks preserved TypeGraph syntax without type-aware analysis', () => {
-    const result = runOxlint([
-      '--config',
-      '.oxlintrc.staged.json',
-      'rsh/Core/typert/generator/tests/fixtures/type-model',
-    ])
-
-    expect(result.error).toBeUndefined()
-    expect(result.status, normalizedOutput(result)).toBe(0)
   })
 
   it('keeps repository lint workflows Oxlint-only', async () => {
@@ -215,7 +194,7 @@ export const longProbe = 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 +
 
     expect(packageJson.scripts['lint:contracts-ready']).toBe('tsx rsh/Scripts/run-oxlint.ts .')
     expect(packageJson.scripts['lint:fix:contracts-ready']).toBe(
-      'tsx rsh/Scripts/run-oxlint.ts --config .oxlintrc.staged.json rsh/Core/typert/generator/tests/fixtures/type-model --fix && tsx rsh/Scripts/run-oxlint.ts . --fix',
+      'tsx rsh/Scripts/run-oxlint.ts . --fix',
     )
     expect(packageJson.devDependencies).not.toHaveProperty('eslint')
     expect(packageJson.devDependencies).not.toHaveProperty('@typescript-eslint/parser')
@@ -370,7 +349,6 @@ export function unrelatedRead(): void {
       extends: ['.oxlintrc.json'],
       options: { typeAware: false },
     })
-    expect(stagedConfig.ignorePatterns).not.toContain('rsh/Core/typert/generator/tests/fixtures/type-model/**')
 
     const suffix = randomUUID()
     const path = join(repositoryRoot, 'rsh/Scripts', `staged-lint-probe-${suffix}.ts`)

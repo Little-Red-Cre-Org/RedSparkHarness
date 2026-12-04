@@ -25,18 +25,22 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-This package gives a composition a local credential store: save API keys and other secrets once, and every request that names them uses them. The common path is explicit: load the store, save keys through the configuration UI or `ctx.credentials`, and let the product resolve them when needed.
+This package gives a composition a local credential store: save API keys and other secrets once, and every request that names them uses them. The common path is explicit: load the store, save keys through the configuration UI or `credentials`, and let the product resolve them when needed.
 
 ### When to use it
 
 Use it as the default local store: the product's base composition loads it, and a key you save through a configuration UI takes effect immediately. Choose a different store when a deployment must keep provider keys away from its own agent — file permissions cannot do that, because the agent's tool processes run as your OS user (see "Who can read the file").
 
+<a id="configuration"></a>
 ### Setting it up
 
-```yaml
-- name: '@redspark/rsh-credentials-local'
-  config:
-    path: /absolute/path/to/.credentials.yaml
+```json
+{
+  "id": "credentials",
+  "plugin": "@redspark/rsh-credentials-local",
+  "scope": "root",
+  "config": { "path": "/absolute/path/to/.credentials.yaml" }
+}
 ```
 
 | Field | Default | Meaning |
@@ -46,22 +50,22 @@ Use it as the default local store: the product's base composition loads it, and 
 | `watch` | `true` | Reload the file automatically when it changes on disk |
 | `debounceMs` | `100` | Wait this long after a change before reloading, in milliseconds |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-credentials-local) is the exhaustive source for every accepted field and its JSDoc.
+The [local credential configuration](src/document.ts) defines the fields and defaults.
 
 ### Storing and removing keys
 
 Save a key with `set`, remove it with `unset`, and check whether a key is configured with `describe` — the same operations the credential API provides:
 
 ```ts
-import type { Context } from '@redspark/cordis'
-import { credentialRef } from '@redspark/rsh-credentials'
+import type { NativeCredentials } from '@redspark/rsh-credentials/native'
+import { credentialRef } from '@redspark/rsh-credentials/native'
 
-declare const ctx: Context
+declare const credentials: NativeCredentials
 
 const ref = credentialRef('DEEPSEEK_API_KEY')
-await ctx.credentials.set(ref, 'sk-…')          // save
-await ctx.credentials.describe(ref)             // { configured, source?, writable } — never the value
-await ctx.credentials.unset(ref)                // remove
+await credentials.set(ref, 'sk-…')          // save
+await credentials.describe(ref)             // { configured, source?, writable } — never the value
+await credentials.unset(ref)                // remove
 ```
 
 A key you save is usable by the next request that names it, and `describe` reports whether it is set, where it comes from, and whether you can write to it — never the value itself. Records persist in the same file, addressed by `<owner>/<id>` and managed with the seam's record operations (`readRecord`, `describeRecord`, `listRecords`, `modifyRecord`, `deleteRecord`).
@@ -142,17 +146,17 @@ This section explains the design decisions behind the provider and points at the
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis Service adapter over the shared backend |
+| [`src/index.ts`](src/index.ts) | Public Native entry and document utilities |
 | [`src/native.ts`](src/native.ts) | Native Host Provider entry and selected-service publication |
 | [`src/backend.ts`](src/backend.ts) | Shared document reads and writes, provider-scoped record notifications, and watcher lifecycle |
 | [`src/document.ts`](src/document.ts) | Shared document parser and renderer, file permissions check, and storage defaults |
-| — | No runtime invariant companion is published; the Service Definition companion (`dsh-credentials/invariant`) owns the `credentials/reference-updated` lifecycle contract; this provider's file/environment layering is asynchronous I/O pinned by its unit suite. |
+| — | Native Host lifecycle and provider tests cover teardown, including events and admitted writes. |
 
 ### Resolution and write paths
 
 `resolve` and `describe` read the inherited environment snapshot, the parsed document snapshot, and the `.env` fallbacks in precedence order. `set`/`unset` queue onto one exclusive operation chain: entry checks reject early (disposed, empty value, environment-shadowed), and the queue re-judges them at run time before a read-modify-write under the writer lock commits and fires `credentials/reference-updated` exactly once.
 
-`modifyRecord` runs on the same chain and lock: it re-reads the document, passes the record as it stands to the mutation, admits the result — a non-empty API key, a grant payload that survives a JSON round trip — renders the record wholesale, and commits. Native consumers on the selected service receive one address-only callback; Cordis consumers receive one `credentials/record-updated` event. A composition the product CLI did not boot has only the inherited environment as its layer.
+Both modifications and deletions run under the same file lock. The Provider reads the current record inside that lock, applies the mutation, validates the result and commits it before notifying authorized listeners by key.
 
 Metadata reads and writes use a version-1 JSON sidecar at `<path>.metadata.json`, created with owner-only mode `0600` on POSIX, and the same cross-process file lock as the credential document. Mutations read back and verify the committed value; migration callbacks receive detached values from the locked record snapshot, and migration verifies metadata before removing a legacy record. Metadata is absent from credential resolution, record listing, and provider configuration status.
 
@@ -181,14 +185,14 @@ Read these pages when the provider-level contract is not enough. They move from 
 - [Credentials subsystem reference](../../../../Docs/subsystems/credentials.md) — `CredentialRef`, per-operation resolution, UI-safe `CredentialInfo`, provider layers.
 - [Launch environment snapshot](../../../../Core/util/launch-environment/README.md) — the frozen layer snapshot resolution reads instead of `process.env`.
 - [Atomic write](../../../../Core/util/atomic-write/README.md) — the writer lock and atomic replacement every write uses.
-- [App boot and Harness-home layers](../../../../Compatibility/DSH/boot/app-boot/README.md) — how the product CLI loads `.env` into the snapshot and `process.env`.
+- [App boot and Harness-home layers](../../../../Programs/CLI/README.md) — how the product CLI loads `.env` into the snapshot and `process.env`.
 
 -----
 
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the consumers of `ctx.credentials`, which own any model-facing behavior a stored value enables.
+Indirectly, through the consumers of `credentials`, which own any model-facing behavior a stored value enables.
 
 #### KV Cache effect
 
@@ -205,6 +209,8 @@ These limits define when the provider is a poor fit or needs special operational
 - **A same-UID process can read the document** — the file-effect sandbox modes do not deny reads, and an OS-keychain provider is deferred.
 - **Environment changes are invisible** — the snapshot is frozen at launch, so a variable exported after startup reaches neither resolution nor `describe`; changing an environment-sourced credential takes a restart.
 - **Atomic, not crash-durable** — inherited from `dsh-atomic-write`; the store re-reads on boot.
+
+No invariant companion is published because the selected credential store owns its persisted records and validates them during reads and commits.
 
 <a id="dev-note"></a>
 ### Dev Note

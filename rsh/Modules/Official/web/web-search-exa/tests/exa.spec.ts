@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import WebRuntime from '@redspark/rsh-web'
-import { ExaSearchProvider, EXA_PROVIDER_ID } from '@redspark/rsh-web-search-exa'
-import * as exaPlugin from '@redspark/rsh-web-search-exa'
+import { ExaSearchProvider } from '@redspark/rsh-web-search-exa'
 import { mapExaResponse, mapExaResult } from '../src/provider.ts'
 
 const options = { apiKey: 'exa-key', baseURL: 'https://api.exa.test', searchType: 'auto' as const, highlightsPerResult: 1 }
@@ -195,67 +192,5 @@ describe('ExaSearchProvider error handling', () => {
     vi.stubGlobal('fetch', vi.fn(async () => body as unknown as Response))
     await expect(new ExaSearchProvider(options).search({ query: 'q' }))
       .rejects.toThrow(expect.objectContaining({ code: 'WEB_ABORTED' }))
-  })
-})
-
-describe('web-search-exa plugin registration', () => {
-  it('registers the provider into ctx.web (HMR-safe)', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ results: [] })))
-    const ctx = new Context()
-    await ctx.plugin(WebRuntime, { searchProvider: EXA_PROVIDER_ID })
-    const fiber = await ctx.plugin(exaPlugin, { apiKey: 'exa-key' })
-    await expect(ctx.web.search({ query: 'q' })).resolves.toMatchObject({ sources: [], truncated: false })
-    await fiber.dispose()
-    await expect(ctx.web.search({ query: 'q' }))
-      .rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_CONFIGURED_MISSING' }))
-  })
-
-  it('has no default export (namespace plugin export shape)', () => {
-    expect('default' in exaPlugin).toBe(false)
-  })
-
-  it('threads searchType, highlightsPerResult and numResults config into the request', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ results: [] }))
-    vi.stubGlobal('fetch', fetchMock)
-    const ctx = new Context()
-    await ctx.plugin(WebRuntime, { searchProvider: EXA_PROVIDER_ID })
-    const fiber = await ctx.plugin(exaPlugin, { apiKey: 'exa-key', searchType: 'keyword', highlightsPerResult: 2, numResults: 9 })
-    await ctx.web.search({ query: 'q' })
-    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    expect(JSON.parse(init.body as string)).toMatchObject({ type: 'keyword', contents: { highlights: { highlightsPerUrl: 2 } }, numResults: 9 })
-    await fiber.dispose()
-  })
-
-  it('falls back to $EXA_API_KEY and the default base URL when config omits them', async () => {
-    const prev = process.env.EXA_API_KEY
-    process.env.EXA_API_KEY = 'env-key'
-    try {
-      const fetchMock = vi.fn(async () => jsonResponse({ results: [] }))
-      vi.stubGlobal('fetch', fetchMock)
-      const ctx = new Context()
-      await ctx.plugin(WebRuntime, { searchProvider: EXA_PROVIDER_ID })
-      const fiber = await ctx.plugin(exaPlugin, {})
-      await ctx.web.search({ query: 'q' })
-      const [url] = fetchMock.mock.calls[0] as unknown as [string]
-      expect(url).toBe('https://api.exa.ai/search')
-      await fiber.dispose()
-    } finally {
-      if (prev === undefined) delete process.env.EXA_API_KEY
-      else process.env.EXA_API_KEY = prev
-    }
-  })
-
-  it('is unavailable when neither config nor env supplies a key', async () => {
-    const prev = process.env.EXA_API_KEY
-    delete process.env.EXA_API_KEY
-    try {
-      const ctx = new Context()
-      await ctx.plugin(WebRuntime, { searchProvider: EXA_PROVIDER_ID })
-      await ctx.plugin(exaPlugin, {})
-      await expect(ctx.web.search({ query: 'q' }))
-        .rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_CONFIGURED_UNAVAILABLE' }))
-    } finally {
-      if (prev !== undefined) process.env.EXA_API_KEY = prev
-    }
   })
 })

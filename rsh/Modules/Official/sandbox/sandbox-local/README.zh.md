@@ -25,19 +25,22 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 `ctx.sandbox` 后挂载此提供方并配一个受限执行器，执行器 spawn 的每条命令都会在你解析的策略下受限运行。[兼容配置示例](../../../../Tests/test-support/loader-smoke/tests/fixtures/compat-headless.patch.yml)拥有默认策略与执行器接线。
+在 Native Host 中安装此 Provider，为受限执行器提供 `sandbox`。
 
 ### 何时选择
 
-当命令必须在宿主机上受限运行时选择它：它是挂载 `ctx.sandbox` 的 Linux、macOS 与 Windows 组合的默认后端。当进程必须在隔离环境中运行时请另选机制——容器或远程执行器会替换整个能力，而此提供方与宿主共享内核和文件系统。
+当命令必须在宿主机上受限运行时选择它：它是挂载 `sandbox` 的 Linux、macOS 与 Windows 组合的默认后端。当进程必须在隔离环境中运行时请另选机制——容器或远程执行器会替换整个能力，而此提供方与宿主共享内核和文件系统。
 
 ### 最小配置
 
 加载沙箱服务并挂载提供方；以下默认值即选择策略。
 
-```yaml
-- id: sandbox
-  name: '@redspark/rsh-sandbox-local'
+```json
+{
+  "id": "sandbox",
+  "plugin": "@redspark/rsh-sandbox-local",
+  "scope": "root"
+}
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -45,8 +48,6 @@ kind: "package-reference"
 | `runnerCommand` | `[]` | 自定义 runner argv；bwrap 兼容的 child profile 包括 `--chdir` 和只读/可写 bind，完整强制执行由操作方断言，并跳过内置选择与探测 |
 | `runnerFailureSignatures` | `[]` | 识别自定义 runner 自身失败方言的不区分大小写 stderr 子串；与 `runnerCommand` 搭配必需 |
 | `probeTimeoutMs` | `5,000` | 每次竞争 runner 候选功能探测的超时时间 |
-
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-sandbox-local)是每个受支持字段及其 JSDoc 的穷尽式真源。
 
 ### 受限执行与强制执行
 
@@ -86,13 +87,13 @@ Windows 档为每个工作区保留一个确定性写入 SID 和常驻 ACE，同
 
 ### 拒绝与 runner 失败方言
 
-每个 runner 的内核都有自己的拒绝方言，随每次包装以 `denialSignatures` 携带，`runnerFailureRules` 则给出每个 runner 的致命签名，因此消费方先分类 runner 拒绝，再检查拒绝签名。精确的字符串与退出码位于 [`src/index.ts`](src/index.ts)。
+每个 runner 的内核都有自己的拒绝方言，随每次包装以 `denialSignatures` 携带，`runnerFailureRules` 则给出每个 runner 的致命签名，因此消费方先分类 runner 拒绝，再检查拒绝签名。精确的字符串与退出码位于 [`src/backend.ts`](src/backend.ts)。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：runner 链选择、功能探测、逐调用包装、ACL 授权生命周期 |
+| [`src/native.ts`](src/native.ts) | Host 安装与授权释放 |
 | [`src/profiles.ts`](src/profiles.ts) | 各平台 profile 构建器：bwrap 挂载、Landlock 授权、Seatbelt SBPL |
 | — | 不发布运行时不变式伴生入口；除所属 seam 强制执行的约定外，本包不公开独立的事件序列或可变数据关系。 |
 
@@ -113,7 +114,7 @@ Windows 档为每个工作区保留一个确定性写入 SID 和常驻 ACE，同
 
 -----
 
-Host `./native` 入口通过与 Cordis 服务相同的本机 backend 和配置提供 `sandbox`。每次安装拥有其私有临时授权；移除会撤销这些授权并报告清理失败。工作区授权保留已说明的进程生命周期缓存。两个入口都不会改变所选 backend 的执行强度。
+Native Provider 负责运行器、探测缓存和写入授权。安装项停止时，Host 会释放授权。
 
 <a id="model-experience"></a>
 ## 模型体验

@@ -251,7 +251,7 @@ export const plugin: NativePlugin = {
       }
     })()
     context.own(async () => { await follow })
-    context.own(slots.inject('native.conversation.actions', () => slots.register({
+    context.effect(slots.inject('native.conversation.actions', () => slots.register({
       name: 'native.conversation.actions',
       id: 'job-list',
       order: 20,

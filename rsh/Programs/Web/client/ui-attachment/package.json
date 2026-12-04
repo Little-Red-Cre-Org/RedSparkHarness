@@ -25,7 +25,6 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@types/react-dom": "~18.3.0",
     "@redspark/rsh-client-ui-conversation": "workspace:^",
     "@redspark/rsh-client-ui-trajectory": "workspace:^",
@@ -40,13 +39,7 @@
     "lib/**/*.css",
     "lib/types/**/*.d.ts"
   ],
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
-  },
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "react": "^18.2.0"
   },
   "dependencies": {

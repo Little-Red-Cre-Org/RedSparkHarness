@@ -1,4 +1,4 @@
-/** Shared immutable snapshot preparation for Cordis and Native callers. */
+/** Immutable Session snapshot preparation. */
 
 import { createUserMessage } from '@redspark/rsh-llm/native'
 import type { ContentBlock } from '@redspark/rsh-llm/native'
@@ -11,13 +11,13 @@ import { retainReferencedSession } from './projection.ts'
 import { stringifyTagSafeJson } from './serialization.ts'
 import type { PreparedReferencedMessage, SessionReferenceInput, SessionReferenceSource } from './types.ts'
 
-/** Exact surface reader used by both session-reference runtime entries. */
+/** Exact surface reader used during reference preparation. */
 export interface SessionReferenceReader {
   /** Read one current, validated surface with request cancellation. */
   readSurface(sessionId: SessionId, signal?: AbortSignal): Promise<SessionSurfaceSnapshot>
 }
 
-/** Save capability adapted to the shared legacy omission formatter. */
+/** Save capability used by the omission formatter. */
 export interface SessionReferenceSpillWriter {
   /** Save a complete projected transcript and return its opaque locator. */
   saveText(input: SaveTextSpill): Promise<SpillRef>

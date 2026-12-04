@@ -1,10 +1,8 @@
 /**
- * Framework-free session-title behavior shared by the Cordis service and the
- * native Consumer: provider registration and teardown, per-session revisions
+ * Session title behavior for the Native Consumer: provider registration and teardown, per-session revisions
  * and supersession, provider cadence, route-gated automatic generation, the
  * deterministic fallback, explicit rename and refresh, and result acceptance.
- * Each runtime supplies a {@link SessionTitleTarget} over its own Session
- * reads and sole writer, and forwards the durable events it observes.
+ * The service supplies a {@link SessionTitleTarget} over the Session's sole writer and forwards accepted events.
  *
  * @module @redspark/rsh-session-title/engine
  */
@@ -44,7 +42,7 @@ export interface SessionTitleProviderRequest {
   readonly signal: AbortSignal
 }
 
-/** Title implementation contract shared by both runtimes; `R` is the runtime's request shape. */
+/** Title implementation with its provider request type. */
 export interface SessionTitleEngineProvider<R extends SessionTitleProviderRequest = SessionTitleProviderRequest> {
   /** Stable id of the provider recorded with the title. */
   readonly id: SessionTitleProviderId

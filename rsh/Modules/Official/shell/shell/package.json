@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-shell",
-  "description": "Abstract bash executor seam (ctx.shell) for the RedSpark Harness",
+  "description": "Native shell operations, process outcomes and managed environment vocabulary",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -33,25 +33,12 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/rsh-compat-settings-definition": "workspace:^",
     "@redspark/rsh-subprocess": "workspace:^",
-    "@redspark/rsh-sandbox": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/rsh-compat-settings-definition": {
-      "optional": true
-    }
+    "@redspark/rsh-sandbox": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/rsh-compat-settings-definition": "workspace:^",
     "@redspark/rsh-subprocess": "workspace:^",
-    "@redspark/rsh-sandbox": "workspace:^",
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-settings": "workspace:^"
+    "@redspark/rsh-sandbox": "workspace:^"
   },
   "dependencies": {
     "@redspark/rsh-native-runtime": "workspace:^"

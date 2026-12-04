@@ -1,127 +1,95 @@
-import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import SessionStore, { SessionId, SessionSeq } from '@redspark/rsh-session'
-import ToolRuntime from '@redspark/rsh-tools'
-import * as ToolTodo from '@redspark/rsh-tool-todo'
-import * as TodoInvariant from '@redspark/rsh-tool-todo/invariant'
-import InvariantRegistry from '@redspark/rsh-invariants'
+/** Native durable todo invariants on active Session owners. */
+import { afterEach, expect, it } from 'vitest'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { NativeActiveSessionRegistry, type NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
+import { NativeAgentId, NativeAgentRegistry } from '@redspark/rsh-native-agent'
+import { plugin as invariantsPlugin } from '@redspark/rsh-invariants/native'
+import { Session, SessionId } from '@redspark/rsh-session/native'
+import { registerInvariant } from '../src/invariant.ts'
+import type {} from '../src/todo-types.ts'
 
-async function setup(): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(InvariantRegistry, { enabled: true })
-  await ctx.plugin(TodoInvariant)
-  return ctx
+const hosts: NativeHost[] = []
+afterEach(async () => {
+  for (const host of hosts.splice(0).reverse()) await host.stop()
+})
+
+async function fixture(enabled = true) {
+  const scope = new NativeScope()
+  const agents = new NativeAgentRegistry({ emit() {} })
+  const activeSessions = new NativeActiveSessionRegistry(agents)
+  let attachChecks: (() => Promise<() => Promise<void>>) | undefined
+  const probe: NativePlugin = {
+    apiVersion: 1, name: 'todo-invariant-probe', targets: ['host'], requires: ['invariants'], provides: [],
+    resolve: () => (context) => {
+      attachChecks = () => registerInvariant(context.require('invariants'), activeSessions)
+      context.own(async () => { await activeSessions.dispose(); await agents.dispose() })
+    },
+  }
+  const host = new NativeHost(resolveInstallation([
+    { plugin: invariantsPlugin, scope, config: { enabled } },
+    { plugin: probe, scope, config: undefined },
+  ], 'host'))
+  await host.start()
+  hosts.push(host)
+  if (attachChecks === undefined) throw new Error('todo invariant test did not select its registry')
+  let nextId = 0
+  return {
+    attachChecks,
+    create: () => Session.create(SessionId(`todo-i-${++nextId}`)),
+    attach: (session: Session) => {
+      const agent = { id: NativeAgentId(session.id), scope }
+      agents.register(agent)
+      const owner = { agent, session, writerAvailable: true } as NativeActiveSessionOwner
+      return activeSessions.register(owner)
+    },
+  }
 }
 
-describe('todo snapshot invariants', () => {
-  it('accepts historical and live parallel snapshots under the single-active tool policy', async () => {
-    const todos = [
-      { content: 'Inspect state', status: 'completed' },
-      { content: 'Apply fix', status: 'in_progress' },
-      { content: 'Watch background build', status: 'in_progress' },
-      { content: 'Run checks', status: 'pending' },
-    ] as const
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(ToolTodo, { allowParallelInProgress: false })
-    const session = ctx.sessions.create()
-    session.append('turn/start', { turn: 1 })
-    session.append('todo/write', { todos: [...todos] })
-    await ctx.plugin(InvariantRegistry, { enabled: true })
+it('validates existing snapshots while retaining previously valid parallel todos', async () => {
+  const state = await fixture()
+  const session = state.create()
+  session.append('turn/start', { turn: 1 })
+  const todos = [{ content: 'Edit', status: 'in_progress' }, { content: 'Verify', status: 'in_progress' }] as const
+  session.append('todo/write', { todos: [...todos] })
+  await state.attach(session)
+  const dispose = await state.attachChecks()
+  expect(() => session.append('todo/write', { todos: [...todos] })).not.toThrow()
+  session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  expect(() => session.append('todo/write', { todos: [] })).toThrow('outside any open turn')
+  await dispose()
+  expect(() => session.append('todo/write', { todos: [] })).not.toThrow()
+})
 
-    await expect(ctx.plugin(TodoInvariant).then(() => undefined)).resolves.toBeUndefined()
-    expect(() => { session.append('todo/write', { todos: [...todos] }) }).not.toThrow()
-  })
+it.each([
+  ['not-an-array', /must be an array/],
+  [[null], /entries must be objects/],
+  [[{ content: 42, status: 'pending' }], /content must be non-empty/],
+  [[{ content: ' padded ', status: 'pending' }], /already trimmed/],
+  [[{ content: 'same', status: 'pending' }, { content: 'same', status: 'completed' }], /repeats content/],
+  [[{ content: 'task', status: 'paused' }], /unknown status/],
+])('rejects invalid snapshots before acceptance', async (todos, message) => {
+  const state = await fixture()
+  await state.attachChecks()
+  const session = state.create()
+  const release = await state.attach(session)
+  session.append('turn/start', { turn: 1 })
+  const before = session.snapshotEvents()
+  expect(() => session.append('todo/write', { todos } as never)).toThrow(message)
+  expect(session.snapshotEvents()).toEqual(before)
+  await release()
+  expect(() => session.append('todo/write', { todos } as never)).not.toThrow()
+})
 
-  it.each([
-    ['not-an-array', /must be an array/],
-    [[null], /entries must be objects/],
-    [[42], /entries must be objects/],
-    [[{ content: 42, status: 'pending' }], /content must be non-empty/],
-    [[{ content: '', status: 'pending' }], /content must be non-empty/],
-    [[{ content: ' padded ', status: 'pending' }], /already trimmed/],
-    [[{ content: 'same', status: 'pending' }, { content: 'same', status: 'completed' }], /repeats content/],
-    [[{ content: 'task', status: 42 }], /unknown status/],
-    [[{ content: 'task', status: 'paused' }], /unknown status/],
-  ])('rejects an incoherent durable todo snapshot', async (todos, message) => {
-    const ctx = await setup()
-    const session = ctx.sessions.create()
-    session.append('turn/start', { turn: 1 })
-    expect(() => { session.append('todo/write', { todos } as never) }).toThrow(message)
-  })
+it('rejects invalid history on attach and late registration', async () => {
+  const first = await fixture()
+  const existing = first.create()
+  existing.append('todo/write', { todos: [] })
+  await first.attach(existing)
+  await expect(first.attachChecks()).rejects.toThrow('outside any open turn')
 
-  it('ignores unrelated dispatches and session events', async () => {
-    const ctx = await setup()
-    const session = ctx.sessions.create()
-    expect(() => {
-      ctx.emit('tools/change')
-      session.append('turn/start', { turn: 1 })
-    }).not.toThrow()
-  })
-
-  it('rejects a live snapshot outside an open turn before it enters the log', async () => {
-    const ctx = await setup()
-    const session = ctx.sessions.create()
-    session.append('turn/start', { turn: 1 })
-    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    const before = session.snapshotEvents()
-
-    expect(() => session.append('todo/write', { todos: [] })).toThrow(/outside any open turn/)
-    expect(session.snapshotEvents()).toEqual(before)
-  })
-
-  it('rejects an existing snapshot outside an open turn on late registration', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    ctx.sessions.create().append('todo/write', { todos: [] })
-    await ctx.plugin(InvariantRegistry, { enabled: true })
-
-    await expect(ctx.plugin(TodoInvariant).then(() => undefined)).rejects.toThrow(/outside any open turn/)
-  })
-
-  it('rejects an invalid existing snapshot on late registration', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create()
-    session.append('turn/start', { turn: 1 })
-    session.append('todo/write', {
-      todos: [
-        { content: 'duplicate', status: 'pending' },
-        { content: 'duplicate', status: 'completed' },
-      ],
-    })
-    await ctx.plugin(InvariantRegistry, { enabled: true })
-
-    await expect(ctx.plugin(TodoInvariant).then(() => undefined)).rejects.toThrow(/repeats content "duplicate"/)
-  })
-
-  it('validates seeded sessions announced after companion installation', async () => {
-    const ctx = await setup()
-    const valid = ctx.sessions.create(SessionId('todo-seeded-valid'), { seed: [
-      { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
-      { type: 'todo/write', seq: SessionSeq(1), time: 2, data: { todos: [] } },
-    ] })
-    expect(() => valid.append('todo/write', { todos: [] })).not.toThrow()
-
-    expect(() => ctx.sessions.create(SessionId('todo-seeded-invalid'), { seed: [
-      { type: 'todo/write', seq: SessionSeq(0), time: 1, data: { todos: [] } },
-    ] })).toThrow(/outside any open turn/)
-  })
-
-  it('tracks events committed before a prepared session is announced', async () => {
-    const ctx = await setup()
-    const session = ctx.sessions.prepare(SessionId('todo-prepared'))
-    const detach = ctx.sessions.enter(session)
-    try {
-      session.append('turn/start', { turn: 1 })
-      expect(() => session.append('todo/write', { todos: [] })).not.toThrow()
-      ctx.sessions.announce(session)
-      session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-      expect(() => session.append('todo/write', { todos: [] })).toThrow(/outside any open turn/)
-    } finally {
-      detach()
-    }
-  })
+  const second = await fixture()
+  await second.attachChecks()
+  const opening = second.create()
+  opening.append('todo/write', { todos: [] })
+  await expect(second.attach(opening)).rejects.toThrow('lifecycle observer failed')
 })

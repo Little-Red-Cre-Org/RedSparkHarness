@@ -7,51 +7,51 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url))
-const builtIndex = join(packageRoot, 'lib', 'index.js')
+const builtEntry = join(packageRoot, 'lib', 'native.js')
 const builtWorker = join(packageRoot, 'lib', 'worker.cjs')
 const run = promisify(execFile)
 
 /**
- * Keyless built-artifact guard: plain Node loads `lib/index.js` and its sibling
+ * Keyless built-artifact guard: plain Node loads `lib/native.js` and its sibling
  * `lib/worker.cjs` without tsx. Skips until the build produces both bundles.
  */
-describe.skipIf(!existsSync(builtIndex) || !existsSync(builtWorker))('built worker entry (lib/worker.cjs)', () => {
+describe.skipIf(!existsSync(builtEntry) || !existsSync(builtWorker))('built worker entry (lib/worker.cjs)', () => {
   it('the built engine spawns its built worker under plain node and completes a run', async () => {
     // Keep the driver in-package so bare imports resolve its node_modules.
     const driver = join(packageRoot, `.built-worker-driver-${process.pid}.mjs`)
     try {
       await writeFile(driver, `
-import { Context } from '@redspark/cordis'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import SubagentRuntime from '@redspark/rsh-subagent'
-import WorkerThreadWorkflowEngine from '@redspark/rsh-workflow-worker-thread'
+import { NativeAgentRegistry, NativeAgentId } from '@redspark/rsh-native-agent'
+import { NativeScope } from '@redspark/rsh-native-runtime'
+import { NativeWorkflowWorkerProvider, resolveNativeWorkflowWorkerConfig } from '@redspark/rsh-workflow-worker-thread/native'
 
-const ctx = new Context()
-await ctx.plugin(SessionProjectionRegistry)
-await ctx.plugin(SubagentRuntime)
+const agents = new NativeAgentRegistry({ emit() {} })
+const agent = { id: NativeAgentId('built-smoke-parent'), scope: new NativeScope() }
+agents.register(agent)
+const signal = new AbortController().signal
 let selectedStarts = 0
-ctx.subagents.registerProvider({
-  name: 'built-selected',
-  capabilities: { agentOptions: true, outputSchema: true, depthLimit: false, toolFilter: false, persona: false },
-  inheritsParentContext: false,
-  async start() {
-    selectedStarts += 1
-    return {
-      id: 'built-child',
-      result: Promise.resolve({ output: [], structured: { answer: 42 }, stopReason: 'completed' }),
-      dispose: () => Promise.resolve(),
-    }
-  },
-})
-await ctx.plugin(WorkerThreadWorkflowEngine, { provider: 'must-not-be-used' })
-const run = ctx.workflowEngine.start({
+const provider = new NativeWorkflowWorkerProvider(resolveNativeWorkflowWorkerConfig({ subagentProvider: 'built-selected' }),
+  agents, {
+    providerName: 'built-selected',
+    resolve(input) { return input },
+    async start() {
+      selectedStarts += 1
+      return {
+        id: 'built-child',
+        result: Promise.resolve({ output: [], structured: { answer: 42 }, stopReason: 'completed' }),
+        async dispose() {},
+      }
+    },
+  }, { logger: console })
+const run = provider.start({
   script: "const value = await agent('answer', { schema: { type: 'object', properties: { answer: { type: 'number' } }, required: ['answer'] } }); return value.answer",
-  meta: { name: 'built-smoke', description: 'built worker smoke' },
-  subagentProvider: 'built-selected',
-  parent: { id: 'built-smoke-parent', options: {} },
+  meta: { name: 'built-smoke', description: 'Built worker smoke' },
+  parent: { agent, signal },
+  signal,
 })
 const result = await run.result
-await run.dispose()
+await provider.dispose()
+await agents.dispose()
 if (result.stopReason !== 'completed' || result.value !== 42 || selectedStarts !== 1) {
   console.error('unexpected result: ' + JSON.stringify(result))
   process.exit(1)

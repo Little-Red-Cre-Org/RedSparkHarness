@@ -35,13 +35,6 @@ const EXECUTABLE_SOURCE_ALLOWLIST = new Map<string, string>([
   ['rsh/Engine/context/time-context/tests/fixtures/driver.ts', 'test-only subprocess driver'],
   ['rsh/Programs/SDK/packages/client/tests/fake-runtime.ts', 'test-only SDK runtime peer'],
   ['rsh/Engine/session/session-telemetry-otel/tests/fixtures/driver.ts', 'test-only subprocess driver'],
-  ['rsh/Modules/Official/shell/tool-pwsh/tests/fixtures/loader/driver.ts', 'test-only subprocess driver'],
-  ['rsh/Compatibility/DSH/subagent/subagent-acp/tests/fixtures/loader/driver.ts', 'test-only subprocess driver'],
-  ['rsh/Compatibility/DSH/subagent/subagent-acp/tests/fixtures/loader/rsi-driver.ts', 'test-only subprocess driver'],
-  ['rsh/Modules/Official/subagent/subagent-claude-code/tests/fixtures/loader/driver.ts', 'test-only subprocess driver'],
-  ['rsh/Compatibility/DSH/bridge/subagent-codex/tests/fixtures/loader/driver.ts', 'test-only subprocess driver'],
-  ['rsh/Compatibility/DSH/subagent/subagent-rsh-sdk/tests/fixtures/loader/driver.ts', 'test-only subprocess driver'],
-  ['rsh/Tests/test-support/loader-smoke/tests/fixtures/headless-driver.ts', 'test-only subprocess driver'],
   ['rsh/Tests/test-support/llm-mock-server/src/bin.ts', 'test-only model server'],
   ['rsh/Programs/SDK/python/sdk-runtime/runtime-bootstrap.mjs', 'private packaging-only runtime dispatcher'],
 ])
@@ -49,7 +42,6 @@ const EXECUTABLE_SOURCE_ALLOWLIST = new Map<string, string>([
 /** Root demos are application wrappers and therefore must visibly select dsh. */
 const ROOT_DEMO_POLICIES = new Map<string, DemoPolicy>([
   ['demo:ptc', { kind: 'dsh-wrapper', wrapper: 'rsh/Scripts/demo-ptc.mjs' }],
-  ['demo:inspector', { kind: 'dsh-direct' }],
 ])
 
 const SOURCE_PATTERNS = [

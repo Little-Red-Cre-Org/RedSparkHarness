@@ -25,9 +25,9 @@ This package gives an agent a `bash` tool whose cwd, exported variables, functio
 <a id="use-this-package"></a>
 ## Use this package
 
-Load this plugin in any composition where the agent should keep shell state between commands — for example long build sessions, activated environments, or scripts that export variables for later steps. It registers the `bash` tool and requires the `ctx.tools` and `ctx.terminals` services plus an owning agent session at execution time.
+Load this plugin in any composition where the agent should keep shell state between commands — for example long build sessions, activated environments, or scripts that export variables for later steps. It registers the `bash` tool and requires the `tools` and `terminals` services plus an owning agent session at execution time.
 
-The `./native` entry registers the same `bash` tool on a Native host. It requires the native `agents`, `terminals`, and `tools` services plus a terminal backend named by `backendType`. A Native composition selects `@redspark/rsh-tool-bash-persistent/native`; the package root remains the Cordis plugin and loads only when `apply` runs. `@redspark/cordis`, `@redspark/rsh-agent`, and `@redspark/rsh-tools` are optional peers, so a Cordis composition must still install them, while a Native composition does not.
+The `./native` entry registers `bash` in a Native Host with `agents`, `terminals`, `tools`, and the selected `backendType`.
 
 ### When to choose it
 
@@ -38,9 +38,19 @@ Choose the persistent tool when work depends on cross-call state: a one-shot `ds
 The default `shell` backend starts an interactive bash through `dsh-terminal-bash`; deployments may register another PTY backend and select it by name.
 
 ```yaml
-- name: '@redspark/rsh-terminal'
-- name: '@redspark/rsh-terminal-bash'
-- name: '@redspark/rsh-tool-bash-persistent'
+installations:
+  - id: terminals
+    plugin: '@redspark/rsh-terminal'
+    scope: root
+  - id: terminal-backend
+    plugin: '@redspark/rsh-terminal-bash'
+    scope: root
+    config:
+      type: shell
+      shellDialect: bash
+  - id: persistent-bash
+    plugin: '@redspark/rsh-tool-bash-persistent'
+    scope: root
 ```
 
 | Field | Default | Meaning |
@@ -50,7 +60,7 @@ The default `shell` backend starts an interactive bash through `dsh-terminal-bas
 | `maxOutputChars` | `16,000` | Maximum retained command-output characters; fixed diagnostics are added afterward |
 | `description` | `Run commands in a persistent bash shell. State, including the current directory and exported environment variables, persists across calls for this agent.` | Model-facing environment contract; deployments may describe their environment |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-bash-persistent) is the exhaustive source for every accepted field and its JSDoc.
+See [configuration](src/persistent-core.ts) for declarations and default values.
 
 ### What the agent can rely on
 
@@ -58,7 +68,7 @@ Commands share one shell per agent, so state persists until an `exit`, a timeout
 
 ### What can go wrong
 
-A call without an owning agent session fails with `bash requires an owning agent session`, and a composition without a PTY backend activates the tool but fails its first call with `no PTY backend registered for "shell"`. An interactive foreground child (for example a REPL) returns early with partial output only where the backend proves its stdin wait; elsewhere the call runs to `timeoutMs`, which closes the uncertain shell and reports the reset. Cancellation also resets and discards the result, even when a complete status marker is already observable.
+Opening the shell fails when the selected PTY backend is missing. An interactive foreground child (for example a REPL) returns early with partial output only where the backend proves its stdin wait; elsewhere the call runs to `timeoutMs`, which closes the uncertain shell and reports the reset. Cancellation also resets and discards the result, even when a complete status marker is already observable.
 
 -----
 
@@ -82,13 +92,12 @@ This section explains the design decisions behind the tool and points at the cod
 | File | Role |
 |---|---|
 | [`src/persistent-core.ts`](src/persistent-core.ts) | Runtime-neutral shell reuse, marker extraction and rendering |
-| [`src/index.ts`](src/index.ts) | Cordis adapter: tool registration and the owner-scoped terminal port |
 | [`src/native.ts`](src/native.ts) | Native adapter: the same tool over the native terminal registry |
 | — | No runtime invariant companion is published; the core's private owner-to-shell cache has no observable event or data relation. Shell reuse remains observable through tool execution. Lifecycle tests prove its cleanup without adding a public API solely for an invariant. |
 
 ### Command flow
 
-A first command spawns the shell through the selected terminal port (`ctx.terminals.spawn` on Cordis, `terminals.open` on Native), disables input echo (`stty -echo`), and waits for readiness. Each command is then wrapped into one physical line — a printf of the start marker, the command body escaped with `$'…'`, and a printf of the end marker plus `$?` — so embedded newlines cannot leak terminal prompts into the result. The tool polls the scrollback in 1,000-line pages until the end marker appears, extracts the span, and renders it with any status marker. A timeout aborts the deadline, captures the partial output, and resets the shell.
+A first command spawns the shell through the selected terminal port (`terminals.open`), disables input echo (`stty -echo`), and waits for readiness. Each command is then wrapped into one physical line — a printf of the start marker, the command body escaped with `$'…'`, and a printf of the end marker plus `$?` — so embedded newlines cannot leak terminal prompts into the result. The tool polls the scrollback in 1,000-line pages until the end marker appears, extracts the span, and renders it with any status marker. A timeout aborts the deadline, captures the partial output, and resets the shell.
 
 </details>
 
@@ -100,13 +109,12 @@ A first command spawns the shell through the selected terminal port (`ctx.termin
 Read these pages when the package-level contract is not enough. They move from the terminal family to the seam, the backends, and the design note behind owner-scoped sessions.
 
 - [terminal package map](../../terminal/README.md) — the persistent PTY capability family.
-- [terminal seam](../../terminal/terminal/README.md) — the `ctx.terminals` service behind the tool.
+- [terminal seam](../../terminal/terminal/README.md) — the `terminals` service behind the tool.
 - [terminal-bash backend](../../terminal/terminal-bash/README.md) — the default `shell` backend.
 - [tool-terminal](../../terminal/tool-terminal/README.md) — six model-facing terminal tools for interactive work.
 - [Persistent PTY sessions Agent Note](../../../../../.agents/notes/implemented/feature/2026-07-16-persistent-pty-sessions.md) — the owner-scoped session design and its rationale.
-- [Native persistent Bash](../../../../../.agents/notes/implemented/architecture/2026-11-13-native-persistent-bash.md) — the runtime-neutral core and the Cordis and Native adapters.
+- [Native persistent Bash](../../../../../.agents/notes/implemented/architecture/2026-11-13-native-persistent-bash.md) — the runtime-neutral core and the Native adapter.
 - [Generated tool catalog](../../../../Docs/tool-catalog.md#redsparkrsh-tool-bash-persistent) — the exact `bash` argument schema.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-bash-persistent) — every accepted config field and its source declaration.
 
 -----
 

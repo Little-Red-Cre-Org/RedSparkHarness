@@ -2,7 +2,7 @@
 
 [English](spill.md) | 中文
 
-spill 存储[能力 seam](../../../.agents/notes/implemented/architecture/2026-07-08-tool-output-spill-files.zh.md)持久保存调用方提供的文本，并返回面向模型的定位符与检索指引。其 Service Definition 是 [dsh-spill](../../Modules/Official/spill/spill)（`ctx.spillStore`），本地 Service Provider 是 [dsh-spill-local](../../Modules/Official/spill/spill-local)。消费方包括[工具结果策略](../../Modules/Official/spill/spill-policy)与[会话引用](../../Engine/context/session-reference/README.zh.md)。spill 是可选能力，不属于[智能体循环主干](core.zh.md)；预览与 spill 决策由消费方负责，存储则原样保存所提供的文本。
+spill 存储[能力 seam](../../../.agents/notes/implemented/architecture/2026-07-08-tool-output-spill-files.zh.md)持久保存调用方提供的文本，并返回面向模型的定位符与检索指引。其 Service Definition 是 [dsh-spill](../../Modules/Official/spill/spill)（`spillStore`），本地 Service Provider 是 [dsh-spill-local](../../Modules/Official/spill/spill-local)。消费方包括[工具结果策略](../../Modules/Official/spill/spill-policy)与[会话引用](../../Engine/context/session-reference/README.zh.md)。spill 是可选能力，不属于[智能体循环主干](core.zh.md)；预览与 spill 决策由消费方负责，存储则原样保存所提供的文本。
 
 源码：[`rsh/Modules/Official/spill/spill/src/types.ts`](../../Modules/Official/spill/spill/src/types.ts)
 
@@ -87,38 +87,6 @@ type SpillLocator = Branded<'SpillLocator'>
 
 ## 服务
 
-`SpillStore`（`ctx.spillStore`，定义于 [`rsh/Modules/Official/spill/spill/src/index.ts`](../../Modules/Official/spill/spill/src/index.ts)）是只有一个方法的抽象服务：`saveText(input) → Promise<SpillRef>`。它持久保存完整的 `content`，并在实际存储失败（权限、ENOSPC、后端不可用）时拒绝。该 seam 只负责存储：不负责保留策略、工具结果替换或检索／搜索 API。
+Native `spillStore` 服务通过 [SpillOperations 接口](../../Modules/Official/spill/spill/src/native.ts)提供 `saveText(input, signal)`。完成全部写入后提供方才返回不透明定位符，存储错误会报告给消费方。
 
 本地后端（[dsh-spill-local](../../Modules/Official/spill/spill-local)）写入 `<root>/session-<hash>/<random>-<safeName>`：根目录是已配置或延迟创建的私有（0700）目录，会话子目录采用 `sha256(sessionId)`，并通过排他且仅所有者可访问的写入（`open(path, 'wx', 0o600)`）防止预先植入的符号链接重定向写入。其 `locator` 是本地路径，`retrievalHint` 则告知模型在该路径上使用 `read` 或 `grep`。策略消费方（[dsh-spill-policy](../../Modules/Official/spill/spill-policy)）会把超过 `maxInlineBytes` 的纯文本最终结果替换为保留库生成的首尾预览和 spill 引用；该过程尽力而为：保存失败时保留原始内联结果，而不会把成功的调用变成 `isError`。
-
-<!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
-
-<a id="cordis-surface"></a>
-
-## Cordis API
-
-Generated from source by `rsh/Scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
-
-<a id="ctxspillstore--spillstore-abstract-seam"></a>
-
-### `ctx.spillStore` — `SpillStore` (abstract seam)
-
-Abstract spill storage service. Subclass, implement saveText, and load the subclass as a plugin — it registers as `ctx.spillStore` (one implementation per context; loading a second throws, cordis' standard duplicate-service behavior).
-
-Semantics every implementation must honor:
-
-- saveText persists the FULL `content` verbatim and returns an opaque locator, exact byte length, and model-facing retrieval guidance.
-- Storage is scoped by the request's SaveTextSpill.owner session; the backend chooses a private (not world-readable) location and a collision-free name derived from — never equal to — the caller's `suggestedName`.
-- `saveText` REJECTS on a real storage failure (permissions, ENOSPC, backend unavailable); the caller decides how to degrade (the spill policy treats a rejection as best-effort and keeps the inline result).
-
-```ts cordis-catalog
-/**
- * Persist `input.content` to a session-scoped spill artifact.
- * @param input - the owner, caller-supplied source fields, suggested name, and full text to save.
- * @returns the saved artifact's {@link SpillRef}; rejects on a storage failure.
- */
-abstract saveText(input: SaveTextSpill): Promise<SpillRef>
-```
-
-Source: [`rsh/Modules/Official/spill/spill/src/index.ts`](../../Modules/Official/spill/spill/src/index.ts)
-<!-- END GENERATED cordis-surface -->

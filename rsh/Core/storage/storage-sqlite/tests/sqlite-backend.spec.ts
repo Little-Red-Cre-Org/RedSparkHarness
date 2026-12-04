@@ -1,19 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import Storage, { storageBackendServiceKey } from '@redspark/rsh-storage'
-import type { KvUnitDescriptor } from '@redspark/rsh-storage'
+import type { KvUnitDescriptor } from '@redspark/rsh-storage/backend'
 import { runKvBackendContract } from '../../storage/tests/contract.ts'
-import * as StorageSqlite from '../src/index.ts'
-import { Config, SqliteStorageBackend, STORAGE_SQLITE_SCHEMA_VERSION } from '../src/index.ts'
+import { resolveNativeSqliteStorageConfig, SqliteStorageBackend, STORAGE_SQLITE_SCHEMA_VERSION } from '../src/index.ts'
 
-/** Mirror the loader: resolve schemastery defaults before construction. */
 function backendAt(path: string): SqliteStorageBackend {
-  const resolved = new Config({ path })
-  return new SqliteStorageBackend({ path: resolved.path, journalMode: resolved.journalMode ?? 'wal' })
+  return new SqliteStorageBackend(resolveNativeSqliteStorageConfig({ path }))
 }
 
 const dirs: string[] = []
@@ -252,21 +247,6 @@ describe('sqlite backend specifics', () => {
     const unit = await backend.kv.open(DESCRIPTOR)
     await unit.putRecord('records', 'k', 1)
     await backend.close()
-  })
-
-  it('registers on the storage hub as backend sqlite and closes on dispose', async () => {
-    const ctx = new Context()
-    await ctx.plugin(Storage)
-    const fiber = await ctx.plugin(StorageSqlite, { path: ':memory:' })
-    const backend = ctx.storage.backend.get('sqlite')
-    expect(ctx.get(storageBackendServiceKey('sqlite'))).toBe(backend)
-    const unit = await backend.kv!.open(DESCRIPTOR)
-    await unit.putRecord('records', 'k', { n: 1 })
-
-    await fiber.dispose()
-    expect(ctx.storage.backend.names()).toEqual([])
-    expect(ctx.get(storageBackendServiceKey('sqlite'))).toBeUndefined()
-    await expect(backend.kv!.open(DESCRIPTOR)).rejects.toMatchObject({ code: 'closed' })
   })
 
   it('rejects an unparsable global slot with malformed-medium', async () => {

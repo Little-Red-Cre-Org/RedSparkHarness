@@ -10,14 +10,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { Context } from '@redspark/cordis'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Agent } from '@redspark/rsh-agent'
-import SubagentRuntime from '@redspark/rsh-subagent'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import type { SubprocessHandle } from '@redspark/rsh-subprocess'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
-import * as claudeCode from '../src/index.ts'
+import type { NativeHost } from '@redspark/rsh-native-runtime'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { SubprocessHandle } from '@redspark/rsh-subprocess/native'
+import { DEFAULT_CLAUDE_CODE_PERMISSION_MODE, startClaudeCodeProductRun } from '../src/controller.ts'
+import { realRuntime } from './real-runtime-fixture.ts'
 
 const execFileAsync = promisify(execFile)
 const OFFICIAL_DEEPSEEK_BASE_URL = 'https://api.deepseek.com'
@@ -41,10 +38,10 @@ const claudeBin = join(
 )
 
 const roots: string[] = []
-const contexts: Context[] = []
+const hosts: NativeHost[] = []
 
 afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
+  await Promise.all(hosts.splice(0).map(host => host.stop()))
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
@@ -112,19 +109,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)(
         ALL_PROXY: '',
         NO_PROXY: '127.0.0.1,localhost',
       }
-      const ctx = new Context()
-      contexts.push(ctx)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SubagentRuntime)
-      await ctx.plugin(LocalSubprocessRuntime)
-      const handles: SubprocessHandle[] = []
-      const spawn = ctx.subprocess.spawn.bind(ctx.subprocess)
-      vi.spyOn(ctx.subprocess, 'spawn').mockImplementation((spec) => {
-        const handle = spawn(spec)
-        handles.push(handle)
-        return handle
-      })
-      await ctx.plugin(claudeCode, { env, disposeGraceMs: 3_000 })
+      const { subprocess, handles } = await realRuntime(hosts)
 
       expect(sdkPackage.version).toBe('0.3.263')
       expect(sdkPackage.claudeCodeVersion).toBe('2.1.263')
@@ -135,28 +120,17 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)(
       expect(version.stdout.trim()).toBe('2.1.263 (Claude Code)')
 
       const nonce = `RSH_CLAUDE_DEEPSEEK_${randomUUID()}`
-      const parent = {
-        id: 'deepseek-e2e-parent',
-        session: { header: { cwd: workspace } },
-      } as unknown as Agent
-      const run = await ctx.subagents.start('claude-code', {
-        prompt: [{
-          type: 'text',
-          text: `Reply with exactly ${nonce} and nothing else. Do not use tools.`,
-        }],
-        parent,
-        signal: new AbortController().signal,
-      })
-      const result = await run.result
-      await run.dispose()
-
-      expect(result.stopReason).toBe('completed')
-      const text = result.output
-        .filter(block => block.type === 'text')
-        .map(block => block.text)
-        .join('')
-        .trim()
-      expect(text).toBe(nonce)
+      const run = await startClaudeCodeProductRun(
+        `Reply with exactly ${nonce} and nothing else. Do not use tools.`,
+        {
+          cwd: workspace, model: DEEPSEEK_MODEL, env, permissionMode: DEFAULT_CLAUDE_CODE_PERMISSION_MODE,
+          disposeGraceMs: 3_000, spawn: spec => subprocess.spawn(spec),
+        },
+        new AbortController().signal,
+      )
+      try {
+        expect((await run.result).trim()).toBe(nonce)
+      } finally { await run.dispose() }
       await expectQuiescent(handles)
     }, 180_000)
   },

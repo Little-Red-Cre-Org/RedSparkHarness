@@ -15,22 +15,20 @@ describe.skipIf(!built)('built migration verifier (plain node)', () => {
       import { tmpdir } from 'node:os'
       import { join } from 'node:path'
       import { Worker } from 'node:worker_threads'
-      import { Context } from '@redspark/cordis'
-      import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
+      import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 
       const root = await mkdtemp(join(tmpdir(), 'dsh-built-migration-'))
       const id = 'built-migration-worker'
       const directory = join(root, '_no-cwd', id)
-      const ctx = new Context()
+      const ctx = new JsonlSessionBackend({ root, compression: 'none' })
       try {
         await mkdir(directory, { recursive: true })
         await writeFile(join(directory, 'session.jsonl'), JSON.stringify({
           type: 'session', version: 0, id, createdAt: 1, delegationDepth: 0,
         }) + '\\n')
-        await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
-        const handle = await ctx.sessionPersistence.open(id, 'write')
+        const handle = await ctx.open(id, 'write')
         await handle.close()
-        await ctx.sessionPersistence.flush()
+        await ctx.flush()
         const currentPath = join(directory, 'session.v3.jsonl')
         const header = JSON.parse((await readFile(currentPath, 'utf8')).trim())
         await mkdir(join(root, 'lib'))
@@ -56,7 +54,7 @@ describe.skipIf(!built)('built migration verifier (plain node)', () => {
         console.log(JSON.stringify({ id: header.id, version: header.version,
           verified: verified.ok, refused: refused.ok, refusal: refused.message }))
       } finally {
-        await ctx.fiber.dispose()
+        await ctx.close()
         await rm(root, { recursive: true, force: true })
       }
     `

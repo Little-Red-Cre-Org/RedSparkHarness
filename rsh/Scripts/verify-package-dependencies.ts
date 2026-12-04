@@ -5,7 +5,6 @@ import { existsSync, globSync, readFileSync, writeFileSync } from 'node:fs'
 import { isBuiltin } from 'node:module'
 import { dirname, extname, join, normalize, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
-import { WorkspaceTypertGenerator } from '../Core/typert/generator/src/workspace.ts'
 import { writeModuleGraph } from './gen-module-graph.ts'
 import { nativeSafeSourceSubpaths } from './native-package-policy.ts'
 import {
@@ -75,7 +74,7 @@ export interface PackageDependencyFacts {
   readonly clientInject: ReadonlySet<string>
 }
 
-/** One runtime export used by an authored or generated Host module. */
+/** One runtime export used by an authored Host module. */
 export interface HostRuntimeExportUse {
   readonly packageName: string
   readonly specifier: string
@@ -166,8 +165,7 @@ export function discoverPackageDependencyScope(
   for (const name of include) {
     if (exclude.has(name)) violations.push(`${name} appears in both clientFaceInclude and clientFaceExclude`)
     const pkg = byName.get(name)
-    if (pkg !== undefined
-      && (pkg.manifestPath.startsWith('rsh/Programs/Web/client/') || hasClientDeclaration(pkg.manifest.dsh))) {
+    if (pkg !== undefined && hasClientDeclaration(pkg.manifest.dsh)) {
       violations.push(`clientFaceInclude redundantly names automatically discovered package ${name}`)
     }
   }
@@ -311,32 +309,15 @@ function nodeExportTargets(value: unknown): string[] {
     .flatMap(([, target]) => nodeExportTargets(target))
 }
 
-function hasGeneratedHostExport(pkg: WorkspacePackageManifest): boolean {
-  const exports = pkg.manifest.exports
-  return exports !== null && typeof exports === 'object'
-    && nodeExportTargets((exports as Record<string, unknown>)['./typert']).includes('./lib/typert.host.js')
-}
-
-/** Generate Host modules in memory, without the build plugin's artifact writes. */
-function generatedHostSources(root: string, packages: readonly WorkspacePackageManifest[]): ReadonlyMap<string, string> {
-  const selected = packages.filter(hasGeneratedHostExport)
-  if (selected.length === 0) return new Map()
-  const artifacts = new WorkspaceTypertGenerator(root).generate(selected.map(pkg => pkg.name), ['host'])
-  const sources = new Map(artifacts.map(artifact => [artifact.package, artifact.js]))
-  for (const pkg of selected) {
-    if (!sources.has(pkg.name)) throw new Error(`${pkg.manifestPath}: declared Host Typert export has no generated module`)
-  }
-  return sources
-}
-
-/** Source-backed Node exports; generated Typert artifacts have no standalone source entry. */
+/** Source-backed Node exports. */
 function hostSourceEntries(root: string, pkg: WorkspacePackageManifest): string[] {
   const entry = resolve(root, pkg.dir, 'src/index.ts')
-  if (!existsSync(entry)) {
+  const entries = new Set<string>()
+  const exports = pkg.manifest.exports
+  if (existsSync(entry)) entries.add(entry)
+  else if (exports === null || typeof exports !== 'object' || Object.hasOwn(exports, '.')) {
     throw new Error(`${pkg.manifestPath}: Host runtime entry ${normalizePath(relative(root, entry))} does not exist`)
   }
-  const entries = new Set([entry])
-  const exports = pkg.manifest.exports
   if (exports === null || typeof exports !== 'object') return [...entries]
   const native = pkg.manifest.dsh?.native
   const clientOnlyNativeEntry = native?.entry !== undefined
@@ -349,10 +330,6 @@ function hostSourceEntries(root: string, pkg: WorkspacePackageManifest): string[
       ? declaration.types
       : undefined
     for (const runtime of nodeExportTargets(declaration)) {
-      const generatedFace = subpath === './typert' ? 'host' : subpath === './remote' ? 'remote-client' : undefined
-      if (generatedFace !== undefined
-        && runtime === `./lib/typert.${generatedFace}.js`
-        && types === `./lib/typert.${generatedFace}.d.ts`) continue
       const target = typeof types === 'string' && types.startsWith('./lib/types/') ? types : runtime
       if (!target.startsWith('./lib/')) {
         throw new Error(`${pkg.manifestPath}: Host export ${subpath} cannot map ${target} to a source entry`)
@@ -420,7 +397,7 @@ function readNativeClientRuntimeUses(root: string, pkg: WorkspacePackageManifest
   return packageUses
 }
 
-function readHostRuntimeUses(root: string, pkg: WorkspacePackageManifest, generatedHostSource?: string): {
+function readHostRuntimeUses(root: string, pkg: WorkspacePackageManifest): {
   packageUses: Map<string, string[]>
   exportUses: HostRuntimeExportUse[]
 } {
@@ -449,8 +426,6 @@ function readHostRuntimeUses(root: string, pkg: WorkspacePackageManifest, genera
     }
   }
   for (const entry of hostSourceEntries(root, pkg)) visit(entry)
-  const generated = generatedHostSource ?? generatedHostSources(root, [pkg]).get(pkg.name)
-  if (generated !== undefined) collect(`${normalizePath(pkg.dir)}/lib/typert.host.js`, generated)
   return {
     packageUses,
     exportUses: [...exportUses.values()].sort((left, right) =>
@@ -542,7 +517,6 @@ function collectTypeSourcePackageUses(path: string, source: string): Set<string>
  * @param role - Selected dependency policy role.
  * @param workspaceNames - Workspace package identities.
  * @param policy - Reviewed Host export and configuration-only classifications.
- * @param generatedHostSource - Host module already emitted in memory by a batched Typert pass.
  * @returns Source-derived dependency facts without writing build artifacts.
  */
 export function readPackageDependencyFacts(
@@ -551,7 +525,6 @@ export function readPackageDependencyFacts(
   role: PackageDependencyRole,
   workspaceNames: ReadonlySet<string>,
   policy: PackageDependencyPolicy = PACKAGE_DEPENDENCY_POLICY,
-  generatedHostSource?: string,
 ): PackageDependencyFacts {
   const inject = pkg.manifest.dsh?.client?.inject ?? []
   const publishedTypes = new Set([
@@ -575,7 +548,7 @@ export function readPackageDependencyFacts(
   }
   const hostRuntime = role === 'client-only'
     ? { packageUses: new Map<string, string[]>(), exportUses: [] }
-    : readHostRuntimeUses(root, pkg, generatedHostSource)
+    : readHostRuntimeUses(root, pkg)
   return {
     manifestPath: pkg.manifestPath,
     role,
@@ -839,9 +812,8 @@ export function readPackageDependencyState(
   const packages = readWorkspacePackageManifests(root)
   const workspaceNames = new Set(packages.all.map(pkg => pkg.name))
   const discovered = discoverPackageDependencyScope(packages.release, policy)
-  const generated = generatedHostSources(root, discovered.selected.filter(pkg => pkg.role !== 'client-only'))
   const facts = discovered.selected.map(pkg =>
-    readPackageDependencyFacts(root, pkg, pkg.role, workspaceNames, policy, generated.get(pkg.name)))
+    readPackageDependencyFacts(root, pkg, pkg.role, workspaceNames, policy))
   const selectedNames = new Set(facts.map(fact => fact.manifest.name))
   return {
     facts,

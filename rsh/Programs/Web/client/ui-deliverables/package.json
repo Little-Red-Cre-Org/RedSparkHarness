@@ -25,13 +25,7 @@
   },
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-session": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
   },
   "devDependencies": {
     "@redspark/rsh-client-connection": "workspace:^",
@@ -41,9 +35,7 @@
     "@redspark/rsh-client-ui-renderer": "workspace:^",
     "@redspark/rsh-client-ui-slots": "workspace:^",
     "@types/react": "~18.3.1",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-client-ui-primitives": "workspace:^",
-    "@redspark/rsh-system-prompt": "workspace:^",
     "@redspark/rsh-session-query": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-client-ui-tool": "workspace:^",
@@ -51,8 +43,6 @@
     "@redspark/rsh-api-workspace-files": "workspace:^",
     "@redspark/rsh-fs": "workspace:^",
     "@redspark/rsh-fs-local": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-sandbox-policy": "workspace:^",
     "react": "^18.2.0",
     "@redspark/rsh-session": "workspace:^"
   },
@@ -62,7 +52,6 @@
     "lib/types/**/*.d.ts"
   ],
   "dependencies": {
-    "@redspark/rsh-typert-protocol": "workspace:^",
     "@redspark/rsh-util-workspace-path": "workspace:^",
     "@redspark/rsh-client-locale": "workspace:^"
   }

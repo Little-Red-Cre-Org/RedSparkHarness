@@ -83,7 +83,7 @@ Read these pages when you need the consumers or the general subprocess capabilit
 
 - [Native directory picker](../../../Programs/Web/host/directory-picker-native/README.md) — the OS chooser commands this runner executes.
 - [Session Controller](../../../Programs/Web/api/native-web-session-controller/README.md) — resolves Session-relative workspace paths before opening them.
-- [Settings Controller](../../../Programs/Web/api/settings-controller/README.md) — selects settings documents and agent-preset directories.
+- [Native Web Settings](../../../Programs/Web/api/native-web-session-controller/README.md) — selects settings documents and agent-preset directories.
 - [Subprocess capability](../../subprocess/subprocess/README.md) — the general subprocess seam, of which this package is not a part.
 
 -----

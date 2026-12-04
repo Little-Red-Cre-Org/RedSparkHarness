@@ -13,7 +13,7 @@ import { assertUsableApiKey, LlmError, resolveImageAttachmentAccess } from '@red
 import { getOrCreateAnonymousUserId } from '@redspark/rsh-anonymous-user-id'
 import type { DeepSeekLlmApiExtensionRequest } from '@redspark/rsh-deepseek-llm-api-extensions/types'
 import { DeepSeekAdapter } from './adapter.ts'
-import { Config, resolveAdapterOptions } from './config.ts'
+import { parseDeepSeekConfig, resolveAdapterOptions, resolveDeepSeekEndpoint } from './config.ts'
 
 const PROVIDER = 'deepseek-official'
 
@@ -23,13 +23,8 @@ export const plugin: NativePlugin = {
   requires: ['credentials', 'launchEnvironment'],
   optional: ['attachments', 'fs', 'activeSessions', 'deepseekLlmApiExtensions'], provides: ['model', 'modelDirectory'],
   resolve(input) {
-    if (input !== undefined && (typeof input !== 'object' || input === null || Array.isArray(input))) {
-      throw new Error('llm-deepseek: native configuration must be an object')
-    }
-    for (const key of Object.keys(input ?? {})) {
-      if (Config.dict === undefined || !Object.hasOwn(Config.dict, key)) throw new Error(`llm-deepseek: unknown native configuration field ${key}`)
-    }
-    const config = Config(input ?? {})
+    const config = parseDeepSeekConfig(input)
+    const validated = resolveAdapterOptions(config)
     return (context) => {
       const environment = context.require('launchEnvironment')
       const credentials = context.require('credentials')
@@ -37,7 +32,7 @@ export const plugin: NativePlugin = {
       const attachments = context.optional('attachments')
       const fs = context.optional('fs')
       const extensions: NativeDeepSeekLlmApiExtensions | undefined = context.optional('deepseekLlmApiExtensions')
-      const options = resolveAdapterOptions(config, environment)
+      const options = { ...validated, baseURL: resolveDeepSeekEndpoint(config.baseURL, environment) }
       const home = environment.get('RSH_HOME')
       const adapter = new DeepSeekAdapter({
         options: () => options,

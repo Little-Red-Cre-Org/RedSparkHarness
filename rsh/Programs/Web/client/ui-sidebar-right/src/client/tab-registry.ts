@@ -25,7 +25,6 @@
  * on every use, so a language change needs no re-registration.
  */
 import type { ComponentType } from 'react'
-import type { Context } from '@redspark/cordis'
 import type { IconProps } from '@redspark/rsh-client-ui-primitives'
 import { notifySubscribers } from '@redspark/rsh-client-store'
 // The POSIX build: the browser bundle must not reach for node's `path`, and
@@ -223,14 +222,10 @@ export class SidebarRightTabRegistry {
   private cached: readonly SidebarRightTabDefinition[] = []
   private guideEntries: readonly SidebarRightGuideBox[] = []
 
-  /** @param ctx - Context whose effects own the contributed types. */
-  constructor(private readonly ctx: Context) {}
-
   /**
    * Register one tab type for the caller's lifetime.
    *
-   * The caller holds the returned disposer inside its own `ctx.effect`, so a
-   * type's registration lives exactly as long as the plugin that contributed it.
+   * The contributor owns the disposer for the lifetime of its registration.
    * An `extension` may register a kind a `builtin` already holds and takes it
    * over until it unregisters; a second registration in the same band, or any
    * registration meeting a `fallback` of the same kind, is a wiring mistake, and
@@ -254,17 +249,17 @@ export class SidebarRightTabRegistry {
       matchers: (definition.patterns ?? []).map(pattern => ({ pattern, test: matcherFor(pattern) })),
       order: this.registrations,
     }
-    const dispose = this.ctx.effect(() => {
-      this.ids.add(id)
-      const slot = this.enter(kind, entry)
+    this.ids.add(id)
+    const slot = this.enter(kind, entry)
+    this.refresh()
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      this.ids.delete(id)
+      this.leave(kind, slot, entry)
       this.refresh()
-      return () => {
-        this.ids.delete(id)
-        this.leave(kind, slot, entry)
-        this.refresh()
-      }
-    }, `sidebarRight.tabs.register(${JSON.stringify(id)})`)
-    return () => { void dispose() }
+    }
   }
 
   /** Add a registration to its kind's slot, the higher band in force; `coexists` has already admitted it. */

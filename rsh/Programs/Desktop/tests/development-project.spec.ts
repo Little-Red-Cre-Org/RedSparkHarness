@@ -111,6 +111,6 @@ describe('desktop development project', () => {
       dependencyDir: dependencies,
       release: release(),
       home: join(root, 'home'),
-    })).rejects.toThrow(/must be @redspark\/dsh@1\.2\.3/u)
+    })).rejects.toThrow(/must be @redspark\/rsh@1\.2\.3/u)
   })
 })

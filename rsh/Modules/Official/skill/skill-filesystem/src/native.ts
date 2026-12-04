@@ -30,7 +30,8 @@ export const plugin: NativePlugin = {
   provides: [],
   resolve(input) {
     const config = resolveSkillFilesystemConfig(input)
-    return (context) => { installNativeProvider(context, config) }
+    const watch = resolveSkillWatchConfig(config)
+    return (context) => { installNativeProvider(context, config, watch) }
   },
 }
 
@@ -40,6 +41,7 @@ type NativeSkillLocator =
     readonly filePath: string
     readonly directory: string
     readonly target: FsTarget
+    readonly lookupPath: string
   }
   | {
     readonly kind: 'bundle'
@@ -55,11 +57,11 @@ interface RootEntry {
   readonly bundleRoot?: string
 }
 
-function installNativeProvider(context: NativeContext, config: ResolvedConfig): void {
+function installNativeProvider(context: NativeContext, config: ResolvedConfig, watch: ReturnType<typeof resolveSkillWatchConfig>): void {
   const fs = context.require('fs')
   let provider: NativeFilesystemSkillProvider | undefined
   const unregister = context.require('skills').registerProvider(context.scope, (control) => {
-    provider = new NativeFilesystemSkillProvider(fs, config, control)
+    provider = new NativeFilesystemSkillProvider(fs, config, watch, control)
     return provider
   })
   context.own(async () => {
@@ -86,13 +88,14 @@ class NativeFilesystemSkillProvider implements SkillProvider {
   constructor(
     private readonly fs: FileSystemOperations,
     private readonly config: ResolvedConfig,
+    watch: ReturnType<typeof resolveSkillWatchConfig>,
     control: SkillProviderControl,
   ) {
     this.name = config.providerName
     this.watchManager = new SkillWatchManager(
       (message) => { console.warn(message) },
       control.invalidate,
-      resolveSkillWatchConfig(config),
+      watch,
     )
     control.signal.addEventListener('abort', () => { void this.dispose() }, { once: true })
   }
@@ -145,9 +148,19 @@ class NativeFilesystemSkillProvider implements SkillProvider {
   async get(candidate: SkillCandidate, options: SkillLookupOptions): Promise<SkillDefinition | undefined> {
     const locator = candidate.locator as NativeSkillLocator
     options.signal?.throwIfAborted()
-    const parsed = locator.kind === 'bundle'
-      ? await readBundleSkill(locator, options.signal)
-      : await readFilesystemSkill(this.fs, locator.target, locator.filePath, options.signal)
+    let parsed: ParsedSkillContent | undefined
+    try {
+      if (locator.kind === 'bundle') {
+        parsed = await readBundleSkill(locator, options.signal)
+      } else {
+        const target = await resolveTarget(this.fs, locator.lookupPath, options.signal)
+        parsed = await readFilesystemSkill(this.fs, target, this.fs.processPath(target), options.signal)
+      }
+    } catch (error: unknown) {
+      options.signal?.throwIfAborted()
+      if (isAbsentSkillPathError(error)) return undefined
+      throw error
+    }
     if (parsed === undefined) return undefined
     return toDefinition(parsed, candidate.source, this.name, locator.directory)
   }
@@ -186,7 +199,7 @@ class NativeFilesystemSkillProvider implements SkillProvider {
           continue
         }
         const worldPath = this.fs.processPath(await resolveTarget(this.fs, root.path, signal))
-        const hostPath = this.fs.hostPathFor(worldPath)
+        const hostPath = this.fs.hostPathFor(this.config.watchFollowSymlinks ? worldPath : root.path)
         if (hostPath === undefined) {
           complete = false
           continue
@@ -292,12 +305,15 @@ class NativeFilesystemSkillProvider implements SkillProvider {
       return { kind: 'bundle', filePath, directory: entry.type === 'directory' ? child : canonicalRoot, bundleRoot: canonicalRoot }
     }
     if (entry.target === undefined) return undefined
-    const directory = entry.type === 'directory' ? this.fs.processPath(entry.target) : this.fs.processPath(await resolveTarget(this.fs, root.path, signal))
+    const directory = entry.type === 'directory' ? joinInWorld(root.path, entry.name) : root.path
+    const lookupPath = entry.type === 'directory'
+      ? joinInWorld(directory, 'SKILL.md')
+      : joinInWorld(directory, entry.name)
     const target = entry.type === 'directory'
-      ? await resolveTarget(this.fs, joinInWorld(directory, 'SKILL.md'), signal)
+      ? await resolveTarget(this.fs, lookupPath, signal)
       : entry.type === 'file' && entry.name.endsWith('.md') ? entry.target : undefined
     if (target === undefined) return undefined
-    return { kind: 'filesystem', filePath: this.fs.processPath(target), directory, target }
+    return { kind: 'filesystem', filePath: this.fs.processPath(target), directory, target, lookupPath }
   }
 }
 

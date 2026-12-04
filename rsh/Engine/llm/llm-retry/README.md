@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Mount `@redspark/rsh-llm-retry` to retry failed model requests at durable agent-step boundaries. Provider `retryPolicy` settings choose bounded normal-mode retries or unlimited always-mode retries; scheduled attempts reach the session log before backoff, and cancellation leaves consistent history. Retries re-run the failed step in the same open turn, while direct `ctx.llm.stream()` calls remain single-attempt. The Cordis-free `./native` installer applies the same policy in every shipped native profile. Each retry is another billed provider request, and always mode continues until success, cancellation, or disposal.
+Install `@redspark/rsh-llm-retry` for durable recovery of failed model steps. The provider’s `retryPolicy` selects finite or always retry. Every scheduled retry and wait completion is recorded in its original step.
 
 ## Table of Contents
 
@@ -29,12 +29,14 @@ Mount this plugin when agent runs should recover from transient model-request fa
 
 ### When to choose it
 
-Choose it when a composition runs the agent loop and wants durable request recovery. The plugin is a function plugin with no config; provider adapters such as `dsh-llm-deepseek` and `dsh-llm-pi-ai` own the `retryPolicy` for their routes, and multi-provider adapters place it inside each provider profile. Skip it when calls go through `ctx.llm.stream()` directly without the agent loop: those consumers remain single-attempt because a raw stream cannot separate already-emitted chunks durably.
+Install this plugin beside `modelExecution` in a Native Host. Adapters such as DeepSeek and Pi AI own `retryPolicy` for each route. Callers that consume a provider stream directly handle their own recovery.
 
 ### Minimal configuration
 
 ```yaml
-- name: '@redspark/rsh-llm-deepseek'
+- id: deepseek
+  scope: root
+  plugin: '@redspark/rsh-llm-deepseek'
   config:
     apiKeyEnv: DEEPSEEK_API_KEY
     retryPolicy:
@@ -44,7 +46,9 @@ Choose it when a composition runs the agent loop and wants durable request recov
         maxDelayMs: 30000
         jitterRatio: 0.2
 
-- name: '@redspark/rsh-llm-retry'
+- id: llm-retry
+  scope: root
+  plugin: '@redspark/rsh-llm-retry'
 ```
 
 Omission of `retryPolicy` uses normal mode: five retries for `EMPTY_RESPONSE`, `RATE_LIMIT`, `SERVER`, `TIMEOUT`, and `TRANSPORT`, with bounded exponential backoff from 500 ms to 10 seconds and 10 percent jitter. Normal mode can change its finite budget, eligible codes, and backoff; always mode asks downstream recovery first, then retries every model-request failure without an attempt limit, stopping only on success, cancellation, or plugin disposal.
@@ -59,7 +63,7 @@ A failure before any final adapter is selected has no provider policy and delega
 
 ### Native profiles
 
-The `./native` installer accepts no settings, requires the selected `modelExecution` service and registers one recovery policy. It writes the same `llm/retry` and `llm/retry-started` events, persists each before the wait, and uses the same eligibility, budget, delay and jitter rules. The provider policy comes from the selected model; a model that declares none gets the same normal default as the Cordis LLM runtime. Native model execution offers both a terminal error finish and an adapter that throws; when no policy retries a thrown failure, the turn keeps the original error. Each failed attempt is recorded as `assistant/attempt`, and live stream observers see the failed attempt's chunks before the retried attempt's chunks.
+The installer registers one recovery policy on `modelExecution`. The executor resolves retry policy from the selected model. Failed attempts are recorded as `assistant/attempt` and recovery rebuilds the same step inputs.
 
 -----
 
@@ -73,17 +77,16 @@ This section explains the design behind the executor; the observable behavior is
 
 ### Design philosophy
 
-The executor is built on one rule: **durable before wait, open-step boundaries.** A retry is scheduled through the session log before any timer starts, so a crash or cancellation never leaves an invisible pending retry. Recovery runs on the agent loop's `agent/request-error` waterfall, the open-step extension point, rather than wrapping `ctx.llm.stream()` — a raw stream cannot separate already-emitted chunks durably, while the loop can re-run the failed step inside the same open turn.
+The executor registers on `modelExecution.onRecovery`. It persists the schedule before waiting and the start event before another request attempt.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The function plugin: waterfall listener, policy lookup, backoff, durable event appends |
 | [`src/history.ts`](src/history.ts) | Durable retry-history lookup from the session log |
 | [`src/types.ts`](src/types.ts) | Browser-safe `llm/retry` and `llm/retry-started` event payload types |
 | [`src/brand.ts`](src/brand.ts) | The `RetryId` brand shared by the event payloads |
-| [`src/core.ts`](src/core.ts) | Runtime-neutral retry decision, delay calculation and cancellable wait shared by both entries |
+| [`src/core.ts`](src/core.ts) | Provider-routed retry decisions, delay calculation and cancellable waits |
 | [`src/native.ts`](src/native.ts) | Native installer over `modelExecution.onRecovery` |
 
 ### Recovery flow
@@ -92,11 +95,11 @@ A failed step arrives on the waterfall with its provider and resolved policy. Al
 
 ### Native recovery
 
-[`src/native.ts`](src/native.ts) runs the same `recoverWithRetry` algorithm from [`src/core.ts`](src/core.ts). Instead of the Cordis Session projection, it keeps retry history for the current turn and step of each Session in memory and clears it when a new step starts. Recovery policies registered later run first, and each delegates to the next at most once, matching the Cordis waterfall. Removing the installation aborts active waits and drains recovery that is already running.
+The Native installer tracks retry counts by provider and policy in the current Session step. Later recovery policies run first and can delegate once.
 
 ### Waterfall composition
 
-The plugin is one listener in the `agent/request-error` waterfall. Always mode's "downstream first" posture means a later policy that ignores cancellation and never settles also prevents fallback, turn quiescence, and plugin disposal from completing; success, cancellation, or disposal stops always mode after active delegated recovery reaches quiescence.
+Always mode waits for delegated recovery to settle before its fallback. Cancellation and uninstall wait for cleanup of accepted operations, so every downstream policy must settle after cancellation.
 
 </details>
 
@@ -139,7 +142,7 @@ The reconstructed request preserves the prior prefix and is eligible for provide
 
 These limits define where the executor stops and future work begins. They are current package constraints, not a general retry comparison or a task backlog.
 
-- **Agent turns are the only retry boundary** — direct `ctx.llm.stream()` consumers remain single-attempt because a raw stream cannot separate already-emitted chunks durably.
+- **Recovery scope.** The policy covers model execution steps. Callers that stream directly from a Provider own their own recovery.
 - **Always mode retries permanent failures** — authentication, quota, invalid-request, protocol, and unrecoverable context errors continue until success, cancellation, or disposal; deployments own provider-specific cost and latency controls.
 - **Finite plugin budgets add** — normal mode counts only its configured codes and exact provider policy, while context-overflow compaction owns a separate budget. Any overlapping policy must define registration-order behavior.
 - **Recovery policies compose by waterfall order** — always mode accepts a downstream retry before applying its fallback. A later policy that ignores cancellation and never settles also prevents fallback, turn quiescence, and plugin disposal from completing.
@@ -155,6 +158,6 @@ These limits define where the executor stops and future work begins. They are cu
 This Dev Note is non-authoritative working context: notes for maintainers and open questions. Shipped behavior and accepted rationale live in the sections above, the package code, and the linked Agent Notes.
 
 - Retry numbers continue only across events with the same provider and complete policy key, so a route replacement with different limits, code membership, or backoff starts its own history; the key includes every behavior-affecting field and sorts normal-mode codes because eligibility uses set membership.
-- The separately published `./invariant` companion validates each scheduled retry against the session log — naming the current open turn and latest closed step, matching the failed request's durable provider, and requiring each `llm/retry-started` event to name one prior scheduled attempt with the same retry id, turn, step, and retry number.
+- A diagnostic Native Host calls `registerInvariant(invariants, activeSessions)` from `./invariant`. The guard checks the open turn, step and provider and pairs each start event with one scheduled retry.
 
 </details>

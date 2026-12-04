@@ -28,7 +28,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-挂载无需任何配置：插件提供 `ctx.resources`，并通过 `ctx.slots.provideRoot` 贡献 `resource` 根 keyed 钩子，因此每个 slot 组件不论作用域都能收到它。
+挂载无需任何配置：插件提供 `clientNativeResources`，并通过 `clientSlots.provideRoot` 贡献 `resource` 根 keyed 钩子，因此每个 slot 组件不论作用域都能收到它。
 
 <a id="read-a-resource"></a>
 ### 读取资源
@@ -38,23 +38,25 @@ kind: "package-reference"
 <a id="provide-a-protocol"></a>
 ### 提供协议
 
-协议所属的客户端包在 `ResourceProtocolMap` 声明其值类型，并以自有 effect 注册一个提供方。`open` 产出 `RemoteResult` 帧：先是当前内容，之后每次变化一帧，失败以 `ok: false` 帧而非抛错表达；必须在 `signal` 中止时停止：
+协议所属的客户端包在 `ResourceProtocolMap` 声明其值类型，并以自有 effect 注册一个提供方。`open` 产出 `ResourceFrame` 帧：先是当前内容，之后每次变化一帧，失败以 `ok: false` 帧而非抛错表达；必须在 `signal` 中止时停止：
 
 ```ts ignore-check
+import type { NativeContext } from '@redspark/rsh-native-runtime'
+import type {} from '@redspark/rsh-client-resources/native'
+
 declare module '@redspark/rsh-client-ui-slots' {
   interface ResourceProtocolMap { note: NoteView }
 }
 
-export const inject = ['resources']
-
-export function apply(ctx) {
-  ctx.effect(() => ctx.resources.register<'note'>({
+export function registerNotes(context: NativeContext): void {
+  const resources = context.require('clientNativeResources')
+  context.own(resources.register<'note'>({
     protocol: 'note',
     async *open(address, { signal }) {
       yield await readNote(address, signal)
       for await (const change of followNote(address, signal)) yield change
     },
-  }), 'my-notes: note resource provider')
+  }))
 }
 ```
 
@@ -63,7 +65,7 @@ export function apply(ctx) {
 <a id="hold-a-resource-open"></a>
 ### 钉住资源
 
-`ctx.resources.pin(address, signal)` 在不订阅的情况下让资源保持打开，直到 `signal` 中止。右侧 Sidebar 在 tab 记录的存续期内钉住每个已打开 tab 的地址，因此切换 tab 卸载正文不会关闭其流，切回时读到最新值。`ctx.resources.source(address)` 是钩子背后的裸 observable，供 React 之外的调用方使用。
+`resources.pin(address, signal)` 在不订阅的情况下让资源保持打开，直到 `signal` 中止。右侧 Sidebar 在 tab 记录的存续期内钉住每个已打开 tab 的地址，因此切换 tab 卸载正文不会关闭其流，切回时读到最新值。`resources.source(address)` 是钩子背后的裸 observable，供 React 之外的调用方使用。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现

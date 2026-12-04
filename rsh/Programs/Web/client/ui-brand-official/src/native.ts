@@ -15,10 +15,10 @@ export const plugin: NativePlugin = {
     // Other build profiles use the sidebar's built-in animated brand.
     if (process.env.RSH_CLIENT_BUILD_PROFILE !== 'official') return
     const slots = context.require('clientSlots')
-    context.own(slots.inject('sidebar.brand.mark', () => slots.register({
+    context.effect(slots.inject('sidebar.brand.mark', () => slots.register({
       name: 'sidebar.brand.mark',
     }, OfficialBrandMark)))
-    context.own(slots.inject('sidebar.brand.name', () => slots.register({
+    context.effect(slots.inject('sidebar.brand.name', () => slots.register({
       name: 'sidebar.brand.name',
     }, OfficialBrandName)))
   },

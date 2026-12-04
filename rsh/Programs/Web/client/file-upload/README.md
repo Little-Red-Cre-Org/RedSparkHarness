@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package lets browser features store a `Blob`, exact bytes, or a `ReadableStream<Uint8Array>` for one Session and receive an opaque receipt for a later prompt. Served pages send Blob and stream bodies without aggregating their bytes on the page thread; pages whose Host runs in another execution context supply a Fetch-shaped carrier before Cordis boots. Callers can observe consumed bytes and cancel an active operation. A stream body is consumed once and transfers ownership when it crosses a Worker boundary. The standalone `?fixture` page uses the generated Remote for replayable Blob and exact-byte inputs.
+This package uploads a `Blob`, exact bytes, or a one-shot `ReadableStream<Uint8Array>` for one Session. It returns a receipt that the Session can use in a later prompt, queue, or steer request. Callers can cancel an active upload and observe progress from the dedicated browser Worker.
 
 ## Table of Contents
 
@@ -25,16 +25,7 @@ This package lets browser features store a `Blob`, exact bytes, or a `ReadableSt
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the package before a consumer that injects `fileUpload`, then call `ctx.fileUpload.upload(sessionId, body, name, signal, onProgress)`. The Session identity addresses both the raw route and generated Remote fallback; callers do not assemble either request.
-
-```yaml
-- id: file-upload
-  name: '@redspark/rsh-client-file-upload'
-```
-
-The package has no Cordis configuration fields. A `Blob` uses XMLHttpRequest inside a dedicated Worker so the service can report browser upload progress, including the total when the browser provides it. A `ReadableStream` transfers to that Worker and feeds Fetch incrementally; progress reports consumed bytes without a total. An `AbortSignal` terminates the dedicated Worker or reaches a page-owned carrier. Exact bytes and fixture Blob inputs use the generated Remote.
-
-The Native entry provides `clientFileUpload` and accepts no configuration. It posts Blob, stream, and exact-byte bodies to `POST /api/native-session/file-upload` through the same carrier, and it rejects with `NativeFileUploadError` instead of returning a `RemoteResult`. Exact bytes are sent as a Blob on that route; there is no generated Remote fallback. A `?fixture` page without `__RSH_FILE_UPLOAD__` still refuses the upload.
+The shipped Client profile installs `@redspark/rsh-client-file-upload` without configuration. A Native Client plugin can require `clientFileUpload` and call `upload(sessionId, body, name, signal, onProgress)`. A Host refusal rejects with a `NativeFileUploadError` carrying the Host error code. A `?fixture` page requires a page-owned `__RSH_FILE_UPLOAD__` carrier to enable uploads.
 
 -----
 
@@ -44,23 +35,19 @@ The Native entry provides `clientFileUpload` and accepts no configuration. It po
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The Client plugin provides `ctx.fileUpload`. Its `upload()` method receives the owning Session identity, assembles the raw route request, and invokes the generated Remote fallback for replayable inputs. The provider reads the optional pre-Cordis `__RSH_FILE_UPLOAD__` hook once. Without a hook, each non-fixture raw request owns a short-lived Worker and releases it after completion, failure, or cancellation. With the hook, the service sends the body through the page-owned Fetch carrier; the Web Worker runtime transfers stream bodies through its request frame and exposes them to the Host HTTP bridge as backpressured chunks.
+`clientFileUpload` posts all bodies to `POST /api/native-session/file-upload`. It wraps exact bytes in a Blob. A dedicated Worker uses XMLHttpRequest for Blob progress and Fetch for incremental stream transfer. Cancelling an upload terminates the Worker or passes the signal to the page-owned Fetch carrier.
 
-The Host plugin provides `ctx.fileUploads`. It owns the authenticated streaming route, encoded Remote fallback, command receipt resolver, and staged-receipt lifecycle; encoded admission, attachment-error recognition, and byte storage stay behind `ctx.attachments`. Receipt tables use the receiving Agent's Session object as their key. The Session Controller registers the resolver that can resume a cold ordinary Agent and consumes receipts during prompt admission. Prompt delivery holds each receipt binding in a disposable transaction: disposal restores the previous binding until successful delivery commits it, and queue or history observation then retires the committed receipt.
+The Client selects the page hook once when it installs the service. A page-owned Fetch carrier receives the request body without the dedicated Worker progress callback. The [Native Web Session controller](../../api/native-web-session-controller/README.md) owns receipt admission and consumption.
 
 | File | Role |
 |---|---|
-| `src/index.ts` | Host streaming route, attachment-service admission, and Agent-scoped receipt lifecycle |
-| [`src/types.ts`](src/types.ts) | encoded request, receipt, and durable result types |
-| `src/client/contract.ts` | Client upload, progress, and page-hook types |
-| `src/client/runtime.ts` | Dedicated Worker and page-owned carrier implementations |
-| `src/client/index.ts` | Client plugin registration and `ctx.fileUpload` declaration |
-| [`src/client/carrier.ts`](src/client/carrier.ts) | Shared Worker and page-owned Fetch carrier |
-| [`src/native.ts`](src/native.ts) | Native `clientFileUpload` service on the Native Session route |
+| [`src/types.ts`](src/types.ts) | Page-owned Fetch hook |
+| [`src/client/carrier.ts`](src/client/carrier.ts) | Dedicated Worker and page-owned Fetch carriers |
+| [`src/native.ts`](src/native.ts) | Native Session upload and receipt validation |
 
 </details>
 
-**Runtime invariant:** No companion is published. Each upload receipt belongs to one exact Session, and each request uses one selected carrier. Unsupported stream carriers fail before the body is sent.
+**Runtime invariant:** No companion is published. The package owns one carrier selection per installation and validates each response as it arrives. The Host owns receipt identity and consumption.
 
 -----
 
@@ -69,7 +56,6 @@ The Host plugin provides `ctx.fileUploads`. It owns the authenticated streaming 
 
 - [Connection](../connection/README.md) — authenticated RPC, exact Host routes, and connection generations.
 - [Session Controller](../../api/native-web-session-controller/README.md) — prompt admission that consumes staged receipts.
-- [Web Worker runtime](../../../../Modules/Community/experimental/webworker-runtime/README.md) — the page-to-Host Worker request tunnel.
 - [Client group map](../README.md) — browser services and UI feature packages.
 
 -----

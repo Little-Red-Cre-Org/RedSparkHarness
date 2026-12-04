@@ -10,7 +10,7 @@ Status: implemented
 
 [workspace 约束门禁](../../../../rsh/Scripts/check-workspace-constraints.ts)从八个入口子路径推导每个包的 `files` 数组，其中没有 `./native`，因此凡发布 native 产物的包都要手写一条 `packageFileExtras`。153 条含 `lib/native.js`，其中 22 条除此之外没有别的条目。
 
-[Typert 分析器](../../../../rsh/Core/typert/generator/src/analyzer.ts)把 `./client`、`./client/*`、`./remote` 排除在 Host 面之外，其余导出全部收集，整个文件里没有读过 `dsh.native.targets`。于是「有真实 Host 程序、native 入口却只属 Client」的包——`rsh-client-file-upload` 拥有 `src/http-route.ts` 和 Host 服务——其 `./native` 被 Host pass 解析，而该文件根本不在 Host 工程里，解析因此失败。
+[Typert 分析器](../../../../rsh/Scripts/verify-native-dependencies.ts)把 `./client`、`./client/*`、`./remote` 排除在 Host 面之外，其余导出全部收集，整个文件里没有读过 `dsh.native.targets`。于是「有真实 Host 程序、native 入口却只属 Client」的包——`rsh-client-file-upload` 拥有 `src/http-route.ts` 和 Host 服务——其 `./native` 被 Host pass 解析，而该文件根本不在 Host 工程里，解析因此失败。
 
 ## 决策
 

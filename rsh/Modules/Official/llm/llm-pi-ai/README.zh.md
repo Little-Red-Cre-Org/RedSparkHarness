@@ -37,39 +37,57 @@ kind: "package-reference"
 
 在挂载设置 Provider 的原生 Host 中，`llm-pi-ai` namespace 覆盖 profile 的提供方路由。有效的文件编辑在下一次模型请求生效；未挂载设置的 Host 则保持组合配置中的路由。
 
-```yaml
-- name: '@redspark/rsh-llm-pi-ai'
-  config:
-    providers:
-      openai:
-        apiKeyEnv: OPENAI_API_KEY
-        baseURL: https://proxy.example.com:8443
-        reasoning: high
-        requestImagePixelBudget: 4194304 # total pixels; 2048 by 2048 default
-        requestImageMaxBytes: 1048576    # raw bytes before base64 expansion
-        maxRequestImageBytes: 20971520   # accumulated base64 payload
-        retryPolicy:
-          mode: normal
-          maxRetries: 3
-      anthropic:
-        apiKeyEnv: ANTHROPIC_API_KEY
-        models:
-          - id: claude-sonnet-4-5
-            contextWindow: 200000
-      acme-gateway:
-        displayName: Acme Gateway
-        apiKeyEnv: ACME_GATEWAY_API_KEY
-        api: openai-completions
-        baseURL: https://gateway.acme.example/v1
-        compat:
-          thinkingFormat: deepseek
-        models:
-          - id: acme-think
-            name: Acme Think
-            contextWindow: 262144
-            reasoningEfforts:
-              off:
-              high: high
+```json
+{
+  "id": "llm-pi-ai",
+  "plugin": "@redspark/rsh-llm-pi-ai",
+  "scope": "root",
+  "config": {
+    "providers": {
+      "openai": {
+        "apiKeyEnv": "OPENAI_API_KEY",
+        "baseURL": "https://proxy.example.com:8443",
+        "reasoning": "high",
+        "requestImagePixelBudget": 4194304,
+        "requestImageMaxBytes": 1048576,
+        "maxRequestImageBytes": 20971520,
+        "retryPolicy": {
+          "mode": "normal",
+          "maxRetries": 3
+        }
+      },
+      "anthropic": {
+        "apiKeyEnv": "ANTHROPIC_API_KEY",
+        "models": [
+          {
+            "id": "claude-sonnet-4-5",
+            "contextWindow": 200000
+          }
+        ]
+      },
+      "acme-gateway": {
+        "displayName": "Acme Gateway",
+        "apiKeyEnv": "ACME_GATEWAY_API_KEY",
+        "api": "openai-completions",
+        "baseURL": "https://gateway.acme.example/v1",
+        "compat": {
+          "thinkingFormat": "deepseek"
+        },
+        "models": [
+          {
+            "id": "acme-think",
+            "name": "Acme Think",
+            "contextWindow": 262144,
+            "reasoningEfforts": {
+              "off": null,
+              "high": "high"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -88,7 +106,7 @@ kind: "package-reference"
 | `maxRequestImageBytes` | `20 MiB` | 带最旧优先卸载的 base64 图片载荷总上限 |
 | `retryPolicy` | normal，5 次重试 | 由 `dsh-llm-retry` 执行的提供方自有重试策略 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-llm-pi-ai)是每个受支持字段及其 JSDoc 的穷尽式真源。
+[提供方配置定义](src/config.ts)列出所有字段及默认值。
 
 ### 登录提供方
 
@@ -114,11 +132,11 @@ profile 的 `models` 列表会替换而非扩展路由的已安装目录；每�
 
 ### 运行时更改配置
 
-profile 通过可选 settings seam 每次操作重新读取：base 与用户的 `llm-pi-ai:` 设置分节按提供方合并，因此用户可以新增路由、覆盖组合路由的一个字段或把路由指向另一个代理，全部在下一个请求生效、无需重启。适配器无法服务的分节会在写入处被拒绝——`settings.mutate` 回答 `settings-rejected`——之后失效的已存储分节会保留 namespace 最后有效值。当路由集合或某路由的重试策略变化时，插件会原子地重新注册：冲突路由会让此前路由继续服务。
+profile 通过可选 settings seam 每次操作重新读取：base 与用户的 `llm-pi-ai:` 设置分节按提供方合并，因此用户可以新增路由、覆盖组合路由的一个字段或把路由指向另一个代理，全部在下一个请求生效、无需重启。通过设置服务提交的无效修改会在持久化前被拒绝。无效的文件编辑会保留此前接受的路由，用户可修正文件。Host 校验变更过的配置后，同时发布新路由和重试策略。
 
 ### 从端点发现模型
 
-插件会回答「该提供方可以提供哪些模型？」，供配置界面正在编辑或起草的路由使用。已安装目录提供的路由直接由目录回答，不发网络请求；`openai-codex` 是例外：其账户范围目录会在 `listModels` 时刷新，配置发现则使用与推理相同的 SIWC access token 请求 `GET https://api.openai.com/v1/models`；界面仅显示 `models[]` 中 `visibility: "list"` 的条目，以 `slug` 作为请求 id，以 `display_name` 作为名称，并在存在时将 `context_window` 作为上下文元数据。其他目录未描述的路由才会经网络询问。`openai-completions` 与 `openai-responses` 使用带 bearer 鉴权的 `GET {baseURL}/models`，`anthropic-messages` 则以 `x-api-key` 和 `anthropic-version` 使用原生 `GET /v1/models?limit=1000` 语义。模型列表网络请求设有 30 秒期限并响应取消。已配置且具名的路由会在 Host 内部提供已存凭据与 profile `headers`，因此通过 `settings.yaml` 或 Cordis 配置设置的部署标头可以到达模型发现请求，但不会成为发现请求或 Models 页面的字段；表单中新键入的密钥仍优先于已存凭据。通用解析器接受标准 `data` 数组或富信息 `models` 对象，并归一化每个候选的 id、显示名、上下文窗口与最大输出 token 数。回答是界面可以提供给用户采纳的候选元数据——不存储任何内容，`settings.yaml` 仍然是决定路由服务内容的唯一事实。
+插件会回答「该提供方可以提供哪些模型？」，供配置界面正在编辑或起草的路由使用。已安装目录提供的路由直接由目录回答，不发网络请求；`openai-codex` 是例外：其账户范围目录会在 `listModels` 时刷新，配置发现则使用与推理相同的 SIWC access token 请求 `GET https://api.openai.com/v1/models`；界面仅显示 `models[]` 中 `visibility: "list"` 的条目，以 `slug` 作为请求 id，以 `display_name` 作为名称，并在存在时将 `context_window` 作为上下文元数据。其他目录未描述的路由才会经网络询问。`openai-completions` 与 `openai-responses` 使用带 bearer 鉴权的 `GET {baseURL}/models`，`anthropic-messages` 则以 `x-api-key` 和 `anthropic-version` 使用原生 `GET /v1/models?limit=1000` 语义。模型列表网络请求设有 30 秒期限并响应取消。已配置且具名的路由会在 Host 内部提供已存凭据与 profile `headers`，因此通过 `settings.yaml` 或 Native profile 配置设置的部署标头可以到达模型发现请求，但不会成为发现请求或 Models 页面的字段；表单中新键入的密钥仍优先于已存凭据。通用解析器接受标准 `data` 数组或富信息 `models` 对象，并归一化每个候选的 id、显示名、上下文窗口与最大输出 token 数。回答是界面可以提供给用户采纳的候选元数据——不存储任何内容，`settings.yaml` 仍然是决定路由服务内容的唯一事实。
 
 ### 失败与恢复
 
@@ -152,14 +170,14 @@ Settings 写入会在合并组合层与用户层后严格校验每个新增或�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：profile 解析、settings 接线、目录与路由注册 |
-| [`src/auth.ts`](src/auth.ts) | 覆盖 harness 凭据平面的凭据存储与 ambient auth context |
-| [`src/login.ts`](src/login.ts) | 面向提供登录的已安装提供方的授权流程 |
+| [`src/index.ts`](src/index.ts) | 公开适配器、Provider 类型与受支持协议 |
+| [`src/auth-core.ts`](src/auth-core.ts) | 覆盖 harness 凭据平面的凭据存储与 ambient auth context |
+| [`src/login-core.ts`](src/login-core.ts) | 面向提供登录的已安装提供方的授权流程 |
 | [`src/siwc.ts`](src/siwc.ts) | 本应用的 Sign in with ChatGPT OAuth 注册、回调、验证与刷新 |
 | [`src/native-responses.ts`](src/native-responses.ts) | 绑定账户的 Native Codex Responses 投影与原始 HTTP 传输 |
 | [`src/config.ts`](src/config.ts) | Profile schema、解析与可服务性校验 |
 | [`src/catalog.ts`](src/catalog.ts) | 已安装目录集成与漂移门禁 |
-| [`src/configurable-providers.ts`](src/configurable-providers.ts) | Cordis 与 Native Provider 共用的可配置目录投影 |
+| [`src/configurable-providers.ts`](src/configurable-providers.ts) | 可配置的 Provider 目录投影 |
 | [`src/native.ts`](src/native.ts) | Native model、modelDirectory 与 modelSettings Provider |
 | [`src/provider.ts`](src/provider.ts) | 受支持协议表与提供方构建 |
 | [`src/context.ts`](src/context.ts) | Harness 到 pi-ai 的上下文转换、图片处理、回放恢复 |
@@ -192,13 +210,13 @@ Settings 写入会在合并组合层与用户层后严格校验每个新增或�
 - [LLM 流式子系统](../../../../Docs/subsystems/llm-streaming.zh.md)——`StreamChunk` 协议与适配器约定。
 - [llm-retry](../../../../Engine/llm/llm-retry/README.zh.md)——应用每个 profile `retryPolicy` 的重试执行器。
 - [孪生 LLM 适配器](../../../../../.agents/notes/implemented/architecture/2026-06-13-twin-llm-adapters.zh.md)——为什么 DeepSeek 路由交付两个结构不同的适配器。
-- [生成配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-llm-pi-ai)——每个受支持配置字段及其源声明。
+- [提供方配置定义](src/config.ts)——配置字段与默认值。
 
 -----
 
 <a id="model-experience"></a>
 
-原生 `modelDirectory` 使用此安装准确的适配器与已配置路由。目录失败按 Provider 隔离；未列入广告的模型仍可通过实际路由解析。`modelSettings.configurableProviders()` 与 Cordis 入口共用目录投影；`discover()` 使用相同的端点发现路径，调用方传入的 `apiKey` 仅存在于当前请求中。Profile 或 `llm-pi-ai` 凭据记录变化时会发出 `llm/adapters-updated`。随附的 DeepSeek 目录包含 `deepseek-flash` 和 `deepseek-v4-pro`。移除会先排空已接纳查询、凭据解析与 Native Responses 传输，再释放适配器；两组工作都结算后才会报告传输关闭失败。
+原生 `modelDirectory` 使用此安装准确的适配器与已配置路由。目录失败按 Provider 隔离；未列入广告的模型仍可通过实际路由解析。`modelSettings.configurableProviders()` 列出可配置路由。`discover()` 将调用方传入的 `apiKey` 限制在当前请求内。Profile 或 `llm-pi-ai` 凭据记录变化时会发出 `llm/adapters-updated`。随附的 DeepSeek 目录包含 `deepseek-flash` 和 `deepseek-v4-pro`。移除会先排空已接纳查询、凭据解析与 Native Responses 传输，再释放适配器；两组工作都结算后才会报告传输关闭失败。
 
 ## 模型体验
 
@@ -239,7 +257,7 @@ pi-ai 事件变成 harness 的推理、文本、工具调用、用量与 finish 
 - **`maxRequestImageBytes` 只计算 base64 图片载荷**——文本、工具、描述符与 JSON 结构在该上限之外，因此它必须留有余量地低于网关请求体上限。卸载是确定性请求投影，不会记录为会话事件。
 - **授权尝试只存在于发起它的进程中**——登录中途刷新页面会放弃该次尝试。SIWC 注册 ID 会跨尝试持久保留；退出登录只删除已存储的 grant 记录，不会告知签发方。
 - **提供方原生发现经本插件的 ambient context 回答**——不点名凭据的路由交由目录提供方自身解析，它会询问环境值（`AZURE_OPENAI_API_KEY`、`AWS_PROFILE` 及各提供方自有集合）与本地凭据文件。两个问题都在这里得到回答：凭据 seam 先于进程环境被查询，文件存在性则针对宿主进程的文件系统以 `~` 展开后检查。它做不到的是*读取*凭据文件内容——自行解析 `~/.aws/credentials` 的提供方会直接读取，不经该 seam。
-- **设置可以新增或覆盖路由，不能移除组合路由**——用户层覆盖组合 base，因此删除 `cordis.yml` 提供的提供方属于组合变更。
+- **设置可以新增或覆盖路由，不能移除组合路由**——用户层覆盖组合 base，因此删除 profile 选定的提供方属于组合变更。
 - **分层合并对字典键没有删除**——base 声明的 `reasoningEfforts` 等级、`modelOverrides` 条目或 `compat` 字段可以被用户层覆盖，但不能被移除。
 - **`headers` 可以携带 redactor 永远看不到的凭据**——profile 解析会拒绝 Fetch 无法表示的名称与值，但该字典仍是纯字符串；以 `apiKeyEnv` 引用存储凭据。
 - **静态路由目录不会自行刷新**——大多数目录来自 `settings.yaml` 与已安装提供方；ChatGPT 计划路由例外，会在消费者请求模型时刷新账户目录。
@@ -251,7 +269,7 @@ pi-ai 事件变成 harness 的推理、文本、工具调用、用量与 finish 
 - **不支持 `GenerateOptions.stop`**——pi-ai 的通用流式选项无法跨提供方保证停止序列行为。
 - **只有历史中首条 `system` 消息会成为 pi-ai 的 `systemPrompt`**——pi-ai 只有一个系统槽位，因此后续的 `system` 消息，或在同时设置了 `GenerateOptions.system` 时的首条消息，会在原位置折叠为 `user` 消息；系统提示词的提供方专属放置遵循 pi-ai，而非 harness 自有的协议覆盖。system 或 assistant 历史中的图片（包括首条系统消息中的图片）在两条转换路径上都会以 `UNSUPPORTED_CONTENT` 失败。
 - **提供方 HTTP 状态不可用**——pi-ai 错误事件不跨提供方暴露稳定 HTTP 状态。
-- **重试策略由提供方自有，而非 SDK 重试**——pi-ai SDK 重试保持禁用，因此持久 agent（智能体）步骤与 `llm/retry` 事件拥有每个可见尝试，直接 `ctx.llm.stream()` 调用仍是单次尝试。
+- **重试策略由提供方自有，而非 SDK 重试**——pi-ai SDK 重试保持禁用，因此持久 agent（智能体）步骤与 `llm/retry` 事件拥有每个可见尝试，直接调用适配器的 stream 方法仍是单次尝试。
 
 <a id="dev-note"></a>
 ### 开发备注

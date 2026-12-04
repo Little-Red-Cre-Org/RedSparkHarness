@@ -25,14 +25,8 @@
   },
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-goal": "workspace:^",
     "react": "^18.2.0"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
   },
   "dependencies": {
     "@redspark/rsh-session": "workspace:^",
@@ -40,7 +34,6 @@
   },
   "devDependencies": {
     "@redspark/rsh-client-locale": "workspace:^",
-    "@redspark/rsh-client-test-runtime": "workspace:^",
     "@redspark/rsh-client-ui-conversation": "workspace:^",
     "@redspark/rsh-client-ui-primitives": "workspace:^",
     "@redspark/rsh-client-ui-slots": "workspace:^",
@@ -49,10 +42,8 @@
     "@redspark/rsh-commands": "workspace:^",
     "@redspark/rsh-goal": "workspace:^",
     "@testing-library/react": "^16.1.0",
-    "@redspark/cordis": "workspace:^",
     "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "@redspark/rsh-typert-protocol": "workspace:^"
+    "react-dom": "^18.2.0"
   },
   "files": [
     "lib/native.js",

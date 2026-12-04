@@ -1,4 +1,4 @@
-/** Cordis-free Native preparation for durable cross-session snapshots. */
+/** Native preparation for durable cross-session snapshots. */
 
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type { Session } from '@redspark/rsh-session/native'

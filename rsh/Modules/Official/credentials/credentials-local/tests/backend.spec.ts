@@ -231,7 +231,7 @@ it('preserves a legacy record when its metadata sidecar cannot be read', async (
   await provider.start()
   try {
     await provider.modifyRecord(key, async () => legacy)
-    await writeFile(`${filename}.metadata.json`, '{broken')
+    await writeFile(`${filename}.metadata.json`, '{broken', { mode: 0o600 })
     await expect(provider.migrateRecordToMetadata(key, async () => ({
       value: { extAgentHostId: 'must-not-replace-source' }, retireRecord: true,
     }))).rejects.toThrow(/invalid JSON/)

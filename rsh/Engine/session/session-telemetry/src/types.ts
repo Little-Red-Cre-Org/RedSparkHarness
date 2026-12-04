@@ -1,4 +1,4 @@
-/** Cordis-free record vocabulary shared by telemetry capture providers. */
+/** Native record vocabulary shared by telemetry capture providers. */
 
 /**
  * Severity of a telemetry record, pre-mapped at capture so a receiver can
@@ -41,50 +41,6 @@ export interface SessionTelemetryRecord {
    * handoff.
    */
   body: unknown
-}
-
-/**
- * The minimum backend contract the coordinator requires. {@link SessionTelemetryBackend} is
- * its service-registered form; tests compose the coordinator with a bare
- * implementation of this interface.
- */
-export interface SessionTelemetrySink {
-  /**
-   * Hand one record to the backend's pipeline. MUST be a non-blocking
-   * enqueue — the coordinator calls this synchronously from the
-   * `session/event` hot path or an explicit canonical-log capture, so anything
-   * slower than a queue push would tax the agent loop or feedback handling.
-   * Errors thrown here are contained by the coordinator and logged; they
-   * never reach the loop.
-   * @param record - the logical record to report; owned by the backend after the call.
-   */
-  emit(record: SessionTelemetryRecord): void
-  /**
-   * Optional hint that a turn ended. A backend may forward it to its SDK's
-   * flush so records are exported after each turn. Called
-   * fire-and-forget; implementations must not block and must not throw
-   * meaningfully (the coordinator contains exceptions). Most backends should
-   * leave this unimplemented and let their SDK's own batching cadence govern
-   * export timing: a backend that does implement it owns the interaction
-   * between its concurrent flushes and {@link shutdown}'s drain (the OTel
-   * backend leaves it unimplemented for exactly that hazard — see the
-   * revival Agent Note).
-   */
-  flush?(): void
-  /**
-   * Forward the fiber's disposal to the SDK: flush whatever is queued and
-   * reach quiescence, per the SDK's own shutdown contract. Everything
-   * emitted before this call must still be delivered — including records
-   * enqueued while a {@link flush} hint is in flight, so a backend whose SDK
-   * guards against concurrent flushes orders behind the outstanding one (the
-   * coordinator emits its dispose-time `shutdown` markers immediately before
-   * calling this). Awaited by the coordinator's dispose; a rejection is
-   * logged as a warning and never fails application teardown.
-   * The coordinator captures dispose-time shutdown markers immediately before
-   * this call for live capture; on-demand capture creates no ops records.
-   * @returns resolves when the backend's pipeline has quiesced.
-   */
-  shutdown(): Promise<void>
 }
 
 /**

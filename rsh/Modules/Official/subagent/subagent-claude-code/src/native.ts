@@ -1,4 +1,4 @@
-/** Bounded Native compatibility adapter for Claude Code's own model and tools. */
+/** Bounded Native adapter for Claude Code's model and tools. */
 
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -93,10 +93,10 @@ function validateRequest(request: NativeExternalSubagentRequest): string {
     || request.route.overrides.reasoningEffort !== undefined) {
     throw new Error('subagent-claude-code: Native route overrides are not supported; configure the Claude model on the selected Provider')
   }
-  if (request.persona !== undefined) throw new Error('subagent-claude-code: persona is not supported by the Native compatibility route')
-  if (request.toolFilter !== undefined) throw new Error('subagent-claude-code: toolFilter is not supported by the Native compatibility route')
-  if (request.outputSchema !== undefined) throw new Error('subagent-claude-code: outputSchema is not supported by the Native compatibility route')
-  if (request.approval !== undefined) throw new Error('subagent-claude-code: parent approval relay is not supported by the Native compatibility route')
+  if (request.persona !== undefined) throw new Error('subagent-claude-code: persona is not supported by the Native Claude Code route')
+  if (request.toolFilter !== undefined) throw new Error('subagent-claude-code: toolFilter is not supported by the Native Claude Code route')
+  if (request.outputSchema !== undefined) throw new Error('subagent-claude-code: outputSchema is not supported by the Native Claude Code route')
+  if (request.approval !== undefined) throw new Error('subagent-claude-code: parent approval relay is not supported by the Native Claude Code route')
   if (request.limits.maxTokens !== undefined) {
     throw new Error('subagent-claude-code: Native maxTokens cannot be enforced by the Claude Agent SDK; refusing startup')
   }

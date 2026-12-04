@@ -13,18 +13,6 @@ export const DESKTOP_PACKAGES_DIR = 'desktop-packages'
 /** Private package installed beside dsh to boot the Desktop Host process. */
 export const DESKTOP_HOST_PACKAGE = '@redspark/rsh-desktop-host'
 
-/**
- * Cordis runtime packages the Desktop assembly ships on purpose.
- *
- * The Cordis *kernel* is a service container, not the legacy Desktop assembly: a Native row can
- * host a Cordis plugin through it (see `@redspark/rsh-cordis-bridge`) so one plugin ecosystem
- * serves both runtimes. The loader and bundle packages below stay excluded, because they compose
- * applications rather than host one plugin.
- */
-export const CORDIS_RUNTIME_PACKAGES = [
-  '@redspark/cordis',
-] as const
-
 /** Package-relative Desktop Host files required before a profile can boot. */
 export const DESKTOP_HOST_RUNTIME_FILES = [
   'lib/index.js',

@@ -6,17 +6,17 @@ RedSpark Harness Python SDK 的平台运行时 wheel 包。它把普通 `dsh` CL
 
 ## 安装命令与产物
 
-wheel 包会安装 `dsh` 控制台命令和 `redspark_harness_runtime` Python 模块。`dsh` 将参数转发给内置可执行程序，并要求非空 `RSH_HOME`；它不会回退到 `~/.dsh`。
+wheel 包会安装 `dsh` 控制台命令和 `redspark_harness_runtime` Python 模块。`dsh` 将参数转发给内置可执行程序，并要求非空 `RSH_HOME`；它不会回退到 `~/.dsh`。 wheel 在 Python 模块旁附带 `redspark-harness-runtime.json`。发布校验会检查其中的包名与版本是否和 wheel 元数据一致。
 
 生产可执行程序位于模块的 `runtime/` 目录，命名为 `redspark-harness-sdk-runtime-<platform>-<arch>`；Windows 使用 `.exe` 后缀。Linux 与 macOS wheel 包含目标平台原生的 `-rg` 伴随程序，Windows 包含 `-rg.exe`，macOS 还包含 `node-pty` 使用的 `-spawn-helper`。已发布目标是 Linux x64、Linux arm64、macOS arm64、macOS x64 与 Windows x64。wheel 包标签必须与载荷严格匹配；不发布 Windows arm64 wheel 包。
 
 仓库构建还会物化仅限开发的 `runtime/node/` 载体。它在系统 Node 22.19 或更高版本上运行 `node runtime/node/node_modules/@redspark/rsh/lib/bin.js`。系统不会自动选择它，而且 wheel 包与 sdist 均不包含它。
 
-两种载体执行相同的 `dsh` 语法与随附 profile，包括独立的 `sdk-minimal` 配置树，以及包含前端产物的完整 `web` profile。私有 `dsh-python-runtime-closure` manifest（元数据清单）定义打包依赖闭包，并直接声明随附 `native-sdk` profile 安装的每个裸插件；不存在 Python 专用 Node 应用或检入的默认 `cordis.yml`。
+两种载体均通过 `dsh --profile sdk` 运行随发行的 Native SDK profile。私有清单 `dsh-python-runtime-closure` 声明该 profile 在各个 wheel 发布目标上安装的所有裸包。
 
-闭包显式携带这些 profile 使用的共享 peer Provider，包括用于文件系统适配器的 `dsh-plugin-host` 和用于模型错误构造函数的 `dsh-errors`。
+闭包提供暂存运行时使用的工作区依赖与 peer 提供方。校验器与打包裁剪使用同一套依赖规则，检查 wheel 是否需要每条直接声明。
 
-可执行文件构建会让 `dsh-tools` 保持为单一运行时模块实例。只有在暂存副本的包文件及其声明的依赖与 peer 解析都和运行时根目录副本一致时，构建器才会移除嵌套副本；遇到冲突副本会让打包失败。
+wheel 包包含 Native 运行时。打包会检查整个暂存依赖树，包括嵌套副本，并拒绝其中的 Cordis 或 Typert 包。
 
 ## Python 模块 API
 

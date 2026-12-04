@@ -30,7 +30,6 @@ Core Settings 组为设置提供方、API 与消费方提供共享声明。`sett
 ## 相关文档
 
 - [Settings 子系统](../../Docs/subsystems/settings.zh.md)——共享、Cordis 与 Native 服务声明。
-- [Compatibility bridge 组](../../Compatibility/DSH/bridge/README.zh.md)——被选用的 Cordis 扩展。
 - [官方 Settings 组](../../Modules/Official/settings/README.zh.md)——Settings 提供方与消费方。
 
 <a id="dev-note"></a>

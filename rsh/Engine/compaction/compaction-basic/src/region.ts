@@ -23,7 +23,7 @@ import { SessionSeq, type Session, type SessionEvent } from '@redspark/rsh-sessi
 import { frameSummary } from './summarizer.ts'
 import type { SummarizationInput, SummaryResult } from './summarizer.ts'
 
-/** Replay pricing every compaction decision reads; Cordis and native meters both satisfy it. */
+/** Replay pricing used for range selection and the summary shrink check. */
 export type RegionMeter = Pick<NativeTokenMeterOperations, 'measure' | 'estimateMessage'>
 
 /**

@@ -98,7 +98,7 @@ describe('next package benchmark graph', () => {
     expect(index.get('@f/probe')?.get('1.0.0')?.dependencies).not.toHaveProperty('@f/types')
   })
 
-  it('finds reachable unconfigured packages with non-Cordis peers', () => {
+  it('finds reachable unconfigured packages with peers', () => {
     const index = new Map([
       ['@redspark/rsh', new Map([['1.0.0', {
         name: '@redspark/rsh', version: '1.0.0', dependencies: { '@f/a': '^1.0.0', '@f/b': '^1.0.0' },
@@ -107,7 +107,7 @@ describe('next package benchmark graph', () => {
         name: '@f/a', version: '1.0.0', peerDependencies: { '@f/runtime': '^1.0.0' },
       }]])],
       ['@f/b', new Map([['1.0.0', {
-        name: '@f/b', version: '1.0.0', peerDependencies: { '@redspark/cordis': '^4.0.0' },
+        name: '@f/b', version: '1.0.0',
       }]])],
       ['@f/runtime', new Map([['1.0.0', { name: '@f/runtime', version: '1.0.0' }]])],
     ]) as RegistryIndex

@@ -47,7 +47,7 @@ it('reports a confined denial and never falls back when the runner fails', async
   const scope = new NativeScope()
   const host = new NativeHost(resolveInstallation([
     { plugin: consumer, scope, config: undefined },
-    { plugin, scope, config: { pwshPath: 'C:\test-pwsh.exe' } },
+    { plugin, scope, config: { pwshPath: 'C:\\test-pwsh.exe' } },
     { plugin: services, scope, config: undefined },
   ], 'host'))
   expect(() => resolveInstallation([
@@ -62,8 +62,8 @@ it('reports a confined denial and never falls back when the runner fails', async
     expect(first.sandbox).toEqual({ mode: 'read-only', denied: true, enforcement: 'full' })
     await expect(shell.run(shell.resolve({ command }))).rejects.toThrow('runner unavailable')
     expect(spawns.map(spec => spec.argv)).toEqual([
-      ['test-runner', 'C:\test-pwsh.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', ENCODING_PREAMBLE + command],
-      ['test-runner', 'C:\test-pwsh.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', ENCODING_PREAMBLE + command],
+      ['test-runner', 'C:\\test-pwsh.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', ENCODING_PREAMBLE + command],
+      ['test-runner', 'C:\\test-pwsh.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', ENCODING_PREAMBLE + command],
     ])
   } finally {
     await host.stop()

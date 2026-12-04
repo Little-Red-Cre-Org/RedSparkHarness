@@ -84,16 +84,12 @@ interface ErasedCore { register(options: object, component: unknown): () => void
 /** One synchronous effect installed while an injected slot declaration is live. */
 export type SlotInjectionEffect = (() => void) | Iterable<() => void, void, void>
 
-/** Adapter that binds one declaration effect to a host-owned lifetime. */
-export type SlotInjectionOwner = (callback: () => SlotInjectionEffect, label: string) => () => void
-
 /** Runtime-owned slot registrations, standard sources, scopes, and store instances. */
 export class SlotRuntime {
   private readonly _core = new SlotCore()
-  private readonly _ownInjection: SlotInjectionOwner
   /** Store-instance axis: handle -> mounted scope, refcount, resolved instances. */
   private readonly _stores = new Map<EngineStoreHandle, StoreAxisRecord>()
-  /** Latest live Context generation for each scoped store key. */
+  /** Latest live owner for each scoped store key. */
   private readonly _storeScopeOwners = new Map<string, object>()
   private _renderer: SlotRenderer | undefined
   private _locale: LocaleFace | undefined
@@ -126,11 +122,9 @@ export class SlotRuntime {
 
   /**
    * @param onMutation - optional observer called after each synchronous registry mutation.
-   * @param ownInjection - optional host adapter for declaration-lifetime cleanup.
    */
-  constructor(onMutation?: (key: string) => void, ownInjection?: SlotInjectionOwner) {
+  constructor(onMutation?: (key: string) => void) {
     if (onMutation !== undefined) this._core.onMutate(onMutation)
-    this._ownInjection = ownInjection ?? (callback => ownSlotInjectionEffect(callback()))
   }
 
   /**
@@ -159,14 +153,12 @@ export class SlotRuntime {
    *
    * @param key - declared SlotMap key to depend on.
    * @param callback - creates one disposer or an iterable of disposers.
-   * @param ownInjection - host adapter for declaration-lifetime cleanup.
    * @returns idempotent disposer for the wait and active effect.
    * @throws callback setup failures synchronously when the slot is already declared.
    */
   inject(
     key: keyof SlotMap & string,
     callback: () => SlotInjectionEffect,
-    ownInjection: SlotInjectionOwner = this._ownInjection,
   ): () => void {
     let active: (() => void) | undefined
     let activeEpoch: number | undefined
@@ -193,7 +185,7 @@ export class SlotRuntime {
       activeEpoch = undefined
       dispose?.()
       if (spec === undefined) return
-      active = ownInjection(callback, `slots.inject(${JSON.stringify(key)}): declaration`)
+      active = ownSlotInjectionEffect(callback())
       activeEpoch = epoch
     }
 
@@ -201,10 +193,6 @@ export class SlotRuntime {
       try {
         reconcile()
       } catch (error) {
-        if ((error as { code?: unknown } | null)?.code === 'INACTIVE_EFFECT') {
-          stop()
-          return
-        }
         stop()
         const failure = error instanceof Error ? error : new Error(String(error))
         queueMicrotask(() => { throw failure })
@@ -325,10 +313,10 @@ export class SlotRuntime {
     // would fold the guard to constant-false; the check exists for plain-JS
     // and cross-program callers where K is wider.
     if ((key as string) !== 'root') {
-      throw new Error(`ctx-level renderSlot only renders 'root' (got "${key}"); child slots render through the component props face`)
+      throw new Error(`renderSlot only renders 'root' (got "${key}"); child slots render through the component props face`)
     }
     if (this._renderer === undefined) {
-      throw new Error("slot renderer not installed — boot must call ctx.slots.install(createSlotRenderer()) before rendering 'root'")
+      throw new Error("slot renderer not installed — install createSlotRenderer() before rendering 'root'")
     }
     if (this._core.entries('root').length === 0) {
       throw new Error("'root' has no registration — a layout entry must register into 'root' before the shell renders it")

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `ctx.tokenMeter` to estimate a session's current request and context pressure or price one message. Measurements replay the durable session log, remain deterministic, and make no model calls, so compaction, occupancy displays, and telemetry can share one result. When session projections are available, consumers can read `tokenUsage`, `contextPressure`, and `contextBreakdown`; text and routes without image pricing use an approximate fixed heuristic, declared visual-token pricing applies when available, and files are priced as model-visible handle text. Provider-reported usage is reused only for an identical request envelope; the package adds no model-visible content and makes no loop decisions.
+Use `tokenMeter` to estimate a session's current request and context pressure or price one message. Measurements replay the durable session log, remain deterministic, and make no model calls, so compaction, occupancy displays, and telemetry can share one result. When session projections are available, consumers can read `tokenUsage`, `contextPressure`, and `contextBreakdown`; text and routes without image pricing use an approximate fixed heuristic, declared visual-token pricing applies when available, and files are priced as model-visible handle text. Provider-reported usage is reused only for an identical request envelope; the package adds no model-visible content and makes no loop decisions.
 
 ## Table of Contents
 
@@ -25,9 +25,9 @@ Use `ctx.tokenMeter` to estimate a session's current request and context pressur
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this plugin when a consumer needs token or context pressure for compaction decisions, occupancy displays, or telemetry. The estimator has no settings and adds no model-visible surface; model capacity belongs to the adapter that owns the exact provider/model route and is available through `ctx.llm.resolveModelInfo().context`.
+Mount this plugin when consumers need token or context pressure for compaction, occupancy displays, or telemetry. The selected model Provider supplies the route capacity.
 
-The Cordis-free `./native` installer provides `tokenMeter` from the same replay estimator and accepts no settings. It requires the selected `model` Provider, forwards declared image pricing and creates no writer or model requests. `baseline.kind` distinguishes provider-anchored measurements from estimates. Compatibility Session projections remain owned by the Cordis installer. Native file nodes retain structural estimation until the selected runtime exposes its actual file-handle projection.
+The Native installation requires the selected `model` Provider and consumes no settings. It resolves declared image pricing through that Provider. `baseline.kind` identifies the provider anchor or estimate. Native file nodes use a structured estimate when the execution runtime has no file-handle renderer.
 
 ### When to choose it
 
@@ -35,20 +35,20 @@ Choose it when several plugins should agree on one replay-based measurement — 
 
 ### Measuring pressure
 
-`ctx.tokenMeter` exposes two operations. `measure(session, requestHeader?)` returns a detached, deeply immutable snapshot at one consumed-log revision: `totalTokens` is request-and-response pressure, and `surfaceTokens` is the surface-only route-priced total equal to the sum of `nodes[].tokens`. An optional `requestHeader` override selects the priced route and pressure fields; the node set still describes the current session. `estimateMessage(message)` prices one message with the fixed heuristic. Every call clones the positional surface nodes, so measurement is O(surface).
+`tokenMeter` exposes two operations. `measure(session, requestHeader?)` returns a detached, deeply immutable snapshot at one consumed-log revision: `totalTokens` is request-and-response pressure, and `surfaceTokens` is the surface-only route-priced total equal to the sum of `nodes[].tokens`. An optional `requestHeader` override selects the priced route and pressure fields; the node set still describes the current session. `estimateMessage(message)` prices one message with the fixed heuristic. Every call clones the positional surface nodes, so measurement is O(surface).
 
 ```text
-const { totalTokens, surfaceTokens, nodes } = ctx.tokenMeter.measure(session)
-const price = ctx.tokenMeter.estimateMessage(message)
+const { totalTokens, surfaceTokens, nodes } = tokenMeter.measure(session)
+const price = tokenMeter.estimateMessage(message)
 ```
 
-Each measurement resolves the effective envelope's provider/model through the optional `llm` service. Image occurrences use the routed request's visual-token price plus model-visible text when the adapter declares pricing; other routes keep the fixed heuristic. File occurrences use the exact route-independent handle text that the same `llm` service resolves for adapter dispatch, including its current execution-world path or explicit no-path message. Each node also carries route-independent `heuristicTokens` for replacement shadow prices. Provider usage is reused only when the latest successful call's canonical request envelope matches the measured envelope and its total is no lower than that call's full route-priced anchor; otherwise the complete current envelope and surface are estimated. Surface changes stay signed relative to a matching anchor repriced under the same route, including negative deltas after shrinking replacements.
+Each measurement resolves the effective envelope's provider/model through the selected `model` Provider. Image occurrences use the routed request's visual-token price plus model-visible text when the adapter declares pricing; other routes keep the fixed heuristic. File occurrences use the rendered handle when the execution runtime supplies it. Each node also carries route-independent `heuristicTokens` for replacement shadow prices. Provider usage is reused only when the latest successful call's canonical request envelope matches the measured envelope and its total is no lower than that call's full route-priced anchor; otherwise the complete current envelope and surface are estimated. Surface changes stay signed relative to a matching anchor repriced under the same route, including negative deltas after shrinking replacements.
 
 The measurement anchor includes the priced surface immediately before the successful `assistant/message`, including system and user messages admitted after `step/start` and replacements made before a retry. With unchanged durable output, the completed call has zero surface delta: its prompt is already included in provider usage. Later surface changes remain signed deltas against that anchor.
 
 ### Session projections
 
-When the composition provides `ctx.sessionProjections`, token-meter registers three projection units. `tokenUsage` carries the complete durable log's `uncachedInputTokens`, `outputTokens`, `cacheReadTokens`, and `cacheWriteTokens`. A final assistant-message sample replaces streaming usage from the same attempt; `llm/retry-started` ends that replacement scope, so a retry in the same step contributes another billed attempt. `contextPressure` carries optional `pressureTokens` (the newest provider-reported prompt size), optional `projectedTokens` (what the next request's prompt would cost), and optional `contextWindow` from the newest `request/context` record. `contextBreakdown` carries heuristic `systemTokens`, `toolsTokens`, and `messageTokens` — the context's composition, not its provider-billed size. Unloading the plugin removes all three keys.
+When the composition provides `sessionProjections`, token-meter registers three projection units. `tokenUsage` carries the complete durable log's `uncachedInputTokens`, `outputTokens`, `cacheReadTokens`, and `cacheWriteTokens`. A final assistant-message sample replaces streaming usage from the same attempt; `llm/retry-started` ends that replacement scope, so a retry in the same step contributes another billed attempt. `contextPressure` carries optional `pressureTokens` (the newest provider-reported prompt size), optional `projectedTokens` (what the next request's prompt would cost), and optional `contextWindow` from the newest `request/context` record. `contextBreakdown` carries heuristic `systemTokens`, `toolsTokens`, and `messageTokens` — the context's composition, not its provider-billed size. Unloading the plugin removes all three keys.
 
 `contextBreakdown` classifies the last nonempty surviving `system/message` in surface order as `systemTokens`; empty dormant nodes contribute nothing, and no nonempty system means zero. `messageTokens` includes every other visible node, including superseded prompts. Their sum always equals `measure().nodes[].heuristicTokens`, including after unmetered replacements, compaction, and per-node prompt clearing. `toolsTokens` follows the latest `request/header`. All three use the fixed heuristic, not route image pricing or file-handle projection; they are approximate composition, not billing or `projectedTokens`.
 
@@ -56,12 +56,7 @@ When the composition provides `ctx.sessionProjections`, token-meter registers th
 
 ### Composition
 
-```yaml
-- name: '@redspark/rsh-token-meter'
-- name: '@redspark/rsh-compaction-basic'
-```
-
-Both plugins have usable defaults. The meter consumes only the optional `llm` service, and only to resolve route-declared request-image pricing; compaction remains optional. A deployment configures capacity and image pricing on its LLM adapter and compaction policy on `dsh-compaction-basic`.
+The Native profiles that support compaction already select both plugins. Configure context capacity and image pricing on the model Provider and the compaction policy on `@redspark/rsh-compaction-basic`.
 
 ### Reading the numbers
 
@@ -85,7 +80,7 @@ The service is built on one fold and one anchor. Each session gets an isolated r
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The Cordis `TokenMeter` service and projection registrations |
+| [`src/index.ts`](src/index.ts) | Native exports and Session projection registration |
 | [`src/native.ts`](src/native.ts) | The native token-meter Provider |
 | [`src/meter-core.ts`](src/meter-core.ts) | Shared replay state, fold, `measure()` and `estimateMessage()` |
 | [`src/estimate.ts`](src/estimate.ts) | The fixed heuristic: four characters per token plus block and role overhead |
@@ -113,7 +108,7 @@ Each `measure()` call synchronizes the fold to the current durable tail, then re
 
 Read these pages when the package-level contract is not enough. They move from the measurement service to the compaction consumer and the shared types.
 
-- [Token meter subsystem](../../../Docs/subsystems/token-meter.md) — the measurement semantics behind `ctx.tokenMeter`.
+- [Token meter subsystem](../../../Docs/subsystems/token-meter.md) — the measurement semantics behind `tokenMeter`.
 - [dsh-llm service](../llm/README.md) — the model-call service whose capacity metadata `resolveModelInfo()` serves.
 - [Compaction capability](../../../Docs/subsystems/compaction.md) — the pressure-sensitive consumer that reads `measure()`.
 - [Projected token usage](../../../../.agents/notes/implemented/architecture/2026-07-29-projected-token-usage-and-request-context.md) — the design behind `projectedTokens` and the rejected atomic-pair comparison.

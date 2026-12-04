@@ -23,7 +23,9 @@ English | [中文](README.zh.md)
 
 The `./native` entry accepts `mode: native | ptc | both` (default `both`). Native mode hides `run_code` from model calls, PTC mode exposes only that transport and requires a visible registered `run_code`, and both mode exposes all visible tools. A descendant scope shadows that selection with `presentAs(mode, scope)`; the nearest declaration wins, and a second declaration in the same scope fails. Program bindings retain the same scoped capabilities in every mode. Unknown configuration fields fail activation.
 
-Value contributions declare an output schema; the registry captures it, validates detached JSON and renders the canonical result. Scoped restrictions and guards run before approval and again before executor entry. An allow list also hides a builtin and a tool registered later on that scope when it does not name them. Removing a contribution closes admission, cancels captured calls and drains their actual work before its disposer resolves. Result policies must delegate exactly once; finalizers finish before the application records the result. Only `acceptResult()` notifies result observers after that record is accepted. Sourced additional contexts remain separate from canonical JSON.
+Value contributions declare an output schema; the registry captures it, validates detached JSON and renders the canonical result. Scoped restrictions and guards run before approval and again before executor entry. An allow list also hides a builtin and a tool registered later on that scope when it does not name them. Removing a contribution closes admission, cancels captured calls and drains their actual work before its disposer resolves. Result policies must delegate exactly once; finalizers finish before the application records the result. The Program awaits `acceptResult()` after writing the result so observers can finish their own Session writes. Sourced additional contexts remain separate from canonical JSON.
+
+The registry enforces inclusive numeric bounds (`minimum`, `maximum`) and array item counts (`minItems`, `maxItems`) on tool parameters and declared values. It carries string `format` annotations to callers and leaves format-specific validation to the receiving protocol.
 
 An operation owner may pass `sessionContext: { cwdKey, targetKey }` to ordinary `authorize` only when those identities describe its effective cwd and exact resolved execution target. The registry binds the frozen validated parameters; the application owns matching and persistence. Missing or incomplete context cannot advertise remembered approval. `requestApproval` always discards reusable context for one-call sandbox escalation, and delegated calls do not receive a reusable candidate.
 
@@ -55,7 +57,7 @@ The consuming application owns request-prefix changes from registered schemas.
 
 No invariant companion is published because there is no independent observation of the owning application's durable result acceptance.
 
-The framework-free `./presentation` export owns generic call views, search-card path and grouped-match result types, and file diffs. Compatibility Tools re-export these same types; native search results persist their bounded metadata with the authoritative Tool result.
+The framework-free `./presentation` export owns generic call views, search-card path and grouped-match result types, web search and fetch cards, and file diffs. Compatibility Tools re-export these same types; native search results persist their bounded metadata with the authoritative Tool result.
 
 <a id="dev-note"></a>
 ### Dev Note

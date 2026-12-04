@@ -11,7 +11,7 @@ English | [中文](README.zh.md)
 
 Mount `dsh-subprocess-local` to run host processes. It resolves executables, manages Linux and Windows process ranges, and provides `node-pty` sessions; unsupported hosts use the documented weaker fallback. Spawn requests set stdio, limits, terminal dimensions, and grace. Output keeps a bounded tail, with optional spill recovery. Ordinary subprocesses use scrub-overlay; child connections can request full environment replacement.
 
-`./native` installs the shared process owner in a Native Host; the root remains its Cordis adapter. Standalone clients can use `./child-connection` to create and explicitly dispose the same owner without `NativeHost`. Neither entry accepts configuration.
+`./native` installs the local Provider in the Native Host. Standalone clients use `./child-connection` for an owned process connection.
 
 ## Table of Contents
 
@@ -80,7 +80,6 @@ Each spawn selects one owner for both signalling and quiescence. Supported Linux
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Service wiring: live-handle sets, disposal, host-exit finalization, executable lookup |
 | [`src/child-connection.ts`](src/child-connection.ts) | Standalone local owner factory for raw-pipe child connections |
 | [`src/spawn.ts`](src/spawn.ts) | Shared process plumbing: direct outcomes, tail-keep collection, spill files, and fallback spawning |
 | [`src/managed-owner.ts`](src/managed-owner.ts) | Private signal-and-wait owner used by each ordinary handle |

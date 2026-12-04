@@ -6,9 +6,7 @@
 /** Discriminant codes carried by every {@link StorageError}. */
 export type StorageErrorCode =
   | 'backend-not-found'
-  | 'form-not-mounted'
   | 'duplicate-backend'
-  | 'duplicate-mount'
   | 'version-mismatch'
   | 'malformed-medium'
   | 'closed'

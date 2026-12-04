@@ -1,9 +1,8 @@
 /**
  * Native Provider for the generic stdio language-server backend.
  *
- * Executable resolution, provider isolation, and teardown are {@link loadStdioProviders} and
- * {@link bindStdioProviders}, the same path the Cordis plugin runs. This entry only supplies the
- * native filesystem, subprocess, and LSP services, and owns the registration for the installation.
+ * Resolves every server before publishing routes. The installation owns each provider and
+ * releases its managed server processes on removal.
  * @module @redspark/rsh-lsp-stdio/native
  */
 
@@ -17,7 +16,7 @@ declare module '@redspark/rsh-native-runtime' {
   interface NativeServices { lsp: LspService }
 }
 
-/** Native stdio LSP Provider. `servers` matches the Cordis plugin configuration. */
+/** Native stdio LSP Provider with explicitly configured servers. */
 export const plugin: NativePlugin = {
   apiVersion: 1,
   name: '@redspark/rsh-lsp-stdio',

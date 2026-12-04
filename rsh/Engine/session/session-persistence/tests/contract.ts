@@ -1,5 +1,5 @@
 /**
- * Reusable handle contract test for any {@link SessionPersistence} backend. A
+ * Reusable handle contract test for any {@link NativeSessionPersistenceOperations} backend. A
  * backend package imports {@link runPersistenceContract} and calls it with a
  * factory that yields a fresh, empty backend (plus teardown, an optional
  * same-storage reopen, and an optional physical tail corruptor), so every
@@ -22,12 +22,12 @@ import {
   SessionHandleClosedError,
   SessionPersistenceNotFoundError,
   SessionReadOnlyError,
-} from '../src/index.ts'
-import type { SessionHandle, SessionPersistence } from '../src/index.ts'
+} from '../src/native.ts'
+import type { SessionHandle, NativeSessionPersistenceOperations } from '../src/native.ts'
 
 /** One backend service instance under test plus its teardown. */
 interface ContractBackendInstance {
-  persistence: SessionPersistence
+  persistence: NativeSessionPersistenceOperations
   dispose: () => Promise<void>
 }
 
@@ -137,7 +137,7 @@ function secondTurn(startSeq = 6): SessionEvent[] {
  * @param make - factory producing one fresh {@link ContractBackend} per test.
  */
 export function runPersistenceContract(name: string, make: () => Promise<ContractBackend>): void {
-  describe(`SessionPersistence contract: ${name}`, () => {
+  describe(`NativeSessionPersistenceOperations contract: ${name}`, () => {
     it('round-trips through one write handle: append, self-read, offset/length defaults', async () => {
       const { persistence, dispose } = await make()
       try {

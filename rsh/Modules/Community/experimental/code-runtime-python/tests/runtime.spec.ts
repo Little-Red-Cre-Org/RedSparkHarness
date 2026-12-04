@@ -4,16 +4,15 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { PythonCodeRuntime, hostFrameParseCeiling, readProcessStart, resolvePythonBin } from '../src/index.ts'
+import { installPythonRuntime as setup } from './native-fixture.ts'
+import { hostFrameParseCeiling, readProcessStart, resolvePythonBin } from '../src/index.ts'
 import { logTruncationMarker } from '../src/protocol.ts'
-import type { Config } from '../src/index.ts'
 
 // Absolute supported interpreter path for shell wrappers. The runtime gives a
 // child only TMPDIR, so a bare `python3` inside a wrapper would resolve against
 // /bin/sh's default PATH rather than the caller's selected interpreter.
 const PYABS = resolvePythonBin('python3') ?? 'python3'
-import type { CodeBindingFunction, CodeJsonValue, CodeRunResult } from '@redspark/rsh-code-runtime'
+import type { CodeBindingFunction, CodeJsonValue, CodeRunResult } from '@redspark/rsh-code-runtime-definition'
 
 /**
  * Names one `py/` script whose `copyFileSync` must fail, for the partial-staging
@@ -58,19 +57,6 @@ vi.mock('node:fs', async (importOriginal) => {
   }
 })
 
-/**
- * Integration suite over REAL python3 subprocesses (no subprocess mocks — it is
- * cheap and local, per rsh/Docs/testing.md's real-over-mock policy; the only mock is
- * `node:fs.copyFileSync` for the staging-failure cases). Each test builds a fresh
- * runtime so budgets can be tuned per case.
- */
-async function setup(config: Config = {}) {
-  const ctx = new Context()
-  const fiber = await ctx.plugin(PythonCodeRuntime, config)
-  const runtime = ctx.codeRuntime as PythonCodeRuntime
-  return { ctx, fiber, runtime }
-}
-
 /** Convenience: one namespace `tools` with the given functions. */
 function tools(functions: Record<string, CodeBindingFunction>) {
   return [{ global: 'tools', functions }]
@@ -97,7 +83,7 @@ afterEach(() => {
   for (const file of tempFiles.splice(0)) rmSync(file, { force: true })
 })
 
-describe('PythonCodeRuntime — seam descriptors and misuse', () => {
+describe('Native Python runtime — seam descriptors and misuse', () => {
   it('registers the seam descriptors', async () => {
     const { runtime } = await setup()
     expect(runtime.language).toBe('python')
@@ -105,16 +91,14 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
   })
 
   it('rejects non-positive config as seam misuse', async () => {
-    const ctx = new Context()
-    await expect(ctx.plugin(PythonCodeRuntime, { cpuSeconds: 0 }))
+    await expect(setup({ cpuSeconds: 0 }))
       .rejects.toThrow(/cpuSeconds must be a positive number/)
-    await expect(ctx.plugin(PythonCodeRuntime, { maxWallMs: -1 }))
+    await expect(setup({ maxWallMs: -1 }))
       .rejects.toThrow(/maxWallMs must be a positive number/)
   })
 
   it('rejects a non-integer cpuSeconds at load (setrlimit needs an int)', async () => {
-    const ctx = new Context()
-    await expect(ctx.plugin(PythonCodeRuntime, { cpuSeconds: 1.5 }))
+    await expect(setup({ cpuSeconds: 1.5 }))
       .rejects.toThrow(/cpuSeconds must be a positive integer, got 1.5/)
   })
 
@@ -122,11 +106,9 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     // maxLogBytes/maxValueBytes cross to the child, which reads them through
     // int(...): a float would floor there while the host meters the fraction, so
     // the two sides would enforce different public config. Reject at load.
-    const ctxLog = new Context()
-    await expect(ctxLog.plugin(PythonCodeRuntime, { maxLogBytes: 3.5 }))
+    await expect(setup({ maxLogBytes: 3.5 }))
       .rejects.toThrow(/maxLogBytes must be a positive integer/)
-    const ctxValue = new Context()
-    await expect(ctxValue.plugin(PythonCodeRuntime, { maxValueBytes: 1024.5 }))
+    await expect(setup({ maxValueBytes: 1024.5 }))
       .rejects.toThrow(/maxValueBytes must be a positive integer/)
   })
 
@@ -138,17 +120,16 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     // far past the safe range, so `setrlimit` receives a different number than was
     // configured. Both used to end every run in a bootstrap exception instead of
     // failing at load, where a self-contained configuration error belongs.
-    const ctx = new Context()
-    await expect(ctx.plugin(PythonCodeRuntime, { addressSpaceMb: 1e308 }))
+    await expect(setup({ addressSpaceMb: 1e308 }))
       .rejects.toThrow(/addressSpaceMb must be at most \d+ .*exact integer/)
-    await expect(ctx.plugin(PythonCodeRuntime, { cpuSeconds: 1e100 }))
+    await expect(setup({ cpuSeconds: 1e100 }))
       .rejects.toThrow(/cpuSeconds must be at most \d+ .*exact integers/)
     // The boundary values still load: the bound rejects what cannot be encoded,
     // not everything large.
-    const okMb = await ctx.plugin(PythonCodeRuntime, { addressSpaceMb: Math.floor(Number.MAX_SAFE_INTEGER / (1024 * 1024)) })
-    await okMb.dispose()
-    const okCpu = await ctx.plugin(PythonCodeRuntime, { cpuSeconds: Number.MAX_SAFE_INTEGER - 1 })
-    await okCpu.dispose()
+    const okMb = await setup({ addressSpaceMb: Math.floor(Number.MAX_SAFE_INTEGER / (1024 * 1024)) })
+    await okMb.close()
+    const okCpu = await setup({ cpuSeconds: Number.MAX_SAFE_INTEGER - 1 })
+    await okCpu.close()
   })
 
   it('rejects an output cap whose payload could not cross the frame ceiling', async () => {
@@ -164,18 +145,17 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     // worker-exit), so a budget above it would admit a config whose honest
     // child frames the host then rejects.
     const admissible = 64 * 1024 * 1024 - 64
-    const ctx = new Context()
-    await expect(ctx.plugin(PythonCodeRuntime, { maxLogBytes: admissible + 1 }))
+    await expect(setup({ maxLogBytes: admissible + 1 }))
       .rejects.toThrow(/maxLogBytes must not exceed 67108800/)
-    await expect(ctx.plugin(PythonCodeRuntime, { maxValueBytes: admissible + 1 }))
+    await expect(setup({ maxValueBytes: admissible + 1 }))
       .rejects.toThrow(/maxValueBytes must not exceed 67108800/)
     // The boundary value itself loads: the bound is the largest cap a frame can
     // still carry, not one below it. It needs an address space large enough to
     // clear the separate maxValueBytes/addressSpaceMb worst-case gate (the cap
     // times the 12x Unicode expansion must fit), so this pairs it with a 4 GiB
     // addressSpaceMb — the two load-time bounds are independent.
-    const boundary = await ctx.plugin(PythonCodeRuntime, { maxValueBytes: admissible, addressSpaceMb: 4096 })
-    await boundary.dispose()
+    const boundary = await setup({ maxValueBytes: admissible, addressSpaceMb: 4096 })
+    await boundary.close()
   })
 
   it('rejects a completion budget whose frame a constrained host heap cannot safely parse', async () => {
@@ -186,11 +166,9 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     // budget is rejected at load even though the address-space gate alone
     // would admit it (50 MiB * 12 = 600 MiB < 1 GiB - 64 MiB).
     const script = [
-      "import { Context } from '@redspark/cordis'",
-      "import { PythonCodeRuntime } from './rsh/Modules/Community/experimental/code-runtime-python/src/index.ts'",
-      'const ctx = new Context()',
+      "import { installPythonRuntime as setup } from './rsh/Modules/Community/experimental/code-runtime-python/tests/native-fixture.ts'",
       'try {',
-      '  await ctx.plugin(PythonCodeRuntime, { maxValueBytes: 50 * 1024 * 1024, addressSpaceMb: 1024 })',
+      '  await setup({ maxValueBytes: 50 * 1024 * 1024, addressSpaceMb: 1024 })',
       "  console.log('LOADED')",
       '  process.exit(1)',
       '} catch (error) {',
@@ -244,10 +222,9 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     // path, ERR_INVALID_ARG_TYPE for the NUL — so run() would REJECT instead of
     // resolving the worker-exit the seam promises for a child that cannot
     // start. Both are self-contained configuration errors, so they fail here.
-    const ctx = new Context()
-    await expect(ctx.plugin(PythonCodeRuntime, { pythonBin: '' }))
+    await expect(setup({ pythonBin: '' }))
       .rejects.toThrow(/pythonBin must be a non-empty path without NUL bytes/)
-    await expect(ctx.plugin(PythonCodeRuntime, { pythonBin: 'py\u0000thon3' }))
+    await expect(setup({ pythonBin: 'py\u0000thon3' }))
       .rejects.toThrow(/pythonBin must be a non-empty path without NUL bytes/)
   })
 
@@ -266,20 +243,16 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     const directory = nodePath.join(dir, 'is-a-directory')
     mkdirSync(directory)
     try {
-      const missing = new Context()
-      await expect(missing.plugin(PythonCodeRuntime, { pythonBin: nodePath.join(dir, 'missing') }))
+      await expect(setup({ pythonBin: nodePath.join(dir, 'missing') }))
         .rejects.toThrow(/is not an executable regular file/)
-      const noX = new Context()
-      await expect(noX.plugin(PythonCodeRuntime, { pythonBin: notExecutable }))
+      await expect(setup({ pythonBin: notExecutable }))
         .rejects.toThrow(/is not an executable regular file/)
-      const isDir = new Context()
-      await expect(isDir.plugin(PythonCodeRuntime, { pythonBin: directory }))
+      await expect(setup({ pythonBin: directory }))
         .rejects.toThrow(/is not an executable regular file/)
       // A relative explicit path fails the same way, resolved against the host
       // CWD: `dir` is absolute, so a slash-containing relative form of it is
       // the dirname prefix plus the file, which does not exist as such.
-      const rel = new Context()
-      await expect(rel.plugin(PythonCodeRuntime, { pythonBin: './definitely-not-there-python' }))
+      await expect(setup({ pythonBin: './definitely-not-there-python' }))
         .rejects.toThrow(/is not an executable regular file/)
     } finally {
       const { rmSync } = await import('node:fs')
@@ -288,8 +261,7 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
   })
 
   it('rejects a non-CPython, outdated, or probe-failing interpreter at load', async () => {
-    const nonPython = new Context()
-    await expect(nonPython.plugin(PythonCodeRuntime, { pythonBin: '/bin/echo' }))
+    await expect(setup({ pythonBin: '/bin/echo' }))
       .rejects.toThrow(/did not report a CPython version/)
 
     const dir = await mkdtemp(join(tmpdir(), 'dsh-python-probe-'))
@@ -305,20 +277,15 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     await writeFile(failed, '#!/bin/sh\nexit 7\n', { mode: 0o755 })
     try {
       expect(resolvePythonBin(relative(process.cwd(), old))).toBe(old)
-      const obsolete = new Context()
-      await expect(obsolete.plugin(PythonCodeRuntime, { pythonBin: oldMajor }))
+      await expect(setup({ pythonBin: oldMajor }))
         .rejects.toThrow(/must be CPython 3\.10 or newer, got cpython 2\.99\.0/)
-      const outdated = new Context()
-      await expect(outdated.plugin(PythonCodeRuntime, { pythonBin: old }))
+      await expect(setup({ pythonBin: old }))
         .rejects.toThrow(/must be CPython 3\.10 or newer, got cpython 3\.9\.6/)
-      const forwardCompatible = new Context()
-      const fiber = await forwardCompatible.plugin(PythonCodeRuntime, { pythonBin: future })
-      await fiber.dispose()
-      const alternative = new Context()
-      await expect(alternative.plugin(PythonCodeRuntime, { pythonBin: pypy }))
+      const { close } = await setup({ pythonBin: future })
+      await close()
+      await expect(setup({ pythonBin: pypy }))
         .rejects.toThrow(/must be CPython, got pypy/)
-      const probeFailure = new Context()
-      await expect(probeFailure.plugin(PythonCodeRuntime, { pythonBin: failed }))
+      await expect(setup({ pythonBin: failed }))
         .rejects.toThrow(/failed the CPython version probe/)
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -330,11 +297,11 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     // one: an absolute path to the real interpreter (or a wrapper around it)
     // is the deployment form the validation exists to serve.
     const pyAbs = resolvePythonBin('python3') ?? 'python3'
-    const { runtime, fiber } = await setup({ pythonBin: pyAbs, maxWallMs: 30_000 })
+    const { runtime, close } = await setup({ pythonBin: pyAbs, maxWallMs: 30_000 })
     const result = await runtime.run({ program: 'return 1', bindings: [] })
     expect(result.error).toBeUndefined()
     expect(result.value).toBe(1)
-    await fiber.dispose()
+    await close()
   })
 
   it('rejects a binding member accessor that throws, as seam misuse', async () => {
@@ -367,7 +334,7 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
         return async () => 1
       },
     }
-    const { runtime, fiber } = await setup()
+    const { runtime, close } = await setup()
     const result = await runtime.run({
       program: 'return 1',
       bindings: [{ global: 'tools', functions: countReads }],
@@ -376,7 +343,7 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     // One read for the validation snapshot; the boot frame and every dispatch
     // read the snapshot, not the getter.
     expect(reads).toBe(1)
-    await fiber.dispose()
+    await close()
   })
 
   it('keeps a __proto__ binding member dispatchable', async () => {
@@ -385,7 +352,7 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     // snapshot must preserve that: a plain `{}` record would hit the prototype
     // setter on assignment and drop the member, so the child would never learn
     // the name and a call to it would fail with KeyError.
-    const { runtime, fiber } = await setup()
+    const { runtime, close } = await setup()
     const result = await runtime.run({
       program: 'return await tools["__proto__"]({})',
       bindings: [{
@@ -395,7 +362,7 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     })
     expect(result.error).toBeUndefined()
     expect(result.value).toBe('proto-callable')
-    await fiber.dispose()
+    await close()
   })
 
   it('resolves pythonBin once so a later PATH change cannot switch interpreters', async () => {
@@ -405,10 +372,10 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     await writeFile(join(firstDir, 'python3'), wrapper('first'), { mode: 0o755 })
     await writeFile(join(secondDir, 'python3'), wrapper('second'), { mode: 0o755 })
     vi.stubEnv('PATH', firstDir)
-    let fiber: Awaited<ReturnType<typeof setup>>['fiber'] | undefined
+    let close: Awaited<ReturnType<typeof setup>>['close'] | undefined
     try {
       const mounted = await setup({ pythonBin: 'python3' })
-      fiber = mounted.fiber
+      close = mounted.close
       vi.stubEnv('PATH', secondDir)
       const result = await mounted.runtime.run({
         program: 'import os\nreturn os.environ.get("RSH_TEST_PYTHON")',
@@ -417,7 +384,7 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
       expect(result.error).toBeUndefined()
       expect(result.value).toBe('first')
     } finally {
-      await fiber?.dispose()
+      await close?.()
       vi.unstubAllEnvs()
       rmSync(firstDir, { recursive: true, force: true })
       rmSync(secondDir, { recursive: true, force: true })
@@ -437,11 +404,11 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     const pythonDir = nodePath.dirname(cp.execFileSync('which', ['python3'], { encoding: 'utf8' }).trim())
     vi.stubEnv('PATH', `.:${pythonDir}`)
     try {
-      const { runtime, fiber } = await setup({ pythonBin: 'python3', maxWallMs: 30_000 })
+      const { runtime, close } = await setup({ pythonBin: 'python3', maxWallMs: 30_000 })
       const result = await runtime.run({ program: 'return 1', bindings: [] })
       expect(result.error).toBeUndefined()
       expect(result.value).toBe(1)
-      await fiber.dispose()
+      await close()
     } finally {
       vi.unstubAllEnvs()
     }
@@ -481,11 +448,11 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     mkdirSync(nodePath.join(fakeDir, 'python3')) // A directory named python3, executable by default.
     vi.stubEnv('PATH', `${fakeDir}:${realPythonDir}`)
     try {
-      const { runtime, fiber } = await setup({ pythonBin: 'python3', maxWallMs: 30_000 })
+      const { runtime, close } = await setup({ pythonBin: 'python3', maxWallMs: 30_000 })
       const result = await runtime.run({ program: 'return 1', bindings: [] })
       expect(result.error).toBeUndefined()
       expect(result.value).toBe(1)
-      await fiber.dispose()
+      await close()
     } finally {
       vi.unstubAllEnvs()
     }
@@ -496,28 +463,26 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     // 1 ms for anything larger, inverting the knob's meaning: a huge maxWallMs
     // would time every run out at once, and a huge graceMs would SIGKILL one
     // millisecond after SIGTERM. Both must fail at load instead.
-    const ctx = new Context()
-    await expect(ctx.plugin(PythonCodeRuntime, { maxWallMs: 2_147_483_648 }))
+    await expect(setup({ maxWallMs: 2_147_483_648 }))
       .rejects.toThrow(/maxWallMs must not exceed 2147483647/)
     // graceMs is bounded by the close deadline's added margin, not by the raw
     // timer maximum, because that sum is what gets armed.
-    await expect(ctx.plugin(PythonCodeRuntime, { graceMs: 2_147_481_648 }))
+    await expect(setup({ graceMs: 2_147_481_648 }))
       .rejects.toThrow(/graceMs must not exceed 2147481647/)
     // The exact maxima still load.
-    await expect(ctx.plugin(PythonCodeRuntime, { maxWallMs: 2_147_483_647, graceMs: 2_147_481_647 }))
+    await expect(setup({ maxWallMs: 2_147_483_647, graceMs: 2_147_481_647 }))
       .resolves.toBeDefined()
   })
 
   it('rejects loading this Unix-only backend on Windows', async () => {
     // The bootstrap needs the POSIX `resource` module, a positional fd 3, and
     // negative-PID process-group signals — none on Windows. The constructor
-    // must throw at load rather than register ctx.codeRuntime and defer the
+    // must throw at load rather than publish codeRuntime and defer the
     // failure to the first run.
     const original = process.platform
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
     try {
-      const ctx = new Context()
-      await expect(ctx.plugin(PythonCodeRuntime, {})).rejects.toThrow(/requires a Unix platform/)
+      await expect(setup({})).rejects.toThrow(/requires a Unix platform/)
     } finally {
       Object.defineProperty(process, 'platform', { value: original, configurable: true })
     }
@@ -546,12 +511,12 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     })).rejects.toThrow(/duplicate binding global/)
   })
 
-  it('rejects run() after disposal, and unregisters ctx.codeRuntime', async () => {
-    const { ctx, fiber, runtime } = await setup()
-    await fiber.dispose()
+  it('rejects run() after disposal, and releases the Host installation', async () => {
+    const { host, close, runtime } = await setup()
+    await close()
     await expect(runtime.run({ program: 'return 1', bindings: [] }))
       .rejects.toThrow(/after disposal/)
-    expect(ctx.get('codeRuntime')).toBeUndefined()
+    expect(host.diagnostics().find(row => row.name === '@redspark/rsh-experimental-code-runtime-python')).toMatchObject({ state: 'disposed', cleanup: 'complete' })
   })
 
   it('short-circuits when the request signal is already aborted', async () => {
@@ -641,7 +606,7 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     // the point where `execute` registers the run in `live` and installs the
     // abort listener. With an `await` there, a disposal landing in that window
     // saw an empty `live`, returned, removed the script directory, and let the
-    // continuation spawn a subprocess after the fiber was gone.
+    // continuation spawn a subprocess after the installation was gone.
     //
     // `dispose()` is called in the same synchronous turn as `run()`, with no
     // `await` between them, so it lands exactly in that window.
@@ -652,9 +617,9 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
     // inside the sampling window, which a readdir diff would misattribute to
     // this test (boot-write-failure.spec.ts records the same race).
     const stagedBefore = stagedDirs.length
-    const { fiber, runtime } = await setup({ maxWallMs: 8_000 })
+    const { close, runtime } = await setup({ maxWallMs: 8_000 })
     const pending = runtime.run({ program: 'import time\nwhile True: time.sleep(0.1)', bindings: [] })
-    const disposed = fiber.dispose()
+    const disposed = close()
     const result = await pending
     await disposed
     // Whatever the run reports, it must be terminal and must not be a success.
@@ -737,7 +702,7 @@ describe('PythonCodeRuntime — seam descriptors and misuse', () => {
   }, 15_000)
 })
 
-describe('PythonCodeRuntime — process identity', () => {
+describe('Native Python runtime — process identity', () => {
   it('reads a live process start time and distinguishes it from an absent pid', () => {
     // The teardown guard signals `-child.pid` with a RAW `process.kill`, which
     // (unlike `child.kill()`) has no handle check, so it would reach a recycled
@@ -770,7 +735,7 @@ describe('PythonCodeRuntime — process identity', () => {
   })
 })
 
-describe('PythonCodeRuntime — inherited resource limits', () => {
+describe('Native Python runtime — inherited resource limits', () => {
   // Darwin deliberately does not apply RLIMIT_AS, and its shell rejects `ulimit -v`.
   it.skipIf(process.platform === 'darwin')('runs under an inherited hard limit tighter than addressSpaceMb', async () => {
     // An unprivileged process may lower a hard rlimit but never raise it. Under
@@ -1014,7 +979,7 @@ describe('PythonCodeRuntime — inherited resource limits', () => {
   }, 20_000)
 })
 
-describe('PythonCodeRuntime — programs and bindings', () => {
+describe('Native Python runtime — programs and bindings', () => {
   it('runs a top-level script, captures print output, and returns `result`', async () => {
     const { runtime } = await setup()
     const result = await runtime.run({
@@ -1462,11 +1427,9 @@ describe('PythonCodeRuntime — programs and bindings', () => {
     // (~16 MiB admissible), so a 50 MB cap is far over; the default caps against
     // 512 MiB are not. Both budgets are gated symmetrically — the value case sets
     // a default-fitting maxLogBytes so the maxValueBytes check is what fires.
-    const ctxLog = new Context()
-    await expect(ctxLog.plugin(PythonCodeRuntime, { maxLogBytes: 50_000_000, addressSpaceMb: 256 }))
+    await expect(setup({ maxLogBytes: 50_000_000, addressSpaceMb: 256 }))
       .rejects.toThrow(/maxLogBytes times the 12x worst-case Unicode expansion must fit/)
-    const ctxValue = new Context()
-    await expect(ctxValue.plugin(PythonCodeRuntime, { maxValueBytes: 50_000_000, addressSpaceMb: 256 }))
+    await expect(setup({ maxValueBytes: 50_000_000, addressSpaceMb: 256 }))
       .rejects.toThrow(/maxValueBytes times the 12x worst-case Unicode expansion must fit/)
     // Discriminates 12 from 8: a 48 MiB maxLogBytes against a 512 MiB address
     // space leaves 448 MiB budgetable. 48*8 = 384 MiB fits (the old 8x multiple
@@ -1475,23 +1438,19 @@ describe('PythonCodeRuntime — programs and bindings', () => {
     // string, the line slice, and the encode copy live at once. The settlement
     // flush is no longer the binding case: `flush_line` drops the pending chunks
     // before its push, so it holds two copies, not three.
-    const ctxTwelve = new Context()
-    await expect(ctxTwelve.plugin(PythonCodeRuntime, { maxLogBytes: 48 * 1024 * 1024, addressSpaceMb: 512 }))
+    await expect(setup({ maxLogBytes: 48 * 1024 * 1024, addressSpaceMb: 512 }))
       .rejects.toThrow(/maxLogBytes times the 12x worst-case Unicode expansion must fit/)
     // An addressSpaceMb at or below the interpreter baseline leaves nothing
     // budgetable, so no budget value can pass. It is rejected on its own terms:
     // the budget loop would otherwise report "a limit of -1" (or -2796203 at
     // 32 MiB) while naming maxLogBytes, sending the operator to the wrong knob.
-    const ctxBaseline = new Context()
-    await expect(ctxBaseline.plugin(PythonCodeRuntime, { addressSpaceMb: 64 }))
+    await expect(setup({ addressSpaceMb: 64 }))
       .rejects.toThrow(/addressSpaceMb must exceed the 67108864-byte interpreter baseline/)
-    const ctxBelow = new Context()
-    await expect(ctxBelow.plugin(PythonCodeRuntime, { addressSpaceMb: 32 }))
+    await expect(setup({ addressSpaceMb: 32 }))
       .rejects.toThrow(/addressSpaceMb must exceed the 67108864-byte interpreter baseline/)
     // The default caps against the default 512 MiB address space load.
-    const ok = new Context()
-    const fiber = await ok.plugin(PythonCodeRuntime, { maxLogBytes: 65536, maxValueBytes: 32768, addressSpaceMb: 512 })
-    await fiber.dispose()
+    const { close } = await setup({ maxLogBytes: 65536, maxValueBytes: 32768, addressSpaceMb: 512 })
+    await close()
   })
 
   it('bounds an illegal-UTF-8 native residual by its U+FFFD-decoded cost', async () => {
@@ -2827,8 +2786,7 @@ describe('PythonCodeRuntime — programs and bindings', () => {
     // empty or NUL pythonBin) rather than silently falling to execvp's
     // platform default PATH and starting a system interpreter the caller never
     // asked for.
-    const ctx = new Context()
-    await expect(ctx.plugin(PythonCodeRuntime, { pythonBin: 'definitely-no-such-python-xyz' }))
+    await expect(setup({ pythonBin: 'definitely-no-such-python-xyz' }))
       .rejects.toThrow(/does not resolve on PATH/)
   })
 
@@ -3109,7 +3067,7 @@ describe('PythonCodeRuntime — programs and bindings', () => {
   })
 })
 
-describe('PythonCodeRuntime — budgets, termination, disposal', () => {
+describe('Native Python runtime — budgets, termination, disposal', () => {
   it('kills a wall-clock runaway program via SIGTERM/SIGKILL and reports timeout', async () => {
     const { runtime } = await setup({ maxWallMs: 500, graceMs: 200 })
     const start = Date.now()
@@ -3168,14 +3126,14 @@ describe('PythonCodeRuntime — budgets, termination, disposal', () => {
   }, 15_000)
 
   it('disposes to quiescence: an in-flight run resolves as abort and the child exits', async () => {
-    const { fiber, runtime } = await setup({ maxWallMs: 10_000 })
+    const { close, runtime } = await setup({ maxWallMs: 10_000 })
     const pending = runtime.run({
       program: 'import time\nwhile True: time.sleep(0.1)',
       bindings: [],
     })
     // Give the process time to spawn and start running.
     await new Promise(resolve => setTimeout(resolve, 200))
-    await fiber.dispose()
+    await close()
     const result = await pending
     expect(['abort', 'worker-exit']).toContain(result.error?.kind)
   }, 5000)
@@ -3184,13 +3142,13 @@ describe('PythonCodeRuntime — budgets, termination, disposal', () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-python-removed-'))
     const pythonBin = join(dir, 'python3')
     await writeFile(pythonBin, `#!/bin/sh\nexec "${PYABS}" "$@"\n`, { mode: 0o755 })
-    const { runtime, fiber } = await setup({ pythonBin, maxWallMs: 3000 })
+    const { runtime, close } = await setup({ pythonBin, maxWallMs: 3000 })
     rmSync(pythonBin)
     try {
       const result = await runtime.run({ program: 'return 1', bindings: [] })
       expect(result.error?.kind).toBe('worker-exit')
     } finally {
-      await fiber.dispose()
+      await close()
       rmSync(dir, { recursive: true, force: true })
     }
   }, 8000)
@@ -3542,7 +3500,7 @@ describe('PythonCodeRuntime — budgets, termination, disposal', () => {
     // backstop actually reaps the child. The program prints its pid (captured
     // as a log even on abort); once dispose() resolves, that pid must be dead
     // (process.kill(pid, 0) throws ESRCH).
-    const { fiber, runtime } = await setup({ maxWallMs: 10_000, graceMs: 400 })
+    const { close, runtime } = await setup({ maxWallMs: 10_000, graceMs: 400 })
     // Deterministic readiness: the program reports its pid through a binding
     // AFTER installing the trap, so dispose cannot race the spawn (a fixed
     // sleep lost that race on slow CI runners — SIGTERM landed pre-trap).
@@ -3564,7 +3522,7 @@ describe('PythonCodeRuntime — budgets, termination, disposal', () => {
     })
     const pid = await trapReady
     const start = Date.now()
-    await fiber.dispose()
+    await close()
     const elapsed = Date.now() - start
     const result = await pending
     expect(['abort', 'worker-exit', 'timeout']).toContain(result.error?.kind)
@@ -3681,7 +3639,7 @@ describe('PythonCodeRuntime — budgets, termination, disposal', () => {
     // `close` fires because the pipes drained, and settle() runs while that
     // descendant is still alive. settle() then keeps a REF'd poll alive until the
     // grace-window SIGKILL has emptied the whole process group, so the host cannot
-    // exit and reparent the survivor to init: no subprocess outlives the fiber.
+    // exit and reparent the survivor to init: no subprocess outlives the installation.
     //
     // The descendant must have SIG_IGN installed BEFORE the host sends SIGTERM,
     // or it dies from the default SIGTERM whether the fix is present or not — so
@@ -3759,7 +3717,7 @@ describe('PythonCodeRuntime — budgets, termination, disposal', () => {
     const handoff = await makeTempDir('dsh-dispose-quiesce-')
     const readyMarker = join(handoff, 'ready')
     const heartbeat = join(handoff, 'heartbeat')
-    const { runtime, fiber } = await setup({ maxWallMs: 10_000, graceMs: 300 })
+    const { runtime, close } = await setup({ maxWallMs: 10_000, graceMs: 300 })
     const result = await runtime.run({
       program: [
         'import subprocess, sys, os, time',
@@ -3789,7 +3747,7 @@ describe('PythonCodeRuntime — budgets, termination, disposal', () => {
     // heartbeat must already be stale: read its mtime, wait past the heartbeat
     // interval, and confirm it did not advance — the descendant is no longer
     // executing (reaped or zombie), so teardown was genuinely quiescent.
-    await fiber.dispose()
+    await close()
     const mtime = (): number => { try { return statSync(heartbeat).mtimeMs } catch { return 0 } }
     const afterDispose = mtime()
     // Pin the assertion to a heartbeat that actually ran: mtime() returns 0 when
@@ -3859,7 +3817,7 @@ describe('PythonCodeRuntime — budgets, termination, disposal', () => {
   }, 20_000)
 })
 
-describe('PythonCodeRuntime — hostile peer', () => {
+describe('Native Python runtime — hostile peer', () => {
   it('drops garbage bytes and unknown-shape frames posted directly to fd 3', async () => {
     // The model program can reach fd 3 and write anything. We inject a
     // non-JSON line, a valid JSON but unknown-shape frame, and a broken done
@@ -4183,7 +4141,7 @@ describe('PythonCodeRuntime — hostile peer', () => {
     // pile into `_pending` rather than flushing per line) right up to the moment
     // the body returns and settlement flushes. Repeated so the interleave lands.
     for (let attempt = 0; attempt < 5; attempt++) {
-      const { runtime, fiber } = await setup({ maxLogBytes: 4 * 1024 * 1024, maxWallMs: 15_000 })
+      const { runtime, close } = await setup({ maxLogBytes: 4 * 1024 * 1024, maxWallMs: 15_000 })
       const result = await runtime.run({
         program: [
           'import sys, threading',
@@ -4204,7 +4162,7 @@ describe('PythonCodeRuntime — hostile peer', () => {
       })
       expect(result.error).toBeUndefined()
       expect(result.value).toBe('settled')
-      await fiber.dispose()
+      await close()
     }
   }, 30_000)
 

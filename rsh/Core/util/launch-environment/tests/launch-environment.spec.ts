@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
 import {
   createLaunchEnvironmentSnapshot, RSH_LAUNCH_ENVIRONMENT_KEY, launchedThroughSsh, launchEnvironmentOf,
 } from '../src/index.ts'
@@ -70,15 +69,15 @@ describe('createLaunchEnvironmentSnapshot', () => {
 
 describe('launchEnvironmentOf', () => {
   it('returns the launcher snapshot when the product CLI provided one', () => {
-    const ctx = new Context()
-    ctx.provide(RSH_LAUNCH_ENVIRONMENT_KEY, layered)
-    expect(launchEnvironmentOf(ctx)).toBe(layered)
+    const get = vi.fn(() => layered)
+    expect(launchEnvironmentOf({ get })).toBe(layered)
+    expect(get).toHaveBeenCalledExactlyOnceWith(RSH_LAUNCH_ENVIRONMENT_KEY)
   })
 
   it('falls back to the inherited environment as the only layer', () => {
     vi.stubEnv('RSH_ENV_SPEC_FALLBACK', 'ambient')
     try {
-      const snapshot = launchEnvironmentOf(new Context())
+      const snapshot = launchEnvironmentOf({ get: () => undefined })
       expect(snapshot.get('RSH_ENV_SPEC_FALLBACK')).toEqual({ value: 'ambient', source: 'process' })
     } finally {
       vi.unstubAllEnvs()

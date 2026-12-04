@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsdown'
 
-/** Publish the Cordis entry, the invariant companion, and the framework-free Native surface. */
+/** Publish shared hook helpers, the Native invariant installer, and its validation entry. */
 export default defineConfig({
   entry: ['lib/types/{index,invariant,native}.js'], outDir: 'lib', format: ['esm'], platform: 'node', target: 'es2024',
-  fixedExtension: false, dts: false, clean: false, outputOptions: { chunkFileNames: 'shared-[hash].js' },
+  fixedExtension: false, dts: false, clean: ['lib/*.js'], outputOptions: { chunkFileNames: 'shared-[hash].js' },
 })

@@ -325,6 +325,7 @@ export const plugin = {
     await waitForComposerReady()
     await page.getByRole('button', { name: 'Select model, current Initial', exact: true }).click()
     await page.getByRole('menuitemradio', { name: 'Chosen', exact: true }).click()
+    await page.getByRole('menu', { name: 'Model and reasoning effort', exact: true }).waitFor({ state: 'detached' })
     await waitForComposerReady()
     await page.getByRole('button', { name: 'Select model, current Chosen, reasoning effort Medium', exact: true }).click()
     await page.getByRole('menuitem', { name: /^Effort\b/u }).click()

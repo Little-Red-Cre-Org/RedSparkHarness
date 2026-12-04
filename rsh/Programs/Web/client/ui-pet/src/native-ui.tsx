@@ -311,7 +311,7 @@ export const plugin: NativePlugin = {
         getSnapshot: () => conversation.getSnapshot(),
         subscribe: listener => conversation.subscribe(listener),
       }
-      context.own(slots.inject('shell.overlay', () => slots.register({
+      context.effect(slots.inject('shell.overlay', () => slots.register({
         name: 'shell.overlay',
         id: 'pet',
         order: 30,

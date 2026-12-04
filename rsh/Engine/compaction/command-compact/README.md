@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Type `/compact` in a chat UI when the conversation has grown long and you want to condense it immediately. The shipped `dsh` base mounts the command next to the default backend, so it is usually already available.
+Type `/compact` in a chat UI when the conversation has grown long and you want to condense it immediately. Shipped Native profiles with a command service mount it alongside the default backend.
 
 ### Using the command
 
@@ -54,15 +54,19 @@ Cancelling the command stops the wait: the backend finishes its required cleanup
 Mount the command registry, one condensation backend, and this plugin:
 
 ```yaml
-- id: commands
-  name: '@redspark/rsh-commands'
-- id: compaction-basic
-  name: '@redspark/rsh-compaction-basic'
-- id: command-compact
-  name: '@redspark/rsh-command-compact'
+installations:
+  - id: commands
+    plugin: '@redspark/rsh-commands'
+    scope: root
+  - id: compaction
+    plugin: '@redspark/rsh-compaction-basic'
+    scope: root
+  - id: command-compact
+    plugin: '@redspark/rsh-command-compact'
+    scope: root
 ```
 
-The shipped `dsh` base mounts it beside the default backend, and the Web client provides the command adapter. Automation surfaces that compose no command adapter keep automatic condensation only.
+The Native profile provides `agents` and `activeSessions` for commands and `model` and `tokenMeter` for compaction.
 
 ### What happens to the conversation
 
@@ -82,7 +86,7 @@ This section explains the design decisions behind the command; the observable be
 
 The command is built on three commitments:
 
-- **Backend-independent control.** The handler depends only on `compactNow(agent, signal)`, so it works with any `CompactionEngine` implementation. The invoking agent is the exact target, and the dispatching UI's cancellation signal is forwarded through the seam.
+- **Backend-independent control.** The handler depends only on `compactNow(owner, signal, commandId)`, so it works with the selected Native compaction Provider. The invoking agent is the exact target, and the dispatching UI's cancellation signal is forwarded through the seam.
 - **The command lifecycle stays out of model history.** `command/run` and `command/done` are log-only events; `sourceEventSeq` correlates the successful result with the `compaction/summary` event without relying on text or row adjacency.
 - **Quiescent teardown.** The lifecycle effect unregisters `/compact` before draining already-started handlers, so an aborted command's close and flush work settles before root disposal completes.
 
@@ -94,14 +98,12 @@ Every resolved invocation records the executor-owned log-only pair `command/run`
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Compatibility plugin entry: `/compact` registration and lifecycle drain |
-| [`src/common.ts`](src/common.ts) | Runtime-neutral definition, argument rejection, and error-code mapping |
+| [`src/index.ts`](src/index.ts) | Public Native plugin entry |
+| [`src/common.ts`](src/common.ts) | Command argument validation and result messages |
 | [`src/native.ts`](src/native.ts) | Native `/compact` registration (`./native`) |
 | — | No runtime invariant companion is published; this command adapter owns no state or event stream; the compaction seam owns the balanced durable transaction and the command registry owns registration and dispatch lifecycle. |
 
-### Native profile
-
-Native profiles select `./native` beside native `commands` and `compaction`; the entry takes no configuration. Both entries share `src/common.ts`, so the grammar, usage text, error-code mapping, and rendered results are identical. Programs run the command as a session operation without opening a model turn, and the handler passes the session's writer view and command id to `compaction.compactNow()`. The shipped `native-tui` profile mounts it; native Web and other profiles without a command surface rely on automatic pressure compaction. On cancellation the native command registry reports the abort reason as the result text.
+Programs execute the command as an idle Session operation. The handler passes the exact writer and command id to `compactNow()`. On cancellation, the Native command registry records the abort reason in `command/done`.
 
 </details>
 
@@ -145,8 +147,8 @@ Discovery and command bookkeeping do not affect the cache. The accepted surface 
 These limits define when the command is a poor fit; they are the current package constraints.
 
 - **Idle-only** — `/compact` reports that condensation is unavailable when a turn or already accepted waking prompt has right of way; the command itself is not queued.
-- **No range or policy arguments** — the argument-free form keeps behavior stable across command adapters. Explicit ranges remain the programmatic `compactRegion()` path.
-- **Command adapters only** — surfaces without `ctx.commands` cannot invoke it and rely on automatic pressure compaction.
+- **No range or policy arguments** — the argument-free form keeps behavior stable across command adapters.
+- **Command adapters only** — surfaces without `commands` cannot invoke it and rely on automatic pressure compaction.
 
 <a id="dev-note"></a>
 ### Dev Note

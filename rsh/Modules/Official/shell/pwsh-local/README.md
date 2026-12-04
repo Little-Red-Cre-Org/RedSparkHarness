@@ -25,91 +25,18 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this executor when a composition needs PowerShell command execution — typically on Windows — without confinement. It registers as `ctx.shell`, and the model-facing `pwsh` tool works over it immediately: an agent calls the tool, and the command runs as a fresh `pwsh -Command` process with the budgets below.
-
-### When to choose it
-
-It is the Windows counterpart of `dsh-bash-local`: choose it where `pwsh` is the platform shell, so a composition can swap the POSIX rows for the pwsh rows and keep the same semantics. The executor resolves the `pwsh` executable from an explicit `pwshPath`, well-known Windows install locations, PATH entries, or Windows PowerShell 5.1 as a last resort. For unconfined execution it is the default; compose `dsh-pwsh-sandbox` when commands need the sandbox capability.
-
-### Minimal configuration
-
-Load the executor with the budgets you want; every field has a default, so the smallest composition is the plugin entry alone. The settings provider (when composed) layers a user section over this entry, so budgets can change at runtime without a reload (see [Adjusting budgets at runtime](#adjusting-budgets-at-runtime)).
-
-```yaml
-- id: bash
-  name: '@redspark/rsh-pwsh-local'
-  config:
-    cwd: C:\path\to\workspace
-    timeoutMs: 120000
-```
-
-| Field | Default | Meaning |
-|---|---|---|
-| `cwd` | `process.cwd()` | Default working directory for commands |
-| `timeoutMs` | `120,000` | Default foreground timeout, in milliseconds |
-| `maxTimeoutMs` | `600,000` | Cap for per-call timeout overrides |
-| `maxOutputBytes` | `64,000` | Per-stream in-memory output cap; overflow spills to a temp file |
-| `maxSpillBytes` | `67,108,864` | Per-stream full-output spill cap |
-| `graceMs` | `3,000` | Grace period for kill escalation and post-exit pipe draining |
-| `pwshPath` | resolved | Nonempty explicit pwsh executable; else well-known locations, then PATH |
-
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-pwsh-local) is the exhaustive source for every accepted field and its JSDoc.
-
-### Running commands
-
-Run a command with `run` and read its output from the result; a nonzero exit, a timeout, or a cancellation resolves descriptively, and only infrastructure failures reject. The command string rides as one argument to `-Command`: PowerShell parses the text itself and no intermediate shell exists, so there is no shell-quoting layer to escape and native Win32 paths pass through unchanged. Every command pins UTF-8 output first, so non-ASCII output is not garbled even on the Windows PowerShell 5.1 fallback. The environment is model-friendly: `NO_COLOR=1 PAGER=cat GIT_PAGER=cat` (no `TERM=dumb` — a POSIX concept), with explicit caller-provided entries still winning.
-
-```text
-const result = await ctx.shell.run(ctx.shell.resolve({ command: 'Get-ChildItem' }))
-if (result.timedOut) console.log('timed out after', result.timeoutMs)
-```
-
-### Background processes
-
-Call `start` to run a command in the background; it returns a handle immediately and no timeout applies. `readOutput()` merges the stream deltas into one consuming read, marking stderr under a `[stderr]` section; `kill()` terminates the provider-managed range; `done` settles when the direct command closes and never rejects. Job ids, ownership, polling, and notices belong to the generic `ctx.jobs` runtime, which the tool layer registers the handle with.
+Mount `@redspark/rsh-pwsh-local` in a Native profile with `subprocess` when the deployment permits unconfined local PowerShell commands. The installation config accepts `cwd`, `timeoutMs`, `maxTimeoutMs`, output and spill budgets, and termination grace. Set `pwshPath` to choose the executable.
 
 <a id="adjusting-budgets-at-runtime"></a>
-### Adjusting budgets at runtime
-
-When a settings provider is composed, this executor registers the capability's shared `shell` settings namespace — the same one the POSIX family uses, because a host composes exactly one provider of `ctx.shell` — so a user section in `settings.yaml` layers over the composition entry and the next command runs with the new budgets. Values the schema cannot judge — positive and finite numbers, and the `graceMs` timer bound — are refused at the write, leaving the running executor on its last good section.
 
 -----
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-<details>
-<summary>Implementation internals — click to expand</summary>
+Callers resolve each command with the installation defaults before invoking `run()` or `start()`. Foreground results preserve exit, timeout and cancellation outcomes. Background handles use no command timeout and remain managed by the subprocess Provider until cleanup completes.
 
-This section explains the design of the executor and points at the code that realizes it; the observable behavior is fully covered in [Use this package](#use-this-package).
-
-### Design concept
-
-The executor is the PowerShell Service Provider for the `ctx.shell` seam built on the subprocess capability: it owns everything pwsh-shaped — executable resolution, command defaulting and caps, deadline fusion and cause classification, UTF-8 output pinning, the model-friendly terminal environment, and the background read merge — while managed-range mechanics (bounded spill-backed output, credential scrub, termination escalation, quiescence, and disposal) belong to the subprocess service. Every call spawns a fresh non-interactive `pwsh -Command` with `-NoLogo -NoProfile -NonInteractive`, so commands are deterministic and profile state never leaks between calls.
-
-### Source map
-
-| File | Role |
-|---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `PwshLocalExecutor`, `Config`, settings wiring, argv seam |
-| [`src/controller.ts`](src/controller.ts) | Native executable resolution, PowerShell argv, and environment defaults over the shared process controller |
-| [`src/native.ts`](src/native.ts) | Native `shell` Provider over `subprocess` |
-| [`src/resolve.ts`](src/resolve.ts) | Pure `resolvePwshPath`/`candidatePwshPaths` executable resolution |
-| — | No runtime invariant companion is published; this package exposes no independent event sequence or mutable data relation beyond contracts enforced at its owning seam. |
-| `tests/` | Exercised behavior: budgets, classification, resolution, background handles |
-
-### Main flow
-
-A call runs through three steps: `resolve()` fills `workdir`/`timeoutMs`/`stdoutMaxBytes` from config (capping the per-call `timeoutMs` override); the executor builds the pwsh argv — `pwsh -NoLogo -NoProfile -NonInteractive -Command <encoding preamble + command>` — fuses the config-clamped timeout with the caller's abort signal into one deadline, and spawns through `ctx.subprocess` with explicit byte caps and the `graceMs`; the settled outcome is classified and projected into a `ShellRunResult`. Windows reports forced termination as exit 1 without a signal, so signal-stamped facts are POSIX-only there; the timeout/abort classification is platform-independent.
-
-### Invariants and ownership
-
-- The `graceMs` budget must be positive, finite, and no greater than `MAX_TIMER_DELAY_MS` so Node can represent it with one timer; invalid values are refused where they are written.
-- Environment layering is fixed: terminal overrides first, then the caller's `env`, then the trusted `rshEnv` snapshot last; the subprocess service scrubs ambient credentials and inherited `RSH_*` names independently.
-- Executable resolution is a pure function of `(configured, env, platform)` and re-probes the filesystem only when the stored `pwshPath` differs from the one the current executable was resolved from.
-- A background process belongs to the subprocess service: it survives an executor-only reload and is killed and joined when the service disposes.
-
-</details>
+No runtime invariant companion is published because the subprocess Provider owns the relationship between command execution and settlement.
 
 -----
 

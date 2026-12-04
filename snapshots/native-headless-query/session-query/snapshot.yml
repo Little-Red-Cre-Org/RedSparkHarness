@@ -1,7 +1,7 @@
 version: 1
 scenario: session-query
 profile: native-headless-query
-composition: native-session-query-time-context-disabled
+composition: native-session-query-without-time-or-local-skills
 recording: authored
 header:
   class: native-session-query

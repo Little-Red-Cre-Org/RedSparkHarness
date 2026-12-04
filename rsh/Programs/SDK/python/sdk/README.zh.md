@@ -73,7 +73,7 @@ with RedSparkHarness(
 
 新建的标准 `sdk` profile 使用版本化 JSON Native patch，包含 `formatVersion: 1` 与 `installations` 行，例如 `{"formatVersion":1,"installations":[{"id":"app","config":{"systemPrompt":"遵循项目说明。"}}]}`。已有 profile manifest 保持权威且不会被重写。[CLI reference](../../../CLI/reference/README.zh.md) 说明接受的字段和显式创建 legacy profile 的方法。
 
-`profile` 可以选择另一个已存在的 profile，但该组合必须保留 `@redspark/rsh-sdk-app` 或另一个 `@redspark/rsh-sdk-jsonrpc-server` 配置项。配置错误会在 CLI 启动或 SDK 初始化时失败；不存在完整配置回退。`dsh_bin` 可以选择另一个 `dsh` 可执行程序，同时保持相同的 profile 语法。任意 argv 替换仅是内部 fake-runtime 测试适配器，不属于公开 API。
+`profile` 可以选择另一个已存在的 profile，但该组合必须安装 `@redspark/rsh-native-sdk-server`。配置错误会在 CLI 启动或 SDK 初始化时失败；不存在完整配置回退。`dsh_bin` 可以选择另一个 `dsh` 可执行程序，同时保持相同的 profile 语法。任意 argv 替换仅是内部 fake-runtime 测试适配器，不属于公开 API。
 
 `provider` 选择指定运行时组合所注册的提供方路由；`model` 是该适配器解析出的模型 ID。`reasoning_effort` 是该确切路由可选的非空适配器自有标识符；省略时保留模型自身的默认值。`max_tokens` 是一个可选的正整数，用于限制根 agent 及其进程内后代在每次请求中输出的 token 数量；省略该参数时，由提供方的默认行为决定输出上限。Native SDK 的 `max_steps` 限制现有 Native Headless turn loop，并被裁剪到所选 profile 上限；兼容 Cordis runtime 会明确拒绝此字段。缺少适配器、模型不可用或推理强度不受支持时，初始化会在提示词运行前拒绝。压缩（compaction）摘要继续使用压缩插件单独配置的上限。内置默认组合注册 `deepseek-official`。自定义组合可以挂载 `llm-pi-ai`，在其中配置各提供方专属的凭据和端点，并选择 pi-ai 已安装 catalog 中存在的任意提供方／模型组合。
 

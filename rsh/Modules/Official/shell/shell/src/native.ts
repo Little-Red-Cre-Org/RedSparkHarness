@@ -1,4 +1,4 @@
-/** Cordis-free command execution definition shared by native shell Providers. */
+/** Command execution definition shared by Native shell Providers. */
 import type { SandboxMode } from '@redspark/rsh-sandbox/native'
 import type { ShellExecRequest, ShellExecSpec, ShellProcess, ShellRunResult } from './types.ts'
 import type {} from '@redspark/rsh-native-runtime'
@@ -6,9 +6,6 @@ import type {} from '@redspark/rsh-native-runtime'
 declare module '@redspark/rsh-native-runtime' {
   interface NativeServices { shell: ShellOperations }
 }
-
-/** Settings namespace shared by shell executor implementations. */
-export const SHELL_SETTINGS_NAMESPACE = 'shell'
 
 export { RSH_ENV_PREFIX } from './types.ts'
 export type {
@@ -28,6 +25,9 @@ export interface ShellOperations {
   resolve(request: ShellExecRequest): ShellExecSpec
   /** Run a resolved command; nonzero exits, timeout, and abort resolve as results. */
   run(spec: ShellExecSpec): Promise<ShellRunResult>
-  /** Start a resolved command without an executor timeout. */
+  /** Start a resolved command without an executor timeout.
+   * @param spec - resolved shell command.
+   * @returns the immediate handle; its completion awaits subprocess cleanup.
+   */
   start(spec: ShellExecSpec): ShellProcess
 }

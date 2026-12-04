@@ -707,14 +707,14 @@
       }
     },
     {
-      "name": "pwsh",
-      "description": "Execute a fresh PowerShell command and return stdout, stderr, and an exit marker. Use native Windows paths and $env:NAME variables; pass workdir instead of cd. Nonzero exits are results, while process failures are errors. A file sandbox may deny access; inspect the denial marker and do not work around it. Set run_in_background for longer work; use job_output to read its live output and job_kill to stop it. On Windows, restricted execution uses ConstrainedLanguageMode and blocks unsafe named-pipe access. After a real denial, retry the exact command once with the narrowest wider sandbox_permissions and a one-sentence justification; the approval prompt asks the user. A rejected escalation is final for that command.",
+      "name": "bash",
+      "description": "Execute a fresh bash command and return stdout, stderr, and an exit marker. Pass workdir instead of cd. Nonzero exits are results, while process failures are errors. A file sandbox may deny access; inspect the denial marker and do not work around it. Set run_in_background for longer work; use job_output to read its live output and job_kill to stop it. After a real denial, retry the exact command once with the narrowest wider sandbox_permissions and a one-sentence justification; the approval prompt asks the user. A rejected escalation is final for that command.",
       "parameters": {
         "type": "object",
         "properties": {
           "command": {
             "type": "string",
-            "description": "PowerShell source to run in a fresh shell."
+            "description": "Bash source to run in a fresh shell."
           },
           "description": {
             "type": "string",
@@ -750,6 +750,23 @@
           "description"
         ],
         "additionalProperties": false
+      }
+    },
+    {
+      "name": "skill",
+      "description": "Load the full instructions for an available skill. Call this with the exact skill name from the session skill catalog before acting on a task that names or clearly matches the skill.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The exact skill name from the available skills list."
+          }
+        }
       }
     }
   ],

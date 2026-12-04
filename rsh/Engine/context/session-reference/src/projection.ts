@@ -1,6 +1,6 @@
 /** Current-surface projection and byte-bounded rendering. */
 
-import { isCompactCheckpointSource } from '@redspark/rsh-compaction/native'
+import { isCompactCheckpointSource } from '@redspark/rsh-compaction/checkpoint'
 import type { SessionSurfaceSnapshot } from '@redspark/rsh-session-query/native'
 import { TextRetainer } from '@redspark/rsh-output-retention'
 import { assertNever } from '@redspark/rsh-util-values'

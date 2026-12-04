@@ -5,6 +5,7 @@ import type { SessionId } from '@redspark/rsh-session/native'
 import type { NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
 import type {} from '@redspark/rsh-storage-domain/native'
 import type {} from '@redspark/rsh-session-persistence/native'
+import { registerInvariant } from './invariant.ts'
 import { WorkspaceRegistryRuntime } from './runtime.ts'
 
 export { WorkspaceRegistryRuntime } from './runtime.ts'
@@ -41,7 +42,7 @@ declare module '@redspark/rsh-native-runtime' {
 /** Native Provider retains the shared v2 record, global archive order, and existing domain write queues. */
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-workspace', targets: ['host'],
-  requires: ['storageDomain', 'sessionPersistence', 'activeSessions'], provides: ['workspaceRegistry'],
+  requires: ['storageDomain', 'sessionPersistence', 'activeSessions'], optional: ['invariants'], provides: ['workspaceRegistry'],
   resolve(input) {
     const config = resolveNativeWorkspaceConfiguration(input)
     return async (context) => {
@@ -96,6 +97,8 @@ export const plugin: NativePlugin = {
         if (failures.length > 0) throw new AggregateError(failures, 'Workspace Provider cleanup failed')
       })
       await registry.initialize()
+      const invariants = context.optional('invariants')
+      if (invariants !== undefined) context.effect(await registerInvariant(invariants, registry))
       context.provide('workspaceRegistry', registry)
     }
   },

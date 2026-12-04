@@ -20,17 +20,17 @@ const profiles = {
   source: {
     count: 89,
     indexes: [0, 1, 4, 5],
-    sha256: '3e8b8455827254d6da59afb803d30f062b9fe1264b4df75ce4c8cd6e742b93dd',
+    sha256: '499d3b1741168277dbe6964a747b5da1ceddd11e031cadfe7498a2a58ff4cdec',
   },
   example: {
     count: 88,
     indexes: [0, 1, 2, 4, 5],
-    sha256: 'e2b944c028ef1971302d47b2eb0e95c05e740623c7cbaebb4b1312dbf73bf156',
+    sha256: '9fe5b7bceb607bd3d0958d78f68c71c9316f77b3a57a6e5b5419e5c784849ba4',
   },
   test: {
     count: 84,
     indexes: [0, 3, 4, 5],
-    sha256: 'b06d6a0a768e15b3de73bbb99293a2016ab985d08ee177b090f67da1b1278f5e',
+    sha256: 'c5edfeb8ba7f2dabc06572ef217888cb1192058d5c916b7e143bf4ca40f99e22',
   },
 } as const satisfies Record<string, Profile>
 
@@ -85,7 +85,7 @@ describe('Oxlint repository rule fingerprint', () => {
   const overrides: readonly unknown[] = parsed.overrides
 
   it('pins every override field', () => {
-    expect(overrides).toHaveLength(9)
+    expect(overrides).toHaveLength(7)
   })
 
   it.each(Object.entries(profiles))('pins the %s rule profile', (_name, profile) => {

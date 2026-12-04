@@ -1,13 +1,11 @@
-import { Context } from '@redspark/cordis'
 import Schema from '@redspark/schemastery'
 import { describe, expect, it } from 'vitest'
-import type { SchemaNode } from '../src/client/schema.ts'
-import { SettingsSchemaService } from '../src/client/schema.ts'
+import { createSettingsSchemaOperations, type SchemaNode } from '../src/client/schema-operations.ts'
 
-const service = new SettingsSchemaService(new Context())
+const service = createSettingsSchemaOperations()
 const wire = (schema: Schema): unknown => JSON.parse(JSON.stringify(schema.toJSON()))
 
-describe('SettingsSchemaService validation', () => {
+describe('Settings schema validation', () => {
   it('rehydrates a serialized envelope into a working validator', () => {
     const root = service.rehydrate(wire(Schema.object({ name: Schema.string().required() })))
     expect(service.validate(root, { name: 'ok' })).toBeUndefined()
@@ -22,7 +20,7 @@ describe('SettingsSchemaService validation', () => {
   })
 })
 
-describe('SettingsSchemaService path operations', () => {
+describe('Settings schema path operations', () => {
   const root = { providers: { openai: { baseURL: 'https://x' } }, models: [{ id: 'a' }] }
 
   it('reads nested object and array paths', () => {
@@ -76,7 +74,7 @@ describe('SettingsSchemaService path operations', () => {
   })
 })
 
-describe('SettingsSchemaService node traversal', () => {
+describe('Settings schema node traversal', () => {
   const rootSchema = Schema.object({
     providers: Schema.dict(Schema.object({ baseURL: Schema.string() })),
     models: Schema.array(Schema.object({ id: Schema.string() })),

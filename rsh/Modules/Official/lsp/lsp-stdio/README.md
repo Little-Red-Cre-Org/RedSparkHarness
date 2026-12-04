@@ -1,5 +1,5 @@
 ---
-description: "The stdio language-server provider for ctx.lsp: configured server commands, extension mappings, and bounded transient-open queries, for users and maintainers composing local code navigation."
+description: "The stdio language-server provider for lsp: configured server commands, extension mappings, and bounded transient-open queries, for users and maintainers composing local code navigation."
 kind: "package-reference"
 ---
 
@@ -60,11 +60,11 @@ The `servers` record maps each stable provider id to one server command. The pro
 | `shutdownTimeoutMs` | `5000` | Graceful `shutdown`/`exit` budget before escalation |
 | `killGraceMs` | `2000` | Request-cancel and SIGTERM→SIGKILL escalation grace |
 
-`servers` must contain at least one entry with non-empty ids; timer budgets must be positive integers within Node's timer range, and byte caps must be positive. The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-lsp-stdio) is the exhaustive source for every accepted field.
+`servers` must contain at least one entry with non-empty ids; timer budgets must be positive integers within Node's timer range, and byte caps must be positive.
 
 ### What a query does
 
-On the first query for a workspace, the provider launches one server process for that workspace and keeps it pooled. Each query reads the current source through `ctx.fs`, opens it in the server (`textDocument/didOpen`), runs the requested operation, and closes it — so the server always sees current text and no document state persists between calls. Queries to one server and workspace run one at a time; different workspaces run in parallel. If the pooled process fails before or during a read-only query, the provider retries that query once on a fresh process.
+On the first query for a workspace, the provider launches one server process for that workspace and keeps it pooled. Each query reads the current source through `fs`, opens it in the server (`textDocument/didOpen`), runs the requested operation, and closes it — so the server always sees current text and no document state persists between calls. Queries to one server and workspace run one at a time; different workspaces run in parallel. If the pooled process fails before or during a read-only query, the provider retries that query once on a fresh process.
 
 ### Observable success and failures
 
@@ -86,22 +86,22 @@ This section explains the design decisions behind the provider and where the cod
 
 ### Design philosophy
 
-- **Generic host, not a catalog.** Deployments configure commands and mappings explicitly; presets belong in `cordis.yml` overlays, not in this package.
+- **Generic host, not a catalog.** Deployments configure commands and mappings explicitly; presets belong in Native profiles, not in this package.
 - **Compatibility-first transient open.** Every query runs `didOpen` (version 1, full text) → request → `didClose`, so the server always sees current bytes and the first version needs no `didChange`, content cache, or document LRU.
 - **Read before spawn.** The source is resolved, contained, and byte-bounded inside the workspace queue before any process is created, so a queued query sees current bytes when its turn starts and an invalid source cannot leave an idle process pooled.
 - **One pooled process per canonical workspace.** Instances are single-flighted per `(server id, canonical workspace target)`; a transport failure retries the read-only query once on a fresh process after awaiting disposal.
 - **Per-workspace serialization.** One abortable queue per workspace serializes source-read/open/query/close lifecycles; distinct workspaces run in parallel, and a cancellation that fails to stop a server terminates only that instance.
 - **Bounded teardown.** Graceful `shutdown`/`exit` escalates through the subprocess provider's managed-range termination procedure; quiescence is confirmed by awaiting that whole range, not by the termination request's outcome.
-- **Execution-world pairing.** Servers launch through `ctx.subprocess` with `processId: null` (another machine or PID namespace must not monitor the harness), sources read through `ctx.fs`, and no `fs/observed` event is emitted — only the LSP result is model-visible.
+- **Execution-world pairing.** Servers launch through `subprocess` with `processId: null` (another machine or PID namespace must not monitor the harness), sources read through `fs`, and no `fs/observed` event is emitted — only the LSP result is model-visible.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis plugin entry: the `apply` lifecycle over resolution and registration |
-| [`src/providers.ts`](src/providers.ts) | Cordis-free core shared with the native entry: config schema, executable resolution, provider registration, process pooling |
+| [`src/native.ts`](src/native.ts) | Native executable resolution, provider registration and teardown |
+| [`src/providers.ts`](src/providers.ts) | Config validation, executable resolution and connection pooling |
 | [`src/native.ts`](src/native.ts) | Native Provider entry binding that core to the native filesystem, subprocess, and LSP services |
-| [`src/host.ts`](src/host.ts) | Workspace canonicalization and bounded source reads through `ctx.fs` |
+| [`src/host.ts`](src/host.ts) | Workspace canonicalization and bounded source reads through `fs` |
 | [`src/instance.ts`](src/instance.ts) | One server process: initialize handshake, serialized transient-open queries, bounded teardown |
 | [`src/connection.ts`](src/connection.ts) | JSON-RPC endpoint: id correlation, outbound requests, inbound server requests, stderr cap |
 | [`src/framing.ts`](src/framing.ts) | `Content-Length` framing and a bounded decoder |
@@ -142,7 +142,6 @@ No direct invalidation; `dsh-tool-lsp` owns request-prefix changes.
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 These limits define when the provider is a poor fit or needs special operational care. They are current package constraints, not a task backlog.
 

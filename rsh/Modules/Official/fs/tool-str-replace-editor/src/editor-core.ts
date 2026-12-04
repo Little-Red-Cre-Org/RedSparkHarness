@@ -1,6 +1,5 @@
 /**
  * View, create, unique literal replace, and line insert over a filesystem.
- * Cordis and native registrations share this module; it imports no Cordis root.
  * @module @redspark/rsh-tool-str-replace-editor/editor-core
  */
 
@@ -36,7 +35,7 @@ Notes for using the \`str_replace\` command:
 * The \`new_str\` parameter should contain the edited lines that should replace the \`old_str\`
 `.trim()
 
-/** Model-facing parameter descriptions shared by both registrations. */
+/** Descriptions for the model-facing command parameters. */
 export const EDITOR_PARAMETER_TEXT = {
   command: 'The commands to run. Allowed options are: `view`, `create`, `str_replace`, `insert`.',
   path: 'Absolute path to file or directory, e.g. `/repo/file.py` or `/repo`.',
@@ -81,7 +80,6 @@ export interface EditorRequest {
 
 /**
  * Apply the editor's configuration limits.
- * Omitted fields use the same defaults as the Cordis schema.
  * @param input - raw configuration object, or omitted for the defaults.
  * @returns the limits the tool registration uses.
  */
@@ -127,9 +125,8 @@ export async function runEditorCommand(runtime: EditorRuntime, request: EditorRe
 }
 
 function mapEditorMutationError(error: unknown, policy: SandboxExecutionPolicy | undefined): unknown {
-  if (!(error instanceof FsError) || error.code !== 'FS_SANDBOX_DENIED') return error
-  const mode = (policy as SandboxExecutionPolicy).mode
-  return new FsError(sandboxDenialMarker(mode), 'FS_SANDBOX_DENIED', { cause: error })
+  if (policy === undefined || !(error instanceof FsError) || error.code !== 'FS_SANDBOX_DENIED') return error
+  return new FsError(sandboxDenialMarker(policy.mode), 'FS_SANDBOX_DENIED', { cause: error })
 }
 
 function maybeTruncate(content: string, maxOutputChars: number): string {

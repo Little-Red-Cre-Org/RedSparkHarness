@@ -9,6 +9,7 @@ import { terminalCopy } from './locale.ts'
 import type { TerminalModelOperations, TerminalModelState } from './models.ts'
 import type { NativeModelSelectionRequest } from '@redspark/rsh-native-model-selection/types'
 import { applyModelSelectionProjection, type ModelSelectionProjectionState } from '@redspark/rsh-native-model-execution/model-selection'
+import { UserQuestionError } from '@redspark/rsh-user-questions/native'
 import { TerminalHumanInteraction, type TerminalHumanPrompt } from './human.ts'
 import type { TerminalPresetOperations, TerminalPresetState } from './presets.ts'
 import type { NativeAgentPresetSelectionRequest } from '@redspark/rsh-agent-presets/selection'
@@ -199,8 +200,10 @@ export class TerminalController implements TerminalInteraction {
             ? terminalCopy(this.config.locale).cancelled : terminalCopy(this.config.locale).failed,
         })
       } catch (error: unknown) {
-        if (error !== signal.reason) this.failure = new Error(terminalCopy(this.config.locale).failed, { cause: error })
-        this.publish({ error: error === signal.reason ? terminalCopy(this.config.locale).cancelled : String(error) })
+        const cancelled = signal.aborted && (error === signal.reason
+          || error instanceof UserQuestionError && error.code === 'ASK_ABORTED')
+        if (!cancelled) this.failure = new Error(terminalCopy(this.config.locale).failed, { cause: error })
+        this.publish({ error: cancelled ? terminalCopy(this.config.locale).cancelled : String(error) })
       } finally {
         this.active = undefined
         this.publish({ busy: this.cancelling !== undefined, chunks: [] })

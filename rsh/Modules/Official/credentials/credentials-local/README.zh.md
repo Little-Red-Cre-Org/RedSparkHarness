@@ -25,18 +25,22 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-本包为组合提供本地凭据存储：API 密钥与其他机密只需保存一次，之后每个按名引用它们的请求都会用到。常用路径是显式的：加载存储、通过配置界面或 `ctx.credentials` 保存密钥，然后在需要时由产品解析。
+本包为组合提供本地凭据存储：API 密钥与其他机密只需保存一次，之后每个按名引用它们的请求都会用到。常用路径是显式的：加载存储、通过配置界面或 `credentials` 保存密钥，然后在需要时由产品解析。
 
 ### 何时使用
 
 把它作为默认本地存储：产品的基础组合会加载它，你通过配置界面保存的密钥会立即生效。当部署必须让提供方密钥远离自身 agent 时选择其他存储——文件权限做不到这一点，因为 agent 的工具进程以你的 OS 用户身份运行（见「谁能读取该文件」）。
 
+<a id="configuration"></a>
 ### 设置
 
-```yaml
-- name: '@redspark/rsh-credentials-local'
-  config:
-    path: /absolute/path/to/.credentials.yaml
+```json
+{
+  "id": "credentials",
+  "plugin": "@redspark/rsh-credentials-local",
+  "scope": "root",
+  "config": { "path": "/absolute/path/to/.credentials.yaml" }
+}
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -46,22 +50,22 @@ kind: "package-reference"
 | `watch` | `true` | 文件在磁盘上变化时自动重载 |
 | `debounceMs` | `100` | 变化后等待这么久再重载，单位为毫秒 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-credentials-local)完整列出了所有受支持字段及其 JSDoc，是这些信息的真源。
+[本地凭据配置](src/document.ts)定义字段与默认值。
 
 ### 存储与移除密钥
 
 用 `set` 保存密钥、用 `unset` 移除、用 `describe` 检查密钥是否已配置——与凭据 API 提供的操作相同：
 
 ```ts
-import type { Context } from '@redspark/cordis'
-import { credentialRef } from '@redspark/rsh-credentials'
+import type { NativeCredentials } from '@redspark/rsh-credentials/native'
+import { credentialRef } from '@redspark/rsh-credentials/native'
 
-declare const ctx: Context
+declare const credentials: NativeCredentials
 
 const ref = credentialRef('DEEPSEEK_API_KEY')
-await ctx.credentials.set(ref, 'sk-…')          // save
-await ctx.credentials.describe(ref)             // { configured, source?, writable } — never the value
-await ctx.credentials.unset(ref)                // remove
+await credentials.set(ref, 'sk-…')          // save
+await credentials.describe(ref)             // { configured, source?, writable } — never the value
+await credentials.unset(ref)                // remove
 ```
 
 你保存的密钥会被下一个按名引用它的请求使用；`describe` 报告它是否已设置、来自哪里、能否写入——绝不返回值本身。记录也持久化在同一文件中：插件按 `<owner>/<id>` 寻址一条记录，并用 seam 的记录操作（`readRecord`、`describeRecord`、`listRecords`、`modifyRecord`、`deleteRecord`）管理它。
@@ -142,17 +146,17 @@ records:
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 基于共用 backend 的 Cordis Service adapter |
+| [`src/index.ts`](src/index.ts) | 公开 Native 入口与文档工具 |
 | [`src/native.ts`](src/native.ts) | Native Host Provider 入口与所选 service 的发布 |
 | [`src/backend.ts`](src/backend.ts) | 共用文档读写、提供方范围内的记录通知，以及 watcher 生命周期 |
 | [`src/document.ts`](src/document.ts) | 共用文档解析和格式化、文件权限检查及存储默认值 |
-| — | 未发布运行时不变式配套入口；Service Definition 的配套入口（`dsh-credentials/invariant`）负责 `credentials/reference-updated` 生命周期约定；本提供方的文件与环境分层属于异步 I/O，并由其单元测试套件加以约束。 |
+| — | Native Host 与 Provider 测试覆盖关闭、事件与已接纳写入。 |
 
 ### 解析与写入路径
 
 `resolve` 与 `describe` 按优先级顺序读取继承环境快照、已解析文档快照与 `.env` 后备层。`set`/`unset` 排入同一条独占操作链：入口检查提前拒绝（已释放、空值、被环境遮蔽），队列在运行时会重新判定，随后在写锁下执行读-改-写、提交，并恰好触发一次 `credentials/reference-updated`。
 
-`modifyRecord` 走同一条链与同一把锁：它重新读取文档、把当前记录交给变更函数、准入其结果——非空的 API 密钥、能经受 JSON 往返的 grant payload——整体渲染该记录并提交。Native 消费方在所选 service 上收到一次仅含地址的回调；Cordis 消费方收到一次 `credentials/record-updated` 事件。并非由产品 CLI（命令行界面）启动的组合只有继承环境这一层。
+修改与删除都使用同一把文件锁。Provider 在锁内读取当前记录、应用修改、校验并提交结果，再按凭据键通知获准的监听器。
 
 元数据读写使用版本 1 的 JSON sidecar `<path>.metadata.json`，在 POSIX 上以仅所有者可读的 `0600` 权限创建，并与凭据文档共用跨进程文件锁。迁移回调接收来自锁定记录快照的分离副本，写入并回读验证元数据后才移除旧记录。元数据不会参与凭据解析、记录列表或提供方配置状态。
 
@@ -181,14 +185,14 @@ YAML 解析器自己的消息会引用出错的那行源码，而在这份文档
 - [凭据子系统参考](../../../../Docs/subsystems/credentials.zh.md)——`CredentialRef`、按操作解析、对 UI 安全的 `CredentialInfo`、提供方层。
 - [启动环境快照](../../../../Core/util/launch-environment/README.zh.md)——解析读取的冻结层快照，而非 `process.env`。
 - [原子写入](../../../../Core/util/atomic-write/README.zh.md)——每次写入所用的写锁与原子替换。
-- [应用启动与 Harness home 各层](../../../../Compatibility/DSH/boot/app-boot/README.zh.md)——产品 CLI 如何把 `.env` 载入快照与 `process.env`。
+- [应用启动与 Harness home 各层](../../../../Programs/CLI/README.zh.md)——产品 CLI 如何把 `.env` 载入快照与 `process.env`。
 
 -----
 
 <a id="model-experience"></a>
 ## 模型体验
 
-经由 `ctx.credentials` 的消费方间接生效：消费方拥有存储值所启用的全部模型可见行为。
+经由 `credentials` 的消费方间接生效：消费方拥有存储值所启用的全部模型可见行为。
 
 #### KV Cache 影响
 
@@ -205,6 +209,8 @@ YAML 解析器自己的消息会引用出错的那行源码，而在这份文档
 - **同 UID 进程可以读取该文档**——文件效果沙箱模式不会拒绝读取，OS 钥匙串提供方仍是延后项。
 - **环境变化不可见**——快照在启动时冻结，因此启动之后 export 的变量既不会进入解析，也不会进入 `describe`；要更换来自环境的凭据需要重启。
 - **原子但不具备崩溃持久性**——继承自 `dsh-atomic-write`；存储在启动时重新读取。
+
+本包省略运行时不变量伴随模块。所选凭据存储持有持久记录，并在读取与提交时验证记录。
 
 <a id="dev-note"></a>
 ### 开发备注

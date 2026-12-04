@@ -11,7 +11,7 @@ English | [中文](README.zh.md)
 
 Mount this package when oversized plain-text tool results should stay out of model context. Results above `maxInlineBytes` become a bounded head/tail preview with a locator and retrieval guidance, while the full text remains available through the configured spill backend. Spill failures leave the original result visible, and omitting `maxInlineBytes` disables the policy. The same limit bounds durable `run_code` sub-call log copies without changing the value returned to the program.
 
-`./notice` is a Cordis-free formatting and recognition library over native spill reference types. It contributes no retention policy or service; the compatibility root installer remains separate.
+The browser-safe `./notice` export formats and recognizes persisted spill notices.
 
 ## Table of Contents
 
@@ -33,18 +33,17 @@ Mount the policy alongside a spill backend to cap how much of a tool's plain-tex
 
 Load the policy with a `maxInlineBytes` budget, in UTF-8 bytes, and a spill backend:
 
-```yaml
-- name: '@redspark/rsh-spill-local'
-- name: '@redspark/rsh-spill-policy'
-  config:
-    maxInlineBytes: 50000
+```json
+[
+  { "id": "spill-store", "plugin": "@redspark/rsh-spill-local", "scope": "root" },
+  { "id": "spill-policy", "plugin": "@redspark/rsh-spill-policy", "scope": "root",
+    "config": { "maxInlineBytes": 50000 } }
+]
 ```
 
 | Field | Default | Meaning |
 |---|---|---|
 | `maxInlineBytes` | omitted | Model-facing context cap for a plain-text result, in UTF-8 bytes; omitted disables the policy entirely |
-
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-spill-policy) is the exhaustive source for every accepted field. A negative or fractional cap fails plugin load rather than corrupting per-call behavior.
 
 ### What the model sees
 
@@ -60,11 +59,11 @@ When the notice alone fills the budget (a tiny cap or a long locator), the previ
 
 ### Which results are affected
 
-The policy shapes only final, accepted, plain-text results. Results at or below the cap, results containing any non-text block, nested composite calls, `read` results, blocked decisions, and accepted value replacements all pass through unchanged. Provider-level truncation that already happened (for example `web-fetch-http.maxBodyChars`) cannot be recovered here — the spill file holds what the tool actually returned.
+The model-facing policy bounds final plain-text results. It passes through nested calls and direct `read` results. The file contains the formatted text the tool actually returned.
 
 ### Best-effort failure behavior
 
-A missing session owner, a missing `ctx.spillStore` backend, or a `saveText` rejection logs a warning and returns the original result. A spill failure never turns a successful call into an error and never hides the inline result.
+An absent store or failed save leaves the original result inline.
 
 ### The durable log copy
 
@@ -97,14 +96,13 @@ The browser-safe `@redspark/rsh-spill-policy/notice` entry owns both `formatSpil
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `Config` validation, the two waterfall listeners, the shared replacement helper |
+| [`src/native.ts`](src/native.ts) | Native configuration, result and log projections, and shared preview sizing |
 | [`src/notice.ts`](src/notice.ts) | Browser-safe notice formatting and recognition, published as `./notice` |
-| [`src/types.ts`](src/types.ts) | `SpillPolicyExec`: the minimal structural view of a tool execution the policy reads for the owning session id |
 | — | No runtime invariant companion is published; this package exposes no independent event sequence or mutable data relation beyond contracts enforced at its owning seam. |
 
 ### Failure modes
 
-Best-effort degradation applies to both arms: no session owner, no backend, a save rejection, or no within-cap replacement logs a warning and keeps the original content. Load-time validation rejects a negative or fractional `maxInlineBytes` so a bad config fails the deployment, not every oversized call.
+Both projections retain the original text if storage fails or the notice exceeds the budget. The installation rejects a negative or fractional `maxInlineBytes`.
 
 </details>
 
@@ -143,7 +141,6 @@ Append-only; newly visible content follows the reusable request prefix and does 
 
 <a id="known-limitations-and-deferred-work"></a>
 
-
 These limits define when the policy cannot help. They are current package constraints.
 
 - **Text recognition cannot authenticate output** — a tool can print the same notice text; `hasSpillNotice` identifies a text convention, not proof that the policy saved a result.
@@ -164,6 +161,6 @@ Per-tool opt-out or per-tool policy declarations remain deferred; the built-in `
 
 #### Future: earlier spill
 
-The policy only sees final formatted text, so content already capped by a provider or held only as runtime artifacts (for example bash streams or subagent rollouts) stays out of reach; tool-owned early spill through `ctx.spillStore` is deferred.
+The policy only sees final formatted text, so content already capped by a provider or held only as runtime artifacts (for example bash streams or subagent rollouts) stays out of reach; tool-owned early spill through `spillStore` is deferred.
 
 </details>

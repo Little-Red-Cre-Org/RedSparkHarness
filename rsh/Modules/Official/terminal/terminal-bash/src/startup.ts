@@ -2,7 +2,7 @@
 import { ENCODING_PREAMBLE } from '@redspark/rsh-pwsh-local/native'
 import type { TerminalSendOperation } from '@redspark/rsh-terminal/protocol'
 import type { ShellDialect } from './config.ts'
-import { LocalPtySession } from './session.ts'
+import type { LocalPtySession } from './session.ts'
 import { CONTROLLED_PROMPT } from './sanitize.ts'
 
 /** Select shell-specific overrides layered over the scrubbed subprocess environment.
@@ -57,7 +57,7 @@ export const PWSH_PROMPT_SETUP =
  * @returns completion after startup readiness.
  */
 export async function startupSession(
-  session: LocalPtySession,
+  session: Pick<LocalPtySession, 'initialize' | 'motd' | 'startSend'>,
   dialect: ShellDialect,
   timeoutMs: number,
   signal?: AbortSignal,

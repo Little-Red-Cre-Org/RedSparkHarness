@@ -89,7 +89,7 @@ The package is built on one principle: all harness user data lives under one roo
 
 Read these pages when you need the launcher or the consumers that depend on a single home root.
 
-- [Boot package](../../../Compatibility/DSH/boot/app-boot/README.md) — the launcher that resolves the home before any plugin mounts.
+- [Boot package](../../../Programs/CLI/README.md) — the launcher that resolves the home before any plugin mounts.
 - [Shell environment](../../../Modules/Official/shell/shell-env/README.md) — how `RSH_HOME` reaches model shell calls.
 - [Anonymous user id](../../identity/anonymous-user-id/README.md) — a stored identity file under the resolved home.
 

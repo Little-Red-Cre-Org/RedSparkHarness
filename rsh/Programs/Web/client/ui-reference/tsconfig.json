@@ -9,16 +9,10 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../../../../Engine/context/file-reference"
     },
     {
       "path": "../../../../Engine/context/session-reference"
-    },
-    {
-      "path": "../../../../Core/typert/protocol"
     },
     {
       "path": "../../../../Core/util/workspace-path"

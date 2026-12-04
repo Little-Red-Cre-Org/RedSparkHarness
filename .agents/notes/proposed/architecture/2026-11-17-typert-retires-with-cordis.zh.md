@@ -26,16 +26,12 @@ Typert 只属于 legacy，随 Cordis 一起退役。Native 保持已经交付的
 
 | 能力 | Typert 服务（所属包） | Native owner |
 |---|---|---|
-| 插件清单 | `PluginInventoryGateway`（`Programs/Web/host/plugin-inventory`） | CLI 的 `dsh-native-plugin-inventory` provider，以及 `ui-settings-plugin-inventory/src/native-*` |
-| 文件上传 | `FileUploads`（`Programs/Web/client/file-upload`） | 同包的 `dsh.native` 入口 |
 | 工作区文件 | `WorkspaceFiles`（`Programs/Web/api/workspace-files`） | 注册在 Native Web 路由上的 `workspace-files/native-helpers` |
 | 目录选择 | `DirectoryPickerController`（`Programs/Web/api/workspace-controller`） | `directory-picker-native`、`-browse`、`-auto` |
 | 工作区选择 | `WorkspaceController`（`Programs/Web/api/workspace-controller`） | `native-session` 的 Native workspaces 与 Native chooser |
-| 设置、凭据、授权 | `SettingsController`、`CredentialsController`、`AuthorizationController`（`Programs/Web/api/settings-controller`） | Native 设置文档（`settings-file/native`）与 `native-application` 的 Native 设置页 |
 | 会话、引用、skill 目录 | `SessionController`、`SessionFileReferences`、`SessionSkillCatalog`（`Programs/Web/api/session-controller`） | `native-web-session-controller` 与 `native-session` |
 | 命令 | `CommandRuntime`（`Modules/Official/interaction/commands`） | 同包的 Native command 服务 |
 | 反馈 | `MessageFeedbackService`、`SessionFeedbackService`（`Modules/Official/feedback/*`） | 两包各自的 Native definition |
-| 调度 | `TaskSchedulerGateway`（`Modules/Official/automation/task-scheduler`） | `native-schedule-controller` 与 Native 调度器 |
 | 子代理、目标、模型、引用 | `SubagentRuntime`、`AgentPresets`、`GoalService`、`LlmRuntime`、`SessionReferenceResolver` | `native-subagent`、Agent Presets 的 Native definition、Native Goal 服务、`native-model-selection` 与 `native-model-execution`、`session-reference/native` |
 | Agent Teams | `TeamService`（`Modules/Community/experimental/agent-team`） | `agent-team/native` 提供 `agentTeams`；`tool-agent-team/native` 安装相同的九个工具（[决定](../../implemented/feature/2026-11-17-agent-teams-native-runtime.zh.md)） |
 | Cordis 扩展工具 | `DynamicCordisRunnerService`，以及 `tool-cordis` 中的 `LlmRuntime`/`SubagentRuntime` | 有意不提供：这些包的存在就是运行或检查 Cordis，随它一起删除 |
@@ -44,11 +40,11 @@ Typert 只属于 legacy，随 Cordis 一起退役。Native 保持已经交付的
 
 包移除阶段把这些一起删除，不做分批清扫：
 
-- `rsh/Core/typert/{generator,loader,protocol,registry}` 与 `typertPlugin` 构建步骤。
+- `rsh/Core/typert/{generator,protocol}` 与 `typertPlugin` 构建步骤。
 - `rsh/Programs/Web/api/gateway` 与 `rsh/Programs/Web/api/remotes`，包括它们的事件转发选择与 `ctx.remote.$mount()` 组装。
-- 上表列出的 Cordis 面：`*Controller` 包、`workspace-files` 与 `file-upload` 的 legacy 半边，以及 mixed Engine 包的 `@Remote` 表面；它们的 Native 面保留。
+- 上表列出的 Cordis 面：`*Controller` 包、`workspace-files` 的 legacy 半边，以及 mixed Engine 包的 `@Remote` 表面；它们的 Native 面保留。
 - `extensions/{tool-cordis,cordis-host-runner,cordis-client-runner,ui-cordis}`、`experimental/inspector`，以及 Agent Teams 的 Cordis 半边（其 Native 运行时建成之后）。
-- 生成的 `lib/typert*.js`、`lib/remote*.js` 与声明合并及其 `package.json` exports；`Tests/test-support/remote-mock`；`typert` 的文档图谱条目；`type-equiv` 清单中的 Typert 符号；`gen-doc-graphs`/`gen-cordis-inspect-catalog` 对 `typert-generator` 的依赖。
+- 生成的 `lib/typert*.js`、`lib/remote*.js` 与声明合并及其 `package.json` exports；`typert` 的文档图谱条目；`type-equiv` 清单中的 Typert 符号；`gen-doc-graphs`/`gen-cordis-inspect-catalog` 对 `typert-generator` 的依赖。
 
 ## Alternatives considered
 
@@ -64,7 +60,7 @@ Typert 只属于 legacy，随 Cordis 一起退役。Native 保持已经交付的
 
 - `verify-native-dependencies` 拒绝 `nativePackageDirectories` 中每个包以及每个 `nativeSafeSourceSubpaths` 条目导入 `@redspark/rsh-typert-*`，并有证明拒绝行为的夹具。
 - 删除后，在 `rsh/Core/vendor`、`rsh/Compatibility`、legacy 测试与 legacy 半边之外搜索 `TypertRemoteService`、`@Remote`、`@redspark/rsh-typert-` 与 `ctx.remote` 均为零。
-- 删除 PR 在同一次改动中移除四个 Core 包、Gateway 与 Remotes、生成产物及其 exports、文档图谱与 `type-equiv` 条目，以及 `typertPlugin` 构建步骤；结果通过 `pnpm run build`、`pnpm run typecheck`、`pnpm run test:coverage` 与 `doc-sync`。
+- 删除 PR 在同一次改动中移除剩余 Core 包、Gateway 与 Remotes、生成产物及其 exports、文档图谱与 `type-equiv` 条目，以及 `typertPlugin` 构建步骤；结果通过 `pnpm run build`、`pnpm run typecheck`、`pnpm run test:coverage` 与 `doc-sync`。
 - 没有快照目录仍选择 `profile: web` 或 legacy SDK/ACP profile，Native Web、TUI、SDK 与 ACP 套件的模型可见输出与今天一致。
 - Agent Teams 保留其 Native 运行时（`agent-team/native` 与 `tool-agent-team/native`）；删除 PR 一并移除 `TeamService`、它的 Typert 方法以及 Web Team 面板的 Remote 接线。
 

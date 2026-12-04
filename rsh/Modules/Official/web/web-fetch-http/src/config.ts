@@ -1,8 +1,4 @@
-/**
- * Framework-free configuration for the anonymous HTTP(S) fetch provider, shared by its Cordis
- * plugin and native installation.
- * @module @redspark/rsh-web-fetch-http/config
- */
+/** Configuration and limits for the HTTP fetch provider. */
 
 import z from '@redspark/schemastery'
 import { MAX_TIMER_DELAY_MS } from '@redspark/rsh-timeout'

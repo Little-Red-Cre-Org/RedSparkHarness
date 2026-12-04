@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-hooks-codex` 在 harness agent（智能体）运行期间执行现有 Codex `hooks.json` command 钩子。它识别 Codex[当前 hooks 参考](https://developers.openai.com/codex/hooks/)中的 12 个事件，并运行其中 5 个映射到 harness 拦截点的事件：会话开始、提示词提交、工具执行前后及停止。钩子可以阻塞提示词或工具、添加模型上下文，或强制 agent 再执行一步。未映射事件和未来未知事件会跳过并给出警告。需要复用受支持子集时使用本包；其他行为应实现为原生插件。
+`@redspark/rsh-hooks-codex` 在 harness agent（智能体）运行期间执行现有 Codex `hooks.json` command 钩子。它识别 Codex[当前 hooks 参考](https://developers.openai.com/codex/hooks/)中的 12 个事件，并运行其中 5 个映射到 harness 拦截点的事件：会话开始、提示词提交、工具执行前后及停止。钩子可以阻塞提示词或工具、添加模型上下文，或强制 agent 再执行一步。未映射事件和未来未知事件会跳过并给出警告。需要复用受支持子集时使用本包；其他行为应实现为原生插件。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-挂载本包并把 `configPath` 指向你的 `hooks.json`，你已有的钩子就会在 agent 运行中的对应时刻开始触发。在第一个钩子生效之前无需其他设置。
+将安装项添加到具有 `shell` 的 Native Host 配置文件。工具钩子需要 `tools`，提示词和停止钩子需要 `activeSessions`，模型可见的 `SessionStart` 输出需要 `requestContexts`。
 
 ### 何时选择
 
@@ -34,10 +34,13 @@ kind: "package-reference"
 ### 最小配置
 
 ```yaml
-- name: '@redspark/rsh-hooks-codex'
-  config:
-    configPath: .codex/hooks.json
-    model: deepseek-v4
+installations:
+  - id: codex-hooks
+    plugin: '@redspark/rsh-hooks-codex'
+    scope: root
+    config:
+      configPath: .codex/hooks.json
+      model: deepseek-v4
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -46,8 +49,6 @@ kind: "package-reference"
 | `model` | `''` | 写入每个 payload 的模型名称（Codex 在每个事件中都包含 `model`） |
 | `defaultTimeoutMs` | `600,000` | hook 未设置时的每 hook 超时（即 Codex 默认值） |
 | `stderrSummaryMaxChars` | `500` | 持久化 `hook/result` stderr 摘要的字符上限 |
-
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-hooks-codex)是每个受支持字段的穷尽式真源。
 
 ### 你的钩子能做什么
 
@@ -80,7 +81,13 @@ kind: "package-reference"
 
 ### Hook 点映射
 
-每个受支持事件都面向一个 harness 扩展点：`SessionStart` 向新会话发射上下文（`agent/session-start`），`UserPromptSubmit` 与 `PreToolUse` 是能拒绝传入动作的 waterfall（瀑布式事件）（`agent/pre-step`、`tools/pre-execute`），`PostToolUse` 是能带反馈阻塞或向下游决策添加上下文的 waterfall（`tools/post-execute`），`Stop` 是串行监听器，其阻塞结果通过 `steer()` 强制再执行一步（`agent/turn-stopping`）。仅提供上下文的 hook 总是先通过 `next()` 委托，再把带来源的消息折叠进下游决策，因此后续监听器仍可拒绝或改写；阻塞决策映射为 `deny`（`PreToolUse` 没有 `allow` 或 `ask`）。逐事件接线位于 [`src/index.ts`](src/index.ts)。
+| 事件 | Native 扩展点 |
+|---|---|
+| `SessionStart` | `session/starting` 和请求上下文 Provider |
+| `UserPromptSubmit` | 活动 Session 所有者的 `beforeStep` 准入钩子 |
+| `PreToolUse` | `tools.interceptBeforeCall` |
+| `PostToolUse` | `tools.interceptAfterCall` |
+| `Stop` | `turn/stopping` 和 `next-step` 收件箱消息 |
 
 ### 载荷与环境
 
@@ -90,40 +97,16 @@ payload 采用 Codex 形状：snake_case，轮次事件带 `turn_id`，每个事
 
 matcher subject 是工具名称（`PreToolUse`／`PostToolUse`）或会话源（`SessionStart`）；`UserPromptSubmit` 与 `Stop` 忽略 matcher。Codex matcher 始终是未锚定正则。匹配 hook 按配置顺序串行运行，这使每个 hook 的 `hook/invoked`／`hook/result` 对在日志中相邻，且最严格折叠与顺序无关（`deny > ask > allow`）。
 
-### 脱离运行与释放
+### SessionStart 与释放
 
-`SessionStart` 是唯一的 emit 点，它脱离运行——没有扩展点等待它。每条运行链都会被跟踪，对桥接执行 dispose（资源释放）时会中止仍在运行的 hook 进程，并在 dispose 完成前排空 continuation（`createDetachedRuns`，位于 `dsh-hook-protocol`）。
-
-### 设计理念
-
-- **兼容适配器，而非强力工具。** 桥接的存在意义是运行现有 Codex 配置中显式受支持的子集；定制行为应放在同一批扩展点上的原生插件中。
-- **添加上下文不是否决。** 仅提供上下文的 hook 会先通过 `next()` 委托，再把其消息折叠进下游 enter 决策，因此后续 `agent/pre-step` 或 `tools/post-execute` 监听器仍可拒绝或改写。
-- **每个失败点都受控。** 配置读取／解析失败与无效 matcher 不注册任何内容；抛异常的脱离注入会被捕获并记录，而不是破坏会话启动或循环。
-- **dispose 必须达到完全停稳。** 脱离运行会被跟踪并在释放时排空，因此不会有 hook 进程或迟到回调超出 fiber 存活。
-- **保持方言形状，而非最大化。** payload 保持 snake_case 并带 `turn_id`／`model`，stdin 不带尾随换行符，桥接也不实现工具前审批或改写路径——即使 harness 本可以做得更多，也保留协议的形状。
-
-[hook-bridges Agent Note](../../../../../.agents/notes/archived/feature/2026-06-30-hook-bridges.md) 记录了桥接设计与延期缺口；[hook-protocol-lib Agent Note](../../../../../.agents/notes/archived/feature/2026-06-30-hook-protocol-lib.md) 记录了共享与逐方言的划分。
-
-### Native 入口
-
-本包发布第二个入口 `@redspark/rsh-hooks-codex/native`，在 Native profile 上响应同样的五个事件点，并复用同一份配置解析、payload 词汇、matcher、runner 与持久事件对。只有扩展点接线不同：
-
-| 事件点 | Cordis 入口 | Native 入口 |
-|---|---|---|
-| `SessionStart` | `agent/session-start`（分离运行，注入上下文） | `session/starting`（并行），由 request-context provider 消费，使首个请求会等待它 |
-| `UserPromptSubmit` | `agent/pre-step` waterfall | 活动 owner 的 `beforeStep` 准入钩子 |
-| `PreToolUse` | `tools/pre-execute` waterfall | `tools.interceptBeforeCall` |
-| `PostToolUse` | `tools/post-execute` waterfall | `tools.interceptAfterCall` |
-| `Stop` | `agent/turn-stopping` 加 `steer()` | `turn/stopping` 加 `next-step` 收件箱准入 |
-
-Native 入口声明 `shell` 为必需，`tools`、`requestContexts`、`activeSessions` 为可选，因此省略某项能力的 profile 只是失去对应事件点，不会激活失败。
+请求上下文 Provider 等待该 Session 的钩子，接受 stdout 纯文本或 JSON `additionalContext`，并在 Program 持久化接纳请求后消费结果。移除安装项会取消并等待它启动的钩子进程退出。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis 入口：配置校验、监听器注册、逐事件 payload、决策映射 |
-| [`src/native.ts`](src/native.ts) | Native 入口：在拦截服务、request contexts 与已广播的生命周期事件上做同样的映射 |
+| [`src/index.ts`](src/index.ts) | 配置类型 |
+| [`src/native.ts`](src/native.ts) | Native 插件、配置校验、钩子载荷与决策映射 |
 | [`src/config.ts`](src/config.ts) | Codex 配置解析：当前事件清单、五个已映射事件、matcher 校验与跳过原因 |
 | — | 不发布运行时不变式伴生入口；本桥接发布 hook-protocol 会话事件，既有 companion 负责校验每个结果所引用的调用事件。 |
 
@@ -140,7 +123,6 @@ Native 入口声明 `shell` 为必需，`tools`、`requestContexts`、`activeSes
 - [hook 协议库](../hook-protocol/README.zh.md)——本桥接应用的共享钩子规则。
 - [钩子桥接 Agent Note](../../../../../.agents/notes/archived/feature/2026-06-30-hook-bridges.md)——桥接设计、决策映射与延期缺口。
 - [拦截扩展点 Agent Note](../../../../../.agents/notes/implemented/feature/2026-06-30-interception-extension-points.zh.md)——桥接所映射的类型化 Decision 接口面。
-- [生成的配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-hooks-codex)——每个受支持配置字段及其源声明。
 
 -----
 
@@ -183,7 +165,6 @@ hook 不返回上下文时没有成本。Hook 文本取决于数据，会被记�
 这些限制描述你的 Codex 钩子目前还无法通过本桥接做到的事情，以及行为与参考工具的差异。它们是当前包约束，而非任务积压。
 
 - **未映射的 hook 事件（Codex 0.159.0 的 12 项中有 7 项）**——`PermissionRequest`、`PreCompact`、`PostCompact`、`SessionEnd`、`SubagentStart`、`SubagentStop` 与 `Interrupt`。本桥接能识别这些事件名，但没有对应的 harness 拦截点；配置会跳过并给出警告。未来未知事件名同样会警告并跳过。事件清单以 [Codex 官方 hook 参考](https://developers.openai.com/codex/hooks/) 为行为基线，并与 [Codex 0.159.0 hook 事件声明](https://github.com/openai/codex/blob/rust-v0.159.0/codex-rs/hooks/src/lib.rs)交叉核对。
-- **`SessionStart` 只支持部分功能**——支持纯 stdout 与 JSON `additionalContext`，但 hook 脱离运行，因此上下文可能错过第一个请求。
 - **`UserPromptSubmit` 只支持部分功能**——支持阻塞加纯 stdout 或 JSON 上下文，但不会强制执行通用 `systemMessage` 与 `{"continue": false}` 控制。
 - **`PreToolUse` 只支持部分功能**——支持阻塞，但会忽略 `additionalContext`、`permissionDecision: "allow"` 与 `updatedInput`。每个工具都表示为 `tool_input: { command }`，因此非 shell 工具参数不会被如实公开给 hook。
 - **`PostToolUse` 只支持部分功能**——支持阻塞反馈与 JSON `additionalContext`，但不会强制执行 `{"continue": false}`，非 shell 工具参数会缩减为 `{ command }`，结构化工具输出会在 `tool_response` 中展平为文本。
@@ -199,6 +180,6 @@ hook 不返回上下文时没有成本。Hook 文本取决于数据，会被记�
 
 本开发备注是维护者的工作上下文：开放问题与尚未决定的探索方向。它明确不具权威性——已交付的行为、限制与既定理由以上文、包代码和相关 Agent Note 为准。
 
-上面的延期缺口就是工作队列：按会话的 hook 配置发现、会话启动投递门、stop 循环防护，以及 `continue: false` 的运行级停止。目前均无设计；官方 Codex 参考是实现其中任何一项的基线。
+上面的延期缺口就是工作队列：按会话的 hook 配置发现、stop 循环防护，以及 `continue: false` 的运行级停止。目前均无设计；官方 Codex 参考是实现其中任何一项的基线。
 
 </details>

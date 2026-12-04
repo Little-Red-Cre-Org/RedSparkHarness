@@ -9,8 +9,7 @@
     "noEmit": true,
     "rewriteRelativeImportExtensions": false,
     // Tests execute under vitest on node (e2e files spawn processes); browser
-    // purity of package src is each package's own tsconfig plus
-    // rsh/Scripts/client-bundle-purity.spec.ts.
+    // source packages use their own compiler face and the Native dependency gate.
     "types": ["node"]
   },
   "include": [
@@ -41,10 +40,6 @@
     "rsh/Modules/Community/*/*/tests/**/*.client.spec.tsx",
     "rsh/Modules/Community/*/*/tests/**/*.client.tsx",
     "rsh/Modules/Community/*/*/tests/**/*.client.ts",
-    "rsh/Compatibility/DSH/*/*/tests/**/*.client.spec.ts",
-    "rsh/Compatibility/DSH/*/*/tests/**/*.client.spec.tsx",
-    "rsh/Compatibility/DSH/*/*/tests/**/*.client.tsx",
-    "rsh/Compatibility/DSH/*/*/tests/**/*.client.ts",
     "rsh/Programs/ACP/packages/*/tests/**/*.client.spec.ts",
     "rsh/Programs/ACP/packages/*/tests/**/*.client.spec.tsx",
     "rsh/Programs/ACP/packages/*/tests/**/*.client.tsx",
@@ -72,9 +67,9 @@
     // Client package outside rsh/Programs/Web/client with a local CSS module face.
     "rsh/Programs/Web/client/tsdown.client.ts",
     "rsh/Scripts/client-build-environment.ts",
+    "rsh/Scripts/browser-platform-modules.ts",
     "rsh/Scripts/*.client.spec.ts",
-    "rsh/Scripts/client-bundle-css.spec.ts",
-    "rsh/Scripts/client-bundle-purity.spec.ts"
+    "rsh/Scripts/client-bundle-css.spec.ts"
   ],
   // A `*.host.spec.ts` covers the Host half of a split client package and
   // belongs to the host aggregate, which excludes this program's `*.client.*`
@@ -83,7 +78,6 @@
     "rsh/Programs/Web/client/*/tests/**/*.host.spec.ts"
   ],
   "references": [
-    { "path": "./rsh/Modules/Official/automation/task-scheduler/tsconfig.client.json" },
     { "path": "./rsh/Programs/Web/client/native-application" },
     { "path": "./rsh/Modules/Official/interaction/user-questions/tsconfig.client.json" },
     { "path": "./rsh/Engine/core/native-agent/tsconfig.client.json" },
@@ -97,11 +91,9 @@
     { "path": "./rsh/Engine/core/native-tools/tsconfig.client.json" },
     // Producer-to-UI spill tests execute the real nested dispatch worker.
     { "path": "./rsh/Modules/Official/code-runtime/native-code-runtime" },
-    { "path": "./rsh/Compatibility/DSH/bridge/compat-code-runtime" },
     // Shared leaf: web e2e boots the real host webserver (fixture + real-host
     // smoke policy). webserver has zero workspace deps and no cordis merge,
     // so it cannot drag host-side Context augmentation into this program.
-    { "path": "./rsh/Programs/Web/host/webserver" },
     // Compaction seam: ui-chat type-imports the canonical checkpoint contract
     // from the cordis-free dsh-compaction/checkpoint leaf. Composite rootDir
     // rules make that path depend on this project reference.
@@ -111,15 +103,10 @@
     { "path": "./rsh/Programs/Web/client/ui-attachment" },
     { "path": "./rsh/Programs/Web/client/ui-primitives" },
     { "path": "./rsh/Programs/Web/client/modules" },
-    { "path": "./rsh/Modules/Community/experimental/webworker-runtime/tsconfig.client.json" },
-    { "path": "./rsh/Modules/Community/experimental/inspector/tsconfig.client.json" },
-    { "path": "./rsh/Programs/Web/client/hmr" },
     { "path": "./rsh/Programs/Web/client/connection/tsconfig.client.json" },
     { "path": "./rsh/Programs/Web/client/file-upload/tsconfig.client.json" },
-    { "path": "./rsh/Core/typert/registry" },
     { "path": "./rsh/Core/settings/settings-definition/tsconfig.client.json" },
     { "path": "./rsh/Tests/test-support/client-runtime" },
-    { "path": "./rsh/Tests/test-support/remote-mock" },
     { "path": "./rsh/Programs/Web/client/ui-layout" },
     { "path": "./rsh/Programs/Web/client/ui-sidebar" },
     { "path": "./rsh/Programs/Web/client/ui-brand-official" },
@@ -159,7 +146,6 @@
     { "path": "./rsh/Programs/Web/api/workspace-files/tsconfig.client.json" },
     { "path": "./rsh/Programs/Web/client/native-session" },
     { "path": "./rsh/Programs/Web/client/web" },
-    { "path": "./rsh/Compatibility/DSH/web/frontend" },
     { "path": "./rsh/Engine/context/file-reference" },
     { "path": "./rsh/Programs/Web/application" }
   ]

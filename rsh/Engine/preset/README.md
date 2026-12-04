@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The preset group provides per-session agent composition: an agent preset is a directory holding one `agent.cordis.yml`, and a session composed from a preset runs that preset's tools, prompt sections, and skills while every other session keeps its own. `agent-presets` owns the roster — discovery over configured roots plus the harness home, the guarded per-agent mount, and copy-only authoring — and `persona` supplies the composable row that lets a preset change an agent's identity and not only its tools. Together they let one process run several differently composed agents at once.
+The preset group owns per-Session Agent composition. Native profiles select tools, prompt sections and skills for each preset. The `native-persona` package contributes scoped persona sections, and `agent-presets` manages discovery, mounts and copying for directory presets.
 
 ## Table of Contents
 
@@ -26,14 +26,14 @@ The preset group provides per-session agent composition: an agent preset is a di
 |---|---|---|
 | [`agent-presets`](agent-presets/README.md) | Preset roster, discovery over trusted and user roots, per-agent composition, copy-only authoring | `ctx.agentPresets` |
 | [`agent-preset-standing`](agent-preset-standing/README.md) | Native profile contribution that registers one standing composition in its installed scope | — |
-| [`persona`](persona/README.md) | The composable persona row a preset mounts to shadow or replace the deployment persona | — |
+| [`native-persona`](native-persona/README.md) | Scoped persona prefix and suffix for preset Agents | — |
 
 -----
 
 <a id="related-documentation"></a>
 ## Related documentation
 
-- [`AgentPresets` reference](../../Docs/subsystems/core.md#ctxagentpresets--agentpresets) — discovery, mounting, inheritance, and recomposition.
+- [`AgentPresets` reference](../../Docs/subsystems/core.md#extension-points) — discovery, mounting, inheritance, and recomposition.
 - [Scope subsystem](../../Docs/subsystems/scope.md) — scope keys and the parent chain the mount uses to join agents.
 - [System prompt subsystem](../../Docs/subsystems/system-prompt.md) — how preset prompt sections register and assemble.
 - [Per-session agent presets note](../../../.agents/notes/implemented/architecture/2026-08-03-per-session-agent-presets.md) — design rationale and alternatives.

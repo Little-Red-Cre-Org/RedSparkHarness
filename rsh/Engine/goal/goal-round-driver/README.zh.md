@@ -35,13 +35,16 @@ kind: "package-reference"
 
 ```yaml
 - id: goal
-  name: '@redspark/rsh-goal'
+  scope: root
+  plugin: '@redspark/rsh-goal'
 
 - id: tool-goal
-  name: '@redspark/rsh-tool-goal'
+  scope: root
+  plugin: '@redspark/rsh-tool-goal'
 
 - id: goal-round-driver
-  name: '@redspark/rsh-goal-round-driver'
+  scope: root
+  plugin: '@redspark/rsh-goal-round-driver'
 ```
 
 `maxGoalRounds` 属于 goal 定义，面向模型的阻塞阈值属于 `dsh-tool-goal`；在驱动器中重复任一数值都可能产生分歧策略。
@@ -73,21 +76,21 @@ Round 只在整个 agent 进入 idle 时启动；完成、暂停和阻塞会阻�
 ### 设计
 
 - **先预留，后准入。** idle 时驱动器为当前 `{ goalId, revision }` 预留 `roundsStarted + 1`，排入一条携带 goal 消息来源的 `<goal_round>` 提示词；只有进入步骤的 `user/message` 才会增加 `roundsStarted`。因陈旧而被拒绝的预留不会消耗 Round 编号。
-- **竞态防护。** `agent/pre-step` 监听器会在下游监听器前后验证完整的已领取记录与当前 goal，因此陈旧、已取消或竞争中的提示词会在其步骤进入前被拒绝。在预留前到达的人类工作会让自动工作让行，直到 agent 重新进入 idle。
-- **持久性检查点。** `goal/changed` 会产生持久性义务：排队工作前，驱动器会等待 `ctx.sessions.flush()`，并在等待后重新检查 goal revision 与竞争输入。通过 `agent/error` 到达的 flush 失败会停用续行，避免另一 Round 启动。
-- **fail-closed teardown。** Teardown 会关闭准入、停用所有活跃 goal 的续行、以 `parent` 原因取消进行中的工作，并在事件防护仍生效的情况下等待驱动器和 agent 完全停稳。
+- **步骤准入。** 所有者的步骤钩子在下游准入前后核对预留消息与 Goal 版本。提交检查拒绝过期的预留。空闲时优先处理待接收的人类输入。
+- **持久化输入。** 驱动器使用活跃所有者的空闲检查点和收件箱。匹配的 Goal 消息进入 Session 历史后才消耗该轮额度。
+- **卸载。** 卸载时解除 Goal 自动继续状态，中断并等待驱动器拥有的自动工作。人类拥有的轮次可以在同一根上完成。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：驱动器状态机、竞态防护、teardown |
+| [`src/native.ts`](src/native.ts) | Native 驱动器、步骤准入与关闭 |
 | [`src/prompt.ts`](src/prompt.ts) | 保留的 `<goal_round>` 续行提示词 |
 | [`src/invariant.ts`](src/invariant.ts) | 不变式伴生：goal-round 消息必须与包自有提示词一致 |
 
 ### Round 提示词
 
-保留的提示词是一个文本块：前几行为 JSON 引用的目标与 `round/maxGoalRounds`，其后是工作指令。不变式伴生会从持久前缀重建 goal，并拒绝内容与该提示词不完全一致的任何 goal 来源消息。
+保留的提示是一条文本，先写 JSON 引号包裹的目标及 `round/maxGoalRounds`，再写工作指令。诊断 Native Host 通过 `./invariant` 调用 `registerInvariant(invariants, activeSessions)`。该检查在挂载和追加前依据前序 Session 事件重建 Goal，要求保留内容与规范轮次提示一致。
 
 ### 原生 profile
 
@@ -133,7 +136,7 @@ Round 只在整个 agent 进入 idle 时启动；完成、暂停和阻塞会阻�
 
 - **没有独立评估器**——面向模型的 goal 策略会判断证据是否足以完成，以及 blocker 在语义上是否未变；评估器支持的认证仍保持暂缓。
 - **只在同一会话执行**——此包有意不 spawn 新 agent、不 fork 会话前缀，也不实现 Ralph 风格的独立尝试；该工作流属于单独的插件层。
-- **已接受队列的卸载竞态**——Cordis 插件卸载是异步的。已经被 agent inbox 接受的 goal 提示词可以在卸载开始前启动并消耗其 Round；teardown 随后会取消请求、停用 goal 的续行并等待完全停稳。不会再启动后续 Round。
+- **已接受的提示。** 卸载前已记录的轮次已消耗额度。驱动器仍会等待其拥有的自动轮次退出。
 - **只有 Round 上限，不是资源预算**——token、货币、时间与提供方配额策略保持独立。对应的会话事件不会归属于 goal 消息，也不会映射为 goal 阻塞代码。
 - **异常情况不自动重试**——暂时性的提供方与持久化失败需要之后由用户授权 resume，而不会采用隐式重试策略。
 

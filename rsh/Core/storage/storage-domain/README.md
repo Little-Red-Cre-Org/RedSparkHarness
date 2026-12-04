@@ -1,5 +1,5 @@
 ---
-description: "Domain data form (ctx.storageDomain) for hosts and maintainers choosing, mounting, or debugging schema-validated, change-emitting KV domains over storage backends."
+description: "Domain data form (storageDomain) for hosts and maintainers choosing, mounting, or debugging schema-validated, change-emitting KV domains over storage backends."
 kind: "package-reference"
 ---
 
@@ -9,16 +9,14 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to declare schema-validated key-value domains and open them through `ctx.storageDomain` over a configured storage backend. Reads return synchronously from validated in-memory state, while each write becomes durable before it resolves and emits `domain/changed` in order. Product packages use domain handles instead of accessing storage backends directly. This host-side state does not add tools, prompts, or session events, so it remains invisible to the model and agent loop.
+Use this package to declare schema-validated key-value domains and open them through `storageDomain` over a configured storage backend. Reads return synchronously from validated in-memory state, while each write becomes durable before it resolves and emits `domain/changed` in order. Product packages use domain handles instead of accessing storage backends directly. This host-side state does not add tools, prompts, or session events, so it remains invisible to the model and agent loop.
 
 <a id="native-provider"></a>
 ## Native Provider
 
-The Host-only `./native` entry publishes `storageDomain` from the same `DomainFacilityCore` and `DomainImpl` used by the compatibility adapter. It resolves the required backend and optional route overrides, waits for generic `storageBackendsReady`, refuses readiness from another registry and validates every configured backend reference during activation. No JSON-specific service or implicit backend fallback participates in resolution.
+A write publishes memory and the scoped Native `domain/changed` event after backend acknowledgement. The Host logs synchronous observer failures without rolling back a committed value. The invariant companion checks agreement with the committed state when the Host selects `invariants`.
 
-Durable writes keep the existing single domain queue: backend acknowledgement precedes memory publication and scoped native `domain/changed` notification. Shared pure event payloads contain no Cordis declarations. Synchronous observer failures are reported after commit without rolling back the written value. Native diagnostics use the Host console; the compatibility adapter retains its context logger and dispatcher.
-
-Facility close stops new opens and drains accepted snapshot loads and domain writes before releasing units. Opens finishing after close admission release their units and reject. Rollback preserves both open and cleanup failures; final close attempts every domain and reports retained failed-open unit cleanup failures. Native lifetime cancellation rejects further admission, while underlying backend cleanup remains an owned uncancellable drain. No separate domain implementation, path or record schema is introduced.
+Facility close stops new opens and drains accepted snapshot loads and domain writes before releasing units. Opens finishing after close admission release their units and reject. Rollback preserves both open and cleanup failures; final close attempts every domain and reports retained failed-open unit cleanup failures. Native lifetime cancellation rejects further admission, while underlying backend cleanup remains an owned uncancellable drain.
 
 ## Table of Contents
 
@@ -55,27 +53,26 @@ const workspaceSpec = defineDomain({
 
 ### Opening and using a domain
 
-A consumer opens the declared domain through `ctx.storageDomain` and keeps the returned handle; reads are synchronous, writes are durable:
+A consumer opens the declared domain through `storageDomain` and keeps the returned handle; reads are synchronous, writes are durable:
 
 ```text
-const domain = await ctx.storageDomain.open(workspaceSpec)
+const domain = await context.require('storageDomain').open(workspaceSpec)
 await domain.table('workspaces').put(id, { path: '/work/demo' })
 const record = domain.table('workspaces').get(id) // synchronous, from memory
 domain.table('workspaces').update(id, (r) => ({ ...r, path: newPath }))
 ```
 
-The caller owns the handle's lifecycle and releases it with `domain.close()` when the feature shuts down (typically its own `ctx.effect` disposer); domains still open when the plugin unmounts are closed by the facility.
+The caller owns the handle's lifecycle and releases it with `domain.close()` when the feature shuts down (typically its own `context.own` disposer); domains still open when the plugin unmounts are closed by the facility.
 
 ### Routing domains to backends
 
-The domain plugin's configuration decides which backend serves which domain — never the hub. `backend` names the default route; `routes` overrides it per domain name. A route naming an unregistered backend fails loudly at open with `backend-not-found`.
+Set the default `backend` route in the domain Provider. Override it per domain with `routes`. The Provider rejects any unregistered backend during activation.
 
 | Field | Default | Meaning |
 |---|---|---|
 | `backend` | required | Default backend name for every domain without an explicit route |
 | `routes` | `{}` | Per-domain overrides: domain name → backend name |
 
-The generated [configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-storage-domain) is the exhaustive source for every accepted field and its JSDoc.
 
 ### Observable behavior and failures
 
@@ -93,23 +90,23 @@ The domain layer is a single implementation, not an abstracted seam: consumers d
 
 ### Design concept
 
-- **The spec object is the single source of truth.** `defineDomain` pins the spec's literal types and validates its fields at the owning package's module load, before any medium is touched. Record schemas are zod, so `z.infer` avoids duplicating consumer types; plugin `Config` stays schemastery.
+- **The spec object is the single source of truth.** `defineDomain` pins the spec's literal types and validates its fields at the owning package's module load, before any medium is touched. Record schemas are zod, so `z.infer` avoids duplicating consumer types.
 - **Memory is authoritative; the medium is the durable projection.** Reads are synchronous from validated in-memory state. Every write queues on one per-domain write chain: backend durability first, then memory mutation, then `domain/changed` — a rejected backend write leaves memory untouched, so reads never diverge from the medium.
 - **One write chain per domain.** `put`, `delete`, `update`, and `global.set` all queue on it; `update`'s transform runs at its chain slot, so concurrent updates never interleave. Records are plain immutable data — returned values are the stored objects themselves and must not be mutated in place.
 - **Writes emit after the commit point.** `domain/changed` is a notification, not a transaction participant: a throwing listener is contained with a logged warning rather than rejecting the already-durable write.
 
 ### Open sequence
 
-`DomainFacility.open(spec)` runs a strict sequence, each step failing the whole call: reject a name already open or still closing (`already-open`); resolve the route (`backend-not-found`); require the `kv` facet (`facet-unsupported`); open the unit (backend `version-mismatch`/`malformed-medium` pass through); load and validate every stored record and the global against the spec's schemas (`invalid-record`); construct the domain. The caller owns the handle; the facility closes any domain left open when it unmounts, and a closed domain's name frees for reopening only after teardown completes.
+`DomainFacilityCore.open(spec)` runs a strict sequence, each step failing the whole call: reject a name already open or still closing (`already-open`); resolve the route (`backend-not-found`); require the `kv` facet (`facet-unsupported`); open the unit (backend `version-mismatch`/`malformed-medium` pass through); load and validate every stored record and the global against the spec's schemas (`invalid-record`); construct the domain. The caller owns the handle; the facility closes any domain left open when it unmounts, and a closed domain's name frees for reopening only after teardown completes.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `DomainFacility`, routing, `Config`, form mounting |
+| [`src/native.ts`](src/native.ts) | Native Provider, backend routing, configuration and scoped change events |
 | [`src/spec.ts`](src/spec.ts) | Domain declarations: `defineDomain`, `domainTable`, descriptor projection |
 | [`src/domain.ts`](src/domain.ts) | Open-domain runtime: write chain, table and global handles, close |
-| [`src/events.ts`](src/events.ts) | The `domain/changed` event vocabulary |
+| [`src/event-types.ts`](src/event-types.ts) | The `domain/changed` event vocabulary |
 | [`src/error.ts`](src/error.ts) | `DomainError` codes |
 | [`src/invariant.ts`](src/invariant.ts) | Invariant companion: every `domain/changed` agrees with in-memory state |
 
@@ -140,7 +137,7 @@ Read these pages when the domain layer's view is not enough: the subsystem refer
 
 #### What the model sees
 
-Nothing. The package registers no tools, injects no prompts, and appends no session events; it stores non-session data behind `ctx.storageDomain` and emits only the in-process `domain/changed` event, which reaches a model only if a consumer renders it through its own documented surface.
+Nothing. The package registers no tools, injects no prompts, and appends no session events; it stores non-session data behind `storageDomain` and emits only the in-process `domain/changed` event, which reaches a model only if a consumer renders it through its own documented surface.
 
 #### Token effect
 

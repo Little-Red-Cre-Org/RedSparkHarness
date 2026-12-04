@@ -267,7 +267,6 @@ export function gatesForMode(selected: Mode): Gate[] {
     case 'check-all':
       return [
         pnpmScript('runtime-closure', 'verify-runtime-closure', { label: 'runtime closure' }),
-        pnpmScript('cordis-config', 'verify-cordis-config', { label: 'Cordis config' }),
         pnpmScript('client-domain-graph', 'verify-client-domain-graph', { label: 'client domain graph' }),
         pnpmScript('test', 'test'),
         pnpmScript('approval-policy', 'test:approval-policy', { label: 'Weighted approval policy' }),
@@ -288,7 +287,6 @@ export function gatesForMode(selected: Mode): Gate[] {
     case 'hygiene':
       return [
         ...hygieneLeafGates(),
-        pnpmScript('cordis-config', 'verify-cordis-config', { label: 'Cordis config' }),
         pnpmScript('runtime-closure', 'verify-runtime-closure', { label: 'runtime closure' }),
         pnpmScript('vendored-links', 'verify-vendored-links', { label: 'vendored links' }),
       ]
@@ -309,7 +307,6 @@ function ciSharedStaticGates(): Gate[] {
     pnpmScript('package-dependencies', 'verify-package-dependencies', { label: 'package dependencies' }),
     pnpmScript('dsh-package-licenses', 'verify-dsh-package-licenses', { label: 'DSH package licenses' }),
     pnpmScript('package-invariants', 'verify-package-invariants', { label: 'package invariants' }),
-    pnpmScript('cordis-config', 'verify-cordis-config', { label: 'Cordis config' }),
     pnpmScript('optional-dependency-imports', 'verify-optional-dependency-imports', {
       label: 'optional dependency imports',
     }),
@@ -335,15 +332,15 @@ function packagePublicationGates(): Gate[] {
 function ciPrimaryGates(): Gate[] {
   return [
     ...ciSharedStaticGates(),
-    typertContractsGate(),
-    pnpmScript('typecheck', 'typecheck:contracts-ready', { needs: ['typert-contracts'] }),
-    lintGate({ needs: ['typert-contracts'] }),
+    hostTypesGate(),
+    pnpmScript('typecheck', 'typecheck:contracts-ready', { needs: ['host-types'] }),
+    lintGate({ needs: ['host-types'] }),
     pnpmScript('duplication', 'duplication'),
     ...coverageGates(),
     ...nodeCompatSmokeGates(),
     snapshotGate(),
     ...docSyncLeafGates({
-      docTypecheckNeeds: ['typert-contracts'],
+      docTypecheckNeeds: ['host-types'],
       docTypecheckScript: 'doc-typecheck:contracts-ready',
     }),
     pnpmScript('module-graph', 'verify-module-graph', { label: 'module graph' }),
@@ -590,8 +587,8 @@ function ciWindowsObservationalGates(): Gate[] {
   ]
 }
 
-function typertContractsGate(): Gate {
-  return pnpmScript('typert-contracts', 'build:lib:host', { label: 'Typert contracts' })
+function hostTypesGate(): Gate {
+  return pnpmScript('host-types', 'typecheck:host', { label: 'Host types' })
 }
 
 function lintGate(options: { needs?: string[] } = {}): Gate {
@@ -715,7 +712,6 @@ function flagEnabled(envName: string): boolean {
 function hygieneLeafGates(options: { artifactNeeds?: string[] } = {}): Gate[] {
   const artifactOptions = options.artifactNeeds === undefined ? {} : { needs: options.artifactNeeds }
   return [
-    pnpmScript('rescope-vendor', 'rescope-vendor:check', { label: 'vendor rescope' }),
     pnpmScript('publint', 'publint', artifactOptions),
     pnpmScript('constraints', 'constraints'),
     pnpmScript('native-dependencies', 'verify-native-dependencies'),
@@ -757,9 +753,7 @@ function docSyncLeafGates(options: {
     pnpmScript('doc-graphs', 'verify-doc-graphs', { label: 'doc graphs' }),
     pnpmScript('markdown-links', 'verify-md-links', { label: 'markdown links', quick: true }),
     pnpmScript('type-equivalence', 'verify-type-equiv', { label: 'type equivalence', quick: true }),
-    pnpmScript('cordis-catalog', 'verify-cordis-catalog', { label: 'cordis catalog' }),
     pnpmScript('mermaid', 'verify-mermaid'),
-    pnpmScript('scoped-events', 'verify-scoped-events', { label: 'scoped events' }),
     pnpmScript('translation-pairing', 'verify-translation-pairing', { label: 'translation pairing', quick: true }),
     pnpmScript('markdown-wrap', 'verify-md-wrap', { label: 'markdown wrap', quick: true }),
     pnpmScript('export-jsdoc', 'verify-export-jsdoc', { label: 'export jsdoc' }),
@@ -817,10 +811,8 @@ function builtBinSmokeGate(needs: string[] = ['build']): Gate {
     'rsh/Programs/CLI/tests/built-bin.e2e.ts',
     'rsh/Programs/CLI/tests/profiles/native-deepseek/native-deepseek-contributions.e2e.ts',
     'rsh/Programs/Web/host/directory-picker-native/tests/built-worker.e2e.ts',
-    'rsh/Programs/SDK/packages/server/tests/built-scope-carrier.e2e.ts',
     'rsh/Modules/Official/fs/tool-present/tests/built-errors.e2e.ts',
     'rsh/Core/subprocess/subprocess-local/tests/spawn-runner-built.e2e.ts',
-    'rsh/Compatibility/DSH/bridge/subagent-codex/tests/loader-composition.e2e.ts',
     'rsh/Modules/Official/subagent/subagent-claude-code/tests/loader-composition.e2e.ts',
     'rsh/Modules/Community/experimental/agent-team/tests/built-lib.e2e.ts',
     // Built execution consumers: the only automated proof that package-name

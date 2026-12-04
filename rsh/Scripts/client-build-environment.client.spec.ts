@@ -17,7 +17,6 @@ import {
   resolveClientBuildEnvironment,
   writeClientBuildRecord,
 } from './client-build-environment.ts'
-import { clientBundle } from '../Programs/Web/client/tsdown.client.ts'
 
 const root = resolve(import.meta.dirname, '..', '..')
 const PROBE_NAME = 'RSH_CLIENT_BUILD_TEST'
@@ -51,7 +50,6 @@ function buildFixture(environment: Record<string, string>): string {
   const fixtureRoot = mkdtempSync(join(tmpdir(), 'dsh-client-build-'))
   roots.push(fixtureRoot)
   write(join(fixtureRoot, 'rsh/Programs/Web/application/dist/index.html'), '<main></main>')
-  write(join(fixtureRoot, 'rsh/Compatibility/DSH/web/frontend/dist/index.html'), '<main></main>')
   write(join(fixtureRoot, 'rsh/Programs/Web/client/example/lib/client.js'), 'module.exports = {}\n')
   writeClientBuildRecord(fixtureRoot, environment)
   return fixtureRoot
@@ -231,19 +229,8 @@ describe('client build environment', () => {
     })
   })
 
-  it('feeds the same build-process value to dynamic tsdown bundles and the Vite shell', async () => {
+  it('feeds the build-process value to the Native Vite application', async () => {
     process.env[PROBE_NAME] = 'shared-value'
-
-    const configs = clientBundle('@redspark/rsh-client-ui-sidebar', [
-      'lib/types/index.js',
-      'lib/types/invariant.js',
-    ])({ env: { RSH_BUILD_FACE: 'client' } })
-    if (!Array.isArray(configs)) throw new TypeError('client bundle config must be an array')
-    const dynamic = configs.find(config => config.name === '@redspark/rsh-client-ui-sidebar/client')
-    expect(dynamic?.define).toMatchObject({
-      'process.env': '{}',
-      [PROBE_KEY]: '"shared-value"',
-    })
 
     const viteConfigPath = '../Programs/Web/application/vite.config.ts'
     const viteModule: unknown = await import(viteConfigPath)
@@ -276,7 +263,7 @@ describe('client build environment', () => {
     expect(() => { readClientBuildRecord(defaultBuild, officialEnvironment) }).toThrow(/RSH_CLIENT_/)
     expect(() => { readClientBuildRecord(join(defaultBuild, 'missing')) }).toThrow(/record.*missing/)
 
-    write(join(official, 'rsh/Compatibility/DSH/web/frontend/dist/index.html'), '<main>changed</main>')
+    write(join(official, 'rsh/Programs/Web/application/dist/index.html'), '<main>changed</main>')
     expect(() => { readClientBuildRecord(official) }).toThrow(/artifacts differ/)
   })
 

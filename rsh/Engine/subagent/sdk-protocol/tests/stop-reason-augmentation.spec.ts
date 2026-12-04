@@ -1,5 +1,4 @@
 import { expectTypeOf, it } from 'vitest'
-import type { SubagentStopReason as ServiceStopReason } from '@redspark/rsh-subagent'
 import type {
   SubagentStopReason,
   SubagentStopReasonMap,
@@ -19,8 +18,7 @@ type ExpectedStopReason =
   | 'refusal'
   | 'provider-specific'
 
-it('keeps the service re-export derived from the pure protocol extension map', () => {
+it('extends stop reasons through the public protocol map', () => {
   expectTypeOf<SubagentStopReason>().toEqualTypeOf<ExpectedStopReason>()
-  expectTypeOf<ServiceStopReason>().toEqualTypeOf<ExpectedStopReason>()
   expectTypeOf<SubagentStopReasonMap['provider-specific']>().toEqualTypeOf<'provider-specific'>()
 })

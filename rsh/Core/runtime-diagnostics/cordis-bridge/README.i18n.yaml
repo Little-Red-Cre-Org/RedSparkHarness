@@ -1,6 +1,0 @@
-# Bilingual-pair consistency record (rsh/Docs/i18n/README.md): the git blob hash of each
-# side as of the last confirmed-consistent state. Both languages carry equal authority;
-# after editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write rsh/Core/runtime-diagnostics/cordis-bridge/README.md
-README.md: 845d7b4ae1b0928a3198a69bb6ddf8cb2ad1b352
-README.zh.md: 8122240c0a691c4350407a32551f92fef50df13e

@@ -1,34 +1,22 @@
-import { Context } from '@redspark/cordis'
 import { describe, expect, it, vi } from 'vitest'
-import LlmRuntime, { createUserMessage, ToolCallId, isAgentLoopRequest, LlmAdapter  } from '@redspark/rsh-llm'
-import type { FinishReason, GenerateOptions, StreamChunk } from '@redspark/rsh-llm'
-import SessionStore, { SessionId } from '@redspark/rsh-session'
-import { SessionTitleProviderId } from '@redspark/rsh-session-title'
-import type { SessionTitleProviderRequest } from '@redspark/rsh-session-title'
+import { createUserMessage, isAgentLoopRequest, ToolCallId, type FinishReason, type GenerateOptions, type StreamChunk } from '@redspark/rsh-llm/native'
+import { Session, SessionId } from '@redspark/rsh-session/native'
+import { SessionTitleProviderId, type SessionTitleUserMessage } from '@redspark/rsh-session-title/native'
 import { MAX_TIMER_DELAY_MS } from '@redspark/rsh-timeout'
 import {
-  generateSessionTitleWithLlm,
-  resolveSessionTitleLlmConfig,
-  SESSION_TITLE_TIMEOUT_CODE,
-} from '@redspark/rsh-session-title-llm'
-import type { SessionTitleLlmConfig } from '@redspark/rsh-session-title-llm'
+  generateSessionTitle, resolveSessionTitleLlmConfig, SESSION_TITLE_TIMEOUT_CODE,
+  type ResolvedSessionTitleLlmConfig, type SessionTitleLlmConfig, type SessionTitleLlmRequest,
+} from '../src/native.ts'
 
-class RecordingAdapter extends LlmAdapter {
+class RecordingAdapter {
   readonly requests: GenerateOptions[] = []
 
   constructor(
     private readonly script: readonly StreamChunk[],
     private readonly onDispatch?: () => void,
-  ) {
-    super()
-  }
+  ) {}
 
-  override async prepareCall(provider: string, model: string, signal?: AbortSignal) {
-    const prepared = await super.prepareCall(provider, model, signal)
-    return { ...prepared, supportsOutputTokenLimit: async () => true }
-  }
-
-  override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+  async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     this.onDispatch?.()
     this.requests.push(options)
     yield * this.script
@@ -82,8 +70,15 @@ const CONFIG = {
 const TITLE_PROVIDER = SessionTitleProviderId('test-title-provider')
 let nextSession = 0
 
-function request(ctx: Context, signal = new AbortController().signal): SessionTitleProviderRequest {
-  const session = ctx.sessions.create(SessionId(`title-call-${++nextSession}`))
+interface TitleRequest {
+  readonly session: Session
+  readonly messages: readonly SessionTitleUserMessage[]
+  readonly route?: SessionTitleLlmRequest['route']
+  readonly signal: AbortSignal
+}
+
+function request(signal = new AbortController().signal): TitleRequest {
+  const session = Session.create(SessionId(`title-call-${++nextSession}`))
   session.append('turn/start', {
     turn: 1,
   })
@@ -107,38 +102,39 @@ function request(ctx: Context, signal = new AbortController().signal): SessionTi
   }
 }
 
-function requestWithoutRoute(ctx: Context, signal = new AbortController().signal): SessionTitleProviderRequest {
-  const routed = request(ctx, signal)
-  return { session: routed.session, messages: routed.messages, signal }
+function requestWithoutRoute(): TitleRequest {
+  const { session, messages, signal } = request()
+  return { session, messages, signal }
 }
 
-async function withScript(script: readonly StreamChunk[]): Promise<{
-  ctx: Context
-  adapter: RecordingAdapter
-}> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(LlmRuntime)
-  const adapter = new RecordingAdapter(script)
-  ctx.llm.registerAdapter(['current-route'], adapter)
-  return { ctx, adapter }
+function generateForSession(
+  adapter: RecordingAdapter,
+  config: ResolvedSessionTitleLlmConfig,
+  input: TitleRequest,
+  selected: readonly SessionTitleUserMessage[],
+  id: SessionTitleProviderId,
+) {
+  return generateSessionTitle({
+    stream: options => adapter.stream(options),
+    record: (data) => { input.session.append('session/title-llm-request', data) },
+  }, config, {
+    sessionId: input.session.id,
+    ...input.route === undefined ? {} : { route: input.route },
+    signal: input.signal,
+  }, selected, id)
 }
 
-describe('generateSessionTitleWithLlm', () => {
+describe('generateSessionTitle', () => {
   it('uses the exact logged route, language targets, full framed input, and output token cap', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(LlmRuntime)
-    const providerRequest = request(ctx)
+    const providerRequest = request()
     let requestWasLoggedAtDispatch = false
     const adapter = new RecordingAdapter(SCRIPT, () => {
       requestWasLoggedAtDispatch = providerRequest.session.snapshotEvents()
         .some(event => event.type === 'session/title-llm-request')
     })
-    ctx.llm.registerAdapter(['current-route'], adapter)
 
-    const result = await generateSessionTitleWithLlm(
-      ctx,
+    const result = await generateForSession(
+      adapter,
       resolveSessionTitleLlmConfig(CONFIG),
       providerRequest,
       providerRequest.messages,
@@ -180,16 +176,12 @@ describe('generateSessionTitleWithLlm', () => {
   })
 
   it('omits the output token cap for openai-codex requests and records', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(LlmRuntime)
     const adapter = new RecordingAdapter(SCRIPT)
-    ctx.llm.registerAdapter(['openai-codex'], adapter)
-    const source = request(ctx)
+    const source = request()
     const providerRequest = { ...source, route: { provider: 'openai-codex', model: 'fixture' } }
 
-    await generateSessionTitleWithLlm(
-      ctx,
+    await generateForSession(
+      adapter,
       resolveSessionTitleLlmConfig(CONFIG),
       providerRequest,
       providerRequest.messages,
@@ -202,12 +194,8 @@ describe('generateSessionTitleWithLlm', () => {
   })
 
   it('uses paired explicit overrides and bounds the final framed input before model dispatch', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(LlmRuntime)
     const adapter = new RecordingAdapter(SCRIPT)
-    ctx.llm.registerAdapter(['explicit-route'], adapter)
-    const oversized = request(ctx)
+    const oversized = request()
     const [selected] = oversized.messages
     if (selected === undefined) throw new Error('expected one selected message')
     const rawInputBytes = Buffer.byteLength(selected.text, 'utf8')
@@ -218,14 +206,14 @@ describe('generateSessionTitleWithLlm', () => {
       maxInputBytes: rawInputBytes,
     })
 
-    await expect(generateSessionTitleWithLlm(ctx, config, oversized, [selected], TITLE_PROVIDER))
+    await expect(generateForSession(adapter, config, oversized, [selected], TITLE_PROVIDER))
       .rejects.toThrow(/input.*bytes.*maxInputBytes/i)
     expect(adapter.requests).toEqual([])
     expect(oversized.session.snapshotEvents().some(event => event.type === 'session/title-llm-request')).toBe(false)
 
     const withinLimit = resolveSessionTitleLlmConfig({ ...config, maxInputBytes: 1_000 })
-    const within = request(ctx)
-    await generateSessionTitleWithLlm(ctx, withinLimit, within, [within.messages[0]!], TITLE_PROVIDER)
+    const within = request()
+    await generateForSession(adapter, withinLimit, within, [within.messages[0]!], TITLE_PROVIDER)
     expect(adapter.requests[0]).toMatchObject({
       provider: 'explicit-route',
       model: 'explicit-model',
@@ -260,18 +248,18 @@ describe('generateSessionTitleWithLlm', () => {
   })
 
   it('rejects an absent route, empty selection, and pre-aborted caller before model dispatch', async () => {
-    const { ctx, adapter } = await withScript(SCRIPT)
+    const adapter = new RecordingAdapter(SCRIPT)
     const config = resolveSessionTitleLlmConfig(CONFIG)
-    const unrouted = requestWithoutRoute(ctx)
-    await expect(generateSessionTitleWithLlm(ctx, config, unrouted, unrouted.messages, TITLE_PROVIDER))
+    const unrouted = requestWithoutRoute()
+    await expect(generateForSession(adapter, config, unrouted, unrouted.messages, TITLE_PROVIDER))
       .rejects.toThrow(/no logged request route/)
-    const empty = request(ctx)
-    await expect(generateSessionTitleWithLlm(ctx, config, empty, [], TITLE_PROVIDER))
+    const empty = request()
+    await expect(generateForSession(adapter, config, empty, [], TITLE_PROVIDER))
       .rejects.toThrow(/at least one source message/)
     const controller = new AbortController()
     controller.abort(new Error('caller stopped'))
-    const aborted = request(ctx, controller.signal)
-    await expect(generateSessionTitleWithLlm(ctx, config, aborted, aborted.messages, TITLE_PROVIDER))
+    const aborted = request(controller.signal)
+    await expect(generateForSession(adapter, config, aborted, aborted.messages, TITLE_PROVIDER))
       .rejects.toThrow('caller stopped')
     expect(adapter.requests).toEqual([])
   })
@@ -280,10 +268,10 @@ describe('generateSessionTitleWithLlm', () => {
     [{ kind: 'error', failure: { message: 'provider failed', code: 'SERVER' } }, 'provider failed', 'SERVER'],
     [{ kind: 'aborted', failure: { message: 'provider aborted', code: 'ABORTED' } }, 'provider aborted', 'ABORTED'],
   ] satisfies Array<[FinishReason, string, string]>)('preserves %s terminal failure details', async (reason, message, code) => {
-    const { ctx } = await withScript([{ type: 'finish', reason }])
-    const providerRequest = request(ctx)
-    await expect(generateSessionTitleWithLlm(
-      ctx,
+    const adapter = new RecordingAdapter([{ type: 'finish', reason }])
+    const providerRequest = request()
+    await expect(generateForSession(
+      adapter,
       resolveSessionTitleLlmConfig(CONFIG),
       providerRequest,
       providerRequest.messages,
@@ -297,10 +285,10 @@ describe('generateSessionTitleWithLlm', () => {
     [{ kind: 'tool-calls' }, /unexpectedly requested a tool/],
     [{ kind: 'future-finish' } as never, /unsupported finish reason "future-finish"/],
   ] satisfies Array<[FinishReason, RegExp]>)('rejects the terminal finish reason %s', async (reason, error) => {
-    const { ctx } = await withScript([{ type: 'finish', reason }])
-    const providerRequest = request(ctx)
-    await expect(generateSessionTitleWithLlm(
-      ctx,
+    const adapter = new RecordingAdapter([{ type: 'finish', reason }])
+    const providerRequest = request()
+    await expect(generateForSession(
+      adapter,
       resolveSessionTitleLlmConfig(CONFIG),
       providerRequest,
       providerRequest.messages,
@@ -314,24 +302,24 @@ describe('generateSessionTitleWithLlm', () => {
       { type: 'tool-call-delta', index: 0, id: ToolCallId('title-tool'), name: 'unexpected', argumentsDelta: '{}' },
       { type: 'finish', reason: { kind: 'stop' } },
     ]
-    const tool = await withScript(toolScript)
-    const toolRequest = request(tool.ctx)
-    await expect(generateSessionTitleWithLlm(
-      tool.ctx,
+    const tool = new RecordingAdapter(toolScript)
+    const toolRequest = request()
+    await expect(generateForSession(
+      tool,
       resolveSessionTitleLlmConfig(CONFIG),
       toolRequest,
       toolRequest.messages,
       TITLE_PROVIDER,
     )).rejects.toThrow(/output must contain text only/)
 
-    const reasoning = await withScript([
+    const reasoning = new RecordingAdapter([
       { type: 'block-start', index: 0, blockType: 'reasoning' },
       { type: 'reasoning-delta', index: 0, text: 'no final title' },
       { type: 'finish', reason: { kind: 'stop' } },
     ])
-    const reasoningRequest = request(reasoning.ctx)
-    await expect(generateSessionTitleWithLlm(
-      reasoning.ctx,
+    const reasoningRequest = request()
+    await expect(generateForSession(
+      reasoning,
       resolveSessionTitleLlmConfig(CONFIG),
       reasoningRequest,
       reasoningRequest.messages,
@@ -342,13 +330,10 @@ describe('generateSessionTitleWithLlm', () => {
   it('aborts a cooperative model stream at the configured deadline', async () => {
     vi.useFakeTimers()
     try {
-      const ctx = new Context()
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(LlmRuntime)
-      ctx.llm.registerAdapter(['current-route'], new CooperativeAdapter())
-      const providerRequest = request(ctx)
-      const pending = generateSessionTitleWithLlm(
-        ctx,
+      const adapter = new CooperativeAdapter()
+      const providerRequest = request()
+      const pending = generateForSession(
+        adapter,
         resolveSessionTitleLlmConfig({ ...CONFIG, timeoutMs: 10 }),
         providerRequest,
         providerRequest.messages,
@@ -368,13 +353,10 @@ describe('generateSessionTitleWithLlm', () => {
   it('rejects a successful stream that completes after the configured deadline', async () => {
     vi.useFakeTimers()
     try {
-      const ctx = new Context()
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(LlmRuntime)
-      ctx.llm.registerAdapter(['current-route'], new DelayedSuccessAdapter(20))
-      const providerRequest = request(ctx)
-      const pending = generateSessionTitleWithLlm(
-        ctx,
+      const adapter = new DelayedSuccessAdapter(20)
+      const providerRequest = request()
+      const pending = generateForSession(
+        adapter,
         resolveSessionTitleLlmConfig({ ...CONFIG, timeoutMs: 10 }),
         providerRequest,
         providerRequest.messages,

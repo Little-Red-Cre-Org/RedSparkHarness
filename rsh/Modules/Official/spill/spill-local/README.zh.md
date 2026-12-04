@@ -25,27 +25,25 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在需要把文本 spill 到本地文件系统的组合中挂载此后端。它注册为 `dsh-spill-policy` 插件与其他调用方使用的 `ctx.spillStore` 服务。
-
-本包实现 provider seam，因此 `dsh-spill` 与 NativeRuntime 保持必需对等依赖（peer dependency）。Cordis 对等依赖对于包管理器安装保持可选；原生组合可选择 `./native` 而不安装 Cordis。
+在需要把文本 spill 到本地文件系统的组合中挂载此后端。它注册为 `dsh-spill-policy` 插件与其他调用方使用的 `spillStore` 服务。
 
 ### 最小配置
 
 不带配置加载插件是安全的：文件会落在操作系统临时目录下延迟创建的私有（0700）每进程目录中。当文件必须位于已知位置时，设置 `root`。
 
-```yaml
-- name: '@redspark/rsh-spill-local'
-  config:
-    root: /absolute/path/to/spill
-    cleanupPeriodDays: 30
+```json
+{
+  "id": "spill-store",
+  "plugin": "@redspark/rsh-spill-local",
+  "scope": "root",
+  "config": { "root": "/absolute/path/to/spill", "cleanupPeriodDays": 30 }
+}
 ```
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `root` | 私有 0700 临时目录 | spill 文件的根目录；设置后可将文件保存在已知位置 |
 | `cleanupPeriodDays` | `30` | 文件在一次性启动清理中可被删除前需经过的天数；`0` 禁用清理 |
-
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-spill-local)是每个受支持字段的穷尽式真源。
 
 ### 你会得到什么
 
@@ -78,15 +76,15 @@ kind: "package-reference"
 
 ### 设计理念
 
-后端只负责存储细节，建立在一个原则之上：**spill 产物必须私有且不可重定向**。根目录私有（0700）、会话目录是稳定哈希、文件名不可预测、写入采用排他且仅所有者模式。存储机制放在与 Cordis 无关的模块中，以便无需上下文即可单元测试。
+后端只负责存储细节，建立在一个原则之上：**spill 产物必须私有且不可重定向**。根目录私有（0700）、会话目录是稳定哈希、文件名不可预测、写入采用排他且仅所有者模式。存储模块负责排他写入和会话目录规则。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`Config`、`LocalSpillStore` 服务、清理生命周期、定位信息与取回提示的组装 |
+| [`src/native.ts`](src/native.ts) | Native 安装、配置、写入和启动清理 |
 | [`src/cleanup.ts`](src/cleanup.ts) | 一次性按年龄扫描、文件系统身份检查、符号链接和所有权保护 |
-| [`src/store.ts`](src/store.ts) | 与 Cordis 无关的存储机制：私有根目录、会话目录、安全名称编码、排他写入 |
+| [`src/store.ts`](src/store.ts) | 存储机制：私有根目录、会话目录、安全名称编码、排他写入 |
 | — | 不发布运行时不变式伴生入口；除由所属 seam 强制执行的约定外，本包不暴露独立事件序列或可变数据关系。 |
 
 ### 文件命名与写入
@@ -123,13 +121,12 @@ kind: "package-reference"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-
 这些限制说明本地后端何时不合适或需要特别的运维注意。它们是当前的包约束。
 
 - **长期运行的部署要等到重启才会被扫描**——一次性扫描只在激活后运行，因此运行期间超过年龄截止值的文件会在下次启动时回收。
-- **定位信息需要与其位于同一文件系统的消费方**——远程或虚拟部署需要另一个 `SpillStore` 后端，其定位信息与取回提示在该环境中有明确含义。
+- **定位信息需要与其位于同一文件系统的消费方**——远程或虚拟部署需要另一个 `SpillOperations` 后端，其定位信息与取回提示在该环境中有明确含义。
 
-通过 `./native` 暴露的 Provider 与 Cordis 服务共用私有根目录、Session 目录、独占写入、定位符提示及启动清理流程。`root`、`cleanupPeriodDays` 保持相同默认值，未知配置字段在加载时拒绝。Provider 释放时关闭新请求，等待已接受的保存及启动清理结束。原生文件搜索可以把返回的定位符传入 `grep` 读取完整结果；文件系统 Consumer 可能另行限制读取范围。
+未知配置字段会让安装失败。释放时关闭新请求接收，并等待已接纳的保存与启动清理完成。返回的定位符受所选文件系统策略约束。
 
 <a id="dev-note"></a>
 ### 开发备注

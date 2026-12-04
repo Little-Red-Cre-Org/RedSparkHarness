@@ -1,5 +1,5 @@
 /**
- * Native tool-result pruner Definition and Provider over the shared
+ * Native tool-result pruner Definition and Provider with
  * head/middle/tail pruning and shadow-price protocol.
  * @module @redspark/rsh-compaction-tool-result-pruner/native
  */

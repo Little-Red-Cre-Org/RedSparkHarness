@@ -1,8 +1,4 @@
-/**
- * Framework-free configuration for the Exa search provider, shared by its Cordis plugin and native
- * installation.
- * @module @redspark/rsh-web-search-exa/config
- */
+/** Configuration and limits for the Exa search provider. */
 
 import z from '@redspark/schemastery'
 import type { LaunchEnvironmentSnapshot } from '@redspark/rsh-launch-environment/native'

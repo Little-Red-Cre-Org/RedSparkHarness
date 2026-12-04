@@ -64,7 +64,7 @@ const workspaces: DomainTableSpec<WorkspaceId, WorkspaceRecord> = domainTable<Wo
 /**
  * The workspace domain spec: one `workspaces` table keyed by
  * {@link WorkspaceId} plus the bootstrap/order singleton. The registry opens
- * this through `ctx.storage.domain`; the spec object is the single source of
+ * this through the Native `storageDomain` service; the spec object is the single source of
  * the domain's identity, version, and schemas.
  */
 export const workspaceDomainSpec = defineDomain({

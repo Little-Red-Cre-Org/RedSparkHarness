@@ -2,7 +2,7 @@
 
 [English](client-resources.md) | 中文
 
-客户端资源模型把一个地址变成任何 Web Client 组件都能读的活数据。[`dsh-client-resources`](../../Programs/Web/client/resources/README.zh.md) 提供 `ctx.resources` 服务与 `useResource` 全局标准 hook；拥有某类内容的包为它的**协议**注册一个**提供方**，组件按**地址**读取该内容的当前状态，而无需引用拥有者的运行时。右侧 Sidebar 的 tab 是这个模型的第一个消费方（[右侧 Sidebar](sidebar-right.zh.md)）；决策记录见 [客户端资源模型 Agent Note](../../../.agents/notes/implemented/architecture/2026-09-05-client-resource-model.zh.md)。
+客户端资源模型把一个地址变成任何 Web Client 组件都能读的活数据。[`dsh-client-resources`](../../Programs/Web/client/resources/README.zh.md) 提供 `clientNativeResources` 服务与 `useResource` 全局标准 hook；拥有某类内容的包为它的**协议**注册一个**提供方**，组件按**地址**读取该内容的当前状态，而无需引用拥有者的运行时。右侧 Sidebar 的 tab 是这个模型的第一个消费方（[右侧 Sidebar](sidebar-right.zh.md)）；决策记录见 [客户端资源模型 Agent Note](../../../.agents/notes/implemented/architecture/2026-09-05-client-resource-model.zh.md)。
 
 本页是面向开发者的参考：地址怎么写、提供方怎么注册、资源怎么读、状态与失败各是什么意思、模型怎样持有与释放一份资源。
 
@@ -20,30 +20,25 @@
 
 ## 注册提供方
 
-协议拥有者在 `ResourceProtocolMap` 上声明其值类型，并在自己的 `ctx.effect` 里注册一个提供方，使协议与插件同寿（[提供协议](../../Programs/Web/client/resources/README.zh.md#provide-a-protocol)）。`open(address, { signal })` 返回一条 `RemoteResult` 帧流——首帧是当前状态，之后每次变化一帧——并且必须在 `signal` 中止时停下。失败是携带 `RemoteFailure` 的 `ok: false` 帧；流里抛出是编程错误，不会被捕获。
+协议拥有者在 `ResourceProtocolMap` 上声明其值类型，并在自己的 `context.own` 里注册一个提供方，使协议与插件同寿（[提供协议](../../Programs/Web/client/resources/README.zh.md#provide-a-protocol)）。`open(address, { signal })` 返回一条 `ResourceFrame` 帧流——首帧是当前状态，之后每次变化一帧——并且必须在 `signal` 中止时停下。失败是携带 `ResourceFrameFailure` 的 `ok: false` 帧；流里抛出是编程错误，不会被捕获。
 
 ```ts ignore-check
-import type { Context } from '@redspark/cordis'
-import type { RemoteResult } from '@redspark/rsh-typert-protocol'
-import type {} from '@redspark/rsh-client-resources/client'
-
-interface NoteView { readonly title: string; readonly updatedAt: string }
+import type { NativeContext } from '@redspark/rsh-native-runtime'
+import type {} from '@redspark/rsh-client-resources/native'
 
 declare module '@redspark/rsh-client-ui-slots' {
   interface ResourceProtocolMap { note: NoteView }
 }
 
-export const inject = ['resources', 'remote']
-
-export function apply(ctx: Context): void {
-  ctx.effect(() => ctx.resources.register<'note'>({
+export function registerNotes(context: NativeContext): void {
+  const resources = context.require('clientNativeResources')
+  context.own(resources.register<'note'>({
     protocol: 'note',
-    async *open(address, { signal }): AsyncIterable<RemoteResult<NoteView>> {
-      const id = new URL(address).pathname.slice(1)
-      yield await ctx.remote.notes.read(id, signal)
-      for await (const change of ctx.remote.notes.follow(id, signal)) yield change
+    async *open(address, { signal }) {
+      yield await readNote(address, signal)
+      for await (const change of followNote(address, signal)) yield change
     },
-  }), 'my-notes: note resource provider')
+  }))
 }
 ```
 
@@ -58,7 +53,7 @@ export function apply(ctx: Context): void {
 | `none` | 地址的协议没有注册提供方，或地址不是资源地址 | `undefined` | `undefined` |
 | `loading` | 提供方的流已打开、尚未产出 | `undefined` | `undefined` |
 | `live` | 最新一帧成功 | 最新的 `ok` 值 | `undefined` |
-| `failed` | 最新一帧报告了失败 | 保留的上一个 `ok` 值 | 该帧的 `RemoteFailure` |
+| `failed` | 最新一帧报告了失败 | 保留的上一个 `ok` 值 | 该帧的 `ResourceFrameFailure` |
 
 ```tsx ignore-check
 import type { PropsRuntime } from '@redspark/rsh-client-ui-slots'
@@ -82,10 +77,10 @@ export function FileHeader({ useTabInfo, useResource, t }: Props) {
 
 ## 持有与释放
 
-资源有持有者就存活：一个订阅中的 `useResource`，或一次钉住。`ctx.resources.pin(address, signal)` 在不订阅的情况下让资源保持打开直到 `signal` 中止，已中止的信号什么也不钉；右侧 Sidebar 在每条打开的 tab 记录存续期内钉住其地址，因此切 tab 卸载正文不关流。第一个持有者打开提供方的流；最后一个释放时中止它、丢弃值，并把快照回到 `loading`（有提供方）或 `none`（没有）。提供方在这次释放之后产出的帧被丢弃，迭代器被归还。`ctx.resources.source(address)` 是 hook 背后的裸 observable，按地址引用稳定，供 React 之外的调用方使用；只读它的快照不算持有（[生命周期](../../Programs/Web/client/resources/README.zh.md#lifecycle)）。
+资源有持有者就存活：一个订阅中的 `useResource`，或一次钉住。`resources.pin(address, signal)` 在不订阅的情况下让资源保持打开直到 `signal` 中止，已中止的信号什么也不钉；右侧 Sidebar 在每条打开的 tab 记录存续期内钉住其地址，因此切 tab 卸载正文不关流。第一个持有者打开提供方的流；最后一个释放时中止它、丢弃值，并把快照回到 `loading`（有提供方）或 `none`（没有）。提供方在这次释放之后产出的帧被丢弃，迭代器被归还。`resources.source(address)` 是 hook 背后的裸 observable，按地址引用稳定，供 React 之外的调用方使用；只读它的快照不算持有（[生命周期](../../Programs/Web/client/resources/README.zh.md#lifecycle)）。
 
 流只推元数据不推内容。`file` 提供方的值是 `WorkspaceFileStat { absolutePath, version, bytes? }`：首帧来自 Host 的 `stat`，后续观察更新版本。消费方自己经 Workspace Files Remote 命名空间读取内容；Preview 按 tab 独立刷新（[`dsh-api-workspace-files`](../../Programs/Web/api/workspace-files/README.zh.md)）。
 
 ## 限制
 
-记录在页面存续期内保留：地址的记录在最后一个持有者离开后仍留着，不持有流也不持有值，因此内存随读过的不同地址数增长。忽略 `signal` 的提供方会一直跑到它的下一帧。失败类型是 Remote 面的 `RemoteFailure`，来源不是 Remote 调用的提供方得自己铸一个。拼错的协议或畸形的地址读作 `none`，没有别的诊断。
+记录在页面存续期内保留：地址的记录在最后一个持有者离开后仍留着，不持有流也不持有值，因此内存随读过的不同地址数增长。忽略 `signal` 的提供方会一直跑到它的下一帧。失败类型是 Remote 面的 `ResourceFrameFailure`，来源不是 Remote 调用的提供方得自己铸一个。拼错的协议或畸形的地址读作 `none`，没有别的诊断。

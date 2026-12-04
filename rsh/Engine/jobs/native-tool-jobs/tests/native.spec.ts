@@ -1,4 +1,5 @@
 /** Model-facing job controls with real native services and exact Agent ownership. */
+import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
 import { NativeAgentId, type NativeAgent, type NativeAgentRegistry } from '@redspark/rsh-native-agent'
@@ -6,8 +7,8 @@ import { plugin as agentPlugin } from '@redspark/rsh-native-agent/native'
 import { plugin as jobsPlugin, type NativeJobOutcome, type NativeJobRegistry } from '@redspark/rsh-native-jobs/native'
 import { plugin as toolsPlugin } from '@redspark/rsh-native-tools/native'
 import type { NativeToolRegistry } from '@redspark/rsh-native-tools'
-import { ToolCallId } from '@redspark/rsh-llm'
-import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-session'
+import { ToolCallId } from '@redspark/rsh-llm/brand'
+import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
 import { plugin as jobToolsPlugin } from '../src/index.ts'
 
 async function fixture(config?: unknown) {
@@ -129,6 +130,37 @@ describe('native job tools', () => {
       await unregister()
       await state.host.stop()
     }
+  })
+
+  it('retains completed output across a cancellation request and repeated reads', async () => {
+    const state = await fixture()
+    const owner = agent('owner', state.scope)
+    const unregister = state.agents.register(owner)
+    try {
+      const id = state.jobs.start({
+        agent: owner, kind: 'subagent', label: 'completed',
+        run: async () => ({ status: 'completed', output: 'ready for collection' }),
+      })
+      await state.jobs.wait(id, owner, 1000)
+      const call = (name: string) => state.tools.execute({
+        agent: owner, callId: ToolCallId(randomUUID()), name, arguments: { job_id: id },
+        session: state.session, signal: new AbortController().signal,
+        appendEvent: async (type, data, ...opts) => state.session.append(type, data, ...opts),
+      })
+      const settled = await call('job_kill')
+      expect(settled).toMatchObject({ value: { outcome: 'already-finished', jobs: [{ id, status: 'completed' }] } })
+      const collected = await call('job_output')
+      expect(collected).toMatchObject({ content: [{ type: 'text', text: 'ready for collection\n[status: completed]' }] })
+      await expect(call('job_output')).resolves.toEqual(collected)
+    } finally {
+      await unregister()
+      await state.host.stop()
+    }
+  })
+
+  it('rejects an installation whose default wait exceeds its maximum wait', async () => {
+    await expect(fixture({ waitTimeoutMs: 2500, maxWaitTimeoutMs: 1000 }))
+      .rejects.toThrow('waitTimeoutMs exceeds maxWaitTimeoutMs')
   })
 
   it('stops a waiting tool call on Host cancellation without cancelling its job', async () => {

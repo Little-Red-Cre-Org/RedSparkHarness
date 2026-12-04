@@ -11,7 +11,20 @@
     "directory": "rsh/Modules/Official/shell/shell-env"
   },
   "type": "module",
-  "dsh": { "native": { "apiVersion": 1, "entry": "./native", "targets": ["host"], "requires": [], "optional": [], "provides": ["shellEnv"] } },
+  "dsh": {
+    "native": {
+      "apiVersion": 1,
+      "entry": "./native",
+      "targets": [
+        "host"
+      ],
+      "requires": [],
+      "optional": [],
+      "provides": [
+        "shellEnv"
+      ]
+    }
+  },
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
   "exports": {
@@ -38,29 +51,10 @@
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
-  "peerDependencies": {
-    "@redspark/rsh-shell": "workspace:^",
-    "@redspark/rsh-home-paths": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/rsh-tools": { "optional": true },
-    "@redspark/cordis": { "optional": true }
-  },
   "dependencies": {
     "@redspark/rsh-shell": "workspace:^",
     "@redspark/rsh-home-paths": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/rsh-native-tools": "workspace:^",
-    "@redspark/schemastery": "workspace:^"
-  },
-  "devDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-shell": "workspace:^",
-    "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-home-paths": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-native-tools": "workspace:^"
   }
 }

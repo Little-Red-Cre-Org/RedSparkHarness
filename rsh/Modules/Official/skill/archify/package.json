@@ -6,8 +6,14 @@
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
-      "requires": ["skills", "shellEnv", "requestContexts"],
+      "targets": [
+        "host"
+      ],
+      "requires": [
+        "skills",
+        "shellEnv",
+        "requestContexts"
+      ],
       "optional": [],
       "provides": []
     }
@@ -50,21 +56,16 @@
     "@tt-a1i/archify-dsh": "0.1.0"
   },
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-shell-env": "workspace:^",
     "@redspark/rsh-skill": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": { "optional": true },
-    "@redspark/rsh-agent": { "optional": true },
-    "@redspark/rsh-shell-env": { "optional": true }
+    "@redspark/rsh-shell-env": {
+      "optional": true
+    }
   },
   "devDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-agent-loop": "workspace:^",
-    "@redspark/rsh-agent-loop-testkit": "workspace:^",
     "@redspark/rsh-native-agent": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
@@ -72,16 +73,11 @@
     "@redspark/rsh-request-context": "workspace:^",
     "@redspark/rsh-fs-local": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-scope": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
     "@redspark/rsh-shell-env": "workspace:^",
     "@redspark/rsh-skill": "workspace:^",
-    "@redspark/rsh-system-prompt": "workspace:^",
     "@redspark/rsh-tool-present": "workspace:^",
-    "@redspark/rsh-tool-skill": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-tool-skill": "workspace:^"
   },
   "scripts": {
     "bundle": "tsdown"

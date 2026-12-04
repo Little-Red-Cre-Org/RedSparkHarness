@@ -160,7 +160,7 @@ export function assembleNativeScenario(options: NativeScenarioOptions): NativeSc
   composition.installations = [...rows, ...options.extraRows?.(paths) ?? []]
   writeFileSync(join(paths.profile, 'rsh.profile.json'), JSON.stringify(composition))
 
-  const probe = pathToFileURL(join(options.root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href
+  const probe = pathToFileURL(join(options.root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href
   return {
     paths,
     async run(task, runOptions = {}) {

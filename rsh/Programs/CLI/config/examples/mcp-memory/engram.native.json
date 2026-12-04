@@ -1,0 +1,22 @@
+{
+  "formatVersion": 1,
+  "installations": [
+    {
+      "id": "memory-engram",
+      "plugin": "@redspark/rsh-mcp-client",
+      "scope": "root",
+      "config": {
+        "transport": "stdio",
+        "serverName": "engram",
+        "command": "engram",
+        "args": [
+          "mcp"
+        ],
+        "cwd": "",
+        "env": {},
+        "toolCallTimeoutMs": 60000,
+        "failOnStartupError": false
+      }
+    }
+  ]
+}

@@ -164,7 +164,8 @@ it.each([
     } })
     expect(settingsDocument['ui-conversation']).toEqual({ busyEnter: 'steer' })
     expect(settingsDocument['agent-default-model']).toEqual(defaultSelection)
-    await host.events.parallel(scope, 'authorization/settled', credentialKey('llm-pi-ai', 'openai-codex'), 'authorized')
+    await host.events.parallel(scope, 'authorization/settled', credentialKey('llm-pi-ai', 'openai-codex'), 'authorized',
+      'fixture-settled-attempt' as import('@redspark/rsh-authorization/types').AuthorizationAttemptId)
     expect(settingsDocument['agent-default-model']).toEqual(expected)
     expect(firstAvailableAccountModel).toHaveBeenCalledTimes(defaultSelection === undefined ? 1 : 0)
     expect(updatedNamespaces.includes('agent-default-model')).toBe(defaultSelection === undefined)

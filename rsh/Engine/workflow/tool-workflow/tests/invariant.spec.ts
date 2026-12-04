@@ -1,23 +1,24 @@
-import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import InvariantRegistry, { InvariantError } from '@redspark/rsh-invariants'
-import SessionStore, { SessionId, type Session } from '@redspark/rsh-session'
+import { afterEach, describe, expect, it } from 'vitest'
+import { Session, SessionId } from '@redspark/rsh-session/native'
+import { activeSessionInvariantFixture } from '../../../core/native-session-execution/tests/fixtures/active-session-invariants.ts'
 import { WorkflowRunId, type WorkflowRunId as WorkflowRunIdType } from '@redspark/rsh-workflow/types'
-import * as ToolWorkflowInvariant from '../src/invariant.ts'
+import { registerInvariant } from '../src/invariant.ts'
 import type {} from '../src/types.ts'
 
-async function setup(): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(InvariantRegistry, { enabled: true })
-  await ctx.plugin(ToolWorkflowInvariant)
-  return ctx
+const fixtures: { close: () => Promise<void> }[] = []
+afterEach(async () => { await Promise.all(fixtures.splice(0).map(fixture => fixture.close())) })
+
+async function setup(install = true) {
+  const fixture = await activeSessionInvariantFixture(registerInvariant)
+  fixtures.push(fixture)
+  if (install) await fixture.install()
+  return fixture
 }
 
 describe('durable workflow-record invariants', () => {
   it('accepts interleaved complete runs and an unfinished continuous prefix', async () => {
     const ctx = await setup()
-    const session = ctx.sessions.create(SessionId('workflow-record-valid'))
+    const session = await ctx.create('workflow-record-valid')
     session.append('turn/start', { turn: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     const first = WorkflowRunId('first')
@@ -45,13 +46,13 @@ describe('durable workflow-record invariants', () => {
 
   it('rejects a malformed candidate before commit and keeps the fold reusable', async () => {
     const ctx = await setup()
-    const session = ctx.sessions.create(SessionId('workflow-record-invalid'))
+    const session = await ctx.create('workflow-record-invalid')
     const runId = WorkflowRunId('run')
     session.append('tool-workflow/run-start', { runId, name: 'run' })
     const before = session.seq
     expect(() => session.append('tool-workflow/agent-end', {
       runId, seq: 1, outcome: 'completed',
-    })).toThrow(expect.objectContaining<Partial<InvariantError>>({
+    })).toThrow(expect.objectContaining({
       code: 'INVARIANT',
       packageName: '@redspark/rsh-tool-workflow',
     }))
@@ -168,32 +169,39 @@ describe('durable workflow-record invariants', () => {
 
   it.each(invalidCases)('rejects %s', async (_name, mutate, pattern) => {
     const ctx = await setup()
-    const session = ctx.sessions.create()
+    const session = await ctx.create('workflow-record-mutation')
     const runId = WorkflowRunId('run')
     session.append('tool-workflow/run-start', { runId, name: 'run' })
     expect(() => { mutate(session, runId) }).toThrow(pattern)
   })
 
   it('validates existing cold history while allowing an unfinished prefix', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const valid = ctx.sessions.create(SessionId('workflow-record-cold-valid'))
+    const ctx = await setup(false)
+    const valid = await ctx.create('workflow-record-cold-valid')
     valid.append('tool-workflow/run-start', { runId: WorkflowRunId('valid'), name: 'valid' })
     valid.append('tool-workflow/agent-start', {
       runId: WorkflowRunId('valid'), seq: 1, label: 'open', childId: SessionId('child'),
     })
-    await ctx.plugin(InvariantRegistry, { enabled: true })
-    await expect(ctx.plugin(ToolWorkflowInvariant)).resolves.toBeDefined()
+    await expect(ctx.install()).resolves.toBeDefined()
 
-    const brokenCtx = new Context()
-    await brokenCtx.plugin(SessionStore)
-    const broken = brokenCtx.sessions.create(SessionId('workflow-record-cold-invalid'))
+    const brokenCtx = await setup(false)
+    const broken = await brokenCtx.create('workflow-record-cold-invalid')
     broken.append('tool-workflow/run-start', { runId: WorkflowRunId('broken'), name: 'broken' })
     broken.append('tool-workflow/run-end', { runId: WorkflowRunId('broken'), stopReason: 'completed' })
     broken.append('tool-workflow/agent-start', {
       runId: WorkflowRunId('broken'), seq: 1, label: 'late', childId: SessionId('late'),
     })
-    await brokenCtx.plugin(InvariantRegistry, { enabled: true })
-    await expect(brokenCtx.plugin(ToolWorkflowInvariant)).rejects.toThrow(/appears after/)
+    await expect(brokenCtx.install()).rejects.toThrow(/appears after/)
+  })
+
+  it('validates candidate batches without retaining failed members', async () => {
+    const ctx = await setup()
+    const session = await ctx.create('workflow-record-batch')
+    const runId = WorkflowRunId('batch')
+    const start = { type: 'tool-workflow/run-start', data: { runId, name: 'batch' } } as const
+    const member = { type: 'tool-workflow/agent-start', data: { runId, seq: 1, label: 'member', childId: SessionId('child') } } as const
+    const end = { type: 'tool-workflow/run-end', data: { runId, stopReason: 'completed' } } as const
+    expect(() => session.appendBatch([start, member, end])).toThrow(/leaves member seq 1 open/)
+    expect(session.appendBatch([start, end])).toHaveLength(2)
   })
 })

@@ -212,11 +212,13 @@ function configurePresetFixture(manager: DesktopProjectManager, profile: string,
   writeNativePackage(profile, '@redspark/rsh-agent-preset-standing', ['host'], [], [])
   writeNativePackage(profile, '@fixture/preset-root-provider', ['host'], [], ['presetRequirement'])
   writeNativePackage(profile, '@fixture/preset-consumer', ['host'], ['presetRequirement'], [])
-  const consumerManifestPath = join(profile, 'node_modules', '@fixture', 'preset-consumer', 'package.json')
-  const consumerManifest = readJson(consumerManifestPath)
-  const consumerExports = consumerManifest.exports as Record<string, string>
-  consumerExports['./package.json'] = './package.json'
-  writeFileSync(consumerManifestPath, JSON.stringify(consumerManifest))
+  for (const name of ['preset-consumer', 'preset-root-provider']) {
+    const path = join(profile, 'node_modules', '@fixture', name, 'package.json')
+    const manifest = readJson(path)
+    const exports = manifest.exports as Record<string, string>
+    exports['./package.json'] = './package.json'
+    writeFileSync(path, JSON.stringify(manifest))
+  }
   const presetManifest = readJson(join(profile, 'package.json'))
   const presetDependencies = presetManifest.dependencies as Record<string, string>
   presetDependencies['@redspark/rsh-agent-preset-standing'] = '1.0.0'

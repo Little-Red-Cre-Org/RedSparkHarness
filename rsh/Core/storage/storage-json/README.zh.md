@@ -16,7 +16,7 @@ kind: "package-reference"
 
 仅供 Host 使用的 `./native` 入口校验必填 `root`，把共享 `JsonStorageBackend` 以 `json` 名称注册到选定原生 hub，并发布通用 `storageBackendsReady`。注册通过 effect 拥有，后端关闭作为资源拥有。兼容与原生入口导出同一后端类，layout、路径、版本标记及原子发布完全一致。
 
-关闭拒绝新 unit 打开，等待已接纳打开，并在报告聚合清理错误前尝试关闭全部剩余 unit。关闭期间完成的已接纳打开会释放 unit，不返回存活句柄。原生激活不导入 Cordis，配置根目录没有后备值。[抽取决策](../../../../.agents/notes/implemented/architecture/2026-10-04-native-storage-domain-adapters.zh.md) 记录共享运行时的所有权。
+关闭时拒绝新的 unit 打开，等待已接纳的打开，并尝试关闭全部剩余 unit 后报告聚合清理错误。在关闭期间完成的打开会释放对应 unit。必须显式配置存储根目录。
 
 ## 目录
 
@@ -43,20 +43,26 @@ kind: "package-reference"
 唯一的插件字段是 `root`，用于保存单元文件与目录。它是必填项，因为本后端不回退到 `process.cwd()`。后端按需以 `0o700` 模式创建根目录。领域规范选择其布局；本插件不提供布局覆盖项。
 
 ```yaml
-- name: '@redspark/rsh-storage'
-- name: '@redspark/rsh-storage-json'
-  config:
-    root: /var/lib/dsh/data
-- name: '@redspark/rsh-storage-domain'
-  config:
-    backend: json
+installations:
+  - id: storage
+    plugin: '@redspark/rsh-storage'
+    scope: root
+  - id: storage-json
+    plugin: '@redspark/rsh-storage-json'
+    scope: root
+    config:
+      root: /var/lib/dsh/data
+  - id: storage-domain
+    plugin: '@redspark/rsh-storage-domain'
+    scope: root
+    config:
+      backend: json
 ```
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `root` | 必填 | 保存 `<unit>.json` 文件与 `<unit>/` 目录树的目录；按需以 `0o700` 创建 |
 
-生成的[配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-storage-json)是每个受支持字段及其 JSDoc 的穷尽式真源。
 
 ### 可观察行为
 
@@ -128,7 +134,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-无。本后端不贡献提示词、工具或 schema；它在 `ctx.storage` 后面持久化非会话领域数据，只供宿主侧消费方使用。
+无。本后端不贡献提示词、工具或 schema；它在 `storage` 后面持久化非会话领域数据，只供宿主侧消费方使用。
 
 #### Token 影响
 

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Provider-specific registry for additive top-level fields on official DeepSeek LLM API requests. Cordis compositions register `DeepSeekLlmApiExtensionRegistry` as `ctx.deepseekLlmApiExtensions`; Native compositions use the scope-explicit `deepseekLlmApiExtensions` service from `./native`. Contributors claim one declaration-merged field, and `dsh-llm-deepseek` prepares current contributions after serializing its base request. Use it when a plugin must add validated provider-specific metadata without changing the base adapter.
+Register additional top-level fields for official DeepSeek requests through the scoped Native `deepseekLlmApiExtensions` service. Each plugin owns its field and `@redspark/rsh-llm-deepseek` prepares those fields after serializing the base request.
 
 ## Table of Contents
 
@@ -24,8 +24,8 @@ Provider-specific registry for additive top-level fields on official DeepSeek LL
 <a id="service"></a>
 ## Service
 
-- `register(field, provider)` reserves one field for the calling fiber. Duplicate or malformed names fail synchronously; disposing the registration releases it for a later provider.
-- `prepare(request)` snapshots the registered providers, prepares them concurrently, clones and freezes returned JSON values, and returns `{ fields, accept }`. A preparation failure rejects before HTTP dispatch; request cancellation stops awaiting providers even when one ignores its signal.
+- `register(scope, field, provider)` reserves one field in the given scope. Duplicate or malformed names fail synchronously; disposing the registration releases it for a later provider.
+- `prepare(scope, request)` captures the visible providers, prepares them concurrently, clones and freezes returned JSON values, and returns `{ fields, accept }`. A preparation failure rejects before HTTP dispatch; request cancellation stops awaiting providers even when one ignores its signal.
 - `accept()` runs every captured post-2xx callback once. Concurrent calls join the same settlement, every callback settles before failures are reported, and several failures become one `AggregateError`.
 
 Each provider sees the exact serialized base body, the request `AbortSignal`, plus optional `sessionId` and auxiliary-call `purpose`. It must stop its own work promptly after cancellation and returns `undefined` when its field does not apply to that request. A prepared operation retains the providers it captured even if HMR removes their registrations before HTTP acceptance.
@@ -35,12 +35,12 @@ The registry owns addition and lifecycle, not field semantics. `@redspark/rsh-se
 <a id="native-host-api"></a>
 ## Native Host API
 
-The `./native` package export provides the same `deepseekLlmApiExtensions` service without Cordis. `register(scope, field, provider)` binds a field to a visible Native scope and returns its registration disposer; `prepare(scope, request)` selects the nearest visible contributor for each field. `dsh-llm-deepseek` declares this service optional, so a Native model installation without the registry continues without contributor fields.
+The root and `./native` entries export the same installer. A child scope can supply its own field provider. The official adapter prepares the nearest visible provider for each registered field.
 
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through `@redspark/rsh-llm-deepseek`, which sends registered Cordis or Native fields outside the model's `messages`, system prompt, and tool schemas.
+Indirectly, through `@redspark/rsh-llm-deepseek`, which sends registered fields outside the model's `messages`, system prompt, and tool schemas.
 
 #### KV Cache effect
 

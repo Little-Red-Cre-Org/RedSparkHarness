@@ -1,28 +1,4 @@
-/**
- * Native entry for the settings domain base: the namespace scope service and
- * the one Host document reader, over `clientNativeSession`.
- *
- * The Cordis half resolves the document through `ctx.remote.settings` and
- * publishes `ctx.settingsScope` as a Cordis service. A Native host has neither,
- * so this entry:
- *
- * * binds the SAME engine (`client/settings-engine.ts`) to the Native
- *   transport — `settingsDescribe` for the document, `settingsMutate` for the
- *   one revision-fenced write — so the read fold, the write queue and the
- *   per-namespace derivation cannot drift between the two clients;
- * * publishes `clientNativeSettings` instead of a Cordis service, because a
- *   Native consumer reaches an installed capability through
- *   `context.require`, not through a service proxy;
- * * follows `settingsEvents` for invalidations. Cordis subscribes to a
- *   forwarded `settings/document-updated` event and to `connection/reset`;
- *   the Native Host pushes the same facts on one notification stream, so that
- *   stream is the only invalidation this entry needs.
- *
- * Writes stay durable because the Native transport only reaches a Host-owned
- * settings document: the Cordis half withholds them for a non-loopback page by
- * keeping preferences process-local, a distinction the Native page does not
- * have — its `/api` carrier is the Host's own.
- */
+/** Client settings mirror and namespace operations over the Native Host connection. */
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type {} from '@redspark/rsh-client-native-session/native'
 import type { NativeSettingsDescriptor } from '@redspark/rsh-client-native-session/native'
@@ -49,8 +25,7 @@ export type {
  * One namespace as the shared engine reads it.
  *
  * The Native RPC spells namespace identity `namespace`; the engine's document
- * model spells it `ns`, which is what the Cordis wire uses. Adapting here
- * keeps the engine on one spelling instead of making every consumer know both.
+ * model spells it `ns`. The adapter maps the Host field into the mirror.
  */
 export interface NativeSettingsNamespace extends SettingsNamespaceFacts {
   /** The Host's own redacted descriptor, kept for pages that render schema detail. */
@@ -85,13 +60,7 @@ export interface NativeSettingsBinding<T> {
   dispose(): Promise<void>
 }
 
-/**
- * Settings-namespace scopes for Native Client consumers.
- *
- * This is the Native face of the Cordis `ctx.settingsScope` service: the same
- * derivation and write rules, reached through `require` instead of a service
- * proxy.
- */
+/** Settings-namespace scopes over the shared Host document. */
 export interface NativeSettingsService {
   /**
    * Bind one namespace scope.
@@ -104,7 +73,7 @@ export interface NativeSettingsService {
    * @returns the describe face over the shared mirror.
    */
   describe(): SettingsDescribeFaceOf<NativeSettingsNamespace>
-  /** Settings-owned schema operations, the Native counterpart of `ctx.settingsSchema`. */
+  /** Schema rehydration, validation, and immutable path editing. */
   readonly schema: SettingsSchemaOperations
 }
 
@@ -131,8 +100,6 @@ export const plugin: NativePlugin = {
     return (context) => {
       const client = context.require('clientNativeSession')
       const schema = createSettingsSchemaOperations()
-      // The Native transport reports a refusal as a rejection, so this adapter
-      // is the whole difference from the Cordis carrier fold.
       const fetch = async (): Promise<SettingsDescribeAnswer<NativeSettingsNamespace>> => {
         try {
           const described = await client.settingsDescribe(context.signal)
@@ -151,10 +118,8 @@ export const plugin: NativePlugin = {
       const write: SettingsMutate<NativeSettingsNamespace> = async (namespace, ops, expectedRevision) =>
         toNamespace(await client.settingsMutate(namespace, [...ops], expectedRevision ?? 0, context.signal))
 
-      // One notification stream carries every invalidation the Cordis half
-      // receives as separate events: a settings document commit, a
-      // reconnection, and the credential, model and preset changes settings
-      // pages reread for.
+      // The Host stream invalidates the mirror after commits, reconnection,
+      // and credential, model, or preset changes.
       void mirror.ensure()
       const notifications = (async () => {
         try {

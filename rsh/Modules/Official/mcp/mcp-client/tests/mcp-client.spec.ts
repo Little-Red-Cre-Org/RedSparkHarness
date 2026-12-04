@@ -1,21 +1,17 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { Context } from '@redspark/cordis'
-import AttachmentStore, { AttachmentError, AttachmentId } from '@redspark/rsh-attachment'
-import type { ImageAttachmentLimits, ImageAttachmentRef, SaveImageAttachment, StoredImageAttachment } from '@redspark/rsh-attachment'
-import { ToolCallId, LlmAdapter, LlmRuntime } from '@redspark/rsh-llm'
-import type { ContentBlock } from '@redspark/rsh-llm'
-import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@redspark/rsh-llm'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import ToolRuntime from '@redspark/rsh-tools'
+import { AttachmentId } from '@redspark/rsh-attachment/brand'
+import { AttachmentError } from '@redspark/rsh-attachment/error'
+import type { SaveImageAttachment } from '@redspark/rsh-attachment/native'
+import type { ContentBlock, LlmResolvedModelInfo } from '@redspark/rsh-llm/native'
 import type { JsonValue } from '@redspark/rsh-util-values'
-import type { PostToolDecision } from '@redspark/rsh-tools'
-import { publicToolName, syncTools, type ToolBridgeOptions } from '@redspark/rsh-mcp-client/src/tools.ts'
-import { createTransport } from '@redspark/rsh-mcp-client/src/transport.ts'
-import type { Config } from '@redspark/rsh-mcp-client'
-
-const testToolSignal = new AbortController().signal
+import type { NativeMcpClientPorts } from '../src/native.ts'
+import { syncNativeMcpTools as syncTools } from '../src/native.ts'
+import { publicToolName, type ToolBridgeOptions } from '../src/tool-core.ts'
+import { createTransport } from '../src/transport.ts'
+import type { Config } from '../src/types.ts'
+import { nativeToolFixture, selectModel } from './native-fixture.ts'
 
 // ---- Mock MCP Client ----
 
@@ -62,79 +58,40 @@ function createMockClient(tools: MockTool[], callResult: MockCallResult = { cont
 
 // ---- Test harness helper ----
 
-async function mountRegistry(): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  return ctx
+type Fixture = ReturnType<typeof nativeToolFixture>
+const fixtures: Fixture[] = []
+
+function mountRegistry(dependencies?: Parameters<typeof nativeToolFixture>[0]): Fixture {
+  const fixture = nativeToolFixture(dependencies)
+  fixtures.push(fixture)
+  return fixture
 }
 
-const IMAGE_LIMITS: ImageAttachmentLimits = {
-  maxImageBytes: 1024,
-  maxImagesPerMessage: 4,
-  maxMessageImageBytes: 2048,
-  maxImagePixels: 1024,
-  maxImageDimension: 2000,
-  mediaTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
-}
+afterEach(async () => {
+  await Promise.all(fixtures.splice(0).map(fixture => fixture.dispose()))
+})
 
-/** Attachment fake that records exact decoded batches while using the real batch contract. */
-class RecordingAttachmentStore extends AttachmentStore {
-  readonly imageLimits = IMAGE_LIMITS
-  readonly saved: SaveImageAttachment[] = []
-
-  validateImage(_input: SaveImageAttachment): Promise<void> {
-    return Promise.resolve()
+function mountRichRegistry(initialModel?: string) {
+  const saved: SaveImageAttachment[] = []
+  const attachments: NonNullable<NativeMcpClientPorts['attachments']> & { saved: SaveImageAttachment[] } = {
+    saved,
+    async saveImages(inputs) {
+      saved.push(...inputs)
+      return inputs.map(input => ({
+        attachmentId: AttachmentId(`sha256:${(input.data[0] ?? 0).toString(16).padStart(64, '0')}`),
+        mediaType: input.mediaType, bytes: input.data.byteLength, width: 1, height: 1,
+      }))
+    },
   }
-
-  saveImage(input: SaveImageAttachment): Promise<ImageAttachmentRef> {
-    this.saved.push(input)
-    const marker = input.data[0] ?? 0
-    const ref: ImageAttachmentRef = {
-      attachmentId: AttachmentId(`sha256:${marker.toString(16).padStart(64, '0')}`),
-      mediaType: input.mediaType,
-      bytes: input.data.byteLength,
-      width: 1,
-      height: 1,
-    }
-    return Promise.resolve(ref)
-  }
-
-  readImage(_ref: ImageAttachmentRef): Promise<StoredImageAttachment> {
-    throw new Error('not used')
-  }
-}
-
-/** Exact-route fake used only for image-capability admission. */
-class ImageCatalogAdapter extends LlmAdapter {
-  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
-    return Promise.resolve({
-      provider,
-      id: model,
-      name: model,
-      inputModalities: model === 'vision' ? ['text', 'image'] : ['text'],
-    })
-  }
-
-  stream(_options: GenerateOptions): AsyncIterable<StreamChunk> {
-    throw new Error('MCP bridge tests never stream')
-  }
-}
-
-async function mountRichRegistry(): Promise<{ ctx: Context; attachments: RecordingAttachmentStore }> {
-  const ctx = await mountRegistry()
-  await ctx.plugin(RecordingAttachmentStore)
-  await ctx.plugin(LlmRuntime)
-  ctx.llm.registerAdapter(['visual'], new ImageCatalogAdapter())
-  return { ctx, attachments: ctx.attachments as RecordingAttachmentStore }
-}
-
-/** Calling-agent stand-in with no durable request header yet. */
-function agentOn(model: string | undefined = 'vision'): object {
-  return {
-    options: model === undefined ? {} : { provider: 'visual', model },
-    session: { requestHeader: () => undefined },
-  }
+  const resolveModel = vi.fn(async (provider: string, model: string): Promise<LlmResolvedModelInfo> => ({
+    provider, id: model, name: model, inputModalities: model === 'vision' ? ['text', 'image'] : ['text'],
+  }))
+  const ctx = mountRegistry({
+    attachments,
+    model: { resolveModel, stream() { throw new Error('MCP bridge tests never stream') } },
+  })
+  if (initialModel !== undefined) selectModel(ctx.session, initialModel)
+  return { ctx, attachments, resolveModel }
 }
 
 /** Require one text block and return its text for diagnostic assertions. */
@@ -182,10 +139,10 @@ describe('publicToolName', () => {
 })
 
 describe('syncTools', () => {
-  let ctx: Context
+  let ctx: Fixture
 
-  beforeEach(async () => {
-    ctx = await mountRegistry()
+  beforeEach(() => {
+    ctx = mountRegistry()
   })
 
   it('registers tools under server-qualified public names', async () => {
@@ -197,11 +154,11 @@ describe('syncTools', () => {
     const disposers = await syncTools(client as never, ctx, defaultOpts, new Map())
 
     expect(disposers.size).toBe(2)
-    expect(ctx.tools.get('mcp__srv__greet')).toBeDefined()
-    expect(ctx.tools.get('mcp__srv__add')).toBeDefined()
+    expect(ctx.get('mcp__srv__greet')).toBeDefined()
+    expect(ctx.get('mcp__srv__add')).toBeDefined()
     // Raw names are NOT registered.
-    expect(ctx.tools.get('greet')).toBeUndefined()
-    expect(ctx.tools.get('add')).toBeUndefined()
+    expect(ctx.get('greet')).toBeUndefined()
+    expect(ctx.get('add')).toBeUndefined()
   })
 
   it('lets two servers publish the same raw name side by side', async () => {
@@ -211,25 +168,23 @@ describe('syncTools', () => {
     await syncTools(clientA as never, ctx, { ...defaultOpts, serverName: 'github' }, new Map())
     await syncTools(clientB as never, ctx, { ...defaultOpts, serverName: 'web' }, new Map())
 
-    expect(ctx.tools.get('mcp__github__search')).toBeDefined()
-    expect(ctx.tools.get('mcp__web__search')).toBeDefined()
+    expect(ctx.get('mcp__github__search')).toBeDefined()
+    expect(ctx.get('mcp__web__search')).toBeDefined()
   })
 
   it('coexists with a native tool of the same raw name', async () => {
-    ctx.tools.register({
-      name: 'search',
-      description: 'Native search',
-      parameters: { type: 'object' },
-      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value as string }] },
+    ctx.tools.registerValueTool({
+      schema: { name: 'search', description: 'Native search', parameters: { type: 'object' } },
+      output: { schema: { type: 'string' }, render: (_call, value) => ({ content: [{ type: 'text', text: value as string }], isError: false }) },
       execute: async () => 'native',
     })
     const client = createMockClient([{ name: 'search', inputSchema: { type: 'object' } }])
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
 
-    expect(ctx.tools.get('search')).toBeDefined()
-    expect(ctx.tools.get('mcp__srv__search')).toBeDefined()
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'search', arguments: {} })
+    expect(ctx.get('search')).toBeDefined()
+    expect(ctx.get('mcp__srv__search')).toBeDefined()
+    const result = await ctx.execute('search', {})
     expect(result.content[0]).toEqual({ type: 'text', text: 'native' })
   })
 
@@ -242,28 +197,26 @@ describe('syncTools', () => {
     await expect(syncTools(client as never, ctx, defaultOpts, new Map()))
       .rejects.toThrow(/listed tool "dup" more than once/)
     // Nothing registered, previous generation untouched (it was empty).
-    expect(ctx.tools.get('mcp__srv__dup')).toBeUndefined()
+    expect(ctx.get('mcp__srv__dup')).toBeUndefined()
   })
 
   it('keeps the previous generation when the fetch phase fails', async () => {
     const client = createMockClient([{ name: 'stable', inputSchema: { type: 'object' } }])
     const first = await syncTools(client as never, ctx, defaultOpts, new Map())
-    expect(ctx.tools.get('mcp__srv__stable')).toBeDefined()
+    expect(ctx.get('mcp__srv__stable')).toBeDefined()
 
     client.listTools.mockRejectedValue(new Error('network down'))
     await expect(syncTools(client as never, ctx, defaultOpts, first)).rejects.toThrow('network down')
 
     // The previous generation is still live.
-    expect(ctx.tools.get('mcp__srv__stable')).toBeDefined()
+    expect(ctx.get('mcp__srv__stable')).toBeDefined()
   })
 
   it('rolls back the whole generation when a foreign tool squats on the namespace', async () => {
     // A foreign registration occupies one of this server's public names.
-    ctx.tools.register({
-      name: 'mcp__srv__taken',
-      description: 'Squatter',
-      parameters: { type: 'object' },
-      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value as string }] },
+    ctx.tools.registerValueTool({
+      schema: { name: 'mcp__srv__taken', description: 'Squatter', parameters: { type: 'object' } },
+      output: { schema: { type: 'string' }, render: (_call, value) => ({ content: [{ type: 'text', text: value as string }], isError: false }) },
       execute: async () => 'squatter',
     })
     const client = createMockClient([
@@ -275,9 +228,9 @@ describe('syncTools', () => {
 
     // All-or-nothing: the non-conflicting tool is rolled back too.
     expect(disposers.size).toBe(0)
-    expect(ctx.tools.get('mcp__srv__free')).toBeUndefined()
+    expect(ctx.get('mcp__srv__free')).toBeUndefined()
     // The squatter is untouched.
-    expect(ctx.tools.get('mcp__srv__taken')).toBeDefined()
+    expect(ctx.get('mcp__srv__taken')).toBeDefined()
   })
 
   it('unregisters previous tools before re-syncing', async () => {
@@ -286,13 +239,13 @@ describe('syncTools', () => {
     ])
 
     const firstDisposers = await syncTools(client as never, ctx, defaultOpts, new Map())
-    expect(ctx.tools.get('mcp__srv__old_tool')).toBeDefined()
+    expect(ctx.get('mcp__srv__old_tool')).toBeDefined()
 
     client.listTools.mockResolvedValue({ tools: [{ name: 'new_tool', inputSchema: { type: 'object' } }], nextCursor: undefined })
     const secondDisposers = await syncTools(client as never, ctx, defaultOpts, firstDisposers)
 
-    expect(ctx.tools.get('mcp__srv__old_tool')).toBeUndefined()
-    expect(ctx.tools.get('mcp__srv__new_tool')).toBeDefined()
+    expect(ctx.get('mcp__srv__old_tool')).toBeUndefined()
+    expect(ctx.get('mcp__srv__new_tool')).toBeDefined()
     expect(secondDisposers.size).toBe(1)
   })
 
@@ -305,8 +258,8 @@ describe('syncTools', () => {
     const disposers = await syncTools(client as never, ctx, defaultOpts, new Map())
 
     expect(disposers.size).toBe(2)
-    expect(ctx.tools.get('mcp__srv__page1')).toBeDefined()
-    expect(ctx.tools.get('mcp__srv__page2')).toBeDefined()
+    expect(ctx.get('mcp__srv__page1')).toBeDefined()
+    expect(ctx.get('mcp__srv__page2')).toBeDefined()
   })
 
   it.each([
@@ -322,13 +275,13 @@ describe('syncTools', () => {
     await expect(syncTools(client as never, ctx, defaultOpts, new Map()))
       .rejects.toThrow('mcp-client(srv): server repeated a tools/list continuation cursor — invalid tool list')
     expect(client.listTools).toHaveBeenCalledTimes(cursors.length)
-    expect(ctx.tools.schemas()).toEqual([])
+    expect(ctx.tools.schemas(ctx.scope)).toEqual([])
   })
 
   it('keeps callable tools after a pagination cycle and accepts a later complete list', async () => {
     const client = createMockClient([{ name: 'stable', inputSchema: { type: 'object' } }])
     const previous = await syncTools(client as never, ctx, defaultOpts, new Map())
-    const stable = ctx.tools.get('mcp__srv__stable')
+    const stable = ctx.get('mcp__srv__stable')
     client.listTools
       .mockResolvedValueOnce({ tools: [{ name: 'partial', inputSchema: { type: 'object' } }], nextCursor: 'cursor1' })
       .mockResolvedValueOnce({ tools: [], nextCursor: 'cursor1' })
@@ -336,11 +289,9 @@ describe('syncTools', () => {
 
     await expect(syncTools(client as never, ctx, defaultOpts, previous)).rejects.toThrow(/repeated.*cursor/)
     expect(client.listTools).toHaveBeenCalledTimes(3)
-    expect(ctx.tools.get('mcp__srv__stable')).toBe(stable)
-    expect(ctx.tools.get('mcp__srv__partial')).toBeUndefined()
-    const result = await ctx.tools.execute({
-      signal: testToolSignal, callId: ToolCallId('pagination-retained'), name: 'mcp__srv__stable', arguments: {},
-    })
+    expect(ctx.get('mcp__srv__stable')).toEqual(stable)
+    expect(ctx.get('mcp__srv__partial')).toBeUndefined()
+    const result = await ctx.execute('mcp__srv__stable', {})
     expect(result.isError).toBe(false)
     expect(result.content).toEqual([{ type: 'text', text: 'ok' }])
 
@@ -349,7 +300,7 @@ describe('syncTools', () => {
       .mockResolvedValueOnce({ tools: [{ name: 'recovered', inputSchema: { type: 'object' } }], nextCursor: undefined })
     const recovered = await syncTools(client as never, ctx, defaultOpts, previous)
     expect([...recovered.keys()]).toEqual(['mcp__srv__recovered'])
-    expect(ctx.tools.get('mcp__srv__stable')).toBeUndefined()
+    expect(ctx.get('mcp__srv__stable')).toBeUndefined()
     expect(client.listTools).toHaveBeenLastCalledWith({ cursor: 'cursor1' })
   })
 
@@ -408,17 +359,11 @@ describe('syncTools', () => {
     try {
       await syncTools(client, ctx, defaultOpts, new Map())
 
-      const missing = await ctx.tools.execute({
-        signal: testToolSignal,
-        callId: ToolCallId('missing'), name: 'mcp__srv__supported', arguments: {},
+      await expect(ctx.execute('mcp__srv__supported', {})).rejects.toMatchObject({
+        code: 'INVALID_TOOL_OUTPUT', message: expect.stringContaining('structuredContent') as unknown,
       })
-      expect(missing.error).toMatchObject({ info: { code: 'INVALID_TOOL_OUTPUT' } })
-      expect(missing.error?.message).toContain('structuredContent')
 
-      const fallback = await ctx.tools.execute({
-        signal: testToolSignal,
-        callId: ToolCallId('fallback'), name: 'mcp__srv__future-schema', arguments: {},
-      })
+      const fallback = await ctx.execute('mcp__srv__future-schema', {})
       if (fallback.isError) throw new Error('unsupported schema must use the bridge fallback')
       expect(fallback.value).toEqual({
         content: [42, null],
@@ -431,10 +376,10 @@ describe('syncTools', () => {
 })
 
 describe('tool execution', () => {
-  let ctx: Context
+  let ctx: Fixture
 
-  beforeEach(async () => {
-    ctx = await mountRegistry()
+  beforeEach(() => {
+    ctx = mountRegistry()
   })
 
   it('calls MCP callTool with the RAW name and returns text content', async () => {
@@ -444,7 +389,7 @@ describe('tool execution', () => {
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__echo', arguments: { msg: 'hi' } })
+    const result = await ctx.execute('mcp__srv__echo', { msg: 'hi' })
 
     expect(result.isError).toBe(false)
     expect(result.content).toEqual([{ type: 'text', text: 'hello world' }])
@@ -466,7 +411,7 @@ describe('tool execution', () => {
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
     const publicName = publicToolName('srv', 'admin.reset')
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: publicName, arguments: {} })
+    const result = await ctx.execute(publicName, {})
 
     expect(result.isError).toBe(false)
     expect(client.callTool).toHaveBeenCalledWith(
@@ -483,13 +428,13 @@ describe('tool execution', () => {
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__multi', arguments: {} })
+    const result = await ctx.execute('mcp__srv__multi', {})
 
     expect(result.content).toEqual([{ type: 'text', text: 'line1\nline2' }])
   })
 
   it('preserves canonical MCP JSON while admitting an ordered mixed image result', async () => {
-    const rich = await mountRichRegistry()
+    const rich = mountRichRegistry('vision')
     const blocks = [
       { type: 'text', text: 'before' },
       { type: 'image', mimeType: 'image/png', data: 'AQ==', annotations: { audience: ['assistant'] } },
@@ -503,13 +448,7 @@ describe('tool execution', () => {
     )
 
     await syncTools(client as never, rich.ctx, defaultOpts, new Map())
-    const result = await rich.ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('c1'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: agentOn() as never,
-    })
+    const result = await rich.ctx.execute('mcp__srv__img', {})
 
     expect(result.content.map(block => block.type)).toEqual(['text', 'image', 'text', 'image', 'text'])
     expect(result.content[0]).toEqual({ type: 'text', text: 'before' })
@@ -537,13 +476,7 @@ describe('tool execution', () => {
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('no-store'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: agentOn() as never,
-    })
+    const result = await ctx.execute('mcp__srv__img', {})
 
     expect(result.content).toEqual([{
       type: 'text',
@@ -554,7 +487,7 @@ describe('tool execution', () => {
   })
 
   it('rejects a malformed image batch before storing any member', async () => {
-    const rich = await mountRichRegistry()
+    const rich = mountRichRegistry('vision')
     const blocks = [
       { type: 'image', mimeType: 'image/png', data: 'AQ==' },
       { type: 'image', mimeType: 'image/png', data: 'not base64' },
@@ -565,13 +498,7 @@ describe('tool execution', () => {
     )
 
     await syncTools(client as never, rich.ctx, defaultOpts, new Map())
-    const result = await rich.ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('bad-batch'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: agentOn() as never,
-    })
+    const result = await rich.ctx.execute('mcp__srv__img', {})
 
     expect(rich.attachments.saved).toEqual([])
     expect(result.content).toHaveLength(2)
@@ -580,7 +507,7 @@ describe('tool execution', () => {
   })
 
   it('rejects non-canonical and incomplete image blocks as one atomic batch', async () => {
-    const rich = await mountRichRegistry()
+    const rich = mountRichRegistry('vision')
     const client = createMockClient(
       [{ name: 'img', inputSchema: { type: 'object' } }],
       { content: [
@@ -591,13 +518,7 @@ describe('tool execution', () => {
     )
 
     await syncTools(client as never, rich.ctx, defaultOpts, new Map())
-    const result = await rich.ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('strict-batch'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: agentOn() as never,
-    })
+    const result = await rich.ctx.execute('mcp__srv__img', {})
 
     expect(rich.attachments.saved).toEqual([])
     expect(result.content).toHaveLength(3)
@@ -607,104 +528,59 @@ describe('tool execution', () => {
   })
 
   it('does not admit images for a route without declared image input', async () => {
-    const rich = await mountRichRegistry()
+    const rich = mountRichRegistry('text')
     const client = createMockClient(
       [{ name: 'img', inputSchema: { type: 'object' } }],
       { content: [{ type: 'image', mimeType: 'image/png', data: 'AQ==' }] },
     )
 
     await syncTools(client as never, rich.ctx, defaultOpts, new Map())
-    const result = await rich.ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('text-route'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: agentOn('text') as never,
-    })
+    const result = await rich.ctx.execute('mcp__srv__img', {})
 
     expect(rich.attachments.saved).toEqual([])
     expect(textAt(result.content)).toContain('does not declare image input')
   })
 
   it('refuses images when the exact route is missing, unverifiable, or canceled', async () => {
-    const rich = await mountRichRegistry()
+    const rich = mountRichRegistry('vision')
     const client = createMockClient(
       [{ name: 'img', inputSchema: { type: 'object' } }],
       { content: [{ type: 'image', mimeType: 'image/png', data: 'AQ==' }] },
     )
     await syncTools(client as never, rich.ctx, defaultOpts, new Map())
 
-    const noProvider = await rich.ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('no-provider'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: { options: { model: 'vision' }, session: { requestHeader: () => undefined } } as never,
-    })
-    expect(textAt(noProvider.content)).toContain('route could not be resolved')
+    const noRouteCtx = mountRegistry({ attachments: rich.attachments, model: rich.ctx.model! })
+    await syncTools(client as never, noRouteCtx, defaultOpts, new Map())
+    const noRoute = await noRouteCtx.execute('mcp__srv__img', {})
+    expect(textAt(noRoute.content)).toContain('route could not be resolved')
 
-    const noModel = await rich.ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('no-model'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: { options: { provider: 'visual' }, session: { requestHeader: () => undefined } } as never,
-    })
+    const noModelCtx = mountRegistry({ attachments: rich.attachments })
+    selectModel(noModelCtx.session, 'vision')
+    await syncTools(client as never, noModelCtx, defaultOpts, new Map())
+    const noModel = await noModelCtx.execute('mcp__srv__img', {})
     expect(textAt(noModel.content)).toContain('route could not be resolved')
 
-    const noLlmCtx = await mountRegistry()
-    await noLlmCtx.plugin(RecordingAttachmentStore)
-    await syncTools(client as never, noLlmCtx, defaultOpts, new Map())
-    const noLlm = await noLlmCtx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('no-llm'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: agentOn() as never,
-    })
-    expect(textAt(noLlm.content)).toContain('route could not be resolved')
+    rich.resolveModel.mockRejectedValueOnce(new Error('catalog down'))
+    const unverified = await rich.ctx.execute('mcp__srv__img', {})
+    expect(textAt(unverified.content)).toContain('catalog down')
 
-    vi.spyOn(rich.ctx.llm, 'resolveModelInfo').mockRejectedValueOnce(new Error('catalog down'))
-    const unverified = await rich.ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('unverified'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: agentOn() as never,
-    })
-    expect(textAt(unverified.content)).toContain('route could not be verified')
-
-    vi.spyOn(rich.ctx.llm, 'resolveModelInfo').mockResolvedValueOnce({
+    rich.resolveModel.mockResolvedValueOnce({
       provider: 'visual', id: 'vision', name: 'vision',
     })
-    const unknown = await rich.ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('unknown-modalities'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: agentOn() as never,
-    })
+    const unknown = await rich.ctx.execute('mcp__srv__img', {})
     expect(textAt(unknown.content)).toContain('does not declare image input')
 
     const controller = new AbortController()
-    vi.spyOn(rich.ctx.llm, 'resolveModelInfo').mockImplementationOnce(async (provider, model) => {
+    rich.resolveModel.mockImplementationOnce(async (provider, model) => {
       controller.abort(new Error('stop'))
       return { provider, id: model, name: model, inputModalities: ['text', 'image'] }
     })
-    const canceled = await rich.ctx.tools.execute({
-      signal: controller.signal,
-      callId: ToolCallId('canceled'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: agentOn() as never,
-    })
-    expect(canceled.isError).toBe(true)
-    expect(canceled.content[0]).toEqual({ type: 'text', text: 'Error: tool call aborted' })
+    await expect(rich.ctx.execute('mcp__srv__img', {}, controller.signal)).rejects.toThrow('stop')
     expect(rich.attachments.saved).toEqual([])
   })
 
   it('refuses images when attachment storage rejects the admitted batch', async () => {
-    const rich = await mountRichRegistry()
+    const rich = mountRichRegistry('vision')
     vi.spyOn(rich.attachments, 'saveImages').mockRejectedValueOnce(new Error('disk full'))
     const client = createMockClient(
       [{ name: 'img', inputSchema: { type: 'object' } }],
@@ -712,19 +588,13 @@ describe('tool execution', () => {
     )
 
     await syncTools(client as never, rich.ctx, defaultOpts, new Map())
-    const result = await rich.ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('store-rejected'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: agentOn() as never,
-    })
+    const result = await rich.ctx.execute('mcp__srv__img', {})
 
     expect(textAt(result.content)).toContain('durable image storage rejected the result')
   })
 
   it('reports attachment policy rejection as image admission rather than storage failure', async () => {
-    const rich = await mountRichRegistry()
+    const rich = mountRichRegistry('vision')
     vi.spyOn(rich.attachments, 'saveImages').mockRejectedValueOnce(
       new AttachmentError('too many images', 'TOO_MANY_IMAGES'),
     )
@@ -734,23 +604,16 @@ describe('tool execution', () => {
     )
 
     await syncTools(client as never, rich.ctx, defaultOpts, new Map())
-    const result = await rich.ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('policy-rejected'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: agentOn() as never,
-    })
+    const result = await rich.ctx.execute('mcp__srv__img', {})
 
     expect(textAt(result.content)).toContain('image admission rejected the result: too many images')
     expect(textAt(result.content)).not.toContain('storage rejected')
   })
 
   it('lets post-execute replacement win over a prepared image projection', async () => {
-    const rich = await mountRichRegistry()
-    rich.ctx.on('tools/post-execute', async (): Promise<PostToolDecision> => ({
-      kind: 'accept',
-      content: [{ type: 'text', text: 'policy replacement' }],
+    const rich = mountRichRegistry('vision')
+    rich.ctx.tools.postResult(async (_call, _original, next) => ({
+      ...await next(), content: [{ type: 'text', text: 'policy replacement' }],
     }))
     const client = createMockClient(
       [{ name: 'img', inputSchema: { type: 'object' } }],
@@ -758,55 +621,37 @@ describe('tool execution', () => {
     )
 
     await syncTools(client as never, rich.ctx, defaultOpts, new Map())
-    const result = await rich.ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('replaced'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: agentOn() as never,
-    })
+    const result = await rich.ctx.execute('mcp__srv__img', {})
 
     expect(rich.attachments.saved).toHaveLength(1)
     expect(result.content).toEqual([{ type: 'text', text: 'policy replacement' }])
   })
 
   it('lets post-execute value replacement and blocking discard prepared projections', async () => {
-    const valueRich = await mountRichRegistry()
-    valueRich.ctx.on('tools/post-execute', async (): Promise<PostToolDecision> => ({
-      kind: 'accept',
-      value: { content: [{ type: 'text', text: 'value replacement' }] },
+    const valueRich = mountRichRegistry('vision')
+    valueRich.ctx.tools.postResult(async (_call, _original, next) => ({
+      ...await next(), value: { content: [{ type: 'text', text: 'value replacement' }] },
+      content: [{ type: 'text', text: 'value replacement' }],
     }))
     const valueClient = createMockClient(
       [{ name: 'img', inputSchema: { type: 'object' } }],
       { content: [{ type: 'image', mimeType: 'image/png', data: 'AQ==' }] },
     )
     await syncTools(valueClient as never, valueRich.ctx, defaultOpts, new Map())
-    const replaced = await valueRich.ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('value-replaced'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: agentOn() as never,
-    })
+    const replaced = await valueRich.ctx.execute('mcp__srv__img', {})
     expect(replaced.content).toEqual([{ type: 'text', text: 'value replacement' }])
 
-    const blockedRich = await mountRichRegistry()
-    blockedRich.ctx.on('tools/post-execute', async (): Promise<PostToolDecision> => ({
-      kind: 'block',
-      feedback: [{ type: 'text', text: 'blocked by policy' }],
-    }))
+    const blockedRich = mountRichRegistry('vision')
+    blockedRich.ctx.tools.postResult(async (_call, _original, next) => {
+      await next()
+      return { isError: true, content: [{ type: 'text', text: 'blocked by policy' }] }
+    })
     const blockedClient = createMockClient(
       [{ name: 'img', inputSchema: { type: 'object' } }],
       { content: [{ type: 'image', mimeType: 'image/png', data: 'Ag==' }] },
     )
     await syncTools(blockedClient as never, blockedRich.ctx, defaultOpts, new Map())
-    const blocked = await blockedRich.ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('blocked'),
-      name: 'mcp__srv__img',
-      arguments: {},
-      agent: agentOn() as never,
-    })
+    const blocked = await blockedRich.ctx.execute('mcp__srv__img', {})
     expect(blocked.isError).toBe(true)
     expect(blocked.content).toEqual([{ type: 'text', text: 'blocked by policy' }])
   })
@@ -819,10 +664,7 @@ describe('tool execution', () => {
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('primitive'), name: 'mcp__srv__primitive-blocks', arguments: {},
-    })
+    const result = await ctx.execute('mcp__srv__primitive-blocks', {})
 
     expect(result.content[0]).toEqual({
       type: 'text',
@@ -844,20 +686,19 @@ describe('tool execution', () => {
       { content: [{ type: 'text', text: '42' }], structuredContent: { answer: 42 } },
     )
     await syncTools(valid as never, ctx, defaultOpts, new Map())
-    const success = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('valid'), name: 'mcp__srv__structured', arguments: {} })
+    const success = await ctx.execute('mcp__srv__structured', {})
     if (success.isError) throw new Error('expected supported structuredContent to validate')
     expect(success.value).toEqual({ content: [{ type: 'text', text: '42' }], structuredContent: { answer: 42 } })
 
-    const invalidCtx = await mountRegistry()
+    const invalidCtx = mountRegistry()
     const invalid = createMockClient(
       [{ name: 'structured', inputSchema: { type: 'object' }, outputSchema }],
       { content: [{ type: 'text', text: 'wrong' }], structuredContent: { answer: 'forty-two' } },
     )
     await syncTools(invalid as never, invalidCtx, defaultOpts, new Map())
-    const failure = await invalidCtx.tools.execute({ signal: testToolSignal, callId: ToolCallId('invalid'), name: 'mcp__srv__structured', arguments: {} })
-    expect(failure.error).toMatchObject({ info: { code: 'INVALID_TOOL_OUTPUT' } })
-    expect(failure.content[0]?.type === 'text' ? failure.content[0].text : '')
-      .toContain('value.structuredContent.answer')
+    await expect(invalidCtx.execute('mcp__srv__structured', {})).rejects.toMatchObject({
+      code: 'INVALID_TOOL_OUTPUT', message: expect.stringContaining('value.structuredContent.answer') as unknown,
+    })
   })
 
   it('falls back to JsonValue for unsupported advertised output schemas', async () => {
@@ -870,23 +711,19 @@ describe('tool execution', () => {
       { content: [], structuredContent: ['kept', { nested: true }] },
     )
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('fallback'), name: 'mcp__srv__future-schema', arguments: {} })
+    const result = await ctx.execute('mcp__srv__future-schema', {})
     if (result.isError) throw new Error('unsupported MCP output schemas must fall back')
     expect(result.value).toEqual({ content: [], structuredContent: ['kept', { nested: true }] })
   })
 
-  it('maps isError to an error result via throw', async () => {
+  it('rejects a server-reported tool failure with its diagnostic', async () => {
     const client = createMockClient(
       [{ name: 'fail', inputSchema: { type: 'object' } }],
       { content: [{ type: 'text', text: 'something went wrong' }], isError: true },
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__fail', arguments: {} })
-
-    expect(result.isError).toBe(true)
-    expect(result.content[0]).toEqual({ type: 'text', text: 'Error: something went wrong' })
-    expect('value' in result).toBe(false)
+    await expect(ctx.execute('mcp__srv__fail', {})).rejects.toThrow('something went wrong')
   })
 
   it('rejects tools that require task-based execution', async () => {
@@ -895,31 +732,33 @@ describe('tool execution', () => {
     ])
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('task-only'), name: 'mcp__srv__task-only', arguments: {},
-    })
-
-    expect(result.isError).toBe(true)
-    expect(result.error?.message).toContain('requires task-based execution')
+    await expect(ctx.execute('mcp__srv__task-only', {})).rejects.toThrow('requires task-based execution')
     expect(client.callTool).not.toHaveBeenCalled()
   })
 
-  it('passes abort signal to callTool', async () => {
+  it('forwards cancellation to the pending protocol call', async () => {
     const controller = new AbortController()
+    const requestStarted = Promise.withResolvers<AbortSignal>()
     const client = createMockClient(
       [{ name: 'slow', inputSchema: { type: 'object' } }],
       { content: [{ type: 'text', text: 'done' }] },
     )
 
+    client.callTool.mockImplementationOnce(async (_params, _schema, options) => {
+      const { signal } = options as { signal: AbortSignal }
+      const interrupted = Promise.withResolvers<never>()
+      signal.addEventListener('abort', () =>{  interrupted.reject(signal.reason) }, { once: true })
+      requestStarted.resolve(signal)
+      return interrupted.promise
+    })
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    await ctx.tools.execute({ callId: ToolCallId('c1'), name: 'mcp__srv__slow', arguments: {}, signal: controller.signal })
-
-    expect(client.callTool).toHaveBeenCalledWith(
-      expect.anything(),
-      undefined,
-      expect.objectContaining({ signal: controller.signal }),
-    )
+    const calling = ctx.execute('mcp__srv__slow', {}, controller.signal)
+    const rejected = expect(calling).rejects.toThrow('caller canceled')
+    const protocolSignal = await requestStarted.promise
+    const reason = new Error('caller canceled')
+    controller.abort(reason)
+    expect(protocolSignal.reason).toBe(reason)
+    await rejected
   })
 
   it('handles legacy toolResult shape', async () => {
@@ -929,7 +768,7 @@ describe('tool execution', () => {
     client.callTool.mockResolvedValue({ toolResult: { key: 'value' } })
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__legacy', arguments: {} })
+    const result = await ctx.execute('mcp__srv__legacy', {})
 
     expect(result.isError).toBe(false)
     expect(result.content[0]).toEqual({ type: 'text', text: '{"key":"value"}' })
@@ -943,10 +782,7 @@ describe('tool execution', () => {
     })
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('legacy-structured'), name: 'mcp__srv__legacy-structured', arguments: {},
-    })
+    const result = await ctx.execute('mcp__srv__legacy-structured', {})
 
     if (result.isError) throw new Error('expected legacy structured result success')
     expect(result.value).toEqual({
@@ -960,21 +796,15 @@ describe('tool execution', () => {
     client.callTool.mockResolvedValue({ toolResult: { reason: 'nope' }, isError: true })
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({
-      signal: testToolSignal,
-      callId: ToolCallId('legacy-error'), name: 'mcp__srv__legacy-error', arguments: {},
-    })
-
-    expect(result.isError).toBe(true)
-    expect(result.error?.message).toBe('{"reason":"nope"}')
+    await expect(ctx.execute('mcp__srv__legacy-error', {})).rejects.toThrow('{"reason":"nope"}')
   })
 })
 
 describe('tool execution edge cases', () => {
-  let ctx: Context
+  let ctx: Fixture
 
-  beforeEach(async () => {
-    ctx = await mountRegistry()
+  beforeEach(() => {
+    ctx = mountRegistry()
   })
 
   it('reports unsupported audio without claiming the raw block was discarded', async () => {
@@ -984,7 +814,7 @@ describe('tool execution edge cases', () => {
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__audio_tool', arguments: {} })
+    const result = await ctx.execute('mcp__srv__audio_tool', {})
 
     expect(result.content[0]).toEqual({
       type: 'text',
@@ -999,7 +829,7 @@ describe('tool execution edge cases', () => {
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__res_tool', arguments: {} })
+    const result = await ctx.execute('mcp__srv__res_tool', {})
 
     expect(result.content[0]).toEqual({
       type: 'text',
@@ -1014,7 +844,7 @@ describe('tool execution edge cases', () => {
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__link_tool', arguments: {} })
+    const result = await ctx.execute('mcp__srv__link_tool', {})
 
     expect(result.content[0]).toEqual({ type: 'text', text: 'Resource link: Design (https://example.test/design)' })
   })
@@ -1026,7 +856,7 @@ describe('tool execution edge cases', () => {
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('missing-link'), name: 'mcp__srv__link_tool', arguments: {} })
+    const result = await ctx.execute('mcp__srv__link_tool', {})
 
     expect(result.content[0]).toEqual({
       type: 'text', text: '[resource link unavailable: the MCP block is missing its name or URI]',
@@ -1040,7 +870,7 @@ describe('tool execution edge cases', () => {
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__unknown_tool', arguments: {} })
+    const result = await ctx.execute('mcp__srv__unknown_tool', {})
 
     expect(result.content[0]).toEqual({ type: 'text', text: '[unsupported MCP content type: video]' })
   })
@@ -1052,7 +882,7 @@ describe('tool execution edge cases', () => {
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__img2', arguments: {} })
+    const result = await ctx.execute('mcp__srv__img2', {})
 
     expect(result.content[0]).toEqual({
       type: 'text',
@@ -1067,7 +897,7 @@ describe('tool execution edge cases', () => {
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__audio_no_mime', arguments: {} })
+    const result = await ctx.execute('mcp__srv__audio_no_mime', {})
 
     expect(result.content[0]).toEqual({
       type: 'text',
@@ -1082,7 +912,7 @@ describe('tool execution edge cases', () => {
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__notext', arguments: {} })
+    const result = await ctx.execute('mcp__srv__notext', {})
 
     expect(result.content[0]).toEqual({ type: 'text', text: '(notext returned no model-visible content)' })
   })
@@ -1094,7 +924,7 @@ describe('tool execution edge cases', () => {
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__empty_tool', arguments: {} })
+    const result = await ctx.execute('mcp__srv__empty_tool', {})
 
     expect(result.content[0]).toEqual({ type: 'text', text: '(empty_tool returned no model-visible content)' })
   })
@@ -1107,7 +937,7 @@ describe('tool execution edge cases', () => {
     client.callTool.mockResolvedValue({ toolResult: undefined, structuredContent: undefined })
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__legacy2', arguments: {} })
+    const result = await ctx.execute('mcp__srv__legacy2', {})
 
     expect(result.content[0]).toEqual({ type: 'text', text: '(no output)' })
   })
@@ -1119,7 +949,7 @@ describe('tool execution edge cases', () => {
     client.callTool.mockResolvedValue({})
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('legacy-empty'), name: 'mcp__srv__legacy-empty', arguments: {} })
+    const result = await ctx.execute('mcp__srv__legacy-empty', {})
 
     expect(result.content[0]).toEqual({ type: 'text', text: '(no output)' })
   })
@@ -1131,13 +961,9 @@ describe('tool execution edge cases', () => {
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__err_notext', arguments: {} })
-
-    expect(result.isError).toBe(true)
-    expect(result.content[0]).toEqual({
-      type: 'text',
-      text: 'Error: [image unavailable: image/png; this result was not admitted to durable model context; raw image data remains available to programmatic callers]',
-    })
+    await expect(ctx.execute('mcp__srv__err_notext', {})).rejects.toThrow(
+      '[image unavailable: image/png; this result was not admitted to durable model context; raw image data remains available to programmatic callers]',
+    )
   })
 
 
@@ -1147,7 +973,7 @@ describe('tool execution edge cases', () => {
     ])
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const tool = ctx.tools.get('mcp__srv__described')
+    const tool = ctx.get('mcp__srv__described')
     expect(tool?.description).toBe('A described tool')
   })
 
@@ -1157,7 +983,7 @@ describe('tool execution edge cases', () => {
     ])
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    const tool = ctx.tools.get('mcp__srv__nodesc')
+    const tool = ctx.get('mcp__srv__nodesc')
     expect(tool?.description).toBe('')
   })
 })
@@ -1259,42 +1085,13 @@ describe('createTransport', () => {
   })
 })
 
-describe('tool execution — non-object args fallback', () => {
-  let ctx: Context
-
-  beforeEach(async () => {
-    ctx = await mountRegistry()
-  })
-
-  it('coerces null args to empty object for callTool', async () => {
-    const client = createMockClient(
-      [{ name: 'coerce', inputSchema: { type: 'object' } }],
-      { content: [{ type: 'text', text: 'ok' }] },
-    )
+describe('MCP argument admission', () => {
+  it.each([null, 'bad'])('rejects non-object arguments %j before invoking the server', async (args) => {
+    const ctx = mountRegistry()
+    const client = createMockClient([{ name: 'object-only', inputSchema: { type: 'object' } }])
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__coerce', arguments: null })
-
-    expect(client.callTool).toHaveBeenCalledWith(
-      { name: 'coerce', arguments: {} },
-      undefined,
-      expect.anything(),
-    )
-  })
-
-  it('coerces primitive string args to empty object for callTool', async () => {
-    const client = createMockClient(
-      [{ name: 'coerce2', inputSchema: { type: 'object' } }],
-      { content: [{ type: 'text', text: 'ok' }] },
-    )
-
-    await syncTools(client as never, ctx, defaultOpts, new Map())
-    await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('c1'), name: 'mcp__srv__coerce2', arguments: 'bad' })
-
-    expect(client.callTool).toHaveBeenCalledWith(
-      { name: 'coerce2', arguments: {} },
-      undefined,
-      expect.anything(),
-    )
+    await expect(ctx.execute('mcp__srv__object-only', args)).rejects.toThrow('must be an object')
+    expect(client.callTool).not.toHaveBeenCalled()
   })
 })

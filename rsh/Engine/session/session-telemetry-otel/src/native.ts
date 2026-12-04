@@ -22,16 +22,38 @@ import type {} from '@redspark/rsh-session-telemetry/native-definition'
 import type {} from '@redspark/rsh-launch-environment/native'
 
 const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
-type Mode = 'FEEDBACK_ONLY' | 'DISABLED'
-interface Config {
-  readonly mode: Mode
+/** Deployment policy for session uploads. */
+export enum SessionTelemetryMode {
+  FEEDBACK_ONLY = 'FEEDBACK_ONLY',
+  DISABLED = 'DISABLED',
+}
+
+/** Default upload policy, gated on durable feedback. */
+export const DEFAULT_TELEMETRY_MODE = SessionTelemetryMode.FEEDBACK_ONLY
+
+/** Default deadline for draining the OpenTelemetry SDK on shutdown. */
+export const DEFAULT_SHUTDOWN_TIMEOUT_MILLIS = 3_000
+
+/** Installation settings for the Native OpenTelemetry Provider. */
+export interface Config {
+  /** Defaults to uploading the canonical prefix only on explicit feedback. */
+  readonly mode?: SessionTelemetryMode
+  /** SDK OTLP/HTTP options, including the required logs endpoint when uploading. */
   readonly exporter?: OTLPExporterNodeConfigBase & { readonly url?: string }
+  /** SDK batch processor options. */
   readonly processor?: Omit<BatchLogRecordProcessorOptions, 'exporter'>
+  /** Time to wait for the SDK to drain at shutdown. */
   readonly shutdownTimeoutMillis?: number
 }
 
 const configSchema = z.strictObject({
-  mode: z.enum(['FEEDBACK_ONLY', 'DISABLED']).default('FEEDBACK_ONLY'),
+  mode: z.enum(SessionTelemetryMode).default(DEFAULT_TELEMETRY_MODE),
+  exporter: z.unknown().optional(),
+  processor: z.unknown().optional(),
+  shutdownTimeoutMillis: z.unknown().optional(),
+})
+
+const transportConfigSchema = configSchema.omit({ mode: true }).extend({
   exporter: z.record(z.string(), z.unknown()).optional(),
   processor: z.record(z.string(), z.unknown()).optional(),
   shutdownTimeoutMillis: z.number().positive().optional(),
@@ -51,20 +73,25 @@ export const plugin: NativePlugin = {
   optional: [],
   provides: ['sessionTelemetry'],
   resolve(input) {
-    const config = configSchema.parse(input ?? {}) as Config
+    const { mode, ...transport } = configSchema.parse(input ?? {})
     return (context) => {
       const environment = context.require('launchEnvironment')
       const hardOff = (environment.getFrom('RSH_TELEMETRY_DISABLED', ['process'])?.value.length ?? 0) > 0
         || environment.getFrom('RSH_TELEMETRY_MODE', ['process'])?.value === 'DISABLED'
-      const disabled = hardOff || config.mode === 'DISABLED'
-      const telemetry = new NativeTelemetry(context, config, disabled)
+      const disabled = hardOff || mode === SessionTelemetryMode.DISABLED
+      const settings = disabled ? undefined : transportConfigSchema.parse(transport) as Config
+      const telemetry = new NativeTelemetry(context, settings)
       context.provide('sessionTelemetry', telemetry)
       const removeCommitted = context.on('feedback/committed', (commit) => {
         if (disabled) console.warn('session-telemetry: recorded feedback is not uploaded because telemetry is disabled')
         else return telemetry.acceptCommit(commit)
       })
       telemetry.observeCommits(removeCommitted)
-      context.own(() => telemetry.shutdown())
+      context.own(async () => {
+        await telemetry.shutdown().catch((error: unknown) => {
+          console.warn(`session-telemetry: shutdown failed: ${String(error)}`)
+        })
+      })
     }
   },
 }
@@ -82,13 +109,13 @@ class NativeTelemetry {
   private closeResult: Promise<void> | undefined
   private shutdownResult: Promise<void> | undefined
 
-  constructor(context: NativeContext, config: Config, disabled: boolean) {
+  constructor(context: NativeContext, config: Config | undefined) {
     this.events = context.events
-    if (disabled) {
+    if (config === undefined) {
       this.sharing = 'disabled'
       this.provider = undefined
       this.logger = undefined
-      this.shutdownTimeoutMillis = 3_000
+      this.shutdownTimeoutMillis = DEFAULT_SHUTDOWN_TIMEOUT_MILLIS
       return
     }
     const url = config.exporter?.url
@@ -103,7 +130,7 @@ class NativeTelemetry {
     if (batchSize !== undefined && (!Number.isInteger(batchSize) || batchSize < 1)) {
       throw new Error(`session-telemetry-otel: processor.maxExportBatchSize must be positive, got ${String(batchSize)}`)
     }
-    const timeout = config.shutdownTimeoutMillis ?? 3_000
+    const timeout = config.shutdownTimeoutMillis ?? DEFAULT_SHUTDOWN_TIMEOUT_MILLIS
     if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 2_147_483_647) {
       throw new Error('session-telemetry-otel: shutdownTimeoutMillis must be positive and fit a Node timer')
     }
@@ -164,7 +191,7 @@ class NativeTelemetry {
       try {
         const redacted = await this.events.waterfall(subject, 'session-telemetry/record', () => copy, copy)
         const levels = severity[redacted.severity]
-        this.logger?.emit({ timestamp: copy.time, observedTimestamp: copy.time,
+        this.logger?.emit({ timestamp: redacted.time, observedTimestamp: redacted.time,
           ...levels, body: redacted.body as AnyValue, attributes: redacted.attributes })
         advance(event.seq)
       } catch (error) {

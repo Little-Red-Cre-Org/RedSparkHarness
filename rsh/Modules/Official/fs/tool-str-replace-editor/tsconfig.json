@@ -9,22 +9,10 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
-    {
-      "path": "../../../../Engine/core/tools"
-    },
-    {
       "path": "../fs"
     },
     {
       "path": "../../sandbox/sandbox"
-    },
-    {
-      "path": "../../sandbox/sandbox-policy"
     },
     {
       "path": "../../../../Core/runtime-diagnostics/native-runtime"

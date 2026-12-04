@@ -27,18 +27,19 @@ Use `dsh-tool-fs-search` to give models `glob` file discovery and `grep` content
 
 Mount the tools after a `ctx.subprocess` backend; no host `rg` install is needed, and no filesystem provider is required. The model then gets modification-time-ordered file discovery and line-oriented content search, each bounded and timeout-guarded.
 
-The package root is the Cordis compatibility entry; native compositions should import `./native` so optional Cordis peer dependencies stay out of the install. `dsh-output-retention` and `dsh-timeout` are runtime dependencies, and `dsh-errors` is a required peer dependency so search failures share the host's `HarnessError` class identity.
+The package root and `./native` export the same Native tool plugin. A shared `dsh-errors` dependency gives failures the Host’s `HarnessError` identity.
 
 ### Minimal composition
 
 A subprocess backend, then the tools; the spill backend is optional and makes capped results fully recoverable.
 
-```yaml
-- name: '@redspark/rsh-subprocess-local'
-- name: '@redspark/rsh-tool-fs-search'
-  config:
-    sampleOverCapGlobResults: false
-- name: '@redspark/rsh-spill-local'
+```json
+{
+  "id": "search-tools",
+  "plugin": "@redspark/rsh-tool-fs-search",
+  "scope": "root",
+  "config": { "sampleOverCapGlobResults": true }
+}
 ```
 
 `sampleOverCapGlobResults` is required and has no fallback: deployments choose the over-cap ordering contract explicitly. When formatted spill succeeds, both modes preserve the complete sorted list in the spill artifact.
@@ -68,7 +69,7 @@ Routine budgets stay out of the model-facing schema: a model that needs surround
 | `stderrMaxBytes` | `65536` | Diagnostic-tail budget for `rg` stderr |
 | `searchMetaMaxBytes` | `65536` | Max bytes of one search's serialized `presentationMeta`; trailing groups/paths drop past it |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-fs-search) is the exhaustive source for every accepted field and its JSDoc.
+The [Native configuration schema](src/native.ts) defines the accepted fields.
 
 ### Deployment requirement
 
@@ -96,20 +97,19 @@ Local workspace discovery is naturally a process-backed `rg` workflow, and putti
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `Config`, tool composition, cap validation |
-| [`src/glob.ts`](src/glob.ts) | `glob` schema, argv, parsing, inline sampling, formatting |
-| [`src/grep.ts`](src/grep.ts) | `grep` schema, argv, `--json` parsing, preview retention, formatting |
-| [`src/search-core.ts`](src/search-core.ts) | Shared spawn helper, `SEARCH_*` errors, spill handoff, workdir-relative display |
+| [`src/native.ts`](src/native.ts) | Plugin entry: `Config`, tool composition, cap validation |
+| [`src/glob-core.ts`](src/glob-core.ts) | `glob` schema, argv, parsing, inline sampling, formatting |
+| [`src/grep-core.ts`](src/grep-core.ts) | `grep` schema, argv, `--json` parsing, preview retention, formatting |
+| [`src/ripgrep-core.ts`](src/ripgrep-core.ts) | Shared spawn helper, `SEARCH_*` errors, spill handoff, workdir-relative display |
 | [`src/presentation.ts`](src/presentation.ts) | Search-card metadata projection |
-| [`src/direct-call.ts`](src/direct-call.ts) | Direct-call result acceptance for spill post-processing |
 
 ### How a search runs
 
-Each call resolves the packaged binary (`@vscode/ripgrep`, or the executable's `-rg` sidecar in a pkg single-file runtime), prepends `--no-config` so a host `RIPGREP_CONFIG_PATH` cannot inject a `--pre` preprocessor into the unconfined spawn, and passes every model-controlled value as a plain argv element — no shell layer exists, so no quoting applies. Collect-mode budgets bound complete stdout and a stderr tail; a lossy stdout read fails as `SEARCH_RAW_OUTPUT_OVERFLOW` rather than parsing a silently-partial stream. The tools never read a raw spill path.
+Each call resolves the packaged binary (`@vscode/ripgrep`, or the executable's `-rg` sidecar in a bundled single-file runtime), prepends `--no-config` so a host `RIPGREP_CONFIG_PATH` cannot inject a `--pre` preprocessor into the unconfined spawn, and passes every model-controlled value as a plain argv element — no shell layer exists, so no quoting applies. Collect-mode budgets bound complete stdout and a stderr tail; a lossy stdout read fails as `SEARCH_RAW_OUTPUT_OVERFLOW` rather than parsing a silently-partial stream. The tools never read a raw spill path.
 
 ### Two budgets, two artifacts
 
-Raw stdout and stderr are internal transport details; the tools always collect the complete result in memory, and only the inline page is capped. When a call yields more logical results than the inline cap, a best-effort spill saves the complete formatted preview to the spill store and the page carries its locator, while dispatches whose full value never enters model context skip the spill. Missing or failed spill keeps the inline page and reports that the complete result could not be saved — never an error. The collection and spill handoff live in `src/search-core.ts` and `src/presentation.ts`.
+Raw stdout and stderr are internal transport details; the tools always collect the complete result in memory, and only the inline page is capped. When a call yields more logical results than the inline cap, a best-effort spill saves the complete formatted preview to the spill store and the page carries its locator, while dispatches whose full value never enters model context skip the spill. Missing or failed spill keeps the inline page and reports that the complete result could not be saved — never an error. The collection and spill handoff live in `src/ripgrep-core.ts` and `src/presentation.ts`.
 
 </details>
 
@@ -136,7 +136,7 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-At assembly time, each section checks `ctx.tools.get(name, scope)` and renders only while its tool is visible. The grep paragraph includes its read follow-up sentence only while read is visible. The original text and section order stay unchanged for the same supported tool set, including PTC capabilities behind `run_code`. This scope-dependent text selection applies to system-prompt sections. Tool schema descriptions remain registration-time text; in particular, the grep schema still recommends read even in a scope that hides read. Scope-dependent schema wording is not implemented.
+At assembly time, each section checks `tools.schemas(scope)` and renders only while its tool is visible. The grep paragraph includes its read follow-up sentence only while read is visible. The original text and section order stay unchanged for the same supported tool set, including PTC capabilities behind `run_code`. This scope-dependent text selection applies to system-prompt sections. Tool schema descriptions remain registration-time text; in particular, the grep schema still recommends read even in a scope that hides read. Scope-dependent schema wording is not implemented.
 
 ##### Glob guidance with `sampleOverCapGlobResults: true`
 

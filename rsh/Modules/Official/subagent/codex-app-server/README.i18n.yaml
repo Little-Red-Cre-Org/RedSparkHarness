@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Modules/Official/subagent/codex-app-server/README.md
-README.md: e6fde23c08c33fbc6613477d08c62a826a3eb8ef
-README.zh.md: a2e88ee5412161334574faa5ead0cf61065e87a8
+README.md: 857f27077eaae3b05e67cdbda9f3826a4758ab20
+README.zh.md: 8520d879fb73c4c9df88ec65f33f2a37142c1256

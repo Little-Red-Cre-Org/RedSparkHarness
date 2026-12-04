@@ -11,12 +11,8 @@
     "src/types.ts"
   ],
   "references": [
-    { "path": "../../../../Core/vendor/cordis" },
     { "path": "../../../../Core/util/brand" },
-    { "path": "../../../../Core/util/crypto" },
-    { "path": "../../../../Modules/Official/attachment/attachment" },
     { "path": "../../../../Engine/core/session" },
-    { "path": "../../../../Core/typert/protocol" },
     { "path": "../../../../Core/runtime-diagnostics/native-runtime" },
     { "path": "../native-session" }
   ]

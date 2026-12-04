@@ -25,9 +25,9 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Compose this plugin wherever the model should be able to pause for a human decision: it provides the `ask_user_question` tool and needs the `ctx.userQuestions` seam with an answerer that accepts the scoped request. Without one, the tool call fails with an error instead of degrading.
+`ask_user_question` requires the Native `tools` and `userQuestions` services and a visible answerer. If no answerer accepts the request, the tool returns a structured error.
 
-The native `./native` entry contributes a value tool to the selected `tools` registry and requires `userQuestions`. Select the separate pending-question broker Provider and an authenticated answering transport. The Program records the final answer or error through its existing `tool/result` writer; this Consumer creates no Session events or writer. Tool, answerer, Agent and Host removal cancel and drain accepted questions.
+The root and `./native` entries export the same installer. Select the separate pending-question broker Provider and an authenticated answering transport. The Program records the final answer or error through its existing `tool/result` writer; this Consumer creates no Session events or writer. Tool, answerer, Agent and Host removal cancel and drain accepted questions.
 
 ### When to call the tool
 
@@ -75,12 +75,12 @@ The observable behavior is covered in [Use this package](#use-this-package); thi
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Tool registration: `ask_user_question` schema, execute path, result render |
+| [`src/index.ts`](src/index.ts) | Package root export |
 | — | No runtime invariant companion is published; this model-facing adapter has no independent lifecycle stream; execution relations are owned by the capability seam it calls. |
 
 ### Consumer role
 
-The plugin registers one `defineTool` entry on `ctx.tools` with injects `['tools', 'userQuestions']`. `execute` maps model arguments into an `AskUserQuestionRequest`, forwards the exact calling agent and the turn's signal, and maps the accepted answer back into the canonical `answers` array. The seam owns identity checks, intent validation, waterfall dispatch, and the error taxonomy; this package only translates.
+The installer registers one value tool. It maps the model's arguments into a request with the exact calling Agent, its Session, and the turn's cancellation signal. The question registry owns identity and intent checks and selects a visible answerer. The tool serializes the accepted answer as `answers`.
 
 ### Result rendering
 

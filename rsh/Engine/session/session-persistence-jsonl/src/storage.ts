@@ -1,8 +1,6 @@
 /**
  * The JSONL provider's session storage runtime: its concrete write/read
- * handle with a per-handle mutation chain and a routed live write-behind
- * buffer, the in-process bookkeeping that enforces one active writer per
- * session id, and the backend's live event routing and teardown. Deliberately
+ * handle with a per-handle mutation chain and bookkeeping for one active writer per Session. Deliberately
  * provider-local: the persistence seam exposes only the service and handle
  * contracts, and the shared contract suites pin equivalent observable
  * behavior across providers.
@@ -11,8 +9,7 @@
 
 import { stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { errorChain } from '@redspark/rsh-llm/native'
-import type { Session, SessionEvent, SessionHeader, SessionId, SessionLogOffset } from '@redspark/rsh-session/native'
+import type { SessionEvent, SessionHeader, SessionId, SessionLogOffset } from '@redspark/rsh-session/native'
 import {
   assertContiguous,
   SessionAlreadyExistsError,
@@ -32,9 +29,6 @@ import type {
   SessionHandleReadResult,
 } from '@redspark/rsh-session-persistence/native'
 import type { SessionWriteLease } from './lease.ts'
-
-/** Maximum intentional wait before a routed live session batch starts writing. */
-export const LIVE_WRITE_BATCH_MAX_DELAY_MS = 200
 
 /** The file-storage primitives the handle drives on its owning service. */
 export interface JsonlHandleStorage {
@@ -90,11 +84,7 @@ export class JsonlSessionHandle implements SessionHandle {
   private closing: Promise<void> | undefined
   private observedLength = 0
   /** Routed live events awaiting their batching deadline (persistence-owned copies). */
-  private buffered: SessionEvent[] = []
-  private batchTimer: ReturnType<typeof setTimeout> | undefined
   /** Set when a drain failed; the automatic timer stays quiet until the next drain. */
-  private drainPaused = false
-  private draining: Promise<void> | undefined
 
   constructor(
     private readonly storage: JsonlHandleStorage,
@@ -227,107 +217,23 @@ export class JsonlSessionHandle implements SessionHandle {
   }
 
   /**
-   * Release the handle; see the seam contract. Idempotent and uncancellable.
-   * A write handle first drains its routed live buffer through the still-open
-   * storage, so backend teardown loses nothing regardless of which fiber
-   * unwinds first; a drain or lock-release failure still frees the in-process
-   * claim, then rejects — both failures together reject as one
-   * `AggregateError`.
-   * @returns settlement of the release.
+   * Join accepted mutations and release the kernel lock and in-process write claim.
+   * @returns idempotent, uncancellable settlement of the release.
    */
   close(): Promise<void> {
     return this.closing ??= (async () => {
-      let drainFailure: unknown
-      // Producers on other fibers may still publish while close waits for
-      // in-flight mutations (root disposal is concurrent), so drain again
-      // until a full pass leaves the routed buffer empty. The chain never
-      // rejects because run() swallows each operation's rejection after its
-      // caller observed it.
-      for (;;) {
-        try {
-          await this.drainLive()
-        } catch (error: unknown) {
-          drainFailure = error
-          break
-        }
-        await this.chain
-        if (this.buffered.length === 0) break
-      }
-      // After a drain failure the chain may still hold in-flight mutations.
       await this.chain
-      // Free the in-process claim no matter how the kernel-lock release
-      // fares: a skipped releaseHandle would wedge the id in this process
-      // behind a lock the kernel may already have dropped.
-      const failures: Error[] = []
-      if (drainFailure !== undefined) {
-        failures.push(drainFailure instanceof Error ? drainFailure : new Error(errorChain(drainFailure)))
-      }
       try {
         await this.lease?.release()
-      } catch (releaseFailure: unknown) {
-        /* v8 ignore next -- lock releases reject with Error */
-        failures.push(releaseFailure instanceof Error ? releaseFailure : new Error(errorChain(releaseFailure)))
+      } finally {
+        this.storage.releaseHandle(this, this.state.materialized)
       }
-      this.storage.releaseHandle(this, this.state.materialized)
-      if (failures.length > 1) throw new AggregateError(failures, `session "${this.id}": close failed to drain and to release its write lock`)
-      if (failures[0] !== undefined) throw failures[0]
     })()
   }
 
   /** `await using` support: delegates to {@link close}. */
   [Symbol.asyncDispose](): Promise<void> {
     return this.close()
-  }
-
-  /**
-   * Buffer one published live session event and arm the bounded batching
-   * window when it is idle. The routing installer is the only caller.
-   * @param event - the live event, retained as a persistence-owned copy.
-   * @param reportBackgroundFailure - observes a deadline-driven drain failure
-   *   (the events stay buffered; the next {@link drainLive} retries loudly).
-   */
-  enqueueLive(event: SessionEvent, reportBackgroundFailure: (error: unknown) => void): void {
-    this.buffered.push(structuredClone(event))
-    if (this.batchTimer !== undefined || this.drainPaused) return
-    this.batchTimer = setTimeout(() => {
-      this.batchTimer = undefined
-      this.drainLive().catch(reportBackgroundFailure)
-    }, LIVE_WRITE_BATCH_MAX_DELAY_MS)
-  }
-
-  /**
-   * Durably drain the routed live buffer through the mutation chain;
-   * concurrent callers join one drain, and a failure retains the batch in
-   * order so `session/flush` can retry and reject loudly.
-   */
-  drainLive(): Promise<void> {
-    return this.draining ??= this.drainBuffered().finally(() => {
-      this.draining = undefined
-    })
-  }
-
-  private async drainBuffered(): Promise<void> {
-    if (this.batchTimer !== undefined) {
-      clearTimeout(this.batchTimer)
-      this.batchTimer = undefined
-    }
-    this.drainPaused = false
-    while (this.buffered.length > 0) {
-      // Capture inside the chained turn so events landing while an earlier
-      // batch writes coalesce into the next one, in order.
-      await this.enqueueChain(async () => {
-        // Only this single-flight drain splices the buffer, so the batch the
-        // while-guard saw is still here when the chained turn runs.
-        const batch = this.buffered.splice(0)
-        try {
-          await this.persistContiguous(materializeAppendBatch(batch))
-        } catch (error: unknown) {
-          this.buffered = batch.concat(this.buffered)
-          this.drainPaused = true
-          throw error
-        }
-      })
-    }
   }
 
   /** The shared durable-append body: contiguity, ownership, torn-tail repair, storage write, state advance. */
@@ -399,7 +305,7 @@ export interface PendingSession {
 
 /**
  * The JSONL backend's in-process bookkeeping: the single active writer per
- * session id (doubling as the live event router), the open-handle set the
+ * session id (holding each write claim), the open-handle set the
  * teardown sweep closes, and the created-but-unmaterialized sessions this
  * process can already observe.
  */
@@ -522,8 +428,7 @@ export class JsonlBackendTracker {
   }
 
   /**
-   * Track one open handle for teardown and, for a write handle, bind it as
-   * the session's live event route.
+   * Track an open handle and its write claim for teardown.
    * @param handle - the just-constructed handle.
    * @returns the same handle, for construction-site chaining.
    */
@@ -558,11 +463,9 @@ export class JsonlBackendTracker {
     for (const writer of [...this.writers.values()]) {
       if (writer === null) continue // a claim mid-construction routes nothing yet
       try {
-        await writer.drainLive()
         await writer.flush()
       } catch (error: unknown) {
-        // A handle closed during the sweep counts as flushed: close itself
-        // drained the routed buffer durably before refusing this flush.
+        // A closed handle has already drained all accepted mutations.
         if (error instanceof SessionHandleClosedError) continue
         errors.push(error)
       }
@@ -570,7 +473,7 @@ export class JsonlBackendTracker {
     if (errors.length > 0) throw new AggregateError(errors, `${this.name} flush failed`)
   }
 
-  /** Close every open handle and report all drain failures after all handles settle. */
+  /** Close every open handle and report all release failures after all handles settle. */
   async closeAll(): Promise<void> {
     const errors: unknown[] = []
     for (const handle of [...this.openHandles]) {
@@ -581,44 +484,5 @@ export class JsonlBackendTracker {
       }
     }
     if (errors.length > 0) throw new AggregateError(errors, `${this.name} dispose failed`)
-  }
-
-  /**
-   * Route a live event to its active writer, if one exists.
-   * @param session - The live session.
-   * @param event - The appended event.
-   * @param warn - Reports an asynchronous write failure.
-   */
-  onSessionEvent(session: Session, event: SessionEvent, warn: (message: string) => void): void {
-    this.writers.get(session.id)?.enqueueLive(event, (error) => {
-      warn(`session-persistence: background write for session "${session.id}" failed (buffered events retained): ${String(error)}`)
-    })
-  }
-
-  /**
-   * Drain and flush one active writer for a legacy session flush event.
-   * @param session - The live session.
-   * @returns The pending flush, if a writer exists.
-   */
-  flushSession(session: Session): Promise<void> | undefined {
-    const writer = this.writers.get(session.id)
-    if (writer === null || writer === undefined) return undefined
-    return (async () => {
-      await writer.drainLive()
-      await writer.flush()
-    })()
-  }
-
-  /**
-   * Close one active writer when its legacy session is disposed.
-   * @param session - The disposed session.
-   * @param warn - Reports an asynchronous close failure.
-   */
-  disposeSession(session: Session, warn: (message: string) => void): void {
-    const writer = this.writers.get(session.id)
-    if (writer === null || writer === undefined) return
-    writer.close().catch((error: unknown) => {
-      warn(`session-persistence: final drain for session "${session.id}" failed: ${String(error)}`)
-    })
   }
 }

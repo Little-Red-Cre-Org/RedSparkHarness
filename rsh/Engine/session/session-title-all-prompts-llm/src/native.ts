@@ -1,6 +1,5 @@
 /**
  * Native All-human-messages model provider for the selected `sessionTitles` service.
- * The durable provider id matches the Cordis plugin name.
  *
  * Agent Note:
  * - .agents/notes/implemented/architecture/2026-10-08-native-session-title-and-plan-mode.md

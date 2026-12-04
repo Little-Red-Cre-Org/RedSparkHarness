@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execa } from 'execa'
 import { describe, expect, it, vi } from 'vitest'
-import { resolveExampleLaunch } from '@redspark/rsh-loader-smoke'
 import { createProcessInspector } from '../src/process-inspector.ts'
 import type { ProcessIdentity, ProcessInspector } from '../src/process-inspector.ts'
 import { taskkillProcessTree } from '../src/spawn.ts'
@@ -89,15 +88,9 @@ function cleanupTree(state: TreeState | undefined, identities: ProcessIdentity[]
 
 async function runScenario(kind: ManagedKind, trigger: ExitTrigger) {
   const root = await mkdtemp(join(tmpdir(), `dsh-subprocess-host-exit-${kind}-${trigger}-`))
-  const launch = resolveExampleLaunch({
-    srcBin: hostScript,
-    mode: 'src',
-    tsconfigPath: join(repoRoot, 'tsconfig.json'),
-    configArgs: [kind, trigger, root],
-  })
-  const child = execa(launch.command, launch.args, {
+  const child = execa(process.execPath, ['--import', import.meta.resolve('tsx/esm'), hostScript, kind, trigger, root], {
     cwd: repoRoot,
-    env: launch.env,
+    env: { TSX_TSCONFIG_PATH: join(repoRoot, 'tsconfig.json') },
     stdin: 'ignore',
     reject: false,
     timeout: scenarioTimeoutMs,

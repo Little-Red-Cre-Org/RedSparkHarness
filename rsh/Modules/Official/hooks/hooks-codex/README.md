@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-hooks-codex` runs command hooks from an existing Codex `hooks.json` during harness agent runs. It recognizes the twelve event names in Codex's [current hooks reference](https://developers.openai.com/codex/hooks/) and runs five mapped to harness interception points: session start, prompt submission, pre/post tool execution, and stop. These hooks can block prompts or tools, add model context, or force another agent step. Unmapped configured events and unknown future names are skipped with warnings. Use this package for the supported subset; implement other behavior with a native plugin.
+`@redspark/rsh-hooks-codex` runs command hooks from an existing Codex `hooks.json` during harness agent runs. It recognizes the twelve event names in Codex's [current hooks reference](https://developers.openai.com/codex/hooks/) and runs five mapped to harness interception points: session start, prompt submission, pre/post tool execution, and stop. These hooks can block prompts or tools, add model context, or force another agent step. Unmapped configured events and unknown future names are skipped with warnings. Use this package for the supported subset; implement other behavior with a native plugin.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this package, point `configPath` at your `hooks.json`, and the hooks you already have start firing at the corresponding moments in agent runs. There is nothing else to set up before the first hook works.
+Add the installation to a Native Host profile with `shell`. Mount `tools` for tool hooks, `activeSessions` for prompt and stop hooks, and `requestContexts` for model-visible `SessionStart` output.
 
 ### When to choose it
 
@@ -34,10 +34,13 @@ Use it when you own a Codex `hooks.json` and its command hooks should gate promp
 ### Smallest working setup
 
 ```yaml
-- name: '@redspark/rsh-hooks-codex'
-  config:
-    configPath: .codex/hooks.json
-    model: deepseek-v4
+installations:
+  - id: codex-hooks
+    plugin: '@redspark/rsh-hooks-codex'
+    scope: root
+    config:
+      configPath: .codex/hooks.json
+      model: deepseek-v4
 ```
 
 | Field | Default | Meaning |
@@ -46,8 +49,6 @@ Use it when you own a Codex `hooks.json` and its command hooks should gate promp
 | `model` | `''` | Model name stamped on every payload (Codex includes `model` on each event) |
 | `defaultTimeoutMs` | `600,000` | Per-hook timeout when a hook sets none (the Codex default) |
 | `stderrSummaryMaxChars` | `500` | Character cap on the persisted `hook/result` stderr summary |
-
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-hooks-codex) is the exhaustive source for every accepted field.
 
 ### What your hooks can do
 
@@ -80,7 +81,13 @@ This section explains the design decisions behind the bridge and points at the c
 
 ### Hook point mapping
 
-Each supported event programs against one harness extension point: `SessionStart` emits context into the new session (`agent/session-start`), `UserPromptSubmit` and `PreToolUse` are waterfalls that can reject the incoming action (`agent/pre-step`, `tools/pre-execute`), `PostToolUse` is a waterfall that can block with feedback or add context to the downstream decision (`tools/post-execute`), and `Stop` is a serial listener whose blocking result forces another step through `steer()` (`agent/turn-stopping`). Context-only hooks always delegate via `next()` before folding a sourced message into the downstream decision, so a later listener can still reject or rewrite; blocking decisions map to `deny` (`PreToolUse` has no `allow` or `ask`). The per-event wiring lives in [`src/index.ts`](src/index.ts).
+| Event | Native extension point |
+|---|---|
+| `SessionStart` | `session/starting` with a request-context provider |
+| `UserPromptSubmit` | The active Session owner's `beforeStep` admission hook |
+| `PreToolUse` | `tools.interceptBeforeCall` |
+| `PostToolUse` | `tools.interceptAfterCall` |
+| `Stop` | `turn/stopping` with a `next-step` inbox message |
 
 ### Payloads and environment
 
@@ -90,40 +97,16 @@ Payloads are Codex-shaped: snake_case with `turn_id` on turn-scoped events, `mod
 
 The matcher subject is the tool name (`PreToolUse` / `PostToolUse`) or the session source (`SessionStart`); `UserPromptSubmit` and `Stop` ignore matchers. Codex matchers are always unanchored regexes. Matched hooks run serially in config order, which keeps each hook's `hook/invoked` / `hook/result` pair adjacent in the log, and the most-restrictive fold is order-independent (`deny > ask > allow`).
 
-### Detached runs and disposal
+### SessionStart and disposal
 
-`SessionStart` is the one emit point and runs detached — no extension point awaits it. Each run chain is tracked, and disposing the bridge aborts a still-running hook process, then drains the continuation before the dispose resolves (`createDetachedRuns` in `dsh-hook-protocol`).
-
-### Design philosophy
-
-- **A compatibility adapter, not a power tool.** The bridge exists to run the explicitly supported subset of an existing Codex config; bespoke behavior belongs in a native plugin on the same extension points.
-- **Adding context is not a veto.** A context-only hook delegates via `next()` before folding its message into a downstream enter decision, so a later `agent/pre-step` or `tools/post-execute` listener can still reject or rewrite.
-- **Containment at every failure.** Config read/parse failures and invalid matchers register nothing; a throwing detached inject is caught and logged instead of breaking session boot or the loop.
-- **Dispose reaches quiescence.** Detached runs are tracked and drained on disposal so no hook process or late callback outlives the fiber.
-- **Dialect-shaped, not maximal.** Payloads stay snake_case with `turn_id` / `model`, stdin carries no trailing newline, and the bridge implements no pre-tool approval or rewrite path — the protocol's shape is preserved even where the harness could do more.
-
-The [hook-bridges Agent Note](../../../../../.agents/notes/archived/feature/2026-06-30-hook-bridges.md) records the bridge design and the deferred gaps; the [hook-protocol-lib Agent Note](../../../../../.agents/notes/archived/feature/2026-06-30-hook-protocol-lib.md) records the shared-versus-per-dialect split.
-
-### Native entry
-
-The package publishes a second entry, `@redspark/rsh-hooks-codex/native`, which answers the same five points on a Native profile and shares the config parser, the payload vocabulary, the matcher, the runner and the durable event pair. Only the extension-point wiring differs:
-
-| Point | Cordis entry | Native entry |
-|---|---|---|
-| `SessionStart` | `agent/session-start` (detached, injects context) | `session/starting` (parallel), consumed by a request-context provider so the opening request awaits it |
-| `UserPromptSubmit` | `agent/pre-step` waterfall | the active owner's `beforeStep` admission hook |
-| `PreToolUse` | `tools/pre-execute` waterfall | `tools.interceptBeforeCall` |
-| `PostToolUse` | `tools/post-execute` waterfall | `tools.interceptAfterCall` |
-| `Stop` | `agent/turn-stopping` plus `steer()` | `turn/stopping` plus a `next-step` inbox admission |
-
-The Native entry declares `shell` as required and `tools`, `requestContexts` and `activeSessions` as optional, so a profile that omits a capability loses that point rather than failing activation.
+The request-context provider waits for that Session's hook, accepts text from stdout or JSON `additionalContext`, and consumes the result only after the Program durably accepts the request. Removing the installation cancels and drains its pending hook processes.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis entry: config validation, listener registration, per-event payloads, decision mapping |
-| [`src/native.ts`](src/native.ts) | Native entry: the same mapping over the interception service, request contexts and the announced lifecycle events |
+| [`src/index.ts`](src/index.ts) | Configuration type |
+| [`src/native.ts`](src/native.ts) | Native plugin, config validation, hook payloads and decision mapping |
 | [`src/config.ts`](src/config.ts) | Codex config parsing: current event inventory, five mapped events, matcher validation, and skip reasons |
 | — | No runtime invariant companion is published; this bridge publishes hook-protocol session events, whose companion owns which invocation event each result cites. |
 
@@ -140,7 +123,6 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Hook protocol library](../hook-protocol/README.md) — the shared hook rules this bridge applies.
 - [Hook bridges Agent Note](../../../../../.agents/notes/archived/feature/2026-06-30-hook-bridges.md) — the bridge design, decision mapping, and deferred gaps.
 - [Interception extension-points Agent Note](../../../../../.agents/notes/implemented/feature/2026-06-30-interception-extension-points.md) — the typed-Decision surface the bridge maps onto.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-hooks-codex) — every accepted config field and its source declaration.
 
 -----
 
@@ -183,7 +165,6 @@ A blocked prompt sends no request and invalidates nothing. Denial, feedback, and
 These limits describe what your Codex hooks cannot do through this bridge yet, and where behavior differs from the reference tool. They are current package constraints, not a task backlog.
 
 - **Unmapped hook events (7 of Codex 0.159.0's 12)** — `PermissionRequest`, `PreCompact`, `PostCompact`, `SessionEnd`, `SubagentStart`, `SubagentStop`, and `Interrupt`. These event names are recognized, but this bridge has no matching harness interception point; configured entries are skipped with a warning. Unknown future event names also warn and are skipped. The event inventory is cross-checked against the [official hook reference](https://developers.openai.com/codex/hooks/) and [Codex 0.159.0 hook event declarations](https://github.com/openai/codex/blob/rust-v0.159.0/codex-rs/hooks/src/lib.rs).
-- **`SessionStart` is partial** — plain stdout and JSON `additionalContext` work, but the hook runs detached, so context can miss the first request.
 - **`UserPromptSubmit` is partial** — blocking plus plain-stdout or JSON context work, but the common `systemMessage` and `{"continue": false}` controls are not enforced.
 - **`PreToolUse` is partial** — blocking works, but `additionalContext`, `permissionDecision: "allow"`, and `updatedInput` are ignored. Every tool is represented as `tool_input: { command }`, so non-shell tool arguments are not faithfully exposed to the hook.
 - **`PostToolUse` is partial** — blocking feedback and JSON `additionalContext` work, but `{"continue": false}` is not enforced, non-shell tool arguments are reduced to `{ command }`, and structured tool output is flattened to text in `tool_response`.
@@ -199,6 +180,6 @@ These limits describe what your Codex hooks cannot do through this bridge yet, a
 
 This Dev Note is working context for maintainers: open questions and directions that are not decided. It is explicitly non-authoritative — shipped behavior, limits, and accepted rationale live in the sections above, the package code, and the linked Agent Notes.
 
-The deferred gaps above are the working queue: per-session hook-config discovery, a session-start delivery gate, a stop loop-guard, and a run-level halt for `continue: false`. None has a design yet; the official Codex reference is the baseline for closing any of them.
+The deferred gaps above are the working queue: per-session hook-config discovery, a stop loop-guard, and a run-level halt for `continue: false`. None has a design yet; the official Codex reference is the baseline for closing any of them.
 
 </details>

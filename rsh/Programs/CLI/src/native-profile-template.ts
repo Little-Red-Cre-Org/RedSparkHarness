@@ -468,6 +468,10 @@ export function shippedNativeProfileComposition(
       // Native profile has no Cordis webServer, so this row registers the same
       // handlers on the Native listener's httpRoutes.
       ...(profile === 'native-web' ? [{ id: 'open-in-app', plugin: '@redspark/rsh-host-open-in-app', scope: ROOT }] : []),
+      ...(profile === 'native-web' ? [
+        { id: 'session-query', plugin: '@redspark/rsh-session-query', scope: ROOT },
+        { id: 'session-log-export', plugin: '@redspark/rsh-session-log-export', scope: ROOT },
+      ] : []),
       { id: 'storage', plugin: '@redspark/rsh-session-persistence-jsonl', scope: ROOT,
         config: { root: join(home, 'sessions'), compression: 'none' } },
       { id: 'attachments', plugin: '@redspark/rsh-attachment-local', scope: ROOT,
@@ -514,21 +518,12 @@ export function shippedNativeProfileComposition(
           'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' },
         } } }] : []),
       { id: 'bash-tool', plugin: windows ? '@redspark/rsh-tool-pwsh' : '@redspark/rsh-tool-bash', scope: ROOT },
-      // Skills: the registry, its filesystem discovery, and the tool that invokes
-      // one. The Cordis bundle installs all three; a Native profile without them
-      // silently has no skill surface at all.
       { id: 'request-context', plugin: '@redspark/rsh-request-context', scope: ROOT },
       { id: 'skills', plugin: '@redspark/rsh-skill', scope: ROOT },
       { id: 'skill-filesystem', plugin: '@redspark/rsh-skill-filesystem', scope: ROOT },
       { id: 'tool-skill', plugin: '@redspark/rsh-tool-skill', scope: ROOT },
       { id: 'skill-badge', plugin: '@redspark/rsh-skill-badge', scope: ROOT },
-      // Archify ships a hidden skill plus a deterministic automatic instruction
-      // route; the Cordis base bundle composes it, so a Native profile without
-      // it loses the routing rather than the catalog entry.
       { id: 'archify', plugin: '@redspark/rsh-archify', scope: ROOT },
-      // Skills: the registry, its filesystem discovery, and the tool that invokes
-      // one. The Cordis bundle installs all three; a Native profile without them
-      // silently has no skill surface at all.
 
       { id: 'credentials', plugin: '@redspark/rsh-credentials-local', scope: ROOT },
       { id: 'settings', plugin: '@redspark/rsh-settings-file', scope: ROOT,

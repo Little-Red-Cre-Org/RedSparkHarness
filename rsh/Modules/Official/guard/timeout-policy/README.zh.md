@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-使用本包可为工具调用执行其配置的协作式时间上限，并在取消完成后向模型返回清晰的超时错误。按时完成的调用保持不变。忽略或缓慢处理取消的工具仍可能让调用方继续等待，因为本包无法硬性停止下游工作。每个工具分别提供自己的限时；本包无需配置，并随 `dsh` 基础组合包与每个随附原生配置默认启用。
+Native 配置挂载此策略，为声明预算的工具启用协作式截止时间，并在工具结束后报告结构化超时。工具通过 Native 贡献项的 `timeoutMs` 声明预算。`run_code` 程序内的调用也经过同一注册表。
 
 ## 目录
 
@@ -25,71 +25,16 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-常用路径只有一行：把插件加入组合——`dsh` 基础组合包已经包含它。配置了限时的工具会被自动保护；其余工具完全不受影响。
-
-### 何时选择
-
-当模型会调用耗时很长的工具、这些工具会遵守 `exec.signal`，且你希望在取消完成后得到可预期的超时答复时，选择它。当工具必须在到达限时后被硬性停止时——插件只能请求工具停止，因此忽略取消的工具会继续运行并让调用方继续等待——以及当你希望为所有工具设置一个统一默认限时时（因为每个工具的限时来自该工具自身的配置），避免使用它。
-
-### 设置
-
-无需任何配置即可挂载插件：
-
-```yaml
-- name: '@redspark/rsh-tool-call-timeout-policy'
-```
-
-限时在配置工具的位置设置。例如，`dsh-tool-web` 的 `fetchTimeoutMs`／`searchTimeoutMs` 设置（默认 30,000 ms）把限时放到 `web_fetch` 与 `web_search` 上。没有限时的工具——随附的 `bash`、`read`、`write`、`edit`——绝不会被切断。生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-tool-web)列出会产生限时的工具设置。
-
-### 你会得到什么
-
-截止时间触发时，插件会中止派生的 `exec.signal`。下游代码遵守取消且 `next()` 完成后，模型会收到标记为错误的 `Error: tool call timed out after <ms>ms` 工具结果，从而决定重试、调整或放弃。忽略或缓慢处理该信号的工具会让调用方继续等待，并且在自身完成前不会产生超时结果；按时完成的调用保持不变。
-
-### 原生配置
-
-不依赖 Cordis 的 `./native` 安装器包含在每个随附原生配置中。它需要所选的 `tools` 注册表，不接受任何设置，并为其作用域内可见的工具安装一个执行策略。原生工具在其贡献上以 `timeoutMs` 声明预算；`dsh-tool-fs-search` 正是这样声明 `glob` 与 `grep` 的预算。超时的调用会记录与 Cordis 包装层相同的 `Error: tool call timed out after <ms>ms` 文本和 `{ name: 'ToolTimeoutError', code: 'TOOL_TIMEOUT' }` 错误。`run_code` 程序发起的调用经过同一个注册表，因此获得同样的截止时间。
+自定义配置在选定的 `tools` 注册表作用域内挂载 `@redspark/rsh-tool-call-timeout-policy`。安装项接受空配置。
 
 -----
 
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
-<details>
-<summary>实现细节——点击展开</summary>
+策略通过 `tools.aroundExecution` 收到冻结的工具声明，仅在工具声明预算时传入衍生的截止时间信号。若策略的截止时间率先生效，无论工具完成还是拒绝，均返回 `Error: tool call timed out after <ms>ms` 和 `{ name: 'ToolTimeoutError', code: 'TOOL_TIMEOUT' }`。调用方取消时遵循注册表原有的取消行为。先注册的执行策略包裹后注册的策略。
 
-本节解释插件如何在每次分发周围设置截止时间并将其映射为 `TOOL_TIMEOUT` 结果，并指出实现它的代码位置；可观察行为已在[使用本包](#use-this-package)中完整说明。
-
-### 设计理念
-
-包装层建立在四项承诺之上：
-
-- **强制执行归属，而非库。** `dsh-timeout` 负责时序与分类（`deadline`、`timeoutOf`）；本插件负责 `tools/execute` 上的单次调用接线；各能力负责终止。该拆分记录在[超时截止时间库 Agent Note](../../../../../.agents/notes/implemented/architecture/2026-07-06-timeout-deadline-library.zh.md) 中。
-- **工具声明自己的预算。** `timeoutMs` 位于工具的 `ToolDefinition` 上，从注册表读取（`ctx.tools.get(exec.name, exec.agent)?.timeoutMs`），因此不可能拼错工具名，未声明工具原样委派。
-- **作用域分类。** `TOOL_TIMEOUT` 同时用作内部 `deadline` 分类码与结构化错误 `code`；把 `timeoutOf` 限定到它，可避免嵌套的外层截止时间（先触发的另一包装层计时器）被误读为本插件的超时——它读作普通的上游取消。
-- **先交换信号，再恢复。** Cordis `next()` 忽略传入参数，因此包装层原地修改共享 `exec`：分发时把派生的截止时间信号换到 `exec` 上，并在 `finally` 中恢复调用方信号，使 `tools/post-execute` 监听器永远看不到本插件可能已中止的信号。
-
-### 截止时间如何设置与映射
-
-一个 `tools/execute` 监听器从注册表读取已分发工具声明的限时（`ctx.tools.get(exec.name, exec.agent)?.timeoutMs`）；没有限时的工具原样委派。对有限时的工具，`deadline(exec.signal, timeoutMs, TOOL_TIMEOUT)` 构建融合信号，包装层在分发时把它换到 `exec` 上并在 `finally` 中恢复，使 `tools/post-execute` 监听器永远看不到派生信号。当包装层自己的计时器触发时——`timeoutOf(d.signal, 'TOOL_TIMEOUT')` 以代码限定作用域，因此嵌套的外层截止时间读作普通的上游取消——已被分发规范化为错误结果的分发结果会被替换为结构化结果：`isError: true`、内容 `Error: tool call timed out after <ms>ms`、错误信息 `{ name: 'ToolTimeoutError', code: 'TOOL_TIMEOUT' }`。
-
-### 原生执行策略
-
-[`src/native.ts`](src/native.ts) 通过 `tools.aroundExecution` 注册 `nativeToolTimeoutPolicy`。注册表把工具冻结后的声明交给每个策略，因此策略无需查询注册表即可读取 `timeoutMs`。它调用与 Cordis 包装层相同的 [`src/core.ts`](src/core.ts) 中的 `runWithToolDeadline`，把 `next` 作为分发传入，并在自身计时器触发时返回 `nativeToolTimeoutResult(ms)`，无论工具主体是返回还是抛出。两个入口之间只有结果形态与信号交接不同。由于该错误结果不携带规范值，注册表会跳过输出 schema 校验。先注册的策略包在后注册的策略外层。与 Cordis 有一处不同：若截止时间已触发、工具主体尚未完成时调用方又取消，原生注册表会报告调用方的取消，而该取消本身已经结束本轮。
-
-### 与其他包装层组合
-
-多个 `tools/execute` 监听器按 Cordis 注册顺序组合，注册顺序决定语义：超时注册在外层时覆盖整个重试操作，注册在内层时覆盖每次尝试。
-
-### 源码地图
-
-| 文件 | 职责 |
-|---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`TOOL_TIMEOUT`、`name`／`inject`／`apply`、`tools/execute` 包装层 |
-| [`src/core.ts`](src/core.ts) | 共享的 `TOOL_TIMEOUT` 代码、错误名、消息文本，以及两个入口都调用的 `runWithToolDeadline` 强制执行 |
-| [`src/native.ts`](src/native.ts) | 原生安装器、`nativeToolTimeoutPolicy` 与 `nativeToolTimeoutResult` |
-| — | 不发布运行时不变式伴生入口；此无状态策略插件不拥有包级事件历史，也不拥有所拦截 seam 之外的可变数据关系。 |
-
-</details>
+该策略没有不变量伴生检查，因为除了单次工具调用，它没有自有 Session 事件或可变关系。
 
 -----
 
@@ -98,9 +43,8 @@ kind: "package-reference"
 
 当包级约定不够用时阅读以下页面。它们从工具调用流水线逐步进入超时库拆分、被执行的限时与 guard 组映射。
 
-- [工具子系统参考](../../../../Docs/subsystems/tools.zh.md)——本包装层挂钩的 `tools/execute` waterfall（瀑布式事件）与决策形态。
 - [超时截止时间库 Agent Note](../../../../../.agents/notes/implemented/architecture/2026-07-06-timeout-deadline-library.zh.md)——时序／终止拆分以及截止时间为何只通知。
-- [生成配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-tool-web)——策略所执行的 `dsh-tool-web` 的 `fetchTimeoutMs`／`searchTimeoutMs` 预算。
+- [Web 工具配置](../../web/tool-web/README.zh.md#configuration)——策略所执行的 `dsh-tool-web` 的 `fetchTimeoutMs`／`searchTimeoutMs` 预算。
 - [guard 组映射](../README.zh.md)——同组的 guard 包与循环卫生家族。
 
 -----
@@ -129,8 +73,8 @@ kind: "package-reference"
 
 这些限制说明策略何时不合适。它们是当前包约束，不是任务积压。
 
-- **协作式，绝不是硬终止**——截止时间只通过 `exec.signal` 通知；忽略该信号的工具不会在超时时停止，包装层仍停留在 `await next()` 内，模型要等下游完成后才可能收到超时结果。
-- **没有统一预算**——只有声明 `timeoutMs` 并将其放在 `ToolDefinition` 上的工具才会获得截止时间；未声明工具（随附的 `bash`、`read`、`write`、`edit` 有意不声明）没有注册表级默认值。
+- **协作式，绝不是硬终止**——截止时间只通过 衍生信号 通知；忽略该信号的工具不会在超时时停止，包装层仍停留在 `await next()` 内，模型要等下游完成后才可能收到超时结果。
+- **没有统一预算**——只有声明 `timeoutMs` 并将其放在 `NativeToolContribution` 上的工具才会获得截止时间；未声明工具（随附的 `bash`、`read`、`write`、`edit` 有意不声明）没有注册表级默认值。
 - **原生预算由各工具自行选择**——保留内部计时器但不声明 `timeoutMs` 的原生工具仍报告其自身的错误形态；`dsh-tool-fs-search` 在声明的预算之后保留内部计时器作为兜底。
 
 <a id="dev-note"></a>
@@ -141,6 +85,5 @@ kind: "package-reference"
 
 本开发备注是维护者的工作上下文：开放问题与尚未决定的探索方向。它明确不具权威性——已交付的行为、限制与既定理由以上文、包代码和相关 Agent Note 为准。
 
-`src/index.ts` 中的 FIXME 要求确定 `@redspark/rsh-timeout-guard` 改名；[改名台账](../../../../../.agents/notes/archived/architecture/2026-08-11-repository-naming-contract-and-rename-ledger.md) 已把 `@redspark/rsh-tool-call-timeout-policy` 记录为既定名称，因此该 FIXME 已陈旧，待代码清理。
 
 </details>

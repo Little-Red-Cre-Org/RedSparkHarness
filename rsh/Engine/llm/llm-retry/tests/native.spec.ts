@@ -1,18 +1,11 @@
-/** The native installer schedules the same durable retries as the Cordis request-error policy. */
+/** Durable provider-routed recovery through the Native model executor. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import LlmRuntime, { createUserMessage, EMPTY_RESPONSE_CODE, LlmAdapter, LlmError, resolveRetryPolicy } from '@redspark/rsh-llm'
-import type { GenerateOptions, ResolvedRetryPolicy, RetryPolicyConfig, StreamChunk } from '@redspark/rsh-llm'
-import SessionStore, { Session, SessionId, SESSION_FORMAT_VERSION, type SessionEvent } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import ToolRuntime from '@redspark/rsh-tools'
-import AgentRegistry from '@redspark/rsh-agent'
-import AgentLoop from '@redspark/rsh-agent-loop'
+import { EMPTY_RESPONSE_CODE, LlmAdapter, LlmError, resolveRetryPolicy } from '@redspark/rsh-llm/native'
+import type { GenerateOptions, ResolvedRetryPolicy, RetryPolicyConfig, StreamChunk } from '@redspark/rsh-llm/native'
+import { Session, SessionId, SESSION_FORMAT_VERSION, type SessionEvent } from '@redspark/rsh-session/native'
 import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
 import { NativeAdapterModel, plugin as modelExecutionPlugin } from '@redspark/rsh-native-model-execution/native'
 import type { NativeModelExecution } from '@redspark/rsh-native-model-execution'
-import * as retry from '../src/index.ts'
 import { createNativeRetryPlugin, plugin } from '../src/native.ts'
 
 type ScriptEntry = Error | readonly StreamChunk[]
@@ -76,28 +69,6 @@ function observed(events: readonly SessionEvent[]): Observation[] {
   })
 }
 
-async function runCordis(script: ScriptEntry[], policy: RetryPolicyConfig) {
-  const adapter = new ScriptedAdapter(script, resolveRetryPolicy(policy, 'parity retryPolicy'))
-  const ctx = new Context()
-  try {
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(Object.assign((inner: Context) => { retry.apply(inner, {}, { random: () => 0.75 }) }, { inject: retry.inject }))
-    await ctx.plugin(AgentLoop, { agents: [] })
-    ctx.llm.registerAdapter(['mock'], adapter)
-    const agent = await ctx.agentLoop.create(SessionId('cordis-parity'), { provider: 'mock', model: 'mock' })
-    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
-    await settle(agent.whenIdle())
-    return { events: observed(agent.session.snapshotEvents()), requests: adapter.requests.length }
-  } finally {
-    await ctx.fiber.dispose()
-  }
-}
-
 async function nativeHost(adapter: LlmAdapter, retryPlugin: NativePlugin, beforeRetry?: NativePlugin) {
   const scope = new NativeScope()
   let execution: NativeModelExecution | undefined
@@ -136,8 +107,8 @@ function nativeSession() {
   return session
 }
 
-async function runNative(script: ScriptEntry[], policy: RetryPolicyConfig, signal = new AbortController().signal) {
-  const adapter = new ScriptedAdapter(script, resolveRetryPolicy(policy, 'parity retryPolicy'))
+async function runNative(script: ScriptEntry[], policy: RetryPolicyConfig | undefined, signal = new AbortController().signal) {
+  const adapter = new ScriptedAdapter(script, policy === undefined ? undefined : resolveRetryPolicy(policy, 'test retryPolicy'))
   const { host, execution } = await nativeHost(adapter, createNativeRetryPlugin({ random: () => 0.75 }))
   try {
     const session = nativeSession()
@@ -158,44 +129,54 @@ async function runNative(script: ScriptEntry[], policy: RetryPolicyConfig, signa
 
 afterEach(() => { vi.useRealTimers() })
 
-describe('native llm-retry parity with the Cordis policy', () => {
-  const scenarios: { name: string; script: () => ScriptEntry[]; policy: RetryPolicyConfig; retries: number; succeeds: boolean }[] = [
+describe('provider-routed Native recovery', () => {
+  const scenarios: {
+    name: string
+    script: () => ScriptEntry[]
+    policy: RetryPolicyConfig | undefined
+    delays: readonly number[]
+    succeeds: boolean
+  }[] = [
     { name: 'a thrown retryable adapter failure', policy: { mode: 'normal', maxRetries: 2, retryableCodes: ['RATE_LIMIT'], backoff },
-      script: () => [new LlmError('busy', 'RATE_LIMIT', { status: 429 }), text('done')], retries: 1, succeeds: true },
+      script: () => [new LlmError('busy', 'RATE_LIMIT', { status: 429 }), text('done')], delays: [550], succeeds: true },
     { name: 'exhausted default retryable error finishes', policy: { mode: 'normal', maxRetries: 2, backoff },
       script: () => [failure(EMPTY_RESPONSE_CODE), failure(EMPTY_RESPONSE_CODE), failure(EMPTY_RESPONSE_CODE)],
-      retries: 2, succeeds: false },
+      delays: [550, 1_100], succeeds: false },
     { name: 'an unbounded policy', policy: { mode: 'always', backoff },
-      script: () => [failure('SERVER'), failure('AUTH'), text('done')], retries: 2, succeeds: true },
+      script: () => [failure('SERVER'), failure('AUTH'), text('done')], delays: [550, 1_100], succeeds: true },
     { name: 'a provider delay within the maximum', policy: { mode: 'normal', maxRetries: 2, backoff },
-      script: () => [failure('RATE_LIMIT', 1_200), text('done')], retries: 1, succeeds: true },
+      script: () => [failure('RATE_LIMIT', 1_200), text('done')], delays: [1_200], succeeds: true },
     { name: 'a provider delay above the normal maximum', policy: { mode: 'normal', maxRetries: 2, backoff },
-      script: () => [failure('RATE_LIMIT', 20_000), text('never')], retries: 0, succeeds: false },
+      script: () => [failure('RATE_LIMIT', 20_000), text('never')], delays: [], succeeds: false },
+    { name: 'an over-cap provider delay with unbounded backoff', policy: { mode: 'always', backoff },
+      script: () => [failure('RATE_LIMIT', 20_000), text('done')], delays: [550], succeeds: true },
+    { name: 'a provider using the default retry policy', policy: undefined,
+      script: () => [failure('RATE_LIMIT'), text('done')], delays: [525], succeeds: true },
     { name: 'a non-retryable code', policy: { mode: 'normal', maxRetries: 2, backoff },
-      script: () => [failure('AUTH'), text('never')], retries: 0, succeeds: false },
+      script: () => [failure('AUTH'), text('never')], delays: [], succeeds: false },
   ]
 
-  it.each(scenarios)('records identical retry events for $name', async ({ script, policy, retries, succeeds }) => {
+  it.each(scenarios)('records the exact retry schedule for $name', async ({ script, policy, delays, succeeds }) => {
     vi.useFakeTimers()
-    const cordis = await runCordis(script(), policy)
     const native = await runNative(script(), policy)
-    expect(native.events).toEqual(cordis.events)
-    expect(native.requests).toBe(cordis.requests)
-    expect(native.events.filter(event => event.type === 'llm/retry')).toHaveLength(retries)
-    expect(native.events.filter(event => event.type === 'llm/retry-started')).toHaveLength(retries)
+    expect(native.requests).toBe(delays.length + 1)
+    const schedules = native.events.filter(event => event.type === 'llm/retry')
+    const starts = native.events.filter(event => event.type === 'llm/retry-started')
+    expect(schedules.map(event => event.data?.delayMs)).toEqual(delays)
+    expect(starts.map(event => event.chain)).toEqual(delays.map(() => 0))
+    expect(native.events.map(event => event.type)).toEqual([
+      ...delays.flatMap(() => ['assistant/attempt', 'llm/retry', 'llm/retry-started']),
+      succeeds ? 'assistant/message' : 'assistant/attempt',
+    ])
     expect(native.outcome.status).toBe(succeeds ? 'fulfilled' : 'rejected')
-    // Every scheduled retry and its start transition are persisted before the next attempt.
-    if (retries > 0) expect(native.persistedAll).toBeGreaterThan(0)
+    if (delays.length > 0) expect(native.persistedAll).toBeGreaterThan(0)
   })
 
-  it('keeps the jittered local delay identical to the Cordis schedule', async () => {
+  it('keeps jittered exponential backoff within one retry identity', async () => {
     vi.useFakeTimers()
     const policy: RetryPolicyConfig = { mode: 'normal', maxRetries: 3, backoff }
     const script = (): ScriptEntry[] => [failure('SERVER'), failure('SERVER'), failure('SERVER'), text('done')]
     const native = await runNative(script(), policy)
-    const cordis = await runCordis(script(), policy)
-    expect(native.events.flatMap(event => event.type === 'llm/retry' ? [event.data?.delayMs] : []))
-      .toEqual(cordis.events.flatMap(event => event.type === 'llm/retry' ? [event.data?.delayMs] : []))
     expect(native.events.flatMap(event => event.type === 'llm/retry' ? [event.data?.delayMs] : [])).toEqual([550, 1_100, 2_200])
     expect(new Set(native.events.flatMap(event => event.type === 'llm/retry' ? [event.chain] : []))).toEqual(new Set([0]))
   })

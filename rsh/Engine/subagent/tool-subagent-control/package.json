@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-tool-subagent-control",
-  "description": "Globally named send_message, interrupt_agent, and list_agents tools over ctx.subagents continuations",
+  "description": "Native tools for adjacent Subagent messages and interruption",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -18,10 +18,6 @@
       "types": "./lib/types/index.d.ts",
       "default": "./lib/index.js"
     },
-    "./list-agents": {
-      "types": "./lib/types/list-agents.d.ts",
-      "default": "./lib/types/list-agents.js"
-    },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
     "./native": {
@@ -32,37 +28,10 @@
   "files": [
     "lib/index.js",
     "lib/native.js",
-    "lib/types/**/*.js",
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
-  "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-subagent": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^"
-  },
-  "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-agent-loop": "workspace:^",
-    "@redspark/rsh-agent-loop-testkit": "workspace:^",
-    "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-session-persistence": "workspace:^",
-    "@redspark/rsh-session-persistence-jsonl": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
-    "@redspark/rsh-session-query": "workspace:^",
-    "@redspark/rsh-subagent": "workspace:^",
-    "@redspark/rsh-subagent-fork-in-process": "workspace:^",
-    "@redspark/rsh-subagent-spawn-in-process": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^"
-  },
   "dependencies": {
-    "@redspark/rsh-brand": "workspace:^",
-    "@redspark/rsh-util-values": "workspace:^",
-    "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
@@ -85,15 +54,10 @@
       "optional": []
     }
   },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/rsh-subagent": {
-      "optional": true
-    },
-    "@redspark/rsh-tools": {
-      "optional": true
-    }
+  "devDependencies": {
+    "@redspark/rsh-llm": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^",
+    "@redspark/rsh-native-prompt": "workspace:^",
+    "@redspark/rsh-native-session-execution": "workspace:^"
   }
 }

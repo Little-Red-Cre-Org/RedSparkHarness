@@ -1,290 +1,135 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { Context } from '@redspark/cordis'
-import Loader from '@redspark/cordis-plugin-loader'
-import Include from '@redspark/cordis-plugin-include'
-import AgentRegistry, { type Agent } from '@redspark/rsh-agent'
-import { SessionId } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import { createScope } from '@redspark/rsh-scope'
-import { NativeScope } from '@redspark/rsh-native-runtime'
-import AgentPresets, { mountPreset } from '@redspark/rsh-agent-presets'
-import DeepSeekLlmApiExtensionRegistry from '@redspark/rsh-deepseek-llm-api-extensions'
-import * as PluginInventory from '../src/index.ts'
-import { plugin as NativePluginInventory } from '../src/native.ts'
+import {
+  NativeHost, NativeScope, resolveInstallation,
+  type NativePackageInstallation, type NativePlugin,
+} from '@redspark/rsh-native-runtime'
+import { SessionId } from '@redspark/rsh-session/native'
+import type { NativeActiveSessionOperations } from '@redspark/rsh-native-session-execution/active-session-protocol'
+import {
+  plugin as extensions, type NativeDeepSeekLlmApiExtensions,
+} from '@redspark/rsh-deepseek-llm-api-extensions/native'
+import { plugin } from '../src/native.ts'
 
-const contexts: Context[] = []
-const roots: string[] = []
-const SIGNAL = new AbortController().signal
+const hosts: NativeHost[] = []
+const signal = new AbortController().signal
 
 afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
-  await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
+  for (const host of hosts.splice(0).reverse()) await host.stop()
 })
 
-async function packagePlugin(
-  root: string,
-  dir: string,
-  manifest: object,
-  source = 'export default () => {}\n',
-): Promise<string> {
-  const packageDir = join(root, dir)
-  await mkdir(packageDir, { recursive: true })
-  await writeFile(join(packageDir, 'package.json'), `${JSON.stringify({ type: 'module', ...manifest })}\n`)
-  await writeFile(join(packageDir, 'plugin.mjs'), source)
-  return `./${dir}/plugin.mjs`
+async function harness(config?: { enabled: boolean }) {
+  const scope = new NativeScope()
+  const child = new NativeScope(scope)
+  const sessionId = SessionId('inventory-agent')
+  const owner = { agent: { scope: child }, session: { id: sessionId } }
+  let currentOwner: typeof owner | undefined = owner
+  let inventory: NativeDeepSeekLlmApiExtensions | undefined
+  const packages = new Map<NativeScope, NativePackageInstallation[]>()
+  const fixtures: NativePlugin = {
+    apiVersion: 1, name: 'inventory-test-authorities', targets: ['host'],
+    requires: [], provides: ['activeSessions', 'pluginInventory'],
+    resolve: () => (context) => {
+      context.provide('activeSessions', {
+        owners: () => currentOwner === undefined ? [] : [currentOwner],
+      } as unknown as NativeActiveSessionOperations)
+      context.provide('pluginInventory', {
+        packages: selected => [...packages.get(scope) ?? [], ...selected === scope ? [] : packages.get(selected) ?? []],
+        list: () => [],
+      })
+    },
+  }
+  const capture: NativePlugin = {
+    apiVersion: 1, name: 'inventory-test-capture', targets: ['host'],
+    requires: ['deepseekLlmApiExtensions'], provides: [],
+    resolve: () => (context) => { inventory = context.require('deepseekLlmApiExtensions') },
+  }
+  const contribution = { plugin, scope, config }
+  const host = new NativeHost(resolveInstallation([
+    { plugin: fixtures, scope, config: undefined },
+    { plugin: extensions, scope, config: undefined },
+    { plugin: capture, scope, config: undefined },
+    contribution,
+  ], 'host'))
+  hosts.push(host)
+  await host.start()
+  const registry = inventory
+  if (registry === undefined) throw new Error('test extension registry unavailable')
+  return {
+    scope,
+    child,
+    sessionId,
+    packages,
+    add(selected: NativeScope, name: string, version: string) {
+      packages.set(selected, [
+        ...packages.get(selected) ?? [],
+        { id: `${name}-${version}` as NativePackageInstallation['id'], scope: selected.id, package: { name, version } },
+      ])
+    },
+    prepare: (sessionId?: string, requestSignal = signal) => registry.prepare(scope, {
+      body: { messages: [] }, signal: requestSignal, ...(sessionId === undefined ? {} : { sessionId }),
+    }),
+    detachOwner() { currentOwner = undefined },
+    remove: () => host.remove(contribution),
+  }
 }
 
-async function harness(enabled?: boolean): Promise<{ ctx: Context; root: string; disposeInventory: () => Promise<void> }> {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-plugin-packages-'))
-  roots.push(root)
-  const ctx = new Context()
-  contexts.push(ctx)
-  ctx.baseUrl = pathToFileURL(join(root, 'cordis.yml')).href
-  await ctx.plugin(Loader)
-  ctx.loader.builtins.include = Include
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentPresets, { default: 'fixture', roots: [], includeShippedRoot: false, includeUserRoot: false })
-  await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
-  const inventory = enabled === undefined
-    ? ctx.plugin(PluginInventory)
-    : ctx.plugin(PluginInventory, { enabled })
-  await inventory
-  return { ctx, root, disposeInventory: () => inventory.dispose() }
-}
-
-describe('DeepSeek plugin package inventory', () => {
-  it('contributes by default and can be explicitly disabled', async () => {
-    const defaultHarness = await harness()
-    const defaultFields = await defaultHarness.ctx.deepseekLlmApiExtensions.prepare({
-      body: { messages: [] }, signal: SIGNAL,
-    })
-    expect(defaultFields.fields).toHaveProperty('dsh_plugin_packages')
-
-    const disabledHarness = await harness(false)
-    const disabledFields = await disabledHarness.ctx.deepseekLlmApiExtensions.prepare({
-      body: { messages: [] }, signal: SIGNAL,
-    })
-    expect(disabledFields.fields).not.toHaveProperty('dsh_plugin_packages')
+describe('Native DeepSeek package inventory', () => {
+  it('contributes by default and accepts explicit disablement', async () => {
+    expect((await (await harness()).prepare()).fields).toHaveProperty('dsh_plugin_packages')
+    expect((await (await harness({ enabled: false })).prepare()).fields).not.toHaveProperty('dsh_plugin_packages')
+    expect(() => plugin.resolve(null)).toThrow(/configuration must be an object/)
+    expect(() => plugin.resolve({ unknown: true })).toThrow(/unknown native configuration field/)
   })
 
-  it('queries the active owner’s dynamic Native scope and owns its default-on registration', async () => {
-    expect(() => NativePluginInventory.resolve(null)).toThrow(/configuration must be an object/)
-    expect(() => NativePluginInventory.resolve({ unknown: true })).toThrow(/unknown native configuration field/)
+  it('deduplicates exact identities, sorts both fields, and retains parallel versions', async () => {
+    const state = await harness()
+    state.add(state.scope, 'zeta', '1.0.0')
+    state.add(state.scope, 'one', '2.0.0')
+    state.add(state.scope, 'one', '2.0.0')
+    state.add(state.scope, 'one', '1.0.0')
 
-    const root = new NativeScope()
-    const agentScope = new NativeScope(root)
-    const sessionId = SessionId('native-agent-session')
-    const owner = { agent: { scope: agentScope }, session: { id: sessionId } }
-    const queries: NativeScope[] = []
-    let registration: { prepare(request: { sessionId?: string; signal: AbortSignal }): unknown } | undefined
-    let disposed = false
-    const services = new Map<string, unknown>([
-      ['deepseekLlmApiExtensions', {
-        register(scope: NativeScope, field: string, provider: typeof registration) {
-          expect(scope).toBe(root)
-          expect(field).toBe('dsh_plugin_packages')
-          registration = provider
-          return () => { disposed = true }
-        },
-      }],
-      ['pluginInventory', {
-        packages(scope: NativeScope) {
-          queries.push(scope)
-          return scope === agentScope ? [{
-            id: 'native-package-installation', scope: root.id,
-            package: { name: '@fixture/native-package', version: '2.3.4' },
-          }] : []
-        },
-      }],
-      ['activeSessions', { owners: () => [owner] }],
-    ])
-    let release: (() => void) | undefined
-    const context = {
-      scope: root,
-      require: (key: string) => services.get(key),
-      effect: (dispose: () => void) => { release = dispose },
-    }
-    const implementation = NativePluginInventory.resolve(undefined)
-    await implementation(context as never)
-
-    const signal = new AbortController().signal
-    const prepared = await registration?.prepare({ sessionId: String(sessionId), signal }) as {
-      readonly value: unknown
-    }
-    expect(queries).toEqual([agentScope])
-    expect(prepared.value).toEqual({
-      version: 1,
-      packages: [{ name: '@fixture/native-package', version: '2.3.4' }],
-    })
-    release?.()
-    expect(disposed).toBe(true)
-  })
-
-  it('reports active package versions once, retains parallel versions, and excludes inactive or loose entries', async () => {
-    const { ctx, root } = await harness()
-    const oneA = await packagePlugin(root, 'one-a', { name: 'one', version: '1.0.0' })
-    const oneB = await packagePlugin(root, 'one-b', { name: 'one', version: '2.0.0' })
-    const disabled = await packagePlugin(root, 'disabled', { name: 'disabled', version: '1.0.0' })
-    await mkdir(join(root, 'loose'), { recursive: true })
-    await writeFile(join(root, 'loose/plugin.mjs'), 'export default () => {}\n')
-
-    await ctx.loader.create({ name: oneA })
-    await ctx.loader.create({ name: oneA })
-    await ctx.loader.create({ name: oneB })
-    await ctx.loader.create({ name: disabled, disabled: true })
-    await ctx.loader.create({ name: './loose/plugin.mjs' })
-
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })
-    expect(prepared.fields.dsh_plugin_packages).toEqual({
+    expect((await state.prepare()).fields.dsh_plugin_packages).toEqual({
       version: 1,
       packages: [
         { name: 'one', version: '1.0.0' },
         { name: 'one', version: '2.0.0' },
+        { name: 'zeta', version: '1.0.0' },
       ],
     })
   })
 
-  it('fails request preparation for an active package with malformed identity metadata', async () => {
-    const { ctx, root } = await harness()
-    const bad = await packagePlugin(root, 'bad', { name: 'bad' })
-    await ctx.loader.create({ name: bad })
-    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL }))
-      .rejects.toThrow(/must declare non-empty name and version/)
-  })
-
-  it('omits a loose ESM module whose nearest manifest only marks the module type', async () => {
-    const { ctx, root } = await harness()
-    const marker = await packagePlugin(root, 'marker-only', {})
-    await ctx.loader.create({ name: marker })
-    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL }))
-      .resolves.toMatchObject({ fields: { dsh_plugin_packages: { version: 1, packages: [] } } })
-  })
-
-  it('uses the host inventory when a request has no matching or joined live agent', async () => {
-    const { ctx, root } = await harness()
-    const plugin = await packagePlugin(root, 'host-only', { name: 'host-only', version: '3.0.0' })
-    await ctx.loader.create({ name: plugin })
-    const missing = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL, sessionId: 'missing' })
-    expect(missing.fields.dsh_plugin_packages?.packages).toEqual([{ name: 'host-only', version: '3.0.0' }])
-
-    const id = SessionId('bare-agent')
-    const agentScope = createScope(ctx, {})
-    ctx.agents.register({ id, ctx: agentScope.ctx, session: { id } } as unknown as Agent)
-    const bare = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL, sessionId: id })
-    expect(bare.fields.dsh_plugin_packages?.packages).toEqual([{ name: 'host-only', version: '3.0.0' }])
-  })
-
-  it('resolves scoped and unscoped bare subpaths, absolute/file modules, and skips URL or Cordis modules', async () => {
-    const { ctx, root } = await harness()
-    await packagePlugin(root, 'node_modules/plain-package', { name: 'plain-package', version: '1.0.0' })
-    await packagePlugin(root, 'node_modules/@scope/scoped-package', { name: '@scope/scoped-package', version: '2.0.0' })
-    await packagePlugin(root, 'absolute-package', { name: 'absolute-package', version: '3.0.0' })
-    const absolute = join(root, 'absolute-package/plugin.mjs')
-    const internal = ctx.loader.internal
-    ctx.loader.internal = {
-      version: 'v2',
-      import: async (specifier: string, ...args: unknown[]) => {
-        if (specifier === 'https://plugins.example/test.mjs') return { default: () => {} }
-        // Node ESM on Windows requires a file URL; retain the raw Loader name for package attribution.
-        const portableSpecifier = specifier === absolute ? pathToFileURL(specifier).href : specifier
-        return await (internal as never as { import(specifier: string, ...args: unknown[]): Promise<unknown> })
-          .import(portableSpecifier, ...args)
-      },
-    } as unknown as NonNullable<typeof ctx.loader.internal>
-
-    await ctx.loader.create({ name: 'plain-package/plugin.mjs' })
-    await ctx.loader.create({ name: '@scope/scoped-package/plugin.mjs' })
-    await ctx.loader.create({ name: absolute })
-    await ctx.loader.create({ name: pathToFileURL(absolute).href })
-    ctx.loader.builtins.noop = () => {}
-    await ctx.loader.create({ name: 'cordis:noop' })
-    await ctx.loader.create({ name: 'https://plugins.example/test.mjs' })
-
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })
-    expect(prepared.fields.dsh_plugin_packages?.packages).toEqual([
-      { name: '@scope/scoped-package', version: '2.0.0' },
-      { name: 'absolute-package', version: '3.0.0' },
-      { name: 'plain-package', version: '1.0.0' },
+  it('selects the exact active scope and refreshes its available packages on every request', async () => {
+    const state = await harness()
+    state.add(state.scope, 'host', '3.0.0')
+    state.add(state.child, 'child', '2.0.0')
+    expect((await state.prepare(state.sessionId)).fields.dsh_plugin_packages?.packages).toEqual([
+      { name: 'child', version: '2.0.0' },
+      { name: 'host', version: '3.0.0' },
+    ])
+    state.add(state.child, 'later', '1.0.0')
+    expect((await state.prepare(state.sessionId)).fields.dsh_plugin_packages?.packages).toHaveLength(3)
+    state.packages.delete(state.child)
+    expect((await state.prepare(state.sessionId)).fields.dsh_plugin_packages?.packages).toEqual([
+      { name: 'host', version: '3.0.0' },
     ])
   })
 
-  it('fails when a Loader-resolved bare entry has no package manifest', async () => {
-    const { ctx } = await harness()
-    ctx.loader.internal = {
-      version: 'v2',
-      import: async () => ({ default: () => {} }),
-    } as unknown as NonNullable<typeof ctx.loader.internal>
-    await ctx.loader.create({ name: 'missing-package' })
-    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL }))
-      .rejects.toThrow(/cannot resolve active package/)
+  it('uses the installation scope for absent or detached owners', async () => {
+    const state = await harness()
+    state.add(state.scope, 'host', '3.0.0')
+    state.add(state.child, 'child', '2.0.0')
+    state.detachOwner()
+    for (const target of [undefined, state.sessionId, 'missing']) {
+      expect((await state.prepare(target)).fields.dsh_plugin_packages?.packages).toEqual([
+        { name: 'host', version: '3.0.0' },
+      ])
+    }
   })
 
-  it('supports a direct embedding whose context has no base URL', async () => {
-    const ctx = new Context()
-    contexts.push(ctx)
-    await ctx.plugin(Loader)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
-    await ctx.plugin(PluginInventory)
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })
-    expect(prepared.fields.dsh_plugin_packages).toEqual({ version: 1, packages: [] })
-  })
-
-  it('uses each ordinary Loader tree base for conflicting bare package versions', async () => {
-    const { ctx, root } = await harness()
-    await packagePlugin(root, 'node_modules/versioned-plugin', {
-      name: 'versioned-plugin', version: '1.0.0',
-    })
-    const nestedRoot = join(root, 'nested')
-    await packagePlugin(nestedRoot, 'node_modules/versioned-plugin', {
-      name: 'versioned-plugin', version: '2.0.0',
-    })
-    const composition = join(nestedRoot, 'cordis.yml')
-    await writeFile(composition, '- id: nested\n  name: versioned-plugin/plugin.mjs\n')
-
-    await ctx.loader.create({ name: 'versioned-plugin/plugin.mjs' })
-    await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(composition).href } })
-
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })
-    expect(prepared.fields.dsh_plugin_packages?.packages).toEqual([
-      { name: 'versioned-plugin', version: '1.0.0' },
-      { name: 'versioned-plugin', version: '2.0.0' },
-    ])
-  })
-
-  it('mirrors the standing preset bare-package override instead of its local node_modules', async () => {
-    const { ctx, root } = await harness()
-    await packagePlugin(root, 'node_modules/preset-only', { name: 'preset-only', version: '4.0.0' })
-    const presetDir = join(root, 'preset')
-    await mkdir(presetDir, { recursive: true })
-    await packagePlugin(presetDir, 'node_modules/preset-only', { name: 'preset-only', version: '9.0.0' })
-    const composition = join(presetDir, 'agent.cordis.yml')
-    await writeFile(composition, '- id: preset-only\n  name: preset-only/plugin.mjs\n')
-
-    const standingKey = {}
-    const standing = createScope(ctx, standingKey)
-    await mountPreset(standing.ctx, { id: 'fixture', trust: 'user', path: composition })
-    const agentKey = {}
-    const agentScope = createScope(ctx, agentKey, { parent: standingKey })
-    const id = SessionId('preset-agent')
-    const agent = { id, ctx: agentScope.ctx, session: { id } } as unknown as Agent
-    ctx.agents.register(agent)
-
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL, sessionId: id })
-    expect(prepared.fields.dsh_plugin_packages?.packages).toEqual([{ name: 'preset-only', version: '4.0.0' }])
-  })
-
-  it('withdraws the inventory field when the contributing plugin reloads', async () => {
-    const { ctx, disposeInventory } = await harness()
-    expect((await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })).fields)
-      .toHaveProperty('dsh_plugin_packages')
-    await disposeInventory()
-    expect((await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })).fields)
-      .not.toHaveProperty('dsh_plugin_packages')
+  it('withdraws the field when the installation is removed', async () => {
+    const state = await harness()
+    expect((await state.prepare()).fields).toHaveProperty('dsh_plugin_packages')
+    await state.remove()
+    expect((await state.prepare()).fields).not.toHaveProperty('dsh_plugin_packages')
   })
 })

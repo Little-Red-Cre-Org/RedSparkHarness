@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-`dsh-session-snapshot` 提供无密钥已记录会话测试（`pnpm run test:snapshot`）背后的共享支持：封闭 manifest、类型化身份脱敏、规范化、workspace 比较、fixture（测试前置数据）保护，以及 headless、原生 headless、SDK、ACP（Agent Client Protocol）与 Web owner 使用的适配器。ACP 适配器以真实子进程启动被测 profile，驱动确定性输入脚本，并注册完整的录制、回放与刷新套件。每个场景都提交足够证据来证明模型可见输出与文件系统效果，不依赖 agent（智能体）自述。包入口会导入 vitest，因此只能在 vitest 运行中使用。
+本包校验录制会话夹具，并提供 Native 配置测试组合。它负责选择已发布格式的代际数据、规范化记录、比较工作区状态，以及固定模型实际收到的系统提示词与工具 schema。
 
 ## 目录
 
@@ -31,53 +31,13 @@ manifest 的 `profile` 是公开 `dsh` profile 的准确名称；兼容场景使
 
 语料库的 `snapshots/web/` 目录归属浏览器 `web` 与原生 Web `native-web` 场景；每份清单仍保留公开 profile 的准确名称。
 
-本包把 `dsh` profile 场景变成无密钥快照套件：写一张场景表和一个 fixture 目录，调用一次匹配的适配器，工具包就负责启动或组合 profile、驱动场景、比较规范化输出并守护已提交的 fixture。
+每个回放通过场景对应的已发布 Native 配置启动，并将实际会话日志与已提交的输入和预期输出比较。
 
 `profile: desktop` 标识既有 Electron 私有 Host 生命周期；其 owner 使用实际 Desktop 后端控制器与 Session 往返，不新增应用入口。
 
-### 编写快照套件
+### 组合 Native 回放
 
-封闭的 profile manifest 接受公开的 `headless`、`sdk` 与 `acp` profile 名称，以及显式 `native-*` 别名。
-
-`materializeProfilePatch` 始终相对于原始补丁解析相对插件路径。可选参数 `packageResolutionAnchor` 指定解析裸插件依赖所依据的文件；省略时使用原始补丁。仓库的 Headless 与 SDK 快照套件选择 CLI 包的 manifest，确保临时 profile 运行构建产物时仍可加载测试专用依赖。
-
-消费方 `*.snapshot.ts` 就是场景表加一次工厂调用。`AgentUnderTest` 提供绝对 `binScript`、可选 `libBinScript` 与 `tsconfigPath` 路径，因为子进程 cwd 位于仓库之外。`configPath` 是可选的：没有 overlay 的随附 profile 不需要它；对 `--config` 启动省略它会明确失败。
-
-```ts
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import {
-  defineAcpSnapshotSuite,
-  type Scenario,
-  type SnapshotSuiteOptions,
-} from '@redspark/rsh-session-snapshot'
-
-function snapshotMode(value: string | undefined): SnapshotSuiteOptions['mode'] {
-  switch (value) {
-    case undefined:
-    case '':
-    case 'replay': return 'replay'
-    case 'record': return 'record'
-    case 'refresh': return 'refresh'
-    default: throw new Error(`unknown RSH_SNAPSHOT mode: ${value}`)
-  }
-}
-
-const SCENARIOS: Scenario[] = [
-  { name: 'text-turn', hasModelTurn: true, recorded: true, pinsHeader: true },
-]
-
-defineAcpSnapshotSuite({
-  agent: { // absolute paths, resolved from the suite's own location
-    binScript: fileURLToPath(new URL('../../../Programs/CLI/src/bin.ts', import.meta.url)),
-    profile: 'acp',
-    tsconfigPath: fileURLToPath(new URL('../../../../tsconfig.json', import.meta.url)),
-  },
-  snapshotsDir: join(dirname(fileURLToPath(import.meta.url)), 'snapshots'),
-  scenarios: SCENARIOS, // exactly one entry per header class sets pinsHeader
-  mode: snapshotMode(process.env.RSH_SNAPSHOT),
-})
-```
+无界面回放使用 `assembleNativeScenario` 创建隔离的 Harness 目录并生成 Native 配置清单。ACP、SDK、Web 与 Desktop 适配器使用各自的正式入口，并复用规范化与夹具检查。[录制快照的归属](../../../../snapshots/AGENTS.md)
 
 每个已记录 Session 目录携带封闭的 `snapshot.yml` manifest，以及规范 parent 与连续 child 角色。parent 文件名是 `session[.vN].jsonl`；child 是 `session.<ordinal>[.vN].jsonl`；v0 省略 `.v0`，正版本使用小写 `.vN`，且每个文件名与其 header 一致。一个角色可以保留旧 generation，但 harness 会选择数值最高的一项。拥有 fixture 的 manifest 可以声明 `sessionFormat.version` 与一个或多个封闭 `coverage` 名称，把该历史 generation 保留为显式迁移 fixture；省略此字段时跟随当前 writer。manifest 还会指名场景、选用的 profile、组合／header 类别、录制来源，以及已完成 Session 无法重建的 replay、平台、权限、环境、workspace 或输入事实。存储保护检查每个选定 parent 与 child 角色的工具结果和可移植路径。提示词／schema 擦除、消息身份及提示词先于请求的顺序检查适用于当前 generation；保留的前代维持其历史表示。适配器注册预期输出、Session 日志与可选 `workspace.expected/` 比较；保护会拒绝遗留目录、缺失角色、非规范名称、绝对路径、格式错误的 manifest 与平台专用分隔符。
 
@@ -107,7 +67,7 @@ ACP harness 将生成 workspace 的原生路径、解析后路径及 JSON 转义
 
 - **子会话轮次等待失败**——即使首次日志收集就超过期限，`waitForSubagentTurnEnd` 也会指出子会话、目标轮次与等待期限，并通过错误的 cause 保留底层失败。
 - **fixture 保护拒绝已提交文件**——遗留场景目录、缺失文件、一个 header 类别包含多个 pin、重复的伴随文件内容、未擦除的提示文本或工具 schema、没有前置 `system/message` 的 `request/header`，以及格式错误的 pin header 都会在比较运行前使套件失败。
-- **会话收集需要原始 JSONL mode**——快照配置使用 JSONL 后端的 `compression: 'none'`；压缩 JSONL 没有快照收集路径。
+- **回放使用原始 JSONL** — 场景直接读取持久化日志时，设置 `compression: none`。
 - **构建 mode 需要当前产物**——选择 `RSH_EXAMPLE_MODE=lib` 前先运行 `pnpm run build`；源 mode 仍是零构建路径。
 
 -----
@@ -122,21 +82,19 @@ ACP harness 将生成 workspace 的原生路径、解析后路径及 JSON 转义
 
 ### 设计
 
-共享核心拥有 manifest、generation 限定角色选择、workspace 设置／比较、类型化身份映射、normalizer 与 fixture 不变式。ACP 适配器增加四个可组合层：launcher、场景 harness、normalizer 与 suite factory。`launchAcpTestAgent` 在 tsx 下启动源码 profile，或在普通 Node 下启动已构建 `lib` profile，通过原始字节 stdout tee 连接 SDK client，收集 Session update 与 stderr，默认拒绝未处理的权限请求，并负责关闭。`runScenario` 驱动 ACP JSON-RPC stdio，并收集每个 Session 目录中数值最高的持久原始 JSONL generation。纯 normalizer 把 cwd 路径与类型化身份变为稳定 token，将时间归零、展开物理来源区间，并擦除系统提示词文本与工具 schema bulk。`defineAcpSnapshotSuite` 注册比较、generation 限定 fixture 回写与实时一致性保护。
+共享代码解析场景清单、读取每个角色选定的会话代际、规范化记录并比较工作区。场景负责选择应用配置和回放传输。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/launcher.ts`](src/launcher.ts) | 子进程/客户端启动器与关闭所有权 |
-| [`src/harness.ts`](src/harness.ts) | 脚本化场景驱动与会话日志收集 |
 | [`src/manifest.ts`](src/manifest.ts) | 封闭 `snapshot.yml` schema、收集与归属规则 |
 | [`src/session-files.ts`](src/session-files.ts) | 规范 parent/child generation grammar、header 一致性与最高角色选择 |
 | [`src/identity.ts`](src/identity.ts) | 跨父子日志的类型化首次出现身份 token 化 |
 | [`src/normalize.ts`](src/normalize.ts) | 纯规范化器与擦除辅助 |
 | [`src/workspace.ts`](src/workspace.ts) | 场景 workspace 设置与完整预期状态比较 |
-| [`src/suite.ts`](src/suite.ts) | 场景表套件工厂、fixture 保护、录制/刷新回写 |
-| [`src/index.ts`](src/index.ts) | 再导出四个层的包入口 |
+| [`src/suite.ts`](src/suite.ts) | 模型输入旁文件与会话夹具断言 |
+| [`src/index.ts`](src/index.ts) | 公开的回放和夹具辅助函数 |
 | — | 不发布运行时不变式伴生入口；该测试支持包不拥有任何生产事件流或可变数据；消费它的测试套件会检验该工具包。 |
 
 ### 数据流
@@ -153,7 +111,6 @@ ACP harness 将生成 workspace 的原生路径、解析后路径及 JSON 转义
 当包级约定不够用时阅读以下页面。它们从快照工具包逐步进入模型 fixture 来源、启动机制与要求该层级存在的策略。
 
 - [llm-replay](../llm-replay/README.zh.md)——回放模式消费的无密钥模型 fixture 来源。
-- [loader-smoke](../loader-smoke/README.zh.md)——启动器所依赖的模式感知子进程启动机制。
 - [测试策略](../../../Docs/testing.zh.md)——无密钥快照层、其适用时机与 fixture 归属规则。
 - [test-support 组地图](../README.zh.md)——兄弟 harness 与支持包。
 
@@ -175,7 +132,7 @@ ACP harness 将生成 workspace 的原生路径、解析后路径及 JSON 转义
 
 这些限制说明何时需要对该工具包特别小心。它们是当前包约束，不是任务积压。
 
-- **会话收集需要原始 JSONL mode**——`runScenario` 收集持久化 `.jsonl` 日志，因此快照配置使用 JSONL 后端的 `compression: 'none'`；压缩 JSONL 没有快照收集路径。
+- **回放使用原始 JSONL** — 场景直接读取持久化日志时，设置 `compression: none`。
 - **构建 mode 需要当前产物**——选择 `RSH_EXAMPLE_MODE=lib` 前先运行 `pnpm run build`；源 mode 仍是零构建路径。
 - **ACP 继续覆盖协议行为**——刺激来自 ACP 客户端的取消与权限往返留在该适配器；组装式一次性行为与持久控制行为使用 headless 与 SDK 适配器。
 

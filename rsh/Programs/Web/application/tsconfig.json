@@ -69,6 +69,7 @@
     "tests/native-clickable-links-gallery.e2e.ts",
     "tests/native-skill-user-invoke.e2e.ts",
     "tests/native-permission-policy-context.e2e.ts",
+    "tests/native-session-log-export.e2e.ts",
     "tests/native-agent-preset-selection.e2e.ts",
     "tests/native-agent-preset-authoring.e2e.ts",
     "tests/native-schedule-after.e2e.ts",
@@ -82,9 +83,6 @@
   "references": [
     {
       "path": "../client/web"
-    },
-    {
-      "path": "../../../Compatibility/DSH/web/frontend"
     }
   ]
 }

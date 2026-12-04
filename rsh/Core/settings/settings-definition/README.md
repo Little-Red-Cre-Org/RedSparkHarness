@@ -28,11 +28,11 @@ Use this package to share Settings service, namespace, descriptor, edit, and Nat
 Providers and configuration APIs use the root export for framework-neutral Settings declarations. Browser consumers use `/types`; Native providers and consumers use `/native`.
 
 ```ts
-import type { SettingsService } from '@redspark/rsh-settings-definition'
+import type { SettingsNamespace } from '@redspark/rsh-settings-definition'
 import type { NativeSettingsService } from '@redspark/rsh-settings-definition/native'
 ```
 
-These imports resolve type contracts at compile time. They do not create a Settings service or load a provider. Cordis plugins use [`compat-settings-definition`](../../../Compatibility/DSH/bridge/compat-settings-definition/README.md) for `Context.settings` declarations.
+These imports provide compile-time declarations. Consumers obtain the service after the Native Host installs a concrete Provider.
 
 -----
 
@@ -59,7 +59,6 @@ The root export defines the provider-neutral Settings service and registration s
 
 - [Settings subsystem](../../../Docs/subsystems/settings.md) — service types, Cordis API, Native API, and events.
 - [Official Settings group](../../../Modules/Official/settings/README.md) — concrete Settings implementations.
-- [Cordis compatibility declarations](../../../Compatibility/DSH/bridge/compat-settings-definition/README.md) — `Context.settings` and registration options.
 - [Settings declaration ownership note](../../../../.agents/notes/implemented/architecture/2026-10-07-settings-definition-ownership.md) — why Core and Compatibility declarations have separate owners.
 
 -----

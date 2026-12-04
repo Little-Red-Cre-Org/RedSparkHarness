@@ -282,11 +282,9 @@ export async function terminalScene(scenario: string, options: TerminalSceneOpti
             expect(JSON.stringify(events.filter(event => event.type === 'command/run'))).not.toContain('missing')
             const headers = events.filter(event => event.type === 'request/header')
             expect(headers.length).toBeGreaterThan(0)
-            const firstTools = headers[0]?.type === 'request/header' ? JSON.stringify(headers[0].data.header.tools) : ''
-            expect(firstTools).toContain('todo_write')
-            expect(firstTools).not.toContain('get_goal')
-            expect(firstTools).not.toContain('create_goal')
-            expect(firstTools).not.toContain('update_goal')
+            const first = headers[0]
+            expect(first?.type === 'request/header' ? first.data.header.tools?.map(tool => tool.name) : [])
+              .toEqual([process.platform === 'win32' ? 'pwsh' : 'bash'])
           }
         }
       } finally { await reader.close() }

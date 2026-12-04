@@ -15,9 +15,6 @@
       "path": "../../../../Modules/Official/attachment/attachment"
     },
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../connection/tsconfig.client.json"
     },
     {
@@ -37,9 +34,6 @@
     },
     {
       "path": "../ui-slots"
-    },
-    {
-      "path": "../../../../Engine/core/tools"
     },
     {
       "path": "../../../../Core/util/workspace-path"

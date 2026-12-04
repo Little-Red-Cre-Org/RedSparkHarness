@@ -8,7 +8,7 @@
  * another package relies on each one. So each is asserted, not assumed.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
 import { SidebarRightTabRegistry } from '../src/client/tab-registry.ts'
 import type { SidebarRightTabDefinition } from '../src/client/tab-registry.ts'
 import { defaultSeed } from '../src/client/contract/seed.ts'
@@ -29,12 +29,12 @@ function ranked(registry: SidebarRightTabRegistry, address: string): string[] {
 
 describe('SidebarRightTabRegistry — recognition', () => {
   it('rejects default-page resolution when the selected kind is not registered', () => {
-    expect(() => defaultSeed(new SidebarRightTabRegistry(new Context())))
+    expect(() => defaultSeed(new SidebarRightTabRegistry()))
       .toThrow('default tab kind "guide" is not registered')
   })
 
   it('matches a pattern containing ":" against the whole address', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('guide', ['sidebar://guide']))
     registry.register(typeFor('text', ['dsh-resource://file/**']))
     expect(registry.claim('sidebar://guide').kind).toBe('guide')
@@ -43,14 +43,14 @@ describe('SidebarRightTabRegistry — recognition', () => {
   })
 
   it('matches a pattern without ":" against the URI path at any depth, ignoring case', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('image', ['*.png']))
     expect(registry.claim('dsh-resource://file/session/s/deep/er/shot.PNG').kind).toBe('image')
     expect(ranked(registry, 'dsh-resource://file/session/s/shot.png.txt')).toEqual([])
   })
 
   it('matches no path pattern for an address that is not a URI', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('image', ['*.png']))
     registry.register(typeFor('raw', ['raw:*']))
     expect(ranked(registry, 'shot.png')).toEqual([])
@@ -60,7 +60,7 @@ describe('SidebarRightTabRegistry — recognition', () => {
   })
 
   it('does not hide dotfiles from a path pattern', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('env', ['.env*']))
     expect(registry.claim('dsh-resource://file/session/s/proj/.env.local').kind).toBe('env')
   })
@@ -68,7 +68,7 @@ describe('SidebarRightTabRegistry — recognition', () => {
 
 describe('SidebarRightTabRegistry — ranking', () => {
   it('ranks by band: extension over builtin over fallback, whatever the registration order', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('text', ['dsh-resource://file/**'], { priority: 'fallback' }))
     registry.register(typeFor('markdown', ['*.md'], { priority: 'builtin' }))
     registry.register(typeFor('third', ['*.md']))
@@ -77,7 +77,7 @@ describe('SidebarRightTabRegistry — ranking', () => {
   })
 
   it('lets a more specific builtin beat the fallback viewer despite the viewer\'s longer pattern', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('text', ['dsh-resource://file/**'], { priority: 'fallback' }))
     registry.register(typeFor('image', ['*.png'], { priority: 'builtin' }))
     expect(registry.claim('dsh-resource://file/session/s/shot.png').kind).toBe('image')
@@ -85,7 +85,7 @@ describe('SidebarRightTabRegistry — ranking', () => {
   })
 
   it('lets an extension take over a builtin kind, and hands it back when the extension leaves', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('text', ['dsh-resource://file/**'], { priority: 'builtin', title: () => 'builtin text' }))
     const release = registry.register(typeFor('text', ['*.txt'], { id: 'ext/text', title: () => 'extension text' }))
     // The extension is the type in force: lookups, claims, and the listing.
@@ -100,7 +100,7 @@ describe('SidebarRightTabRegistry — ranking', () => {
   })
 
   it('lets a builtin register under an extension already holding its kind, shadowed until the extension leaves', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('text', ['dsh-resource://file/**'], { id: 'third-party/text' }))
     const releaseBuiltin = registry.register(typeFor('text', ['dsh-resource://file/**'], { id: 'shipped/text', priority: 'builtin' }))
     expect(registry.get('text')?.id).toBe('third-party/text')
@@ -112,7 +112,7 @@ describe('SidebarRightTabRegistry — ranking', () => {
   })
 
   it('refuses a second registration in the same band, and any meeting a fallback of the kind', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('text', ['dsh-resource://file/**'], { id: 'a/text', priority: 'builtin' }))
     expect(() => registry.register(typeFor('text', ['dsh-resource://file/**'], { id: 'b/text', priority: 'builtin' }))).toThrow('already registered')
     registry.register(typeFor('text', ['dsh-resource://file/**'], { id: 'c/text' }))
@@ -124,7 +124,7 @@ describe('SidebarRightTabRegistry — ranking', () => {
   })
 
   it('refuses a second registration of an id, whatever its kind', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     const dispose = registry.register(typeFor('text', ['dsh-resource://file/**'], { id: 'pkg/viewer', priority: 'builtin' }))
     expect(() => registry.register(typeFor('hex', ['*.bin'], { id: 'pkg/viewer' }))).toThrow('tab type id "pkg/viewer" is already registered')
     dispose()
@@ -132,7 +132,7 @@ describe('SidebarRightTabRegistry — ranking', () => {
   })
 
   it('within a band, the longer matched pattern wins', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('markdown', ['*.md'], { priority: 'builtin' }))
     registry.register(typeFor('readme', ['README.md'], { priority: 'builtin' }))
     expect(ranked(registry, 'dsh-resource://file/session/s/proj/README.md')).toEqual(['readme', 'markdown'])
@@ -140,14 +140,14 @@ describe('SidebarRightTabRegistry — ranking', () => {
   })
 
   it('then registration order', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('first', ['dsh-resource://file/**']))
     registry.register(typeFor('second', ['dsh-resource://file/**']))
     expect(ranked(registry, 'dsh-resource://file/session/s/a.txt')).toEqual(['first', 'second'])
   })
 
   it('measures specificity by the longest pattern that matched, not the longest declared', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('wide', ['*.txt', 'some/very/long/**/never.matches']))
     registry.register(typeFor('narrow', ['notes.txt']))
     expect(ranked(registry, 'dsh-resource://file/session/s/notes.txt')).toEqual(['narrow', 'wide'])
@@ -156,14 +156,14 @@ describe('SidebarRightTabRegistry — ranking', () => {
 
 describe('SidebarRightTabRegistry — claiming', () => {
   it('lets canOpen veto an address its globs matched', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('image', ['*.png'], { canOpen: address => address.startsWith('dsh-resource://file/') }))
     expect(registry.claim('dsh-resource://file/session/s/shot.png').kind).toBe('image')
     expect(ranked(registry, 'https://example.com/shot.png')).toEqual([])
   })
 
   it('opens with a named type, skipping its globs but honouring its canOpen', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('text', ['dsh-resource://file/**'], { canOpen: address => !address.endsWith('.bin') }))
     expect(registry.claim('sidebar://guide', 'text').kind).toBe('text')
     expect(() => registry.claim('dsh-resource://file/session/s/a.bin', 'text')).toThrow('tab type "text" refuses')
@@ -171,7 +171,7 @@ describe('SidebarRightTabRegistry — claiming', () => {
   })
 
   it('answers with the address as contentId and the type\'s title', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('text', ['dsh-resource://file/**']))
     expect(registry.claim('dsh-resource://file/session/s/a.txt')).toEqual({
       kind: 'text',
@@ -181,7 +181,7 @@ describe('SidebarRightTabRegistry — claiming', () => {
   })
 
   it('reads the title fresh, so a language change needs no re-registration', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     let language = 'zh'
     registry.register({ id: 'shipped/guide', kind: 'guide', title: () => language === 'zh' ? '开始' : 'Start' })
     expect(registry.get('guide')?.title('sidebar://guide')).toBe('开始')
@@ -192,7 +192,7 @@ describe('SidebarRightTabRegistry — claiming', () => {
 
 describe('SidebarRightTabRegistry — ids and page types', () => {
   it('answers by kind with the definition in force, whose id is where its body lives', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     const disposeBuiltin = registry.register(typeFor('text', ['dsh-resource://file/**'], { id: 'shipped/text', priority: 'builtin' }))
     expect(registry.get('text')?.id).toBe('shipped/text')
     const disposeExtension = registry.register(typeFor('text', ['*.txt'], { id: 'third-party/text' }))
@@ -204,7 +204,7 @@ describe('SidebarRightTabRegistry — ids and page types', () => {
   })
 
   it('lets a page type omit patterns: it claims no address but is found by kind, and its guide entries carry its kind', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register({
       id: 'shipped/files',
       kind: 'files',
@@ -220,21 +220,21 @@ describe('SidebarRightTabRegistry — ids and page types', () => {
 
 describe('SidebarRightTabRegistry — lifetime', () => {
   it('lists registered types in registration order', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('guide', ['sidebar://guide']))
     registry.register(typeFor('text', ['dsh-resource://file/**']))
     expect(registry.entries().map(entry => entry.kind)).toEqual(['guide', 'text'])
   })
 
   it('refuses a second type for the same kind in the same band', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('text', ['dsh-resource://file/**']))
     expect(() => registry.register(typeFor('text', ['other://**'], { id: 'other/text' })))
       .toThrow('tab kind "text" is already registered')
   })
 
   it('drops a type when its owner disposes, and frees the kind again', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     const dispose = registry.register(typeFor('text', ['dsh-resource://file/**']))
     dispose()
     expect(registry.entries()).toEqual([])
@@ -243,21 +243,29 @@ describe('SidebarRightTabRegistry — lifetime', () => {
   })
 
   it('drops a type registered inside another plugin\'s effect when that plugin is disposed', async () => {
-    const ctx = new Context()
-    const registry = new SidebarRightTabRegistry(ctx)
-    const fiber = ctx.plugin({
-      apply(inner: Context) {
-        inner.effect(() => registry.register(typeFor('text', ['dsh-resource://file/**'])), 'test: text type')
+    const registry = new SidebarRightTabRegistry()
+    const plugin: NativePlugin = {
+      apiVersion: 1,
+      name: 'test-sidebar-tab',
+      targets: ['client'],
+      requires: [],
+      provides: [],
+      resolve: () => (context) => {
+        context.own(registry.register(typeFor('text', ['dsh-resource://file/**'])))
       },
-    })
-    await fiber.await()
-    expect(registry.get('text')).toBeDefined()
-    await fiber.dispose()
+    }
+    const host = new NativeHost(resolveInstallation([{ plugin, scope: new NativeScope(), config: undefined }], 'client'))
+    await host.start()
+    try {
+      expect(registry.get('text')).toBeDefined()
+    } finally {
+      await host.stop()
+    }
     expect(registry.get('text')).toBeUndefined()
   })
 
   it('collects every type\'s guide entries in order, reference-stable between changes', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     const entry = (order: number) => ({ order, title: () => `#${order}` })
     registry.register(typeFor('files', [], { guide: [entry(10)] }))
     const first = registry.guide()
@@ -269,7 +277,7 @@ describe('SidebarRightTabRegistry — lifetime', () => {
   })
 
   it('notifies subscribers on registration and on disposal', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     const seen = vi.fn()
     const unsubscribe = registry.subscribe(seen)
     const dispose = registry.register(typeFor('text', ['dsh-resource://file/**']))
@@ -282,7 +290,7 @@ describe('SidebarRightTabRegistry — lifetime', () => {
   })
 
   it('keeps entries reference-stable between changes', () => {
-    const registry = new SidebarRightTabRegistry(new Context())
+    const registry = new SidebarRightTabRegistry()
     registry.register(typeFor('text', ['dsh-resource://file/**']))
     const first = registry.entries()
     expect(registry.entries()).toBe(first)

@@ -10,7 +10,7 @@ const nodeOutput = {
   clean: false,
 }
 
-/** Build literal Loader entries with the lazy Cordis chunk publishable. */
+/** Build Native delegation tool entries. */
 export default defineConfig([
   { ...nodeOutput, entry: ['lib/types/native.js'] },
   {
@@ -18,7 +18,4 @@ export default defineConfig([
     entry: ['lib/types/index.js'],
     outputOptions: { chunkFileNames: 'shared-[hash].js' },
   },
-  { ...nodeOutput, entry: ['lib/types/model-selection-settings.js'] },
-  { ...nodeOutput, entry: ['lib/types/compat-settings.js'] },
-  { ...nodeOutput, entry: ['lib/types/invariant.js'] },
 ])

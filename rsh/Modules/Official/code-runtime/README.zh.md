@@ -27,7 +27,6 @@ Definition、Compatibility 适配器与运行时 Provider 分别拥有可移植�
 | 包 | 角色 | ctx 键 |
 |---|---|---|
 | [`code-runtime-definition`](../../../Engine/core/code-runtime-definition/README.zh.md) | 定义与框架无关的代码运行请求和 Provider 操作 | — |
-| [`compat-code-runtime/`](../../../Compatibility/DSH/bridge/compat-code-runtime/README.zh.md) | 实现 Cordis `ctx.codeRuntime` 服务契约 | `ctx.codeRuntime` |
 | [`native-code-runtime/`](native-code-runtime/README.zh.md) | 提供执行 Provider 共用的原生 Worker 运行时 | — |
 | [`code-runtime-process-sandbox/`](code-runtime-process-sandbox/README.zh.md) | 为明确选择原生运行时的 profile 提供受沙箱限制的进程执行 | — |
 | [`experimental/code-runtime-python/`](../../Community/experimental/code-runtime-python/README.zh.md) | 实验性 Python 后端：负责 Node 宿主与 CPython 子进程之间的 fd-3 协议 | — |

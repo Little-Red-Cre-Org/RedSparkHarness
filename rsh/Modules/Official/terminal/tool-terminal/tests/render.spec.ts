@@ -1,15 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { TerminalSessionId } from '@redspark/rsh-terminal'
-import { boundTerminalText, renderList, renderRead, renderSend, renderSendRead, renderSpawn } from '@redspark/rsh-tool-terminal/src/render.ts'
+import { boundTerminalText, renderRead, renderSend } from '@redspark/rsh-tool-terminal/src/render.ts'
 
 describe('tool-terminal rendering', () => {
-  it('renders spawn with and without names or MOTD', () => {
-    expect(renderSpawn({ sessionId: TerminalSessionId('pty-1'), type: 'shell', status: { kind: 'running' }, motd: '' }, 1024))
-      .toBe('started terminal session pty-1 [type: shell]\n(no startup output)')
-    expect(renderSpawn({ sessionId: TerminalSessionId('pty-2'), name: 'main', type: 'shell', pid: 2, status: { kind: 'running' }, motd: 'ready' }, 1024))
-      .toContain('pty-2 (main)')
-  })
-
   it('renders running, exited, empty, and truncated sends', () => {
     expect(renderSend({ viewport: '', waitReason: 'timeout', sessionStatus: { kind: 'running' }, truncated: true }, 1024))
       .toBe('(no new output)\n[wait: timeout]\n[session: running]\n[output truncated]')
@@ -19,22 +11,11 @@ describe('tool-terminal rendering', () => {
       .toContain('exited code=2 signal=null')
     expect(renderSend({ viewport: 'bye', waitReason: 'session_exit', sessionStatus: { kind: 'exited', exitCode: null, signal: null }, truncated: false }, 1024))
       .toContain('exited code=null signal=null')
-    expect(renderSendRead({ delta: '', truncated: true })).toBe('[output truncated]')
-    expect(renderSendRead({ delta: 'x', truncated: true })).toBe('x\n[output truncated]')
-    expect(renderSendRead({ delta: 'x\n', truncated: true })).toBe('x\n[output truncated]')
-    expect(renderSendRead({ delta: 'x', truncated: false })).toBe('x')
   })
 
-  it('renders history and every list status shape', () => {
+  it('renders empty history and truncation', () => {
     expect(renderRead({ text: '', totalLines: 0, lineBegin: 0, lineEnd: 0, truncated: true }, 1024))
       .toBe('(no retained output)\n[lines: 0-0 of 0]\n[output truncated]')
-    expect(renderList([], 1024)).toBe('(no terminal sessions)')
-    expect(renderList([
-      { sessionId: TerminalSessionId('pty-1'), type: 'shell', status: { kind: 'running' } },
-      { sessionId: TerminalSessionId('pty-2'), name: 'done', type: 'shell', pid: 9, status: { kind: 'exited', exitCode: 2, signal: null } },
-      { sessionId: TerminalSessionId('pty-3'), type: 'shell', status: { kind: 'exited', exitCode: null, signal: 'SIGTERM' } },
-      { sessionId: TerminalSessionId('pty-4'), type: 'shell', status: { kind: 'exited', exitCode: null, signal: null } },
-    ], 1024)).toBe('pty-1 [shell] running\npty-2 (done) [shell] exited code=2 signal=null pid=9\npty-3 [shell] exited code=null signal=SIGTERM\npty-4 [shell] exited code=null signal=null')
   })
 
   it('bounds complete UTF-8 results while retaining terminal metadata when it fits', () => {
@@ -53,16 +34,6 @@ describe('tool-terminal rendering', () => {
     }, 48)
     expect(Buffer.byteLength(read)).toBeLessThanOrEqual(48)
     expect(read).toContain('[lines: 0-10 of 20]')
-
-    expect(Buffer.byteLength(renderSpawn({
-      sessionId: TerminalSessionId('pty-1'), type: 'shell', status: { kind: 'running' }, motd: 'x'.repeat(200),
-    }, 32))).toBeLessThanOrEqual(32)
-
-    const boundedSpawn = renderSpawn({
-      sessionId: TerminalSessionId('pty-1'), type: 'shell', status: { kind: 'running' }, motd: 'x'.repeat(200),
-    }, 96)
-    expect(boundedSpawn).toContain('started terminal session pty-1')
-    expect(boundedSpawn).toContain('[output truncated]')
 
     expect(Buffer.byteLength(renderSend({
       viewport: 'x'.repeat(200), waitReason: 'stdin_read', sessionStatus: { kind: 'running' }, truncated: false,

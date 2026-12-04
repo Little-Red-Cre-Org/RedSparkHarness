@@ -85,7 +85,6 @@ Native product runner 根据捕获的 Engine 直接 schema 构建 Codex 与 Resp
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [Codex 兼容桥接包](../../../../Compatibility/DSH/bridge/subagent-codex/README.zh.md)——基于本产品 API 的旧版 Cordis 适配器。
 - [Subagent 子系统](../../../../Docs/subsystems/subagent.zh.md)——共享委派语义与 Native 所有权。
 - [Native subagent driver 契约](../../../../Engine/subagent/native-subagent/README.zh.md)——request、capability、result 与生命周期契约。
 

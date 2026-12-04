@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import ts from 'typescript'
 import { parseNativeEntryManifest } from '../Core/runtime-diagnostics/native-runtime/src/manifest.ts'
 import {
-  cordisOwnedNativeReferences,
+  LEGACY_FRAMEWORK_PACKAGE_PATTERN,
   mixedNativeEntryDirectories,
   mixedNativeLibraryDirectories,
   nativePackageDirectories,
@@ -195,7 +195,7 @@ export function collectNativeDependencyViolations(root: string): string[] {
     const manifest = JSON.parse(readFileSync(resolve(root, dir, 'package.json'), 'utf8')) as Record<string, unknown>
     for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
       for (const name of Object.keys(manifest[field] as Record<string, unknown> | undefined ?? {})) {
-        if (name === '@redspark/cordis' || name.startsWith('@redspark/cordis-')
+        if (LEGACY_FRAMEWORK_PACKAGE_PATTERN.test(name)
           || (name.startsWith('@redspark/rsh-') && !names.has(name))) {
           errors.add(`${dir}: ${field}.${name} is outside the admitted native graph`)
         }
@@ -254,7 +254,7 @@ export function collectNativeDependencyViolations(root: string): string[] {
     }
     const stylesheetReferenceAllowed = (owner: string, sourceFile: string, specifier: string): boolean => {
       if (face !== 'client' || (!specifier.endsWith('.css') && !specifier.endsWith('.css?inline'))) return false
-      if (sourceFile.endsWith('.d.ts') && (specifier === '*.module.css' || specifier === '*.css')) return true
+      if (sourceFile.endsWith('.d.ts') && ['*.module.css', '*.css', '*.css?inline'].includes(specifier)) return true
       if (specifier.startsWith('.')) {
         const stylesheet = resolve(dirname(sourceFile), specifier.endsWith('?inline') ? specifier.slice(0, -'?inline'.length) : specifier)
         const path = relative(resolve(root, owner, 'src'), stylesheet)
@@ -273,10 +273,7 @@ export function collectNativeDependencyViolations(root: string): string[] {
       options: ts.CompilerOptions,
     ): boolean => {
       if (specifier.startsWith('node:')) return true
-      const ownedReferences = cordisOwnedNativeReferences.get(sourceOwner)
-      if (ownedReferences?.includes(specifier) === true) return true
-      if (specifier === '@redspark/cordis' || specifier.startsWith('@redspark/cordis/')) return false
-      if (specifier.startsWith('@redspark/cordis-plugin-')) return false
+      if (LEGACY_FRAMEWORK_PACKAGE_PATTERN.test(packageName(specifier))) return false
       if (stylesheetReferenceAllowed(sourceOwner, sourceFile, specifier)) return true
       const resolved = ts.resolveModuleName(specifier, sourceFile, options, ts.sys).resolvedModule
       if (resolved === undefined) return false
@@ -358,7 +355,8 @@ export function collectNativeDependencyViolations(root: string): string[] {
     }
   }
   for (const dir of nativePackageDirectories) {
-    const files = globSync(`${dir}/src/**/*.ts`, { cwd: root }).filter(file => !file.endsWith('.d.ts'))
+    const files = globSync([`${dir}/src/**/*.ts`, `${dir}/src/**/*.tsx`], { cwd: root })
+      .filter(file => !file.endsWith('.d.ts'))
     if (files.length === 0) errors.add(`${dir}: native source scan is empty`)
     for (const file of files) {
       if (!seen.has(resolve(root, file))) errors.add(`${file}: native source is absent from compiler graphs`)

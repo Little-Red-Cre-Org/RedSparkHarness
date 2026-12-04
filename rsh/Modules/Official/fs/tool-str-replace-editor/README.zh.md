@@ -25,21 +25,22 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当模型应通过熟悉的 `view`/`create`/`str_replace`/`insert` 命令词汇在绝对路径上编辑文件时，把工具与 `ctx.fs` 后端（以及需要防护变更时的策略插件）一起挂载。
+挂载编辑器、Native 文件系统和观察策略，提供作用于绝对路径的 `view`、`create`、`str_replace` 和 `insert`。文件系统限制访问时，部署需要提供 `sandboxPolicy`。
 
-### 最小组合
-
-一个后端、可选地加策略插件，然后是工具；编辑器可与任何终端接口组合。
+### 组合
 
 ```yaml
-- name: '@redspark/rsh-fs-local'
-- name: '@redspark/rsh-fs-observation-policy'
-- name: '@redspark/rsh-tool-str-replace-editor'
+installations:
+  - id: filesystem
+    plugin: '@redspark/rsh-fs-local'
+    scope: root
+  - id: observation
+    plugin: '@redspark/rsh-fs-observation-policy'
+    scope: root
+  - id: editor
+    plugin: '@redspark/rsh-tool-str-replace-editor'
+    scope: root
 ```
-
-### Native 组合
-
-`./native` 入口注册同一个 `str_replace_editor` 工具。它要求已选中的 `fs`、`fsObservationPolicy` 和 `tools` 服务，并在所挂载文件系统实施限制时选择 `sandboxPolicy`。配置使用相同的 `maxOutputChars` 与 `description` 限制，并在工具运行前完成解析。结果文本与 Cordis 工具一致。
 
 ### 配置
 
@@ -66,21 +67,15 @@ kind: "package-reference"
 
 本节解释编辑器工具背后的设计决策，并指出实现它们的代码位置；可观察行为已在[使用本包](#use-this-package)中完整说明。
 
-### 设计理念
-
-该工具是基于 `ctx.fs` 的单一 schema、四个命令。修改操作绝不带着自己的假设直接触碰提供方：每个操作都运行 `fs/write-intent` 或 `fs/edit-intent` waterfall（瀑布式事件）以取得策略插件的防护，在已挂载的 `ctx.fs` 实施沙箱限制时解析每次调用的沙箱策略，并把强制执行委托给提供方。`str_replace` 与 `insert` 还会重新读取文件，并在没有策略插件提供防护时把观察到的版本作为比较并交换的基础。
-
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/editor-core.ts`](src/editor-core.ts) | 共享的查看、创建、替换与插入操作 |
-| [`src/index.ts`](src/index.ts) | Cordis schema、展示与注册 |
-| [`src/native.ts`](src/native.ts) | 在选定文件系统上注册 Native 工具 |
+| [`src/editor-core.ts`](src/editor-core.ts) | 查看、创建、替换与插入操作 |
+| [`src/index.ts`](src/index.ts) | 公开插件与配置导出 |
+| [`src/native.ts`](src/native.ts) | Native 工具和作用域策略注册 |
 
-### 各命令如何运行
-
-每个命令都在 [`src/editor-core.ts`](src/editor-core.ts) 中先解析绝对路径。修改操作随后遵循同一条共享流程——策略防护、提供方强制执行、成功后记录 `fs/observed`——而 `view` 只执行 stat 并渲染。[`src/index.ts`](src/index.ts) 注册 Cordis 工具及其调用卡片；[`src/native.ts`](src/native.ts) 在 Native 工具注册表上注册相同命令。
+Native 工具将文件观察和变更守卫交给对应作用域的策略。创建使用仅在文件缺失时生效的守卫。替换和插入将预期版本传给文件系统写入器。Web 工具卡读取持久化的命令和参数来呈现预期修改。
 
 </details>
 
@@ -92,7 +87,7 @@ kind: "package-reference"
 当包级约定不够用时阅读以下页面。它们从工具逐步进入它所组合的约定、策略与后端。
 
 - [文件系统子系统](../../../../Docs/subsystems/filesystem.zh.md)——穷尽式提供方约定、策略事件与错误分类体系。
-- [dsh-fs](../fs/README.zh.md)——本工具消费的 `ctx.fs` 约定。
+- [dsh-fs](../fs/README.zh.md)——本工具使用的文件系统服务。
 - [tool-fs](../tool-fs/README.zh.md)——替代的 `read`/`write`/`edit` 工具套件。
 - [fs-observation-policy](../fs-observation-policy/README.zh.md)——通过 `fs/*` 事件防护变更的策略插件。
 - [fs-sandbox](../fs-sandbox/README.zh.md)——围栏变更的沙箱强制后端。

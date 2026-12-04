@@ -25,86 +25,18 @@ Run fresh non-login `bash -c` commands on POSIX with configured working director
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this executor when a composition needs Bash command execution on POSIX without confinement. It registers as `ctx.shell`, and the model-facing `bash` tool works over it immediately: an agent calls the tool, and the command runs as a fresh `bash -c` process with the budgets below.
-
-### Minimal configuration
-
-Load the executor with the budgets you want; every field has a default, so the smallest composition is the plugin entry alone. The settings provider (when composed) layers a user section over this entry, so budgets can change at runtime without a reload (see [Adjusting budgets at runtime](#adjusting-budgets-at-runtime)).
-
-```yaml
-- id: bash
-  name: '@redspark/rsh-bash-local'
-  config:
-    cwd: /path/to/workspace
-    timeoutMs: 120000
-```
-
-| Field | Default | Meaning |
-|---|---|---|
-| `cwd` | `process.cwd()` | Default working directory for commands |
-| `timeoutMs` | `120,000` | Default foreground timeout, in milliseconds |
-| `maxTimeoutMs` | `600,000` | Cap for per-call timeout overrides |
-| `maxOutputBytes` | `64,000` | Per-stream in-memory output cap; overflow spills to a temp file |
-| `maxSpillBytes` | `67,108,864` | Per-stream full-output spill cap |
-| `graceMs` | `3,000` | Grace period for kill escalation and post-exit pipe draining |
-
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-bash-local) is the exhaustive source for every accepted field and its JSDoc.
-
-### Running commands
-
-Run a command with `run` and read its output from the result. A nonzero exit, a timeout, or a cancellation resolves with a descriptive result — only infrastructure failures reject. Per-call `timeoutMs` overrides are capped by the configuration, while `workdir` falls back to the configured default when unset; a trusted foreground caller can also raise the stdout capture budget for one call, while stderr and background runs keep `maxOutputBytes`. The environment is model-friendly by default: `NO_COLOR=1 TERM=dumb PAGER=cat GIT_PAGER=cat` keep pagers and ANSI colors from garbling output, and an explicit caller-provided entry still wins.
-
-```text
-const result = await ctx.shell.run(ctx.shell.resolve({ command: 'ls -la' }))
-if (result.timedOut) console.log('timed out after', result.timeoutMs)
-```
-
-### Background processes
-
-Call `start` to run a command in the background; it returns a handle immediately and no timeout applies. `readOutput()` merges the stream deltas into one consuming read, marking stderr under a `[stderr]` section; `kill()` terminates the provider-managed range; `done` settles when the direct command closes and never rejects. Job ids, ownership, polling, and notices belong to the generic `ctx.jobs` runtime, which the tool layer registers the handle with.
+Mount `@redspark/rsh-bash-local` in a Native profile with `subprocess` when the deployment permits unconfined local Bash commands. The installation config accepts `cwd`, `timeoutMs`, `maxTimeoutMs`, output and spill budgets, and termination grace. Set `bashPath` to choose the executable.
 
 <a id="adjusting-budgets-at-runtime"></a>
-### Adjusting budgets at runtime
-
-When a settings provider is composed, this executor registers the capability's shared `shell` settings namespace with the composition entry as its base, so a user section in `settings.yaml` layers over it and the next command runs with the new budgets. Values the schema cannot judge — positive and finite numbers, and the `graceMs` timer bound — are refused at the write, leaving the running executor on its last good section; without a provider, the composition entry is what runs.
 
 -----
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-<details>
-<summary>Implementation internals — click to expand</summary>
+Callers resolve each command with the installation defaults before invoking `run()` or `start()`. Foreground results preserve exit, timeout and cancellation outcomes. Background handles use no command timeout and remain managed by the subprocess Provider until cleanup completes.
 
-This section explains the design of the executor and points at the code that realizes it; the observable behavior is fully covered in [Use this package](#use-this-package).
-
-### Design concept
-
-The executor is a Service Provider for the `ctx.shell` seam built on the subprocess capability: it owns everything bash-shaped — command defaulting and caps, deadline fusion and cause classification, the model-friendly terminal environment, and the background read merge — while managed-range mechanics (bounded spill-backed output, credential scrub, termination escalation, quiescence, and disposal) belong to the subprocess service. Every call spawns a fresh non-login `bash -c` with no rc files, so commands are deterministic and shell state never leaks between calls.
-
-### Source map
-
-| File | Role |
-|---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `LocalBashExecutor`, `Config`, settings-section wiring |
-| [`src/controller.ts`](src/controller.ts) | Bash argv, environment defaults, and validated config over the shared process controller |
-| [`src/native.ts`](src/native.ts) | Native `shell` Provider over `subprocess` |
-| — | No runtime invariant companion is published; this package exposes no independent event sequence or mutable data relation beyond contracts enforced at its owning seam. |
-| `tests/executor.spec.ts` | Exercised behavior: budgets, classification, background handles, ownership |
-| `tests/settings.spec.ts` | Settings layering over the composition entry |
-| `tests/native.spec.ts` | Native installation, config rejection, and command mapping |
-
-### Main flow
-
-A call runs through three steps: `resolve()` fills `workdir`/`timeoutMs`/`stdoutMaxBytes` from config (capping per-call overrides); `run` fuses the config-clamped timeout with the caller's abort signal into one deadline and spawns `['bash', '-c', command]` through `ctx.subprocess` with explicit byte caps and the `graceMs`; the settled subprocess outcome is classified — only the executor's own timeout reports `timedOut`, an upstream cancel reports `aborted`, a self-signaled command reports neither — and projected into a `ShellRunResult` with collected output.
-
-### Invariants and ownership
-
-- The `graceMs` budget must be positive, finite, and no greater than `MAX_TIMER_DELAY_MS` so Node can represent it with one timer; invalid values are refused where they are written.
-- Environment layering is fixed: terminal overrides first, then the caller's `env`, then the trusted `rshEnv` snapshot last; the subprocess service scrubs ambient credentials and inherited `RSH_*` names independently.
-- A background process belongs to the subprocess service: it survives an executor-only reload and is killed and joined when the service disposes.
-
-</details>
+No runtime invariant companion is published because the subprocess Provider owns the relationship between command execution and settlement.
 
 -----
 

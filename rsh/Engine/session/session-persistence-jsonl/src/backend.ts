@@ -6,7 +6,6 @@
  * @module @redspark/rsh-session-persistence-jsonl
  */
 
-import z from '@redspark/schemastery'
 import {
   SessionFormatUnsupportedMigrationError,
   sessionFormatCatalog,
@@ -33,7 +32,7 @@ import {
 import { JsonlBackendTracker, JsonlSessionHandle, type StorageHandleState } from './storage.ts'
 import { SessionWriteLease } from './lease.ts'
 import { SESSION_FORMAT_VERSION, SessionId as makeSessionId, SessionLogOffset } from '@redspark/rsh-session/native'
-import type { Session, SessionEvent, SessionId, SessionHeader, SessionLogOffset as SessionLogOffsetType } from '@redspark/rsh-session/native'
+import type { SessionEvent, SessionId, SessionHeader, SessionLogOffset as SessionLogOffsetType } from '@redspark/rsh-session/native'
 import {
   assertNoRetiredHeaderFields, encodeSegment, eventLines, generationLogFilename, generationLogPath, logPath, logSuffix,
   parseGenerationLogFilename, projectDir, scanLog, sessionDir, SessionLogScanner, toHeaderLine,
@@ -84,12 +83,6 @@ function assertZstdHeaderFrame(plaintext: Buffer): void {
     throw new Error('corrupt Zstandard session log: first frame is not exactly one header line')
   }
 }
-
-/** Loader schema for the JSONL artifact's physical encoding. */
-export const JsonlCompressionSchema: z<JsonlCompression> = z.union([
-  z.const('zstd'),
-  z.const('none'),
-]).default(DEFAULT_COMPRESSION)
 
 /** Plugin config for the JSONL backend's root and physical encoding. */
 export interface Config {
@@ -453,34 +446,6 @@ export class JsonlSessionBackend {
     this.deletionClosing = true
     await Promise.allSettled([...this.deletionWork])
     await this.tracker.closeAll()
-  }
-
-  /**
-   * Route a legacy session event through the active write handle.
-   * @param session - The live session.
-   * @param event - The appended event.
-   * @param warn - Reports an asynchronous write failure.
-   */
-  onSessionEvent(session: Session, event: SessionEvent, warn: (message: string) => void): void {
-    this.tracker.onSessionEvent(session, event, warn)
-  }
-
-  /**
-   * Flush the active writer when a legacy session requests durability.
-   * @param session - The live session.
-   * @returns The pending flush, if a writer exists.
-   */
-  flushSession(session: Session): Promise<void> | undefined {
-    return this.tracker.flushSession(session)
-  }
-
-  /**
-   * Close the active writer when a legacy session is disposed.
-   * @param session - The disposed session.
-   * @param warn - Reports an asynchronous close failure.
-   */
-  disposeSession(session: Session, warn: (message: string) => void): void {
-    this.tracker.disposeSession(session, warn)
   }
 
   /**

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-session-telemetry-otel` exports session records through the OTel JS SDK only after new explicit feedback, for all users and providers, including `deepseek-official`. `FEEDBACK_ONLY` releases the canonical prefix through that feedback, including context; later records wait for the next explicit feedback. `DISABLED` constructs no transport. SDK batching can finish an authorized upload without another user interaction or model call. Deployments own their redaction rules.
+`@redspark/rsh-session-telemetry-otel` exports session records through the OTel JS SDK only after new explicit feedback, for all users and providers, including `deepseek-official`. `FEEDBACK_ONLY` releases the canonical prefix through that feedback, including context; later records wait for the next explicit feedback. `DISABLED` constructs no transport. SDK batching can finish an authorized upload without another user interaction or model call. Deployments own their redaction rules.
 
 ## Table of Contents
 
@@ -27,34 +27,32 @@ English | [中文](README.zh.md)
 
 Mount this plugin when a deployment should export session records through OpenTelemetry logs. Choose a mode, give the exporter an endpoint, and decide whether to mount redaction rules on the seam.
 
-Native Hosts select the package's `./native` entry in an explicit profile; shipped Native profile templates do not install it. The Native entry requires `launchEnvironment`, defaults to `FEEDBACK_ONLY`, and requires `exporter.url` unless config or the process hard-off disables it. A non-empty process `RSH_TELEMETRY_DISABLED` value forces `DISABLED` regardless of plugin config.
+The Native Web profile can include this installation. It requires `launchEnvironment`, defaults to `FEEDBACK_ONLY`, and requires `exporter.url` to upload. A non-empty process `RSH_TELEMETRY_DISABLED` value or process `RSH_TELEMETRY_MODE=DISABLED` disables the exporter.
 
 ### Modes
 
 | `mode` | Behavior |
 |---|---|
 | `FEEDBACK_ONLY` | Default. Text feedback, rating creation/edit, note edit, and withdrawal release the unhanded prefix through that canonical feedback event; later records wait |
-| `DISABLED` | No OpenTelemetry provider, processor, or exporter is constructed; no telemetry record leaves the process. Cordis warns on live feedback; Native warns on committed feedback |
+| `DISABLED` | No OpenTelemetry provider, processor, or exporter is constructed; no telemetry record leaves the process. The Provider warns on committed feedback |
 
 The Native entry observes only durable `feedback/committed` notifications from the Native feedback providers. It applies the same sharing modes and export policy to both live-owner and cold-write commits.
 
-The Cordis TypeScript configuration uses the exported `SessionTelemetryMode` enum; the Native entry parses the same values from its profile configuration. `FULL` is rejected, not an alias. Both service APIs report `feedback-only` or `disabled`, not a delivery receipt. The `/feedback` acknowledgement confirms recording only.
+The profile accepts the exported `SessionTelemetryMode` values `FEEDBACK_ONLY` and `DISABLED`. The service reports `feedback-only` or `disabled`. The `/feedback` acknowledgement confirms recording.
 
 ### Minimal configuration
 
 Uploading modes require an exporter URL and accept the SDK option blocks verbatim:
 
 ```yaml
-- id: sessionTelemetry-otel
-  name: '@redspark/rsh-session-telemetry-otel'
-  config:
-    mode: FEEDBACK_ONLY       # optional; defaults to FEEDBACK_ONLY
-    shutdownTimeoutMillis: 3000 # optional; defaults to 3000
-    exporter:                # passed verbatim to the SDK's OTLP/HTTP log exporter
-      url: https://collector.example.com/v1/logs
-      headers:
-        authorization: !!js `Bearer ${process.env.OTLP_TOKEN}`
-    processor: {}            # optional; passed verbatim to BatchLogRecordProcessor
+installations:
+  - id: session-telemetry-otel
+    plugin: '@redspark/rsh-session-telemetry-otel'
+    scope: root
+    config:
+      mode: FEEDBACK_ONLY
+      exporter:
+        url: https://collector.example.com/v1/logs
 ```
 
 | Field | Default | Meaning |
@@ -64,7 +62,7 @@ Uploading modes require an exporter URL and accept the SDK option blocks verbati
 | `exporter`, `processor` | — | Passed verbatim to the SDK exporter and batch processor |
 | `shutdownTimeoutMillis` | `3,000` | Outer deadline for the SDK's complete shutdown sequence |
 
-Direct `ctx.sessionTelemetry.emit()` calls are no-ops in every mode and cannot bypass feedback authorization. Inherited parent feedback does not authorize a child export: the child needs new feedback of its own. Its authorized prefix then includes inherited context.
+Direct `sessionTelemetry.emit()` calls are no-ops in every mode and cannot bypass feedback authorization. Inherited parent feedback does not authorize a child export: the child needs new feedback of its own. Its authorized prefix then includes inherited context.
 
 Model requests, request headers, Session creation or adoption, restoration, and plugin mount or HMR do not authorize capture. Stored feedback alone triggers nothing. SDK scheduled flush and shutdown may finish batches authorized earlier, but never capture new records.
 
@@ -72,7 +70,7 @@ Native Host shutdown closes commit admission, drains accepted feedback captures,
 
 ### What leaves the machine
 
-In uploading modes, records carry the complete `event.data` as the seam's `sessionTelemetry/record` waterfall returns it — message content, tool arguments and results, the system prompt and tool schemas, todo text, compaction summaries, feedback text, and the session `cwd`. Provider credentials never appear: adapter API keys are constructor parameters, not session events, so they are structurally absent from the log and therefore from telemetry. `DISABLED` constructs no SDK pipeline and hands no capture to a backend.
+In uploading modes, records carry the complete `event.data` as the seam's `session-telemetry/record` waterfall returns it — message content, tool arguments and results, the system prompt and tool schemas, todo text, compaction summaries, feedback text, and the session `cwd`. Provider credentials never appear: adapter API keys are constructor parameters, not session events, so they are structurally absent from the log and therefore from telemetry. `DISABLED` constructs no SDK pipeline and hands no capture to a backend.
 
 ### Failures and shutdown
 
@@ -96,12 +94,12 @@ The backend is a thin adapter over the OTel JS SDK: it owns feedback authorizati
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: mode resolution, fail-closed validation, SDK pipeline wiring, coordinator composition, shutdown deadline |
-| [`src/native.ts`](src/native.ts) | Cordis-free Host provider: process hard-off, durable feedback commits, copied-record redaction, accepted-capture drain |
+| [`src/index.ts`](src/index.ts) | Public plugin and configuration exports |
+| [`src/native.ts`](src/native.ts) | Durable feedback admission, redaction, SDK pipeline and shutdown |
 
 ### Capture wiring
 
-The Cordis entry uses the on-demand coordinator with stored history included. The Native entry consumes a committed canonical prefix after feedback becomes durable, including cold writes that create no live Session or Agent. Each entry runs its copied candidate through the `session-telemetry/record` redaction waterfall before SDK emission. The Native provider keeps a process-local per-session cursor; it does not add a durable outbox or delivery watermark. Neither entry implements `flush()`; the SDK owns batching and export shutdown.
+The Provider consumes the canonical prefix supplied by the durable feedback notification, including commits from a cold writer. It serializes prefix capture per Session and advances its in-process cursor at handoff. It redacts each copy before handing it to the SDK. The SDK controls batching and export timing.
 
 ### Field mapping
 
@@ -119,7 +117,6 @@ Read these pages when the backend contract is not enough. They move from the sea
 - [Session telemetry seam](../session-telemetry/README.md) — the capture contract, record vocabulary, and redaction waterfall.
 - [Session telemetry subsystem](../../../Docs/subsystems/session-telemetry.md) — the capability split and type declarations.
 - [Anonymous user identity](../../../Core/identity/anonymous-user-id/README.md) — the id reported as the OTel Resource `user.id`.
-- [Generated configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-session-telemetry-otel) — every accepted config field and its source declaration.
 
 -----
 

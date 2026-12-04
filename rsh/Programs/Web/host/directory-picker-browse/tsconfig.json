@@ -12,9 +12,6 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../../../../Core/vendor/schemastery"
     },
     {

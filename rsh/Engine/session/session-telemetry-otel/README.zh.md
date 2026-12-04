@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-session-telemetry-otel` 仅在新的显式反馈后通过 OTel JS SDK 导出会话记录，适用于所有用户和提供方，包括 `deepseek-official`。`FEEDBACK_ONLY` 释放截至该反馈的权威日志前缀，包含上下文；后续记录等待下一次显式反馈。`DISABLED` 不构造传输。SDK 批处理可完成已授权的上传，无需另一次用户交互或模型调用。部署方负责脱敏规则。
+`@redspark/rsh-session-telemetry-otel` 仅在新的显式反馈后通过 OTel JS SDK 导出会话记录，适用于所有用户和提供方，包括 `deepseek-official`。`FEEDBACK_ONLY` 释放截至该反馈的权威日志前缀，包含上下文；后续记录等待下一次显式反馈。`DISABLED` 不构造传输。SDK 批处理可完成已授权的上传，无需另一次用户交互或模型调用。部署方负责脱敏规则。
 
 ## 目录
 
@@ -27,34 +27,32 @@ kind: "package-reference"
 
 当部署方需要通过 OpenTelemetry 日志导出会话记录时挂载此插件。选择一个模式、给导出器一个端点，并决定是否在 seam 上挂载脱敏规则。
 
-Native Host 在显式 profile 中选择本包的 `./native` 入口；随 CLI 提供的 Native profile 模板不会安装它。Native 入口要求 `launchEnvironment`，默认使用 `FEEDBACK_ONLY`；除非配置或进程级强制关闭已禁用它，否则必须提供 `exporter.url`。非空的进程级 `RSH_TELEMETRY_DISABLED` 值会强制使用 `DISABLED`，不受插件配置覆盖。
+Native Web 配置文件可包含此安装项。安装项要求 `launchEnvironment`，默认使用 `FEEDBACK_ONLY`，上传需要 `exporter.url`。非空的进程变量 `RSH_TELEMETRY_DISABLED` 或进程变量 `RSH_TELEMETRY_MODE=DISABLED` 会禁用导出器。
 
 ### 模式
 
 | `mode` | 行为 |
 |---|---|
 | `FEEDBACK_ONLY` | 默认值。文本反馈、评分创建或修改、备注修改和撤回释放尚未交接的前缀，截止该权威反馈事件；后续记录等待 |
-| `DISABLED` | 不构造 OpenTelemetry Provider、处理器或导出器；没有遥测记录离开进程。Cordis 会对活跃反馈告警；Native 会对已提交反馈告警 |
+| `DISABLED` | 不构造 OpenTelemetry Provider、处理器或导出器；没有遥测记录离开进程。Provider 会对已提交的反馈告警 |
 
 Native 入口只观察 Native 反馈提供方发出的持久化后 `feedback/committed` 通知。它对活跃 owner 与冷写入提交应用相同的共享模式和导出策略。
 
-Cordis TypeScript 配置使用导出的 `SessionTelemetryMode` 枚举；Native 入口从 profile 配置中解析相同值。`FULL` 会被拒绝，不是别名。两个服务 API 都报告 `feedback-only` 或 `disabled`，不代表投递回执。`/feedback` 确认文本只确认记录。
+配置文件接受 `SessionTelemetryMode` 的 `FEEDBACK_ONLY` 和 `DISABLED` 值。服务报告 `feedback-only` 或 `disabled`。`/feedback` 回执确认记录写入。
 
 ### 最小配置
 
 上传模式需要导出器 URL，并原样接受 SDK 选项块：
 
 ```yaml
-- id: sessionTelemetry-otel
-  name: '@redspark/rsh-session-telemetry-otel'
-  config:
-    mode: FEEDBACK_ONLY       # optional; defaults to FEEDBACK_ONLY
-    shutdownTimeoutMillis: 3000 # optional; defaults to 3000
-    exporter:                # passed verbatim to the SDK's OTLP/HTTP log exporter
-      url: https://collector.example.com/v1/logs
-      headers:
-        authorization: !!js `Bearer ${process.env.OTLP_TOKEN}`
-    processor: {}            # optional; passed verbatim to BatchLogRecordProcessor
+installations:
+  - id: session-telemetry-otel
+    plugin: '@redspark/rsh-session-telemetry-otel'
+    scope: root
+    config:
+      mode: FEEDBACK_ONLY
+      exporter:
+        url: https://collector.example.com/v1/logs
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -64,7 +62,7 @@ Cordis TypeScript 配置使用导出的 `SessionTelemetryMode` 枚举；Native �
 | `exporter`、`processor` | — | 原样传给 SDK 导出器与批处理器 |
 | `shutdownTimeoutMillis` | `3,000` | SDK 完整关闭序列的外层截止时间 |
 
-直接调用 `ctx.sessionTelemetry.emit()` 在任何模式下都是空操作，不能绕过反馈授权。继承的父会话反馈不授权子会话导出：子会话需要新的自身反馈。授权后的前缀包含继承的上下文。
+直接调用 `sessionTelemetry.emit()` 在任何模式下都是空操作，不能绕过反馈授权。继承的父会话反馈不授权子会话导出：子会话需要新的自身反馈。授权后的前缀包含继承的上下文。
 
 模型请求、请求头、Session 创建或接纳、恢复，以及插件挂载或 HMR（热模块替换）均不授权捕获。仅凭已存储的反馈不会触发任何操作。SDK 定时刷新和关闭可以完成先前已授权的批次，但绝不捕获新记录。
 
@@ -72,7 +70,7 @@ Native Host 关闭时会停止接纳提交、排空已接纳的反馈捕获，�
 
 ### 哪些数据会离开本机
 
-在上传模式中，记录携带 seam 的 `sessionTelemetry/record` waterfall（瀑布式事件）返回的完整 `event.data`——消息内容、工具参数与结果、系统提示词与工具 schema、todo 文本、压缩（compaction）摘要、反馈文本，以及会话 `cwd`。提供方凭据绝不会出现：适配器的 API key 是构造函数参数而非会话事件，因此它们在结构上就不存在于日志中，也就不存在于遥测中。`DISABLED` 不构造 SDK 流水线，也不把任何捕获内容交给后端。
+在上传模式中，记录携带 seam 的 `session-telemetry/record` waterfall（瀑布式事件）返回的完整 `event.data`——消息内容、工具参数与结果、系统提示词与工具 schema、todo 文本、压缩（compaction）摘要、反馈文本，以及会话 `cwd`。提供方凭据绝不会出现：适配器的 API key 是构造函数参数而非会话事件，因此它们在结构上就不存在于日志中，也就不存在于遥测中。`DISABLED` 不构造 SDK 流水线，也不把任何捕获内容交给后端。
 
 ### 失败与关闭
 
@@ -96,12 +94,12 @@ Native Host 关闭时会停止接纳提交、排空已接纳的反馈捕获，�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：模式解析、fail-closed 校验、SDK 流水线接线、协调器组装、关闭截止时间 |
-| [`src/native.ts`](src/native.ts) | Cordis-free Host Provider：进程级强制关闭、持久化反馈提交、脱敏副本、已接纳捕获的排空 |
+| [`src/index.ts`](src/index.ts) | 公开插件与配置导出 |
+| [`src/native.ts`](src/native.ts) | 持久反馈接纳、脱敏、SDK 流水线和关闭 |
 
 ### 捕获接线
 
-Cordis 入口使用包含存储历史的按需协调器。Native 入口在反馈持久化后消费权威日志前缀，包括不会创建存活 Session 或 Agent 的冷写入。两个入口都在交给 SDK 前，把候选副本送过 `session-telemetry/record` 脱敏 waterfall。Native Provider 使用进程本地的每会话游标；它不会新增持久化 outbox 或投递水位。两个入口都不实现 `flush()`；SDK 负责批处理和导出关闭。
+Provider 读取持久反馈通知携带的权威前缀，包括冷写入提交。它按 Session 串行处理前缀，在交接时推进进程内游标，并在交给 SDK 前对每份副本脱敏。批处理和导出时机由 SDK 管理。
 
 ### 字段映射
 
@@ -119,7 +117,6 @@ Cordis 入口使用包含存储历史的按需协调器。Native 入口在反馈
 - [会话遥测 seam](../session-telemetry/README.zh.md)——捕获约定、记录词汇与脱敏 waterfall。
 - [会话遥测子系统](../../../Docs/subsystems/session-telemetry.zh.md)——能力拆分与类型声明。
 - [匿名用户身份](../../../Core/identity/anonymous-user-id/README.zh.md)——作为 OTel Resource `user.id` 上报的 id。
-- [生成配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-session-telemetry-otel)——每个受支持配置字段及其源声明。
 
 -----
 

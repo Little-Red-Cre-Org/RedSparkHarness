@@ -127,4 +127,4 @@ The installed wheel packages the same `dsh` CLI. Run `dsh --profile native-web` 
 
 Use a fresh home when profiles, plugins, credentials, settings, and sessions must be isolated. Use a fresh session id for independent work; reuse a harness, home, and id only to continue the same durable conversation and session-owned resources.
 
-The [bundle reference](../../../Compatibility/DSH/bundle/sdk-minimal/README.md) describes the retired package. The [example reference](../../../Programs/SDK/python/sdk/examples/README.md) owns the runnable program, which selects `sdk`. The [Python SDK reference](../../../Programs/SDK/python/sdk/README.md) covers lifecycle, results, notifications, and low-level behavior; the [dsh CLI reference](../../../Programs/CLI/reference/README.md) covers profile layering.
+The [example reference](../../../Programs/SDK/python/sdk/examples/README.md) owns the runnable program, which selects `sdk`. The [Python SDK reference](../../../Programs/SDK/python/sdk/README.md) covers lifecycle, results, notifications, and low-level behavior; the [dsh CLI reference](../../../Programs/CLI/reference/README.md) covers profile layering.

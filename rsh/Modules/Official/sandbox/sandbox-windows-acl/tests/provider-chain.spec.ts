@@ -1,6 +1,6 @@
 /**
  * The win32 chain's argv contract, denial dialect, and runner-failure rules,
- * exercised through the REAL LocalSandboxProvider.confine() with an injected
+ * exercised through the REAL Native local sandbox.confine() with an injected
  * platform and runner argv prefix. Platform-independent assertions: they run
  * in every CI lane (Windows included, where sandbox-local's own POSIX-only
  * suites are excluded) — the end-to-end runner behavior lives in
@@ -8,23 +8,24 @@
  */
 
 import { tmpdir } from 'node:os'
-import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { SandboxInternals } from '../../sandbox-local/src/backend.ts'
+import { mountLocalSandbox } from '../../sandbox-local/tests/fixture.ts'
 import type { SandboxPolicy } from '@redspark/rsh-sandbox'
-import { LocalSandboxProvider } from '@redspark/rsh-sandbox-local'
 
 const RO: SandboxPolicy = { mode: 'read-only', workspaceRoot: '/ws' }
 const WW: SandboxPolicy = { mode: 'workspace-write', workspaceRoot: '/ws' }
 
-async function setup(internals: LocalSandboxProvider['internals']) {
-  const ctx = new Context()
-  await ctx.plugin(LocalSandboxProvider, {})
-  const sandbox = ctx.sandbox as LocalSandboxProvider
-  sandbox.internals = internals
+const stops: Array<() => Promise<void>> = []
+afterEach(async () => { for (const stop of stops.splice(0)) await stop() })
+
+async function setup(internals: SandboxInternals) {
+  const { host, sandbox } = await mountLocalSandbox({}, internals)
+  stops.push(() => host.stop())
   return sandbox
 }
 
-describe('windows-acl win32 chain (LocalSandboxProvider)', () => {
+describe('windows-acl win32 chain (Native local sandbox)', () => {
   it('agentless workspace-write: runner argv prefix, temp root, mode flag, partial enforcement, ACL denial dialect', async () => {
     const probeWindowsAcl = vi.fn(() => true)
     const sandbox = await setup({

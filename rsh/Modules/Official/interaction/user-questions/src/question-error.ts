@@ -1,4 +1,4 @@
-/** Coded question failures shared by native and Cordis adapters. */
+/** Coded human-question failures. */
 import { HarnessError } from '@redspark/rsh-errors'
 
 /** Stable error taxonomy for user-questions failures. */

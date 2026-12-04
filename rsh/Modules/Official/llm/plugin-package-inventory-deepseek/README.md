@@ -1,5 +1,5 @@
 ---
-description: "Active Loader package inventory metadata for deployments sending official DeepSeek requests."
+description: "Native installation package provenance attached to official DeepSeek requests."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Complete package inventory for official DeepSeek LLM API requests. The Cordis entry reads active Loader packages; the Native Host entry reads ready package-backed installations from [`NativePluginInventory`](../../../../Core/runtime-diagnostics/native-runtime/README.md#package-provenance). Both contribute `dsh_plugin_packages` through `deepseekLlmApiExtensions`.
+Attach the exact names and versions of selected Native packages to official DeepSeek requests. The plugin reads [package provenance](../../../../Core/runtime-diagnostics/native-runtime/README.md#package-provenance) over `pluginInventory` and contributes `dsh_plugin_packages` through `deepseekLlmApiExtensions`.
 
 ## Table of Contents
 
@@ -34,16 +34,12 @@ Shipped profiles use the default, so every official DeepSeek request carries the
 <a id="native-host-entry"></a>
 ### Native Host entry
 
-The `./native` entry requires `deepseekLlmApiExtensions`, `pluginInventory`, and `activeSessions`. A request whose `sessionId` matches an active Session uses that owner's Agent scope; otherwise this contributor reads from its own installation scope. Only ready package-backed installations visible from that scope and its ancestors contribute their manifest `name` and `version`. This entry is an explicit Native capability; shipped profiles continue to use the Cordis entry.
+The root and `./native` entries export the same installer. It requires `deepseekLlmApiExtensions`, `pluginInventory`, and `activeSessions`. When the request identifies an active Session, its owner’s Agent scope selects the inventory. Direct requests and Sessions without an active owner use the installation scope.
 
 <a id="collection"></a>
 ## Collection
 
-Every request re-reads active non-group entries from the host Loader tree. When optional `ctx.agentPresets` is present and `sessionId` resolves to a live Agent joined to a standing preset, that preset's separate Loader tree joins the same collection; deployments without the service report the host tree only. Entries are included only while their root fiber is `ACTIVE` and their effective Loader state is enabled.
-
-Bare package and package-subpath specifiers resolve through Node's package search paths without requiring a `./package.json` export. Each ordinary entry uses its owning Loader tree base. A standing preset's root entries use the harness base, matching the preset Loader's deliberate bare-package override; nested includes retain their own bases. Relative and absolute modules walk to their nearest manifest; a manifest without `name` marks a loose module and contributes no package identity. A named package manifest must also declare a non-empty `version`, and malformed package metadata fails request preparation. Exact name/version pairs are deduplicated and sorted with a locale-independent comparison, while simultaneously active different versions remain separate.
-
-The version-1 `dsh_plugin_packages` field contains only `{ name, version }` pairs. Disabled, pending, failed, disposed, unloading, structural `cordis:` rows, ordinary dependencies, loose files without an owning package identity, programmatically mounted child fibers, and in-memory dynamic plugins are excluded.
+Each prepared request reads currently ready package-backed installations visible in the selected scope and its ancestors. It emits the version-1 field with exact manifest `name` and `version` values. Exact pairs are deduplicated and ordered by name then version. Visible parallel versions remain distinct.
 
 <a id="model-experience"></a>
 ## Model Experience
@@ -66,10 +62,9 @@ None; package lifecycle changes do not alter the model-visible prefix.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Cordis Loader inventory excludes unowned fibers** — programmatic child fibers and in-memory dynamic plugins have no authoritative npm name/version provenance; the Native entry instead reads package-backed Native installations.
-- **Loose modules are omitted** — a relative file without a named and versioned owning manifest is a plugin module, not a plugin package.
-- **Cordis package replacement requires restart** — the Cordis entry caches manifest identities for the process lifetime. Loader enable, disable, mount, unmount, and ordinary source HMR refresh its active entry set, but replacing a mounted package's manifest with another version in the same process is not a supported upgrade path.
+- **Ready package provenance only.** Pending, disabled, failed, disposed and in-memory installations contribute no package identity. Dependencies contribute only when installed as plugins.
 
+No invariant companion is published because the inventory is built per request from selected package metadata without a separately mutable projection.
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -81,4 +76,4 @@ None.
 
 </details>
 
-**Runtime invariant:** No companion is published. Cordis requests read authoritative Loader fiber state and package manifests; Native requests read `NativePluginInventory`. Neither entry retains an independently mutable inventory.
+**Runtime invariant:** The provider reads authoritative installation state for each request and owns no separate inventory.

@@ -1,6 +1,5 @@
 /**
- * Runtime-neutral `/compact` argument validation and result presentation
- * shared by the Cordis and native command Consumers.
+ * `/compact` argument validation and command outcomes.
  * @module @redspark/rsh-command-compact/common
  */
 
@@ -9,7 +8,7 @@ import type { CompactionResult } from '@redspark/rsh-compaction/native'
 import type { CommandId } from '@redspark/rsh-commands/brand'
 import type { CommandResult } from '@redspark/rsh-commands/facts'
 
-/** Stable command definition identity shared by both runtimes. */
+/** Stable command definition identity. */
 export const COMPACT_DEFINITION_ID = '@redspark/rsh-command-compact'
 /** Registered command name. */
 export const COMPACT_COMMAND_NAME = 'compact'

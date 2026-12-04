@@ -9,25 +9,10 @@
   ],
   "references": [
     {
-      "path": "../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../../llm/llm"
     },
     {
       "path": "../../core/session"
-    },
-    {
-      "path": "../../core/tools"
-    },
-    {
-      "path": "../../core/system-prompt"
     },
     {
       "path": "../session-query"
@@ -37,9 +22,6 @@
     },
     {
       "path": "../../session/session-projection"
-    },
-    {
-      "path": "../../core/agent"
     },
     {
       "path": "../../../Core/util/values"

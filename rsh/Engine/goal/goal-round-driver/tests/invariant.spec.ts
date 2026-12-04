@@ -1,15 +1,10 @@
-import { createUserMessage } from '@redspark/rsh-llm'
-import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import {
-  GoalId,
-  type GoalSnapshotChangeMeta,
-  type GoalView,
-} from '@redspark/rsh-goal'
-import * as GoalSessionInvariant from '@redspark/rsh-goal-round-driver/invariant'
-import { renderGoalRoundPrompt } from '@redspark/rsh-goal-round-driver'
-import InvariantRegistry, { InvariantError } from '@redspark/rsh-invariants'
-import SessionStore, { SessionId, type Session } from '@redspark/rsh-session'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createUserMessage } from '@redspark/rsh-llm/native'
+import { GoalId, type GoalSnapshotChangeMeta, type GoalView } from '@redspark/rsh-goal/native'
+import { Session, SessionId } from '@redspark/rsh-session/native'
+import { activeSessionInvariantFixture } from '../../../core/native-session-execution/tests/fixtures/active-session-invariants.ts'
+import { registerInvariant } from '../src/invariant.ts'
+import { renderGoalRoundPrompt } from '../src/index.ts'
 
 const change: GoalSnapshotChangeMeta = {
   kind: 'goal/change',
@@ -44,28 +39,27 @@ function appendRound(session: Session, turn: number, content = renderGoalRoundPr
   session.append('turn/end', { turn, reason: { kind: 'completed' } })
 }
 
-async function mount(sessionFirst = false): Promise<{ ctx: Context; session: Session }> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  const session = ctx.sessions.create(SessionId('goal-round-driver-invariant'))
-  if (!sessionFirst) {
-    await ctx.plugin(InvariantRegistry, { enabled: true })
-    await ctx.plugin(GoalSessionInvariant)
-  }
-  return { ctx, session }
+const cleanups: (() => Promise<void>)[] = []
+afterEach(async () => {
+  for (const close of cleanups.splice(0).reverse()) await close()
+})
+
+async function mount(sessionFirst = false) {
+  const fixture = await activeSessionInvariantFixture(registerInvariant)
+  cleanups.push(fixture.close)
+  if (!sessionFirst) await fixture.install()
+  return { ...fixture, session: await fixture.create('goal-invariant-fixture') }
 }
 
 describe('goal-round-driver prompt invariants', () => {
   it('reconstructs existing rounds and accepts the next canonical prompt', async () => {
-    const { ctx, session } = await mount(true)
+    const { install, session } = await mount(true)
     appendChange(session)
     appendRound(session, 2)
 
-    await ctx.plugin(InvariantRegistry, { enabled: true })
-    await ctx.plugin(GoalSessionInvariant)
+    await install()
 
     expect(() => { appendRound(session, 3) }).not.toThrow()
-    ctx.sessions.create(SessionId('goal-session-invariant-dispatch'))
 
     const userSource = { kind: 'user' } as const
     session.append('turn/start', { turn: 4 })
@@ -93,7 +87,7 @@ describe('goal-round-driver prompt invariants', () => {
 
     expect(() => {
       appendRound(session, 2, [{ type: 'text', text: 'counterfeit continuation' }])
-    }).toThrow(expect.objectContaining<Partial<InvariantError>>({
+    }).toThrow(expect.objectContaining({
       code: 'INVARIANT',
       packageName: '@redspark/rsh-goal-round-driver',
     }))
@@ -109,20 +103,55 @@ describe('goal-round-driver prompt invariants', () => {
         content: renderGoalRoundPrompt(view(0), 1),
         source,
       }), { surfaceOp: 'append' })
-    }).toThrow(expect.objectContaining<Partial<InvariantError>>({
+    }).toThrow(expect.objectContaining({
       packageName: '@redspark/rsh-goal-round-driver',
     }))
   })
 
   it('attributes an invalid durable prefix during late loading', async () => {
-    const { ctx, session } = await mount(true)
+    const { install, session } = await mount(true)
     session.append('goal/change', { ...change, extra: true } as never)
     appendRound(session, 2)
-    await ctx.plugin(InvariantRegistry, { enabled: true })
-
-    await expect(ctx.plugin(GoalSessionInvariant)).rejects.toMatchObject({
+    await expect(install()).rejects.toMatchObject({
       code: 'INVARIANT',
       packageName: '@redspark/rsh-goal-round-driver',
     })
   })
+
+  it('rejects a counterfeit round when attaching a restored Session', async () => {
+    const { attach } = await mount()
+    const restored = Session.create(SessionId('restored-counterfeit'))
+    appendChange(restored)
+    appendRound(restored, 2, [{ type: 'text', text: 'counterfeit continuation' }])
+    await expect(attach(restored)).rejects.toMatchObject({
+      errors: [expect.objectContaining({ code: 'INVARIANT', packageName: '@redspark/rsh-goal-round-driver' })],
+    })
+  })
+
+  it('removes the append guard when diagnostic registration is released', async () => {
+    const { session, install } = await mount(true)
+    appendChange(session)
+    const release = await install()
+    await release()
+    expect(() => { appendRound(session, 2, [{ type: 'text', text: 'counterfeit continuation' }]) }).not.toThrow()
+  })
+
+
+  it('checks a round against the Goal creation in the same atomic append', async () => {
+    const { session } = await mount()
+    const source = { kind: 'goal', goalId: change.goal.id, revision: 1, round: 1 } as const
+    const canonical = createUserMessage({ content: renderGoalRoundPrompt(view(0), 1), source })
+    const counterfeit = createUserMessage({ content: [{ type: 'text', text: 'counterfeit continuation' }], source })
+    const bundle = (message: typeof canonical) => [
+      { type: 'goal/change', data: change },
+      { type: 'turn/start', data: { turn: 1 } },
+      { type: 'user/message', data: message, opts: { surfaceOp: 'append' } },
+    ] as const
+    expect(() => session.appendBatch(bundle(counterfeit))).toThrow(/does not match the package-owned continuation prompt/)
+    expect(session.seq).toBe(0)
+    expect(session.appendBatch(bundle(canonical)).map(event => event.type)).toEqual([
+      'goal/change', 'turn/start', 'user/message',
+    ])
+  })
+
 })

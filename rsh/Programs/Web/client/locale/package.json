@@ -40,17 +40,11 @@
     }
   },
   "license": "MIT",
-  "peerDependencies": {
-    "@redspark/cordis": "workspace:^"
-  },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-client-store": "workspace:^",
-    "@redspark/rsh-client-test-runtime": "workspace:^",
     "@redspark/rsh-client-ui-primitives": "workspace:^",
     "@redspark/rsh-client-ui-renderer": "workspace:^",
     "@redspark/rsh-client-ui-settings": "workspace:^",
-    "@redspark/rsh-compat-settings-definition": "workspace:^",
     "@types/react": "~18.3.1",
     "react": "^18.2.0",
     "@redspark/rsh-client-connection": "workspace:^",
@@ -69,10 +63,5 @@
   "scripts": {
     "bundle": "tsdown",
     "watch": "tsdown --watch"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
   }
 }

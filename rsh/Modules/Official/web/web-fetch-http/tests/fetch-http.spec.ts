@@ -1,11 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { AddressInfo } from 'node:net'
-import { Context } from '@redspark/cordis'
-import WebRuntime from '@redspark/rsh-web'
-import { HttpFetchProvider, LOCAL_FETCH_PROVIDER_ID } from '@redspark/rsh-web-fetch-http'
+import { HttpFetchProvider } from '@redspark/rsh-web-fetch-http'
 import type { HttpFetchLimits, HttpFetchResolver } from '@redspark/rsh-web-fetch-http'
-import * as fetchPlugin from '@redspark/rsh-web-fetch-http'
 import { createPinnedLookup, isPublicIpAddress, publicHttpNetwork, requestPinned, resolvePublicAddresses } from '../src/network.ts'
 import {
   classifyContentType,
@@ -563,66 +560,5 @@ describe('HttpFetchProvider body cancellation on error paths', () => {
     await expect(provider().fetch({ url: 'http://127.0.0.1:9/' }))
       .rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_ERROR' }))
     expect(cancelled()).toBe(true)
-  })
-})
-
-describe('web-fetch-http plugin registration', () => {
-  it('registers the provider into ctx.web (HMR-safe)', async () => {
-    const ctx = new Context()
-    await ctx.plugin(WebRuntime, { fetchProvider: LOCAL_FETCH_PROVIDER_ID })
-    const fiber = await ctx.plugin(fetchPlugin, {})
-    await expect(ctx.web.fetch({ url: `${base}/` }))
-      .resolves.toMatchObject({ statusCode: 200 })
-    await fiber.dispose()
-    await expect(ctx.web.fetch({ url: `${base}/` }))
-      .rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_CONFIGURED_MISSING' }))
-  })
-
-  it('has no default export (namespace plugin export shape)', () => {
-    expect('default' in fetchPlugin).toBe(false)
-  })
-
-  it('rejects a non-positive resource limit at construction', async () => {
-    const ctx = new Context()
-    await ctx.plugin(WebRuntime, { fetchProvider: LOCAL_FETCH_PROVIDER_ID })
-    await expect(ctx.plugin(fetchPlugin, { maxResponseBytes: -1 }))
-      .rejects.toThrow(/maxResponseBytes must be a positive finite number/)
-  })
-
-  it('rejects a zero timeout at construction', async () => {
-    const ctx = new Context()
-    await ctx.plugin(WebRuntime, { fetchProvider: LOCAL_FETCH_PROVIDER_ID })
-    await expect(ctx.plugin(fetchPlugin, { timeoutMs: 0 }))
-      .rejects.toThrow(/timeoutMs must be a positive finite number/)
-  })
-
-  it('rejects a timeout beyond Node timer range at construction', async () => {
-    const ctx = new Context()
-    await ctx.plugin(WebRuntime, { fetchProvider: LOCAL_FETCH_PROVIDER_ID })
-    await expect(ctx.plugin(fetchPlugin, { timeoutMs: 2_147_483_648 }))
-      .rejects.toThrow(/timeoutMs must be no greater than 2147483647/)
-  })
-
-  it('rejects a fractional redirect cap at construction', async () => {
-    const ctx = new Context()
-    await ctx.plugin(WebRuntime, { fetchProvider: LOCAL_FETCH_PROVIDER_ID })
-    await expect(ctx.plugin(fetchPlugin, { maxRedirects: 1.5 }))
-      .rejects.toThrow(/maxRedirects must be a non-negative integer/)
-  })
-
-  it('rejects a negative redirect cap at construction', async () => {
-    const ctx = new Context()
-    await ctx.plugin(WebRuntime, { fetchProvider: LOCAL_FETCH_PROVIDER_ID })
-    await expect(ctx.plugin(fetchPlugin, { maxRedirects: -1 }))
-      .rejects.toThrow(/maxRedirects must be a non-negative integer/)
-  })
-
-  it('accepts maxRedirects: 0 (follow no redirects) as valid config', async () => {
-    const ctx = new Context()
-    await ctx.plugin(WebRuntime, { fetchProvider: LOCAL_FETCH_PROVIDER_ID })
-    const fiber = await ctx.plugin(fetchPlugin, { maxRedirects: 0 })
-    await expect(ctx.web.fetch({ url: `${base}/` }))
-      .resolves.toMatchObject({ statusCode: 200 })
-    await fiber.dispose()
   })
 })

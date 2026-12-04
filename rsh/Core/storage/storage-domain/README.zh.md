@@ -1,5 +1,5 @@
 ---
-description: "领域数据形式（ctx.storageDomain）：面向在存储后端之上选择、挂载或排查经过 schema 校验、发出变更事件的 KV 领域的宿主与维护者。"
+description: "领域数据形式（storageDomain）：面向在存储后端之上选择、挂载或排查经过 schema 校验、发出变更事件的 KV 领域的宿主与维护者。"
 kind: "package-reference"
 ---
 
@@ -9,14 +9,12 @@ kind: "package-reference"
 
 ## 概述
 
-使用本包声明经过 schema 校验的键值领域，并通过 `ctx.storageDomain` 在已配置的存储后端上打开它们。读取同步返回经过校验的内存状态；每次写入在完成前都已达到持久状态，并按顺序发出 `domain/changed`。产品包使用领域句柄，而不直接访问存储后端。这些宿主侧状态不会添加工具、提示词或会话事件，因此模型与 agent loop（智能体循环）无法看到它们。
+使用本包声明经过 schema 校验的键值领域，并通过 `storageDomain` 在已配置的存储后端上打开它们。读取同步返回经过校验的内存状态；每次写入在完成前都已达到持久状态，并按顺序发出 `domain/changed`。产品包使用领域句柄，而不直接访问存储后端。这些宿主侧状态不会添加工具、提示词或会话事件，因此模型与 agent loop（智能体循环）无法看到它们。
 
 <a id="native-provider"></a>
 ## 原生 Provider
 
-仅供 Host 使用的 `./native` 入口通过兼容适配器同样使用的 `DomainFacilityCore` 和 `DomainImpl` 发布 `storageDomain`。它解析必填后端及可选路由覆盖，等待通用 `storageBackendsReady`，拒绝其他注册表的就绪状态，并在激活时校验全部配置后端引用。解析不依赖 JSON 专属服务，也不包含隐式后端后备选择。
-
-持久写入保留现有单一 domain 队列：后端确认之后才发布内存状态及有作用域的原生 `domain/changed` 通知。共享纯事件载荷不包含 Cordis 声明。同步观察者失败在提交之后报告，不回滚已写值。原生诊断使用 Host console；兼容适配器保留其 context logger 及分发器。
+后端确认写入后，领域发布内存状态及有作用域的 Native `domain/changed` 事件。Host 记录同步观察者错误，已提交的数据保留。Host 选择 `invariants` 时，配套检查比较事件与已提交状态。
 
 facility 关闭会停止新打开，并在释放 unit 前排空已接纳快照加载及 domain 写入。关闭接纳之后完成的打开会释放 unit 并拒绝。回滚保留打开及清理两种错误；最终关闭会尝试全部 domain，并报告保留的失败打开 unit 清理错误。原生生命周期取消拒绝进一步接纳，底层后端清理仍是已拥有且不可取消的排空。不引入第二 domain 实现、路径或记录 schema。
 
@@ -55,16 +53,16 @@ const workspaceSpec = defineDomain({
 
 ### 打开并使用领域
 
-消费方通过 `ctx.storageDomain` 打开已声明的领域并持有返回的句柄；读取是同步的，写入是持久的：
+消费方通过 `storageDomain` 打开已声明的领域并持有返回的句柄；读取是同步的，写入是持久的：
 
 ```text
-const domain = await ctx.storageDomain.open(workspaceSpec)
+const domain = await context.require('storageDomain').open(workspaceSpec)
 await domain.table('workspaces').put(id, { path: '/work/demo' })
 const record = domain.table('workspaces').get(id) // synchronous, from memory
 domain.table('workspaces').update(id, (r) => ({ ...r, path: newPath }))
 ```
 
-调用方拥有句柄的生命周期，并在功能关闭时用 `domain.close()` 释放它（通常作为其自身的 `ctx.effect` 资源释放函数）；插件卸载时，设施会关闭仍处于打开状态的领域。
+调用方拥有句柄的生命周期，并在功能关闭时用 `domain.close()` 释放它（通常作为其自身的 `context.own` 资源释放函数）；插件卸载时，设施会关闭仍处于打开状态的领域。
 
 ### 把领域路由到后端
 
@@ -75,7 +73,6 @@ domain.table('workspaces').update(id, (r) => ({ ...r, path: newPath }))
 | `backend` | 必填 | 未显式路由的每个领域的默认后端名称 |
 | `routes` | `{}` | 逐领域覆盖：领域名称 → 后端名称 |
 
-生成的[配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-storage-domain)是所有受支持字段及其 JSDoc 的完整真源。
 
 ### 可观察行为与失败
 
@@ -93,23 +90,23 @@ domain.table('workspaces').update(id, (r) => ({ ...r, path: newPath }))
 
 ### 设计理念
 
-- **spec 对象是唯一真源。** `defineDomain` 固定 spec 的字面类型，并在所属包的模块加载时、任何介质被触碰之前校验其字段。记录 schema 使用 zod，因此 `z.infer` 可避免重复定义消费方类型；插件 `Config` 仍由 schemastery 负责。
+- **spec 对象是唯一真源。** `defineDomain` 固定 spec 的字面类型，并在所属包的模块加载时、任何介质被触碰之前校验其字段。记录 schema 使用 zod，因此 `z.infer` 可避免重复定义消费方类型。
 - **内存具有最终决定权；介质是持久投影。** 读取同步取自经过校验的内存状态。每次写入都在每个领域一条的写入链上排队：先到达后端持久状态，再变更内存，然后发出 `domain/changed`——被拒绝的后端写入不会触碰内存，因此读取永远不会与介质分叉。
 - **每个领域一条写入链。** `put`、`delete`、`update` 与 `global.set` 都在其上排队；`update` 的变换在链上自己的槽位运行，因此并发更新绝不会交错。记录是普通不可变数据——返回值就是已存对象本身，绝不能原地修改。
 - **写入在提交点之后发出。** `domain/changed` 是通知，不是事务参与者：监听器抛出异常时，系统会隔离该异常并记录警告，而不会让已经持久的写入被拒绝。
 
 ### 打开顺序
 
-`DomainFacility.open(spec)` 按严格顺序执行，任一步骤失败都会让整个调用失败：拒绝已打开或仍在关闭的名称（`already-open`）；解析路由（`backend-not-found`）；要求 `kv` 分面（`facet-unsupported`）；打开单元（后端 `version-mismatch`／`malformed-medium` 透传）；加载并根据 spec 的 schema 校验每条已存记录与全局（`invalid-record`）；构造领域。调用方持有句柄；设施会在卸载时关闭任何仍打开的领域，已关闭领域的名称只在资源销毁完成后才能重新打开。
+`DomainFacilityCore.open(spec)` 按严格顺序执行，任一步骤失败都会让整个调用失败：拒绝已打开或仍在关闭的名称（`already-open`）；解析路由（`backend-not-found`）；要求 `kv` 分面（`facet-unsupported`）；打开单元（后端 `version-mismatch`／`malformed-medium` 透传）；加载并根据 spec 的 schema 校验每条已存记录与全局（`invalid-record`）；构造领域。调用方持有句柄；设施会在卸载时关闭任何仍打开的领域，已关闭领域的名称只在资源销毁完成后才能重新打开。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`DomainFacility`、路由、`Config`、数据形式挂载 |
+| [`src/native.ts`](src/native.ts) | Native Provider、后端路由、配置和带作用域的变更事件 |
 | [`src/spec.ts`](src/spec.ts) | 领域声明：`defineDomain`、`domainTable`、描述符投影 |
 | [`src/domain.ts`](src/domain.ts) | 已打开领域的运行时：写入链、表与全局句柄、关闭 |
-| [`src/events.ts`](src/events.ts) | `domain/changed` 事件词汇 |
+| [`src/event-types.ts`](src/event-types.ts) | `domain/changed` 事件词汇 |
 | [`src/error.ts`](src/error.ts) | `DomainError` 代码 |
 | [`src/invariant.ts`](src/invariant.ts) | 不变式伴生插件：每条 `domain/changed` 与内存状态一致 |
 
@@ -140,7 +137,7 @@ domain.table('workspaces').update(id, (r) => ({ ...r, path: newPath }))
 
 #### 模型看到什么
 
-无。本包不注册工具、不注入提示词，也不追加会话事件；它在 `ctx.storageDomain` 后面存储非会话数据，只发出进程内 `domain/changed` 事件。只有消费方通过自身有文档说明的接口渲染该事件时，它才会到达模型。
+无。本包不注册工具、不注入提示词，也不追加会话事件；它在 `storageDomain` 后面存储非会话数据，只发出进程内 `domain/changed` 事件。只有消费方通过自身有文档说明的接口渲染该事件时，它才会到达模型。
 
 #### Token 影响
 

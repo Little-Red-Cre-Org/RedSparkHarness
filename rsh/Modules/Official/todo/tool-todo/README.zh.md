@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-tool-todo` 为 agent（智能体）提供一份可用于规划的结构化任务列表：把多步工作拆成具体任务、标记正在进行的任务、完成后逐项勾掉。已结束轮次的列表保留显示直到下一轮次开始；重新打开会话时可以重建它。一个配置开关决定是否允许多个任务同时处于进行中，适用于并行开展工作的 agent。凡是希望 agent 维护可见任务列表的场景都可以使用它；每次更新整体替换列表，只有拥有该列表的 agent 会话才能修改。
+`@redspark/rsh-tool-todo` 为 agent（智能体）提供一份可用于规划的结构化任务列表：把多步工作拆成具体任务、标记正在进行的任务、完成后逐项勾掉。已结束轮次的列表保留显示直到下一轮次开始；重新打开会话时可以重建它。一个配置开关决定是否允许多个任务同时处于进行中，适用于并行开展工作的 agent。凡是希望 agent 维护可见任务列表的场景都可以使用它；每次更新整体替换列表，只有拥有该列表的 agent 会话才能修改。
 
 ## 目录
 
@@ -36,20 +36,22 @@ kind: "package-reference"
 `allowParallelInProgress` 是必填项、没有默认值：省略它的组合会在加载时失败，非布尔值也会被拒绝。可能并发运行工作的 agent（subagent、后台命令、工作流扇出）设为 `true`，需要单活跃项纪律的设为 `false`。
 
 ```yaml
-- name: '@redspark/rsh-tool-todo'
-  config:
-    allowParallelInProgress: true
+installations:
+  - id: todo
+    plugin: '@redspark/rsh-tool-todo'
+    scope: root
+    config:
+      allowParallelInProgress: true
 ```
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `allowParallelInProgress` | 必填 | 是否允许多个 todo 同时处于 `in_progress`；同时选择模型描述中的活跃状态条款 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-tool-todo)是每个受支持字段的穷尽式真源。
 
 原生 `./native` 入口从 profile 选择 `tools` 与 `activeSessions`，并要求相同的显式并行配置。成功调用等待 `todo/write` 持久化后才返回计数。`readTodos(owner, signal)` 通过当前写入权威重建任务清单，包括恢复与 fork 继承的事件；下一个 `turn/start` 清空清单。原生注册表负责 Agent 归属、取消与注册释放。
 
-无 Cordis 的 ./client-native 入口导出 foldTodos(events) 与 TodoItem，供原生 Client 呈现使用。它复用原生 Host 读取器的持久化验证和回合重置规则，不注册服务，并接受包含 fork 继承事件的完整有序历史。
+`./client-native` 入口导出 `foldTodos(events)` 与 `TodoItem`，供 Native Client 呈现使用。它复用原生 Host 读取器的持久化验证和回合重置规则，不注册服务，并接受包含 fork 继承事件的完整有序历史。
 
 ### 每次调用做什么
 
@@ -84,29 +86,16 @@ agent 每次更新都发送完整列表；新列表替换旧列表，因此没�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`Config` schema、工具注册、`todos` 投影单元 |
-| [`src/types.ts`](src/types.ts) | 兼容投影键声明与任务类型再导出 |
-| [`src/todo-types.ts`](src/todo-types.ts) | 共享任务载荷与持久化事件声明 |
-| [`src/todo-core.ts`](src/todo-core.ts) | 共享指令、规范化与持久化校验 |
-| [`src/native.ts`](src/native.ts) | 原生工具消费者与异步任务清单读取 |
-| [`src/client.ts`](src/client.ts) | 客户端命名空间对类型出口的再导出 |
-| [`src/invariant.ts`](src/invariant.ts) | 不变式伴生插件：校验持久整表快照与开放轮次归属 |
-
-### 导出形状
-
-本插件是函数／命名空间插件：导出 `name`、`inject`、`apply`，没有默认导出。多余的 `export default` 会让 Loader 的 `unwrapExports` 折叠模块并丢弃 `inject`（参见 [postmortem 0001](../../../../Docs/postmortem/0001-acp-default-export-drops-inject.zh.md)）。
-
-### 会话投影
-
-当组合挂载 `ctx.sessionProjections`（[`@redspark/rsh-session-projection`](../../../../Engine/session/session-projection/README.zh.md)）时，本包在注入的子插件中注册 `todos` 单元：投影即有效计划——最新的整份 `todo/write` 列表，首次写入前为 `null`，下一轮次开始时清空，而 `turn/end` 保留刚完成的清单。该键在此处合并进 `SessionProjectionMap`；载体通过历史尾页与 `session/projection` 推送帧提供该值。未挂载注册表的组合不受影响；单元注册见 [src/index.ts](src/index.ts)。
+| [`src/index.ts`](src/index.ts) | 公开 Native 工具与待办类型 |
+| [`src/todo-types.ts`](src/todo-types.ts) | 持久待办事件与列表条目 |
+| [`src/todo-core.ts`](src/todo-core.ts) | 工具指引、规范化和历史折叠 |
+| [`src/native.ts`](src/native.ts) | 工具注册与当前计划读取 |
+| [`src/client-native.ts`](src/client-native.ts) | 从同一 Session 历史派生的客户端投影 |
+| [`src/invariant.ts`](src/invariant.ts) | Native Session 所有者和全列表校验 |
 
 ### 持久日志不变式
 
-不变式伴生插件注册到 `ctx.invariants`，先分别校验既有会话与新公布会话一次，再为实时追加推进按会话提交的轮次轨迹。它会拒绝畸形条目、空或重复 content、未知状态，以及开放轮次之外的持久 `todo/write`；核心 session 通用处理声明合并事件，而本生产包拥有 todo 专用规则。它刻意不约束有多少条目处于 `in_progress`，因为那是工具按部署制定的策略，而非持久数据规则。
-
-### 调用机制
-
-每次调用都会先校验提交的列表是否符合 schema，拒绝不一致的输入，成功后把完整快照作为 `todo/write` 会话事件追加并返回新的计数；当前列表始终是日志中最近一次 `todo/write`（回放时后写覆盖先写）。确切的校验与追加步骤见 [src/index.ts](src/index.ts)。
+诊断配置通过 `registerInvariant(invariants, activeSessions)` 为 Native Session 所有者注册表安装一次检查。伴生检查校验已有及新挂载的所有者，然后拒绝无效条目和在轮次之外写入的待办。历史并行列表遵循同一套持久校验规则，与当前工具策略无关。
 
 </details>
 
@@ -120,7 +109,6 @@ agent 每次更新都发送完整列表；新列表替换旧列表，因此没�
 - [Todo 子系统](../../../../Docs/subsystems/todo.zh.md)——`todo/write` 事件载荷、归属规则与 `TodoItem`。
 - [todo 组映射](../README.zh.md)——同级组页面及其包表格。
 - [生成的工具目录](../../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-todo)——模型接收的 `todo_write` schema。
-- [生成的配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-tool-todo)——每个受支持配置字段及其源声明。
 - [todo_write 工具 Agent Note](../../../../../.agents/notes/archived/feature/2026-06-29-todo-write-tool.md)——原始设计、备选方案与未采纳的字段。
 - [并行 in-progress Agent Note](../../../../../.agents/notes/archived/feature/2026-07-26-todo-parallel-in-progress.md)——为何活跃计数上限成为部署策略。
 

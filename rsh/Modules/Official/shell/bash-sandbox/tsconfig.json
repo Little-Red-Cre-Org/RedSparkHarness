@@ -9,12 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../../../../Core/native/system/packages/entry"
     },
     {
@@ -25,9 +19,6 @@
     },
     {
       "path": "../../sandbox/sandbox"
-    },
-    {
-      "path": "../../sandbox/sandbox-policy"
     },
     {
       "path": "../../sandbox/sandbox-local"

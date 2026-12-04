@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-storage-domain",
-  "description": "Domain data form (ctx.storage.domain): schema-validated, event-emitting KV domains over storage backends for the RedSpark Harness",
+  "description": "Native schema-validated KV domains with committed change events",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -38,9 +38,7 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/rsh-invariants": "workspace:^",
-    "@redspark/cordis": "workspace:^",
-    "@redspark/schemastery": "workspace:^"
+    "@redspark/rsh-invariants": "workspace:^"
   },
   "dependencies": {
     "zod": "^4.4.3",
@@ -49,8 +47,6 @@
   },
   "devDependencies": {
     "@redspark/rsh-invariants": "workspace:^",
-    "@redspark/cordis": "workspace:^",
-    "@redspark/schemastery": "workspace:^",
     "@redspark/rsh-storage-json": "workspace:^"
   },
   "dsh": {
@@ -67,17 +63,13 @@
       "provides": [
         "storageDomain"
       ],
-      "optional": []
+      "optional": [
+        "invariants"
+      ]
     }
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
     "@redspark/rsh-invariants": {
-      "optional": true
-    },
-    "@redspark/schemastery": {
       "optional": true
     }
   }

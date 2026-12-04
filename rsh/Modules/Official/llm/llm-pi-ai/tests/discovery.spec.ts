@@ -2,21 +2,20 @@ import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import LlmRuntime, { userAgent } from '@redspark/rsh-llm'
-import * as LlmPiAi from '@redspark/rsh-llm-pi-ai'
+import { userAgent, type LlmModelDiscoveryRequest } from '@redspark/rsh-llm/native'
+import { credentialRef } from '@redspark/rsh-credentials/native'
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { discoverModels, fetchCodexModels } from '../src/discovery.ts'
+import { startNativePiAi } from './native-fixture.ts'
 
 const servers: Server[] = []
-/** Credential variables a test set, cleared so the next one starts unset. */
-const touchedEnv: string[] = []
+const hosts: Awaited<ReturnType<typeof startNativePiAi>>[] = []
 
 afterEach(async () => {
   // A no-op when the test never stubbed `fetch`; only 'probe key format'
   // below installs one.
   vi.unstubAllGlobals()
-  for (const name of touchedEnv.splice(0)) Reflect.deleteProperty(process.env, name)
+  await Promise.all(hosts.splice(0).map(host => host.close()))
   await Promise.all(servers.splice(0).map(server => new Promise(resolve => server.close(resolve))))
 })
 
@@ -75,12 +74,15 @@ async function listingServer(behavior: {
   return { url: `http://127.0.0.1:${address.port}`, paths, headers }
 }
 
-/** A bare dormant mount: discovery is offered whether or not a route exists. */
-async function harness(): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LlmPiAi, {})
-  return ctx
+/** Exercise discovery through the model settings service of the actual Provider. */
+async function harness(options?: Parameters<typeof startNativePiAi>[0]) {
+  const host = await startNativePiAi(options)
+  hosts.push(host)
+  return {
+    credentials: host.current.credentials,
+    discover: (namespace: string, request: LlmModelDiscoveryRequest, signal = new AbortController().signal) =>
+      host.current.modelSettings.discover(namespace, request, signal),
+  }
 }
 
 describe('catalog-route model discovery', () => {
@@ -88,7 +90,7 @@ describe('catalog-route model discovery', () => {
     const server = await listingServer({ body: JSON.stringify({ data: [{ id: 'from-the-endpoint' }] }) })
     const ctx = await harness()
 
-    const models = await ctx.llm.discoverModels('llm-pi-ai', { provider: 'deepseek', baseURL: server.url })
+    const models = await ctx.discover('llm-pi-ai', { provider: 'deepseek', baseURL: server.url })
 
     // pi-ai's own registry is the authority for its own providers, and it
     // carries what a listing endpoint would not disclose.
@@ -100,15 +102,15 @@ describe('catalog-route model discovery', () => {
 
   it('needs no endpoint for a route the catalog describes', async () => {
     const ctx = await harness()
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'deepseek' })).resolves.not.toHaveLength(0)
+    await expect(ctx.discover('llm-pi-ai', { provider: 'deepseek' })).resolves.not.toHaveLength(0)
   })
 
   it('says where a route the catalog does not describe must get its models', async () => {
     const ctx = await harness()
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'acme-gateway' }))
+    await expect(ctx.discover('llm-pi-ai', { provider: 'acme-gateway' }))
       .rejects.toThrow(/ships no catalog for provider "acme-gateway".*set a baseURL/s)
     // A form that cleared the field says the same thing as one that never had it.
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'acme-gateway', baseURL: '' }))
+    await expect(ctx.discover('llm-pi-ai', { provider: 'acme-gateway', baseURL: '' }))
       .rejects.toThrow(/set a baseURL/)
     // The seam refuses a request naming neither, so the module's own guard for
     // that shape is only reachable by calling it directly.
@@ -131,7 +133,7 @@ describe('draft-provider model discovery', () => {
     })
     const ctx = await harness()
 
-    const models = await ctx.llm.discoverModels('llm-pi-ai', { baseURL: `${server.url}/v1`, apiKey: 'probe-key' })
+    const models = await ctx.discover('llm-pi-ai', { baseURL: `${server.url}/v1`, apiKey: 'probe-key' })
 
     expect(models).toEqual([
       { id: 'acme-large', name: 'Acme Large', contextWindow: 65_536, maxTokens: 4096 },
@@ -163,7 +165,7 @@ describe('draft-provider model discovery', () => {
     })
     const ctx = await harness()
 
-    expect(await ctx.llm.discoverModels('llm-pi-ai', { baseURL: server.url })).toEqual([
+    expect(await ctx.discover('llm-pi-ai', { baseURL: server.url })).toEqual([
       {
         id: 'lobechat-deepseek-chat',
         name: 'DeepSeek V4 Flash',
@@ -190,17 +192,17 @@ describe('draft-provider model discovery', () => {
     })
     const ctx = await harness()
 
-    const rootModels = await ctx.llm.discoverModels('llm-pi-ai', {
+    const rootModels = await ctx.discover('llm-pi-ai', {
       baseURL: server.url,
       api: 'anthropic-messages',
       apiKey: 'anthropic-key',
     })
-    const versionedModels = await ctx.llm.discoverModels('llm-pi-ai', {
+    const versionedModels = await ctx.discover('llm-pi-ai', {
       baseURL: `${server.url}/v1`,
       api: 'anthropic-messages',
       apiKey: 'anthropic-key',
     })
-    await ctx.llm.discoverModels('llm-pi-ai', {
+    await ctx.discover('llm-pi-ai', {
       baseURL: server.url,
       api: 'anthropic-messages',
     })
@@ -231,7 +233,7 @@ describe('draft-provider model discovery', () => {
     })
     const ctx = await harness()
 
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: server.url }))
+    await expect(ctx.discover('llm-pi-ai', { baseURL: server.url }))
       .resolves.toEqual([{ id: 'standard', name: 'standard' }])
   })
 
@@ -239,7 +241,7 @@ describe('draft-provider model discovery', () => {
     const server = await listingServer({ body: JSON.stringify({ data: [{ id: 'm' }] }) })
     const ctx = await harness()
 
-    await ctx.llm.discoverModels('llm-pi-ai', { baseURL: `${server.url}/openai/v1/` })
+    await ctx.discover('llm-pi-ai', { baseURL: `${server.url}/openai/v1/` })
 
     expect(server.paths).toEqual(['/openai/v1/models'])
   })
@@ -248,7 +250,7 @@ describe('draft-provider model discovery', () => {
     const server = await listingServer({ body: JSON.stringify({ data: [{ id: 'm' }] }) })
     const ctx = await harness()
 
-    await ctx.llm.discoverModels('llm-pi-ai', { baseURL: server.url })
+    await ctx.discover('llm-pi-ai', { baseURL: server.url })
 
     expect(server.headers[0]?.authorization).toBeUndefined()
   })
@@ -259,11 +261,7 @@ describe('draft-provider model discovery', () => {
     // and no credential at all. Interrogating unauthenticated would answer 401
     // and read as a wrong key.
     const server = await listingServer({ body: JSON.stringify({ data: [{ id: 'm' }] }) })
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    process.env['ACME_GATEWAY_KEY'] = 'stored-key'
-    touchedEnv.push('ACME_GATEWAY_KEY')
-    await ctx.plugin(LlmPiAi, {
+    const ctx = await harness({ config: {
       providers: {
         'acme-gateway': {
           apiKeyEnv: 'ACME_GATEWAY_KEY',
@@ -279,19 +277,21 @@ describe('draft-provider model discovery', () => {
           models: [{ id: 'plain-large' }],
         },
       },
-    })
+    } })
+    const ref = credentialRef('ACME_GATEWAY_KEY')
+    await ctx.credentials.set(ref, 'stored-key')
 
-    await ctx.llm.discoverModels('llm-pi-ai', { provider: 'acme-gateway', baseURL: server.url })
+    await ctx.discover('llm-pi-ai', { provider: 'acme-gateway', baseURL: server.url })
     // A key typed into the form is the one being tested — possibly the
     // replacement for the stored one — so it wins without resolving the
     // missing stored credential, while the route's headers still apply.
-    Reflect.deleteProperty(process.env, 'ACME_GATEWAY_KEY')
-    await ctx.llm.discoverModels('llm-pi-ai', { provider: 'acme-gateway', baseURL: server.url, apiKey: 'typed' })
+    await ctx.credentials.unset(ref)
+    await ctx.discover('llm-pi-ai', { provider: 'acme-gateway', baseURL: server.url, apiKey: 'typed' })
     // A route no profile declares yet is the create case: nothing is stored.
-    await ctx.llm.discoverModels('llm-pi-ai', { provider: 'not-declared-yet', baseURL: server.url })
+    await ctx.discover('llm-pi-ai', { provider: 'not-declared-yet', baseURL: server.url })
     // A configured route without deployment headers still contributes its
     // stored credential without inventing a header map.
-    await ctx.llm.discoverModels('llm-pi-ai', { provider: 'plain-gateway', baseURL: server.url, apiKey: 'plain-typed' })
+    await ctx.discover('llm-pi-ai', { provider: 'plain-gateway', baseURL: server.url, apiKey: 'plain-typed' })
 
     expect(server.headers.map(headers => headers.authorization))
       .toEqual(['Bearer stored-key', 'Bearer typed', undefined, 'Bearer plain-typed'])
@@ -303,12 +303,9 @@ describe('draft-provider model discovery', () => {
     // The catalog answers before any endpoint is asked, so a route whose
     // profile names a credential that is not set must still answer rather than
     // failing over a key the interrogation never needed.
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    Reflect.deleteProperty(process.env, 'ABSENT_FOR_DISCOVERY')
-    await ctx.plugin(LlmPiAi, { providers: { deepseek: { apiKeyEnv: 'ABSENT_FOR_DISCOVERY' } } })
+    const ctx = await harness({ config: { providers: { deepseek: { apiKeyEnv: 'ABSENT_FOR_DISCOVERY' } } } })
 
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'deepseek' })).resolves.not.toHaveLength(0)
+    await expect(ctx.discover('llm-pi-ai', { provider: 'deepseek' })).resolves.not.toHaveLength(0)
   })
 
   it('drops unusable rows rather than failing the whole listing', async () => {
@@ -326,7 +323,7 @@ describe('draft-provider model discovery', () => {
     })
     const ctx = await harness()
 
-    expect(await ctx.llm.discoverModels('llm-pi-ai', { baseURL: server.url }))
+    expect(await ctx.discover('llm-pi-ai', { baseURL: server.url }))
       .toEqual([{ id: 'good', name: 'good' }, { id: 'zero-capacity', name: 'zero-capacity' }])
   })
 
@@ -335,14 +332,14 @@ describe('draft-provider model discovery', () => {
 
     for (const status of [401, 403]) {
       const refused = await listingServer({ status, body: '{"error":"nope"}' })
-      await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: refused.url, apiKey: 'wrong' }))
+      await expect(ctx.discover('llm-pi-ai', { baseURL: refused.url, apiKey: 'wrong' }))
         .rejects.toThrow(new RegExp(`answered ${status}; check the API key`))
     }
 
     // A server fault is not a credential problem, so it must not send the user
     // off to re-check a key that is fine.
     const broken = await listingServer({ status: 500, body: '{"error":"boom"}' })
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: broken.url, apiKey: 'fine' }))
+    await expect(ctx.discover('llm-pi-ai', { baseURL: broken.url, apiKey: 'fine' }))
       .rejects.toThrow(/answered 500$/)
   })
 
@@ -350,11 +347,11 @@ describe('draft-provider model discovery', () => {
     const server = await listingServer({ body: '{"models":[]}' })
     const ctx = await harness()
 
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: server.url }))
+    await expect(ctx.discover('llm-pi-ai', { baseURL: server.url }))
       .rejects.toThrow(/neither a "data" array nor a "models" object/)
 
     const broken = await listingServer({ body: 'not json at all' })
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: broken.url }))
+    await expect(ctx.discover('llm-pi-ai', { baseURL: broken.url }))
       .rejects.toThrow(/did not answer with JSON/)
   })
 
@@ -364,20 +361,20 @@ describe('draft-provider model discovery', () => {
     const oversized = `{"data":[{"id":"m","pad":"${'x'.repeat(4 * 1024 * 1024)}"}]}`
 
     const declared = await listingServer({ body: oversized })
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: declared.url }))
+    await expect(ctx.discover('llm-pi-ai', { baseURL: declared.url }))
       .rejects.toThrow(/answered with more than 4194304 bytes/)
 
     // A streamed reply declares no length, so the ceiling has to hold on the
     // body the harness actually read.
     const streamed = await listingServer({ chunks: ['{"data":[{"id":"m","pad":"', 'x'.repeat(4 * 1024 * 1024), '"}]}'] })
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: streamed.url }))
+    await expect(ctx.discover('llm-pi-ai', { baseURL: streamed.url }))
       .rejects.toThrow(/answered with more than 4194304 bytes/)
   })
 
   it('reports an unreachable endpoint instead of an empty catalog', async () => {
     const ctx = await harness()
     // Port 9 is the discard service: nothing accepts a connection there.
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: 'http://127.0.0.1:9/v1' }))
+    await expect(ctx.discover('llm-pi-ai', { baseURL: 'http://127.0.0.1:9/v1' }))
       .rejects.toMatchObject({ code: 'DISCOVERY_FAILED' })
   })
 
@@ -388,7 +385,7 @@ describe('draft-provider model discovery', () => {
       // query despite its OpenAI lineage, and Codex uses OAuth; guessing at
       // either would report an auth failure as a provider with no models.
       const ctx = await harness()
-      await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: 'https://gateway.example/v1', api }))
+      await expect(ctx.discover('llm-pi-ai', { baseURL: 'https://gateway.example/v1', api }))
         .rejects.toMatchObject({ code: 'DISCOVERY_UNSUPPORTED' })
     },
   )
@@ -412,7 +409,7 @@ describe('draft-provider model discovery', () => {
         },
       }))
     })
-    const probe = ctx.llm.discoverModels('llm-pi-ai', {
+    const probe = ctx.discover('llm-pi-ai', {
       baseURL: 'https://slow.example/v1',
     }, controller.signal)
     await bodyRead.promise
@@ -424,7 +421,7 @@ describe('draft-provider model discovery', () => {
   it('honors caller cancellation', async () => {
     const ctx = await harness()
     const aborted = AbortSignal.abort('test cancellation')
-    await expect(ctx.llm.discoverModels('llm-pi-ai', {
+    await expect(ctx.discover('llm-pi-ai', {
       baseURL: 'http://127.0.0.1:9/v1',
     }, aborted)).rejects.toMatchObject({ code: 'ABORTED' })
   })
@@ -432,23 +429,23 @@ describe('draft-provider model discovery', () => {
   it('is offered for the namespace, and refuses one it does not serve', async () => {
     const ctx = await harness()
 
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'openai' })).resolves.not.toHaveLength(0)
-    await expect(ctx.llm.discoverModels('llm-deepseek', { baseURL: 'https://api.deepseek.com' }))
+    await expect(ctx.discover('llm-pi-ai', { provider: 'openai' })).resolves.not.toHaveLength(0)
+    await expect(ctx.discover('llm-deepseek', { baseURL: 'https://api.deepseek.com' }))
       .rejects.toMatchObject({ code: 'NO_DISCOVERY' })
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: '' }))
+    await expect(ctx.discover('llm-pi-ai', { baseURL: '' }))
       .rejects.toMatchObject({ code: 'INVALID_DISCOVERY' })
   })
 
-  it('withdraws the offer when the plugin unloads', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    const fiber = await ctx.plugin(LlmPiAi, {})
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'openai' })).resolves.not.toHaveLength(0)
-
-    await fiber.dispose()
-
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'openai' }))
-      .rejects.toMatchObject({ code: 'NO_DISCOVERY' })
+  it('refuses a captured discovery operation after its Native Host stops', async () => {
+    const host = await startNativePiAi()
+    const service = host.current.modelSettings
+    const discover = () => service.discover('llm-pi-ai', { provider: 'openai' }, new AbortController().signal)
+    try {
+      await expect(discover()).resolves.not.toHaveLength(0)
+    } finally {
+      await host.close()
+    }
+    await expect(discover()).rejects.toMatchObject({ code: 'ABORTED' })
   })
 })
 
@@ -548,6 +545,6 @@ describe('recorded provider listings', () => {
     const server = await listingServer({ body })
     const ctx = await harness()
 
-    await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: server.url, api })).resolves.toEqual(models)
+    await expect(ctx.discover('llm-pi-ai', { baseURL: server.url, api })).resolves.toEqual(models)
   })
 })

@@ -14,7 +14,8 @@ import { globSearchMeta, grepSearchMeta } from './presentation.ts'
 import { RAW_OUTPUT_MAX_BYTES, SEARCH_GRACE_MS, SEARCH_META_MAX_BYTES, SEARCH_STDERR_MAX_BYTES,
   SEARCH_TIMEOUT_MS, previewLine, retainGrepMatches, runRipgrep, toWorkdirRelative, type GrepMatch } from './ripgrep-core.ts'
 
-const configSchema = z.object({
+/** Installation settings for the Native glob and grep tools. */
+export const Config = z.object({
   sampleOverCapGlobResults: z.boolean(),
   globMaxResults: z.number().int().positive().default(GLOB_MAX_RESULTS),
   grepMaxMatches: z.number().int().positive().default(GREP_MAX_MATCHES),
@@ -25,7 +26,8 @@ const configSchema = z.object({
   stderrMaxBytes: z.number().int().positive().default(SEARCH_STDERR_MAX_BYTES),
   timeoutMs: z.number().int().positive().max(MAX_TIMER_DELAY_MS).default(SEARCH_TIMEOUT_MS),
 }).strict()
-type Config = z.infer<typeof configSchema>
+/** Resolved discovery limits and sampling policy. */
+export type Config = z.infer<typeof Config>
 
 async function search(context: NativeContext, call: NativeToolExecution, argv: readonly string[], caps: Config) {
   const timeout = new AbortController()
@@ -140,7 +142,7 @@ export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-tool-fs-search', targets: ['host'], requires: ['tools', 'subprocess'],
   optional: ['promptSections', 'spillStore'], provides: [],
   resolve(input) {
-    const config = configSchema.parse(input)
+    const config = Config.parse(input)
     return (context) => {
       const tools = context.require('tools')
       for (const tool of [globTool(context, config), grepTool(context, config)]) {

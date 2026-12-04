@@ -9,9 +9,9 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Archify routes clear direct-user requests for architecture and workflow diagrams to its hidden pinned Skill and CLI. Automatic loading requires action and diagram phrases within the configured observation budget; over-budget text disables auto-routing. Cordis users and Native TUI profiles with the manual Skill consumer can invoke it with `/archify`.
+Archify routes explicit requests to deliver architecture and workflow diagrams to a hidden Skill and pinned CLI. Automatic loading requires matching action and diagram phrases within the configured scan limit. Users can also request `/archify` on profiles with the manual Skill consumer.
 
-The package root remains the Cordis compatibility entry and exposes `Config`. Native Host compositions must install `./native` explicitly; exporting it does not change defaults. Both entries share routing and resource guidance, and Native requires `skills`, `shellEnv`, and `requestContexts`.
+Install `./native` in a Host profile that provides `skills`, `shellEnv`, and `requestContexts`.
 
 ## Table of Contents
 
@@ -27,7 +27,7 @@ The package root remains the Cordis compatibility entry and exposes `Config`. Na
 <a id="use-this-package"></a>
 ## Use this package
 
-The standard `dsh-base` bundle mounts this package before `dsh-tool-skill`, so supported profiles route eligible requests without a separate profile installation.
+Shipped Native profiles include the plugin and route eligible requests.
 
 ### When to choose it
 
@@ -35,11 +35,12 @@ Keep the default when agents should create a typed architecture or runtime-flow 
 
 ### Minimal configuration
 
-The shipped Cordis base row needs no configuration. A later profile patch can adjust the route without changing the upstream payload; Native compositions pass the same fields to `./native`.
+The shipped Native profile uses the default routing settings. Profile configuration can override the trigger phrases and text limit.
 
 ```yaml
 - id: archify
-  name: '@redspark/rsh-archify'
+  plugin: '@redspark/rsh-archify'
+  scope: root
   config:
     autoInvoke: true
 ```
@@ -51,13 +52,12 @@ The shipped Cordis base row needs no configuration. A later profile patch can ad
 | `requestPhrases` | built-in list | Action phrases that qualify a request for automatic loading. |
 | `diagramPhrases` | built-in list | Diagram-domain phrases that must accompany one action phrase. |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-archify) is the exhaustive source for accepted fields.
 
 ### Observable success and failures
 
 Loaded instructions enumerate the installed JSON schemas and examples and require shell-based resource discovery before authoring. `RSH_ARCHIFY_SKILL_DIR` belongs to the shell environment, not `run_code`'s `process.env`. Self-contained Bash and PowerShell examples read package resources and execute the CLI while keeping candidate and output paths in the user workspace. Delegated diagram tasks must carry the same resource guidance. A missing PATH command does not mean the bundled CLI is unavailable.
 
-A matching request contributes one `archify-auto-invocation` instruction message and makes the upstream body model-visible for that step. The message source has the same public type in both entries; see the [Skills subsystem reference](../../../../Docs/subsystems/skills.md#automatic-archify-invocation). The hidden Skill stays out of `dsh-tool-skill` catalogs because it is model-disabled, while Cordis `/archify` remains user-invocable. A Native TUI composition can also route `/archify` when it installs the Archify `./native` entry and the Native `dsh-tool-skill` consumer; exporting either entry does not change defaults. The package does not run the CLI itself: the loaded instructions require the agent to create a candidate, validate it, deliver JSON and HTML, and call `present` for accepted artifacts.
+A match contributes one `archify-auto-invocation` instruction message. The hidden Skill appears through manual invocation during direct user requests. Its instructions guide the Agent through creating and validating JSON and HTML artifacts and delivering them with `present`.
 
 -----
 
@@ -67,16 +67,16 @@ A matching request contributes one `archify-auto-invocation` instruction message
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Both entries register one bundled `archify` provider and lazily read the installed `@tt-a1i/archify-dsh@0.1.0` `SKILL.md` body after stripping its frontmatter. The provider advertises `{ modelInvocable: false, userInvocable: true }`, so existing direct invocation can load it while the generic model catalog cannot advertise it. Both contribute the resolved upstream directory to existing shell tools as managed `RSH_ARCHIFY_SKILL_DIR`; rendered instructions use that variable instead of exposing an absolute install path.
+The plugin registers one bundled `archify` provider and lazily reads the installed `@tt-a1i/archify-dsh@0.1.0` `SKILL.md` body after stripping its frontmatter. The provider advertises `{ modelInvocable: false, userInvocable: true }`, so existing direct invocation can load it while the generic model catalog cannot advertise it. It contributes the resolved upstream directory to existing shell tools as managed `RSH_ARCHIFY_SKILL_DIR`; rendered instructions use that variable instead of exposing an absolute install path.
 
-The Cordis entry registers at `agent/pre-step`. It observes eligible text blocks from claimed direct user messages up to `maxUserTextChars`; if any direct-user text would be truncated, it declines automatic routing even when the observed prefix contains both phrase families. Only a complete bounded observation with an action phrase and a diagram phrase can match, and a direct `/archify` gesture always bypasses automatic loading. A match resolves the winning Skill with the agent scope and abort signal, then appends a `createUserMessage` with the typed `archify-auto-invocation` source.
+The Native request-context provider scans direct user text up to `maxUserTextChars`. It loads the scoped Skill only when the complete input contains an action phrase and a diagram phrase. The `/archify` gesture is handled by the manual Skill consumer.
 
 The `./native` entry is a Host plugin that installs the same provider and shell environment contributor. When `autoInvoke` is enabled, its `requestContexts` provider applies the same complete-observation rule, resolves the skill with the request scope, owner Session cwd, and abort signal, then returns a user message with the same source type. Nonmatching requests do not load the upstream Skill body.
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis entry, provider registration, and automatic instruction route. |
-| [`src/native.ts`](src/native.ts) | Cordis-free Native Host plugin and request-context route. |
+| [`src/index.ts`](src/index.ts) | Routing configuration and durable source type |
+| [`src/native.ts`](src/native.ts) | Native installation and request-context provider |
 | [`src/shared.ts`](src/shared.ts) | Shared config schema, hidden provider, resource guidance, and bounded matcher. |
 | [`src/types.ts`](src/types.ts) | Public automatic-invocation message source type. |
 | — | No runtime invariant companion is published because this plugin emits one sourced instruction only after checking the same claimed direct-user message that it records; there are no independently observed relationships that can diverge. |
@@ -100,7 +100,7 @@ The `./native` entry is a Host plugin that installs the same provider and shell 
 
 #### What the model sees
 
-The Session-log and request-prefix details below describe the Cordis entry; the Native entry supplies the same bounded match and message source through `requestContexts` during request preparation. Only a complete, in-budget matching direct user request adds the rendered upstream `<skill_content name="archify">` block as an `archify-auto-invocation` Session message. The hidden provider adds no generic catalog entry or tool schema.
+An automatic match adds the rendered upstream `<skill_content name="archify">` block to the Session as an `archify-auto-invocation` message.
 
 #### Token effect
 

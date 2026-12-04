@@ -1,32 +1,15 @@
-/**
- * Showcase integration: the real `web_fetch` tool + the real spill stack
- * (`dsh-spill-local` backend + `dsh-spill-policy`), exercised through
- * `ctx.tools.execute()`. Proves the Agent Note's default local-backend path — a large
- * formatted fetch result is automatically retained and spilled with NO
- * tool-specific spill code, and the model-facing text changes ONLY by the
- * deliberate spill notice (the full formatted result lands in the spill file).
- */
-
+/** Native web retrieval with a bounded tool result and a file-backed copy of the full text. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { AddressInfo } from 'node:net'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Context } from '@redspark/cordis'
-import { ToolCallId } from '@redspark/rsh-llm'
-import { SessionId } from '@redspark/rsh-session'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import ToolRuntime from '@redspark/rsh-tools'
-import type { ToolExecution } from '@redspark/rsh-tools'
-
-const testToolSignal = new AbortController().signal
-import WebRuntime from '@redspark/rsh-web'
-import * as WebFetchLocal from '@redspark/rsh-web-fetch-http'
-import LocalSpillStore from '@redspark/rsh-spill-local'
-import * as SpillPolicy from '@redspark/rsh-spill-policy'
-import * as ToolWeb from '@redspark/rsh-tool-web'
+import { LOCAL_FETCH_PROVIDER_ID, plugin as fetchPlugin } from '@redspark/rsh-web-fetch-http/native'
+import { plugin as spillStorePlugin } from '@redspark/rsh-spill-local/native'
+import { plugin as spillPolicyPlugin } from '@redspark/rsh-spill-policy/native'
 import { publicHttpNetwork } from '../../web-fetch-http/src/network.ts'
+import { mountWebTools } from './native-fixture.ts'
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => void
 
@@ -34,7 +17,7 @@ let server: Server
 let base: string
 let handler: Handler
 let spillRoot: string
-let ctx: Context
+let bench: Awaited<ReturnType<typeof mountWebTools>>
 
 const BODY = 'X'.repeat(4000) // formatted result is well over the policy cap
 const MAX_INLINE_BYTES = 1000 // leaves room for a head/tail preview beside the notice
@@ -47,36 +30,28 @@ beforeEach(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   spillRoot = mkdtempSync(join(tmpdir(), 'dsh-spill-web-'))
 
-  ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(WebRuntime, { fetchProvider: WebFetchLocal.LOCAL_FETCH_PROVIDER_ID })
-  // Provider cap generous so the tool returns a large formatted result; the
-  // policy cap is what triggers the spill (the Agent Note's separation of concerns).
-  await ctx.plugin(WebFetchLocal, { maxBodyChars: 500_000 })
-  await ctx.plugin(LocalSpillStore, { root: spillRoot })
-  await ctx.plugin(SpillPolicy, { maxInlineBytes: MAX_INLINE_BYTES })
-  await ctx.plugin(ToolWeb)
+  bench = await mountWebTools({
+    webConfig: { fetchProvider: LOCAL_FETCH_PROVIDER_ID },
+    extra: [
+      { plugin: fetchPlugin, config: { maxBodyChars: 500_000 } },
+      { plugin: spillStorePlugin, config: { root: spillRoot } },
+      { plugin: spillPolicyPlugin, config: { maxInlineBytes: MAX_INLINE_BYTES } },
+    ],
+  })
 })
 
 afterEach(async () => {
+  await bench?.stop()
   vi.restoreAllMocks()
   await new Promise<void>(resolve => server.close(() => { resolve() }))
   rmSync(spillRoot, { recursive: true, force: true })
 })
 
-/** A web_fetch call carrying a session owner (so the policy can scope the spill). */
-function fetchCall(): Promise<{ isError: boolean; content: { type: string; text?: string }[] }> {
-  const agent = { session: { header: { id: SessionId('web-sess') } } }
-  const exec = { callId: ToolCallId('call-1'), name: 'web_fetch', arguments: { url: base }, agent, signal: testToolSignal } as unknown as ToolExecution
-  return ctx.tools.execute(exec)
-}
-
 describe('web_fetch spill showcase', () => {
   it('spills a large formatted result and returns a preview + spill locator', async () => {
-    const out = await fetchCall()
+    const out = await bench.call('web_fetch', { url: base })
     expect(out.isError).toBe(false)
-    const text = out.content.map(b => b.text).join('')
+    const text = out.content.map(block => block.type === 'text' ? block.text : '').join('')
 
     // Model-facing text is a preview + notice within the cap, NOT the full body.
     expect(text.length).toBeLessThan(BODY.length)

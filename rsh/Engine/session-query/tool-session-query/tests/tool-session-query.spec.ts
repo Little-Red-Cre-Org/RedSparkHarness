@@ -1,21 +1,28 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context, type Fiber } from '@redspark/cordis'
-import type { Agent } from '@redspark/rsh-agent'
-import { createUserMessage, ToolCallId, HarnessError , createMessage } from '@redspark/rsh-llm'
-import { MAX_TIMER_DELAY_MS, TimeoutReason } from '@redspark/rsh-timeout'
-import * as TimeoutPolicy from '@redspark/rsh-tool-call-timeout-policy'
-import SessionStore, {
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { NativeAgentId, plugin as agentPlugin, type NativeAgentRegistry } from '@redspark/rsh-native-agent'
+import { plugin as promptPlugin } from '@redspark/rsh-native-prompt/native'
+import type { NativePromptRegistry } from '@redspark/rsh-native-prompt'
+import { plugin as registryPlugin } from '@redspark/rsh-native-tools/native'
+import type { NativeToolRegistry, NativeToolResult } from '@redspark/rsh-native-tools'
+import { NativeSessionProjectionRegistry } from '@redspark/rsh-session-projection/native'
+import { presentation } from '../src/presentation.ts'
+import { createUserMessage, ToolCallId, HarnessError , createMessage } from '@redspark/rsh-llm/native'
+import { MAX_TIMER_DELAY_MS } from '@redspark/rsh-timeout'
+import {
+  SessionLogOffset,
   SESSION_FORMAT_VERSION,
   SessionId,
   SessionSeq,
-  type Session,
+  Session,
   type SessionEvent,
   type SessionHeader,
   type SessionId as SessionIdValue,
-} from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import { turnBoundaryProjectionDefinition } from '@redspark/rsh-agent-loop'
-import SessionQueryEngine, {
+} from '@redspark/rsh-session/native'
+import {
+  createNativeSessionQueryRuntime,
+  type NativeSessionQuerySource,
+  type SessionQueryOperations,
   SessionQueryError,
   SessionSearchCursor,
   type SessionEventSearchHit,
@@ -27,17 +34,15 @@ import SessionQueryEngine, {
   type SessionSearchPage,
   type SessionSearchRequest,
   type SessionTitleObservationResult,
-} from '@redspark/rsh-session-query'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import ToolRuntime, { type ToolExecutionResult } from '@redspark/rsh-tools'
-import * as ToolSessionQuery from '@redspark/rsh-tool-session-query'
+} from '@redspark/rsh-session-query/native'
+import { plugin, resolveNativeToolSessionQueryConfig, type NativeSessionQueryToolConfig } from '../src/native.ts'
 
-const activeContexts: Context[] = []
+const hosts: NativeHost[] = []
 
 afterEach(async () => {
   vi.useRealTimers()
   vi.restoreAllMocks()
-  for (const ctx of activeContexts.splice(0)) await ctx.fiber.dispose()
+  for (const host of hosts.splice(0)) await host.stop()
   FakeQuery.reset()
 })
 
@@ -53,19 +58,13 @@ function header(id: string, cwd: string | undefined, createdAt = 1, parentSessio
 }
 
 function createSession(
-  ctx: Context,
+  fixture: QueryFixture,
   id: string,
   cwd: string | undefined,
   createdAt = 1,
   parentSession?: SessionIdValue,
 ): Session {
-  return ctx.sessions.create(SessionId(id), {
-    meta: {
-      createdAt,
-      ...cwd === undefined ? {} : { cwd },
-      ...parentSession === undefined ? {} : { parentSession },
-    },
-  })
+  return fixture.createSession(header(id, cwd, createdAt, parentSession))
 }
 
 function openStep(session: Session, text = 'prior needle'): void {
@@ -78,10 +77,6 @@ function openStep(session: Session, text = 'prior needle'): void {
     { surfaceOp: 'append' },
   )
   session.append('step/start', { turn: 1, step: 1 })
-}
-
-function fakeAgent(session: Session): Agent {
-  return { id: session.id, session } as unknown as Agent
 }
 
 function sessionHit(
@@ -116,26 +111,26 @@ function eventHit(sessionId: SessionIdValue, seq: SessionSeq, text = 'needle exc
   }
 }
 
-class FakeQuery extends SessionQueryEngine {
-  static sessionSearch: (
+const FakeQuery = {
+  sessionSearch: (() => Promise.resolve({ items: [] })) as (
     request: SessionSearchRequest,
     exec?: SessionSearchExecContext,
-  ) => Promise<SessionSearchPage<SessionSearchHit>> = () => Promise.resolve({ items: [] })
+  ) => Promise<SessionSearchPage<SessionSearchHit>>,
 
-  static eventSearch: (
-    request: SessionEventSearchRequest,
-    exec?: SessionSearchExecContext,
-  ) => Promise<SessionEventSearchPage> = request => Promise.resolve({
+  eventSearch: ((request: SessionEventSearchRequest) => Promise.resolve({
     session: header(request.sessionId, '/work'),
     items: [],
-  })
+  })) as (
+    request: SessionEventSearchRequest,
+    exec?: SessionSearchExecContext,
+  ) => Promise<SessionEventSearchPage>,
 
-  static sessionRequests: SessionSearchRequest[] = []
-  static eventRequests: SessionEventSearchRequest[] = []
-  static searchSignals: Array<AbortSignal | undefined> = []
-  static titles = new Map<SessionIdValue, string | Error>()
+  sessionRequests: [] as SessionSearchRequest[],
+  eventRequests: [] as SessionEventSearchRequest[],
+  searchSignals: [] as Array<AbortSignal | undefined>,
+  titles: new Map<SessionIdValue, string | Error>(),
 
-  static reset(): void {
+  reset(): void {
     this.sessionSearch = () => Promise.resolve({ items: [] })
     this.eventSearch = request => Promise.resolve({
       session: header(request.sessionId, '/work'),
@@ -145,31 +140,21 @@ class FakeQuery extends SessionQueryEngine {
     this.eventRequests = []
     this.searchSignals = []
     this.titles = new Map()
-  }
+  },
 
-  override searchSessions(
-    request: SessionSearchRequest,
-    exec?: SessionSearchExecContext,
-  ): Promise<SessionSearchPage<SessionSearchHit>> {
-    FakeQuery.sessionRequests.push(request)
-    FakeQuery.searchSignals.push(exec?.signal)
-    return FakeQuery.sessionSearch(request, exec)
-  }
+  async searchSessions(request: SessionSearchRequest, signal?: AbortSignal): Promise<SessionSearchPage<SessionSearchHit>> {
+    this.sessionRequests.push(request)
+    this.searchSignals.push(signal)
+    return this.sessionSearch(request, signal === undefined ? undefined : { signal })
+  },
 
-  override searchEvents(
-    request: SessionEventSearchRequest,
-    exec?: SessionSearchExecContext,
-  ): Promise<SessionEventSearchPage> {
-    FakeQuery.eventRequests.push(request)
-    FakeQuery.searchSignals.push(exec?.signal)
-    return FakeQuery.eventSearch(request, exec)
-  }
+  async searchEvents(request: SessionEventSearchRequest, signal?: AbortSignal): Promise<SessionEventSearchPage> {
+    this.eventRequests.push(request)
+    this.searchSignals.push(signal)
+    return this.eventSearch(request, signal === undefined ? undefined : { signal })
+  },
 
-  override async readTitleSnapshots(
-    sessionIds: readonly SessionIdValue[],
-    signal?: AbortSignal,
-  ): Promise<SessionTitleObservationResult[]> {
-    const observations = await super.readTitleSnapshots(sessionIds, signal)
+  decorateTitles(observations: SessionTitleObservationResult[]): SessionTitleObservationResult[] {
     return observations.map((observation): SessionTitleObservationResult => {
       const value = FakeQuery.titles.get(observation.sessionId)
       if (value instanceof Error) {
@@ -190,153 +175,169 @@ class FakeQuery extends SessionQueryEngine {
         },
       }
     })
+  },
+}
+
+interface QueryFixture {
+  readonly query: SessionQueryOperations
+  createSession(meta: SessionHeader): Session
+}
+
+async function mount(config: NativeSessionQueryToolConfig = {}, callerCwd: string | null = '/work', includeBoundary = true) {
+  const scope = new NativeScope()
+  const projections = new NativeSessionProjectionRegistry()
+  const records = new Map<Session, SessionEvent[]>()
+  const storage = { identity: {} }
+  const source: NativeSessionQuerySource = {
+    persistenceBinding: () => storage,
+    liveOwners: () => [...records].map(([session, events]) => ({
+      sessionId: session.id,
+      session,
+      ownerToken: session,
+      header: session.header,
+      inheritedEventCount: session.inheritedEventCount,
+      capturedEventCount: SessionLogOffset(events.length),
+      readEvents: async count => events.slice(0, count),
+    })),
   }
-}
-
-interface Mounted {
-  readonly ctx: Context
-  readonly fiber: Fiber
-  readonly caller: Session
-  call(name: string, args: unknown, options?: { agent?: Agent; signal?: AbortSignal }): Promise<ToolExecutionResult>
-}
-
-function registerTurnBoundary(ctx: Context): void {
-  ctx.sessionProjections.register(turnBoundaryProjectionDefinition)
-}
-
-async function mount(
-  config: ToolSessionQuery.Config = {},
-  callerCwd: string | null = '/work',
-  enforceTimeout = false,
-): Promise<Mounted> {
-  const ctx = new Context()
-  activeContexts.push(ctx)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  registerTurnBoundary(ctx)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  if (enforceTimeout) await ctx.plugin(TimeoutPolicy)
-  await ctx.plugin(FakeQuery)
-  const fiber = await ctx.plugin(ToolSessionQuery, config)
-  const caller = createSession(ctx, 'caller', callerCwd ?? undefined, 10)
+  const runtime = createNativeSessionQueryRuntime(source, {
+    ...(includeBoundary ? { projections } : {}),
+    search: { searchSessions: FakeQuery.searchSessions.bind(FakeQuery), searchEvents: FakeQuery.searchEvents.bind(FakeQuery) },
+  })
+  const query = runtime.operations
+  const readTitles = query.readTitleSnapshots.bind(query)
+  query.readTitleSnapshots = async (ids, signal) => FakeQuery.decorateTitles(await readTitles(ids, signal))
+  let tools: NativeToolRegistry | undefined
+  let prompts: NativePromptRegistry | undefined
+  let agents: NativeAgentRegistry | undefined
+  const services: NativePlugin = {
+    name: 'session-query-tool-fixture', apiVersion: 1, targets: ['host'],
+    requires: ['agents', 'tools', 'promptSections'], provides: ['sessionQuery', 'sessionProjections'],
+    resolve: () => (context) => {
+      context.own(() => runtime.close())
+      agents = context.require('agents')
+      tools = context.require('tools')
+      prompts = context.require('promptSections')
+      context.provide('sessionQuery', query)
+      context.provide('sessionProjections', projections)
+    },
+  }
+  const dependencies = [agentPlugin, registryPlugin, promptPlugin, services]
+    .map(member => ({ plugin: member, scope, config: undefined }))
+  const host = new NativeHost(resolveInstallation([...dependencies, { plugin, scope, config }], 'host'))
+  hosts.push(host)
+  await host.start()
+  if (tools === undefined || prompts === undefined || agents === undefined) throw new Error('missing Native query fixture services')
+  const registry = tools
+  const agentRegistry = agents
+  const fixture: QueryFixture = {
+    query,
+    createSession(meta) {
+      const session = Session.create(meta.id, undefined, meta)
+      const events: SessionEvent[] = []
+      records.set(session, events)
+      session.onAppend((event) => {
+        events.push(event)
+        if (includeBoundary) projections.driveEvent(session, event)
+      })
+      if (includeBoundary) projections.created(session)
+      agentRegistry.register({ id: NativeAgentId(meta.id), scope })
+      return session
+    },
+  }
+  const caller = createSession(fixture, 'caller', callerCwd ?? undefined, 10)
   openStep(caller)
   let calls = 0
+  const agentFor = (session: Session) => {
+    const agent = agentRegistry.get(NativeAgentId(session.id))
+    if (agent === undefined) throw new Error('missing fixture Agent for ' + session.id)
+    return agent
+  }
   return {
-    ctx,
-    fiber,
-    caller,
-    call: (toolName, args, options = {}) => ctx.tools.execute({
-      name: toolName,
-      arguments: args,
-      callId: ToolCallId(`call-${++calls}`),
-      signal: options.signal ?? new AbortController().signal,
-      ...options.agent === undefined ? { agent: fakeAgent(caller) } : { agent: options.agent },
-    }),
+    fixture, caller, registry, prompts, scope, agentFor,
+    unmount: () => host.replace(resolveInstallation(dependencies, 'host')),
+    async call(name: string, args: unknown, options: { session?: Session; signal?: AbortSignal } = {}): Promise<NativeToolResult> {
+      const session = options.session ?? caller
+      try {
+        return await registry.execute({
+          name,
+          arguments: args,
+          callId: ToolCallId(`call-${++calls}`),
+          signal: options.signal ?? new AbortController().signal,
+          session,
+          agent: agentFor(session),
+          appendEvent: async (type, data, ...opts) => session.append(type, data, ...opts),
+        })
+      } catch (error: unknown) {
+        if (!(error instanceof HarnessError)) throw error
+        return { isError: true, error: { name: error.name, code: error.code },
+          content: [{ type: 'text', text: `Error: ${error.message}` }] }
+      }
+    },
   }
 }
 
-function text(result: ToolExecutionResult): string {
+function text(result: NativeToolResult): string {
   return result.content.map(block => block.type === 'text' ? block.text : '').join('\n')
 }
 
-function errorCode(result: ToolExecutionResult): string | undefined {
-  return result.isError ? result.error.info?.code : undefined
+function errorCode(result: NativeToolResult): string | undefined {
+  return result.error?.code
 }
 
 describe('registration and schemas', () => {
-  it('registers the five cursor-free tools, prompt, timeouts, and pure generic presenters, then disposes them', async () => {
+  it('registers the five cursor-free tools and prompt, then withdraws both', async () => {
     const mounted = await mount({ maxSearchResults: 7, searchTimeoutMs: 1234 })
-    const names = mounted.ctx.tools.schemas().map(schema => schema.name)
-    expect(names).toEqual([
-      'session_search',
-      'session_event_search',
-      'session_trace',
-      'session_event_trace',
-      'session_event_read',
+    expect(mounted.registry.schemas().map(schema => schema.name)).toEqual([
+      'session_search', 'session_event_search', 'session_trace', 'session_event_trace', 'session_event_read',
     ])
-    const sessionSchema = mounted.ctx.tools.schemas().find(schema => schema.name === 'session_search')
-    expect(sessionSchema?.parameters).not.toHaveProperty('properties.cursor')
-    expect(sessionSchema?.parameters).not.toHaveProperty('properties.limit')
-    expect(sessionSchema?.parameters).not.toHaveProperty('properties.cwd')
-    expect(mounted.ctx.tools.get('session_search')?.timeoutMs).toBe(1234)
-    expect(mounted.ctx.tools.get('session_trace')?.timeoutMs).toBeUndefined()
-    const parallelArgs: Record<string, unknown> = {
-      session_trace: {},
-      session_event_trace: { seq: 0 },
-      session_event_read: { seq: 0 },
-    }
-    for (const [name, args] of Object.entries(parallelArgs)) {
-      expect(mounted.ctx.tools.get(name)?.isConcurrencySafe?.(args)).toBe(true)
-    }
-    expect(mounted.ctx.tools.get('session_search')?.output.render({}, 'rendered'))
-      .toEqual([{ type: 'text', text: 'rendered' }])
-    expect(mounted.ctx.tools.get('session_search')?.presentCall?.({ query: 'needle' }))
-      .toEqual({ card: 'generic', kind: 'search', title: 'Search prior sessions', rawInput: 'needle' })
-    expect(mounted.ctx.tools.get('session_event_search')?.presentCall?.({ query: 'needle' }))
-      .toEqual({ card: 'generic', kind: 'search', title: 'Search session events', rawInput: 'needle' })
-    expect(mounted.ctx.tools.get('session_trace')?.presentCall?.({}))
-      .toEqual({ card: 'generic', kind: 'read', title: 'Trace current session' })
-    expect(mounted.ctx.tools.get('session_trace')?.presentCall?.({ session_id: 'other' }))
-      .toEqual({ card: 'generic', kind: 'read', title: 'Trace session other', rawInput: 'other' })
-    expect(mounted.ctx.tools.get('session_event_trace')?.presentCall?.({ session_id: 'other', seq: 3 }))
-      .toEqual({
-        card: 'generic',
-        kind: 'read',
-        title: 'Trace event 3',
-        rawInput: { session_id: 'other', seq: 3 },
-      })
-    expect(mounted.ctx.tools.get('session_event_read')?.presentCall?.({ seq: 4 }))
-      .toEqual({ card: 'generic', kind: 'read', title: 'Read event 4', rawInput: { seq: 4 } })
-    const assembly = await mounted.ctx.systemPrompt.assemble()
-    expect(assembly.sections.find(section => section.name === 'tool:session-query')?.text)
-      .toContain('prior sessions')
+    const sessionSchema = mounted.registry.schemas().find(schema => schema.name === 'session_search')
+    expect(sessionSchema?.parameters).toMatchObject({ type: 'object' })
+    expect(Object.keys(sessionSchema?.parameters.properties ?? {})).not.toContain('cursor')
+    expect(await mounted.prompts.render()).toContain('prior sessions')
+    await mounted.unmount()
+    expect(mounted.registry.schemas()).toEqual([])
+    expect(await mounted.prompts.render()).toBe('')
+  })
 
-    await mounted.fiber.dispose()
-    expect(mounted.ctx.tools.schemas().map(schema => schema.name)).toEqual([])
-    expect((await mounted.ctx.systemPrompt.assemble()).sections.map(section => section.name))
-      .not.toContain('tool:session-query')
+  it('presents generic search and exact-read calls', () => {
+    expect(presentation.presentSessionSearchCall({ query: 'needle' }))
+      .toEqual({ card: 'generic', kind: 'search', title: 'Search prior sessions', rawInput: 'needle' })
+    expect(presentation.presentEventSearchCall({ query: 'needle' }))
+      .toEqual({ card: 'generic', kind: 'search', title: 'Search session events', rawInput: 'needle' })
+    expect(presentation.presentSessionTraceCall({}))
+      .toEqual({ card: 'generic', kind: 'read', title: 'Trace current session' })
+    expect(presentation.presentSessionTraceCall({ session_id: 'other' }))
+      .toEqual({ card: 'generic', kind: 'read', title: 'Trace session other', rawInput: 'other' })
+    expect(presentation.presentEventTargetCall('Trace event', { session_id: 'other', seq: 3 }))
+      .toEqual({ card: 'generic', kind: 'read', title: 'Trace event 3', rawInput: { session_id: 'other', seq: 3 } })
+    expect(presentation.presentEventTargetCall('Read event', { seq: 4 }))
+      .toEqual({ card: 'generic', kind: 'read', title: 'Read event 4', rawInput: { seq: 4 } })
   })
 
   it('keeps generation-bound searches exclusive while exact observations remain parallel', async () => {
     const mounted = await mount()
-    const classifications = [
+    const cases = [
       ['session_search', { query: 'q' }, 'exclusive'],
       ['session_event_search', { query: 'q' }, 'exclusive'],
       ['session_trace', {}, 'parallel'],
       ['session_event_trace', { seq: 0 }, 'parallel'],
       ['session_event_read', { seq: 0 }, 'parallel'],
     ] as const
-
-    for (const [name, args, kind] of classifications) {
-      expect(mounted.ctx.tools.executionMode({
-        name,
-        arguments: args,
-        callId: ToolCallId(`mode-${name}`),
-        signal: new AbortController().signal,
-        agent: fakeAgent(mounted.caller),
-      })).toEqual({ kind })
+    for (const [name, args, kind] of cases) {
+      expect(mounted.registry.executionMode({ name, arguments: args, agent: mounted.agentFor(mounted.caller) })).toBe(kind)
     }
   })
 
-  it('fails invalid direct config before registering anything', async () => {
-    const mounted = await mount()
+  it('enforces positive limits and the Node timer range at Native config resolution', () => {
     for (const maxSearchResults of [0, 1.5, Number.NaN]) {
-      expect(() => { ToolSessionQuery.apply(mounted.ctx, { maxSearchResults }) })
-        .toThrow('maxSearchResults')
+      expect(() => plugin.resolve({ maxSearchResults })).toThrow('maxSearchResults')
     }
     for (const searchTimeoutMs of [0, 1.5, Number.POSITIVE_INFINITY, MAX_TIMER_DELAY_MS + 1]) {
-      expect(() => { ToolSessionQuery.apply(mounted.ctx, { searchTimeoutMs }) })
-        .toThrow(`no greater than ${MAX_TIMER_DELAY_MS}`)
+      expect(() => plugin.resolve({ searchTimeoutMs })).toThrow(`no greater than ${MAX_TIMER_DELAY_MS}`)
     }
-    expect(() => { ToolSessionQuery.apply(new Context(), {}) }).toThrow()
-  })
-
-  it('expresses the complete Node timer range in the Loader config schema', () => {
-    expect(new ToolSessionQuery.Config({ searchTimeoutMs: MAX_TIMER_DELAY_MS }))
+    expect(resolveNativeToolSessionQueryConfig({ searchTimeoutMs: MAX_TIMER_DELAY_MS }))
       .toEqual({ maxSearchResults: 100, searchTimeoutMs: MAX_TIMER_DELAY_MS })
-    expect(() => new ToolSessionQuery.Config({ searchTimeoutMs: 1.5 })).toThrow()
-    expect(() => new ToolSessionQuery.Config({ searchTimeoutMs: MAX_TIMER_DELAY_MS + 1 })).toThrow()
   })
 })
 
@@ -376,7 +377,7 @@ describe('input validation and translation', () => {
 
   it('normalizes the query and compiles inclusive session/event filters with one parent OR clause', async () => {
     const mounted = await mount()
-    createSession(mounted.ctx, 'parent', '/work')
+    createSession(mounted.fixture, 'parent', '/work')
     await mounted.call('session_search', {
       query: '  alpha   beta ',
       session_ids: ['a', 'b'],
@@ -552,7 +553,7 @@ describe('input validation and translation', () => {
 
   it('compiles one-sided timestamps and independent root/parent clauses', async () => {
     const mounted = await mount()
-    createSession(mounted.ctx, 'parent', '/work')
+    createSession(mounted.fixture, 'parent', '/work')
     await mounted.call('session_search', {
       query: 'q',
       created_at_from: '2024-02-29T00:00Z',
@@ -584,16 +585,9 @@ describe('input validation and translation', () => {
 })
 
 describe('workspace authority and lineage redaction', () => {
-  it('fails closed without an agent and for direct cross-workspace targets', async () => {
+  it('fails closed for a direct cross-workspace target', async () => {
     const mounted = await mount()
-    createSession(mounted.ctx, 'outside', '/outside')
-    const missing = await mounted.ctx.tools.execute({
-      name: 'session_trace',
-      arguments: {},
-      callId: ToolCallId('missing-agent'),
-      signal: new AbortController().signal,
-    })
-    expect(errorCode(missing)).toBe('SESSION_QUERY_TOOL_MISSING_AGENT')
+    createSession(mounted.fixture, 'outside', '/outside')
     const denied = await mounted.call('session_event_read', { session_id: 'outside', seq: 0 })
     expect(errorCode(denied)).toBe('SESSION_QUERY_TOOL_UNAUTHORIZED')
     expect(text(denied)).not.toContain('session "outside"')
@@ -606,16 +600,16 @@ describe('workspace authority and lineage redaction', () => {
     expect(text(own)).toContain('Session caller')
     expect(errorCode(await mounted.call('session_search', { query: 'q' })))
       .toBe('SESSION_QUERY_TOOL_UNAUTHORIZED')
-    createSession(mounted.ctx, 'other', undefined)
+    createSession(mounted.fixture, 'other', undefined)
     expect(errorCode(await mounted.call('session_trace', { session_id: 'other' })))
       .toBe('SESSION_QUERY_TOOL_UNAUTHORIZED')
   })
 
   it('makes hidden and nonexistent parent guesses indistinguishable without calling search', async () => {
     const mounted = await mount()
-    const hiddenParent = createSession(mounted.ctx, 'guessed-hidden-parent-secret', '/outside')
+    const hiddenParent = createSession(mounted.fixture, 'guessed-hidden-parent-secret', '/outside')
     const visibleChild = createSession(
-      mounted.ctx,
+      mounted.fixture,
       'visible-child-of-hidden-parent',
       '/work',
       20,
@@ -642,8 +636,8 @@ describe('workspace authority and lineage redaction', () => {
 
   it('deduplicates parent guesses and sends only authorized parents plus the root marker', async () => {
     const mounted = await mount()
-    const visible = createSession(mounted.ctx, 'visible-parent', '/work')
-    const hidden = createSession(mounted.ctx, 'hidden-parent-filter-secret', '/outside')
+    const visible = createSession(mounted.fixture, 'visible-parent', '/work')
+    const hidden = createSession(mounted.fixture, 'hidden-parent-filter-secret', '/outside')
 
     await mounted.call('session_search', {
       query: 'needle',
@@ -673,7 +667,7 @@ describe('workspace authority and lineage redaction', () => {
   it('rejects unrequested or unauthorized records returned during parent preauthorization', async () => {
     const mounted = await mount()
     const requested = SessionId('requested-parent')
-    vi.spyOn(mounted.ctx.sessionQuery, 'filterSessions').mockResolvedValueOnce([
+    vi.spyOn(mounted.fixture.query, 'filterSessions').mockResolvedValueOnce([
       { header: header('unrequested-parent', '/work'), live: true, persisted: false },
       { header: header(requested, '/outside'), live: true, persisted: false },
     ])
@@ -689,7 +683,7 @@ describe('workspace authority and lineage redaction', () => {
 
   it('validates every other search filter before parent preauthorization', async () => {
     const mounted = await mount()
-    const filterSessions = vi.spyOn(mounted.ctx.sessionQuery, 'filterSessions')
+    const filterSessions = vi.spyOn(mounted.fixture.query, 'filterSessions')
 
     const result = await mounted.call('session_search', {
       query: 'needle',
@@ -705,10 +699,10 @@ describe('workspace authority and lineage redaction', () => {
   it('sanitizes parent preauthorization failures without calling search', async () => {
     const mounted = await mount()
     const secret = 'conflict at hidden-parent-preauthorization-secret'
-    vi.spyOn(mounted.ctx.sessionQuery, 'filterSessions').mockRejectedValueOnce(
+    vi.spyOn(mounted.fixture.query, 'filterSessions').mockRejectedValueOnce(
       new SessionQueryError(secret, 'SESSION_QUERY_SOURCE_CONFLICT'),
     )
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
     const result = await mounted.call('session_search', {
       query: 'needle',
@@ -724,12 +718,12 @@ describe('workspace authority and lineage redaction', () => {
 
   it('sanitizes direct-target authorization failures before event search', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'authorization-failure-target', '/work')
+    const target = createSession(mounted.fixture, 'authorization-failure-target', '/work')
     const secret = 'conflict with hidden-authorization-session-secret'
-    vi.spyOn(mounted.ctx.sessionQuery, 'filterSessions').mockRejectedValueOnce(
+    vi.spyOn(mounted.fixture.query, 'filterSessions').mockRejectedValueOnce(
       new SessionQueryError(secret, 'SESSION_QUERY_SOURCE_CONFLICT'),
     )
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
     const result = await mounted.call('session_event_search', {
       session_id: target.id,
@@ -754,7 +748,7 @@ describe('workspace authority and lineage redaction', () => {
     const abortObserved = Promise.withResolvers<undefined>()
     const cleanup = Promise.withResolvers<undefined>()
     let active = false
-    vi.spyOn(mounted.ctx.sessionQuery, 'filterSessions')
+    vi.spyOn(mounted.fixture.query, 'filterSessions')
       .mockImplementation(async (_filters, signal) => {
         if (signal === undefined) throw new Error('expected parent-authorization signal')
         active = true
@@ -769,7 +763,7 @@ describe('workspace authority and lineage redaction', () => {
         signal.throwIfAborted()
         return []
       })
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
     const pending = mounted.call('session_search', {
       query: 'needle',
@@ -798,11 +792,11 @@ describe('workspace authority and lineage redaction', () => {
 
   it('redacts an unauthorized ancestor and prunes unauthorized descendant subtrees without hidden ids', async () => {
     const mounted = await mount()
-    const hiddenParent = createSession(mounted.ctx, 'hidden-parent-secret', '/outside')
-    const target = createSession(mounted.ctx, 'target', '/work', 20, hiddenParent.id)
-    const visible = createSession(mounted.ctx, 'visible-child', '/work', 30, target.id)
-    const hidden = createSession(mounted.ctx, 'hidden-child-secret', '/outside', 40, target.id)
-    createSession(mounted.ctx, 'hidden-grandchild-secret', '/work', 50, hidden.id)
+    const hiddenParent = createSession(mounted.fixture, 'hidden-parent-secret', '/outside')
+    const target = createSession(mounted.fixture, 'target', '/work', 20, hiddenParent.id)
+    const visible = createSession(mounted.fixture, 'visible-child', '/work', 30, target.id)
+    const hidden = createSession(mounted.fixture, 'hidden-child-secret', '/outside', 40, target.id)
+    createSession(mounted.fixture, 'hidden-grandchild-secret', '/work', 50, hidden.id)
     FakeQuery.titles.set(target.id, 'Target title')
     FakeQuery.titles.set(visible.id, 'Visible title')
 
@@ -821,9 +815,9 @@ describe('workspace authority and lineage redaction', () => {
     const mounted = await mount()
     const hiddenA = SessionId('hidden-cycle-a-secret')
     const hiddenB = SessionId('hidden-cycle-b-secret')
-    createSession(mounted.ctx, hiddenA, '/outside', 2, hiddenB)
-    createSession(mounted.ctx, hiddenB, '/outside', 3, hiddenA)
-    const target = createSession(mounted.ctx, 'visible-cycle-target', '/work', 4, hiddenA)
+    createSession(mounted.fixture, hiddenA, '/outside', 2, hiddenB)
+    createSession(mounted.fixture, hiddenB, '/outside', 3, hiddenA)
+    const target = createSession(mounted.fixture, 'visible-cycle-target', '/work', 4, hiddenA)
 
     const result = await mounted.call('session_trace', { session_id: target.id })
 
@@ -874,9 +868,9 @@ describe('workspace authority and lineage redaction', () => {
     },
   ])('sanitizes an unrelated $name from lineage tracing', async ({ makeError, code, message, secret }) => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'trace-failure-target', '/work')
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
-    vi.spyOn(mounted.ctx.sessionQuery, 'traceSession').mockRejectedValueOnce(makeError())
+    const target = createSession(mounted.fixture, 'trace-failure-target', '/work')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.spyOn(mounted.fixture.query, 'traceSession').mockRejectedValueOnce(makeError())
 
     const result = await mounted.call('session_trace', { session_id: target.id })
 
@@ -891,7 +885,7 @@ describe('workspace authority and lineage redaction', () => {
     'session_event_read',
   ] as const)('sanitizes typed service diagnostics from %s', async (toolName) => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, `${toolName}-failure-target`, '/work')
+    const target = createSession(mounted.fixture, `${toolName}-failure-target`, '/work')
     target.append(
       'user/message',
       createUserMessage({
@@ -902,11 +896,11 @@ describe('workspace authority and lineage redaction', () => {
     const secret = `event missing beside hidden-${toolName}-secret`
     const failure = new SessionQueryError(secret, 'SESSION_QUERY_EVENT_NOT_FOUND')
     if (toolName === 'session_event_trace') {
-      vi.spyOn(mounted.ctx.sessionQuery, 'traceEvent').mockRejectedValueOnce(failure)
+      vi.spyOn(mounted.fixture.query, 'traceEvent').mockRejectedValueOnce(failure)
     } else {
-      vi.spyOn(mounted.ctx.sessionQuery, 'readEvent').mockRejectedValueOnce(failure)
+      vi.spyOn(mounted.fixture.query, 'readEvent').mockRejectedValueOnce(failure)
     }
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
     const result = await mounted.call(toolName, { session_id: target.id, seq: 0 })
 
@@ -922,7 +916,7 @@ describe('workspace authority and lineage redaction', () => {
     'session_event_read',
   ] as const)('forwards the exact signal to %s and waits for service cleanup', async (toolName) => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, `cancelled-${toolName}`, '/work')
+    const target = createSession(mounted.fixture, `cancelled-${toolName}`, '/work')
     target.append(
       'user/message',
       createUserMessage({
@@ -938,7 +932,7 @@ describe('workspace authority and lineage redaction', () => {
     const started = Promise.withResolvers<undefined>()
     const abortObserved = Promise.withResolvers<undefined>()
     const cleanup = Promise.withResolvers<undefined>()
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     let observedSignal: AbortSignal | undefined
     let active = false
     const holdExactRead = async (signal?: AbortSignal): Promise<never> => {
@@ -957,13 +951,13 @@ describe('workspace authority and lineage redaction', () => {
       throw new Error('unreachable after exact tool cancellation')
     }
     if (toolName === 'session_trace') {
-      vi.spyOn(mounted.ctx.sessionQuery, 'traceSession')
+      vi.spyOn(mounted.fixture.query, 'traceSession')
         .mockImplementation((_sessionId, signal) => holdExactRead(signal))
     } else if (toolName === 'session_event_trace') {
-      vi.spyOn(mounted.ctx.sessionQuery, 'traceEvent')
+      vi.spyOn(mounted.fixture.query, 'traceEvent')
         .mockImplementation((_request, signal) => holdExactRead(signal))
     } else {
-      vi.spyOn(mounted.ctx.sessionQuery, 'readEvent')
+      vi.spyOn(mounted.fixture.query, 'readEvent')
         .mockImplementation((_request, signal) => holdExactRead(signal))
     }
     const args = toolName === 'session_trace'
@@ -982,7 +976,8 @@ describe('workspace authority and lineage redaction', () => {
 
     expect(settled).toBe(false)
     expect(active).toBe(true)
-    expect(observedSignal).toBe(controller.signal)
+    expect(observedSignal).toBeDefined()
+    expect(observedSignal?.reason).toBe(cancellation)
 
     cleanup.resolve(undefined)
     const result = await pending
@@ -994,12 +989,12 @@ describe('workspace authority and lineage redaction', () => {
 
   it('preserves caller cancellation while a lineage trace is pending', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'cancelled-trace-target', '/work')
-    const trace = await mounted.ctx.sessionQuery.traceSession(target.id)
+    const target = createSession(mounted.fixture, 'cancelled-trace-target', '/work')
+    const trace = await mounted.fixture.query.traceSession(target.id)
     let started!: () => void
     const traceStarted = new Promise<void>((resolve) => { started = resolve })
     let finish!: (value: typeof trace) => void
-    vi.spyOn(mounted.ctx.sessionQuery, 'traceSession').mockImplementation(() => {
+    vi.spyOn(mounted.fixture.query, 'traceSession').mockImplementation(() => {
       started()
       return new Promise<typeof trace>((resolve) => { finish = resolve })
     })
@@ -1022,11 +1017,11 @@ describe('workspace authority and lineage redaction', () => {
 
   it('gives caller cancellation precedence when a pending trace rejects with invalid lineage', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'cancelled-invalid-lineage-target', '/work')
+    const target = createSession(mounted.fixture, 'cancelled-invalid-lineage-target', '/work')
     let started!: () => void
     const traceStarted = new Promise<void>((resolve) => { started = resolve })
     let fail!: (error: SessionQueryError) => void
-    vi.spyOn(mounted.ctx.sessionQuery, 'traceSession').mockImplementation(() => {
+    vi.spyOn(mounted.fixture.query, 'traceSession').mockImplementation(() => {
       started()
       return new Promise((_resolve, reject) => { fail = reject })
     })
@@ -1053,8 +1048,8 @@ describe('workspace authority and lineage redaction', () => {
 
   it('renders branching descendants in source preorder with one indented marker per pruned subtree', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'branch-target', '/work', 20)
-    const [targetRecord] = await mounted.ctx.sessionQuery.filterSessions([{
+    const target = createSession(mounted.fixture, 'branch-target', '/work', 20)
+    const [targetRecord] = await mounted.fixture.query.filterSessions([{
       kind: 'id',
       values: [target.id],
     }])
@@ -1086,7 +1081,7 @@ describe('workspace authority and lineage redaction', () => {
         descendants: [],
       },
     ]
-    vi.spyOn(mounted.ctx.sessionQuery, 'traceSession').mockResolvedValue({
+    vi.spyOn(mounted.fixture.query, 'traceSession').mockResolvedValue({
       target: targetRecord,
       ancestors: [],
       descendants,
@@ -1094,7 +1089,7 @@ describe('workspace authority and lineage redaction', () => {
       root: targetRecord,
     })
     const titleReads: SessionIdValue[] = []
-    vi.spyOn(mounted.ctx.sessionQuery, 'readTitleSnapshots').mockImplementation((sessionIds) => {
+    vi.spyOn(mounted.fixture.query, 'readTitleSnapshots').mockImplementation((sessionIds) => {
       titleReads.push(...sessionIds)
       return Promise.resolve([...new Set(sessionIds)].map(sessionId => ({
         sessionId,
@@ -1116,13 +1111,13 @@ describe('workspace authority and lineage redaction', () => {
 
   it('renders authorized ancestors and an unresolved lineage boundary without leaking it', async () => {
     const mounted = await mount()
-    const root = createSession(mounted.ctx, 'visible-root', '/work', 5)
-    const target = createSession(mounted.ctx, 'visible-target', '/work', 6, root.id)
+    const root = createSession(mounted.fixture, 'visible-root', '/work', 5)
+    const target = createSession(mounted.fixture, 'visible-target', '/work', 6, root.id)
     const complete = text(await mounted.call('session_trace', { session_id: target.id }))
     expect(complete).toContain('visible-root')
 
     const missingParent = SessionId('missing-parent-secret')
-    const incomplete = createSession(mounted.ctx, 'incomplete-target', '/work', 7, missingParent)
+    const incomplete = createSession(mounted.fixture, 'incomplete-target', '/work', 7, missingParent)
     const redacted = text(await mounted.call('session_trace', { session_id: incomplete.id }))
     expect(redacted).toContain('[outside workspace boundary]')
     expect(redacted).not.toContain(missingParent)
@@ -1130,16 +1125,16 @@ describe('workspace authority and lineage redaction', () => {
 
   it('renders unavailable trace records and keeps a self-id descendant authorized', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'trace-unavailable', '/work')
-    const [record] = await mounted.ctx.sessionQuery.filterSessions([{ kind: 'id', values: [target.id] }])
-    const [callerRecord] = await mounted.ctx.sessionQuery.filterSessions([{
+    const target = createSession(mounted.fixture, 'trace-unavailable', '/work')
+    const [record] = await mounted.fixture.query.filterSessions([{ kind: 'id', values: [target.id] }])
+    const [callerRecord] = await mounted.fixture.query.filterSessions([{
       kind: 'id',
       values: [mounted.caller.id],
     }])
     if (record === undefined || callerRecord === undefined) throw new Error('expected live records')
     const unavailable = { ...record, live: false, persisted: false }
     const persisted = { ...callerRecord, live: false, persisted: true }
-    vi.spyOn(mounted.ctx.sessionQuery, 'traceSession').mockResolvedValue({
+    vi.spyOn(mounted.fixture.query, 'traceSession').mockResolvedValue({
       target: unavailable,
       ancestors: [],
       descendants: [{ session: persisted, descendants: [] }],
@@ -1154,7 +1149,7 @@ describe('workspace authority and lineage redaction', () => {
 
   it('rejects every payload observation whose target moved after pre-authorization', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'moving-target', '/work')
+    const target = createSession(mounted.fixture, 'moving-target', '/work')
     target.append(
       'user/message',
       createUserMessage({
@@ -1175,24 +1170,24 @@ describe('workspace authority and lineage redaction', () => {
     expect(errorCode(search)).toBe('SESSION_QUERY_TOOL_UNAUTHORIZED')
     expect(text(search)).not.toContain('secret event hit')
 
-    const lineage = await mounted.ctx.sessionQuery.traceSession(target.id)
-    vi.spyOn(mounted.ctx.sessionQuery, 'traceSession').mockResolvedValueOnce({
+    const lineage = await mounted.fixture.query.traceSession(target.id)
+    vi.spyOn(mounted.fixture.query, 'traceSession').mockResolvedValueOnce({
       ...lineage,
       target: { ...lineage.target, header: movedHeader },
     })
     expect(errorCode(await mounted.call('session_trace', { session_id: target.id })))
       .toBe('SESSION_QUERY_TOOL_UNAUTHORIZED')
 
-    const eventTrace = await mounted.ctx.sessionQuery.traceEvent({ sessionId: target.id, seq: SessionSeq(0) })
-    vi.spyOn(mounted.ctx.sessionQuery, 'traceEvent').mockResolvedValueOnce({
+    const eventTrace = await mounted.fixture.query.traceEvent({ sessionId: target.id, seq: SessionSeq(0) })
+    vi.spyOn(mounted.fixture.query, 'traceEvent').mockResolvedValueOnce({
       ...eventTrace,
       session: movedHeader,
     })
     expect(errorCode(await mounted.call('session_event_trace', { session_id: target.id, seq: 0 })))
       .toBe('SESSION_QUERY_TOOL_UNAUTHORIZED')
 
-    const eventWindow = await mounted.ctx.sessionQuery.readEvent({ sessionId: target.id, seq: SessionSeq(0) })
-    vi.spyOn(mounted.ctx.sessionQuery, 'readEvent').mockResolvedValueOnce({
+    const eventWindow = await mounted.fixture.query.readEvent({ sessionId: target.id, seq: SessionSeq(0) })
+    vi.spyOn(mounted.fixture.query, 'readEvent').mockResolvedValueOnce({
       ...eventWindow,
       session: movedHeader,
     })
@@ -1202,7 +1197,7 @@ describe('workspace authority and lineage redaction', () => {
     FakeQuery.sessionSearch = () => Promise.resolve({
       items: [sessionHit(target.id, '/work', 'safe hit')],
     })
-    vi.spyOn(mounted.ctx.sessionQuery, 'readTitleSnapshots').mockResolvedValueOnce([{
+    vi.spyOn(mounted.fixture.query, 'readTitleSnapshots').mockResolvedValueOnce([{
       sessionId: target.id,
       status: 'fulfilled',
       value: {
@@ -1234,11 +1229,11 @@ describe('workspace authority and lineage redaction', () => {
         source: { kind: 'plugin', plugin: 'test' },
       },
     )
-    const window = await mounted.ctx.sessionQuery.readEvent({
+    const window = await mounted.fixture.query.readEvent({
       sessionId: mounted.caller.id,
       seq: secret.seq,
     })
-    vi.spyOn(mounted.ctx.sessionQuery, 'readEvent').mockResolvedValueOnce({
+    vi.spyOn(mounted.fixture.query, 'readEvent').mockResolvedValueOnce({
       ...window,
       session: header(mounted.caller.id, '/outside'),
     })
@@ -1252,9 +1247,9 @@ describe('workspace authority and lineage redaction', () => {
 describe('search paging, prior-history bounds, titles, and cancellation', () => {
   it('drains hidden internal pages to the authorized non-self cap and masks an unauthorized parent id', async () => {
     const mounted = await mount({ maxSearchResults: 2 })
-    const outside = createSession(mounted.ctx, 'outside-parent-secret', '/outside')
-    const a = createSession(mounted.ctx, 'a', '/work')
-    const b = createSession(mounted.ctx, 'b', '/work')
+    const outside = createSession(mounted.fixture, 'outside-parent-secret', '/outside')
+    const a = createSession(mounted.fixture, 'a', '/work')
+    const b = createSession(mounted.fixture, 'b', '/work')
     FakeQuery.titles.set(a.id, 'Alpha')
     FakeQuery.titles.set(b.id, 'Beta')
     const c1 = SessionSearchCursor('c1')
@@ -1349,7 +1344,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     } else {
       FakeQuery.eventSearch = () => Promise.reject(failure())
     }
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
     const result = await mounted.call(toolName, args)
 
@@ -1467,7 +1462,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     const mounted = await mount()
     // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- hostile unknown rejection is the scenario
     FakeQuery.sessionSearch = () => Promise.reject(failure())
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
     const result = await mounted.call('session_search', { query: 'needle' })
 
@@ -1496,7 +1491,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
         { cause },
       ),
     )
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
     const result = await mounted.call('session_search', { query: 'needle' })
 
@@ -1514,7 +1509,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     Object.defineProperty(outer, 'cause', { value: inner })
     Object.defineProperty(inner, 'cause', { value: outer })
     FakeQuery.sessionSearch = () => Promise.reject(outer)
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
     const result = await mounted.call('session_search', { query: 'needle' })
 
@@ -1534,7 +1529,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     FakeQuery.sessionSearch = () => Promise.reject(
       new SessionQueryError(primary, 'SESSION_QUERY_PERSISTENCE_FAILED'),
     )
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn')
+    const warn = vi.spyOn(console, 'warn')
       .mockImplementation(() => undefined)
       .mockImplementationOnce(() => {
         throw new Error(secondary)
@@ -1573,9 +1568,9 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
   it('renders authorized parent ids and all availability states', async () => {
     const mounted = await mount({ maxSearchResults: 3 })
-    const parent = createSession(mounted.ctx, 'parent', '/work')
-    const child = createSession(mounted.ctx, 'child', '/work', 2, parent.id)
-    const callerChild = createSession(mounted.ctx, 'caller-child', '/work', 3, mounted.caller.id)
+    const parent = createSession(mounted.fixture, 'parent', '/work')
+    const child = createSession(mounted.fixture, 'child', '/work', 2, parent.id)
+    const callerChild = createSession(mounted.fixture, 'caller-child', '/work', 3, mounted.caller.id)
     FakeQuery.sessionSearch = () => Promise.resolve({
       items: [
         { ...sessionHit(child.id, '/work', 'both', parent.id), live: true, persisted: true },
@@ -1604,7 +1599,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     })
     expect(FakeQuery.eventRequests[0]?.filters).toContainEqual({ kind: 'seq', from: 0, to: 1 })
 
-    const other = createSession(mounted.ctx, 'other', '/work')
+    const other = createSession(mounted.fixture, 'other', '/work')
     await mounted.call('session_event_search', {
       session_id: other.id,
       query: 'prior',
@@ -1627,15 +1622,15 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
   it('requires a current step boundary and drains event pages to a capped result', async () => {
     const mounted = await mount({ maxSearchResults: 2 })
-    const noStep = createSession(mounted.ctx, 'no-step', '/work')
+    const noStep = createSession(mounted.fixture, 'no-step', '/work')
     const missing = await mounted.call(
       'session_event_search',
       { query: 'q' },
-      { agent: fakeAgent(noStep) },
+      { session: noStep },
     )
     expect(errorCode(missing)).toBe('SESSION_QUERY_INVALID_FILTER')
 
-    const other = createSession(mounted.ctx, 'paged-events', '/work')
+    const other = createSession(mounted.fixture, 'paged-events', '/work')
     const cursor = SessionSearchCursor('events-next')
     FakeQuery.eventSearch = request => request.cursor === undefined
       ? Promise.resolve({
@@ -1656,32 +1651,18 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
   })
 
   it('rejects current-session search without the turnBoundary fold', async () => {
-    const ctx = new Context()
-    activeContexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(FakeQuery)
-    await ctx.plugin(ToolSessionQuery)
-    const session = createSession(ctx, 'no-boundary-caller', '/work')
-    const result = await ctx.tools.execute({
-      name: 'session_event_search',
-      arguments: { query: 'q' },
-      callId: ToolCallId('call-no-boundary'),
-      signal: new AbortController().signal,
-      agent: fakeAgent(session),
-    })
+    const mounted = await mount({}, '/work', false)
+    const result = await mounted.call('session_event_search', { query: 'q' })
     expect(errorCode(result)).toBe('SESSION_QUERY_TOOL_NO_CURRENT_STEP')
   })
 
   it('preserves base results when a title read fails, annotates the code, and logs the full error', async () => {
     const mounted = await mount()
-    const hit = createSession(mounted.ctx, 'hit', '/work')
+    const hit = createSession(mounted.fixture, 'hit', '/work')
     const failure = new HarnessError('title backend failed', 'TITLE_BACKEND')
     FakeQuery.titles.set(hit.id, failure)
     FakeQuery.sessionSearch = () => Promise.resolve({ items: [sessionHit(hit.id, '/work')] })
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const result = await mounted.call('session_search', { query: 'needle' })
     expect(result.isError).toBe(false)
     expect(text(result)).toContain('untitled (title unavailable: SESSION_QUERY_TOOL_FAILED)')
@@ -1692,11 +1673,11 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
   it('reports unknown title failures and preserves an Error without a stack', async () => {
     const mounted = await mount()
-    const first = createSession(mounted.ctx, 'unknown-title', '/work')
-    const second = createSession(mounted.ctx, 'second-title-failure', '/work')
+    const first = createSession(mounted.fixture, 'unknown-title', '/work')
+    const second = createSession(mounted.fixture, 'second-title-failure', '/work')
     const stackless = new Error('stackless')
     Object.defineProperty(stackless, 'stack', { value: undefined })
-    const readTitles = vi.spyOn(mounted.ctx.sessionQuery, 'readTitleSnapshots')
+    const readTitles = vi.spyOn(mounted.fixture.query, 'readTitleSnapshots')
       .mockResolvedValueOnce([
         { sessionId: first.id, status: 'rejected', reason: 'string failure' },
         { sessionId: second.id, status: 'rejected', reason: stackless },
@@ -1707,7 +1688,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
         sessionHit(second.id, '/work'),
       ],
     })
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const result = await mounted.call('session_search', { query: 'needle' })
     expect(text(result)).toContain('title unavailable: SESSION_QUERY_TOOL_FAILED')
     expect(JSON.stringify(result)).not.toContain('string failure')
@@ -1720,7 +1701,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
   it('isolates an unprintable per-title failure behind the generic unavailable marker', async () => {
     const mounted = await mount()
-    const hit = createSession(mounted.ctx, 'hostile-title-failure', '/work')
+    const hit = createSession(mounted.fixture, 'hostile-title-failure', '/work')
     const primary = 'per-title proxy payload secret'
     const secondary = 'per-title prototype secondary secret'
     const reason = new Proxy(
@@ -1732,12 +1713,12 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
       },
     )
     FakeQuery.sessionSearch = () => Promise.resolve({ items: [sessionHit(hit.id, '/work')] })
-    vi.spyOn(mounted.ctx.sessionQuery, 'readTitleSnapshots').mockResolvedValueOnce([{
+    vi.spyOn(mounted.fixture.query, 'readTitleSnapshots').mockResolvedValueOnce([{
       sessionId: hit.id,
       status: 'rejected',
       reason,
     }])
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
     const result = await mounted.call('session_search', { query: 'needle' })
 
@@ -1750,12 +1731,12 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
   it('sanitizes a thrown batch-title service failure instead of rendering its diagnostic', async () => {
     const mounted = await mount()
-    const hit = createSession(mounted.ctx, 'thrown-title-failure', '/work')
+    const hit = createSession(mounted.fixture, 'thrown-title-failure', '/work')
     const secret = 'title batch failed beside hidden-title-session-secret'
     FakeQuery.sessionSearch = () => Promise.resolve({ items: [sessionHit(hit.id, '/work')] })
-    vi.spyOn(mounted.ctx.sessionQuery, 'readTitleSnapshots')
+    vi.spyOn(mounted.fixture.query, 'readTitleSnapshots')
       .mockRejectedValueOnce(new Error(secret))
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
     const result = await mounted.call('session_search', { query: 'needle' })
 
@@ -1767,13 +1748,13 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
   it('does not downgrade cancellation during title enrichment', async () => {
     const mounted = await mount()
-    const hit = createSession(mounted.ctx, 'abort-title', '/work')
+    const hit = createSession(mounted.fixture, 'abort-title', '/work')
     const controller = new AbortController()
     const cancellation = new Error('cancelled title batch')
     FakeQuery.sessionSearch = () => Promise.resolve({ items: [sessionHit(hit.id, '/work')] })
     let started!: () => void
     const batchStarted = new Promise<void>((resolve) => { started = resolve })
-    const readTitles = vi.spyOn(mounted.ctx.sessionQuery, 'readTitleSnapshots').mockImplementation((_ids, signal) => {
+    const readTitles = vi.spyOn(mounted.fixture.query, 'readTitleSnapshots').mockImplementation((_ids, signal) => {
       started()
       return new Promise((_resolve, reject) => {
         signal?.addEventListener('abort', () => { reject(cancellation) }, { once: true })
@@ -1781,22 +1762,21 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     })
     const pending = mounted.call('session_search', { query: 'needle' }, { signal: controller.signal })
     await batchStarted
+    const rejected = expect(pending).rejects.toBe(cancellation)
     controller.abort(cancellation)
-    const result = await pending
-    expect(result.isError).toBe(true)
-    expect(text(result)).not.toContain('title unavailable')
-    expect(readTitles.mock.calls[0]?.[1]).toBe(controller.signal)
+    await rejected
+    expect(readTitles.mock.calls[0]?.[1]?.reason).toBe(cancellation)
   })
 
   it('does not downgrade an authorization failure returned by title observation', async () => {
     const mounted = await mount()
-    const hit = createSession(mounted.ctx, 'unauthorized-title-error', '/work')
+    const hit = createSession(mounted.fixture, 'unauthorized-title-error', '/work')
     const failure = new HarnessError(
       'title observation became unauthorized',
       'SESSION_QUERY_TOOL_UNAUTHORIZED',
     )
     FakeQuery.sessionSearch = () => Promise.resolve({ items: [sessionHit(hit.id, '/work')] })
-    vi.spyOn(mounted.ctx.sessionQuery, 'readTitleSnapshots').mockResolvedValueOnce([{
+    vi.spyOn(mounted.fixture.query, 'readTitleSnapshots').mockResolvedValueOnce([{
       sessionId: hit.id,
       status: 'rejected',
       reason: failure,
@@ -1812,7 +1792,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
   it('forwards caller cancellation into direct-target authorization and waits for cleanup', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'stalled-direct-authorization', '/work')
+    const target = createSession(mounted.fixture, 'stalled-direct-authorization', '/work')
     const controller = new AbortController()
     const cancellation = new SessionQueryError(
       'direct-target authorization cancelled',
@@ -1822,7 +1802,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     const abortObserved = Promise.withResolvers<undefined>()
     const cleanup = Promise.withResolvers<undefined>()
     let active = false
-    const filterSessions = vi.spyOn(mounted.ctx.sessionQuery, 'filterSessions')
+    const filterSessions = vi.spyOn(mounted.fixture.query, 'filterSessions')
       .mockImplementation(async (_filters, signal) => {
         if (signal === undefined) throw new Error('expected authorization signal')
         active = true
@@ -1854,7 +1834,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
     expect(settled).toBe(false)
     expect(active).toBe(true)
-    expect(filterSessions.mock.calls[0]?.[1]).toBe(controller.signal)
+    expect(filterSessions.mock.calls[0]?.[1]?.reason).toBe(cancellation)
     expect(controller.signal.reason).toBe(cancellation)
     expect(FakeQuery.eventRequests).toEqual([])
 
@@ -1866,71 +1846,10 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     expect(FakeQuery.eventRequests).toEqual([])
   })
 
-  it('forwards the search deadline into parent authorization and times out only after cleanup', async () => {
-    vi.useFakeTimers()
-    const timeoutMs = 1_234
-    const mounted = await mount({ searchTimeoutMs: timeoutMs }, '/work', true)
-    const parent = createSession(mounted.ctx, 'stalled-parent-authorization', '/work')
-    FakeQuery.sessionSearch = () => Promise.resolve({
-      items: [sessionHit('authorized-child', '/work', 'needle', parent.id)],
-    })
-    const upstream = new AbortController()
-    const started = Promise.withResolvers<undefined>()
-    const abortObserved = Promise.withResolvers<undefined>()
-    const cleanup = Promise.withResolvers<undefined>()
-    let active = false
-    let deadlineSignal: AbortSignal | undefined
-    const filterSessions = vi.spyOn(mounted.ctx.sessionQuery, 'filterSessions')
-      .mockImplementation(async (_filters, signal) => {
-        if (signal === undefined) throw new Error('expected authorization signal')
-        deadlineSignal = signal
-        active = true
-        const aborted = new Promise<void>((resolve) => {
-          signal.addEventListener('abort', () => { resolve() }, { once: true })
-        })
-        started.resolve(undefined)
-        await aborted
-        abortObserved.resolve(undefined)
-        await cleanup.promise
-        active = false
-        signal.throwIfAborted()
-        return []
-      })
-
-    const pending = mounted.call(
-      'session_search',
-      { query: 'needle' },
-      { signal: upstream.signal },
-    )
-    let settled = false
-    void pending.then(
-      () => { settled = true },
-      () => { settled = true },
-    )
-    await started.promise
-    await vi.advanceTimersByTimeAsync(timeoutMs)
-    await abortObserved.promise
-
-    expect(settled).toBe(false)
-    expect(active).toBe(true)
-    expect(deadlineSignal).toBeDefined()
-    expect(deadlineSignal).not.toBe(upstream.signal)
-    expect(filterSessions.mock.calls[0]?.[1]).toBe(deadlineSignal)
-    expect(FakeQuery.searchSignals).toEqual([deadlineSignal])
-    expect(deadlineSignal?.reason).toBeInstanceOf(TimeoutReason)
-    expect(deadlineSignal?.reason).toMatchObject({ code: 'TOOL_TIMEOUT', timeoutMs })
-
-    cleanup.resolve(undefined)
-    const result = await pending
-    expect(active).toBe(false)
-    expect(errorCode(result)).toBe('TOOL_TIMEOUT')
-    expect(text(result)).toBe(`Error: tool call timed out after ${timeoutMs}ms`)
-  })
-
   it('passes the exact execution signal to every FTS page and stops on cancellation', async () => {
     const mounted = await mount()
     const controller = new AbortController()
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     let started!: () => void
     const bodyStarted = new Promise<void>((resolve) => { started = resolve })
     FakeQuery.sessionSearch = (_request, exec) => new Promise((_resolve, reject) => {
@@ -1946,7 +1865,8 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     const result = await pending
     expect(result.isError).toBe(true)
     expect(errorCode(result)).toBe('SESSION_QUERY_ABORTED')
-    expect(FakeQuery.searchSignals).toEqual([controller.signal])
+    expect(FakeQuery.searchSignals).toHaveLength(1)
+    expect(FakeQuery.searchSignals[0]?.reason).toBe(cancellation)
     expect(warn).not.toHaveBeenCalled()
   })
 })
@@ -1954,8 +1874,8 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 describe('trace and exact read rendering', () => {
   it('renders a deeply nested lineage without recursive consumer traversal', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'deep-target', '/work')
-    const [targetRecord] = await mounted.ctx.sessionQuery.filterSessions([{
+    const target = createSession(mounted.fixture, 'deep-target', '/work')
+    const [targetRecord] = await mounted.fixture.query.filterSessions([{
       kind: 'id',
       values: [target.id],
     }])
@@ -1971,14 +1891,14 @@ describe('trace and exact read rendering', () => {
         descendants,
       }]
     }
-    vi.spyOn(mounted.ctx.sessionQuery, 'traceSession').mockResolvedValue({
+    vi.spyOn(mounted.fixture.query, 'traceSession').mockResolvedValue({
       target: targetRecord,
       ancestors: [],
       descendants,
       complete: true,
       root: targetRecord,
     })
-    vi.spyOn(mounted.ctx.sessionQuery, 'readTitleSnapshots').mockImplementation(sessionIds => Promise.resolve(
+    vi.spyOn(mounted.fixture.query, 'readTitleSnapshots').mockImplementation(sessionIds => Promise.resolve(
       [...new Set(sessionIds)].map(sessionId => ({
         sessionId,
         status: 'fulfilled' as const,
@@ -1993,7 +1913,7 @@ describe('trace and exact read rendering', () => {
 
   it('renders every event relationship sequence and a UTC target timestamp', async () => {
     const mounted = await mount()
-    const session = createSession(mounted.ctx, 'relationships', '/work')
+    const session = createSession(mounted.fixture, 'relationships', '/work')
     session.append(
       'user/message',
       createUserMessage({
@@ -2021,7 +1941,7 @@ describe('trace and exact read rendering', () => {
 
   it('renders unabridged fenced target JSON and readable semantic or log-only neighbor summaries', async () => {
     const mounted = await mount()
-    const session = createSession(mounted.ctx, 'read', '/work')
+    const session = createSession(mounted.fixture, 'read', '/work')
     session.append(
       'user/message',
       createUserMessage({
@@ -2072,7 +1992,7 @@ describe('trace and exact read rendering', () => {
 
   it('renders empty event relationships and neighbors without semantic text', async () => {
     const mounted = await mount()
-    const session = createSession(mounted.ctx, 'empty-relations', '/work')
+    const session = createSession(mounted.fixture, 'empty-relations', '/work')
     session.append('step/start', { turn: 1, step: 1 })
     session.append('step/end', { turn: 1, step: 1 })
 

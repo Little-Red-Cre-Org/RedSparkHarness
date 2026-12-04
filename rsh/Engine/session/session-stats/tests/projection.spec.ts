@@ -1,32 +1,21 @@
-/**
- * The `sessionStats` projection unit: mounting the plugin beside the
- * projection registry serves whole-log counts and wall times folded from step
- * boundaries, chunks, tool pairs, and assembled messages; compositions
- * without the registry are unaffected; unmounting the plugin removes the key
- * (HMR safety). The two counting regressions pinned here are the reasons the
- * fold counts step boundaries instead of assistant messages: a cancelled step
- * never assembles a message but still counts, and a max-tokens usage-host
- * message (empty content) adds no extra step. Wall-time math runs against the
- * exported definition directly, where event times are controlled.
- */
+/** Projection folds and their Native registry observations of committed Session events. */
 
 import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { createMessage, ToolCallId } from '@redspark/rsh-llm'
-import type { StreamChunk, TokenUsage } from '@redspark/rsh-llm'
-import SessionStore, { SessionId } from '@redspark/rsh-session'
-import type { Session, SessionEvent } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import * as SessionStatsPlugin from '@redspark/rsh-session-stats'
-import { sessionStatsProjectionDefinition } from '@redspark/rsh-session-stats/src/projection.ts'
+import { createMessage, ToolCallId } from '@redspark/rsh-llm/native'
+import type { StreamChunk, TokenUsage } from '@redspark/rsh-llm/native'
+import { Session, SessionId } from '@redspark/rsh-session/native'
+import type { SessionEvent } from '@redspark/rsh-session/native'
+import { NativeSessionProjectionRegistry } from '@redspark/rsh-session-projection/native'
+import { sessionStatsProjectionDefinition } from '@redspark/rsh-session-stats'
 import type { SessionStatsProjection } from '@redspark/rsh-session-stats/types'
 
-async function harness(withStatsPlugin: boolean): Promise<{ ctx: Context; session: Session }> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  if (withStatsPlugin) await ctx.plugin(SessionStatsPlugin)
-  return { ctx, session: ctx.sessions.create(SessionId('counted')) }
+function harness(registered: boolean): { registry: NativeSessionProjectionRegistry; session: Session } {
+  const registry = new NativeSessionProjectionRegistry()
+  const session = Session.create(SessionId('session-stats-projection'))
+  registry.created(session)
+  session.onAppend((event) =>{  registry.driveEvent(session, event) })
+  if (registered) registry.register(sessionStatsProjectionDefinition)
+  return { registry, session }
 }
 
 /** Close one step; returns the counted `step/end` seq. */
@@ -58,15 +47,15 @@ function totals(overrides: Partial<SessionStatsProjection> = {}): SessionStatsPr
 }
 
 describe('sessionStats projection unit (registry drive)', () => {
-  it('serves zero figures on the empty log', async () => {
-    const { ctx, session } = await harness(true)
-    expect(ctx.sessionProjections.snapshot(session).values.sessionStats).toEqual(totals())
+  it('serves zero figures on the empty log', () => {
+    const { registry, session } = harness(true)
+    expect(registry.snapshot(session).values.sessionStats).toEqual(totals())
   })
 
-  it('counts distinct turns and closed steps and notifies the change feed with the causing seq', async () => {
-    const { ctx, session } = await harness(true)
+  it('counts distinct turns and closed steps and notifies the change feed with the causing seq', () => {
+    const { registry, session } = harness(true)
     const changes: { key: string; value: unknown; seq: number }[] = []
-    ctx.sessionProjections.onChanged((_session, key, value, seq) => {
+    registry.onChanged((_session, key, value, seq) => {
       changes.push({ key, value, seq })
     })
     session.append('turn/start', { turn: 1 })
@@ -87,65 +76,65 @@ describe('sessionStats projection unit (registry drive)', () => {
       { seq: firstSeq, value: totals({ turns: 1, steps: 1 }) },
     )
     expect(changes.at(-1)).toEqual({ key: 'sessionStats', value: totals({ turns: 2, steps: 3 }), seq: thirdSeq })
-    const snapshot = ctx.sessionProjections.snapshot(session)
+    const snapshot = registry.snapshot(session)
     expect(snapshot.values.sessionStats).toEqual(totals({ turns: 2, steps: 3 }))
     expect(snapshot.asOfSeq).toBe(session.seq - 1)
     expect(changes.map(change => change.seq)).toContain(secondSeq)
   })
 
-  it('does not count a rejected or empty turn that closes with no step', async () => {
-    const { ctx, session } = await harness(true)
+  it('does not count a rejected or empty turn that closes with no step', () => {
+    const { registry, session } = harness(true)
     session.append('turn/start', { turn: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'blocked' } })
-    expect(ctx.sessionProjections.snapshot(session).values.sessionStats).toEqual(totals())
+    expect(registry.snapshot(session).values.sessionStats).toEqual(totals())
   })
 
-  it('counts a cancelled step that closed without an assistant message', async () => {
+  it('counts a cancelled step that closed without an assistant message', () => {
     // Regression: an aborted stream never assembles assistant/message, but the
     // loop's finally still appends step/end — the step happened and counts.
-    const { ctx, session } = await harness(true)
+    const { registry, session } = harness(true)
     session.append('turn/start', { turn: 1 })
     closeStep(session, 1, 1)
     session.append('turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'legacy' } } })
-    expect(ctx.sessionProjections.snapshot(session).values.sessionStats)
+    expect(registry.snapshot(session).values.sessionStats)
       .toMatchObject({ turns: 1, steps: 1 })
   })
 
-  it('adds no extra step for a max-tokens usage-host assistant message', async () => {
+  it('adds no extra step for a max-tokens usage-host assistant message', () => {
     // Regression: the empty-content assistant/message exists only to host
     // usage and is excluded from the surface; the step counts once, from its
     // step/end, while the message contributes only its model wall time.
-    const { ctx, session } = await harness(true)
+    const { registry, session } = harness(true)
     session.append('turn/start', { turn: 1 })
     session.append('step/start', { turn: 1, step: 1 })
     appendEmptyAssistantMessage(session, 1, 1)
     session.append('step/end', { turn: 1, step: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'max-tokens' } })
-    expect(ctx.sessionProjections.snapshot(session).values.sessionStats)
+    expect(registry.snapshot(session).values.sessionStats)
       .toMatchObject({ turns: 1, steps: 1, ttftSteps: 0, decodeTokens: 0 })
   })
 
-  it('folds steps already in the log when the plugin mounts late (lazy cell build)', async () => {
-    const { ctx, session } = await harness(false)
+  it('folds steps already in the log when the fold registers after events', () => {
+    const { registry, session } = harness(false)
     session.append('turn/start', { turn: 1 })
     closeStep(session, 1, 1)
     closeStep(session, 1, 2)
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    await ctx.plugin(SessionStatsPlugin)
-    expect(ctx.sessionProjections.snapshot(session).values.sessionStats)
+    registry.register(sessionStatsProjectionDefinition)
+    expect(registry.snapshot(session).values.sessionStats)
       .toMatchObject({ turns: 1, steps: 2 })
   })
 
-  it('has no sessionStats key without the plugin, and drops it when the plugin unloads (HMR safety)', async () => {
-    const { ctx, session } = await harness(false)
-    expect('sessionStats' in ctx.sessionProjections.snapshot(session).values).toBe(false)
-    const fiber = await ctx.plugin(SessionStatsPlugin)
+  it('has no sessionStats key before registration or after disposal', () => {
+    const { registry, session } = harness(false)
+    expect('sessionStats' in registry.snapshot(session).values).toBe(false)
+    const unregister = registry.register(sessionStatsProjectionDefinition)
     session.append('turn/start', { turn: 1 })
     closeStep(session, 1, 1)
-    expect(ctx.sessionProjections.snapshot(session).values.sessionStats)
+    expect(registry.snapshot(session).values.sessionStats)
       .toMatchObject({ turns: 1, steps: 1 })
-    await fiber.dispose()
-    expect('sessionStats' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    unregister()
+    expect('sessionStats' in registry.snapshot(session).values).toBe(false)
   })
 })
 

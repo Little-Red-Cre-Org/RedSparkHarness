@@ -5,7 +5,7 @@ import type {} from '@redspark/rsh-storage/native'
 import { JsonStorageBackend } from './backend.ts'
 export { JsonStorageBackend } from './backend.ts'
 
-/** Explicit medium root; native and compatibility Providers use the same paths and unit formats. */
+/** Explicit root for JSON storage units. */
 export interface NativeJsonStorageConfig { readonly root: string }
 
 /**

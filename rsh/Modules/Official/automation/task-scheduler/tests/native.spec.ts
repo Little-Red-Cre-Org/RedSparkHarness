@@ -18,7 +18,7 @@ import type { SessionEvent } from '@redspark/rsh-session/native'
 import type { NativeAgentRegistry } from '@redspark/rsh-native-agent'
 import type { NativeScheduledGoalAdmission, NativeScheduledGoalExecutor } from '@redspark/rsh-goal/native'
 
-import { textResponse, toolCallResponse } from '../../../../../Engine/core/agent-loop/tests/mock-adapter.ts'
+import { textResponse, toolCallResponse } from '../../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 
 import { TaskStore } from '../src/store.ts'
 import type { TaskId, TaskInput } from '../src/types.ts'

@@ -24,7 +24,7 @@ export type { ArchifyAutoInvocationSource } from './types.ts'
 const REQUEST_CONTEXT_ID = NativeRequestContextProviderId('dsh-archify')
 const REQUEST_CONTEXT_ORDER = 200
 
-/** Cordis-free Host entry for @redspark/rsh-archify. */
+/** Native Host configuration and registration for Archify. */
 export const plugin: NativePlugin = {
   apiVersion: 1,
   name: '@redspark/rsh-archify',

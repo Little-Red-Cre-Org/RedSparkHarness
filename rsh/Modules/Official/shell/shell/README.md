@@ -1,5 +1,5 @@
 ---
-description: "The shell executor seam for developers and maintainers choosing, composing, or implementing command execution over ctx.shell."
+description: "The shell executor seam for developers and maintainers choosing, composing, or implementing command execution through the selected Native shell Provider."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Run bounded foreground shell commands or start background processes through a selected Bash or PowerShell executor. Resolve each request before execution so the working directory, timeout, and output caps are explicit. Nonzero exits, timeout, and abort return results; only infrastructure failures reject. Use `./native` for the same request, result, process-handle, and exit-status definitions without Cordis; a native host selects one `shell` Provider. Model-facing tools own output rendering and sandbox guidance.
+Run bounded foreground shell commands or start background processes through a selected Bash or PowerShell executor. Resolve each request before execution so the working directory, timeout, and output caps are explicit. Nonzero exits, timeout, and abort return results; only infrastructure failures reject. The `./native` entry defines requests, results, process handles, and exit-status markers. Each Native Host selects one `shell` Provider. Model-facing tools own output rendering and sandbox guidance.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Run bounded foreground shell commands or start background processes through a se
 <a id="use-this-package"></a>
 ## Use this package
 
-Use `ctx.shell` when an agent or an in-process plugin needs to run a shell command and read its output, or start a background process and poll it. It is the contract every shell executor and the model-facing `bash`/`pwsh` tools build on, so code written against it works over any executor implementation.
+Use `ShellOperations` when an agent or an in-process plugin needs to run a shell command and read its output, or start a background process and poll it. It is the contract every shell executor and the model-facing `bash`/`pwsh` tools build on, so code written against it works over any executor implementation.
 
 ### Foreground commands
 
@@ -34,13 +34,13 @@ Use `ctx.shell` when an agent or an in-process plugin needs to run a shell comma
 Call `run` with a resolved spec to execute a command in the foreground. The promise resolves when the command finishes: a nonzero exit, an executor timeout kill, or a caller abort kill is a result, never a rejection. `run` rejects only for infrastructure failures such as an unusable working directory or a missing shell. The result carries the exit code or signal, whether a timeout or an abort cut the run short, and the collected stdout/stderr with spill-file paths when a stream overflowed its budget.
 
 ```text
-const result = await ctx.shell.run(ctx.shell.resolve({ command: 'ls -la' }))
+const result = await shell.run(shell.resolve({ command: 'ls -la' }))
 console.log(result.exitCode, result.stdout.text)
 ```
 
 ### Background processes
 
-Call `start` with a resolved spec to launch a background process; it returns a handle immediately and no timeout applies. Read output incrementally with `readOutput()` — consecutive reads never repeat output, and lossy reads point at full-stream spill files. Terminate the provider-managed range with `kill()` (returns `false` once the direct command has finished) and await `done` for direct-command settlement. Job ids, ownership, polling, and notices belong to the generic `ctx.jobs` runtime, where the tool layer registers the handle.
+Call `start` with a resolved spec to launch a background process; it returns a handle immediately and no timeout applies. Read output incrementally with `readOutput()` — consecutive reads never repeat output, and lossy reads point at full-stream spill files. Terminate the provider-managed range with `kill()` (returns `false` once the direct command has finished) and await `done` for direct-command settlement. Job ids, ownership, polling, and notices belong to the generic `jobs` runtime, where the tool layer registers the handle.
 
 ### Requests and resolved specs
 
@@ -48,14 +48,7 @@ Every execution starts from a `ShellExecRequest` with optional fields; the execu
 
 ### Choosing and composing an executor
 
-The seam is not an executor: mount exactly one provider per composition, and the tools work unchanged. On POSIX, `dsh-bash-local` runs commands as fresh `bash -c` processes and `dsh-bash-sandbox` confines every command through the sandbox capability; on Windows, `dsh-pwsh-local` and `dsh-pwsh-sandbox` are the counterparts. The `bash` and `pwsh` tools advertise escalation fields only while a sandboxing executor is mounted. The smallest composition is the executor alone:
-
-```yaml
-- id: bash
-  name: '@redspark/rsh-bash-local'
-  config:
-    cwd: /path/to/workspace
-```
+A Native composition selects exactly one shell Provider for its tools. On POSIX, `dsh-bash-local` runs commands as fresh `bash -c` processes and `dsh-bash-sandbox` confines every command through the sandbox capability; on Windows, `dsh-pwsh-local` and `dsh-pwsh-sandbox` are the counterparts. The `bash` and `pwsh` tools advertise escalation fields only while a sandboxing executor is mounted.
 
 ### The shared exit-status contract
 
@@ -76,21 +69,17 @@ This section explains the design of the seam and points at the code that realize
 The package is one role of a standard capability seam: the Service Definition that names the executor contract, with Service Providers and Consumers split so each role evolves independently (see the [capability-seams note](../../../../../.agents/notes/implemented/architecture/2026-06-13-capability-seams.md)). Two decisions anchor the contract:
 
 - **Explicit resolution at the boundary.** `resolve(request)` is the single place defaults and caps are applied; `run` and `start` accept only resolved specs and never re-default, so no hidden fallback lives inside an implementation.
-- **Task-free background handles.** `start` returns a `ShellProcess` with no id or owner; job identity, ownership, and lifecycle belong to the generic `ctx.jobs` runtime, keeping executors independent of sessions.
+- **Task-free background handles.** `start` returns a `ShellProcess` with no id or owner; job identity, ownership, and lifecycle belong to the generic `jobs` runtime, keeping executors independent of sessions.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: abstract `ShellExecutor` service and the shared settings namespace |
-| [`src/native.ts`](src/native.ts) | Cordis-free `ShellOperations` definition and shared exports |
+| [`src/index.ts`](src/index.ts) | Public shell operations and vocabulary |
+| [`src/native.ts`](src/native.ts) | `ShellOperations` definition and shared exports |
 | [`src/types.ts`](src/types.ts) | Request/spec vocabulary, `ShellRunResult`, `ShellProcess`, and sandbox facts |
 | [`src/render.ts`](src/render.ts) | `parseExitStatus`: the exit-status marker contract the shell tools share |
 | — | No runtime invariant companion is published; this stateless Service Definition owns request/result types, while executors and policy own observations. |
-
-### Settings namespace
-
-`SHELL_SETTINGS_NAMESPACE` is exported here rather than by a provider because it names the capability, not an implementation: a host composes exactly one provider of `ctx.shell`, so the providers share one namespace without colliding, and a settings document carried between platforms keeps resolving on both.
 
 ### Background lifecycle and ownership
 

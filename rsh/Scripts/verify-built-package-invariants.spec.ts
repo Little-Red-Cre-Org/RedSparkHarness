@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -17,7 +17,7 @@ function fixture(options: {
   invariantSource?: string
   invariantExport?: string
   runtimeChunk?: string
-} = {}): { root: string; loaderUrl: string } {
+} = {}): { root: string } {
   const root = mkdtempSync(join(tmpdir(), 'dsh-built-package-invariants-'))
   roots.push(root)
   const packageDir = join(root, 'rsh/Engine/core/probe')
@@ -36,22 +36,19 @@ function fixture(options: {
   if (companion) {
     writeFileSync(
       join(packageDir, 'lib/invariant.js'),
-      options.invariantSource ?? "export const name = 'probe-invariant'\nexport const inject = ['invariants']\nexport const apply = () => {}\n",
+      options.invariantSource ?? "export const registerInvariant = registry => registry.register('@redspark/rsh-probe', () => {})\n",
     )
   }
   if (options.runtimeChunk !== undefined) {
     writeFileSync(join(packageDir, 'lib/chunk.js'), options.runtimeChunk)
   }
-  const loaderPath = join(root, 'loader.mjs')
-  writeFileSync(loaderPath, 'export default class Loader { unwrapExports(value) { return value } }\n')
-  return { root, loaderUrl: pathToFileURL(loaderPath).href }
+  return { root }
 }
 
-function verify(root: string, loaderUrl: string, timeout: number) {
+function verify(root: string, timeout: number) {
   const result = spawnSync(process.execPath, [
     verifier,
     '--packages-root', root,
-    '--loader-url', loaderUrl,
   ], {
     encoding: 'utf8',
     // Plain-Node startup and staged imports share the runner's platform budget.
@@ -63,40 +60,40 @@ function verify(root: string, loaderUrl: string, timeout: number) {
 }
 
 describe('built package invariant verifier', () => {
-  it('loads the staged compiled self-reference through plain Node and Loader normalization', ({ task }) => {
-    const { root, loaderUrl } = fixture()
-    const result = verify(root, loaderUrl, task.timeout)
+  it('loads the staged compiled self-reference through plain Node and the Native registry', ({ task }) => {
+    const { root } = fixture()
+    const result = verify(root, task.timeout)
     expect(result.status, result.stderr).toBe(0)
-    expect(result.stdout).toContain('1 compiled companion(s) passed plain-Node Loader checks')
+    expect(result.stdout).toContain('1 compiled companion(s) passed plain-Node Native registration checks')
   })
 
   it('accepts packages that do not publish a companion', ({ task }) => {
-    const { root, loaderUrl } = fixture({ companion: false })
-    const result = verify(root, loaderUrl, task.timeout)
+    const { root } = fixture({ companion: false })
+    const result = verify(root, task.timeout)
     expect(result.status, result.stderr).toBe(0)
-    expect(result.stdout).toContain('0 compiled companion(s) passed plain-Node Loader checks')
+    expect(result.stdout).toContain('0 compiled companion(s) passed plain-Node Native registration checks')
   })
 
   it('rejects a default export and a broken invariant export map', ({ task }) => {
     const withDefault = fixture({
-      invariantSource: "export default {}\nexport const name = 'probe-invariant'\nexport const inject = ['invariants']\nexport const apply = () => {}\n",
+      invariantSource: "export default {}\nexport const registerInvariant = registry => registry.register('@redspark/rsh-probe', () => {})\n",
     })
-    const defaultResult = verify(withDefault.root, withDefault.loaderUrl, task.timeout)
+    const defaultResult = verify(withDefault.root, task.timeout)
     expect(defaultResult.status).toBe(1)
     expect(defaultResult.stderr).toContain('companion has a default export')
 
     const brokenExport = fixture({ invariantExport: './lib/missing.js' })
-    const exportResult = verify(brokenExport.root, brokenExport.loaderUrl, task.timeout)
+    const exportResult = verify(brokenExport.root, task.timeout)
     expect(exportResult.status).toBe(1)
     expect(exportResult.stderr).toContain('@redspark/rsh-probe')
   })
 
   it('rejects an invariant bundle that needs an unstaged runtime chunk', ({ task }) => {
-    const { root, loaderUrl } = fixture({
+    const { root } = fixture({
       invariantSource: "export * from './chunk.js'\n",
-      runtimeChunk: "export const name = 'probe-invariant'\nexport const inject = ['invariants']\nexport const apply = () => {}\n",
+      runtimeChunk: "export const registerInvariant = registry => registry.register('@redspark/rsh-probe', () => {})\n",
     })
-    const result = verify(root, loaderUrl, task.timeout)
+    const result = verify(root, task.timeout)
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('chunk.js')
   })

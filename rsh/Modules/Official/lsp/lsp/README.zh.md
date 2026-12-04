@@ -1,5 +1,5 @@
 ---
-description: "LSP 能力 seam（ctx.lsp）：按文件扩展名选择提供方、四种规范化的代码导航操作与结构化错误，供组合或扩展代码导航的用户与维护者阅读。"
+description: "LSP 能力 seam（lsp）：按文件扩展名选择提供方、四种规范化的代码导航操作与结构化错误，供组合或扩展代码导航的用户与维护者阅读。"
 kind: "package-reference"
 ---
 
@@ -74,7 +74,7 @@ seam 需要提供方与消费方才能发挥作用。最小组合挂载服务、
 
 ### 设计理念
 
-- **能力 seam，Service Definition 角色。** 本包拥有 `ctx.lsp` 与提供方注册表；提供方注册的是能力而非工具，`dsh-tool-lsp` 是面向模型表层的唯一 owner。
+- **能力 seam，Service Definition 角色。** 本包拥有 `lsp` 与提供方注册表；提供方注册的是能力而非工具，`dsh-tool-lsp` 是面向模型表层的唯一 owner。
 - **原子注册。** `registerProvider()` 在变更前验证并检查全部冲突：无效或冲突的注册不会发布任何内容，其 disposer 会一并释放 id 与全部扩展名保留。
 - **与顺序无关的选择。** `query()` 按文件的最终扩展名（规范化为小写、以点开头的形式）路由；注册与 HMR（热模块替换）顺序绝不会改变路由。language id 只用于同步临时文档，绝不参与选择。
 - **封闭的词汇。** 四种操作的联合是封闭的——新增操作是跨 seam、提供方与工具的编译期强制变更。没有 JSON-RPC 逃生口，且每个请求字段都必填，因此不存在 `resolve()` 步骤。
@@ -84,7 +84,7 @@ seam 需要提供方与消费方才能发挥作用。最小组合挂载服务、
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis 插件入口，发布 `Lsp` 服务 |
+| [`src/native.ts`](src/native.ts) | Native Provider 发布扩展名注册表 |
 | [`src/native.ts`](src/native.ts) | 原生 Provider 入口，复用同一 `LspRegistry`、`finalExtension` 与 `LspError` code |
 | [`src/types.ts`](src/types.ts) | seam 词汇：请求、结果、提供方与服务约定 |
 | [`src/brand.ts`](src/brand.ts) | `LspProviderId` 品牌化 id 类型与工厂 |
@@ -122,7 +122,6 @@ seam 需要提供方与消费方才能发挥作用。最小组合挂载服务、
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 这些限制定义 seam 当前的范围。它们是包约束，不是任务积压。
 

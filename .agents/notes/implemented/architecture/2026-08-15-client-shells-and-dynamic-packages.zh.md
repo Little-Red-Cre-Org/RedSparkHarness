@@ -23,13 +23,13 @@ Client npm 依赖区段描述安装和开发关系，但不能可靠描述 bundl
 | 层 | 成员 | 职责 | 构建与加载形态 |
 | --- | --- | --- | --- |
 | Native Web 应用 | `rsh/Programs/Web/application` | 拥有 Native `index.html`、Vite 配置、dist chunk 和静态资源 | 从已构建 package export 组装 Native 浏览器产物 |
-| Cordis 兼容壳 | `rsh/Compatibility/DSH/web/frontend` | 拥有 `AppWebEntry`、旧版页面、`PLATFORM_MODULES` 和 worker preview 页面 | 从共享应用源码把旧版页面与 preview 构建到独立 `dist/` |
+| 兼容模块工厂检查 | `rsh/Scripts/browser-platform-modules.ts` | 声明保留的客户端工厂构建所使用的外部模块标识 |
 | Native 浏览器 API | `rsh/Programs/Web/client/web` | 拥有无框架启动页、Native 模块系统接线和 renderer handoff | 不依赖 Cordis 的 `staticLinked` `lib/index.js`；无 `dsh.client` row |
 | 兼容壳静态装配库 | Cordis、`ui-primitives`、`ui-slots` | 向兼容壳提供共享模块身份与直接实体 API | ESM `lib/index.js`，由 Vite 合并拆分；不是 Loader entry |
 | 兼容壳模块自举包 | `rsh/Programs/Web/client/modules` | 提供兼容壳模块表及其 Cordis wrapper | 带一个普通 `lib/client.js` 的动态包；host 提前送达其 factory |
 | 动态 client 包 | connection、`ui-renderer`、主题和功能插件 | 在兼容应用中通过 Cordis service、slot 和 effect 参与 | 声明 `dsh.client`，产出自注册 `lib/client.js`，并保留 host graph entry |
 
-`rsh/Programs/Web/client/web` 发布不依赖 Cordis 的 Native 浏览器 API。`rsh/Compatibility/DSH/web/frontend` 拥有 Cordis peer 与旧启动内核。两个 Web 应用都消费已构建 package export，不通过 alias 读取 workspace 源码。
+`rsh/Programs/Web/client/web` 发布 Native 浏览器 API。Host 提供已安装客户端模块的清单。
 
 `staticLinked` 预设让 `lib/index.js` 中每个 bare specifier 保持 external import，并在旁边输出相对 CSS 资产。Vite 宿主负责解析和去重这些 import，并决定最终 chunk 边界。静态库不会把宿主打包策略复制进自身产物。
 

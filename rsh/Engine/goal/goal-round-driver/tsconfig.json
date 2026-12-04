@@ -9,15 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../core/agent"
-    },
-    {
       "path": "../goal/tsconfig.host.json"
     },
     {

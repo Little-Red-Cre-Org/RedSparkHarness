@@ -1,2 +1,2 @@
-/** Native browser composition API; Cordis browser support lives in dsh-web-compatibility. */
+/** Native browser composition API. */
 export * from './native-boot.ts'

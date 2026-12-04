@@ -1,5 +1,5 @@
 ---
-description: "Session feedback: the `/feedback` command, the `sessionFeedback` Host Remote behind the Web feedback dialog, and the fixed category taxonomy; for users and maintainers choosing, composing, or debugging feedback capture."
+description: "Session feedback: the `/feedback` command, the `sessionFeedback` Native service behind the Web feedback dialog, and the fixed category taxonomy; for users and maintainers choosing, composing, or debugging feedback capture."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-command-feedback` lets a user tell the harness what they think of a session. Typing `/feedback` plus a remark records it and acknowledges the session and anonymous user ids; the Web feedback dialog records a category and an optional description through the `sessionFeedback` Host Remote. Recording is immediate and never starts model work: the model neither sees the remark nor is interrupted by it. The package also owns the fixed category taxonomy every feedback surface files under. It ships with the standard `dsh` base and needs no configuration; headless, ACP, and JSON-RPC entry points provide no slash commands.
+Record Session feedback with `/feedback <text>` in Web or through its feedback dialog. The command acknowledges the Session and anonymous user ids after the remark reaches the durable log. The dialog also accepts the fixed feedback categories. Neither path starts a model turn.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Users can record feedback from the Web client out of the box: the `/feedback` command ships with the standard `dsh` base, needs no configuration, and works in any conversation. A custom app gets the same command by mounting the Session store, command registry, and this plugin together.
+Users can record feedback from the Web client out of the box: the `/feedback` command ships with the standard `dsh` base, needs no configuration, and works in any conversation.
 
 ### The `/feedback` command
 
@@ -57,18 +57,7 @@ The ids are durable log vocabulary shared with per-message feedback; each surfac
 
 ### Recording feedback from your own UI
 
-Feedback does not have to come from the slash command or the dialog: any UI, hook, or host integration can record a remark directly through `recordFeedback` or the `sessionFeedback` Remote, with the same guarantees and without a model turn. A custom app that wants the slash command mounts the Session store, the command registry, and this plugin; the Session store is what the `sessionFeedback` Remote resolves live Sessions from:
-
-```yaml
-- id: session
-  name: '@redspark/rsh-session'
-- id: commands
-  name: '@redspark/rsh-commands'
-- id: command-feedback
-  name: '@redspark/rsh-command-feedback'
-```
-
-The Web client ships the command. Headless mode, ACP automation, and JSON-RPC provide no slash commands, so `/feedback` is unavailable there.
+Install the root or `./native` entry with the `activeSessions` service. The provider registers `sessionFeedback`; with a visible Native `commands` registry it also registers `/feedback`. Native integrations call `sessionFeedback.record(owner, entry, signal)` with the exact live root owner. The Web route acquires that owner before invoking the provider.
 
 -----
 
@@ -84,13 +73,14 @@ The remark is one append-only fact in the session log, owned by the event rather
 
 ### How a remark is recorded
 
-The producer trims the text, records blank text as absent, and writes one event into the session log even when the entry carries neither text nor category; the `/feedback` handler rejects empty input itself and is otherwise a thin wrapper over that same producer, and the `sessionFeedback.record` Remote resolves the live Session by id and calls it too, answering `session-not-found` when no live owner carries the id. Neither path starts model work. The write is eager but not flushed: the acknowledgement means the entry reached the log, not the disk. The first accepted command remark for a harness home also mints the anonymous user id the acknowledgement reports. The exact producer contract lives in [`src/index.ts`](src/index.ts); the event payload, the taxonomy, and the Remote vocabulary live in [`src/types.ts`](src/types.ts).
+The exact Program owner trims and appends the remark to its Session. The provider flushes the writer and checks the accepted prefix through the new event before acknowledging. Command bookkeeping omits the raw text. Committed observers receive the accepted prefix when the write succeeds.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `recordFeedback` producer, the `sessionFeedback` Remote service, `/feedback` command registration |
+| [`src/index.ts`](src/index.ts) | Package root exports |
+| [`src/native.ts`](src/native.ts) | Native service and command installer |
 | [`src/types.ts`](src/types.ts) | `feedback/record` event declaration, the category taxonomy, and the Remote request and result types |
 | — | No runtime invariant companion is published; each `feedback/record` is an independent append-only fact with no cross-event or mutable-data relationship. |
 
@@ -106,7 +96,7 @@ Read these pages when the package-level contract is not enough. They cover the c
 - [dsh-commands](../../interaction/commands/README.md) — the registry that discovers the global command and its `recordInput` semantics.
 - [Session persistence subsystem](../../../../Docs/subsystems/persistence.md) — how appended events become durable and what a flush barrier means.
 - [Anonymous user identity](../../../../Core/identity/anonymous-user-id/README.md) — the id the acknowledgement reports.
-- [ui-message-feedback](../../../../Programs/Web/client/ui-message-feedback/README.md) — the Web feedback dialog that records through the `sessionFeedback` Remote.
+- [ui-message-feedback](../../../../Programs/Web/client/ui-message-feedback/README.md) — the Web feedback dialog that records through the `sessionFeedback` service.
 - [Feedback package map](../README.md) — where log-only capture sits next to per-message feedback.
 
 -----
@@ -139,7 +129,6 @@ These limits define where session feedback is a poor fit or behaves differently 
 - **Category and text only** — an entry carries at most one category and one free-text string, with no severity or referenced-event link.
 - **Live Sessions only through the Remote** — `sessionFeedback.record` answers `session-not-found` for a Session no live owner carries; the Web dialog reports that failure when its Session retires while it is open.
 - **No amend or withdraw** — the session log is append-only and this package adds no tombstone, so a mistaken entry stays recorded and can only be superseded by a later one.
-- **No explicit durability barrier** — the acknowledgement follows the append, not a flush, so an entry recorded immediately before a crash can be lost with any other unflushed tail. A consumer that needs a barrier awaits `ctx.sessions.flush(session)`.
 - **No visible acknowledgement on a fresh session** — the web transcript renders command rows only once a session is active, so a typed `/feedback <text>` on a still-blank session records the event but shows no acknowledgement row; the dialog's toast does not depend on the transcript.
 - **Web only among the shipped entry points** — headless mode, ACP automation, and JSON-RPC provide no command adapter, so `/feedback` is unavailable there.
 

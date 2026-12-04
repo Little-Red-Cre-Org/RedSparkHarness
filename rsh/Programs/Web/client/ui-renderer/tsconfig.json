@@ -9,16 +9,10 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../../../../Core/runtime-diagnostics/native-runtime"
     },
     {
       "path": "../ui-slots"
-    },
-    {
-      "path": "../../../../Core/runtime-diagnostics/invariants"
     }
   ]
 }

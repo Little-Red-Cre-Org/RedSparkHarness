@@ -1,99 +1,98 @@
+/** Native editor behavior through the filesystem provider and observation policy. */
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { FsVersion } from '@redspark/rsh-fs'
-import { ToolCallId } from '@redspark/rsh-llm'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@redspark/rsh-session'
-import AgentRegistry from '@redspark/rsh-agent'
-import type { Agent } from '@redspark/rsh-agent'
-import LocalFileSystem from '@redspark/rsh-fs-local'
-import * as FsPolicy from '@redspark/rsh-fs-observation-policy'
-import SandboxedFileSystem from '@redspark/rsh-fs-sandbox'
-import SandboxPolicy from '@redspark/rsh-sandbox-policy'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import ToolRuntime from '@redspark/rsh-tools'
-import * as ToolStrReplaceEditor from '@redspark/rsh-tool-str-replace-editor'
-import { unsupportedInbox } from '@redspark/rsh-agent-loop-testkit'
+import { NativeAgentId, NativeAgentRegistry, type NativeAgent } from '@redspark/rsh-native-agent'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { NativeToolRegistry } from '@redspark/rsh-native-tools'
+import { FsVersion, type FileSystemOperations } from '@redspark/rsh-fs/native'
+import { localFilesystemPlugin } from '@redspark/rsh-fs-local/native'
+import { plugin as observationPlugin } from '@redspark/rsh-fs-observation-policy/native'
+import { plugin as sandboxFilesystem } from '@redspark/rsh-fs-sandbox/native'
+import { plugin as sandboxPolicy } from '@redspark/rsh-native-sandbox-policy/native'
+import { ToolCallId } from '@redspark/rsh-llm/native'
+import { SESSION_FORMAT_VERSION, Session, SessionId } from '@redspark/rsh-session/native'
+import { plugin } from '../src/native.ts'
 
-const contexts: Context[] = []
-const roots: string[] = []
+const cleanups: (() => Promise<void>)[] = []
 let callNumber = 0
 
 afterEach(async () => {
-  for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 
-function agent(ctx: Context, cwd: string): Agent {
-  const id = SessionId(`str-replace-editor-owner-${callNumber}`)
-  const scope = ctx.plugin(() => {})
-  const session = Session.create(id, [], {
-    version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd, isSeeded: false,
-  })
-  const value: Agent = {
-    id,
-    options: {},
-    session,
-    inbox: unsupportedInbox(),
-    status: 'idle',
-    ctx: scope.ctx,
-    send: () => {},
-    followup: () => {},
-    steer: () => ({ outcome: Promise.resolve({ status: 'rejected' as const }) }),
-    inject: () => {},
-    cancel() {},
-    runMaintenance: task => task(new AbortController().signal),
-    whenIdle: () => Promise.resolve(),
-  }
-  ctx.agents.register(value)
-  return value
-}
+type Owner = NativeAgent & { session: Session }
 
-function text(result: { content: { type: string; text?: string }[] }): string {
+function text(result: { content: readonly { type: string; text?: string }[] }): string {
   return result.content.filter(block => block.type === 'text').map(block => block.text).join('')
 }
 
-function call(ctx: Context, owner: Agent | undefined, args: unknown) {
-  return ctx.tools.execute({
-    signal: new AbortController().signal,
-    callId: ToolCallId(`str-replace-editor-${++callNumber}`),
-    name: 'str_replace_editor',
-    arguments: args,
-    ...owner === undefined ? {} : { agent: owner },
-  })
+async function call(ctx: { tools: NativeToolRegistry }, owner: Owner, args: unknown) {
+  try {
+    return await ctx.tools.execute({
+      signal: new AbortController().signal,
+      callId: ToolCallId(`str-replace-editor-${++callNumber}`),
+      name: 'str_replace_editor',
+      arguments: args,
+      agent: owner,
+      session: owner.session,
+      appendEvent: async (type, data, ...opts) => owner.session.append(type, data, ...opts),
+    })
+  } catch (error: unknown) {
+    return { isError: true, error, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] }
+  }
+}
+
+const uncheckedObservation: NativePlugin = {
+  apiVersion: 1, name: 'editor-filesystem-fixture-policy', targets: ['host'], requires: [], provides: ['fsObservationPolicy'],
+  resolve: () => (context) => { context.provide('fsObservationPolicy', { kind: 'observed-state' }) },
 }
 
 async function setup(
-  config: ToolStrReplaceEditor.Config = {},
+  config: { maxOutputChars?: number; description?: string } = {},
   options: { fsPolicy?: boolean; sandboxMode?: 'read-only' | 'workspace-write' | 'danger-full-access' } = {},
 ) {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-tool-str-replace-editor-'))
-  roots.push(root)
-  const ctx = new Context()
-  contexts.push(ctx)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(AgentRegistry)
-  if (options.sandboxMode === undefined) {
-    await ctx.plugin(LocalFileSystem, { cwd: root })
-  } else {
-    // SandboxPolicy declares the registry as a required injection; mount it
-    // before the policy activates.
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SandboxPolicy, { mode: options.sandboxMode, workspaceRoot: root })
-    await ctx.plugin(SandboxedFileSystem, { cwd: root })
+  const root = await mkdtemp(join(tmpdir(), 'rsh-native-editor-test-'))
+  cleanups.push(() => rm(root, { recursive: true, force: true }))
+  const scope = new NativeScope()
+  const child = new NativeScope(scope)
+  let fs: FileSystemOperations | undefined
+  const agents = new NativeAgentRegistry({ emit() {} })
+  const tools = new NativeToolRegistry(agents, scope)
+  const toolProvider: NativePlugin = {
+    apiVersion: 1, name: 'editor-test-tools', targets: ['host'], requires: ['fs'], provides: ['tools'],
+    resolve: () => (context) => {
+      fs = context.require('fs')
+      context.provide('tools', tools)
+      context.own(async () => { await tools.clear(); await agents.dispose() })
+    },
   }
-  if (options.fsPolicy === true) await ctx.plugin(FsPolicy)
-  const fiber = await ctx.plugin(ToolStrReplaceEditor, config)
-  return { ctx, root, fiber, owner: agent(ctx, root) }
+  const requests = [
+    ...options.sandboxMode === undefined
+      ? [{ plugin: localFilesystemPlugin, scope, config: { cwd: root } }]
+      : [
+        { plugin: sandboxPolicy, scope, config: { mode: options.sandboxMode, workspaceRoot: root } },
+        { plugin: sandboxFilesystem, scope, config: { cwd: root } },
+      ],
+    { plugin: options.fsPolicy === true ? observationPlugin : uncheckedObservation, scope, config: undefined },
+    { plugin: toolProvider, scope, config: undefined },
+    { plugin, scope, config },
+  ]
+  const host = new NativeHost(resolveInstallation(requests, 'host'))
+  await host.start()
+  cleanups.push(() => host.stop())
+  if (fs === undefined) throw new Error('editor fixture has no filesystem')
+  const id = SessionId('editor-owner')
+  const session = Session.create(id, [], { id, version: SESSION_FORMAT_VERSION, createdAt: 0, cwd: root, isSeeded: false })
+  const owner = { id: NativeAgentId(id), scope: child, session }
+  agents.register(owner)
+  return { ctx: { tools, fs }, root, owner, host, requests }
 }
 
 describe('tool-str-replace-editor', () => {
   it('registers the standalone schema and configurable description', async () => {
-    const { ctx, fiber } = await setup({ description: 'custom editor description' })
+    const { ctx, host, requests } = await setup({ description: 'custom editor description' })
     const schema = ctx.tools.schemas()[0]
     expect(ctx.tools.schemas().map(item => item.name)).toEqual(['str_replace_editor'])
     expect(schema?.description).toBe('custom editor description')
@@ -111,88 +110,8 @@ describe('tool-str-replace-editor', () => {
     expect(properties.old_str?.oneOf?.map(option => option.type)).toEqual(['string', 'null'])
     expect(properties.view_range?.oneOf?.map(option => option.type)).toEqual(['array', 'null'])
     expect(properties.view_range?.oneOf?.[0]?.items?.type).toBe('integer')
-    expect(ctx.tools.get('str_replace_editor')?.presentCall?.({
-      command: 'view',
-      path: '/workspace/a.txt',
-      file_text: null,
-      insert_line: null,
-      new_str: null,
-      old_str: null,
-      view_range: null,
-    })).toMatchObject({
-      card: 'generic',
-      kind: 'read',
-      locations: [{ path: '/workspace/a.txt' }],
-    })
-    expect(ctx.tools.get('str_replace_editor')?.presentCall?.({
-      command: 'create',
-      path: '/workspace/a.txt',
-      file_text: 'hello',
-      insert_line: null,
-      new_str: null,
-      old_str: null,
-      view_range: null,
-    })).toMatchObject({
-      card: 'diff',
-      diffs: [{ path: '/workspace/a.txt', oldText: null, newText: 'hello' }],
-    })
-    expect(ctx.tools.get('str_replace_editor')?.presentCall?.({
-      command: 'str_replace',
-      path: '/workspace/a.txt',
-      old_str: 'old',
-      new_str: 'new',
-      file_text: null,
-      insert_line: null,
-      view_range: null,
-    })).toMatchObject({
-      card: 'diff',
-      diffs: [{ path: '/workspace/a.txt', oldText: 'old', newText: 'new' }],
-    })
-    expect(ctx.tools.get('str_replace_editor')?.presentCall?.({
-      command: 'insert',
-      path: '/workspace/a.txt',
-      insert_line: null,
-      new_str: 'x',
-    })).toMatchObject({
-      card: 'generic',
-      kind: 'edit',
-      locations: [{ path: '/workspace/a.txt' }],
-    })
-    expect(ctx.tools.get('str_replace_editor')?.presentCall?.({
-      command: 'insert',
-      path: '/workspace/a.txt',
-      insert_line: 0,
-      new_str: 'x',
-      file_text: null,
-      old_str: null,
-      view_range: null,
-    })).toMatchObject({
-      card: 'generic',
-      kind: 'edit',
-      locations: [{ path: '/workspace/a.txt', line: 1 }],
-    })
-    expect(ctx.tools.get('str_replace_editor')?.presentCall?.({
-      command: 'create',
-      path: '/workspace/empty.txt',
-    })).toMatchObject({
-      diffs: [{ path: '/workspace/empty.txt', oldText: null, newText: '' }],
-    })
-    expect(ctx.tools.get('str_replace_editor')?.presentCall?.({
-      command: 'str_replace',
-      path: '/workspace/a.txt',
-    })).toMatchObject({
-      diffs: [{ path: '/workspace/a.txt', oldText: null, newText: '' }],
-    })
-    expect(ctx.tools.get('str_replace_editor')?.presentCall?.({
-      command: 'insert',
-      path: '/workspace/a.txt',
-    })).toMatchObject({
-      locations: [{ path: '/workspace/a.txt' }],
-    })
-
-    await fiber.dispose()
+    await host.replace(resolveInstallation(requests.slice(0, -1), 'host'))
     expect(ctx.tools.schemas()).toEqual([])
-    expect(ctx.tools.get('str_replace_editor')).toBeUndefined()
   })
 
   it('creates, views, replaces, and inserts with the canonical model-facing output', async () => {
@@ -265,7 +184,7 @@ describe('tool-str-replace-editor', () => {
 
     const missing = await call(ctx, owner, { command: 'view', path: sample })
     expect(missing.isError).toBe(true)
-    expect(missing.error).toMatchObject({ info: { code: 'FS_NOT_FOUND' } })
+    expect(missing.error).toMatchObject({ code: 'FS_NOT_FOUND' })
 
     const edit = await call(ctx, owner, {
       command: 'str_replace',
@@ -274,7 +193,7 @@ describe('tool-str-replace-editor', () => {
       new_str: 'edited',
     })
     expect(edit.isError).toBe(true)
-    expect(edit.error).toMatchObject({ info: { code: 'FS_NOT_FOUND' } })
+    expect(edit.error).toMatchObject({ code: 'FS_NOT_FOUND' })
 
     const created = await call(ctx, owner, {
       command: 'create',
@@ -365,15 +284,6 @@ describe('tool-str-replace-editor', () => {
       path: plain,
       view_range: [1, 2],
     }))).toContain('     2  two')
-    expect(text(await call(ctx, undefined, {
-      command: 'view',
-      path: plain,
-    }))).toContain('     1  one')
-    expect((await call(ctx, undefined, {
-      command: 'create',
-      path: join(root, 'ownerless.txt'),
-      file_text: 'ownerless',
-    })).isError).toBe(false)
 
     await call(ctx, owner, {
       command: 'insert',
@@ -492,19 +402,19 @@ describe('tool-str-replace-editor', () => {
     ctx.fs.stat = async () => ({ version: FsVersion('special'), type: 'other' })
     const special = await call(ctx, owner, { command: 'view', path: join(root, 'special') })
     expect(special.isError).toBe(true)
-    expect(special.error).toMatchObject({ info: { code: 'FS_NOT_REGULAR_FILE' } })
+    expect(special.error).toMatchObject({ code: 'FS_NOT_REGULAR_FILE' })
     expect((await call(ctx, owner, {
       command: 'str_replace',
       path: join(root, 'special'),
       old_str: 'x',
       new_str: 'y',
-    })).error).toMatchObject({ info: { code: 'FS_NOT_REGULAR_FILE' } })
+    })).error).toMatchObject({ code: 'FS_NOT_REGULAR_FILE' })
     expect((await call(ctx, owner, {
       command: 'insert',
       path: join(root, 'special'),
       insert_line: 0,
       new_str: 'x',
-    })).error).toMatchObject({ info: { code: 'FS_NOT_REGULAR_FILE' } })
+    })).error).toMatchObject({ code: 'FS_NOT_REGULAR_FILE' })
   })
 
   it('delegates read-before-edit decisions to fs-observation-policy', async () => {
@@ -519,7 +429,7 @@ describe('tool-str-replace-editor', () => {
       old_str: 'before',
       new_str: 'after',
     })
-    expect(blindEdit.error).toMatchObject({ info: { code: 'FS_NOT_OBSERVED' } })
+    expect(blindEdit.error).toMatchObject({ code: 'FS_NOT_OBSERVED' })
     expect(await readFile(existing, 'utf8')).toBe('before')
 
     await call(ctx, owner, { command: 'view', path: existing })
@@ -555,15 +465,10 @@ describe('tool-str-replace-editor', () => {
       path,
       file_text: 'blocked',
     })
-    expect(result.error).toMatchObject({ info: { code: 'FS_SANDBOX_DENIED' } })
+    expect(result.error).toMatchObject({ code: 'FS_SANDBOX_DENIED' })
     expect(text(result)).toContain('[sandbox: file access denied under read-only mode]')
 
-    const ownerless = await call(ctx, undefined, {
-      command: 'create',
-      path: join(root, 'ownerless-blocked.txt'),
-      file_text: 'blocked',
-    })
-    expect(ownerless.error).toMatchObject({ info: { code: 'FS_SANDBOX_DENIED' } })
+
   })
 
   it('preserves tabs outside the edited region', async () => {
@@ -592,21 +497,6 @@ describe('tool-str-replace-editor', () => {
     expect(await readFile(path, 'utf8')).toBe('target:\n\tkept\n\tnew\n')
   })
 
-  it('reports missing sandbox-policy composition during plugin startup', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-tool-str-replace-editor-missing-policy-'))
-    roots.push(root)
-    const ctx = new Context()
-    contexts.push(ctx)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(LocalFileSystem, { cwd: root })
-    Object.defineProperty(ctx.fs, 'sandboxMode', { value: 'read-only' })
-
-    await expect(ctx.plugin(ToolStrReplaceEditor))
-      .rejects.toThrow('the mounted filesystem confines but ctx.sandboxPolicy is missing')
-  })
-
   it('maps unexpected backend write failures for replace and insert', async () => {
     const { ctx, root, owner } = await setup()
     const path = join(root, 'backend-error.txt')
@@ -633,14 +523,5 @@ describe('tool-str-replace-editor', () => {
     })
     expect(insert.isError).toBe(true)
     expect(text(insert)).toContain('backend write failed')
-  })
-
-  it('rejects invalid plugin config', () => {
-    expect(() => {
-      ToolStrReplaceEditor.apply(new Context(), { maxOutputChars: 0 })
-    }).toThrow('maxOutputChars must be a positive safe integer')
-    expect(() => {
-      ToolStrReplaceEditor.apply(new Context(), { description: ' ' })
-    }).toThrow('description must be non-empty')
   })
 })

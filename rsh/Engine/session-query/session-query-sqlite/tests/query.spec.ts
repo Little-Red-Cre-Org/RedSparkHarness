@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SessionId } from '@redspark/rsh-session'
-import { SessionSearchCursor, type SessionQueryErrorCode } from '@redspark/rsh-session-query'
+import { SessionSearchCursor, type SessionQueryErrorCode } from '@redspark/rsh-session-query/native'
 import {
   buildEventWhere,
   buildSessionWhere,

@@ -9,8 +9,6 @@
     "src/api-path.ts",
     "src/client/api.ts",
     "src/client/connection.ts",
-    "src/client/fixture.ts",
-    "src/client/index.ts",
     "src/client/native-core.ts",
     "src/client/random-uuid.ts",
     "src/client/rpc.ts",
@@ -22,13 +20,7 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../../../../Core/runtime-diagnostics/native-runtime"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
     },
     {
       "path": "../../../../Modules/Official/attachment/attachment"
@@ -39,9 +31,7 @@
     {
       "path": "../../../../Modules/Official/todo/tool-todo"
     },
-    {
-      "path": "../../../../Engine/core/tools"
-    },
+
     {
       "path": "../../../../Modules/Official/credentials/credentials"
     },

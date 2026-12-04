@@ -4,18 +4,16 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
 import { launcherPath } from '@redspark/node-addon-system/landlock-run'
-import { LocalSandboxProvider } from '@redspark/rsh-sandbox-local'
-import { SandboxPolicyService } from '@redspark/rsh-sandbox-policy'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import { SandboxBashExecutor } from '@redspark/rsh-bash-sandbox'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
+import type { NativeHost } from '@redspark/rsh-native-runtime'
+import type { ShellOperations } from '@redspark/rsh-shell/native'
+import { plugin } from '../src/native.ts'
+import { startShellFixture } from './native-fixture.ts'
 
 /**
- * KEYLESS consumer-integration proof: the REAL `LocalSandboxProvider` (bwrap
+ * KEYLESS consumer-integration proof: the REAL local sandbox Provider (bwrap
  * rung forced off, so the workspace `landlock-run` launcher confines) underneath the
- * REAL `SandboxBashExecutor`, driven through the executor's public run/start
+ * REAL Bash sandbox Provider, driven through the executor's public run/start
  * paths. Verifies the WORLD (files exist or don't) plus the stamped result
  * facts; the backend-only confinement proofs live with
  * `@redspark/rsh-sandbox-local`.
@@ -29,12 +27,12 @@ const landlockUsable = probe.status === 0
 /** The kernel's enforcement level from the probe report — stamped facts below must match it. */
 const enforcement = /partially enforced/.test(probe.stdout ?? '') ? 'partial' : 'full'
 
-let ctx: Context | undefined
+let host: NativeHost | undefined
 const tempDirs: string[] = []
 
 afterEach(async () => {
-  await ctx?.fiber.dispose()
-  ctx = undefined
+  await host?.stop()
+  host = undefined
   await Promise.all(tempDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
 
@@ -44,18 +42,15 @@ async function tempDir(base: string): Promise<string> {
   return dir
 }
 
-async function sandboxedBash(workspace: string, mode: 'read-only' | 'workspace-write'): Promise<SandboxBashExecutor> {
-  ctx = new Context()
-  await ctx.plugin(LocalSandboxProvider, {})
-  ;(ctx.sandbox as LocalSandboxProvider).internals = { probeBwrap: () => false }
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: workspace })
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(SandboxBashExecutor, { cwd: workspace, timeoutMs: 30_000 })
-  return ctx.shell as SandboxBashExecutor
+async function sandboxedBash(workspace: string, mode: 'read-only' | 'workspace-write'): Promise<ShellOperations> {
+  const fixture = await startShellFixture({
+    shell: plugin, mode, workspace, shellConfig: { cwd: workspace, timeoutMs: 30_000 }, internals: { probeBwrap: () => false },
+  })
+  host = fixture.host
+  return fixture.shell
 }
 
-describe.skipIf(!landlockUsable)('bash-sandbox: real Landlock confinement through ctx.shell', () => {
+describe.skipIf(!landlockUsable)('bash-sandbox: real Landlock confinement through the Native shell Provider', () => {
   it('read-only denies a write — the file must NOT exist, the result carries denial + enforcement facts', async () => {
     const workdir = await tempDir(tmpdir())
     const bash = await sandboxedBash(workdir, 'read-only')

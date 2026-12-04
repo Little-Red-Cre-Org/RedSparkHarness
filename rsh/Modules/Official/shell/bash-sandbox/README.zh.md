@@ -25,82 +25,18 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当命令不得以 harness 进程的完整文件权限运行时，用本执行器替代 `dsh-bash-local`。它注册为 `ctx.shell`，并要求一个 `ctx.sandbox` 提供方加上 `ctx.sandboxPolicy`；面向模型的 `bash` 工具基于它不加改动地工作，并公布 `sandbox_permissions` 与 `justification` 升权字段。
+在有 `subprocess`、`sandbox` 和 `sandboxPolicy` 的 Native 配置中挂载 `@redspark/rsh-bash-sandbox`，为 Bash 选择受限执行。进程的工作目录和超时在此安装项配置。默认模式和工作区由 `sandboxPolicy` 提供。
 
-### 何时选择
-
-当部署需要为 Bash 命令提供文件级隔离时选择它：已配置的策略决定默认模式与工作区根目录，每个会话还可以通过工具的升权流程按调用使用不同模式。模式只约束文件影响——网络仍不受限制，进程可见性因后端而异。需要非隔离执行，或平台没有可用沙箱后端时，请改为挂载 `dsh-bash-local`。
-
-### 模式与文件影响
-
-| 模式 | 文件影响 |
-|---|---|
-| `read-only`（默认） | 任何位置都不可写；在 `/dev` 中只有 `/dev/null` 节点可写，因此 `>/dev/null` 仍可正常工作 |
-| `workspace-write` | 只能写入策略的工作区根目录加 `/tmp`（bwrap 下为临时目录，Landlock 下为宿主 `/tmp`，Seatbelt 下为 `/private/tmp` 加每用户临时目录） |
-| `danger-full-access` | 不作限制；绝不咨询提供方，结果携带 `sandbox: { mode, denied: false }` |
-
-### 最小配置
-
-本执行器自身不携带任何沙箱配置：默认模式与工作区根目录来自 `ctx.sandboxPolicy`，runner 选择属于 `ctx.sandbox` 提供方。它自己的配置就是本地执行器的旋钮，逐字继承；生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-bash-sandbox)是穷尽式真源。
-
-原生入口要求原生 `subprocess`、`sandbox` 和 `sandboxPolicy` 服务，并提供 `shell`。将它与 `dsh-subprocess-local/native`、`dsh-sandbox-local/native` 和 `dsh-native-sandbox-policy/native` 组合使用。原生配置沿用本地 Bash 的预算字段；策略 Provider 必须明确指定模式与绝对工作区根目录。原生受限调用将 runner 的精确 argv 交给托管 subprocess；runner 失败后不会改用无隔离 Bash 重试。
-
-```yaml
-- id: sandbox
-  name: '@redspark/rsh-sandbox-local'
-- id: sandbox-policy
-  name: '@redspark/rsh-sandbox-policy'
-  config:
-    mode: read-only
-    workspaceRoot: !!js process.cwd() # fallback for calls without a session cwd
-- id: bash
-  name: '@redspark/rsh-bash-sandbox'
-```
-
-### 拒绝是结果事实
-
-被拒绝的命令会被报告，而不是静默重试：结果携带 `sandbox: { mode, denied: true }`，面向模型的工具会追加拒绝标记。当升权可用时，模型可以用最窄的充分宽模式与一句理由重试同一条命令一次；批准提示会询问用户，未经批准绝不执行任何东西。本执行器自身绝不协商权限——覆盖值由工具层驱动。
-
-### 失败与恢复
-
-如果没有 runner 能强制执行受限模式，前台调用以 `SANDBOX_UNAVAILABLE` 失败，后台进程则记录 runner 失败事实——绝不会静默无隔离运行。只有当 provider rejection 的 `ENOENT`/`EACCES` 路径或 syscall 独立指向 `argv[0]` 时，才把它归因于 confinement runner；其他 rejection 保持本地执行器不声明阶段的 provider-failure 语义。
+<a id="adjusting-budgets-at-runtime"></a>
 
 -----
 
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
-<details>
-<summary>实现细节——点击展开</summary>
+执行器使用本地进程控制器，并由沙箱 Provider 包装命令参数。受限模式在 runner 不可用时失败，后台结果记录让调用者区分 runner 错误和文件访问拒绝。当前策略与调用覆写在每次执行时解析。
 
-本节解释执行器的设计并指出实现该设计的代码位置；可观察行为已在[使用本包](#use-this-package)中完整说明。
-
-### 设计概念
-
-本执行器是 `ctx.shell` seam 的沙箱 Service Provider：它继承 `dsh-bash-local` 的进程机制，把每条命令的精确 `['bash', '-c', command]` argv 经 `ctx.sandbox.confine()` 重新包装，并直接 spawn 返回的 argv。由哪种平台 runner 限制命令、以及是否有 runner 可用，属于提供方职责；本包只负责 bash 侧：所选模式、强制执行完整度，以及结果上的拒绝分类。
-
-### 源码地图
-
-| 文件 | 职责 |
-|---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`SandboxBashExecutor`、按进程保留事实、run/start 包装 |
-| [`src/controller.ts`](src/controller.ts) | 在共用隔离机制上选择原生 Bash 参数 |
-| [`src/helpers.ts`](src/helpers.ts) | 拒绝、runner 失败与 runner spawn 失败分类 |
-| — | 不发布运行时不变式伴生入口；分类可在结果中观察，且除归属 seam 所强制执行的约定外，本包不公开独立事件序列或可变数据关系。 |
-| `tests/` | 跨 bwrap、Landlock 与 Seatbelt runner 演练的行为 |
-
-### 主要流程
-
-对受限模式，`resolve()` 标记每次调用的策略（会话的模式覆盖值，或部署回退）；`run` 与 `start` 把 bash argv 经提供方包装，再把受限 argv 交给继承的 subprocess 路径。结算时执行器对结果分类：runner 失败优先于拒绝（命令从未运行），stderr 携带后端拒绝方言的失败运行报告 `denied: true`，每次受限运行都携带模式与强制执行事实。`danger-full-access` 完全绕过提供方，并标记 `denied: false`。
-
-### 不变式
-
-- **失败关闭**——受限模式没有可用 runner 时抛 `SANDBOX_UNAVAILABLE`；受限策略绝不会出现无隔离直通。
-- **seam 只报告拒绝**——本执行器从不授予权限；批准流程位于工具层。
-- **按进程保留事实**——隔离事实在结算前按句柄保留，因为提供方可能在重叠调用之间改变强制执行方式。
-- **只约束文件影响**——模式词汇只声称文件影响。
-
-</details>
+本包省略运行时不变量伴生检查，因为子进程与沙箱 Provider 分别拥有生命周期和权限关系。
 
 -----
 
@@ -112,7 +48,7 @@ kind: "package-reference"
 - [shell seam](../shell/README.zh.md) —— 本提供方实现的执行器约定，包括请求/spec 拆分。
 - [bash-local](../bash-local/README.zh.md) —— 本执行器继承的进程机制。
 - [sandbox seam](../../sandbox/sandbox/README.zh.md) —— 隔离能力、其模式与失败关闭约定。
-- [sandbox-policy](../../sandbox/sandbox-policy/README.zh.md) —— 本执行器遵守的每会话模式与工作区根目录。
+- [sandbox-policy](../../sandbox/native-sandbox-policy/README.zh.md) —— 本执行器遵守的每会话模式与工作区根目录。
 - [sandbox-local](../../sandbox/sandbox-local/README.zh.md) —— 随附的 runner 后端：bwrap、Landlock 与 Seatbelt。
 - [tool-bash](../tool-bash/README.zh.md) —— 面向模型的 `bash` 工具及其升权面。
 - [沙箱 Agent Note](../../../../../.agents/notes/implemented/feature/2026-07-06-sandbox.zh.md) —— 沙箱设计、升权与切换约定。
@@ -174,7 +110,7 @@ kind: "package-reference"
 - **限制只覆盖文件影响**——不提供网络限制和统一的进程可见性保证，因此这些模式不是通用安全沙箱。
 - **拒绝从失败命令的 stderr 推断**——后端特征使该推断可跨平台使用，但包含相同特征的应用错误可能被分类为拒绝，也可能遗漏未出现在保留尾部中的拒绝。
 - **异步观测到的后台 runner 失败没有即时错误通道**——它记录在已结算进程上，并在调用方用 `job_output` 读取通用任务时呈现；同步抛出且指明 runner 路径的子进程错误则会让 `start()` 立即失败。
-- **`danger-full-access` 有意绕过 `ctx.sandbox`**——它是显式无约束模式，不是更宽的沙箱 profile。
+- **`danger-full-access` 有意绕过 `sandbox`**——它是显式无约束模式，不是更宽的沙箱 profile。
 
 <a id="dev-note"></a>
 ### 开发备注

@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { credentialRef } from '@redspark/rsh-credentials'
-import { LocalCredentialProvider } from '../src/index.ts'
+import { credentialRef } from '@redspark/rsh-credentials/native'
+import { startCredentials } from './native-fixture.ts'
 
 const fsHarness = vi.hoisted(() => ({
   nextReadError: undefined as NodeJS.ErrnoException | undefined,
@@ -77,16 +76,11 @@ async function tempDir(): Promise<string> {
   return dir
 }
 
-async function boot(config: ConstructorParameters<typeof LocalCredentialProvider>[1]): Promise<Context> {
-  const ctx = new Context()
-  const fiber = ctx.plugin(LocalCredentialProvider, config)
-  cleanups.push(async () => {
-    await fiber.dispose()
-  })
-  await fiber
-  return ctx
+async function boot(config: Parameters<typeof startCredentials>[0]) {
+  const installed = await startCredentials(config)
+  cleanups.push(installed.close)
+  return installed
 }
-
 describe('watcher pipeline', () => {
   it('clamps the write-settle poll interval for a zero debounce', async () => {
     const dir = await tempDir()
@@ -146,7 +140,7 @@ describe('watcher pipeline', () => {
     const path = join(dir, '.credentials.yaml')
     const ctx = await boot({ path, debounceMs: 5 })
     let arm = true
-    ctx.on('credentials/reference-updated', () => {
+    ctx.onReference(() => {
       if (!arm) return
       throw Object.assign(new Error('forged relation'), { code: 'INVARIANT' })
     })
@@ -172,12 +166,11 @@ describe('watcher pipeline', () => {
     const dir = await tempDir()
     const path = join(dir, '.credentials.yaml')
     await writeCredentials(path, 'version: 1\nrefs:\n  RSH_CRED_PIPE: initial\n')
-    const ctx = new Context()
-    const fiber = ctx.plugin(LocalCredentialProvider, { path, debounceMs: 5 })
-    await fiber
+    const ctx = await startCredentials({ path, debounceMs: 5 })
+    cleanups.push(ctx.close)
     let disposed = false
     let postDisposeCommits = 0
-    ctx.on('credentials/reference-updated', () => {
+    ctx.onReference(() => {
       if (disposed) postDisposeCommits += 1
     })
 
@@ -187,7 +180,7 @@ describe('watcher pipeline', () => {
     // before it starts, so both closed guards must hold.
     instance!.watcher.emit('all', 'change', path)
     instance!.watcher.emit('all', 'change', path)
-    await fiber.dispose()
+    await ctx.close()
     disposed = true
     instance!.watcher.emit('all', 'change', path)
     instance!.watcher.emit('ready')
@@ -201,7 +194,7 @@ describe('watcher pipeline', () => {
     await writeCredentials(path, 'version: 1\nrefs:\n  RSH_CRED_PIPE: doomed\n')
     const ctx = await boot({ path, debounceMs: 5 })
     const seen: string[] = []
-    ctx.on('credentials/reference-updated', (ref) => {
+    ctx.onReference((ref) => {
       seen.push(ref)
     })
 
@@ -220,7 +213,7 @@ describe('watcher pipeline', () => {
     await writeCredentials(path, 'version: 1\nrefs:\n  RSH_CRED_PIPE: a\n')
     const ctx = await boot({ path, debounceMs: 5 })
     const seen: string[] = []
-    ctx.on('credentials/reference-updated', (ref) => {
+    ctx.onReference((ref) => {
       seen.push(ref)
     })
 

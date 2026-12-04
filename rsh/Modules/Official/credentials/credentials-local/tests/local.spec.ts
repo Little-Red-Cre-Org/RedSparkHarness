@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { credentialRef } from '@redspark/rsh-credentials'
-import { createLaunchEnvironmentSnapshot, RSH_LAUNCH_ENVIRONMENT_KEY } from '@redspark/rsh-launch-environment'
-import type { CredentialRef } from '@redspark/rsh-credentials'
-import { LocalCredentialProvider, resolveSpec } from '../src/index.ts'
+import { credentialRef } from '@redspark/rsh-credentials/native'
+import type { LaunchEnvironmentLayerInput } from '@redspark/rsh-launch-environment/native'
+import type { CredentialRef } from '@redspark/rsh-credentials/native'
+import { resolveSpec } from '../src/document.ts'
+import { startCredentials } from './native-fixture.ts'
 
 function writeCredentials(file: string, text: string): Promise<void> {
   return writeFile(file, text, { mode: 0o600 })
@@ -28,19 +28,14 @@ async function tempDir(): Promise<string> {
   return dir
 }
 
-async function boot(config: ConstructorParameters<typeof LocalCredentialProvider>[1]): Promise<Context> {
-  const ctx = new Context()
-  const fiber = ctx.plugin(LocalCredentialProvider, config)
-  cleanups.push(async () => {
-    await fiber.dispose()
-  })
-  await fiber
-  return ctx
+async function boot(config: Parameters<typeof startCredentials>[0]) {
+  const installed = await startCredentials(config)
+  cleanups.push(installed.close)
+  return installed
 }
-
-function updates(ctx: Context): CredentialRef[] {
+function updates(ctx: Awaited<ReturnType<typeof startCredentials>>): CredentialRef[] {
   const seen: CredentialRef[] = []
-  ctx.on('credentials/reference-updated', (ref) => {
+  ctx.onReference((ref) => {
     seen.push(ref)
   })
   return seen
@@ -80,8 +75,8 @@ describe('layering and reads', () => {
     const dir = await tempDir()
     const path = join(dir, '.credentials.yaml')
     await writeCredentials(path, 'version: 1\nrefs:\n  RSH_CRED_TEST: from-file\n')
-    const ctx = await boot({ path, watch: false })
     vi.stubEnv('RSH_CRED_TEST', 'from-env')
+    const ctx = await boot({ path, watch: false })
     expect(await ctx.credentials.resolve(KEY)).toEqual({ value: 'from-env', source: 'env' })
     expect(await ctx.credentials.describe(KEY)).toEqual({ configured: true, source: 'env', writable: false })
   })
@@ -90,8 +85,8 @@ describe('layering and reads', () => {
     const dir = await tempDir()
     const path = join(dir, '.credentials.yaml')
     await writeCredentials(path, 'version: 1\nrefs:\n  RSH_CRED_TEST: stored\n')
-    const ctx = await boot({ path, watch: false })
     vi.stubEnv('RSH_CRED_TEST', '')
+    const ctx = await boot({ path, watch: false })
     expect(await ctx.credentials.resolve(KEY)).toEqual({ value: 'stored', source: 'file' })
     expect(await ctx.credentials.describe(KEY)).toEqual({ configured: true, source: 'file', writable: true })
   })
@@ -100,24 +95,17 @@ describe('layering and reads', () => {
     const dir = await tempDir()
     const path = join(dir, 'occupied')
     await mkdir(path)
-    const ctx = new Context()
-    await expect(ctx.plugin(LocalCredentialProvider, { path, watch: false })).rejects.toThrow()
+    await expect(startCredentials({ path, watch: false })).rejects.toThrow()
   })
 })
 
 describe('layer ladder', () => {
   // inherited process env > .credentials.yaml > $RSH_HOME/.env, and the
   // invoking directory's .env supplies no credential at all.
-  async function bootLayered(
-    path: string,
-    layers: Parameters<typeof createLaunchEnvironmentSnapshot>[0],
-  ): Promise<Context> {
-    const ctx = new Context()
-    ctx.provide(RSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot(layers))
-    const fiber = ctx.plugin(LocalCredentialProvider, { path, watch: false })
-    cleanups.push(async () => { await fiber.dispose() })
-    await fiber
-    return ctx
+  async function bootLayered(path: string, layers: readonly LaunchEnvironmentLayerInput[]) {
+    const installed = await startCredentials({ path, watch: false }, layers)
+    cleanups.push(installed.close)
+    return installed
   }
 
   it('lets the stored value beat the user .env, so a UI write takes effect immediately', async () => {
@@ -171,10 +159,9 @@ describe('layer ladder', () => {
     const dir = await tempDir()
     const path = join(dir, '.credentials.yaml')
     await writeFile(path, 'version: 1\nrefs:\n  RSH_CRED_TEST: leaked\n', { mode: 0o644 })
-    const ctx = new Context()
     // Before the contents are read at all: serving secrets out of a
     // world-readable file would make the 0600 the provider writes meaningless.
-    await expect(ctx.plugin(LocalCredentialProvider, { path, watch: false }))
+    await expect(startCredentials({ path, watch: false }))
       .rejects.toThrow(/readable beyond its owner \(mode 644\)/)
   })
 
@@ -185,15 +172,13 @@ describe('layer ladder', () => {
     // An absent document is an empty store, but a path that cannot be
     // reached at all is a misconfiguration: the parent is a file, so the
     // check fails with ENOTDIR rather than concluding "no credentials yet".
-    const ctx = new Context()
-    await expect(ctx.plugin(LocalCredentialProvider, { path: join(notADirectory, '.credentials.yaml'), watch: false }))
+    await expect(startCredentials({ path: join(notADirectory, '.credentials.yaml'), watch: false }))
       .rejects.toThrow(/ENOTDIR/)
   })
 
   it('propagates a permission check rejected before the OS lookup', async () => {
     const dir = await tempDir()
-    const ctx = new Context()
-    await expect(ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials\0.yaml'), watch: false }))
+    await expect(startCredentials({ path: join(dir, '.credentials\0.yaml'), watch: false }))
       .rejects.toMatchObject({ code: 'ERR_INVALID_ARG_VALUE' })
   })
 
@@ -204,8 +189,7 @@ describe('layer ladder', () => {
     // the store is present but cannot be parsed, which must fail the launch
     // rather than silently serve nothing.
     await mkdir(path, { mode: 0o700 })
-    const ctx = new Context()
-    await expect(ctx.plugin(LocalCredentialProvider, { path, watch: false })).rejects.toThrow(/EISDIR/)
+    await expect(startCredentials({ path, watch: false })).rejects.toThrow(/EISDIR/)
   })
 
   it('lets only the inherited environment shadow the store, read-only', async () => {
@@ -276,8 +260,7 @@ describe('document validation', () => {
     const dir = await tempDir()
     const path = join(dir, '.credentials.yaml')
     await writeCredentials(path, text)
-    const ctx = new Context()
-    await expect(ctx.plugin(LocalCredentialProvider, { path, watch: false })).rejects.toThrow(message)
+    await expect(startCredentials({ path, watch: false })).rejects.toThrow(message)
   })
 
   it('never puts a credential value in a diagnostic', async () => {
@@ -290,7 +273,7 @@ describe('document validation', () => {
     await writeCredentials(path, `RSH_CRED_TEST: "${secret}\n`)
     let failure: unknown
     try {
-      await new Context().plugin(LocalCredentialProvider, { path, watch: false })
+      await startCredentials({ path, watch: false })
     } catch (error) {
       failure = error
     }
@@ -368,11 +351,11 @@ describe('document writes', () => {
     const dir = await tempDir()
     const path = join(dir, '.credentials.yaml')
     await writeCredentials(path, 'version: 1\nrefs:\n  RSH_CRED_TEST: stored\n')
+    vi.stubEnv('RSH_CRED_TEST', 'shadowing')
     const ctx = await boot({ path, watch: false })
 
     await expect(ctx.credentials.set(KEY, '')).rejects.toThrow(/empty value/)
 
-    vi.stubEnv('RSH_CRED_TEST', 'shadowing')
     await expect(ctx.credentials.set(KEY, 'next')).rejects.toThrow(/shadowed/)
     await expect(ctx.credentials.unset(KEY)).rejects.toThrow(/shadowed/)
   })
@@ -423,12 +406,11 @@ describe('document writes', () => {
 
   it('refuses writes after disposal', async () => {
     const dir = await tempDir()
-    const ctx = new Context()
-    const fiber = ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
-    await fiber
+    const ctx = await startCredentials({ path: join(dir, '.credentials.yaml'), watch: false })
+    cleanups.push(ctx.close)
     // Capture the handle first: disposal also removes the ctx.credentials service.
     const service = ctx.credentials
-    await fiber.dispose()
+    await ctx.close()
     await expect(service.set(KEY, 'late')).rejects.toThrow(/disposed/)
   })
 })

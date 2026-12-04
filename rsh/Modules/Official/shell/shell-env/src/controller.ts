@@ -1,4 +1,4 @@
-/** Managed shell environment values shared by Cordis and native Providers. */
+/** Managed shell environment values owned by the Native environment Provider. */
 import { RSH_HOME_ENV, resolveRshHome } from '@redspark/rsh-home-paths'
 import { RSH_ENV_PREFIX } from '@redspark/rsh-shell/native'
 import type { RshEnvironment, RshEnvironmentKey } from '@redspark/rsh-shell/native'

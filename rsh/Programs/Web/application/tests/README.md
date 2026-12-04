@@ -16,7 +16,7 @@ The browser drivers type-check in the root `tsconfig.host.json`. They run in Nod
 
 ## Do not import `@redspark/rsh-client-*` here
 
-Importing a Client package — a value or a type — pulls its whole TypeScript project, and every project it references, into the **Host build graph**. That has bitten this lane once already: four Client consumer packages reference `api/remotes`' Client face, which cannot compile until Host tsdown has generated `@redspark/rsh-goal/remote`, so the Host build phase ended up waiting on an artifact it produces itself.
+Importing a Client package pulls its TypeScript project and references into the Host build. The scaffold uses the Native transport and Host APIs to keep the two compiler faces independent.
 
 Use public browser output and wire data for Native assertions.
 

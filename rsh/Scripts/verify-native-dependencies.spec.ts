@@ -71,7 +71,8 @@ function fixture(content: string, dependency?: string): string {
   write('tsconfig.client.json', JSON.stringify({
     compilerOptions: { noLib: true },
     include: ['client.ts', ...[...nativePackageDirectories]
-      .filter(owner => owner.startsWith('rsh/Programs/Web/client/'))
+      .filter(owner => nativePackageTargets.get(owner)?.includes('client') === true
+        || owner.startsWith('rsh/Programs/Web/client/'))
       .flatMap(owner => [`${owner}/src/**/*.ts`, `${owner}/src/**/*.tsx`]), ...[
       ...mixedNativeLibraryDirectories.keys(),
       ...nativeSafeSourceSubpaths.keys(),
@@ -121,10 +122,13 @@ it.each([
   expect(collectNativeDependencyViolations(fixture(content)).some(error => error.includes('cannot reference'))).toBe(true)
 })
 
-it('admits a local native source edge and rejects forbidden manifest peers', () => {
+it('admits a local native source edge and rejects forbidden manifest peers', { timeout: 15_000 }, () => {
   expect(collectNativeDependencyViolations(fixture('export type { Local } from "./local.ts"'))).toEqual([])
   expect(collectNativeDependencyViolations(fixture('export {}', '@redspark/cordis'))).toContainEqual(
     expect.stringContaining('peerDependencies.@redspark/cordis'),
+  )
+  expect(collectNativeDependencyViolations(fixture('export {}', '@redspark/rsh-typert-protocol'))).toContainEqual(
+    expect.stringContaining('peerDependencies.@redspark/rsh-typert-protocol'),
   )
 })
 
@@ -135,6 +139,7 @@ it.each([
   ['rsh/Engine/core/native-agent', 'const code = import(target)'],
   ['rsh/Engine/core/native-agent', 'import type { Missing } from "@redspark/rsh-missing"'],
   ['rsh/Core/util/json-rpc-line', 'import type { Agent } from "hidden-engine"'],
+  ['rsh/Programs/Web/client/file-upload', 'import type { Context } from "@redspark/cordis"'],
 ])('rejects a strict native source edge from %s: %s', (owner, content) => {
   const root = fixture('export {}')
   writeFileSync(join(root, owner, 'src/index.ts'), content)
@@ -304,13 +309,13 @@ it('follows a mixed native entry through its own package export', () => {
 
 it('rejects a classified mixed package without a resolvable native source entry', () => {
   const root = fixture('export {}')
-  const dir = join(root, 'rsh/Modules/Official/fs/fs-local')
+  const dir = join(root, 'rsh/Engine/session/session-persistence-jsonl')
   mkdirSync(join(dir, 'src'), { recursive: true })
   writeFileSync(join(dir, 'src/native.ts'), 'export {}')
   const manifest = {
-    name: '@redspark/rsh-fs-local',
+    name: '@redspark/rsh-session-persistence-jsonl',
     exports: { './native': { types: './lib/types/../../index.d.ts', default: './lib/native.js' } },
-    dsh: { native: { apiVersion: 1, entry: './native', targets: ['host'], requires: [], optional: [], provides: ['fs'] } },
+    dsh: { native: { apiVersion: 1, entry: './native', targets: ['host'], requires: [], optional: [], provides: ['sessionPersistence'] } },
   }
   writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
   expect(collectNativeDependencyViolations(root)).toContainEqual(expect.stringContaining('no supported source declaration path'))
@@ -384,7 +389,7 @@ it('admits only the Client producer’s explicit inline CSS query', () => {
 
 it('does not classify a native manifest that lives under tests', () => {
   const root = fixture('export {}')
-  const dir = join(root, 'rsh/Core/typert/generator/tests/fixtures/native-targets/packages/mixed')
+  const dir = join(root, 'rsh/Engine/core/unselected/tests/fixtures/native-targets/packages/mixed')
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'package.json'), JSON.stringify({
     name: '@fixture/mixed',

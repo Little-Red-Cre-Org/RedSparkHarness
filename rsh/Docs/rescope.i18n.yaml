@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/rescope.md
-rescope.md: 85a1dfe42314797000be3b81c3e1be70691082bd
-rescope.zh.md: 231c766748e69f7a6dde75ee398c37c112105c02
+rescope.md: 6c53de4f4f730c77702cec1007e09a66db44899c
+rescope.zh.md: c3c86a2d99038a103f800fc8239153c17a979c81

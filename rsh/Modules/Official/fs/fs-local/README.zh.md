@@ -1,5 +1,5 @@
 ---
-description: "`ctx.fs` 的宿主文件系统后端：面向选择或排查本地文件访问的部署方与维护者。"
+description: "`fs` 的宿主文件系统后端：面向选择或排查本地文件访问的部署方与维护者。"
 kind: "package-reference"
 ---
 
@@ -25,11 +25,11 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当组合需要由真实宿主文件系统支撑的 `ctx.fs`、且可以接受进程本地实现时，挂载此后端。常用路径是显式的：加载后端、给出基准目录，然后面向模型的工具（`dsh-tool-fs`）或你自己的插件即可读取、写入和编辑文件。
+当组合需要由真实宿主文件系统支撑的 `fs`、且可以接受进程本地实现时，挂载此后端。常用路径是显式的：加载后端、给出基准目录，然后面向模型的工具（`dsh-tool-fs`）或你自己的插件即可读取、写入和编辑文件。
 
-`@redspark/rsh-fs-local/backend` 导出 `LocalFileSystemBackend`，直接装配时显式提供 `cwd` 和 `diffBasisMaxBytes`。Cordis 服务委托同一个实现的单个实例。`resolveLocalFilesystemConfig(input)` 在构造前验证配置并固定默认值。直接调用方通过 `close()` 停止接收 I/O、取消操作、关闭暂停的文本流并等待清理。已完成的写入保持提交状态。本包仍声明兼容依赖；仅使用这个子路径并不代表安装产物已无 Cordis。
+直接使用后端时，先调用 `resolveLocalFilesystemConfig(input)` 校验并解析 `cwd` 和 `diffBasisMaxBytes`，再构造 `LocalFileSystemBackend`。`close()` 会取消正在执行的操作并关闭暂停的流，已完成的写入仍然保留。
 
-`@redspark/rsh-fs-local/native` 导出用于 `resolveInstallation` 的 `localFilesystemPlugin`。它在 Host 提供显式选择的 `fs` 服务，将取消绑定到安装实例，并在移除或停止时等待后端清理。Cordis 注册使用相同后端，并通过 effect 拥有其关闭操作。当前应用 profile 仍使用已有装配。
+Native 安装器提供 `fs`。Host 移除安装项或停止时，该安装器负责取消和清理后端操作。
 
 ### 何时选择
 
@@ -39,18 +39,19 @@ kind: "package-reference"
 
 加载后端并给出基准目录；相对路径以它为基准解析，绝对路径忽略它。
 
-```yaml
-- name: '@redspark/rsh-fs-local'
-  config:
-    cwd: /absolute/path/to/workspace
+```json
+{
+  "id": "fs",
+  "plugin": "@redspark/rsh-fs-local",
+  "scope": "root",
+  "config": { "cwd": "/absolute/path/to/workspace" }
+}
 ```
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `cwd` | `process.cwd()` | 相对路径的基准目录 |
 | `diffBasisMaxBytes` | `10 MiB` | 每次覆写 diff 一侧的 UTF-8 字节上限；更大的覆写返回 `before: null` |
-
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-fs-local)完整列出了所有受支持字段及其 JSDoc。
 
 ### 你能做什么
 
@@ -81,8 +82,8 @@ kind: "package-reference"
 | 文件 | 职责 |
 |---|---|
 | [`src/backend.ts`](src/backend.ts) | 共享本地操作、每目标变更锁与已解析配置 |
-| [`src/index.ts`](src/index.ts) | Cordis 注册与共享后端转发 |
-| [`src/fsio.ts`](src/fsio.ts) | 不依赖 Cordis 的原始 I/O：探测、读取、原子写入、字面量编辑、行尾处理 |
+| [`src/native.ts`](src/native.ts) | Host 注册与所拥有的关闭流程 |
+| [`src/fsio.ts`](src/fsio.ts) | 原始 I/O：探测、读取、原子写入、字面量编辑、行尾处理 |
 | [`src/win32.ts`](src/win32.ts) | 原子替换的 Windows 专属 DACL 保留 |
 
 ### 写入路径
@@ -95,7 +96,7 @@ kind: "package-reference"
 
 ### 归属与不变式
 
-原始 I/O 不依赖 Cordis，在 `src/fsio.ts` 中独立单元测试；`src/index.ts` 保持为轻量接线。`config.cwd` 只是解析默认值——约束是 `fs-sandbox` 或 `tools/execute` 权限插件的工作。取消是尽力而为的 `AbortSignal`，在每次异步探测前后检查。
+测试直接验证 `src/fsio.ts` 的原始 I/O。`cwd` 控制相对路径的解析。需要限制写入范围时选用 `fs-sandbox`。
 
 </details>
 
@@ -107,9 +108,9 @@ kind: "package-reference"
 当包级约定不够用时阅读以下页面。它们从约定逐步进入相邻的后端、工具与策略。
 
 - [文件系统子系统](../../../../Docs/subsystems/filesystem.zh.md)——穷尽式提供方约定、策略事件与错误分类体系。
-- [dsh-fs](../fs/README.zh.md)——本后端实现的 `ctx.fs` 约定。
+- [dsh-fs](../fs/README.zh.md)——本后端实现的 `fs` 约定。
 - [fs-sandbox](../fs-sandbox/README.zh.md)——扩展本后端的沙箱强制后端。
-- [tool-fs](../tool-fs/README.zh.md)——消费 `ctx.fs` 的面向模型工具。
+- [tool-fs](../tool-fs/README.zh.md)——消费 `fs` 的面向模型工具。
 - [fs-observation-policy](../fs-observation-policy/README.zh.md)——通过 `fs/*` 事件防护变更的策略插件。
 - [Windows DACL 保留笔记](../../../../../.agents/notes/archived/bug-fix/2026-07-19-windows-atomic-write-dacl-preservation.md)——原子替换为何复制目标的访问策略。
 
@@ -131,7 +132,7 @@ kind: "package-reference"
 
 这些限制说明本地后端何时不合适，或何时需要特别的运维注意。它们是当前包约束，不是通用文件系统对比或任务积压。
 
-- **`config.cwd` 不是沙箱**：它是解析默认值，而非约束；绝对路径和 `..` 可以逃逸。请使用更严格的 `ctx.fs` 后端或 `tools/execute` waterfall（瀑布式事件）上的权限插件实施约束。
+- **`config.cwd` 不是沙箱**：它是解析默认值，而非约束；绝对路径和 `..` 可以逃逸。请使用更严格的 `fs` 后端或 `tools/execute` waterfall（瀑布式事件）上的权限插件实施约束。
 - **版本 token 依赖文件系统元数据**：它们组合设备、inode、大小、纳秒级 mtime 与纳秒级 ctime；如果存储层在重写时无法更新其中任何一项事实，仍可能绕过陈旧防护。
 - **`editText` 会把整个文件及编辑后的副本保存在内存中**：只有读取路径支持流式处理。
 - **低于上限的覆写仍会缓冲上下文基础**：`writeText` 除调用方持有的替换内容外，最多还会保留略低于 `config.diffBasisMaxBytes` 的旧文本；该上限不限制返回的 `after` 值，也不限制整文件展示回退。

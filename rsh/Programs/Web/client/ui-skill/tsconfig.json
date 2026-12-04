@@ -12,9 +12,6 @@
       "path": "../../../../Engine/core/session"
     },
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../locale"
     },
     {

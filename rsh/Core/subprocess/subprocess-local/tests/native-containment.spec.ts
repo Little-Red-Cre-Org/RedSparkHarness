@@ -3,9 +3,8 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
 import type { SubprocessSpawnSpec, SubprocessTerminalHandle } from '@redspark/rsh-subprocess'
-import LocalSubprocessRuntime from '../src/index.ts'
+import { LocalSubprocessController } from '../src/controller.ts'
 import { launchLinuxScope, probeLinuxScope } from '../src/linux-scope.ts'
 import { targetEnvironment } from '../src/runner-launch.ts'
 import { bindManagedProcess } from '../src/spawn.ts'
@@ -243,12 +242,11 @@ printf 'PTY_INPUT=%s\\n' "$value" > /dev/tty
 while :; do sleep 60; done
 `, { mode: 0o700 })
 
-    const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const processes = new LocalSubprocessController(() => {})
     let descendant: number | undefined
     let handle: SubprocessTerminalHandle | undefined
     try {
-      handle = await ctx.subprocess.spawnTerminal({
+      handle = await processes.spawnTerminal({
         argv: [terminalPath, launcherPidFile, descendantPidFile, escapedPath],
         cwd: scratch,
         rows: 24,
@@ -289,7 +287,7 @@ while :; do sleep 60; done
       if (descendant !== undefined) {
         try { process.kill(descendant, 'SIGKILL') } catch { /* already contained */ }
       }
-      await fiber.dispose()
+      await processes.dispose()
     }
   }, 15_000)
 })

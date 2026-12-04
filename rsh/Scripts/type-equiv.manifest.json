@@ -17,11 +17,6 @@
       "source": "rsh/Engine/session/session-persistence/src/deletion.ts"
     },
     {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "Branded",
-      "source": "rsh/Core/util/brand/src/index.ts"
-    },
-    {
       "doc": "rsh/Docs/subsystems/llm-streaming.md",
       "symbol": "AssistantProvenance",
       "source": "rsh/Engine/llm/llm/src/message.ts"
@@ -60,11 +55,6 @@
       "doc": "rsh/Docs/subsystems/llm-streaming.md",
       "symbol": "FinishReasonMap",
       "source": "rsh/Engine/llm/llm/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/llm-streaming.md",
-      "symbol": "AdapterRegistrationHandle",
-      "source": "rsh/Engine/llm/llm/src/index.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/llm-streaming.md",
@@ -132,92 +122,6 @@
       "source": "rsh/Engine/llm/llm/src/call-config.ts"
     },
     {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "Inbox",
-      "source": "rsh/Engine/core/agent/src/runtime-types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "InboxTarget",
-      "source": "rsh/Engine/core/native-agent/src/inbox.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "CancelOptions",
-      "source": "rsh/Engine/core/agent/src/runtime-types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "AgentCancelCause",
-      "source": "rsh/Engine/core/session/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "Agent",
-      "source": "rsh/Engine/core/agent/src/types.ts",
-      "augmentations": [
-        {
-          "source": "rsh/Engine/core/agent/src/runtime-types.ts",
-          "module": "./types.ts"
-        }
-      ]
-    },
-    {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "PreStepDecision",
-      "source": "rsh/Engine/core/agent/src/runtime-types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "RequestErrorAction",
-      "source": "rsh/Engine/core/agent/src/runtime-types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "SessionStartSource",
-      "source": "rsh/Engine/core/agent/src/runtime-types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "NativeSessionExecutionPermission",
-      "source": "rsh/Engine/core/native-session-execution/src/execution-policy.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "NativeSessionExecutionPolicy",
-      "source": "rsh/Engine/core/native-session-execution/src/execution-policy.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "NativeSessionOwnerApprovalRequest",
-      "source": "rsh/Engine/core/native-session-execution/src/execution-policy.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "NativeSessionOwnerApproval",
-      "source": "rsh/Engine/core/native-session-execution/src/execution-policy.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/scope.md",
-      "symbol": "ScopeKey",
-      "source": "rsh/Engine/core/scope/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/scope.md",
-      "symbol": "Scoped",
-      "source": "rsh/Engine/core/scope/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/scope.md",
-      "symbol": "Scope",
-      "source": "rsh/Engine/core/scope/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/scope.md",
-      "symbol": "ScopeLayer",
-      "source": "rsh/Engine/core/scope/src/store.ts"
-    },
-    {
       "doc": "rsh/Docs/subsystems/goal.md",
       "symbol": "GoalRef",
       "source": "rsh/Engine/goal/goal/src/types.ts"
@@ -244,11 +148,6 @@
     },
     {
       "doc": "rsh/Docs/subsystems/goal.md",
-      "symbol": "GoalActivationChanged",
-      "source": "rsh/Engine/goal/goal/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/goal.md",
       "symbol": "GoalSnapshotChangeMeta",
       "source": "rsh/Engine/goal/goal/src/facts.ts"
     },
@@ -271,11 +170,6 @@
       "doc": "rsh/Docs/subsystems/goal.md",
       "symbol": "EditGoalRequest",
       "source": "rsh/Engine/goal/goal/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/goal.md",
-      "symbol": "GoalChanged",
-      "source": "rsh/Engine/goal/goal/src/facts.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/schedule.md",
@@ -384,13 +278,13 @@
     },
     {
       "doc": "rsh/Docs/subsystems/commands.md",
-      "symbol": "CommandDefinition",
-      "source": "rsh/Modules/Official/interaction/commands/src/index.ts"
+      "symbol": "NativeCommandDefinition",
+      "source": "rsh/Modules/Official/interaction/commands/src/native-types.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/commands.md",
-      "symbol": "CommandInvocation",
-      "source": "rsh/Modules/Official/interaction/commands/src/index.ts"
+      "symbol": "NativeCommandInvocation",
+      "source": "rsh/Modules/Official/interaction/commands/src/native-types.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/commands.md",
@@ -406,26 +300,6 @@
       "doc": "rsh/Docs/subsystems/commands.md",
       "symbol": "ParsedCommand",
       "source": "rsh/Modules/Official/interaction/commands/src/parse.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/system-prompt.md",
-      "symbol": "AssembleContext",
-      "source": "rsh/Engine/core/system-prompt/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/system-prompt.md",
-      "symbol": "PromptContext",
-      "source": "rsh/Engine/core/system-prompt/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/system-prompt.md",
-      "symbol": "PromptSection",
-      "source": "rsh/Engine/core/system-prompt/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/system-prompt.md",
-      "symbol": "ToolProviderResult",
-      "source": "rsh/Engine/core/system-prompt/src/index.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/llm-streaming.md",
@@ -472,11 +346,6 @@
       "symbol": "BlockAssembler",
       "source": "rsh/Engine/llm/llm/src/assembler.ts",
       "projection": "public-api"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/llm-streaming.md",
-      "symbol": "PreparedLlmCall",
-      "source": "rsh/Engine/llm/llm/src/index.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/llm-streaming.md",
@@ -612,34 +481,8 @@
     },
     {
       "doc": "rsh/Docs/subsystems/persistence.md",
-      "symbol": "CreateSessionOptions",
-      "source": "rsh/Engine/core/session/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/persistence.md",
       "symbol": "SessionSeedEventState",
       "source": "rsh/Engine/core/session/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/persistence.md",
-      "symbol": "RestoredSessionOptions",
-      "source": "rsh/Engine/core/session/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/persistence.md",
-      "symbol": "PrepareSessionOptions",
-      "source": "rsh/Engine/core/session/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/persistence.md",
-      "symbol": "SessionPreparationOptions",
-      "source": "rsh/Engine/core/session/src/preparation.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/persistence.md",
-      "symbol": "SessionPreparation",
-      "source": "rsh/Engine/core/session/src/preparation.ts",
-      "projection": "public-api"
     },
     {
       "doc": "rsh/Docs/subsystems/persistence.md",
@@ -788,8 +631,8 @@
     },
     {
       "doc": "rsh/Docs/subsystems/session-title.md",
-      "symbol": "SessionTitleProvider",
-      "source": "rsh/Engine/session/session-title/src/index.ts"
+      "symbol": "NativeSessionTitleProvider",
+      "source": "rsh/Engine/session/session-title/src/native.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/session-reference.md",
@@ -833,116 +676,6 @@
     },
     {
       "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ToolOutputDefinition",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ToolDefinition",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ValueSchemaSpec",
-      "source": "rsh/Engine/core/tools/src/schema.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ParameterPropertySpec",
-      "source": "rsh/Engine/core/tools/src/schema.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ParameterSchemaSpec",
-      "source": "rsh/Engine/core/tools/src/schema.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "InferValue",
-      "source": "rsh/Engine/core/tools/src/schema.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "InferArgs",
-      "source": "rsh/Engine/core/tools/src/schema.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ToolExecutionToken",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ToolExecutionInput",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ToolExecution",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ToolDispatchExecution",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ToolExecutionMode",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "PtcDispatchLog",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ToolRunContext",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ToolGuard",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ToolRestriction",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ToolFailure",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ToolExecutionSuccess",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ToolExecutionFailure",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "ToolExecutionResult",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "PreToolDecision",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
-      "symbol": "PostToolDecision",
-      "source": "rsh/Engine/core/tools/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/tools.md",
       "symbol": "JsonSchemaScalar",
       "source": "rsh/Engine/core/native-tools/src/json-schema.ts"
     },
@@ -983,8 +716,8 @@
     },
     {
       "doc": "rsh/Docs/subsystems/user-questions.md",
-      "symbol": "AskUserQuestionRequest",
-      "source": "rsh/Modules/Official/interaction/user-questions/src/index.ts"
+      "symbol": "NativeUserQuestionRequest",
+      "source": "rsh/Modules/Official/interaction/user-questions/src/native.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/user-questions.md",
@@ -1112,36 +845,6 @@
       "source": "rsh/Modules/Official/shell/shell/src/types.ts"
     },
     {
-      "doc": "rsh/Docs/subsystems/jobs.md",
-      "symbol": "JobKindMap",
-      "source": "rsh/Engine/jobs/jobs/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/jobs.md",
-      "symbol": "JobStart",
-      "source": "rsh/Engine/jobs/jobs/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/jobs.md",
-      "symbol": "JobHooks",
-      "source": "rsh/Engine/jobs/jobs/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/jobs.md",
-      "symbol": "JobOutcome",
-      "source": "rsh/Engine/jobs/jobs/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/jobs.md",
-      "symbol": "JobSnapshot",
-      "source": "rsh/Engine/jobs/jobs/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/jobs.md",
-      "symbol": "JobRead",
-      "source": "rsh/Engine/jobs/jobs/src/types.ts"
-    },
-    {
       "doc": "rsh/Docs/subsystems/terminal.md",
       "symbol": "TerminalWaitReason",
       "source": "rsh/Modules/Official/terminal/terminal/src/protocol.ts"
@@ -1153,8 +856,8 @@
     },
     {
       "doc": "rsh/Docs/subsystems/terminal.md",
-      "symbol": "TerminalBackend",
-      "source": "rsh/Modules/Official/terminal/terminal/src/types.ts"
+      "symbol": "NativeTerminalBackend",
+      "source": "rsh/Modules/Official/terminal/terminal/src/native.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/terminal.md",
@@ -1195,11 +898,6 @@
       "doc": "rsh/Docs/subsystems/sandbox.md",
       "symbol": "SandboxPolicy",
       "source": "rsh/Modules/Official/sandbox/sandbox/src/native-types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/sandbox.md",
-      "symbol": "SandboxPolicyRequest",
-      "source": "rsh/Modules/Official/sandbox/sandbox-policy/src/index.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/sandbox.md",
@@ -1398,11 +1096,6 @@
     },
     {
       "doc": "rsh/Docs/subsystems/skills.md",
-      "symbol": "SkillViewOptions",
-      "source": "rsh/Modules/Official/skill/skill/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/skills.md",
       "symbol": "SkillProviderObservation",
       "source": "rsh/Modules/Official/skill/skill/src/types.ts"
     },
@@ -1415,11 +1108,6 @@
       "doc": "rsh/Docs/subsystems/skills.md",
       "symbol": "SkillProviderControl",
       "source": "rsh/Modules/Official/skill/skill/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/skills.md",
-      "symbol": "Config",
-      "source": "rsh/Modules/Official/skill/skill/src/index.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/skills.md",
@@ -1460,81 +1148,6 @@
       "doc": "rsh/Docs/subsystems/compaction.md",
       "symbol": "PruneResult",
       "source": "rsh/Engine/compaction/compaction-tool-result-pruner/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/subagent.md",
-      "symbol": "SubagentCapabilities",
-      "source": "rsh/Engine/subagent/subagent/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/subagent.md",
-      "symbol": "SubagentStartRequest",
-      "source": "rsh/Engine/subagent/subagent/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/subagent.md",
-      "symbol": "ResolvedSubagentStartRequest",
-      "source": "rsh/Engine/subagent/subagent/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/subagent.md",
-      "symbol": "AgentMessageSource",
-      "source": "rsh/Engine/subagent/subagent-protocol/src/continuation-messages.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/subagent.md",
-      "symbol": "SubagentSettledMessageSource",
-      "source": "rsh/Engine/subagent/subagent-protocol/src/settlement.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/subagent.md",
-      "symbol": "SubagentSendMessageOptions",
-      "source": "rsh/Engine/subagent/subagent/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/subagent.md",
-      "symbol": "SubagentInterruptAuthority",
-      "source": "rsh/Engine/subagent/subagent/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/subagent.md",
-      "symbol": "SubagentDescendantListEntry",
-      "source": "rsh/Engine/subagent/subagent/src/list-children.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/subagent.md",
-      "symbol": "ContinuableStart",
-      "source": "rsh/Engine/subagent/subagent/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/subagent.md",
-      "symbol": "ContinuableCreateRequest",
-      "source": "rsh/Engine/subagent/subagent/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/subagent.md",
-      "symbol": "ContinuableCreateSpec",
-      "source": "rsh/Engine/subagent/subagent/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/subagent.md",
-      "symbol": "SubagentResult",
-      "source": "rsh/Engine/subagent/subagent/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/subagent.md",
-      "symbol": "SubagentStopReasonMap",
-      "source": "rsh/Engine/subagent/subagent-protocol/src/stop-reason.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/subagent.md",
-      "symbol": "SubagentRun",
-      "source": "rsh/Engine/subagent/subagent/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/subagent.md",
-      "symbol": "SubagentProvider",
-      "source": "rsh/Engine/subagent/subagent/src/types.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/subagent.md",
@@ -1653,8 +1266,8 @@
     },
     {
       "doc": "rsh/Docs/subsystems/workflow.md",
-      "symbol": "WorkflowStartRequest",
-      "source": "rsh/Engine/workflow/workflow/src/runtime-types.ts"
+      "symbol": "NativeWorkflowStartRequest",
+      "source": "rsh/Engine/workflow/workflow/src/native.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/workflow.md",
@@ -1848,48 +1461,18 @@
     },
     {
       "doc": "rsh/Docs/subsystems/settings.md",
-      "symbol": "SettingsNamespace",
-      "source": "rsh/Core/settings/settings-definition/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/settings.md",
-      "symbol": "SettingsSecret",
-      "source": "rsh/Core/settings/settings-definition/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/settings.md",
-      "symbol": "SettingsRegisterOptions",
-      "source": "rsh/Compatibility/DSH/bridge/compat-settings-definition/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/settings.md",
       "symbol": "SettingsApplies",
       "source": "rsh/Core/settings/settings-definition/src/index.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/settings.md",
-      "symbol": "SettingsScope",
-      "source": "rsh/Core/settings/settings-definition/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/settings.md",
-      "symbol": "SettingsService",
-      "source": "rsh/Core/settings/settings-definition/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/settings.md",
-      "symbol": "SettingsDescriptor",
-      "source": "rsh/Core/settings/settings-definition/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/settings.md",
-      "symbol": "SettingsUpdateSource",
+      "symbol": "SettingsNamespace",
       "source": "rsh/Core/settings/settings-definition/src/types.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/credentials.md",
-      "symbol": "ResolvedCredential",
-      "source": "rsh/Modules/Official/credentials/credentials/src/index.ts"
+      "symbol": "NativeResolvedCredential",
+      "source": "rsh/Modules/Official/credentials/credentials/src/native.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/credentials.md",
@@ -1902,19 +1485,9 @@
       "source": "rsh/Modules/Official/credentials/credentials/src/native.ts"
     },
     {
-      "doc": "rsh/Docs/subsystems/settings.md",
-      "symbol": "SettingsDescribeOptions",
-      "source": "rsh/Core/settings/settings-definition/src/index.ts"
-    },
-    {
       "doc": "rsh/Docs/subsystems/llm-streaming.md",
       "symbol": "LlmConfigurableProvider",
       "source": "rsh/Engine/llm/llm/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/settings.md",
-      "symbol": "SettingsPathOp",
-      "source": "rsh/Core/settings/settings-definition/src/index.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/settings.md",
@@ -1968,11 +1541,6 @@
     },
     {
       "doc": "rsh/Docs/subsystems/permission-presets.md",
-      "symbol": "Config",
-      "source": "rsh/Modules/Official/interaction/permission-presets/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/permission-presets.md",
       "symbol": "PresetOption",
       "source": "rsh/Modules/Official/interaction/permission-presets/src/types.ts"
     },
@@ -1980,41 +1548,6 @@
       "doc": "rsh/Docs/subsystems/plan.md",
       "symbol": "PlanModeConfig",
       "source": "rsh/Modules/Official/plan/plan-mode/src/common.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/invariants.md",
-      "symbol": "Config",
-      "source": "rsh/Core/runtime-diagnostics/invariants/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/invariants.md",
-      "symbol": "InvariantFailure",
-      "source": "rsh/Core/runtime-diagnostics/invariants/src/error.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/invariants.md",
-      "symbol": "InvariantInstaller",
-      "source": "rsh/Core/runtime-diagnostics/invariants/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/web-server.md",
-      "symbol": "WebRouteKind",
-      "source": "rsh/Compatibility/DSH/bridge/http-routes-cordis/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/web-server.md",
-      "symbol": "WebRoute",
-      "source": "rsh/Compatibility/DSH/bridge/http-routes-cordis/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/web-server.md",
-      "symbol": "HttpWebServerConfig",
-      "source": "rsh/Compatibility/DSH/bridge/http-routes-cordis/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/web-server.md",
-      "symbol": "Config",
-      "source": "rsh/Programs/Web/host/webserver/src/index.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/http-routes.md",
@@ -2035,11 +1568,6 @@
       "doc": "rsh/Docs/subsystems/http-routes.md",
       "symbol": "HttpRouteListener",
       "source": "rsh/Core/util/http-routes/src/host.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/storage.md",
-      "symbol": "StorageForms",
-      "source": "rsh/Core/storage/storage/src/index.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/storage.md",
@@ -2077,44 +1605,9 @@
       "source": "rsh/Engine/workspace/workspace-definition/src/index.ts"
     },
     {
-      "doc": "rsh/Docs/subsystems/client-modules.md",
-      "symbol": "WebBootEntry",
-      "source": "rsh/Programs/Web/client/modules/src/client/manifest.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/client-modules.md",
-      "symbol": "WebBootBatchPhase",
-      "source": "rsh/Programs/Web/client/modules/src/client/manifest.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/client-modules.md",
-      "symbol": "WebBootBatch",
-      "source": "rsh/Programs/Web/client/modules/src/client/manifest.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/client-modules.md",
-      "symbol": "WebBootGraph",
-      "source": "rsh/Programs/Web/client/modules/src/client/manifest.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/client-modules.md",
-      "symbol": "ClientArtifactBaseline",
-      "source": "rsh/Programs/Web/client/modules/src/index.ts"
-    },
-    {
       "doc": "rsh/Docs/subsystems/session-telemetry.md",
       "symbol": "NativeSessionTelemetryOperations",
       "source": "rsh/Engine/session/session-telemetry/src/native-definition.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/session-telemetry.md",
-      "symbol": "SessionTelemetryCapture",
-      "source": "rsh/Engine/session/session-telemetry/src/coordinator.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/session-telemetry.md",
-      "symbol": "SessionTelemetryCaptureOptions",
-      "source": "rsh/Engine/session/session-telemetry/src/coordinator.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/session-telemetry.md",
@@ -2132,64 +1625,14 @@
       "source": "rsh/Engine/session/session-telemetry/src/types.ts"
     },
     {
-      "doc": "rsh/Docs/subsystems/session-telemetry.md",
-      "symbol": "SessionTelemetrySink",
-      "source": "rsh/Engine/session/session-telemetry/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/typert.md",
-      "symbol": "TypertLookupMap",
-      "source": "rsh/Core/typert/protocol/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/typert.md",
-      "symbol": "TypertContextMap",
-      "source": "rsh/Core/typert/protocol/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/typert.md",
-      "symbol": "TypertLookupDefinition",
-      "source": "rsh/Core/typert/protocol/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/typert.md",
-      "symbol": "TypertCodec",
-      "source": "rsh/Core/typert/protocol/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/typert.md",
-      "symbol": "InvocationParameterDescriptor",
-      "source": "rsh/Core/typert/protocol/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/typert.md",
-      "symbol": "InvocationDescriptor",
-      "source": "rsh/Core/typert/protocol/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/typert.md",
-      "symbol": "TypertRegistryContract",
-      "source": "rsh/Core/typert/protocol/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/typert.md",
-      "symbol": "TypertRemoteNamespaceMap",
-      "source": "rsh/Core/typert/protocol/src/types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/typert.md",
-      "symbol": "TypertClientRemote",
-      "source": "rsh/Core/typert/protocol/src/types.ts"
-    },
-    {
       "doc": "rsh/Docs/subsystems/credentials.md",
       "symbol": "CredentialRef",
       "source": "rsh/Modules/Official/credentials/credentials/src/native-types.ts"
     },
     {
-        "doc": "rsh/Docs/subsystems/permission-presets.md",
-        "symbol": "PresetSpec",
-        "source": "rsh/Modules/Official/interaction/permission-presets/src/presets.ts"
+      "doc": "rsh/Docs/subsystems/permission-presets.md",
+      "symbol": "PresetSpec",
+      "source": "rsh/Modules/Official/interaction/permission-presets/src/presets.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/permission-presets.md",
@@ -2215,26 +1658,6 @@
       "doc": "rsh/Docs/subsystems/session-projection.md",
       "symbol": "ProjectionChangeListener",
       "source": "rsh/Engine/session/session-projection/src/registry-core.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "AgentHandle",
-      "source": "rsh/Engine/core/agent/src/index.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "AgentStatus",
-      "source": "rsh/Engine/core/agent/src/runtime-types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "AssistantStreamFrame",
-      "source": "rsh/Engine/core/agent/src/runtime-types.ts"
-    },
-    {
-      "doc": "rsh/Docs/subsystems/core.md",
-      "symbol": "AgentOptions",
-      "source": "rsh/Engine/core/agent/src/runtime-types.ts"
     },
     {
       "doc": "rsh/Docs/subsystems/feedback.md",

@@ -1,6 +1,6 @@
 /**
  * Native First-human-message model provider for the selected `sessionTitles` service.
- * The durable provider id matches the Cordis plugin name.
+ * Accepted titles carry the durable first-prompt provider id.
  *
  * Agent Note:
  * - .agents/notes/implemented/architecture/2026-10-08-native-session-title-and-plan-mode.md

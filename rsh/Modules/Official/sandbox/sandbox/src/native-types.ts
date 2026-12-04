@@ -12,7 +12,7 @@ export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
 
 declare module '@redspark/rsh-session/types' {
   interface SessionEventMap {
-    /** Durable, log-only mode override folded by every native and compatibility policy consumer. */
+    /** Durable, log-only mode override read by sandbox policy consumers. */
     'sandbox/mode': {
       mode: SandboxMode
       /** Marks an override seeded into a child at delegation. */
@@ -81,7 +81,7 @@ export interface RunnerFailureRule {
 }
 
 /**
- * A {@link SandboxProvider.confine} result: the argv to spawn in place of
+ * A process-sandbox Provider’s `confine` result: the argv to spawn in place of
  * the caller's own, plus the enforcement completeness the selected backend
  * achieves for it.
  */

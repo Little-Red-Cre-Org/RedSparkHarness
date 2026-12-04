@@ -27,7 +27,7 @@ The web GUI lets an operator choose a workspace directory with either an OS choo
 
 Mount exactly one directory-picker backend and let the workspace flow drive it: the seam itself is only the service contract, so a composition without a backend has no way to pick a directory.
 
-The package root defines a Cordis service and requires Cordis when loaded. Cordis is an optional peer because `./types` and `./error` have no runtime dependency on it. `./error` exports `DirectoryPickerError` and `DirectoryPickerErrorCode` for callers that must not load the Cordis service.
+Use `./native-capability` to consume the installed `directoryPicker` service, `./types` for directory listings, and `./error` for structured failures.
 
 ### Choosing a backend
 
@@ -51,7 +51,7 @@ The [native backend](../directory-picker-native/README.md) is the right choice w
 
 ### Design concept
 
-The seam is built on one separation: the interaction shape a backend provides is a contract, not an implementation detail. `DirectoryPicker` is an abstract Cordis service with a single `capability()` method; a backend subclass registers as `ctx.directoryPicker`, and loading a second implementation throws the standard duplicate-service error. The capability object must be stable for the service lifetime because consumers may capture it across calls.
+A Native Host provider registers one `directoryPicker` capability. Its `capability()` method returns a stable object for the life of the installation.
 
 ### The merge-extensible vocabulary
 
@@ -61,7 +61,7 @@ The seam is built on one separation: the interaction shape a backend provides is
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Service Definition: abstract `DirectoryPicker`, capability vocabulary, Context merge; re-exports `DirectoryPickerError` |
+| [`src/index.ts`](src/index.ts) | Capability types and structured errors |
 | [`src/error.ts`](src/error.ts) | `DirectoryPickerError` and `DirectoryPickerErrorCode`, with no Cordis import |
 
 ### Failure vocabulary
@@ -97,7 +97,6 @@ None; this package neither assembles nor sends a provider request.
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 These limits define when the seam contract leaves a decision to a future consumer. They are current package constraints, not a task backlog.
 

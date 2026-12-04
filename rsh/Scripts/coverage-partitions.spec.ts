@@ -188,13 +188,13 @@ describe('weighted partition assignment', () => {
 describe('coverage file inventory', () => {
   it('parses vitest list --filesOnly output, keeps project ownership, and drops exempt suites', async () => {
     const root = await temporaryRoot()
-    const exemptDir = join(root, 'rsh/Modules/Community/experimental/webworker-runtime/tests')
-    await mkdir(exemptDir, { recursive: true })
-    await writeFile(join(exemptDir, 'transform-corpus.spec.ts'), '')
+    const exempt = 'rsh/Scripts/oxlint-contract.spec.ts'
+    await mkdir(dirname(join(root, exempt)), { recursive: true })
+    await writeFile(join(root, exempt), '')
     const output = [
       '[thread-safe] rsh/a/tests/a.spec.ts',
       '[process-bound] rsh/b/tests/b.spec.ts',
-      '[thread-safe] rsh/Modules/Community/experimental/webworker-runtime/tests/transform-corpus.spec.ts',
+      `[thread-safe] ${exempt}`,
       'not a test line',
     ].join('\n')
     const inventory = parseListOutput(output, root)
@@ -204,28 +204,6 @@ describe('coverage file inventory', () => {
     ])
     expect(inventory.projectOf.get('rsh/a/tests/a.spec.ts')).toBe('thread-safe')
     expect(inventory.projectOf.get('rsh/b/tests/b.spec.ts')).toBe('process-bound')
-  })
-
-  it('removes every Typert package from instrumented files and project assignments', async () => {
-    const root = await temporaryRoot()
-    const typertFiles = [
-      'rsh/Core/typert/generator/tests/type-model.spec.ts',
-      'rsh/Core/typert/loader/tests/loader.spec.ts',
-      'rsh/Core/typert/protocol/tests/protocol.spec.ts',
-      'rsh/Core/typert/registry/tests/typert.spec.ts',
-      'rsh/Core/typert/future/tests/nested/client.spec.tsx',
-    ]
-    for (const file of typertFiles) {
-      await mkdir(dirname(join(root, file)), { recursive: true })
-      await writeFile(join(root, file), '')
-    }
-    const retained = 'rsh/Programs/Web/api/native-web-session-controller/tests/native.host.spec.ts'
-    const inventory = parseListOutput(
-      [...typertFiles, retained].map(file => `[thread-safe] ${file}`).join('\n'),
-      root,
-    )
-    expect(inventory.files).toEqual([retained])
-    expect([...inventory.projectOf]).toEqual([[retained, 'thread-safe']])
   })
 
   it('averages recorded durations per file from the results cache', async () => {

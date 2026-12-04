@@ -1,10 +1,8 @@
 import { createHmac } from 'node:crypto'
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import type { Context } from '@redspark/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { credentialRef } from '@redspark/rsh-credentials'
-import { createGitHubWebhookHandler } from '../src/handler.ts'
+import { createGitHubWebhookRequestHandler, type GitHubWebhookIngressConfig } from '../src/ingress.ts'
 
 const servers: Server[] = []
 
@@ -12,37 +10,29 @@ afterEach(async () => {
   await Promise.all(servers.splice(0).map(server => new Promise<void>(resolve => server.close(() => { resolve() }))))
 })
 
-/** One mutable fake for credential rotation and dispatch observation. */
-function fakeContext(secret = 'fixture-secret'): {
-  ctx: Context
-  dispatch: ReturnType<typeof vi.fn>
-  setSecret(value: string | undefined): void
-  warnings: ReturnType<typeof vi.fn>
-} {
-  let current = secret as string | undefined
-  const dispatch = vi.fn()
-  const warnings = vi.fn()
+function fixture(secret = 'fixture-secret') {
+  let current: string | undefined = secret
   return {
-    ctx: {
-      credentials: {
-        resolve: async () => current === undefined ? undefined : { value: current, source: 'environment' },
-      },
-      webhookRuntime: { dispatch },
-      logger: { warn: warnings },
-    } as unknown as Context,
-    dispatch,
-    setSecret(value) { current = value },
-    warnings,
+    resolveSecret: async () => current,
+    dispatch: vi.fn<GitHubWebhookIngressConfig['dispatch']>(),
+    setSecret(value: string | undefined) { current = value },
+    warnings: vi.fn<GitHubWebhookIngressConfig['warn']>(),
   }
 }
 
-/** Start a real Node server around the package-owned route handler. */
-async function serve(ctx: Context, maxBodyBytes = 1024): Promise<string> {
-  const handler = createGitHubWebhookHandler(ctx, {
+function handlerFor(test: ReturnType<typeof fixture>, maxBodyBytes: number) {
+  return createGitHubWebhookRequestHandler({
     source: 'primary',
-    secretEnv: credentialRef('RSH_GITHUB_WEBHOOK_SECRET'),
     maxBodyBytes,
+    resolveSecret: test.resolveSecret,
+    dispatch: test.dispatch,
+    warn: test.warnings,
   })
+}
+
+/** Start a real Node server around the package-owned route handler. */
+async function serve(test: ReturnType<typeof fixture>, maxBodyBytes = 1024): Promise<string> {
+  const handler = handlerFor(test, maxBodyBytes)
   const server = createServer((request, response) => { void handler(request, response) })
   servers.push(server)
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -114,8 +104,8 @@ async function postChunked(
 
 describe('GitHub webhook HTTP handler', () => {
   it('verifies, projects, dispatches, and answers 202', async () => {
-    const fake = fakeContext()
-    const base = await serve(fake.ctx)
+    const fake = fixture()
+    const base = await serve(fake)
     const body = JSON.stringify({ action: 'ready_for_review', number: 1 })
     const response = await post(base, body, { contentType: 'application/json; charset=utf-8' })
     expect(response.status).toBe(202)
@@ -135,16 +125,16 @@ describe('GitHub webhook HTTP handler', () => {
     ['signature over the exact BOM-prefixed body', '\uFEFF{}', signature('fixture-secret', '\uFEFF{}'), 400],
     ['signature over bytes with the BOM removed', '\uFEFF{}', signature('fixture-secret', '{}'), 401],
   ] as const)('authenticates %s before applying JSON parsing', async (_label, body, signed, status) => {
-    const fake = fakeContext()
-    const base = await serve(fake.ctx)
+    const fake = fixture()
+    const base = await serve(fake)
     const response = await post(base, body, { signature: signed })
     expect(response.status).toBe(status)
     expect(fake.dispatch).not.toHaveBeenCalled()
   })
 
   it('resolves the secret for each request so rotation takes effect immediately', async () => {
-    const fake = fakeContext('first')
-    const base = await serve(fake.ctx)
+    const fake = fixture('first')
+    const base = await serve(fake)
     const body = JSON.stringify({ ping: true })
     expect((await post(base, body, { secret: 'first', delivery: 'first' })).status).toBe(202)
     fake.setSecret('second')
@@ -162,8 +152,8 @@ describe('GitHub webhook HTTP handler', () => {
     ['event header', { event: '' }, 400],
     ['delivery header', { delivery: '' }, 400],
   ] as const)('rejects an invalid %s before dispatch', async (_label, options, status) => {
-    const fake = fakeContext()
-    const base = await serve(fake.ctx)
+    const fake = fixture()
+    const base = await serve(fake)
     const response = await post(base, '{}', options)
     expect(response.status).toBe(status)
     if (status === 405) expect(response.headers.get('allow')).toBe('POST')
@@ -171,12 +161,8 @@ describe('GitHub webhook HTTP handler', () => {
   })
 
   it('rejects a missing Content-Type before body processing', async () => {
-    const fake = fakeContext()
-    const handler = createGitHubWebhookHandler(fake.ctx, {
-      source: 'primary',
-      secretEnv: credentialRef('RSH_GITHUB_WEBHOOK_SECRET'),
-      maxBodyBytes: 1024,
-    })
+    const fake = fixture()
+    const handler = handlerFor(fake, 1024)
     const request = { method: 'POST', headers: {}, headersDistinct: {} } as unknown as IncomingMessage
     const writeHead = vi.fn()
     const response = { setHeader: vi.fn(), writeHead, end: vi.fn() } as unknown as ServerResponse
@@ -186,12 +172,8 @@ describe('GitHub webhook HTTP handler', () => {
   })
 
   it('rejects duplicate required headers', async () => {
-    const fake = fakeContext()
-    const handler = createGitHubWebhookHandler(fake.ctx, {
-      source: 'primary',
-      secretEnv: credentialRef('RSH_GITHUB_WEBHOOK_SECRET'),
-      maxBodyBytes: 1024,
-    })
+    const fake = fixture()
+    const handler = handlerFor(fake, 1024)
     const request = {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -215,24 +197,24 @@ describe('GitHub webhook HTTP handler', () => {
     ['array', '[]', 400],
     ['non-lossless number', '{"value":1e400}', 400],
   ] as const)('rejects a signed %s body', async (_label, body, status) => {
-    const fake = fakeContext()
-    const base = await serve(fake.ctx)
+    const fake = fixture()
+    const base = await serve(fake)
     const response = await post(base, body)
     expect(response.status).toBe(status)
     expect(fake.dispatch).not.toHaveBeenCalled()
   })
 
   it('rejects a declared body over the configured cap', async () => {
-    const fake = fakeContext()
-    const base = await serve(fake.ctx, 2)
+    const fake = fixture()
+    const base = await serve(fake, 2)
     const response = await post(base, '{} ')
     expect(response.status).toBe(413)
     expect(fake.dispatch).not.toHaveBeenCalled()
   })
 
   it('answers 413 for a chunked body over the cap without resetting the connection', async () => {
-    const fake = fakeContext()
-    const base = await serve(fake.ctx, 2)
+    const fake = fixture()
+    const base = await serve(fake, 2)
 
     await expect(postChunked(base, ['abc'], 50)).resolves.toEqual({
       body: 'request body is too large',
@@ -242,24 +224,24 @@ describe('GitHub webhook HTTP handler', () => {
   })
 
   it('answers 503 when the credential or runtime is unavailable', async () => {
-    const missing = fakeContext()
+    const missing = fixture()
     missing.setSecret(undefined)
-    const missingBase = await serve(missing.ctx)
+    const missingBase = await serve(missing)
     expect((await post(missingBase, '{}')).status).toBe(503)
 
-    const closing = fakeContext()
+    const closing = fixture()
     closing.dispatch.mockImplementation(() => { throw new Error('closing') })
-    const closingBase = await serve(closing.ctx)
+    const closingBase = await serve(closing)
     expect((await post(closingBase, '{}')).status).toBe(503)
     expect(closing.warnings).toHaveBeenCalledTimes(1)
   })
 
   it('does not leak the signed payload or secret in an infrastructure diagnostic', async () => {
-    const fake = fakeContext('super-secret')
-    ;(fake.ctx.credentials.resolve as ReturnType<typeof vi.fn> | undefined) = vi.fn(async () => {
+    const fake = fixture('super-secret')
+    fake.resolveSecret = vi.fn(async () => {
       throw new Error('credential store unavailable')
-    }) as never
-    const base = await serve(fake.ctx)
+    })
+    const base = await serve(fake)
     const body = JSON.stringify({ private: 'payload-secret' })
     expect((await post(base, body, { secret: 'super-secret' })).status).toBe(503)
     const diagnostics = JSON.stringify(fake.warnings.mock.calls)

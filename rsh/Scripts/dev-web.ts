@@ -14,7 +14,7 @@
  * artifact, so an edit appears to do nothing.
  *
  * MUST NOT run concurrently with `pnpm run build`: both write the same
- * `lib/`, `rsh/Programs/Web/application/dist/`, and compatibility `dist/` trees.
+ * `lib/` and `rsh/Programs/Web/application/dist/`.
  *
  * Usage: `pnpm exec tsx rsh/Scripts/dev-web.ts [--poll[=ms]]`. Requires one prior
  * `pnpm run build`: every stage is incremental over the previous stage's output
@@ -49,9 +49,6 @@ const CLIENT_TYPE_PROGRAM = 'tsconfig.client.json'
 
 /** Cordis-free Native application workspace. */
 const SHELL_PACKAGE = '@redspark/rsh-web-frontend'
-
-/** Explicit Cordis compatibility shell workspace. */
-const COMPATIBILITY_PACKAGE = '@redspark/rsh-web-compatibility'
 
 /**
  * Test infrastructure builds through the client preset but never enters the
@@ -275,14 +272,13 @@ if (isMain) {
   // running vite from anywhere but rsh/Programs/Web/application silently switches which react copy
   // the bundle gets.
   spawnStage('Native Vite build --watch', 'pnpm', ['--filter', SHELL_PACKAGE, 'run', 'watch'], false)
-  spawnStage('compatibility Vite build --watch', 'pnpm', ['--filter', COMPATIBILITY_PACKAGE, 'run', 'watch'], false)
 
   console.log(
     `dev-web: watching ${String(pluginDirs.length)} dsh.client plugin packages`
     + `, ${String(libraryDirs.length)} statically linked library packages`
     + ` and ${String(nativeProfileDirs.length)} native-profile Client packages`
     + (pollInterval !== undefined ? ` (polling ${String(pollInterval)}ms)` : '')
-    + `, plus tsc -b ${CLIENT_TYPE_PROGRAM}, the ${SHELL_PACKAGE} dist build and the ${COMPATIBILITY_PACKAGE} dist build:\n  `
+    + `, plus tsc -b ${CLIENT_TYPE_PROGRAM}, the ${SHELL_PACKAGE} dist build:\n  `
     + [...pluginDirs, ...libraryDirs, ...nativeProfileDirs].join('\n  '),
   )
 }

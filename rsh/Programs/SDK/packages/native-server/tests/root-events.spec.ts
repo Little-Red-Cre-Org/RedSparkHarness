@@ -57,13 +57,16 @@ it('deduplicates the foreground event and streams a late root event until shutdo
     rootExecution: { capture: () => ({ id: 'root' }) },
     interactionOwner: (candidate: unknown) => candidate === agent
       ? { displayRootAgent: agent, displayRootSessionId: sessionId } : undefined,
-    executeRootTurn: async (request: { message: { id: string }; onEvent: (event: SessionEvent) => void }) => {
+    executeRootTurn: async (request: Parameters<NativeHeadlessApplication['executeRootTurn']>[0], signal: AbortSignal) => {
+      const message = await request.prepareMessage?.({ provider: 'fixture', model: 'fixture' },
+        owner as unknown as Parameters<NonNullable<typeof request.prepareMessage>>[1], signal)
+      if (message === undefined || 'message' in message) throw new Error('fixture expected an inline prepared message')
       const event = {
         type: 'agent/inbox/spliced', seq: 1, time: 1,
-        data: { target: 'next-turn', start: 0, inserted: [request.message] },
+        data: { target: 'next-turn', start: 0, inserted: [message] },
       } as unknown as SessionEvent
       acceptedEvent.resolve(event)
-      request.onEvent(event)
+      request.onEvent?.(event)
       for (const observer of listeners) observer(event)
     },
     dispose: async () => {},

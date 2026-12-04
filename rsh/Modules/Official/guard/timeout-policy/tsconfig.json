@@ -9,22 +9,7 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
-    {
-      "path": "../../../../Engine/llm/llm"
-    },
-    {
       "path": "../../../../Core/util/timeout"
-    },
-    {
-      "path": "../../../../Engine/core/tools"
     },
     {
       "path": "../../../../Core/runtime-diagnostics/native-runtime"

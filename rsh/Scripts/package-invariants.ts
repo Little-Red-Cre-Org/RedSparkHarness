@@ -201,7 +201,6 @@ interface TsdownEntryScan {
 }
 
 type TsdownConfigHelper =
-  | 'clientBundle'
   | 'clientHostLibrary'
   | 'clientLibrary'
   | 'clientOnly'
@@ -249,7 +248,7 @@ function importedTsdownHelpers(
       const importedName = specifier.propertyName?.text ?? specifier.name.text
       const helper = moduleName === 'tsdown' && (importedName === 'defineConfig' || importedName === 'entry')
         ? importedName
-        : clientBuildImport && (importedName === 'clientBundle' || importedName === 'clientLibrary' || importedName === 'clientHostLibrary'
+        : clientBuildImport && (importedName === 'clientLibrary' || importedName === 'clientHostLibrary'
           || importedName === 'clientOnly' || importedName === 'staticLinked' || importedName === 'staticLinkedLeaf')
           ? importedName
           : undefined
@@ -314,14 +313,16 @@ function inspectConfigExpression(expression: ts.Expression, context: TsdownEntry
       return expression.arguments.length === 1 && entry !== undefined
         ? inspectEntryValue(entry) : unsupportedEntryScan()
     }
-    case 'clientBundle':
-      return inspectClientBundle(expression.arguments, context)
-    case 'clientHostLibrary': {
+    case 'clientHostLibrary':
+    case 'clientLibrary': {
       const entries = expression.arguments[1]
-      return expression.arguments.length >= 2 && expression.arguments.length <= 3 && entries !== undefined
-        ? inspectEntryValue(entries) : unsupportedEntryScan()
+      const overrides = expression.arguments[2]
+      if (expression.arguments.length > 3 || entries === undefined) return unsupportedEntryScan()
+      if (overrides !== undefined && (!ts.isObjectLiteralExpression(overrides)
+        || overrides.properties.some(property => ts.isSpreadAssignment(property)
+          || ts.isComputedPropertyName(property.name) || propertyNameIsEntry(property.name)))) return unsupportedEntryScan()
+      return inspectEntryValue(entries)
     }
-    case 'clientLibrary':
     case 'staticLinked':
     case 'staticLinkedLeaf': {
       const entries = expression.arguments[1]
@@ -354,33 +355,6 @@ function inspectConfigObject(config: ts.ObjectLiteralExpression): TsdownEntrySca
   if (config.properties.slice(entryIndex + 1).some(property => ts.isSpreadAssignment(property)
     || ts.isComputedPropertyName(property.name))) return unsupportedEntryScan()
   return inspectEntryValue(entry.initializer)
-}
-
-function inspectClientBundle(args: ts.NodeArray<ts.Expression>, context: TsdownEntryContext): TsdownEntryScan {
-  const entries = args[1]
-  if (args.length < 2 || args.length > 3 || entries === undefined) return unsupportedEntryScan()
-  const primary = inspectEntryValue(entries)
-  if (!primary.supported || args[2] === undefined) return primary
-  const options = args[2]
-  if (!ts.isObjectLiteralExpression(options)) return unsupportedEntryScan()
-  const companions = options.properties.filter(property => propertyNameIs(property.name, 'companions'))
-  const libOverrides = options.properties.filter(property => propertyNameIs(property.name, 'lib'))
-  if (options.properties.some(property => ts.isSpreadAssignment(property) || ts.isComputedPropertyName(property.name))) {
-    return unsupportedEntryScan()
-  }
-  if (libOverrides.some(property => !ts.isPropertyAssignment(property)
-    || !ts.isObjectLiteralExpression(property.initializer)
-    || property.initializer.properties.some(option => ts.isSpreadAssignment(option)
-      || ts.isComputedPropertyName(option.name) || propertyNameIs(option.name, 'entry')))) {
-    return unsupportedEntryScan()
-  }
-  if (companions.length === 0) return primary
-  const companion = companions[0]
-  if (companions.length !== 1 || companion === undefined || !ts.isPropertyAssignment(companion)
-    || !ts.isArrayLiteralExpression(companion.initializer)) return unsupportedEntryScan()
-  const extra = combineEntryScans(companion.initializer.elements.map(element =>
-    ts.isSpreadElement(element) ? unsupportedEntryScan() : inspectConfigExpression(element, context)))
-  return extra.supported ? combineEntryScans([primary, extra]) : unsupportedEntryScan()
 }
 
 function inspectEntryValue(expression: ts.Expression): TsdownEntryScan {
@@ -590,6 +564,9 @@ function checkSource(
     ts.ScriptKind.TS,
   )
   const constants = topLevelStringConstants(sourceFile)
+  if (!hasNamedExport(sourceFile, 'registerInvariant')) {
+    addViolation(violations, owner.sourcePath, 'must named-export registerInvariant')
+  }
   const registrations: string[] = []
   const unresolved: number[] = []
   const mismatchedInstallers: number[] = []
@@ -601,7 +578,9 @@ function checkSource(
       if (packageName === undefined) unresolved.push(line)
       else registrations.push(packageName)
       const installer = node.arguments[1]
-      if (installer === undefined || !ts.isIdentifier(installer) || installer.text !== 'install') {
+      if (installer !== undefined && (ts.isArrowFunction(installer) || ts.isFunctionExpression(installer))) {
+        checkInstallerFunction(owner, installer, violations)
+      } else {
         mismatchedInstallers.push(line)
       }
     }
@@ -613,14 +592,14 @@ function checkSource(
     addViolation(
       violations,
       owner.sourcePath,
-      `line ${line}: ctx.invariants.register package name must resolve to a local string constant`,
+      `line ${line}: invariant registration package name must resolve to a local string constant`,
     )
   }
   for (const line of mismatchedInstallers) {
     addViolation(
       violations,
       owner.sourcePath,
-      `line ${line}: ctx.invariants.register must use the checked local install function`,
+      `line ${line}: invariant registration must use an inline callback`,
     )
   }
   if (registrations.length !== 1 || registrations[0] !== owner.packageName) {
@@ -630,38 +609,16 @@ function checkSource(
       `must register exactly its own package name ${JSON.stringify(owner.packageName)}; saw ${JSON.stringify(registrations)}`,
     )
   }
-  for (const exportedName of ['name', 'inject', 'apply']) {
-    if (!hasNamedExport(sourceFile, exportedName)) {
-      addViolation(violations, owner.sourcePath, `must named-export ${exportedName}`)
-    }
-  }
   if (hasDefaultExport(sourceFile)) {
-    addViolation(violations, owner.sourcePath, 'must not default-export; Loader must retain the companion namespace')
+    addViolation(violations, owner.sourcePath, 'must publish registerInvariant as a named export only')
   }
-  checkInstaller(owner, sourceFile, violations)
 }
 
-function checkInstaller(
+function checkInstallerFunction(
   owner: PackageInvariantOwner,
-  sourceFile: ts.SourceFile,
+  installer: ts.ArrowFunction | ts.FunctionExpression,
   violations: PackageInvariantViolation[],
 ): void {
-  let initializer: ts.Expression | undefined
-  for (const statement of sourceFile.statements) {
-    if (!ts.isVariableStatement(statement)) continue
-    for (const declaration of statement.declarationList.declarations) {
-      if (ts.isIdentifier(declaration.name)
-        && declaration.name.text === 'install'
-        && declaration.initializer !== undefined) {
-        initializer = declaration.initializer
-      }
-    }
-  }
-  const installer = initializer === undefined ? undefined : installerFunction(initializer)
-  if (installer === undefined) {
-    addViolation(violations, owner.sourcePath, 'must declare a local install function for package-owned checks')
-    return
-  }
   if (ts.isBlock(installer.body) && installer.body.statements.length === 0) {
     addViolation(
       violations,
@@ -685,21 +642,6 @@ function usesIdentifier(node: ts.Node, name: string): boolean {
     || node.getChildren().some(child => usesIdentifier(child, name))
 }
 
-function installerFunction(
-  initializer: ts.Expression,
-): ts.ArrowFunction | ts.FunctionExpression | undefined {
-  if (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)) return initializer
-  if (ts.isCallExpression(initializer)
-    && ts.isPropertyAccessExpression(initializer.expression)
-    && ts.isIdentifier(initializer.expression.expression)
-    && initializer.expression.expression.text === 'Object'
-    && initializer.expression.name.text === 'assign') {
-    const target = initializer.arguments[0]
-    if (target !== undefined && (ts.isArrowFunction(target) || ts.isFunctionExpression(target))) return target
-  }
-  return undefined
-}
-
 function topLevelStringConstants(sourceFile: ts.SourceFile): ReadonlyMap<string, string> {
   const constants = new Map<string, string>()
   for (const statement of sourceFile.statements) {
@@ -720,17 +662,19 @@ function stringValue(node: ts.Expression, constants: ReadonlyMap<string, string>
 }
 
 function isInvariantRegistration(expression: ts.LeftHandSideExpression): boolean {
-  return ts.isPropertyAccessExpression(expression)
-    && expression.name.text === 'register'
-    && ts.isPropertyAccessExpression(expression.expression)
-    && expression.expression.name.text === 'invariants'
+  return ts.isPropertyAccessExpression(expression) && expression.name.text === 'register'
+    && ts.isIdentifier(expression.expression) && expression.expression.text === 'invariants'
 }
 
 function hasNamedExport(sourceFile: ts.SourceFile, name: string): boolean {
   return sourceFile.statements.some((statement) => {
-    if (!ts.isVariableStatement(statement)
-      || !statement.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) return false
-    return statement.declarationList.declarations.some(declaration => ts.isIdentifier(declaration.name) && declaration.name.text === name)
+    if (ts.isFunctionDeclaration(statement) || ts.isVariableStatement(statement)) {
+      if (!statement.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) return false
+      if (ts.isFunctionDeclaration(statement)) return statement.name?.text === name
+      return statement.declarationList.declarations.some(declaration =>
+        ts.isIdentifier(declaration.name) && declaration.name.text === name)
+    }
+    return false
   })
 }
 

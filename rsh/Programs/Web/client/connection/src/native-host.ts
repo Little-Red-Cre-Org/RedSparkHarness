@@ -5,6 +5,7 @@ import type { NativeCredentials } from '@redspark/rsh-credentials/native'
 import { assertTrustedAuthority } from './api-request-trust.ts'
 import { BrowserAuth } from './browser-auth.ts'
 import { HostConnectionRegistry } from './host-core.ts'
+import { DEFAULT_MAX_REQUEST_BODY_BYTES } from './http-bridge.ts'
 import type { HostConnectionHandle } from './rpc.ts'
 
 declare module '@redspark/rsh-native-runtime' {
@@ -20,6 +21,8 @@ export interface NativeHostConnectionConfig {
   readonly trustedHosts?: readonly string[]
   /** Absolute browser-session lifetime in days. */
   readonly cookieMaxAgeDays?: number
+  /** Maximum bytes buffered for one follow request. */
+  readonly maxRequestBodyBytes?: number
 }
 
 /** Validate native Host Connection configuration before creating credentials or routes.
@@ -32,7 +35,7 @@ export function resolveNativeHostConnectionConfig(input: unknown = {}): Required
   }
   const fields = input as Record<string, unknown>
   for (const key of Object.keys(fields)) {
-    if (key !== 'trustedHosts' && key !== 'cookieMaxAgeDays') {
+    if (key !== 'trustedHosts' && key !== 'cookieMaxAgeDays' && key !== 'maxRequestBodyBytes') {
       throw new Error(`native client-connection: unknown configuration field ${key}`)
     }
   }
@@ -46,7 +49,11 @@ export function resolveNativeHostConnectionConfig(input: unknown = {}): Required
   if (typeof cookieMaxAgeDays !== 'number' || !Number.isSafeInteger(cookieMaxAgeDays) || cookieMaxAgeDays < 1) {
     throw new TypeError('native client-connection: cookieMaxAgeDays must be a positive integer')
   }
-  return { trustedHosts, cookieMaxAgeDays }
+  const maxRequestBodyBytes = fields.maxRequestBodyBytes === undefined ? DEFAULT_MAX_REQUEST_BODY_BYTES : fields.maxRequestBodyBytes
+  if (typeof maxRequestBodyBytes !== 'number' || !Number.isSafeInteger(maxRequestBodyBytes) || maxRequestBodyBytes < 1) {
+    throw new TypeError('native client-connection: maxRequestBodyBytes must be a positive integer')
+  }
+  return { trustedHosts, cookieMaxAgeDays, maxRequestBodyBytes }
 }
 
 /**
@@ -63,7 +70,7 @@ export async function createNativeHostConnectionRegistry(
 ): Promise<HostConnectionRegistry> {
   const config = resolveNativeHostConnectionConfig(input)
   const auth = await BrowserAuth.create(owner, credentials, config.cookieMaxAgeDays)
-  return new HostConnectionRegistry(config.trustedHosts, auth)
+  return new HostConnectionRegistry(config.trustedHosts, auth, config.maxRequestBodyBytes)
 }
 
 export { HostConnectionRegistry }

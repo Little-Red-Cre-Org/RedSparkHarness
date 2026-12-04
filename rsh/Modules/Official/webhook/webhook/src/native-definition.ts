@@ -1,4 +1,4 @@
-/** Cordis-free trusted Native Webhook rule registration. */
+/** trusted Native Webhook rule registration. */
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type { NativeRootRouteId } from '@redspark/rsh-native-session-execution/root-route'
 import type { WebhookRule, VerifiedWebhookDelivery, WebhookSessionRequest } from './types.ts'

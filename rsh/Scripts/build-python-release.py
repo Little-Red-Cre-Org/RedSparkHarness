@@ -19,6 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SDK_DISTRIBUTION = "redspark-harness-sdk"
 RUNTIME_DISTRIBUTION = "redspark-harness-runtime-bin"
+RUNTIME_MODULE = "redspark_harness_runtime"
+RUNTIME_METADATA_FILENAME = "redspark-harness-runtime.json"
 PLATFORM_MANIFEST = ROOT / "rsh" / "Programs" / "SDK" / "python" / "sdk-runtime" / "platforms.json"
 
 
@@ -215,7 +217,12 @@ def stage_runtime(destination: Path, version: str, executable: Path, executable_
     copy_package(ROOT / "rsh" / "Programs" / "SDK" / "python" / "sdk-runtime", destination)
     stage_license_files(destination, include_notices=True)
     rewrite_version(destination / "pyproject.toml", version)
-    runtime_dir = destination / "src" / "redspark_harness_runtime" / "runtime"
+    module_dir = destination / "src" / RUNTIME_MODULE
+    (module_dir / RUNTIME_METADATA_FILENAME).write_text(
+        json.dumps({"name": RUNTIME_DISTRIBUTION, "version": version}) + "\n",
+        encoding="utf-8",
+    )
+    runtime_dir = module_dir / "runtime"
     runtime_dir.mkdir(parents=True, exist_ok=True)
     source_directory = executable.parent
     for filename in runtime_filenames(executable_name):
@@ -258,6 +265,12 @@ def verify_wheel(
         ]
         if package == "runtime":
             assert platform is not None
+            runtime_metadata_path = f"{RUNTIME_MODULE}/{RUNTIME_METADATA_FILENAME}"
+            if runtime_metadata_path not in archive.namelist():
+                raise RuntimeError(f"{wheel} is missing {runtime_metadata_path}")
+            runtime_metadata = json.loads(archive.read(runtime_metadata_path))
+            if runtime_metadata != {"name": RUNTIME_DISTRIBUTION, "version": version}:
+                raise RuntimeError(f"{wheel} has invalid runtime metadata: {runtime_metadata}")
             expected_files = sorted(runtime_filenames(platform[1]))
             found_files = sorted(Path(name).name for name in runtime_files)
             if found_files != expected_files:

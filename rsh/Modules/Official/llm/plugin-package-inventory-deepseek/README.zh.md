@@ -1,5 +1,5 @@
 ---
-description: "面向发送官方 DeepSeek 请求的部署，说明活跃 Loader 包清单元数据。"
+description: "附加到官方 DeepSeek 请求的 Native 安装包来源。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-用于 DeepSeek 官方 LLM API 请求的完整包清单。Cordis 入口读取活跃 Loader 包；Native Host 入口读取 [`NativePluginInventory`](../../../../Core/runtime-diagnostics/native-runtime/README.zh.md#package-provenance) 中就绪且有包来源的安装。两者都通过 `deepseekLlmApiExtensions` 贡献 `dsh_plugin_packages`。
+在官方 DeepSeek 请求中附加所选 Native 包的确切名称和版本。插件通过 `pluginInventory` 读取[包来源](../../../../Core/runtime-diagnostics/native-runtime/README.zh.md#package-provenance)，再通过 `deepseekLlmApiExtensions` 贡献 `dsh_plugin_packages`。
 
 ## 目录
 
@@ -34,16 +34,12 @@ kind: "package-reference"
 <a id="native-host-entry"></a>
 ### Native Host 入口
 
-`./native` 入口要求 `deepseekLlmApiExtensions`、`pluginInventory` 与 `activeSessions`。请求的 `sessionId` 匹配活动 Session 时使用其所有者 Agent 的作用域；否则由此贡献插件从自身安装作用域读取。只有该作用域及其祖先中就绪且有包来源的安装会贡献其 manifest 的 `name` 与 `version`。这是显式 Native 能力；随附 profile 继续使用 Cordis 入口。
+包根入口和 `./native` 导出同一安装器。它要求 `deepseekLlmApiExtensions`、`pluginInventory` 与 `activeSessions`。请求识别到活动会话时，按其 owner 的 Agent scope 查询清单。直接请求或没有活动 owner 的会话使用安装 scope。
 
 <a id="collection"></a>
 ## 收集
 
-每次请求都会重读宿主 Loader 树中的活跃非 group 配置项。存在可选 `ctx.agentPresets` 且 `sessionId` 解析到已加入 standing preset 的存活 Agent 时，该 preset 的独立 Loader 树也会加入同一次收集；未挂载该服务的部署只报告宿主树。只有根 fiber 处于 `ACTIVE` 且 Loader 有效状态为启用的配置项才会纳入。
-
-裸包与包子路径 specifier 通过 Node 包搜索路径解析，无需包导出 `./package.json`。每个普通配置项使用其所属 Loader 树的基址。standing preset 的根配置项使用宿主基址，与 preset Loader 对裸包的显式覆写保持一致；嵌套 include 仍使用自身基址。相对与绝对模块会向上查找最近的 manifest（元数据清单）；没有 `name` 的 manifest 只标记松散模块，不贡献包身份。具名包 manifest 还必须声明非空 `version`，格式错误的包元数据会使请求准备失败。系统使用与 locale 无关的比较按确切名称／版本对去重并排序，同时存活的不同版本仍会分开保留。
-
-版本 1 的 `dsh_plugin_packages` 字段只包含 `{ name, version }` 对。系统会排除禁用、pending、failed、disposed、unloading 状态，结构性 `cordis:` 配置项，普通依赖，没有所属包身份的松散文件，以编程方式挂载的子 fiber，以及内存动态插件。
+每次请求准备时读取所选 scope 及其祖先内已就绪的包安装，版本 1 字段携带确切的清单 `name` 与 `version`。相同名称与版本的组合去重，并按名称和版本排序。可见的不同版本分别保留。
 
 <a id="model-experience"></a>
 ## 模型体验
@@ -66,10 +62,9 @@ kind: "package-reference"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Cordis Loader 清单不含无来源 fiber**——以编程方式创建的子 fiber 与内存动态插件没有权威 NPM 名称／版本来源；Native 入口则读取有包来源的 Native 安装。
-- **省略松散模块**——没有具名且带版本所属 manifest 的相对文件是插件模块，不是插件包。
-- **Cordis 包替换需要重启**——Cordis 入口会在进程存活期内缓存 manifest 身份。Loader 的启用、禁用、挂载、卸载与普通源码 HMR 会刷新其活跃配置项集合，但在同一进程中把已挂载包的 manifest 替换为另一版本并不是受支持的升级路径。
+- **只报告已就绪的包。** 等待中、禁用、失败、已卸载和内存中的安装不提供包标识。依赖只有作为插件安装时才进入清单。
 
+本包省略运行时不变量伴随模块。每次请求从所选包的元数据构建清单，清单没有独立可变投影。
 
 <a id="dev-note"></a>
 ### 开发备注
@@ -82,3 +77,5 @@ kind: "package-reference"
 </details>
 
 **运行时不变式：** 不发布伴生入口。Cordis 请求读取权威 Loader fiber 状态与 package manifest；Native 请求读取 `NativePluginInventory`。两个入口都不保留独立可变 inventory。
+
+**Runtime invariant：** Provider 每次请求都读取权威安装状态，没有单独的清单。

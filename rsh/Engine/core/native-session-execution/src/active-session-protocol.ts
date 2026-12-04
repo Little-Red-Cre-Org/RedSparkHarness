@@ -226,17 +226,17 @@ export interface NativeActiveSessionOperations {
   owners(): readonly NativeActiveSessionOwner[]
   /**
    * Observe future active-owner registrations without adopting existing ownership.
-   * @param observer - lifecycle Consumer called before initial model admission.
+   * @param observer - synchronous or asynchronous Consumer called before initial model admission.
    * @returns removal after accepted observer callbacks drain.
    */
-  onAttached(observer: (owner: NativeActiveSessionOwner) => Promise<void>): () => Promise<void>
+  onAttached(observer: (owner: NativeActiveSessionOwner) => void | Promise<void>): () => Promise<void>
   /**
    * Observe release after lookup admission closes, before writer teardown.
-   * @param observer - exact-owner lifecycle cleanup.
+   * @param observer - synchronous or asynchronous cleanup for the exact owner.
    * The observer must not await release of its own owner or disposal of this registry; that cleanup is waiting for the observer.
    * @returns removal after accepted observer callbacks drain.
    */
-  onDetached(observer: (owner: NativeActiveSessionOwner) => Promise<void>): () => Promise<void>
+  onDetached(observer: (owner: NativeActiveSessionOwner) => void | Promise<void>): () => Promise<void>
 }
 
 /**

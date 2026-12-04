@@ -26,16 +26,12 @@ Every Typert-backed capability either already has a Native owner or dies with th
 
 | Capability | Typert service (owning package) | Native owner |
 |---|---|---|
-| Plugin inventory | `PluginInventoryGateway` (`Programs/Web/host/plugin-inventory`) | CLI `dsh-native-plugin-inventory` provider plus `ui-settings-plugin-inventory/src/native-*` |
-| File upload | `FileUploads` (`Programs/Web/client/file-upload`) | The same package's `dsh.native` entry |
 | Workspace files | `WorkspaceFiles` (`Programs/Web/api/workspace-files`) | `workspace-files/native-helpers` registered on the Native Web routes |
 | Directory picking | `DirectoryPickerController` (`Programs/Web/api/workspace-controller`) | `directory-picker-native`, `-browse`, and `-auto` |
 | Workspace selection | `WorkspaceController` (`Programs/Web/api/workspace-controller`) | Native workspaces in `native-session` with the Native chooser |
-| Settings, credentials, authorization | `SettingsController`, `CredentialsController`, `AuthorizationController` (`Programs/Web/api/settings-controller`) | Native settings documents (`settings-file/native`) and the Native settings pages in `native-application` |
 | Sessions, references, skill catalog | `SessionController`, `SessionFileReferences`, `SessionSkillCatalog` (`Programs/Web/api/session-controller`) | `native-web-session-controller` plus `native-session` |
 | Commands | `CommandRuntime` (`Modules/Official/interaction/commands`) | The Native command service in the same package |
 | Feedback | `MessageFeedbackService`, `SessionFeedbackService` (`Modules/Official/feedback/*`) | The packages' Native definitions |
-| Scheduling | `TaskSchedulerGateway` (`Modules/Official/automation/task-scheduler`) | `native-schedule-controller` plus the Native scheduler |
 | Agents, goals, models, references | `SubagentRuntime`, `AgentPresets`, `GoalService`, `LlmRuntime`, `SessionReferenceResolver` | `native-subagent`, the Agent Presets Native definition, the Native Goal service, `native-model-selection` with `native-model-execution`, and `session-reference/native` |
 | Agent Teams | `TeamService` (`Modules/Community/experimental/agent-team`) | `agent-team/native` provides `agentTeams`; `tool-agent-team/native` installs the same nine tools ([decision](../../implemented/feature/2026-11-17-agent-teams-native-runtime.md)) |
 | Cordis extension tooling | `DynamicCordisRunnerService`, and `LlmRuntime`/`SubagentRuntime` in `tool-cordis` | Intentionally none: these packages exist to run or inspect Cordis and are deleted with it |
@@ -44,11 +40,11 @@ Every Typert-backed capability either already has a Native owner or dies with th
 
 The package-removal phase deletes these together, not in separate sweeps:
 
-- `rsh/Core/typert/{generator,loader,protocol,registry}` and the `typertPlugin` build step.
+- `rsh/Core/typert/{generator,protocol}` and the `typertPlugin` build step.
 - `rsh/Programs/Web/api/gateway` and `rsh/Programs/Web/api/remotes`, including their forwarded-event selection and `ctx.remote.$mount()` assembly.
-- The Cordis faces named above — the `*Controller` packages, the legacy halves of `workspace-files` and `file-upload`, and the `@Remote` surface of mixed Engine packages — while their Native faces stay.
+- The Cordis faces named above — the `*Controller` packages, the legacy half of `workspace-files`, and the `@Remote` surface of mixed Engine packages — while their Native faces stay.
 - `extensions/{tool-cordis,cordis-host-runner,cordis-client-runner,ui-cordis}`, `experimental/inspector`, and the Cordis half of Agent Teams once its Native runtime exists.
-- Generated `lib/typert*.js`, `lib/remote*.js`, and declaration merges, plus their `package.json` exports; `Tests/test-support/remote-mock`; the `typert` doc-graph entries; the `type-equiv` manifest entries for Typert symbols; and the `gen-doc-graphs`/`gen-cordis-inspect-catalog` dependence on `typert-generator`.
+- Generated `lib/typert*.js`, `lib/remote*.js`, and declaration merges, plus their `package.json` exports; the `typert` doc-graph entries; the `type-equiv` manifest entries for Typert symbols; and the `gen-doc-graphs`/`gen-cordis-inspect-catalog` dependence on `typert-generator`.
 
 ## Alternatives considered
 
@@ -64,7 +60,7 @@ The package-removal phase deletes these together, not in separate sweeps:
 
 - `verify-native-dependencies` rejects `@redspark/rsh-typert-*` imports from every package in `nativePackageDirectories` and from every `nativeSafeSourceSubpaths` entry, with a fixture proving the rejection.
 - A repository search for `TypertRemoteService`, `@Remote`, `@redspark/rsh-typert-`, and `ctx.remote` outside `rsh/Core/vendor`, `rsh/Compatibility`, legacy tests, and the legacy halves finds nothing after deletion.
-- The deletion PR removes the four Core packages, Gateway and Remotes, the generated artifacts and their exports, the doc-graph and `type-equiv` entries, and the `typertPlugin` build step in one change; `pnpm run build`, `pnpm run typecheck`, `pnpm run test:coverage`, and `doc-sync` pass on the result.
+- The deletion PR removes the remaining Core packages, Gateway and Remotes, the generated artifacts and their exports, the doc-graph and `type-equiv` entries, and the `typertPlugin` build step in one change; `pnpm run build`, `pnpm run typecheck`, `pnpm run test:coverage`, and `doc-sync` pass on the result.
 - No snapshot directory still selects `profile: web` or a legacy SDK/ACP profile, and the Native Web, TUI, SDK, and ACP suites pass with the same model-visible output they produce today.
 - Agent Teams keeps its Native runtime (`agent-team/native` and `tool-agent-team/native`); the deletion PR removes `TeamService`, its Typert methods, and the Web Team panel's Remote wiring together.
 
@@ -76,4 +72,4 @@ Two face pairs remain until deletion: the legacy `ctx.remote` client and the Nat
 
 Generated artifacts are the likely residue. `./typert` and `./remote` exports, declaration merges, the `type-equiv` manifest, and the doc-graph generator all reference the protocol indirectly; deleting the source packages without removing those entries leaves a tree that typechecks against stale declarations or fails at build time. The acceptance criteria require one deletion change for all of them.
 
-Today's zero native imports are not enforced by a gate. Without the rule, a future Native provider could import `typert-protocol/types` for `RemoteResult` or `RemoteError` and silently re-create the dependency this note removes; the gate is the durable part of the decision.
+`verify-native-dependencies` rejects Typert package references. The remaining generator produces the Cordis catalog until its consumers migrate.

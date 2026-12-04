@@ -1,5 +1,5 @@
-/** The native DeepSeek provider keeps the Cordis settings, credential, and request-recording behavior. */
-import { mkdtemp, rm } from 'node:fs/promises'
+/** DeepSeek search through the Native web, settings, and credential services. */
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -7,6 +7,8 @@ import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from 
 import type { NativeSettingsService } from '@redspark/rsh-settings-definition/native'
 import { createLaunchEnvironmentSnapshot, launchEnvironmentProvider } from '@redspark/rsh-launch-environment/native'
 import { plugin as fileSettings } from '@redspark/rsh-settings-file/native'
+import { credentialRef, type NativeCredentials } from '@redspark/rsh-credentials/native'
+import { plugin as localCredentials } from '@redspark/rsh-credentials-local/native'
 import { plugin as webPlugin, type NativeWebOperation, type NativeWebService } from '@redspark/rsh-web/native'
 import { plugin } from '../src/native.ts'
 
@@ -32,8 +34,8 @@ function jsonResponse(body: unknown): Response {
 interface Bench {
   web: NativeWebService
   settings: NativeSettingsService | undefined
+  credentials: NativeCredentials | undefined
   remove(): Promise<void>
-  stop(): Promise<void>
 }
 
 const cleanups: (() => Promise<void>)[] = []
@@ -47,22 +49,21 @@ async function boot(options: {
   config?: unknown
   processValues?: Record<string, string>
   credential?: string
+  withCredentials?: boolean
   withSettings?: boolean
+  settingsYaml?: string
 }): Promise<Bench> {
-  const scope = new NativeScope()
+  const rootScope = new NativeScope()
+  const scope = options.credential === undefined ? rootScope : new NativeScope(rootScope)
   let web!: NativeWebService
   let settings: NativeSettingsService | undefined
+  let credentials: NativeCredentials | undefined
   const capture: NativePlugin = {
-    apiVersion: 1, name: 'deepseek-capture', targets: ['host'], requires: ['web'], optional: ['settings'], provides: [],
-    resolve: () => (context) => { web = context.require('web'); settings = context.optional('settings') },
-  }
-  const credentials: NativePlugin = {
-    apiVersion: 1, name: 'credential-fixture', targets: ['host'], requires: [], provides: ['credentials'],
+    apiVersion: 1, name: 'deepseek-capture', targets: ['host'], requires: ['web'], optional: ['settings', 'credentials'], provides: [],
     resolve: () => (context) => {
-      context.provide('credentials', {
-        resolve: (ref: string) => Promise.resolve(ref === 'DEEPSEEK_API_KEY' && options.credential !== undefined
-          ? { value: options.credential, source: 'fixture' } : undefined),
-      } as never)
+      web = context.require('web')
+      settings = context.optional('settings')
+      credentials = context.optional('credentials')
     },
   }
   const installations = [
@@ -70,17 +71,29 @@ async function boot(options: {
     { plugin: webPlugin, scope, config: undefined },
     { plugin: capture, scope, config: undefined },
   ]
-  if (options.credential !== undefined) installations.push({ plugin: credentials, scope, config: undefined })
-  if (options.withSettings === true) {
+  if (scope !== rootScope) {
+    installations.push({
+      plugin: launchEnvironmentProvider(createLaunchEnvironmentSnapshot([])), scope: rootScope, config: undefined,
+    })
+  }
+  if (options.withSettings || options.withCredentials || options.credential !== undefined) {
     const root = await mkdtemp(join(tmpdir(), 'dsh-native-deepseek-search-'))
     cleanups.push(() => rm(root, { recursive: true, force: true }))
-    installations.push({ plugin: fileSettings, scope, config: { path: join(root, 'settings.yaml'), watch: false } as never })
+    if (options.withSettings) {
+      const path = join(root, 'settings.yaml')
+      if (options.settingsYaml !== undefined) await writeFile(path, options.settingsYaml)
+      installations.push({ plugin: fileSettings, scope, config: { path, watch: false } as never })
+    }
+    if (options.withCredentials || options.credential !== undefined) {
+      installations.push({ plugin: localCredentials, scope: rootScope, config: { path: join(root, 'credentials.yaml'), watch: false } as never })
+    }
   }
   const deepseek = { plugin, scope, config: options.config }
   const host = new NativeHost(resolveInstallation([...installations, deepseek], 'host'))
-  await host.start()
   cleanups.push(() => host.stop())
-  return { web, settings, remove: () => host.remove(deepseek), stop: () => host.stop() }
+  await host.start()
+  if (options.credential !== undefined) await credentials!.set(credentialRef('DEEPSEEK_API_KEY'), options.credential)
+  return { web, settings, credentials, remove: () => host.remove(deepseek) }
 }
 
 function recorder(order: string[]): NativeWebOperation & { events: { type: string; data: unknown }[] } {
@@ -127,11 +140,14 @@ describe('native web-search-deepseek', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it('fails with the Cordis credential error, before recording or dispatch, without a key', async () => {
+  it('fails with credential setup guidance before recording or dispatch when no key exists', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(ONE_RESULT))
     const bench = await boot({})
     const operation = recorder([])
-    await expect(bench.web.search({ query: 'news' }, operation)).rejects.toMatchObject({ code: 'WEB_PROVIDER_CREDENTIAL_MISSING' })
+    await expect(bench.web.search({ query: 'news' }, operation)).rejects.toMatchObject({
+      code: 'WEB_PROVIDER_CREDENTIAL_MISSING',
+      message: expect.stringMatching(/store it through the credentials service.*Models page/s) as unknown,
+    })
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(operation.events).toEqual([])
   })
@@ -147,6 +163,45 @@ describe('native web-search-deepseek', () => {
     await bench.settings?.mutate('web-search-deepseek', [{ op: 'set', path: ['baseURL'], value: 'https://search.stored.test/v1' }], descriptor?.revision ?? 0)
     await bench.web.search({ query: 'two' }, recorder([]))
     expect(requestUrl(fetchSpy.mock.calls.at(-1))).toBe('https://search.stored.test/v1/messages')
+  })
+
+  it('uses the default Messages route and resolves the current stored key on each search', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(ONE_RESULT))
+    const { web, credentials } = await boot({ withCredentials: true })
+    if (credentials === undefined) throw new Error('credential service unavailable')
+    const ref = credentialRef('DEEPSEEK_API_KEY')
+    await expect(web.search({ query: 'missing' }, recorder([]))).rejects.toMatchObject({ code: 'WEB_PROVIDER_CREDENTIAL_MISSING' })
+    await credentials.set(ref, 'stored-key')
+    await web.search({ query: 'stored' }, recorder([]))
+    await credentials.set(ref, 'rotated-key')
+    await web.search({ query: 'rotated' }, recorder([]))
+
+    expect(fetchSpy.mock.calls.map(requestUrl)).toEqual([
+      'https://api.deepseek.com/anthropic/v1/messages',
+      'https://api.deepseek.com/anthropic/v1/messages',
+    ])
+    expect(fetchSpy.mock.calls.map(([, init]) => new Headers(init?.headers).get('x-api-key'))).toEqual(['stored-key', 'rotated-key'])
+    const body = fetchSpy.mock.calls[0]?.[1]?.body
+    if (typeof body !== 'string') throw new TypeError('expected JSON search request')
+    expect(JSON.parse(body)).toMatchObject({ model: 'deepseek-v4-flash' })
+  })
+
+  it('redacts a stored literal key and releases the settings namespace when the search provider is removed', async () => {
+    const bench = await boot({
+      config: { apiKey: 'base-secret' }, withSettings: true,
+      settingsYaml: 'web-search-deepseek:\n  apiKey: stored-secret\n',
+    })
+    const { settings } = bench
+    if (settings === undefined) throw new Error('settings service unavailable')
+    const namespace = 'web-search-deepseek'
+    const descriptor = settings.describe().find(entry => entry.namespace === namespace)
+    if (descriptor === undefined) throw new Error('search settings namespace unavailable')
+    expect(JSON.stringify(descriptor)).not.toMatch(/base-secret|stored-secret/)
+    expect(descriptor.secrets).toEqual([{ path: ['apiKey'], set: true }])
+    await expect(settings.mutate(namespace, [{ op: 'set', path: ['apiKey'], value: 'updated-secret' }], descriptor.revision))
+      .rejects.toThrow('secret fields cannot be edited through native Settings')
+    await bench.remove()
+    expect(settings.describe().map(entry => entry.namespace)).not.toContain(namespace)
   })
 
   it('removal cancels an admitted search and unregisters the provider', async () => {
@@ -166,6 +221,9 @@ describe('native web-search-deepseek', () => {
 
   it.each([
     [{ unknown: 1 }, /unknown native configuration field unknown/],
+    [{ maxTokens: 0 }, /maxTokens expected number >= 1/],
+    [{ maxUses: 0 }, /maxUses expected number >= 1/],
+    [{ maxUses: 1.5 }, /maxUses expected number multiple of 1/],
     ['nope', /native configuration must be an object/],
   ])('rejects invalid configuration %j', (config, message) => {
     expect(() => plugin.resolve(config)).toThrow(message)

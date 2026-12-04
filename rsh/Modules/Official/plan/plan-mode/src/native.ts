@@ -102,8 +102,10 @@ declare module '@redspark/rsh-native-runtime' {
  * @param event - accepted durable event.
  */
 function applyPlanEvent(state: NativePlanState, event: SessionEvent): void {
-  if (event.type === 'plan/mode') state.active = event.data.active
-  else if (event.type === 'turn/start') state.turnOpen = true
+  if (event.type === 'plan/mode') {
+    if (typeof (event.data as { active?: unknown } | undefined)?.active !== 'boolean') throw new Error(`plan/mode at Session sequence ${event.seq} requires a boolean active state`)
+    state.active = event.data.active
+  } else if (event.type === 'turn/start') state.turnOpen = true
   else if (event.type === 'turn/end') state.turnOpen = false
   else if (event.type === 'step/start') state.told = state.active
   else if (event.type === 'user/message' && state.notice !== undefined && event.data.id === state.notice.id) {

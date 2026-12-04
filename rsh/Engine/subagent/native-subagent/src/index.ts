@@ -965,7 +965,7 @@ export class NativeSpawnSubagents implements NativeSubagentOperations {
       this.assertExternalAdmission(admission)
       effective.throwIfAborted()
       throwIfFailed()
-      const accepted = invocation.acceptRecordedResult()
+      const accepted = await invocation.acceptRecordedResult()
       const settlement = Object.freeze({ result, settlementContexts: structuredClone(accepted.settlementContexts),
         concludesTurn: accepted.concludesTurn })
       operation.turnConcluded ||= accepted.concludesTurn

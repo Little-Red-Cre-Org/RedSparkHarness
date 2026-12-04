@@ -50,7 +50,7 @@ With these rows mounted, creating a project shows up in the list immediately and
 
 ### Native Provider
 
-Select `./native` to publish `workspaceRegistry` without Cordis. Both adapters use one registry runtime, the existing `workspace` v2 domain, global `archivedSessionIds`, bootstrap, recovery markers and write queues. Removing a workspace registration retains its directory and Session generations. Archiving retains workspace accounting and generation bytes; it does not delete a Session.
+Install `./native` to provide `workspaceRegistry`. The Provider uses the existing `workspace` v2 domain, global `archivedSessionIds`, bootstrap, recovery markers and write queues. Removing a workspace registration retains its directory and Session generations. Archiving preserves workspace membership and Session generation bytes.
 
 Native composition requires `storageDomain`, `sessionPersistence` and `activeSessions`. The Provider observes exact current Agent/Session owners for immutable live headers; historical parent metadata grants no ownership. `./workspace-types` is the pure Host/Client vocabulary; `./types` also loads compatibility Typert declarations. Compiler faces are explicit.
 
@@ -99,13 +99,13 @@ This section explains the design decisions behind the feature and points at the 
 
 ### API behavior
 
-The API is one small family with two owners: `WorkspaceRegistry` creates, orders, and deletes projects and manages their session accounting; the `Workspace` entity exposes the display title, directory status, and the session projection. Per-method contracts live in the code, not this README — see [src/index.ts](src/index.ts) and [src/entity.ts](src/entity.ts).
+The [Workspace registry](src/runtime.ts) creates, orders, and deletes projects and manages their session accounting. Each [Workspace entity](src/entity.ts) exposes its display title, directory status, and session projection.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `WorkspaceRegistry` service, header index, bootstrap, operation serialization |
+| [`src/native.ts`](src/native.ts) | Native Provider connects Workspace to domain storage, active Sessions, and persistence |
 | [`src/entity.ts`](src/entity.ts) | Package-private `Workspace` implementation and its single `mutate` write path |
 | [`src/spec.ts`](src/spec.ts) | Domain declaration: record schema, registry state, `defineDomain` spec |
 | [`src/types.ts`](src/types.ts) | Public `Workspace` interface and `WorkspaceId` brand |
@@ -126,7 +126,7 @@ A create or delete whose second write fails rolls the cache and the prior order 
 
 ### Invariant
 
-The `workspace-invariant` companion registers the owned relationship: every durable `domain/changed` for the `workspaces` table must name a record the entity cache already holds — a delete is valid only after the registry removed the entity from its cache, so a bypassing write path fails the invariant.
+When the Host selects the Native `invariants` service, the [companion](src/invariant.ts) checks that a durable `domain/changed` put has a matching cached entity and a deletion has no matching entity.
 
 </details>
 

@@ -1,30 +1,20 @@
-/**
- * The `turnOutline` projection unit: mounting the plugin beside the
- * projection registry serves the whole-log turn outline (turn number,
- * `turn/start` seq, bounded prompt and final-response previews);
- * compositions without the registry are unaffected; unmounting the plugin
- * removes the key (HMR safety). The response buffers as a draft and commits
- * at `turn/end`, keeping the identity-gated change feed at three pushes per
- * turn. Narrow fold paths with fabricated envelopes (non-human sources,
- * regressive turn numbers) run against the exported definition directly.
- */
+/** Projection folds and their Native registry observations of committed Session events. */
 
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { createAssistantMessage, createUserMessage } from '@redspark/rsh-llm'
-import SessionStore, { SessionId, SessionLogOffset, SessionSeq } from '@redspark/rsh-session'
-import type { Session, SessionEvent } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import * as SessionTurnOutlinePlugin from '@redspark/rsh-session-turn-outline'
-import { turnOutlineProjectionDefinition } from '@redspark/rsh-session-turn-outline/src/projection.ts'
+import { createAssistantMessage, createUserMessage } from '@redspark/rsh-llm/native'
+import { Session, SessionId, SessionLogOffset, SessionSeq } from '@redspark/rsh-session/native'
+import type { SessionEvent } from '@redspark/rsh-session/native'
+import { NativeSessionProjectionRegistry } from '@redspark/rsh-session-projection/native'
+import { turnOutlineProjectionDefinition } from '@redspark/rsh-session-turn-outline'
 import type { TurnOutlineEntry, TurnOutlineState } from '@redspark/rsh-session-turn-outline/types'
 
-async function harness(withOutlinePlugin: boolean): Promise<{ ctx: Context; session: Session }> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  if (withOutlinePlugin) await ctx.plugin(SessionTurnOutlinePlugin)
-  return { ctx, session: ctx.sessions.create(SessionId('outlined')) }
+function harness(registered: boolean): { registry: NativeSessionProjectionRegistry; session: Session } {
+  const registry = new NativeSessionProjectionRegistry()
+  const session = Session.create(SessionId('session-turn-outline-projection'))
+  registry.created(session)
+  session.onAppend((event) =>{  registry.driveEvent(session, event) })
+  if (registered) registry.register(turnOutlineProjectionDefinition)
+  return { registry, session }
 }
 
 /** Append one human prompt; returns its seq. */
@@ -52,8 +42,8 @@ function endTurn(session: Session, turn: number): SessionSeq {
   return session.append('turn/end', { turn, reason: { kind: 'completed' } }).seq
 }
 
-function outlineOf(ctx: Context, session: Session): readonly TurnOutlineEntry[] {
-  return ctx.sessionProjections.snapshot(session).values.turnOutline as readonly TurnOutlineEntry[]
+function outlineOf(registry: NativeSessionProjectionRegistry, session: Session): readonly TurnOutlineEntry[] {
+  return registry.snapshot(session).values.turnOutline as readonly TurnOutlineEntry[]
 }
 
 describe('turn outline projection unit', () => {
@@ -61,15 +51,15 @@ describe('turn outline projection unit', () => {
     expectTypeOf<TurnOutlineEntry['seq']>().toEqualTypeOf<ReturnType<typeof SessionSeq>>()
   })
 
-  it('serves an empty outline before any turn starts', async () => {
-    const { ctx, session } = await harness(true)
-    expect(outlineOf(ctx, session)).toEqual([])
-    expect(ctx.sessionProjections.checkpoint(session).turnOutline)
+  it('serves an empty outline before any turn starts', () => {
+    const { registry, session } = harness(true)
+    expect(outlineOf(registry, session)).toEqual([])
+    expect(registry.checkpoint(session).turnOutline)
       .toEqual({ ver: 2, seq: -1, val: { turns: [], draft: '' } })
   })
 
-  it('folds each turn with its boundary seq, first prompt, and turn-end response', async () => {
-    const { ctx, session } = await harness(true)
+  it('folds each turn with its boundary seq, first prompt, and turn-end response', () => {
+    const { registry, session } = harness(true)
     const firstBoundary = session.append('turn/start', { turn: 1 }).seq
     appendPrompt(session, 'hello world')
     appendPrompt(session, 'a later steer must not replace the prompt')
@@ -78,25 +68,25 @@ describe('turn outline projection unit', () => {
     endTurn(session, 1)
     const secondBoundary = session.append('turn/start', { turn: 2 }).seq
     appendPrompt(session, 'second prompt')
-    expect(outlineOf(ctx, session)).toEqual([
+    expect(outlineOf(registry, session)).toEqual([
       { turn: 1, seq: firstBoundary, prompt: 'hello world', response: 'final answer of turn one' },
       { turn: 2, seq: secondBoundary, prompt: 'second prompt', response: '' },
     ])
   })
 
-  it('keeps the response empty while its turn is still open (draft only commits at turn/end)', async () => {
-    const { ctx, session } = await harness(true)
+  it('keeps the response empty while its turn is still open (draft only commits at turn/end)', () => {
+    const { registry, session } = harness(true)
     session.append('turn/start', { turn: 1 })
     appendPrompt(session, 'prompt')
     appendAssistant(session, 1, 1, 'streamed but unsettled')
-    expect(outlineOf(ctx, session)[0]?.response).toBe('')
-    expect(ctx.sessionProjections.stateOf(session, 'turnOutline')?.draft).toBe('streamed but unsettled')
+    expect(outlineOf(registry, session)[0]?.response).toBe('')
+    expect(registry.stateOf(session, 'turnOutline')?.draft).toBe('streamed but unsettled')
     endTurn(session, 1)
-    expect(outlineOf(ctx, session)[0]?.response).toBe('streamed but unsettled')
+    expect(outlineOf(registry, session)[0]?.response).toBe('streamed but unsettled')
   })
 
-  it('reads a bounded slice of one oversized text block instead of the whole payload', async () => {
-    const { ctx, session } = await harness(true)
+  it('reads a bounded slice of one oversized text block instead of the whole payload', () => {
+    const { registry, session } = harness(true)
     session.append('turn/start', { turn: 1 })
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: `giant ${'g'.repeat(500_000)}` }],
@@ -104,15 +94,15 @@ describe('turn outline projection unit', () => {
     }), { surfaceOp: 'append' })
     appendAssistant(session, 1, 1, `answer ${'a'.repeat(500_000)}`)
     endTurn(session, 1)
-    const entry = outlineOf(ctx, session)[0]
+    const entry = outlineOf(registry, session)[0]
     expect(entry?.prompt).toMatch(/^giant g+…$/)
     expect(entry?.prompt).toHaveLength(50)
     expect(entry?.response).toMatch(/^answer a+…$/)
     expect(entry?.response).toHaveLength(120)
   })
 
-  it('collapses whitespace and caps previews at their card budgets with an ellipsis', async () => {
-    const { ctx, session } = await harness(true)
+  it('collapses whitespace and caps previews at their card budgets with an ellipsis', () => {
+    const { registry, session } = harness(true)
     session.append('turn/start', { turn: 1 })
     session.append('user/message', createUserMessage({
       content: [
@@ -123,30 +113,30 @@ describe('turn outline projection unit', () => {
     }), { surfaceOp: 'append' })
     appendAssistant(session, 1, 1, `answer ${'r'.repeat(200)}`)
     endTurn(session, 1)
-    const entry = outlineOf(ctx, session)[0]
+    const entry = outlineOf(registry, session)[0]
     expect(entry?.prompt).toMatch(/^spaced prompt p+…$/)
     expect(entry?.prompt).toHaveLength(50)
     expect(entry?.response).toMatch(/^answer r+…$/)
     expect(entry?.response).toHaveLength(120)
   })
 
-  it('ignores non-human user/message sources and pre-turn prompts', async () => {
-    const { ctx, session } = await harness(true)
+  it('ignores non-human user/message sources and pre-turn prompts', () => {
+    const { registry, session } = harness(true)
     appendPrompt(session, 'queued before any turn')
     session.append('turn/start', { turn: 1 })
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'injected context' }],
       source: { kind: 'plugin', plugin: 'test-injector', form: 'relay' },
     }), { surfaceOp: 'append' })
-    expect(outlineOf(ctx, session)).toEqual([
+    expect(outlineOf(registry, session)).toEqual([
       { turn: 1, seq: 1, prompt: '', response: '' },
     ])
   })
 
-  it('pushes at most three times per turn: boundary, prompt, and settled response', async () => {
-    const { ctx, session } = await harness(true)
+  it('pushes at most three times per turn: boundary, prompt, and settled response', () => {
+    const { registry, session } = harness(true)
     const changes: { seq: SessionSeq; last: TurnOutlineEntry | undefined }[] = []
-    ctx.sessionProjections.onChanged((_session, key, value, seq) => {
+    registry.onChanged((_session, key, value, seq) => {
       if (key !== 'turnOutline') return
       changes.push({ seq, last: (value as readonly TurnOutlineEntry[]).at(-1) })
     })
@@ -162,13 +152,13 @@ describe('turn outline projection unit', () => {
     expect(changes.at(-1)?.last?.response).toBe('draft two')
   })
 
-  it('keeps quiet on a draftless turn end and an empty in-turn prompt', async () => {
-    const { ctx, session } = await harness(true)
+  it('keeps quiet on a draftless turn end and an empty in-turn prompt', () => {
+    const { registry, session } = harness(true)
     session.append('turn/start', { turn: 1 })
     // Whitespace-only prompt text normalizes to nothing: the entry stays unlabeled.
     appendPrompt(session, ' \t  ')
     endTurn(session, 1)
-    expect(outlineOf(ctx, session)).toEqual([{ turn: 1, seq: 0, prompt: '', response: '' }])
+    expect(outlineOf(registry, session)).toEqual([{ turn: 1, seq: 0, prompt: '', response: '' }])
   })
 
   it('bounds preview reading and keeps repeated or empty drafts quiet (fabricated envelopes)', () => {
@@ -217,30 +207,30 @@ describe('turn outline projection unit', () => {
     expect(turnOutlineProjectionDefinition.apply(state, regressive)).toBe(state)
   })
 
-  it('folds turns already in the log when the plugin mounts late (lazy cell build)', async () => {
-    const { ctx, session } = await harness(false)
+  it('folds turns already in the log when the fold registers after events', () => {
+    const { registry, session } = harness(false)
     session.append('turn/start', { turn: 1 })
     appendPrompt(session, 'pre-mount prompt')
-    await ctx.plugin(SessionTurnOutlinePlugin)
-    expect(outlineOf(ctx, session)).toEqual([{ turn: 1, seq: 0, prompt: 'pre-mount prompt', response: '' }])
+    registry.register(turnOutlineProjectionDefinition)
+    expect(outlineOf(registry, session)).toEqual([{ turn: 1, seq: 0, prompt: 'pre-mount prompt', response: '' }])
   })
 
-  it('has no key without the plugin and drops it when the plugin unloads (HMR safety)', async () => {
-    const { ctx, session } = await harness(false)
-    expect('turnOutline' in ctx.sessionProjections.snapshot(session).values).toBe(false)
-    const fiber = await ctx.plugin(SessionTurnOutlinePlugin)
+  it('has no key before registration or after disposal', () => {
+    const { registry, session } = harness(false)
+    expect('turnOutline' in registry.snapshot(session).values).toBe(false)
+    const unregister = registry.register(turnOutlineProjectionDefinition)
     session.append('turn/start', { turn: 1 })
-    expect('turnOutline' in ctx.sessionProjections.snapshot(session).values).toBe(true)
-    await fiber.dispose()
-    expect('turnOutline' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    expect('turnOutline' in registry.snapshot(session).values).toBe(true)
+    unregister()
+    expect('turnOutline' in registry.snapshot(session).values).toBe(false)
   })
 
-  it('rejects a persisted checkpoint whose turns are not strictly increasing', async () => {
-    const { ctx, session } = await harness(true)
-    const checkpoint = ctx.sessionProjections.checkpoint(session)
+  it('rejects a persisted checkpoint whose turns are not strictly increasing', () => {
+    const { registry, session } = harness(true)
+    const checkpoint = registry.checkpoint(session)
     const row = checkpoint.turnOutline
     expect(row).toBeDefined()
-    expect(() => ctx.sessionProjections.restore({
+    expect(() => registry.restore({
       ...checkpoint,
       turnOutline: {
         ...row!,
@@ -253,7 +243,7 @@ describe('turn outline projection unit', () => {
         },
       },
     }, [], SessionLogOffset(0), session.header, session.inheritedEventCount)).toThrow(/strictly increasing/)
-    expect(() => ctx.sessionProjections.restore({
+    expect(() => registry.restore({
       ...checkpoint,
       turnOutline: {
         ...row!,

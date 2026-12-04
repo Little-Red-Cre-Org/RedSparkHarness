@@ -44,6 +44,7 @@ import type {
   CommandContribution, CommandDecoration,
 } from './client/contract-core.ts'
 import { builtinRowFace, sectionRows, type MenuRow } from './client/presentation.ts'
+import { builtinCommandName } from './client/resolution.ts'
 import { en, zh } from './client/locales.ts'
 
 /** Dictionary namespace owned by this plugin, shared with the browser build. */
@@ -163,6 +164,39 @@ export const plugin: NativePlugin = {
       const directory = new CommandDirectory(sessionId => client.commands(sessionId, context.signal))
       const contributions = new Map<string, CommandContribution>()
       const decorations = new Map<string, CommandDecoration>()
+      const downloads = new Map<SessionId, Promise<void>>()
+
+      const downloadSessionLog = (sessionId: SessionId, signal: AbortSignal): Promise<void> => {
+        const pending = downloads.get(sessionId)
+        if (pending !== undefined) return pending
+        const operation = (async () => {
+          const url = new URL('/api/session.export', window.location.href)
+          url.searchParams.set('sessionId', sessionId)
+          url.searchParams.set('includeDescendants', 'true')
+          const preflight = await fetch(url, { method: 'HEAD', signal })
+          if (!preflight.ok) throw new Error(t('exportFailed'))
+          signal.throwIfAborted()
+          const link = document.createElement('a')
+          link.href = url.href
+          link.download = ''
+          link.click()
+        })()
+        downloads.set(sessionId, operation)
+        const forget = () => { downloads.delete(sessionId) }
+        void operation.then(forget, forget)
+        return operation
+      }
+
+      const executeCommand = async (sessionId: SessionId, line: string, signal = context.signal) => {
+        const token = /^\/([^\s]+)/u.exec(line)?.[1]
+        const descriptor = token === undefined ? undefined : directory.resolve(sessionId, token)
+        const execution = await client.executeCommand(sessionId, line, signal)
+        if (descriptor !== undefined && builtinCommandName(descriptor) === 'export' && execution.result.kind === 'success') {
+          await downloadSessionLog(sessionId, signal)
+        }
+        return execution
+      }
+
 
       // A preset switch changes which commands one Session's Agent resolves and
       // registers nothing globally, so every live key's composition is dropped
@@ -205,7 +239,7 @@ export const plugin: NativePlugin = {
         // Every consumer reads through the cache, so a palette that remounts or
         // reopens its menu serves the held snapshot instead of re-round-tripping.
         commands: (sessionId, signal) => directory.ensureReady(sessionId, signal ?? context.signal),
-        executeCommand: (sessionId, line, signal) => client.executeCommand(sessionId, line, signal ?? context.signal),
+        executeCommand,
         async rows(sessionId, query, position) {
           const catalog = await directory.ensureReady(sessionId, context.signal)
           // A leading slash token only offers rows that take no arguments; an
@@ -238,7 +272,7 @@ export const plugin: NativePlugin = {
           }
           const descriptor = directory.resolve(sessionId, name)
           if (descriptor === undefined) return { kind: 'unknown' }
-          await client.executeCommand(sessionId, `/${descriptor.name}`, context.signal)
+          await executeCommand(sessionId, `/${descriptor.name}`)
           return { kind: 'executed' }
         },
         invalidate: () => { directory.invalidateAll() },

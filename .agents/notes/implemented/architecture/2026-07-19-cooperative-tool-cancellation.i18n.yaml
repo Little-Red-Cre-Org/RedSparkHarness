@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-07-19-cooperative-tool-cancellation.md
-2026-07-19-cooperative-tool-cancellation.md: 6bd7cf445c254aaeff1c9f1dae410888a141ec73
-2026-07-19-cooperative-tool-cancellation.zh.md: 16b232d1d8e52e78703cf4c51c52cabd513ab127
+2026-07-19-cooperative-tool-cancellation.md: 38104f2658ad266c4cd957228b133b25ed78cfd2
+2026-07-19-cooperative-tool-cancellation.zh.md: 20eff3f53a9ac8f95e528ab07a00ddbe53b200f8

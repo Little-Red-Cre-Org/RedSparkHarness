@@ -4,9 +4,10 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
+import type { NativeHost } from '@redspark/rsh-native-runtime'
 import type { SandboxPolicy } from '@redspark/rsh-sandbox'
-import { LocalSandboxProvider } from '@redspark/rsh-sandbox-local'
+import type { LocalSandboxBackend } from '../src/backend.ts'
+import { mountLocalSandbox } from './fixture.ts'
 import { seatbeltProfileArgs } from '../src/profiles.ts'
 
 /**
@@ -20,12 +21,12 @@ import { seatbeltProfileArgs } from '../src/profiles.ts'
 const probe = spawnSync('sandbox-exec', [...seatbeltProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', 'true'], { timeout: 5_000, stdio: 'ignore' })
 const seatbeltUsable = probe.status === 0
 
-let ctx: Context | undefined
+let host: NativeHost | undefined
 const tempDirs: string[] = []
 
 afterEach(async () => {
-  await ctx?.fiber.dispose()
-  ctx = undefined
+  await host?.stop()
+  host = undefined
   await Promise.all(tempDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
 
@@ -35,16 +36,16 @@ async function tempDir(base: string): Promise<string> {
   return dir
 }
 
-async function provider(): Promise<LocalSandboxProvider> {
-  ctx = new Context()
-  await ctx.plugin(LocalSandboxProvider, {})
-  const sandbox = ctx.sandbox as LocalSandboxProvider
+async function provider(): Promise<LocalSandboxBackend> {
+  const mounted = await mountLocalSandbox()
+  host = mounted.host
+  const sandbox = mounted.sandbox
   sandbox.internals = { probeBwrap: () => false, probeLandlock: () => 'unusable' }
   return sandbox
 }
 
 /** Confine a shell command under `policy` and run it for real; returns the spawn result and the wrap's facts. */
-function runConfined(sandbox: LocalSandboxProvider, command: string, policy: SandboxPolicy) {
+function runConfined(sandbox: LocalSandboxBackend, command: string, policy: SandboxPolicy) {
   const confined = sandbox.confine(['bash', '-c', command], policy)
   const result = spawnSync(confined.argv[0] as string, confined.argv.slice(1), { timeout: 30_000, encoding: 'utf8' })
   return { result, confined }

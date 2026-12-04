@@ -9,12 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../Core/vendor/include"
-    },
-    {
-      "path": "../loader-smoke"
-    },
-    {
       "path": "../llm-replay"
     },
     {
@@ -22,9 +16,6 @@
     },
     {
       "path": "../../../Engine/session/session-format"
-    },
-    {
-      "path": "../../../Core/util/http-proxy"
     }
   ]
 }

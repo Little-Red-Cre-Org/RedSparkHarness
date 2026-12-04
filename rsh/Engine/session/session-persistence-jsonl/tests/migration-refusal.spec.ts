@@ -1,10 +1,9 @@
 /** Durable EOF refusals preserve historical generations and never fall back from native V3. */
 
-import { Context } from '@redspark/cordis'
-import { SessionId } from '@redspark/rsh-session'
+import { SessionId } from '@redspark/rsh-session/native'
 import type { SessionFormatJsonObject } from '@redspark/rsh-session-format'
-import { SessionFormatUnsupportedError } from '@redspark/rsh-session-persistence'
-import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
+import { SessionFormatUnsupportedError } from '@redspark/rsh-session-persistence/native'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -91,7 +90,7 @@ const modes = (['none', 'zstd'] as const).flatMap(compression =>
 )
 
 let root: string
-const contexts: Context[] = []
+const contexts: JsonlSessionBackend[] = []
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-migration-refusal-'))
@@ -99,16 +98,15 @@ beforeEach(async () => {
 
 afterEach(async () => {
   try {
-    for (const ctx of contexts.splice(0).reverse()) await ctx.fiber.dispose()
+    for (const ctx of contexts.splice(0).reverse()) await ctx.close()
   } finally {
     await rm(root, { recursive: true, force: true })
   }
 })
 
-async function mount(compression: JsonlCompression): Promise<Context> {
-  const ctx = new Context()
+async function mount(compression: JsonlCompression): Promise<JsonlSessionBackend> {
+  const ctx = new JsonlSessionBackend({ root, compression })
   contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root, compression })
   return ctx
 }
 
@@ -137,9 +135,9 @@ async function observe(path: string) {
   }
 }
 
-async function expectRefusal(ctx: Context, access: 'read' | 'write', path: string, message: string) {
+async function expectRefusal(ctx: JsonlSessionBackend, access: 'read' | 'write', path: string, message: string) {
   // Close an unexpectedly successful open before the rejection assertion fails.
-  const opened = ctx.sessionPersistence.open(id, access).then(async (handle) => { await handle.close() })
+  const opened = ctx.open(id, access).then(async (handle) => { await handle.close() })
   await expect(opened).rejects.toBeInstanceOf(SessionFormatUnsupportedError)
   await expect(opened).rejects.toMatchObject({ message, location: { kind: 'jsonl', path } })
 }
@@ -172,7 +170,7 @@ describe.each(modes)('EOF migration refusal ($compression, $access)', ({ compres
     const lowerPath = await store(2, compression, prefix)
     const lower = await observe(lowerPath)
     const ctx = await mount(compression)
-    const reader = await ctx.sessionPersistence.open(id, 'read')
+    const reader = await ctx.open(id, 'read')
     try {
       expect(reader.header.version).toBe(3)
       const restored = await reader.read()

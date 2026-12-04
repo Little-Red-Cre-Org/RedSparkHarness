@@ -422,11 +422,6 @@ jobs:
           RSH_BUILD_CLIENT_PROFILE: official
         run: pnpm run check:node-compat
 
-      # Kept out of the gate aggregate: the shape a Node release carries only
-      # changes with the Node version, so this belongs to the version matrix
-      # rather than to every commit's checks.
-      - name: Check Loader internal shape detection
-        run: pnpm exec vitest run rsh/Compatibility/DSH/boot/app-boot/tests/loader-shape.compat.spec.ts
 
   python-sdk:
     if: github.event_name == 'pull_request'
@@ -571,8 +566,7 @@ jobs:
           }
       # No build before coverage, matching the Linux lane: workspace imports
       # resolve to src through the tsconfig paths map, and the lib-consuming
-      # suites (webworker-packer image-loadable, webworker-runtime
-      # transform-corpus, client ui-trajectory client-bundle) self-skip on
+      # suite for the UI trajectory Client bundle self-skips on
       # unbuilt checkouts.
       - name: Run Windows coverage
         shell: pwsh

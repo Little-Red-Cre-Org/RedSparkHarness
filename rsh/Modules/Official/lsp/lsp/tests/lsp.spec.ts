@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import Lsp, {
+import {
+  LspRegistry,
   finalExtension,
   LspError,
   LspProviderId,
   type LspProvider,
   type LspProviderQuery,
   type LspQueryResult,
-} from '@redspark/rsh-lsp'
+} from '@redspark/rsh-lsp/native'
 
 /** A scripted provider that records the queries it receives. */
 function makeProvider(
@@ -30,16 +30,9 @@ function makeProvider(
   }
 }
 
-/** Mount an Lsp service on a fresh root context. */
-async function mountLsp(): Promise<{ ctx: Context; lsp: Lsp }> {
-  const ctx = new Context()
-  await ctx.plugin(Lsp)
-  return { ctx, lsp: ctx.lsp as Lsp }
-}
-
 const hover: LspQueryResult = { kind: 'hover', hover: { contents: 'x' } }
 
-function query(filePath: string, operation: LspProviderQuery['operation'] = 'goToDefinition'): Parameters<Lsp['query']>[0] {
+function query(filePath: string, operation: LspProviderQuery['operation'] = 'goToDefinition'): Parameters<LspRegistry['query']>[0] {
   return { operation, filePath, position: { line: 0, character: 0 }, workspaceRoot: '/ws' }
 }
 
@@ -59,7 +52,7 @@ describe('finalExtension', () => {
 
 describe('Lsp registration', () => {
   it('registers a provider and routes a query to it, then releases on dispose', async () => {
-    const { lsp } = await mountLsp()
+    const lsp = new LspRegistry()
     const provider = makeProvider('ts', { '.ts': 'typescript' })
     const dispose = lsp.registerProvider(provider)
 
@@ -71,7 +64,7 @@ describe('Lsp registration', () => {
   })
 
   it('normalizes extension keys to lowercase leading-dot and derives the language id', async () => {
-    const { lsp } = await mountLsp()
+    const lsp = new LspRegistry()
     const provider = makeProvider('ts', { TS: 'typescript' })
     lsp.registerProvider(provider)
     await lsp.query(query('a.ts'))
@@ -79,51 +72,51 @@ describe('Lsp registration', () => {
   })
 
   it('rejects an empty provider id (LSP_INVALID_PROVIDER)', async () => {
-    const { lsp } = await mountLsp()
+    const lsp = new LspRegistry()
     expect(() => lsp.registerProvider(makeProvider('  ', { '.ts': 'typescript' })))
       .toThrow(expect.objectContaining({ code: 'LSP_INVALID_PROVIDER' }))
   })
 
   it('rejects a provider with no extensions (LSP_INVALID_PROVIDER)', async () => {
-    const { lsp } = await mountLsp()
+    const lsp = new LspRegistry()
     expect(() => lsp.registerProvider(makeProvider('ts', {})))
       .toThrow(expect.objectContaining({ code: 'LSP_INVALID_PROVIDER' }))
   })
 
   it('rejects an invalid extension mapping (LSP_INVALID_PROVIDER)', async () => {
-    const { lsp } = await mountLsp()
+    const lsp = new LspRegistry()
     expect(() => lsp.registerProvider(makeProvider('ts', { '.tar.gz': 'archive' })))
       .toThrow(expect.objectContaining({ code: 'LSP_INVALID_PROVIDER' }))
   })
 
   it('rejects an empty language id (LSP_INVALID_PROVIDER)', async () => {
-    const { lsp } = await mountLsp()
+    const lsp = new LspRegistry()
     expect(() => lsp.registerProvider(makeProvider('ts', { '.ts': '  ' })))
       .toThrow(expect.objectContaining({ code: 'LSP_INVALID_PROVIDER' }))
   })
 
   it('rejects an extension mapped twice within one provider (LSP_INVALID_PROVIDER)', async () => {
-    const { lsp } = await mountLsp()
+    const lsp = new LspRegistry()
     expect(() => lsp.registerProvider(makeProvider('ts', { '.ts': 'typescript', TS: 'ts2' })))
       .toThrow(expect.objectContaining({ code: 'LSP_INVALID_PROVIDER' }))
   })
 
   it('rejects a duplicate provider id (LSP_CONFLICT)', async () => {
-    const { lsp } = await mountLsp()
+    const lsp = new LspRegistry()
     lsp.registerProvider(makeProvider('ts', { '.ts': 'typescript' }))
     expect(() => lsp.registerProvider(makeProvider('ts', { '.tsx': 'typescriptreact' })))
       .toThrow(expect.objectContaining({ code: 'LSP_CONFLICT' }))
   })
 
   it('rejects an extension already owned by another provider (LSP_CONFLICT)', async () => {
-    const { lsp } = await mountLsp()
+    const lsp = new LspRegistry()
     lsp.registerProvider(makeProvider('ts', { '.ts': 'typescript' }))
     expect(() => lsp.registerProvider(makeProvider('other', { '.ts': 'other-lang' })))
       .toThrow(expect.objectContaining({ code: 'LSP_CONFLICT' }))
   })
 
   it('publishes nothing when a later extension conflicts (atomic reservation)', async () => {
-    const { lsp } = await mountLsp()
+    const lsp = new LspRegistry()
     lsp.registerProvider(makeProvider('ts', { '.ts': 'typescript' }))
     // This provider's `.py` is free but `.ts` conflicts: the whole registration must roll back.
     expect(() => lsp.registerProvider(makeProvider('py-ts', { '.py': 'python', '.ts': 'x' })))
@@ -133,7 +126,7 @@ describe('Lsp registration', () => {
   })
 
   it('releases every extension and the id together on dispose', async () => {
-    const { lsp } = await mountLsp()
+    const lsp = new LspRegistry()
     const dispose = lsp.registerProvider(makeProvider('multi', { '.ts': 'typescript', '.tsx': 'typescriptreact' }))
     dispose()
     await expect(lsp.query(query('a.ts'))).rejects.toThrow(expect.objectContaining({ code: 'LSP_UNAVAILABLE' }))
@@ -143,7 +136,7 @@ describe('Lsp registration', () => {
   })
 
   it('selection is order-independent across two providers', async () => {
-    const { lsp } = await mountLsp()
+    const lsp = new LspRegistry()
     const ts = makeProvider('ts', { '.ts': 'typescript' }, hover)
     const py = makeProvider('py', { '.py': 'python' })
     lsp.registerProvider(ts)
@@ -153,7 +146,7 @@ describe('Lsp registration', () => {
   })
 
   it('forwards the abort signal verbatim to the provider', async () => {
-    const { lsp } = await mountLsp()
+    const lsp = new LspRegistry()
     const provider = makeProvider('ts', { '.ts': 'typescript' })
     lsp.registerProvider(provider)
     const controller = new AbortController()
@@ -162,19 +155,9 @@ describe('Lsp registration', () => {
   })
 
   it('fails LSP_UNAVAILABLE when no provider handles the extension', async () => {
-    const { lsp } = await mountLsp()
+    const lsp = new LspRegistry()
     lsp.registerProvider(makeProvider('ts', { '.ts': 'typescript' }))
     await expect(lsp.query(query('a.py'))).rejects.toThrow(expect.objectContaining({ code: 'LSP_UNAVAILABLE' }))
-  })
-
-  it('disposes provider registrations when the contributing fiber is disposed (HMR safety)', async () => {
-    const { ctx, lsp } = await mountLsp()
-    const fiber = await ctx.plugin(Object.assign((inner: Context) => {
-      inner.lsp.registerProvider(makeProvider('ts', { '.ts': 'typescript' }))
-    }, { inject: ['lsp'] }))
-    await expect(lsp.query(query('a.ts'))).resolves.toEqual({ kind: 'locations', locations: [], resolvedWorkspaceUri: 'file:///ws' })
-    await fiber.dispose()
-    await expect(lsp.query(query('a.ts'))).rejects.toThrow(expect.objectContaining({ code: 'LSP_UNAVAILABLE' }))
   })
 
   it('LspError carries its structured code', () => {

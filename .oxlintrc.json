@@ -20,7 +20,6 @@
     "**/.node-next-types-*/**",
     "**/.oxlint-contract-*/**", // Scratch files created by the executable lint-contract tests.
     "**/oxlint-contract-*", // Flat probes use real TypeScript project include paths.
-    "rsh/Core/typert/generator/tests/fixtures/type-model/**", // tsgolint rejects this fixture's preserved project shapes before rules run.
     "rsh/Docs/website/.generated/**",
     "rsh/Core/vendor/**", // Vendored source keeps upstream style and idioms.
     "rsh/Core/native/**", // The imported landlock-run subtree has its own gates; see rsh/Core/native/README.md.
@@ -319,24 +318,6 @@
       "jsPlugins": [
         "@stylistic/eslint-plugin"
       ]
-    },
-    {
-      // The project-free staged profile re-includes this syntax-coverage fixture.
-      "files": [
-        "rsh/Core/typert/generator/tests/fixtures/type-model/**/*.{ts,tsx}"
-      ],
-      "rules": {
-        "typescript/no-explicit-any": "off"
-      }
-    },
-    {
-      // TypeGraph coverage must retain source-authored syntax that the normal quote rule forbids.
-      "files": [
-        "rsh/Core/typert/generator/tests/fixtures/type-model/packages/host/src/models.ts"
-      ],
-      "rules": {
-        "@stylistic/quotes": "off"
-      }
     },
     {
       "files": [

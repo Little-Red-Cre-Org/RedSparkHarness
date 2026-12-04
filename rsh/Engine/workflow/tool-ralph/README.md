@@ -39,12 +39,12 @@ Each child receives only the immutable objective, its current round and cap, a s
 
 | Field | Default | Meaning |
 |---|---|---|
-| `subagentProvider` | `spawn` | Fresh structured-output provider used for every round. |
+| `workflowProvider` | — | Selected workflow execution Provider. |
+| `subagentProvider` | — | Fresh structured-output provider used for every round. |
 | `maxRounds` | `256` | Default and deployment ceiling for one Ralph run. |
 | `maxHandoffChars` | `16384` | Maximum serialized characters in one round report. |
+| `promptOrder` | `700` | Prompt section order. |
 | `maxResultChars` | `16384` | Maximum characters in the complete successful parent result. |
-
-The generated [configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-tool-ralph) is the exhaustive source for every accepted Cordis field. In Cordis compositions, the selected provider must support structured output and report `inheritsParentContext: false`; Native profiles instead select `workflowProvider` and `subagentProvider` explicitly and require the Native Tools registry for the structured report call.
 
 Native profiles mount `@redspark/rsh-tool-ralph/native`; shipped compositions select the `worker-thread` workflow Provider and `spawn` NativeSubagent Provider. Ralph remains a foreground Consumer of the shared Workflow Definition and Subagent execution authority.
 
@@ -60,11 +60,11 @@ This section explains the fixed-script design and the validation and lifecycle m
 
 ### Design concept
 
-The loop is a deployment-owned fixed script: the model supplies data only and cannot alter the loop, provider route, schema, or handoff validation. Cordis and Native Consumers use their respective workflow and subagent Definitions; neither adds a Ralph mode or fresh-agent loop to `agent-loop`, and the same-session goal domain stays independent. The [harness-level goal-based execution Agent Note](../../../../.agents/notes/implemented/feature/2026-07-16-harness-level-loop.md) owns the policy and deferred work.
+The deployment owns the fixed script, provider route, report schema and validation rules. The model supplies the objective and an optional round cap. The [harness-level goal-based execution Agent Note](../../../../.agents/notes/implemented/feature/2026-07-16-harness-level-loop.md) records the relationship with same-session goals.
 
 ### Fixed script and routing
 
-The configured provider is carried as `WorkflowStartRequest.subagentProvider`, so the fixed script cannot inspect or change routing and the ordinary model-written `workflow` tool gains no provider selector. The resolved round cap is carried as `WorkflowStartRequest.maxTotalAgents`, coordinating the fixed loop with the engine's total-child backstop; the engine rejects a cap above its deployment ceiling before publishing a run.
+The configured provider is carried as `NativeWorkflowStartRequest.subagentProvider`, so the fixed script cannot inspect or change routing and the ordinary model-written `workflow` tool gains no provider selector. The resolved round cap is carried as `NativeWorkflowStartRequest.maxTotalAgents`, coordinating the fixed loop with the engine's total-child backstop; the engine rejects a cap above its deployment ceiling before publishing a run.
 
 ### Report validation
 
@@ -72,7 +72,7 @@ Status-specific semantics and the serialized `maxHandoffChars` ceiling are valid
 
 ### Lifecycle and cancellation
 
-The caller's agent is the parent of every fresh child, preserving cwd and lineage without copying its conversation. `exec.signal` enters the workflow engine and is also bridged to `run.cancel()` for implementation independence. The tool awaits `run.result` and calls `run.dispose()` in `finally`. Native disposal can outlast the worker script grace while accepted child Session writers and resources are released; legacy external-backend cleanup remains grace-bounded.
+The caller's agent is the parent of every fresh child, preserving cwd and lineage without copying its conversation. `exec.signal` enters the workflow engine and is also bridged to `run.cancel()` for implementation independence. The tool awaits `run.result` and calls `run.dispose()` in `finally`. Native disposal can outlast the worker script grace while accepted child Session writers and resources are released.
 
 ### Render intent
 
@@ -82,7 +82,7 @@ The pending call is a `generic` card titled `ralph` with the immutable objective
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: fixed script, provider routing, report validation, tool registration |
+| [`src/runtime.ts`](src/runtime.ts) | Fixed script, report validation and result rendering |
 | [`src/native.ts`](src/native.ts) | Native tool registration, explicit workflow and subagent routes, and child cancellation drain |
 | — | No runtime invariant companion is published; this model-facing orchestration adapter owns no independent event stream; workflow and subagent owners validate the runs and child lifecycles it starts. |
 
@@ -98,7 +98,7 @@ Read these pages when the tool-level contract is not enough. They move from the 
 - [Workflow subsystem](../../../Docs/subsystems/workflow.md) — the seam contract behind the fixed loop.
 - [Workflow seam](../workflow/README.md) — the run and result vocabulary.
 - [Worker-thread engine](../workflow-worker-thread/README.md) — the engine that executes the fixed script.
-- [subagent seam](../../subagent/subagent/README.md) — the fresh-child provider contract.
+- [subagent seam](../../subagent/native-subagent/README.md) — the fresh-child provider contract.
 - [Goal group](../../goal/goal/README.md) — same-session goal tools for ordinary long-running objectives.
 - [Harness-level goal-based execution Agent Note](../../../../.agents/notes/implemented/feature/2026-07-16-harness-level-loop.md) — the policy, provider requirements, and deferred work.
 

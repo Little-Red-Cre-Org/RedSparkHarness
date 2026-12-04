@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-07-05-prompt-variables-and-tool-guidance-ownership.md
-2026-07-05-prompt-variables-and-tool-guidance-ownership.md: 979630547e0ebba1f8d607061d60962d0d8404f0
-2026-07-05-prompt-variables-and-tool-guidance-ownership.zh.md: 2a9caed0bf470144b21f54d1c5eb3e663e98efb4
+2026-07-05-prompt-variables-and-tool-guidance-ownership.md: 75b0b2b0dd43ccb1f1de133ef6446a4a5f6d8269
+2026-07-05-prompt-variables-and-tool-guidance-ownership.zh.md: 74a64c74154ac6f87eba8f6bb98a75627319c779

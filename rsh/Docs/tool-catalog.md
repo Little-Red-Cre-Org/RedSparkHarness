@@ -15,33 +15,33 @@ This table connects model-visible tool names to the plugin package and service s
 
 | Tool package | Model-visible names | Requires | Writes / affects | Shipped aliases | Deployment note |
 | --- | --- | --- | --- | --- | --- |
-| `@redspark/rsh-tool-ask-user` | `ask_user_question` | `ctx.tools`, `ctx.userQuestions` | `tool/call`, `tool/result after a UI/provider answers the question` | - | ask_user_question pauses the tool call until the active UI provider returns a human answer. |
-| `@redspark/rsh-tools` | `run_code` | `ctx.tools`, `ctx.codeRuntime (execution time)`, `ctx.systemPrompt` | `tool/call`, `one tool/ptc-dispatch-start + tool/ptc-dispatch pair per bridged sub-call`, `tool/result` | - | Owned by the tool registry as a reserved transport outside filterable capability layers under `mode: ptc` / `mode: both` (see the PTC mode Agent Note). Under `ptc` it is the registry's only wire contribution; the other visible capabilities are declared in a generated SDK section in the loaded runtime's language, and a program calls them through bindings scheduled under the native concurrency contract (submission-ordered starts and policy; concurrency-safe bodies overlap up to `maxParallelSubCalls`) that re-enter the complete guarded tool pipeline and link each nested execution to this outer result. |
-| `@redspark/rsh-plan-mode` | `exit_plan_mode` | `ctx.tools`, `ctx.systemPrompt`, `ctx.userQuestions (execution time, opportunistic)` | `tool/call`, `plan/mode inactive on an approved review`, `tool/result` | - | exit_plan_mode stays in the model-facing schema while planning is inactive so transitions add no tool-catalog churn on top of the plan-policy change. Its execute path rejects calls outside plan mode; in plan mode it presents the plan over the user-questions seam (approve / keep planning with feedback), and approval logs plan mode inactive at the step boundary. |
-| `@redspark/rsh-tool-bash` | `bash` | `ctx.tools`, `ctx.shell`, `ctx.systemPrompt`, `ctx.shellEnv`, `ctx.jobs at call time for run_in_background` | `tool/call`, `tool/result` | - | The bash tool is the model-facing consumer of the bash executor seam. A `run_in_background` run registers with the generic `ctx.jobs` runtime and is collected/stopped through the `job_*` tools from `@redspark/rsh-tool-jobs`; the `enableRunInBackground` config (default true) removes the parameter entirely when disabled. |
-| `@redspark/rsh-tool-present` | `present` | `ctx.tools`, `ctx.fs`, `ctx.sessionProjections` | `tool/call`, `deliverables/presented after a successful final result`, `tool/result` | - | Deliveries belong to the calling Session; Web ui-deliverables supplies source-file opening and cards. |
-| `@redspark/rsh-tool-pwsh` | `pwsh` | `ctx.tools`, `ctx.shell`, `ctx.systemPrompt`, `ctx.shellEnv`, `ctx.jobs at call time for run_in_background` | `tool/call`, `tool/result` | - | The pwsh tool is the PowerShell-dialect consumer of the bash executor seam for Windows compositions (a PowerShell executor such as `@redspark/rsh-pwsh-local` backs `ctx.shell`); it mirrors the bash tool call-for-call minus sandbox controls — `run_in_background` runs register with the generic `ctx.jobs` runtime and are collected/stopped through the `job_*` tools, and the managed `RSH_*` environment comes from `@redspark/rsh-shell-env`. Each call runs in a fresh process (no persistent PTY session), with native `C:\...` paths and `$env:NAME` variables. |
+| `@redspark/rsh-tool-ask-user` | `ask_user_question` | `tools`, `userQuestions` | `tool/call`, `tool/result after a UI/provider answers the question` | - | ask_user_question pauses the tool call until the active UI provider returns a human answer. |
+| `@redspark/rsh-plan-mode` | `exit_plan_mode` | `tools`, `activeSessions`, `userQuestions (when reviewing a plan)` | `tool/call`, `plan/mode inactive on an approved review`, `tool/result` | - | exit_plan_mode stays in the model-facing schema while planning is inactive so transitions add no tool-catalog churn on top of the plan-policy change. Its execute path rejects calls outside plan mode; in plan mode it presents the plan over the user-questions seam (approve / keep planning with feedback), and approval logs plan mode inactive at the step boundary. |
+| `@redspark/rsh-tool-bash` | `bash` | `tools`, `shell`, `shellEnv`, `jobs and jobControls for run_in_background` | `tool/call`, `tool/result` | - | The Bash tool runs fresh commands through the selected shell Provider. Background execution requires the matching Native Jobs registry and its job controls. Set `enableRunInBackground: false` to omit the background parameter. |
+| `@redspark/rsh-tool-present` | `present` | `tools`, `fs` | `tool/call`, `deliverables/presented after a successful final result`, `tool/result` | - | Deliveries belong to the calling Session; Web ui-deliverables supplies source-file opening and cards. |
+| `@redspark/rsh-tool-pwsh` | `pwsh` | `tools`, `shell`, `shellEnv`, `jobs and jobControls for run_in_background` | `tool/call`, `tool/result` | - | The PowerShell tool runs each command in a fresh shell. It uses PowerShell syntax and the selected shell Provider. Managed background execution depends on the matching Native Jobs registry and job controls. |
 | `@redspark/rsh-tool-code-runtime` | `run_code` | `tools`, `codeRuntime`, `fs` | `tool/call`, `tool/ptc-dispatch-start`, `tool/ptc-dispatch`, `tool/result` | - | Native run_code is registered by the selected code-tool Consumer. This catalog harvest uses the TypeScript worker-thread Provider; selecting the Python Provider changes the code parameter description and SDK language. |
-| `@redspark/rsh-tool-bash-persistent` | `bash` | `ctx.tools`, `ctx.terminals`, `an owning Agent at execution time` | `tool/call`, `PTY shell state`, `tool/result` | - | One owner-isolated persistent bash tool; deployment composition supplies the PTY backend and may override the model-facing environment description. |
-| `@redspark/rsh-tool-pwsh-persistent` | `pwsh` | `ctx.tools`, `ctx.terminals`, `an owning Agent at execution time` | `tool/call`, `PTY shell state`, `tool/result` | - | One owner-isolated persistent pwsh tool, the Windows counterpart of the persistent bash tool; deployment composition supplies a pwsh-dialect PTY backend and may override the model-facing environment description. |
-| `@redspark/rsh-tool-str-replace-editor` | `str_replace_editor` | `ctx.tools`, `ctx.fs` | `tool/call`, `fs/observed after view presence/absence, edit absence, or successful mutation`, `tool/result` | - | Standalone view/create/unique literal replace/line insert tool over the filesystem seam; it composes with any shell or terminal API. |
-| `@redspark/rsh-tool-fs` | `edit`, `read`, `read_image`, `write` | `ctx.tools`, `ctx.fs`, `ctx.systemPrompt`, `ctx.attachments (image-tool registration)`, `ctx.llm + an image-capable route (image-tool execution)` | `tool/call`, `fs/write-intent or fs/edit-intent for mutations`, `fs/observed after read presence/absence or successful file operation`, `durable attachment (read_image)`, `tool/result` | - | The read-before-write/edit policy is added by `@redspark/rsh-fs-observation-policy` (an `fs/*` event-gate plugin, no schema change); a deployment that loads these tools is expected to also load it. The image tool is not registered without `ctx.attachments`; its schema is route-independent, and execution refuses unless the exact routed model declares image input. |
-| `@redspark/rsh-tool-fs-search` | `glob`, `grep` | `ctx.tools`, `ctx.subprocess`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | glob and grep are unconditional discovery tools that spawn the packaged ripgrep binary (`@vscode/ripgrep`) through ctx.subprocess as ordinary foreground calls (never background jobs) — no host `rg` install and no shell layer. The catalog uses `sampleOverCapGlobResults: true`; deployments must choose that behavior explicitly. Capped results save the complete formatted list through the optional ctx.spillStore backend; returned locators are follow-up-readable/searchable when the backend exposes local paths in co-located deployments. |
-| `@redspark/rsh-tool-terminal` | `terminal_close`, `terminal_list`, `terminal_open`, `terminal_read`, `terminal_send`, `terminal_signal` | `ctx.tools`, `ctx.terminals`, `ctx.systemPrompt`, `ctx.jobs at call time for run_in_background` | `tool/call`, `tool/result` | - | The six terminal tools are opt-in and complement one-shot shell/filesystem tools. `terminal_send(run_in_background: true)` registers with `ctx.jobs`; TUI, named key sequences, BEL, resize, auto-start, and cross-agent sharing are absent from the schema. |
-| `@redspark/rsh-tool-goal` | `create_goal`, `get_goal`, `update_goal` | `ctx.tools`, `ctx.agents`, `ctx.goals`, `ctx.systemPrompt`, `a calling Agent in an authorized open turn` | `tool/call`, `goal/change for mutations`, `tool/result` | - | create, edit, pause, and resume require direct-human root authority; complete and blocked also accept the exact current goal round. The default blocked lower bound is three admitted rounds. |
-| `@redspark/rsh-task-scheduler` | `task_schedule` | `ctx.tools`, `owning root Agent`, `task database`, `Agent presets and permission presets` | `tool/call`, `tool/result`, `task plans and run receipts in SQLite`, `independent execution session events` | - | Opt-in persisted one-shot and fixed-interval Agent tasks. Management is scoped to the creating session; execution uses independent sessions. Completed means Agent-turn completion, not verified code correctness. |
-| `@redspark/rsh-schedule` | `schedule_create`, `schedule_delete`, `schedule_list` | `ctx.tools`, `ctx.sessions (Cordis) or activeSessions (Native)`, `Session persistence`, `an exact live root Session owner` | `tool/call`, `schedule/change create or delete`, `tool/result` | - | Cordis registers tools on root Agent scopes created after its overlay loads; the Native Host entry attaches to existing and future exact root Session owners before the first model request snapshot. The first Native turn includes these schemas when its tool allowlist permits them. Version 1 accepts after_seconds, explicit absolute at, and bounded fixed-rate every_seconds, and discloses session-local delivery; management reads and mutations require the shared Session persistence barrier. |
-| `@redspark/rsh-tool-lsp` | `lsp` | `ctx.tools`, `ctx.lsp`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | The lsp tool keeps provider selection and language-server subprocesses behind ctx.lsp, so its model-visible schema stays stable across providers. Requires a registered provider (e.g. `@redspark/rsh-lsp-stdio`) at runtime; without one, a query returns the structured `LSP_UNAVAILABLE` error rather than changing the schema. |
-| `@redspark/rsh-tool-ralph` | `ralph` | `ctx.tools`, `ctx.workflowEngine`, `ctx.subagents`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents every fresh round)` | `tool/call`, `tool/result`, `workflow and child session events during execution` | - | A fixed foreground workflow starts one fresh structured child per round; the model selects only the immutable objective and an optional round cap. |
-| `@redspark/rsh-tool-skill` | `skill` | `ctx.tools`, `ctx.agents`, `ctx.skills` | `tool/call`, `tool/result`, `user/message replacement catalogs via agent.inject()` | - | - |
-| `@redspark/rsh-tool-session-query` | `session_event_read`, `session_event_search`, `session_event_trace`, `session_search`, `session_trace` | `ctx.tools`, `ctx.systemPrompt`, `ctx.sessionQuery`, `a calling Agent for workspace authority` | `tool/call`, `tool/result` | - | The five read-only tools hide provider cursors and authorize every result from the immutable calling agent session. The package is opt-in; compositions that need enforced deadlines or bounded inline output also mount the generic timeout or spill policies. |
-| `@redspark/rsh-tool-subagent` | `list_subagent_models`, `subagent` | `ctx.tools`, `ctx.subagents`, `ctx.systemPrompt`, `ctx.llm for model discovery and selected-route validation` | `tool/call`, `tool/result`, `child session events through the chosen provider` | `subagent`, `subagent_fork` | The registered delegation name is the load-time `toolName` config (default `subagent`); the default schema above has model selection off, while the discovery schema is shown as the fixed companion available in an enabled Session. Web presets sample the Plugins preference for each new top-level Session and preserve that decision for its child Sessions; `subagent_fork` remains fixed-route. Each instance independently controls whether it reads model-selection settings and its background behavior through `modelSelectionSettings`, `backgroundMode`, and `enableRunInBackground`. |
-| `@redspark/rsh-tool-subagent-control` | `interrupt_agent`, `list_agents`, `send_message` | `ctx.tools`, `ctx.subagents`, `ctx.agents and ctx.sessionProjections (list_agents only)` | `tool/call`, `tool/result`, `child session events through ctx.subagents` | - | The globally named control tools over continuable background subagents: provider-bound `tool-subagent` instances register distinct delegation tools, while this package registers `send_message` and `interrupt_agent` once, plus `list_agents` from its separately loaded `/list-agents` plugin (whose catalog rows use the sessionProjections and live Agent registries). |
-| `@redspark/rsh-tool-jobs` | `job_kill`, `job_list`, `job_output` | `ctx.tools`, `ctx.jobs`, `ctx.systemPrompt` | `tool/call`, `tool/result`, `user/message via agent.inject() for background completion notices` | - | The kind-agnostic background-job controller: background bash commands, PTY sends, and subagents are read, listed, and killed through the same three tools. Loading the plugin attaches the controller that arms producers' `ctx.jobs.start()`. |
+| `@redspark/rsh-tool-bash-persistent` | `bash` | `agents`, `tools`, `terminals` | `tool/call`, `PTY shell state`, `tool/result` | - | One owner-isolated persistent bash tool; deployment composition supplies the PTY backend and may override the model-facing environment description. |
+| `@redspark/rsh-tool-pwsh-persistent` | `pwsh` | `agents`, `tools`, `terminals` | `tool/call`, `PTY shell state`, `tool/result` | - | One owner-isolated persistent pwsh tool, the Windows counterpart of the persistent bash tool; deployment composition supplies a pwsh-dialect PTY backend and may override the model-facing environment description. |
+| `@redspark/rsh-tool-str-replace-editor` | `str_replace_editor` | `tools`, `fs`, `fsObservationPolicy` | `tool/call`, `fs/observed after view presence/absence, edit absence, or successful mutation`, `tool/result` | - | Standalone view/create/unique literal replace/line insert tool over the filesystem seam; it composes with any shell or terminal API. |
+| `@redspark/rsh-tool-fs` | `edit`, `read`, `read_image`, `write` | `tools`, `fs`, `fsObservationPolicy`, `attachments and an exact image-capable model route for read_image` | `tool/call`, `filesystem observations and guarded mutations`, `durable attachment (read_image)`, `tool/result` | - | The observation policy requires a successful read before edits or overwrites and checks the observed version at mutation time. The Host publishes read_image when a durable attachment Provider is installed. Execution requires the exact routed model to declare image input. |
+| `@redspark/rsh-tool-fs-search` | `glob`, `grep` | `tools`, `subprocess` | `tool/call`, `tool/result` | - | Glob and grep spawn the packaged ripgrep executable through the selected subprocess Provider. Capped results can save the complete formatted list through the optional spill store. The catalog uses sampleOverCapGlobResults: true. |
+| `@redspark/rsh-tool-terminal` | `terminal_close`, `terminal_list`, `terminal_open`, `terminal_read`, `terminal_send`, `terminal_signal` | `tools`, `terminals`, `jobs when background sends are enabled` | `tool/call`, `tool/result` | - | These six tools operate on the calling Agent’s PTY sessions. A background send publishes output and completion through the Jobs Provider. |
+| `@redspark/rsh-tool-goal` | `create_goal`, `get_goal`, `update_goal` | `tools`, `agents`, `activeSessions`, `goals`, `promptSections`, `a calling Agent in an authorized open turn` | `tool/call`, `goal/change for mutations`, `tool/result` | - | create, edit, pause, and resume require direct-human root authority; complete and blocked also accept the exact current goal round. The default blocked lower bound is three admitted rounds. |
+| `@redspark/rsh-task-scheduler` | `task_schedule` | `tools`, `owning interactive root Agent`, `task database`, `rootExecution` | `tool/call`, `tool/result`, `task plans and run receipts in SQLite`, `independent execution session events` | - | Persistent one-shot and recurring plans are managed from the creating Session. Agent and Goal occurrences use independent root Sessions, while reminders are appended to the creating Session. |
+| `@redspark/rsh-schedule` | `schedule_create`, `schedule_delete`, `schedule_list` | `tools`, `activeSessions`, `Session persistence`, `an exact live root Session owner` | `tool/call`, `schedule/change create or delete`, `tool/result` | - | The Native Host attaches the three reminder tools to each exact live root Session. Management operations use the Session writer barrier. Delivery is session-local and uses the requested relative delay, explicit absolute time, or bounded fixed-rate interval. |
+| `@redspark/rsh-tool-lsp` | `lsp` | `tools`, `lsp`, `promptSections` | `tool/call`, `tool/result` | - | The schema serves the four navigation operations for every selected provider. A query with no matching provider reports LSP_UNAVAILABLE. |
+| `@redspark/rsh-tool-ralph` | `ralph` | `tools`, `workflow`, `subagents`, `promptSections` | `tool/call`, `tool/result`, `tool-workflow/* for top-level workflows` | - | A fixed foreground workflow starts one fresh structured child per round; the model selects only the immutable objective and an optional round cap. |
+| `@redspark/rsh-tool-skill` | `skill` | `tools`, `skills`, `requestContexts` | `tool/call`, `tool/result`, `user/message replacement catalogs` | - | - |
+| `@redspark/rsh-tool-session-query` | `session_event_read`, `session_event_search`, `session_event_trace`, `session_search`, `session_trace` | `tools`, `promptSections`, `sessionQuery`, `sessionProjections`, `a calling Agent for workspace authority` | `tool/call`, `tool/result` | - | The five read-only tools hide provider cursors and authorize every result from the immutable calling agent session. The package is opt-in; compositions that need enforced deadlines or bounded inline output also mount the generic timeout or spill policies. |
+| `@redspark/rsh-tool-subagent` | `subagent`, `subagent_fork` | `tools`, `subagents`, `subagentControls for continuable runs` | `tool/call`, `tool/result`, `child Session events through the selected Provider` | - | Set toolName for each delegation instance. The subagent_fork instance uses completed-turn inheritance and executes once. Only explicit allowedModels enables model-selected routes. |
+| `@redspark/rsh-tool-subagent-control` | `interrupt_agent`, `send_message` | `tools`, `subagents` | `tool/call`, `tool/result`, `child Session events through the selected Provider` | - | - |
+| `@redspark/rsh-native-tool-subagent-list-agents` | `list_agents` | `tools`, `subagents` | `tool/call`, `tool/result` | - | - |
+| `@redspark/rsh-native-tool-jobs` | `job_kill`, `job_list`, `job_output` | `tools`, `jobs` | `tool/call`, `tool/result` | - | Reads, lists, and requests cancellation for background jobs owned by the executing Agent. The installed controls use the same Native job registry as shell, terminal, and Subagent producers. |
 | `@redspark/rsh-experimental-tool-agent-team` | `interrupt_agent`, `list_agents`, `send_message`, `spawn_teammate`, `team_task_create`, `team_task_get`, `team_task_list`, `team_task_update`, `wait_agent` | `tools`, `agentTeams`, `agents`, `activeSessions`, `promptSections`, `an exact live Team member Agent` | `tool/call`, `team/member`, `team/message/queued`, `team/message/delivered`, `team/task`, `tool/result` | - | All nine tools are scoped to implicit Team Leads and durable teammates. The Native installer attaches them to each active member scope, so a profile selects the package only when Agent Teams is the chosen collaboration surface. |
-| `@redspark/rsh-tool-todo` | `todo_write` | `ctx.tools`, `owning Agent session` | `tool/call`, `todo/write`, `tool/result` | - | todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task. |
-| `@redspark/rsh-tool-workflow` | `workflow` | `ctx.tools`, `ctx.workflowEngine`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents the script children)` | `tool/call`, `tool/result` | - | - |
-| `@redspark/rsh-tool-web` | `web_fetch`, `web_search` | `ctx.tools`, `ctx.web`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps. |
+| `@redspark/rsh-tool-todo` | `todo_write` | `tools`, `activeSessions` | `tool/call`, `todo/write`, `tool/result` | - | todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task. |
+| `@redspark/rsh-tool-workflow` | `workflow` | `tools`, `workflow`, `promptSections` | `tool/call`, `tool/result`, `tool-workflow/* for top-level workflows` | - | - |
+| `@redspark/rsh-tool-web` | `web_fetch`, `web_search` | `tools`, `web` | `tool/call`, `tool/result` | - | The web service selects the search and fetch providers. The model receives the same tool schemas for each backend. |
 
 <a id="redsparkrsh-tool-ask-user"></a>
 
@@ -54,12 +54,20 @@ Ask the user a concise question when you need confirmation, a choice, or missing
 ```json
 {
   "type": "object",
+  "required": [
+    "questions"
+  ],
+  "additionalProperties": false,
   "properties": {
     "questions": {
       "type": "array",
       "description": "Questions to ask the user before continuing.",
       "items": {
         "type": "object",
+        "required": [
+          "id",
+          "question"
+        ],
         "additionalProperties": true,
         "properties": {
           "id": {
@@ -79,6 +87,9 @@ Ask the user a concise question when you need confirmation, a choice, or missing
             "description": "Optional choices to show the user. If you recommend one, put it first and append \"(Recommended)\" to that label.",
             "items": {
               "type": "object",
+              "required": [
+                "label"
+              ],
               "additionalProperties": true,
               "properties": {
                 "label": {
@@ -89,65 +100,23 @@ Ask the user a concise question when you need confirmation, a choice, or missing
                   "type": "string",
                   "description": "One sentence explaining the tradeoff or impact."
                 }
-              },
-              "required": [
-                "label"
-              ]
+              }
             }
           },
           "multi_select": {
             "type": "boolean",
             "description": "Whether the user may select more than one option. Defaults to false."
           }
-        },
-        "required": [
-          "id",
-          "question"
-        ]
+        }
       }
     }
-  },
-  "required": [
-    "questions"
-  ]
+  }
 }
 ```
 
-Source: [`rsh/Modules/Official/interaction/tool-ask-user/src/index.ts`](../Modules/Official/interaction/tool-ask-user/src/index.ts)
+Source: [`rsh/Modules/Official/interaction/tool-ask-user/src/native.ts`](../Modules/Official/interaction/tool-ask-user/src/native.ts)
 
 ask_user_question pauses the tool call until the active UI provider returns a human answer.
-
-<a id="redsparkrsh-tools"></a>
-
-## `@redspark/rsh-tools`
-
-### `run_code`
-
-Execute a TypeScript program against the available tools. Takes two required arguments: `code`, the BODY of an async function (erasable syntax only; top-level `await` and `return` work), and `description`, a short summary of what the program does. Call tools as `await tools.name(args)` per the declarations in the system prompt. Only what you print or return is program output — curate it. Image-bearing subtool results are attached after the run.
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "code": {
-      "type": "string",
-      "description": "The program: the body of an async TypeScript function."
-    },
-    "description": {
-      "type": "string",
-      "description": "Clear, concise description of what this program does in active voice, 5-10 words (shown in the UI). Examples: \"Count TODO markers across packages\"; \"Read failing test and its fixture\"; \"Rename config key in every cordis.yml\"."
-    }
-  },
-  "required": [
-    "code",
-    "description"
-  ]
-}
-```
-
-Source: [`rsh/Engine/core/tools/src/ptc.ts`](../Engine/core/tools/src/ptc.ts)
-
-Owned by the tool registry as a reserved transport outside filterable capability layers under `mode: ptc` / `mode: both` (see the PTC mode Agent Note). Under `ptc` it is the registry's only wire contribution; the other visible capabilities are declared in a generated SDK section in the loaded runtime's language, and a program calls them through bindings scheduled under the native concurrency contract (submission-ordered starts and policy; concurrency-safe bodies overlap up to `maxParallelSubCalls`) that re-enter the complete guarded tool pipeline and link each nested execution to this outer result.
 
 <a id="redsparkrsh-plan-mode"></a>
 
@@ -160,6 +129,7 @@ Use only in plan mode. Present your plan for the user's review and, on approval,
 ```json
 {
   "type": "object",
+  "additionalProperties": false,
   "properties": {
     "plan": {
       "type": "string",
@@ -172,7 +142,7 @@ Use only in plan mode. Present your plan for the user's review and, on approval,
 }
 ```
 
-Source: [`rsh/Modules/Official/plan/plan-mode/src/index.ts`](../Modules/Official/plan/plan-mode/src/index.ts)
+Source: [`rsh/Modules/Official/plan/plan-mode/src/native.ts`](../Modules/Official/plan/plan-mode/src/native.ts)
 
 exit_plan_mode stays in the model-facing schema while planning is inactive so transitions add no tool-catalog churn on top of the plan-policy change. Its execute path rejects calls outside plan mode; in plan mode it presents the plan over the user-questions seam (approve / keep planning with feedback), and approval logs plan mode inactive at the step boundary.
 
@@ -182,7 +152,7 @@ exit_plan_mode stays in the model-facing schema while planning is inactive so tr
 
 ### `bash`
 
-Execute a bash command (`bash -c`) and return its stdout/stderr. Each call runs in a fresh shell: no state (cwd, variables, functions) persists between calls — pass `workdir` instead of using `cd`. Non-zero exits are reported as `[exit code: N]`. Current harness environment facts are exposed through managed `$RSH_*` variables; inspect them when needed. Commands may run under a file sandbox; a blocked file operation is reported as `[sandbox: file access denied under <mode> mode]` — a policy denial, not a bug in the command; do not retry another way. Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. Set `run_in_background: true` for long-running commands: the call returns a job id immediately; read its output with `job_output` and stop it with `job_kill`.
+Execute a fresh bash command and return stdout, stderr, and an exit marker. Pass workdir instead of cd. Nonzero exits are results, while process failures are errors. A file sandbox may deny access; inspect the denial marker and do not work around it. Set run_in_background for longer work; use job_output to read its live output and job_kill to stop it.
 
 ```json
 {
@@ -190,35 +160,36 @@ Execute a bash command (`bash -c`) and return its stdout/stderr. Each call runs 
   "properties": {
     "command": {
       "type": "string",
-      "description": "The bash command to execute."
+      "description": "Bash source to run in a fresh shell."
     },
     "description": {
       "type": "string",
-      "description": "Clear, concise description of what this command does in active voice, 5-10 words (shown in the UI). Examples: \"ls\" → \"List files in current directory\"; \"git status\" → \"Show working tree status\"; \"npm install\" → \"Install package dependencies\"."
+      "description": "Brief description of the command for the user."
     },
     "timeoutMs": {
       "type": "number",
-      "description": "Timeout in milliseconds. The executor applies its configured default and cap, and kills the command on expiry."
+      "description": "Foreground timeout in milliseconds, capped by the executor."
     },
     "workdir": {
       "type": "string",
-      "description": "Working directory for this command. Defaults to the session workspace; a relative path is resolved against it."
+      "description": "Working directory; relative paths use the Session workspace."
     },
     "run_in_background": {
       "type": "boolean",
-      "description": "Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies."
+      "description": "Start a managed job without a command timeout."
     }
   },
   "required": [
     "command",
     "description"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Modules/Official/shell/tool-bash/src/index.ts`](../Modules/Official/shell/tool-bash/src/index.ts)
+Source: [`rsh/Modules/Official/shell/tool-bash/src/native.ts`](../Modules/Official/shell/tool-bash/src/native.ts)
 
-The bash tool is the model-facing consumer of the bash executor seam. A `run_in_background` run registers with the generic `ctx.jobs` runtime and is collected/stopped through the `job_*` tools from `@redspark/rsh-tool-jobs`; the `enableRunInBackground` config (default true) removes the parameter entirely when disabled.
+The Bash tool runs fresh commands through the selected shell Provider. Background execution requires the matching Native Jobs registry and its job controls. Set `enableRunInBackground: false` to omit the background parameter.
 
 <a id="redsparkrsh-tool-present"></a>
 
@@ -236,7 +207,6 @@ Declare existing files accessible through the Session filesystem as final delive
       "type": "array",
       "items": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "path": {
             "type": "string",
@@ -249,17 +219,19 @@ Declare existing files accessible through the Session filesystem as final delive
         },
         "required": [
           "path"
-        ]
+        ],
+        "additionalProperties": false
       }
     }
   },
   "required": [
     "files"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Modules/Official/fs/tool-present/src/index.ts`](../Modules/Official/fs/tool-present/src/index.ts)
+Source: [`rsh/Modules/Official/fs/tool-present/src/native.ts`](../Modules/Official/fs/tool-present/src/native.ts)
 
 Deliveries belong to the calling Session; Web ui-deliverables supplies source-file opening and cards.
 
@@ -269,7 +241,7 @@ Deliveries belong to the calling Session; Web ui-deliverables supplies source-fi
 
 ### `pwsh`
 
-Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Each call runs in a fresh pwsh process: no state (cwd, variables, functions) persists between calls — pass `workdir` instead of using `cd`. Paths use native Windows form (`C:\...`); read environment variables with `$env:NAME`. Non-zero exits are reported as `[exit code: N]`. Current harness environment facts are exposed through managed `$env:RSH_*` variables; inspect them when needed. Commands may run under a file sandbox; a blocked file operation is reported as `[sandbox: file access denied under <mode> mode]` — a policy denial, not a bug in the command; do not retry another way. Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. On Windows a force-killed command settles as `[exit code: 1]` without a signal marker — treat it as an interruption, not a command failure. Set `run_in_background: true` for long-running commands: the call returns a job id immediately; read its output with `job_output` and stop it with `job_kill`.
+Execute a fresh PowerShell command and return stdout, stderr, and an exit marker. Use native Windows paths and $env:NAME variables; pass workdir instead of cd. Nonzero exits are results, while process failures are errors. A file sandbox may deny access; inspect the denial marker and do not work around it. Set run_in_background for longer work; use job_output to read its live output and job_kill to stop it.
 
 ```json
 {
@@ -277,35 +249,36 @@ Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Eac
   "properties": {
     "command": {
       "type": "string",
-      "description": "The PowerShell command to execute."
+      "description": "PowerShell source to run in a fresh shell."
     },
     "description": {
       "type": "string",
-      "description": "Clear, concise description of what this command does in active voice, 5-10 words (shown in the UI). Examples: \"ls\" → \"List files in current directory\"; \"git status\" → \"Show working tree status\"; \"Get-Process\" → \"List running processes\"."
+      "description": "Brief description of the command for the user."
     },
     "timeoutMs": {
       "type": "number",
-      "description": "Timeout in milliseconds. The executor applies its configured default and cap, and kills the command on expiry."
+      "description": "Foreground timeout in milliseconds, capped by the executor."
     },
     "workdir": {
       "type": "string",
-      "description": "Working directory for this command. Defaults to the session workspace; a relative path is resolved against it."
+      "description": "Working directory; relative paths use the Session workspace."
     },
     "run_in_background": {
       "type": "boolean",
-      "description": "Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies."
+      "description": "Start a managed job without a command timeout."
     }
   },
   "required": [
     "command",
     "description"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Modules/Official/shell/tool-pwsh/src/index.ts`](../Modules/Official/shell/tool-pwsh/src/index.ts)
+Source: [`rsh/Modules/Official/shell/tool-pwsh/src/native.ts`](../Modules/Official/shell/tool-pwsh/src/native.ts)
 
-The pwsh tool is the PowerShell-dialect consumer of the bash executor seam for Windows compositions (a PowerShell executor such as `@redspark/rsh-pwsh-local` backs `ctx.shell`); it mirrors the bash tool call-for-call minus sandbox controls — `run_in_background` runs register with the generic `ctx.jobs` runtime and are collected/stopped through the `job_*` tools, and the managed `RSH_*` environment comes from `@redspark/rsh-shell-env`. Each call runs in a fresh process (no persistent PTY session), with native `C:\...` paths and `$env:NAME` variables.
+The PowerShell tool runs each command in a fresh shell. It uses PowerShell syntax and the selected shell Provider. Managed background execution depends on the matching Native Jobs registry and job controls.
 
 <a id="redsparkrsh-tool-code-runtime"></a>
 
@@ -351,19 +324,20 @@ Run commands in a persistent bash shell. State, including the current directory 
 ```json
 {
   "type": "object",
+  "required": [
+    "command"
+  ],
+  "additionalProperties": false,
   "properties": {
     "command": {
       "type": "string",
       "description": "The bash command to run. Relative path is preferred in the command."
     }
-  },
-  "required": [
-    "command"
-  ]
+  }
 }
 ```
 
-Source: [`rsh/Modules/Official/shell/tool-bash-persistent/src/index.ts`](../Modules/Official/shell/tool-bash-persistent/src/index.ts)
+Source: [`rsh/Modules/Official/shell/tool-bash-persistent/src/native.ts`](../Modules/Official/shell/tool-bash-persistent/src/native.ts)
 
 One owner-isolated persistent bash tool; deployment composition supplies the PTY backend and may override the model-facing environment description.
 
@@ -378,19 +352,20 @@ Run commands in a persistent PowerShell shell. State, including the current dire
 ```json
 {
   "type": "object",
+  "required": [
+    "command"
+  ],
+  "additionalProperties": false,
   "properties": {
     "command": {
       "type": "string",
       "description": "The PowerShell command to run. Relative path is preferred in the command."
     }
-  },
-  "required": [
-    "command"
-  ]
+  }
 }
 ```
 
-Source: [`rsh/Modules/Official/shell/tool-pwsh-persistent/src/index.ts`](../Modules/Official/shell/tool-pwsh-persistent/src/index.ts)
+Source: [`rsh/Modules/Official/shell/tool-pwsh-persistent/src/native.ts`](../Modules/Official/shell/tool-pwsh-persistent/src/native.ts)
 
 One owner-isolated persistent pwsh tool, the Windows counterpart of the persistent bash tool; deployment composition supplies a pwsh-dialect PTY backend and may override the model-facing environment description.
 
@@ -418,13 +393,13 @@ Notes for using the `str_replace` command:
   "properties": {
     "command": {
       "type": "string",
-      "description": "The commands to run. Allowed options are: `view`, `create`, `str_replace`, `insert`.",
       "enum": [
         "view",
         "create",
         "str_replace",
         "insert"
-      ]
+      ],
+      "description": "The commands to run. Allowed options are: `view`, `create`, `str_replace`, `insert`."
     },
     "path": {
       "type": "string",
@@ -496,7 +471,7 @@ Notes for using the `str_replace` command:
 }
 ```
 
-Source: [`rsh/Modules/Official/fs/tool-str-replace-editor/src/index.ts`](../Modules/Official/fs/tool-str-replace-editor/src/index.ts)
+Source: [`rsh/Modules/Official/fs/tool-str-replace-editor/src/native.ts`](../Modules/Official/fs/tool-str-replace-editor/src/native.ts)
 
 Standalone view/create/unique literal replace/line insert tool over the filesystem seam; it composes with any shell or terminal API.
 
@@ -533,11 +508,12 @@ Edit an existing UTF-8 text file by replacing literal text.
     "file_path",
     "old_string",
     "new_string"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Modules/Official/fs/tool-fs/src/index.ts`](../Modules/Official/fs/tool-fs/src/index.ts)
+Source: [`rsh/Modules/Official/fs/tool-fs/src/native.ts`](../Modules/Official/fs/tool-fs/src/native.ts)
 
 ### `read`
 
@@ -562,15 +538,16 @@ Read a UTF-8 text file and return line-numbered content.
   },
   "required": [
     "file_path"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Modules/Official/fs/tool-fs/src/index.ts`](../Modules/Official/fs/tool-fs/src/index.ts)
+Source: [`rsh/Modules/Official/fs/tool-fs/src/native.ts`](../Modules/Official/fs/tool-fs/src/native.ts)
 
 ### `read_image`
 
-Read a PNG/JPEG/WebP/GIF file and return the image itself. A path without a file extension is accepted; the format is detected from the file content, so normalized attachment paths can be passed directly without copying or renaming. Harness validates and downscales large supported images before the next model request, so use this tool directly instead of installing image libraries or creating thumbnails merely to inspect an image. Independent files may be read concurrently in small batches. Requires the current model to accept image input.
+Read a PNG/JPEG/WebP/GIF file and return the image itself. The current model must declare image input.
 
 ```json
 {
@@ -583,11 +560,12 @@ Read a PNG/JPEG/WebP/GIF file and return the image itself. A path without a file
   },
   "required": [
     "file_path"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Modules/Official/fs/tool-fs/src/index.ts`](../Modules/Official/fs/tool-fs/src/index.ts)
+Source: [`rsh/Modules/Official/fs/tool-fs/src/native.ts`](../Modules/Official/fs/tool-fs/src/native.ts)
 
 ### `write`
 
@@ -609,13 +587,14 @@ Create or fully replace a UTF-8 text file.
   "required": [
     "file_path",
     "content"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Modules/Official/fs/tool-fs/src/index.ts`](../Modules/Official/fs/tool-fs/src/index.ts)
+Source: [`rsh/Modules/Official/fs/tool-fs/src/native.ts`](../Modules/Official/fs/tool-fs/src/native.ts)
 
-The read-before-write/edit policy is added by `@redspark/rsh-fs-observation-policy` (an `fs/*` event-gate plugin, no schema change); a deployment that loads these tools is expected to also load it. The image tool is not registered without `ctx.attachments`; its schema is route-independent, and execution refuses unless the exact routed model declares image input.
+The observation policy requires a successful read before edits or overwrites and checks the observed version at mutation time. The Host publishes read_image when a durable attachment Provider is installed. Execution requires the exact routed model to declare image input.
 
 <a id="redsparkrsh-tool-fs-search"></a>
 
@@ -640,11 +619,12 @@ Find files whose paths match a glob pattern. Returns matching file paths — nev
   },
   "required": [
     "pattern"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Modules/Official/fs/tool-fs-search/src/index.ts`](../Modules/Official/fs/tool-fs-search/src/index.ts)
+Source: [`rsh/Modules/Official/fs/tool-fs-search/src/native.ts`](../Modules/Official/fs/tool-fs-search/src/native.ts)
 
 ### `grep`
 
@@ -669,13 +649,14 @@ Search file contents with a ripgrep regular expression. Returns matching lines w
   },
   "required": [
     "pattern"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Modules/Official/fs/tool-fs-search/src/index.ts`](../Modules/Official/fs/tool-fs-search/src/index.ts)
+Source: [`rsh/Modules/Official/fs/tool-fs-search/src/native.ts`](../Modules/Official/fs/tool-fs-search/src/native.ts)
 
-glob and grep are unconditional discovery tools that spawn the packaged ripgrep binary (`@vscode/ripgrep`) through ctx.subprocess as ordinary foreground calls (never background jobs) — no host `rg` install and no shell layer. The catalog uses `sampleOverCapGlobResults: true`; deployments must choose that behavior explicitly. Capped results save the complete formatted list through the optional ctx.spillStore backend; returned locators are follow-up-readable/searchable when the backend exposes local paths in co-located deployments.
+Glob and grep spawn the packaged ripgrep executable through the selected subprocess Provider. Capped results can save the complete formatted list through the optional spill store. The catalog uses sampleOverCapGlobResults: true.
 
 <a id="redsparkrsh-tool-terminal"></a>
 
@@ -683,145 +664,148 @@ glob and grep are unconditional discovery tools that spawn the packaged ripgrep 
 
 ### `terminal_close`
 
-Close one persistent terminal and wait until its captured owned process tree is gone.
+Close one owned PTY process and wait for provider-observed process cleanup.
 
 ```json
 {
   "type": "object",
-  "properties": {
-    "sessionId": {
-      "type": "string",
-      "description": "Terminal session id."
-    }
-  },
   "required": [
     "sessionId"
-  ]
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "sessionId": {
+      "type": "string"
+    }
+  }
 }
 ```
 
-Source: [`rsh/Modules/Official/terminal/tool-terminal/src/index.ts`](../Modules/Official/terminal/tool-terminal/src/index.ts)
+Source: [`rsh/Modules/Official/terminal/tool-terminal/src/native.ts`](../Modules/Official/terminal/tool-terminal/src/native.ts)
 
 ### `terminal_list`
 
-List persistent terminal sessions owned by the current agent.
+List PTY processes owned by this Agent.
 
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {},
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Modules/Official/terminal/tool-terminal/src/index.ts`](../Modules/Official/terminal/tool-terminal/src/index.ts)
+Source: [`rsh/Modules/Official/terminal/tool-terminal/src/native.ts`](../Modules/Official/terminal/tool-terminal/src/native.ts)
 
 ### `terminal_open`
 
-Create a persistent, owner-isolated terminal session from a registered backend type. Use this for shell or REPL state that must survive across tool calls.
+Allocate an owner-scoped PTY process. Input, retained output and foreground signals remain available until terminal_close.
 
 ```json
 {
   "type": "object",
+  "required": [
+    "type"
+  ],
+  "additionalProperties": false,
   "properties": {
     "type": {
       "type": "string",
-      "description": "Registered terminal backend type, usually \"shell\"."
-    },
-    "name": {
-      "type": "string",
-      "description": "Optional owner-local display name such as \"main\" or \"gdb\"."
+      "enum": [
+        "shell"
+      ],
+      "description": "Configured terminal backend type."
     },
     "cwd": {
       "type": "string",
-      "description": "Initial working directory. Defaults to the deployment workspace root."
+      "description": "Absolute initial working directory."
+    },
+    "name": {
+      "type": "string",
+      "description": "Optional owner-local unique name."
     }
-  },
-  "required": [
-    "type"
-  ]
+  }
 }
 ```
 
-Source: [`rsh/Modules/Official/terminal/tool-terminal/src/index.ts`](../Modules/Official/terminal/tool-terminal/src/index.ts)
+Source: [`rsh/Modules/Official/terminal/tool-terminal/src/native.ts`](../Modules/Official/terminal/tool-terminal/src/native.ts)
 
 ### `terminal_read`
 
-Read a bounded page of retained output from a persistent terminal without sending input.
+Read a bounded newest-relative page of retained terminal output without sending input.
 
 ```json
 {
   "type": "object",
-  "properties": {
-    "sessionId": {
-      "type": "string",
-      "description": "Terminal session id."
-    },
-    "offset": {
-      "type": "number",
-      "description": "Newest-relative line offset (default 0)."
-    },
-    "count": {
-      "type": "number",
-      "description": "Requested line count (default 500; backend caps apply)."
-    }
-  },
   "required": [
     "sessionId"
-  ]
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "sessionId": {
+      "type": "string"
+    },
+    "offset": {
+      "type": "integer"
+    },
+    "count": {
+      "type": "integer"
+    }
+  }
 }
 ```
 
-Source: [`rsh/Modules/Official/terminal/tool-terminal/src/index.ts`](../Modules/Official/terminal/tool-terminal/src/index.ts)
+Source: [`rsh/Modules/Official/terminal/tool-terminal/src/native.ts`](../Modules/Official/terminal/tool-terminal/src/native.ts)
 
 ### `terminal_send`
 
-Send text to a persistent terminal. By default Enter is submitted and the call waits for a prompt, stdin wait, output silence, timeout, or session exit. Background mode returns a job id for job_output/job_kill.
+Send input to an owned persistent terminal; wait for stdin readiness, idle, timeout or shell exit. Idle does not prove command exit.
 
 ```json
 {
   "type": "object",
-  "properties": {
-    "sessionId": {
-      "type": "string",
-      "description": "Terminal session id returned by terminal_open or terminal_list."
-    },
-    "text": {
-      "type": "string",
-      "description": "UTF-8 text to write to the terminal."
-    },
-    "submit": {
-      "type": "boolean",
-      "description": "Submit Enter after text (default true). Set false for control characters or incomplete REPL input."
-    },
-    "run_in_background": {
-      "type": "boolean",
-      "description": "Return a job id immediately; collect with job_output or stop with job_kill."
-    }
-  },
   "required": [
     "sessionId",
     "text"
-  ]
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "sessionId": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    },
+    "submit": {
+      "type": "boolean"
+    },
+    "run_in_background": {
+      "type": "boolean"
+    }
+  }
 }
 ```
 
-Source: [`rsh/Modules/Official/terminal/tool-terminal/src/index.ts`](../Modules/Official/terminal/tool-terminal/src/index.ts)
+Source: [`rsh/Modules/Official/terminal/tool-terminal/src/native.ts`](../Modules/Official/terminal/tool-terminal/src/native.ts)
 
 ### `terminal_signal`
 
-Send an allowed signal to the current foreground process group of a persistent terminal.
+Signal the verified foreground process group; shell-targeted SIGKILL is rejected, use terminal_close.
 
 ```json
 {
   "type": "object",
+  "required": [
+    "sessionId",
+    "signal"
+  ],
+  "additionalProperties": false,
   "properties": {
     "sessionId": {
-      "type": "string",
-      "description": "Terminal session id."
+      "type": "string"
     },
     "signal": {
       "type": "string",
-      "description": "Signal to deliver. Shell-targeted SIGKILL is rejected; use terminal_close.",
       "enum": [
         "SIGINT",
         "SIGTERM",
@@ -830,17 +814,13 @@ Send an allowed signal to the current foreground process group of a persistent t
         "SIGHUP"
       ]
     }
-  },
-  "required": [
-    "sessionId",
-    "signal"
-  ]
+  }
 }
 ```
 
-Source: [`rsh/Modules/Official/terminal/tool-terminal/src/index.ts`](../Modules/Official/terminal/tool-terminal/src/index.ts)
+Source: [`rsh/Modules/Official/terminal/tool-terminal/src/native.ts`](../Modules/Official/terminal/tool-terminal/src/native.ts)
 
-The six terminal tools are opt-in and complement one-shot shell/filesystem tools. `terminal_send(run_in_background: true)` registers with `ctx.jobs`; TUI, named key sequences, BEL, resize, auto-start, and cross-agent sharing are absent from the schema.
+These six tools operate on the calling Agent’s PTY sessions. A background send publishes output and completion through the Jobs Provider.
 
 <a id="redsparkrsh-tool-goal"></a>
 
@@ -856,20 +836,21 @@ Create one persisted same-session completion goal when the current direct human 
   "properties": {
     "objective": {
       "type": "string",
-      "description": "The concrete completion objective inferred from the direct human request."
+      "description": "The direct human completion objective."
     },
     "max_goal_rounds": {
       "type": "number",
-      "description": "Optional positive safe-integer limit on automatic continuation rounds."
+      "description": "Optional positive safe-integer automatic round cap."
     }
   },
   "required": [
     "objective"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/goal/tool-goal/src/index.ts`](../Engine/goal/tool-goal/src/index.ts)
+Source: [`rsh/Engine/goal/tool-goal/src/native.ts`](../Engine/goal/tool-goal/src/native.ts)
 
 ### `get_goal`
 
@@ -878,31 +859,29 @@ Read the current same-session goal, including its exact id/revision, objective, 
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {},
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/goal/tool-goal/src/index.ts`](../Engine/goal/tool-goal/src/index.ts)
+Source: [`rsh/Engine/goal/tool-goal/src/native.ts`](../Engine/goal/tool-goal/src/native.ts)
 
 ### `update_goal`
 
-Update the exact current goal revision. edit, pause, and resume require a direct top-level human request. During an automatic continuation of the current goal, complete and blocked are also allowed. blocked is rejected before the configured minimum round count; the model remains responsible for judging that the same condition persisted across those rounds and must explain it in blocked_reason.
+Update the exact Goal revision. edit, pause and resume require a direct top-level human turn. complete and blocked also accept the exact autonomous Goal round. blocked requires the configured minimum round count.
 
 ```json
 {
   "type": "object",
   "properties": {
     "goal_id": {
-      "type": "string",
-      "description": "Exact id returned by get_goal."
+      "type": "string"
     },
     "revision": {
-      "type": "number",
-      "description": "Exact positive revision returned by get_goal."
+      "type": "number"
     },
     "action": {
       "type": "string",
-      "description": "edit | pause | resume | complete | blocked",
       "enum": [
         "edit",
         "pause",
@@ -912,27 +891,25 @@ Update the exact current goal revision. edit, pause, and resume require a direct
       ]
     },
     "objective": {
-      "type": "string",
-      "description": "Replacement objective; valid only with action edit."
+      "type": "string"
     },
     "max_goal_rounds": {
-      "type": "number",
-      "description": "Replacement cap; valid only with action edit."
+      "type": "number"
     },
     "blocked_reason": {
-      "type": "string",
-      "description": "Concrete blocking condition; required only with action blocked."
+      "type": "string"
     }
   },
   "required": [
     "goal_id",
     "revision",
     "action"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/goal/tool-goal/src/index.ts`](../Engine/goal/tool-goal/src/index.ts)
+Source: [`rsh/Engine/goal/tool-goal/src/native.ts`](../Engine/goal/tool-goal/src/native.ts)
 
 create, edit, pause, and resume require direct-human root authority; complete and blocked also accept the exact current goal round. The default blocked lower bound is three admitted rounds.
 
@@ -942,7 +919,7 @@ create, edit, pause, and resume require direct-human root authority; complete an
 
 ### `task_schedule`
 
-Manage this session's persistent Agent tasks: create, list, pause, resume, delete, or history. Only create tasks when the user requests scheduled work or explicitly requests sustained goal work. Goal tasks require completion criteria, cannot recur on a timer, and use the same execution session when explicitly resumed. Goal completion requires the durable goal complete state. Each occurrence opens an independent execution session using the current workspace, model, agent preset, and permission preset. Runs require the application to remain running; plans survive restarts. Overdue recurring intervals coalesce to one occurrence. Pausing scheduled tasks freezes the remaining wait durably; resume waits that remainder and anchors later intervals to the resumed occurrence. An explicit end time never moves; resume is rejected if the next occurrence would reach or exceed it. Pause/delete prevents future starts but does not cancel an active scheduled run. Completed means the Agent turn ended, not that tests passed. Interrupted runs may have side effects and are not automatically replayed. Times must contain an explicit UTC offset. Scheduled runs cannot create other scheduled tasks.
+Manage explicitly requested persistent scheduled work: create Agent work or a durable Goal, list, pause, resume, delete or inspect history. Agent and Goal occurrences use an independent root Session with this Program route and permissions. Personal reminders are appended to the creating Session without invoking a model. Plans survive restart; missed recurring periods coalesce. Pausing a Goal pauses its continuation; pause/delete on Agent work only stops future starts. Interrupted receipts are not replayed. A Goal is completed only after its durable phase is complete and its root settles. Resuming a stopped Goal requires a direct human turn. Scheduled runs cannot schedule tasks.
 
 ```json
 {
@@ -959,6 +936,19 @@ Manage this session's persistent Agent tasks: create, list, pause, resume, delet
         "history"
       ]
     },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "goal",
+        "scheduled"
+      ]
+    },
+    "completion_criteria": {
+      "type": "string"
+    },
+    "max_goal_rounds": {
+      "type": "integer"
+    },
     "id": {
       "type": "string"
     },
@@ -968,48 +958,29 @@ Manage this session's persistent Agent tasks: create, list, pause, resume, delet
     "prompt": {
       "type": "string"
     },
-    "kind": {
-      "type": "string",
-      "description": "Use goal for explicitly requested sustained work; scheduled for reminders or periodic checks.",
-      "enum": [
-        "goal",
-        "scheduled"
-      ]
-    },
-    "completion_criteria": {
-      "type": "string",
-      "description": "Required for goal tasks: observable acceptance criteria and verification required before completion."
-    },
-    "max_goal_rounds": {
-      "type": "integer",
-      "description": "Goal continuation rounds per attempt, 1–100; defaults to 10."
-    },
     "at": {
-      "type": "string",
-      "description": "Future RFC 3339 time with UTC offset; first occurrence for a recurring task."
+      "type": "string"
     },
     "after_seconds": {
-      "type": "integer",
-      "description": "For relative requests, use exact seconds instead of calculating at: two minutes = 120. Server computes from creation time without rounding. Absolute clock times use Beijing UTC+08:00."
+      "type": "integer"
     },
     "end_at": {
-      "type": "string",
-      "description": "Optional RFC 3339 admission deadline after at. No new runs start at or after this time; running work continues."
+      "type": "string"
     },
     "every_seconds": {
-      "type": "integer",
-      "description": "Optional fixed interval, at least 300 seconds."
+      "type": "integer"
     }
   },
   "required": [
     "action"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Modules/Official/automation/task-scheduler/src/tools.ts`](../Modules/Official/automation/task-scheduler/src/tools.ts)
+Source: [`rsh/Modules/Official/automation/task-scheduler/src/native.ts`](../Modules/Official/automation/task-scheduler/src/native.ts)
 
-Opt-in persisted one-shot and fixed-interval Agent tasks. Management is scoped to the creating session; execution uses independent sessions. Completed means Agent-turn completion, not verified code correctness.
+Persistent one-shot and recurring plans are managed from the creating Session. Agent and Goal occurrences use independent root Sessions, while reminders are appended to the creating Session.
 
 <a id="redsparkrsh-schedule"></a>
 
@@ -1024,16 +995,10 @@ Create one reminder in the current session. Supply a non-empty prompt and exactl
   "type": "object",
   "properties": {
     "prompt": {
-      "type": "string",
-      "description": "Reminder content to present when the target becomes due."
+      "type": "string"
     },
     "after_seconds": {
-      "type": "number",
-      "description": "Positive safe-integer delay in seconds."
-    },
-    "every_seconds": {
-      "type": "number",
-      "description": "Fixed-rate safe-integer interval in seconds, at least 300."
+      "type": "integer"
     },
     "at": {
       "oneOf": [
@@ -1042,7 +1007,6 @@ Create one reminder in the current session. Supply a non-empty prompt and exactl
         },
         {
           "type": "object",
-          "additionalProperties": false,
           "properties": {
             "date": {
               "type": "string"
@@ -1058,19 +1022,23 @@ Create one reminder in the current session. Supply a non-empty prompt and exactl
             "date",
             "time",
             "time_zone"
-          ]
+          ],
+          "additionalProperties": false
         }
-      ],
-      "description": "Absolute target as strict offset RFC 3339 or local date/time with an explicit IANA zone."
+      ]
+    },
+    "every_seconds": {
+      "type": "integer"
     }
   },
   "required": [
     "prompt"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/schedule/schedule/src/tools.ts`](../Engine/schedule/schedule/src/tools.ts)
+Source: [`rsh/Engine/schedule/schedule/src/native.ts`](../Engine/schedule/schedule/src/native.ts)
 
 ### `schedule_delete`
 
@@ -1081,17 +1049,17 @@ Delete one active reminder in the current session by the exact id returned by sc
   "type": "object",
   "properties": {
     "id": {
-      "type": "string",
-      "description": "Exact session-local schedule id."
+      "type": "string"
     }
   },
   "required": [
     "id"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/schedule/schedule/src/tools.ts`](../Engine/schedule/schedule/src/tools.ts)
+Source: [`rsh/Engine/schedule/schedule/src/native.ts`](../Engine/schedule/schedule/src/native.ts)
 
 ### `schedule_list`
 
@@ -1100,13 +1068,14 @@ List every active reminder in the current session in creation order, including i
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {},
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/schedule/schedule/src/tools.ts`](../Engine/schedule/schedule/src/tools.ts)
+Source: [`rsh/Engine/schedule/schedule/src/native.ts`](../Engine/schedule/schedule/src/native.ts)
 
-Cordis registers tools on root Agent scopes created after its overlay loads; the Native Host entry attaches to existing and future exact root Session owners before the first model request snapshot. The first Native turn includes these schemas when its tool allowlist permits them. Version 1 accepts after_seconds, explicit absolute at, and bounded fixed-rate every_seconds, and discloses session-local delivery; management reads and mutations require the shared Session persistence barrier.
+The Native Host attaches the three reminder tools to each exact live root Session. Management operations use the Session writer barrier. Delivery is session-local and uses the requested relative delay, explicit absolute time, or bounded fixed-rate interval.
 
 <a id="redsparkrsh-tool-lsp"></a>
 
@@ -1119,27 +1088,28 @@ Query a language server for precise code navigation. operation is one of goToDef
 ```json
 {
   "type": "object",
+  "additionalProperties": false,
   "properties": {
     "operation": {
       "type": "string",
-      "description": "goToDefinition, findReferences, goToImplementation, or hover.",
       "enum": [
         "goToDefinition",
         "findReferences",
         "goToImplementation",
         "hover"
-      ]
+      ],
+      "description": "goToDefinition, findReferences, goToImplementation, or hover."
     },
     "file_path": {
       "type": "string",
       "description": "The source file to query, relative to the workspace or absolute."
     },
     "line": {
-      "type": "number",
+      "type": "integer",
       "description": "One-based line of the cursor."
     },
     "character": {
-      "type": "number",
+      "type": "integer",
       "description": "One-based UTF-16 column of the cursor."
     }
   },
@@ -1152,9 +1122,9 @@ Query a language server for precise code navigation. operation is one of goToDef
 }
 ```
 
-Source: [`rsh/Modules/Official/lsp/tool-lsp/src/index.ts`](../Modules/Official/lsp/tool-lsp/src/index.ts)
+Source: [`rsh/Modules/Official/lsp/tool-lsp/src/native.ts`](../Modules/Official/lsp/tool-lsp/src/native.ts)
 
-The lsp tool keeps provider selection and language-server subprocesses behind ctx.lsp, so its model-visible schema stays stable across providers. Requires a registered provider (e.g. `@redspark/rsh-lsp-stdio`) at runtime; without one, a query returns the structured `LSP_UNAVAILABLE` error rather than changing the schema.
+The schema serves the four navigation operations for every selected provider. A query with no matching provider reports LSP_UNAVAILABLE.
 
 <a id="redsparkrsh-tool-ralph"></a>
 
@@ -1173,17 +1143,18 @@ Run a foreground fresh-agent Ralph loop toward one immutable objective. Use only
       "description": "The immutable completion objective for every fresh Ralph round."
     },
     "maxRounds": {
-      "type": "number",
+      "type": "integer",
       "description": "Optional positive safe-integer round cap, bounded by the deployment ceiling."
     }
   },
   "required": [
     "objective"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/workflow/tool-ralph/src/index.ts`](../Engine/workflow/tool-ralph/src/index.ts)
+Source: [`rsh/Engine/workflow/tool-ralph/src/native.ts`](../Engine/workflow/tool-ralph/src/native.ts)
 
 A fixed foreground workflow starts one fresh structured child per round; the model selects only the immutable objective and an optional round cap.
 
@@ -1193,24 +1164,25 @@ A fixed foreground workflow starts one fresh structured child per round; the mod
 
 ### `skill`
 
-Load the full instructions for an available skill. Call this with the exact skill name from the session skill catalog before acting on a task that names or clearly matches that skill.
+Load the full instructions for an available skill. Call this with the exact skill name from the session skill catalog before acting on a task that names or clearly matches the skill.
 
 ```json
 {
   "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name"
+  ],
   "properties": {
     "name": {
       "type": "string",
       "description": "The exact skill name from the available skills list."
     }
-  },
-  "required": [
-    "name"
-  ]
+  }
 }
 ```
 
-Source: [`rsh/Modules/Official/skill/tool-skill/src/index.ts`](../Modules/Official/skill/tool-skill/src/index.ts)
+Source: [`rsh/Modules/Official/skill/tool-skill/src/native.ts`](../Modules/Official/skill/tool-skill/src/native.ts)
 
 <a id="redsparkrsh-tool-session-query"></a>
 
@@ -1243,11 +1215,12 @@ Read one full unabridged event and optional neighboring raw-event summaries from
   },
   "required": [
     "seq"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/session-query/tool-session-query/src/index.ts`](../Engine/session-query/tool-session-query/src/index.ts)
+Source: [`rsh/Engine/session-query/tool-session-query/src/native.ts`](../Engine/session-query/tool-session-query/src/native.ts)
 
 ### `session_event_search`
 
@@ -1283,14 +1256,13 @@ Search prior events in one authorized session; the current session excludes the 
     },
     "event_types": {
       "type": "array",
-      "description": "Event types to include.",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Event types to include."
     },
     "surfaces": {
       "type": "array",
-      "description": "Event surfaces to include.",
       "items": {
         "type": "string",
         "enum": [
@@ -1298,16 +1270,18 @@ Search prior events in one authorized session; the current session excludes the 
           "shadowed",
           "log-only"
         ]
-      }
+      },
+      "description": "Event surfaces to include."
     }
   },
   "required": [
     "query"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/session-query/tool-session-query/src/index.ts`](../Engine/session-query/tool-session-query/src/index.ts)
+Source: [`rsh/Engine/session-query/tool-session-query/src/native.ts`](../Engine/session-query/tool-session-query/src/native.ts)
 
 ### `session_event_trace`
 
@@ -1328,11 +1302,12 @@ Read every direct replacement and relationship to a cited source event for one e
   },
   "required": [
     "seq"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/session-query/tool-session-query/src/index.ts`](../Engine/session-query/tool-session-query/src/index.ts)
+Source: [`rsh/Engine/session-query/tool-session-query/src/native.ts`](../Engine/session-query/tool-session-query/src/native.ts)
 
 ### `session_search`
 
@@ -1348,10 +1323,10 @@ Search prior sessions in the caller workspace and return the strongest matching 
     },
     "session_ids": {
       "type": "array",
-      "description": "Optional session ids to include.",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Optional session ids to include."
     },
     "created_at_from": {
       "type": "string",
@@ -1363,10 +1338,10 @@ Search prior sessions in the caller workspace and return the strongest matching 
     },
     "parent_session_ids": {
       "type": "array",
-      "description": "Optional direct parent session ids.",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Optional direct parent session ids."
     },
     "include_root_sessions": {
       "type": "boolean",
@@ -1374,14 +1349,14 @@ Search prior sessions in the caller workspace and return the strongest matching 
     },
     "availability": {
       "type": "array",
-      "description": "Require at least one selected source availability.",
       "items": {
         "type": "string",
         "enum": [
           "live",
           "persisted"
         ]
-      }
+      },
+      "description": "Require at least one selected source availability."
     },
     "event_seq_from": {
       "type": "integer",
@@ -1401,14 +1376,13 @@ Search prior sessions in the caller workspace and return the strongest matching 
     },
     "event_types": {
       "type": "array",
-      "description": "Event types to include.",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Event types to include."
     },
     "event_surfaces": {
       "type": "array",
-      "description": "Event surfaces to include.",
       "items": {
         "type": "string",
         "enum": [
@@ -1416,16 +1390,18 @@ Search prior sessions in the caller workspace and return the strongest matching 
           "shadowed",
           "log-only"
         ]
-      }
+      },
+      "description": "Event surfaces to include."
     }
   },
   "required": [
     "query"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/session-query/tool-session-query/src/index.ts`](../Engine/session-query/tool-session-query/src/index.ts)
+Source: [`rsh/Engine/session-query/tool-session-query/src/native.ts`](../Engine/session-query/tool-session-query/src/native.ts)
 
 ### `session_trace`
 
@@ -1439,11 +1415,12 @@ Read the authorized session lineage around one session, including complete visib
       "type": "string",
       "description": "Target session id. Omit for the current session."
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/session-query/tool-session-query/src/index.ts`](../Engine/session-query/tool-session-query/src/index.ts)
+Source: [`rsh/Engine/session-query/tool-session-query/src/native.ts`](../Engine/session-query/tool-session-query/src/native.ts)
 
 The five read-only tools hide provider cursors and authorize every result from the immutable calling agent session. The package is opt-in; compositions that need enforced deadlines or bounded inline output also mount the generic timeout or spill policies.
 
@@ -1451,59 +1428,61 @@ The five read-only tools hide provider cursors and authorize every result from t
 
 ## `@redspark/rsh-tool-subagent`
 
-### `list_subagent_models`
+### `subagent`
 
-Discover LLM routes for subagents without changing the current Agent. Call with no arguments to list registered providers, with `provider` to list its advertised models, or with `provider` and `model` to inspect that exact model and its reasoning efforts. Catalog membership is advisory: an adapter may accept an unlisted model id. Use the returned ids with a delegation tool's `provider`, `model`, and `reasoning_effort` fields.
+Delegate one task to a fresh child without your conversation. By default start a durable continuable child and return after its initial input is accepted. Use send_message for follow-ups and interrupt_agent to stop current work; run_in_background:false waits for a one-shot result.
 
 ```json
 {
   "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "description",
+    "prompt"
+  ],
   "properties": {
-    "provider": {
-      "type": "string",
-      "description": "Registered LLM provider id. Omit to list providers."
+    "description": {
+      "type": "string"
     },
-    "model": {
-      "type": "string",
-      "description": "Exact model id to inspect. Requires provider; omit to list that provider's advertised models."
+    "prompt": {
+      "type": "string"
+    },
+    "run_in_background": {
+      "type": "boolean"
     }
   }
 }
 ```
 
-Source: [`rsh/Engine/subagent/tool-subagent/src/list-models.ts`](../Engine/subagent/tool-subagent/src/list-models.ts)
+Source: [`rsh/Engine/subagent/tool-subagent/src/native.ts`](../Engine/subagent/tool-subagent/src/native.ts)
 
-### `subagent`
+### `subagent_fork`
 
-Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. Give it a complete, standalone prompt: it does not see this conversation. This call waits for the result by default. Set `run_in_background: true` to return a job id; collect with `job_output` and stop with `job_kill`.
+Delegate a task to a subagent that inherits this conversation: a child agent seeded with all completed turns so far (it does not see the current in-flight turn). Use this when the subtask builds on this conversation's context — a follow-up analysis, a review, a continuation — without consuming this conversation's context for the work itself. You receive its result, not its intermediate steps. This call waits for its final result and cleanup.
 
 ```json
 {
   "type": "object",
-  "properties": {
-    "description": {
-      "type": "string",
-      "description": "A short (3-5 word) description of the delegated task, for display."
-    },
-    "prompt": {
-      "type": "string",
-      "description": "The complete, self-contained task for the subagent. It does not share this conversation's context, so include everything it needs."
-    },
-    "run_in_background": {
-      "type": "boolean",
-      "description": "Whether to run as a background job and return its id. Defaults to false; collect with job_output or stop with job_kill."
-    }
-  },
+  "additionalProperties": false,
   "required": [
     "description",
     "prompt"
-  ]
+  ],
+  "properties": {
+    "description": {
+      "type": "string"
+    },
+    "prompt": {
+      "type": "string",
+      "description": "The task for the subagent. It already sees this conversation's completed turns, so build on them freely and state only what is new."
+    }
+  }
 }
 ```
 
-Source: [`rsh/Engine/subagent/tool-subagent/src/index.ts`](../Engine/subagent/tool-subagent/src/index.ts)
+Source: [`rsh/Engine/subagent/tool-subagent/src/native.ts`](../Engine/subagent/tool-subagent/src/native.ts)
 
-The registered delegation name is the load-time `toolName` config (default `subagent`); the default schema above has model selection off, while the discovery schema is shown as the fixed companion available in an enabled Session. Web presets sample the Plugins preference for each new top-level Session and preserve that decision for its child Sessions; `subagent_fork` remains fixed-route. Each instance independently controls whether it reads model-selection settings and its background behavior through `modelSelectionSettings`, `backgroundMode`, and `enableRunInBackground`.
+Set toolName for each delegation instance. The subagent_fork instance uses completed-turn inheritance and executes once. Only explicit allowedModels enables model-selected routes.
 
 <a id="redsparkrsh-tool-subagent-control"></a>
 
@@ -1511,147 +1490,147 @@ The registered delegation name is the load-time `toolName` config (default `suba
 
 ### `interrupt_agent`
 
-Request cancellation of a background agent's current turn by its agent id. The target may be your direct child or a deeper agent created under you. Only the current turn stops: messages already queued for the agent stay parked until a later send_message, agents it started keep running, and the agent itself stays available for follow-ups. This call returns as soon as the stop request is accepted, so the target may keep running briefly; interrupting an agent that already finished is an accepted no-op.
+Request cancellation of a live descendant's current turn. Unclaimed input remains parked until another send_message; owned descendants keep running. An absent target is an accepted no-op.
 
 ```json
 {
   "type": "object",
-  "properties": {
-    "agent_id": {
-      "type": "string",
-      "description": "The agent id of the running agent to interrupt."
-    }
-  },
+  "additionalProperties": false,
   "required": [
     "agent_id"
-  ]
-}
-```
-
-Source: [`rsh/Engine/subagent/tool-subagent-control/src/index.ts`](../Engine/subagent/tool-subagent-control/src/index.ts)
-
-### `list_agents`
-
-List your continuable background subagents by durable id and label. Use it to recall which ones you started, not to poll for completion — you are told when one finishes. Status comes from the live registry: running means the agent is working right now, idle means it is loaded but between turns (it may be waiting on agents it started), and ready means it exists only in storage — resumable, not terminal, and not a result waiting to be collected; a `send_message` steers a running child at its nearest step boundary or starts a turn for an idle or ready child, and a direct child remains a `send_message` candidate in every status. The snapshot is not a delivery promise — `send_message` performs the authoritative check and may still fail. Children that could not be read are reported as diagnostics instead of being silently dropped. Scope `descendants` walks the whole tree below you in stable pre-order, annotating each entry with its durable direct-parent session id and depth. You may use `send_message` only for depth-1 entries; deeper entries are candidates for `interrupt_agent` only.
-
-```json
-{
-  "type": "object",
+  ],
   "properties": {
-    "scope": {
-      "type": "string",
-      "description": "children (default) lists direct children only; descendants walks the complete tree below you.",
-      "enum": [
-        "children",
-        "descendants"
-      ]
+    "agent_id": {
+      "type": "string"
     }
   }
 }
 ```
 
-Source: [`rsh/Engine/subagent/tool-subagent-control/src/list-agents.ts`](../Engine/subagent/tool-subagent-control/src/list-agents.ts)
+Source: [`rsh/Engine/subagent/tool-subagent-control/src/native.ts`](../Engine/subagent/tool-subagent-control/src/native.ts)
 
 ### `send_message`
 
-Send a message to a direct continuable child by its agent id. If you are a resident continuable child, you may also target your direct parent. If the target is still working, the message steers its nearest step; if it is idle, the message starts a turn. This call returns no answer from the agent — only confirmation that the message was delivered. A failure means the message was NOT delivered.
+Send a message to your direct continuable child, or to your direct parent when you are a resident continuable child. Running children receive steering at their nearest step; idle or closed children resume a turn. This returns delivery confirmation, independently of any answer.
 
 ```json
 {
   "type": "object",
-  "properties": {
-    "agent_id": {
-      "type": "string",
-      "description": "The agent id of your direct continuable child, or your direct parent when you are a resident continuable child."
-    },
-    "message": {
-      "type": "string",
-      "description": "The message to deliver to the agent."
-    }
-  },
+  "additionalProperties": false,
   "required": [
     "agent_id",
     "message"
-  ]
+  ],
+  "properties": {
+    "agent_id": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    }
+  }
 }
 ```
 
-Source: [`rsh/Engine/subagent/tool-subagent-control/src/index.ts`](../Engine/subagent/tool-subagent-control/src/index.ts)
+Source: [`rsh/Engine/subagent/tool-subagent-control/src/native.ts`](../Engine/subagent/tool-subagent-control/src/native.ts)
 
-The globally named control tools over continuable background subagents: provider-bound `tool-subagent` instances register distinct delegation tools, while this package registers `send_message` and `interrupt_agent` once, plus `list_agents` from its separately loaded `/list-agents` plugin (whose catalog rows use the sessionProjections and live Agent registries).
+<a id="redsparkrsh-native-tool-subagent-list-agents"></a>
 
-<a id="redsparkrsh-tool-jobs"></a>
+## `@redspark/rsh-native-tool-subagent-list-agents`
 
-## `@redspark/rsh-tool-jobs`
+### `list_agents`
+
+List your continuable subagents by durable id and label. Status is running for current work, idle for a resident Agent between turns, and ready for a closed resumable Session. Descendants traverses ordinary Sessions and one-shot children in stable pre-order, adding parent and depth. Only direct children may receive send_message; deeper entries are interruption candidates. Listing grants no control permission. Unreadable children are diagnostics.
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "scope": {
+      "type": "string",
+      "enum": [
+        "children",
+        "descendants"
+      ],
+      "description": "children (default) or the complete descendant tree."
+    }
+  }
+}
+```
+
+Source: [`rsh/Engine/subagent/native-tool-subagent-list-agents/src/index.ts`](../Engine/subagent/native-tool-subagent-list-agents/src/index.ts)
+
+<a id="redsparkrsh-native-tool-jobs"></a>
+
+## `@redspark/rsh-native-tool-jobs`
 
 ### `job_kill`
 
-Request cancellation of a running background job by job id. Returns immediately; the job settles as killed once its work actually stops.
+Request cancellation of one background job owned by this Agent.
 
 ```json
 {
   "type": "object",
   "properties": {
     "job_id": {
-      "type": "string",
-      "description": "Job id returned by the tool that started the background work."
+      "type": "string"
     },
     "reason": {
-      "type": "string",
-      "description": "Optional short reason, recorded in the log and forwarded to the job."
+      "type": "string"
     }
   },
   "required": [
     "job_id"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/jobs/tool-jobs/src/index.ts`](../Engine/jobs/tool-jobs/src/index.ts)
+Source: [`rsh/Engine/jobs/native-tool-jobs/src/index.ts`](../Engine/jobs/native-tool-jobs/src/index.ts)
 
 ### `job_list`
 
-List your background jobs (running and finished) with their ids, kinds, and statuses.
+List background jobs owned by this Agent.
 
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {},
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/jobs/tool-jobs/src/index.ts`](../Engine/jobs/tool-jobs/src/index.ts)
+Source: [`rsh/Engine/jobs/native-tool-jobs/src/index.ts`](../Engine/jobs/native-tool-jobs/src/index.ts)
 
 ### `job_output`
 
-Read a background job. Stream jobs return only output since the previous read; final-output jobs return their result after settlement. Every response ends with `[status: ...]`. Reads are non-blocking unless `wait: true`, which waits up to the configured cap.
+Read retained live or final background job output and status; optionally wait for completion.
 
 ```json
 {
   "type": "object",
   "properties": {
     "job_id": {
-      "type": "string",
-      "description": "Job id returned by the tool that started the background work."
+      "type": "string"
     },
     "wait": {
-      "type": "boolean",
-      "description": "Block until the job reaches a terminal status or the timeout expires. A timed-out wait returns [status: running] and leaves the job alive."
+      "type": "boolean"
     },
     "timeout_ms": {
-      "type": "number",
-      "description": "Max wait in milliseconds (only meaningful with wait: true). Defaults to the configured wait timeout; capped by the configured maximum."
+      "type": "number"
     }
   },
   "required": [
     "job_id"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/jobs/tool-jobs/src/index.ts`](../Engine/jobs/tool-jobs/src/index.ts)
+Source: [`rsh/Engine/jobs/native-tool-jobs/src/index.ts`](../Engine/jobs/native-tool-jobs/src/index.ts)
 
-The kind-agnostic background-job controller: background bash commands, PTY sends, and subagents are read, listed, and killed through the same three tools. Loading the plugin attaches the controller that arms producers' `ctx.jobs.start()`.
+Reads, lists, and requests cancellation for background jobs owned by the executing Agent. The installed controls use the same Native job registry as shell, terminal, and Subagent producers.
 
 <a id="redsparkrsh-experimental-tool-agent-team"></a>
 
@@ -1963,6 +1942,10 @@ Record and update a structured task list for the current work. Send the ENTIRE l
 ```json
 {
   "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "todos"
+  ],
   "properties": {
     "todos": {
       "type": "array",
@@ -1970,6 +1953,10 @@ Record and update a structured task list for the current work. Send the ENTIRE l
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "content",
+          "status"
+        ],
         "properties": {
           "content": {
             "type": "string",
@@ -1977,28 +1964,21 @@ Record and update a structured task list for the current work. Send the ENTIRE l
           },
           "status": {
             "type": "string",
-            "description": "pending (not started) | in_progress (now) | completed (done).",
             "enum": [
               "pending",
               "in_progress",
               "completed"
-            ]
+            ],
+            "description": "pending (not started) | in_progress (now) | completed (done)."
           }
-        },
-        "required": [
-          "content",
-          "status"
-        ]
+        }
       }
     }
-  },
-  "required": [
-    "todos"
-  ]
+  }
 }
 ```
 
-Source: [`rsh/Modules/Official/todo/tool-todo/src/index.ts`](../Modules/Official/todo/tool-todo/src/index.ts)
+Source: [`rsh/Modules/Official/todo/tool-todo/src/native.ts`](../Modules/Official/todo/tool-todo/src/native.ts)
 
 todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task.
 
@@ -2008,94 +1988,72 @@ todo_write is session-owned state; UIs render the latest todo/write event as a c
 
 ### `workflow`
 
-Run a JavaScript workflow script that orchestrates subagents at scale. Use this for work that fans out across many independent pieces — an audit over many files, a migration, multi-angle research, adversarial verification of findings — where you write the orchestration as a script instead of delegating turn by turn.
-
-The workflow's identity rides the `meta` parameter as JSON: required `name` (short kebab-case) and `description` strings, optional `whenToUse` string and `phases` array (`{title, detail?, provider?, model?}`). The `script` parameter is the plain JavaScript body ONLY (NOT TypeScript, and NO `export const meta` statement — meta is a parameter, not code), running with top-level await; end with `return <value>` — the value must be JSON-serializable and is this tool's result.
-
-Script-body hooks:
-- `agent(prompt, opts?): Promise<any>` — run one subagent to completion. Without `opts.schema` it resolves to the child's final text; with `opts.schema` (an object-rooted JSON Schema using ONLY type/properties/required/additionalProperties/items/enum/const/oneOf — no pattern/format/numeric bounds) it resolves to the validated object. Resolves `null` when the child fails (filter with `.filter(Boolean)`). Other opts: `label` (display), `phase` (progress group), and independent `provider`/`model` LLM target overrides (either may be provided alone). Anything else (`effort`/`isolation`/`agentType`) is rejected loudly.
-- `pipeline(items, ...stages): Promise<any[]>` — run each item through the stages independently with NO barrier between stages (prefer this for multi-stage work). Each stage receives `(prev, item, index)`. An ordinary stage throw drops that ITEM to `null` and skips its remaining stages.
-- `parallel(thunks): Promise<any[]>` — run zero-argument functions concurrently and await ALL of them (a barrier; use only when a stage genuinely needs every prior result together). A throwing thunk resolves to `null`.
-- `phase(title)` — start a progress phase; `log(message)` — narrate progress; `args` — the tool call's `args` input, verbatim.
-
-Misused hooks (bad arguments, unknown options, unsupported schemas, tripped caps) throw errors that ALWAYS kill the script — they never dissolve into a per-item `null`.
-
-Constraints: concurrency and total-agent caps apply; no filesystem, network, timers, or Node.js APIs are provided — the agents do the work, the script only coordinates them. The run executes in the foreground: this call returns when the whole script finishes.
+Run a foreground JavaScript workflow body with top-level await and return JSON. Hooks: agent(prompt, {schema?, label?, phase?, provider?, model?}), parallel(thunks), pipeline(items, ...stages), phase(title), log(message), args. Child failures become null; invalid options, unsupported schemas and resource caps fail the run. No filesystem, network, timers or Node APIs are provided. The worker is containment, not a security boundary.
 
 ```json
 {
   "type": "object",
   "properties": {
     "script": {
-      "type": "string",
-      "description": "The plain-JS workflow script body (top-level await allowed; NO `export const meta` statement; end with `return <json-value>`)."
+      "type": "string"
     },
     "meta": {
       "type": "object",
-      "description": "The workflow identity block (plain JSON — never code).",
-      "additionalProperties": true,
       "properties": {
         "name": {
-          "type": "string",
-          "description": "Short kebab-case workflow name."
+          "type": "string"
         },
         "description": {
-          "type": "string",
-          "description": "One-line description of what the workflow does."
+          "type": "string"
         },
         "whenToUse": {
-          "type": "string",
-          "description": "Optional guidance on when this workflow applies."
+          "type": "string"
         },
         "phases": {
           "type": "array",
-          "description": "Optional phase declarations matched by phase() calls.",
           "items": {
             "type": "object",
-            "additionalProperties": true,
             "properties": {
               "title": {
-                "type": "string",
-                "description": "The phase title phase() calls match by exact string."
+                "type": "string"
               },
               "detail": {
-                "type": "string",
-                "description": "Optional one-line description of the phase."
+                "type": "string"
               },
               "provider": {
-                "type": "string",
-                "description": "Optional provider override this phase is expected to use."
+                "type": "string"
               },
               "model": {
-                "type": "string",
-                "description": "Optional model override this phase is expected to use."
+                "type": "string"
               }
             },
             "required": [
               "title"
-            ]
+            ],
+            "additionalProperties": false
           }
         }
       },
       "required": [
         "name",
         "description"
-      ]
+      ],
+      "additionalProperties": false
     },
     "args": {
       "type": "object",
-      "description": "Optional JSON input exposed to the script as the `args` global (wrap a bare list as a field, e.g. {\"files\": [...]}).",
       "additionalProperties": true
     }
   },
   "required": [
     "script",
     "meta"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-Source: [`rsh/Engine/workflow/tool-workflow/src/index.ts`](../Engine/workflow/tool-workflow/src/index.ts)
+Source: [`rsh/Engine/workflow/tool-workflow/src/native.ts`](../Engine/workflow/tool-workflow/src/native.ts)
 
 <a id="redsparkrsh-tool-web"></a>
 
@@ -2120,7 +2078,7 @@ Fetch the content of a specific HTTP(S) URL and return it decoded to text.
 }
 ```
 
-Source: [`rsh/Modules/Official/web/tool-web/src/index.ts`](../Modules/Official/web/tool-web/src/index.ts)
+Source: [`rsh/Modules/Official/web/tool-web/src/native.ts`](../Modules/Official/web/tool-web/src/native.ts)
 
 ### `web_search`
 
@@ -2144,6 +2102,6 @@ Search the web for current information. Provide 1–4 queries in the required qu
 }
 ```
 
-Source: [`rsh/Modules/Official/web/tool-web/src/index.ts`](../Modules/Official/web/tool-web/src/index.ts)
+Source: [`rsh/Modules/Official/web/tool-web/src/native.ts`](../Modules/Official/web/tool-web/src/native.ts)
 
-web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps.
+The web service selects the search and fetch providers. The model receives the same tool schemas for each backend.

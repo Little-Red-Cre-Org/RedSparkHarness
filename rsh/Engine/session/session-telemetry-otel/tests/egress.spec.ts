@@ -5,10 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { installProxyFromEnvironment } from '@redspark/rsh-http-proxy'
-import { recordFeedback } from '@redspark/rsh-command-feedback'
-import { Context } from '@redspark/cordis'
-import SessionStore, { SessionId } from '@redspark/rsh-session'
-import OpenTelemetrySessionBackend, { SessionTelemetryMode } from '../src/index.ts'
+import { Session, SessionId } from '@redspark/rsh-session/native'
+import { openTelemetry } from './commit-fixture.ts'
 
 const seen: string[] = []
 const captures: string[] = []
@@ -79,7 +77,7 @@ describe('session-telemetry-otel egress', () => {
       seen.length = 0
       captures.length = 0
       const disposeProxy = await installProxyFromEnvironment(proxyEnv(), () => undefined)
-      const ctx = new Context()
+      let telemetry: Awaited<ReturnType<typeof openTelemetry>> | undefined
       try {
         // The positive control proves a fetch-based exporter would reach the proxy.
         const response = await fetch(collectorUrl)
@@ -88,9 +86,7 @@ describe('session-telemetry-otel egress', () => {
         expect(seen.length).toBeGreaterThan(0)
         seen.length = 0
 
-        await ctx.plugin(SessionStore)
-        const fiber = await ctx.plugin(OpenTelemetrySessionBackend, {
-          mode: SessionTelemetryMode.FEEDBACK_ONLY,
+        telemetry = await openTelemetry({
           exporter: {
             url: `${collectorUrl}/v1/logs`,
             timeoutMillis: 1_000,
@@ -104,14 +100,15 @@ describe('session-telemetry-otel egress', () => {
           },
           processor: { scheduledDelayMillis: 60_000 },
         })
-        const session = ctx.sessions.create(SessionId('egress'), { meta: { cwd: home } })
+        const session = Session.create(SessionId('egress'))
         if (provider !== undefined) {
           session.append('request/header', { header: { config: { provider, model: 'm' } }, reason: 'initial' })
         }
         session.append('turn/start', { turn: 1 })
-        recordFeedback(session, { text: 'explicit egress feedback' })
+        session.append('feedback/record', { text: 'explicit egress feedback' })
+        await telemetry.submit(session)
         session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-        await fiber.dispose()
+        await telemetry.close()
 
         expect(captures).toHaveLength(1)
         const wire = captures.join('')
@@ -122,7 +119,7 @@ describe('session-telemetry-otel egress', () => {
         expect(seen).toEqual([])
       } finally {
         try {
-          await ctx.fiber.dispose()
+          await telemetry?.close()
         } finally {
           await disposeProxy()
         }

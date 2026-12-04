@@ -15,7 +15,7 @@ import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-sessio
 import { ToolCallId } from '@redspark/rsh-llm/native'
 import { plugin } from '../src/native.ts'
 
-it('rejects editor configuration outside the Cordis limits', () => {
+it('rejects editor configuration outside the supported limits', () => {
   expect(() => plugin.resolve(null)).toThrow('configuration must be an object')
   expect(() => plugin.resolve([])).toThrow('configuration must be an object')
   expect(() => plugin.resolve('editor')).toThrow('configuration must be an object')
@@ -54,7 +54,7 @@ it('requires sandbox policy only when the mounted filesystem confines', () => {
   }
   expect(() => {
     install(confined)
-  }).toThrow('ctx.sandboxPolicy is missing')
+  }).toThrow('sandboxPolicy is missing')
   install({
     ...confined,
     optional: () => ({ resolve: () => ({ mode: 'read-only', workspaceRoot: '/' }) }),

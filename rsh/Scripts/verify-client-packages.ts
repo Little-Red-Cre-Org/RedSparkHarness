@@ -14,10 +14,8 @@ const GATE = 'verify-client-packages'
 const CLIENT_MANIFEST_GLOB = 'rsh/Programs/Web/client/*/package.json'
 const MANIFEST_GLOBS = [...WORKSPACE_MANIFEST_GLOBS, 'rsh/**/package.json'] as const
 const CONFIG_GLOB = 'rsh/Programs/Web/client/*/tsdown.config.ts'
-const PLATFORM_SOURCE = 'rsh/Compatibility/DSH/web/frontend/src/platform.ts'
-const PARSER_PRELOAD_SOURCE = 'rsh/Programs/Web/client/modules/src/index.ts'
+const PLATFORM_SOURCE = 'rsh/Scripts/browser-platform-modules.ts'
 const STATIC_PRESET_SOURCE = 'rsh/Programs/Web/client/tsdown.client.ts'
-const CORDIS = '@redspark/cordis'
 
 /** One workspace package's browser-module declaration. */
 export interface ClientDeclaration {
@@ -52,7 +50,6 @@ export interface ClientPackageFacts {
   readonly staticLinkedPackages: ReadonlySet<string>
   readonly platformModules: readonly string[]
   readonly preloadedExternals: readonly string[]
-  readonly parserPreloadIds: readonly string[]
   readonly malformed: readonly string[]
 }
 
@@ -305,7 +302,7 @@ function collectModeViolations(facts: ClientPackageFacts): string[] {
   const workspaceNames = new Set(facts.declarations.map(entry => entry.name))
   for (const specifier of facts.platformModules) {
     const owner = packageNameOf(specifier)
-    if (!workspaceNames.has(owner) || owner === CORDIS || facts.staticLinkedPackages.has(owner)) continue
+    if (!workspaceNames.has(owner) || facts.staticLinkedPackages.has(owner)) continue
     violations.push(
       PLATFORM_SOURCE + ': seeded workspace module ' + JSON.stringify(specifier)
       + ' belongs to ' + owner + ', whose build does not use the staticLinked preset',
@@ -318,12 +315,6 @@ function collectModeViolations(facts: ClientPackageFacts): string[] {
       violations.push(
         PLATFORM_SOURCE + ': parser-preloaded external ' + JSON.stringify(specifier)
         + ' has no dynamic dsh.client row',
-      )
-    }
-    if (!facts.parserPreloadIds.includes(stripClientSuffix(specifier))) {
-      violations.push(
-        PLATFORM_SOURCE + ': parser-preloaded external ' + JSON.stringify(specifier)
-        + ' has no matching PARSER_PRELOAD_IDS row in ' + PARSER_PRELOAD_SOURCE,
       )
     }
   }
@@ -371,7 +362,7 @@ function collectModuleViolations(facts: ClientPackageFacts): string[] {
         if (pkg.manifest.startsWith('rsh/Programs/Web/client/')) {
           violations.push(
             pkg.manifest + ': client feature package requests runtime external ' + JSON.stringify(specifier)
-            + '; import shared types only or call an injected Cordis service',
+            + '; import shared types only or call an declared Native service',
           )
           continue
         }
@@ -665,7 +656,6 @@ async function readFacts(root: string): Promise<ClientPackageFacts> {
     staticLinkedPackages,
     platformModules: readStringLiteralArray(root, PLATFORM_SOURCE, 'PLATFORM_MODULES'),
     preloadedExternals: readStringLiteralArray(root, PLATFORM_SOURCE, 'PRELOADED_CLIENT_EXTERNALS'),
-    parserPreloadIds: readStringLiteralArray(root, PARSER_PRELOAD_SOURCE, 'PARSER_PRELOAD_IDS'),
     malformed,
   }
 }

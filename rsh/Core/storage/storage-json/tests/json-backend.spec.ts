@@ -2,10 +2,10 @@ import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import Storage, { storageBackendServiceKey } from '@redspark/rsh-storage'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { plugin as storagePlugin, type NativeStorageOperations } from '@redspark/rsh-storage/native'
 import { runKvBackendContract } from '../../storage/tests/contract.ts'
-import { Config, JsonStorageBackend, apply } from '../src/index.ts'
+import { JsonStorageBackend, plugin } from '../src/native.ts'
 
 const roots: string[] = []
 
@@ -181,19 +181,35 @@ describe('json backend specifics', () => {
     await backend.close()
   })
 
-  it('registers on the hub via apply and closes on dispose', async () => {
+  it('publishes the registered backend through Native readiness and closes it on Host stop', async () => {
     const root = await freshRoot()
-    const ctx = new Context()
-    await ctx.plugin(Storage)
-    const fiber = await ctx.plugin({ apply, Config, inject: ['storage'] }, { root })
-    const backend = ctx.storage.backend.get('json')
-    expect(ctx.get(storageBackendServiceKey('json'))).toBe(backend)
-    const unit = await backend.kv!.open(descriptor)
-    await unit.putRecord('t', 'k', { v: 1 })
-    await fiber.dispose()
-    expect(() => ctx.storage.backend.get('json')).toThrow()
-    expect(ctx.get(storageBackendServiceKey('json'))).toBeUndefined()
-    await expect(unit.putRecord('t', 'x', {})).rejects.toMatchObject({ code: 'closed' })
+    const scope = new NativeScope()
+    let storage: NativeStorageOperations | undefined
+    const consumer: NativePlugin = {
+      apiVersion: 1, name: 'json-storage-test-consumer', targets: ['host'],
+      requires: ['storage', 'storageBackendsReady'], provides: [],
+      resolve: () => (context) => {
+        storage = context.require('storage')
+        expect(context.require('storageBackendsReady').registry).toBe(storage.backend)
+      },
+    }
+    const host = new NativeHost(resolveInstallation([
+      { plugin: consumer, scope, config: undefined },
+      { plugin, scope, config: { root } },
+      { plugin: storagePlugin, scope, config: undefined },
+    ], 'host'))
+    await host.start()
+    try {
+      if (storage === undefined) throw new Error('Missing Native storage')
+      const registry = storage.backend
+      const unit = await registry.get('json').kv!.open(descriptor)
+      await unit.putRecord('t', 'k', { v: 1 })
+      await host.stop()
+      expect(() => registry.get('json')).toThrow()
+      await expect(unit.putRecord('t', 'x', {})).rejects.toMatchObject({ code: 'closed' })
+    } finally {
+      await host.stop()
+    }
   })
 
   it('close drains in-flight writes and blocks in-flight opens', async () => {

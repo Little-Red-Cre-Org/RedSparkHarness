@@ -10,15 +10,6 @@
   ],
   "references": [
     {
-      "path": "../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../Core/vendor/schemastery"
-    },
-    {
-      "path": "../../../Core/vendor/cordis"
-    },
-    {
       "path": "../../../Core/util/brand"
     },
     {
@@ -26,18 +17,6 @@
     },
     {
       "path": "../../core/session"
-    },
-    {
-      "path": "../../core/scope"
-    },
-    {
-      "path": "../../core/agent"
-    },
-    {
-      "path": "../../session/session-projection"
-    },
-    {
-      "path": "../../../Core/typert/protocol"
     },
     {
       "path": "../../../Core/runtime-diagnostics/invariants"

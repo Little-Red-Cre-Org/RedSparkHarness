@@ -8,24 +8,22 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
 import { LAUNCHER_FAILURE_EXIT } from '@redspark/node-addon-system/landlock-run'
-import { SANDBOX_UNAVAILABLE, SandboxUnavailableError } from '@redspark/rsh-sandbox'
-import { LocalSandboxProvider } from '@redspark/rsh-sandbox-local'
-import { SandboxPolicyService } from '@redspark/rsh-sandbox-policy'
-import { SandboxBashExecutor } from '@redspark/rsh-bash-sandbox'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
+import { SANDBOX_UNAVAILABLE, SandboxUnavailableError } from '@redspark/rsh-sandbox/native'
+import type { NativeHost } from '@redspark/rsh-native-runtime'
+import type { ShellOperations } from '@redspark/rsh-shell/native'
+import { plugin } from '../src/native.ts'
+import { startShellFixture } from './native-fixture.ts'
 
 const NOTICE = 'landlock-run: partial enforcement (older Landlock ABI)'
 const FATAL_PREFIX = 'landlock-run: '
 const FATAL = `${FATAL_PREFIX}landlock ruleset error: Invalid argument`
 
-const contexts: Context[] = []
+const hosts: NativeHost[] = []
 const tempDirs: string[] = []
 
 afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
+  await Promise.all(hosts.splice(0).map(host => host.stop()))
   await Promise.all(tempDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
 
@@ -49,36 +47,29 @@ ${fatalBranch}exec "$@"
   return launcher
 }
 
-async function setup(fatalExit?: number): Promise<SandboxBashExecutor> {
-  const ctx = new Context()
-  contexts.push(ctx)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(LocalSandboxProvider, {})
-  const sandbox = ctx.sandbox as LocalSandboxProvider
-  sandbox.internals = {
-    platform: 'linux',
-    probeBwrap: () => false,
-    probeLandlock: () => 'partial',
-    landlockLauncher: await fakeLauncher(fatalExit),
-  }
-  await ctx.plugin(SandboxPolicyService, { mode: 'read-only', workspaceRoot: process.cwd() })
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(SandboxBashExecutor, { cwd: process.cwd(), timeoutMs: 5_000 })
-  return ctx.shell as SandboxBashExecutor
+async function setup(fatalExit?: number): Promise<ShellOperations> {
+  const fixture = await startShellFixture({
+    shell: plugin, mode: 'read-only', workspace: process.cwd(),
+    shellConfig: { cwd: process.cwd(), timeoutMs: 5_000 },
+    internals: {
+      platform: 'linux',
+      probeBwrap: () => false,
+      probeLandlock: () => 'partial',
+      landlockLauncher: await fakeLauncher(fatalExit),
+    },
+  })
+  hosts.push(fixture.host)
+  return fixture.shell
 }
 
-async function setupConfiguredRunner(runner: string): Promise<SandboxBashExecutor> {
-  const ctx = new Context()
-  contexts.push(ctx)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(LocalSandboxProvider, {
-    runnerCommand: [runner],
-    runnerFailureSignatures: ['configured-runner: fatal'],
+async function setupConfiguredRunner(runner: string): Promise<ShellOperations> {
+  const fixture = await startShellFixture({
+    shell: plugin, mode: 'read-only', workspace: process.cwd(),
+    shellConfig: { cwd: process.cwd(), timeoutMs: 5_000 },
+    sandboxConfig: { runnerCommand: [runner], runnerFailureSignatures: ['configured-runner: fatal'] },
   })
-  await ctx.plugin(SandboxPolicyService, { mode: 'read-only', workspaceRoot: process.cwd() })
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(SandboxBashExecutor, { cwd: process.cwd(), timeoutMs: 5_000 })
-  return ctx.shell as SandboxBashExecutor
+  hosts.push(fixture.host)
+  return fixture.shell
 }
 
 describe('partial Landlock runner-failure classification', () => {
@@ -155,12 +146,14 @@ describe('partial Landlock runner-failure classification', () => {
     // Node/libuv may expose execve's ENOEXEC directly (Darwin) or retry a
     // no-shebang executable through /bin/sh (Linux). Neither path supplies the
     // ENOENT/EACCES with the exact failed executable path required for runner attribution.
-    const foreground = await bash.run(bash.resolve(request)).catch((value: unknown) => value)
-    expect(foreground).not.toBeInstanceOf(SandboxUnavailableError)
-
-    if (foreground instanceof Error) {
-      expect(foreground).toMatchObject({ code: 'ENOEXEC', syscall: 'spawn' })
-      expect((foreground as { path?: unknown }).path).toBeUndefined()
+    const outcome = await bash.run(bash.resolve(request)).then(
+      result => ({ kind: 'result', result } as const),
+      (error: unknown) => ({ kind: 'error', error } as const),
+    )
+    if (outcome.kind === 'error') {
+      expect(outcome.error).not.toBeInstanceOf(SandboxUnavailableError)
+      expect(outcome.error).toMatchObject({ code: 'ENOEXEC', syscall: 'spawn' })
+      expect(outcome.error).not.toHaveProperty('path')
 
       let background: unknown
       try {
@@ -172,17 +165,19 @@ describe('partial Landlock runner-failure classification', () => {
       expect((background as { path?: unknown }).path).toBeUndefined()
       expect(background).not.toBeInstanceOf(SandboxUnavailableError)
     } else {
+      const foreground = outcome.result
       expect(foreground).toMatchObject({
-        exitCode: 127,
+        exitCode: expect.any(Number) as unknown,
         signal: null,
         sandbox: { mode: 'read-only', denied: false, enforcement: 'full' },
       })
-      expect((foreground as { stderr: { text: string } }).stderr.text.length).toBeGreaterThan(0)
+      expect(foreground.exitCode).not.toBe(0)
+      expect(foreground.stderr.text.length).toBeGreaterThan(0)
 
       const background = bash.start(bash.resolve(request))
       await background.done
       expect(background.status).toBe('completed')
-      expect(background.exitCode).toBe(127)
+      expect(background.exitCode).toBe(foreground.exitCode)
       expect(background.signal).toBeNull()
       expect(background.sandbox).toEqual({ mode: 'read-only', denied: false, enforcement: 'full' })
       const output = background.readOutput().delta

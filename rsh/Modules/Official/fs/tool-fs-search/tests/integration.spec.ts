@@ -1,48 +1,39 @@
-/**
- * Integration tests: the REAL local subprocess service plus the PACKAGED
- * ripgrep binary (`@vscode/ripgrep`), exercised through `ctx.tools.execute()`.
- * These verify the WORLD — actual files on disk are discovered and grepped,
- * hostile patterns stay inert (they are plain argv elements; there is no
- * shell layer to escape), and real `rg` stderr classifies into the
- * `SEARCH_*` vocabulary. The binary ships inside the npm dependency, so the
- * suite runs on every platform without a system `rg` install; the
- * fake-service suite (tools.spec.ts) carries the coverage gate.
- */
+/** Packaged ripgrep discovery and error classification through the Native tool registry. */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Context } from '@redspark/cordis'
-import { ToolCallId } from '@redspark/rsh-llm'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import ToolRuntime, { TOOL_ABORTED_BEFORE_DISPATCH } from '@redspark/rsh-tools'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
-import * as ToolFsSearch from '@redspark/rsh-tool-fs-search'
-
-const testToolSignal = new AbortController().signal
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { NativeAgentId, type NativeAgentRegistry } from '@redspark/rsh-native-agent'
+import { plugin as agentsPlugin } from '@redspark/rsh-native-agent/native'
+import { plugin as toolsPlugin } from '@redspark/rsh-native-tools/native'
+import type { NativeToolRegistry } from '@redspark/rsh-native-tools'
+import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
+import { ToolCallId } from '@redspark/rsh-llm/native'
+import { plugin as subprocessPlugin } from '@redspark/rsh-subprocess-local/native'
+import { plugin } from '../src/native.ts'
 
 let dir: string
-let ctx: Context
-
+let host: NativeHost
+let tools: NativeToolRegistry
+let releaseAgent: () => Promise<void>
 let callCounter = 0
-function call(name: string, args: unknown, agentObj?: object) {
-  return ctx.tools.execute({
-    signal: testToolSignal,
-    callId: ToolCallId(`it-${++callCounter}`),
-    name,
-    arguments: args,
-    ...agentObj ? { agent: agentObj as never } : {},
+let agent: { id: ReturnType<typeof NativeAgentId>; scope: NativeScope }
+
+function call(name: string, args: unknown, cwd = dir, signal = new AbortController().signal) {
+  const id = SessionId(`it-search-${++callCounter}`)
+  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd })
+  return tools.execute({
+    agent, session, signal, callId: ToolCallId(`it-${callCounter}`), name, arguments: args,
+    appendEvent: async (type, data, ...opts) => session.append(type, data, ...opts),
   })
 }
 
-function text(result: { content: { type: string; text?: string }[] }): string {
+function text(result: { content: readonly { type: string; text?: string }[] }): string {
   return result.content.filter(b => b.type === 'text').map(b => b.text).join('')
 }
-
-/** The fixture workspace as a session cwd, so relative paths resolve inside `dir`. */
-const agent = () => ({ session: { header: { id: 'session-int', cwd: dir } } })
 
 describe('search tools over the real subprocess service + the packaged rg', () => {
   beforeEach(async () => {
@@ -60,20 +51,36 @@ describe('search tools over the real subprocess service + the packaged rg', () =
     await utimes(join(dir, 'src', 'alpha.ts'), new Date(2000, 0, 1), new Date(2000, 0, 1))
     await utimes(join(dir, 'src', 'beta.ts'), new Date(2020, 0, 1), new Date(2020, 0, 1))
 
-    ctx = new Context()
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(ToolFsSearch, { sampleOverCapGlobResults: true })
+    const scope = new NativeScope()
+    let agents!: NativeAgentRegistry
+    const observer: NativePlugin = {
+      apiVersion: 1, name: 'search-integration-observer', targets: ['host'], requires: ['agents', 'tools'], provides: [],
+      resolve: () => (context) => {
+        agents = context.require('agents')
+        tools = context.require('tools')
+      },
+    }
+    host = new NativeHost(resolveInstallation([
+      { plugin: agentsPlugin, scope, config: undefined },
+      { plugin: toolsPlugin, scope, config: undefined },
+      { plugin: subprocessPlugin, scope, config: undefined },
+      { plugin, scope, config: { sampleOverCapGlobResults: true } },
+      { plugin: observer, scope, config: undefined },
+    ], 'host'))
+    await host.start()
+    agent = { id: NativeAgentId('search-integration-agent'), scope }
+    releaseAgent = agents.register(agent)
   })
 
   afterEach(async () => {
+    await releaseAgent?.()
+    await host?.stop()
     await rm(dir, { recursive: true, force: true })
   })
 
   describe('glob', () => {
     it('discovers files by pattern, sorted by modification time, hidden included, .git excluded', async () => {
-      const result = await call('glob', { pattern: '**/*.ts' }, agent())
+      const result = await call('glob', { pattern: '**/*.ts' })
       expect(result.isError).toBe(false)
       const paths = text(result).split('\n')
       expect(paths.indexOf(join('src', 'alpha.ts'))).toBeLessThan(paths.indexOf(join('src', 'beta.ts')))
@@ -84,30 +91,29 @@ describe('search tools over the real subprocess service + the packaged rg', () =
     })
 
     it('scopes to a directory search root (path arg)', async () => {
-      const result = await call('glob', { pattern: '*.ts', path: 'src' }, agent())
+      const result = await call('glob', { pattern: '*.ts', path: 'src' })
       expect(text(result).split('\n').sort()).toEqual([join('src', 'alpha.ts'), join('src', 'beta.ts')])
     })
 
     it('reports zero discoveries as No files found', async () => {
-      expect(text(await call('glob', { pattern: '*.nomatch' }, agent()))).toBe('No files found')
+      expect(text(await call('glob', { pattern: '*.nomatch' }))).toBe('No files found')
     })
 
     it('excludes VCS internals even when the search root IS the VCS directory', async () => {
       // The prune glob alone never matches root-prefixed paths when rg is
       // rooted at .git; the paired contents glob keeps the exclusion airtight.
-      expect(text(await call('glob', { pattern: '*', path: '.git' }, agent()))).toBe('No files found')
+      expect(text(await call('glob', { pattern: '*', path: '.git' }))).toBe('No files found')
     })
 
     it('classifies an invalid glob as SEARCH_INVALID_PATTERN', async () => {
-      const result = await call('glob', { pattern: '[' }, agent())
-      expect(result.isError).toBe(true)
-      expect(result.error).toMatchObject({ info: { name: 'SearchError', code: 'SEARCH_INVALID_PATTERN' } })
+      await expect(call('glob', { pattern: '[' }))
+        .rejects.toMatchObject({ name: 'SearchError', code: 'SEARCH_INVALID_PATTERN' })
     })
   })
 
   describe('grep', () => {
     it('greps a directory tree with grouped, line-numbered output', async () => {
-      const result = await call('grep', { pattern: 'alpha' }, agent())
+      const result = await call('grep', { pattern: 'alpha' })
       expect(result.isError).toBe(false)
       const output = text(result)
       expect(output).toContain('Found 3 matches')
@@ -116,12 +122,12 @@ describe('search tools over the real subprocess service + the packaged rg', () =
     })
 
     it('greps a single FILE target', async () => {
-      const result = await call('grep', { pattern: 'alpha', path: 'notes.md' }, agent())
+      const result = await call('grep', { pattern: 'alpha', path: 'notes.md' })
       expect(text(result)).toBe('Found 1 match\n\nnotes.md\nLine 1: alpha appears here too')
     })
 
     it('greps a directory target with an include filter', async () => {
-      const result = await call('grep', { pattern: 'alpha', path: '.', include: '*.ts' }, agent())
+      const result = await call('grep', { pattern: 'alpha', path: '.', include: '*.ts' })
       const output = text(result)
       expect(output).toContain('alpha.ts')
       expect(output).not.toContain('notes.md')
@@ -134,7 +140,7 @@ describe('search tools over the real subprocess service + the packaged rg', () =
       // The canary name carries no path so the regex stays valid on every
       // platform (a Windows path's backslashes would be regex escapes).
       const canary = join(dir, 'pwned')
-      const result = await call('grep', { pattern: '$(touch pwned)' }, agent())
+      const result = await call('grep', { pattern: '$(touch pwned)' })
       expect(result.isError).toBe(false) // exit 1: found nothing, executed nothing
       expect(text(result)).toBe('No matches found')
       expect(existsSync(canary)).toBe(false)
@@ -142,20 +148,18 @@ describe('search tools over the real subprocess service + the packaged rg', () =
 
     it('a leading-dash pattern is a pattern, not a flag', async () => {
       await writeFile(join(dir, 'dashes.txt'), 'value --flag value\n')
-      const result = await call('grep', { pattern: '--flag', path: 'dashes.txt' }, agent())
+      const result = await call('grep', { pattern: '--flag', path: 'dashes.txt' })
       expect(text(result)).toBe('Found 1 match\n\ndashes.txt\nLine 1: value --flag value')
     })
 
     it('classifies a real rg regex error as SEARCH_INVALID_PATTERN', async () => {
-      const result = await call('grep', { pattern: '(unclosed' })
-      expect(result.isError).toBe(true)
-      expect(result.error).toMatchObject({ info: { code: 'SEARCH_INVALID_PATTERN' } })
+      await expect(call('grep', { pattern: '(unclosed' }))
+        .rejects.toMatchObject({ name: 'SearchError', code: 'SEARCH_INVALID_PATTERN' })
     })
 
     it('classifies a missing target as SEARCH_FAILED', async () => {
-      const result = await call('grep', { pattern: 'x', path: 'no-such-dir' })
-      expect(result.isError).toBe(true)
-      expect(result.error).toMatchObject({ info: { code: 'SEARCH_FAILED' } })
+      await expect(call('grep', { pattern: 'x', path: 'no-such-dir' }))
+        .rejects.toMatchObject({ name: 'SearchError', code: 'SEARCH_FAILED' })
     })
   })
 
@@ -164,10 +168,9 @@ describe('search tools over the real subprocess service + the packaged rg', () =
       const sessionDir = await mkdtemp(join(tmpdir(), 'dsh-search-session-'))
       try {
         await writeFile(join(sessionDir, 'only-here.ts'), 'const sessionFile = true\n')
-        const agentObj = { session: { header: { id: 'session-int', cwd: sessionDir } } }
-        const globbed = await call('glob', { pattern: '*.ts' }, agentObj)
+        const globbed = await call('glob', { pattern: '*.ts' }, sessionDir)
         expect(text(globbed)).toBe('only-here.ts')
-        const grepped = await call('grep', { pattern: 'sessionFile' }, agentObj)
+        const grepped = await call('grep', { pattern: 'sessionFile' }, sessionDir)
         expect(text(grepped)).toContain('only-here.ts\nLine 1: const sessionFile = true')
       } finally {
         await rm(sessionDir, { recursive: true, force: true })
@@ -176,26 +179,19 @@ describe('search tools over the real subprocess service + the packaged rg', () =
   })
 
   describe('pre-dispatch cancellation and spawn failures', () => {
-    it('a pre-aborted registry call is ABORTED_BEFORE_DISPATCH', async () => {
+    it('rejects a pre-aborted registry call with the caller cancellation', async () => {
       const controller = new AbortController()
-      controller.abort()
-      const result = await ctx.tools.execute({
-        callId: ToolCallId(`it-${++callCounter}`),
-        name: 'grep',
-        arguments: { pattern: 'x' },
-        signal: controller.signal,
-      })
-      expect(result.isError).toBe(true)
-      expect(result.error).toMatchObject({ info: { name: 'AbortError', code: TOOL_ABORTED_BEFORE_DISPATCH } })
+      const cancelled = new Error('search cancelled')
+      controller.abort(cancelled)
+      await expect(call('grep', { pattern: 'x' }, dir, controller.signal)).rejects.toBe(cancelled)
     })
 
-    it('an unusable session cwd provider rejection is SEARCH_FAILED', async () => {
+    it('reports the process failure when the session cwd is missing', async () => {
       const gone = join(dir, 'deleted-session-dir')
-      const result = await call('glob', { pattern: '*' }, { session: { header: { id: 'session-int', cwd: gone } } })
-      expect(result.isError).toBe(true)
-      expect(result.error).toMatchObject({ info: { name: 'SearchError', code: 'SEARCH_FAILED' } })
-      expect(text(result)).toContain('subprocess failed before reporting an outcome')
-      expect(text(result)).not.toContain('could not start')
+      await expect(call('glob', { pattern: '*' }, gone)).rejects.toMatchObject({
+        name: 'SearchError', code: 'SEARCH_FAILED',
+        message: expect.stringContaining('subprocess failed before reporting an outcome') as unknown,
+      })
     })
   })
 })

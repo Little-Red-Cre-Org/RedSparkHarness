@@ -47,21 +47,25 @@ skill 可以是被扫描根目录顶层的目录 bundle `<name>/SKILL.md`，也�
 
 | Rank | 来源 | 路径 |
 |---|---|---|
-| 100 | `project-dsh` | `<projectRoot>/.dsh/skills` |
+| 100 | `project-rsh` | `<projectRoot>/.rsh/skills` |
 | 200 | `project-agents` | `<projectRoot>/.agents/skills` |
 | 300 | `custom` | `Config.customSkillDirs` |
-| 400 | `user-dsh` | `<rshHome>/skills` |
+| 400 | `user-rsh` | `<rshHome>/skills` |
 | 500 | `user-agents` | `<agentsHome>/skills` |
 
 项目根目录是包含 `.git` 的最近祖先目录；如果不存在，则使用当前 cwd。用户 DSH 根目录会跳过其 `.system` 子目录。`includeDefaultRoots: false` 会省略项目根、用户根以及 `$RSH_BUNDLED_SKILL_DIR` 默认值，使隔离提供方只看到自身配置的根；`bundledSkillDir` 会按 rank 600 添加一个随包提供的根目录。
 
 ### 挂载与配置
 
-与 skill 注册表一起加载该插件；它需要 `ctx.skills`。
+将提供方和注册表加入 Native profile，并在同一作用域或祖先作用域中挂载所选文件系统。
 
 ```yaml
-- name: '@redspark/rsh-skill'
-- name: '@redspark/rsh-skill-filesystem'
+- id: skills
+  plugin: '@redspark/rsh-skill'
+  scope: root
+- id: skill-filesystem
+  plugin: '@redspark/rsh-skill-filesystem'
+  scope: root
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -74,7 +78,7 @@ skill 可以是被扫描根目录顶层的目录 bundle `<name>/SKILL.md`，也�
 | `watch` | `true` | 监视本地根，并在目录可能变化时使提供方失效 |
 | `bundledSkillDir` | — | 配置后按 rank 600 扫描的随包提供的 skill 根目录 |
 
-其余 `watch*` 字段用于调节 Chokidar 行为——轮询、稳定窗口、间隔、项目上限与符号链接跟随。生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-skill-filesystem)完整列出了所有字段，是这些字段的真源。
+其余 `watch*` 字段用于调节 Chokidar 行为——轮询、稳定窗口、间隔、项目上限与符号链接跟随。字段声明与默认值见[提供方配置](src/config.ts)。
 
 ### Native Host 入口
 
@@ -100,13 +104,12 @@ skill 可以是被扫描根目录顶层的目录 bundle `<name>/SKILL.md`，也�
 
 ### 设计理念
 
-该提供方采用两项职责分离。第一，目录与正文分离：发现阶段把 frontmatter 解析为摘要，而每次加载都重新读取文件，因此正文编辑无需 hash、修订号或缓存失效。第二，发现与监视分离：Cordis 适配器在存在 `ctx.fs` 时使用它，否则回退到可中止的 Node I/O；Native 入口要求 `fs`，不会为工作区根目录回退。两个入口共享根目录优先级、frontmatter 解析与监视管理器。
+发现阶段把 frontmatter 解析为摘要，加载时从当前文件读取正文。所选文件系统负责工作区发现和读取。监视管理器观察对应的本地路径，发现变化时要求刷新目录。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis 插件入口与提供方 |
 | [`src/native.ts`](src/native.ts) | Native Host 提供方，通过所选文件系统读取工作区根目录 |
 | [`src/config.ts`](src/config.ts) | 共享配置校验与根目录默认值 |
 | [`src/roots.ts`](src/roots.ts) | 共享根目录优先级与来源 rank |
@@ -166,6 +169,6 @@ watcher 触发的失效可促使上述消费方在现有请求历史中追加替
 <details>
 <summary>维护者的工作上下文——点击展开</summary>
 
-本开发备注是维护者的工作上下文，明确不具权威性——已交付的行为与限制以上文和代码为准。`src/index.ts` 中的一条 TODO 提议把 Chokidar 与缺失根观察提取为 Cordis 文件监视服务，把 skill 过滤与失效保留在此处；上文记录的缺失根轮询取舍是该开放设计的一部分。
+无。
 
 </details>

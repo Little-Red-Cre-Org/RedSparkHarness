@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包在 Web 会话头部渲染当前会话活动 Schedule 提醒的只读目录。它读取完整的 `schedule` projection，不发 RPC，也不执行 mutation。浏览器派生状态、本地时间、相对时间与排序，不把这些呈现值加入持久状态。随附 Web bundle 默认禁用该插件，只有显式 Schedule overlay 才会同时启用 Host Schedule 服务与此客户端 row。
+本包在 Web 对话头部显示当前 Session 的活动提醒。浏览器根据本地时钟和时区计算等待状态、本地时间、相对时间和排序。
 
 ## 目录
 
@@ -25,13 +25,9 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在需要显示提醒的 Web 会话启动前启用 Schedule overlay：
+要启用会话内提醒，请参照 [Schedule 用户指南](../../../../Docs/user/guide/schedule.zh.md)。Native Web 的 Client 组合包含提醒目录。
 
-```sh
-dsh web --patch rsh/Programs/CLI/config/examples/schedule/cordis.yml
-```
-
-随附 Web graph 已通过 disabled 的 `ui-schedule` row 解析 `@redspark/rsh-client-ui-schedule`；overlay 会把该 row 与 `@redspark/rsh-schedule` 一起启用。只有会话已成功打开且 projection 至少包含一条活动记录时，触发器才会出现。打开目录后，逾期行在前，未来行再按目标时间排序；完全并列时保留 projection 的创建顺序。
+会话成功打开且有活动提醒时，目录按钮会出现。打开目录后，逾期行在前，未来行再按目标时间排序；完全并列时保留 projection 的创建顺序。
 
 ### 阅读和关闭目录
 

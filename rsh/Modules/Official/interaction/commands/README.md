@@ -27,43 +27,15 @@ English | [中文](README.zh.md)
 
 Compose this service when an interactive UI should let users drive agent-side behavior with slash commands instead of model prompts. UI-less demo spines and ACP automation provide no command adapter and do not need it.
 
-### Registering a command
+### Register and dispatch
 
-A plugin registers a command with `ctx.commands.register()`: a lowercase name, a discovery description, an optional `input` hint, and a handler. An optional branded `definitionId` gives the definition a stable, plugin-namespaced identity for adapters; it is independent of display copy and execution `commandId`. The effective descriptor carries only the selected definition's identity, so a scoped override never inherits the shadowed registration's identity.
+Native plugins require `commands`, register with `context.require('commands').register(definition, context.scope)`, and own the disposer with `context.effect`. Names are unique within a scope. A descendant can shadow a parent definition. Use `list(scope)` to obtain discovery metadata without handlers.
 
-```text
-ctx.commands.register({
-  name: 'plan',
-  description: 'Enter plan mode',
-  input: { hint: '<message>' },
-  handler: ({ agent, rawInput }) => {
-    // Runs directly against the agent; no model message is created.
-    return { kind: 'success', text: 'plan mode selected' }
-  },
-})
-```
+Interactive Programs call `dispatch({ agent, session, line, attachments, signal })`. The Program admits image and file references in selection order before dispatch. A handler declaring `input.attachments` receives the frozen admitted array. Dispatch requires the current root Session and the exact Agent. Unrecognized syntax or names return `undefined`. The [commands subsystem](../../../../Docs/subsystems/commands.md) defines the public types.
 
-The handler returns `success` or `error` plus optional UI text that the adapter renders. `recordInput` defaults to true; a command whose own authoritative domain event already carries the payload sets it to false so the session log does not duplicate the input. Registering the same name twice in one scope throws.
+### Cancellation and persistence
 
-### Command syntax
-
-A command line starts with a slash at byte zero, a lowercase name containing letters, digits, `_` or `-`, and then either end-of-input or whitespace. Everything after the name — including separator whitespace — is the command's `rawInput`, and the command owns its own grammar for it. Lines that are not syntactically a command, or that name an unknown command, are rejected by the adapter instead of becoming a model prompt.
-
-### Agent-scoped commands
-
-A plain registration is global. A command-producing plugin mounted beneath an agent's own context declares its `commands` injection and registers an exact agent-scoped command, which shadows the global definition of the same name for that agent only.
-
-### Attachments
-
-A command may declare `input.attachments` to accept composer images and generic files. The executor enforces the declaration: attachments sent to a non-declaring command, an absent attachment store, an unknown Session-scoped file-upload receipt, or an over-limit image batch each settle as an error before the handler runs. Images cross the command wire as base64 input; generic files cite receipts from their completed background uploads, so command submission never reads their bytes again. Admitted `ImageBlock`s and `FileBlock`s reach the handler as one frozen `invocation.attachments` array in the user's selection order, and the handler owns their model-visible use.
-
-### Dispatching from an adapter
-
-An interactive adapter calls `execute(agent, line, attachments, signal)` with the exact receiving agent, the full command line, and the submission's ordered attachments. It returns the settled `CommandExecution` — the normalized result plus its lifecycle `commandId` — or `undefined` for invalid syntax or an unknown name. `list(agent)` and `find(agent, name)` serve discovery after agent-scoped shadowing.
-
-### Cancellation
-
-The caller's abort signal stops the registry from awaiting a handler; a handler that ignores the signal may continue its own external side effects after the caller stops waiting. A cancelled or thrown handler settles as a `command/done` error in the log.
+Releasing a registration or Session owner cancels its accepted invocations and waits for handlers to settle. The registry persists `command/run` before the handler starts and writes the paired `command/done` after settlement. The resulting text is direct UI feedback. A handler can explicitly submit further Agent work.
 
 -----
 
@@ -73,34 +45,7 @@ The caller's abort signal stops the registry from awaiting a handler; a handler 
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The observable behavior is covered in [Use this package](#use-this-package); this section explains how the registry is built and where its contracts live.
-
-The `./brand` entry exposes command identities without loading Cordis. Host-only framework peers are optional for this entry; importing the root service requires those peers and its declared injections.
-
-### Source map
-
-| File | Role |
-|---|---|
-| [`src/index.ts`](src/index.ts) | `CommandRuntime` service: registration, scoping, dispatch, lifecycle events |
-| [`src/types.ts`](src/types.ts) | Command definition, descriptor, execution, and result types |
-| [`src/brand.ts`](src/brand.ts) | Stable command-definition identities and per-execution lifecycle ids |
-| [`src/invariant.ts`](src/invariant.ts) | Invariant companion pairing `command/run` with `command/done` per session log |
-
-### Lifecycle events
-
-`execute()` mints a `commandId`, appends `command/run` before the handler runs, and appends `command/done` at settlement with the outcome kind and verbatim text; the exact payload fields live in [`src/index.ts`](src/index.ts). A successful result may name an earlier non-command authoritative domain event through `sourceEventSeq`; a thrown or aborted handler settles as `kind: 'error'`. Both events are direct standalone log-only appends: no turn wraps them, and persistence drains them at ordinary checkpoints and teardown. Admission misses (invalid syntax or unknown name) log nothing.
-
-### Scoping
-
-Registrations live in global and agent-scoped layers merged per agent via `ScopedLayers`. The child-injection shape — a command-producing plugin mounted beneath `agent.ctx` declares its own `commands` injection — preserves agent scope without making the core agent loop depend on a UI service. Duplicate names within one layer fail during registration, and registration or removal notifies every `commands/change` observer so live adapters can refresh discovery; observer failures are logged and cannot veto the mutation or starve later observers.
-
-### Attachment admission
-
-Attachment enforcement happens in the executor: images are committed through `admitEncodedImages`, files are resolved through the single Session-aware receipt provider, and the executor restores their original mixed order before calling the handler. Validation rejection starts no attachment writes. An image-storage failure can leave unreachable content-addressed objects for deferred collection, but publishes no model-visible message. Cancellation is honored before the handler runs. Command errors leave the dispatching composer's draft and attachment cards intact.
-
-### Native profile
-
-Native profiles select `./native`, providing `commands` through exact `agents` and Program-owned `activeSessions`. Programs call `dispatch` only from an explicit human entry, after admitting attachment blocks. The Provider requires the current root invocation, flushes `command/run` before the handler, then flushes `command/done` after domain effects and cancellation cleanup. A command does not implicitly admit a model message. Scoped registration removal cancels accepted handlers and waits for their cleanup.
+[`src/native.ts`](src/native.ts) owns scoped registrations and accepted invocations. [`src/facts.ts`](src/facts.ts) defines shared Session events and client descriptors. Hosts that compose `invariants` check command pairing and earlier domain-event references through [`src/invariant.ts`](src/invariant.ts).
 
 </details>
 
@@ -111,7 +56,7 @@ Native profiles select `./native`, providing `commands` through exact `agents` a
 
 Read these pages when the package-level contract is not enough. They move from the shared command vocabulary to the design evidence and adjacent surfaces.
 
-- [Commands subsystem reference](../../../../Docs/subsystems/commands.md) — registry semantics, input metadata, and the `ctx.commands` Cordis surface.
+- [Commands subsystem reference](../../../../Docs/subsystems/commands.md) — registry semantics, input metadata, and the Native service API.
 - [Command registration Agent Note](../../../../../.agents/notes/implemented/feature/2026-07-19-plugin-command-registration.md) — the boundary and dispatch contract behind this service.
 - [Interaction group map](../README.md) — adjacent approval, permission, and question packages.
 - [Plan mode package](../../plan/plan-mode/README.md) — a shipped command producer that drives model-visible work.
@@ -143,7 +88,7 @@ Registry metadata, command input, and direct output never enter a model request 
 These limits define what the registry does not offer. They are current package constraints, not a UI backlog.
 
 - **Only unstructured text input** — forms, completion schemas, and typed arguments remain command-owned parsing concerns.
-- **Cooperative side-effect cancellation** — dispatch stops awaiting on abort; handlers must honor the signal to stop work that has already escaped into external systems.
+- **Cooperative side-effect cancellation** — handlers must honor their abort signal. Teardown waits for an accepted handler to finish its cleanup.
 
 <a id="dev-note"></a>
 ### Dev Note

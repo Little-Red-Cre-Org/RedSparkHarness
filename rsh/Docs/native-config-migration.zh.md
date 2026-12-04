@@ -14,7 +14,7 @@ Native CLI 检查 `rsh.profile.json` 中已安装且启用的插件，以及由�
 
 ## 插件集合差异
 
-已有目录不会因为改名而转换。`dsh.profile.bundles` 或 `runtime: "legacy"` 仍走 Cordis。`desktop` 既不是 `dsh.nativeProfileTemplates` 的名字，也不在 `PROFILE_TEMPLATES` 里（`rsh/Compatibility/DSH/boot/app-boot/src/profile.ts:105`）。新建的 `headless`、`sdk`、`acp` 或 `rsh` 目录写入 `shippedNativeProfileComposition` 的安装列表（`rsh/Programs/CLI/src/native-profile-template.ts:235`）。该列表不是 `PROFILE_TEMPLATES` 里的 Cordis bundle 元组。
+把旧 profile 的配置迁移到有效的 Native manifest 与 `rsh.profile.json`。改名不会转换文件。Electron 管理 `desktop`，因此 CLI 不接受此名称。
 
 `sdk` 变成 `native-sdk`。非 Windows 上它安装 `@redspark/rsh-tool-bash-persistent`，sandbox mode 为 `danger-full-access`（`rsh/Programs/CLI/src/native-profile-template.ts:108-117`）。Windows 改为安装 `@redspark/rsh-tool-pwsh-persistent`。被拒绝的 `sdk-minimal` bundle 同时声明两个持久 shell 包。`@redspark/rsh-tool-str-replace-editor` 没有 `./native` 导出，所以没有任何已发布模板安装它。
 

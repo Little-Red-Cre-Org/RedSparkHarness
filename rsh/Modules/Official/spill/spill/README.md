@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-spill` lets plugins and tools save oversized text through the public `ctx.spillStore` API and receive an opaque locator, exact byte count, and retrieval guidance. Choose it when full results must remain retrievable without filling model context. Configure `dsh-spill-local` for local persistence, and add `dsh-spill-policy` when oversized tool results should become bounded previews. The API does not offer retention, replacement, retrieval, or search operations. A save rejects on storage failure, leaving the caller to keep the content inline or fail.
+`dsh-spill` lets plugins and tools save oversized text through the public `spillStore` API and receive an opaque locator, exact byte count, and retrieval guidance. Choose it when full results must remain retrievable without filling model context. Configure `dsh-spill-local` for local persistence, and add `dsh-spill-policy` when oversized tool results should become bounded previews. The API does not offer retention, replacement, retrieval, or search operations. A save rejects on storage failure, leaving the caller to keep the content inline or fail.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-A composition that saves spill artifacts mounts one backend — this package alone stores nothing. `dsh-spill-policy` decides when tool results spill; `dsh-session-reference` directly saves truncated reference transcripts without requiring that policy. Callers use `ctx.spillStore.saveText()` with an explicit owner; optional consumers discover the backend with `ctx.get("spillStore")`.
+Select one `spillStore` Provider for the installation scope. Spill policy selects tool results to retain. Session references can save truncated transcripts through the same service.
 
 ### When to choose it
 
@@ -35,24 +35,25 @@ Choose spill storage when a deployment needs to keep full text retrievable after
 
 Mount a backend and the policy together; with `maxInlineBytes` set, any oversized plain-text tool result becomes a preview plus a locator automatically.
 
-```yaml
-- name: '@redspark/rsh-spill-local'
-- name: '@redspark/rsh-spill-policy'
-  config:
-    maxInlineBytes: 50000
+```json
+[
+  { "id": "spill-store", "plugin": "@redspark/rsh-spill-local", "scope": "root" },
+  { "id": "spill-policy", "plugin": "@redspark/rsh-spill-policy", "scope": "root",
+    "config": { "maxInlineBytes": 50000 } }
+]
 ```
 
 ### Saving text
 
-With a backend mounted, call `ctx.spillStore.saveText()` with the owning session, a source description, a suggested file name, and the full text:
+With a backend mounted, call `spillStore.saveText()` with the owning session, a source description, a suggested file name, and the full text:
 
 ```text
-const ref = await ctx.spillStore.saveText({
-  owner: { sessionId: 'session-1' },
-  source: { kind: 'tool', toolName: 'web_fetch', callId: 'call-1', label: 'result' },
+const ref = await spillStore.saveText({
+  owner: { sessionId },
+  source: { kind: 'tool', toolName: 'web_fetch', callId, label: 'result' },
   suggestedName: 'web_fetch.txt',
   content: fullText,
-})
+}, signal)
 ```
 
 The returned `SpillRef` carries three fields: `locator`, an opaque model-facing handle the backend produces (a local file path for `dsh-spill-local`, possibly a URI or key for another backend); `bytes`, the exact UTF-8 byte count written; and `retrievalHint`, the guidance a consumer shows the model — for the local backend, read or grep the path. Consumers render the locator with the hint and never parse the locator itself.
@@ -87,7 +88,7 @@ The package is built on one separation and a deliberate minimum:
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: the abstract `SpillStore` service and its `saveText` contract |
+| [`src/native.ts`](src/native.ts) | `SpillOperations` interface and `spillStore` service declaration |
 | [`src/types.ts`](src/types.ts) | Vocabulary: `SaveTextSpill`, `SpillRef`, branded `SpillLocator`, `SpillOwner`, `SpillSource` |
 | — | No runtime invariant companion is published; this package exposes no independent event sequence or mutable data relation beyond contracts enforced at its owning seam. |
 
@@ -97,7 +98,7 @@ The package is built on one separation and a deliberate minimum:
 
 ### Lifecycle
 
-A backend subclasses `SpillStore` and loads as a plugin, registering as `ctx.spillStore`; one implementation per context, and a second load fails. Disposal releases the service. The abstract class itself registers nothing — this package contributes the contract and vocabulary only.
+A Provider implements `SpillOperations` and provides `spillStore` in its Native installation scope. The Native Host owns service selection and closes admission during disposal.
 
 </details>
 
@@ -129,7 +130,6 @@ No direct invalidation; the named consumer owns any request-prefix changes.
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 These limits define when the spill storage service is incomplete on its own. They are current package constraints.
 

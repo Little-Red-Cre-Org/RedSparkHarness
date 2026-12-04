@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/cookbook/adding-a-settings-card.md
-adding-a-settings-card.md: fcf562c7616bde7687b5be57c58ba3b42a4f9a9d
-adding-a-settings-card.zh.md: 26b1a5715becd66cd2a9fcbe4e87017975f22b50
+adding-a-settings-card.md: bf8155276996622bf18398ed14a882abedfe1705
+adding-a-settings-card.zh.md: 303a6236a8ad402969b3562486ebdea710d08348

@@ -1,0 +1,20 @@
+{
+  "formatVersion": 1,
+  "installations": [
+    {
+      "id": "memory-mcp-reference-memory",
+      "plugin": "@redspark/rsh-mcp-client",
+      "scope": "root",
+      "config": {
+        "transport": "stdio",
+        "serverName": "reference_memory",
+        "command": "mcp-server-memory",
+        "args": [],
+        "cwd": "",
+        "env": {},
+        "toolCallTimeoutMs": 60000,
+        "failOnStartupError": false
+      }
+    }
+  ]
+}

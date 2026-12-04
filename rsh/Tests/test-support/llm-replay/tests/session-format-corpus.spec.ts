@@ -1,11 +1,11 @@
 import { globSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { SESSION_FORMAT_VERSION } from '@redspark/rsh-session'
+import { SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
 import { SessionFormatUnsupportedMigrationError } from '@redspark/rsh-session-format-catalog'
 import { expectedUnsupported, unversionedProtocolFixtures } from './session-format-corpus-inventory.ts'
 import { parseSessionLog } from '../src/index.ts'
-import { PACKAGE_MANIFEST_GLOBS } from '../../../../Scripts/workspace-manifest-globs.ts'
+import { PACKAGE_MANIFEST_GLOBS, RETIRED_SESSION_FIXTURE_PACKAGES } from '../../../../Scripts/workspace-manifest-globs.ts'
 
 const repoRoot = resolve(import.meta.dirname, '../../../../..')
 const excludedDirectories = new Set(['dist', 'lib', 'node_modules'])
@@ -68,6 +68,7 @@ function assertRestoration(
 const fixtures = [
   'snapshots',
   ...globSync([...PACKAGE_MANIFEST_GLOBS], { cwd: repoRoot }).map(dirname),
+  ...RETIRED_SESSION_FIXTURE_PACKAGES,
   'rsh/Scripts/snapshots/python-sdk-single-exe',
 ]
   .flatMap(root => committedSessionFixtures(join(repoRoot, root)))

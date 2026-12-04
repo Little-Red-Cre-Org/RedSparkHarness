@@ -41,16 +41,12 @@
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-persistence": "workspace:^",
     "@redspark/rsh-session-query": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
     "@redspark/rsh-session-projection": "workspace:^",
     "@redspark/rsh-session-projection-cache": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
     "@redspark/rsh-session-persistence": {
       "optional": true
     },
@@ -67,16 +63,11 @@
       "optional": true
     }
   },
-  "dependencies": {
-    "@redspark/schemastery": "workspace:^"
-  },
   "devDependencies": {
-    "@redspark/cordis-plugin-loader": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-persistence": "workspace:^",
     "@redspark/rsh-session-persistence-jsonl": "workspace:^",
     "@redspark/rsh-session-query": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
     "@redspark/rsh-session-projection": "workspace:^",
@@ -86,10 +77,20 @@
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
-      "requires": ["activeSessions"],
-      "optional": ["sessionPersistence", "sessionProjections", "sessionProjectionCache"],
-      "provides": ["sessionQuery"]
+      "targets": [
+        "host"
+      ],
+      "requires": [
+        "activeSessions"
+      ],
+      "optional": [
+        "sessionPersistence",
+        "sessionProjections",
+        "sessionProjectionCache"
+      ],
+      "provides": [
+        "sessionQuery"
+      ]
     }
   }
 }

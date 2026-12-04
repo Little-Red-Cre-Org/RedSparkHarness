@@ -38,16 +38,9 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
   },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
-  },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
   },
   "dependencies": {

@@ -1,5 +1,5 @@
 /**
- * Vocabulary for the web capability seam (`ctx.web`). Search and fetch deliberately share one
+ * Vocabulary for the web service. Search and fetch deliberately share one
  * seam so provider selection, cancellation, errors, and product configuration have one owner,
  * while retaining separate request and result types.
  * @module @redspark/rsh-web/types
@@ -96,7 +96,7 @@ export type WebFetchBody =
   | { readonly kind: 'text'; readonly content: string }
 
 /**
- * A search-capable backend. Registered with `ctx.web.registerSearchProvider`.
+ * A search-capable backend. Registered with `web.registerSearchProvider`.
  * `id` is a stable string, unique within the search capability kind.
  */
 export interface WebSearchProvider {
@@ -108,7 +108,7 @@ export interface WebSearchProvider {
 }
 
 /**
- * A fetch-capable backend. Registered with `ctx.web.registerFetchProvider`.
+ * A fetch-capable backend. Registered with `web.registerFetchProvider`.
  * `id` is a stable string, unique within the fetch capability kind.
  */
 export interface WebFetchProvider {

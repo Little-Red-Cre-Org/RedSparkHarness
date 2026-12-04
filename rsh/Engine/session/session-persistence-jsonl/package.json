@@ -15,10 +15,14 @@
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
+      "targets": [
+        "host"
+      ],
       "requires": [],
       "optional": [],
-      "provides": ["sessionPersistence"]
+      "provides": [
+        "sessionPersistence"
+      ]
     }
   },
   "main": "lib/index.js",
@@ -50,11 +54,7 @@
   "license": "MIT",
   "peerDependencies": {
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-session-persistence": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": { "optional": true }
+    "@redspark/rsh-session-persistence": "workspace:^"
   },
   "dependencies": {
     "@redspark/rsh-llm": "workspace:^",
@@ -63,13 +63,11 @@
     "@redspark/rsh-session-format-v2-to-v3": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/node-addon-system": "workspace:^",
-    "koffi": "3.1.1",
-    "@redspark/schemastery": "workspace:^"
+    "koffi": "3.1.1"
   },
   "devDependencies": {
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-format-v0-to-v1": "workspace:^",
-    "@redspark/rsh-session-persistence": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-session-persistence": "workspace:^"
   }
 }

@@ -9,9 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../locale"
     },
     {
@@ -34,9 +31,6 @@
     },
     {
       "path": "../../../../Engine/goal/goal/tsconfig.client.json"
-    },
-    {
-      "path": "../../../../Core/typert/protocol"
     }
   ]
 }

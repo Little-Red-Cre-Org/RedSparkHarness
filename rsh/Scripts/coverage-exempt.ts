@@ -2,7 +2,7 @@
  * Heavy suites the coverage aggregate runs uninstrumented in a parallel gate.
  * Membership rule: a suite qualifies only when every coverage-measured
  * file it executes in-process (`coverage.include` spans package src trees;
- * Typert src is threshold-excluded in vitest.config.ts) is already
+ * scripts are outside source coverage) is already
  * fully covered by other suites, so removing it from the instrumented run
  * changes no threshold outcome. The aggregate still runs every listed suite
  * plain beside the instrumented gate, so correctness signal is unchanged —
@@ -27,32 +27,9 @@ export const COVERAGE_EXEMPT_ENV = 'RSH_COVERAGE_EXEMPT_HEAVY'
 
 /** Coverage-exempt heavy suites; keep filter and exclude selecting the same files. */
 export const coverageExemptHeavySuites: readonly CoverageExemptSuite[] = [
-  // Typert src is threshold-excluded; compiler analysis runs uninstrumented.
-  {
-    filter: 'rsh/Core/typert/',
-    exclude: 'rsh/Core/typert/*/tests/**',
-  },
-  // The webworker-runtime package is outside the coverage requirement by
-  // decision: vitest.config.ts threshold-excludes its src, so every suite
-  // runs uninstrumented. This tree includes the full-corpus import gate, a
-  // single 900s-budget case that spawns a child sweep over every built
-  // bundle; inside an instrumented partition it exceeds the Windows
-  // partition budget under load.
-  {
-    filter: 'rsh/Modules/Community/experimental/webworker-runtime/tests/',
-    exclude: 'rsh/Modules/Community/experimental/webworker-runtime/tests/**',
-  },
   // Real child-process fixtures over scripts/ sources, which coverage never measures.
   { filter: 'rsh/Scripts/install-lefthook.spec.ts', exclude: 'rsh/Scripts/install-lefthook.spec.ts' },
   { filter: 'rsh/Scripts/oxlint-contract.spec.ts', exclude: 'rsh/Scripts/oxlint-contract.spec.ts' },
   { filter: 'rsh/Scripts/change-scope.spec.ts', exclude: 'rsh/Scripts/change-scope.spec.ts' },
   { filter: 'rsh/Scripts/translation-pairing-merge.spec.ts', exclude: 'rsh/Scripts/translation-pairing-merge.spec.ts' },
-  // Built-artifact proof. Packer/runtime src is threshold-excluded, and the
-  // suite self-skips on unbuilt checkouts; the serial-windows complete
-  // reference still starts this uninstrumented gate after its build gate, so
-  // the assertions execute against complete real artifacts there.
-  {
-    filter: 'rsh/Modules/Community/experimental/webworker-packer/tests/image-loadable.spec.ts',
-    exclude: 'rsh/Modules/Community/experimental/webworker-packer/tests/image-loadable.spec.ts',
-  },
 ]

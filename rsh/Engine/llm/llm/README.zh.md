@@ -165,6 +165,8 @@ for await (const chunk of ctx.llm.stream({
 
 `resolveCallConfigWithModel` 根据已捕获的 Provider 元数据解析显式请求参数。预备派发将同一结果用于持久请求头和实际模型调用；目录中的建议默认值不能替代显式参数。
 
+本包省略运行时不变量伴随模块。本包定义消息、块和组装，分发观察由模型执行器持有。
+
 <a id="dev-note"></a>
 ### 开发备注
 

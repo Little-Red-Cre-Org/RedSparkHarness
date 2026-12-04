@@ -119,7 +119,7 @@ export const plugin: NativePlugin = {
         surfaces.clear()
       })
 
-      context.own(slots.inject('native.conversation.message.actions', () => slots.register({
+      context.effect(slots.inject('native.conversation.message.actions', () => slots.register({
         name: 'native.conversation.message.actions',
         id: 'feedback',
         order: 10,
@@ -141,7 +141,7 @@ export const plugin: NativePlugin = {
       // One dialog per Session, over the whole Native shell. The browser build
       // parks it in `conversation.input.overlay`; the Native shell's equivalent
       // root-level overlay surface is `shell.overlay` (declared by ui-layout).
-      context.own(slots.inject('shell.overlay', () => slots.register({
+      context.effect(slots.inject('shell.overlay', () => slots.register({
         name: 'shell.overlay',
         id: 'feedback-dialog',
         order: 2,

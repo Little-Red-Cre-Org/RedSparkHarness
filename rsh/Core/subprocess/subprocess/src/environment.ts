@@ -1,4 +1,4 @@
-/** Shared child-process environment policy for legacy and native subprocess Providers. */
+/** Child-process environment policy for subprocess Providers. */
 import { proxyEnvironmentForChild } from '@redspark/rsh-http-proxy'
 import { RSH_ENV_PREFIX } from './types.ts'
 
@@ -6,7 +6,7 @@ import { RSH_ENV_PREFIX } from './types.ts'
 export const SENSITIVE_ENV_PATTERN = /KEY|PASSWORD|SECRET|TOKEN/i
 
 /**
- * Build the ambient child environment without credentials or inherited DSH identities.
+ * Build the ambient child environment without credentials or inherited Harness identities.
  * Explicit spawn-spec values merge after this result and can deliberately restore a key.
  * @returns a fresh environment that preserves executable paths, locale, and active proxy routing.
  */

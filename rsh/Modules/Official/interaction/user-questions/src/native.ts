@@ -34,6 +34,18 @@ export interface NativeUserQuestionAnswerer {
   ask(request: NativeAdmittedUserQuestionRequest, next: () => Promise<AskUserQuestionAnswer>): Promise<AskUserQuestionAnswer>
 }
 
+function questionFailure(error: unknown, signal: AbortSignal): unknown {
+  if (error instanceof UserQuestionError) return error
+  if (error !== null && typeof error === 'object' && 'name' in error && error.name === 'UserQuestionError'
+    && 'message' in error && typeof error.message === 'string' && 'code' in error && typeof error.code === 'string') {
+    return new UserQuestionError(error.message, error.code, { cause: error })
+  }
+  if (signal.aborted) {
+    return new UserQuestionError('ask_user_question was aborted before the user answered', 'ASK_ABORTED', { cause: error })
+  }
+  return error
+}
+
 interface Registration {
   readonly answerer: NativeUserQuestionAnswerer
   readonly cancellation: AbortController
@@ -128,6 +140,8 @@ export class NativeUserQuestionRegistry {
       signal.throwIfAborted()
       this.assertOwner(request)
       return answer
+    } catch (error: unknown) {
+      throw questionFailure(error, signal)
     } finally {
       this.pending.delete(operation)
       detachOwner()

@@ -25,10 +25,10 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Guarded human controls prefix an action with `--expected-ref=<URI-encoded JSON>`. The decoded value is `null` for an observed absent Goal or `{id, revision}` for an observed Goal. Malformed references and changed identities or revisions return an error before domain mutation. Unguarded slash commands retain their current-state semantics. Native and compatibility handlers pass the supplied reference to the owning Goal service; this parameter grants no model, filesystem or automatic-resume authority.
+Guarded human controls prefix an action with `--expected-ref=<URI-encoded JSON>`. The decoded value is `null` for an observed absent Goal or `{id, revision}` for an observed Goal. Malformed references and changed identities or revisions return an error before domain mutation. Unguarded slash commands retain their current-state semantics. The command passes the exact reference to the Goal service. Model authority, filesystem access, and automatic continuation use their own controls.
 
 
-Use `dsh-command-goal` in interactive deployments that mount a command adapter — the shipped Web client is the reference. It gives users direct control over the goal lifecycle without a model turn: commands execute in the UI command plane and the adapter renders their results directly.
+The Native terminal registers `/goal` for direct control of the Goal without spending a model turn. The terminal displays the result of the command.
 
 ### Command reference
 
@@ -45,7 +45,7 @@ Every sub-command runs against the current goal of the invoking agent; a bare `/
 
 ### Input grammar
 
-Control words (`clear`, `pause`, `resume`, `edit`) are recognized only when they occupy the complete input; any other non-empty suffix is an objective, so `/goal pause after verification` creates that literal objective. `edit` takes its replacement inline and refuses to replace an unfinished goal directly. Expected domain rejections become stable, direct command errors without exposing branded ids or revisions; unexpected implementation failures still fail dispatch so adapters can report them as command failures.
+Control words (`clear`, `pause`, `resume`, `edit`) are recognized only when they occupy the complete input; any other non-empty suffix is an objective, so `/goal pause after verification` creates that literal objective. `edit` takes its replacement inline and refuses to replace an unfinished goal directly. Expected domain rejections become stable, direct command errors without exposing branded ids or revisions; the command registry records unexpected failures as command errors using the original message.
 
 ### Attachments
 
@@ -57,14 +57,17 @@ The command requires the commands registry and Goal service and optionally uses 
 
 ```yaml
 - id: commands
-  name: '@redspark/rsh-commands'
+  scope: root
+  plugin: '@redspark/rsh-commands'
 - id: goal
-  name: '@redspark/rsh-goal'
+  scope: root
+  plugin: '@redspark/rsh-goal'
 - id: command-goal
-  name: '@redspark/rsh-command-goal'
+  scope: root
+  plugin: '@redspark/rsh-command-goal'
 ```
 
-The shipped `dsh` base enables the persisted-goal stack and this command. The Web bundle keeps the goal service and driver on the Host, disables the base command producer, and mounts the producer in the `standard`, `code`, and `cordis` agent presets; `minimal` omits it. The ACP automation app enables the domain and model tools without a command adapter. The standalone `sdk-minimal` profile omits the complete goal stack so its result API still settles one correlated physical turn.
+The Native terminal profile installs this command. Web and SDK expose dedicated Goal controls over the same durable Goal service. ACP and headless profiles compose their own model-facing Goal tools.
 
 -----
 
@@ -79,14 +82,14 @@ This section explains how the command parses input and renders output; the obser
 ### Design
 
 - **Grammar, not free text.** The parser recognizes only the exact control words (`clear`, `pause`, `resume`, `edit`) when they fill the whole input; every other non-empty suffix is an objective. `edit` alone is invalid, and `edit` refuses to replace an unfinished goal directly.
-- **Domain rejections become stable errors.** `GoalError` outcomes are converted into direct command errors with a fixed message; unexpected failures rethrow so adapters report a command failure rather than a domain result. Rendered output never exposes branded ids or revisions.
+- **Domain rejections become stable errors.** `GoalError` outcomes are converted into direct command errors with a fixed message; the registry records unexpected failures with the original message. Rendered output never exposes branded ids or revisions.
 - **Attachments accompany the objective.** On a successful create or edit, the command submits one user followup carrying the admitted image and file blocks in selection order plus the fixed text `Reference attachments for the goal objective.` Every other path submits nothing, so the dispatching composer keeps the draft and cards.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: command grammar, status rendering, attachment submission |
+| [`src/native.ts`](src/native.ts) | Command registration and admitted attachment submission |
 | — | No runtime invariant companion is published; this command adapter owns no event stream or state projection; accepted mutations are checked by the goal domain and command dispatch behavior is covered by package tests. |
 
 ### Native profile
@@ -135,7 +138,7 @@ These limits define when the command is a poor fit or needs special care. They a
 - **Plain-text interaction only** — the generic command registry has no modal edit form or replacement-confirmation callback; inline edit and explicit clear keep destructive intent deterministic across adapters.
 - **No per-command round-cap argument** — `defaultMaxGoalRounds` remains deployment config, while a direct human request may ask the model to edit `max_goal_rounds` through the separately authorized goal tool.
 - **No continuous status widget** — bare `/goal` is the portable observation API; no adapter-specific badges or reconnectable command output are provided.
-- **Web command adapter only in the shipped apps** — headless, ACP automation, and JSON-RPC adapters do not consume `ctx.commands`. Ordinary prompts can still authorize model-facing goal tools when those are composed.
+- **Terminal command adapter** — the installed command serves the Native terminal. Other applications expose the controls selected for their respective profiles.
 
 <a id="dev-note"></a>
 ### Dev Note

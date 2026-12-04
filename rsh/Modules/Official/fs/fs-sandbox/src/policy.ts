@@ -1,4 +1,4 @@
-/** Shared write/edit fence for the Cordis and Native filesystem Providers. */
+/** Write and edit fence for the Native filesystem Provider. */
 
 import { FsError } from '@redspark/rsh-fs/types'
 import type { FsTarget } from '@redspark/rsh-fs/types'

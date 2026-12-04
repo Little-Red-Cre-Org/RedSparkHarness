@@ -10,7 +10,7 @@ const nodeOutput = {
   clean: false,
 }
 
-/** Build self-contained Loader entries so the package needs no private chunks. */
+/** Build self-contained Native control entries. */
 export default defineConfig([
   { ...nodeOutput, entry: ['lib/types/native.js'] },
   { ...nodeOutput, entry: ['lib/types/index.js'] },

@@ -190,13 +190,34 @@ function contribution(
   }
 }
 
-/** Register a foreground PowerShell tool after its shell and policy services are selected. */
+/** Native PowerShell tool installation settings. */
+export interface Config {
+  /** Offer managed background jobs when both Jobs services are available. Defaults to true. */
+  readonly enableRunInBackground?: boolean
+}
+
+function resolveConfig(input: unknown): boolean {
+  if (input === undefined) return true
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new Error('tool-pwsh: native configuration must be an object')
+  }
+  const fields = input as Record<string, unknown>
+  for (const key of Object.keys(fields)) {
+    if (key !== 'enableRunInBackground') throw new Error(`tool-pwsh: unknown configuration field ${key}`)
+  }
+  const enabled = fields.enableRunInBackground
+  if (enabled !== undefined && typeof enabled !== 'boolean') {
+    throw new Error('tool-pwsh: enableRunInBackground must be a boolean')
+  }
+  return enabled ?? true
+}
+
+/** Register the PowerShell tool in its selected shell and policy scope. */
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-tool-pwsh', targets: ['host'],
   requires: ['shell', 'tools', 'shellEnv'], optional: ['sandboxPolicy', 'approval', 'jobs', 'jobControls'], provides: [],
   resolve(input) {
-    if (input !== undefined && (typeof input !== 'object' || input === null || Array.isArray(input)
-      || Object.keys(input).length > 0)) throw new Error('tool-pwsh: native configuration must be empty')
+    const backgroundEnabled = resolveConfig(input)
     return (context) => {
       const shell = context.require('shell')
       const policy = context.optional('sandboxPolicy')
@@ -209,7 +230,8 @@ export const plugin: NativePlugin = {
         throw new Error('tool-pwsh: the selected shell confines but sandboxPolicy is missing')
       }
       context.effect(context.require('tools').registerValueTool(contribution(shell, call =>
-        shell.sandboxMode === undefined ? undefined : policy?.resolve({ session: call.session }), jobs, shellEnv,
+        shell.sandboxMode === undefined ? undefined : policy?.resolve({ session: call.session }),
+      backgroundEnabled ? jobs : undefined, shellEnv,
       approval?.policy === 'ask'), context.scope))
     }
   },

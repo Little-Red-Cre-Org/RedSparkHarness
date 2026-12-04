@@ -1,17 +1,17 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import type { ShellExecRequest, ShellExecSpec, ShellExecutor, ShellRunResult } from '@redspark/rsh-shell'
+import type { ShellExecRequest, ShellExecSpec, ShellOperations, ShellRunResult } from '@redspark/rsh-shell/native'
 import { DEFAULT_HOOK_TIMEOUT_MS, runHook } from '@redspark/rsh-hook-protocol'
 import type { RunHookOptions } from '@redspark/rsh-hook-protocol'
 
 /**
- * A minimal stand-in for the bits of {@link ShellExecutor} that {@link runHook}
+ * A minimal stand-in for the bits of {@link ShellOperations} that {@link runHook}
  * actually calls (`resolve` then `run`). `runHook` is pure plumbing over those
  * two methods, so a duck-typed recorder is the right test hook — the REAL
  * executor (dsh-bash-local) is exercised end-to-end by the hook-bridge plugins
  * that consume this library, not here.
  */
 function recordingBash(run: (spec: ShellExecSpec) => Promise<ShellRunResult>): {
-  bash: ShellExecutor
+  bash: ShellOperations
   specs: ShellExecSpec[]
 } {
   const specs: ShellExecSpec[] = []
@@ -34,7 +34,7 @@ function recordingBash(run: (spec: ShellExecSpec) => Promise<ShellRunResult>): {
       specs.push(spec)
       return run(spec)
     },
-  } as unknown as ShellExecutor
+  } as unknown as ShellOperations
   return { bash, specs }
 }
 

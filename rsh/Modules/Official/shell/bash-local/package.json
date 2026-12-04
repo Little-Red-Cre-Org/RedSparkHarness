@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-bash-local",
-  "description": "Local-subprocess implementation of the RedSpark Harness bash executor seam",
+  "description": "Native local Bash Provider over managed subprocesses",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -49,32 +49,18 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/rsh-compat-settings-definition": "workspace:^",
     "@redspark/rsh-shell": "workspace:^",
     "@redspark/rsh-subprocess": "workspace:^",
-    "@redspark/rsh-timeout": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/rsh-compat-settings-definition": {
-      "optional": true
-    }
+    "@redspark/rsh-timeout": "workspace:^"
   },
   "dependencies": {
     "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/rsh-shell-process-local": "workspace:^",
-    "@redspark/schemastery": "workspace:^"
+    "@redspark/rsh-shell-process-local": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/rsh-compat-settings-definition": "workspace:^",
     "@redspark/rsh-shell": "workspace:^",
     "@redspark/rsh-subprocess": "workspace:^",
     "@redspark/rsh-subprocess-local": "workspace:^",
-    "@redspark/rsh-timeout": "workspace:^",
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-settings": "workspace:^"
+    "@redspark/rsh-timeout": "workspace:^"
   }
 }

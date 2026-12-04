@@ -1,26 +1,17 @@
-/**
- * OTel backend unit tier: wire assertions against a scripted `node:http`
- * mock collector through the SDK's REAL pipeline (BatchLogRecordProcessor →
- * OTLP/HTTP JSON), config fail-loud cases, and the real-Loader-path guard
- * for the default-exported Service class.
- */
-
-import { afterAll, afterEach, beforeAll, describe, expect, expectTypeOf, it, vi } from 'vitest'
+/** Native OpenTelemetry wire and feedback-authorization tests. */
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createServer, type Server } from 'node:http'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
-import { Context } from '@redspark/cordis'
+import { CompressionAlgorithm } from '@opentelemetry/otlp-exporter-base'
 import { getOrCreateAnonymousUserId } from '@redspark/rsh-anonymous-user-id'
-import Loader from '@redspark/cordis-plugin-loader'
-import { recordFeedback } from '@redspark/rsh-command-feedback'
-import { createAssistantMessage } from '@redspark/rsh-llm'
-import SessionStore, { SESSION_FORMAT_VERSION, Session, SessionId, SessionLogOffset, SessionSeq } from '@redspark/rsh-session'
-import MessageFeedbackService from '@redspark/rsh-message-feedback'
-import JsonlPersistence from '@redspark/rsh-session-persistence-jsonl'
-import OpenTelemetrySessionBackend, { Config, DEFAULT_TELEMETRY_MODE, SessionTelemetryMode } from '../src/index.ts'
+import { createAssistantMessage } from '@redspark/rsh-llm/native'
+import { SESSION_FORMAT_VERSION, Session, SessionId, SessionLogOffset, type SessionHeader } from '@redspark/rsh-session/native'
+import { plugin, SessionTelemetryMode } from '../src/native.ts'
+import { openTelemetry } from './commit-fixture.ts'
 
 interface Capture {
   headers: import('node:http').IncomingHttpHeaders
@@ -100,16 +91,6 @@ async function mockCollector(
   return { url: `http://127.0.0.1:${address.port}/v1/logs`, captures }
 }
 
-async function boot(url: string) {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  const fiber = await ctx.plugin(OpenTelemetrySessionBackend, {
-    mode: SessionTelemetryMode.FEEDBACK_ONLY,
-    exporter: { url, headers: { authorization: 'Bearer test-token' } },
-  })
-  return { ctx, fiber }
-}
-
 function allRecords(captures: Capture[]) {
   return captures.flatMap(c => c.body.resourceLogs.flatMap(r => r.scopeLogs.flatMap(s =>
     s.logRecords.map(record => ({ scope: s.scope.name, record })))))
@@ -123,11 +104,12 @@ function eventTypes(captures: Capture[]): string[] {
         : []) ?? [])
 }
 
-describe('OpenTelemetrySessionBackend wire', () => {
+describe('Native OpenTelemetry wire', () => {
   it('ships only the submitted prefix through the real SDK pipeline', async () => {
     const { url, captures } = await mockCollector()
-    const { ctx, fiber } = await boot(url)
-    const session = ctx.sessions.create(SessionId('wire'), { meta: { cwd: '/tmp/w' } })
+    const provider = await openTelemetry({ exporter: { url, headers: { authorization: 'Bearer test-token' } } })
+    const id = SessionId('wire')
+    const session = Session.create(id, [], { id, version: SESSION_FORMAT_VERSION, createdAt: 0, isSeeded: false, cwd: '/tmp/w' })
     session.append('request/header', { header: { config: { provider: 'mock', model: 'mock' } }, reason: 'initial' })
     session.append('turn/start', { turn: 1 })
     session.append('assistant/message', {
@@ -149,15 +131,19 @@ describe('OpenTelemetrySessionBackend wire', () => {
       ],
     }, { surfaceOp: 'append' })
     session.append('turn/end', { turn: 1, reason: { kind: 'error', error: { message: 'boom', code: 'UNKNOWN' } } })
-    ctx.sessionTelemetry.emit({
+    provider.telemetry.emit({
       channel: 'ledger',
       time: Date.now(),
       severity: 'info',
       attributes: { 'session.id': 'wire', 'event.type': 'manual', 'event.seq': 99 },
       body: { direct: true },
     })
-    recordFeedback(session, { text: 'explicit report' })
-    await fiber.dispose()
+    session.append('feedback/record', { text: 'explicit report' })
+    try {
+      await provider.submit(session)
+    } finally {
+      await provider.close()
+    }
 
     expect(captures.length).toBeGreaterThan(0)
     const first = captures[0]!
@@ -244,588 +230,103 @@ describe('OpenTelemetrySessionBackend wire', () => {
     expect(ops).toHaveLength(0)
   })
 
-  it('drains records enqueued after a timer export began: dispose during an in-flight batch', async () => {
-    // Hold the first authorized batch while a second submission queues its suffix.
-    const gate = Promise.withResolvers<boolean>()
-    const arrived = Promise.withResolvers<boolean>()
-    const { url, captures } = await mockCollector(async (index) => {
-      if (index === 0) {
-        arrived.resolve(true)
-        await gate.promise
-      }
-    })
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const fiber = await ctx.plugin(OpenTelemetrySessionBackend, {
-      mode: SessionTelemetryMode.FEEDBACK_ONLY,
-      exporter: { url },
-      processor: { scheduledDelayMillis: 10 },
-    })
-    const session = ctx.sessions.create(SessionId('drain'), { meta: {} })
-    session.append('request/header', { header: { config: { provider: 'mock', model: 'mock' } }, reason: 'initial' })
-    session.append('turn/start', { turn: 1 })
-    recordFeedback(session, { text: 'first report' })
-    await arrived.promise
-
-    recordFeedback(session, { text: 'second report' })
-    session.append('turn/start', { turn: 2 })
-    const shutdown = vi.spyOn(ctx.sessionTelemetry, 'shutdown')
-    const disposal = fiber.dispose()
-    await expect.poll(() => shutdown.mock.calls.length).toBe(1)
-    gate.resolve(true)
-    await disposal
-
-    expect(eventTypes(captures)).toEqual(['request/header', 'turn/start', 'feedback/record', 'feedback/record'])
-    expect(JSON.stringify(captures)).toContain('second report')
-    expect(allRecords(captures).some(r => r.scope.endsWith('/ops'))).toBe(false)
-  })
-
-  it('bounds the SDK forceFlush wait when an in-flight transport never settles', async () => {
-    const gate = Promise.withResolvers<boolean>()
-    const arrived = Promise.withResolvers<boolean>()
-    const { url, captures } = await mockCollector(async (index) => {
-      if (index === 0) {
-        arrived.resolve(true)
-        await gate.promise
-      }
-    })
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const fiber = await ctx.plugin(OpenTelemetrySessionBackend, {
-      mode: SessionTelemetryMode.FEEDBACK_ONLY,
-      exporter: { url, timeoutMillis: 60_000 },
-      processor: { scheduledDelayMillis: 10, exportTimeoutMillis: 60_000 },
-      shutdownTimeoutMillis: 50,
-    })
-    const session = ctx.sessions.create(SessionId('bounded-shutdown'), { meta: {} })
-    session.append('request/header', { header: { config: { provider: 'mock', model: 'mock' } }, reason: 'initial' })
-    session.append('turn/start', { turn: 1 })
-    recordFeedback(session, { text: 'first report' })
-    await arrived.promise
-
-    recordFeedback(session, { text: 'second report' })
-    const started = performance.now()
-    await fiber.dispose()
-    expect(performance.now() - started).toBeLessThan(1_000)
-    expect(captures).toHaveLength(0)
-
-    // The outer deadline cannot cancel the SDK transport. Let it finish so
-    // the real provider promise remains clean after the test has proved the
-    // Cordis disposer no longer waits for it.
-    gate.resolve(true)
-    await expect.poll(() => captures.length).toBeGreaterThanOrEqual(2)
-  })
-
-  it('passes exporter options beyond url and headers through to the SDK exporter', async () => {
+  it('passes compression through and sends only the newly authorized suffix', async () => {
     const { url, captures } = await mockCollector()
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    // `compression` is a documented SDK exporter option; the advertised
-    // verbatim passthrough must hand it (and every other field) to the
-    // exporter rather than silently rebuilding url/headers only.
-    const fiber = await ctx.plugin(OpenTelemetrySessionBackend, {
-      mode: SessionTelemetryMode.FEEDBACK_ONLY,
-      exporter: { url, compression: 'gzip' },
-    } as Config)
-    const session = ctx.sessions.create(SessionId('gzip'), { meta: {} })
-    session.append('request/header', { header: { config: { provider: 'mock', model: 'mock' } }, reason: 'initial' })
+    const provider = await openTelemetry({
+      exporter: { url, compression: CompressionAlgorithm.GZIP },
+      processor: { scheduledDelayMillis: 1 },
+    })
+    const session = Session.create(SessionId('feedback-suffix'))
     session.append('turn/start', { turn: 1 })
-    recordFeedback(session, { text: 'compressed report' })
-    await fiber.dispose()
-
-    expect(captures.length).toBeGreaterThan(0)
-    expect(captures[0]!.headers['content-encoding']).toBe('gzip')
-    const types = allRecords(captures).flatMap(({ record }) =>
-      record.attributes?.flatMap(a => a.key === 'event.type' ? [a.value.stringValue] : []) ?? [])
-    expect(types).toContain('turn/start')
-  })
-
-  it('maps warn severity from record policy and leaves the seam flush hint unimplemented', async () => {
-    const { url, captures } = await mockCollector()
-    const { ctx, fiber } = await boot(url)
-    ctx.on('session-telemetry/record', (_record, next) => ({ ...next(), severity: 'warn' }))
-    const session = ctx.sessions.create(SessionId('warn'), { meta: {} })
-    session.append('request/header', { header: { config: { provider: 'mock', model: 'mock' } }, reason: 'initial' })
-    session.append('turn/start', { turn: 1 })
-    // No flush(): the coordinator's optional-call forwarding no-ops, and the
-    // batch processor owns export cadence end to end (see the backend note).
-    expect('flush' in ctx.sessionTelemetry && ctx.sessionTelemetry.flush !== undefined).toBe(false)
-    recordFeedback(session, { text: 'warning feedback' })
-    await fiber.dispose()
-    const start = allRecords(captures).find(r =>
-      r.record.attributes?.some(a => a.key === 'event.type' && a.value.stringValue === 'turn/start'))
-    expect(start?.record.severityNumber).toBe(13)
-  })
-
-  it('replays each session suffix only at the next feedback event', async () => {
-    const { url, captures } = await mockCollector()
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const fiber = await ctx.plugin(OpenTelemetrySessionBackend, {
-      mode: SessionTelemetryMode.FEEDBACK_ONLY,
-      exporter: { url },
-    })
-    ctx.on('session-telemetry/record', (_record, next) => {
-      ctx.sessionTelemetry.emit({
-        channel: 'ledger',
-        time: Date.now(),
-        severity: 'info',
-        attributes: { 'session.id': 'feedback-only', 'event.type': 'direct-bypass', 'event.seq': 99 },
-        body: { mustStayLocal: true },
-      })
-      return next()
-    })
-    const session = ctx.sessions.create(SessionId('feedback-only'), { meta: {} })
-    session.append('request/header', { header: { config: { provider: 'mock', model: 'mock' } }, reason: 'initial' })
-    session.append('turn/start', { turn: 1 })
-    recordFeedback(session, { text: 'first report' })
-    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    recordFeedback(session, { text: 'second report' })
-    session.append('turn/start', { turn: 2 })
-    await fiber.dispose()
-
-    const types = allRecords(captures).flatMap(({ record }) =>
-      record.attributes?.flatMap(attribute =>
-        attribute.key === 'event.type' ? [attribute.value.stringValue] : []) ?? [])
-    expect(types).toEqual(['request/header', 'turn/start', 'feedback/record', 'turn/end', 'feedback/record'])
-    expect(JSON.stringify(captures)).toContain('first report')
-    expect(JSON.stringify(captures)).toContain('second report')
-    expect(allRecords(captures).some(({ scope }) => scope.endsWith('/ops'))).toBe(false)
-  })
-
-  it('ignores direct emits and non-canonical feedback in feedback-only mode', async () => {
-    const { url, captures } = await mockCollector()
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    const fiber = await ctx.plugin(OpenTelemetrySessionBackend, {
-      mode: SessionTelemetryMode.FEEDBACK_ONLY,
-      exporter: { url },
-    })
-    const session = ctx.sessions.create(SessionId('no-feedback'), { meta: {} })
-    session.append('request/header', { header: { config: { provider: 'mock', model: 'mock' } }, reason: 'initial' })
-    session.append('turn/start', { turn: 1 })
-    ctx.sessionTelemetry.emit({
-      channel: 'ledger',
-      time: Date.now(),
-      severity: 'info',
-      attributes: { 'session.id': 'no-feedback', 'event.type': 'direct', 'event.seq': 99 },
-      body: { mustStayLocal: true },
-    })
-    const envelope = { seq: SessionSeq(session.seq), time: Date.now() }
-    ctx.emit('session/event', session, { ...envelope, type: 'feedback/record', data: { text: 'not committed' } })
-    await fiber.dispose()
-
-    expect(warn).toHaveBeenCalledWith(
-      'session telemetry ignored an event absent from the canonical session log',
-    )
-    expect(captures).toEqual([])
-  })
-
-  it('constructs no disabled transport even when exporter options are present', async () => {
-    const { url, captures } = await mockCollector()
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    const fiber = await ctx.plugin(OpenTelemetrySessionBackend, {
-      mode: SessionTelemetryMode.DISABLED,
-      exporter: { url },
-      processor: { maxExportBatchSize: 0 },
-    })
-    const session = ctx.sessions.create(SessionId('disabled'), { meta: {} })
-    session.append('request/header', { header: { config: { provider: 'mock', model: 'mock' } }, reason: 'initial' })
-    session.append('turn/start', { turn: 1 })
-    recordFeedback(session, { text: 'local report' })
-
-    expect(warn).toHaveBeenCalledWith(
-      'OpenTelemetry session upload is DISABLED; this feedback is not uploaded through OpenTelemetry',
-    )
-    ctx.sessionTelemetry.emit({
-      channel: 'ledger',
-      time: 0,
-      severity: 'info',
-      attributes: {},
-      body: null,
-    })
-    await ctx.sessionTelemetry.shutdown()
-    await fiber.dispose()
-    recordFeedback(session, { text: 'after disposal' })
-    expect(warn).toHaveBeenCalledTimes(1)
-    expect(captures).toEqual([])
-  })
-
-  it('discloses the sharing policy for every mode', async () => {
-    const { url, captures } = await mockCollector()
-
-    const gatedCtx = new Context()
-    await gatedCtx.plugin(SessionStore)
-    const gated = await gatedCtx.plugin(OpenTelemetrySessionBackend, { mode: SessionTelemetryMode.FEEDBACK_ONLY, exporter: { url } })
-    expect(gatedCtx.sessionTelemetry.sharing).toBe('feedback-only')
-    await gated.dispose()
-
-    const disabledCtx = new Context()
-    await disabledCtx.plugin(SessionStore)
-    const disabled = await disabledCtx.plugin(OpenTelemetrySessionBackend, { mode: SessionTelemetryMode.DISABLED })
-    expect(disabledCtx.sessionTelemetry.sharing).toBe('disabled')
-    await disabled.dispose()
-
-    const defaultCtx = new Context()
-    await defaultCtx.plugin(SessionStore)
-    const defaulted = await defaultCtx.plugin(OpenTelemetrySessionBackend, { exporter: { url } })
-    expect(defaultCtx.sessionTelemetry.sharing).toBe('feedback-only')
-    await defaulted.dispose()
-
-    // No record was emitted by any mode, so nothing reached the collector.
-    expect(captures).toEqual([])
-  })
-
-  it('defaults direct construction to feedback-only delivery', async () => {
-    const { url, captures } = await mockCollector()
-    const ctx = new Context()
+    session.append('feedback/record', { text: 'first report' })
     try {
-      await ctx.plugin(SessionStore)
-      new OpenTelemetrySessionBackend(ctx, {
-        exporter: { url },
-        processor: { scheduledDelayMillis: 1 },
-      })
-      const session = ctx.sessions.create(SessionId('direct-default'), { meta: {} })
-      session.append('request/header', { header: { config: { provider: 'deepseek-official', model: 'mock' } }, reason: 'initial' })
-      session.append('turn/start', { turn: 1 })
-      expect(captures).toEqual([])
-      recordFeedback(session, { text: 'explicit report' })
-      const submitted = session.snapshotEvents().map(event => event.type)
-      await expect.poll(() => eventTypes(captures)).toEqual(submitted)
+      await provider.submit(session)
+      await expect.poll(() => eventTypes(captures)).toEqual(['turn/start', 'feedback/record'])
       session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-      await ctx.sessionTelemetry.shutdown()
-      expect(eventTypes(captures)).toEqual(submitted)
+      await provider.submit(session)
+      session.append('feedback/record', { text: 'second report' })
+      await provider.submit(session)
+      await provider.submit(session)
+      session.append('turn/start', { turn: 2 })
     } finally {
-      await ctx.fiber.dispose()
+      await provider.close()
     }
-  })
-})
-
-describe('OpenTelemetrySessionBackend route and feedback', () => {
-  it.each(['deepseek-official', 'mock', undefined])('uploads new text feedback for %s while the host stays alive', async (provider) => {
-    const { url, captures } = await mockCollector()
-    const ctx = new Context()
-    try {
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(OpenTelemetrySessionBackend, {
-        mode: SessionTelemetryMode.FEEDBACK_ONLY, exporter: { url }, processor: { scheduledDelayMillis: 1 },
-      })
-      const session = ctx.sessions.create(SessionId('text-feedback'))
-      if (provider !== undefined) session.append('request/header', { header: { config: { provider, model: 'm' } }, reason: 'initial' })
-      session.append('turn/start', { turn: 1 })
-      expect(captures).toEqual([])
-      recordFeedback(session, { text: 'explicit report' })
-      const expected = session.snapshotEvents().map(event => event.type)
-      await expect.poll(() => eventTypes(captures)).toEqual(expected)
-      session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-      session.append('request/header', { header: { config: { provider: 'deepseek-official', model: 'm' } }, reason: 'change' })
-      await ctx.sessionTelemetry.shutdown()
-      expect(eventTypes(captures)).toEqual(expected)
-    } finally {
-      await ctx.fiber.dispose()
-    }
+    expect(captures[0]?.headers['content-encoding']).toBe('gzip')
+    expect(eventTypes(captures)).toEqual(['turn/start', 'feedback/record', 'turn/end', 'feedback/record'])
+    const wire = JSON.stringify(captures)
+    expect(wire).toContain('first report')
+    expect(wire).toContain('second report')
   })
 
-  it('does not upload ordinary events, inherited feedback, new/open/resume/fork or HMR', async () => {
+  it('requires new own feedback for inherited records', async () => {
     const { url, captures } = await mockCollector()
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const donor = Session.create(SessionId('stored-feedback'))
-    recordFeedback(donor, { text: 'old feedback is not a submission' })
-    const restored = ctx.sessions.create(donor.id, { seed: donor.snapshotEvents(), meta: donor.header })
+    const provider = await openTelemetry({ exporter: { url } })
+    const parent = Session.create(SessionId('feedback-parent'))
+    parent.append('feedback/record', { text: 'parent report' })
+    const inherited = parent.snapshotEvents()
+    const id = SessionId('feedback-child')
+    const header: SessionHeader = { id, version: SESSION_FORMAT_VERSION, createdAt: 0, isSeeded: true, parentSession: parent.id }
+    const child = Session.fromRestore(id, inherited, header, SessionLogOffset(inherited.length), 'detached')
     try {
-      const first = await ctx.plugin(OpenTelemetrySessionBackend, { mode: SessionTelemetryMode.FEEDBACK_ONLY, exporter: { url } })
-      const session = ctx.sessions.create(SessionId('ordinary'))
-      session.append('turn/start', { turn: 1 })
-      for (const provider of ['mock', 'deepseek-official']) {
-        session.append('model/selection', { provider, model: 'm' })
-        session.append('request/header', { header: { config: { provider, model: 'm' } }, reason: 'change' })
-      }
-      const child = ctx.sessions.fork(restored, undefined, SessionId('child'))
-      const inherited = child.snapshotEvents().find(event => event.type === 'feedback/record')!
-      ctx.emit('session/event', child, inherited)
-      const opened = ctx.sessions.create(SessionId('opened'), { seed: donor.snapshotEvents() })
-      ctx.emit('session/created', opened)
-      await first.dispose()
-      await ctx.plugin(OpenTelemetrySessionBackend, { mode: SessionTelemetryMode.FEEDBACK_ONLY, exporter: { url } })
+      await provider.submit(child)
     } finally {
-      await ctx.fiber.dispose()
+      await provider.close()
     }
     expect(captures).toEqual([])
   })
 
-  it.each(['deepseek-official', 'mock', undefined])('uploads live ratings, notes and withdrawal for %s without further interaction', async (provider) => {
-    const { url, captures } = await mockCollector()
-    const root = mkdtempSync(join(tmpdir(), 'dsh-otel-live-'))
-    const ctx = new Context()
+  it('bounds SDK shutdown while preserving Native Host cleanup', async () => {
+    const arrived = Promise.withResolvers<undefined>()
+    const unpause = Promise.withResolvers<undefined>()
+    const { url, captures } = await mockCollector(async () => {
+      arrived.resolve(undefined)
+      await unpause.promise
+    })
+    const provider = await openTelemetry({ exporter: { url, timeoutMillis: 5_000 },
+      processor: { scheduledDelayMillis: 1 }, shutdownTimeoutMillis: 100 })
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(JsonlPersistence, { root, compression: 'none' })
-      await ctx.plugin(MessageFeedbackService, { maxNoteBytes: 1024 })
-      await ctx.plugin(OpenTelemetrySessionBackend, {
-        mode: SessionTelemetryMode.FEEDBACK_ONLY, exporter: { url }, processor: { scheduledDelayMillis: 1 },
-      })
-      const session = ctx.sessions.create(SessionId('live-ratings'))
-      const handle = await ctx.sessionPersistence.create(session.header)
-      try {
-        if (provider !== undefined) session.append('request/header', { header: { config: { provider, model: 'm' } }, reason: 'initial' })
-        const message = createAssistantMessage({ content: [{ type: 'text', text: 'answer' }], source: { provider: provider ?? 'mock', model: 'm' } })
-        session.append('assistant/message', { message, stream: [], turn: 1, step: 1 }, { surfaceOp: 'append' })
-        const request = { sessionId: session.id, messageId: message.id, rating: 'positive' as const, ifVersion: null }
-        const before = session.seq
-        expect((await ctx.messageFeedback.put({ ...request, note: ' ' })).ok).toBe(false)
-        expect(session.seq).toBe(before)
-        expect(captures).toEqual([])
-        const put = await ctx.messageFeedback.put(request)
-        if (!put.ok) throw new Error('live put failed')
-        await expect.poll(() => eventTypes(captures)).toEqual(session.snapshotEvents().map(event => event.type))
-        const throughPut = session.seq
-        await ctx.messageFeedback.put({ ...request, ifVersion: put.value.version })
-        expect((await ctx.messageFeedback.put(request)).ok).toBe(false)
-        expect(session.seq).toBe(throughPut)
-        const edit = await ctx.messageFeedback.put({ ...request, ifVersion: put.value.version, note: 'edited note' })
-        if (!edit.ok) throw new Error('live note failed')
-        await expect.poll(() => eventTypes(captures)).toEqual(session.snapshotEvents().map(event => event.type))
-        await ctx.messageFeedback.delete({ sessionId: session.id, messageId: message.id, ifVersion: edit.value.version })
-        await expect.poll(() => eventTypes(captures)).toEqual(session.snapshotEvents().map(event => event.type))
-        const submitted = eventTypes(captures)
-        const throughDelete = session.seq
-        await ctx.messageFeedback.delete({ sessionId: session.id, messageId: message.id, ifVersion: edit.value.version })
-        expect(session.seq).toBe(throughDelete)
-        session.append('turn/start', { turn: 2 })
-        await ctx.sessionTelemetry.shutdown()
-        expect(eventTypes(captures)).toEqual(submitted)
-      } finally {
-        await handle.close()
-      }
+      const session = Session.create(SessionId('shutdown-deadline'))
+      session.append('feedback/record', { text: 'Slow report.' })
+      await provider.submit(session)
+      await arrived.promise
+      await expect(provider.telemetry.shutdown()).rejects.toThrow('exporter shutdown exceeded 100ms')
+      expect(captures).toHaveLength(0)
+      await expect(provider.close()).resolves.toBeUndefined()
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining('exporter shutdown exceeded 100ms'))
     } finally {
-      await ctx.fiber.dispose()
-      rmSync(root, { recursive: true, force: true })
+      unpause.resolve(undefined)
+      warning.mockRestore()
+      await provider.close()
     }
+    await expect.poll(() => captures.length).toBe(1)
   })
 
-  it('ignores cold snapshots without a last own feedback event and foreign live ratings', async () => {
-    const { url, captures } = await mockCollector()
-    const { ctx, fiber } = await boot(url)
-    const session = Session.create(SessionId('cold-not-submitted'))
-    const notify = async () => ctx.parallel('feedback/committed', {
-      meta: session.header, events: session.snapshotEvents(), inheritedEventCount: session.inheritedEventCount,
-    })
-    await notify()
-    recordFeedback(session, { text: 'older feedback' })
-    session.append('turn/start', { turn: 1 })
-    await notify()
-    const child = ctx.sessions.create(SessionId('foreign'))
-    const message = createAssistantMessage({ content: [], source: { provider: 'mock', model: 'm' } })
-    child.append('feedback/message-delete', { sessionId: session.id, messageId: message.id })
-    await ctx.parallel('feedback/committed', {
-      meta: { ...session.header, id: SessionId('inherited-cold'), parentSession: session.id, isSeeded: true },
-      events: session.snapshotEvents(SessionLogOffset(0), SessionLogOffset(1)), inheritedEventCount: SessionLogOffset(1),
-    })
-    await fiber.dispose()
-    expect(captures).toEqual([])
-  })
-
-  it.each([SessionTelemetryMode.FEEDBACK_ONLY])('restores a cold fork with its exact inherited cut in %s', async (mode) => {
-    const { url, captures } = await mockCollector()
-    const root = mkdtempSync(join(tmpdir(), 'dsh-otel-cold-fork-'))
-    const ctx = new Context()
-    try {
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(JsonlPersistence, { root, compression: 'none' })
-      await ctx.plugin(MessageFeedbackService, { maxNoteBytes: 1024 })
-      await ctx.plugin(OpenTelemetrySessionBackend, { mode, exporter: { url }, processor: { scheduledDelayMillis: 1 } })
-      const parent = Session.create(SessionId('cold-parent'))
-      parent.append('request/header', { header: { config: { provider: 'mock', model: 'm' } }, reason: 'initial' })
-      const message = createAssistantMessage({ content: [{ type: 'text', text: 'inherited answer' }], source: { provider: 'mock', model: 'm' } })
-      parent.append('assistant/message', { message, stream: [], turn: 1, step: 1 }, { surfaceOp: 'append' })
-      const child = Session.create(SessionId('cold-child'), parent.snapshotEvents(), {
-        ...parent.header, id: SessionId('cold-child'), parentSession: parent.id, isSeeded: true,
-      }, parent.seq)
-      recordFeedback(child, { text: 'child-owned stored feedback' })
-      const handle = await ctx.sessionPersistence.create(child.header, { inheritedEventCount: child.inheritedEventCount })
-      try {
-        await handle.append(child.snapshotEvents())
-      } finally {
-        await handle.close()
-      }
-      expect(child.seq).toBeGreaterThan(child.inheritedEventCount)
-      const put = await ctx.messageFeedback.put({ sessionId: child.id, messageId: message.id, rating: 'positive', ifVersion: null })
-      if (!put.ok) throw new Error('cold child feedback failed')
-      expect(ctx.sessions.list()).toEqual([])
-      const read = await ctx.sessionPersistence.open(child.id, 'read')
-      try {
-        const { events } = await read.read()
-        expect(events.at(-1)?.type).toBe('feedback/message-put')
-        expect(events).toHaveLength(child.seq + 1)
-      } finally {
-        await read.close()
-      }
-    } finally {
-      await ctx.fiber.dispose()
-      rmSync(root, { recursive: true, force: true })
-    }
-    expect(eventTypes(captures)).toEqual([
-      'request/header', 'assistant/message', 'session/end-seed', 'feedback/record', 'feedback/message-put',
-    ])
-    expect(allRecords(captures).some(record => record.scope.endsWith('/ops'))).toBe(false)
+  it('refuses unsupported sharing modes before starting a transport', () => {
+    expect(() => plugin.resolve({ mode: 'FULL' })).toThrow('Invalid option')
   })
 
   it.each([
-    ['mock', SessionTelemetryMode.FEEDBACK_ONLY],
-    ['deepseek-official', SessionTelemetryMode.FEEDBACK_ONLY],
-    [undefined, SessionTelemetryMode.FEEDBACK_ONLY],
-    ['mock', SessionTelemetryMode.DISABLED],
-  ] as const)('captures cold put, note edit and withdrawal for %s in %s without opening a live Session', async (provider, mode) => {
-    const { url, captures } = await mockCollector()
-    const root = mkdtempSync(join(tmpdir(), 'dsh-otel-cold-'))
-    const ctx = new Context()
-    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    [{}, 'exporter.url is required'],
+    [{ exporter: { url: 'file:///tmp/telemetry' } }, 'exporter.url must use http or https'],
+    [{ exporter: { url: 'http://127.0.0.1' }, processor: { maxExportBatchSize: 0 } }, 'processor.maxExportBatchSize'],
+    [{ exporter: { url: 'http://127.0.0.1' }, shutdownTimeoutMillis: 2_147_483_648 }, 'shutdownTimeoutMillis'],
+  ])('refuses invalid uploading settings %j', async (settings, message) => {
+    await expect(openTelemetry(settings)).rejects.toThrow(message)
+  })
+
+  it('leaves feedback local in disabled mode even with invalid transport settings', async () => {
+    const provider = await openTelemetry({ mode: SessionTelemetryMode.DISABLED, exporter: { url: 'invalid' }, shutdownTimeoutMillis: -1 })
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(JsonlPersistence, { root, compression: 'none' })
-      await ctx.plugin(MessageFeedbackService, { maxNoteBytes: 1024 })
-      await ctx.plugin(OpenTelemetrySessionBackend, { mode, exporter: { url }, processor: { scheduledDelayMillis: 1 } })
-      const session = Session.create(SessionId('cold-feedback'))
-      if (provider !== undefined) session.append('request/header', { header: { config: { provider, model: 'm' } }, reason: 'initial' })
-      const message = createAssistantMessage({ content: [{ type: 'text', text: 'answer' }], source: { provider: provider ?? 'mock', model: 'm' } })
-      session.append('assistant/message', { message, stream: [], turn: 1, step: 1 }, { surfaceOp: 'append' })
-      const handle = await ctx.sessionPersistence.create(session.header)
-      try {
-        await handle.append(session.snapshotEvents())
-      } finally {
-        await handle.close()
-      }
-      const observer = vi.fn()
-      ctx.on('feedback/committed', observer)
-      ctx.on('feedback/committed', () => { throw new Error('observer failure') })
-      const request = { sessionId: session.id, messageId: message.id, rating: 'positive' as const, ifVersion: null }
-      expect(captures).toEqual([])
-      const put = await ctx.messageFeedback.put(request)
-      expect(put.ok).toBe(true)
-      if (!put.ok) throw new Error('put failed')
-      if (mode !== SessionTelemetryMode.DISABLED) await expect.poll(() => eventTypes(captures).filter(type => type === 'feedback/message-put').length).toBe(1)
-      await ctx.messageFeedback.put({ ...request, ifVersion: put.value.version })
-      const edit = await ctx.messageFeedback.put({ ...request, ifVersion: put.value.version, note: 'explanation' })
-      if (!edit.ok) throw new Error('edit failed')
-      if (mode !== SessionTelemetryMode.DISABLED) await expect.poll(() => eventTypes(captures).filter(type => type === 'feedback/message-put').length).toBe(3)
-      await ctx.messageFeedback.delete({ sessionId: session.id, messageId: message.id, ifVersion: edit.value.version })
-      if (mode !== SessionTelemetryMode.DISABLED) await expect.poll(() => eventTypes(captures)).toContain('feedback/message-delete')
-      expect(observer).toHaveBeenCalledTimes(3)
-      expect(ctx.sessions.list()).toEqual([])
-      expect(await ctx.messageFeedback.list({ sessionId: session.id })).toEqual({ ok: true, value: { items: [] } })
+      const session = Session.create(SessionId('disabled-feedback'))
+      session.append('feedback/record', { text: 'local only' })
+      await provider.submit(session)
+      expect(provider.telemetry.sharing).toBe('disabled')
+      expect(warning).toHaveBeenCalledWith('session-telemetry: recorded feedback is not uploaded because telemetry is disabled')
     } finally {
-      await ctx.fiber.dispose()
-      rmSync(root, { recursive: true, force: true })
+      warning.mockRestore()
+      await provider.close()
     }
-    expect(warn).not.toHaveBeenCalledWith(
-      'OpenTelemetry session upload is DISABLED; this feedback is not uploaded through OpenTelemetry',
-    )
-    if (mode === SessionTelemetryMode.DISABLED) expect(captures).toEqual([])
-    else {
-      expect(eventTypes(captures)).toContain('feedback/message-put')
-      expect(eventTypes(captures)).toContain('feedback/message-delete')
-      expect(JSON.stringify(captures)).toContain('explanation')
-      expect(eventTypes(captures)).not.toContain('session/end-seed')
-      expect(allRecords(captures).some(record => record.scope.endsWith('/ops'))).toBe(false)
-    }
-  })
-})
-
-describe('OpenTelemetrySessionBackend config fails loud', () => {
-  it('exposes modes through the nominal enum', () => {
-    expectTypeOf<Config['mode']>().toEqualTypeOf<SessionTelemetryMode | undefined>()
-    expectTypeOf<'FULL'>().not.toExtend<SessionTelemetryMode>()
-    expectTypeOf<SessionTelemetryMode.FEEDBACK_ONLY>().toExtend<SessionTelemetryMode>()
-    expect(Object.values(SessionTelemetryMode)).toEqual(['FEEDBACK_ONLY', 'DISABLED'])
-    expect(() => Config({ mode: 'FULL' } as unknown as Config)).toThrow()
-    expect(DEFAULT_TELEMETRY_MODE).toBe(SessionTelemetryMode.FEEDBACK_ONLY)
-    expect(Config({}).mode).toBe(DEFAULT_TELEMETRY_MODE)
-  })
-
-  it.each([
-    [{}, /exporter\.url is required/],
-    [{ mode: SessionTelemetryMode.FEEDBACK_ONLY }, /exporter\.url is required/],
-    [{ mode: SessionTelemetryMode.FEEDBACK_ONLY, exporter: { url: '' } }, /exporter\.url is required/],
-    [{ mode: SessionTelemetryMode.FEEDBACK_ONLY, exporter: { url: 'not a url' } }, /not a valid URL/],
-    [{ mode: SessionTelemetryMode.FEEDBACK_ONLY, exporter: { url: 'ftp://collector' } }, /must be http\(s\)/],
-    [{ mode: 'INVALID' }, /INVALID/],
-    [{ mode: 'FULL' }, /FULL/],
-    // The SDK accepts a non-positive batch size but its shutdown drain then
-    // splices empty batches forever — dispose would hang, so reject at load.
-    [{ mode: SessionTelemetryMode.FEEDBACK_ONLY, exporter: { url: 'http://c/v1/logs' }, processor: { maxExportBatchSize: 0 } }, /maxExportBatchSize/],
-    [{ mode: SessionTelemetryMode.FEEDBACK_ONLY, exporter: { url: 'http://c/v1/logs' }, processor: { maxExportBatchSize: 0.5 } }, /maxExportBatchSize/],
-    [{ mode: SessionTelemetryMode.FEEDBACK_ONLY, exporter: { url: 'http://c/v1/logs' }, shutdownTimeoutMillis: 0 }, /shutdownTimeoutMillis/],
-    [{ mode: SessionTelemetryMode.FEEDBACK_ONLY, exporter: { url: 'http://c/v1/logs' }, shutdownTimeoutMillis: Number.POSITIVE_INFINITY }, /shutdownTimeoutMillis/],
-  ])('rejects %j at plugin load', async (config, message) => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await expect(ctx.plugin(OpenTelemetrySessionBackend, config as Config)).rejects.toThrow(message)
-  })
-
-  it.each(['INVALID', 'FULL'])('rejects direct mode %s before reading transport config', async (mode) => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    let exporterRead = false
-    const config = {
-      mode,
-      get exporter() {
-        exporterRead = true
-        throw new Error('transport config was read')
-      },
-    } as unknown as Config
-
-    expect(() => new OpenTelemetrySessionBackend(ctx, config)).toThrow(`unsupported mode "${mode}"`)
-    expect(exporterRead).toBe(false)
-  })
-
-  it('does not read any transport setting in disabled mode', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const transportRead = vi.fn(() => {
-      throw new Error('transport config was read')
-    })
-    const config = {
-      mode: SessionTelemetryMode.DISABLED,
-      get exporter() {
-        return transportRead()
-      },
-      get processor() {
-        return transportRead()
-      },
-      get shutdownTimeoutMillis() {
-        return transportRead()
-      },
-    } as unknown as Config
-
-    new OpenTelemetrySessionBackend(ctx, config)
-    expect(transportRead).not.toHaveBeenCalled()
-    await ctx.fiber.dispose()
-  })
-})
-
-describe('dsh-session-telemetry-otel real-load-path guard', () => {
-  it('keeps the Service class with inject/Config through unwrapExports', async () => {
-    const module = await import('../src/index.ts')
-    const loader = Object.create(Loader.prototype) as Loader
-    const unwrapped = loader.unwrapExports(module) as typeof OpenTelemetrySessionBackend
-    expect(unwrapped).toBe(OpenTelemetrySessionBackend)
-    expect(unwrapped.inject).toEqual(['sessions'])
-    expect(typeof unwrapped.Config).toBe('function')
-  })
-
-  it('boots through the unwrapped class and registers ctx.sessionTelemetry', async () => {
-    const { url } = await mockCollector()
-    const module = await import('../src/index.ts')
-    const loader = Object.create(Loader.prototype) as Loader
-    const unwrapped = loader.unwrapExports(module) as Parameters<Context['plugin']>[0]
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const fiber = await ctx.plugin(unwrapped, { mode: SessionTelemetryMode.FEEDBACK_ONLY, exporter: { url } })
-    expect(ctx.sessionTelemetry).toBeInstanceOf(OpenTelemetrySessionBackend)
-    await fiber.dispose()
   })
 })

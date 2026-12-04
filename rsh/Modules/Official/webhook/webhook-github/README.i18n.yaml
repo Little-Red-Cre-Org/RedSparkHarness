@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Modules/Official/webhook/webhook-github/README.md
-README.md: ef7bc5ae22b0f308ebe4f253669e60774de86240
-README.zh.md: 78d18d7ae719412491a504aa5acdcd45e5afe981
+README.md: 94ffc37065fcfa59f6f615a338f0d82e30bbcdef
+README.zh.md: 0fa7295faf7b6e08196cb880d650d36cc7dd2e25

@@ -135,7 +135,7 @@ export const plugin = { apiVersion: 1, name: 'native-fs-sandbox-approval', targe
   try {
     assertWorkspaceOutsideTemp(base)
     const child = await execa(process.execPath, [
-      '--import', pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href,
+      '--import', pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href,
       join(root, 'rsh/Programs/CLI/lib/bin.js'), '--profile', 'native-headless', replayTask,
     ], { env: { ...process.env, RSH_HOME: home }, reject: false, timeout: 30_000 })
     expect(child.exitCode, child.stderr).toBe(0)

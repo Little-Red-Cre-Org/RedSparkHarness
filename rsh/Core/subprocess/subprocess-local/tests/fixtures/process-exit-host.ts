@@ -1,8 +1,7 @@
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Context } from '@redspark/cordis'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
+import { LocalSubprocessController } from '../../src/controller.ts'
 
 const [kind, trigger, root] = process.argv.slice(2)
 if ((kind !== 'ordinary' && kind !== 'terminal')
@@ -28,11 +27,10 @@ async function waitForFile(path: string): Promise<void> {
 }
 
 const listenersBefore = process.listenerCount('exit')
-const ctx = new Context()
-const fiber = await ctx.plugin(LocalSubprocessRuntime)
+const processes = new LocalSubprocessController((message) => { process.emitWarning(message) })
 const listenersAfterLoad = process.listenerCount('exit')
 if (kind === 'ordinary') {
-  ctx.subprocess.spawn({
+  processes.spawn({
     argv: [process.execPath, managedTree, treeState],
     cwd: process.cwd(),
     stdio: {
@@ -43,7 +41,7 @@ if (kind === 'ordinary') {
     graceMs: trigger === 'dispose' ? 100 : 30_000,
   })
 } else {
-  await ctx.subprocess.spawnTerminal({
+  await processes.spawnTerminal({
     argv: [process.execPath, managedTree, treeState],
     cwd: process.cwd(),
     rows: 24,
@@ -60,7 +58,7 @@ if (!Number.isSafeInteger(published.root) || !Number.isSafeInteger(published.des
 await waitForFile(proceed)
 
 if (trigger === 'dispose') {
-  await fiber.dispose()
+  await processes.dispose()
   await writeFile(join(root, 'dispose.json'), JSON.stringify({
     listenersBefore,
     listenersAfterLoad,

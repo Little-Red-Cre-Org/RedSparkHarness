@@ -26,7 +26,6 @@ export default defineConfig({
     include: [
       'rsh/Programs/Web/application/tests/**/*.e2e.ts',
       'rsh/Programs/Web/application/tests/**/*.snapshot.ts',
-      'rsh/Modules/Community/experimental/inspector/tests/client-browser.e2e.ts',
     ],
     // Local and record runs stay serial. CI opts into a bounded worker pool.
     testTimeout: 180_000,

@@ -154,7 +154,7 @@ export interface NativeExternalToolCall {
 export interface NativeExternalToolInvocation {
   readonly result: NativeToolResult
   /** @returns settlement contexts and turn conclusion after the Engine records this exact result. */
-  acceptRecordedResult(): { readonly settlementContexts: readonly UserMessage[]; readonly concludesTurn: boolean }
+  acceptRecordedResult(): Promise<{ readonly settlementContexts: readonly UserMessage[]; readonly concludesTurn: boolean }>
   /**
    * Read verified bytes referenced by this result and its accepted settlement contexts.
    * @returns each referenced image once, in first-occurrence order.
@@ -257,8 +257,9 @@ export type NativeToolGuard = (call: Readonly<NativeToolExecution>) => string | 
  * Observe a final tool result after its Session owner has persisted it.
  * @param call - exact admitted execution; nested calls retain their enclosing execution identity.
  * @param result - detached immutable outcome; observers cannot replace the accepted result.
+ * @returns completion of any follow-up writes through the owning execution.
  */
-export type NativeToolResultObserver = (call: NativeToolExecution, result: Readonly<NativeToolResult>) => void
+export type NativeToolResultObserver = (call: NativeToolExecution, result: Readonly<NativeToolResult>) => void | Promise<void>
 
 /**
  * Transform a completed result before its Session owner records it.
@@ -914,8 +915,9 @@ export class NativeToolRegistry {
    * Notify settlement after the Session owner persists its final normalized result.
    * @param call - original invocation passed to prepare or execute; unadmitted calls have no observers.
    * @param result - final outcome recorded by the owner, including normalized execution failures.
+   * @returns completion of scoped observers after durable result acceptance.
    */
-  acceptResult(call: NativeToolExecution, result: NativeToolResult): void {
+  async acceptResult(call: NativeToolExecution, result: NativeToolResult): Promise<void> {
     const invocation = this.resultInvocations.get(call)
     if (invocation === undefined) return
     if (!invocation.settled) throw new Error('native-tools: cannot accept a result before execution settles')
@@ -923,7 +925,7 @@ export class NativeToolRegistry {
     this.resultInvocations.delete(invocation.execution)
     const accepted = deepFreeze(structuredClone(result))
     for (const observer of this.resultObservers.visible(invocation.execution.agent.scope).values()) {
-      observer(invocation.execution, accepted)
+      await observer(invocation.execution, accepted)
     }
   }
 

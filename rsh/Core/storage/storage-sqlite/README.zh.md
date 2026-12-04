@@ -35,16 +35,15 @@ kind: "package-reference"
 
 两个字段：数据库路径与 journal mode。`:memory:` 打开一个进程内数据库，其内容随进程消失。
 
-Host-only 的 `./native` 入口校验必填 `path`，并把省略的 `journalMode` 解析为 `wal`。它把同一个 `SqliteStorageBackend` 以 `sqlite` 注册到选中的 Native hub，并发布 `storageBackendsReady`。Native 激活不导入 Cordis；缺少路径会在 profile 解析时失败。
+Host 的 `./native` 入口校验必填的 `path`，并将省略的 `journalMode` 设为 `wal`。它在所选的 `storage` hub 中注册 `sqlite` 并发布 `storageBackendsReady`。在提供 `storage` 的配置中安装，然后把所需领域路由到 `sqlite`。
 
-```yaml
-- name: '@redspark/rsh-storage'
-- name: '@redspark/rsh-storage-sqlite'
-  config:
-    path: /var/lib/dsh/data.db
-- name: '@redspark/rsh-storage-domain'
-  config:
-    backend: sqlite
+```json
+{
+  "formatVersion": 1,
+  "installations": [
+    { "id": "storage-sqlite", "plugin": "@redspark/rsh-storage-sqlite", "scope": "root", "config": { "path": "/var/lib/dsh/data.db" } }
+  ]
+}
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -52,7 +51,7 @@ Host-only 的 `./native` 入口校验必填 `path`，并把省略的 `journalMod
 | `path` | 必填 | SQLite 数据库文件路径，或 `:memory:` |
 | `journalMode` | `wal` | Journal mode：`wal`、`delete`、`truncate` 或 `persist` |
 
-`wal` 适合本地磁盘；回滚日志模式（`delete`／`truncate`／`persist`）适合 WAL 共享内存文件不可用的文件系统，例如网络挂载。生成的[配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-storage-sqlite)是每个受支持字段及其 JSDoc 的穷尽式真源。
+`wal` 适合本地磁盘；回滚日志模式（`delete`／`truncate`／`persist`）适合 WAL 共享内存文件不可用的文件系统，例如网络挂载。
 
 ### 可观察行为
 
@@ -111,7 +110,7 @@ Host-only 的 `./native` 入口校验必填 `path`，并把省略的 `journalMod
 
 #### 模型看到什么
 
-无。本后端不贡献提示词、工具或 schema；它在 `ctx.storage` 后面持久化非会话领域数据，只供宿主侧消费方使用。
+无。本后端不贡献提示词、工具或 schema；它在 `storage` 后面持久化非会话领域数据，只供宿主侧消费方使用。
 
 #### Token 影响
 

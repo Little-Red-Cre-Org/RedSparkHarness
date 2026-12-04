@@ -1,27 +1,16 @@
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { Context } from '@redspark/cordis'
-import { createAssistantMessage, createUserMessage } from '@redspark/rsh-llm'
+import { NativeScope, type NativeContext } from '@redspark/rsh-native-runtime'
+import { NativeAgentId } from '@redspark/rsh-native-agent'
+import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution/active-session-protocol'
+import { createAssistantMessage, createUserMessage } from '@redspark/rsh-llm/native'
 import type { MessageId } from '@redspark/rsh-llm/brand'
-import SessionStore, { SessionLogOffset,
-  SESSION_FORMAT_VERSION,
-  Session,
-  SessionId,
-  type SessionEvent,
-  type SessionHeader,
-} from '@redspark/rsh-session'
-import SessionPersistence, {
-  SessionAlreadyExistsError,
-  SessionHandleClosedError,
-  SessionPersistenceNotFoundError,
-  SessionPersistenceRevision,
-  SessionReadOnlyError,
-  type SessionAccess,
-  type SessionHandle,
-  type SessionPersistenceSnapshot,
-} from '@redspark/rsh-session-persistence'
-import MessageFeedbackService from '../src/index.ts'
+import { SessionLogOffset, SESSION_FORMAT_VERSION, Session, SessionId,
+  type SessionEvent, type SessionHeader } from '@redspark/rsh-session/native'
+import { SessionAlreadyExistsError, SessionHandleClosedError, SessionPersistenceNotFoundError,
+  SessionPersistenceRevision, SessionReadOnlyError, type NativeSessionPersistenceOperations,
+  type SessionAccess, type SessionHandle, type SessionPersistenceSnapshot } from '@redspark/rsh-session-persistence/native'
+import type { NativeFeedbackCommit } from '@redspark/rsh-command-feedback/native-definition'
+import type { NativeMessageFeedbackOperations } from '../src/native-definition.ts'
+import { plugin } from '../src/native.ts'
 
 export interface MessageFixture {
   readonly session: Session
@@ -104,7 +93,7 @@ interface StoredSession {
 }
 
 /** Minimal controllable persistence provider for service-level tests. */
-class TestPersistence extends SessionPersistence {
+class TestPersistence implements NativeSessionPersistenceOperations {
   readonly durable = new Map<SessionId, StoredSession>()
   readFailure: Error | undefined
   appendFailure: Error | undefined
@@ -194,38 +183,107 @@ class TestPersistence extends SessionPersistence {
   }
 }
 
-export interface TestHarness {
-  readonly ctx: Context
-  readonly persistence: TestPersistence
-  readonly root: string
+interface FeedbackHarnessContext {
+  readonly messageFeedback: NativeMessageFeedbackOperations
+  readonly sessions: {
+    create(id: SessionId, options?: { meta?: Partial<SessionHeader> }): Session
+    get(id: SessionId): Session | undefined
+  }
+  readonly commits: readonly NativeFeedbackCommit[]
+  readonly activeSessions: NativeActiveSessionOperations
+  onFlush(flush: (session: Session) => void | Promise<void>): void
+}
+
+export interface TestHarness<Persistence extends NativeSessionPersistenceOperations = TestPersistence> {
+  readonly ctx: FeedbackHarnessContext
+  readonly persistence: Persistence
   disposeFeedback(): Promise<void>
   dispose(): Promise<void>
 }
 
-/** Compose feedback over a controllable Session persistence backend. */
-export async function setupHarness(maxNoteBytes = 64): Promise<TestHarness> {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-message-feedback-test-'))
-  const ctx = new Context()
+/** Capture the Native feedback installation over a test-selected persistence provider. */
+export function setupHarness(maxNoteBytes?: number): Promise<TestHarness>
+export function setupHarness<Persistence extends NativeSessionPersistenceOperations>(
+  maxNoteBytes: number, persistence: Persistence,
+): Promise<TestHarness<Persistence>>
+export async function setupHarness(
+  maxNoteBytes = 64, persistence: NativeSessionPersistenceOperations = new TestPersistence(),
+): Promise<TestHarness<NativeSessionPersistenceOperations>> {
+  const scope = new NativeScope()
+  const signal = new AbortController().signal
+  const owners = new Map<SessionId, NativeActiveSessionOwner>()
+  const active = {
+    owners: () => [...owners.values()],
+    owner: (agent: NativeActiveSessionOwner['agent'], session: Session) => {
+      const owner = owners.get(session.id)
+      return owner?.agent === agent && owner.session === session ? owner : undefined
+    },
+    onDetached: () => async () => {},
+  } as unknown as NativeActiveSessionOperations
+  let flush: ((session: Session) => void | Promise<void>) | undefined
+  const commits: NativeFeedbackCommit[] = []
+  let messageFeedback: NativeMessageFeedbackOperations | undefined
   let disposeFeedback: (() => Promise<void>) | undefined
-  try {
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(TestPersistence)
-    const feedbackFiber = await ctx.plugin(MessageFeedbackService, { maxNoteBytes })
-    disposeFeedback = feedbackFiber.dispose
-  } catch (error) {
-    await ctx.fiber.dispose()
-    await rm(root, { recursive: true, force: true })
-    throw error
-  }
-  if (disposeFeedback === undefined) throw new Error('message feedback test plugin did not load')
+  const activate = plugin.resolve({ maxNoteBytes })
+  await activate({
+    scope,
+    signal,
+    require: (key: string) => key === 'activeSessions' ? active : persistence,
+    provide: (_key: string, service: NativeMessageFeedbackOperations) => { messageFeedback = service },
+    own: (close: () => Promise<void>) => { disposeFeedback = close },
+    events: {
+      parallel: async (_scope: NativeScope, _event: string, commit: NativeFeedbackCommit) => {
+        commits.push(commit)
+      },
+    },
+  } as unknown as NativeContext)
+  if (messageFeedback === undefined || disposeFeedback === undefined) throw new Error('feedback fixture did not activate')
+  const release = disposeFeedback
+  let closing: Promise<void> | undefined
+  const close = (): Promise<void> => closing ??= release()
   return {
-    ctx,
-    persistence: ctx.sessionPersistence as unknown as TestPersistence,
-    root,
-    disposeFeedback,
-    async dispose() {
-      await ctx.fiber.dispose()
-      await rm(root, { recursive: true, force: true })
+    persistence, disposeFeedback: close, dispose: close,
+    ctx: {
+      messageFeedback,
+      commits,
+      activeSessions: active,
+      onFlush(callback) { flush = callback },
+      sessions: {
+        create(id, options) {
+          const session = Session.create(id, undefined, {
+            version: SESSION_FORMAT_VERSION, id, createdAt: 1_700_000_000_000, isSeeded: false, ...options?.meta,
+          })
+          const owner = {
+            agent: { id: NativeAgentId(id), scope },
+            session,
+            inheritedEventCount: session.inheritedEventCount,
+            writerAvailable: true,
+            invocation: 'root',
+            append: session.append.bind(session),
+            async readEvents(options?: { signal?: AbortSignal }) {
+              options?.signal?.throwIfAborted()
+              // oxlint-disable-next-line typescript/no-deprecated -- Test owner with an in-memory journal.
+              return session.snapshotEvents()
+            },
+            async flush() {
+              if (flush === undefined) throw new Error('test owner has no durability callback')
+              await flush(session)
+            },
+            async readCommittedEvents(count: number) {
+              const handle = await persistence.open(id, 'read')
+              try {
+                if (handle.header.createdAt !== session.header.createdAt) return []
+                return (await handle.read(0, count)).events
+              } finally {
+                await handle.close()
+              }
+            },
+          } as unknown as NativeActiveSessionOwner
+          owners.set(id, owner)
+          return session
+        },
+        get(id) { return owners.get(id)?.session },
+      },
     },
   }
 }

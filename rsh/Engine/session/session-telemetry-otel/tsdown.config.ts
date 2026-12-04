@@ -1,9 +1,9 @@
 import { defineConfig } from 'tsdown'
 
-/** Bundle the Cordis Provider and Native Host entry. */
+/** Bundle the Native OpenTelemetry Provider. */
 export default defineConfig({
   entry: ['lib/types/{index,native}.js'],
   outDir: 'lib', format: ['esm'], platform: 'node', target: 'es2024',
-  fixedExtension: false, dts: false, clean: false,
+  fixedExtension: false, dts: false, clean: ['lib/*.js'],
   outputOptions: { chunkFileNames: 'shared-[hash].js' },
 })

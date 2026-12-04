@@ -4,7 +4,7 @@ import type { Session } from '@redspark/rsh-session/native'
 import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from './active-session.ts'
 
 interface Observer {
-  readonly callback: (owner: NativeActiveSessionOwner) => Promise<void>
+  readonly callback: (owner: NativeActiveSessionOwner) => void | Promise<void>
   readonly pending: Set<Promise<void>>
 }
 
@@ -79,12 +79,12 @@ export class NativeActiveSessionRegistry implements NativeActiveSessionOperation
   }
 
   /** @inheritdoc */
-  onAttached(observer: (owner: NativeActiveSessionOwner) => Promise<void>): () => Promise<void> {
+  onAttached(observer: (owner: NativeActiveSessionOwner) => void | Promise<void>): () => Promise<void> {
     return this.observe(this.attached, observer)
   }
 
   /** @inheritdoc */
-  onDetached(observer: (owner: NativeActiveSessionOwner) => Promise<void>): () => Promise<void> {
+  onDetached(observer: (owner: NativeActiveSessionOwner) => void | Promise<void>): () => Promise<void> {
     return this.observe(this.detached, observer)
   }
 

@@ -11,13 +11,18 @@ export type NativeApprovalPolicy = 'ask' | 'never'
 
 /** Read the latest durable approval override from the Session that owns an invocation.
  * @param session - the existing Session whose log is the policy authority.
- * @returns its latest compatibility approval override, or `undefined` when none was recorded.
+ * @returns its latest explicit approval override, or `undefined` when none was recorded.
+ * @throws when the latest recorded override is invalid.
  */
 export function sessionApprovalPolicy(session: Session): NativeApprovalPolicy | undefined {
   for (let seq = session.seq - 1; seq >= 0; seq -= 1) {
     // oxlint-disable-next-line typescript/no-deprecated -- Keep the pure durable fold until Session exposes its public event iterator.
     const event = session.eventAt(SessionSeq(seq))
-    if (event?.type === 'approval/policy') return event.data.policy
+    if (event?.type === 'approval/policy') {
+      const policy = (event.data as { policy?: unknown } | undefined)?.policy
+      if (policy !== 'ask' && policy !== 'never') throw new Error(`approval/policy event ${event.seq} has an invalid policy`)
+      return policy
+    }
   }
   return undefined
 }

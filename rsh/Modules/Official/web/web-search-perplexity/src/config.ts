@@ -1,6 +1,5 @@
 /**
- * Framework-free configuration for the Perplexity search provider, shared by its Cordis plugin and
- * native installation.
+ * Configuration and launch environment defaults for the Perplexity search provider.
  * @module @redspark/rsh-web-search-perplexity/config
  */
 
@@ -13,7 +12,7 @@ import {
   type PerplexitySearchProviderOptions,
 } from './provider.ts'
 
-/** Plugin config (all optional — `apply` fills env-var and constant defaults). */
+/** Optional profile fields resolved against the launch environment. */
 export interface Config {
   /** Perplexity API key. Falls back to `$PERPLEXITY_API_KEY`. Empty → unavailable. */
   apiKey?: string

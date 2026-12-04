@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import WebRuntime from '@redspark/rsh-web'
 import {
   PerplexitySearchProvider,
-  PERPLEXITY_PROVIDER_ID,
 } from '@redspark/rsh-web-search-perplexity'
-import * as perplexityPlugin from '@redspark/rsh-web-search-perplexity'
 import { mapPerplexityResponse } from '../src/provider.ts'
 
 const options = { apiKey: 'pplx-key', baseURL: 'https://api.perplexity.test', model: 'sonar', maxTokens: 1024 }
@@ -176,68 +172,5 @@ describe('PerplexitySearchProvider error handling', () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('connection refused'))))
     await expect(new PerplexitySearchProvider(options).search({ query: 'q' }))
       .rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_ERROR' }))
-  })
-})
-
-describe('web-search-perplexity plugin registration', () => {
-  it('registers the provider into ctx.web (HMR-safe)', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ choices: [{ message: { content: 'a' } }], citations: [] })))
-    const ctx = new Context()
-    await ctx.plugin(WebRuntime, { searchProvider: PERPLEXITY_PROVIDER_ID })
-    const fiber = await ctx.plugin(perplexityPlugin, { apiKey: 'pplx-key' })
-    await expect(ctx.web.search({ query: 'q' })).resolves.toMatchObject({ content: 'a', sources: [] })
-    await fiber.dispose()
-    await expect(ctx.web.search({ query: 'q' }))
-      .rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_CONFIGURED_MISSING' }))
-  })
-
-  it('has no default export (namespace plugin export shape)', () => {
-    expect('default' in perplexityPlugin).toBe(false)
-  })
-
-  it('threads maxTokens and searchRecency config into the request', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ choices: [{ message: { content: 'a' } }], citations: [] }))
-    vi.stubGlobal('fetch', fetchMock)
-    const ctx = new Context()
-    await ctx.plugin(WebRuntime, { searchProvider: PERPLEXITY_PROVIDER_ID })
-    const fiber = await ctx.plugin(perplexityPlugin, { apiKey: 'pplx-key', maxTokens: 256, searchRecency: 'month' })
-    await ctx.web.search({ query: 'q' })
-    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    expect(JSON.parse(init.body as string)).toMatchObject({ max_tokens: 256, search_recency_filter: 'month' })
-    await fiber.dispose()
-  })
-
-  it('falls back to env key and defaults for base URL and model when config omits them', async () => {
-    const prev = process.env.PERPLEXITY_API_KEY
-    process.env.PERPLEXITY_API_KEY = 'env-key'
-    try {
-      const fetchMock = vi.fn(async () => jsonResponse({ choices: [{ message: { content: 'a' } }], citations: [] }))
-      vi.stubGlobal('fetch', fetchMock)
-      const ctx = new Context()
-      await ctx.plugin(WebRuntime, { searchProvider: PERPLEXITY_PROVIDER_ID })
-      const fiber = await ctx.plugin(perplexityPlugin, {})
-      await ctx.web.search({ query: 'q' })
-      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-      expect(url).toBe('https://api.perplexity.ai/chat/completions')
-      expect(JSON.parse(init.body as string)).toMatchObject({ model: 'sonar' })
-      await fiber.dispose()
-    } finally {
-      if (prev === undefined) delete process.env.PERPLEXITY_API_KEY
-      else process.env.PERPLEXITY_API_KEY = prev
-    }
-  })
-
-  it('is unavailable when neither config nor env supplies a key', async () => {
-    const prev = process.env.PERPLEXITY_API_KEY
-    delete process.env.PERPLEXITY_API_KEY
-    try {
-      const ctx = new Context()
-      await ctx.plugin(WebRuntime, { searchProvider: PERPLEXITY_PROVIDER_ID })
-      await ctx.plugin(perplexityPlugin, {})
-      await expect(ctx.web.search({ query: 'q' }))
-        .rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_CONFIGURED_UNAVAILABLE' }))
-    } finally {
-      if (prev !== undefined) process.env.PERPLEXITY_API_KEY = prev
-    }
   })
 })

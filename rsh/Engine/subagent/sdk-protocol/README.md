@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-sdk-protocol` defines the named request, result, and notification types spoken by the Harness runtime and SDK clients, and re-exports the shared JSON-RPC line transport from [Core](../../../Core/util/json-rpc-line/README.md). The serving side is the [`dsh-sdk-jsonrpc-server`](../../../Programs/SDK/packages/server/README.md) plugin; the clients are the TypeScript [`dsh-sdk-client`](../../../Programs/SDK/packages/client/README.md) and the [Python SDK](../../../Programs/SDK/python/README.md), which mirrors these types without importing them. Use this library when implementing or debugging an SDK wire end; it registers no plugin or configuration.
+`dsh-sdk-protocol` defines the named request, result, and notification types spoken by the Harness runtime and SDK clients, and re-exports the shared JSON-RPC line transport from [Core](../../../Core/util/json-rpc-line/README.md). The serving side is the [`@redspark/rsh-native-sdk-server`](../../../Programs/SDK/packages/native-server/README.md) plugin; the clients are the TypeScript [`dsh-sdk-client`](../../../Programs/SDK/packages/client/README.md) and the [Python SDK](../../../Programs/SDK/python/README.md), which mirrors these types without importing them. Use this library when implementing or debugging an SDK wire end; it registers no plugin or configuration.
 
 ## Table of Contents
 
@@ -96,10 +96,10 @@ Frame dispatch is owned and tested by the [Core transport](../../../Core/util/js
 
 Read these pages when the wire contract is not enough. They move from the serving plugin to the clients and the runnable application.
 
-- [JSON-RPC serving plugin](../../../Programs/SDK/packages/server/README.md) — the runtime plugin that serves this protocol over stdio.
+- [JSON-RPC serving plugin](../../../Programs/SDK/packages/native-server/README.md) — the runtime plugin that serves this protocol over stdio.
 - [TypeScript SDK client](../../../Programs/SDK/packages/client/README.md) — the client that drives this protocol.
 - [Python SDK](../../../Programs/SDK/python/README.md) — the Python counterpart that mirrors these shapes.
-- [SDK application bundle](../../../Compatibility/DSH/bundle/sdk-app/README.md) — the `dsh --profile sdk` application that boots the server.
+- [Native SDK server](../../../Programs/SDK/packages/native-server/README.md) — serves the SDK profile over JSON-RPC.
 
 -----
 
@@ -120,7 +120,7 @@ None; this package neither assembles nor sends a provider request.
 These limits define what the protocol does not cover or promise. They are current package constraints, not a comparison with other wire formats or a task backlog.
 
 - **No protocol-version negotiation** — the handshake carries only `serverInfo.version` (`0.0.1`, unvalidated by clients); pre-release stance, no compatibility promise.
-- **No session-close method** — native-sdk supports per-session cancellation, steering, and closed-turn forks, but closing a protocol Session independently of the runtime is not part of the wire contract; see the [JSON-RPC serving plugin](../../../Programs/SDK/packages/server/README.md).
+- **No session-close method** — native-sdk supports per-session cancellation, steering, and closed-turn forks, but closing a protocol Session independently of the runtime is not part of the wire contract; see the [JSON-RPC serving plugin](../../../Programs/SDK/packages/native-server/README.md).
 - **No general server-initiated request map** — `approval/request` is the only mapped request and is used only when an SDK child is bound to the actual Native parent approval authority; other runtime requests remain unsupported.
 
 <a id="dev-note"></a>

@@ -1,5 +1,5 @@
 /** Native plan mode through the selected headless Program, the command registry, the question broker, and the durable log. */
-import { mkdtemp, rm } from 'node:fs/promises'
+import { glob, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -19,9 +19,9 @@ import type { NativeQuestionBroker } from '@redspark/rsh-user-questions/broker'
 import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
 import { createUserMessage, type GenerateOptions } from '@redspark/rsh-llm/native'
 import { SessionId, type SessionEvent } from '@redspark/rsh-session/native'
-import { MockAdapter, textResponse, toolCallResponse } from '../../../../../Engine/core/agent-loop/tests/mock-adapter.ts'
-import { EXIT_APPROVED_TEXT, REVIEW_DISMISSED_MESSAGE } from '../src/common.ts'
-import { plugin, type NativePlanMode } from '../src/native.ts'
+import { MockAdapter, textResponse, toolCallResponse } from '../../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
+import { assertPlanApproved, EXIT_APPROVED_TEXT, planReviewQuestion, REVIEW_DISMISSED_MESSAGE } from '../src/common.ts'
+import { plugin, resolveConfig, type NativePlanMode } from '../src/index.ts'
 import { PlanModeSelections, type PlanSessionView } from '../src/selection.ts'
 
 const SECTION = 'Plan-mode guidance for the fixture.'
@@ -31,7 +31,11 @@ vi.setConfig({ testTimeout: 15_000 })
 
 /** Compose native plan mode with the shipped headless Providers, the command registry, and a human question broker. */
 async function fixture(script: ConstructorParameters<typeof MockAdapter>[0], dismissAt?: number,
-  barrier?: { readonly entered: () => void; readonly wait: () => Promise<void> }, extra: readonly NativePlugin[] = []) {
+  barrier?: {
+    readonly entered: () => void
+    readonly wait: () => Promise<void>
+    readonly candidates?: (sources: readonly string[]) => void
+  }, extra: readonly NativePlugin[] = []) {
   const root = await mkdtemp(join(tmpdir(), 'rsh-native-plan-'))
   const scope = new NativeScope()
   const model = new MockAdapter(script)
@@ -80,7 +84,8 @@ async function fixture(script: ConstructorParameters<typeof MockAdapter>[0], dis
       const releases = new Map<NativeActiveSessionOwner, () => Promise<void>>()
       context.effect(sessions.onAttached(async (owner) => {
         let paused = false
-        releases.set(owner, owner.beforeStep(async (_step, next) => {
+        releases.set(owner, owner.beforeStep(async (step, next) => {
+          barrier?.candidates?.(step.candidates.map(message => message.source.kind === 'plugin' ? message.source.plugin : message.source.kind))
           const decision = await next()
           if (!paused) {
             paused = true
@@ -123,7 +128,7 @@ async function fixture(script: ConstructorParameters<typeof MockAdapter>[0], dis
   const persistence = storage
   const sessions = activeSessions
   return {
-    model, broker, planMode,
+    root, model, broker, planMode,
     /** Dispatch one slash command to the running root owner, as the TUI does mid-turn. */
     async running(line: string) {
       const owner = sessions.owners()[0]
@@ -171,6 +176,58 @@ function planModes(events: readonly SessionEvent[]): boolean[] {
 function isPlanNotice(event: SessionEvent): boolean {
   return event.type === 'user/message' && event.data.source.kind === 'plugin' && event.data.source.plugin === 'plan-mode'
 }
+
+it('requires a nonblank guidance string and rejects unknown deployment fields', () => {
+  for (const section of [undefined, 42, '', '  ']) {
+    expect(() => resolveConfig({ section } as Parameters<typeof resolveConfig>[0])).toThrow(/section/)
+  }
+  const config = { section: SECTION }
+  expect(resolveConfig(config)).toEqual(config)
+  expect(resolveConfig(config)).not.toBe(config)
+  expect(() => resolveConfig({ ...config, mode: 'invalid' } as Parameters<typeof resolveConfig>[0])).toThrow(/unknown key/)
+})
+
+it('accepts only one unmodified approval for the plan under review', () => {
+  const question = planReviewQuestion(PLAN)
+  const approval = { id: question.id, selected: ['Approve'] }
+  expect(question).toMatchObject({ detail: PLAN, intent: { kind: 'plan-review', approve: 'Approve' } })
+  expect(() =>{  assertPlanApproved({ answers: [approval] }) }).not.toThrow()
+  for (const answers of [
+    [], [approval, approval], [{ ...approval, selected: [] }], [{ ...approval, selected: ['Approve', 'Keep planning'] }],
+    [{ ...approval, custom: 'Please review this edge case.' }],
+  ]) {
+    expect(() =>{  assertPlanApproved({ answers }) }).toThrow(/chose to keep planning/)
+  }
+  expect(() =>{  assertPlanApproved({ answers: [{ ...approval, custom: 'Please review this edge case.' }] }) })
+    .toThrow('Please review this edge case.')
+})
+
+it('restores a committed plan mode and rejects malformed active state when reopening the stored Session', async () => {
+  const f = await fixture([])
+  const id = SessionId('plan-reopen')
+  try {
+    await f.commands(id, false, ['/plan'])
+    const states = await f.inspect(id)
+    expect(states.map(({ active }) => active)).toEqual([true])
+    const paths: string[] = []
+    for await (const path of glob('**/session.v3.jsonl', { cwd: f.root })) paths.push(path)
+    expect(paths).toHaveLength(1)
+    const path = join(f.root, paths[0]!)
+    const saved = await readFile(path, 'utf8')
+    expect(saved).toContain('"type":"plan/mode"')
+    expect(saved).toContain('"active":true')
+    await writeFile(path, saved.replace('"active":true', '"active":"broken"'))
+    await expect(f.inspect(id)).rejects.toMatchObject({
+      errors: [expect.objectContaining({
+        message: expect.stringMatching(/plan\/mode.*requires a boolean active state/) as unknown,
+      }) as unknown],
+    })
+    await writeFile(path, saved)
+    expect((await f.inspect(id)).map(({ active }) => active)).toEqual([true])
+  } finally {
+    await f.close()
+  }
+})
 
 it('commits idle /plan selections, withdraws a stale notice, and admits exactly one guidance notice before the next prompt', async () => {
   const state = await fixture([textResponse('planning'), textResponse('back to work')])
@@ -295,30 +352,34 @@ it('queues a mid-turn /plan until the next accepted step and admits its notice t
   } finally { await state.close() }
 })
 
-it('does not apply a plan selection queued after the candidate snapshot until its notice is admitted', async () => {
+it('recaptures step inputs when a plan notice arrives during admission', async () => {
   const entered = Promise.withResolvers<undefined>()
   const resume = Promise.withResolvers<undefined>()
-  const state = await fixture([
-    toolCallResponse('probe', 'exit_plan_mode', { plan: PLAN }), textResponse('planning now'),
-  ], undefined, { entered: () => { entered.resolve(undefined) }, wait: () => resume.promise })
+  const candidates: Array<readonly string[]> = []
+  const state = await fixture([textResponse('planning now')], undefined, {
+    entered: () => { entered.resolve(undefined) },
+    wait: () => resume.promise,
+    candidates: (sources) => { candidates.push(sources) },
+  })
   const id = SessionId('native-plan-late-selection')
   try {
     const run = state.turn(id, false, 'Start implementing')
     await entered.promise
     expect((await state.running('/plan'))?.kind).toBe('success')
+    expect(candidates).toEqual([['user']])
     resume.resolve(undefined)
     await run
 
     const events = await state.events(id)
     expect(planModes(events)).toEqual([true])
-    const firstResult = events.findIndex(event => event.type === 'tool/result')
+    expect(candidates.at(-1)).toContain('plan-mode')
+    expect(events.filter(event => event.type === 'step/start')).toHaveLength(1)
     const mode = events.findIndex(event => event.type === 'plan/mode')
-    const secondStep = events.findLastIndex(event => event.type === 'step/start')
-    expect(mode).toBeGreaterThan(firstResult)
-    expect(mode).toBeGreaterThan(secondStep)
     expect(mode).toBeGreaterThan(events.findIndex(isPlanNotice))
-    expect(userTexts(state.model.requests[0])).toEqual(['Start implementing'])
-    expect(userTexts(state.model.requests[1])).toContain(`The user switched this session to plan mode.\n\n${SECTION}`)
+    expect(state.model.requests).toHaveLength(1)
+    expect(userTexts(state.model.requests[0])).toContain(`The user switched this session to plan mode.
+
+${SECTION}`)
   } finally {
     resume.resolve(undefined)
     await state.close()

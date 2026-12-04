@@ -9,16 +9,10 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../../../../Modules/Official/feedback/message-feedback"
     },
     {
       "path": "../../../../Engine/core/session"
-    },
-    {
-      "path": "../../../../Core/typert/protocol"
     },
     {
       "path": "../locale"

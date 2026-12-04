@@ -1,6 +1,6 @@
 /**
  * Event-sourced Session object: append-only log and derived LLM message
- * history. The Cordis store owns publication and persistence coordination.
+ * history. The Program owns publication and persistence coordination.
  *
  * @module @redspark/rsh-session/native
  */
@@ -105,53 +105,14 @@ function snapshotSessionHeader(id: SessionId, source?: SessionHeader): SessionHe
   return validateSessionHeader(id, snapshot)
 }
 
-/** Store-owned publication hook; a detached Session has no hook. */
-export interface SessionPublication {
-  appending: boolean
-  announcing: boolean
-  detachRequested: boolean
-  detach(): void
-  capture(event: SessionEvent): () => void
-}
-
-const attachments = new WeakMap<Session, SessionPublication>()
-
-/**
- * Attach one store-owned publication route to a Session.
- * @param session - The live session.
- * @param publication - The store's event publication route.
- */
-export function attachSessionPublication(session: Session, publication: SessionPublication): void {
-  attachments.set(session, publication)
-}
-
-/**
- * Remove one store-owned publication route from a Session.
- * @param session - The detached session.
- */
-export function detachSessionPublication(session: Session): void {
-  attachments.delete(session)
-}
-
-/**
- * Whether a Session already has a store-owned publication route.
- * @param session - The session to inspect.
- * @returns Whether a route is attached.
- */
-export function hasSessionPublication(session: Session): boolean {
-  return attachments.has(session)
-}
 /**
  * An event-sourced session: an append-only log of {@link SessionEvent}s.
  *
- * Plain class (not a Service) — create live instances via
- * `ctx.sessions.create()` and detached instances via {@link create}.
- * Seeding with an existing event log replays/forks a session.
- * @typert object
+ * The Program owns live instances. Create detached instances via {@link create} and restore durable events via {@link fromRestore}.
  */
 export class Session {
   private log: SessionEvent[] = []
-  private readonly appendGuards = new Set<(event: SessionEvent) => void>()
+  private readonly appendGuards = new Set<(event: SessionEvent, prior: readonly SessionEvent[]) => void>()
   private readonly appendObservers = new Set<(event: SessionEvent) => void>()
   private checkingAppendGuards = false
   /** Single incremental owner of surface acceptance and projection state. */
@@ -164,7 +125,7 @@ export class Session {
 
   /**
    * Detached, deep-frozen creation metadata (format version, cwd, lineage,
-   * and whether fork history exists). Supplied by the store via `ctx.sessions.create()`. When a
+   * and whether fork history exists). Supplied by the Program or persistence Provider. When a
    * `Session` is created without a store-owned header, a minimal header is
    * synthesized (stamped with the current {@link SESSION_FORMAT_VERSION}) so
    * `session.header` is always present. Kept out of the event log — it is a
@@ -181,16 +142,10 @@ export class Session {
   }
 
   /**
-   * The first seq appended IN THIS PROCESS: the length of the constructor
-   * seed (0 without one). Events with smaller seq values entered through
-   * construction — replay, fork, or resume — and were never published on the
-   * `session/event` firehose (constructor seeds do not emit). This offset marks
-   * the constructor-input boundary for lifecycle ownership and persistence
-   * adoption; consumers that need complete canonical history still start at
-   * seq 0. Distinct from {@link inheritedEventCount}, the DURABLE
-   * fork-lineage cut: a resumed session's constructor seed is its full stored
-   * log, while the inherited count keeps the original fork value — this field is the
-   * in-process construction fact.
+   * The length of the constructor seed, or zero for an empty seed. Use sequence
+   * zero to read the complete history. {@link inheritedEventCount} records the
+   * fork prefix and keeps its original value after resume, while `firstLiveSeq`
+   * covers all events loaded during this construction.
    *
    * Not persisted itself: a seeded session projects it into the log as the
    * `session/end-seed` event, which is what a consumer reading STORED history
@@ -199,9 +154,7 @@ export class Session {
    * session leaves that event at a smaller seq than `firstLiveSeq`. Prefer
    * this field in-process: it is exact before the marker reaches storage.
    *
-   * When this lifecycle appends the marker, it occupies this seq before the
-   * store attaches and therefore does not publish either. Otherwise this seq
-   * holds an ordinary published write.
+   * When construction appends a new seed marker, it occupies this sequence.
    */
   readonly firstLiveSeq: SessionLogOffset
 
@@ -268,7 +221,7 @@ export class Session {
     const restoredHeader = mode === 'snapshot' ? undefined : validateRestoredSessionHeader(id, header)
     if (seed !== undefined) {
       // Validate the seed to the SAME invariants `append` enforces, so a
-      // replay/fork (`ctx.sessions.create(id, { seed })`) cannot construct a
+      // replay or fork cannot construct a
       // live log that no persistence backend could store: each event's `data`
       // must be JSON-serializable, and `seq` must be contiguous from 0 (the
       // `seq = log.length` contract the whole system relies on). Without this,
@@ -396,13 +349,15 @@ export class Session {
 
   /**
    * Register a synchronous veto before an event changes this Session's log.
-   * Guards receive the validated immutable event and must not append recursively.
-   * Historical restore events are not dispatched to guards.
+   * Guards receive the validated immutable event and its preceding events,
+   * including earlier candidates in the same batch. The prefix is valid only
+   * during the callback. Guards cannot append recursively and do not run for
+   * historical restore.
    * @param guard - check that throws to reject an event without changing the log.
    * @returns exact registration disposer; removal is idempotent.
    */
-  onBeforeAppend(guard: (event: SessionEvent) => void): () => void {
-    const contribution = (event: SessionEvent) => { guard(event) }
+  onBeforeAppend(guard: (event: SessionEvent, prior: readonly SessionEvent[]) => void): () => void {
+    const contribution = (event: SessionEvent, prior: readonly SessionEvent[]) => { guard(event, prior) }
     this.appendGuards.add(contribution)
     return () => { this.appendGuards.delete(contribution) }
   }
@@ -423,12 +378,8 @@ export class Session {
   }
 
   /**
-   * Append one typed event to the log and synchronously notify observers via
-   * the store-owned, module-private publication hooks. The hot path never blocks
-   * on I/O — persistence plugins buffer asynchronously. Once the event enters
-   * the log, the append is committed: observer failures are logged and
-   * contained per listener, so they do not change the return value or prevent
-   * later listeners from observing the same accepted event.
+   * Append one typed event to the log and synchronously notify registered observers.
+   * The Program owns persistence through its selected writer.
    *
    * @param type - The event type (key of {@link SessionEventMap}).
    * @param data - The event payload; must be JSON-serializable.
@@ -455,9 +406,7 @@ export class Session {
    *   copies each nested value once, so a stateful getter cannot supply one value
    *   to validation and another to storage. The event log is the durable source
    *   of truth, so a bad event fails at the append site rather than later during
-   *   a backend flush. A synchronous internal dispatch validation failure or an
-   *   append reentered while this acceptance/publication boundary is open also
-   *   rejects before the log changes.
+   *   a backend flush. Synchronous append guards can reject a validated candidate before the log changes.
    */
   append<T extends SessionEventType>(
     type: T,
@@ -478,10 +427,6 @@ export class Session {
     if (surfaceMetadataSnapshot === undefined) {
       throw new Error(`session event "${type}" carries non-JSON-serializable surface metadata`)
     }
-    const entry = attachments.get(this)
-    if (entry?.appending) {
-      throw new Error('session append cannot reenter while another append is being published')
-    }
     const event = deepFreeze({
       type,
       seq: SessionSeq(this.log.length),
@@ -492,30 +437,19 @@ export class Session {
     validateSessionEventData(event, `session event "${type}" at seq ${event.seq}`)
     this.checkingAppendGuards = true
     try {
-      for (const guard of [...this.appendGuards]) guard(event as SessionEvent)
+      for (const guard of [...this.appendGuards]) guard(event as SessionEvent, this.log)
     } finally { this.checkingAppendGuards = false }
     this.surfaceManager.validateNext(event as SessionEvent)
 
-    if (entry !== undefined) entry.appending = true
-    try {
-      const publish = entry?.capture(event as SessionEvent)
-      this.log.push(event as SessionEvent)
-      this.eventsSnapshot = undefined
-      publish?.()
-      this.publishAppend(event as SessionEvent)
-      return event
-    } finally {
-      if (entry !== undefined) {
-        entry.appending = false
-        if (entry.detachRequested && !entry.announcing) entry.detach()
-      }
-    }
+    this.log.push(event as SessionEvent)
+    this.eventsSnapshot = undefined
+    this.publishAppend(event as SessionEvent)
+    return event
   }
 
   /**
-   * Admit related facts together after every payload, guard, surface transition and
-   * publication callback has been validated. Guards observe the pre-batch log;
-   * publication observers see the complete accepted batch in sequence order.
+   * Admit related facts together after validation. Each guard sees the preceding
+   * candidates. Observers see the complete accepted batch in sequence order.
    * Persistence remains the selected writer's asynchronous durability barrier.
    * @param inputs - ordered typed facts and required surface metadata; a log-only event may set
    *   `ignorable: true` when older readers can safely skip it.
@@ -524,8 +458,6 @@ export class Session {
    */
   appendBatch(inputs: readonly SessionAppendInput[]): readonly SessionEvent[] {
     if (this.checkingAppendGuards) throw new Error('session append cannot reenter an append guard')
-    const entry = attachments.get(this)
-    if (entry?.appending) throw new Error('session append cannot reenter while another append is being published')
     this.checkingAppendGuards = true
     try {
       const candidates: SessionEvent[] = []
@@ -541,25 +473,15 @@ export class Session {
         if (snapshot === undefined) throw new Error(`session event "${input.type}" carries non-JSON-serializable data or surface metadata`)
         const event = deepFreeze({ ...snapshot, seq: SessionSeq(candidateLog.length), time: Date.now() } as unknown as SessionEvent)
         validateSessionEventData(event, `session event "${event.type}" at seq ${event.seq}`)
-        for (const guard of guards) guard(event)
+        for (const guard of guards) guard(event, candidateLog)
         surface.validateNext(event)
         candidateLog.push(event)
         candidates.push(event)
       }
-      if (entry !== undefined) entry.appending = true
-      try {
-        const publications = candidates.map(event => entry?.capture(event))
-        for (const event of candidates) this.log.push(event)
-        if (candidates.length > 0) this.eventsSnapshot = undefined
-        for (const publish of publications) publish?.()
-        for (const event of candidates) this.publishAppend(event)
-        return Object.freeze(candidates)
-      } finally {
-        if (entry !== undefined) {
-          entry.appending = false
-          if (entry.detachRequested && !entry.announcing) entry.detach()
-        }
-      }
+      for (const event of candidates) this.log.push(event)
+      if (candidates.length > 0) this.eventsSnapshot = undefined
+      for (const event of candidates) this.publishAppend(event)
+      return Object.freeze(candidates)
     } finally { this.checkingAppendGuards = false }
   }
 
@@ -663,32 +585,6 @@ export class Session {
    */
   deriveEventMessage(event: SessionEvent): Message | null {
     return deriveEventMessage(event)
-  }
-}
-
-/** A fork source: either the live session object or its live store id. */
-export type SessionForkSource = Session | SessionId
-
-/**
- * Rejection codes for session forking: the fork source id is unknown to the
- * live store (`SESSION_NOT_FOUND`) or names a session object that is not the
- * store's live instance (`SESSION_NOT_LIVE`); the requested child id is
- * already taken (`SESSION_ALREADY_EXISTS`); the boundary is not a contiguous
- * existing seq (`INVALID_BOUNDARY`); or the selected prefix ends inside an
- * open turn (`OPEN_TURN`).
- */
-export type SessionForkErrorCode =
-  | 'SESSION_NOT_FOUND'
-  | 'SESSION_NOT_LIVE'
-  | 'SESSION_ALREADY_EXISTS'
-  | 'INVALID_BOUNDARY'
-  | 'OPEN_TURN'
-
-/** Typed error for session fork rejections. */
-export class SessionForkError extends Error {
-  constructor(message: string, public readonly code: SessionForkErrorCode) {
-    super(message)
-    this.name = 'SessionForkError'
   }
 }
 

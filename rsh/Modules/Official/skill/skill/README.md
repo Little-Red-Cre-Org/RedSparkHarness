@@ -25,7 +25,7 @@ Use this package to give agents and users one catalog of reusable, task-specific
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the plugin to give a composition one skill registry. Skill sources (providers) and consumers (the model-facing catalog and loader, or your own code) all talk to `ctx.skills`; the registry merges everything any provider reports, so one lookup sees skills from every source.
+Mount the plugin to give a composition one skill registry. Skill sources (providers) and consumers (the model-facing catalog and loader, or your own code) all talk to the Native `skills` service; the registry merges everything any provider reports, so one lookup sees skills from every source.
 
 ### When to choose it
 
@@ -33,26 +33,27 @@ Use `dsh-skill` when agents should load skills from more than one source through
 
 ### Mount and configure
 
-Load the plugin like any Cordis plugin. The only configuration limits how many completed provider catalogs are kept in memory; everything else is provider behavior.
+Add the registry to a Native profile. The only configuration limits how many completed provider catalogs are kept in memory; everything else is provider behavior.
 
 ```yaml
-- name: '@redspark/rsh-skill'
+installations:
+  - id: skills
+    plugin: '@redspark/rsh-skill'
+    scope: root
 ```
 
 | Field | Default | Meaning |
 |---|---|---|
 | `collectCacheMaxEntries` | `128` | Completed cwd/provider catalogs kept in memory |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-skill) is the exhaustive source for every accepted field.
-
-Native Host profiles select this package's `./native` entry, which provides the scope-aware `skills` service. A Native provider registers with `registerProvider(scope, create)` and receives a registration-specific abort signal and `invalidate()` callback; `list`, `snapshot`, and `get` use the dynamic Agent scope supplied by their caller. Native provider disposers abort their signal and wait for that registration's `list` and `get` work to settle. `NativeSkillRegistry.dispose()` closes lookup admission and waits for admitted `list`, `snapshot`, and `get` calls and provider work to settle. The Native Definition also declares `skillInvocations`, which `dsh-tool-skill` provides for manual Skill routing through the selected Program's `requestContexts` registry; see the [Skills subsystem reference](../../../../Docs/subsystems/skills.md). The Cordis root entry remains available for Cordis compositions.
+Native Host profiles select this package's `./native` entry, which provides the scope-aware `skills` service. A Native provider registers with `registerProvider(scope, create)` and receives a registration-specific abort signal and `invalidate()` callback; `list`, `snapshot`, and `get` use the dynamic Agent scope supplied by their caller. Native provider disposers abort their signal and wait for that registration's `list` and `get` work to settle. `NativeSkillRegistry.dispose()` closes lookup admission and waits for admitted `list`, `snapshot`, and `get` calls and provider work to settle. The Native Definition also declares `skillInvocations`, which `dsh-tool-skill` provides for manual Skill routing through the selected Program's `requestContexts` registry; see the [Skills subsystem reference](../../../../Docs/subsystems/skills.md).
 
 ### What the registry gives you
 
 - **One merged catalog.** A consumer asks for the current catalog of a workspace and receives every winning skill summary from every provider, sorted by name — no provider-specific ordering or deduplication to do.
 - **On-demand loading.** Asking for one skill by name returns the full instruction body from whichever provider owns the winning candidate; the registry re-validates the loaded definition and rejects a stale selection whose name changed between discovery and load.
-- **Embedded skills.** Plugins register an in-memory skill with `ctx.skills.register(...)`; the registry fills in a default invocation policy and the `runtime` provider label. Same-name runtime registrations in one layer are first-wins with a warning.
-- **Provider registration.** A provider contributes its catalog with `ctx.skills.registerProvider(...)`; registration is synchronous, and the returned disposer removes the provider. `runtime` is a reserved provider name.
+- **Embedded skills.** Plugins register an in-memory skill with `skills.register(scope, skill)`; the registry fills in a default invocation policy and the `runtime` provider label. Same-name runtime registrations in one layer are first-wins with a warning.
+- **Provider registration.** A provider contributes its catalog with `skills.registerProvider(scope, create)`; registration is synchronous, and the returned disposer removes the provider. `runtime` is a reserved provider name.
 
 An invocation policy on every skill decides which surfaces may advertise and load it: `modelInvocable` for model-facing tools and catalogs, `userInvocable` for human-facing commands. The registry keeps all four combinations, so one discovery result can serve both surfaces without conflating their catalogs.
 
@@ -89,7 +90,7 @@ The registry is host+per-scope layered, the shape the tools registry established
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis plugin entry, `SkillRegistry` service, candidate and definition validation, shared model-facing rendering |
+| [`src/index.ts`](src/index.ts) | Shared types and instruction rendering |
 | [`src/native.ts`](src/native.ts) | Native Host entry and scope-aware `NativeSkillRegistry` provider |
 | — | No runtime invariant companion is published; provider/runtime maps and revisioned caches mutate atomically inside the registry, which exposes no independent change event or snapshot for cross-checking them. |
 
@@ -117,7 +118,6 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Skill subsystem reference](../../../../Docs/subsystems/skills.md) — the registry, provider contract, and local discovery priority.
 - [skill-filesystem package](../skill-filesystem/README.md) — the shipped local provider that discovers skills from disk.
 - [tool-skill package](../tool-skill/README.md) — the consumer that renders the session catalog and the `skill` tool.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-skill) — every config field and its source declaration.
 - [Skill invocation policy Agent Note](../../../../../.agents/notes/implemented/feature/2026-07-28-skill-invocation-policy.md) — the rationale for the model and user invocation controls.
 
 -----

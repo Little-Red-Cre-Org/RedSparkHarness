@@ -25,7 +25,7 @@ Use `dsh-session-title` to give each session a client-visible title from the fir
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the service to give sessions titles that clients can display and that never reach the model. The common path is explicit: load the session store, mount the service with its required limits, and optionally mount one provider plugin.
+Select `sessionTitles` with `activeSessions` and the three title limits. Clients can display titles from the durable Session log.
 
 ### Choosing a title source
 
@@ -35,13 +35,13 @@ Titles come from three sources, newest wins. The built-in fallback derives from 
 
 All limits are required; the library supplies no defaults. Mount the service with the three bounds:
 
-```yaml
-- name: '@redspark/rsh-session'
-- name: '@redspark/rsh-session-title'
-  config:
-    fallbackMaxWords: 8
-    fallbackMaxBytes: 96
-    maxTitleBytes: 120
+```json
+{
+  "id": "session-title",
+  "plugin": "@redspark/rsh-session-title",
+  "scope": "root",
+  "config": { "fallbackMaxWords": 8, "fallbackMaxBytes": 96, "maxTitleBytes": 120 }
+}
 ```
 
 | Field | Default | Meaning |
@@ -50,15 +50,13 @@ All limits are required; the library supplies no defaults. Mount the service wit
 | `fallbackMaxBytes` | required | Maximum UTF-8 bytes in the fallback; must not exceed `maxTitleBytes` |
 | `maxTitleBytes` | required | Maximum UTF-8 bytes accepted from any source |
 
-The generated [configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-session-title) is the exhaustive source for every accepted field and its JSDoc.
-
 ### Adding a provider
 
-One optional asynchronous provider may be registered through `ctx.sessionTitle.register(provider)`; a second registration throws. The shipped model-backed providers are [first-prompt](../session-title-first-prompt-llm/README.md) and [all-prompts](../session-title-all-prompts-llm/README.md), both using the shared [LLM generation policy](../session-title-llm/README.md). A provider starts only after a marked loop-built request's exact route matches the logged `request/header`, and a newer revision supersedes and aborts older work.
+One optional asynchronous provider may be registered through `sessionTitles.register(provider)`; a second registration throws. The shipped model-backed providers are [first-prompt](../session-title-first-prompt-llm/README.md) and [all-prompts](../session-title-all-prompts-llm/README.md), both using the shared [LLM generation policy](../session-title-llm/README.md).
 
 ### Reading titles
 
-`get(session)` reads the latest folded title from one live or replayed session, and `foldSessionTitle(events)` is the pure fold over a log. The service requires `ctx.sessionProjections` and registers two units: the client-visible `title` unit (the accepted title string for client list rows) and the host-only `titleInput` unit, which folds the first and latest eligible messages plus their count so scheduling and fallback reads are O(1) through `stateOf()`; the full eligible prefix for one provider generation is scanned from the session log at execution time. An explicit `refresh(session)` materializes the fallback when needed, then explicitly runs the registered provider over the current eligible messages.
+For an attached Agent, `get(agent)` returns the latest title snapshot. `foldSessionTitle(events)` reads the latest title from stored events. Compositions that select `sessionProjections` also receive the version-1 client-visible `title` projection and the host input aggregate `titleInput`.
 
 ### Failures and recovery
 
@@ -66,7 +64,7 @@ Automatic failures warn and retain the latest title; explicit `refresh()` reject
 
 ### Native runtime
 
-The `./native` entry provides the same titles for native profiles as the `sessionTitles` service. It requires `activeSessions`, folds each attached Session owner's log, and writes `session/title` through that owner. `get(agent)`, `rename(owner, title)`, `refresh(owner)`, and `register(provider)` behave like the Cordis methods; `drainOwner(owner)` waits for accepted title work without changing its revision. A native provider also receives `appendEvent` for its own log-only records. Automatic provider work starts after the main request's `request/header`, or after `step/end` when the route is unchanged, and keeps the owner open until the title is persisted. The shipped `native-tui` and `native-web` profiles install it with the first-prompt provider and the Cordis base bundle's limits.
+The service folds each attached owner’s log and appends `session/title` through that owner. `drainOwner(owner)` waits for accepted work. Providers receive `appendEvent` for their own log-only records. Automatic work begins after the main route is known and retains the owner until the title is persisted. Native TUI and Web select the first-prompt provider.
 
 -----
 
@@ -86,16 +84,16 @@ Titles are durable, log-only state: every accepted revision is a `session/title`
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis glue: config schema, `title` and `titleInput` projection units, event and `llm/stream` wiring, service lifetime |
-| [`src/engine.ts`](src/engine.ts) | Framework-free title behavior shared by both entries: provider registry, revisions and supersession, cadence, fallback, rename, refresh, acceptance |
+| [`src/projections.ts`](src/projections.ts) | Durable title and prompt aggregate projections |
+| [`src/engine.ts`](src/engine.ts) | Provider registration, cadence, supersession, fallback, rename and refresh |
 | [`src/facts.ts`](src/facts.ts) | Framework-free facts: the `session/title` event, provider id, message extraction, result validation, the log fold, config validation |
 | [`src/native.ts`](src/native.ts) | Native glue: owner attachment and folds, event forwarding, persistence, owner retention, provider `appendEvent` |
 | [`src/normalize.ts`](src/normalize.ts) | Title-text cleaning, UTF-8-safe truncation, and the deterministic fallback |
 | [`src/types.ts`](src/types.ts) | One home of the `title` projection-key declaration |
 
-### One engine, two runtimes
+### Session ownership
 
-[`src/engine.ts`](src/engine.ts) owns every title decision once. Each runtime adapts one Session as a target: its folded title and input facts, eligible messages, liveness, and the append through the sole writer, plus persistence and owner retention on native. Cordis forwards `session/event` and marked loop requests; native forwards `user/message`, `request/header`, and `step/end` from the owner's durable observer.
+The Native service forwards accepted `user/message`, `request/header` and `step/end` events. The optional diagnostics registry validates that each automatic title cites distinct earlier human messages and each user rename has an empty citation list.
 
 ### Lifecycle and concurrency
 
@@ -142,7 +140,6 @@ None for the main request; title events do not change its reconstructed content 
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 These limits define what the title service does not provide. They are current package constraints.
 

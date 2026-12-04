@@ -9,12 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../Core/vendor/cordis"
-    },
-    {
       "path": "../../../Core/util/brand"
     },
     {
@@ -22,18 +16,6 @@
     },
     {
       "path": "../../core/session"
-    },
-    {
-      "path": "../../core/agent"
-    },
-    {
-      "path": "../../core/tools"
-    },
-    {
-      "path": "../../session/session-persistence/tsconfig.host.json"
-    },
-    {
-      "path": "../../session/session-persistence-jsonl"
     },
     {
       "path": "../../session/session-projection"

@@ -28,25 +28,13 @@
     "lib/index.js",
     "lib/native.js",
     "assets",
+    "lib/shared-*.js",
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
   "dependencies": {
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-skill": "workspace:^"
-  },
-  "peerDependencies": {
-    "@redspark/rsh-skill": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
-  },
-  "devDependencies": {
-    "@redspark/rsh-skill": "workspace:^",
-    "@redspark/cordis": "workspace:^"
   },
   "dsh": {
     "native": {

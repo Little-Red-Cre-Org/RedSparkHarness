@@ -25,7 +25,8 @@ const PROVIDER_ID = NativeRequestContextProviderId('dsh-tool-skill')
 const PROVIDER_ORDER = 100
 const DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH = 500
 
-const skillToolSchema: ToolSchema = {
+/** Model-facing schema registered by the Native skill tool. */
+export const skillToolSchema: ToolSchema = {
   name: 'skill',
   description: 'Load the full instructions for an available skill. Call this with the exact skill name from the session skill catalog before acting on a task that names or clearly matches the skill.',
   parameters: {

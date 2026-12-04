@@ -1,4 +1,4 @@
-/** Shared checkpoint lifecycle matching for compatibility and Native readers. */
+/** Exact checkpoint lifecycle matching. */
 
 import { SessionLogOffset } from '@redspark/rsh-session/native'
 import type { SessionHeader, SessionLogOffset as SessionLogOffsetValue } from '@redspark/rsh-session/native'
@@ -43,21 +43,6 @@ export function identityOf(
 export function identityMatches(stored: CheckpointIdentity, expected: CurrentCheckpointIdentity): boolean {
   return stored.formatVersion === expected.formatVersion
     && lifecycleIdentityMatches(stored, expected)
-}
-
-/**
- * Match a compatible predecessor record only for its lifecycle-bound title hint.
- * @param stored - persisted predecessor identity.
- * @param expected - current Session identity.
- * @returns whether the record can supply a predecessor title hint.
- */
-export function predecessorIdentityMatches(
-  stored: CheckpointIdentity,
-  expected: CurrentCheckpointIdentity,
-): boolean {
-  const predecessor = stored.formatVersion === undefined
-    || stored.formatVersion < expected.formatVersion
-  return predecessor && lifecycleIdentityMatches(stored, expected)
 }
 
 /** Match the format-independent fields that distinguish one Session lifecycle. */

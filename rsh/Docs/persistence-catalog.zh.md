@@ -5,7 +5,7 @@
 
 [English](persistence-catalog.md) | 中文
 
-会话持久事件日志中可能出现的所有事件类型：完整持久化的 `SessionEvent` 信封，以及可通过合并扩展的 `SessionEventMap` 中的每个成员，包括 `@redspark/rsh-session` 所属的词汇和本仓库中每个插件对 `@redspark/rsh-session/types` 的声明合并，并附有源 JSDoc、完整 payload 声明、surface 标记和声明位置。本文档是 [session.md](subsystems/session.zh.md)（surface 排序与 `deriveMessages()` 投影）、[persistence.md](subsystems/persistence.zh.md)（如何让日志持久化）和 [session.md](subsystems/session.zh.md#cordis-surface) 中生成区域（实时总线接线；日志事件**不是** cordis 事件，它通过唯一的 `session/event` emit 到达监听器）的补充。
+会话持久事件日志中可能出现的所有事件类型：完整持久化的 `SessionEvent` 信封，以及可通过合并扩展的 `SessionEventMap` 中的每个成员，包括 `@redspark/rsh-session` 所属的词汇和本仓库中每个插件对 `@redspark/rsh-session/types` 的声明合并，并附有源 JSDoc、完整 payload 声明、surface 标记和声明位置。参见 [Session 子系统](subsystems/session.zh.md)与[持久化子系统](subsystems/persistence.zh.md)。
 
 英文源文件根据源码生成（`rsh/Scripts/gen-persistence-catalog.ts`），并由 `pnpm run verify-persistence-catalog`（`doc-sync`（文档同步门禁）的一部分）验证新鲜度；本中文文件作为经评审对侧通过双语配对维护。声明块保留源码声明和嵌套属性的 JSDoc，只移除其所在接口／模块带来的缩进，并使用 `ts persistence-catalog` 围栏（doc-typecheck 会跳过这些围栏，因为声明引用了其所属模块中的类型）。payload 中的类型名称会链接到记录该类型的页面。已归档的 [persistence-log-catalog 记录](../../.agents/notes/archived/process/2026-07-04-persistence-log-catalog.md)记载了最初的目录决策。
 
@@ -85,7 +85,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 }[T]
 ```
 
-来源：[`rsh/Engine/core/session/src/types.ts:411`](../Engine/core/session/src/types.ts) · [`rsh/Engine/core/session/src/types.ts:419`](../Engine/core/session/src/types.ts) · [`rsh/Engine/core/session/src/types.ts:441`](../Engine/core/session/src/types.ts) · [`rsh/Engine/core/session/src/types.ts:472`](../Engine/core/session/src/types.ts)
+来源：[`rsh/Engine/core/session/src/types.ts:359`](../Engine/core/session/src/types.ts) · [`rsh/Engine/core/session/src/types.ts:367`](../Engine/core/session/src/types.ts) · [`rsh/Engine/core/session/src/types.ts:389`](../Engine/core/session/src/types.ts) · [`rsh/Engine/core/session/src/types.ts:420`](../Engine/core/session/src/types.ts)
 
 ## 事件
 
@@ -162,7 +162,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 类型：[ToolCallId](subsystems/core.zh.md)
 
-来源：[`rsh/Engine/core/approval-definition/src/legacy.ts:92`](../Engine/core/approval-definition/src/legacy.ts)
+来源：[`rsh/Engine/core/approval-definition/src/legacy.ts:46`](../Engine/core/approval-definition/src/legacy.ts)
 
 <a id="approvaldecided--log-only"></a>
 
@@ -173,7 +173,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'approval/decided': { id: ApprovalRequestId; outcome: ApprovalOutcome }
 ```
 
-来源：[`rsh/Engine/core/approval-definition/src/legacy.ts:99`](../Engine/core/approval-definition/src/legacy.ts)
+来源：[`rsh/Engine/core/approval-definition/src/legacy.ts:53`](../Engine/core/approval-definition/src/legacy.ts)
 
 <a id="approvalpolicy--log-only"></a>
 
@@ -184,7 +184,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'approval/policy': { policy: NativeApprovalPolicy; source?: 'delegation' }
 ```
 
-来源：[`rsh/Engine/core/approval-definition/src/index.ts:118`](../Engine/core/approval-definition/src/index.ts)
+来源：[`rsh/Engine/core/approval-definition/src/index.ts:123`](../Engine/core/approval-definition/src/index.ts)
 
 ### `assistant/*`
 
@@ -201,7 +201,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'assistant/attempt': { turn: number; step: number; stream: AssistantStreamRecord[] }
 ```
 
-来源：[`rsh/Engine/core/session/src/types.ts:336`](../Engine/core/session/src/types.ts)
+来源：[`rsh/Engine/core/session/src/types.ts:284`](../Engine/core/session/src/types.ts)
 
 <a id="assistantmessage--surface"></a>
 
@@ -231,7 +231,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 类型：[TokenUsage](subsystems/llm-streaming.zh.md)
 
-来源：[`rsh/Engine/core/session/src/types.ts:322`](../Engine/core/session/src/types.ts)
+来源：[`rsh/Engine/core/session/src/types.ts:270`](../Engine/core/session/src/types.ts)
 
 ### `command/*`
 
@@ -400,7 +400,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 类型： [ToolCallId](subsystems/core.zh.md)
 
-来源： [`rsh/Modules/Official/fs/tool-present/src/types.ts:15`](../Modules/Official/fs/tool-present/src/types.ts)
+来源：[`rsh/Modules/Official/fs/tool-present/src/types.ts:15`](../Modules/Official/fs/tool-present/src/types.ts)
 
 ### `execution/*`
 
@@ -573,7 +573,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 类型：[ToolCallId](subsystems/core.zh.md)
 
-来源：[`rsh/Engine/core/approval-definition/src/index.ts:122`](../Engine/core/approval-definition/src/index.ts)
+来源：[`rsh/Engine/core/approval-definition/src/index.ts:127`](../Engine/core/approval-definition/src/index.ts)
 
 <a id="native-approvaldecided--log-only"></a>
 
@@ -589,7 +589,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 }
 ```
 
-来源：[`rsh/Engine/core/approval-definition/src/index.ts:129`](../Engine/core/approval-definition/src/index.ts)
+来源：[`rsh/Engine/core/approval-definition/src/index.ts:134`](../Engine/core/approval-definition/src/index.ts)
 
 ### `permission/*`
 
@@ -601,13 +601,12 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 /**
  * Records the selected preset as durable, log-only user intent. The knob
  * events follow in the same turn and control execution; this event stays
- * out of the model transcript and lets the permission projection unit
- * preserve a selection when bundles match.
+ * out of the model transcript and lets the preset Provider preserve a selection when bundles match.
  */
 'permission/preset': { preset: string }
 ```
 
-来源：[`rsh/Modules/Official/interaction/permission-presets/src/types.ts:57`](../Modules/Official/interaction/permission-presets/src/types.ts)
+来源：[`rsh/Modules/Official/interaction/permission-presets/src/types.ts:33`](../Modules/Official/interaction/permission-presets/src/types.ts)
 
 ### `plan/*`
 
@@ -643,7 +642,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'request/context': RequestContext
 ```
 
-来源：[`rsh/Engine/core/session/src/types.ts:378`](../Engine/core/session/src/types.ts)
+来源：[`rsh/Engine/core/session/src/types.ts:326`](../Engine/core/session/src/types.ts)
 
 <a id="requestheader--log-only"></a>
 
@@ -662,7 +661,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 }
 ```
 
-来源：[`rsh/Engine/core/session/src/types.ts:366`](../Engine/core/session/src/types.ts)
+来源：[`rsh/Engine/core/session/src/types.ts:314`](../Engine/core/session/src/types.ts)
 
 ### `sandbox/*`
 
@@ -671,7 +670,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 #### `sandbox/mode` — log-only
 
 ```ts persistence-catalog
-/** Durable, log-only mode override folded by every native and compatibility policy consumer. */
+/** Durable, log-only mode override read by sandbox policy consumers. */
 'sandbox/mode': {
   mode: SandboxMode
   /** Marks an override seeded into a child at delegation. */
@@ -731,7 +730,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'session/end-seed': { inherited?: true }
 ```
 
-来源：[`rsh/Engine/core/session/src/types.ts:401`](../Engine/core/session/src/types.ts)
+来源：[`rsh/Engine/core/session/src/types.ts:349`](../Engine/core/session/src/types.ts)
 
 <a id="sessionroot-origin--log-only"></a>
 
@@ -746,7 +745,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'session/root-origin': { origin: 'scheduled' }
 ```
 
-来源：[`rsh/Engine/core/session/src/types.ts:407`](../Engine/core/session/src/types.ts)
+来源：[`rsh/Engine/core/session/src/types.ts:355`](../Engine/core/session/src/types.ts)
 
 <a id="sessiontitle--log-only"></a>
 
@@ -762,7 +761,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 类型：[SessionTitleEventData](subsystems/session-title.zh.md)
 
-来源：[`rsh/Engine/session/session-title/src/facts.ts:30`](../Engine/session/session-title/src/facts.ts)
+来源：[`rsh/Engine/session/session-title/src/facts.ts:28`](../Engine/session/session-title/src/facts.ts)
 
 <a id="sessiontitle-llm-request--log-only"></a>
 
@@ -808,7 +807,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'step/end': { turn: number; step: number }
 ```
 
-来源：[`rsh/Engine/core/session/src/types.ts:290`](../Engine/core/session/src/types.ts)
+来源：[`rsh/Engine/core/session/src/types.ts:238`](../Engine/core/session/src/types.ts)
 
 <a id="stepstart--log-only"></a>
 
@@ -819,7 +818,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'step/start': { turn: number; step: number }
 ```
 
-来源：[`rsh/Engine/core/session/src/types.ts:288`](../Engine/core/session/src/types.ts)
+来源：[`rsh/Engine/core/session/src/types.ts:236`](../Engine/core/session/src/types.ts)
 
 ### `subagent/*`
 
@@ -835,7 +834,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'subagent/catalog': SubagentCatalogEvent
 ```
 
-来源：[`rsh/Engine/subagent/subagent/src/catalog.ts:40`](../Engine/subagent/subagent/src/catalog.ts)
+来源：[`rsh/Engine/subagent/subagent-protocol/src/descriptor.ts:440`](../Engine/subagent/subagent-protocol/src/descriptor.ts)
 
 <a id="subagentdescriptor--log-only"></a>
 
@@ -912,11 +911,11 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
  */
 'subagent/model-selection-policy': {
   /** Exact routes this Session may select explicitly for a child. */
-  allowedModels: AllowedModelRoute[]
+  allowedModels: { provider: string; model: string }[]
 }
 ```
 
-来源：[`rsh/Engine/subagent/tool-subagent/src/model-selection-state.ts:17`](../Engine/subagent/tool-subagent/src/model-selection-state.ts)
+来源：[`rsh/Engine/subagent/tool-subagent/src/model-selection-state.ts:13`](../Engine/subagent/tool-subagent/src/model-selection-state.ts)
 
 ### `system/*`
 
@@ -940,7 +939,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'system/message': { turn: number; step: number; message: SystemMessage }
 ```
 
-来源：[`rsh/Engine/core/session/src/types.ts:311`](../Engine/core/session/src/types.ts)
+来源：[`rsh/Engine/core/session/src/types.ts:259`](../Engine/core/session/src/types.ts)
 
 ### `team/*`
 
@@ -1033,7 +1032,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 类型：[ToolCallId](subsystems/core.zh.md)
 
-来源：[`rsh/Engine/core/session/src/types.ts:342`](../Engine/core/session/src/types.ts)
+来源：[`rsh/Engine/core/session/src/types.ts:290`](../Engine/core/session/src/types.ts)
 
 <a id="toolptc-dispatch--log-only"></a>
 
@@ -1109,7 +1108,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 }
 ```
 
-来源：[`rsh/Engine/core/session/src/types.ts:354`](../Engine/core/session/src/types.ts)
+来源：[`rsh/Engine/core/session/src/types.ts:302`](../Engine/core/session/src/types.ts)
 
 ### `tool-workflow/*`
 
@@ -1178,18 +1177,15 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 ```ts persistence-catalog
 /**
  * Closes turn `turn` with the {@link TurnEndReason} that ended it. A turn
- * with no entered step has no `step/start` or `step/end`. The loop does not await a
- * flush at turn boundaries: `dsh-session-checkpoint-policy` owns the
- * per-request durability checkpoint, and consumers that read storage after
- * `whenIdle()` flush themselves. Success commits the turn; rejection is
- * reported live and does not prevent later work.
+ * with no entered step has no `step/start` or `step/end`. The Native Program
+ * flushes the closing event before reporting durable settlement.
  */
 'turn/end': { turn: number; reason: TurnEndReason }
 ```
 
 类型：[TurnEndReason](subsystems/session.zh.md)
 
-来源：[`rsh/Engine/core/session/src/types.ts:286`](../Engine/core/session/src/types.ts)
+来源：[`rsh/Engine/core/session/src/types.ts:234`](../Engine/core/session/src/types.ts)
 
 <a id="turnstart--log-only"></a>
 
@@ -1205,7 +1201,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'turn/start': { turn: number }
 ```
 
-来源：[`rsh/Engine/core/session/src/types.ts:277`](../Engine/core/session/src/types.ts)
+来源：[`rsh/Engine/core/session/src/types.ts:228`](../Engine/core/session/src/types.ts)
 
 ### `user/*`
 
@@ -1224,7 +1220,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'user/message': UserMessage
 ```
 
-来源：[`rsh/Engine/core/session/src/types.ts:298`](../Engine/core/session/src/types.ts)
+来源：[`rsh/Engine/core/session/src/types.ts:246`](../Engine/core/session/src/types.ts)
 
 ### `web/*`
 

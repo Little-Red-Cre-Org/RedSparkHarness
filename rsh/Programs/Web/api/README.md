@@ -26,7 +26,6 @@ Package | Responsibility
 |---|---|
 | [`native-web-session-controller/`](native-web-session-controller/README.md) | Session and Workspace operations |
 | [`native-jobs-controller/`](native-jobs-controller/README.md) | Native job actions and subscriptions |
-| [`settings-controller/`](settings-controller/README.md) | Shared settings and credentials operations |
 | [`workspace-files/`](workspace-files/README.md) | File response types and page cutting |
 
 -----

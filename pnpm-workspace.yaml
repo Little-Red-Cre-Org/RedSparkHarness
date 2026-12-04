@@ -9,12 +9,10 @@ packages:
   - rsh/Core/settings/*
   - rsh/Core/storage/*
   - rsh/Core/subprocess/*
-  - rsh/Core/typert/*
   - rsh/Core/util/*
   - rsh/Engine/*/*
   - rsh/Modules/Official/*/*
   - rsh/Modules/Community/*/*
-  - rsh/Compatibility/DSH/*/*
   # Product assemblies over the package tier; rsh/Programs/CLI owns the `dsh` bin.
   - rsh/Programs/TUI/*
   - rsh/Programs/CLI

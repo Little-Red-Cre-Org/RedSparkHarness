@@ -1,5 +1,5 @@
 ---
-description: "The Exa-backed search provider for ctx.web: how deployments mount vendor-native web search with portable snippets and publication dates."
+description: "The Exa-backed search provider for web: how deployments mount vendor-native web search with portable snippets and publication dates."
 kind: "package-reference"
 ---
 
@@ -25,7 +25,7 @@ With `dsh-web-search-exa`, the harness searches the web through Exa and gets ven
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the provider in a composition that already loads the web service; it registers as the `exa` search provider, so `ctx.web.search()` resolves it automatically when it is the only usable search backend — or pin it with `searchProvider: exa`.
+Mount the provider in a composition that already loads the web service; it registers as the `exa` search provider, so `web.search()` resolves it automatically when it is the only usable search backend — or pin it with `searchProvider: exa`.
 
 ### When to choose it
 
@@ -35,11 +35,22 @@ Choose this backend when a deployment holds an Exa API key and wants Exa's keywo
 
 Load the web service and the provider; the API key falls back to `$EXA_API_KEY` from the launch environment, and all other settings have safe defaults.
 
-```yaml
-- name: '@redspark/rsh-web'
-- name: '@redspark/rsh-web-search-exa'
-  config:
-    apiKey: !!js process.env.EXA_API_KEY
+```json
+{
+  "formatVersion": 1,
+  "installations": [
+    {
+      "id": "web",
+      "plugin": "@redspark/rsh-web",
+      "scope": "root"
+    },
+    {
+      "id": "web-search-exa",
+      "plugin": "@redspark/rsh-web-search-exa",
+      "scope": "root"
+    }
+  ]
+}
 ```
 
 | Field | Default | Meaning |
@@ -50,7 +61,6 @@ Load the web service and the provider; the API key falls back to `$EXA_API_KEY` 
 | `numResults` | (unset) | Default result count when a request carries no `maxResults`; must be a positive integer |
 | `highlightsPerResult` | `1` | Highlight sentences requested per result (Exa's `highlightsPerUrl`); must be a positive integer |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-web-search-exa) is the exhaustive source for every accepted field and its JSDoc.
 
 ### What a search returns
 
@@ -62,7 +72,7 @@ Provider failures — HTTP errors, network failures, unparseable or wrong-shape 
 
 ### Native entry
 
-Native compositions import `./native`, which requires `web` and `launchEnvironment`. It registers the same `exa` provider with the same configuration and `$EXA_API_KEY` fallback as the Cordis entry. Removing the installation cancels admitted searches and waits for them to settle. Shipped native compositions do not install it; add the row and pin `searchProvider: exa` to select it ([Agent Note](../../../../../.agents/notes/implemented/architecture/2026-10-08-native-web-tools.md)).
+The `./native` entry requires `web` and `launchEnvironment`. Removing the provider cancels and drains its admitted searches. To select Exa in a shipped profile, add the installation above and set `searchProvider` to `exa`.
 
 -----
 
@@ -85,7 +95,7 @@ The provider is a thin adapter over Exa's API with two deliberate rules:
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: config schema, environment fallback, provider registration |
+| [`src/native.ts`](src/native.ts) | Plugin entry: config schema, environment fallback, provider registration |
 | [`src/provider.ts`](src/provider.ts) | The `ExaSearchProvider`: request dispatch, abort classification, result mapping |
 | [`src/types.ts`](src/types.ts) | Exa wire types: `ExaSearchResponse`, `ExaResult`, `ExaError` |
 | — | No runtime invariant companion is published; this package exposes no independent event sequence or mutable data relation beyond contracts enforced at its owning seam. |
@@ -107,7 +117,6 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Web package map](../README.md) — the six-package family and each role.
 - [dsh-web](../web/README.md) — the web service this provider registers into.
 - [dsh-tool-web](../tool-web/README.md) — the model-facing `web_search` tool that renders this provider's sources.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-web-search-exa) — every accepted config field and its source declaration.
 - [Web capability seam decision](../../../../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.md) — why search and fetch share one provider-selection service.
 
 -----

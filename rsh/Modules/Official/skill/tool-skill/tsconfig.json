@@ -7,18 +7,6 @@
   "include": ["src"],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
-    {
-      "path": "../../../../Engine/core/scope"
-    },
-    {
       "path": "../../../../Core/runtime-diagnostics/native-runtime"
     },
     {
@@ -28,19 +16,10 @@
       "path": "../../../../Engine/context/request-context-definition"
     },
     {
-      "path": "../../../../Engine/context/request-context"
-    },
-    {
       "path": "../../../../Engine/llm/llm"
     },
     {
-      "path": "../../../../Engine/core/agent"
-    },
-    {
       "path": "../skill"
-    },
-    {
-      "path": "../../../../Engine/core/tools"
     }
   ]
 }

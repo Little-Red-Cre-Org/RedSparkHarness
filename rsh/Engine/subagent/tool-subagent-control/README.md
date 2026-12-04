@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-tool-subagent-control` adds the global control tools for continuable children: `send_message` steers between a direct parent and child, `interrupt_agent` stops a child's current turn while keeping its inbox and descendants intact, and `list_agents` (from the separately loadable `list-agents` plugin) lists continuable children by durable id and label. Parents and continuable children inherit the same `send_message` definition and ordering, so model communication adds no child-only tool schema. No tool's presence decides whether a delegation tool starts continuable work.
+Use `send_message` to deliver follow-ups to an authorized adjacent Agent and `interrupt_agent` to request cancellation of a live descendant’s current turn.
 
 ## Table of Contents
 
@@ -20,165 +20,57 @@ English | [中文](README.zh.md)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
 
------
-
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this package in any composition with continuable children the model should message, interrupt, or list. The root plugin needs only the subagent service; the list tool is a separate plugin a deployment can omit.
-
-The ./native entry requires tools and subagents, and provides subagentControls identifying the actual selected Provider and its continuationTools registry; a divergent registry fails loading. It installs send_message and interrupt_agent through NativeTools, retaining canonical tool/call and tool/result audit. send_message rejects non-adjacent recipients and empty input; direct-child cold activation preserves durable composition. interrupt_agent affects only live descendants in the authorizing Agent scope. Native list_agents and automatic finished-result notifications are not supplied by this entry.
-
-### Minimal configuration
-
-Load the subagent service, a backend, the delegation tool, and this package. Adding the separate list plugin exposes all three tools:
-
-```yaml
-- name: '@redspark/rsh-subagent'
-- name: '@redspark/rsh-subagent-spawn-in-process'
-- name: '@redspark/rsh-tool-subagent'
-  config:
-    provider: spawn
-    backgroundMode: continuable
-- name: '@redspark/rsh-tool-subagent-control'
-- name: '@redspark/rsh-tool-subagent-control/list-agents'
-```
-
-This package takes no configuration: the root plugin provides `send_message` and `interrupt_agent`, and the list plugin provides `list_agents`.
-
-### send_message
-
-Sends a message to an Agent named by `agent_id`: any exact live Agent may target its direct continuable child, while a resident continuable child may also target its direct parent. A working target receives the message at its nearest step boundary through Steer; an idle target starts a turn, and a cold direct child resumes through the continuation lifecycle. The call returns only acceptance (the accepted message's stable `messageId`), never a reply. A failure — an unsupported target, unavailable parent, unknown child, descriptor-less child that cannot be resumed, or rejected admission — states the message was not delivered.
-
-### interrupt_agent
-
-Stops only the target's current turn: queued messages stay parked until a later `send_message`, descendants keep running, and the child stays available for follow-ups. The call returns when the stop request is accepted, not when the target is quiet; interrupting an already-finished agent is an accepted no-op, and self, sibling, stale, and non-ancestor callers get errored results.
-
-### list_agents
-
-Lists the continuable children below the calling agent: `children` (default) shows direct children, `descendants` walks the whole tree in stable pre-order, annotating each entry with its durable direct-parent session id and depth. Status comes from the live Agent registry — `running`, `idle`, or `ready`. One-shot children are intentionally absent because they cannot accept `send_message`, and unreadable candidates appear as diagnostics.
-
------
+Install this package in the scope of the Native Subagent Provider. Both select the same Tools registry. Install the separate [list_agents tool](../native-tool-subagent-list-agents/README.md) to discover continuable children.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
 <details>
-<summary>Implementation internals — click to expand</summary>
+<summary>Implementation details</summary>
 
-This section explains what the tools delegate to the subagent service; the observable behavior is covered in [Use this package](#use-this-package).
-
-### Design concept
-
-Thin adapters over `ctx.subagents.sendMessage()`, `interrupt()`, and the list projections; the tools perform no lifecycle routing. Residency, cold resume, and authorization belong to the service, and the tools pass the exact live calling agent (`exec.agent`) as both sender and authority.
-
-### Delivery and signal ownership
-
-The tool forwards its execution signal, which owns admission only until inbox acceptance. Once the target accepts a message, it cannot be cancelled through this tool. Every message is framed as `Agent <sender-id> sent a message:` and recorded with `{ kind: 'agent-message', form: 'relay', senderSessionId: sender.id }`; the service derives that attribution and never treats it as authority.
-
-### Listing projection
-
-`list_agents` derives the root id from the calling agent, reads the service catalog without a cursor, refines each candidate's status through the live Agent registry, and omits one-shot children because they cannot accept `send_message`. Diagnostics keep their positions in the descendants scope and never expose descriptor contents.
-
-### Source map
-
-| File | Role |
-|---|---|
-| [`src/index.ts`](src/index.ts) | `send_message` and `interrupt_agent` registration |
-| [`src/list-agents.ts`](src/list-agents.ts) | `list_agents` registration: scopes, status refinement, projection |
-| — | No runtime invariant companion is published; this model-facing adapter has no independent lifecycle stream; delivery and activation relations are owned by the subagent service it calls. |
+The installation owns both registrations. The Subagent Provider checks lineage, chooses whether to steer or resume the target and authorizes interruption.
 
 </details>
-
------
 
 <a id="further-exploration"></a>
 ## Further Exploration
 
-Read these pages when the package-level contract is not enough; they move from the tool schemas to the continuation service behind them.
-
-- [Subagent subsystem](../../../Docs/subsystems/subagent.md) — continuable children, activations, inbox, interrupt, and follow-up authority.
-- [dsh-tool-subagent](../tool-subagent/README.md) — the delegation tool that starts continuable children.
-- [Generated tool catalog](../../../Docs/tool-catalog.md#redsparkrsh-tool-subagent-control) — the three tool schemas.
-
------
+- [Subagent lifecycle](../../../Docs/subsystems/subagent.md) — publication, inheritance and continuation.
 
 <a id="model-experience"></a>
 ## Model Experience
 
-### Tool schema
+### Delegation controls
 
 #### What the model sees
 
-The generated [schemas](../../../Docs/tool-catalog.md#redsparkrsh-tool-subagent-control): `send_message` takes `agent_id` and `message`; `interrupt_agent` takes `agent_id`; `list_agents` takes the optional `scope` enum.
+The [tool schemas](../../../Docs/tool-catalog.md#redsparkrsh-tool-subagent-control) expose both operations. Sending returns delivery confirmation and interruption returns acceptance.
 
 #### Token effect
 
-Fixed schema cost per parent request.
+Each visible schema has a fixed request cost.
 
 #### KV Cache effect
 
-Prefix-stable; the schema does not change at runtime.
-
-### Interrupt result
-
-#### What the model sees
-
-`interrupt requested for agent <agent_id>` on acceptance. An unauthorized caller — self, sibling, stale, or non-ancestor — is an errored result naming the rejection; an absent or settled target still renders the acceptance line.
-
-#### Token effect
-
-One short acknowledgement per call; the interrupted turn's abort is visible only in the child's own transcript.
-
-#### KV Cache effect
-
-Append-only; each result follows the reusable request prefix.
-
-### Delivery result
-
-#### What the model sees
-
-`message delivered to agent <agent_id>` on acceptance; the canonical output carries the accepted `messageId`. A failure — a non-adjacent target, unavailable parent, unknown child, descriptor-less child that cannot be resumed, or admission rejected — is an errored result whose message states the message was not delivered.
-
-#### Token effect
-
-One short acknowledgement per call; the target's response never returns through this call. A child uses the same tool with its initial task's parent id to append selected content to parent history.
-
-#### KV Cache effect
-
-Append-only; newly visible content follows the reusable request prefix and does not invalidate existing KV-cache entries.
-
-### Listing result
-
-#### What the model sees
-
-One line per continuable child in stable catalog order: `<id> [<status>] — <label>` (`running` = active driver, `idle` = resident between turns, `ready` = storage only, resumable rather than terminal), plus `<id> [diagnostic: <reason>]` for a candidate that could not be read. The `descendants` scope inserts ` parent=<id> depth=<n>` before the label dash on every line, in pre-order. One-shot children are intentionally absent; `(no subagents)` means no continuable child or diagnostic survived the projection.
-
-#### Token effect
-
-Grows linearly with the listed continuable children — the whole tree under the `descendants` scope; there is no cursor or cap, so long-lived parents with many persisted children pay the full list each call.
-
-#### KV Cache effect
-
-Append-only; each result follows the reusable request prefix.
+Registrations stay stable within a scope. Each invocation appends its confirmation to caller history.
 
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- Delivery confirms inbox acceptance. Any later answer belongs to the child’s Session.
+- Messages travel between direct parents and continuable children where lineage authorizes delivery.
 
-These limits define what the control tools cannot observe or steer; they are current package constraints.
-
-- **A delivered message has no independent result** — acceptance returns only its inbox `messageId`; later target work lands in that target's durable Session and is never collected through this tool. A reply is another explicitly addressed `send_message`, not this call's result.
-- **Only supported adjacent Agents can communicate** — every sender may target a direct continuable child, only a sender with a resident continuable Activation may target its direct parent, and that parent must remain live; siblings and deeper descendants are not message targets, and only direct-child delivery supports cold activation.
-- **Listing is a snapshot, not a delivery promise** — it may race publication, disposal, or a later message, and another process may activate a child this process reports as `ready`; cross-process accuracy requires a shared lease. `interrupt_agent` performs the authoritative live-lineage check itself, so discovery staleness cannot grant authority.
-- **No pagination or deletion** — the complete stably ordered set is returned, and persisted children remain listed for as long as their sessions remain in persistence; a service-level bound or delete operation is a later product decision.
+No invariant companion is published because the Subagent Provider owns continued input and cancellation, including the durable facts those operations produce.
 
 <a id="dev-note"></a>
 ### Dev Note
 
 <details>
-<summary>Working context for maintainers — click to expand</summary>
+<summary>Maintainer notes</summary>
 
 None.
 

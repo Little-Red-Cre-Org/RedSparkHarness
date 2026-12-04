@@ -29,22 +29,18 @@ kind: "package-reference"
 
 ### 何时选择
 
-当组合需要在宿主机上隔离子进程时选择本包：本地后端与受限执行器都实现这个约定，因此在 `ctx.sandbox` 后挂载 `sandbox-local`、在 `ctx.shell` 后挂载受限执行器，就能使每次 bash 或 pwsh 调用默认在限制下运行。当进程必须在隔离环境中运行时请另选方案——容器、microVM 或远程执行器会替换整个 `ctx.shell`/`ctx.fs` 能力，而不是在这里添加后端。
+当组合需要在宿主机上隔离子进程时选择本包：本地后端与受限执行器都实现这个约定，因此在 `sandbox` 后挂载 `sandbox-local`、在 `shell` 后挂载受限执行器，就能使每次 bash 或 pwsh 调用默认在限制下运行。当进程必须在隔离环境中运行时请另选方案——容器、microVM 或远程执行器会替换整个 `shell`/`fs` 能力，而不是在这里添加后端。
 
 ### 隔离命令
 
-挂载服务、后端与受限执行器；随附的组合由[兼容配置示例](../../../../Tests/test-support/loader-smoke/tests/fixtures/compat-headless.patch.yml)展示了一个 Cordis 组合。
+在 Native profile 中安装沙箱 Provider、Session 策略 Provider 和受限 shell 执行器。
 
-```yaml
-- id: sandbox
-  name: '@redspark/rsh-sandbox-local'     # the per-platform backend provider (ctx.sandbox)
-- id: sandbox-policy
-  name: '@redspark/rsh-sandbox-policy'    # the deployment default mode and workspace-write root
-  config:
-    mode: workspace-write                    # the deployment default every session starts from
-    workspaceRoot: !!js process.cwd()        # the boundary workspace-write may write under
-- id: bash
-  name: '@redspark/rsh-bash-sandbox'      # the confined executor behind ctx.shell
+```json
+[
+  { "id": "sandbox", "plugin": "@redspark/rsh-sandbox-local", "scope": "root" },
+  { "id": "sandbox-policy", "plugin": "@redspark/rsh-native-sandbox-policy", "scope": "root" },
+  { "id": "bash", "plugin": "@redspark/rsh-bash-sandbox", "scope": "root" }
+]
 ```
 
 使用该组合时，bash 调用在 `workspace-write` 下受限运行：工作区内写入成功，工作区外写入被拒绝，模型可以通过下面的升权流程恢复。
@@ -81,7 +77,7 @@ kind: "package-reference"
 
 ### 设计理念
 
-- **约定只支持与宿主共享文件系统和内核的限制。** `ctx.sandbox` 在宿主路径文件策略下包装 argv；容器、microVM 与远程执行会替换周边能力 seam。
+- **约定只支持与宿主共享文件系统和内核的限制。** `sandbox` 在宿主路径文件策略下包装 argv；容器、microVM 与远程执行会替换周边能力 seam。
 - **策略随调用传递。** `SandboxPolicy` 逐调用携带，绝不在提供方上固定：两个消费方可以同时按不同策略隔离，获批的升权重试只是用更宽策略发起的新调用。默认与解析是消费方显式步骤。
 - **故障关闭。** `confine()` 返回用于强制执行限制的 argv，或抛出 `SandboxUnavailableError`；绝不允许静默无限制放行，功能探测用于仲裁多 runner 链。
 - **统一的拒绝与升权词汇。** 标记与提示文本以及严格更宽阶梯都放在这里，使 bash 与 fs 家族不会漂移。
@@ -90,7 +86,6 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`SandboxProvider` 服务、模式/强制执行/策略类型、故障关闭错误 |
 | [`src/native.ts`](src/native.ts) | 仅供 Host 使用的 `ProcessSandbox` 服务与 child 路径类型 |
 | [`src/escalation.ts`](src/escalation.ts) | 升权词汇：更宽模式阶梯、参数校验、拒绝与提示标记、审批编排 |
 | [`src/roots.ts`](src/roots.ts) | 仅供 Host 使用的 `./roots` 出口：Seatbelt profile 与进程内 fs 栅栏共享的可写根目录推导 |
@@ -115,9 +110,9 @@ kind: "package-reference"
 
 - [进程沙箱子系统](../../../../Docs/subsystems/sandbox.zh.md)——完整词汇、逐调用策略与分类方言。
 - [子进程沙箱决策](../../../../../.agents/notes/implemented/feature/2026-07-06-sandbox.zh.md)——能力边界、升权设计与延期阶段。
-- [本地沙箱后端](../sandbox-local/README.zh.md)——`ctx.sandbox` 背后的各平台 runner。
+- [本地沙箱后端](../sandbox-local/README.zh.md)——`sandbox` 背后的各平台 runner。
 - [Bash 沙箱执行器](../../shell/bash-sandbox/README.zh.md)——受限的 bash 消费方。
-- [沙箱策略包](../sandbox-policy/README.zh.md)——逐调用模式与工作区根目录的来源。
+- [沙箱策略包](../native-sandbox-policy/README.zh.md)——逐调用模式与工作区根目录的来源。
 
 -----
 

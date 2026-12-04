@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/subsystems/invariants.md
-invariants.md: d5e7d56e3b039f6d55ae65a8c6e13b4ae556595c
-invariants.zh.md: 4723b72487215e779c8662ff72674890f8220982
+invariants.md: 62e3d25ba6413c1ba508fbbd92a2563e7356b1ef
+invariants.zh.md: e599b24614dc46dd08198a11e34ec6f49b4d0e3e

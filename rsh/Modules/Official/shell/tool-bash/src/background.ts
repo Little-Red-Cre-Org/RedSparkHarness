@@ -12,7 +12,7 @@ import type { ShellProcess } from '@redspark/rsh-shell/native'
  * else is `completed` with the exit code as detail. A nonzero command exit is
  * reported, not failed, exactly like the foreground rendering.
  * @param proc - the settled process handle.
- * @returns the outcome for the `ctx.jobs` registration.
+ * @returns the terminal outcome for the Native job registry.
  */
 export function processOutcome(proc: ShellProcess): { status: 'completed' | 'killed'; detail: string } {
   // TODO(background-infrastructure-outcome): widen ShellProcess with an explicit

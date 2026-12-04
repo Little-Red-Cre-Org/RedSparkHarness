@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-compaction",
-  "description": "Abstract compaction service seam (ctx.compaction) for the RedSpark Harness",
+  "description": "Native session compaction service definition and durable event vocabulary for the RedSpark Harness",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -51,13 +51,13 @@
     "@redspark/rsh-invariants": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-native-session-execution": "workspace:^"
   },
   "peerDependenciesMeta": {
     "@redspark/rsh-invariants": {
       "optional": true
     },
-    "@redspark/cordis": {
+    "@redspark/rsh-native-session-execution": {
       "optional": true
     }
   },
@@ -70,6 +70,7 @@
     "@redspark/rsh-invariants": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-native-session-execution": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^"
   }
 }

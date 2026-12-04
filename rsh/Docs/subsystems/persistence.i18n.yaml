@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/subsystems/persistence.md
-persistence.md: 4aa95e2af832e99d6eb33603cb3e72fa458a58ac
-persistence.zh.md: f3d5c1502b26859b645afe34ee12a413dd929bd3
+persistence.md: bd01c2eaf076e7d4df624c4274d1f0d210fb71f1
+persistence.zh.md: f61d6119cca29032d58b96cd4eb15e045fd16091

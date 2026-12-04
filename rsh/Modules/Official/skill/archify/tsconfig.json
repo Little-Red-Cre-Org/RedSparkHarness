@@ -9,9 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../../../../Core/vendor/schemastery"
     },
     {
@@ -22,9 +19,6 @@
     },
     {
       "path": "../../../../Engine/context/request-context-definition"
-    },
-    {
-      "path": "../../../../Engine/core/agent"
     },
     {
       "path": "../../../../Engine/llm/llm"

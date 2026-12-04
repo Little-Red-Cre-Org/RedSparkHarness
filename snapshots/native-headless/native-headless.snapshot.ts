@@ -14,7 +14,7 @@ import {
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const bin = join(root, 'rsh/Programs/CLI/lib/bin.js')
-const contextProbe = fileURLToPath(new URL('../../rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs', import.meta.url))
+const contextProbe = fileURLToPath(new URL('../../rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs', import.meta.url))
 const contextProbeUrl = pathToFileURL(contextProbe).href
 const scenario = join(root, 'snapshots/native-headless/file-round')
 const shippedProfile = join(root, 'rsh/Programs/CLI/tests/profiles/native-headless')
@@ -149,10 +149,10 @@ export PATH="$fixture_dir:$PATH"
   })
   try {
     const negativeControl = await execa(process.execPath, [
-      '--import', contextProbeUrl, '--input-type=module', '-e', `import(${JSON.stringify(pathToFileURL(join(root, 'rsh/Core/vendor/cordis/lib/index.js')).href)}).then(({ Context }) => new Context())`,
+      '--import', contextProbeUrl, '--input-type=module', '-e', "import('@redspark/cordis')",
     ], { cwd: root, reject: false })
     expect(negativeControl.exitCode).not.toBe(0)
-    expect(negativeControl.stderr).toContain('CORDIS_CONTEXT_CONSTRUCTED')
+    expect(negativeControl.stderr).toContain('native CLI imported Cordis')
     const first = await invoke(['create', 'the', 'file'])
     if (first.exitCode !== 0) throw new Error(`native profile exit ${first.exitCode}: ${first.stderr}`)
     expect(first.exitCode, first.stderr).toBe(0)

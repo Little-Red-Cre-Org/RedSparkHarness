@@ -332,7 +332,7 @@ export const plugin: NativePlugin = {
       }
     })()
     context.own(async () => { await follow })
-    context.own(slots.inject('native.conversation.actions', () => slots.register({
+    context.effect(slots.inject('native.conversation.actions', () => slots.register({
       name: 'native.conversation.actions',
       id: 'schedule-catalog',
       // The plan chip precedes this entry; the background-job list follows it.

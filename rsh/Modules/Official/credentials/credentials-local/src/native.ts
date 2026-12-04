@@ -46,8 +46,9 @@ export const plugin: NativePlugin = {
   resolve(input) {
     const config = resolveNativeCredentialConfig(input)
     return async (context) => {
+      const environment = context.require('launchEnvironment')
       const backend = new NativeLocalCredentialProvider({
-        environment: () => context.require('launchEnvironment'),
+        environment: () => environment,
         logger: console,
         referenceUpdated: (ref) => {
           void context.events.parallel(context.scope, 'credentials/reference-updated', ref)

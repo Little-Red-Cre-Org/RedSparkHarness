@@ -1,4 +1,4 @@
-/** Per-session filesystem observations shared by Cordis and native policy installers. */
+/** Per-session filesystem observations owned by a Native policy installation. */
 import { FsError, type FsObservation, type FsTarget, type FsVersion, type FsWriteIntent } from '@redspark/rsh-fs/types'
 import type { FsObservationActor } from './types.ts'
 

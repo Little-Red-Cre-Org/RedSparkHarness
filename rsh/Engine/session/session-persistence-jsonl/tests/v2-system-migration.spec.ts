@@ -1,10 +1,9 @@
-import { freezeMessage, MessageId } from '@redspark/rsh-llm'
-import { Context } from '@redspark/cordis'
-import { Session, SessionId, SessionLogOffset, SessionSeq } from '@redspark/rsh-session'
-import type { SessionEvent } from '@redspark/rsh-session'
-import { SessionFormatUnsupportedError } from '@redspark/rsh-session-persistence'
-import type { SessionHandle } from '@redspark/rsh-session-persistence'
-import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
+import { freezeMessage, MessageId } from '@redspark/rsh-llm/native'
+import { Session, SessionId, SessionLogOffset, SessionSeq } from '@redspark/rsh-session/native'
+import type { SessionEvent } from '@redspark/rsh-session/native'
+import { SessionFormatUnsupportedError } from '@redspark/rsh-session-persistence/native'
+import type { SessionHandle } from '@redspark/rsh-session-persistence/native'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -14,7 +13,7 @@ import { generationLogPath } from '../src/format.ts'
 const id = SessionId('v2-system-migration')
 const config = { provider: 'mock', model: 'mock' }
 let root: string
-const contexts: Context[] = []
+const contexts: JsonlSessionBackend[] = []
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-v2-system-migration-'))
@@ -22,16 +21,15 @@ beforeEach(async () => {
 
 afterEach(async () => {
   try {
-    for (const ctx of contexts.splice(0).reverse()) await ctx.fiber.dispose()
+    for (const ctx of contexts.splice(0).reverse()) await ctx.close()
   } finally {
     await rm(root, { recursive: true, force: true })
   }
 })
 
-async function mount(): Promise<Context> {
-  const ctx = new Context()
+async function mount(): Promise<JsonlSessionBackend> {
+  const ctx = new JsonlSessionBackend({ root, compression: 'none' })
   contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
   return ctx
 }
 
@@ -107,7 +105,7 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
     const directory = dirname(sourcePath)
     const directoryBefore = await readdir(directory)
     const ctx = await mount()
-    const reader = await ctx.sessionPersistence.open(id, 'read')
+    const reader = await ctx.open(id, 'read')
     let prepared: readonly SessionEvent[]
     try {
       expect(reader.header.version).toBe(3)
@@ -138,17 +136,17 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
     expect(await observeFile(sourcePath)).toEqual(original)
     expect(await readdir(directory)).toEqual(directoryBefore)
     const independent = await mount()
-    const independentReader = await independent.sessionPersistence.open(id, 'read')
+    const independentReader = await independent.open(id, 'read')
     try {
       expect((await independentReader.read()).events).toEqual(prepared)
-      await independent.sessionPersistence.flush()
+      await independent.flush()
     } finally {
       await independentReader.close()
     }
     expect(await observeFile(sourcePath)).toEqual(original)
     expect(await readdir(directory)).toEqual(directoryBefore)
 
-    const writer = await ctx.sessionPersistence.open(id, 'write')
+    const writer = await ctx.open(id, 'write')
     try {
       expect((await writer.read()).events).toEqual(prepared)
     } finally {
@@ -163,7 +161,7 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
     expect(published.slice(1)).toEqual(prepared)
 
     const reopened = await mount()
-    const reopenedReader = await reopened.sessionPersistence.open(id, 'read')
+    const reopenedReader = await reopened.open(id, 'read')
     try {
       expect((await reopenedReader.read()).events).toEqual(prepared)
       assertRequestHistory(prepared, reopenedReader)
@@ -192,7 +190,7 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
     ], true)
     const original = await observeFile(sourcePath)
     const ctx = await mount()
-    const reader = await ctx.sessionPersistence.open(id, 'read')
+    const reader = await ctx.open(id, 'read')
     let prepared: readonly SessionEvent[]
     try {
       prepared = (await reader.read()).events
@@ -214,7 +212,7 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
     expect(await observeFile(sourcePath)).toEqual(original)
     expect(await readdir(dirname(sourcePath))).toEqual(['session.v2.jsonl'])
 
-    const writer = await ctx.sessionPersistence.open(id, 'write')
+    const writer = await ctx.open(id, 'write')
     let expected: readonly SessionEvent[]
     try {
       expect((await writer.read()).events).toEqual(prepared)
@@ -234,7 +232,7 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
       await writer.close()
     }
     const reopened = await mount()
-    const reopenedReader = await reopened.sessionPersistence.open(id, 'read')
+    const reopenedReader = await reopened.open(id, 'read')
     try {
       expect((await reopenedReader.read()).events).toEqual(expected)
       expect(reopenedReader.inheritedEventCount).toBe(14)
@@ -260,8 +258,8 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
     const original = await observeFile(sourcePath)
     const lower = await observeFile(lowerPath)
     const ctx = await mount()
-    await expect(ctx.sessionPersistence.open(id, access)).rejects.toBeInstanceOf(SessionFormatUnsupportedError)
-    await expect(ctx.sessionPersistence.open(id, access)).rejects.toThrow(/before first step/)
+    await expect(ctx.open(id, access)).rejects.toBeInstanceOf(SessionFormatUnsupportedError)
+    await expect(ctx.open(id, access)).rejects.toThrow(/before first step/)
     expect(await observeFile(sourcePath)).toEqual(original)
     expect(await observeFile(lowerPath)).toEqual(lower)
     expect((await readdir(dirname(sourcePath))).filter(name => name !== 'session.lock').sort())
@@ -271,7 +269,7 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
   it('persists native V3 system appends after the protected head without converting them to user messages', async () => {
     const ctx = await mount()
     const session = Session.create(id)
-    const writer = await ctx.sessionPersistence.create(session.header)
+    const writer = await ctx.create(session.header)
     try {
       session.append('turn/start', { turn: 1 })
       session.append('step/start', { turn: 1, step: 1 })
@@ -292,7 +290,7 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
       await writer.close()
     }
     const reopened = await mount()
-    const reader = await reopened.sessionPersistence.open(id, 'read')
+    const reader = await reopened.open(id, 'read')
     try {
       expect((await reader.read()).events).toEqual(session.snapshotEvents())
       const restored = await restore(reader)

@@ -2,20 +2,20 @@
 
 English | [中文](attachment.zh.md)
 
-The attachment seam separates binary image and generic-file ownership from the session log. A producer gives bytes to [`ctx.attachments`](#ctxattachments--attachmentstore-abstract-seam); the service publishes an immutable content-addressed reference only after the object is durable. Session events and model-visible attachment blocks contain that reference and metadata, never a browser object URL, host temporary path, provider URL, or base64 payload. The [Native Web Session controller](../../Programs/Web/api/native-web-session-controller/README.md) admits browser file transfers and binds staged receipts to the receiving Session.
+The attachment seam separates binary image and generic-file ownership from the session log. A producer gives bytes to `attachments`; the service publishes an immutable content-addressed reference only after the object is durable. Session events and model-visible attachment blocks contain that reference and metadata, never a browser object URL, host temporary path, provider URL, or base64 payload. The [Native Web Session controller](../../Programs/Web/api/native-web-session-controller/README.md) admits browser file transfers and binds staged receipts to the receiving Session.
 
 Unsent browser drafts may stay in memory and native clients may stage them in operating-system temporary storage. Browser generic files become durable before they receive a staged prompt receipt. Once the host accepts a user message, its images move below `<RSH_HOME>/attachments/v1` before the user event is appended. Structured model image output follows the same persist-before-event rule.
 
 Source: [`rsh/Modules/Official/attachment/attachment/src/types.ts`](../../Modules/Official/attachment/attachment/src/types.ts)
 
-The `./types` export is Cordis-free. Native consumers use `AttachmentHostPathProvider` when they need only the provider-owned image path; the root export remains the Cordis `AttachmentStore` service.
+Consumers that only need the Provider-owned image path use `AttachmentHostPathProvider` from `./types`. The package root exports `AttachmentStore` with defaults for image-only Providers.
 
 ## Identity and verified metadata
 
 `AttachmentId` is a branded opaque string. The local backend currently emits `sha256:<digest>`, but consumers must neither parse that representation nor derive a filesystem path from it. A consumer may ask the attachment provider for its object location through `imageHostPath()`, then must use the current execution filesystem to decide whether model tools can read that host path.
 
 ```ts type-equiv
-/** Provider-owned image-path lookup shared by native and Cordis consumers. */
+/** Provider-owned image-path lookup. */
 interface AttachmentHostPathProvider {
   /**
    * Resolve one durable image reference to its implementation-owned host path.
@@ -80,7 +80,7 @@ The reference records intrinsic dimensions and encoded length so clients can lay
 /**
  * Browser-submitted prompt content accepted by Host prompt endpoints; the
  * accepting Host promotes image parts to durable references through
- * `ctx.attachments.admitPromptContent()` before any message is created, so a wire caller can
+ * `admitPromptContent()` before any message is created, so a wire caller can
  * never cite an attachment it did not upload.
  */
 type PromptContentPart =
@@ -173,133 +173,6 @@ interface RequestImageAttachment {
 
 `saveImage()` prepares and atomically commits a provider-independent normalized attachment before returning its `ImageAttachmentRef`. `saveImages()` prepares every validated attachment once before publishing the batch, so validation rejection leaves no partial objects and publication does not repeat decoding or quality selection. `admitPromptContent()` accepts the complete ordered Host prompt after file receipt resolution, replaces base64 image uploads with durable references, and passes durable file references unchanged. `admitEncodedImages()` supports other wire entries and delegates count, aggregate-byte, and ordered batch admission to `saveImages()`. `admitEncodedFile()` gives encoded protocol adapters the same service-owned canonical-base64 admission, and `isAttachmentError()` lets those adapters recognize stable attachment failures without importing implementation helpers. `readImage()` verifies a normalized attachment from an authorized session path. `imageHostPath()` exposes only the provider-owned host object location; it does not decide whether the current tool execution world can read it. `readImageRequest()` derives and caches one deterministic request version under an exact route pixel and byte budget. That version contains encoded bytes and metadata but no execution-world path. New entries are fully decoded before publication, while cache hits use a bounded metadata probe. Callers use `Promise.all` over the singular method when they need an ordered batch. The local implementation lazily encodes preferred candidates, singleflights equal request identities, lets each waiter cancel independently, stops shared work when no waiter remains, and bounds all transforms with its instance-level limiter, which defaults to two simultaneous transformations. The service is retention-neutral: resumed and forked sessions may share objects, so reference-aware garbage collection is deferred rather than tied to one session's deletion.
 
-<!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
+## Native attachment service
 
-<a id="cordis-surface"></a>
-
-## Cordis API
-
-Generated from source by `rsh/Scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
-
-<a id="ctxattachments--attachmentstore-abstract-seam"></a>
-
-### `ctx.attachments` — `AttachmentStore` (abstract seam)
-
-Immutable binary attachment service. Implementations validate bytes before publishing a reference.
-
-```ts cordis-catalog
-/**
- * Validate one image without persisting it.
- * Batch callers validate every member before saving any member.
- * @param input - encoded bytes, declared media type, and optional display name.
- * @returns completion after the encoded raster has been fully decoded.
- */
-abstract validateImage(input: SaveImageAttachment): Promise<void>
-
-/**
- * Validate and durably commit one ordered image batch.
- * @param inputs - encoded images in owning-message order.
- * @returns durable normalized attachment references in the same order after every member succeeds.
- */
-async saveImages(inputs: readonly SaveImageAttachment[]): Promise<readonly ImageAttachmentRef[]>
-
-/**
- * Admit one Host prompt and replace each uploaded image with its durable reference.
- * Text and durable file references pass through unchanged. A prompt without image parts performs no storage operation.
- * @param content - prompt parts in message order after file receipt resolution.
- * @returns admitted prompt parts in the same order as `content`.
- * @throws AttachmentError when the image batch is refused.
- */
-async admitPromptContent( content: readonly AttachmentAdmissionPart[], ): Promise<AdmittedPromptContentPart[]>
-
-/**
- * Decode and durably commit one canonical base64 file upload.
- * @param input - canonical base64 bytes and optional display name.
- * @returns the durable content-addressed file reference.
- * @throws AttachmentError when the encoding or storage operation is refused.
- */
-admitEncodedFile(input: EncodedFileAttachment): Promise<FileAttachmentRef>
-
-/**
- * Identify a failure emitted by this attachment capability by its stable code.
- * @param error - value caught from an attachment operation.
- * @returns whether the value is an attachment failure.
- */
-isAttachmentError(error: unknown): error is AttachmentError
-
-/**
- * Validate and durably commit one image before its owning session event is appended.
- * The returned reference describes the persisted normalized image. When
- * normalization reduces the raster, its `originalDimensions` records the
- * orientation-applied input dimensions.
- * @param input - encoded bytes, declared media type, and optional display name.
- * @returns the durable content-addressed normalized image reference.
- */
-abstract saveImage(input: SaveImageAttachment): Promise<ImageAttachmentRef>
-
-/**
- * Read one image and verify that bytes still match the recorded reference.
- * @param ref - durable reference from the session log.
- * @param signal - optional cancellation for backend read and verification work.
- * @returns the verified bytes and normalized attachment reference.
- * @throws the signal reason when aborted, or a storage error when verification fails.
- */
-abstract readImage(ref: ImageAttachmentRef, signal?: AbortSignal): Promise<StoredImageAttachment>
-
-/**
- * Locate the provider-owned normalized object in the harness host filesystem.
- * @param ref - durable normalized attachment reference.
- * @returns an absolute host path, or undefined when this backend is not host-file-backed.
- * @throws an AttachmentError when the durable reference is invalid.
- */
-imageHostPath(ref: ImageAttachmentRef): string | undefined
-
-/**
- * Durably commit one file byte-for-byte before its owning session event is
- * appended. Files carry no admission limits: any byte content and length is
- * accepted, and the stored object is the exact submitted bytes. Backends
- * without verbatim file storage keep this default rejection.
- * @param input - exact bytes and optional display name.
- * @returns the durable content-addressed file reference.
- */
-saveFile(input: SaveFileAttachment): Promise<FileAttachmentRef>
-
-/**
- * Durably commit one file byte-for-byte from bounded chunks. Providers must
- * apply backpressure and must not collect the complete file in memory.
- * Backends without streamed verbatim storage keep this default rejection.
- * @param input - ordered exact bytes, optional cancellation, and display name.
- * @returns the durable content-addressed file reference.
- */
-saveFileStream(input: SaveFileStreamAttachment): Promise<FileAttachmentRef>
-
-/**
- * Read and verify one verbatim stored file as bounded chunks. Providers must
- * not collect the complete file in memory. Backends without verbatim file
- * reads keep this default rejection.
- * @param ref - durable reference from the session log.
- * @param signal - optional cancellation for backend reads and verification work.
- * @returns exact file bytes in order; integrity failures reject the iteration.
- */
-async *readFileStream( ref: FileAttachmentRef, signal?: AbortSignal, ): AsyncIterable<Uint8Array>
-
-/**
- * Locate the verbatim stored file object in the harness host filesystem.
- * @param ref - durable file reference.
- * @returns an absolute host path, or undefined when this backend is not host-file-backed.
- * @throws an AttachmentError when the durable reference is invalid.
- */
-fileHostPath(ref: FileAttachmentRef): string | undefined
-
-/**
- * Generate or read one deterministic model-request version from the stored normalized image.
- * @param ref - durable provider-independent normalized attachment reference.
- * @param policy - exact route pixel budget and encoded-byte target; a target no ladder quality meets yields the smallest ladder output.
- * @param signal - optional cancellation.
- * @returns request bytes and the cache/upload identity covering every transform input.
- */
-readImageRequest( ref: ImageAttachmentRef, policy: ImageRequestPolicy, signal?: AbortSignal, ): Promise<RequestImageAttachment>
-```
-
-Source: [`rsh/Modules/Official/attachment/attachment/src/index.ts`](../../Modules/Official/attachment/attachment/src/index.ts)
-<!-- END GENERATED cordis-surface -->
+[`AttachmentOperations`](../../Modules/Official/attachment/attachment/src/types.ts) defines durable writes, verified reads, and request-image variants. The Native Host selects the storage Provider from the current installation scope. Released Sessions use the same references and byte verification rules.

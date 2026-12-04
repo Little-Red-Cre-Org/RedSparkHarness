@@ -5,7 +5,6 @@
  */
 
 import { brandString } from '@redspark/rsh-brand'
-import { HarnessError } from '@redspark/rsh-llm/native'
 import {
   type SessionHeader,
   type SessionId as SessionIdValue,
@@ -52,17 +51,11 @@ interface DescendantVisit {
 }
 
 function callerOf(exec: SessionQueryToolInvocation, ctx: SessionQueryToolServices): Caller {
-  const agent = exec.agent
-  if (agent === undefined) {
-    throw new HarnessError(
-      'session query tools require an agent-bound caller',
-      'SESSION_QUERY_TOOL_MISSING_AGENT',
-    )
-  }
+  const { session } = exec
   return {
-    id: agent.session.id,
-    header: agent.session.header,
-    boundary: ctx.sessionProjections.stateOf(agent.session, 'turnBoundary'),
+    id: session.id,
+    header: session.header,
+    boundary: ctx.sessionProjections.stateOf(session, 'turnBoundary'),
   }
 }
 

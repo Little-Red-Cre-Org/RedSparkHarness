@@ -8,7 +8,6 @@
 
 import { globSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
-import { Context } from '@redspark/cordis'
 import {
   NativeHost, NativeScope, resolveInstallation,
   type InstallationRequest, type NativeContext, type NativePlugin,
@@ -19,69 +18,61 @@ import type { NativeToolRegistry } from '@redspark/rsh-native-tools'
 import { plugin as nativeCodeRuntimePlugin } from '@redspark/rsh-native-code-runtime/native'
 import { plugin as nativeCodeToolPlugin } from '@redspark/rsh-tool-code-runtime/native'
 import { localFilesystemPlugin } from '@redspark/rsh-fs-local/native'
-import LlmRuntime from '@redspark/rsh-llm'
-import type { ToolSchema } from '@redspark/rsh-llm'
-import AgentRegistry from '@redspark/rsh-agent'
-import type { Agent } from '@redspark/rsh-agent'
-import { createScope } from '@redspark/rsh-scope'
-import SessionStore, { SessionId } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import SqliteSessionQueryEngine from '@redspark/rsh-session-query-sqlite'
-import GoalService from '@redspark/rsh-goal'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import ToolRuntime, { type Config as ToolsConfig } from '@redspark/rsh-tools'
-import LocalBashExecutor from '@redspark/rsh-bash-local'
-import * as BashEnvPlugin from '@redspark/rsh-shell-env'
-import { PwshLocalExecutor } from '@redspark/rsh-pwsh-local'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
-import LocalFileSystem from '@redspark/rsh-fs-local'
+import { createLaunchEnvironmentSnapshot, launchEnvironmentProvider } from '@redspark/rsh-launch-environment/native'
+import { plugin as nativeWebPlugin } from '@redspark/rsh-web/native'
+import { plugin as nativeSearchPlugin } from '@redspark/rsh-web-search-exa/native'
+import { plugin as nativeFetchPlugin } from '@redspark/rsh-web-fetch-http/native'
+import { plugin as nativeWebToolsPlugin } from '@redspark/rsh-tool-web/native'
+import type { ToolSchema } from '@redspark/rsh-llm/native'
+import { SessionId } from '@redspark/rsh-session/native'
+import { plugin as nativeSessionQueryPlugin } from '@redspark/rsh-session-query/native'
+import { plugin as nativeSessionProjectionPlugin } from '@redspark/rsh-session-projection/native'
+import { plugin as nativePromptPlugin } from '@redspark/rsh-native-prompt/native'
+import { plugin as nativeGoalPlugin } from '@redspark/rsh-goal/native'
+import { plugin as nativeLocalBashPlugin } from '@redspark/rsh-bash-local/native'
+import { plugin as nativeShellEnvPlugin } from '@redspark/rsh-shell-env/native'
+import { plugin as nativeLocalPwshPlugin } from '@redspark/rsh-pwsh-local/native'
+import { plugin as nativeSubprocessPlugin } from '@redspark/rsh-subprocess-local/native'
 import { AttachmentStore } from '@redspark/rsh-attachment'
 import type { ImageAttachmentLimits, ImageAttachmentRef, SaveImageAttachment, StoredImageAttachment } from '@redspark/rsh-attachment'
-import UserQuestionService from '@redspark/rsh-user-questions'
-import PlanModeController from '@redspark/rsh-plan-mode'
-import WebRuntime from '@redspark/rsh-web'
-import * as WebSearchExa from '@redspark/rsh-web-search-exa'
-import * as WebFetchLocal from '@redspark/rsh-web-fetch-http'
-import SubagentRuntime from '@redspark/rsh-subagent'
-import type { SubagentProvider } from '@redspark/rsh-subagent'
-import * as ToolSubagentControl from '@redspark/rsh-tool-subagent-control'
-import * as ToolSubagentListAgents from '@redspark/rsh-tool-subagent-control/list-agents'
-import SkillRegistry from '@redspark/rsh-skill'
-import * as SkillFileSystem from '@redspark/rsh-skill-filesystem'
-import LocalJobRegistry from '@redspark/rsh-jobs-local'
-import * as ToolAskUser from '@redspark/rsh-tool-ask-user'
-import * as ToolBash from '@redspark/rsh-tool-bash'
-import * as ToolPwsh from '@redspark/rsh-tool-pwsh'
-import * as ToolBashPersistent from '@redspark/rsh-tool-bash-persistent'
-import * as ToolPwshPersistent from '@redspark/rsh-tool-pwsh-persistent'
-import * as ToolPresent from '@redspark/rsh-tool-present'
-import * as ToolFs from '@redspark/rsh-tool-fs'
-import * as ToolFsSearch from '@redspark/rsh-tool-fs-search'
-import * as ToolStrReplaceEditor from '@redspark/rsh-tool-str-replace-editor'
-import TerminalSessionService from '@redspark/rsh-terminal'
-import * as ToolPty from '@redspark/rsh-tool-terminal'
-import * as ToolGoal from '@redspark/rsh-tool-goal'
-import * as ToolSchedule from '@redspark/rsh-schedule'
-import { registerTaskTool } from '../Modules/Official/automation/task-scheduler/src/tools.ts'
-import type { TaskStore } from '../Modules/Official/automation/task-scheduler/src/store.ts'
-import Lsp from '@redspark/rsh-lsp'
-import * as ToolLsp from '@redspark/rsh-tool-lsp'
-import * as ToolSkill from '@redspark/rsh-tool-skill'
-import * as ToolSessionQuery from '@redspark/rsh-tool-session-query'
-import * as ToolTasks from '@redspark/rsh-tool-jobs'
+import { plugin as nativeUserQuestionsPlugin } from '@redspark/rsh-user-questions/native'
+import { plugin as nativePlanModePlugin } from '@redspark/rsh-plan-mode/native'
+import { plugin as nativeAskUserToolPlugin } from '@redspark/rsh-tool-ask-user/native'
+import { plugin as nativeBashToolsPlugin } from '@redspark/rsh-tool-bash/native'
+import { plugin as nativePwshToolsPlugin } from '@redspark/rsh-tool-pwsh/native'
+import { plugin as nativeBashPersistentPlugin } from '@redspark/rsh-tool-bash-persistent/native'
+import { plugin as nativePwshPersistentPlugin } from '@redspark/rsh-tool-pwsh-persistent/native'
+import { plugin as nativePresentPlugin } from '@redspark/rsh-tool-present/native'
+import { plugin as nativeFileToolsPlugin } from '@redspark/rsh-tool-fs/native'
+import { plugin as nativeSearchToolsPlugin } from '@redspark/rsh-tool-fs-search/native'
+import { plugin as nativeEditorPlugin } from '@redspark/rsh-tool-str-replace-editor/native'
+import { plugin as nativeFsObservationPolicy } from '@redspark/rsh-fs-observation-policy/native'
+import { plugin as nativeTerminalPlugin } from '@redspark/rsh-terminal/native'
+import { plugin as nativeTerminalToolsPlugin } from '@redspark/rsh-tool-terminal/native'
+import { plugin as nativeJobsPlugin } from '@redspark/rsh-native-jobs'
+import { plugin as nativeJobControlsPlugin } from '@redspark/rsh-native-tool-jobs/native'
+import { plugin as nativeGoalToolsPlugin } from '@redspark/rsh-tool-goal/native'
+import { scheduleToolSchemas } from '@redspark/rsh-schedule/native'
+import { taskScheduleToolSchema } from '@redspark/rsh-task-scheduler/native'
+import { lspToolSchema } from '@redspark/rsh-tool-lsp/native'
+import { skillToolSchema } from '@redspark/rsh-tool-skill/native'
+import { plugin as nativeSessionQueryToolsPlugin } from '@redspark/rsh-tool-session-query/native'
 import { NativeAgentId } from '@redspark/rsh-native-agent'
 import type { NativeAgent, NativeAgentRegistry } from '@redspark/rsh-native-agent'
 import type { NativePromptRegistry } from '@redspark/rsh-native-prompt'
 import type { NativeActiveSessionOperations } from '@redspark/rsh-native-session-execution'
 import type { NativeTeamService } from '@redspark/rsh-experimental-agent-team/native'
 import { plugin as nativeTeamToolsPlugin } from '@redspark/rsh-experimental-tool-agent-team/native'
-import * as ToolTodo from '@redspark/rsh-tool-todo'
-import * as ToolSubagent from '@redspark/rsh-tool-subagent'
-import { registerListSubagentModels } from '../Engine/subagent/tool-subagent/src/list-models.ts'
-import * as ToolWeb from '@redspark/rsh-tool-web'
-import VmWorkflowEngine from '@redspark/rsh-workflow-worker-thread'
-import * as ToolRalph from '@redspark/rsh-tool-ralph'
-import * as ToolWorkflow from '@redspark/rsh-tool-workflow'
+import { plugin as nativeTodoPlugin } from '@redspark/rsh-tool-todo/native'
+import { plugin as nativeSessionExecutionPlugin } from '@redspark/rsh-native-session-execution/native'
+import { plugin as nativeSubagentToolPlugin } from '@redspark/rsh-tool-subagent/native'
+import { plugin as nativeSubagentControlsPlugin } from '@redspark/rsh-tool-subagent-control/native'
+import { plugin as nativeSubagentDirectoryPlugin } from '@redspark/rsh-native-tool-subagent-list-agents/native'
+import { plugin as nativeSubagentPlugin } from '@redspark/rsh-native-subagent/native'
+import { plugin as nativeWorkflowPlugin } from '@redspark/rsh-workflow/native'
+import { plugin as nativeWorkflowWorkerPlugin } from '@redspark/rsh-workflow-worker-thread/native'
+import { plugin as nativeRalphToolPlugin } from '@redspark/rsh-tool-ralph/native'
+import { plugin as nativeWorkflowToolPlugin } from '@redspark/rsh-tool-workflow/native'
 import { githubSlug } from './verify-md-links.ts'
 import { PACKAGE_MANIFEST_GLOBS } from './workspace-manifest-globs.ts'
 
@@ -113,47 +104,6 @@ const root = resolve(import.meta.dirname, '..', '..')
 const OUT = 'rsh/Docs/tool-catalog.md'
 
 /**
- * Register the descriptor needed to mount schema-producing consumers. Declares
- * the full capability set of the shipped in-process providers so consumers
- * mount under their shipped defaults (tool-subagent's default numeric maxDepth
- * requires `depthLimit`).
- */
-function registerCatalogSubagentProvider(ctx: Context, name: string): void {
-  const provider: SubagentProvider = {
-    name,
-    capabilities: { agentOptions: true, outputSchema: true, depthLimit: true, toolFilter: true, persona: true },
-    inheritsParentContext: false,
-    start: () => Promise.reject(new Error('tool-catalog provider cannot start a child')),
-    // Declared so consumers configured for continuable background mode mount.
-    prepareContinuable: () => Promise.reject(new Error('tool-catalog provider cannot prepare a child')),
-  }
-  ctx.subagents.registerProvider(provider)
-}
-
-/** Minted child-scope keys for packages whose tools are never global. */
-const catalogChildScopes = new WeakMap<Context, Agent>()
-
-/**
- * Install one scope-local tool package into an agent-like child scope for
- * schema harvest, without starting a model, Agent loop, or persistence backend.
- * @param ctx - catalog context owning the scope.
- * @param mountScoped - package installer for the scoped context.
- * @param key - agent-like scope key exposed to the package's scope selector.
- * @param inject - services the package installer must await before mounting.
- */
-async function mountCatalogChildScope(
-  ctx: Context,
-  mountScoped: (childCtx: Context) => void,
-  key: Agent = { id: SessionId('tool-catalog-child') } as Agent,
-  inject: string[] = ['tools', 'systemPrompt', 'subagents'],
-): Promise<void> {
-  await ctx.plugin(Object.assign((inner: Context) => {
-    mountScoped(createScope(inner, key).ctx)
-  }, { inject }))
-  catalogChildScopes.set(ctx, key)
-}
-
-/**
  * Tool package plus its hand-maintained boot recipe. The caller mounts the
  * prompt and registry; each recipe supplies only package-specific seams and
  * config, while `dir` participates in the completeness check.
@@ -175,15 +125,6 @@ interface ToolPackageFields {
   writes: string[]
   /** Additional model-visible names shipped by example/app config. */
   shippedNames?: string[]
-  /** Agent-like scope key whose tool view is catalogued instead of the global view. */
-  scope?: (ctx: Context) => Agent
-  /**
-   * Config for the caller's `ToolRuntime` mount. The registry itself ships a
-   * model-facing tool (`run_code`, registered under a non-native `mode`), so
-   * ITS catalog entry boots the registry in the mode that exposes it;
-   * every other entry uses the default (native) registry.
-   */
-  toolsConfig?: ToolsConfig
   /**
    * A deployment note rendered after the package's tools, for a fact that
    * booting the package alone cannot show. The registered tool NAME can be a
@@ -194,11 +135,8 @@ interface ToolPackageFields {
   note?: string
 }
 
-/** A tool is harvested through its real Cordis or native installation protocol. */
-export type ToolPackage = ToolPackageFields & (
-  | { mount: (ctx: Context) => Promise<void>; harvest?: never }
-  | { harvest: () => Promise<ToolSchema[]>; mount?: never }
-)
+/** A tool schema harvested from its installed Native Consumer. */
+export type ToolPackage = ToolPackageFields & { harvest: () => Promise<ToolSchema[]> }
 
 /**
  * Boot one Native installation set and read the schemas its registry publishes.
@@ -235,6 +173,30 @@ function stubSeam(
   return { apiVersion: 1, name, targets: ['host'], requires: [], provides, resolve: () => provide }
 }
 
+/** Read tool schemas from a Native spawn composition. */
+function harvestNativeSubagentTools(install: (scope: NativeScope) => InstallationRequest[]): Promise<ToolSchema[]> {
+  return harvestNativeSchemas(
+    scope => [
+      { plugin: nativeAgentPlugin, scope, config: undefined },
+      { plugin: nativeSessionExecutionPlugin, scope, config: undefined },
+      { plugin: nativePromptPlugin, scope, config: undefined },
+      { plugin: nativeToolsPlugin, scope, config: undefined },
+      { plugin: nativeSubagentPlugin, scope, config: { providerName: 'spawn' } },
+      ...install(scope),
+    ],
+    (tools, scope) => tools.schemas(scope),
+  )
+}
+
+/** Read the schema from the selected workflow Consumer and worker Provider. */
+function harvestNativeWorkflowTool(plugin: NativePlugin, config: unknown): Promise<ToolSchema[]> {
+  return harvestNativeSubagentTools(scope => [
+    { plugin: nativeWorkflowPlugin, scope, config: undefined },
+    { plugin: nativeWorkflowWorkerPlugin, scope, config: { subagentProvider: 'spawn' } },
+    { plugin, scope, config },
+  ])
+}
+
 /** Boot the native run_code Consumer with the shipped worker and local filesystem Providers. */
 function harvestNativeCodeTool(): Promise<ToolSchema[]> {
   return harvestNativeSchemas(
@@ -244,6 +206,63 @@ function harvestNativeCodeTool(): Promise<ToolSchema[]> {
       { plugin: nativeCodeRuntimePlugin, scope, config: undefined },
       { plugin: localFilesystemPlugin, scope, config: { cwd: root } },
       { plugin: nativeCodeToolPlugin, scope, config: { sdkPrompt: false } },
+    ],
+    (tools, scope) => tools.schemas(scope),
+  )
+}
+
+function harvestNativeShellTool(plugin: NativePlugin, executor: NativePlugin, name: 'bash' | 'pwsh'): Promise<ToolSchema[]> {
+  return harvestNativeSchemas(
+    scope => [
+      { plugin: nativeAgentPlugin, scope, config: undefined },
+      { plugin: nativeToolsPlugin, scope, config: undefined },
+      { plugin: nativeSubprocessPlugin, scope, config: undefined },
+      { plugin: nativeShellEnvPlugin, scope, config: undefined },
+      { plugin: executor, scope, config: undefined },
+      { plugin: nativeJobsPlugin, scope, config: undefined },
+      { plugin: nativeJobControlsPlugin, scope, config: undefined },
+      { plugin, scope, config: undefined },
+    ],
+    (tools, scope) => tools.schemas(scope).filter(tool => tool.name === name),
+  )
+}
+
+function harvestNativePersistentTool(plugin: NativePlugin): Promise<ToolSchema[]> {
+  return harvestNativeSchemas(
+    scope => [
+      { plugin: nativeAgentPlugin, scope, config: undefined },
+      { plugin: nativeToolsPlugin, scope, config: undefined },
+      { plugin: nativeTerminalPlugin, scope, config: undefined },
+      { plugin, scope, config: undefined },
+    ],
+    (tools, scope) => tools.schemas(scope),
+  )
+}
+
+function harvestNativeTerminalTools(): Promise<ToolSchema[]> {
+  return harvestNativeSchemas(
+    scope => [
+      { plugin: nativeAgentPlugin, scope, config: undefined },
+      { plugin: nativeToolsPlugin, scope, config: undefined },
+      { plugin: nativeTerminalPlugin, scope, config: undefined },
+      { plugin: nativeJobsPlugin, scope, config: undefined },
+      { plugin: nativeTerminalToolsPlugin, scope, config: { type: 'shell' } },
+    ],
+    (tools, scope) => tools.schemas(scope),
+  )
+}
+
+/** Read the Native web tools from the registry without running any retrieval requests. */
+function harvestNativeWebTools(): Promise<ToolSchema[]> {
+  return harvestNativeSchemas(
+    scope => [
+      { plugin: nativeAgentPlugin, scope, config: undefined },
+      { plugin: nativeToolsPlugin, scope, config: undefined },
+      { plugin: launchEnvironmentProvider(createLaunchEnvironmentSnapshot([])), scope, config: undefined },
+      { plugin: nativeWebPlugin, scope, config: { searchProvider: 'exa', fetchProvider: 'http' } },
+      { plugin: nativeSearchPlugin, scope, config: undefined },
+      { plugin: nativeFetchPlugin, scope, config: undefined },
+      { plugin: nativeWebToolsPlugin, scope, config: undefined },
     ],
     (tools, scope) => tools.schemas(scope),
   )
@@ -309,86 +328,76 @@ const TOOL_PACKAGES: ToolPackage[] = [
   {
     pkg: '@redspark/rsh-tool-ask-user',
     dir: 'tool-ask-user',
-    source: 'rsh/Modules/Official/interaction/tool-ask-user/src/index.ts',
-    requires: ['ctx.tools', 'ctx.userQuestions'],
+    source: 'rsh/Modules/Official/interaction/tool-ask-user/src/native.ts',
+    requires: ['tools', 'userQuestions'],
     writes: ['tool/call', 'tool/result after a UI/provider answers the question'],
-    async mount(ctx) {
-      await ctx.plugin(UserQuestionService)
-      await ctx.plugin(ToolAskUser)
-    },
+    harvest: () => harvestNativeSchemas(
+      scope => [
+        { plugin: nativeAgentPlugin, scope, config: undefined },
+        { plugin: nativeToolsPlugin, scope, config: undefined },
+        { plugin: stubSeam('tool-catalog-question-owners', ['activeSessions'], (context) => {
+          context.provide('activeSessions', { owners: () => [] } as unknown as NativeActiveSessionOperations)
+        }), scope, config: undefined },
+        { plugin: nativeUserQuestionsPlugin, scope, config: undefined },
+        { plugin: nativeAskUserToolPlugin, scope, config: undefined },
+      ],
+      (tools, scope) => tools.schemas(scope),
+    ),
     note:
       'ask_user_question pauses the tool call until the active UI provider returns a human answer.',
   },
   {
-    pkg: '@redspark/rsh-tools',
-    dir: 'tools',
-    source: 'rsh/Engine/core/tools/src/ptc.ts',
-    requires: ['ctx.tools', 'ctx.codeRuntime (execution time)', 'ctx.systemPrompt'],
-    writes: ['tool/call', 'one tool/ptc-dispatch-start + tool/ptc-dispatch pair per bridged sub-call', 'tool/result'],
-    // The registry's OWN tool: run_code exists only under a non-native mode
-    // (the registry registers it in its constructor; the code runtime is read
-    // at assembly/execution time, so the schema harvest needs none mounted).
-    toolsConfig: { mode: 'ptc' },
-    async mount() {},
-    note:
-      'Owned by the tool registry as a reserved transport outside filterable capability layers under `mode: ptc` / `mode: both` (see the PTC mode Agent Note). Under `ptc` it is the registry\'s only wire contribution; the other visible capabilities are declared in a generated SDK section in the loaded runtime\'s language, and a program calls them through bindings scheduled under the native concurrency contract (submission-ordered starts and policy; concurrency-safe bodies overlap up to `maxParallelSubCalls`) that re-enter the complete guarded tool pipeline and link each nested execution to this outer result.',
-  },
-  {
     pkg: '@redspark/rsh-plan-mode',
     dir: 'plan-mode',
-    source: 'rsh/Modules/Official/plan/plan-mode/src/index.ts',
-    requires: ['ctx.tools', 'ctx.systemPrompt', 'ctx.userQuestions (execution time, opportunistic)'],
+    source: 'rsh/Modules/Official/plan/plan-mode/src/native.ts',
+    requires: ['tools', 'activeSessions', 'userQuestions (when reviewing a plan)'],
     writes: ['tool/call', 'plan/mode inactive on an approved review', 'tool/result'],
-    async mount(ctx) {
-      await ctx.plugin(PlanModeController, { section: 'Tool catalog schema harvest.' })
-    },
+    harvest: () => harvestNativeSchemas(
+      scope => [
+        { plugin: nativeAgentPlugin, scope, config: undefined },
+        { plugin: nativeToolsPlugin, scope, config: undefined },
+        { plugin: nativeSessionExecutionPlugin, scope, config: undefined },
+        { plugin: nativePlanModePlugin, scope, config: { section: 'Tool catalog schema harvest.' } },
+      ],
+      (tools, scope) => tools.schemas(scope),
+    ),
     note:
       'exit_plan_mode stays in the model-facing schema while planning is inactive so transitions add no tool-catalog churn on top of the plan-policy change. Its execute path rejects calls outside plan mode; in plan mode it presents the plan over the user-questions seam (approve / keep planning with feedback), and approval logs plan mode inactive at the step boundary.',
   },
   {
     pkg: '@redspark/rsh-tool-bash',
     dir: 'tool-bash',
-    source: 'rsh/Modules/Official/shell/tool-bash/src/index.ts',
-    requires: ['ctx.tools', 'ctx.shell', 'ctx.systemPrompt', 'ctx.shellEnv', 'ctx.jobs at call time for run_in_background'],
+    source: 'rsh/Modules/Official/shell/tool-bash/src/native.ts',
+    requires: ['tools', 'shell', 'shellEnv', 'jobs and jobControls for run_in_background'],
     writes: ['tool/call', 'tool/result'],
-    async mount(ctx) {
-      await ctx.plugin(LocalSubprocessRuntime)
-      await ctx.plugin(BashEnvPlugin)
-      await ctx.plugin(LocalBashExecutor)
-      await ctx.plugin(ToolBash)
-    },
-    note:
-      'The bash tool is the model-facing consumer of the bash executor seam. A `run_in_background` run registers with the generic `ctx.jobs` runtime and is collected/stopped through the `job_*` tools from `@redspark/rsh-tool-jobs`; the `enableRunInBackground` config (default true) removes the parameter entirely when disabled.',
+    harvest: () => harvestNativeShellTool(nativeBashToolsPlugin, nativeLocalBashPlugin, 'bash'),
+    note: 'The Bash tool runs fresh commands through the selected shell Provider. Background execution requires the matching Native Jobs registry and its job controls. Set `enableRunInBackground: false` to omit the background parameter.',
   },
   {
     pkg: '@redspark/rsh-tool-present',
     dir: 'tool-present',
-    source: 'rsh/Modules/Official/fs/tool-present/src/index.ts',
-    requires: ['ctx.tools', 'ctx.fs', 'ctx.sessionProjections'],
+    source: 'rsh/Modules/Official/fs/tool-present/src/native.ts',
+    requires: ['tools', 'fs'],
     writes: ['tool/call', 'deliverables/presented after a successful final result', 'tool/result'],
-    async mount(ctx) {
-      await ctx.plugin(LocalFileSystem)
-      await ctx.plugin(ToolPresent)
-    },
+    harvest: () => harvestNativeSchemas(
+      scope => [
+        { plugin: nativeAgentPlugin, scope, config: undefined },
+        { plugin: nativeToolsPlugin, scope, config: undefined },
+        { plugin: localFilesystemPlugin, scope, config: { cwd: root } },
+        { plugin: nativePresentPlugin, scope, config: undefined },
+      ],
+      (tools, scope) => tools.schemas(scope),
+    ),
     note: 'Deliveries belong to the calling Session; Web ui-deliverables supplies source-file opening and cards.',
   },
   {
     pkg: '@redspark/rsh-tool-pwsh',
     dir: 'tool-pwsh',
-    source: 'rsh/Modules/Official/shell/tool-pwsh/src/index.ts',
-    requires: ['ctx.tools', 'ctx.shell', 'ctx.systemPrompt', 'ctx.shellEnv', 'ctx.jobs at call time for run_in_background'],
+    source: 'rsh/Modules/Official/shell/tool-pwsh/src/native.ts',
+    requires: ['tools', 'shell', 'shellEnv', 'jobs and jobControls for run_in_background'],
     writes: ['tool/call', 'tool/result'],
-    async mount(ctx) {
-      // The pwsh tool consumes the bash executor seam; the schema harvest
-      // mounts the pwsh-local implementation so the inject resolves without
-      // executing anything (registration never spawns a process).
-      await ctx.plugin(LocalSubprocessRuntime)
-      await ctx.plugin(BashEnvPlugin)
-      await ctx.plugin(PwshLocalExecutor)
-      await ctx.plugin(ToolPwsh)
-    },
-    note:
-      'The pwsh tool is the PowerShell-dialect consumer of the bash executor seam for Windows compositions (a PowerShell executor such as `@redspark/rsh-pwsh-local` backs `ctx.shell`); it mirrors the bash tool call-for-call minus sandbox controls — `run_in_background` runs register with the generic `ctx.jobs` runtime and are collected/stopped through the `job_*` tools, and the managed `RSH_*` environment comes from `@redspark/rsh-shell-env`. Each call runs in a fresh process (no persistent PTY session), with native `C:\\...` paths and `$env:NAME` variables.',
+    harvest: () => harvestNativeShellTool(nativePwshToolsPlugin, nativeLocalPwshPlugin, 'pwsh'),
+    note: 'The PowerShell tool runs each command in a fresh shell. It uses PowerShell syntax and the selected shell Provider. Managed background execution depends on the matching Native Jobs registry and job controls.',
   },
   {
     pkg: '@redspark/rsh-tool-code-runtime',
@@ -402,250 +411,232 @@ const TOOL_PACKAGES: ToolPackage[] = [
   {
     pkg: '@redspark/rsh-tool-bash-persistent',
     dir: 'tool-bash-persistent',
-    source: 'rsh/Modules/Official/shell/tool-bash-persistent/src/index.ts',
-    requires: ['ctx.tools', 'ctx.terminals', 'an owning Agent at execution time'],
+    source: 'rsh/Modules/Official/shell/tool-bash-persistent/src/native.ts',
+    requires: ['agents', 'tools', 'terminals'],
     writes: ['tool/call', 'PTY shell state', 'tool/result'],
-    async mount(ctx) {
-      await ctx.plugin(TerminalSessionService)
-      await ctx.plugin(ToolBashPersistent)
-    },
+    harvest: () => harvestNativePersistentTool(nativeBashPersistentPlugin),
     note:
       'One owner-isolated persistent bash tool; deployment composition supplies the PTY backend and may override the model-facing environment description.',
   },
   {
     pkg: '@redspark/rsh-tool-pwsh-persistent',
     dir: 'tool-pwsh-persistent',
-    source: 'rsh/Modules/Official/shell/tool-pwsh-persistent/src/index.ts',
-    requires: ['ctx.tools', 'ctx.terminals', 'an owning Agent at execution time'],
+    source: 'rsh/Modules/Official/shell/tool-pwsh-persistent/src/native.ts',
+    requires: ['agents', 'tools', 'terminals'],
     writes: ['tool/call', 'PTY shell state', 'tool/result'],
-    async mount(ctx) {
-      await ctx.plugin(TerminalSessionService)
-      await ctx.plugin(ToolPwshPersistent)
-    },
+    harvest: () => harvestNativePersistentTool(nativePwshPersistentPlugin),
     note:
       'One owner-isolated persistent pwsh tool, the Windows counterpart of the persistent bash tool; deployment composition supplies a pwsh-dialect PTY backend and may override the model-facing environment description.',
   },
   {
     pkg: '@redspark/rsh-tool-str-replace-editor',
     dir: 'tool-str-replace-editor',
-    source: 'rsh/Modules/Official/fs/tool-str-replace-editor/src/index.ts',
-    requires: ['ctx.tools', 'ctx.fs'],
+    source: 'rsh/Modules/Official/fs/tool-str-replace-editor/src/native.ts',
+    requires: ['tools', 'fs', 'fsObservationPolicy'],
     writes: ['tool/call', 'fs/observed after view presence/absence, edit absence, or successful mutation', 'tool/result'],
-    async mount(ctx) {
-      await ctx.plugin(LocalFileSystem)
-      await ctx.plugin(ToolStrReplaceEditor)
-    },
+    harvest: () => harvestNativeSchemas(
+      scope => [
+        { plugin: nativeAgentPlugin, scope, config: undefined },
+        { plugin: nativeToolsPlugin, scope, config: undefined },
+        { plugin: localFilesystemPlugin, scope, config: { cwd: root } },
+        { plugin: nativeFsObservationPolicy, scope, config: undefined },
+        { plugin: nativeEditorPlugin, scope, config: undefined },
+      ],
+      (tools, scope) => tools.schemas(scope),
+    ),
     note:
       'Standalone view/create/unique literal replace/line insert tool over the filesystem seam; it composes with any shell or terminal API.',
   },
   {
     pkg: '@redspark/rsh-tool-fs',
     dir: 'tool-fs',
-    source: 'rsh/Modules/Official/fs/tool-fs/src/index.ts',
-    requires: ['ctx.tools', 'ctx.fs', 'ctx.systemPrompt', 'ctx.attachments (image-tool registration)', 'ctx.llm + an image-capable route (image-tool execution)'],
-    writes: ['tool/call', 'fs/write-intent or fs/edit-intent for mutations', 'fs/observed after read presence/absence or successful file operation', 'durable attachment (read_image)', 'tool/result'],
-    async mount(ctx) {
-      // The tool needs `fs`; the bare provider is sufficient because policy
-      // changes behavior, not schema shape. The catalog seam marker opts into
-      // the attachments-conditional image schema without attachment I/O.
-      await ctx.plugin(LocalFileSystem)
-      await ctx.plugin(CatalogAttachmentStore)
-      await ctx.plugin(ToolFs)
-    },
+    source: 'rsh/Modules/Official/fs/tool-fs/src/native.ts',
+    requires: ['tools', 'fs', 'fsObservationPolicy', 'attachments and an exact image-capable model route for read_image'],
+    writes: ['tool/call', 'filesystem observations and guarded mutations', 'durable attachment (read_image)', 'tool/result'],
+    harvest: () => harvestNativeSchemas(
+      scope => [
+        { plugin: nativeAgentPlugin, scope, config: undefined },
+        { plugin: nativeToolsPlugin, scope, config: undefined },
+        { plugin: localFilesystemPlugin, scope, config: { cwd: root } },
+        { plugin: nativeFsObservationPolicy, scope, config: undefined },
+        { plugin: stubSeam('tool-catalog-attachments', ['attachments'], (context) => {
+          context.provide('attachments', new CatalogAttachmentStore())
+        }), scope, config: undefined },
+        { plugin: nativeFileToolsPlugin, scope, config: undefined },
+      ],
+      (tools, scope) => tools.schemas(scope),
+    ),
     note:
-      'The read-before-write/edit policy is added by `@redspark/rsh-fs-observation-policy` (an `fs/*` event-gate plugin, no schema change); a deployment that loads these tools is expected to also load it. The image tool is not registered without `ctx.attachments`; its schema is route-independent, and execution refuses unless the exact routed model declares image input.',
+      'The observation policy requires a successful read before edits or overwrites and checks the observed version at mutation time. The Host publishes read_image when a durable attachment Provider is installed. Execution requires the exact routed model to declare image input.',
   },
   {
     pkg: '@redspark/rsh-tool-fs-search',
     dir: 'tool-fs-search',
-    source: 'rsh/Modules/Official/fs/tool-fs-search/src/index.ts',
-    requires: ['ctx.tools', 'ctx.subprocess', 'ctx.systemPrompt'],
+    source: 'rsh/Modules/Official/fs/tool-fs-search/src/native.ts',
+    requires: ['tools', 'subprocess'],
     writes: ['tool/call', 'tool/result'],
-    async mount(ctx) {
-      // The tools inject `subprocess` (search spawns the packaged ripgrep
-      // binary through the seam, not ctx.fs); registration itself never
-      // spawns, so the real local service is inert here. `ctx.spillStore` is
-      // optional (read via ctx.get) and does not affect the schemas, so no
-      // spill backend is mounted.
-      await ctx.plugin(LocalSubprocessRuntime)
-      await ctx.plugin(ToolFsSearch, { sampleOverCapGlobResults: true })
-    },
+    harvest: () => harvestNativeSchemas(
+      scope => [
+        { plugin: nativeAgentPlugin, scope, config: undefined },
+        { plugin: nativeToolsPlugin, scope, config: undefined },
+        { plugin: nativeSubprocessPlugin, scope, config: undefined },
+        { plugin: nativeSearchToolsPlugin, scope, config: { sampleOverCapGlobResults: true } },
+      ],
+      (tools, scope) => tools.schemas(scope),
+    ),
     note:
-      'glob and grep are unconditional discovery tools that spawn the packaged ripgrep binary (`@vscode/ripgrep`) through ctx.subprocess as ordinary foreground calls (never background jobs) — no host `rg` install and no shell layer. The catalog uses `sampleOverCapGlobResults: true`; deployments must choose that behavior explicitly. Capped results save the complete formatted list through the optional ctx.spillStore backend; returned locators are follow-up-readable/searchable when the backend exposes local paths in co-located deployments.',
+      'Glob and grep spawn the packaged ripgrep executable through the selected subprocess Provider. Capped results can save the complete formatted list through the optional spill store. The catalog uses sampleOverCapGlobResults: true.',
   },
   {
     pkg: '@redspark/rsh-tool-terminal',
     dir: 'tool-terminal',
-    source: 'rsh/Modules/Official/terminal/tool-terminal/src/index.ts',
-    requires: ['ctx.tools', 'ctx.terminals', 'ctx.systemPrompt', 'ctx.jobs at call time for run_in_background'],
+    source: 'rsh/Modules/Official/terminal/tool-terminal/src/native.ts',
+    requires: ['tools', 'terminals', 'jobs when background sends are enabled'],
     writes: ['tool/call', 'tool/result'],
-    async mount(ctx) {
-      await ctx.plugin(TerminalSessionService)
-      await ctx.plugin(ToolPty)
-    },
+    harvest: harvestNativeTerminalTools,
     note:
-      'The six terminal tools are opt-in and complement one-shot shell/filesystem tools. `terminal_send(run_in_background: true)` registers with `ctx.jobs`; TUI, named key sequences, BEL, resize, auto-start, and cross-agent sharing are absent from the schema.',
+      'These six tools operate on the calling Agent’s PTY sessions. A background send publishes output and completion through the Jobs Provider.',
   },
   {
     pkg: '@redspark/rsh-tool-goal',
     dir: 'tool-goal',
-    source: 'rsh/Engine/goal/tool-goal/src/index.ts',
-    requires: ['ctx.tools', 'ctx.agents', 'ctx.goals', 'ctx.systemPrompt', 'a calling Agent in an authorized open turn'],
+    source: 'rsh/Engine/goal/tool-goal/src/native.ts',
+    requires: ['tools', 'agents', 'activeSessions', 'goals', 'promptSections', 'a calling Agent in an authorized open turn'],
     writes: ['tool/call', 'goal/change for mutations', 'tool/result'],
-    async mount(ctx) {
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(GoalService)
-      await ctx.plugin(ToolGoal)
-    },
+    harvest: () => harvestNativeSchemas(
+      scope => [
+        { plugin: nativeAgentPlugin, scope, config: undefined },
+        { plugin: nativeSessionExecutionPlugin, scope, config: undefined },
+        { plugin: nativeGoalPlugin, scope, config: undefined },
+        { plugin: nativeToolsPlugin, scope, config: undefined },
+        { plugin: nativePromptPlugin, scope, config: undefined },
+        { plugin: nativeGoalToolsPlugin, scope, config: undefined },
+      ],
+      (tools, scope) => tools.schemas(scope),
+    ),
     note:
       'create, edit, pause, and resume require direct-human root authority; complete and blocked also accept the exact current goal round. The default blocked lower bound is three admitted rounds.',
   },
   {
     pkg: '@redspark/rsh-task-scheduler',
     dir: 'task-scheduler',
-    source: 'rsh/Modules/Official/automation/task-scheduler/src/tools.ts',
-    requires: ['ctx.tools', 'owning root Agent', 'task database', 'Agent presets and permission presets'],
+    source: 'rsh/Modules/Official/automation/task-scheduler/src/native.ts',
+    requires: ['tools', 'owning interactive root Agent', 'task database', 'rootExecution'],
     writes: ['tool/call', 'tool/result', 'task plans and run receipts in SQLite', 'independent execution session events'],
-    mount(ctx) {
-      // Catalog harvest reads only the production registration schema; it does not execute a task.
-      registerTaskTool(ctx, ctx, {} as TaskStore, {} as Agent, { minEverySeconds: 300, historyLimit: 50 })
-      return Promise.resolve()
-    },
-    note: 'Opt-in persisted one-shot and fixed-interval Agent tasks. Management is scoped to the creating session; execution uses independent sessions. Completed means Agent-turn completion, not verified code correctness.',
+    harvest: () => Promise.resolve([structuredClone(taskScheduleToolSchema)]),
+    note: 'Persistent one-shot and recurring plans are managed from the creating Session. Agent and Goal occurrences use independent root Sessions, while reminders are appended to the creating Session.',
   },
   {
     pkg: '@redspark/rsh-schedule',
     dir: 'schedule',
-    source: 'rsh/Engine/schedule/schedule/src/tools.ts',
-    requires: ['ctx.tools', 'ctx.sessions (Cordis) or activeSessions (Native)', 'Session persistence', 'an exact live root Session owner'],
+    source: 'rsh/Engine/schedule/schedule/src/native.ts',
+    requires: ['tools', 'activeSessions', 'Session persistence', 'an exact live root Session owner'],
     writes: ['tool/call', 'schedule/change create or delete', 'tool/result'],
-    async mount(ctx) {
-      await ctx.plugin(SessionStore)
-      const session = ctx.sessions.create(SessionId('tool-catalog-schedule'))
-      const agent = { id: session.id, session } as Agent
-      await mountCatalogChildScope(ctx, (childCtx) => {
-        ToolSchedule.registerScheduleTools(ctx, childCtx, agent, () => {})
-      }, agent, ['tools', 'systemPrompt'])
-    },
-    scope: ctx => catalogChildScopes.get(ctx) as Agent,
+    harvest: () => Promise.resolve(scheduleToolSchemas()),
     note:
-      'Cordis registers tools on root Agent scopes created after its overlay loads; the Native Host entry attaches to existing and future exact root Session owners before the first model request snapshot. '
-      + 'The first Native turn includes these schemas when its tool allowlist permits them. Version 1 accepts after_seconds, explicit absolute at, and bounded fixed-rate every_seconds, '
-      + 'and discloses session-local delivery; '
-      + 'management reads and mutations require the shared Session persistence barrier.',
+      'The Native Host attaches the three reminder tools to each exact live root Session. '
+      + 'Management operations use the Session writer barrier. Delivery is session-local and uses '
+      + 'the requested relative delay, explicit absolute time, or bounded fixed-rate interval.',
   },
   {
     pkg: '@redspark/rsh-tool-lsp',
     dir: 'tool-lsp',
-    source: 'rsh/Modules/Official/lsp/tool-lsp/src/index.ts',
-    requires: ['ctx.tools', 'ctx.lsp', 'ctx.systemPrompt'],
+    source: 'rsh/Modules/Official/lsp/tool-lsp/src/native.ts',
+    requires: ['tools', 'lsp', 'promptSections'],
     writes: ['tool/call', 'tool/result'],
-    async mount(ctx) {
-      // The tool registers from the seam alone; the schema does not depend on any provider.
-      await ctx.plugin(Lsp)
-      await ctx.plugin(ToolLsp)
-    },
+    harvest: () => Promise.resolve([structuredClone(lspToolSchema)]),
     note:
-      'The lsp tool keeps provider selection and language-server subprocesses behind ctx.lsp, so its model-visible schema stays stable across providers. Requires a registered provider (e.g. `@redspark/rsh-lsp-stdio`) at runtime; without one, a query returns the structured `LSP_UNAVAILABLE` error rather than changing the schema.',
+      'The schema serves the four navigation operations for every selected provider. A query with no matching provider reports LSP_UNAVAILABLE.',
   },
   {
     pkg: '@redspark/rsh-tool-ralph',
     dir: 'tool-ralph',
-    source: 'rsh/Engine/workflow/tool-ralph/src/index.ts',
-    requires: ['ctx.tools', 'ctx.workflowEngine', 'ctx.subagents', 'ctx.systemPrompt', 'a calling Agent (exec.agent parents every fresh round)'],
-    writes: ['tool/call', 'tool/result', 'workflow and child session events during execution'],
-    async mount(ctx) {
-      await ctx.plugin(SubagentRuntime)
-      registerCatalogSubagentProvider(ctx, 'mock')
-      await ctx.plugin(VmWorkflowEngine, { provider: 'mock' })
-      await ctx.plugin(ToolRalph, { subagentProvider: 'mock' })
-    },
+    source: 'rsh/Engine/workflow/tool-ralph/src/native.ts',
+    requires: ['tools', 'workflow', 'subagents', 'promptSections'],
+    writes: ['tool/call', 'tool/result', 'tool-workflow/* for top-level workflows'],
+    harvest: () => harvestNativeWorkflowTool(nativeRalphToolPlugin, { workflowProvider: 'worker-thread', subagentProvider: 'spawn' }),
     note:
       'A fixed foreground workflow starts one fresh structured child per round; the model selects only the immutable objective and an optional round cap.',
   },
   {
     pkg: '@redspark/rsh-tool-skill',
     dir: 'tool-skill',
-    source: 'rsh/Modules/Official/skill/tool-skill/src/index.ts',
-    requires: ['ctx.tools', 'ctx.agents', 'ctx.skills'],
-    writes: ['tool/call', 'tool/result', 'user/message replacement catalogs via agent.inject()'],
-    async mount(ctx) {
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(SkillRegistry)
-      await ctx.plugin(SkillFileSystem, {
-        rshHome: resolve(root, '.tmp/tool-catalog/.dsh'),
-        agentsHome: resolve(root, '.tmp/tool-catalog/.agents'),
-      })
-      await ctx.plugin(ToolSkill)
-    },
+    source: 'rsh/Modules/Official/skill/tool-skill/src/native.ts',
+    requires: ['tools', 'skills', 'requestContexts'],
+    writes: ['tool/call', 'tool/result', 'user/message replacement catalogs'],
+    harvest: () => Promise.resolve([structuredClone(skillToolSchema)]),
   },
   {
     pkg: '@redspark/rsh-tool-session-query',
     dir: 'tool-session-query',
-    source: 'rsh/Engine/session-query/tool-session-query/src/index.ts',
-    requires: ['ctx.tools', 'ctx.systemPrompt', 'ctx.sessionQuery', 'a calling Agent for workspace authority'],
+    source: 'rsh/Engine/session-query/tool-session-query/src/native.ts',
+    requires: ['tools', 'promptSections', 'sessionQuery', 'sessionProjections', 'a calling Agent for workspace authority'],
     writes: ['tool/call', 'tool/result'],
-    async mount(ctx) {
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(SqliteSessionQueryEngine, { path: ':memory:' })
-      await ctx.plugin(ToolSessionQuery)
-    },
+    harvest: () => harvestNativeSchemas(
+      scope => [
+        { plugin: nativeAgentPlugin, scope, config: undefined },
+        { plugin: nativeSessionExecutionPlugin, scope, config: undefined },
+        { plugin: nativeSessionProjectionPlugin, scope, config: undefined },
+        { plugin: nativeSessionQueryPlugin, scope, config: undefined },
+        { plugin: nativePromptPlugin, scope, config: undefined },
+        { plugin: nativeToolsPlugin, scope, config: undefined },
+        { plugin: nativeSessionQueryToolsPlugin, scope, config: undefined },
+      ],
+      (tools, scope) => tools.schemas(scope),
+    ),
     note:
       'The five read-only tools hide provider cursors and authorize every result from the immutable calling agent session. The package is opt-in; compositions that need enforced deadlines or bounded inline output also mount the generic timeout or spill policies.',
   },
   {
     pkg: '@redspark/rsh-tool-subagent',
     dir: 'tool-subagent',
-    source: {
-      list_subagent_models: 'rsh/Engine/subagent/tool-subagent/src/list-models.ts',
-      subagent: 'rsh/Engine/subagent/tool-subagent/src/index.ts',
-    },
-    requires: ['ctx.tools', 'ctx.subagents', 'ctx.systemPrompt', 'ctx.llm for model discovery and selected-route validation'],
-    writes: ['tool/call', 'tool/result', 'child session events through the chosen provider'],
-    shippedNames: ['subagent', 'subagent_fork'],
-    async mount(ctx) {
-      await ctx.plugin(SubagentRuntime)
-      await ctx.plugin(LlmRuntime)
-      registerCatalogSubagentProvider(ctx, 'mock')
-      await ctx.plugin(ToolSubagent, { provider: 'mock' })
-      registerListSubagentModels(ctx, { routes: [{ provider: 'mock', model: 'mock' }] })
-    },
-    note:
-      'The registered delegation name is the load-time `toolName` config (default `subagent`); the default schema above has model selection off, while the discovery schema is shown as the fixed companion available in an enabled Session. Web presets sample the Plugins preference for each new top-level Session and preserve that decision for its child Sessions; `subagent_fork` remains fixed-route. Each instance independently controls whether it reads model-selection settings and its background behavior through `modelSelectionSettings`, `backgroundMode`, and `enableRunInBackground`.',
+    source: 'rsh/Engine/subagent/tool-subagent/src/native.ts',
+    requires: ['tools', 'subagents', 'subagentControls for continuable runs'],
+    writes: ['tool/call', 'tool/result', 'child Session events through the selected Provider'],
+    harvest: () => harvestNativeSubagentTools(scope => [
+      { plugin: nativeSubagentControlsPlugin, scope, config: undefined },
+      { plugin: nativeSubagentToolPlugin, scope, config: { toolName: 'subagent', maxDepth: 3, backgroundMode: 'continuable' } },
+      { plugin: nativeSubagentToolPlugin, scope, config: { toolName: 'subagent_fork', maxDepth: 3, inheritCompletedTurns: true } },
+    ]).then(schemas => schemas.filter(schema => schema.name === 'subagent' || schema.name === 'subagent_fork')),
+    note: 'Set toolName for each delegation instance. The subagent_fork instance uses completed-turn inheritance and executes once. Only explicit allowedModels enables model-selected routes.',
   },
   {
     pkg: '@redspark/rsh-tool-subagent-control',
     dir: 'tool-subagent-control',
-    source: {
-      interrupt_agent: 'rsh/Engine/subagent/tool-subagent-control/src/index.ts',
-      list_agents: 'rsh/Engine/subagent/tool-subagent-control/src/list-agents.ts',
-      send_message: 'rsh/Engine/subagent/tool-subagent-control/src/index.ts',
-    },
-    requires: ['ctx.tools', 'ctx.subagents', 'ctx.agents and ctx.sessionProjections (list_agents only)'],
-    writes: ['tool/call', 'tool/result', 'child session events through ctx.subagents'],
-    async mount(ctx) {
-      await ctx.plugin(SubagentRuntime)
-      await ctx.plugin(LocalJobRegistry)
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(ToolSubagentControl)
-      await ctx.plugin(ToolSubagentListAgents)
-    },
-    note:
-      'The globally named control tools over continuable background subagents: provider-bound `tool-subagent` instances register distinct delegation tools, while this package registers `send_message` and `interrupt_agent` once, plus `list_agents` from its separately loaded `/list-agents` plugin (whose catalog rows use the sessionProjections and live Agent registries).',
+    source: 'rsh/Engine/subagent/tool-subagent-control/src/native.ts',
+    requires: ['tools', 'subagents'],
+    writes: ['tool/call', 'tool/result', 'child Session events through the selected Provider'],
+    harvest: () => harvestNativeSubagentTools(
+      scope => [{ plugin: nativeSubagentControlsPlugin, scope, config: undefined }],
+    ),
   },
   {
-    pkg: '@redspark/rsh-tool-jobs',
-    dir: 'tool-jobs',
-    source: 'rsh/Engine/jobs/tool-jobs/src/index.ts',
-    requires: ['ctx.tools', 'ctx.jobs', 'ctx.systemPrompt'],
-    writes: ['tool/call', 'tool/result', 'user/message via agent.inject() for background completion notices'],
-    async mount(ctx) {
-      await ctx.plugin(LocalJobRegistry)
-      await ctx.plugin(ToolTasks)
-    },
+    pkg: '@redspark/rsh-native-tool-subagent-list-agents',
+    dir: 'native-tool-subagent-list-agents',
+    source: 'rsh/Engine/subagent/native-tool-subagent-list-agents/src/index.ts',
+    requires: ['tools', 'subagents'],
+    writes: ['tool/call', 'tool/result'],
+    harvest: () => harvestNativeSubagentTools(
+      scope => [{ plugin: nativeSubagentDirectoryPlugin, scope, config: undefined }],
+    ),
+  },
+  {
+    pkg: '@redspark/rsh-native-tool-jobs',
+    dir: 'native-tool-jobs',
+    source: 'rsh/Engine/jobs/native-tool-jobs/src/index.ts',
+    requires: ['tools', 'jobs'],
+    writes: ['tool/call', 'tool/result'],
+    harvest: () => harvestNativeSchemas(
+      scope => [
+        { plugin: nativeAgentPlugin, scope, config: undefined },
+        { plugin: nativeToolsPlugin, scope, config: undefined },
+        { plugin: nativeJobsPlugin, scope, config: undefined },
+        { plugin: nativeJobControlsPlugin, scope, config: undefined },
+      ],
+      (tools, scope) => tools.schemas(scope),
+    ),
     note:
-      'The kind-agnostic background-job controller: background bash commands, PTY sends, and subagents are read, listed, and killed through the same three tools. Loading the plugin attaches the controller that arms producers\' `ctx.jobs.start()`.',
+      'Reads, lists, and requests cancellation for background jobs owned by the executing Agent. The installed controls use the same Native job registry as shell, terminal, and Subagent producers.',
   },
   {
     pkg: '@redspark/rsh-experimental-tool-agent-team',
@@ -660,47 +651,38 @@ const TOOL_PACKAGES: ToolPackage[] = [
   {
     pkg: '@redspark/rsh-tool-todo',
     dir: 'tool-todo',
-    source: 'rsh/Modules/Official/todo/tool-todo/src/index.ts',
-    requires: ['ctx.tools', 'owning Agent session'],
+    source: 'rsh/Modules/Official/todo/tool-todo/src/native.ts',
+    requires: ['tools', 'activeSessions'],
     writes: ['tool/call', 'todo/write', 'tool/result'],
-    async mount(ctx) {
-      await ctx.plugin(ToolTodo, { allowParallelInProgress: true })
-    },
+    harvest: () => harvestNativeSchemas(
+      scope => [
+        { plugin: nativeAgentPlugin, scope, config: undefined },
+        { plugin: nativeToolsPlugin, scope, config: undefined },
+        { plugin: nativeSessionExecutionPlugin, scope, config: undefined },
+        { plugin: nativeTodoPlugin, scope, config: { allowParallelInProgress: true } },
+      ],
+      (tools, scope) => tools.schemas(scope),
+    ),
     note:
       'todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task.',
   },
   {
     pkg: '@redspark/rsh-tool-workflow',
     dir: 'tool-workflow',
-    source: 'rsh/Engine/workflow/tool-workflow/src/index.ts',
-    requires: ['ctx.tools', 'ctx.workflowEngine', 'ctx.systemPrompt', 'a calling Agent (exec.agent parents the script children)'],
-    writes: ['tool/call', 'tool/result'],
-    async mount(ctx) {
-      // The tool injects `workflows`; boot the vm engine over a scripted
-      // subagent provider to satisfy it. The schema does not depend on which
-      // provider backs the engine.
-      await ctx.plugin(SubagentRuntime)
-      registerCatalogSubagentProvider(ctx, 'mock')
-      await ctx.plugin(VmWorkflowEngine, { provider: 'mock' })
-      await ctx.plugin(ToolWorkflow)
-    },
+    source: 'rsh/Engine/workflow/tool-workflow/src/native.ts',
+    requires: ['tools', 'workflow', 'promptSections'],
+    writes: ['tool/call', 'tool/result', 'tool-workflow/* for top-level workflows'],
+    harvest: () => harvestNativeWorkflowTool(nativeWorkflowToolPlugin, { provider: 'worker-thread' }),
   },
   {
     pkg: '@redspark/rsh-tool-web',
     dir: 'tool-web',
-    source: 'rsh/Modules/Official/web/tool-web/src/index.ts',
-    requires: ['ctx.tools', 'ctx.web', 'ctx.systemPrompt'],
+    source: 'rsh/Modules/Official/web/tool-web/src/native.ts',
+    requires: ['tools', 'web'],
     writes: ['tool/call', 'tool/result'],
-    async mount(ctx) {
-      // Mount search and fetch providers so both tools register. Their schemas
-      // do not depend on provider identity or availability.
-      await ctx.plugin(WebRuntime)
-      await ctx.plugin(WebSearchExa)
-      await ctx.plugin(WebFetchLocal)
-      await ctx.plugin(ToolWeb)
-    },
+    harvest: harvestNativeWebTools,
     note:
-      'web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps.',
+      'The web service selects the search and fetch providers. The model receives the same tool schemas for each backend.',
   },
 ]
 
@@ -720,20 +702,16 @@ interface CatalogPackage {
 export type ToolCatalog = CatalogPackage[]
 
 /**
- * Assert the boot manifest covers every shipped tool package on disk (a
- * `tool-*` leaf, plus the shared `tools` registry package).
- * Booting has no source declaration to enumerate, so this glob restores the
- * "a new tool cannot be silently undocumented" guarantee: an unlisted package
- * fails the generator (and the freshness gate) until it is added to
- * {@link TOOL_PACKAGES}. Exported for a direct negative test.
- *
- * `scanRoot` defaults to the repo root; a test may point it at a fixture tree.
+ * Require every tool package on disk to have a Native schema harvest.
+ * @param packages - recipes checked against the checkout.
+ * @param scanRoot - checkout root.
+ * @throws when a tool package is missing from the catalog.
  */
 export function assertManifestComplete(packages: ToolPackage[] = TOOL_PACKAGES, scanRoot: string = root): void {
   const onDisk = PACKAGE_MANIFEST_GLOBS
     .flatMap(pattern => globSync(pattern, { cwd: scanRoot }))
     .map(manifest => basename(dirname(manifest)))
-    .filter(dir => dir === 'tools' || dir.startsWith('tool-'))
+    .filter(dir => dir.startsWith('tool-') || dir.startsWith('native-tool-'))
     .sort()
   const listed = new Set(packages.map(p => p.dir))
   const missing = onDisk.filter(dir => !listed.has(dir))
@@ -746,71 +724,40 @@ export function assertManifestComplete(packages: ToolPackage[] = TOOL_PACKAGES, 
 }
 
 /**
- * Assert one manifest entry actually registered a tool.
- *
- * A tool package that boots without registering anything is a broken boot, not
- * an empty catalog section. The usual cause is an `inject` the entry's `mount`
- * does not satisfy: cordis leaves the plugin PENDING, every step here still
- * succeeds, and the generator writes a catalog missing that package's tools.
- * The freshness gate stays green because regeneration reproduces the omission.
- * {@link assertManifestComplete} cannot see this: the
- * package IS listed, it just contributed nothing.
- * @param entry - the manifest entry that was booted.
- * @param harvested - how many schemas its boot registered.
- * @throws when the boot registered no tool at all.
+ * Require at least one schema from each installed Native Consumer.
+ * @param entry - the recipe whose tools were harvested.
+ * @param harvested - the registered schema count.
+ * @throws when no tool was registered.
  */
 export function assertToolsHarvested(entry: ToolPackage, harvested: number): void {
   if (harvested > 0) return
   throw new Error(
     `gen-tool-catalog: ${entry.pkg} booted without registering a single tool. `
-    + 'Its plugin is most likely PENDING on a service this manifest entry does not mount — '
-    + `compare the plugin's inject with mount() and requires: ${entry.requires.join(', ')}.`,
+    + `Check the installation's requirements: ${entry.requires.join(', ')}.`,
   )
 }
 
 /**
- * Boot each tool package on a fresh Context and harvest its model-facing
- * schemas. A fresh Context per package keeps attribution clean (each entry's
- * schemas come from exactly that package) and isolates a boot failure to its
- * own entry. Disposed after harvest so no executor/provider outlives the run.
+ * Harvest model-facing schemas from independently installed Native tools.
+ * @param packages - catalog recipes.
+ * @returns schemas and the package that registers each tool.
  */
 export async function collectToolCatalog(packages: ToolPackage[] = TOOL_PACKAGES): Promise<ToolCatalog> {
   assertManifestComplete(packages)
   const catalog: ToolCatalog = []
   for (const entry of packages) {
-    const ctx = entry.harvest === undefined ? new Context() : undefined
-    // Dispose in `finally` so a throw from `mount`/`schemas()` after earlier
-    // plugins mounted still tears the context down (no leaked executor/provider
-    // fiber) — the repo's "dispose must reach quiescence" rule.
-    try {
-      let schemas: ToolSchema[]
-      if (entry.harvest !== undefined) {
-        schemas = await entry.harvest()
-      } else {
-        if (ctx === undefined) throw new Error('gen-tool-catalog: Cordis context was not created')
-        await ctx.plugin(SessionProjectionRegistry)
-        await ctx.plugin(SystemPrompt)
-        await ctx.plugin(ToolRuntime, entry.toolsConfig ?? {})
-        await entry.mount(ctx)
-        schemas = ctx.tools.schemas(entry.scope?.(ctx))
-      }
-      schemas.sort((a, b) => a.name.localeCompare(b.name))
-      assertToolsHarvested(entry, schemas.length)
-      catalog.push({
-        pkg: entry.pkg,
-        sources: Object.fromEntries(schemas.map(schema => [
-          schema.name,
-          toolSource(entry, schema.name),
-        ])),
-        requires: entry.requires,
-        writes: entry.writes,
-        schemas,
-        ...entry.shippedNames !== undefined ? { shippedNames: entry.shippedNames } : {},
-        ...entry.note !== undefined ? { note: entry.note } : {},
-      })
-    } finally {
-      await ctx?.fiber.dispose()
-    }
+    const schemas = await entry.harvest()
+    schemas.sort((a, b) => a.name.localeCompare(b.name))
+    assertToolsHarvested(entry, schemas.length)
+    catalog.push({
+      pkg: entry.pkg,
+      sources: Object.fromEntries(schemas.map(schema => [schema.name, toolSource(entry, schema.name)])),
+      requires: entry.requires,
+      writes: entry.writes,
+      schemas,
+      ...entry.shippedNames !== undefined ? { shippedNames: entry.shippedNames } : {},
+      ...entry.note !== undefined ? { note: entry.note } : {},
+    })
   }
   return catalog
 }

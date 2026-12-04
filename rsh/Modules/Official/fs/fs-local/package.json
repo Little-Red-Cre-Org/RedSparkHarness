@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-fs-local",
-  "description": "Local-filesystem implementation of the RedSpark Harness filesystem seam (ctx.fs)",
+  "description": "Native Host filesystem Provider and local atomic file operations",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -12,18 +12,17 @@
   },
   "type": "module",
   "dsh": {
-    "runtime": {
-      "apiVersion": 1,
-      "role": "provider",
-      "capability": "filesystem"
-    },
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
+      "targets": [
+        "host"
+      ],
       "requires": [],
       "optional": [],
-      "provides": ["fs"]
+      "provides": [
+        "fs"
+      ]
     }
   },
   "main": "lib/index.js",
@@ -32,10 +31,6 @@
     ".": {
       "types": "./lib/types/index.d.ts",
       "default": "./lib/index.js"
-    },
-    "./runtime": {
-      "types": "./lib/types/runtime.d.ts",
-      "default": "./lib/runtime.js"
     },
     "./package.json": "./package.json",
     "./backend": {
@@ -50,29 +45,19 @@
   "files": [
     "lib/index.js",
     "lib/native.js",
-    "lib/runtime.js",
     "lib/backend.js",
     "lib/shared-*.js",
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/rsh-fs": "workspace:^",
-    "@redspark/rsh-plugin-host": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": { "optional": true },
-    "@redspark/rsh-plugin-host": { "optional": true }
+    "@redspark/rsh-fs": "workspace:^"
   },
   "dependencies": {
     "koffi": "3.1.1",
-    "@redspark/schemastery": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/rsh-fs": "workspace:^",
-    "@redspark/rsh-llm": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-fs": "workspace:^"
   }
 }

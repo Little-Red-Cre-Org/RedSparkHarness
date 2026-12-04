@@ -6,21 +6,17 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import AgentRegistry, { type Agent } from '@redspark/rsh-agent'
-import { turnBoundaryProjectionDefinition } from '@redspark/rsh-agent-loop'
-import { unsupportedInbox } from '@redspark/rsh-agent-loop-testkit'
-import LocalFileSystem from '@redspark/rsh-fs-local'
-import { ToolCallId } from '@redspark/rsh-llm'
-import { createScope, type Scope } from '@redspark/rsh-scope'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import * as ShellEnv from '@redspark/rsh-shell-env'
-import SkillRegistry from '@redspark/rsh-skill'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import * as Present from '@redspark/rsh-tool-present'
-import ToolRuntime from '@redspark/rsh-tools'
-import * as Archify from '@redspark/rsh-archify'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin, type NativeServices } from '@redspark/rsh-native-runtime'
+import { NativeAgentId } from '@redspark/rsh-native-agent'
+import { plugin as agents } from '@redspark/rsh-native-agent/native'
+import { plugin as tools } from '@redspark/rsh-native-tools/native'
+import { plugin as fs } from '@redspark/rsh-fs-local/native'
+import type { NativeToolExecution } from '@redspark/rsh-native-tools'
+import { plugin as present } from '@redspark/rsh-tool-present/native'
+import type {} from '@redspark/rsh-tool-present/types'
+import { ToolCallId } from '@redspark/rsh-llm/native'
+import { SESSION_FORMAT_VERSION, Session, SessionId } from '@redspark/rsh-session/native'
+import { mountArchify } from './harness.ts'
 
 const require = createRequire(import.meta.url)
 const archifyPackage = require.resolve('@tt-a1i/archify-dsh/package.json')
@@ -51,46 +47,39 @@ function archify(...args: string[]): { status: number | null; stdout: string; st
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
-async function testAgent(ctx: Context, cwd: string): Promise<Agent> {
-  const id = SessionId(`archify-present-${++callNumber}`)
-  let scope!: Scope
-  const session = Session.create(id, [], {
-    version: SESSION_FORMAT_VERSION,
-    id,
-    createdAt: 0,
-    cwd,
-    isSeeded: false,
-  })
-  const value: Agent = {
-    id,
-    options: {},
-    session,
-    inbox: unsupportedInbox(),
-    status: 'idle',
-    get ctx() { return scope.ctx },
-    send: () => {},
-    followup: () => {},
-    steer: () => ({ outcome: Promise.resolve({ status: 'rejected' as const }) }),
-    inject: () => {},
-    cancel() {},
-    runMaintenance: task => task(new AbortController().signal),
-    whenIdle: () => Promise.resolve(),
+async function mountPresent(cwd: string) {
+  const scope = new NativeScope()
+  const agent = { id: NativeAgentId('archify-present'), scope }
+  let registry: NativeServices['tools'] | undefined
+  const consumer: NativePlugin = {
+    apiVersion: 1, name: 'archify-present-test-consumer', targets: ['host'],
+    requires: ['agents', 'tools'], provides: [],
+    resolve: () => (context) => {
+      context.effect(context.require('agents').register(agent))
+      registry = context.require('tools')
+    },
   }
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, value) }, { inject: ['tools'] }))
-  ctx.agents.register(value)
-  return value
+  const host = new NativeHost(resolveInstallation([
+    { plugin: consumer, scope, config: undefined },
+    { plugin: tools, scope, config: undefined },
+    { plugin: agents, scope, config: undefined },
+    { plugin: fs, scope, config: { cwd } },
+    { plugin: present, scope, config: { maxFiles: 2 } },
+  ], 'host'))
+  cleanups.push(() => host.stop())
+  await host.start()
+  if (registry === undefined) throw new Error('Native present service is unavailable')
+  const id = SessionId(`archify-present-${++callNumber}`)
+  const session = Session.create(id, [], { id, cwd, version: SESSION_FORMAT_VERSION, createdAt: 0, isSeeded: false })
+  return { agent, session, registry }
 }
 
 describe('Archify integration', () => {
   it('executes the supplied shell examples from a different Unicode workspace', async () => {
     const root = await testDirectory()
-    const ctx = new Context()
-    cleanups.push(() => ctx.fiber.dispose())
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SkillRegistry)
-    await ctx.plugin(ShellEnv)
-    await ctx.plugin(Archify)
-    const definition = await ctx.skills.get('archify', { cwd: root })
+    const mounted = await mountArchify()
+    cleanups.push(() => mounted.host.stop())
+    const definition = await mounted.skills.get('archify', { scope: mounted.scope, cwd: root })
     const body = definition!.content
     const resources = [...body.matchAll(/^- ((?:schemas|examples)\/[^\r\n]+\.json)$/gm)].map(match => match[1]!)
     expect(resources).toContain('schemas/common.schema.json')
@@ -103,13 +92,20 @@ describe('Archify integration', () => {
     await writeFile(join(root, 'output', 'candidate.json'), await readFile(example))
     const language = process.platform === 'win32' ? 'powershell' : 'bash'
     const commands = body.split('```' + language + '\n')[1]!.split('```')[0]!.trim().split('\n')
+    const session = Session.create(SessionId('archify-shell-example'))
+    const environment = mounted.shellEnv.collect({
+      session, name: 'shell', callId: ToolCallId('archify-example'), arguments: {},
+      agent: { id: NativeAgentId('archify-shell-example'), scope: mounted.scope },
+      signal: new AbortController().signal,
+      appendEvent: async (type, data, ...options) => session.append(type, data, ...options),
+    })
     for (const command of commands) {
       const result = spawnSync(process.platform === 'win32' ? 'pwsh' : 'bash',
         process.platform === 'win32' ? ['-NoProfile', '-NonInteractive', '-Command', command] : ['-c', command], {
           cwd: root,
           encoding: 'utf8',
           timeout: 30_000,
-          env: { ...process.env, ...ctx.shellEnv.collect({} as never), ARCHIFY_UPDATE_CHECK_DISABLED: '1' },
+          env: { ...process.env, ...environment, ARCHIFY_UPDATE_CHECK_DISABLED: '1' },
         })
       expect(result.error).toBeUndefined()
       expect(result.status, result.stderr || result.stdout).toBe(0)
@@ -122,25 +118,21 @@ describe('Archify integration', () => {
 
   it('discovers and unloads the pinned Archify Skill through its built-in provider', async () => {
     const cwd = await testDirectory()
-    const ctx = new Context()
-    cleanups.push(() => ctx.fiber.dispose())
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SkillRegistry)
-    await ctx.plugin(ShellEnv)
-    const provider = await ctx.plugin(Archify)
-
-    const matches = (await ctx.skills.list({ cwd })).filter(skill => skill.name === 'archify')
+    const mounted = await mountArchify()
+    cleanups.push(() => mounted.host.stop())
+    const lookups = { scope: mounted.scope, cwd }
+    const matches = (await mounted.skills.list(lookups)).filter(skill => skill.name === 'archify')
     expect(matches).toHaveLength(1)
     expect(matches[0]).toMatchObject({
       provider: 'archify',
       invocation: { modelInvocable: false, userInvocable: true },
     })
-    const definition = await ctx.skills.get('archify', { cwd })
+    const definition = await mounted.skills.get('archify', lookups)
     expect(definition?.provider).toBe('archify')
     expect(definition?.content).toContain('node bin/archify.mjs deliver')
 
-    await provider.dispose()
-    expect((await ctx.skills.list({ cwd })).some(skill => skill.name === 'archify')).toBe(false)
+    await mounted.remove()
+    expect((await mounted.skills.list(lookups)).some(skill => skill.name === 'archify')).toBe(false)
   })
 
   it('generates showcase JSON and HTML in a Unicode path and records both through present', async () => {
@@ -161,18 +153,11 @@ describe('Archify integration', () => {
     })
     expect((await readFile(artifact, 'utf8'))).toContain('<svg')
 
-    const ctx = new Context()
-    cleanups.push(() => ctx.fiber.dispose())
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(LocalFileSystem, { cwd: root })
-    await ctx.plugin(SessionProjectionRegistry)
-    ctx.sessionProjections.register(turnBoundaryProjectionDefinition)
-    await ctx.plugin(Present, { maxFiles: 2 })
-    const owner = await testAgent(ctx, root)
-    owner.session.append('turn/start', { turn: 1 })
-    const result = await ctx.tools.execute({
+    const { agent, session, registry } = await mountPresent(root)
+    session.append('turn/start', { turn: 1 })
+    const call: NativeToolExecution = {
+      session, agent, turn: 1,
+      appendEvent: async (type, data, ...options) => session.append(type, data, ...options),
       signal: new AbortController().signal,
       callId: ToolCallId(`archify-call-${++callNumber}`),
       name: 'present',
@@ -182,10 +167,11 @@ describe('Archify integration', () => {
           { path: 'RSH 方案设计图.html', description: 'Interactive architecture diagram' },
         ],
       },
-      agent: owner,
-    })
+    }
+    const result = await registry.execute(call)
+    await registry.acceptResult(call, result)
     expect(result.isError).toBe(false)
-    expect(owner.session.snapshotEvents().find(event => event.type === 'deliverables/presented')?.data.files).toEqual([
+    expect(session.snapshotEvents().find(event => event.type === 'deliverables/presented')?.data.files).toEqual([
       { path: 'RSH 集成方案.json', description: 'Validated Archify specification' },
       { path: 'RSH 方案设计图.html', description: 'Interactive architecture diagram' },
     ])

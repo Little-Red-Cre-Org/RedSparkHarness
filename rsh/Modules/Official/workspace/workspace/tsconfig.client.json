@@ -17,9 +17,6 @@
       "path": "../../../../Engine/core/session"
     },
     {
-      "path": "../../../../Core/typert/protocol"
-    },
-    {
       "path": "../../../../Engine/workspace/workspace-definition"
     }
   ]

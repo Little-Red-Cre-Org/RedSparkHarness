@@ -24,8 +24,8 @@ The workflow group lets an agent run a model-authored orchestration script that 
 
 | Package | Role | ctx key |
 |---|---|---|
-| [`workflow`](workflow/README.md) | Runs a model-written orchestration script that fans out subagents | `ctx.workflowEngine` |
-| [`workflow-worker-thread`](workflow-worker-thread/README.md) | Executes each workflow script in its own worker thread, off the host event loop | registers on `ctx.workflowEngine` |
+| [`workflow`](workflow/README.md) | Runs a model-written orchestration script that fans out subagents | `workflow` |
+| [`workflow-worker-thread`](workflow-worker-thread/README.md) | Executes each workflow script in its own worker thread, off the host event loop | registers on `workflow` |
 | [`tool-workflow`](tool-workflow/README.md) | Gives the model the `workflow` tool for scripted multi-agent orchestration | registers on `ctx.tools` |
 | [`tool-ralph`](tool-ralph/README.md) | Gives the model the `ralph` tool for fresh-agent iterative loops | registers on `ctx.tools` |
 
@@ -37,7 +37,7 @@ The workflow group lets an agent run a model-authored orchestration script that 
 - [Workflow subsystem](../../Docs/subsystems/workflow.md) — the seam's types, start request, and `workflow/*` events.
 - [Generated tool catalog](../../Docs/tool-catalog.md#redsparkrsh-tool-workflow) — the `workflow` tool schema the model receives.
 - [Generated tool catalog](../../Docs/tool-catalog.md#redsparkrsh-tool-ralph) — the `ralph` tool schema the model receives.
-- [Generated configuration catalog](../../Docs/config-catalog.md#redsparkrsh-workflow-worker-thread) — every accepted engine config field.
+- [Worker configuration](workflow-worker-thread/README.md#native-profile-configuration) — every accepted engine config field.
 - [Dynamic workflows Agent Note](../../../.agents/notes/implemented/feature/2026-07-05-dynamic-workflows.md) — the seam design and its decisions.
 - [Harness-level goal-based execution Agent Note](../../../.agents/notes/implemented/feature/2026-07-16-harness-level-loop.md) — the fixed fresh-agent loop design and deferred work.
 

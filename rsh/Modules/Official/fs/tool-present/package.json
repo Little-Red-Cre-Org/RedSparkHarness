@@ -12,11 +12,6 @@
   },
   "type": "module",
   "dsh": {
-    "runtime": {
-      "apiVersion": 1,
-      "role": "consumer",
-      "capability": "filesystem-delivery"
-    },
     "native": {
       "apiVersion": 1,
       "entry": "./native",
@@ -42,7 +37,6 @@
       "types": "./lib/types/types.d.ts",
       "default": "./lib/types/types.js"
     },
-    "./src/*": "./src/*",
     "./package.json": "./package.json",
     "./native": {
       "types": "./lib/types/native.d.ts",
@@ -53,48 +47,23 @@
   "files": [
     "lib/index.js",
     "lib/native.js",
+    "lib/shared-*.js",
     "lib/types/**/*.js",
     "lib/types/**/*.d.ts"
   ],
-  "dependencies": {
-    "@redspark/schemastery": "workspace:^"
-  },
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-fs": "workspace:^",
-    "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-fs": "workspace:^",
+    "@redspark/rsh-fs-local": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
-    "@redspark/rsh-agent-loop": "workspace:^",
-    "@redspark/rsh-agent-loop-testkit": "workspace:^",
-    "@redspark/rsh-fs-local": "workspace:^",
-    "@redspark/rsh-system-prompt": "workspace:^",
-    "@redspark/rsh-scope": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/rsh-agent": {
-      "optional": true
-    },
-    "@redspark/rsh-tools": {
-      "optional": true
-    }
   }
 }

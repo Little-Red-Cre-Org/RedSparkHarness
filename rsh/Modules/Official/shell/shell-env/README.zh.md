@@ -25,9 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在任何挂载模型 shell 工具（`dsh-tool-bash` 或 `dsh-tool-pwsh`）的组合中加载本插件：此后每次前台或后台 shell 调用都会运行在新收集的受管环境中，而不是进程继承来的任意 `RSH_*` 值。
-
-在原生 profile 中，先安装 `dsh-shell-env/native`，再安装 `dsh-tool-bash/native`。Consumer 使用 `dsh-shell-env/definition` 接口；原生 Provider 沿用相同的键校验和内置事实。contributor 将 `register()` 返回的 disposer 交给 `context.own()`。Bash 工具在前台执行或启动后台任务前按当前 Session 收集取值。
+在含有 Bash 或 PowerShell 工具的 Native 配置里挂载 `@redspark/rsh-shell-env`。工具在前台执行或启动后台任务前，通过 `shellEnv` 收集当前 Session 的受管变量。子进程会清除继承来的 `RSH_*` 变量，再注入这份快照。
 
 ### 每次 shell 调用都会收到什么
 
@@ -38,17 +36,22 @@ kind: "package-reference"
 其他插件通过注册一个 contributor 来贡献事实，需要提供稳定名称、它可能返回的完整 `RSH_*` 键集合、每个键的描述，以及为一次执行计算取值的 resolver：
 
 ```ts
-import type { Context } from '@redspark/cordis'
-import type {} from '@redspark/rsh-shell-env'
+import type { NativePlugin } from '@redspark/rsh-native-runtime'
+import type {} from '@redspark/rsh-shell-env/definition'
 
-export const inject = ['shellEnv']
-
-export function apply(ctx: Context): void {
-  ctx.shellEnv.register({
-    name: 'deployment-region',
-    variables: { RSH_DEPLOYMENT_REGION: { description: 'Current deployment region.' } },
-    resolve: execution => execution.agent === undefined ? {} : { RSH_DEPLOYMENT_REGION: 'cn-north' },
-  })
+export const plugin: NativePlugin = {
+  apiVersion: 1,
+  name: 'deployment-region',
+  targets: ['host'],
+  requires: ['shellEnv'],
+  provides: [],
+  resolve: () => context => {
+    context.effect(context.require('shellEnv').register({
+      name: 'deployment-region',
+      variables: { RSH_DEPLOYMENT_REGION: { description: 'Current deployment region.' } },
+      resolve: () => ({ RSH_DEPLOYMENT_REGION: 'cn-north' }),
+    }))
+  },
 }
 ```
 
@@ -56,13 +59,12 @@ contributor 必须声明它返回的每个键；返回未声明或非字符串�
 
 ### 选择 Harness 主目录
 
-唯一配置字段决定暴露为 `RSH_HOME` 的主目录；默认解析顺序为 `rshHome` 配置、环境变量 `$RSH_HOME`，然后是 `~/.dsh`。
+唯一配置字段决定暴露为 `RSH_HOME` 的主目录；默认解析顺序为 `rshHome` 配置、环境变量 `$RSH_HOME`，然后是 `~/.redspark`。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `rshHome` | `$RSH_HOME`，然后 `~/.dsh` | 暴露为 `RSH_HOME` 的 Harness 主目录绝对路径 |
+| `rshHome` | `$RSH_HOME`，然后 `~/.redspark` | 暴露为 `RSH_HOME` 的 Harness 主目录绝对路径 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-shell-env)是每个受支持字段及其 JSDoc 的穷尽式真源。
 
 ### 可能出什么问题
 
@@ -88,7 +90,6 @@ contributor 必须声明它返回的每个键；返回未声明或非字符串�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis 服务适配器与按 effect 释放的 contributor 注册 |
 | [`src/definition.ts`](src/definition.ts) | 不依赖 Cordis 的原生注册与收集接口 |
 | [`src/native.ts`](src/native.ts) | 基于当前工具执行的原生 Provider |
 | [`src/controller.ts`](src/controller.ts) | 共享的键所有权、内置事实与按调用收集机制 |
@@ -112,7 +113,6 @@ contributor 必须声明它返回的每个键；返回未声明或非字符串�
 - [tool-bash](../tool-bash/README.zh.md)——消费本环境的 bash 工具。
 - [tool-pwsh](../tool-pwsh/README.zh.md)——消费本环境的 pwsh 工具。
 - [home paths 包](../../../../Core/util/home-paths/README.zh.md)——`RSH_HOME` 如何解析。
-- [生成的配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-shell-env)——每个受支持配置字段及其源声明。
 
 -----
 

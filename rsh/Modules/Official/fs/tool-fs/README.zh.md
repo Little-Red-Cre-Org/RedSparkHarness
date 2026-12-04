@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-使用 `dsh-tool-fs` 可让模型带行号读取 UTF-8 文件、读取受支持的图片、创建或原子地替换文件，以及执行有针对性的字面量编辑。结果都有上限，失败会提供稳定错误码与恢复指令。当写入和编辑必须在成功读取后执行时，请添加 `dsh-fs-observation-policy`；省略它时，变更仍是原子的，但不受此条件约束。图片读取需要持久附件存储和支持图片输入的路由模型。glob 或 grep 搜索请选择同级的发现工具包。
+Native 文件工具可以读取有上限的 UTF-8 文本和受支持的图片，创建文件，以及执行有守卫的全文替换和字面编辑。观测策略会在每次修改前核对文件版本。读取图片需要持久附件存储和支持图片输入的模型。
 
 ## 目录
 
@@ -25,19 +25,21 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 `ctx.fs` 后端之后挂载工具，并在需要先读后写/编辑行为时挂载策略插件。模型随后获得带行号的读取、原子的写入与编辑，以及——挂载附件存储时——图像读取；每个结果都有上限，失败携带稳定错误码与恢复指令。
+在提供 `fs`、`fsObservationPolicy` 和 `tools` 的 Native Host profile 中安装文件工具。工具使用 Session 工作区，失败时返回稳定的错误码和恢复指引。
 
 ### 最小组合
 
-一个后端、策略插件，然后是工具；附件存储为可选，用于启用 `read_image`。
+将以下安装项加入已提供 `tools` 的 profile。安装持久附件 Provider 后可使用 `read_image`。
 
-```yaml
-- name: '@redspark/rsh-fs-local'
-- name: '@redspark/rsh-fs-observation-policy'
-- name: '@redspark/rsh-tool-fs'
+```json
+[
+  { "id": "fs", "plugin": "@redspark/rsh-fs-local", "scope": "root" },
+  { "id": "file-observations", "plugin": "@redspark/rsh-fs-observation-policy", "scope": "root" },
+  { "id": "file-tools", "plugin": "@redspark/rsh-tool-fs", "scope": "root" }
+]
 ```
 
-策略插件是可选的：省略时，工具直接使用裸提供方（无条件写入、覆盖与编辑，无已观察状态）。加载这些工具的部署也应加载该插件，从而提供写入/编辑前读取行为。`read_image` 只在持久 `ctx.attachments` 服务已挂载时注册；执行时还拒绝确切模型未声明图像输入的路由，因此文本路由的持久历史不会出现图像块。
+文件工具需要观测策略。图片工具读取字节前会检查当前 Session 选用的模型是否声明支持图片输入。
 
 ### 工具
 
@@ -61,11 +63,8 @@ kind: "package-reference"
 | `readMaxBytes` | `51200` | 一次 `read` 调用所选行的字节上限；溢出时以「已达上限」footer 结束窗口 |
 | `readStreamMinSize` | `10485760` | 大于等于该大小或大小未知的文件采用流式读取，而不是整体加载到内存 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-tool-fs)是每个受支持字段及其 JSDoc 的穷尽式真源。
-
 ### 策略与沙箱行为
 
-Cordis 的 `read`、`read_image` 与 Native 的 `read_image` 路径授权完全由 `ctx.fs` 负责；Native `read` 还可读取当前 Session 中精确的 `FileBlock`，并通过选定附件提供方读取对应字节。媒体类型声明和文件签名只决定 `read_image` 是否接受该后端返回的字节。
 
 挂载策略插件后，`write` 与 `edit` 从 `fs/*` 意图槽位取得防护，因此未读目标或陈旧观察会以 `FS_NOT_OBSERVED` 或 `FS_STALE_VERSION` 及恢复指令失败。使用施加沙箱限制的后端（`fs-sandbox`）时，`write`/`edit` 还会公开 `sandbox_permissions` 与 `justification`；被拒绝的变更返回 `[sandbox: file access denied under <mode> mode]` 标记与同轮次升级提示，获批的重试可以在该次调用中加盖严格更宽的模式。
 
@@ -77,7 +76,7 @@ Cordis 的 `read`、`read_image` 与 Native 的 `read_image` 路径授权完全�
 
 ### 原生组合
 
-`./native` 入口将相同文件操作发布为 NativeTools 值工具。它要求已选中的 `fs`、`fsObservationPolicy` 和 `tools` 服务；写入与编辑始终使用该观测权威。可选附件存储启用 `read_image`，后者在接纳图像字节前通过已选原生模型 Provider 解析准确的 Session 模型。具有作用域的提示段落仅对消费代理的作用域可见。工具结果、图像引用与展示元数据在观察者接纳及后续模型输入之前，经过 Headless 的唯一 Session 写入者持久化。
+Host 安装器注册 NativeTools 值工具和按作用域展示的提示段落。工具结果、图片引用和展示元数据由 Program 通过 Session 写入器记录，之后才能进入后续模型请求。
 
 Native `read` 也接受当前 Session 中仍存在的 `FileBlock` 在执行世界中的路径。它会把路径解析到精确附件引用，通过提供方读取并校验字节流，然后应用相同的 UTF-8 行窗口与输出上限；工作区外的其他路径仍会被拒绝。`write` 与 `edit` 不会因此获得附件路径访问权限。
 
@@ -99,18 +98,13 @@ Native `write` 与 `edit` 在普通审批前解析工作区根目录和文件目
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`Config`、工具组合、`read_image` 附件门禁 |
-| [`src/read.ts`](src/read.ts) | `read` 执行器：一次 stat、流式决策、窗口构建、观察 |
-| [`src/read-image.ts`](src/read-image.ts) | `read_image` 执行器：路由与媒体类型门禁、有界字节、附件保存 |
-| [`src/write.ts`](src/write.ts) | `write` 执行器：意图 waterfall、原子写入、观察 |
-| [`src/edit.ts`](src/edit.ts) | `edit` 执行器：意图 waterfall、字面量编辑、观察 |
-| [`src/read-render.ts`](src/read-render.ts) | 不依赖 Cordis 的窗口构建与信封格式化 |
-| [`src/sandbox.ts`](src/sandbox.ts) | `write`/`edit` 共享的升权 API：策略解析与拒绝标记映射 |
+| [`src/native.ts`](src/native.ts) | 工具注册、路径与策略检查及有上限的文件操作 |
+| [`src/read-render.ts`](src/read-render.ts) | 有上限的文本窗口及结果格式化 |
 | [`src/error.ts`](src/error.ts) | 防护变更失败的稳定模型侧诊断 |
 
 ### 各工具流程
 
-四个工具共享同一种流程形态：用调用会话的 cwd 解析路径、运行适用的门禁、恰好执行一次提供方操作，并且只在成功后发出 `fs/observed`。`read` 与 `read_image` 为类型与大小路由付出一次 `stat`；`write` 与 `edit` 不执行 stat，因为防护来自意图槽位，提供方失败以类型化 `FsError` 结果呈现。各工具执行器位于 `src/read.ts`、`src/read-image.ts`、`src/write.ts` 与 `src/edit.ts`。
+读取文本或图片时，工具在返回 `FS_NOT_FOUND` 前记录已确认的缺失，读取成功后记录目标存在。修改提交成功后，工具记录 Provider 返回的新版本。
 
 ### 观察与并发
 

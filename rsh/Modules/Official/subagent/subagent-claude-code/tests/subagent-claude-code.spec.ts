@@ -1,7 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+/** Official SDK process projection and controller behavior. */
 import { PassThrough } from 'node:stream'
-import { fileURLToPath } from 'node:url'
 import type {
   Options,
   Query,
@@ -10,9 +8,6 @@ import type {
   SDKResultMessage,
   SpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk'
-import { Context } from '@redspark/cordis'
-import Loader from '@redspark/cordis-plugin-loader'
-import * as yaml from 'js-yaml'
 import {
   afterEach,
   beforeEach,
@@ -22,18 +17,12 @@ import {
   type Mock,
   vi,
 } from 'vitest'
-import type { Agent } from '@redspark/rsh-agent'
-import type { ContentBlock } from '@redspark/rsh-llm'
-import SubagentRuntime from '@redspark/rsh-subagent'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
+import type { ContentBlock } from '@redspark/rsh-llm/native'
 import type {
   SubprocessHandle,
   SubprocessOutcome,
   SubprocessSpawnSpec,
-} from '@redspark/rsh-subprocess'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
-import { MAX_TIMER_DELAY_MS } from '@redspark/rsh-timeout'
-import * as claudeCode from '../src/index.ts'
+} from '@redspark/rsh-subprocess/native'
 import {
   claudeSpawnSpec,
   ManagedClaudeCodeProcess,
@@ -45,11 +34,11 @@ import {
   claudeQueryOptions,
   consumeClaudeQuery,
   disposeClaudeCodeChild,
-  startClaudeCodeRun,
+  startClaudeCodeProductRun,
   successfulResult,
   textTask,
   type ClaudeCodeRunSpec,
-} from '../src/run.ts'
+} from '../src/controller.ts'
 
 type QueryFactory = (params: {
   prompt: string
@@ -58,34 +47,20 @@ type QueryFactory = (params: {
 
 const queryMock = vi.hoisted(() => vi.fn<QueryFactory>())
 
-const CLAUDE_AGENT_SDK_VERSION = '0.3.263'
-const CLAUDE_CODE_VERSION = '2.1.263'
-const CLAUDE_PLATFORM_PACKAGES = [
-  '@anthropic-ai/claude-agent-sdk-darwin-arm64',
-  '@anthropic-ai/claude-agent-sdk-darwin-x64',
-  '@anthropic-ai/claude-agent-sdk-linux-arm64',
-  '@anthropic-ai/claude-agent-sdk-linux-arm64-musl',
-  '@anthropic-ai/claude-agent-sdk-linux-x64',
-  '@anthropic-ai/claude-agent-sdk-linux-x64-musl',
-  '@anthropic-ai/claude-agent-sdk-win32-arm64',
-  '@anthropic-ai/claude-agent-sdk-win32-x64',
-] as const
-
 vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => ({
   ...await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>(),
   query: queryMock,
 }))
 
-const fakeParent = {
-  id: 'parent',
-  session: { header: { cwd: process.cwd() } },
-} as unknown as Agent
-
 function request(
   prompt: ContentBlock[] = [{ type: 'text', text: 'do the task' }],
   signal = new AbortController().signal,
 ) {
-  return { prompt, parent: fakeParent, signal }
+  return { prompt, signal }
+}
+
+async function startRun(input: ReturnType<typeof request>, spec: ClaudeCodeRunSpec) {
+  return startClaudeCodeProductRun(textTask(input.prompt), spec, input.signal)
 }
 
 async function nextTask(): Promise<void> {
@@ -338,67 +313,7 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-describe('task admission and package contracts', () => {
-  it('ships one independently installable provider-only Bundle patch', () => {
-    const root = fileURLToPath(new URL('..', import.meta.url))
-    const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as {
-      dependencies?: Record<string, string>
-      files?: string[]
-      dsh?: { bundle?: { patch?: string } }
-    }
-    expect(manifest.dsh?.bundle?.patch).toBe('./cordis.patch.yml')
-    expect(manifest.files).toContain('cordis.patch.yml')
-    expect(manifest.dependencies).toHaveProperty(
-      '@anthropic-ai/claude-agent-sdk',
-      CLAUDE_AGENT_SDK_VERSION,
-    )
-    expect(manifest.dependencies).toHaveProperty(
-      '@modelcontextprotocol/sdk',
-      '^1.32.1',
-    )
-    expect(manifest.dependencies).toHaveProperty('zod', '^4.4.3')
-    expect(manifest.dependencies).not.toHaveProperty('@redspark/rsh-subagent-codex')
-
-    const sdkRoot = dirname(fileURLToPath(
-      import.meta.resolve('@anthropic-ai/claude-agent-sdk'),
-    ))
-    const sdkManifest = JSON.parse(readFileSync(
-      resolve(sdkRoot, 'package.json'),
-      'utf8',
-    )) as {
-      version: string
-      claudeCodeVersion: string
-      optionalDependencies: Record<string, string>
-    }
-    expect(sdkManifest.version).toBe(CLAUDE_AGENT_SDK_VERSION)
-    expect(sdkManifest.claudeCodeVersion).toBe(CLAUDE_CODE_VERSION)
-    expect(sdkManifest.optionalDependencies).toEqual(Object.fromEntries(
-      CLAUDE_PLATFORM_PACKAGES.map(packageName => [
-        packageName,
-        CLAUDE_AGENT_SDK_VERSION,
-      ]),
-    ))
-    const lockfile = readFileSync(resolve(root, '../../../../../pnpm-lock.yaml'), 'utf8')
-    for (const packageName of CLAUDE_PLATFORM_PACKAGES) {
-      expect(lockfile).toContain(
-        `  '${packageName}@${CLAUDE_AGENT_SDK_VERSION}':`,
-      )
-      expect(lockfile).toContain(
-        `      '${packageName}': ${CLAUDE_AGENT_SDK_VERSION}`,
-      )
-    }
-
-    const parsed = yaml.load(readFileSync(resolve(root, manifest.dsh!.bundle!.patch!), 'utf8'))
-    const rows = Array.isArray(parsed)
-      ? (parsed as Array<{ insert?: Array<{ id?: string; name?: string }> }>).flatMap(entry => entry.insert ?? [])
-      : []
-    expect(rows).toEqual([{
-      id: 'subagent-claude-code',
-      name: '@redspark/rsh-subagent-claude-code',
-    }])
-    expect(JSON.stringify(rows)).not.toContain('tool-subagent')
-  })
-
+describe('task admission', () => {
   it('preserves text sequences and rejects empty, blank, and non-text tasks', () => {
     expect(textTask([
       { type: 'text', text: 'one' },
@@ -409,318 +324,6 @@ describe('task admission and package contracts', () => {
       .toThrow('only text blocks')
     expect(() => textTask([{ type: 'text', text: ' \n ' }]))
       .toThrow('must not be empty')
-  })
-
-  it('registers the default descriptor, validates config, and unregisters on HMR', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(LocalSubprocessRuntime)
-    const fiber = await ctx.plugin(claudeCode, {})
-    expect(ctx.subagents.getProvider('claude-code')).toMatchObject({
-      name: 'claude-code',
-      capabilities: {
-        outputSchema: false,
-        depthLimit: false,
-        toolFilter: false,
-        persona: false,
-      },
-      inheritsParentContext: false,
-    })
-    expect(ctx.subagents.list()).toEqual(['claude-code'])
-    await fiber.dispose()
-    expect(ctx.subagents.list()).toEqual([])
-
-    for (const disposeGraceMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-      await expect(ctx.plugin(claudeCode, { disposeGraceMs }))
-        .rejects.toThrow('disposeGraceMs must be a positive finite number')
-    }
-    await expect(ctx.plugin(claudeCode, {
-      disposeGraceMs: MAX_TIMER_DELAY_MS + 1,
-    })).rejects.toThrow(
-      `disposeGraceMs must be no greater than ${MAX_TIMER_DELAY_MS}`,
-    )
-    await ctx.fiber.dispose()
-  })
-
-  it('keeps named instances, runs, and HMR ownership isolated', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(LocalSubprocessRuntime)
-    const safeChild = fakeChild()
-    const bypassChild = fakeChild()
-    const spawnSpecs: SubprocessSpawnSpec[] = []
-    vi.spyOn(ctx.subprocess, 'spawn').mockImplementation((spec) => {
-      spawnSpecs.push(spec)
-      return spec.env?.RSH_CLAUDE_INSTANCE === 'safe'
-        ? safeChild.handle
-        : bypassChild.handle
-    })
-    const queryOptions: Options[] = []
-    queryMock.mockImplementation(({ options }) => {
-      queryOptions.push(options)
-      options.spawnClaudeCodeProcess!(sdkSpawnOptions({
-        cwd: options.cwd!,
-        env: options.env!,
-        signal: options.abortController!.signal,
-      }))
-      return options.permissionMode === 'dontAsk'
-        ? waitingQuery(options.abortController!.signal)
-        : queryFrom([success('bypass answer')])
-    })
-
-    const added: string[] = []
-    const started: string[] = []
-    const ended: string[] = []
-    const removed: string[] = []
-    ctx.on('subagent/provider-added', provider => void added.push(provider.name))
-    ctx.on('subagent/start', info => void started.push(info.provider))
-    ctx.on('subagent/end', info => void ended.push(info.provider))
-    ctx.on('subagent/provider-removed', providerName => void removed.push(providerName))
-    const safeFiber = await ctx.plugin(claudeCode, {
-      providerName: 'claude-safe',
-      model: 'claude-safe-model',
-      env: { RSH_CLAUDE_INSTANCE: 'safe' },
-      permissionMode: 'dontAsk',
-      disposeGraceMs: 11,
-    })
-    const bypassFiber = await ctx.plugin(claudeCode, {
-      providerName: 'claude-bypass',
-      model: 'claude-bypass-model',
-      env: { RSH_CLAUDE_INSTANCE: 'bypass' },
-      permissionMode: 'bypassPermissions',
-      disposeGraceMs: 29,
-    })
-    expect(ctx.subagents.list()).toEqual(['claude-safe', 'claude-bypass'])
-    expect(added).toEqual(['claude-safe', 'claude-bypass'])
-
-    const safeController = new AbortController()
-    const [safeRun, bypassRun] = await Promise.all([
-      ctx.subagents.start('claude-safe', request(undefined, safeController.signal)),
-      ctx.subagents.start('claude-bypass', request()),
-    ])
-    await safeFiber.dispose()
-    expect(ctx.subagents.list()).toEqual(['claude-bypass'])
-    expect(removed).toEqual(['claude-safe'])
-    await expect(ctx.subagents.start('claude-safe', request()))
-      .rejects.toMatchObject({ code: 'NO_PROVIDER' })
-
-    await expect(bypassRun.result).resolves.toEqual({
-      output: [{ type: 'text', text: 'bypass answer' }],
-      stopReason: 'completed',
-    })
-    safeController.abort(new Error('stop only the safe instance'))
-    await expect(safeRun.result).resolves.toEqual({
-      output: [],
-      stopReason: 'aborted',
-    })
-    expect(queryOptions.map(options => ({
-      instance: options.env?.RSH_CLAUDE_INSTANCE,
-      model: options.model,
-      permissionMode: options.permissionMode,
-    }))).toEqual([
-      { instance: 'safe', model: 'claude-safe-model', permissionMode: 'dontAsk' },
-      { instance: 'bypass', model: 'claude-bypass-model', permissionMode: 'bypassPermissions' },
-    ])
-    expect(spawnSpecs.map(spec => ({
-      instance: spec.env?.RSH_CLAUDE_INSTANCE,
-      graceMs: spec.graceMs,
-    }))).toEqual([
-      { instance: 'safe', graceMs: 11 },
-      { instance: 'bypass', graceMs: 29 },
-    ])
-
-    await Promise.all([safeRun.dispose(), bypassRun.dispose()])
-    expect([...started].sort()).toEqual(['claude-bypass', 'claude-safe'])
-    expect([...ended].sort()).toEqual(['claude-bypass', 'claude-safe'])
-    expect(safeChild.terminate).toHaveBeenCalledOnce()
-    expect(bypassChild.terminate).toHaveBeenCalledOnce()
-    await bypassFiber.dispose()
-    expect(removed).toEqual(['claude-safe', 'claude-bypass'])
-    await ctx.fiber.dispose()
-  })
-
-  it('rejects duplicate provider names without replacing the first instance', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(LocalSubprocessRuntime)
-    const firstFiber = await ctx.plugin(claudeCode, {
-      providerName: 'claude-duplicate',
-    })
-    const first = ctx.subagents.getProvider('claude-duplicate')
-    await expect(ctx.plugin(claudeCode, {
-      providerName: 'claude-duplicate',
-      permissionMode: 'bypassPermissions',
-    })).rejects.toMatchObject({ code: 'DUPLICATE_PROVIDER' })
-    expect(ctx.subagents.getProvider('claude-duplicate')).toBe(first)
-    expect(ctx.subagents.list()).toEqual(['claude-duplicate'])
-    await firstFiber.dispose()
-    await ctx.fiber.dispose()
-  })
-
-  it('accepts an optional non-empty model and the five fixed permission modes', () => {
-    expect(claudeCode.Config({}).providerName).toBe('claude-code')
-    expect(claudeCode.Config({}).model).toBeUndefined()
-    expect(claudeCode.Config({ providerName: 'claude-safe' }).providerName)
-      .toBe('claude-safe')
-    expect(() => claudeCode.Config({ providerName: '' })).toThrow()
-    expect(claudeCode.Config({ model: 'claude-opus' }).model).toBe('claude-opus')
-    expect(() => claudeCode.Config({ model: '' })).toThrow()
-    expect(claudeCode.Config({}).permissionMode)
-      .toBe(DEFAULT_CLAUDE_CODE_PERMISSION_MODE)
-    for (const permissionMode of CLAUDE_CODE_PERMISSION_MODES) {
-      expect(claudeCode.Config({ permissionMode }).permissionMode)
-        .toBe(permissionMode)
-    }
-    for (const permissionMode of ['default', 'interactive', 'future-mode']) {
-      expect(() => claudeCode.Config({ permissionMode } as never)).toThrow()
-    }
-  })
-
-  it('resolves the safe permission default when apply is called directly', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(LocalSubprocessRuntime)
-    const child = fakeChild()
-    vi.spyOn(ctx.subprocess, 'spawn').mockReturnValue(child.handle)
-    queryMock.mockImplementation(({ options }) => {
-      expect(options).not.toHaveProperty('model')
-      expect(options.permissionMode).toBe(DEFAULT_CLAUDE_CODE_PERMISSION_MODE)
-      options.spawnClaudeCodeProcess!(sdkSpawnOptions())
-      return queryFrom([success('native model answer')])
-    })
-    claudeCode.apply(ctx, { env: {}, disposeGraceMs: 3_000 })
-    expect(ctx.subagents.getProvider('claude-code')).toBeDefined()
-    const run = await ctx.subagents.start('claude-code', request())
-    await expect(run.result).resolves.toEqual({
-      output: [{ type: 'text', text: 'native model answer' }],
-      stopReason: 'completed',
-    })
-    await run.dispose()
-    await ctx.fiber.dispose()
-  })
-
-  it('starts through the registered provider with its resolved config and diagnostics', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(LocalSubprocessRuntime)
-    const child = fakeChild()
-    const spawn = vi.spyOn(ctx.subprocess, 'spawn')
-      .mockImplementation(() => child.handle)
-    const resolveExecutable = vi.spyOn(ctx.subprocess, 'resolveExecutable')
-      .mockResolvedValue('/host/bin/claude')
-    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    await ctx.plugin(claudeCode, {
-      providerName: 'claude-diagnostic',
-      model: 'claude-diagnostic-model',
-      env: {
-        ANTHROPIC_API_KEY: 'provider-fake-key',
-        CLAUDE_CONFIG_DIR: '/private/tmp/dsh-claude-code-unit-config',
-        HOME: '/private/tmp/dsh-claude-code-unit-home',
-      },
-      permissionMode: 'auto',
-      disposeGraceMs: 29,
-    })
-
-    await expect(ctx.subagents.start('claude-diagnostic', {
-      ...request(),
-      parent: {
-        id: 'parent-without-cwd',
-        session: { header: {} },
-      } as unknown as Agent,
-    })).rejects.toThrow(
-      'subagent-claude-code: no working directory for the child — delegate from a parent session that has one',
-    )
-    expect(queryMock).not.toHaveBeenCalled()
-
-    const invalidCwdParent = {
-      id: 'parent-with-invalid-cwd',
-      session: { header: { cwd: 'relative/SECRET_TOKEN' } },
-    } as unknown as Agent
-    const invalidCwd = ctx.subagents.start('claude-diagnostic', {
-      ...request(),
-      parent: invalidCwdParent,
-    })
-    await expect(invalidCwd)
-      .rejects.toThrow(expectedFailureDiagnostic('query-start', 'unknown'))
-    await expect(invalidCwd).rejects.not.toThrow('relative/SECRET_TOKEN')
-    expect(warn).toHaveBeenCalledWith(
-      'subagent-claude-code "claude-diagnostic": child start failed: %o',
-      expect.any(Error),
-    )
-    expect(errorCause(warn.mock.calls[0]?.[1] as unknown)?.message)
-      .toContain('relative/SECRET_TOKEN')
-
-    const invalidCwdAbort = new AbortController()
-    invalidCwdAbort.abort(new Error('cancel invalid cwd startup'))
-    await expect(ctx.subagents.start('claude-diagnostic', {
-      ...request(undefined, invalidCwdAbort.signal),
-      parent: invalidCwdParent,
-    })).rejects.toThrow('aborted before SDK startup')
-    expect(queryMock).not.toHaveBeenCalled()
-    warn.mockClear()
-
-    vi.stubEnv('PATH', '/host/bin')
-    queryMock.mockImplementationOnce(() => {
-      throw new Error(
-        'Native CLI binary for fixture-platform not found. Reinstall @anthropic-ai/claude-agent-sdk without --omit=optional, or set options.pathToClaudeCodeExecutable.',
-      )
-    })
-    const missingPayload = ctx.subagents.start('claude-diagnostic', request())
-    await expect(missingPayload)
-      .rejects.toThrow(expectedFailureDiagnostic('query-start', 'unknown'))
-    await expect(missingPayload).rejects.not.toThrow('Native CLI binary')
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'subagent-claude-code "claude-diagnostic": child run failed (error):',
-      ),
-      expect.any(Error),
-    )
-    expect(errorCause(warn.mock.calls[0]?.[1] as unknown)?.message)
-      .toContain('Native CLI binary for fixture-platform not found')
-    expect(resolveExecutable).not.toHaveBeenCalled()
-
-    const run = await ctx.subagents.start('claude-diagnostic', request())
-    child.settle({ exitCode: 9, signal: null })
-    child.stdout.end()
-    await expect(run.result).resolves.toEqual({
-      output: [],
-      diagnostic: expectedFailureDiagnostic('query-run', 'invalid-result'),
-      stopReason: 'error',
-    })
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'subagent-claude-code "claude-diagnostic": child run failed (error):',
-      ),
-      expect.any(Error),
-    )
-    expect(resolveExecutable).not.toHaveBeenCalled()
-    expect(queryMock.mock.calls[1]?.[0].options)
-      .not.toHaveProperty('pathToClaudeCodeExecutable')
-    expect(queryMock.mock.calls[1]?.[0].options.permissionMode).toBe('auto')
-    expect(queryMock.mock.calls[1]?.[0].options.model)
-      .toBe('claude-diagnostic-model')
-    expect(spawn).toHaveBeenCalledWith(expect.objectContaining({
-      cwd: process.cwd(),
-      graceMs: 29,
-    }))
-    expect(spawn.mock.calls[0]?.[0].env).toMatchObject({
-      ANTHROPIC_API_KEY: 'provider-fake-key',
-    })
-    await run.dispose()
-    await ctx.fiber.dispose()
-  })
-
-  it('keeps the Loader namespace shape', () => {
-    expect('default' in claudeCode).toBe(false)
-    expect(claudeCode.name).toBe('subagent-claude-code')
-    expect(claudeCode.inject).toEqual(['subagents', 'subprocess'])
-    const loader = Object.create(Loader.prototype) as Loader
-    expect(loader.unwrapExports(claudeCode)).toBe(claudeCode)
   })
 })
 
@@ -1025,10 +628,7 @@ describe('query options and result mapping', () => {
       success('first'),
       success('last'),
     ])
-    await expect(consumeClaudeQuery(query)).resolves.toEqual({
-      output: [{ type: 'text', text: 'last' }],
-      stopReason: 'completed',
-    })
+    await expect(consumeClaudeQuery(query)).resolves.toBe('last')
     await expect(consumeClaudeQuery(
       queryFrom([{ type: 'system', subtype: 'init', session_id: 'claude-session-fixture' } as SDKMessage]),
     )).rejects.toThrow(expectedFailureDiagnostic('query-run', 'invalid-result'))
@@ -1037,10 +637,7 @@ describe('query options and result mapping', () => {
     await expect(consumeClaudeQuery(queryFrom([
       permissionDenied(),
       success('after denial'),
-    ]), onPermissionDenied)).resolves.toEqual({
-      output: [{ type: 'text', text: 'after denial' }],
-      stopReason: 'completed',
-    })
+    ]), onPermissionDenied)).resolves.toBe('after denial')
     expect(onPermissionDenied).toHaveBeenCalledOnce()
   })
 })
@@ -1048,7 +645,7 @@ describe('query options and result mapping', () => {
 describe('run publication, cancellation, and settlement', () => {
   it('publishes only after Query and managed child exist, then disposes once', async () => {
     const fixture = fakeRun([success('exact answer')])
-    const run = await startClaudeCodeRun(
+    const run = await startRun(
       request([
         { type: 'text', text: 'first' },
         { type: 'text', text: 'second' },
@@ -1057,10 +654,7 @@ describe('run publication, cancellation, and settlement', () => {
     )
     expect(fixture.options).toHaveLength(1)
     expect(fixture.spawnSpecs).toHaveLength(1)
-    await expect(run.result).resolves.toEqual({
-      output: [{ type: 'text', text: 'exact answer' }],
-      stopReason: 'completed',
-    })
+    await expect(run.result).resolves.toBe('exact answer')
     const first = run.dispose()
     const second = run.dispose()
     expect(second).toBe(first)
@@ -1078,20 +672,8 @@ describe('run publication, cancellation, and settlement', () => {
     ]
     for (const [subtype, category] of cases) {
       const fixture = fakeRun([failure(subtype)])
-      const onError = vi.fn()
-      const run = await startClaudeCodeRun(
-        request(),
-        { ...fixture.spec, onError },
-      )
-      await expect(run.result).resolves.toEqual({
-        output: [],
-        diagnostic: expectedFailureDiagnostic('query-run', category),
-        stopReason: 'error',
-      })
-      expect(onError).toHaveBeenCalledWith(
-        expect.any(Error),
-        'error',
-      )
+      const run = await startRun(request(), fixture.spec)
+      await expect(run.result).rejects.toThrow(expectedFailureDiagnostic('query-run', category))
       await run.dispose()
     }
   })
@@ -1101,15 +683,12 @@ describe('run publication, cancellation, and settlement', () => {
       permissionDenied(),
       failure('error_during_execution'),
     ])
-    const run = await startClaudeCodeRun(request(), fixture.spec)
-    const result = await run.result
-    expect(result).toEqual({
-      output: [],
-      diagnostic: `${expectedFailureDiagnostic('query-run', 'product-error')}\nClaude Code unattended decision (mode: dontAsk; request: tool permission; decision: denied): Claude Code denied the request before an interactive prompt`,
-      stopReason: 'error',
-    })
-    expect(result.diagnostic).not.toContain('SECRET_TOKEN')
-    expect(result.diagnostic).not.toContain('/private/secret.txt')
+    const run = await startRun(request(), fixture.spec)
+    await expect(run.result).rejects.toThrow(expectedFailureDiagnostic('query-run', 'product-error'))
+    const diagnostic = run.collectDiagnostic()
+    expect(diagnostic).toContain('Claude Code unattended decision (mode: dontAsk; request: tool permission; decision: denied)')
+    expect(diagnostic).not.toContain('SECRET_TOKEN')
+    expect(diagnostic).not.toContain('/private/secret.txt')
     await run.dispose()
   })
 
@@ -1131,27 +710,20 @@ describe('run publication, cancellation, and settlement', () => {
     })
 
     const [completed, failed] = await Promise.all([
-      startClaudeCodeRun(
+      startRun(
         request([{ type: 'text', text: 'denied then completed' }]),
         spec,
       ),
-      startClaudeCodeRun(
+      startRun(
         request([{ type: 'text', text: 'unrelated failure' }]),
         spec,
       ),
     ])
-    await expect(completed.result).resolves.toEqual({
-      output: [{ type: 'text', text: 'completed answer' }],
-      stopReason: 'completed',
-    })
-    await expect(failed.result).resolves.toEqual({
-      output: [],
-      diagnostic: expectedFailureDiagnostic(
-        'query-run',
-        'product-error',
-      ),
-      stopReason: 'error',
-    })
+    await expect(completed.result).resolves.toBe('completed answer')
+    await expect(failed.result).rejects.toThrow(expectedFailureDiagnostic(
+      'query-run',
+      'product-error',
+    ))
     await Promise.all([completed.dispose(), failed.dispose()])
   })
 
@@ -1168,18 +740,14 @@ describe('run publication, cancellation, and settlement', () => {
       options.spawnClaudeCodeProcess!(sdkSpawnOptions())
       return Object.assign(stream(), { close: vi.fn() }) as unknown as Query
     })
-    const run = await startClaudeCodeRun(request(), {
+    const run = await startRun(request(), {
       cwd: '/workspace',
       permissionMode: DEFAULT_CLAUDE_CODE_PERMISSION_MODE,
       env: {},
       disposeGraceMs: 5,
       spawn: () => child.handle,
     })
-    await expect(run.result).resolves.toEqual({
-      output: [],
-      diagnostic: expectedFailureDiagnostic('query-run', 'unknown', outcome),
-      stopReason: 'error',
-    })
+    await expect(run.result).rejects.toThrow(expectedFailureDiagnostic('query-run', 'unknown', outcome))
     await run.dispose()
   })
 
@@ -1190,12 +758,8 @@ describe('run publication, cancellation, and settlement', () => {
       [[{ type: 'system', subtype: 'init', session_id: 'claude-session-fixture' } as SDKMessage], 'invalid-result'],
     ] as const) {
       const fixture = fakeRun(messages)
-      const run = await startClaudeCodeRun(request(), fixture.spec)
-      await expect(run.result).resolves.toEqual({
-        output: [],
-        diagnostic: expectedFailureDiagnostic('query-run', category),
-        stopReason: 'error',
-      })
+      const run = await startRun(request(), fixture.spec)
+      await expect(run.result).rejects.toThrow(expectedFailureDiagnostic('query-run', category))
       await run.dispose()
     }
   })
@@ -1218,24 +782,15 @@ describe('run publication, cancellation, and settlement', () => {
         options.spawnClaudeCodeProcess!(sdkSpawnOptions())
         return Object.assign(stream(), { close: vi.fn() }) as unknown as Query
       })
-      const run = await startClaudeCodeRun(request(), {
+      const run = await startRun(request(), {
         cwd: '/workspace',
         permissionMode: DEFAULT_CLAUDE_CODE_PERMISSION_MODE,
         env: {},
         disposeGraceMs: 5,
         spawn: () => child.handle,
       })
-      const result = await run.result
-      expect(result).toEqual({
-        output: [],
-        diagnostic: expectedFailureDiagnostic(
-          'process',
-          'process',
-          outcome,
-        ),
-        stopReason: 'error',
-      })
-      expect(result.diagnostic).not.toContain('SECRET_TOKEN')
+      await expect(run.result).rejects.toThrow(expectedFailureDiagnostic('process', 'process', outcome))
+      expect(run.collectDiagnostic()).not.toContain('SECRET_TOKEN')
       await run.dispose()
     }
   })
@@ -1262,15 +817,15 @@ describe('run publication, cancellation, and settlement', () => {
         : queryFrom([success('second answer')])
     })
     const firstAbort = new AbortController()
-    const first = await startClaudeCodeRun(
+    const first = await startRun(
       request([{ type: 'text', text: 'wait' }], firstAbort.signal),
       spec,
     )
-    const second = await startClaudeCodeRun(
+    const second = await startRun(
       request([{ type: 'text', text: 'finish' }]),
       spec,
     )
-    const third = await startClaudeCodeRun(
+    const third = await startRun(
       request([{ type: 'text', text: 'dispose' }]),
       spec,
     )
@@ -1278,36 +833,30 @@ describe('run publication, cancellation, and settlement', () => {
     expect(controllers[0]).not.toBe(controllers[1])
     expect(controllers[1]).not.toBe(controllers[2])
     firstAbort.abort(new Error('parent cancelled'))
-    await expect(first.result).resolves.toEqual({
-      output: [],
-      stopReason: 'aborted',
-    })
-    await expect(second.result).resolves.toEqual({
-      output: [{ type: 'text', text: 'second answer' }],
-      stopReason: 'completed',
-    })
+    await expect(first.result).rejects.toThrow(expectedFailureDiagnostic('query-run', 'unknown'))
+    await expect(second.result).resolves.toBe('second answer')
     expect(controllers[1]!.signal.aborted).toBe(false)
     expect(third.dispose()).toBe(third.dispose())
     await third.dispose()
-    await expect(third.result).resolves.toEqual({
-      output: [],
-      stopReason: 'aborted',
-    })
+    await expect(third.result).rejects.toThrow('Product subagent failure')
+    expect(controllers[2]?.signal.aborted).toBe(true)
     await Promise.all([first.dispose(), second.dispose()])
   })
 
-  it('keeps local cancellation authoritative when the SDK iterator ends normally', async () => {
+  it('propagates local cancellation while the SDK iterator ends normally', async () => {
     const parentAbort = new AbortController()
     const child = fakeChild()
     async function* stream(): AsyncGenerator<SDKMessage, void> {
       yield success('candidate answer')
       parentAbort.abort(new Error('parent cancelled at iterator completion'))
     }
+    let sdkSignal: AbortSignal | undefined
     queryMock.mockImplementation(({ options }) => {
+      sdkSignal = options.abortController?.signal
       options.spawnClaudeCodeProcess!(sdkSpawnOptions())
       return Object.assign(stream(), { close: vi.fn() }) as unknown as Query
     })
-    const run = await startClaudeCodeRun(
+    const run = await startRun(
       request(undefined, parentAbort.signal),
       {
         cwd: '/workspace',
@@ -1317,10 +866,8 @@ describe('run publication, cancellation, and settlement', () => {
         spawn: () => child.handle,
       },
     )
-    await expect(run.result).resolves.toEqual({
-      output: [],
-      stopReason: 'aborted',
-    })
+    await expect(run.result).resolves.toBe('candidate answer')
+    expect(sdkSignal?.aborted).toBe(true)
     await run.dispose()
   })
 
@@ -1328,7 +875,7 @@ describe('run publication, cancellation, and settlement', () => {
     const preAborted = new AbortController()
     preAborted.abort()
     const unused = fakeRun()
-    await expect(startClaudeCodeRun(
+    await expect(startRun(
       request(undefined, preAborted.signal),
       unused.spec,
     )).rejects.toThrow('aborted before SDK startup')
@@ -1339,7 +886,7 @@ describe('run publication, cancellation, and settlement', () => {
       thrownAbort.abort(new Error('startup cancelled before resource publication'))
       throw new Error('query failed before resource publication')
     })
-    await expect(startClaudeCodeRun(
+    await expect(startRun(
       request(undefined, thrownAbort.signal),
       unused.spec,
     )).rejects.toThrow('aborted before SDK startup')
@@ -1348,7 +895,7 @@ describe('run publication, cancellation, and settlement', () => {
     queryMock.mockImplementationOnce(
       () => queryFrom([], undefined, noChildClose),
     )
-    await expect(startClaudeCodeRun(request(), {
+    await expect(startRun(request(), {
       ...unused.spec,
     })).rejects.toThrow(expectedFailureDiagnostic('query-start', 'unknown'))
     expect(noChildClose).toHaveBeenCalledOnce()
@@ -1357,7 +904,7 @@ describe('run publication, cancellation, and settlement', () => {
     queryMock.mockImplementationOnce(
       () => queryFrom([], undefined, closeFailure),
     )
-    const noChild = startClaudeCodeRun(request(), {
+    const noChild = startRun(request(), {
       ...unused.spec,
     })
     await expect(noChild)
@@ -1375,7 +922,7 @@ describe('run publication, cancellation, and settlement', () => {
       startupAbort.abort(new Error('startup cancelled'))
       return queryFrom([], undefined, abortedClose)
     })
-    const abortedDuringStartup = startClaudeCodeRun(
+    const abortedDuringStartup = startRun(
       request(undefined, startupAbort.signal),
       {
         ...unused.spec,
@@ -1396,7 +943,7 @@ describe('run publication, cancellation, and settlement', () => {
       cleanupAbort.abort(new Error('startup cancelled'))
       return queryFrom([])
     })
-    const cancelledCleanupFailure = startClaudeCodeRun(
+    const cancelledCleanupFailure = startRun(
       request(undefined, cleanupAbort.signal),
       {
         ...unused.spec,
@@ -1419,7 +966,7 @@ describe('run publication, cancellation, and settlement', () => {
     const queryFailureOnError = vi.fn<
       NonNullable<ClaudeCodeRunSpec['onError']>
     >()
-    const queryFailure = startClaudeCodeRun(request(), {
+    const queryFailure = startRun(request(), {
       ...unused.spec,
       onError: queryFailureOnError,
     })
@@ -1428,10 +975,7 @@ describe('run publication, cancellation, and settlement', () => {
     await expect(queryFailure).rejects.not.toThrow(
       'query failed before resource creation',
     )
-    expect(queryFailureOnError).toHaveBeenCalledWith(
-      expect.any(Error),
-      'error',
-    )
+    expect(queryFailureOnError).toHaveBeenCalledWith(expect.any(Error))
     expect(errorCause(queryFailureOnError.mock.calls[0]?.[0])?.message)
       .toBe('query failed before resource creation')
 
@@ -1444,7 +988,7 @@ describe('run publication, cancellation, and settlement', () => {
       spawned.settle({ exitCode: 17, signal: null })
       throw new Error('query construction failed')
     })
-    const factoryFailure = startClaudeCodeRun(request(), {
+    const factoryFailure = startRun(request(), {
       ...unused.spec,
       spawn: (spawnSpec) => {
         spawnSpecs.push(spawnSpec)
@@ -1467,7 +1011,7 @@ describe('run publication, cancellation, and settlement', () => {
       options.spawnClaudeCodeProcess!(sdkSpawnOptions())
       throw new Error('query failed before cleanup wait')
     })
-    const cleanupRace = startClaudeCodeRun(
+    const cleanupRace = startRun(
       request(undefined, cleanupRaceAbort.signal),
       {
         ...unused.spec,
@@ -1493,7 +1037,7 @@ describe('run publication, cancellation, and settlement', () => {
       failedSpawnAbort.abort(new Error('startup cancelled'))
       return queryFrom([], undefined, cancelledFailedClose)
     })
-    await expect(startClaudeCodeRun(
+    await expect(startRun(
       request(undefined, failedSpawnAbort.signal),
       { ...unused.spec, spawn: () => cancelledFailedSpawn.handle },
     )).rejects.toThrow('aborted before SDK startup')
@@ -1512,7 +1056,7 @@ describe('run publication, cancellation, and settlement', () => {
       failedSpawnAbortWithCloseFailure.abort(new Error('startup cancelled'))
       return queryFrom([], undefined, cancelledFailedSpawnClose)
     })
-    const cancelledWithCloseFailure = startClaudeCodeRun(
+    const cancelledWithCloseFailure = startRun(
       request(undefined, failedSpawnAbortWithCloseFailure.signal),
       { ...unused.spec, spawn: () => cancelledFailedSpawnWithCloseFailure.handle },
     )
@@ -1542,7 +1086,7 @@ describe('run publication, cancellation, and settlement', () => {
       options.spawnClaudeCodeProcess!(sdkSpawnOptions())
       throw constructionError
     })
-    const liveCleanupFailure = startClaudeCodeRun(request(), {
+    const liveCleanupFailure = startRun(request(), {
       ...unused.spec,
       spawn: () => liveChildCleanupFailure.handle,
     })
@@ -1566,7 +1110,6 @@ describe('run publication, cancellation, and settlement', () => {
     )
     const child = fakeChild()
     const close = vi.fn()
-    const onError = vi.fn<NonNullable<ClaudeCodeRunSpec['onError']>>()
     queryMock.mockImplementationOnce(({ options }) => {
       options.spawnClaudeCodeProcess!(sdkSpawnOptions())
       async function* stream(): AsyncGenerator<SDKMessage, void> {
@@ -1575,24 +1118,17 @@ describe('run publication, cancellation, and settlement', () => {
       return Object.assign(stream(), { close }) as unknown as Query
     })
 
-    const run = await startClaudeCodeRun(request(), {
+    const run = await startRun(request(), {
       cwd: '/workspace',
       permissionMode: DEFAULT_CLAUDE_CODE_PERMISSION_MODE,
       env: {},
       disposeGraceMs: 5,
       spawn: () => child.handle,
-      onError,
     })
     expect(close).not.toHaveBeenCalled()
     expect(child.terminate).not.toHaveBeenCalled()
     child.fail(spawnError)
-    await expect(run.result).resolves.toEqual({
-      output: [],
-      diagnostic: expectedFailureDiagnostic('query-run', 'unknown'),
-      stopReason: 'error',
-    })
-    expect(onError).toHaveBeenCalledWith(expect.any(Error), 'error')
-    expect(errorCause(onError.mock.calls[0]?.[0])?.message).toBe(spawnError.message)
+    await expect(run.result).rejects.toThrow(expectedFailureDiagnostic('query-run', 'unknown'))
     await run.dispose()
     expect(close).toHaveBeenCalledOnce()
     expect(child.terminate).toHaveBeenCalledOnce()
@@ -1612,7 +1148,7 @@ describe('run publication, cancellation, and settlement', () => {
       return Object.assign(stream(), { close }) as unknown as Query
     })
 
-    const run = await startClaudeCodeRun(
+    const run = await startRun(
       request(undefined, controller.signal),
       {
         cwd: '/workspace',
@@ -1622,10 +1158,7 @@ describe('run publication, cancellation, and settlement', () => {
         spawn: () => child.handle,
       },
     )
-    await expect(run.result).resolves.toEqual({
-      output: [],
-      stopReason: 'aborted',
-    })
+    await expect(run.result).rejects.toThrow(expectedFailureDiagnostic('query-run', 'invalid-result'))
     await run.dispose()
     expect(close).toHaveBeenCalledOnce()
     expect(child.terminate).toHaveBeenCalledOnce()
@@ -1639,18 +1172,14 @@ describe('run publication, cancellation, and settlement', () => {
       return queryFrom([], undefined, close)
     })
 
-    const run = await startClaudeCodeRun(request(), {
+    const run = await startRun(request(), {
       cwd: '/workspace',
       permissionMode: DEFAULT_CLAUDE_CODE_PERMISSION_MODE,
       env: {},
       disposeGraceMs: 5,
       spawn: () => child.handle,
     })
-    await expect(run.result).resolves.toEqual({
-      output: [],
-      diagnostic: expectedFailureDiagnostic('query-run', 'invalid-result'),
-      stopReason: 'error',
-    })
+    await expect(run.result).rejects.toThrow(expectedFailureDiagnostic('query-run', 'invalid-result'))
     await run.dispose()
     expect(close).toHaveBeenCalledOnce()
     expect(child.terminate).toHaveBeenCalledOnce()
@@ -1661,27 +1190,19 @@ describe('run publication, cancellation, and settlement', () => {
     const child = fakeChild()
     const close = vi.fn()
     const firstReadFailure = new Error('first SDK read failed with SECRET_TOKEN')
-    const onError = vi.fn<NonNullable<ClaudeCodeRunSpec['onError']>>()
     queryMock.mockImplementationOnce(({ options }) => {
       options.spawnClaudeCodeProcess!(sdkSpawnOptions())
       return queryFrom([], firstReadFailure, close)
     })
 
-    const run = await startClaudeCodeRun(request(), {
+    const run = await startRun(request(), {
       cwd: '/workspace',
       permissionMode: DEFAULT_CLAUDE_CODE_PERMISSION_MODE,
       env: {},
       disposeGraceMs: 5,
       spawn: () => child.handle,
-      onError,
     })
-    await expect(run.result).resolves.toEqual({
-      output: [],
-      diagnostic: expectedFailureDiagnostic('query-run', 'unknown'),
-      stopReason: 'error',
-    })
-    expect(onError).toHaveBeenCalledWith(expect.any(Error), 'error')
-    expect(errorCause(onError.mock.calls[0]?.[0])?.message).toBe(firstReadFailure.message)
+    await expect(run.result).rejects.toThrow(expectedFailureDiagnostic('query-run', 'unknown'))
     await run.dispose()
     expect(close).toHaveBeenCalledOnce()
     expect(child.terminate).toHaveBeenCalledOnce()
@@ -1707,11 +1228,11 @@ describe('query and process disposal', () => {
   it('reports a published teardown failure to the Host diagnostic sink', async () => {
     const fixture = fakeRun([success('exact answer')])
     const onError = vi.fn<NonNullable<ClaudeCodeRunSpec['onError']>>()
-    const run = await startClaudeCodeRun(request(), {
+    const run = await startRun(request(), {
       ...fixture.spec,
       onError,
     })
-    await expect(run.result).resolves.toMatchObject({ stopReason: 'completed' })
+    await expect(run.result).resolves.toBe('exact answer')
     fixture.close.mockImplementationOnce(() => {
       throw new Error('SECRET_TOKEN close failure')
     })
@@ -1721,7 +1242,7 @@ describe('query and process disposal', () => {
         signal: null,
       }),
     )
-    expect(onError).toHaveBeenCalledWith(expect.any(Error), 'error')
+    expect(onError).toHaveBeenCalledWith(expect.any(Error))
     expect(errorCause(onError.mock.calls[0]?.[0])?.message)
       .toBe('SECRET_TOKEN close failure')
   })

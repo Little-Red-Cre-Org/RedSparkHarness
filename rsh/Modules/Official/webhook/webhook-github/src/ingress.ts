@@ -12,7 +12,7 @@ import type { VerifiedWebhookDelivery } from '@redspark/rsh-webhook/types'
 import { readBoundedUtf8Body, WebhookHttpError } from './body.ts'
 import type { GitHubJsonObject } from './types.ts'
 
-/** Framework-neutral credential and dispatch operations used by both entries. */
+/** Framework-neutral credential and dispatch operations for the Native route. */
 export interface GitHubWebhookIngressConfig {
   readonly source: string
   readonly maxBodyBytes: number

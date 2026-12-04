@@ -25,15 +25,7 @@ This package gives history clients a whole-session outline of every started turn
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the plugin beside the session store and the projection registry when clients should navigate every turn of a session without holding its complete event log. The unit registers only when the registry is present.
-
-### Composition
-
-```yaml
-- name: '@redspark/rsh-session'
-- name: '@redspark/rsh-session-projection'
-- name: '@redspark/rsh-session-turn-outline'
-```
+Import `turnOutlineProjectionDefinition` from the package and register it with the Native projection registry. The installation owns the returned disposer.
 
 ### What an entry means
 
@@ -48,7 +40,7 @@ The wire value is the complete entry array, strictly increasing by `turn` (whole
 
 ### Failures and recovery
 
-The unit is inert without the projection registry: `inject` keeps the fiber pending and nothing registers, so other assemblies lack the `turnOutline` key. Unmounting the plugin removes the key, because registrations are effects on the mounting fiber. Persisted-cache rows are schema-validated on restore — including the strictly-increasing turn order — so a corrupt row is discarded instead of seeding a broken fold.
+The registry serves the `turnOutline` value until its registration is disposed. The registry validates the saved rows on restore, including the strictly increasing turn order.
 
 -----
 
@@ -68,7 +60,7 @@ The unit is a pure fold over committed session events. `turn/start` — not the 
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `inject`, unit registration on the mounting fiber |
+| [`src/index.ts`](src/index.ts) | Public projection definition |
 | [`src/projection.ts`](src/projection.ts) | The fold: entry append, preview fill, wire view |
 | [`src/types.ts`](src/types.ts) | One home of the `turnOutline` projection-key declaration and entry types |
 | — | No runtime invariant companion is published: the package owns one pure projection fold, `session-projection` schema-validates its served values, and re-folding the same log would duplicate the implementation instead of comparing independently maintained observations; session and agent-loop own turn-boundary ordering. |

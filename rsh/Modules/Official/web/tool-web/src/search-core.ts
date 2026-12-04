@@ -175,7 +175,7 @@ export function searchMetaFromResult(meta: unknown): WebSearchMeta | undefined {
   }
 }
 
-/** The search capability a tool runs its queries through: Cordis `ctx.web` or the native `web` service. */
+/** The search capability a tool runs its queries through: the selected Native web service. */
 export interface WebSearchOperation {
   search(request: WebSearchRequest, signal: AbortSignal): Promise<WebSearchResult>
 }

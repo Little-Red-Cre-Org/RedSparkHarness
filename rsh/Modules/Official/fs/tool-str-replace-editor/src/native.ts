@@ -13,6 +13,14 @@ import {
   type EditorRuntime,
 } from './editor-core.ts'
 
+/** Editor deployment options. */
+export interface Config {
+  /** Maximum characters retained in each file or directory view. */
+  readonly maxOutputChars?: number
+  /** Model-facing tool description. */
+  readonly description?: string
+}
+
 const COMMANDS = ['view', 'create', 'str_replace', 'insert'] as const
 
 interface EditorArguments {
@@ -122,7 +130,7 @@ export const plugin: NativePlugin = {
       context.require('fsObservationPolicy')
       const tools = context.require('tools')
       if (fs.sandboxMode !== undefined && context.optional('sandboxPolicy') === undefined) {
-        throw new Error('tool-str-replace-editor: the mounted filesystem confines but ctx.sandboxPolicy is missing')
+        throw new Error('tool-str-replace-editor: the mounted filesystem confines but sandboxPolicy is missing')
       }
       context.effect(tools.registerValueTool(editorTool(context, fs, config), context.scope))
     }

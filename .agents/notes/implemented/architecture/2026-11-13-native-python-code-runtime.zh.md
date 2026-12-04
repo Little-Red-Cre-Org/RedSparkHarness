@@ -26,6 +26,6 @@ Status: implemented
 
 ## Consequences
 
-Cordis 调用方仍使用 `PythonCodeRuntime`，错误和结果都不变。Native 宿主可以在没有 Cordis 的情况下安装 `@redspark/rsh-experimental-code-runtime-python/native`。`onStop` 是 Native 的停止通知，Cordis 请求里没有它。可选的 diagnostic 字段已经发布。这个入口保持不挂载。
+Native Host 可在源码 profile 安装 `@redspark/rsh-experimental-code-runtime-python/native`。停止回调属于 Native 请求。
 
 [fd-3 帧协议](2026-07-31-code-runtime-python-fd3-protocol.zh.md) 记录这个运行时使用的 wire。 [仍依赖 Cordis 的部分](../../proposed/architecture/2026-11-10-what-still-depends-on-cordis.zh.md) 记录了指出这个缺口的调查。 [Native SDK 持久 shell](2026-11-13-native-sdk-persistent-shell.zh.md) 记录了该入口为何保持不挂载。 [Cordis 退役五阶段](../../proposed/architecture/2026-11-12-cordis-retirement-five-phases.zh.md) 仍负责挂载这个入口。[Native 外部 diagnostic](2026-11-13-native-external-diagnostic.zh.md) 记录该字段。

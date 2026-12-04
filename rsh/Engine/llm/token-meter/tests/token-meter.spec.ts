@@ -1,12 +1,10 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { AssistantStreamAccumulator, createUserMessage, createSystemMessage, ToolCallId, createMessage } from '@redspark/rsh-llm'
-import type { ContentBlock, Message, TokenUsage } from '@redspark/rsh-llm'
-import SessionStore, { Session, SessionId, SessionSeq, canonicalHeader } from '@redspark/rsh-session'
-import type { EpochHeader, SessionEvent, SessionSeq as SessionSeqType } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import TokenMeter from '@redspark/rsh-token-meter'
-import type { TokenMeasurement, TokenMeterConfig } from '@redspark/rsh-token-meter'
+import { AssistantStreamAccumulator, createUserMessage, createSystemMessage, ToolCallId, createMessage } from '@redspark/rsh-llm/native'
+import type { ContentBlock, Message, TokenUsage } from '@redspark/rsh-llm/native'
+import { Session, SessionId, SessionSeq, canonicalHeader } from '@redspark/rsh-session/native'
+import type { EpochHeader, SessionEvent, SessionSeq as SessionSeqType } from '@redspark/rsh-session/native'
+import type { TokenMeasurement, TokenMeterConfig } from '../src/index.ts'
+import { ReplayTokenMeter } from '../src/meter-core.ts'
 
 function header(model: string, extras: Omit<EpochHeader, 'config'> = {}): EpochHeader {
   return canonicalHeader({ config: { provider: 'mock', model }, ...extras })
@@ -103,12 +101,8 @@ function appendSuccessfulCall(
   session.append('step/end', { turn, step })
 }
 
-function meter(config: TokenMeterConfig = {}): TokenMeter {
-  const ctx = new Context()
-  // The registry is a required injection of the service (its three projection
-  // units register in the constructor); mount it synchronously.
-  new SessionProjectionRegistry(ctx)
-  return new TokenMeter(ctx, config)
+function meter(): ReplayTokenMeter {
+  return new ReplayTokenMeter({ imageRequestPricing: () => undefined })
 }
 
 function expectSurfaceTotal(measurement: TokenMeasurement): void {
@@ -122,23 +116,7 @@ describe('TokenMeter configuration and registration', () => {
     expectTypeOf<{ contextWindow: number }>().not.toExtend<TokenMeterConfig>()
   })
 
-  it.each(['models', 'contextWindow', 'contextWidow'])(
-    'rejects stale or unknown top-level config key %s',
-    (key) => {
-      expect(() => meter({ [key]: {} } as unknown as TokenMeterConfig))
-        .toThrow(`TokenMeterConfig: unknown key "${key}"`)
-    },
-  )
 
-  it('registers and unregisters ctx.tokenMeter with its plugin fiber', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    const fiber = await ctx.plugin(TokenMeter)
-    expect(ctx.get('tokenMeter')).toBeInstanceOf(TokenMeter)
-    await fiber.dispose()
-    expect(ctx.get('tokenMeter')).toBeUndefined()
-  })
 })
 
 describe('TokenMeter pricing', () => {
@@ -463,7 +441,7 @@ describe('replay anchors and surface folds', () => {
 })
 
 describe('malformed replay and listener lifecycle', () => {
-  function expectRepeatedFailure(service: TokenMeter, session: Session, pattern: RegExp): void {
+  function expectRepeatedFailure(service: ReplayTokenMeter, session: Session, pattern: RegExp): void {
     expect(() => service.measure(session)).toThrow(pattern)
     expect(() => service.measure(session)).toThrow(pattern)
   }
@@ -507,8 +485,8 @@ describe('malformed replay and listener lifecycle', () => {
     }, { surfaceOp: 'append' })
     const service = meter()
     const states = (service as unknown as {
-      meter: { states: WeakMap<Session, { surface: unknown[] }> }
-    }).meter.states
+      states: WeakMap<Session, { surface: unknown[] }>
+    }).states
     expectRepeatedFailure(service, session, /no matching step\/start/)
     const state = states.get(session)
     expect(state?.surface).toEqual([])
@@ -610,37 +588,20 @@ describe('malformed replay and listener lifecycle', () => {
     expectRepeatedFailure(meter(), session, /invalid current range/)
   })
 
-  it('handles earlier-reader catch-up, eager observation, and service reload', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    let activeMeter: TokenMeter | undefined
+  it('catches up during append and reconstructs the same revision after re-creating the estimator', () => {
+    let activeMeter = meter()
     const revisions: number[] = []
-    ctx.on('session/event', (session) => {
-      if (activeMeter !== undefined) revisions.push(activeMeter.measure(session).logRevision)
-    })
-    const firstFiber = await ctx.plugin(TokenMeter)
-    activeMeter = ctx.tokenMeter
-    const session = ctx.sessions.create(SessionId('listener-order'), { seed: [{
-      type: 'turn/start',
-      seq: SessionSeq(0),
-      time: 1,
-      data: { turn: 1 },
-    }] })
-    activeMeter.measure(session)
+    const session = Session.create(SessionId('listener-order'))
+    session.append('turn/start', { turn: 1 })
+    session.onAppend(() => { revisions.push(activeMeter.measure(session).logRevision) })
+    session.onAppend(() => { activeMeter.observe(session) })
+    expect(activeMeter.measure(session).logRevision).toBe(1)
     session.append('user/message', createUserMessage({
-      content: [{ type: 'text', text: 'one' }],
-      source: { kind: 'user' },
+      content: [{ type: 'text', text: 'one' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
-    // Seed, end-seed, then one live append. Only the last event published:
-    // end-seed predates store attachment, like the seed.
-    expect(revisions).toEqual([3])
-    expect(activeMeter.measure(session).logRevision).toBe(3)
-
-    await firstFiber.dispose()
-    const secondFiber = await ctx.plugin(TokenMeter)
-    activeMeter = ctx.tokenMeter
-    expect(activeMeter.measure(session).logRevision).toBe(3)
-    await secondFiber.dispose()
+    expect(revisions).toEqual([2])
+    expect(activeMeter.measure(session).logRevision).toBe(2)
+    activeMeter = meter()
+    expect(activeMeter.measure(session).logRevision).toBe(2)
   })
 })

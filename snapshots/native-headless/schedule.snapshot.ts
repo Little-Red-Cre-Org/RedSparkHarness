@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { execa } from 'execa'
 import { expect, it } from 'vitest'
-import { resolveExampleLaunch } from '@redspark/rsh-loader-smoke'
+import { clearedProxyEnv } from '@redspark/rsh-http-proxy'
 import { deriveReplayScript, parseSessionLog } from '@redspark/rsh-llm-replay'
 import { SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
 import { formatSystemPromptSnapshot, formatToolSchemasSnapshot, normalizeSessionSnapshot, normalizedSystemPrompts,
@@ -67,15 +67,18 @@ it('replays reminder creation and cold list/delete through the public native CLI
       { id: 'fs', config: { cwd: workspace } },
     ] }))
     const run = async (task: string, resume?: string): Promise<string> => {
-      const launch = resolveExampleLaunch({ srcBin: join(root, 'rsh/Programs/CLI/src/bin.ts'),
-        libBin: join(root, 'rsh/Programs/CLI/lib/bin.js'), configArgs: ['--profile', 'native-headless', '--patch', patch,
-          ...resume === undefined ? [] : ['--resume', resume], task], tsconfigPath: join(root, 'tsconfig.json'),
-        sourceImport: 'tsx/esm', env: { RSH_HOME: home } })
-      const process = await execa(launch.command, ['--import',
-        pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href, ...launch.args],
-      { cwd: workspace, env: launch.env, reject: false })
-      expect(process.exitCode, process.stderr).toBe(0)
-      return process.stdout
+      const source = process.env.RSH_EXAMPLE_MODE !== 'lib'
+      const prefix = source
+        ? ['--import', import.meta.resolve('tsx/esm'), join(root, 'rsh/Programs/CLI/src/bin.ts')]
+        : [join(root, 'rsh/Programs/CLI/lib/bin.js')]
+      const child = await execa(process.execPath, ['--import',
+        pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href, ...prefix,
+        '--profile', 'native-headless', '--patch', patch, ...resume === undefined ? [] : ['--resume', resume], task,
+      ], { cwd: workspace, env: { ...clearedProxyEnv(), RSH_HOME: home,
+        ...source ? { TSX_TSCONFIG_PATH: join(root, 'tsconfig.json') } : {},
+      }, reject: false })
+      expect(child.exitCode, child.stderr).toBe(0)
+      return child.stdout
     }
     expect(await run(tasks[0] ?? '')).toContain('Reminder created and listed.')
     const files = globSync('**/*.jsonl', { cwd: sessions })

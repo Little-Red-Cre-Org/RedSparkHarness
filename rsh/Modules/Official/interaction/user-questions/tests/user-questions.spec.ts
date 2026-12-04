@@ -1,22 +1,63 @@
-import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import AgentRegistry, { type Agent } from '@redspark/rsh-agent'
-import UserQuestionService, {
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { NativeScope } from '@redspark/rsh-native-runtime'
+import { NativeAgentId, NativeAgentRegistry, type NativeAgent } from '@redspark/rsh-native-agent'
+import { SESSION_FORMAT_VERSION, Session, SessionId } from '@redspark/rsh-session/native'
+import type { NativeActiveSessionOperations } from '@redspark/rsh-native-session-execution/active-session-protocol'
+import {
+  NativeUserQuestionRegistry,
   UserQuestionError,
-  type AskUserQuestionAnswer,
-  type AskUserQuestionRequest,
-} from '@redspark/rsh-user-questions'
+  type NativeUserQuestionAnswerer,
+  type NativeAdmittedUserQuestionRequest,
+  type NativeUserQuestionRequest,
+} from '../src/native.ts'
 
-interface QuestionAnswerer {
-  ask(request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer>
+const releases: Array<() => Promise<void>> = []
+afterEach(async () => {
+  for (const release of releases.splice(0).reverse()) await release()
+})
+
+function harness() {
+  const scope = new NativeScope()
+  const agents = new NativeAgentRegistry({ emit() {} })
+  const owners = new Map<NativeAgent, {
+    agent: NativeAgent
+    session: Session
+    writerAvailable: true
+    invocation: 'root' | 'delegated'
+  }>()
+  const active = {
+    owner: (agent: NativeAgent, target: Session) => {
+      const owner = owners.get(agent)
+      return owner?.session === target ? owner : undefined
+    },
+  } as unknown as NativeActiveSessionOperations
+  const questions = new NativeUserQuestionRegistry(scope, agents, active)
+  function createOwner(name: string, invocation: 'root' | 'delegated', delegationDepth = 0) {
+    const agent = { id: NativeAgentId(name), scope }
+    const id = SessionId(name)
+    const session = Session.create(id, undefined, {
+      version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, delegationDepth,
+    })
+    const owner = { agent, session, writerAvailable: true, invocation } as const
+    agents.register(agent)
+    owners.set(agent, owner)
+    return owner
+  }
+  const root = createOwner('test-root', 'root')
+  let registrations = 0
+  releases.push(async () => { await questions.dispose(); await agents.dispose() })
+  return {
+    root, createOwner,
+    answerer: (value: NativeUserQuestionAnswerer) =>
+      questions.registerAnswerer(`test-provider-${++registrations}`, value),
+    ask: (request: Omit<NativeUserQuestionRequest, 'agent' | 'session'>
+      & Partial<Pick<NativeUserQuestionRequest, 'agent' | 'session'>>) =>
+      questions.ask({ ...request, agent: request.agent ?? root.agent, session: request.session ?? root.session }),
+  }
 }
 
-function registerAnswerer(ctx: Context, answerer: QuestionAnswerer): () => void {
-  return ctx.on('user-questions/request', request => answerer.ask(request))
-}
-
-function provider(answer = 'approved'): QuestionAnswerer & { seen: AskUserQuestionRequest[] } {
-  const seen: AskUserQuestionRequest[] = []
+function provider(answer = 'approved'): NativeUserQuestionAnswerer & { seen: NativeAdmittedUserQuestionRequest[] } {
+  const seen: NativeAdmittedUserQuestionRequest[] = []
   return {
     seen,
     async ask(request) {
@@ -28,88 +69,71 @@ function provider(answer = 'approved'): QuestionAnswerer & { seen: AskUserQuesti
   }
 }
 
-function stubAgent(id: string, delegationDepth = 0): Agent {
-  const agentId = id as Agent['id']
-  return {
-    id: agentId,
-    session: { id: agentId, header: { delegationDepth } },
-  } as unknown as Agent
-}
-
-describe('UserQuestionService', () => {
+describe('Native user-question registry', () => {
   it('delegates ask requests to the registered provider', async () => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const p = provider('yes')
-    registerAnswerer(ctx, p)
+    ctx.answerer(p)
     const questions = [{ id: 'confirm', question: 'Proceed?', options: [{ label: 'yes' }] }]
 
-    const result = await ctx.userQuestions.ask({ questions })
+    const result = await ctx.ask({ questions })
 
     expect(result).toEqual({ answers: [{ id: 'confirm', selected: ['yes'] }] })
-    expect(p.seen).toEqual([{ questions }])
+    expect(p.seen).toMatchObject([{ questions, agent: ctx.root.agent, session: ctx.root.session }])
   })
 
   it('rejects ask requests when no provider is registered', async () => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
 
-    await expect(ctx.userQuestions.ask({ questions: [{ id: 'confirm', question: 'Proceed?' }] }))
+    await expect(ctx.ask({ questions: [{ id: 'confirm', question: 'Proceed?' }] }))
       .rejects.toMatchObject({ name: 'UserQuestionError', code: 'NO_PROVIDER' })
   })
 
   it('registers providers with HMR-safe disposal', async () => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const p = provider()
-    const dispose = registerAnswerer(ctx, p)
+    const dispose = ctx.answerer(p)
 
-    dispose()
-    dispose()
+    await dispose()
+    await dispose()
 
-    await expect(ctx.userQuestions.ask({ questions: [{ id: 'confirm', question: 'Proceed?' }] }))
+    await expect(ctx.ask({ questions: [{ id: 'confirm', question: 'Proceed?' }] }))
       .rejects.toMatchObject({ code: 'NO_PROVIDER' })
   })
 
   it('delegates through composed answerers', async () => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const delegated = vi.fn()
-    ctx.on('user-questions/request', (_request, next) => {
-      delegated()
-      return next()
-    })
+    ctx.answerer({ ask: (_request, next) => { delegated(); return next() } })
     const p = provider('second')
-    registerAnswerer(ctx, p)
+    ctx.answerer(p)
 
-    await expect(ctx.userQuestions.ask({
+    await expect(ctx.ask({
       questions: [{ id: 'confirm', question: 'Proceed?', options: [{ label: 'second' }] }],
     })).resolves.toEqual({ answers: [{ id: 'confirm', selected: ['second'] }] })
     expect(delegated).toHaveBeenCalledOnce()
   })
 
   it('fails before reaching the provider when the signal is already aborted', async () => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const p = { ask: vi.fn(async () => ({ answers: [{ id: 'confirm', selected: ['too late'] }] })) }
-    registerAnswerer(ctx, p)
+    ctx.answerer(p)
     const controller = new AbortController()
     controller.abort()
 
-    await expect(ctx.userQuestions.ask({ questions: [{ id: 'confirm', question: 'Proceed?' }], signal: controller.signal }))
+    await expect(ctx.ask({ questions: [{ id: 'confirm', question: 'Proceed?' }], signal: controller.signal }))
       .rejects.toMatchObject({ code: 'ASK_ABORTED' })
     expect(p.ask).not.toHaveBeenCalled()
   })
 
   it('normalizes an in-flight signal cancellation to ASK_ABORTED', async () => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const pending = Promise.withResolvers<never>()
-    registerAnswerer(ctx, { ask: () => pending.promise })
+    ctx.answerer({ ask: () => pending.promise })
     const controller = new AbortController()
     const abortReason = new DOMException('This operation was aborted', 'AbortError')
 
-    const answer = ctx.userQuestions.ask({
+    const answer = ctx.ask({
       questions: [{ id: 'confirm', question: 'Proceed?' }],
       signal: controller.signal,
     })
@@ -124,33 +148,31 @@ describe('UserQuestionService', () => {
   })
 
   it('preserves a domain rejection when its provider also aborts the signal', async () => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const controller = new AbortController()
     const cancelled = new UserQuestionError('the user cancelled ask_user_question', 'ASK_CANCELLED')
-    registerAnswerer(ctx, {
+    ctx.answerer({
       ask: () => {
         controller.abort()
         return Promise.reject(cancelled)
       },
     })
 
-    await expect(ctx.userQuestions.ask({
+    await expect(ctx.ask({
       questions: [{ id: 'confirm', question: 'Proceed?' }],
       signal: controller.signal,
     })).rejects.toBe(cancelled)
   })
 
   it('restores a transported provider rejection to UserQuestionError', async () => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const transported = Object.assign(new Error('the user cancelled ask_user_question'), {
       name: 'UserQuestionError',
       code: 'ASK_CANCELLED',
     })
-    registerAnswerer(ctx, { ask: () => Promise.reject(transported) })
+    ctx.answerer({ ask: () => Promise.reject(transported) })
 
-    const rejection = await ctx.userQuestions.ask({
+    const rejection = await ctx.ask({
       questions: [{ id: 'confirm', question: 'Proceed?' }],
     }).then(
       () => undefined,
@@ -172,134 +194,101 @@ describe('UserQuestionService', () => {
     })],
     ['a non-Error rejection', { name: 'UserQuestionError', code: 'ASK_CANCELLED' }],
   ])('preserves %s from the provider', async (_label, rejection) => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
-    registerAnswerer(ctx, { ask: vi.fn().mockRejectedValue(rejection) })
+    const ctx = harness()
+    ctx.answerer({ ask: vi.fn().mockRejectedValue(rejection) })
 
-    await expect(ctx.userQuestions.ask({
+    await expect(ctx.ask({
       questions: [{ id: 'confirm', question: 'Proceed?' }],
     })).rejects.toBe(rejection)
   })
 
   it('rejects empty question batches before reaching the provider', async () => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const p = { ask: vi.fn(async () => ({ answers: [] })) }
-    registerAnswerer(ctx, p)
+    ctx.answerer(p)
 
-    await expect(ctx.userQuestions.ask({ questions: [] }))
+    await expect(ctx.ask({ questions: [] }))
       .rejects.toMatchObject({ name: 'UserQuestionError', code: 'EMPTY_QUESTIONS' })
     expect(p.ask).not.toHaveBeenCalled()
   })
 
   it('rejects a live runtime-owned agent before reaching the provider', async () => {
-    const ctx = new Context()
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const p = { ask: vi.fn(async () => ({ answers: [] })) }
-    registerAnswerer(ctx, p)
-    const root = stubAgent('root', 0)
-    const child = stubAgent('child', 0)
-    ctx.agents.enter(root, undefined)
-    ctx.agents.enter(child, root)
+    ctx.answerer(p)
+    const child = ctx.createOwner('child', 'delegated')
 
-    await expect(ctx.userQuestions.ask({
+    await expect(ctx.ask({
       questions: [{ id: 'confirm', question: 'Proceed?' }],
-      agent: child,
+      agent: child.agent,
+      session: child.session,
     })).rejects.toMatchObject({
       name: 'UserQuestionError',
       code: 'DELEGATED_CALLER',
-      message: "human interaction is unavailable while the calling agent is owned by another live agent; include the unresolved question or decision in the child agent's final result",
     })
     expect(p.ask).not.toHaveBeenCalled()
   })
 
   it('reaches the provider for a lineage-bearing session resumed as a runtime root', async () => {
-    const ctx = new Context()
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const p = provider('yes')
-    registerAnswerer(ctx, p)
-    const agent = stubAgent('resumed-root', 1)
-    ctx.agents.enter(agent, undefined)
+    ctx.answerer(p)
+    const resumed = ctx.createOwner('resumed-root', 'root', 1)
 
-    const result = await ctx.userQuestions.ask({
+    const result = await ctx.ask({
       questions: [{ id: 'confirm', question: 'Proceed?', options: [{ label: 'yes' }] }],
-      agent,
+      agent: resumed.agent,
+      session: resumed.session,
     })
 
     expect(result).toEqual({ answers: [{ id: 'confirm', selected: ['yes'] }] })
   })
 
   it('rejects a supplied agent when no live registry can attest it', async () => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const p = { ask: vi.fn(async () => ({ answers: [] })) }
-    registerAnswerer(ctx, p)
+    ctx.answerer(p)
 
-    await expect(ctx.userQuestions.ask({
+    await expect(ctx.ask({
       questions: [{ id: 'confirm', question: 'Proceed?' }],
-      agent: stubAgent('unattested'),
+      agent: { id: NativeAgentId('unattested'), scope: ctx.root.agent.scope },
     })).rejects.toMatchObject({ name: 'UserQuestionError', code: 'CALLER_NOT_LIVE' })
     expect(p.ask).not.toHaveBeenCalled()
   })
 
   it('rejects a stale agent object that reuses a live id', async () => {
-    const ctx = new Context()
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const p = { ask: vi.fn(async () => ({ answers: [] })) }
-    registerAnswerer(ctx, p)
-    const live = stubAgent('same-id')
-    ctx.agents.enter(live, undefined)
+    ctx.answerer(p)
+    const live = ctx.createOwner('same-id', 'root')
 
-    await expect(ctx.userQuestions.ask({
+    await expect(ctx.ask({
       questions: [{ id: 'confirm', question: 'Proceed?' }],
-      agent: stubAgent('same-id'),
+      agent: { ...live.agent },
+      session: live.session,
     })).rejects.toMatchObject({ name: 'UserQuestionError', code: 'CALLER_NOT_LIVE' })
     expect(p.ask).not.toHaveBeenCalled()
   })
 
-  it('restores a transported UserQuestionError to the public error class', async () => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
-    const transported = Object.assign(new Error('the user cancelled ask_user_question'), {
-      name: 'UserQuestionError',
-      code: 'ASK_CANCELLED',
-    })
-    registerAnswerer(ctx, { ask: () => Promise.reject(transported) })
-
-    const failure = await ctx.userQuestions.ask({
-      questions: [{ id: 'confirm', question: 'Proceed?' }],
-    }).then(() => undefined, (error: unknown) => error)
-
-    expect(failure).toBeInstanceOf(UserQuestionError)
-    expect(failure).toMatchObject({
-      name: 'UserQuestionError', code: 'ASK_CANCELLED', cause: transported,
-    })
-  })
-
   it('preserves a provider rejection outside the UserQuestionError taxonomy', async () => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const failure = new Error('provider failed')
-    registerAnswerer(ctx, { ask: () => Promise.reject(failure) })
+    ctx.answerer({ ask: () => Promise.reject(failure) })
 
-    await expect(ctx.userQuestions.ask({
+    await expect(ctx.ask({
       questions: [{ id: 'confirm', question: 'Proceed?' }],
     })).rejects.toBe(failure)
   })
 
   it('rejects an intent whose approve label names none of its own options', async () => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const p = { ask: vi.fn(async () => ({ answers: [] })) }
-    registerAnswerer(ctx, p)
+    ctx.answerer(p)
     const question = { id: 'plan-review', question: 'Approve?', detail: '# Plan' }
 
     // A wrong label among offered options, and no options offered at all.
     for (const options of [[{ label: 'Approve' }], undefined]) {
-      await expect(ctx.userQuestions.ask({
+      await expect(ctx.ask({
         questions: [{
           ...question,
           ...(options === undefined ? {} : { options }),
@@ -311,14 +300,13 @@ describe('UserQuestionService', () => {
   })
 
   it('rejects a plan-review intent on a question carrying no plan to review', async () => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const p = { ask: vi.fn(async () => ({ answers: [] })) }
-    registerAnswerer(ctx, p)
+    ctx.answerer(p)
 
     // Detail IS the plan for this intent, so a UI honouring it would ask the
     // user to approve something they cannot see.
-    await expect(ctx.userQuestions.ask({
+    await expect(ctx.ask({
       questions: [{
         id: 'plan-review', question: 'Approve?',
         options: [{ label: 'Approve' }, { label: 'Keep planning' }],
@@ -329,13 +317,12 @@ describe('UserQuestionService', () => {
   })
 
   it('passes an intent through once its approve label names an offered option', async () => {
-    const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    const ctx = harness()
     const p = provider('Approve')
-    registerAnswerer(ctx, p)
+    ctx.answerer(p)
     const intent = { kind: 'plan-review', approve: 'Approve' } as const
 
-    const result = await ctx.userQuestions.ask({
+    const result = await ctx.ask({
       questions: [
         { id: 'plain', question: 'Proceed?', options: [{ label: 'Approve' }] },
         {

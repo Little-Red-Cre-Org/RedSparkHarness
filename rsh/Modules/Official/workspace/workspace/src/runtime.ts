@@ -10,7 +10,7 @@ import { WorkspaceId, type Workspace } from './workspace-types.ts'
 import { defaultWorkspaceTitle, realpathNormalize } from './paths.ts'
 import { workspaceDomainSpec, type WorkspaceDomainState, type WorkspaceRecord } from './spec.ts'
 
-/** Narrow authorities used by both Providers; no Session writer is opened here. */
+/** Narrow authorities used by the Workspace Provider; no Session writer is opened here. */
 export interface WorkspaceRegistryPort {
   readonly domain: Pick<DomainFacilityCore, 'open'>
   /**

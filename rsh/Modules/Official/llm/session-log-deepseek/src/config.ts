@@ -1,4 +1,4 @@
-/** Cordis-free request configuration shared by the Native and Cordis Consumers. */
+/** Configuration for the Native request-field contribution. */
 import z from '@redspark/schemastery'
 
 /** Session-log request contribution configuration. */

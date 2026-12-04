@@ -43,7 +43,6 @@ kind: "package-reference"
 | `maxResultChars` | `16000` | 完整渲染结果的最大长度，包括截断元数据 |
 | `timeoutMs` | `60000` | 由 `dsh-tool-call-timeout-policy` 强制执行的工具调用超时预算；覆盖完整的排队打开／查询／关闭生命周期，且模型不可配置 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-tool-lsp)是每个受支持字段的穷尽式真源。
 
 ### 失败与恢复
 
@@ -72,11 +71,11 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis 插件入口：工具注册、系统提示词区段、执行 |
-| [`src/config.ts`](src/config.ts) | 与原生入口共享的无 Cordis 上限、超时预算、提示文本与加载期校验 |
+| [`src/native.ts`](src/native.ts) | Native 工具注册、提示词段和执行 |
+| [`src/config.ts`](src/config.ts) | 结果上限、超时预算、提示词和配置校验 |
 | [`src/native.ts`](src/native.ts) | 原生 Provider 入口，把共享校验绑定到原生工具注册表 |
 | [`src/render.ts`](src/render.ts) | 纯格式化、坐标转换、URI 解析、结果上限、UI 呈现 |
-| [`src/session-cwd.ts`](src/session-cwd.ts) | 从会话 `header.cwd` 取得工作区根目录 |
+
 | — | 不发布运行时不变式伴生入口；该无状态适配器提供一个工具和一个提示词区段，而查询生命周期与结果关系仍由它所组合的工具 seam 和 LSP seam 负责。 |
 
 </details>
@@ -163,7 +162,6 @@ Use search/read for ordinary navigation. Use lsp when textual matches are ambigu
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 这些限制说明该工具何时不太合适。它们是当前包约束，不是任务积压。
 

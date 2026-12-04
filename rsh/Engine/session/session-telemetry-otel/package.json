@@ -15,10 +15,16 @@
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
-      "requires": ["launchEnvironment"],
+      "targets": [
+        "host"
+      ],
+      "requires": [
+        "launchEnvironment"
+      ],
       "optional": [],
-      "provides": ["sessionTelemetry"]
+      "provides": [
+        "sessionTelemetry"
+      ]
     }
   },
   "main": "lib/index.js",
@@ -32,7 +38,6 @@
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
     },
-    "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
   "files": [
@@ -49,39 +54,30 @@
     "@opentelemetry/otlp-exporter-base": "^0.220.0",
     "@opentelemetry/resources": "^2.9.0",
     "@opentelemetry/sdk-logs": "^0.220.0",
-    "@redspark/schemastery": "workspace:^",
     "zod": "^4.4.3"
   },
   "peerDependencies": {
     "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-telemetry": "workspace:^",
     "@redspark/rsh-anonymous-user-id": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-launch-environment": "workspace:^"
   },
-  "peerDependenciesMeta": { "@redspark/cordis": { "optional": true } },
-  "scripts": { "bundle": "tsdown" },
+  "scripts": {
+    "bundle": "tsdown"
+  },
   "devDependencies": {
-    "@redspark/cordis-plugin-logger-console": "workspace:^",
-    "@redspark/cordis-plugin-loader": "workspace:^",
-    "@redspark/rsh-app-boot": "workspace:^",
-    "@redspark/rsh-bash-local": "workspace:^",
     "@redspark/rsh-command-feedback": "workspace:^",
     "@redspark/rsh-message-feedback": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-loader-smoke": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-session-checkpoint-policy": "workspace:^",
     "@redspark/rsh-session-persistence-jsonl": "workspace:^",
     "@redspark/rsh-session-telemetry": "workspace:^",
-    "@redspark/rsh-subprocess-local": "workspace:^",
     "@redspark/rsh-anonymous-user-id": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-http-proxy": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-launch-environment": "workspace:^",
-    "@redspark/rsh-native-session-execution": "workspace:^"
+    "@redspark/rsh-native-session-execution": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^"
   }
 }

@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/user/develop/practice/llm-adapter.md
-llm-adapter.md: c443007ff1523c623fa0717848f337e3da1c050c
-llm-adapter.zh.md: 605bc8872fa8ef26a0eeecd144941d44506016a2
+llm-adapter.md: 79ad219cc413605bfb0f00e2c36ab7e631dba583
+llm-adapter.zh.md: 597bf4c5218d87307ff1e9b6a252fff75dac6c68

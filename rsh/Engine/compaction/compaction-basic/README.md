@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package keeps long agent conversations working near the model's context limit. As token pressure builds, it condenses the oldest history into a summary while preserving recent messages; after a context-overflow error, it condenses and retries. You can also request condensation with `/compact` and optionally trim oversized tool outputs first. Condensation uses one extra model request and retains only its summary text. It cannot reduce the system prompt, tools, or session prefix, or split one indivisible unit such as a single huge tool call.
+This Native Provider replaces older conversation history with a model-written summary. It checks pressure before the next step, can recover a provider-confirmed context overflow and serves idle `/compact` requests. Newer messages stay in place.
 
 ## Table of Contents
 
@@ -25,124 +25,18 @@ This package keeps long agent conversations working near the model's context lim
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this package to get automatic conversation condensation in a composition that already provides an LLM, session storage, and token measurement. The shipped `dsh` base enables it by default; mount it explicitly to control when condensation starts.
+The shipped Native profiles include the token meter and this Provider. A custom profile installs `@redspark/rsh-compaction-basic` with `model`, `tokenMeter` and `activeSessions` in scope. `modelExecution` enables classified overflow recovery. An optional [tool-result pruner](../compaction-tool-result-pruner/README.md) trims oversized results before summary selection, and [command-compact](../command-compact/README.md) exposes the manual command.
 
-### What you get
-
-With the default settings you get four behaviors: automatic condensation as the conversation grows toward the model's context limit; recovery after a confirmed context-overflow error, where the conversation condenses and the request retries; on-demand condensation through the `/compact` command; and — when the pruner is mounted — trimming of oversized tool outputs before condensation.
-
-### Smallest working composition
-
-Mount session storage, token measurement, the optional pruner, this backend, and optionally the on-demand command:
-
-```yaml
-- name: '@redspark/rsh-session'
-- name: '@redspark/rsh-token-meter'
-- name: '@redspark/rsh-compaction-tool-result-pruner'
-- name: '@redspark/rsh-compaction-basic'
-- name: '@redspark/rsh-command-compact'
-```
-
-You can verify success by watching the conversation continue past the point where it would otherwise overflow, and by running `/compact` for an immediate condensation. If the composition lacks an LLM, session storage, or token measurement, the plugin fails to load. One backend can serve models with different context sizes; give each route its own threshold and retention with a per-model override:
-
-```yaml
-- name: '@redspark/rsh-compaction-basic'
-  config:
-    thresholdRatio: 0.8
-    retainRatio: 0.16
-    modelPolicies:
-      - provider: local
-        model: small-context
-        thresholdRatio: 0.7
-        retainTokens: 2048
-```
-
-### Tuning when condensation starts
-
-All settings are optional. The defaults start condensing at 80% of the routed model's context window and keep the newest 16% verbatim; the table below is the complete policy surface, and the generated [configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-compaction-basic) is the exhaustive source.
-
-| Field | Default | Meaning |
-|---|---|---|
-| `thresholdRatio` | `0.8` | Start condensing at `floor(routedContextWindow × ratio)`. |
-| `retainRatio` | `0.16` | Recent conversation kept verbatim as a fraction of the routed context window; mutually exclusive with `retainTokens`. |
-| `retainTokens` | — | Absolute recent-conversation budget kept verbatim; mutually exclusive with `retainRatio` and must be below the resolved threshold. |
-| `summarizationProvider` | `''` | Set together with `summarizationModel`; an empty pair uses the latest routed request target, then the `AgentOptions` pair. |
-| `summarizationModel` | `''` | Set together with `summarizationProvider`; an empty pair uses the latest routed request target, then the `AgentOptions` pair. |
-| `maxTokens` | `8192` | Output cap for the summarization request; may include reasoning tokens. |
-| `compactionRetries` | `1` | Extra condensation attempts after the first when pressure remains above threshold. |
-| `maxOverflowRetries` | `1` | Maximum retries after a confirmed context-window overflow; `0` disables recovery only. |
-| `modelPolicies` | `[]` | Exact `{ provider, model, ...partialPolicy }` overrides for individual model routes. |
-| `auto` | `true` | Enable automatic condensation and overflow recovery; set `false` for manual-only operation. |
-
-Misconfiguration fails fast: an unknown setting, a duplicate per-model override, both retention forms together, or a ratio retention that is not below the threshold all reject the plugin at load. An absolute `retainTokens` budget — top-level or per-model — that is not below its threshold fails when that model is first used, because the comparison needs the model's context size.
-
-### What happens when condensation runs
-
-The oldest balanced span is replaced by one summary message and the recent tail stays verbatim; the conversation continues from the summary. The operation reports how many history items were condensed and the estimated tokens freed. If nothing can be condensed safely — for example the whole conversation is one indivisible unit — nothing changes and nothing is written to the session log. If no model is available to write the summary (no configured target and no routed request yet), condensation fails with a clear error telling you to configure the summarization provider and model or route one request.
-
-### On-demand condensation with /compact
-
-With `dsh-command-compact` mounted, type `/compact` in a chat UI to condense immediately, even below the pressure threshold. The command reports how many history items were condensed and the estimated tokens saved. While the agent is mid-turn or condensation is already running, `/compact` reports that condensation is unavailable; prompts you send while it runs are accepted and start after it finishes.
-
-### Trimming oversized tool outputs
-
-Mount `dsh-compaction-tool-result-pruner` before this package to trim oversized tool results as part of condensation. Trimming makes no model call and can remove the need to summarize at all: when the trimmed conversation fits within the threshold, condensation skips the summary. Trimming only runs after a condensation trigger qualifies — a below-pressure conversation is never touched.
-
------
+Set `thresholdRatio` to select the pressure threshold and one of `retainRatio` or `retainTokens` to reserve recent history. `modelPolicies` can override the pressure, retention and summarization settings for an exact provider and model pair. The defaults are a threshold of `0.8`, a retained fraction of `0.16`, one extra compaction attempt, one overflow retry, an 8192-token summary cap and admission order `100`. See the [config fields](src/types.ts) for validation and route overrides.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-<details>
-<summary>Implementation internals — click to expand</summary>
+The Provider reads the routed model's context window and uses the replay token meter to select a useful older span. Both cuts preserve tool-call/result pairing. The summarizer replays the selected prefix and appends its instruction as the final message. It persists the dispatched route, raw output and usage for replay, and only the safe text enters the replacement checkpoint. Recovery retries a failed model request after the surface replacement generation advances, including when pruning advanced it before summarization failed. The model executor rebuilds the request and owns the retry.
 
-This section explains the design decisions behind the backend; the observable behavior is fully covered in [Use this package](#use-this-package).
+During a manual attempt, the Program reserves idle Session access. The transaction rechecks the selected span after awaiting the summary, writes the closing marker and then flushes. See the [compaction subsystem](../../../Docs/subsystems/compaction.md) for the event and failure semantics.
 
-### Design philosophy
-
-The backend is built on four commitments:
-
-- **One measurement service prices every decision.** The singleton `ctx.tokenMeter` measures the latest canonical logged envelope and current surface at one consumed-log revision. When the routed adapter declares request-image pricing, the meter applies it to image history. Pressure, recent-tail retention, range selection, and shrink validation use the same route-priced node figures; logged replacement shadow prices stay on the route-independent heuristic so pure projection folds remain consistent.
-- **The log-recorded bracket is the transaction.** All entry points share one bracket-first region transaction: validate the range and live lock, append `compaction/start` synchronously, prepare and await the summary, revalidate, append `compaction/summary` plus the replacement, and make exactly one closing attempt. Automatic and explicit-region calls require a numeric open-turn owner and whole-surface stability; `compactNow()` reserves idle admission, uses `turn: null`, accepts append-only context outside its selected span, flushes every closed attempt, and releases admission in `finally`.
-- **Summarization reuses the provider's warm prefix.** Replaying the system prompt held by the `system/message` at surface node 0, the last routed request's tools, and the shadowed-region messages byte-for-byte makes the auxiliary call a genuine prefix of the conversation, so only the trailing instruction and the summary output are uncached.
-- **`summarize()` is the sole subclass hook.** A template- or remote-summarizer subclass can override it while pressure, retention, cited source events, shrink validation, and shadowed-token accounting stay on the token meter.
-
-### Automatic triggers and overflow recovery
-
-With `auto: true`, a serial `agent/pre-step` listener checks pressure before request derivation: it prices the latest durable routed request envelope through `ctx.tokenMeter`, and when pressure crosses the routed model's threshold it prunes, then summarizes the oldest balanced span while keeping a priced recent tail. Every selected range starts at the first surface node that is not a `system/message`, so a system prompt at surface node 0 is never shadowed; a later `system/message` appended by an in-history prompt update is ordinary history that the range may shadow, and the agent loop's projection then replaces node 0 with the current prompt when their text differs ([decision rule](../../core/agent-loop/README.md#understand-the-implementation)). The `agent/request-error` listener reacts to a provider-confirmed `CONTEXT_WINDOW_EXCEEDED`: it bypasses the normal threshold and retention policy, attempts one maximal balanced head reduction, and authorizes a retry only after the surface replacement generation advances. Cancellation stays authoritative throughout.
-
-Pressure policy resolves capacity from the adapter that owns the durable route. An adapter that returns no capacity for a valid dynamic route makes the manual pressure path throw a target-specific configuration error; the automatic listener warns once for that exact target and continues with full history.
-
-### Summarization mechanics
-
-A direct `ctx.llm.stream()` call uses the configured provider/model pair and cap, falling back to the latest logged request target and then the `AgentOptions` pair, without running the loop-only `agent/request` extension point. The call replays the derived `system/message` at surface node 0 as the leading entry of `messages`, followed by the shadowed-region messages (including a shadowed in-history `system/message` in its surface position), and carries the header's tools verbatim — including image references, which the selected adapter must resolve or explicitly reject — and appends the compaction instruction as the final user message, so it reuses the provider's warm prefix cache instead of invalidating it. An empty-content system head contributes no message but remains outside the compacted range. The call sets `GenerateOptions.purpose` to `compaction`; only returned text enters the checkpoint, excluding reasoning and tool calls. Image output fails with `UNSUPPORTED_CONTENT` rather than disappearing. The replacement user message frames the summary with `<compacted-summary>` tags; the raw summary remains on the `compaction/summary` event.
-
-### The region transaction
-
-The transaction validates the surface span and the durable lock, appends `compaction/start`, summarizes through the hook, revalidates stability (whole-surface for automatic calls, selected-span for manual calls), rejects a summary that does not shrink its source, appends `compaction/summary` plus the replacement `user/message`, and makes exactly one `compaction/end` attempt. A live unmatched start is the durable lock: an unmatched marker before a newer `session/end-seed` is stale evidence from a prior lifecycle and does not block; one after that boundary reports `busy`. A failed close deliberately leaves a blocking orphan. Cancellation remains authoritative after cleanup and durability.
-
-### Config resolution
-
-`resolveConfig` validates and detaches the defaults, `resolveTargetPolicy` merges an exact provider/model override over them, and `resolveCompactSpec` scales the merged policy into concrete token budgets using the adapter-owned context capacity. Model discovery (`listModels()`) is never consulted for policy; only the durable route's capacity matters.
-
-### Source map
-
-| File | Role |
-|---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `BasicCompactionEngine`, automatic listeners, entry-point dispatch |
-| [`src/region.ts`](src/region.ts) | Retention selection and the shared bracket-first compaction transaction |
-| [`src/summarizer.ts`](src/summarizer.ts) | Default `ctx.llm.stream()` summarization, checkpoint framing, safe-summary projection |
-| [`src/config.ts`](src/config.ts) | Load-time validation and routed-model policy resolution |
-| [`src/types.ts`](src/types.ts) | `BasicCompactionConfig` and resolved policy vocabulary |
-| [`src/policy.ts`](src/policy.ts) | Runtime-neutral logic both entries call: trigger thresholds, step-pressure failure handling, turn and idle transactions, policy-selected summarization |
-| [`src/native.ts`](src/native.ts) | Native `compaction` provider: admission hook, `/compact` backend, routed capacity |
-| — | No runtime invariant companion is published; this package exposes no independent event sequence or mutable data relation beyond contracts enforced at its owning seam. The durable bracket remains observable in the session log. |
-
-### Native profile
-
-Native profiles select `./native` beside native `model`, `tokenMeter`, and `activeSessions`, with optional `toolResultPruner`. Configuration accepts the compatibility fields plus `admissionOrder` (default `100`), the `beforeStep` admission order; compaction therefore runs before later admission hooks such as Goal continuation (`700`) and before request derivation. When automatic compaction is enabled, the provider installs one hook for each current owner, including owners already resident at provider activation, and one for each owner attached later. Each hook applies the shared `compactForTrigger` policy (threshold, pruning step, retention, and shrink validation) under the open turn, then continues the chain. Context capacity comes from the routed model descriptor; when it is unknown, the hook warns once per target and skips. Summaries stream through native `model.stream()` to the configured `summarizer` target or the latest routed request's target; no fallback model exists before a request has been routed. `compactNow()` backs native `/compact`: it rejects with `busy` while the Program writer is unavailable, otherwise selects a retain-zero range, writes a `turn: null` bracket, and flushes the owner after the bracket closes. Confirmed context overflow enters the shared `llm-retry` recovery policy; after compaction commits, the executor rebuilds the retry from the current Session messages. This provider does not own a second retry loop. SDK and ACP route `/compact` through `session/prompt`, ACP advertises it with the standard command update, and Web exposes it through `session/command`; all invoke the same command and compaction providers. Automatic failures log a warning and admission continues; cancellation propagates. The [native compaction Agent Note](../../../../.agents/notes/implemented/architecture/2026-10-08-native-compaction.md) records the placement and recovery owner.
-
-</details>
+No runtime invariant companion is published because the compaction Definition validates the recorded transaction and replacement provenance.
 
 -----
 
@@ -156,7 +50,6 @@ Read these pages when the package-level contract is not enough; they move from t
 - [Tool-result pruner](../compaction-tool-result-pruner/README.md) — the optional companion that trims oversized tool outputs first.
 - [Human /compact command](../command-compact/README.md) — on-demand condensation without waiting for pressure.
 - [Token meter](../../llm/token-meter/README.md) — the measurement service that decides when to condense.
-- [Generated configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-compaction-basic) — every accepted config field and its source declaration.
 
 -----
 
@@ -246,9 +139,7 @@ These limits define when automatic condensation is a poor fit or needs special c
 - **Meter accuracy follows the fixed heuristic** — missing reusable provider usage falls back to character count plus structural overhead rather than exact tokenization; image occurrences carry provider-exact visual tokens only on routes whose adapter declares request-image pricing.
 - **Overflow classification is adapter-maintained** — provider wording can change; both DeepSeek adapters normalize recognized context-limit failures to `CONTEXT_WINDOW_EXCEEDED`.
 - **Some indivisible-unit and envelope-only overflow remains outside surface compaction** — recovery cannot shrink system/tools/prefix, split an indivisible non-tool node, or repair a tool unit whose non-prunable remainder still exceeds the window. The optional pruner can shrink text-bearing tool-result bulk inside an otherwise indivisible pair.
-- **`compactRegion` requires an open turn** — a manual call on a fully-closed session throws ("no open turn") rather than compacting.
 - **Summarization failure preserves the latest durable surface** — before any replacement, the auto path logs a warning and proceeds with full over-budget history. If pruning already landed, a later summarization failure proceeds from that durable pruned surface. Summarization truncation at `maxTokens`, which hidden reasoning tokens can consume, follows the same rule.
-- **Native `compactRegion()` is not exposed** — native callers use the shared `/compact` command or `compactNow()` service; confirmed overflow recovery uses the existing model-execution policy described above.
 
 <a id="dev-note"></a>
 ### Dev Note

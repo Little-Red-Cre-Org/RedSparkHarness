@@ -29,7 +29,7 @@ kind: "package-library"
 
 ### 注册提供方
 
-提供方插件调用 `registerSessionTitleLlmProvider(ctx, config, id, automatic, selectMessages)`；辅助函数验证共享配置、在 `ctx.sessionTitle` 上注册提供方，并让每次生成都经过共享策略。两个随附插件以各自的 `first-prompt` 与 `all-prompts` 节奏和消息选择器注册；服务上的第二次注册会立即抛出。
+调用 `nativeSessionTitleLlmPlugin(spec)`，传入提供方 ID、自动生成节奏和消息选择器。标题服务接受一个提供方注册。
 
 ### 路由与失败约定
 
@@ -37,7 +37,7 @@ kind: "package-library"
 
 ### 原生运行时
 
-`./native` 入口导出同一套框架无关的生成逻辑（`generateSessionTitle`、配置校验以及 `selectFirstPrompt`/`selectAllPrompts` 选择器），并提供 `nativeSessionTitleLlmPlugin(spec)`，用于构建依赖 `sessionTitles` 与 `model` 的原生提供方插件。它通过选定的 `model` 适配器流式请求，并在分发前经标题服务的 `appendEvent` 记录 `session/title-llm-request`。Cordis 辅助函数与原生插件调用同一份生成代码，只有模型流与记录写入方式不同。
+根入口和 `./native` 入口导出 `generateSessionTitle`、配置校验以及 `selectFirstPrompt` 和 `selectAllPrompts` 选择器。插件工厂需要 `sessionTitles` 与 `model`。它先通过标题服务记录 `session/title-llm-request`，再通过选中的模型适配器发起流式请求。
 
 ### 配置
 
@@ -72,13 +72,12 @@ kind: "package-library"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/core.ts`](src/core.ts) | 两个入口共享的框架无关策略：请求事件、配置校验、路由解析、封装、分发、输出校验与消息选择器 |
-| [`src/index.ts`](src/index.ts) | Cordis 胶水层：Loader 配置 schema 与基于 `ctx.sessionTitle`、`ctx.llm` 的提供方注册辅助 |
+| [`src/core.ts`](src/core.ts) | 供标题提供方使用的策略：请求事件、配置校验、路由解析、封装、分发、输出校验与消息选择器 |
 | [`src/native.ts`](src/native.ts) | 原生胶水层：基于原生 `sessionTitles` 与 `model` 服务的 `nativeSessionTitleLlmPlugin` |
 
 ### 请求流程
 
-生成在注册时校验一次配置；每次修订把选中的消息封装为 JSON，依据 `maxInputBytes` 检查封装提示词的 UTF-8 字节数，解析路由（显式对或已记录 `request/header`），追加一条携带确切可分发请求的仅日志 `session/title-llm-request` 事件，然后在组合的超时与取消截止时间内通过 `ctx.llm` 流式生成。分发的封套携带 `purpose: 'session-title'`，且有意不包含 agent loop 的进程本地请求身份；DeepSeek 适配器根据该用途禁用思考，使少量输出预算全部用于可见标题文本，其他适配器负责自身用途专用行为。输出只组装为文本块；工具调用、格式错误或空输出与非 stop 结束原因都会拒绝，后续模型失败会保留请求记录。
+生成在注册时校验一次配置；每次修订把选中的消息封装为 JSON，依据 `maxInputBytes` 检查封装提示词的 UTF-8 字节数，解析路由（显式对或已记录 `request/header`），追加一条携带确切可分发请求的仅日志 `session/title-llm-request` 事件，然后在组合的超时与取消截止时间内通过 `model` 流式生成。分发的封套携带 `purpose: 'session-title'`，且有意不包含 agent loop 的进程本地请求身份；DeepSeek 适配器根据该用途禁用思考，使少量输出预算全部用于可见标题文本，其他适配器负责自身用途专用行为。输出只组装为文本块；工具调用、格式错误或空输出与非 stop 结束原因都会拒绝，后续模型失败会保留请求记录。
 
 </details>
 

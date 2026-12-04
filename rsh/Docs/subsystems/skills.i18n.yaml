@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/subsystems/skills.md
-skills.md: 532739c97693d8bd396881c0b486d90b4ac0b7d0
-skills.zh.md: 16dba45f4a8b8fb410f6202e2529f3e50b75d306
+skills.md: 6d6aaf508bfac9d3076d8fd23ca9f07ef36c4997
+skills.zh.md: 5803b833a93ce7b0256df926d199b25412a49859

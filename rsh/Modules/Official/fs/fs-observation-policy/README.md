@@ -25,16 +25,18 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Load this plugin alongside a `ctx.fs` backend and the `dsh-tool-fs` tools when a deployment wants the model to read a file before it can overwrite or edit it. The plugin needs no configuration and injects no service; it only listens for the `fs/*` events the tools dispatch. The `./native` entry registers the same observation policy on a native scope and releases its listeners when the host removes the installation.
+The plugin provides `fsObservationPolicy` and owns its Native scope’s `fs/*` listeners. Install it alongside the filesystem Provider and the file tools. Configuration can be omitted.
 
 ### Minimal composition
 
-Load a backend, then this plugin, then the tools. The policy listener should be the first decider registered for the `fs/*`-intent slots.
+This profile fragment assumes the Host provides `tools`.
 
-```yaml
-- name: '@redspark/rsh-fs-local'
-- name: '@redspark/rsh-fs-observation-policy'
-- name: '@redspark/rsh-tool-fs'
+```json
+[
+  { "id": "fs", "plugin": "@redspark/rsh-fs-local", "scope": "root" },
+  { "id": "file-observations", "plugin": "@redspark/rsh-fs-observation-policy", "scope": "root" },
+  { "id": "file-tools", "plugin": "@redspark/rsh-tool-fs", "scope": "root" }
+]
 ```
 
 ### What changes for the model
@@ -59,14 +61,14 @@ This section explains the design decisions behind the policy plugin and points a
 
 The plugin is built on two ideas:
 
-- **Event gate, not method service.** The plugin influences the world only through the `fs/*` events, so it registers no `ctx.fsPolicy` service and has no public methods. Removing it cannot break `dsh-tool-fs` at a service-injection boundary — the tool falls through to the bare provider.
+- **Intent decisions.** The `fsObservationPolicy` service announces availability. Its scoped event listeners supply write and edit guards and record observations.
 - **Observed state is a prior-observation record.** A weak owner-to-target map holds three logical states — unseen, confirmed absent, or present at a version. The plugin performs no filesystem I/O of its own; it converts recorded state into the provider's optional guard, and the provider performs the atomic freshness check.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The three `fs/*` listeners and the observed-state gate |
+| [`src/native.ts`](src/native.ts) | Scoped installation and the three `fs/*` listeners |
 | [`src/types.ts`](src/types.ts) | The opaque event actor shape from which the owner session is derived |
 
 ### Decision flow

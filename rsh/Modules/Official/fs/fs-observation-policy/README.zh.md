@@ -25,16 +25,18 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当部署希望模型在覆盖或编辑文件之前先读取该文件时，把本插件与 `ctx.fs` 后端及 `dsh-tool-fs` 工具一起加载。插件无需配置，也不注入任何服务；它只监听工具分派的 `fs/*` 事件。`./native` 入口在原生作用域注册同一观察策略，Host 移除安装项时会释放监听器。
+插件提供 `fsObservationPolicy`，并在所属 Native 作用域监听 `fs/*` 事件。将其与文件系统 Provider 和文件工具一起安装。可省略配置。
 
 ### 最小组合
 
-先加载后端，再加载本插件，最后加载工具。策略监听器应当是 `fs/*` 意图 slot 上第一个注册的决策器。
+以下 profile 片段适用于已提供 `tools` 的 Host。
 
-```yaml
-- name: '@redspark/rsh-fs-local'
-- name: '@redspark/rsh-fs-observation-policy'
-- name: '@redspark/rsh-tool-fs'
+```json
+[
+  { "id": "fs", "plugin": "@redspark/rsh-fs-local", "scope": "root" },
+  { "id": "file-observations", "plugin": "@redspark/rsh-fs-observation-policy", "scope": "root" },
+  { "id": "file-tools", "plugin": "@redspark/rsh-tool-fs", "scope": "root" }
+]
 ```
 
 ### 对模型而言的变化
@@ -59,14 +61,14 @@ kind: "package-reference"
 
 插件建立在两个想法之上：
 
-- **事件门禁，而非方法服务。** 插件只通过 `fs/*` 事件影响外部世界，因此不注册 `ctx.fsPolicy` 服务，也没有公开方法。移除它不会在服务注入边界破坏 `dsh-tool-fs`——工具会直接落到裸提供方。
+- **修改意图。** `fsObservationPolicy` 服务声明策略可用。该作用域中的事件监听器提供写入与编辑守卫，并记录观测结果。
 - **已观察状态是先前观察记录。** 一张以所有者为弱键、记录各目标的映射表持有三种逻辑状态——未见、确认缺失、存在于某个版本。插件本身不执行任何文件系统 I/O；它把记录的状态转换为提供方的可选防护，由提供方执行原子新鲜度检查。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 三个 `fs/*` 监听器与已观察状态门禁 |
+| [`src/native.ts`](src/native.ts) | 作用域内的安装和三个 `fs/*` 监听器 |
 | [`src/types.ts`](src/types.ts) | 不透明事件参与者形态，从中派生所有者会话 |
 
 ### 决策流程

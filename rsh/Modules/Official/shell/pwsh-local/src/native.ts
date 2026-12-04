@@ -4,8 +4,9 @@ import type { ShellOperations } from '@redspark/rsh-shell/native'
 import type {} from '@redspark/rsh-subprocess/native'
 import { LocalPwshController, resolveConfig } from './controller.ts'
 
+export type { Config, ResolvedConfig } from './controller.ts'
 export { LocalPwshController, resolveConfig, ENCODING_PREAMBLE } from './controller.ts'
-export { resolvePwshPath } from './resolve.ts'
+export { candidatePwshPaths, resolvePwshPath } from './resolve.ts'
 
 declare module '@redspark/rsh-native-runtime' {
   interface NativeServices { shell: ShellOperations }

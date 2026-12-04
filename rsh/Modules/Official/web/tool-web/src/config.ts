@@ -1,5 +1,5 @@
 /**
- * Framework-free configuration of the web tools, shared by the Cordis plugin and native installation.
+ * Configuration and deployment limits for the web tools.
  * @module @redspark/rsh-tool-web/config
  */
 

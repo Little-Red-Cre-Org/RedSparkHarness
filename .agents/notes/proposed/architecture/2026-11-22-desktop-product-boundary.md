@@ -87,10 +87,6 @@ Supported browser launch is already refused. `rsh/Programs/CLI/src/args.ts` reje
 
 - `@redspark/rsh-base` (`rsh/Compatibility/DSH/bundle/base`) still publishes and is not part of the browser-lane deletion. It remains on the Desktop starter bundle list in `rsh/Programs/Desktop/src/project-manager.ts`, together with `@redspark/rsh-web-app`. [Architecture](../../../../rsh/Docs/architecture.md) still describes it as the shared first layer of the legacy `headless`, `sdk`, and `acp` profiles. Later action: verify non-browser consumers first. Do not delete it until that is done.
 - `@redspark/rsh-headless` (`rsh/Compatibility/DSH/bundle/headless`) still publishes and is not part of the browser-lane deletion. Later action: verify non-browser consumers first. Do not delete it until that is done.
-- `@redspark/rsh-rsh` (`rsh/Compatibility/DSH/bundle/rsh`) still publishes and is not part of the browser-lane deletion. Later action: verify non-browser consumers first. Do not delete it until that is done.
-- `@redspark/rsh-sdk-app` (`rsh/Compatibility/DSH/bundle/sdk-app`) still publishes and is not part of the browser-lane deletion. Later action: verify non-browser consumers first. Do not delete it until that is done.
-- `@redspark/rsh-acp-app` (`rsh/Compatibility/DSH/bundle/acp-app`) still publishes and is not part of the browser-lane deletion. Later action: verify non-browser consumers first. Do not delete it until that is done.
-- `@redspark/rsh-sdk-minimal` (`rsh/Compatibility/DSH/bundle/sdk-minimal`) still publishes and is not part of the browser-lane deletion. Later action: verify non-browser consumers first. Do not delete it until that is done.
 
 ### TUI
 
@@ -111,7 +107,7 @@ Supported browser launch is already refused. `rsh/Programs/CLI/src/args.ts` reje
 | `acp`, `native-acp` | Independent launch; deletion not yet verified | `acp` aliases to `native-acp`. | Do not delete. Not a long-term peer product. |
 | `native-acp-dsh-child` | CLI-private child launcher | `rsh/Programs/CLI/src/native-acp-child-runtime-launcher.ts` passes this profile. | Keep while ACP child execution remains. |
 | `web` | Retired launch name | Absent from the template list. `args.ts` rejects it. | Do not restore. |
-| `sdk-minimal` | Retired launch name | `args.ts` rejects it. `@redspark/rsh-sdk-minimal` still publishes. | Do not delete until non-browser consumers are verified. |
+| `sdk-minimal` | Retired launch name | `args.ts` rejects it. The compatibility bundle is retired. | Keep startup rejection for existing invocations. |
 
 ### Remote and Typert
 

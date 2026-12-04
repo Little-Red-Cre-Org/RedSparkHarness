@@ -20,7 +20,6 @@ import {
 } from './verify-package-dependencies.ts'
 
 const TARGET_PACKAGE = '@redspark/rsh'
-const CORDIS = '@redspark/cordis'
 
 interface Options {
   readonly candidates?: readonly string[]
@@ -130,7 +129,7 @@ function currentVersion(pkg: WorkspacePackageManifest): string {
   return version
 }
 
-/** Find reachable Host candidates whose published manifests still carry non-Cordis peers. */
+/** Find reachable Host candidates whose published manifests still declare peers. */
 export function discoverBenchmarkCandidates(
   index: RegistryIndex,
   workspaceVersions: ReadonlyMap<string, string>,
@@ -160,7 +159,7 @@ export function discoverBenchmarkCandidates(
     if (policyPackages.has(name) || !releasePackages.has(name)) return false
     const version = workspaceVersions.get(name)
     const manifest = version === undefined ? undefined : index.get(name)?.get(version)
-    return Object.keys(manifest?.peerDependencies ?? {}).some(peer => peer !== CORDIS)
+    return Object.keys(manifest?.peerDependencies ?? {}).length > 0
   }).sort()
 }
 

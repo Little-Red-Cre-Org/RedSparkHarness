@@ -57,7 +57,7 @@ function nativeParameters(properties: Record<string, unknown>) {
 }
 
 function invocation(call: NativeToolExecution): SessionQueryToolInvocation {
-  return { agent: { session: call.session }, signal: call.signal }
+  return { session: call.session, signal: call.signal }
 }
 
 // Args contextualizes schema-specific executors before the Native tool contribution erases that input type.
@@ -101,6 +101,7 @@ export const plugin: NativePlugin = {
       const services: SessionQueryToolServices = {
         sessionQuery: context.require('sessionQuery'),
         sessionProjections: context.require('sessionProjections'),
+        warn: (message) => { console.warn(message) },
       }
       context.effect(context.require('promptSections').register({
         name: 'tool:session-query',

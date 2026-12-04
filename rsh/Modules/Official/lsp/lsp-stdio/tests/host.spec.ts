@@ -6,8 +6,7 @@ import { realpath } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { Context } from '@redspark/cordis'
-import LocalFileSystem from '@redspark/rsh-fs-local'
+import { LocalFileSystemBackend, resolveLocalFilesystemConfig } from '@redspark/rsh-fs-local/backend'
 import { deadline } from '@redspark/rsh-timeout'
 import { canonicalizeWorkspace, readHostSource } from '@redspark/rsh-lsp-stdio'
 
@@ -15,20 +14,17 @@ const execFileAsync = promisify(execFile)
 
 let root: string
 let ws: string
-let ctx: Context
-let fs: LocalFileSystem
+let fs: LocalFileSystemBackend
 
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'lsp-host-')))
   ws = join(root, 'ws')
   await mkdir(ws)
-  ctx = new Context()
-  await ctx.plugin(LocalFileSystem, { cwd: root })
-  fs = ctx.fs as LocalFileSystem
+  fs = new LocalFileSystemBackend(resolveLocalFilesystemConfig({ cwd: root }))
 })
 
 afterEach(async () => {
-  await ctx.fiber.dispose()
+  await fs.close()
   await rm(root, { recursive: true, force: true })
 })
 

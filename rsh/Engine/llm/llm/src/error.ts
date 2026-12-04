@@ -167,3 +167,21 @@ export function assertUsableApiKey(raw: string, pkg: string, ref: string): strin
     INVALID_CREDENTIAL_CODE,
   )
 }
+
+/** A provider draft could not return its model catalog. */
+export class ModelDiscoveryError extends HarnessError {
+  declare readonly code: 'llm/model-discovery-rejected'
+
+  /**
+   * @param message - explanation of the discovery failure.
+   * @param details - provider settings namespace and optional endpoint.
+   * @param options - original discovery failure as the cause.
+   */
+  constructor(
+    message: string,
+    readonly details: { readonly settingsNs: string; readonly baseURL?: string },
+    options?: ErrorOptions,
+  ) {
+    super(message, 'llm/model-discovery-rejected', options)
+  }
+}

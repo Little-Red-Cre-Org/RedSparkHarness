@@ -4,12 +4,9 @@
  * cap, the stability-window budget reset, and disposal stopping reconnection.
  * Isolated file so vi.mock of the MCP SDK doesn't pollute other test suites.
  */
-import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { Context } from '@redspark/cordis'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import ToolRuntime from '@redspark/rsh-tools'
-import { ToolCallId } from '@redspark/rsh-llm'
-import type { Config } from '@redspark/rsh-mcp-client'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import type { Config } from '../src/types.ts'
+import { nativeToolFixture } from './native-fixture.ts'
 
 // ---- Mock MCP SDK ----
 
@@ -58,18 +55,21 @@ vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
 
 // vi.mock is hoisted above static imports, so the modules under test see the
 // mocked SDK even through a static import.
-import { apply } from '@redspark/rsh-mcp-client/src/index.ts'
-import { RECONNECT_DEFAULTS, resolveReconnectPolicy, startConnection } from '@redspark/rsh-mcp-client/src/connection.ts'
+import { RECONNECT_DEFAULTS, resolveReconnectPolicy, startConnection } from '../src/connection-core.ts'
 
 // ---- Helpers ----
 
-const testToolSignal = new AbortController().signal
+type Fixture = ReturnType<typeof nativeToolFixture>
+const fixtures: Fixture[] = []
+function mountRegistry(): Fixture {
+  const fixture = nativeToolFixture()
+  fixtures.push(fixture)
+  return fixture
+}
+afterEach(async () => { for (const fixture of fixtures.splice(0)) await fixture.dispose() })
 
-async function mountRegistry(): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  return ctx
+function activate(ctx: Fixture, config: Config): Promise<void> {
+  return ctx.install(config).ready
 }
 
 function sleep(ms: number): Promise<void> {
@@ -79,17 +79,6 @@ function sleep(ms: number): Promise<void> {
   const gate: PromiseWithResolvers<void> = Promise.withResolvers()
   setTimeout(gate.resolve, ms)
   return gate.promise
-}
-
-/** Capture the supervisor's logger lines by level on one context. */
-function captureLogs(ctx: Context): { warns: string[]; errors: string[]; infos: string[] } {
-  const warns: string[] = []
-  const errors: string[] = []
-  const infos: string[] = []
-  ctx.logger.warn = ((message: unknown) => { warns.push(String(message)) }) as typeof ctx.logger.warn
-  ctx.logger.error = ((message: unknown) => { errors.push(String(message)) }) as typeof ctx.logger.error
-  ctx.logger.info = ((message: unknown) => { infos.push(String(message)) }) as typeof ctx.logger.info
-  return { warns, errors, infos }
 }
 
 function stdioConfig(reconnect?: Config['reconnect']): Config {
@@ -114,17 +103,10 @@ function listing(...names: string[]): { tools: { name: string; inputSchema: { ty
   }
 }
 
-let callSeq = 0
-function nextCallId(): ToolCallId {
-  return ToolCallId(`reconnect-${++callSeq}`)
-}
-
-// ---- Tests ----
-
 describe('reconnect supervisor', () => {
-  let ctx: Context
+  let ctx: Fixture
 
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.clearAllMocks()
     instances.length = 0
     mockConnect.mockResolvedValue(undefined)
@@ -134,13 +116,13 @@ describe('reconnect supervisor', () => {
     })
     mockListTools.mockResolvedValue(listing('remote'))
     mockCallTool.mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] })
-    ctx = await mountRegistry()
+    ctx = mountRegistry()
   })
 
   it('reconnects after a transport close, re-syncs tools through the new generation, and serves calls', async () => {
-    const { warns, infos } = captureLogs(ctx)
-    await apply(ctx, stdioConfig({ initialDelayMs: 5, maxDelayMs: 40, maxAttempts: 5 }))
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    const { warns, infos } = ctx.logs
+    await activate(ctx, stdioConfig({ initialDelayMs: 5, maxDelayMs: 40, maxAttempts: 5 }))
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
     expect(instances).toHaveLength(1)
 
     // The recovered server advertises a different list: the swap must neither
@@ -148,16 +130,13 @@ describe('reconnect supervisor', () => {
     mockListTools.mockResolvedValue(listing('revived'))
     instances[0]!.onclose?.()
 
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__revived')).toBeDefined() })
-    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__revived')).toBeDefined() })
+    expect(ctx.get('mcp__srv__remote')).toBeUndefined()
     expect(instances).toHaveLength(2)
     expect(mockConnect).toHaveBeenCalledTimes(2)
 
     // Post-recovery calls execute through the re-registered definition.
-    const result = await ctx.tools.execute({
-      signal: testToolSignal,
-      callId: nextCallId(), name: 'mcp__srv__revived', arguments: {},
-    })
+    const result = await ctx.execute('mcp__srv__revived')
     expect(result.isError).toBe(false)
 
     // User-visible state: reconnecting and recovered are distinct lines.
@@ -171,9 +150,9 @@ describe('reconnect supervisor', () => {
   })
 
   it('stops at the failure cap, unregisters the tools, and reports final failure', async () => {
-    const { warns, errors } = captureLogs(ctx)
-    await apply(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 2 }))
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    const { warns, errors } = ctx.logs
+    await activate(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 2 }))
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
 
     mockConnect.mockRejectedValue(new Error('server gone'))
     // A failing close on the failed attempt's cleanup must not break the loop.
@@ -187,7 +166,7 @@ describe('reconnect supervisor', () => {
       expect(errors.some(line => line.includes('giving up after 2 consecutive failed reconnect attempts'))).toBe(true)
     })
     // Stale tools do not leak past final failure.
-    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+    expect(ctx.get('mcp__srv__remote')).toBeUndefined()
     // Initial connect + exactly maxAttempts reconnect attempts.
     expect(mockConnect).toHaveBeenCalledTimes(3)
     expect(warns.some(line => line.includes('connection attempt failed: Error: server gone'))).toBe(true)
@@ -197,9 +176,9 @@ describe('reconnect supervisor', () => {
   })
 
   it('gives up behind an in-flight re-sync and removes the generation it publishes', async () => {
-    const { errors } = captureLogs(ctx)
-    await apply(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 1 }))
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    const { errors } = ctx.logs
+    await activate(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 1 }))
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
 
     const gate: PromiseWithResolvers<unknown> = Promise.withResolvers()
     mockListTools.mockImplementation(() => gate.promise)
@@ -216,20 +195,20 @@ describe('reconnect supervisor', () => {
     gate.resolve(listing('late'))
     await resync
     await vi.waitFor(() => {
-      expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
-      expect(ctx.tools.get('mcp__srv__late')).toBeUndefined()
+      expect(ctx.get('mcp__srv__remote')).toBeUndefined()
+      expect(ctx.get('mcp__srv__late')).toBeUndefined()
     })
     expect(mockConnect).toHaveBeenCalledTimes(2)
   })
 
   it('does not start a replacement until a failed generation reports that it closed', async () => {
-    const { warns } = captureLogs(ctx)
+    const { warns } = ctx.logs
     mockConnect.mockRejectedValueOnce(new Error('initialize failed'))
     // Model the SDK's fire-and-forget close after initialize fails: the
     // harness's second close call returns, but the child has not exited yet.
-    mockClose.mockResolvedValue(undefined)
+    mockClose.mockResolvedValueOnce(undefined)
 
-    const applying = apply(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 2 }))
+    const applying = activate(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 2 }))
     await vi.waitFor(() => { expect(mockClose).toHaveBeenCalled() })
     await sleep(30)
     expect(instances).toHaveLength(1)
@@ -243,11 +222,11 @@ describe('reconnect supervisor', () => {
   it('stops reconnecting when a failed generation never reports that it closed', async () => {
     vi.useFakeTimers()
     try {
-      const { errors } = captureLogs(ctx)
+      const { errors } = ctx.logs
       mockConnect.mockRejectedValue(new Error('initialize failed'))
       mockClose.mockResolvedValue(undefined)
 
-      const applying = apply(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 2 }))
+      const applying = activate(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 2 }))
       await vi.advanceTimersByTimeAsync(5_000)
       await applying
 
@@ -259,10 +238,13 @@ describe('reconnect supervisor', () => {
   })
 
   it('suppresses retry reporting when disposal owns a pending connect rejection', async () => {
-    const { warns } = captureLogs(ctx)
+    const { warns } = ctx.logs
     const gate: PromiseWithResolvers<void> = Promise.withResolvers()
     mockConnect.mockImplementation(() => gate.promise)
-    const handle = startConnection(ctx, stdioConfig(), resolveReconnectPolicy(undefined, 'reconnect'))
+    const handle = startConnection({
+      logger: ctx.logger,
+      async syncTools() { throw new Error('discovery must not start before connect settles') },
+    }, stdioConfig(), resolveReconnectPolicy(undefined, 'reconnect'))
     await vi.waitFor(() => { expect(instances).toHaveLength(1) })
 
     const disposing = handle.dispose()
@@ -277,43 +259,47 @@ describe('reconnect supervisor', () => {
   it('bounds disposal while a resolving generation never reports that it closed', async () => {
     vi.useFakeTimers()
     try {
-      const { errors } = captureLogs(ctx)
       const gate: PromiseWithResolvers<void> = Promise.withResolvers()
       mockConnect.mockImplementation(() => gate.promise)
       mockClose.mockResolvedValue(undefined)
-      const handle = startConnection(ctx, stdioConfig(), resolveReconnectPolicy(undefined, 'reconnect'))
+      const handle = startConnection({
+        logger: ctx.logger,
+        async syncTools() { throw new Error('discovery must not start before connect settles') },
+      }, stdioConfig(), resolveReconnectPolicy(undefined, 'reconnect'))
       await vi.advanceTimersByTimeAsync(0)
 
-      const disposing = handle.dispose()
+      const disposing = expect(handle.dispose()).rejects.toMatchObject({
+        message: 'mcp-client(srv): connection cleanup failed',
+        errors: [expect.objectContaining({ message: 'mcp-client(srv): generation did not close within 5000ms during disposal' })],
+      })
       await vi.advanceTimersByTimeAsync(5_000)
       gate.resolve()
       await disposing
 
       expect(mockListTools).not.toHaveBeenCalled()
-      expect(errors.some(line => line.includes('server shutdown may be incomplete'))).toBe(true)
     } finally {
       vi.useRealTimers()
     }
   })
 
   it('dispose during the backoff wait cancels the pending reconnect', async () => {
-    await apply(ctx, stdioConfig({ initialDelayMs: 60_000, maxDelayMs: 60_000, maxAttempts: 5 }))
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    await activate(ctx, stdioConfig({ initialDelayMs: 60_000, maxDelayMs: 60_000, maxAttempts: 5 }))
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
 
     instances[0]!.onclose?.()
     // Now waiting out a 60s backoff; disposal must return promptly anyway.
-    await ctx.fiber.dispose()
+    await ctx.dispose()
     await sleep(30)
     expect(mockConnect).toHaveBeenCalledTimes(1)
     expect(instances).toHaveLength(1)
   })
 
   it('a transport close after dispose schedules nothing', async () => {
-    const fiber = ctx.plugin({ name: 'mcp-client', inject: ['tools'], apply }, stdioConfig())
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    const fiber = ctx.install(stdioConfig())
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
 
     await fiber.dispose()
-    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+    expect(ctx.get('mcp__srv__remote')).toBeUndefined()
 
     // The disposer's client.close() fires onclose in the real SDK.
     instances[0]!.onclose?.()
@@ -323,68 +309,68 @@ describe('reconnect supervisor', () => {
   })
 
   it('reconnect disabled keeps the registered tools and reports manual recovery', async () => {
-    const { errors } = captureLogs(ctx)
-    await apply(ctx, stdioConfig({ enabled: false }))
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    const { errors } = ctx.logs
+    await activate(ctx, stdioConfig({ enabled: false }))
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
 
     instances[0]!.onclose?.()
     await sleep(30)
     expect(mockConnect).toHaveBeenCalledTimes(1)
     // Pre-reconnect contract: the generation stays registered until disposal.
-    expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
+    expect(ctx.get('mcp__srv__remote')).toBeDefined()
     expect(errors.some(line => line.includes('connection lost and reconnect is disabled'))).toBe(true)
   })
   it('reconnect disabled after a failed initial connect reports no registered tools', async () => {
-    const { errors } = captureLogs(ctx)
+    const { errors } = ctx.logs
     mockConnect.mockRejectedValue(new Error('refused'))
-    await apply(ctx, stdioConfig({ enabled: false }))
+    await activate(ctx, stdioConfig({ enabled: false }))
     await sleep(30)
-    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+    expect(ctx.get('mcp__srv__remote')).toBeUndefined()
     expect(errors.some(line => line.includes('connection failed and reconnect is disabled'))).toBe(true)
     expect(errors.some(line => line.includes('no tools were registered'))).toBe(true)
   })
 
   it('an uptime past the stability window resets the attempt budget', async () => {
-    const { errors } = captureLogs(ctx)
-    await apply(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 30, maxAttempts: 1 }))
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    const { errors } = ctx.logs
+    await activate(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 30, maxAttempts: 1 }))
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
 
     instances[0]!.onclose?.()
     await vi.waitFor(() => { expect(instances).toHaveLength(2) })
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
 
     // Outlive the stability window (= maxDelayMs), then crash again: the
     // budget restarts at attempt 1 instead of exceeding maxAttempts.
     await sleep(40)
     instances[1]!.onclose?.()
     await vi.waitFor(() => { expect(instances).toHaveLength(3) })
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
     expect(errors).toHaveLength(0)
   })
 
   it('a crash loop with briefly successful connects still exhausts the cap', async () => {
-    const { errors } = captureLogs(ctx)
-    await apply(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 10_000, maxAttempts: 1 }))
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    const { errors } = ctx.logs
+    await activate(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 10_000, maxAttempts: 1 }))
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
 
     // Crash, recover (attempt 1 of 1), crash again well inside the stability
     // window: the successful connect must not launder the budget.
     instances[0]!.onclose?.()
     await vi.waitFor(() => { expect(instances).toHaveLength(2) })
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
     instances[1]!.onclose?.()
 
     await vi.waitFor(() => {
       expect(errors.some(line => line.includes('giving up after 1 consecutive failed reconnect attempts'))).toBe(true)
     })
     expect(instances).toHaveLength(2)
-    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+    expect(ctx.get('mcp__srv__remote')).toBeUndefined()
   })
 
   it('a connect rejection racing its own transport close schedules exactly one retry per attempt', async () => {
-    const { errors } = captureLogs(ctx)
-    await apply(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 3 }))
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    const { errors } = ctx.logs
+    await activate(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 3 }))
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
 
     // Each reconnect attempt sees the stdio transport die (onclose) AND its
     // connect() reject — the real SDK emits both for a spawn failure.
@@ -404,8 +390,8 @@ describe('reconnect supervisor', () => {
   })
 
   it('a transport that closes during a resolving connect registers nothing from the dead generation', async () => {
-    await apply(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 2 }))
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    await activate(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 2 }))
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
     expect(mockListTools).toHaveBeenCalledTimes(1)
 
     mockConnect.mockImplementation(async () => {
@@ -413,14 +399,14 @@ describe('reconnect supervisor', () => {
     })
     instances[0]!.onclose?.()
 
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined() })
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeUndefined() })
     // The dead generations never reached tool discovery.
     expect(mockListTools).toHaveBeenCalledTimes(1)
   })
 
   it('dispose during an in-flight initial sync quiesces without leaking tools', async () => {
-    const fiber = ctx.plugin({ name: 'mcp-client', inject: ['tools'], apply }, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 5 }))
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    const fiber = ctx.install(stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 5 }))
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
 
     // Block the reconnect attempt's tool discovery until after dispose starts.
     const gate: PromiseWithResolvers<unknown> = Promise.withResolvers()
@@ -435,14 +421,14 @@ describe('reconnect supervisor', () => {
 
     // The late sync's swap ran, then disposal unregistered its result: no
     // generation survives the plugin.
-    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
-    expect(ctx.tools.get('mcp__srv__late')).toBeUndefined()
+    expect(ctx.get('mcp__srv__remote')).toBeUndefined()
+    expect(ctx.get('mcp__srv__late')).toBeUndefined()
   })
 
   it('a re-sync failing because dispose closed the transport stays silent', async () => {
-    const { errors } = captureLogs(ctx)
-    const fiber = ctx.plugin({ name: 'mcp-client', inject: ['tools'], apply }, stdioConfig())
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    const { errors } = ctx.logs
+    const fiber = ctx.install(stdioConfig())
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
 
     const gate: PromiseWithResolvers<unknown> = Promise.withResolvers()
     mockListTools.mockImplementation(() => gate.promise)
@@ -460,12 +446,12 @@ describe('reconnect supervisor', () => {
   })
 
   it('a stale notification handler from a replaced generation is ignored', async () => {
-    await apply(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 5 }))
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    await activate(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 5 }))
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
 
     instances[0]!.onclose?.()
     await vi.waitFor(() => { expect(instances).toHaveLength(2) })
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    await vi.waitFor(() => { expect(ctx.get('mcp__srv__remote')).toBeDefined() })
     const listCalls = mockListTools.mock.calls.length
 
     const staleHandler = mockSetNotificationHandler.mock.calls[0]![1] as () => Promise<void>
@@ -514,8 +500,8 @@ describe('resolveReconnectPolicy', () => {
   })
 
   it('apply fails loud at load on a misconfigured reconnect', async () => {
-    const ctx = await mountRegistry()
-    await expect(apply(ctx, stdioConfig({ initialDelayMs: 100, maxDelayMs: 5 })))
+    const ctx = mountRegistry()
+    await expect(activate(ctx, stdioConfig({ initialDelayMs: 100, maxDelayMs: 5 })))
       .rejects.toThrow(/initialDelayMs must be less than or equal to maxDelayMs/)
   })
 })

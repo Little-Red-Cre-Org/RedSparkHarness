@@ -50,7 +50,6 @@
   "peerDependencies": {
     "@redspark/rsh-launch-environment": "workspace:^",
     "@redspark/rsh-web": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
   },
   "dependencies": {
@@ -59,13 +58,7 @@
   "devDependencies": {
     "@redspark/rsh-launch-environment": "workspace:^",
     "@redspark/rsh-web": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-http-proxy": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
   }
 }

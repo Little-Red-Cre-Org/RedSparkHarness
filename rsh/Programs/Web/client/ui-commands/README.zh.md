@@ -68,6 +68,8 @@ composer 携带图片或通用文件提交时，只有声明了 `input.attachmen
 
 -----
 
+Web 执行 `/export` 后预检会话 ZIP 下载，并将归档交给浏览器下载管理器。
+
 <a id="model-experience"></a>
 ## 模型体验
 

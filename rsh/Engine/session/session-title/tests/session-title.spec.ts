@@ -1,186 +1,173 @@
-import { createUserMessage } from '@redspark/rsh-llm'
-import { Context } from '@redspark/cordis'
-import { describe, expect, it } from 'vitest'
-import SessionStore, { Session, SessionId, SessionSeq } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import SessionTitleService, {
-  SessionTitleProviderId,
-  fallbackSessionTitle,
-  foldSessionTitle,
-  normalizeSessionTitle,
-  truncateTitleUtf8,
-} from '@redspark/rsh-session-title'
-import { foldSessionTitle as foldNativeSessionTitle } from '../src/native.ts'
+/** Title normalization, eligibility and provider behavior over a durable event fold. */
+import { randomUUID } from 'node:crypto'
+import { afterEach, expect, it, vi } from 'vitest'
+import { createUserMessage } from '@redspark/rsh-llm/native'
+import { Session, SessionId, SessionSeq, type SessionEvent, type UserMessage } from '@redspark/rsh-session/native'
+import {
+  fallbackSessionTitle, foldSessionTitle, normalizeSessionTitle, resolveSessionTitleConfig,
+  SessionTitleEngine, SessionTitleInvalidError, SessionTitleProviderId, truncateTitleUtf8,
+  type SessionTitleEngineProvider, type SessionTitleProviderRequest, type SessionTitleProviderResult,
+  type SessionTitleTarget,
+} from '../src/native.ts'
+import { collectSessionTitleMessages, EMPTY_TITLE_INPUT, foldTitleInput } from '../src/facts.ts'
 
-const CONFIG = {
-  fallbackMaxWords: 5,
-  fallbackMaxBytes: 40,
-  maxTitleBytes: 80,
-} as const
+const CONFIG = { fallbackMaxWords: 5, fallbackMaxBytes: 40, maxTitleBytes: 80 }
+const disposers: (() => Promise<void>)[] = []
+afterEach(async () => { for (const dispose of disposers.splice(0).reverse()) await dispose() })
 
-async function settleTitles(): Promise<void> {
-  await new Promise(resolve => setTimeout(resolve, 0))
+function fixture(config = CONFIG) {
+  const session = Session.create(SessionId(randomUUID()))
+  const events: SessionEvent[] = []
+  const warn = vi.fn()
+  let live = true
+  let input = EMPTY_TITLE_INPUT
+  const engine = new SessionTitleEngine<SessionTitleTarget>({ ...config }, { active: () => live, warn }, request => request)
+  const target: SessionTitleTarget = {
+    session, title: () => foldSessionTitle(events), input: () => input,
+    messages: through => collectSessionTitleMessages(events, through),
+    live: () => live, commit: (data) => { session.append('session/title', data) },
+  }
+  const remove = session.onAppend((event) => {
+    events.push(event)
+    input = foldTitleInput(input, event)
+    if (event.type === 'user/message') engine.onUserMessage(target, event)
+  })
+  disposers.push(async () => { live = false; remove(); await engine.dispose() })
+  const message = (text: string, source: UserMessage['source'] = { kind: 'user' }) => session.append('user/message',
+    createUserMessage({ content: [{ type: 'text', text }], source }), { surfaceOp: 'append' })
+  const route = () => {
+    const config = { provider: 'main', model: 'chat' }
+    const boundary = session.append('request/header', { header: { config }, reason: 'initial' })
+    engine.onMainRequest(target, boundary.seq, config)
+  }
+  return { engine, target, events, message, route, warn }
 }
 
-describe('session title normalization', () => {
-  it('exports the same pure event fold through its Cordis-free Native face', () => {
-    expect(foldNativeSessionTitle).toBe(foldSessionTitle)
-  })
-
-  it('removes terminal controls, collapses whitespace, and applies word and UTF-8 byte caps', () => {
-    expect(normalizeSessionTitle('\u001B]0;stolen\u0007  Hello\t brave\nnew world  ', 80))
-      .toBe('Hello brave new world')
-    expect(fallbackSessionTitle('one two three four', 3, 80)).toBe('one two three')
-    expect(fallbackSessionTitle('你好世界', 5, 7)).toBe('你好')
-    expect(Buffer.byteLength(fallbackSessionTitle('😀😀', 5, 5), 'utf8')).toBe(4)
-  })
-
-  it('rejects non-positive and fractional public limits', () => {
-    expect(() => truncateTitleUtf8('title', 0)).toThrow(/maxBytes must be a positive integer/)
-    expect(() => fallbackSessionTitle('title', 1.5, 10)).toThrow(/maxWords must be a positive integer/)
-  })
+it('normalizes terminal controls, whitespace and both word and UTF-8 limits', () => {
+  expect(normalizeSessionTitle('\u001B]0;hidden\u0007  Hello\t brave\nnew world  ', 80)).toBe('Hello brave new world')
+  expect(fallbackSessionTitle('one two three four', 3, 80)).toBe('one two three')
+  expect(fallbackSessionTitle('你好世界', 5, 7)).toBe('你好')
+  expect(Buffer.byteLength(fallbackSessionTitle('😀😀', 5, 5), 'utf8')).toBe(4)
+  expect(() => truncateTitleUtf8('title', 0)).toThrow(/positive integer/)
+  expect(() => fallbackSessionTitle('title', 1.5, 10)).toThrow(/positive integer/)
 })
 
-describe('SessionTitleService', () => {
-  it('logs and folds an immediate fallback after the first eligible human text message', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SessionTitleService, CONFIG)
-    const session = ctx.sessions.create(SessionId('fresh'))
-    session.append('turn/start', {
-      turn: 1,
-    })
-    const message = session.append('user/message', createUserMessage({
-      content: [{ type: 'text', text: '  Build\nlog-backed session titles please  ' }],
-      source: { kind: 'user' },
-    }), { surfaceOp: 'append' })
+it('requires positive integral limits and a valid fallback cap', () => {
+  expect(() => resolveSessionTitleConfig(undefined)).toThrow('configuration is required')
+  expect(() => resolveSessionTitleConfig(null)).toThrow('configuration is required')
+  for (const fallbackMaxWords of [0, 1.5]) {
+    expect(() => resolveSessionTitleConfig({ ...CONFIG, fallbackMaxWords })).toThrow(/fallbackMaxWords must be a positive integer/)
+  }
+  expect(() => resolveSessionTitleConfig({ ...CONFIG, fallbackMaxBytes: 81 })).toThrow(/fallbackMaxBytes must not exceed maxTitleBytes/)
+})
 
-    await settleTitles()
+it('ignores synthetic and blank messages, then accepts a single cited fallback', async () => {
+  const { engine, target, message, events } = fixture()
+  message('Synthetic context', { kind: 'plugin', plugin: 'fixture' })
+  message('  \n\t  ')
+  expect(await engine.refresh(target)).toBeUndefined()
+  const first = message('The first eligible title input')
+  message('Later input')
+  const results = await Promise.all([engine.refresh(target), engine.refresh(target)])
+  expect(results[0]).toEqual(results[1])
+  expect(results[0]).toMatchObject({ title: 'The first eligible title input', messageSeqs: [first.seq], source: { kind: 'fallback' } })
+  expect(events.filter(event => event.type === 'session/title')).toHaveLength(1)
+})
 
-    const titleEvent = session.snapshotEvents().findLast(event => event.type === 'session/title')
-    expect(titleEvent).toMatchObject({
-      type: 'session/title',
-      seq: 2,
-      data: {
-        title: 'Build log-backed session titles please',
-        messageSeqs: [message.seq],
-        source: { kind: 'fallback' },
-      },
-    })
-    expect(ctx.sessionTitle.get(session)).toEqual({
-      title: 'Build log-backed session titles please',
-      messageSeqs: [message.seq],
-      source: { kind: 'fallback' },
-      eventSeq: 2,
-      updatedAt: titleEvent?.time,
-    })
-    expect(session.deriveMessages()).toHaveLength(1)
-    expect(session.surface.nodes).toEqual([message.seq])
+it('retains an already accepted title and validates a real explicit rename', async () => {
+  const { engine, target, message } = fixture()
+  const source = message('First human title input')
+  const refresh = engine.refresh(target)
+  target.commit({ title: 'Already accepted', messageSeqs: [source.seq], source: { kind: 'fallback' } })
+  await expect(refresh).resolves.toMatchObject({ title: 'Already accepted' })
+  expect(() => engine.rename(target, '\t   ')).toThrow(SessionTitleInvalidError)
+  expect(engine.rename(target, '  Hand\tpicked   name  ')).toMatchObject({
+    title: 'Hand picked name', messageSeqs: [], source: { kind: 'user' },
   })
+  await expect(engine.refresh(target)).resolves.toMatchObject({ title: 'First human title input', source: { kind: 'fallback' } })
+})
 
-  it('derives a fallback title from the direct prompt instead of injected context', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SessionTitleService, CONFIG)
-    const session = ctx.sessions.create(SessionId('prefixed-title'))
-    session.append('user/message', createUserMessage({
-      content: [{ type: 'text', text: 'Referenced session snapshot' }],
-      source: {
-        kind: 'session-reference',
-        form: 'recall',
-        version: 1,
-        references: [],
-      },
-    }), { surfaceOp: 'append' })
-    session.append('turn/start', {
-      turn: 1,
-    })
-    session.append('user/message', createUserMessage({
-      content: [{ type: 'text', text: 'Explain this referenced session' }],
-      source: { kind: 'user' },
-    }), { surfaceOp: 'append' })
+it('cannot produce a partial UTF-8 character when the fallback cap is too small', async () => {
+  const { engine, target, message } = fixture({ fallbackMaxWords: 1, fallbackMaxBytes: 1, maxTitleBytes: 2 })
+  message('😀')
+  await expect(engine.refresh(target)).resolves.toBeUndefined()
+})
 
-    await settleTitles()
+it('supersedes an older explicit provider request and ignores its stale result', async () => {
+  const { engine, target, message, events } = fixture()
+  const source = message('Prefer the newest revision')
+  await engine.refresh(target)
+  const firstEntered = Promise.withResolvers<SessionTitleProviderRequest>()
+  const secondEntered = Promise.withResolvers<SessionTitleProviderRequest>()
+  const first = Promise.withResolvers<SessionTitleProviderResult>()
+  const second = Promise.withResolvers<SessionTitleProviderResult>()
+  const generate = vi.fn<SessionTitleEngineProvider['generate']>()
+    .mockImplementationOnce((request) => { firstEntered.resolve(request); return first.promise })
+    .mockImplementationOnce((request) => { secondEntered.resolve(request); return second.promise })
+  engine.register({ id: SessionTitleProviderId('test'), automatic: 'first-prompt', generate })
+  try {
+    const older = engine.refresh(target)
+    const rejected = expect(older).rejects.toThrow(/superseded/)
+    const olderRequest = await firstEntered.promise
+    expect(olderRequest.route).toBeUndefined()
+    const newer = engine.refresh(target)
+    const newerRequest = await secondEntered.promise
+    expect(olderRequest.signal.aborted).toBe(true)
+    expect(newerRequest.signal.aborted).toBe(false)
+    first.resolve({ title: 'Obsolete revision', messageSeqs: [source.seq] })
+    second.resolve({ title: 'Latest revision', messageSeqs: [source.seq] })
+    await rejected
+    await expect(newer).resolves.toMatchObject({ title: 'Latest revision' })
+    expect(events.filter(event => event.type === 'session/title')).toHaveLength(2)
+  } finally {
+    first.resolve({ title: 'stopped', messageSeqs: [source.seq] })
+    second.resolve({ title: 'stopped', messageSeqs: [source.seq] })
+  }
+})
 
-    expect(ctx.sessionTitle.get(session)?.title).toBe('Explain this referenced session')
-  })
+it('validates provider registration and retains the fallback when a result cites a later sequence', async () => {
+  const { engine, target, message } = fixture()
+  const source = message('Use this fallback')
+  const title = await engine.refresh(target)
+  expect(() => engine.register(null as never)).toThrow(/must be an object/)
+  const provider: SessionTitleEngineProvider = {
+    id: SessionTitleProviderId('validation'), automatic: 'first-prompt',
+    generate: async () => ({ title: 'Untrusted suggestion', messageSeqs: [SessionSeq(source.seq + 1)] }),
+  }
+  const stop = engine.register(provider)
+  try {
+    expect(() => engine.register(provider)).toThrow()
+    await expect(engine.refresh(target)).rejects.toThrow()
+    expect(target.title()).toEqual(title)
+  } finally {
+    await stop()
+  }
+})
 
-  it('waits through synthetic, empty, and non-text messages, then keeps the first fallback', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SessionTitleService, CONFIG)
-    const session = ctx.sessions.create(SessionId('eligibility'))
-    session.append('turn/start', {
-      turn: 1,
-    })
-    session.append('user/message', createUserMessage({
-      content: [{ type: 'text', text: 'plugin text' }],
-      source: { kind: 'plugin', plugin: 'seed' },
-    }), { surfaceOp: 'append' })
-    session.append('user/message', createUserMessage({
-      content: [{ type: 'reasoning', text: 'not visible text' }],
-      source: { kind: 'user' },
-    }), { surfaceOp: 'append' })
-    session.append('user/message', createUserMessage({
-      content: [{ type: 'text', text: ' \n\t ' }],
-      source: { kind: 'user' },
-    }), { surfaceOp: 'append' })
-    await settleTitles()
-    expect(ctx.sessionTitle.get(session)).toBeUndefined()
-
-    const eligible = session.append('user/message', createUserMessage({
-      content: [{ type: 'text', text: 'first real prompt' }],
-      source: { kind: 'user' },
-    }), { surfaceOp: 'append' })
-    await settleTitles()
-    const first = ctx.sessionTitle.get(session)
-    session.append('user/message', createUserMessage({
-      content: [{ type: 'text', text: 'later prompt' }],
-      source: { kind: 'user' },
-    }), { surfaceOp: 'append' })
-    await settleTitles()
-
-    expect(first?.messageSeqs).toEqual([eligible.seq])
-    expect(ctx.sessionTitle.get(session)).toEqual(first)
-    expect(session.snapshotEvents().filter(event => event.type === 'session/title')).toHaveLength(1)
-  })
-
-  it('folds the latest title event during replay', () => {
-    const seed = Session.create(SessionId('source'))
-    seed.append('session/title', {
-      title: 'Earlier',
-      messageSeqs: [SessionSeq(1)],
-      source: { kind: 'fallback' },
-    })
-    seed.append('session/title', {
-      title: 'Later',
-      messageSeqs: [SessionSeq(1), SessionSeq(4)],
-      source: {
-        kind: 'provider',
-        provider: SessionTitleProviderId('test-provider'),
-        model: { provider: 'mock', model: 'title-model' },
-      },
-    })
-
-    expect(foldSessionTitle(seed.snapshotEvents())).toEqual({
-      title: 'Later',
-      messageSeqs: [1, 4],
-      source: {
-        kind: 'provider',
-        provider: SessionTitleProviderId('test-provider'),
-        model: { provider: 'mock', model: 'title-model' },
-      },
-      eventSeq: 1,
-      updatedAt: seed.snapshotEvents()[1]?.time,
-    })
-  })
-
-  it('folds an empty or title-less log to undefined', () => {
-    expect(foldSessionTitle([])).toBeUndefined()
-    const empty = Session.create(SessionId('no-title'))
-    expect(foldSessionTitle(empty.snapshotEvents())).toBeUndefined()
-  })
+it('starts automatic provider work only after the main route and drains it on provider release', async () => {
+  const { engine, target, message, route } = fixture()
+  const entered = Promise.withResolvers<SessionTitleProviderRequest>()
+  const completed = Promise.withResolvers<SessionTitleProviderResult>()
+  const generate = vi.fn((request: SessionTitleProviderRequest) => { entered.resolve(request); return completed.promise })
+  const stop = engine.register({ id: SessionTitleProviderId('route-gate'), automatic: 'first-prompt', generate })
+  const citation = message('Fallback before the provider')
+  try {
+    await engine.settle(target)
+    expect(generate).not.toHaveBeenCalled()
+    route()
+    const request = await entered.promise
+    expect(request.route).toEqual({ provider: 'main', model: 'chat' })
+    expect(request.messages.map(message => message.seq)).toEqual([citation.seq])
+    let released = false
+    const release = stop().then(() => { released = true })
+    await Promise.race([release, new Promise<void>(resolve => setImmediate(resolve))])
+    expect(request.signal.aborted).toBe(true)
+    expect(released).toBe(false)
+    completed.resolve({ title: 'Superseded work', messageSeqs: [citation.seq] })
+    await release
+    expect(target.title()).toMatchObject({ title: 'Fallback before the provider', source: { kind: 'fallback' } })
+  } finally {
+    completed.resolve({ title: 'stopped', messageSeqs: [citation.seq] })
+    await stop()
+  }
 })

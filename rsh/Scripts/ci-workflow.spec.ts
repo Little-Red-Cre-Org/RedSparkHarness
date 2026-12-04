@@ -46,6 +46,18 @@ describe('CI workflow', () => {
     expect(wine.steps).toContainEqual(expect.objectContaining({ name: 'Shut down wineserver', if: 'always()' }))
   })
 
+  it.each([['Linux', '--with-deps '], ['Windows', '']])(
+    'installs Playwright Chromium before the client tests on %s', (os, options) => {
+      const job = workflowJob(loadWorkflow('.github/workflows/redspark-ci.yml'), 'client')
+      if (!Array.isArray(job.steps)) throw new TypeError('client job must define steps')
+      const install = job.steps.findIndex(step => isRecord(step) && step.if === `runner.os == '${os}'`
+        && step.run === `pnpm --filter @redspark/rsh-web-frontend exec playwright install ${options}chromium`)
+      const test = job.steps.findIndex(step => isRecord(step) && step.run === 'pnpm run test:gui --maxWorkers=2')
+      expect(install).toBeGreaterThanOrEqual(0)
+      expect(test).toBeGreaterThan(install)
+    },
+  )
+
   it('isolates every pnpm action setup destination per runner', () => {
     const files = ['.github/workflows/ci.yml', '.github/workflows/ci-master.yml']
     const setups: Array<{ jobName: string; step: unknown }> = []
@@ -224,8 +236,7 @@ describe('CI workflow', () => {
     expect(coverageCommands.map(step => step.run)).toContain('pnpm run check:ci:coverage')
     // Windows coverage runs zero-build like the Linux lane: workspace imports
     // resolve to src through the tsconfig paths map, and the lib-consuming
-    // suites (webworker-packer image-loadable, webworker-runtime
-    // transform-corpus, client ui-trajectory client-bundle) self-skip on
+    // suite for the UI trajectory Client bundle self-skips on
     // unbuilt checkouts. The regex catches a regression spelled as
     // 'corepack pnpm run build' or folded into a multi-line run block, which
     // an exact string match would miss.

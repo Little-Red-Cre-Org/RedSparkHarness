@@ -25,7 +25,6 @@ describe('package-group subsystem pages', () => {
     'rsh/Core/storage',
     'rsh/Engine/session',
     'rsh/Modules/Official/sandbox',
-    'rsh/Compatibility/DSH/bundle',
     'rsh/Programs/Web/client',
     'rsh/Programs/SDK/packages',
   ])('rejects an undocumented package group at %s', (group) => {

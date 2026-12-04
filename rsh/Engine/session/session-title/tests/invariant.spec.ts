@@ -1,24 +1,21 @@
-// Title-source invariant: `messageSeqs` is empty iff `source.kind` is `user`.
-// — the durable relationship every appended session/title event must keep.
-import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import * as SessionTitleInvariantCompanion from '@redspark/rsh-session-title/invariant'
-import InvariantRegistry, { InvariantError } from '@redspark/rsh-invariants'
-import SessionStore, { SessionId, SessionSeq } from '@redspark/rsh-session'
-import { createUserMessage } from '@redspark/rsh-llm'
+/** Native invariants on the durable relation from a title to its human input. */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { SessionSeq } from '@redspark/rsh-session/native'
+import { createUserMessage } from '@redspark/rsh-llm/native'
+import { activeSessionInvariantFixture } from '../../../core/native-session-execution/tests/fixtures/active-session-invariants.ts'
+import { registerInvariant } from '../src/invariant.ts'
 
-async function setup(): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(InvariantRegistry, { enabled: true })
-  await ctx.plugin(SessionTitleInvariantCompanion)
-  return ctx
-}
+let fixture: Awaited<ReturnType<typeof activeSessionInvariantFixture>>
+
+beforeEach(async () => {
+  fixture = await activeSessionInvariantFixture(registerInvariant)
+  await fixture.install()
+})
+afterEach(async () => { await fixture.close() })
 
 describe('session-title source invariant', () => {
   it('accepts cited automatic titles and citation-free user renames', async () => {
-    const ctx = await setup()
-    const session = ctx.sessions.create(SessionId('title-invariant-valid'))
+    const session = await fixture.create('title-invariant-valid')
     const source = session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'title me' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
@@ -29,20 +26,19 @@ describe('session-title source invariant', () => {
   })
 
   it('rejects a citation-free automatic title and a user rename that cites messages', async () => {
-    const ctx = await setup()
-    const session = ctx.sessions.create(SessionId('title-invariant-invalid'))
+    const session = await fixture.create('title-invariant-invalid')
     const source = session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'title me' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
     expect(() => {
       session.append('session/title', { title: 'auto', messageSeqs: [], source: { kind: 'fallback' } })
-    }).toThrow(expect.objectContaining<Partial<InvariantError>>({
+    }).toThrow(expect.objectContaining({
       code: 'INVARIANT',
       packageName: '@redspark/rsh-session-title',
     }))
     expect(() => {
       session.append('session/title', { title: 'named', messageSeqs: [source.seq], source: { kind: 'user' } })
-    }).toThrow(expect.objectContaining<Partial<InvariantError>>({
+    }).toThrow(expect.objectContaining({
       code: 'INVARIANT',
       packageName: '@redspark/rsh-session-title',
     }))
@@ -50,8 +46,7 @@ describe('session-title source invariant', () => {
   })
 
   it('requires automatic-title citations to name distinct earlier human messages', async () => {
-    const ctx = await setup()
-    const session = ctx.sessions.create(SessionId('title-invariant-sources'))
+    const session = await fixture.create('title-invariant-sources')
     const boundary = session.append('turn/start', { turn: 1 })
     expect(() => session.append('session/title', {
       title: 'wrong source', messageSeqs: [boundary.seq], source: { kind: 'fallback' },
@@ -78,15 +73,26 @@ describe('session-title source invariant', () => {
   })
 
   it('validates title relations when the companion loads after a Session', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(SessionId('title-invariant-existing'))
+    const unloaded = await activeSessionInvariantFixture(registerInvariant)
+    const session = await unloaded.create('title-invariant-existing')
     const boundary = session.append('turn/start', { turn: 1 })
     session.append('session/title', {
       title: 'wrong source', messageSeqs: [boundary.seq], source: { kind: 'fallback' },
     })
-    await ctx.plugin(InvariantRegistry, { enabled: true })
-    await expect(ctx.plugin(SessionTitleInvariantCompanion).then(() => undefined))
-      .rejects.toThrow(/must name an earlier human user\/message/)
+    try {
+      await expect(unloaded.install()).rejects.toThrow(/must name an earlier human user\/message/)
+    } finally { await unloaded.close() }
+  })
+
+  it('validates a human citation from the same atomic append batch', async () => {
+    const session = await fixture.create('title-invariant-batch')
+    const cite = SessionSeq(session.seq)
+    expect(() => session.appendBatch([
+      { type: 'user/message', data: createUserMessage({
+        content: [{ type: 'text', text: 'A human prompt' }], source: { kind: 'user' },
+      }), opts: { surfaceOp: 'append' } },
+      { type: 'session/title', data: { title: 'A human prompt', messageSeqs: [cite], source: { kind: 'fallback' } } },
+    ])).not.toThrow()
+    expect(session.seq).toBe(2)
   })
 })

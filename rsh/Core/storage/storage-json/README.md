@@ -16,7 +16,7 @@ English | [中文](README.zh.md)
 
 The Host-only `./native` entry validates a required `root`, registers the shared `JsonStorageBackend` as `json` on the selected native hub, and publishes generic `storageBackendsReady`. It owns registration as an effect and backend close as a resource. Compatibility and native entries export the same backend class; layouts, paths, version stamps and atomic publication are identical.
 
-Close rejects new unit opens, waits for accepted opens, and attempts every remaining unit close before reporting aggregate cleanup failures. An accepted open finishing during close releases its unit rather than returning a live handle. Native activation does not import Cordis, and its configured root has no fallback. The [extraction decision](../../../../.agents/notes/implemented/architecture/2026-10-04-native-storage-domain-adapters.md) records shared runtime ownership.
+Close rejects new unit opens, waits for accepted opens, and attempts every remaining unit close before reporting aggregate cleanup failures. An open finishing during close releases the unit. Configure the storage root explicitly.
 
 ## Table of Contents
 
@@ -43,20 +43,26 @@ Choose the default `single` layout for small units that benefit from one complet
 The only plugin field is `root`, which holds the unit files and directories. It is required because the backend does not fall back to `process.cwd()`. The backend creates the root with mode `0o700` on demand. A domain specification selects its layout; this plugin has no layout override.
 
 ```yaml
-- name: '@redspark/rsh-storage'
-- name: '@redspark/rsh-storage-json'
-  config:
-    root: /var/lib/dsh/data
-- name: '@redspark/rsh-storage-domain'
-  config:
-    backend: json
+installations:
+  - id: storage
+    plugin: '@redspark/rsh-storage'
+    scope: root
+  - id: storage-json
+    plugin: '@redspark/rsh-storage-json'
+    scope: root
+    config:
+      root: /var/lib/dsh/data
+  - id: storage-domain
+    plugin: '@redspark/rsh-storage-domain'
+    scope: root
+    config:
+      backend: json
 ```
 
 | Field | Default | Meaning |
 |---|---|---|
 | `root` | required | Directory holding `<unit>.json` files and `<unit>/` trees; created `0o700` on demand |
 
-The generated [configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-storage-json) is the exhaustive source for every accepted field and its JSDoc.
 
 ### Observable behavior
 
@@ -128,7 +134,7 @@ Read these pages when this backend's view is not enough: the subsystem reference
 
 #### What the model sees
 
-Nothing. This backend contributes no prompt, tool, or schema; it persists non-session domain data behind `ctx.storage` for host-side consumers only.
+Nothing. This backend contributes no prompt, tool, or schema; it persists non-session domain data behind `storage` for host-side consumers only.
 
 #### Token effect
 

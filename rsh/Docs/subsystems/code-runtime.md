@@ -2,7 +2,7 @@
 
 English | [中文](code-runtime.zh.md)
 
-The code-execution seam — a [capability seam](../../../.agents/notes/implemented/architecture/2026-06-13-capability-seams.md) whose framework-free [code-runtime Definition](../../Engine/core/code-runtime-definition) describes running one model-written program against host-provided async bindings and reporting its output. The Cordis compatibility Service is [compat-code-runtime](../../Compatibility/DSH/bridge/compat-code-runtime) (`ctx.codeRuntime`). Code execution is **one optional capability**, not part of the agent-loop spine — so its vocabulary lives here, not in [core.md](core.md). Backends differ by execution substrate and source language, both readonly descriptors on the service; the worker-thread Service Provider and tool-registry Consumer are specified by the [PTC mode foundation](../../../.agents/notes/implemented/feature/2026-06-15-ptc.md) and [typed-return contract](../../../.agents/notes/implemented/feature/2026-07-20-ptc-typed-tool-returns.md).
+The [code-runtime definition](../../Engine/core/code-runtime-definition) describes running a model-written program against Host-provided asynchronous bindings. The Native profile selects a Provider. Its read-only `language` and `isolation` describe the source language and execution substrate. The [PTC typed return decision](../../../.agents/notes/implemented/feature/2026-07-20-ptc-typed-tool-returns.md) records the program-facing result API.
 
 Source: [`rsh/Engine/core/code-runtime-definition/src/types.ts`](../../Engine/core/code-runtime-definition/src/types.ts)
 
@@ -180,30 +180,4 @@ interface CodeRunFailure {
 
 ## The service
 
-`CodeRuntime` (`ctx.codeRuntime`, abstract — provided by [`compat-code-runtime`](../../Compatibility/DSH/bridge/compat-code-runtime/src/index.ts)) implements `run(request)` plus two readonly descriptors: `language` (what the program must be written in — `'typescript'` and `'python'` are the well-known values, those `dsh-tools` presents, the TypeScript backend released and the Python backend experimental and private (not published); a consumer generating language-specific presentation switches on it and fails loud on one it cannot present) and `isolation` (the execution substrate — `'worker-thread'`, `'process'`, `'container'`; a diagnostic label, **not a security claim**). Implementations must keep runs isolated from each other (no cross-run state) and dispose to quiescence: in-flight runs are terminated and awaited before teardown completes.
-
-<!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
-
-<a id="cordis-surface"></a>
-
-## Cordis API
-
-Generated from source by `rsh/Scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
-
-<a id="ctxcoderuntime--coderuntimedefinition"></a>
-
-### `ctx.codeRuntime` — `CodeRuntimeDefinition`
-
-Cordis-free code-execution operations implemented by a selected backend. Program, budget, abort, and substrate failures resolve in CodeRunResult; only Service Definition misuse rejects. Implementations bridge structured-cloneable bindings, materialize each declared namespace rejection class, isolate runs from one another, and terminate in-flight runs on disposal.
-
-```ts cordis-catalog
-/**
- * Execute one program against its declared bindings and capture its output.
- * @param request - the program, its bindings, and its abort signal.
- * @returns the run outcome, including any program or substrate failure.
- */
-run(request: CodeRunRequest): Promise<CodeRunResult>
-```
-
-Source: [`rsh/Engine/core/code-runtime-definition/src/index.ts`](../../Engine/core/code-runtime-definition/src/index.ts)
-<!-- END GENERATED cordis-surface -->
+The Native `codeRuntime` service exposes `run(request)`, the source `language`, and the execution substrate `isolation`. The shipped TypeScript Provider and the private experimental Python Provider own their processes, cancellation, and teardown. Unloading waits for accepted runs to settle.

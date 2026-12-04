@@ -25,7 +25,6 @@ describe('desktop core package set', () => {
     expect(names).toEqual(expect.arrayContaining([
       '@redspark/rsh',
       '@redspark/rsh-desktop-host',
-      '@redspark/cordis',
     ]))
     expect(names.filter(name => !packages.has(name))).toEqual([])
   })
@@ -33,7 +32,7 @@ describe('desktop core package set', () => {
   // The gate exists to catch retirements, so it must reject a name no manifest defines.
   it('reports a listed package that no workspace manifest defines', () => {
     const packages = workspacePackages(root)
-    const unresolved = corePackageNames("['@redspark/rsh-does-not-exist', '@redspark/rsh-base']")
+    const unresolved = corePackageNames("['@redspark/rsh-does-not-exist', '@redspark/rsh']")
       .filter(name => !packages.has(name))
     expect(unresolved).toEqual(['@redspark/rsh-does-not-exist'])
   })

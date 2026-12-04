@@ -1,6 +1,6 @@
 /**
  * Keyless real-server e2e: drives the real `typescript-language-server` through the full
- * `ctx.lsp` → `dsh-lsp-stdio` stack over the base protocol, exercising all four operations. No API
+ * `mounted.lsp` → `dsh-lsp-stdio` stack over the base protocol, exercising all four operations. No API
  * key needed — the server is a local dev dependency. This establishes one compatibility floor
  * (TypeScript), not a cross-language claim.
  */
@@ -9,11 +9,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { mkdtemp, mkdir, rm, writeFile, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Context } from '@redspark/cordis'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
-import LocalFileSystem from '@redspark/rsh-fs-local'
-import Lsp, { type LspQueryRequest, type LspQueryResult } from '@redspark/rsh-lsp'
-import * as LspLocal from '@redspark/rsh-lsp-stdio'
+import { lspHarness } from './harness.ts'
+import { type LspQueryRequest, type LspQueryResult } from '@redspark/rsh-lsp'
 
 // The server binary is a dev dependency of this package; resolve its pnpm-hoisted .bin path.
 const serverBin = join(
@@ -25,7 +22,7 @@ const serverBin = join(
 
 let root: string
 let ws: string
-let ctx: Context
+let mounted: ReturnType<typeof lspHarness>
 
 beforeAll(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'lsp-ts-e2e-')))
@@ -52,11 +49,8 @@ beforeAll(async () => {
     '',
   ].join('\n'))
 
-  ctx = new Context()
-  await ctx.plugin(Lsp)
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-  await ctx.plugin(LspLocal, {
+  mounted = lspHarness()
+  await mounted.start({
     servers: {
       typescript: {
         command: serverBin,
@@ -68,7 +62,7 @@ beforeAll(async () => {
 }, 60_000)
 
 afterAll(async () => {
-  if (ctx) await ctx.fiber.dispose()
+  if (mounted) await mounted.stop()
   if (root) await rm(root, { recursive: true, force: true })
 })
 
@@ -85,7 +79,7 @@ function locations(result: LspQueryResult): readonly { uri: string }[] {
 describe('real typescript-language-server', () => {
   it('resolves the definition of a call site to its declaration', async () => {
     // `export const text = describe(c)` (line 15): `describe` begins at column 21.
-    const result = await ctx.lsp.query(at('goToDefinition', 15, 22))
+    const result = await mounted.lsp.query(at('goToDefinition', 15, 22))
     const locs = locations(result)
     expect(locs.length).toBeGreaterThanOrEqual(1)
     expect(locs.some(l => l.uri.endsWith('shapes.ts'))).toBe(true)
@@ -93,7 +87,7 @@ describe('real typescript-language-server', () => {
 
   it('finds references to a symbol including its declaration', async () => {
     // References to `describe` from its declaration (line 10, col 17).
-    const result = await ctx.lsp.query(at('findReferences', 10, 17))
+    const result = await mounted.lsp.query(at('findReferences', 10, 17))
     const locs = locations(result)
     // At least the declaration plus the call site.
     expect(locs.length).toBeGreaterThanOrEqual(2)
@@ -101,14 +95,14 @@ describe('real typescript-language-server', () => {
 
   it('resolves implementations of an interface', async () => {
     // Implementations of `Shape` (line 1, col 18) → Circle.
-    const result = await ctx.lsp.query(at('goToImplementation', 1, 18))
+    const result = await mounted.lsp.query(at('goToImplementation', 1, 18))
     const locs = locations(result)
     expect(locs.length).toBeGreaterThanOrEqual(1)
   }, 60_000)
 
   it('returns hover information for a typed symbol', async () => {
     // Hover on `Circle` in `new Circle(2)` (line 14, col 15).
-    const result = await ctx.lsp.query(at('hover', 14, 15))
+    const result = await mounted.lsp.query(at('hover', 14, 15))
     expect(result.kind).toBe('hover')
     if (result.kind === 'hover') {
       expect(result.hover).not.toBeNull()

@@ -9,22 +9,7 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../../../../Engine/llm/llm"
-    },
-    {
-      "path": "../../../../Engine/core/tools"
-    },
-    {
-      "path": "../../../../Engine/core/system-prompt"
     },
     {
       "path": "../fs"
@@ -34,12 +19,6 @@
     },
     {
       "path": "../../sandbox/sandbox"
-    },
-    {
-      "path": "../../sandbox/sandbox-policy"
-    },
-    {
-      "path": "../../../../Compatibility/DSH/bridge/compat-user-approval"
     },
     {
       "path": "../../attachment/attachment"
@@ -60,7 +39,7 @@
       "path": "../../sandbox/native-sandbox-policy"
     },
     {
-      "path": "../../interaction/native-approval"
+      "path": "../../../../Engine/core/approval-definition"
     }
   ]
 }

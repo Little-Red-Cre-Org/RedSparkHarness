@@ -27,7 +27,7 @@ Four packages provide the credential feature: one stores, looks up, and removes 
 | Package | Role | Service |
 |---|---|---|
 | [`credentials/`](credentials/README.md) | Store, look up, and remove secrets at runtime while configuration only names them | `ctx.credentials` |
-| [`credentials-local/`](credentials-local/README.md) | The default on-machine store: a private YAML file, environment overrides win | registers `ctx.credentials` |
+| [`credentials-local/`](credentials-local/README.md) | The default on-machine store: a private YAML file, environment overrides win | provides `credentials` |
 | [`authorization/`](authorization/README.md) | Plugin-owned flows that obtain a credential by asking a human | `ctx.authorization` |
 | [`deepseek-account/`](deepseek-account/README.md) | Native DeepSeek Platform sign-in, profile, and wallet balances | `deepseekAccount` |
 
@@ -40,7 +40,7 @@ Start with the subsystem reference for the shared vocabulary, then the capabilit
 
 - [Credentials subsystem reference](../../../Docs/subsystems/credentials.md) — `CredentialRef` and `CredentialKey`, per-operation resolution, UI-safe `CredentialInfo`, authorization flows, and the generated Cordis surface.
 - [Capability seams](../../../Docs/capability-seams.md) — the Service Definition / Service Provider / Consumer split this family follows.
-- [Generated configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-credentials-local) — every accepted field of the local store.
+- [Local credentials configuration](./credentials-local/README.md#configuration) lists the fields and defaults.
 
 <a id="dev-note"></a>
 ## Dev Note

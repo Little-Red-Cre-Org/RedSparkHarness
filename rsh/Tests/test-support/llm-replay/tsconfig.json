@@ -15,9 +15,6 @@
       "path": "../../../Core/vendor/cosmokit"
     },
     {
-      "path": "../../../Core/vendor/cordis"
-    },
-    {
       "path": "../../../Engine/compaction/compaction"
     },
     {
@@ -31,9 +28,6 @@
     },
     {
       "path": "../../../Engine/session/session-format-catalog"
-    },
-    {
-      "path": "../../../Modules/Official/llm/deepseek-llm-api-extensions"
     }
   ]
 }

@@ -1,7 +1,7 @@
 /**
  * Native installation of the DeepSeek search provider. It registers into the selected `web`
- * service, projects the same Settings section and credential reference per search, and records the
- * same secret-free Session event before dispatch as the Cordis plugin.
+ * service, reads live Settings and resolves credentials per search, and records the
+ * secret-free Session event before dispatch.
  * @module @redspark/rsh-web-search-deepseek/native
  */
 
@@ -23,7 +23,7 @@ export { Config, recordDeepSeekSearchRequest, resolveDeepSeekOptions, SEARCH_BAS
 export { DeepSeekSearchProvider, DEEPSEEK_PROVIDER_ID } from './provider.ts'
 
 /**
- * Validate native configuration with the Cordis schema and reject fields it does not declare.
+ * Validate native configuration against the provider schema and reject fields it does not declare.
  * @param input - untrusted profile configuration.
  * @returns the validated configuration.
  */
@@ -46,8 +46,8 @@ export const plugin: NativePlugin = {
   resolve(input) {
     const base = resolveConfig(input)
     const section = { ...input as Record<string, unknown> | undefined }
-    let current = (): Config => base
     return (context) => {
+      let current = (): Config => base
       const settings = context.optional('settings')
       if (settings !== undefined) {
         const selection = settings.register<typeof WEB_SEARCH_DEEPSEEK_SETTINGS_NAMESPACE, Config>(

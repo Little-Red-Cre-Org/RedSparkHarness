@@ -8,6 +8,6 @@ export default defineConfig({
   target: 'es2024',
   fixedExtension: false,
   dts: false,
-  clean: false,
+  clean: ['lib/*.js'],
   outputOptions: { chunkFileNames: 'shared-[hash].js' },
 })

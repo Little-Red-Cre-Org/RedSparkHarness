@@ -8,7 +8,7 @@ English | [中文](2026-11-22-darwin-seatbelt-realpath-and-build.zh.md)
 
 On darwin, `os.tmpdir()` spells a directory as `/var/folders/...` and `realpath` spells the same directory as `/private/var/folders/...`. `relative` and prefix checks treat those spellings as unrelated.
 
-`rsh/Scripts/coalesce-staged-dsh-tools.ts` compares the staging root from `resolve` with the package directory ESM resolution already realpathed. `packageDirectoryForUrl` then reports that the staged package has no package directory beneath the staging root. The same split reaches Vite: `collectShell` passes a non-real shell root into `vite.build`, while Vite realpaths inputs and alias targets.
+`collectShell` passes a non-real shell root into `vite.build`, while Vite resolves real paths for inputs and alias targets.
 
 `rsh/Programs/Desktop/src/main.ts` calls `app.setPath('userData', desktopUserDataPath())` while the module is loading. The desktop startup spec's paths mock exports only `resolveDesktopPaths`, and its fake `app` has `getPath` and no `setPath`, so the import throws before any case runs.
 
@@ -16,7 +16,7 @@ On darwin, `os.tmpdir()` spells a directory as `/var/folders/...` and `realpath`
 
 ## Decision
 
-`resolveDirectory` applies `realpathSync.native` to an existing path and keeps the `resolve` spelling for `ENOENT` and `ENOTDIR`. Windows lowercasing still applies after that. `isWithin` compares those spellings, so the staging root and the resolved package share one prefix. Distinct directories stay distinct.
+The Python runtime packages Native dependencies through its [staging prune and materialization](../architecture/2026-10-18-python-runtime-declared-closure.md).
 
 `collectShell` realpaths the repository root before `browserSourceAliases`, realpaths the shell root passed to `vite.build`, and realpaths each existing input after resolving a relative input against that shell root. An absolute alias `replacement` that exists and contains no `$` is realpathed. `loadConfigFromFile` still receives the config directory it loaded.
 
@@ -38,6 +38,6 @@ On `matrix.runner == 'seatbelt'`, the sandbox workflow runs `pnpm run build` imm
 
 ## Consequences
 
-Darwin prefix checks in the staged-tools coalesce and the browser shell walk compare one directory spelling, and the desktop startup spec can load `main.ts`. The seatbelt job spends a 60-minute budget on a real `lib/` build, the full unit suite, and the two-file kernel e2e.
+Darwin prefix checks in the browser shell walk compare one directory spelling, and the desktop startup spec can load `main.ts`. The seatbelt job spends a 60-minute budget on a real `lib/` build, the full unit suite, and the two-file kernel e2e.
 
 Path spelling, the desktop startup mock, and that `lib/` build are the defects this decision closes. Other unit failures remain in the suite. The e2e step has no `continue-on-error`, and `pnpm test` still does not emit `lib/`.

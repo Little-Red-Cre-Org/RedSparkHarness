@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-lsp",
-  "description": "Abstract LSP capability seam (ctx.lsp) for the RedSpark Harness — language-server provider registry keyed by branded id and extension mapping, order-independent per-query selection, normalized definition/references/implementation/hover requests and results, and the LspError taxonomy",
+  "description": "Abstract LSP capability seam (ctx.lsp) for the RedSpark Harness \u2014 language-server provider registry keyed by branded id and extension mapping, order-independent per-query selection, normalized definition/references/implementation/hover requests and results, and the LspError taxonomy",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -20,7 +20,7 @@
     },
     "./native": {
       "types": "./lib/types/native.d.ts",
-      "default": "./lib/types/native.js"
+      "default": "./lib/native.js"
     },
     "./src/*": "./src/*",
     "./package.json": "./package.json"
@@ -29,21 +29,25 @@
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
+      "targets": [
+        "host"
+      ],
       "requires": [],
       "optional": [],
-      "provides": ["lsp"]
+      "provides": [
+        "lsp"
+      ]
     }
   },
   "files": [
     "lib/index.js",
-    "lib/types/**/*.js",
+    "lib/native.js",
+    "lib/shared-*.js",
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/rsh-brand": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-brand": "workspace:^"
   },
   "dependencies": {
     "@redspark/rsh-errors": "workspace:^",
@@ -51,10 +55,6 @@
   },
   "devDependencies": {
     "@redspark/rsh-brand": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": { "optional": true }
   }
 }

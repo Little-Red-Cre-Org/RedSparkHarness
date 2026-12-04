@@ -2,8 +2,10 @@
 import { randomUUID } from 'node:crypto'
 import { NativeContributions, type NativePlugin, type NativeScope } from '@redspark/rsh-native-runtime'
 import type { NativeAgentRegistry } from '@redspark/rsh-native-agent'
-import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
+import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution/active-session-protocol'
 import { CommandId } from './brand.ts'
+import { registerInvariant } from './invariant.ts'
+import type {} from '@redspark/rsh-invariants/native'
 import { parseCommand } from './parse.ts'
 import type { CommandDescriptor, CommandExecution, CommandResult } from './facts.ts'
 import type { NativeCommandDefinition, NativeCommandOperations, NativeCommandRequest } from './native-types.ts'
@@ -22,6 +24,15 @@ interface Dispatch {
   readonly owner: NativeActiveSessionOwner
   readonly controller: AbortController
   readonly result: Promise<CommandExecution>
+}
+
+function failureText(failure: unknown): string {
+  try {
+    return failure instanceof Error ? failure.message : String(failure)
+  } catch {
+    // A thrown value may have a throwing string conversion or message getter.
+    return '<unrenderable thrown value>'
+  }
 }
 
 /** Provider owns handler cancellation/drain; Programs own command admission and Session lifetime. */
@@ -121,7 +132,7 @@ export class NativeCommandRegistry implements NativeCommandOperations {
               attachments: Object.freeze([...request.attachments]), signal })
           signal.throwIfAborted()
         } catch (failure: unknown) {
-          result = { kind: 'error', text: failure instanceof Error ? failure.message : String(failure) }
+          result = { kind: 'error', text: failureText(failure) }
         }
         owner.append('command/done', { commandId, kind: result.kind,
           ...result.text === undefined ? {} : { text: result.text },
@@ -156,15 +167,18 @@ export class NativeCommandRegistry implements NativeCommandOperations {
 /** Native command Provider, selected independently of UI and model capabilities. */
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-commands', targets: ['host'],
-  requires: ['agents', 'activeSessions'], provides: ['commands'],
+  requires: ['agents', 'activeSessions'], optional: ['invariants'], provides: ['commands'],
   resolve(input) {
     if (input !== undefined && (input === null || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== 0)) {
       throw new Error('commands: configuration must be an empty object')
     }
-    return (context) => {
-      const commands = new NativeCommandRegistry(context.scope, context.require('agents'), context.require('activeSessions'), context.signal)
+    return async (context) => {
+      const sessions = context.require('activeSessions')
+      const commands = new NativeCommandRegistry(context.scope, context.require('agents'), sessions, context.signal)
       context.provide('commands', commands)
       context.own(() => commands.dispose())
+      const invariants = context.optional('invariants')
+      if (invariants !== undefined) context.effect(await registerInvariant(invariants, sessions))
     }
   },
 }

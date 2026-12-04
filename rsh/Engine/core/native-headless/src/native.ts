@@ -1128,16 +1128,15 @@ export class NativeHeadlessApplication implements NativeApplication {
       try {
         if (resident !== undefined) {
           session = resident.session
-          const stored = await writer.read(0, Number.MAX_SAFE_INTEGER, { signal })
-          policyEvents = stored.events
-          acceptedPreset = foldNativeAgentPresetFacts(session.header, stored.events).preset
-          const lastTurn = stored.events.findLast(event => event.type === 'turn/end')
+          policyEvents = await resident.acceptedEvents(signal)
+          acceptedPreset = foldNativeAgentPresetFacts(session.header, policyEvents).preset
+          const lastTurn = policyEvents.findLast(event => event.type === 'turn/end')
           turn = lastTurn?.type === 'turn/end' ? lastTurn.data.turn + 1 : 1
           seedResident = !this.seededContinuations.has(resident)
           if (seedResident) {
-            this.timeContext?.seed(session, stored.events)
-            this.tmuxContext?.seed(session, stored.events)
-            this.agentInstructions?.seed(session, stored.events)
+            this.timeContext?.seed(session, policyEvents)
+            this.tmuxContext?.seed(session, policyEvents)
+            this.agentInstructions?.seed(session, policyEvents)
             this.seededContinuations.add(resident)
           }
         } else if (fresh !== undefined) {
@@ -1537,10 +1536,12 @@ export class NativeHeadlessApplication implements NativeApplication {
                   }
                   effectiveSignal.throwIfAborted()
                   let accepted: { readonly settlementContexts: readonly UserMessage[]; readonly concludesTurn: boolean } | undefined
+                  let accepting = false
                   let imageRead: Promise<readonly StoredImageAttachment[]> | undefined
-                  return { result, acceptRecordedResult: () => {
-                    if (accepted !== undefined) throw new Error('native-headless: external tool result was already accepted')
-                    if (execution !== undefined) this.tools?.acceptResult(execution, result)
+                  return { result, acceptRecordedResult: async () => {
+                    if (accepting) throw new Error('native-headless: external tool result was already accepted')
+                    accepting = true
+                    if (execution !== undefined) await this.tools?.acceptResult(execution, result)
                     const settlementContexts = this.tools?.settlementContexts({ agent, session, callId: call.callId,
                       name: call.name, arguments: execution?.arguments ?? call.arguments, result }) ?? []
                     const concludesTurn = !result.isError && result.concludesTurn === true
@@ -1838,8 +1839,7 @@ export class NativeHeadlessApplication implements NativeApplication {
                   track(session.append('system/message', { turn, step, message: createSystemMessage(stepPrompt, 'native-headless') },
                     { surfaceOp: 'append' }))
                 }
-                // Prepare already parsed the canonical mentions. Persist the display form
-                // Cordis stores; rewriting earlier would hide those mentions from prepare.
+                // Prepare reads canonical mentions. Persist their display labels after preparation.
                 const persistedInputs = this.sessionReference?.rewrite(inputs) ?? inputs
                 for (const input of persistedInputs) {
                   track(session.append('user/message', input, { surfaceOp: 'append' }))
@@ -1873,16 +1873,6 @@ export class NativeHeadlessApplication implements NativeApplication {
                     }), { surfaceOp: 'append' }))
                   }
                 }
-                if (step === 1 && announcement !== 'announced') {
-                  announcement = 'announced'
-                  // A Native bridge cannot observe the compatibility session-start
-                  // point, so the application announces it once per Session, after the
-                  // opening inputs are durable and before the first request is built.
-                  await this.context.events.parallel(this.context.scope, 'session/starting', {
-                    agent, session, source: request.resume ? 'resume' : 'startup', signal,
-                  })
-                  signal.throwIfAborted()
-                }
                 if (selection?.notice !== undefined) track(session.append('user/message', selection.notice, { surfaceOp: 'append' }))
                 if (timeContext !== undefined) track(session.append('user/message', timeContext, { surfaceOp: 'append' }))
                 if (tmuxContext !== undefined) track(session.append('user/message', tmuxContext, { surfaceOp: 'append' }))
@@ -1905,6 +1895,14 @@ export class NativeHeadlessApplication implements NativeApplication {
                 }
                 await persist()
                 return 'accepted'
+              }
+              if (step === 1 && announcement !== 'announced') {
+                announcement = 'announced'
+                await this.context.events.parallel(this.context.scope, 'session/starting', {
+                  agent, session, source: request.resume ? 'resume' : 'startup', signal,
+                })
+                signal.throwIfAborted()
+                if (!hasCurrentCandidates()) continue
               }
               let acceptance: 'accepted' | 'rejected'
               if (this.requestContexts !== undefined && activeOwner !== undefined) {
@@ -2056,7 +2054,7 @@ export class NativeHeadlessApplication implements NativeApplication {
                 }, { surfaceOp: 'append', sourceEventSeqs: [toolCallSeq] }))
                 await persist()
                 const recorded = { content, isError, ...error === undefined ? {} : { error }, ...meta === undefined ? {} : { meta } }
-                if (execution !== undefined) this.tools?.acceptResult(execution, recorded)
+                if (execution !== undefined) await this.tools?.acceptResult(execution, recorded)
                 const settlementContexts = this.tools?.settlementContexts({
                   agent, session, callId: call.id, name: call.name,
                   arguments: execution === undefined ? settlementArguments(call.arguments) : execution.arguments, result: recorded,

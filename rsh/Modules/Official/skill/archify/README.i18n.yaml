@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Modules/Official/skill/archify/README.md
-README.md: 554068586f46b757bbf23f9840c92badf7b6aa52
-README.zh.md: 486acbade01c768d68b2d5163e123dadde173d35
+README.md: ea366405fc77fde7d64401d04dfa89c6cc4e1f82
+README.zh.md: c0c8bcba9cd2fb32196c81680af56c21df69efda

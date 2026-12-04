@@ -27,7 +27,7 @@ English | [中文](README.zh.md)
 
 Use `bootNativeClient` when a Host has selected Client rows and supplied their browser module graph. The call imports each selected module, validates its Native plugin export, resolves the composition, and mounts the required `clientRenderer`. The returned host owns the composition lifetime: call and await `stop()` on navigation or shutdown, or call `replace()` with the full successor selection and module graph during reload.
 
-The optional `AbortSignal` prevents activation after a pending import settles and stops an active composition when aborted. `./boot-page` exposes the shared framework-free loading page; `./base.css` exposes the browser base styles. `@redspark/rsh-web-compatibility` owns `AppWebEntry`, Cordis Loader startup, and the shared module table. The default Web `index.html` uses the Native API, while the compatibility package builds its legacy page and worker preview separately.
+The optional `AbortSignal` prevents activation after a pending import settles and stops an active composition when aborted. `./boot-page` exposes the shared framework-free loading page; `./base.css` exposes the browser base styles.
 
 The shell base styles apply automatic CJK/Latin spacing to ordinary content in supporting browsers. Semantic code and terminal, diff, read, and search output containers retain literal source spacing and column alignment; browsers without `text-autospace` support ignore both declarations.
 
@@ -41,7 +41,7 @@ The boot page uses plain DOM and local CSS, so bundle and plugin-activation fail
 
 ### The shared module table
 
-The Cordis module table belongs to [`dsh-web-compatibility`](../../../../Compatibility/DSH/web/frontend/README.md), not this Native package. Native browser bundles use Host-authored module manifests and explicit Native plugin exports.
+Native browser bundles use the module manifest written by the Host and explicit Native plugin exports.
 
 ### Configuration
 
@@ -75,7 +75,7 @@ The boot page is plain DOM with local CSS whose fallback fonts and colors match 
 |---|---|
 | [`src/native-boot.ts`](src/native-boot.ts) | Native Client row installation, progress reports, and renderer mount with owned cleanup |
 | [`src/index.ts`](src/index.ts) | Package root re-exports the Native browser API |
-| [`src/boot-page.ts`](src/boot-page.ts) | Shared Cordis-free progress page used by Native and compatibility shells |
+| [`src/boot-page.ts`](src/boot-page.ts) | Shared Cordis-free progress page used during Native installation |
 | [`src/native-wire.ts`](src/native-wire.ts) | DOM-free declarations for the Host-injected browser payload, also re-exported from `./native` |
 | [`src/base.css`](src/base.css) | Browser base styles, emitted as `lib/base.css` and exported as `./base.css` |
 
@@ -86,11 +86,10 @@ The boot page is plain DOM with local CSS whose fallback fonts and colors match 
 <a id="further-exploration"></a>
 ## Further Exploration
 
-Read these when the Native composition contract is not enough: the Native runtime, renderer, and explicitly separate compatibility shell.
+Read these when the Native composition contract is not enough: the Native runtime and renderer.
 
 - [Native runtime](../../../../Core/native/system/README.md) — Native plugin resolution and lifecycle.
 - [UI renderer](../ui-renderer/README.md) — receives the mount point and binds slot data to React.
-- [Compatibility browser owner](../../../../Compatibility/DSH/web/frontend/README.md) — legacy Cordis startup and worker preview.
 - [Client group map](../README.md) — the browser half this package belongs to.
 
 -----

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-terminal` 为 harness 提供持久且限定所有者范围的终端会话：会话让 shell 或 REPL 状态跨工具调用存活，且每个操作都被限制在创建它的那个确切 agent（智能体）内。本包提供 `ctx.terminals` 服务，负责生成不透明的会话 id、通过已注册的后端路由会话创建，并在所有者或服务 dispose（资源释放）时等待完全停稳的清理。它本身不定义任何终端机制：`dsh-terminal-bash` 之类的后端负责启动与就绪检测，`dsh-tool-terminal` 中的面向模型工具负责呈现。会话只存在于进程本地：harness 重启后不会恢复。
+`dsh-terminal` 为 harness 提供持久且限定所有者范围的终端会话：会话让 shell 或 REPL 状态跨工具调用存活，且每个操作都被限制在创建它的那个确切 agent（智能体）内。本包提供 `terminals` 服务，负责生成不透明的会话 id、通过已注册的后端路由会话创建，并在所有者或服务 dispose（资源释放）时等待完全停稳的清理。它本身不定义任何终端机制：`dsh-terminal-bash` 之类的后端负责启动与就绪检测，`dsh-tool-terminal` 中的面向模型工具负责呈现。会话只存在于进程本地：harness 重启后不会恢复。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-原生 `./native` 入口通过 `terminals` 提供限定所有者的分配、列出、交互发送、保留输出读取、前台信号及等待清理。后端通过 `./protocol` 持有共享终端协议；`./error` 发布错误而不加载 Cordis。Agent 释放、后端卸载与 Host 关闭会中止接纳并等待 Provider 可观察到的清理。会话仍只存在于进程内。[原生交互决策](../../../../../.agents/notes/implemented/architecture/2026-10-05-native-terminal-interaction.zh.md)记录所有权及实现复用。
+原生 `./native` 入口通过 `terminals` 提供限定所有者的分配、列出、交互发送、保留输出读取、前台信号及等待清理。后端通过 `./protocol` 持有共享终端协议；`./error` 发布错误作为共享错误类型。Agent 释放、后端卸载与 Host 关闭会中止接纳并等待 Provider 可观察到的清理。会话仍只存在于进程内。[原生交互决策](../../../../../.agents/notes/implemented/architecture/2026-10-05-native-terminal-interaction.zh.md)记录所有权及实现复用。
 
 当组合需要状态跨工具调用存活的终端会话时，挂载 `@redspark/rsh-terminal`。单独的服务本身没有用处：请与 `@redspark/rsh-terminal-bash` 之类的后端、`@redspark/rsh-tool-terminal` 之类的工具包配对，并在同一个组合中一起加载。
 
@@ -38,9 +38,10 @@ kind: "package-reference"
 将会话服务与后端、工具包一起加载：
 
 ```yaml
-- name: '@redspark/rsh-terminal'
-- name: '@redspark/rsh-terminal-bash'
-- name: '@redspark/rsh-tool-terminal'
+installations:
+  - id: terminals
+    plugin: '@redspark/rsh-terminal'
+    scope: root
 ```
 
 后端提供一个稳定类型——随附的 shell 后端提供 `shell`——工具按该类型打开会话。shell 后端还额外要求沙箱、沙箱策略与子进程提供方；完整组合见其 [README](../terminal-bash/README.zh.md)。
@@ -75,8 +76,8 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `TerminalSessionService`：后端注册表、spawn/send/read/signal/kill/list、所有者清理与 dispose |
-| [`src/types.ts`](src/types.ts) | 共享约定：后端接口、会话类型、等待原因、信号集合、错误码 |
+| [`src/native.ts`](src/native.ts) | Native 注册表、所有权和清理 |
+| [`src/protocol.ts`](src/protocol.ts) | PTY 交互与清理错误 |
 | — | 不发布运行时不变式伴生入口；后端与限定所有者范围的会话注册表均为私有可变状态，且服务既不暴露独立的生命周期流，也不暴露不限定范围的快照。 |
 
 ### 数据模型与生命周期
@@ -85,9 +86,9 @@ kind: "package-reference"
 
 ### 所有权与清理规则
 
-- 限制基于确切的 `Agent` 对象：`hasOwnerActivity(owner)` 覆盖从尚未发布的设置到最终关闭的全过程，没有发布竞态，因此生命周期策略可以精确限制所有者。
+- 分配期间保留会话名称，后端报告启动成功后才发布。
 - 无法清理部分启动资源的后端会以 `TerminalBackendCleanupError` 拒绝；服务会将该失败保留为受跟踪的所有者活动，直到所有者或服务 dispose 消费并报告它。
-- 调用方取消保留其确切的 `AbortSignal.reason`；`kill()` 与 dispose 只在后端捕获的进程树完全停稳后完成。
+- 调用方取消保留其确切的 `AbortSignal.reason`；`close()` 与 dispose 只在后端捕获的进程树完全停稳后完成。
 
 ### 发送预留
 
@@ -102,7 +103,7 @@ kind: "package-reference"
 
 当包级约定不够用时阅读以下页面。它们从共享终端模型进入随附后端、工具与设计证据。
 
-- [终端子系统参考](../../../../Docs/subsystems/terminal.zh.md)——共享类型、后端与会话约定，以及生成的 `ctx.terminals` 接口面。
+- [终端子系统参考](../../../../Docs/subsystems/terminal.zh.md)——共享类型、后端与会话约定，以及生成的 `terminals` 接口面。
 - [terminal/ 包映射](../README.zh.md)——三包家族及其组合方式。
 - [terminal-bash 后端](../terminal-bash/README.zh.md)——提供 `shell` 类型的随附 shell 后端。
 - [tool-terminal 工具](../tool-terminal/README.zh.md)——操作会话的 6 个面向模型工具。

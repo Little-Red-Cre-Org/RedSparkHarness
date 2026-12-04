@@ -11,9 +11,7 @@
     "src/replay-runtime.ts",
     "src/facts.ts",
     "src/types.ts",
-    "src/client.ts",
-    "src/compatibility-events.ts",
-    "src/projection-types.ts"
+    "src/client.ts"
   ],
   "references": [
     {
@@ -24,12 +22,6 @@
     },
     {
       "path": "../../core/session"
-    },
-    {
-      "path": "../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../session/session-projection"
     }
   ]
 }

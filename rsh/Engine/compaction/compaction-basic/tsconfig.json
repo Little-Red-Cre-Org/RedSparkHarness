@@ -9,15 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../../llm/llm"
     },
     {
@@ -25,9 +16,6 @@
     },
     {
       "path": "../../core/session"
-    },
-    {
-      "path": "../../core/agent"
     },
     {
       "path": "../../../Modules/Official/interaction/commands"

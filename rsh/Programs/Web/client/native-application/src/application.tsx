@@ -44,6 +44,7 @@ import {
 import { createNativeSettingsActions, NativeSidebarSettings } from './native-sidebar-settings.tsx'
 import { CommandPaletteMenu, toChoices, useCommandPalette } from './command-palette.tsx'
 import type { CommandCatalogFace } from './command-palette.tsx'
+import type {} from '@redspark/rsh-client-ui-commands/native'
 import { commandLineOfDraft } from './command-completion.ts'
 
 /**
@@ -703,7 +704,8 @@ function Conversation({ snapshot, useLocale, settingsActions, bindComposer, list
 /** Minimal native application selected by the explicit native-web profile. */
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-client-native-application', targets: ['client'],
-  requires: ['clientNativeSession', 'clientNativeWorkspace', 'clientNativeDirectoryPicker', 'clientSlots', 'clientLocale', 'clientNativeTheme'], provides: ['clientApplication', 'clientNativeConversation', 'clientNativeComposer'],
+  requires: ['clientNativeSession', 'clientNativeWorkspace', 'clientNativeDirectoryPicker', 'clientSlots', 'clientLocale', 'clientNativeTheme'], optional: ['clientNativeCommands'],
+  provides: ['clientApplication', 'clientNativeConversation', 'clientNativeComposer'],
   resolve(input) {
     if (input !== undefined && (input === null || typeof input !== 'object' || Array.isArray(input)
       || Object.keys(input).some(key => !['locale', 'maxLiveTextChars', 'maxLiveEvents'].includes(key)))) throw new TypeError('native conversation: invalid configuration')
@@ -715,6 +717,7 @@ export const plugin: NativePlugin = {
       || typeof maxLiveEvents !== 'number' || !Number.isSafeInteger(maxLiveEvents) || maxLiveEvents < 1) throw new TypeError('native conversation: invalid live presentation limits')
     return (context) => {
       const client = context.require('clientNativeSession')
+      const commands = context.optional('clientNativeCommands') ?? client
       const workspaceClient = context.require('clientNativeWorkspace')
       const directoryPicker = context.require('clientNativeDirectoryPicker')
       const slots = context.require('clientSlots')
@@ -753,7 +756,7 @@ export const plugin: NativePlugin = {
         replaceToken: (span, replacement) => { composerSurface?.replaceToken(span, replacement) },
       } satisfies NativeComposerService)
       context.own(() => { composerSurface = undefined })
-      context.own(slots.inject('sidebar.settings', () => slots.register({
+      context.effect(slots.inject('sidebar.settings', () => slots.register({
         name: 'sidebar.settings', locale: 'nativeApplication',
         children: {
           'settings.plugins.tab': { kind: 'list', scope: 'root' },
@@ -785,7 +788,7 @@ export const plugin: NativePlugin = {
           setFontSize: clientTheme.setFontSize.bind(clientTheme),
         }),
       }, NativeSidebarSettings)))
-      context.own(slots.inject('main', () => slots.register({
+      context.effect(slots.inject('main', () => slots.register({
         name: 'main', key: 'conversation', locale: 'nativeApplication',
         children: {
           'native.conversation.actions': { kind: 'list', scope: 'root' },
@@ -905,7 +908,7 @@ export const plugin: NativePlugin = {
         refreshModelControls={refreshModelControls} keepDraft={keepDraft} takeDraft={takeDraft}
         followCommandTurn={followCommandTurn}
         reportError={reportError}
-        commands={client}
+        commands={commands}
         t={t} renderSlot={renderSlot} />)))
       context.provide('clientApplication', { render: () => <NativeOnboarding client={client} localeService={clientLocale}
         themeService={clientTheme}>{slots.renderSlot('root', {})}</NativeOnboarding> })

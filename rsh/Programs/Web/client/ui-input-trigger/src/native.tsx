@@ -390,7 +390,7 @@ export const plugin: NativePlugin = {
       const EMPTY_HEADERS: ReadonlyMap<string, readonly InputTriggerCrumb[]> = new Map()
       const slots = context.optional('clientSlots')
       if (slots !== undefined) {
-        context.own(slots.inject('native.conversation.overlay', () => slots.register({
+        context.effect(slots.inject('native.conversation.overlay', () => slots.register({
           name: 'native.conversation.overlay', id: 'slash-menu', order: 0, locale: 'slash.menu',
           // A root-scoped seat receives no Session id and its injection is
           // computed once per registered entry, so the reading has to be live:

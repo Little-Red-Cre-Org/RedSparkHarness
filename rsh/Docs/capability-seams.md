@@ -8,217 +8,183 @@ A service can be a core spine service, a swappable capability seam, or a bundle/
 ```mermaid
 flowchart LR
   pkg_task_scheduler["task-scheduler"]
-  svc_taskScheduler["ctx.taskScheduler<br/>Persistent task management Remote adapter"]
+  svc_taskScheduler["taskScheduler<br/>Persistent task management service"]
   pkg_attachment["attachment"]
-  svc_attachments["ctx.attachments<br/>Durable binary attachment storage"]
+  svc_attachments["attachments<br/>Durable binary attachment storage"]
   pkg_attachment_local["attachment-local"]
   pkg_tool_fs["tool-fs"]
   pkg_llm_pi_ai["llm-pi-ai"]
   pkg_llm_deepseek["llm-deepseek"]
-  pkg_llm["llm"]
-  svc_llm["ctx.llm<br/>LLM adapter registry"]
-  pkg_llm_replay["llm-replay"]
-  pkg_agent_loop["agent-loop"]
-  pkg_compaction_basic["compaction-basic"]
+  pkg_native_model_execution["native-model-execution"]
+  svc_model["model<br/>Selected model stream"]
+  pkg_native_headless["native-headless"]
+  pkg_native_web_host["native-web-host"]
+  pkg_native_subagent["native-subagent"]
   pkg_deepseek_llm_api_extensions["deepseek-llm-api-extensions"]
-  svc_deepseekLlmApiExtensions["ctx.deepseekLlmApiExtensions<br/>Official DeepSeek request extensions"]
+  svc_deepseekLlmApiExtensions["deepseekLlmApiExtensions<br/>Official DeepSeek request extensions"]
   pkg_session_log_deepseek["session-log-deepseek"]
   pkg_plugin_package_inventory_deepseek["plugin-package-inventory-deepseek"]
   pkg_token_meter["token-meter"]
-  svc_tokenMeter["ctx.tokenMeter<br/>Replay token measurement"]
+  svc_tokenMeter["tokenMeter<br/>Replay token measurement"]
+  pkg_compaction_basic["compaction-basic"]
   pkg_compaction_tool_result_pruner["compaction-tool-result-pruner"]
-  svc_toolResultPruner["ctx.toolResultPruner<br/>Model-free tool-result pruning"]
-  pkg_session["session"]
-  svc_sessions["ctx.sessions<br/>In-memory session store"]
-  pkg_agent["agent"]
-  pkg_session_persistence["session-persistence"]
-  pkg_session_query["session-query"]
-  pkg_session_query_sqlite["session-query-sqlite"]
-  pkg_subagent_in_process_driver["subagent-in-process-driver"]
-  pkg_invariants["invariants"]
-  pkg_message_feedback["message-feedback"]
-  pkg_api_settings_controller["api-settings-controller"]
-  svc_credentialsController["ctx.credentialsController<br/>Host credential-surface Remote controller"]
-  svc_authorizationController["ctx.authorizationController<br/>Host account-authorization Remote controller"]
-  svc_settingsController["ctx.settingsController<br/>Host settings-surface Remote controller"]
-  svc_invariants["ctx.invariants<br/>Package-owned invariant registry"]
-  pkg_scope["scope"]
-  pkg_typert_registry["typert-registry"]
-  svc_typert["ctx.typert<br/>Runtime type registry"]
-  pkg_typert_loader["typert-loader"]
-  svc_sessionPersistence["ctx.sessionPersistence<br/>Durable session persistence seam"]
-  pkg_session_persistence_jsonl["session-persistence-jsonl"]
-  pkg_tool_bash["tool-bash"]
-  pkg_hooks_claude_code["hooks-claude-code"]
-  pkg_hooks_codex["hooks-codex"]
+  svc_toolResultPruner["toolResultPruner<br/>Model-free tool-result pruning"]
   pkg_settings["settings"]
-  svc_settings["ctx.settings<br/>User-settings seam"]
+  svc_settings["settings<br/>User-settings seam"]
   pkg_settings_file["settings-file"]
-  pkg_tool_subagent["tool-subagent"]
-  svc_subagentModelSelection["ctx.subagentModelSelection<br/>Subagent model-selection preference"]
+  pkg_native_web_session_controller["native-web-session-controller"]
   pkg_credentials["credentials"]
-  svc_credentials["ctx.credentials<br/>Credential seam"]
+  svc_credentials["credentials<br/>Credential seam"]
   pkg_credentials_local["credentials-local"]
   pkg_authorization["authorization"]
-  svc_authorization["ctx.authorization<br/>Authorization flow registry"]
+  svc_authorization["authorization<br/>Authorization flow registry"]
   pkg_session_telemetry["session-telemetry"]
-  svc_sessionTelemetry["ctx.sessionTelemetry<br/>Session telemetry seam"]
+  svc_sessionTelemetry["sessionTelemetry<br/>Session telemetry seam"]
   pkg_session_telemetry_otel["session-telemetry-otel"]
   pkg_storage["storage"]
-  svc_storage["ctx.storage<br/>Non-session storage hub"]
+  svc_storage["storage<br/>Non-session storage hub"]
   pkg_storage_json["storage-json"]
-  pkg_storage_sqlite["storage-sqlite"]
   pkg_storage_domain["storage-domain"]
-  svc_storageDomain["ctx.storageDomain<br/>Domain data facility"]
+  svc_storageDomain["storageDomain<br/>Domain data facility"]
   pkg_workspace["workspace"]
-  svc_messageFeedback["ctx.messageFeedback<br/>Lifecycle-bound message feedback"]
+  pkg_message_feedback["message-feedback"]
+  svc_messageFeedback["messageFeedback<br/>Lifecycle-bound message feedback"]
   pkg_command_feedback["command-feedback"]
-  svc_sessionFeedback["ctx.sessionFeedback<br/>Session-level feedback recorder"]
-  svc_workspaceRegistry["ctx.workspaceRegistry<br/>Workspace entity registry"]
-  svc_sessionQuery["ctx.sessionQuery<br/>Session reads, traces, filters, and search"]
+  svc_sessionFeedback["sessionFeedback<br/>Session-level feedback recorder"]
+  svc_workspaceRegistry["workspaceRegistry<br/>Workspace entity registry"]
+  pkg_session_query["session-query"]
+  svc_sessionQuery["sessionQuery<br/>Session reads, traces, filters, and search"]
+  pkg_session_query_sqlite["session-query-sqlite"]
   pkg_session_reference["session-reference"]
   pkg_tool_session_query["tool-session-query"]
   pkg_file_reference["file-reference"]
-  svc_fileReferences["ctx.fileReferences<br/>File reference discovery"]
-  pkg_file_reference_local["file-reference-local"]
-  svc_sessionReferenceResolver["ctx.sessionReferenceResolver<br/>Cross-session snapshot preparation"]
+  svc_fileReferences["fileReferences<br/>File reference discovery"]
+  pkg_native_file_reference_local["native-file-reference-local"]
+  svc_sessionReference["sessionReference<br/>Cross-session snapshot preparation"]
   pkg_session_title["session-title"]
-  svc_sessionTitle["ctx.sessionTitle<br/>Log-backed session titles"]
+  svc_sessionTitles["sessionTitles<br/>Log-backed session titles"]
   pkg_session_title_first_prompt_llm["session-title-first-prompt-llm"]
-  pkg_session_title_all_prompts_llm["session-title-all-prompts-llm"]
-  pkg_system_prompt["system-prompt"]
-  svc_systemPrompt["ctx.systemPrompt<br/>System prompt assembly registry"]
-  pkg_tools["tools"]
-  pkg_tool_terminal["tool-terminal"]
-  pkg_tool_web["tool-web"]
-  svc_tools["ctx.tools<br/>Tool registry and guarded execution pipeline"]
-  pkg_tool_ask_user["tool-ask-user"]
-  pkg_tool_skill["tool-skill"]
-  pkg_tool_todo["tool-todo"]
   pkg_user_questions["user-questions"]
-  svc_userQuestions["ctx.userQuestions<br/>Human question/answer seam"]
+  svc_userQuestions["userQuestions<br/>Human question/answer seam"]
+  pkg_tool_ask_user["tool-ask-user"]
   pkg_plan_mode["plan-mode"]
-  svc_planMode["ctx.planMode<br/>Plan collaboration state"]
+  svc_planMode["planMode<br/>Plan collaboration state"]
   pkg_agent_presets["agent-presets"]
-  svc_agentPresets["ctx.agentPresets<br/>Per-session agent composition"]
+  svc_agentPresets["agentPresets<br/>Per-session agent composition"]
   pkg_commands["commands"]
-  svc_commands["ctx.commands<br/>Human command registry"]
-  pkg_session_projection["session-projection"]
-  svc_sessionProjections["ctx.sessionProjections<br/>Session projection units"]
+  svc_commands["commands<br/>Human command registry"]
   pkg_session_projection_cache["session-projection-cache"]
-  svc_sessionProjectionCache["ctx.sessionProjectionCache<br/>Persisted projection cache"]
+  svc_sessionProjectionCache["sessionProjectionCache<br/>Persisted projection cache"]
   pkg_subagent["subagent"]
   pkg_skill["skill"]
-  svc_skills["ctx.skills<br/>Skill provider registry"]
+  svc_skills["skills<br/>Skill provider registry"]
   pkg_skill_badge["skill-badge"]
   pkg_skill_filesystem["skill-filesystem"]
-  svc_agents["ctx.agents<br/>Agent service"]
-  pkg_acp["acp"]
-  pkg_agent_default_model["agent-default-model"]
-  svc_agentDefaultModel["ctx.agentDefaultModel<br/>Default Agent model selection"]
-  pkg_headless["headless"]
-  svc_agentLoop["ctx.agentLoop<br/>Concrete loop driver"]
-  pkg_sdk_minimal["sdk-minimal"]
+  pkg_tool_skill["tool-skill"]
   pkg_goal["goal"]
-  svc_goals["ctx.goals<br/>Same-session goal domain"]
+  svc_goals["goals<br/>Same-session goal domain"]
   pkg_subprocess["subprocess"]
-  svc_subprocess["ctx.subprocess<br/>Subprocess seam"]
+  svc_subprocess["subprocess<br/>Subprocess seam"]
   pkg_subprocess_local["subprocess-local"]
   pkg_subprocess_e2b["subprocess-e2b"]
   pkg_bash_local["bash-local"]
   pkg_bash_sandbox["bash-sandbox"]
   pkg_terminal_bash["terminal-bash"]
   pkg_lsp_stdio["lsp-stdio"]
-  pkg_subagent_acp["subagent-acp"]
-  pkg_subagent_codex["subagent-codex"]
+  pkg_acp_child["acp-child"]
+  pkg_codex_app_server["codex-app-server"]
   pkg_subagent_claude_code["subagent-claude-code"]
   pkg_shell["shell"]
-  svc_shell["ctx.shell<br/>Bash executor seam"]
+  svc_shell["shell<br/>Bash executor seam"]
   pkg_pwsh_local["pwsh-local"]
+  pkg_pwsh_sandbox["pwsh-sandbox"]
+  pkg_tool_bash["tool-bash"]
   pkg_tool_pwsh["tool-pwsh"]
   pkg_shell_env["shell-env"]
-  svc_shellEnv["ctx.shellEnv<br/>Managed bash environment registry"]
+  svc_shellEnv["shellEnv<br/>Managed bash environment registry"]
   pkg_terminal["terminal"]
-  svc_terminals["ctx.terminals<br/>Persistent PTY session registry"]
+  svc_terminals["terminals<br/>Persistent PTY session registry"]
+  pkg_tool_terminal["tool-terminal"]
+  pkg_tool_bash_persistent["tool-bash-persistent"]
+  pkg_tool_pwsh_persistent["tool-pwsh-persistent"]
   pkg_sandbox["sandbox"]
-  svc_sandbox["ctx.sandbox<br/>Process-sandbox seam"]
+  svc_sandbox["sandbox<br/>Process-sandbox seam"]
   pkg_sandbox_local["sandbox-local"]
-  pkg_sandbox_policy["sandbox-policy"]
-  svc_sandboxPolicy["ctx.sandboxPolicy<br/>Sandbox policy home"]
+  pkg_native_sandbox_policy["native-sandbox-policy"]
+  svc_sandboxPolicy["sandboxPolicy<br/>Sandbox policy home"]
   pkg_fs_sandbox["fs-sandbox"]
-  pkg_user_approval["user-approval"]
-  svc_approval["ctx.approval<br/>Approval seam"]
+  pkg_approval_definition["approval-definition"]
+  svc_approval["approval<br/>Approval seam"]
+  pkg_native_approval["native-approval"]
+  pkg_native_tools["native-tools"]
   pkg_permission_presets["permission-presets"]
-  svc_permissionPresets["ctx.permissionPresets<br/>Permission presets"]
-  pkg_code_runtime["code-runtime"]
-  svc_codeRuntime["ctx.codeRuntime<br/>Code-execution seam"]
+  svc_permissionPresets["permissionPresets<br/>Permission presets"]
+  pkg_code_runtime_definition["code-runtime-definition"]
+  svc_codeRuntime["codeRuntime<br/>Code-execution seam"]
   pkg_native_code_runtime["native-code-runtime"]
   pkg_experimental_code_runtime_python["experimental-code-runtime-python"]
-  pkg_plugin_host["plugin-host"]
-  svc_pluginHost["ctx.pluginHost<br/>RSH plugin-role registry"]
+  pkg_tools["tools"]
   pkg_fs["fs"]
-  svc_fs["ctx.fs<br/>Filesystem provider seam"]
+  svc_fs["fs<br/>Filesystem provider seam"]
   pkg_fs_local["fs-local"]
   pkg_fs_e2b["fs-e2b"]
   pkg_fs_observation_policy["fs-observation-policy"]
   pkg_compaction["compaction"]
-  svc_compaction["ctx.compaction<br/>Compaction seam"]
-  svc_subagents["ctx.subagents<br/>Subagent provider and continuation service"]
-  pkg_subagent_spawn_in_process["subagent-spawn-in-process"]
-  pkg_subagent_fork_in_process["subagent-fork-in-process"]
-  pkg_subagent_rsh_sdk["subagent-rsh-sdk"]
+  svc_compaction["compaction<br/>Compaction seam"]
+  pkg_command_compact["command-compact"]
+  svc_subagents["subagents<br/>Subagent provider and continuation service"]
+  pkg_sdk_child["sdk-child"]
+  pkg_tool_subagent["tool-subagent"]
   pkg_tool_subagent_control["tool-subagent-control"]
   pkg_tool_ralph["tool-ralph"]
-  pkg_inspector["inspector"]
-  svc_inspector["ctx.inspector<br/>Cross-realm runtime inspection"]
-  pkg_jobs["jobs"]
-  svc_jobs["ctx.jobs<br/>Background job registry"]
-  pkg_jobs_local["jobs-local"]
-  pkg_tool_jobs["tool-jobs"]
+  pkg_native_jobs["native-jobs"]
+  svc_jobs["jobs<br/>Background job registry"]
+  pkg_native_tool_jobs["native-tool-jobs"]
   pkg_web["web"]
-  svc_web["ctx.web<br/>Web access provider registry"]
+  svc_web["web<br/>Web access provider registry"]
   pkg_web_search_exa["web-search-exa"]
   pkg_web_search_perplexity["web-search-perplexity"]
   pkg_web_search_deepseek["web-search-deepseek"]
   pkg_web_fetch_http["web-fetch-http"]
+  pkg_tool_web["tool-web"]
   pkg_spill["spill"]
-  svc_spillStore["ctx.spillStore<br/>Spill storage seam"]
+  svc_spillStore["spillStore<br/>Spill storage seam"]
   pkg_spill_local["spill-local"]
   pkg_spill_policy["spill-policy"]
-  pkg_host_directory_picker["host-directory-picker"]
-  svc_directoryPicker["ctx.directoryPicker<br/>Workspace-directory picking seam"]
-  pkg_host_directory_picker_native["host-directory-picker-native"]
-  pkg_host_directory_picker_browse["host-directory-picker-browse"]
-  pkg_host_webserver["host-webserver"]
-  svc_webServer["ctx.webServer<br/>HTTP route registration"]
-  pkg_client_connection["client-connection"]
-  pkg_client_modules["client-modules"]
-  pkg_client_hmr["client-hmr"]
-  svc_clientModules["ctx.clientModules<br/>Client plugin graph host"]
   pkg_workflow["workflow"]
-  svc_workflowEngine["ctx.workflowEngine<br/>Workflow script engine"]
+  svc_workflow["workflow<br/>Workflow script engine"]
   pkg_workflow_worker_thread["workflow-worker-thread"]
   pkg_tool_workflow["tool-workflow"]
   pkg_webhook["webhook"]
-  svc_webhookRuntime["ctx.webhookRuntime<br/>Webhook rule runtime"]
+  svc_webhookRules["webhookRules<br/>Webhook rule runtime"]
   pkg_webhook_github["webhook-github"]
   pkg_lsp["lsp"]
-  svc_lsp["ctx.lsp<br/>Language-server navigation seam"]
+  svc_lsp["lsp<br/>Language-server navigation seam"]
   pkg_tool_lsp["tool-lsp"]
-  pkg_agent --> svc_agents
-  pkg_agent_default_model --> svc_agentDefaultModel
-  pkg_agent_loop --> svc_agentLoop
+  pkg_invariants["invariants"]
+  svc_invariants["invariants<br/>Package invariant registry"]
+  pkg_session_persistence_jsonl["session-persistence-jsonl"]
+  svc_sessionPersistence["sessionPersistence<br/>Durable Session persistence"]
+  pkg_session_projection["session-projection"]
+  svc_sessionProjections["sessionProjections<br/>Session projections"]
+  pkg_native_prompt["native-prompt"]
+  svc_promptSections["promptSections<br/>Prompt contributions"]
+  svc_tools["tools<br/>Tool contributions"]
+  pkg_native_agent["native-agent"]
+  svc_agents["agents<br/>Active Agent registry"]
+  pkg_native_session_execution["native-session-execution"]
+  svc_activeSessions["activeSessions<br/>Exact Session ownership"]
+  svc_rootExecution["rootExecution<br/>Root Session executor"]
+  pkg_acp_child --> svc_subagents
   pkg_agent_presets --> svc_agentPresets
-  pkg_api_settings_controller --> svc_authorizationController
-  pkg_api_settings_controller --> svc_credentialsController
-  pkg_api_settings_controller --> svc_settingsController
+  pkg_approval_definition --> svc_approval
   pkg_attachment --> svc_attachments
   pkg_attachment_local --> svc_attachments
   pkg_authorization --> svc_authorization
   pkg_bash_local --> svc_shell
   pkg_bash_sandbox --> svc_shell
-  pkg_client_modules --> svc_clientModules
-  pkg_code_runtime --> svc_codeRuntime
+  pkg_code_runtime_definition --> svc_codeRuntime
+  pkg_codex_app_server --> svc_subagents
   pkg_command_feedback --> svc_sessionFeedback
   pkg_commands --> svc_commands
   pkg_compaction --> svc_compaction
@@ -229,50 +195,48 @@ flowchart LR
   pkg_deepseek_llm_api_extensions --> svc_deepseekLlmApiExtensions
   pkg_experimental_code_runtime_python --> svc_codeRuntime
   pkg_file_reference --> svc_fileReferences
-  pkg_file_reference_local --> svc_fileReferences
   pkg_fs --> svc_fs
   pkg_fs_e2b --> svc_fs
   pkg_fs_local --> svc_fs
   pkg_fs_sandbox --> svc_fs
   pkg_goal --> svc_goals
-  pkg_host_directory_picker --> svc_directoryPicker
-  pkg_host_directory_picker_browse --> svc_directoryPicker
-  pkg_host_directory_picker_native --> svc_directoryPicker
-  pkg_host_webserver --> svc_webServer
-  pkg_inspector --> svc_inspector
   pkg_invariants --> svc_invariants
-  pkg_jobs --> svc_jobs
-  pkg_jobs_local --> svc_jobs
-  pkg_llm --> svc_llm
-  pkg_llm_deepseek --> svc_llm
-  pkg_llm_pi_ai --> svc_llm
-  pkg_llm_replay --> svc_llm
+  pkg_llm_deepseek --> svc_model
+  pkg_llm_pi_ai --> svc_model
   pkg_lsp --> svc_lsp
   pkg_lsp_stdio --> svc_lsp
   pkg_message_feedback --> svc_messageFeedback
+  pkg_native_agent --> svc_agents
+  pkg_native_approval --> svc_approval
   pkg_native_code_runtime --> svc_codeRuntime
+  pkg_native_file_reference_local --> svc_fileReferences
+  pkg_native_headless --> svc_rootExecution
+  pkg_native_jobs --> svc_jobs
+  pkg_native_model_execution --> svc_model
+  pkg_native_prompt --> svc_promptSections
+  pkg_native_sandbox_policy --> svc_sandboxPolicy
+  pkg_native_session_execution --> svc_activeSessions
+  pkg_native_subagent --> svc_subagents
+  pkg_native_tools --> svc_tools
   pkg_permission_presets --> svc_permissionPresets
   pkg_plan_mode --> svc_planMode
-  pkg_plugin_host --> svc_pluginHost
   pkg_plugin_package_inventory_deepseek --> svc_deepseekLlmApiExtensions
   pkg_pwsh_local --> svc_shell
+  pkg_pwsh_sandbox --> svc_shell
   pkg_sandbox --> svc_sandbox
   pkg_sandbox_local --> svc_sandbox
-  pkg_sandbox_policy --> svc_sandboxPolicy
-  pkg_session --> svc_sessions
+  pkg_sdk_child --> svc_subagents
   pkg_session_log_deepseek --> svc_deepseekLlmApiExtensions
-  pkg_session_persistence --> svc_sessionPersistence
   pkg_session_persistence_jsonl --> svc_sessionPersistence
   pkg_session_projection --> svc_sessionProjections
   pkg_session_projection_cache --> svc_sessionProjectionCache
   pkg_session_query --> svc_sessionQuery
   pkg_session_query_sqlite --> svc_sessionQuery
-  pkg_session_reference --> svc_sessionReferenceResolver
+  pkg_session_reference --> svc_sessionReference
   pkg_session_telemetry --> svc_sessionTelemetry
   pkg_session_telemetry_otel --> svc_sessionTelemetry
-  pkg_session_title --> svc_sessionTitle
-  pkg_session_title_all_prompts_llm --> svc_sessionTitle
-  pkg_session_title_first_prompt_llm --> svc_sessionTitle
+  pkg_session_title --> svc_sessionTitles
+  pkg_session_title_first_prompt_llm --> svc_sessionTitles
   pkg_settings --> svc_settings
   pkg_settings_file --> svc_settings
   pkg_shell --> svc_shell
@@ -285,99 +249,60 @@ flowchart LR
   pkg_storage --> svc_storage
   pkg_storage_domain --> svc_storageDomain
   pkg_storage_json --> svc_storage
-  pkg_storage_sqlite --> svc_storage
-  pkg_subagent --> svc_subagents
-  pkg_subagent_acp --> svc_subagents
   pkg_subagent_claude_code --> svc_subagents
-  pkg_subagent_codex --> svc_subagents
-  pkg_subagent_fork_in_process --> svc_subagents
-  pkg_subagent_rsh_sdk --> svc_subagents
-  pkg_subagent_spawn_in_process --> svc_subagents
   pkg_subprocess --> svc_subprocess
   pkg_subprocess_e2b --> svc_subprocess
   pkg_subprocess_local --> svc_subprocess
-  pkg_system_prompt --> svc_systemPrompt
   pkg_task_scheduler --> svc_taskScheduler
   pkg_terminal --> svc_terminals
   pkg_terminal_bash --> svc_terminals
   pkg_token_meter --> svc_tokenMeter
-  pkg_tool_subagent --> svc_subagentModelSelection
-  pkg_tools --> svc_tools
-  pkg_typert_registry --> svc_typert
-  pkg_user_approval --> svc_approval
   pkg_user_questions --> svc_userQuestions
   pkg_web --> svc_web
   pkg_web_fetch_http --> svc_web
   pkg_web_search_deepseek --> svc_web
   pkg_web_search_exa --> svc_web
   pkg_web_search_perplexity --> svc_web
-  pkg_webhook --> svc_webhookRuntime
-  pkg_workflow --> svc_workflowEngine
-  pkg_workflow_worker_thread --> svc_workflowEngine
+  pkg_webhook --> svc_webhookRules
+  pkg_workflow --> svc_workflow
+  pkg_workflow_worker_thread --> svc_workflow
   pkg_workspace --> svc_workspaceRegistry
-  svc_agentDefaultModel --> pkg_headless
-  svc_agentLoop --> pkg_sdk_minimal
-  svc_agents --> pkg_acp
-  svc_agents --> pkg_agent_loop
-  svc_agents --> pkg_subagent_in_process_driver
-  svc_approval --> pkg_acp
-  svc_approval --> pkg_tool_bash
-  svc_approval --> pkg_tools
+  svc_approval --> pkg_native_headless
+  svc_approval --> pkg_native_tools
   svc_attachments --> pkg_llm_deepseek
   svc_attachments --> pkg_llm_pi_ai
   svc_attachments --> pkg_tool_fs
   svc_authorization --> pkg_llm_pi_ai
-  svc_clientModules --> pkg_client_hmr
   svc_codeRuntime --> pkg_tools
-  svc_compaction --> pkg_compaction_basic
-  svc_credentials --> pkg_api_settings_controller
+  svc_compaction --> pkg_command_compact
   svc_credentials --> pkg_llm_deepseek
   svc_credentials --> pkg_llm_pi_ai
+  svc_credentials --> pkg_native_web_session_controller
   svc_deepseekLlmApiExtensions --> pkg_llm_deepseek
   svc_fs --> pkg_tool_fs
-  svc_invariants --> pkg_agent
-  svc_invariants --> pkg_agent_loop
-  svc_invariants --> pkg_scope
-  svc_invariants --> pkg_session
+  svc_jobs --> pkg_native_subagent
+  svc_jobs --> pkg_native_tool_jobs
+  svc_jobs --> pkg_native_web_host
   svc_jobs --> pkg_tool_bash
-  svc_jobs --> pkg_tool_jobs
-  svc_jobs --> pkg_tool_subagent
+  svc_jobs --> pkg_tool_pwsh
   svc_jobs --> pkg_tool_terminal
-  svc_llm --> pkg_agent_loop
-  svc_llm --> pkg_compaction_basic
   svc_lsp --> pkg_tool_lsp
+  svc_model --> pkg_native_headless
+  svc_model --> pkg_native_subagent
+  svc_model --> pkg_native_web_host
   svc_sandbox --> pkg_bash_sandbox
   svc_sandbox --> pkg_terminal_bash
   svc_sandboxPolicy --> pkg_bash_sandbox
   svc_sandboxPolicy --> pkg_fs_sandbox
   svc_sandboxPolicy --> pkg_terminal_bash
-  svc_sessionPersistence --> pkg_agent_loop
-  svc_sessionPersistence --> pkg_hooks_claude_code
-  svc_sessionPersistence --> pkg_hooks_codex
-  svc_sessionPersistence --> pkg_message_feedback
-  svc_sessionPersistence --> pkg_session_query
-  svc_sessionPersistence --> pkg_session_query_sqlite
-  svc_sessionPersistence --> pkg_tool_bash
   svc_sessionProjectionCache --> pkg_session_query
   svc_sessionProjectionCache --> pkg_session_reference
   svc_sessionProjectionCache --> pkg_subagent
-  svc_sessionProjections --> pkg_session_title
-  svc_sessionProjections --> pkg_tool_todo
   svc_sessionQuery --> pkg_session_reference
   svc_sessionQuery --> pkg_tool_session_query
-  svc_sessions --> pkg_agent
-  svc_sessions --> pkg_agent_loop
-  svc_sessions --> pkg_invariants
-  svc_sessions --> pkg_message_feedback
-  svc_sessions --> pkg_session_persistence
-  svc_sessions --> pkg_session_query
-  svc_sessions --> pkg_session_query_sqlite
-  svc_sessions --> pkg_subagent_in_process_driver
-  svc_settings --> pkg_api_settings_controller
   svc_settings --> pkg_llm_deepseek
   svc_settings --> pkg_llm_pi_ai
-  svc_shell --> pkg_hooks_claude_code
-  svc_shell --> pkg_hooks_codex
+  svc_settings --> pkg_native_web_session_controller
   svc_shell --> pkg_tool_bash
   svc_shell --> pkg_tool_pwsh
   svc_shellEnv --> pkg_tool_bash
@@ -386,110 +311,82 @@ flowchart LR
   svc_spillStore --> pkg_spill_policy
   svc_storage --> pkg_storage_domain
   svc_storageDomain --> pkg_workspace
-  svc_subagentModelSelection --> pkg_tool_subagent
   svc_subagents --> pkg_tool_ralph
   svc_subagents --> pkg_tool_subagent
   svc_subagents --> pkg_tool_subagent_control
+  svc_subprocess --> pkg_acp_child
   svc_subprocess --> pkg_bash_local
   svc_subprocess --> pkg_bash_sandbox
+  svc_subprocess --> pkg_codex_app_server
   svc_subprocess --> pkg_lsp_stdio
-  svc_subprocess --> pkg_subagent_acp
   svc_subprocess --> pkg_subagent_claude_code
-  svc_subprocess --> pkg_subagent_codex
   svc_subprocess --> pkg_terminal_bash
-  svc_systemPrompt --> pkg_agent_loop
-  svc_systemPrompt --> pkg_tool_fs
-  svc_systemPrompt --> pkg_tool_terminal
-  svc_systemPrompt --> pkg_tool_web
-  svc_systemPrompt --> pkg_tools
+  svc_terminals --> pkg_tool_bash_persistent
+  svc_terminals --> pkg_tool_pwsh_persistent
   svc_terminals --> pkg_tool_terminal
   svc_tokenMeter --> pkg_compaction_basic
   svc_toolResultPruner --> pkg_compaction_basic
-  svc_tools --> pkg_agent_loop
-  svc_tools --> pkg_tool_ask_user
-  svc_tools --> pkg_tool_bash
-  svc_tools --> pkg_tool_fs
-  svc_tools --> pkg_tool_skill
-  svc_tools --> pkg_tool_subagent
-  svc_tools --> pkg_tool_terminal
-  svc_tools --> pkg_tool_todo
-  svc_tools --> pkg_tool_web
-  svc_typert --> pkg_typert_loader
   svc_userQuestions --> pkg_tool_ask_user
   svc_web --> pkg_tool_web
-  svc_webServer --> pkg_client_connection
-  svc_webServer --> pkg_client_hmr
-  svc_webServer --> pkg_client_modules
-  svc_webhookRuntime --> pkg_webhook_github
-  svc_workflowEngine --> pkg_tool_ralph
-  svc_workflowEngine --> pkg_tool_workflow
+  svc_webhookRules --> pkg_webhook_github
+  svc_workflow --> pkg_tool_ralph
+  svc_workflow --> pkg_tool_workflow
   svc_fs -. event gate .-> pkg_fs_observation_policy
 ```
 
-| ctx key | Role | Owner | Implementations | Direct consumers | Companion plugins | Note |
+| Service key | Role | Owner | Implementations | Direct consumers | Companion plugins | Note |
 | --- | --- | --- | --- | --- | --- | --- |
-| `ctx.taskScheduler` | `core` | [`task-scheduler`](../Modules/Official/automation/task-scheduler) | - | - | - | Owns authenticated task creation, lifecycle changes, run history, and reminder acknowledgement. |
-| `ctx.attachments` | `seam` | [`attachment`](../Modules/Official/attachment/attachment) | [`attachment-local`](../Modules/Official/attachment/attachment-local) | [`tool-fs`](../Modules/Official/fs/tool-fs), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai), [`llm-deepseek`](../Modules/Official/llm/llm-deepseek) | - | The host commits accepted images before session events; provider adapters resolve authorized durable references into provider-native content. |
-| `ctx.llm` | `seam` | [`llm`](../Engine/llm/llm) | [`llm-deepseek`](../Modules/Official/llm/llm-deepseek), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai), [`llm-replay`](../Tests/test-support/llm-replay) | [`agent-loop`](../Engine/core/agent-loop), [`compaction-basic`](../Engine/compaction/compaction-basic) | - | Adapters register provider implementations; the loop and compaction call the provider-neutral stream service. |
-| `ctx.deepseekLlmApiExtensions` | `seam` | [`deepseek-llm-api-extensions`](../Modules/Official/llm/deepseek-llm-api-extensions) | [`session-log-deepseek`](../Modules/Official/llm/session-log-deepseek), [`plugin-package-inventory-deepseek`](../Modules/Official/llm/plugin-package-inventory-deepseek) | [`llm-deepseek`](../Modules/Official/llm/llm-deepseek) | - | Plugins prepare independent top-level fields; the official adapter merges them and commits their delivery state after HTTP acceptance. |
-| `ctx.tokenMeter` | `core` | [`token-meter`](../Engine/llm/token-meter) | - | [`compaction-basic`](../Engine/compaction/compaction-basic) | - | Owns isolated per-session replay folds; pressure consumers share immutable revisioned measurements. |
-| `ctx.toolResultPruner` | `core` | [`compaction-tool-result-pruner`](../Engine/compaction/compaction-tool-result-pruner) | - | [`compaction-basic`](../Engine/compaction/compaction-basic) | - | Rewrites oversized current tool results through replayable single-node surface replacements before summary compaction. |
-| `ctx.sessions` | `core` | [`session`](../Engine/core/session) | - | [`agent-loop`](../Engine/core/agent-loop), [`agent`](../Engine/core/agent), [`session-persistence`](../Engine/session/session-persistence), [`session-query`](../Engine/session-query/session-query), [`session-query-sqlite`](../Engine/session-query/session-query-sqlite), [`subagent-in-process-driver`](../Engine/subagent/subagent-in-process-driver), [`invariants`](../Core/runtime-diagnostics/invariants), [`message-feedback`](../Modules/Official/feedback/message-feedback) | - | Owns append-only Session instances and emits the durable session event feed. |
-| `ctx.credentialsController` | `core` | [`api-settings-controller`](../Programs/Web/api/settings-controller) | - | - | - | Projects the credential-reference seam onto the generated Remote namespace: batch fan-out, view projection, and refusal mapping live here, not on the seam Definition. |
-| `ctx.authorizationController` | `core` | [`api-settings-controller`](../Programs/Web/api/settings-controller) | - | - | - | Exposes deployment-selected account flows as redacted metadata and browser-owned notice/prompt streams; credentials remain with their Host provider. |
-| `ctx.settingsController` | `core` | [`api-settings-controller`](../Programs/Web/api/settings-controller) | - | - | - | Projects the user-settings seam onto the generated Remote namespace: the read is always redacted and every refusal is classified here, not on the seam Definition. |
-| `ctx.invariants` | `core` | [`invariants`](../Core/runtime-diagnostics/invariants) | - | [`session`](../Engine/core/session), [`agent`](../Engine/core/agent), [`scope`](../Engine/core/scope), [`agent-loop`](../Engine/core/agent-loop) | - | Companion subpaths register owner-local checks; the service owns selection, uniqueness, child fibers, and package-attributed failures. |
-| `ctx.typert` | `core` | [`typert-registry`](../Core/typert/registry) | - | [`typert-loader`](../Core/typert/loader) | - | Plugins register live Zod contributions directly or through the Typert Loader. Compatibility consumers query schemas and reflection metadata. |
-| `ctx.sessionPersistence` | `seam` | [`session-persistence`](../Engine/session/session-persistence) | [`session-persistence-jsonl`](../Engine/session/session-persistence-jsonl) | [`agent-loop`](../Engine/core/agent-loop), [`tool-bash`](../Modules/Official/shell/tool-bash), [`hooks-claude-code`](../Modules/Official/hooks/hooks-claude-code), [`hooks-codex`](../Modules/Official/hooks/hooks-codex), [`session-query`](../Engine/session-query/session-query), [`session-query-sqlite`](../Engine/session-query/session-query-sqlite), [`message-feedback`](../Modules/Official/feedback/message-feedback) | - | The JSONL backend persists the SessionEvent vocabulary as one artifact per Session. |
-| `ctx.settings` | `seam` | [`settings`](../Modules/Official/settings/settings) | [`settings-file`](../Modules/Official/settings/settings-file) | [`api-settings-controller`](../Programs/Web/api/settings-controller), [`llm-deepseek`](../Modules/Official/llm/llm-deepseek), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai) | - | Plugins register namespace schemas and resolve layered values; providers store the raw document. The LLM adapters register their entry config as the composition base under the user section; the settings controller serves redacted layered descriptors and writes the user layer. |
-| `ctx.subagentModelSelection` | `core` | [`tool-subagent`](../Engine/subagent/tool-subagent) | - | [`tool-subagent`](../Engine/subagent/tool-subagent) | - | Owns the default-off settings namespace that Agent-scoped delegation tools sample when composing a new top-level Session. |
-| `ctx.credentials` | `seam` | [`credentials`](../Modules/Official/credentials/credentials) | [`credentials-local`](../Modules/Official/credentials/credentials-local) | [`api-settings-controller`](../Programs/Web/api/settings-controller), [`llm-deepseek`](../Modules/Official/llm/llm-deepseek), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai) | - | Configuration carries references to secrets; providers own the values. Consumers resolve per operation, so a rotated credential reaches the very next request; the settings controller exposes value-free views and write-only storage. |
-| `ctx.authorization` | `seam` | [`authorization`](../Modules/Official/credentials/authorization) | - | [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai) | - | Flows are registered by the plugin that knows how to obtain one credential and keyed by the record they write; the seam owns the conversation and the one-attempt-per-key lifecycle, never the protocol. |
-| `ctx.sessionTelemetry` | `seam` | [`session-telemetry`](../Engine/session/session-telemetry) | [`session-telemetry-otel`](../Engine/session/session-telemetry-otel) | - | - | The seam captures, redacts, and hands session records to one backend; nothing else consumes the service — its output leaves the process. |
-| `ctx.storage` | `seam` | [`storage`](../Core/storage/storage) | [`storage-json`](../Core/storage/storage-json), [`storage-sqlite`](../Core/storage/storage-sqlite) | [`storage-domain`](../Core/storage/storage-domain) | - | Backends register side by side under names; data forms (domain first) mount on the hub and translate typed operations into opaque KV-unit primitives. |
-| `ctx.storageDomain` | `core` | [`storage-domain`](../Core/storage/storage-domain) | - | [`workspace`](../Modules/Official/workspace/workspace) | - | Waits for every configured backend, then publishes the domain form as one lifecycle-bound service for typed durable state. |
-| `ctx.messageFeedback` | `core` | [`message-feedback`](../Modules/Official/feedback/message-feedback) | - | - | - | Owns per-assistant-message feedback in the canonical Session log, target validation, per-item compare-and-set, and the Host unary Remote contract. Feedback stays outside model history; log export follows the consumer policy. |
-| `ctx.sessionFeedback` | `core` | [`command-feedback`](../Modules/Official/feedback/command-feedback) | - | - | - | Records one Session-level remark with its category as a log-only feedback/record event on a live Session through the Host unary Remote contract; the /feedback command shares the same producer. |
-| `ctx.workspaceRegistry` | `core` | [`workspace`](../Modules/Official/workspace/workspace) | - | - | - | Owns WorkspaceId-branded records over the domain facility; stable sessionIds accounts drive Host RPC and GUI projections. |
-| `ctx.sessionQuery` | `seam` | [`session-query`](../Engine/session-query/session-query) | [`session-query-sqlite`](../Engine/session-query/session-query-sqlite) | [`session-reference`](../Engine/context/session-reference), [`tool-session-query`](../Engine/session-query/tool-session-query) | - | The interface supplies exact reads, filters, and traces; its concrete backend adds full-text reconciliation, ranking, snippets, and cursor generations, while the model consumer owns workspace authority and cursor-free rendering. |
-| `ctx.fileReferences` | `seam` | [`file-reference`](../Engine/context/file-reference) | [`file-reference-local`](../Engine/context/file-reference-local) | - | - | The interface returns path-only completion candidates within an Agent cwd; providers own namespace access and ranking without reading file contents. |
-| `ctx.sessionReferenceResolver` | `core` | [`session-reference`](../Engine/context/session-reference) | - | - | - | Projects bounded current-surface conversation snapshots into durable untrusted message context; host adapters own mention syntax. |
-| `ctx.sessionTitle` | `seam` | [`session-title`](../Engine/session/session-title) | [`session-title-first-prompt-llm`](../Engine/session/session-title-first-prompt-llm), [`session-title-all-prompts-llm`](../Engine/session/session-title-all-prompts-llm) | - | - | Owns the deterministic fallback, latest-title fold, and sole optional asynchronous provider registration. |
-| `ctx.systemPrompt` | `core` | [`system-prompt`](../Engine/core/system-prompt) | - | [`agent-loop`](../Engine/core/agent-loop), [`tools`](../Engine/core/tools), [`tool-fs`](../Modules/Official/fs/tool-fs), [`tool-terminal`](../Modules/Official/terminal/tool-terminal), [`tool-web`](../Modules/Official/web/tool-web) | - | Collects prompt sections and model-facing tool schemas for each step. |
-| `ctx.tools` | `core` | [`tools`](../Engine/core/tools) | - | [`agent-loop`](../Engine/core/agent-loop), [`tool-ask-user`](../Modules/Official/interaction/tool-ask-user), [`tool-bash`](../Modules/Official/shell/tool-bash), [`tool-fs`](../Modules/Official/fs/tool-fs), [`tool-terminal`](../Modules/Official/terminal/tool-terminal), [`tool-skill`](../Modules/Official/skill/tool-skill), [`tool-subagent`](../Engine/subagent/tool-subagent), [`tool-todo`](../Modules/Official/todo/tool-todo), [`tool-web`](../Modules/Official/web/tool-web) | - | Registers capabilities, owns PTC mode transport, and routes calls through pre-policy, monotonic guards, around dispatch, post-policy, and final-result observation. |
-| `ctx.userQuestions` | `seam` | [`user-questions`](../Modules/Official/interaction/user-questions) | - | [`tool-ask-user`](../Modules/Official/interaction/tool-ask-user) | - | UI front ends provide the active human-answer provider; tool-ask-user pauses a tool call on the provider-neutral ask() promise. |
-| `ctx.planMode` | `core` | [`plan-mode`](../Modules/Official/plan/plan-mode) | - | - | - | Folds logged plan/mode state, flushes user selections at turn boundaries, renders deployment-owned guidance, registers /plan, and keeps the plan-exit schema stable across transitions. |
-| `ctx.agentPresets` | `core` | [`agent-presets`](../Engine/preset/agent-presets) | - | - | - | Discovers preset directories over trusted and user-authored roots and mounts one preset cordis.yml under an agent scope during creation, rejecting a row that never activates or that publishes into the root service realm. |
-| `ctx.commands` | `core` | [`commands`](../Modules/Official/interaction/commands) | - | - | - | Plugins register direct human commands without sending invocations to the model. |
-| `ctx.sessionProjections` | `core` | [`session-projection`](../Engine/session/session-projection) | - | [`tool-todo`](../Modules/Official/todo/tool-todo), [`session-title`](../Engine/session/session-title) | - | Domains register state-driven fold units; the eager drive keeps per-session watermark states and the Session controller serves baselines and pushes changed values. |
-| `ctx.sessionProjectionCache` | `core` | [`session-projection-cache`](../Engine/session/session-projection-cache) | - | [`session-query`](../Engine/session-query/session-query), [`session-reference`](../Engine/context/session-reference), [`subagent`](../Engine/subagent/subagent) | - | Durably checkpoints projection unit states per session (throttled + turn/end/detach mandatory points) and serves the cold-read ladder: cache row + persistence tail replay, so listings never load full logs. |
-| `ctx.skills` | `seam` | [`skill`](../Modules/Official/skill/skill) | [`skill-badge`](../Modules/Official/skill/skill-badge), [`skill-filesystem`](../Modules/Official/skill/skill-filesystem) | [`tool-skill`](../Modules/Official/skill/tool-skill) | - | Merges provider skill catalogs; tool-skill renders the session-prefix catalog and loads complete skill bodies. |
-| `ctx.agents` | `core` | [`agent`](../Engine/core/agent) | - | [`agent-loop`](../Engine/core/agent-loop), [`acp`](../Programs/ACP/packages/acp), [`subagent-in-process-driver`](../Engine/subagent/subagent-in-process-driver) | - | Owns live Agent handles, the create/resume factory seam, and process-local initiator propagation. |
-| `ctx.agentDefaultModel` | `core` | [`agent-default-model`](../Engine/core/agent-default-model) | - | [`headless`](../Compatibility/DSH/bundle/headless) | - | Layers the default ModelSelection through settings so direct and Host-backed Agent entry points share one state owner. |
-| `ctx.agentLoop` | `bundle` | [`agent-loop`](../Engine/core/agent-loop) | - | [`sdk-minimal`](../Compatibility/DSH/bundle/sdk-minimal) | - | The one concrete loop plugin; extension packages depend on dsh-agent events and services, not on this package. |
-| `ctx.goals` | `core` | [`goal`](../Engine/goal/goal) | - | - | - | Folds revisioned objective state from the session log and keeps live continuation activation process-local. |
-| `ctx.subprocess` | `seam` | [`subprocess`](../Core/subprocess/subprocess) | [`subprocess-local`](../Core/subprocess/subprocess-local), [`subprocess-e2b`](../Modules/Official/e2b/subprocess-e2b) | [`bash-local`](../Modules/Official/shell/bash-local), [`bash-sandbox`](../Modules/Official/shell/bash-sandbox), [`terminal-bash`](../Modules/Official/terminal/terminal-bash), [`lsp-stdio`](../Modules/Official/lsp/lsp-stdio), [`subagent-acp`](../Compatibility/DSH/subagent/subagent-acp), [`subagent-codex`](../Compatibility/DSH/bridge/subagent-codex), [`subagent-claude-code`](../Modules/Official/subagent/subagent-claude-code) | - | The bash executors, the PTY shell backend, the LSP host, and the out-of-process ACP, Codex, and Claude Code subagent backends spawn through ctx.subprocess; the service owns process coordinates, tree/session lifetime, stdio dispositions, terminal mechanics, and kill escalation. |
-| `ctx.shell` | `seam` | [`shell`](../Modules/Official/shell/shell) | [`bash-local`](../Modules/Official/shell/bash-local), [`bash-sandbox`](../Modules/Official/shell/bash-sandbox), [`pwsh-local`](../Modules/Official/shell/pwsh-local) | [`tool-bash`](../Modules/Official/shell/tool-bash), [`tool-pwsh`](../Modules/Official/shell/tool-pwsh), [`hooks-claude-code`](../Modules/Official/hooks/hooks-claude-code), [`hooks-codex`](../Modules/Official/hooks/hooks-codex) | - | The model-facing shell tools and hook bridges consume this seam; sandboxed, remote, or PowerShell executors replace bash-local without touching them. |
-| `ctx.shellEnv` | `core` | [`shell-env`](../Modules/Official/shell/shell-env) | - | [`tool-bash`](../Modules/Official/shell/tool-bash), [`tool-pwsh`](../Modules/Official/shell/tool-pwsh) | - | Plugins declare effect-scoped RSH_* facts; each shell tool collects one trusted snapshot per execution and its executor rebuilds the namespace. |
-| `ctx.terminals` | `seam` | [`terminal`](../Modules/Official/terminal/terminal) | [`terminal-bash`](../Modules/Official/terminal/terminal-bash) | [`tool-terminal`](../Modules/Official/terminal/tool-terminal) | - | The registry owns exact-Agent session identity and cleanup; backends own terminal mechanics, while tool-terminal exposes the owner-scoped model tools. |
-| `ctx.sandbox` | `seam` | [`sandbox`](../Modules/Official/sandbox/sandbox) | [`sandbox-local`](../Modules/Official/sandbox/sandbox-local) | [`bash-sandbox`](../Modules/Official/shell/bash-sandbox), [`terminal-bash`](../Modules/Official/terminal/terminal-bash) | - | Consumers hand over the exact argv they are about to spawn; same-world backends wrap it under a per-call policy and report enforcement. |
-| `ctx.sandboxPolicy` | `core` | [`sandbox-policy`](../Modules/Official/sandbox/sandbox-policy) | - | [`bash-sandbox`](../Modules/Official/shell/bash-sandbox), [`fs-sandbox`](../Modules/Official/fs/fs-sandbox), [`terminal-bash`](../Modules/Official/terminal/terminal-bash) | - | The one home for the deployment default mode + workspace root; only the sandboxed executor and provider read the service (the tool layers use the pure `sandbox/mode` fold it also exports). Both enforcing families read it so bash and fs cannot confine to different roots. |
-| `ctx.approval` | `seam` | [`user-approval`](../Compatibility/DSH/bridge/compat-user-approval) | - | [`tools`](../Engine/core/tools), [`tool-bash`](../Modules/Official/shell/tool-bash), [`acp`](../Programs/ACP/packages/acp) | - | One-shot permission decisions dispatched over the `approval/request` waterfall; answerers are listeners (the ACP bridge for its own agents), absence fails closed to `unavailable`. |
-| `ctx.permissionPresets` | `core` | [`permission-presets`](../Modules/Official/interaction/permission-presets) | - | - | - | User-facing preset table (`workspace-write`/`danger-full-access`) bundling the sandbox-mode and approval-policy knobs; a switch writes one `permission/preset` event through to both knob events. |
-| `ctx.codeRuntime` | `seam` | [`code-runtime`](../Compatibility/DSH/bridge/compat-code-runtime) | [`native-code-runtime`](../Modules/Official/code-runtime/native-code-runtime), `experimental-code-runtime-python` | [`tools`](../Engine/core/tools) | - | Runs one model-written program against host-provided async bindings; backends differ by substrate and language (the tool registry consumes it for PTC mode). |
-| `ctx.pluginHost` | `core` | [`plugin-host`](../Compatibility/DSH/bridge/compat-plugin-host) | - | - | - | The optional DSH compatibility bridge records adapter roles and mounts allowlisted Cordis entries through their existing Fiber lifecycle; it does not replace the Cordis Loader or service container. |
-| `ctx.fs` | `seam` | [`fs`](../Modules/Official/fs/fs) | [`fs-local`](../Modules/Official/fs/fs-local), [`fs-sandbox`](../Modules/Official/fs/fs-sandbox), [`fs-e2b`](../Modules/Official/e2b/fs-e2b) | [`tool-fs`](../Modules/Official/fs/tool-fs) | [`fs-observation-policy`](../Modules/Official/fs/fs-observation-policy) | tool-fs executes read/write/edit through ctx.fs; fs-sandbox fences mutations by the shared sandbox mode; fs-observation-policy contributes observed-state checks through the fs/* event gate. |
-| `ctx.compaction` | `seam` | [`compaction`](../Engine/compaction/compaction) | [`compaction-basic`](../Engine/compaction/compaction-basic) | [`compaction-basic`](../Engine/compaction/compaction-basic) | - | The basic backend consumes post-step pressure and request-error recovery events; there is no model-facing compact tool. |
-| `ctx.subagents` | `seam` | [`subagent`](../Engine/subagent/subagent) | [`subagent-spawn-in-process`](../Engine/subagent/subagent-spawn-in-process), [`subagent-fork-in-process`](../Engine/subagent/subagent-fork-in-process), [`subagent-acp`](../Compatibility/DSH/subagent/subagent-acp), [`subagent-codex`](../Compatibility/DSH/bridge/subagent-codex), [`subagent-claude-code`](../Modules/Official/subagent/subagent-claude-code), [`subagent-rsh-sdk`](../Compatibility/DSH/subagent/subagent-rsh-sdk) | [`tool-subagent`](../Engine/subagent/tool-subagent), [`tool-subagent-control`](../Engine/subagent/tool-subagent-control), [`tool-ralph`](../Engine/workflow/tool-ralph) | - | Providers implement transports; the service also owns optional Activation-based continuation orchestration, tool-subagent selects one-shot or continuable delegation, tool-subagent-control delivers follow-ups, and tool-ralph requires one fresh structured-output route. |
-| `ctx.inspector` | `core` | `inspector` | - | - | - | Owns the Worker-hosted CDP target and the transport-independent Host and Client observation and Cordis-tree query API. |
-| `ctx.jobs` | `seam` | [`jobs`](../Engine/jobs/jobs) | [`jobs-local`](../Engine/jobs/jobs-local) | [`tool-bash`](../Modules/Official/shell/tool-bash), [`tool-terminal`](../Modules/Official/terminal/tool-terminal), [`tool-subagent`](../Engine/subagent/tool-subagent), [`tool-jobs`](../Engine/jobs/tool-jobs) | - | Producers (background bash, PTY sends, and subagent delegations) register running work; tool-jobs is the model-facing controller that reads, lists, and kills it; jobs-local is the process-local registry. |
-| `ctx.web` | `seam` | [`web`](../Modules/Official/web/web) | [`web-search-exa`](../Modules/Official/web/web-search-exa), [`web-search-perplexity`](../Modules/Official/web/web-search-perplexity), [`web-search-deepseek`](../Modules/Official/web/web-search-deepseek), [`web-fetch-http`](../Modules/Official/web/web-fetch-http) | [`tool-web`](../Modules/Official/web/tool-web) | - | Search and fetch providers register into one ctx.web seam; tool-web owns the stable model-facing names. |
-| `ctx.spillStore` | `seam` | [`spill`](../Modules/Official/spill/spill) | [`spill-local`](../Modules/Official/spill/spill-local) | [`spill-policy`](../Modules/Official/spill/spill-policy) | - | The backend saves oversized tool text and returns a model-facing locator plus retrieval hint; spill-policy is the tools/post-execute consumer that decides when to spill. |
-| `ctx.directoryPicker` | `seam` | [`host-directory-picker`](../Programs/Web/host/directory-picker) | [`host-directory-picker-native`](../Programs/Web/host/directory-picker-native), [`host-directory-picker-browse`](../Programs/Web/host/directory-picker-browse) | - | - | Discriminated interaction capability: the native backend opens one OS chooser on the host display, the browse backend serves listing/creation primitives for the in-app browser; dual-face backends fill ui-workspace directory-flow slots from their browser halves (no wire advertisement). |
-| `ctx.webServer` | `core` | [`host-webserver`](../Programs/Web/host/webserver) | - | [`client-connection`](../Programs/Web/client/connection), [`client-modules`](../Programs/Web/client/modules), [`client-hmr`](../Programs/Web/client/hmr) | - | Plain node:http carrier: named-route registry, index transform taps, and the static dist fallback; web-transport plugins register their own routes. |
-| `ctx.clientModules` | `core` | [`client-modules`](../Programs/Web/client/modules) | - | [`client-hmr`](../Programs/Web/client/hmr) | - | Composes the __RSH_BOOT__ entry graph from an incremental dsh.client scan, serves plugin bundles, and notifies rebuilt/graph-changed subscribers. |
-| `ctx.workflowEngine` | `seam` | [`workflow`](../Engine/workflow/workflow) | [`workflow-worker-thread`](../Engine/workflow/workflow-worker-thread) | [`tool-workflow`](../Engine/workflow/tool-workflow), [`tool-ralph`](../Engine/workflow/tool-ralph) | - | One engine per context, as in bash, with no named-provider registry; the general workflow and fixed Ralph consumers start runs whose agent() calls fan out through ctx.subagents. |
-| `ctx.webhookRuntime` | `core` | [`webhook`](../Modules/Official/webhook/webhook) | - | [`webhook-github`](../Modules/Official/webhook/webhook-github) | - | Provider adapters dispatch authenticated deliveries; trusted plugins register independent process-local rules, and the runtime turns non-null results into ordinary Workspace-backed Sessions without delivery or completion state. |
-| `ctx.lsp` | `seam` | [`lsp`](../Modules/Official/lsp/lsp) | [`lsp-stdio`](../Modules/Official/lsp/lsp-stdio) | [`tool-lsp`](../Modules/Official/lsp/tool-lsp) | - | Provider registration and selection plus normalized query execution over exactly four operations; the seam offers no protocol escape hatch, so a backend translates into the normalized request and result. |
+| `taskScheduler` | `core` | [`task-scheduler`](../Modules/Official/automation/task-scheduler) | - | - | - | Owns authenticated task creation, lifecycle changes, run history, and reminder acknowledgement. |
+| `attachments` | `seam` | [`attachment`](../Modules/Official/attachment/attachment) | [`attachment-local`](../Modules/Official/attachment/attachment-local) | [`tool-fs`](../Modules/Official/fs/tool-fs), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai), [`llm-deepseek`](../Modules/Official/llm/llm-deepseek) | - | The host commits accepted images before session events; provider adapters resolve authorized durable references into provider-native content. |
+| `model` | `seam` | [`native-model-execution`](../Engine/core/native-model-execution) | [`llm-deepseek`](../Modules/Official/llm/llm-deepseek), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai) | [`native-headless`](../Engine/core/native-headless), [`native-web-host`](../Programs/Web/host/native-web-host), [`native-subagent`](../Engine/subagent/native-subagent) | - | Native profiles select a streaming Provider. The Native executor captures route metadata and dispatch from the same installation. |
+| `deepseekLlmApiExtensions` | `seam` | [`deepseek-llm-api-extensions`](../Modules/Official/llm/deepseek-llm-api-extensions) | [`session-log-deepseek`](../Modules/Official/llm/session-log-deepseek), [`plugin-package-inventory-deepseek`](../Modules/Official/llm/plugin-package-inventory-deepseek) | [`llm-deepseek`](../Modules/Official/llm/llm-deepseek) | - | Plugins prepare independent top-level fields; the official adapter merges them and commits their delivery state after HTTP acceptance. |
+| `tokenMeter` | `core` | [`token-meter`](../Engine/llm/token-meter) | - | [`compaction-basic`](../Engine/compaction/compaction-basic) | - | Owns isolated per-session replay folds; pressure consumers share immutable revisioned measurements. |
+| `toolResultPruner` | `core` | [`compaction-tool-result-pruner`](../Engine/compaction/compaction-tool-result-pruner) | - | [`compaction-basic`](../Engine/compaction/compaction-basic) | - | Rewrites oversized current tool results through replayable single-node surface replacements before summary compaction. |
+| `settings` | `seam` | [`settings`](../Modules/Official/settings/settings) | [`settings-file`](../Modules/Official/settings/settings-file) | [`native-web-session-controller`](../Programs/Web/api/native-web-session-controller), [`llm-deepseek`](../Modules/Official/llm/llm-deepseek), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai) | - | Plugins register namespace schemas and resolve layered values; providers store the raw document. The LLM adapters register their entry config as the composition base under the user section; the Native Web Host serves redacted layered descriptors and writes the user layer. |
+| `credentials` | `seam` | [`credentials`](../Modules/Official/credentials/credentials) | [`credentials-local`](../Modules/Official/credentials/credentials-local) | [`native-web-session-controller`](../Programs/Web/api/native-web-session-controller), [`llm-deepseek`](../Modules/Official/llm/llm-deepseek), [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai) | - | Configuration carries references to secrets; providers own the values. Consumers resolve per operation, so a rotated credential reaches the very next request; the Native Web Host exposes value-free views and write-only storage. |
+| `authorization` | `seam` | [`authorization`](../Modules/Official/credentials/authorization) | - | [`llm-pi-ai`](../Modules/Official/llm/llm-pi-ai) | - | Flows are registered by the plugin that knows how to obtain one credential and keyed by the record they write; the seam owns the conversation and the one-attempt-per-key lifecycle, never the protocol. |
+| `sessionTelemetry` | `seam` | [`session-telemetry`](../Engine/session/session-telemetry) | [`session-telemetry-otel`](../Engine/session/session-telemetry-otel) | - | - | The OpenTelemetry Provider accepts durable feedback prefixes and runs scoped redaction before SDK handoff. |
+| `storage` | `seam` | [`storage`](../Core/storage/storage) | [`storage-json`](../Core/storage/storage-json) | [`storage-domain`](../Core/storage/storage-domain) | - | Backends register side by side under names; data forms (domain first) mount on the hub and translate typed operations into opaque KV-unit primitives. |
+| `storageDomain` | `core` | [`storage-domain`](../Core/storage/storage-domain) | - | [`workspace`](../Modules/Official/workspace/workspace) | - | Waits for every configured backend, then publishes the domain form as one lifecycle-bound service for typed durable state. |
+| `messageFeedback` | `core` | [`message-feedback`](../Modules/Official/feedback/message-feedback) | - | - | - | Owns per-assistant-message feedback in the canonical Session log, target validation, per-item compare-and-set, and the Native Session feedback routes. Feedback stays outside model history. |
+| `sessionFeedback` | `core` | [`command-feedback`](../Modules/Official/feedback/command-feedback) | - | - | - | Records one Session-level remark with its category as a log-only feedback/record event on a live Session through the Native provider. The /feedback command uses the same owner and writer. |
+| `workspaceRegistry` | `core` | [`workspace`](../Modules/Official/workspace/workspace) | - | - | - | Owns WorkspaceId-branded records over the domain facility; stable sessionIds accounts drive Host RPC and GUI projections. |
+| `sessionQuery` | `seam` | [`session-query`](../Engine/session-query/session-query) | [`session-query-sqlite`](../Engine/session-query/session-query-sqlite) | [`session-reference`](../Engine/context/session-reference), [`tool-session-query`](../Engine/session-query/tool-session-query) | - | The interface supplies exact reads, filters, and traces; its concrete backend adds full-text reconciliation, ranking, snippets, and cursor generations, while the model consumer owns workspace authority and cursor-free rendering. |
+| `fileReferences` | `seam` | [`file-reference`](../Engine/context/file-reference) | [`native-file-reference-local`](../Modules/Official/fs/native-file-reference-local) | - | - | The interface returns path-only completion candidates within an Agent cwd; providers own namespace access and ranking without reading file contents. |
+| `sessionReference` | `core` | [`session-reference`](../Engine/context/session-reference) | - | - | - | Projects bounded current-surface conversation snapshots into durable untrusted message context; host adapters own mention syntax. |
+| `sessionTitles` | `seam` | [`session-title`](../Engine/session/session-title) | [`session-title-first-prompt-llm`](../Engine/session/session-title-first-prompt-llm) | - | - | Owns the deterministic fallback, latest-title fold, and sole optional asynchronous provider registration. |
+| `userQuestions` | `seam` | [`user-questions`](../Modules/Official/interaction/user-questions) | - | [`tool-ask-user`](../Modules/Official/interaction/tool-ask-user) | - | UI front ends provide the active human-answer provider; tool-ask-user pauses a tool call on the provider-neutral ask() promise. |
+| `planMode` | `core` | [`plan-mode`](../Modules/Official/plan/plan-mode) | - | - | - | Folds logged plan/mode state, flushes user selections at turn boundaries, renders deployment-owned guidance, registers /plan, and keeps the plan-exit schema stable across transitions. |
+| `agentPresets` | `core` | [`agent-presets`](../Engine/preset/agent-presets) | - | - | - | Discovers trusted and writable preset folders. The selected standing composition supplies Session leases for an exact installation generation. |
+| `commands` | `core` | [`commands`](../Modules/Official/interaction/commands) | - | - | - | Plugins register direct human commands without sending invocations to the model. |
+| `sessionProjectionCache` | `core` | [`session-projection-cache`](../Engine/session/session-projection-cache) | - | [`session-query`](../Engine/session-query/session-query), [`session-reference`](../Engine/context/session-reference), `subagent` | - | Durably checkpoints projection unit states per session (throttled + turn/end/detach mandatory points) and serves the cold-read ladder: cache row + persistence tail replay, so listings never load full logs. |
+| `skills` | `seam` | [`skill`](../Modules/Official/skill/skill) | [`skill-badge`](../Modules/Official/skill/skill-badge), [`skill-filesystem`](../Modules/Official/skill/skill-filesystem) | [`tool-skill`](../Modules/Official/skill/tool-skill) | - | Merges provider skill catalogs; tool-skill renders the session-prefix catalog and loads complete skill bodies. |
+| `goals` | `core` | [`goal`](../Engine/goal/goal) | - | - | - | Folds revisioned objective state from the session log and keeps live continuation activation process-local. |
+| `subprocess` | `seam` | [`subprocess`](../Core/subprocess/subprocess) | [`subprocess-local`](../Core/subprocess/subprocess-local), [`subprocess-e2b`](../Modules/Official/e2b/subprocess-e2b) | [`bash-local`](../Modules/Official/shell/bash-local), [`bash-sandbox`](../Modules/Official/shell/bash-sandbox), [`terminal-bash`](../Modules/Official/terminal/terminal-bash), [`lsp-stdio`](../Modules/Official/lsp/lsp-stdio), [`acp-child`](../Modules/Official/subagent/acp-child), [`codex-app-server`](../Modules/Official/subagent/codex-app-server), [`subagent-claude-code`](../Modules/Official/subagent/subagent-claude-code) | - | The bash executors, the PTY shell backend, the LSP host, and the out-of-process ACP, Codex, and Claude Code subagent backends spawn through the Native subprocess Provider; the service owns process coordinates, tree/session lifetime, stdio dispositions, terminal mechanics, and kill escalation. |
+| `shell` | `seam` | [`shell`](../Modules/Official/shell/shell) | [`bash-local`](../Modules/Official/shell/bash-local), [`bash-sandbox`](../Modules/Official/shell/bash-sandbox), [`pwsh-local`](../Modules/Official/shell/pwsh-local), [`pwsh-sandbox`](../Modules/Official/shell/pwsh-sandbox) | [`tool-bash`](../Modules/Official/shell/tool-bash), [`tool-pwsh`](../Modules/Official/shell/tool-pwsh) | - | Sandboxed, remote, or PowerShell executors supply the shell operations consumed by the model-facing shell tools. |
+| `shellEnv` | `core` | [`shell-env`](../Modules/Official/shell/shell-env) | - | [`tool-bash`](../Modules/Official/shell/tool-bash), [`tool-pwsh`](../Modules/Official/shell/tool-pwsh) | - | Plugins declare effect-scoped RSH_* facts; each shell tool collects one trusted snapshot per execution and its executor rebuilds the namespace. |
+| `terminals` | `seam` | [`terminal`](../Modules/Official/terminal/terminal) | [`terminal-bash`](../Modules/Official/terminal/terminal-bash) | [`tool-terminal`](../Modules/Official/terminal/tool-terminal), [`tool-bash-persistent`](../Modules/Official/shell/tool-bash-persistent), [`tool-pwsh-persistent`](../Modules/Official/shell/tool-pwsh-persistent) | - | The registry owns exact-Agent session identity and cleanup; backends own terminal mechanics, while tool-terminal exposes the owner-scoped model tools. |
+| `sandbox` | `seam` | [`sandbox`](../Modules/Official/sandbox/sandbox) | [`sandbox-local`](../Modules/Official/sandbox/sandbox-local) | [`bash-sandbox`](../Modules/Official/shell/bash-sandbox), [`terminal-bash`](../Modules/Official/terminal/terminal-bash) | - | Consumers hand over the exact argv they are about to spawn; same-world backends wrap it under a per-call policy and report enforcement. |
+| `sandboxPolicy` | `core` | [`native-sandbox-policy`](../Modules/Official/sandbox/native-sandbox-policy) | - | [`bash-sandbox`](../Modules/Official/shell/bash-sandbox), [`fs-sandbox`](../Modules/Official/fs/fs-sandbox), [`terminal-bash`](../Modules/Official/terminal/terminal-bash) | - | The one home for the deployment default mode + workspace root; only the sandboxed executor and provider read the service (the tool layers use the pure `sandbox/mode` fold it also exports). Both enforcing families read it so bash and fs cannot confine to different roots. |
+| `approval` | `seam` | [`approval-definition`](../Engine/core/approval-definition) | [`native-approval`](../Modules/Official/interaction/native-approval) | [`native-tools`](../Engine/core/native-tools), [`native-headless`](../Engine/core/native-headless) | - | The approval Provider dispatches ordered answerers for the exact Agent. Programs record the request and decision before dispatching the approved operation. |
+| `permissionPresets` | `core` | [`permission-presets`](../Modules/Official/interaction/permission-presets) | - | - | - | User-facing preset table (`workspace-write`/`danger-full-access`) bundling the sandbox-mode and approval-policy knobs; a switch writes one `permission/preset` event through to both knob events. |
+| `codeRuntime` | `seam` | [`code-runtime-definition`](../Engine/core/code-runtime-definition) | [`native-code-runtime`](../Modules/Official/code-runtime/native-code-runtime), `experimental-code-runtime-python` | `tools` | - | Runs one model-written program against host-provided async bindings; backends differ by substrate and language (the tool registry consumes it for PTC mode). |
+| `fs` | `seam` | [`fs`](../Modules/Official/fs/fs) | [`fs-local`](../Modules/Official/fs/fs-local), [`fs-sandbox`](../Modules/Official/fs/fs-sandbox), [`fs-e2b`](../Modules/Official/e2b/fs-e2b) | [`tool-fs`](../Modules/Official/fs/tool-fs) | [`fs-observation-policy`](../Modules/Official/fs/fs-observation-policy) | File tools execute scoped reads and guarded mutations through fs. The filesystem sandbox applies the Session policy. The observation policy supplies version and creation guards. |
+| `compaction` | `seam` | [`compaction`](../Engine/compaction/compaction) | [`compaction-basic`](../Engine/compaction/compaction-basic) | [`command-compact`](../Engine/compaction/command-compact) | - | The Provider compacts before step admission, recovers provider context overflow, and serves idle compaction requested by the human command. |
+| `subagents` | `seam` | [`native-subagent`](../Engine/subagent/native-subagent) | [`acp-child`](../Modules/Official/subagent/acp-child), [`codex-app-server`](../Modules/Official/subagent/codex-app-server), [`subagent-claude-code`](../Modules/Official/subagent/subagent-claude-code), [`sdk-child`](../Modules/Official/subagent/sdk-child) | [`tool-subagent`](../Engine/subagent/tool-subagent), [`tool-subagent-control`](../Engine/subagent/tool-subagent-control), [`tool-ralph`](../Engine/workflow/tool-ralph) | - | Providers implement transports; the service also owns optional Activation-based continuation orchestration, tool-subagent selects one-shot or continuable delegation, tool-subagent-control delivers follow-ups, and tool-ralph requires one fresh structured-output route. |
+| `jobs` | `seam` | [`native-jobs`](../Engine/core/native-jobs) | - | [`tool-bash`](../Modules/Official/shell/tool-bash), [`tool-pwsh`](../Modules/Official/shell/tool-pwsh), [`tool-terminal`](../Modules/Official/terminal/tool-terminal), [`native-subagent`](../Engine/subagent/native-subagent), [`native-tool-jobs`](../Engine/jobs/native-tool-jobs), [`native-web-host`](../Programs/Web/host/native-web-host) | - | The Native registry admits Agent-owned work and retains the output. Tools and Web read, list, wait on, or cancel the same records. |
+| `web` | `seam` | [`web`](../Modules/Official/web/web) | [`web-search-exa`](../Modules/Official/web/web-search-exa), [`web-search-perplexity`](../Modules/Official/web/web-search-perplexity), [`web-search-deepseek`](../Modules/Official/web/web-search-deepseek), [`web-fetch-http`](../Modules/Official/web/web-fetch-http) | [`tool-web`](../Modules/Official/web/tool-web) | - | The Native web registry selects search and fetch providers. The tool-web package owns the model-facing schemas. |
+| `spillStore` | `seam` | [`spill`](../Modules/Official/spill/spill) | [`spill-local`](../Modules/Official/spill/spill-local) | [`spill-policy`](../Modules/Official/spill/spill-policy) | - | The backend saves oversized tool text and returns a model-facing locator plus retrieval hint; spill-policy is the tools/post-execute consumer that decides when to spill. |
+| `workflow` | `seam` | [`workflow`](../Engine/workflow/workflow) | [`workflow-worker-thread`](../Engine/workflow/workflow-worker-thread) | [`tool-workflow`](../Engine/workflow/tool-workflow), [`tool-ralph`](../Engine/workflow/tool-ralph) | - | Consumers select a visible execution Provider by name. The worker Provider delegates child work through the Native Subagent Definition. |
+| `webhookRules` | `core` | [`webhook`](../Modules/Official/webhook/webhook) | - | [`webhook-github`](../Modules/Official/webhook/webhook-github) | - | Provider adapters dispatch authenticated deliveries; trusted plugins register independent process-local rules, and the runtime turns non-null results into ordinary Workspace-backed Sessions without delivery or completion state. |
+| `lsp` | `seam` | [`lsp`](../Modules/Official/lsp/lsp) | [`lsp-stdio`](../Modules/Official/lsp/lsp-stdio) | [`tool-lsp`](../Modules/Official/lsp/tool-lsp) | - | Provider registration and selection plus normalized query execution over exactly four operations; the seam offers no protocol escape hatch, so a backend translates into the normalized request and result. |
+| `invariants` | `core` | [`invariants`](../Core/runtime-diagnostics/invariants) | - | - | - | Owns diagnostic registration and scoped subscriptions. |
+| `sessionPersistence` | `seam` | [`session-persistence-jsonl`](../Engine/session/session-persistence-jsonl) | - | - | - | Owns JSONL Session handles, immutable generations, and write leases. |
+| `sessionProjections` | `core` | [`session-projection`](../Engine/session/session-projection) | - | - | - | Folds committed events at an exact Session cut and publishes validated views. |
+| `promptSections` | `core` | [`native-prompt`](../Engine/core/native-prompt) | - | - | - | Assembles model-facing prompt sections and request context. |
+| `tools` | `core` | [`native-tools`](../Engine/core/native-tools) | - | - | - | Selects scoped tool declarations and applies execution policy. |
+| `agents` | `core` | [`native-agent`](../Engine/core/native-agent) | - | - | - | Owns live Agent identity and contribution lifetimes. |
+| `activeSessions` | `core` | [`native-session-execution`](../Engine/core/native-session-execution) | - | - | - | Publishes the Agent and sole writer that own each active Session. |
+| `rootExecution` | `core` | [`native-headless`](../Engine/core/native-headless) | - | - | - | Admits turns, idle transactions, and forks through the selected Program. |
 
-Maintenance mode: hybrid: services are discovered from Cordis declarations; interface/implementation/consumer roles are classified in `rsh/Scripts/gen-doc-graphs.ts` with a completeness guard.
+Maintenance mode: hybrid: service roles are checked against Native manifests and classified in `rsh/Scripts/gen-doc-graphs.ts` with a completeness guard.

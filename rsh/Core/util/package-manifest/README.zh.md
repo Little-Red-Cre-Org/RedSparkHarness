@@ -75,7 +75,7 @@ const manifest: DshPackageManifest = {
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [Profile 启动器](../../../Compatibility/DSH/boot/app-boot/README.zh.md#profiles)——manifest 加载与组合。
+- [Profile 启动器](../../../Programs/CLI/README.zh.md)——manifest 加载与组合。
 - [公共包元数据](../../../../.agents/notes/implemented/architecture/2026-09-10-public-package-manifest.zh.md)——字段位置与读取方归属。
 
 <a id="model-experience"></a>

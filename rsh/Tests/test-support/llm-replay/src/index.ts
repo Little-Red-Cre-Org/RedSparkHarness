@@ -8,12 +8,9 @@
  */
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { delimiter as pathDelimiter } from 'node:path'
-import type { Context } from '@redspark/cordis'
-import type {} from '@redspark/rsh-compaction'
-import type {} from '@redspark/rsh-deepseek-llm-api-extensions'
-import { SESSION_FORMAT_VERSION, SessionLogOffset, type SessionEvent } from '@redspark/rsh-session'
-import type { SessionLogOffset as SessionLogOffsetType } from '@redspark/rsh-session'
+import type {} from '@redspark/rsh-compaction/types'
+import { SESSION_FORMAT_VERSION, SessionLogOffset, type SessionEvent } from '@redspark/rsh-session/native'
+import type { SessionLogOffset as SessionLogOffsetType } from '@redspark/rsh-session/native'
 import {
   SessionFormatUnsupportedMigrationError,
   sessionFormatCatalog,
@@ -21,19 +18,13 @@ import {
 import type {
   ContentBlock,
   GenerateOptions,
-  LlmImageRequestPricing,
-  LlmModelInfo,
-  LlmProviderInfo,
-  LlmResolvedModelInfo,
   ModelModality,
-  PreparedAdapterCall,
-  ResolvedRetryPolicy,
   RetryPolicyConfig,
   StreamChunk,
   SystemPromptUpdate,
   TokenUsage,
-} from '@redspark/rsh-llm'
-import { LlmAdapter, LlmError, ReasoningEffortId, expandAssistantStream, requestImageHandleText, resolveRetryPolicy } from '@redspark/rsh-llm'
+} from '@redspark/rsh-llm/native'
+import { LlmError, expandAssistantStream } from '@redspark/rsh-llm/native'
 import { assertNever } from '@redspark/rsh-util-values'
 
 const PACKED_CHUNK_ROW_TYPES = new Set(['text-chunks', 'reasoning-chunks', 'tool-call-chunks'])
@@ -143,9 +134,7 @@ export interface ReplayConfig {
    */
   childFiles?: string[]
   /**
-   * Optional provider catalog. When non-empty, replay registers an adapter for
-   * these routes; when absent or empty, it retains the catch-all waterfall used
-   * by tests that do not need discovery.
+   * Optional per-route model capabilities and retry policy.
    */
   providers?: ReplayProviderConfig[]
   /**
@@ -157,23 +146,6 @@ export interface ReplayConfig {
    * aborting mid-wait cancels the stream like any other abort.
    */
   paceMs?: number
-}
-
-/**
- * Handle returned by {@link installLlmReplay}: removal plus the end-of-run
- * consumption check that turns silent fixture underruns (a scenario that
- * issued fewer calls than recorded, or never bound a recorded child script)
- * into a crisp diagnostic at teardown.
- */
-export interface ReplayHandle {
-  /** Remove the registered adapter or waterfall listener (HMR safety). Freestanding closure — safe to destructure. */
-  dispose(this: void): void
-  /**
-   * Throw unless every recorded script was bound to a live session and every
-   * bound cursor consumed its full entry list. Call at scenario teardown.
-   * Freestanding closure — safe to destructure.
-   */
-  assertConsumed(this: void): void
 }
 
 /**
@@ -867,108 +839,6 @@ export function loadSessionScripts(config: ReplayConfig): SessionScript[] {
   return [primary, ...children]
 }
 
-/** Replay adapter that makes a configured provider catalog discoverable without provider I/O. */
-class ReplayAdapter extends LlmAdapter {
-  private readonly providers: ReadonlyMap<string, ReplayProviderConfig>
-
-  constructor(
-    providers: readonly ReplayProviderConfig[],
-    private readonly replay: (options: GenerateOptions) => AsyncIterable<StreamChunk>,
-  ) {
-    super()
-    this.providers = new Map(providers.map(provider => [provider.id, provider]))
-  }
-
-  override providerInfo(provider: string): LlmProviderInfo {
-    const configured = this.providers.get(provider)
-    /* v8 ignore next -- LlmRuntime only asks about routes registered from this same map. */
-    if (configured === undefined) return super.providerInfo(provider)
-    return { id: provider, name: configured.name ?? provider }
-  }
-
-  override providerRetryPolicy(provider: string): ResolvedRetryPolicy | undefined {
-    const configured = this.providers.get(provider)
-    /* v8 ignore next -- LlmRuntime only asks about routes registered from this same map. */
-    if (configured === undefined) return super.providerRetryPolicy(provider)
-    return configured.retryPolicy === undefined
-      ? undefined
-      : resolveRetryPolicy(configured.retryPolicy, `llm-replay: provider "${provider}" retryPolicy`)
-  }
-
-  override imageRequestPricing(provider: string, model: string): LlmImageRequestPricing | undefined {
-    const configured = this.providers.get(provider)
-    const visualTokens = configured?.models?.find(candidate => candidate.id === model)?.imageRequestTokens
-    if (visualTokens === undefined) return undefined
-    return {
-      priceImages: images => images.map(ref => ({
-        visualTokens,
-        text: requestImageHandleText(ref, { width: ref.width, height: ref.height }),
-      })),
-    }
-  }
-
-  override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
-    const configured = this.providers.get(provider)
-    /* v8 ignore next -- LlmRuntime only asks about routes registered from this same map. */
-    if (configured === undefined) return Promise.resolve([])
-    return Promise.resolve((configured.models ?? []).map(model => ({
-      provider,
-      id: model.id,
-      name: model.name ?? model.id,
-      ...model.description === undefined ? {} : { description: model.description },
-      ...model.inputModalities === undefined ? {} : { inputModalities: [...model.inputModalities] },
-    })))
-  }
-
-  /** Prepare a replay route that supports the requested output token limit. */
-  override async prepareCall(provider: string, model: string): Promise<PreparedAdapterCall> {
-    return {
-      model: await this.resolveModel(provider, model),
-      supportsOutputTokenLimit: () => Promise.resolve(true),
-      stream: options => this.stream(options),
-    }
-  }
-
-  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
-    const configured = this.providers.get(provider)
-    /* v8 ignore next -- LlmRuntime only asks about routes registered from this same map. */
-    if (configured === undefined) return Promise.resolve({ provider, id: model, name: model })
-    const configuredModel = configured.models?.find(candidate => candidate.id === model)
-    return Promise.resolve({
-      provider,
-      id: model,
-      name: configuredModel?.name ?? model,
-      ...configuredModel?.description === undefined ? {} : { description: configuredModel.description },
-      ...configuredModel?.inputModalities === undefined
-        ? {}
-        : { inputModalities: [...configuredModel.inputModalities] },
-      ...configuredModel?.contextWindow === undefined
-        ? {}
-        : { context: { contextWindow: configuredModel.contextWindow } },
-      ...configuredModel?.defaultMaxTokens === undefined
-        ? {}
-        : { defaultMaxTokens: configuredModel.defaultMaxTokens },
-      ...configuredModel?.systemPromptUpdate === undefined
-        ? {}
-        : { systemPromptUpdate: configuredModel.systemPromptUpdate },
-      ...configuredModel?.reasoningEfforts === undefined
-        ? {}
-        : {
-          reasoning: {
-            efforts: configuredModel.reasoningEfforts.map(id => ({ id: ReasoningEffortId(id), name: id })),
-            ...configuredModel.defaultReasoningEffort === undefined
-              ? {}
-              : { defaultEffort: ReasoningEffortId(configuredModel.defaultReasoningEffort) },
-          },
-        },
-    })
-  }
-
-  override stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    return this.replay(options)
-  }
-}
-
 /**
  * Wait `paceMs` between chunk yields, aborting the wait (and the stream) the
  * moment the signal fires — a paced replay must cancel as promptly as a burst
@@ -1032,201 +902,4 @@ export async function* replayEntry(entry: ReplayEntry, signal: AbortSignal | und
     default:
       return assertNever(entry, 'llm-replay replay entry')
   }
-}
-
-/** Whether the scripted provider call reached the live adapter's post-2xx commit point. */
-function providerAccepted(entry: ReplayEntry): boolean {
-  switch (entry.kind) {
-    case 'chunks':
-    case 'hang':
-      return true
-    case 'throw':
-      return entry.accepted ?? entry.chunks.length > 0
-    /* v8 ignore next -- override parsing and derived entries close the local union before replay. */
-    default:
-      return assertNever(entry, 'llm-replay acceptance entry')
-  }
-}
-
-/**
- * Install per-session positional replay. A newly seen live session takes the
- * next ordered recorded script, then advances its own cursor synchronously at
- * invocation time; calls without `sessionId` share one anonymous session. A
- * non-empty provider catalog registers a routed replay adapter; otherwise a
- * catch-all waterfall intercepts requests.
- *
- * @param ctx - the context whose LLM service receives the replay route or waterfall.
- * @param config - the resolved fixture paths (env-var defaulting is `apply`'s job).
- * @returns the {@link ReplayHandle} carrying the disposer and the teardown consumption check.
- */
-export function installLlmReplay(ctx: Context, config: ReplayConfig): ReplayHandle {
-  const paceMs = config.paceMs ?? 0
-  if (!Number.isInteger(paceMs) || paceMs < 0) {
-    throw new Error(`llm-replay: paceMs must be a non-negative integer, got ${String(config.paceMs)}`)
-  }
-  const scripts = loadSessionScripts(config)
-  // Live-session → its bound script + cursor. A new live session id claims the
-  // next not-yet-bound script (scripts are in bind order); `nextScript` is the
-  // index of the next unclaimed one.
-  const bound = new Map<string, { entries: ReplayEntry[]; cursor: number }>()
-  const liveSessionIds: (string | undefined)[] = Array.from({ length: scripts.length })
-  let nextScript = 0
-  const ANON = '\0anon\0' // the key for a call that carries no sessionId
-  const replay = (options: GenerateOptions): AsyncIterable<StreamChunk> => {
-    const key = options.sessionId ?? ANON
-    let state = bound.get(key)
-    let unrecorded = false
-    if (state === undefined) {
-      const script = scripts[nextScript]
-      if (script === undefined) {
-        // More distinct live sessions made calls than the scenario recorded —
-        // an unrecorded subagent appeared. Defer the throw into the returned
-        // generator (the listener must return an AsyncIterable, not throw).
-        unrecorded = true
-        state = { entries: [], cursor: 0 }
-      } else {
-        const scriptIndex = nextScript
-        nextScript++
-        state = { entries: script.entries, cursor: 0 }
-        bound.set(key, state)
-        if (key !== ANON) liveSessionIds[scriptIndex] = key
-      }
-    }
-    const boundState = state
-    const seenSessions = nextScript
-    const totalScripts = scripts.length
-    const index = boundState.cursor++
-    const entry: ReplayEntry | undefined = boundState.entries[index]
-    return (async function* () {
-      if (unrecorded) {
-        throw new Error(
-          `llm-replay: a model call arrived from an unrecorded session (#${seenSessions + 1}); `
-          + `the scenario recorded only ${totalScripts} session(s) — re-record it`,
-        )
-      }
-      if (entry === undefined) {
-        throw new Error(
-          `llm-replay: script exhausted — session requested model call #${index + 1} `
-          + `but its script has only ${boundState.entries.length}; re-record the scenario`,
-        )
-      }
-      const resolved = resolveReplayEntry(entry, options.messages, liveSessionIds)
-      if (options.provider === 'deepseek-official' && providerAccepted(resolved)) {
-        const extensions = ctx.get('deepseekLlmApiExtensions')
-        if (extensions !== undefined) {
-          const signal = options.signal ?? new AbortController().signal
-          const prepared = await extensions.prepare({
-            // Replay reproduces post-2xx side effects, not the provider wire body.
-            body: { messages: [] },
-            signal,
-            ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
-            ...options.purpose === undefined ? {} : { purpose: options.purpose },
-          })
-          await prepared.accept()
-        }
-      }
-      yield* replayEntry(resolved, options.signal, paceMs)
-    })()
-  }
-  const providers = config.providers ?? []
-  const dispose = providers.length > 0
-    ? ctx.llm.registerAdapter(providers.map(provider => provider.id), new ReplayAdapter(providers, replay))
-    : ctx.on('llm/stream', (options: GenerateOptions, _next) => replay(options))
-  return {
-    dispose,
-    assertConsumed(): void {
-      const problems: string[] = []
-      if (nextScript < scripts.length) {
-        problems.push(`${scripts.length - nextScript} recorded script(s) never bound to a live session`)
-      }
-      for (const [key, state] of bound) {
-        if (state.cursor < state.entries.length) {
-          const who = key === ANON ? 'the anonymous session' : `session ${key}`
-          problems.push(`${who} consumed ${state.cursor}/${state.entries.length} recorded call(s)`)
-        }
-      }
-      if (problems.length > 0) {
-        throw new Error(`llm-replay: fixture not fully consumed — ${problems.join('; ')}; the scenario drove fewer model calls than recorded`)
-      }
-    },
-  }
-}
-
-export const name = 'llm-replay'
-export const inject = ['llm']
-
-/** Plugin config: the {@link ReplayConfig} inputs, each defaulting to its `RSH_SNAPSHOT_*` env var in `apply`. */
-export interface Config {
-  /** Override the fixture path; defaults to `$RSH_SNAPSHOT_FILE`. */
-  file?: string
-  /** Override the sidecar path; defaults to `$RSH_SNAPSHOT_OVERRIDE`. */
-  overrideFile?: string
-  /**
-   * Override the child-log paths; defaults to `$RSH_SNAPSHOT_CHILD_FILES` (a
-   * path-separator-delimited list). Each is a recorded subagent session log for
-   * a nested-agent scenario; absent/empty for a single-session scenario.
-   */
-  childFiles?: string[]
-  /** Optional replay-only provider catalog; absent or empty selects catch-all waterfall replay. */
-  providers?: ReplayProviderConfig[]
-  /** Optional per-chunk pacing delay in ms (see {@link ReplayConfig.paceMs}); absent keeps burst yield. */
-  paceMs?: number
-}
-
-function validateConfiguredModels(providers: ReplayProviderConfig[] | undefined): void {
-  for (const provider of providers ?? []) {
-    for (const model of provider.models ?? []) {
-      const modalities: unknown = model.inputModalities
-      if (modalities !== undefined && (!Array.isArray(modalities)
-        || !modalities.every((modality: unknown) => modality === 'text' || modality === 'image'))) {
-        throw new Error(
-          `llm-replay: provider "${provider.id}" model "${model.id}" inputModalities `
-          + 'must be an array containing only "text" and "image"',
-        )
-      }
-      const imageRequestTokens: unknown = model.imageRequestTokens
-      if (imageRequestTokens !== undefined
-        && (!Number.isSafeInteger(imageRequestTokens) || (imageRequestTokens as number) <= 0)) {
-        throw new Error(
-          `llm-replay: provider "${provider.id}" model "${model.id}" imageRequestTokens `
-          + 'must be a positive safe integer',
-        )
-      }
-      // A text-only route never sends visual tokens: LlmRuntime substitutes
-      // its images with deterministic text before dispatch, so declared
-      // visual pricing would contradict the actual request projection.
-      if (imageRequestTokens !== undefined && model.inputModalities?.includes('image') !== true) {
-        throw new Error(
-          `llm-replay: provider "${provider.id}" model "${model.id}" imageRequestTokens `
-          + 'requires inputModalities to include "image"',
-        )
-      }
-      const systemPromptUpdate: unknown = model.systemPromptUpdate
-      if (systemPromptUpdate !== undefined && systemPromptUpdate !== 'in-history') {
-        throw new Error(
-          `llm-replay: provider "${provider.id}" model "${model.id}" systemPromptUpdate `
-          + 'must be "in-history" when present',
-        )
-      }
-    }
-  }
-}
-
-export function apply(ctx: Context, config: Config = {}): void {
-  const file = config.file ?? process.env.RSH_SNAPSHOT_FILE
-  if (file === undefined || file.length === 0) {
-    throw new Error('llm-replay: a fixture path is required (Config.file or $RSH_SNAPSHOT_FILE)')
-  }
-  validateConfiguredModels(config.providers)
-  const overrideFile = config.overrideFile ?? process.env.RSH_SNAPSHOT_OVERRIDE
-  const childEnv = process.env.RSH_SNAPSHOT_CHILD_FILES
-  const childFiles = config.childFiles
-    ?? (childEnv !== undefined && childEnv.length > 0 ? childEnv.split(pathDelimiter) : [])
-  installLlmReplay(ctx, {
-    file,
-    ...overrideFile !== undefined && overrideFile.length > 0 ? { overrideFile } : {},
-    ...childFiles.length > 0 ? { childFiles } : {},
-    ...config.providers !== undefined ? { providers: config.providers } : {},
-    ...config.paceMs !== undefined ? { paceMs: config.paceMs } : {},
-  })
 }

@@ -1,5 +1,5 @@
 ---
-description: "The workflow orchestration capability: run a model-written script that fans out subagents, for users and maintainers choosing or building on ctx.workflowEngine."
+description: "The workflow orchestration capability: run a model-written script that fans out subagents, for users and maintainers choosing or building on workflow."
 kind: "package-reference"
 ---
 
@@ -50,9 +50,9 @@ When the script settles, the run's result resolves with the returned value, the 
 
 ### Programmatic runs
 
-Cordis consumers can start a run directly through `ctx.workflowEngine.start({ script, meta, args?, parent, signal? })`; this legacy entry uses the optional `@redspark/rsh-agent` peer. Native consumers select a Provider through `context.require('workflow').start(name, request)` and consume the `./native` Definition without that peer. Both paths attribute every child to the invoking agent and accept cancellation; the selected implementation validates the meta block and parses the script before publishing a run.
+Call `context.require('workflow').start(name, request)` with a visible Provider name and the invoking Agent's admitted tool execution. The Provider parses the script and validates its metadata before publishing a run.
 
-A returned run exposes `id`, `meta`, `result`, `cancel(reason?)`, and `dispose()`. The result never rejects: a script failure resolves with `stopReason: 'error'`, cancellation with `'cancelled'`. The caller owns the run — call `dispose()` on every path; it cancels remaining work and awaits the selected Provider's script and child cleanup policy. A native Provider waits for accepted child Session cleanup beyond the script grace when necessary.
+A returned run exposes `id`, `meta`, `result`, `cancel(reason?)`, and `dispose()`. The result never rejects: a script failure resolves with `stopReason: 'error'`, cancellation with `'cancelled'`. The caller owns the run — call `dispose()` on every path; it cancels remaining work and awaits the selected Provider's script and child cleanup policy. The worker Provider waits for accepted child Session cleanup beyond the script grace when necessary.
 
 ### Failures and recovery
 
@@ -70,27 +70,27 @@ This section explains how the capability is split and where the contracts live; 
 
 ### Design concept
 
-The package separates the script, run, result, and event contracts from execution: Cordis and Native compositions expose distinct Definitions over the same vocabulary, and each scopes Provider selection to its own composition. The `workflow/*` events are observe-only: payloads carry run identity snapshots, never the live run, so listeners cannot acquire cancellation or disposal authority.
+The Definition owns scoped Provider selection. It passes one run-local observer to the selected Provider for phase, narration, and child progress.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Service definition, `workflow/*` event declarations, `WorkflowError` and its fatal flag |
+| [`src/errors.ts`](src/errors.ts) | Run errors and error codes |
 | [`src/native.ts`](src/native.ts) | Native workflow Definition and scoped execution Provider registry |
 | [`src/types.ts`](src/types.ts) | Provider-neutral vocabulary: `WorkflowRun`, `WorkflowMeta`, `WorkflowResult`, and agent event info |
-| [`src/runtime-types.ts`](src/runtime-types.ts) | Host-only `WorkflowStartRequest` and `WorkflowRun` handles |
-| [`src/invariant.ts`](src/invariant.ts) | Invariant companion: event pairing and identity checks |
 
 ### Lifecycle and ownership
 
-A run is caller-owned under the Cordis engine: unloading that engine prevents new starts but does not revoke accepted runs, so the caller must dispose every run it starts. The Native Provider also tracks its accepted runs and cancels and drains them when its installation unloads. In either mode, `dispose()` cancels if needed and applies the selected Provider's script and child cleanup policy; Native cleanup can remain pending beyond script termination while an accepted child releases its Session writer and resources.
+The caller disposes every accepted run. The worker Provider also drains accepted runs during installation teardown. Disposal can remain pending after worker termination until each accepted child releases its Session writer and resources.
 
-`workflow/start` and `workflow/end` pair the run; `workflow/phase` and `workflow/log` carry script narration; `workflow/agent-start` and `workflow/agent-end` pair each child call by `seq`. Every listener is independently contained: a throwing listener is logged without starving peers or changing execution, and each receives its own payload clone.
+Each child start is paired by sequence with one ending. The Provider reports progress observer failures without changing execution.
+
+The Definition delegates durable run-record validation to [tool-workflow](../tool-workflow/README.md). The Provider pairs child notifications within each accepted run.
 
 ### Failure discipline
 
-`WorkflowError` carries a machine-routable code and a `fatal` flag; every code is fatal, and `parallel()` and `pipeline()` re-throw fatal errors instead of mapping the item to `null` — a typo'd option must kill the script loudly. Codes cover start failures, contract violations, exceeded caps, provider and result faults, unserializable values, and cancellation; the exact set and meanings live in [`src/index.ts`](src/index.ts).
+`WorkflowError` carries a machine-routable code and a `fatal` flag; every code is fatal, and `parallel()` and `pipeline()` re-throw fatal errors instead of mapping the item to `null` — a typo'd option must kill the script loudly. Codes cover start failures, contract violations, exceeded caps, provider and result faults, unserializable values, and cancellation; the exact set and meanings live in [`src/errors.ts`](src/errors.ts).
 
 The per-item `null` is reserved for child-run failures and ordinary in-stage script errors, so a child that resolves normally with a non-completed stop reason is not an infrastructure exception: `agent()` returns `null`, letting the script handle an ordinary child failure.
 
@@ -132,6 +132,8 @@ These limits define what the capability does not yet support. They are current c
 - **No saved or nested workflows** — the capability starts caller-supplied scripts only, and a workflow script receives no `workflow()` hook for recursive orchestration.
 - **No token-budget vocabulary** — engines cap concurrency, items, and children, but neither the request nor the result accounts for model tokens across children.
 - **Cordis runs are holder-owned** — unloading its engine does not discover independent live handles, so each consumer must dispose its run; the Native Provider separately tracks and drains accepted runs on unload.
+
+No invariant companion is published because the Provider owns run state and the tool companion checks the durable presentation records.
 
 <a id="dev-note"></a>
 ### Dev Note

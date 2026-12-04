@@ -4,15 +4,13 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { DirectoryPickerError } from '@redspark/rsh-host-directory-picker'
-import type { DirectoryPickerBrowseCapability } from '@redspark/rsh-host-directory-picker'
-import BrowseDirectoryPicker, { boundedInsert, fullyQualified, raceAbort } from '../src/index.ts'
-import type { ListingCandidate } from '../src/index.ts'
+import { DirectoryPickerError } from '@redspark/rsh-host-directory-picker/error'
+import { boundedInsert, createChildDirectory, fullyQualified, listDirectory, raceAbort, type ListingCandidate } from '../src/browse.ts'
+import { resolveDirectoryBrowseConfig } from '../src/native.ts'
 
 let root: string
-let capability: DirectoryPickerBrowseCapability
-let dispose: () => Promise<void>
+const defaultConfig = resolveDirectoryBrowseConfig(undefined)
+const list = (path?: string, signal?: AbortSignal) => listDirectory(path, signal, defaultConfig.maxEntries)
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-browse-'))
@@ -29,24 +27,15 @@ beforeAll(async () => {
     // feeds the POSIX lanes' coverage of the symlink-to-file arm, and every
     // assertion below expects it to be filtered out anyway.
   }
-
-  const ctx = new Context()
-  const fiber = ctx.plugin(BrowseDirectoryPicker)
-  await fiber.await()
-  const picked = ctx.get('directoryPicker')!.capability()
-  if (picked.kind !== 'browse') throw new Error('browse backend must advertise the browse capability')
-  capability = picked
-  dispose = () => fiber.dispose()
 })
 
 afterAll(async () => {
-  await dispose()
   await rm(root, { recursive: true, force: true })
 })
 
-describe('BrowseDirectoryPicker', () => {
+describe('Native directory browse operations', () => {
   it('lists directories only, flags hidden rows, follows symlinks, skips broken links, sorts by name', async () => {
-    const listing = await capability.list(root)
+    const listing = await list(root)
     expect(listing.path).toBe(root)
     expect(listing.home).toBe(homedir())
     expect(listing.entries.map(entry => entry.name)).toEqual(['.hidden-dir', 'linked', 'projects'])
@@ -58,29 +47,20 @@ describe('BrowseDirectoryPicker', () => {
   })
 
   it('cuts a level at maxEntries keeping the name-sorted head, and flags the cut', async () => {
-    const ctx = new Context()
-    const fiber = ctx.plugin(BrowseDirectoryPicker, { maxEntries: 1 })
-    await fiber.await()
-    const bounded = ctx.get('directoryPicker')!.capability()
-    if (bounded.kind !== 'browse') throw new Error('browse backend must advertise the browse capability')
-    try {
-      const cut = await bounded.list(root)
-      expect(cut.entries.map(entry => entry.name)).toEqual(['.hidden-dir'])
-      expect(cut.truncated).toBe(true)
-      // Exactly at the bound is complete, not truncated.
-      const exact = await bounded.list(join(root, 'projects'))
-      expect(exact.entries.map(entry => entry.name)).toEqual(['harness'])
-      expect(exact.truncated).toBe(false)
-      // A level that fits the window but exceeds the bound (two rows, bound
-      // one): the in-window extra row proves the cut without any eviction.
-      await mkdir(join(root, 'projects', 'harness', 'a'))
-      await mkdir(join(root, 'projects', 'harness', 'b'))
-      const inWindow = await bounded.list(join(root, 'projects', 'harness'))
-      expect(inWindow.entries.map(entry => entry.name)).toEqual(['a'])
-      expect(inWindow.truncated).toBe(true)
-    } finally {
-      await fiber.dispose()
-    }
+    const cut = await listDirectory(root, undefined, 1)
+    expect(cut.entries.map(entry => entry.name)).toEqual(['.hidden-dir'])
+    expect(cut.truncated).toBe(true)
+    // Exactly at the bound is complete, not truncated.
+    const exact = await listDirectory(join(root, 'projects'), undefined, 1)
+    expect(exact.entries.map(entry => entry.name)).toEqual(['harness'])
+    expect(exact.truncated).toBe(false)
+    // A level that fits the window but exceeds the bound (two rows, bound
+    // one): the in-window extra row proves the cut without any eviction.
+    await mkdir(join(root, 'projects', 'harness', 'a'))
+    await mkdir(join(root, 'projects', 'harness', 'b'))
+    const inWindow = await listDirectory(join(root, 'projects', 'harness'), undefined, 1)
+    expect(inWindow.entries.map(entry => entry.name)).toEqual(['a'])
+    expect(inWindow.truncated).toBe(true)
   })
 
   it('stops the scan with the caller: an aborted signal rejects with its own reason', async () => {
@@ -88,22 +68,22 @@ describe('BrowseDirectoryPicker', () => {
     gone.abort(new Error('caller left'))
     // The abort surfaces as-is, not dressed as an unreadable directory —
     // and rejects even before any level row is read.
-    await expect(capability.list(root, gone.signal)).rejects.toThrow('caller left')
+    await expect(list(root, gone.signal)).rejects.toThrow('caller left')
     // The abandoned open that still succeeds is closed, not leaked.
     await new Promise(resolve => setTimeout(resolve, 10))
     // Aborted against a missing target: the abandoned open rejects on its
     // own and there is nothing to close.
-    await expect(capability.list(join(root, 'no-such-dir'), gone.signal)).rejects.toThrow('caller left')
+    await expect(list(join(root, 'no-such-dir'), gone.signal)).rejects.toThrow('caller left')
     await new Promise(resolve => setTimeout(resolve, 10))
     // A live signal leaves a normal listing untouched — the reads and the
     // symlink probes race it without ever losing.
     const live = new AbortController()
-    const complete = await capability.list(root, live.signal)
+    const complete = await list(root, live.signal)
     expect(complete.truncated).toBe(false)
     expect(complete.entries.map(entry => entry.name)).toContain('linked')
     // A live signal changes nothing about ordinary failures.
     const missing = join(root, 'no-such-dir')
-    const failure = await capability.list(missing, live.signal).catch((error: unknown) => error)
+    const failure = await list(missing, live.signal).catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(DirectoryPickerError)
     expect((failure as DirectoryPickerError).code).toBe('directory-unreadable')
   })
@@ -152,7 +132,7 @@ describe('BrowseDirectoryPicker', () => {
   })
 
   it('reports the ancestry as jump-target crumbs ending at the listed directory', async () => {
-    const listing = await capability.list(join(root, 'projects'))
+    const listing = await list(join(root, 'projects'))
     const tail = listing.crumbs.at(-1)!
     expect(tail).toMatchObject({ name: 'projects', path: join(root, 'projects'), hidden: false })
     expect(listing.crumbs.at(-2)!.path).toBe(root)
@@ -162,13 +142,13 @@ describe('BrowseDirectoryPicker', () => {
   })
 
   it('lists the home directory when no path is given', async () => {
-    const listing = await capability.list()
+    const listing = await list()
     expect(listing.path).toBe(homedir())
   })
 
   it('throws directory-unreadable for a missing target', async () => {
     const missing = join(root, 'no-such-dir')
-    const failure = await capability.list(missing).catch((error: unknown) => error)
+    const failure = await list(missing).catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(DirectoryPickerError)
     expect((failure as DirectoryPickerError).code).toBe('directory-unreadable')
     expect((failure as DirectoryPickerError).path).toBe(missing)
@@ -194,11 +174,11 @@ describe('BrowseDirectoryPicker', () => {
 
   it('rejects non-absolute paths instead of rebasing them under the process cwd', async () => {
     for (const relative of ['', 'projects', './projects', '..']) {
-      const listFailure = await capability.list(relative).catch((error: unknown) => error)
+      const listFailure = await list(relative).catch((error: unknown) => error)
       expect(listFailure).toBeInstanceOf(DirectoryPickerError)
       expect((listFailure as DirectoryPickerError).code).toBe('directory-unreadable')
       expect((listFailure as DirectoryPickerError).path).toBe(relative)
-      const createFailure = await capability.createDirectory(relative, 'child').catch((error: unknown) => error)
+      const createFailure = await createChildDirectory(relative, 'child').catch((error: unknown) => error)
       expect(createFailure).toBeInstanceOf(DirectoryPickerError)
       expect((createFailure as DirectoryPickerError).code).toBe('directory-create-failed')
       expect((createFailure as DirectoryPickerError).path).toBe(relative)
@@ -206,26 +186,26 @@ describe('BrowseDirectoryPicker', () => {
   })
 
   it('creates one child directory and surfaces it in the next listing', async () => {
-    const created = await capability.createDirectory(root, 'fresh')
+    const created = await createChildDirectory(root, 'fresh')
     expect(created).toBe(join(root, 'fresh'))
-    const listing = await capability.list(root)
+    const listing = await list(root)
     expect(listing.entries.map(entry => entry.name)).toContain('fresh')
   })
 
   it('refuses an existing child with directory-exists', async () => {
-    const failure = await capability.createDirectory(root, 'projects').catch((error: unknown) => error)
+    const failure = await createChildDirectory(root, 'projects').catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(DirectoryPickerError)
     expect((failure as DirectoryPickerError).code).toBe('directory-exists')
   })
 
   it('refuses non-segment names and other filesystem failures with directory-create-failed', async () => {
     for (const name of ['', '  ', '.', '..', 'a/b', 'a\\b']) {
-      const failure = await capability.createDirectory(root, name).catch((error: unknown) => error)
+      const failure = await createChildDirectory(root, name).catch((error: unknown) => error)
       expect(failure).toBeInstanceOf(DirectoryPickerError)
       expect((failure as DirectoryPickerError).code).toBe('directory-create-failed')
     }
     // Missing parent is a real failure, not a level to invent.
-    const missingParent = await capability.createDirectory(join(root, 'no-such-dir'), 'child').catch((error: unknown) => error)
+    const missingParent = await createChildDirectory(join(root, 'no-such-dir'), 'child').catch((error: unknown) => error)
     expect((missingParent as DirectoryPickerError).code).toBe('directory-create-failed')
   })
 })

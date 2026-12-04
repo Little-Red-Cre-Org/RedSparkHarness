@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-workflow",
-  "description": "Workflow capability seam: ctx.workflowEngine service, run vocabulary, and workflow/* events",
+  "description": "Scoped workflow Provider registry, run types, and portable errors",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -17,10 +17,6 @@
     ".": {
       "types": "./lib/types/index.d.ts",
       "default": "./lib/index.js"
-    },
-    "./invariant": {
-      "types": "./lib/types/invariant.d.ts",
-      "default": "./lib/invariant.js"
     },
     "./types": {
       "types": "./lib/types/types.d.ts",
@@ -39,7 +35,6 @@
   },
   "files": [
     "lib/index.js",
-    "lib/invariant.js",
     "lib/native.js",
     "lib/errors.js",
     "lib/types.js",
@@ -48,39 +43,28 @@
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
-  "peerDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-brand": "workspace:^",
-    "@redspark/rsh-invariants": "workspace:^",
-    "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-session": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "devDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-brand": "workspace:^",
-    "@redspark/rsh-invariants": "workspace:^",
-    "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-session": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
   "dependencies": {
     "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/rsh-native-tools": "workspace:^"
+    "@redspark/rsh-native-tools": "workspace:^",
+    "@redspark/rsh-brand": "workspace:^",
+    "@redspark/rsh-session": "workspace:^",
+    "@redspark/rsh-llm": "workspace:^"
   },
   "dsh": {
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
+      "targets": [
+        "host"
+      ],
       "requires": [],
       "optional": [],
-      "provides": ["workflow"]
+      "provides": [
+        "workflow"
+      ]
     }
   },
-  "peerDependenciesMeta": {
-    "@redspark/rsh-agent": { "optional": true },
-    "@redspark/rsh-invariants": { "optional": true },
-    "@redspark/cordis": { "optional": true }
+  "devDependencies": {
+    "@redspark/rsh-native-agent": "workspace:^"
   }
 }

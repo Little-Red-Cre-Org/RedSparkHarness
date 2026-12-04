@@ -52,30 +52,43 @@ export const plugin: NativePlugin = {
         type: config.backendType,
         async spawn(spec): Promise<NativeTerminalSession> {
           const selected = policy.resolve({ session: spec.session })
-          const executable = await subprocess.resolveExecutable(config.shellPath, undefined, spec.signal)
-          const argv = [executable, ...config.shellArgs]
-          const confined = selected.mode === 'danger-full-access'
-            ? argv
-            : sandbox?.confine(argv, { ...selected, mode: selected.mode }).argv
-          if (confined === undefined || confined.length === 0) throw new Error('terminal-bash: sandbox returned empty argv')
-          const cwd = spec.cwd ?? selected.workspaceRoot
-          if (!isAbsolute(cwd)) throw new Error('terminal-bash: cwd must be absolute')
-          const terminal = await subprocess.spawnTerminal({
-            argv: confined, cwd, rows: config.rows, cols: config.cols, graceMs: config.disposeGraceMs, signal: spec.signal,
-            env: childEnvironment({ sessionId: spec.session.id, terminalId: spec.sessionId }, config.shellDialect),
+          const releaseMode = spec.session.onBeforeAppend((event) => {
+            if (event.type === 'sandbox/mode' && event.data.mode !== selected.mode) {
+              throw new Error(`cannot change sandbox mode from "${selected.mode}" to "${event.data.mode}" while persistent terminals are open or being created`)
+            }
           })
-          const session = new LocalPtySession(terminal, config)
           try {
-            await startupSession(session, config.shellDialect, config.timeoutMs, spec.signal)
+            const executable = await subprocess.resolveExecutable(config.shellPath, undefined, spec.signal)
+            const argv = [executable, ...config.shellArgs]
+            const confined = selected.mode === 'danger-full-access'
+              ? argv
+              : sandbox?.confine(argv, { ...selected, mode: selected.mode, sessionId: spec.session.id }).argv
+            if (confined === undefined || confined.length === 0) throw new Error('terminal-bash: sandbox returned empty argv')
+            const cwd = spec.cwd ?? selected.workspaceRoot
+            if (!isAbsolute(cwd)) throw new Error('terminal-bash: cwd must be absolute')
+            const terminal = await subprocess.spawnTerminal({
+              argv: confined, cwd, rows: config.rows, cols: config.cols, graceMs: config.disposeGraceMs, signal: spec.signal,
+              env: childEnvironment({ sessionId: spec.session.id, terminalId: spec.sessionId }, config.shellDialect),
+            })
+            const session = new LocalPtySession(terminal, config)
+            try {
+              await startupSession(session, config.shellDialect, config.timeoutMs, spec.signal)
+            } catch (error) {
+              try { await session.close('PTY startup failed') }
+              catch (cleanup: unknown) { throw new TerminalBackendCleanupError(error, cleanup) }
+              throw error
+            }
+            return {
+              get pid() { return session.pid }, interaction: session,
+              status: () => session.status().kind === 'running' ? 'running' : 'exited',
+              async close() {
+                await session.close('native terminal closed')
+                releaseMode()
+              },
+            }
           } catch (error) {
-            try { await session.close('PTY startup failed') }
-            catch (cleanup: unknown) { throw new TerminalBackendCleanupError(error, cleanup) }
+            if (!(error instanceof TerminalBackendCleanupError)) releaseMode()
             throw error
-          }
-          return {
-            get pid() { return session.pid }, interaction: session,
-            status: () => session.status().kind === 'running' ? 'running' : 'exited',
-            close: () => session.close('native terminal closed'),
           }
         },
       }

@@ -1,17 +1,9 @@
 /**
  * Native bridge for unmodified Claude Code command hooks.
  *
- * It supports the same seven points the Cordis bridge owns — SessionStart,
- * UserPromptSubmit, PreToolUse, PostToolUse, Stop, SubagentStart and
- * SubagentStop — and owns the same Claude payloads, environment, substitution
- * and decision mapping. Shared execution, matching, merging and the durable
- * hook invocation pair live in the shared hook protocol; this module replaces
- * only the extension-point wiring and the payload facts a Native Agent supplies.
- *
- * A Native profile reaches these points through the tool interception service,
- * the request-context service and the lifecycle events the headless application
- * announces. Where the compatibility surface has no Native counterpart, this
- * bridge states the gap instead of emulating it.
+ * The bridge maps session, prompt, tool, stop and in-process child lifecycle hooks
+ * to their Native extension points. The shared hook protocol owns execution,
+ * matching, merging and durable invocation records.
  *
  * @module @redspark/rsh-hooks-claude-code/native
  */
@@ -31,6 +23,7 @@ import {
 } from '@redspark/rsh-request-context-definition'
 import type { NativeStepAdmissionContext, NativeStepAdmissionDecision } from '@redspark/rsh-native-session-execution'
 import type { NativeSessionStartNotice } from '@redspark/rsh-native-headless/lifecycle-events'
+import type {} from '@redspark/rsh-native-subagent/native'
 import {
   summarizeStderr,
   createDetachedRuns,
@@ -76,8 +69,8 @@ const PLUGIN_SOURCE: MessageSource = { kind: 'plugin', plugin: 'hooks-claude-cod
 const REQUEST_CONTEXT_ID = NativeRequestContextProviderId('hooks-claude-code:SessionStart')
 
 /**
- * The agent type reported for SubagentStart and SubagentStop. The Native subagent
- * seam carries no per-kind label, so the bridge uses Claude Code's own Task-tool
+ * The agent type reported for SubagentStart and SubagentStop. The active Session
+ * owner carries no per-kind label, so the bridge uses Claude Code's own Task-tool
  * default: a default, '*' or empty matcher fires and a config naming a specific
  * kind does not.
  */
@@ -223,14 +216,29 @@ function blocksToText(content: readonly ContentBlock[]): string {
  * @param event - hook point name.
  * @returns the shared payload prefix.
  */
-function base(session: Session, event: string): Record<string, unknown> {
+function base(session: Session | undefined, event: string): Record<string, unknown> {
   return {
-    session_id: session.header.id,
+    session_id: session?.id ?? '',
     // The persistence seam exposes no artifact path; the field stays empty
     // (a durable consumer gap recorded in this package's README).
     transcript_path: '',
-    cwd: session.header.cwd,
+    cwd: session?.header.cwd ?? process.cwd(),
     hook_event_name: event,
+  }
+}
+
+/**
+ * Build the child lifecycle payload.
+ * @param point - child lifecycle hook being dispatched.
+ * @param agentId - local or remote child identity.
+ * @param session - exact local child Session when the Program owns one.
+ * @returns the hook's stdin payload.
+ */
+function subagentPayload(point: 'SubagentStart' | 'SubagentStop', agentId: string,
+  session?: Session): Record<string, unknown> {
+  return {
+    ...base(session, point), agent_id: agentId, agent_type: SUBAGENT_TYPE,
+    ...point === 'SubagentStop' ? { stop_hook_active: false } : {},
   }
 }
 
@@ -383,34 +391,45 @@ function install(context: NativeContext, settings: Settings): void {
   // continuations before the installation releases its resources.
   const detached = createDetachedRuns()
   context.own(() => detached.drain())
-  // The first request reads the start announcement outcome; a later request does not.
-  let startContext: Promise<UserMessage | undefined> | undefined
+  const startContexts = new WeakMap<Session, Promise<UserMessage | undefined>>()
+  const subagentContexts = new WeakMap<Session, Promise<UserMessage | undefined>>()
+  const installationSignal = AbortSignal.any([context.signal, detached.signal])
+
+  const runOpeningHook = (session: Session, point: 'SessionStart' | 'SubagentStart', subject: string,
+    payload: Record<string, unknown>, signal: AbortSignal): Promise<UserMessage | undefined> => {
+    const run = runPoint(context, settings, point, subject, payload, { session, signal })
+      .then(contextFrom)
+      .catch((error: unknown) => {
+        console.warn(`hooks-claude-code: ${point} hook failed: ${String(error)}`)
+        return undefined
+      })
+    detached.track(run)
+    return run
+  }
 
   context.on('session/starting', (notice: NativeSessionStartNotice) => {
-    const run = runPoint(context, settings, 'SessionStart', notice.source,
-      sessionStartPayload(notice.session, notice.source), {
-        session: notice.session, signal: AbortSignal.any([detached.signal, notice.signal]),
-      }).then(merged => contextFrom(merged)).catch((error: unknown) => {
-      console.warn(`hooks-claude-code: SessionStart hook failed: ${String(error)}`)
-      return undefined
-    })
-    detached.track(run)
-    startContext = run
+    const run = runOpeningHook(notice.session, 'SessionStart', notice.source,
+      sessionStartPayload(notice.session, notice.source), AbortSignal.any([installationSignal, notice.signal]))
+    startContexts.set(notice.session, run)
   })
 
   const requestContexts = context.optional('requestContexts')
   if (requestContexts !== undefined) {
-    // SessionStart is announced in parallel and cannot gate the opening request, so the
-    // outcome is offered as a request-context provider: the first request awaits it and
-    // later requests contribute nothing.
+    // A cancelled request leaves the opening context available for its Session's retry.
     context.effect(requestContexts.register(context.scope, {
       id: REQUEST_CONTEXT_ID, order: 0,
-      async prepare(): Promise<PreparedNativeRequestContext> {
-        const pending = startContext
-        startContext = undefined
-        if (pending === undefined) return { messages: [], commit() {} }
-        const message = await pending
-        return { messages: message === undefined ? [] : [message], commit() {} }
+      async prepare({ owner }): Promise<PreparedNativeRequestContext> {
+        const session = owner.session
+        const child = subagentContexts.get(session)
+        const start = startContexts.get(session)
+        const messages = (await Promise.all([child, start])).filter(message => message !== undefined)
+        return {
+          messages,
+          commit() {
+            if (subagentContexts.get(session) === child) subagentContexts.delete(session)
+            if (startContexts.get(session) === start) startContexts.delete(session)
+          },
+        }
       },
     }))
   }
@@ -458,9 +477,37 @@ function install(context: NativeContext, settings: Settings): void {
   const activeSessions = context.optional('activeSessions')
   if (activeSessions !== undefined) {
     context.effect(activeSessions.onAttached((owner) => {
+      if (!context.scope.contains(owner.agent.scope)) return
       context.effect(owner.beforeStep(
         (ask, next) => admitPrompt(context, settings, ask, next), ADMISSION_ORDER))
-      return Promise.resolve()
+      if (owner.invocation !== 'delegated') return
+      const { session } = owner
+      const payload = subagentPayload('SubagentStart', owner.agent.id, session)
+      subagentContexts.set(session, runOpeningHook(session, 'SubagentStart', SUBAGENT_TYPE, payload, installationSignal))
+    }))
+    context.effect(activeSessions.onDetached(async (owner) => {
+      if (!context.scope.contains(owner.agent.scope) || owner.invocation !== 'delegated') return
+      const { session } = owner
+      const payload = subagentPayload('SubagentStop', owner.agent.id, session)
+      await runPoint(context, settings, 'SubagentStop', SUBAGENT_TYPE, payload, { session, signal: installationSignal })
+        .catch((error: unknown) => { console.warn(`hooks-claude-code: SubagentStop hook failed: ${String(error)}`) })
+    }))
+  }
+
+  const subagents = context.optional('subagents')
+  if (subagents !== undefined) {
+    const observe = (point: 'SubagentStart' | 'SubagentStop', agentId: string): void => {
+      const run = runPoint(context, settings, point, SUBAGENT_TYPE, subagentPayload(point, agentId),
+        { signal: installationSignal }).catch((error: unknown) => {
+        console.warn(`hooks-claude-code: ${point} hook failed: ${String(error)}`)
+      })
+      detached.track(run)
+    }
+    context.effect(subagents.onExternalStarted(({ parentAgent, event }) => {
+      if (context.scope.contains(parentAgent.scope)) observe('SubagentStart', event.remoteId)
+    }))
+    context.effect(subagents.onExternalFinished(({ parentAgent, event }) => {
+      if (context.scope.contains(parentAgent.scope)) observe('SubagentStop', event.remoteId)
     }))
   }
 
@@ -483,12 +530,6 @@ function install(context: NativeContext, settings: Settings): void {
     await owner.enqueue(createUserMessage({ content: [{ type: 'text', text }], source: PLUGIN_SOURCE }),
       'next-step', true, notice.signal)
   })
-
-  // SubagentStart and SubagentStop have no Native counterpart: the Native subagent
-  // seam announces no child lifecycle edge on the event bus, so a config that
-  // declares them parses and runs nothing here. The compatibility bridge covers them
-  // for compositions that still run Cordis.
-  void SUBAGENT_TYPE
 }
 
 /**
@@ -497,7 +538,7 @@ function install(context: NativeContext, settings: Settings): void {
  */
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-hooks-claude-code', targets: ['host'],
-  requires: ['shell'], optional: ['tools', 'requestContexts', 'activeSessions'], provides: [],
+  requires: ['shell'], optional: ['tools', 'requestContexts', 'activeSessions', 'subagents'], provides: [],
   resolve(input) {
     const settings = readSettings(input, (message) => { console.warn(message) })
     return (context) => { if (settings !== undefined) install(context, settings) }
@@ -509,12 +550,9 @@ export const plugin: NativePlugin = {
  *
  * A prompt enters through step admission, so the hook runs there: it can reject the
  * prompt before any step opens, and its context joins the admitted batch. The
- * compatibility bridge instead fires a waterfall on the pre-step extension point;
- * this bridge observes the same decision with a `beforeStep` admission hook, which
- * is the Native Program's equivalent seam.
+ * Program calls the bridge through the owner's `beforeStep` hook.
  * @param context - the installation's owned capabilities.
  * @param settings - validated bridge settings.
- * @param scope - installation scope the admission hook is registered under.
  * @param ask - the admission context supplied by the Program.
  * @param next - the remaining admission chain, called exactly once.
  * @returns the admitted batch, or a rejection that opens no step.

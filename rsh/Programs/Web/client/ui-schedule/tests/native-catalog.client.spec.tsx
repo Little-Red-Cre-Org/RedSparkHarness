@@ -329,6 +329,7 @@ describe('native Schedule installation', () => {
           },
         } : conversationService,
       own: (dispose: () => void | Promise<void>) => { releases.push(dispose) },
+      effect: (dispose: () => void | Promise<void>) => { releases.push(dispose) },
     }
     await plugin.resolve(undefined)(context as never)
     expect(registrations).toHaveLength(1)

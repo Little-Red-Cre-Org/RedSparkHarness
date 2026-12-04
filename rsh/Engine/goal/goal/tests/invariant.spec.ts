@@ -1,13 +1,8 @@
-import { createUserMessage } from '@redspark/rsh-llm'
-import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import {
-  GoalId,
-  type GoalSnapshotChangeMeta,
-} from '@redspark/rsh-goal'
-import * as GoalInvariantCompanion from '@redspark/rsh-goal/invariant'
-import InvariantRegistry, { InvariantError } from '@redspark/rsh-invariants'
-import SessionStore, { SessionId } from '@redspark/rsh-session'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createUserMessage } from '@redspark/rsh-llm/native'
+import { GoalId, type GoalSnapshotChangeMeta } from '../src/index.ts'
+import { activeSessionInvariantFixture } from '../../../core/native-session-execution/tests/fixtures/active-session-invariants.ts'
+import { registerInvariant } from '../src/invariant.ts'
 
 const change: GoalSnapshotChangeMeta = {
   kind: 'goal/change',
@@ -25,18 +20,21 @@ const change: GoalSnapshotChangeMeta = {
   updatedAt: 1,
 }
 
-async function setup(): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(InvariantRegistry, { enabled: true })
-  await ctx.plugin(GoalInvariantCompanion)
-  return ctx
+const cleanups: (() => Promise<void>)[] = []
+afterEach(async () => {
+  for (const close of cleanups.splice(0).reverse()) await close()
+})
+
+async function mount(sessionFirst = false) {
+  const fixture = await activeSessionInvariantFixture(registerInvariant)
+  cleanups.push(fixture.close)
+  if (!sessionFirst) await fixture.install()
+  return { ...fixture, session: await fixture.create('goal-invariant-fixture') }
 }
 
 describe('goal stream invariants', () => {
   it('accepts canonical goal snapshots and sequential admitted rounds', async () => {
-    const ctx = await setup()
-    const session = ctx.sessions.create(SessionId('goal-invariant-valid'))
+    const { session } = await mount()
     session.append('goal/change', change)
     session.append('turn/start', { turn: 1 })
     expect(() => {
@@ -48,11 +46,10 @@ describe('goal stream invariants', () => {
   })
 
   it('rejects a malformed goal change before committing it and keeps the fold reusable', async () => {
-    const ctx = await setup()
-    const session = ctx.sessions.create(SessionId('goal-invariant-invalid'))
+    const { session } = await mount()
     expect(() => {
       session.append('goal/change', { ...change, extra: true } as never)
-    }).toThrow(expect.objectContaining<Partial<InvariantError>>({
+    }).toThrow(expect.objectContaining({
       code: 'INVARIANT',
       packageName: '@redspark/rsh-goal',
     }))
@@ -63,13 +60,9 @@ describe('goal stream invariants', () => {
   })
 
   it('reconstructs an existing durable goal before checking later rounds', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(SessionId('goal-invariant-late-load'))
+    const { session, install } = await mount(true)
     session.append('goal/change', change)
-
-    await ctx.plugin(InvariantRegistry, { enabled: true })
-    await ctx.plugin(GoalInvariantCompanion)
+    await install()
     session.append('turn/start', { turn: 1 })
     expect(() => {
       session.append('user/message', createUserMessage({

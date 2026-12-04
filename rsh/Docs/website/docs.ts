@@ -250,34 +250,7 @@ const develop = pairedPages([
   },
 ])
 
-const cordisTutorial = pairedPages(([
-  ['index.md', '总览', 'Overview'],
-  ['01-first-plugin.md', '1. 第一个插件', '1. Your first plugin'],
-  ['02-lifecycle-and-effects.md', '2. 生命周期与副作用', '2. Lifecycle and effects'],
-  ['03-services.md', '3. 服务', '3. Services'],
-  ['04-events.md', '4. 事件', '4. Events'],
-  ['05-config.md', '5. 配置', '5. Configuration'],
-  ['06-composition-and-hmr.md', '6. 组合与热重载', '6. Composition and HMR'],
-  ['07-into-the-harness.md', '7. 进入 Harness', '7. Into the harness'],
-] as const).map(([file, rootLabel, enLabel], order): PairedPage => ({
-  source: `rsh/Docs/cordis-tutorial/${file}`,
-  route: `develop/cordis-tutorial/${file}`,
-  label: { root: rootLabel, en: enLabel },
-  sidebar: { root: 'zh-develop', en: 'en-develop' },
-  section: { root: 'Cordis 框架教程', en: 'Cordis framework tutorial' },
-  order,
-  ...(file === 'index.md' ? { sourceAliases: ['rsh/Docs/cordis-tutorial'] } : {}),
-})))
-
-const cordisPrimerReference = pairedPages([
-  {
-    source: 'rsh/Docs/cordis-primer.md',
-    route: 'reference/cordis-primer.md',
-    label: { root: 'Cordis 入门', en: 'Cordis primer' },
-    sidebar: { root: 'zh-reference', en: 'en-reference' },
-    section: { root: '概念', en: 'Concepts' },
-    order: 1,
-  },
+const migrationPages = pairedPages([
   {
     source: 'rsh/Docs/native-config-migration.md',
     route: 'reference/native-config-migration.md',
@@ -351,7 +324,6 @@ const subsystemGroups = [
     ['client-resources.md', '客户端资源', 'Client resources'],
     ['sidebar-right.md', '右侧 Sidebar', 'Right Sidebar'],
     ['conversation.md', 'Conversation 组装', 'Conversation assembly'],
-    ['typert.md', 'Typert', 'Typert'],
     ['storage.md', '存储', 'Storage'],
     ['workspace.md', '工作区', 'Workspaces'],
     ['settings.md', '用户设置', 'User settings'],
@@ -413,31 +385,6 @@ const reference = [
     ...(outline === undefined ? {} : { outline }),
   }))),
   ...pairedPages(([
-    ['context.md', 'Context', 'Context'],
-    ['events.md', 'Events', 'Events'],
-    ['fiber.md', 'Fiber', 'Fiber'],
-    ['registry.md', 'Plugin Registry', 'Plugin Registry'],
-    ['service.md', 'Service', 'Service'],
-  ] as const).map(([file, rootLabel, enLabel], order): PairedPage => ({
-    source: `rsh/Docs/cordis-api/${file}`,
-    route: `reference/cordis-api/${file}`,
-    label: { root: rootLabel, en: enLabel },
-    sidebar: { root: 'zh-reference', en: 'en-reference' },
-    section: { root: 'Cordis API', en: 'Cordis Core API' },
-    order,
-  }))),
-  ...mirroredPages(([
-    ['inherited.md', '继承接口面', 'Inherited surface'],
-  ] as const).map(([file, rootLabel, enLabel], order): MirroredPage => ({
-    source: `rsh/Docs/cordis-api/${file}`,
-    route: `reference/cordis-api/${file}`,
-    contentLocale: 'en-US',
-    label: { root: rootLabel, en: enLabel },
-    sidebar: { root: 'zh-reference', en: 'en-reference' },
-    section: { root: 'Cordis API', en: 'Cordis Core API' },
-    order: order + 5,
-  }))),
-  ...pairedPages(([
     ['adding-a-package.md', '新增 Package', 'Adding a package'],
     ['adding-a-tool.md', '新增 Tool', 'Adding a tool'],
     ['adding-an-llm-adapter.md', '新增 LLM Adapter', 'Adding an LLM adapter'],
@@ -480,8 +427,8 @@ export interface DocsSection {
 const sections: Record<DocsLocale, readonly DocsSection[]> = {
   root: [
     { label: '入门' }, { label: 'SDK' }, { label: '自动化' }, { label: '集成' },
-    { label: '基础' }, { label: '框架能力' }, { label: '实战' }, { label: 'Cordis 框架教程' },
-    { label: '概念' }, { label: '生成参考' }, { label: 'Cordis API' }, { label: '开发手册' },
+    { label: '基础' }, { label: '框架能力' }, { label: '实战' },
+    { label: '概念' }, { label: '生成参考' }, { label: '开发手册' },
     { label: '总览' },
     { label: '内核与作用域', collapsed: true },
     { label: '会话与持久化', collapsed: true },
@@ -492,8 +439,8 @@ const sections: Record<DocsLocale, readonly DocsSection[]> = {
   ],
   en: [
     { label: 'Guide' }, { label: 'SDK' }, { label: 'Automation' }, { label: 'Integrations' },
-    { label: 'Basics' }, { label: 'Framework' }, { label: 'Practice' }, { label: 'Cordis framework tutorial' },
-    { label: 'Concepts' }, { label: 'Generated reference' }, { label: 'Cordis Core API' }, { label: 'Cookbook' },
+    { label: 'Basics' }, { label: 'Framework' }, { label: 'Practice' },
+    { label: 'Concepts' }, { label: 'Generated reference' }, { label: 'Cookbook' },
     { label: 'Overview' },
     { label: 'Core and scopes', collapsed: true },
     { label: 'Sessions and persistence', collapsed: true },
@@ -525,8 +472,7 @@ export function sectionSpec(locale: DocsLocale, label: string): DocsSection & { 
 export const docsPages: DocsPage[] = [
   ...homeAndGuide,
   ...develop,
-  ...cordisTutorial,
-  ...cordisPrimerReference,
+  ...migrationPages,
   ...subsystemsReference,
   ...reference,
 ]

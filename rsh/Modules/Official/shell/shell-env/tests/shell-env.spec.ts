@@ -4,45 +4,22 @@
  * the explicit disposer contract.
  */
 
-import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
+import { defaultRshHome } from '@redspark/rsh-home-paths'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { ToolCallId } from '@redspark/rsh-llm'
-import type { Agent } from '@redspark/rsh-agent'
-import { SESSION_FORMAT_VERSION } from '@redspark/rsh-session'
-import type { ToolExecution } from '@redspark/rsh-tools'
-import { ShellEnvRegistry } from '@redspark/rsh-shell-env'
-import * as BashEnvPlugin from '@redspark/rsh-shell-env'
-
-const testToolSignal = new AbortController().signal
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin, type NativeServices } from '@redspark/rsh-native-runtime'
+import { ShellEnvController, plugin } from '../src/native.ts'
 
 afterEach(() => vi.unstubAllEnvs())
 
-function execution(sessionId?: string): ToolExecution {
-  return {
-    signal: testToolSignal,
-    token: Symbol('bash-env-test') as ToolExecution['token'],
-    callId: ToolCallId('bash-env-call'),
-    rootCallId: ToolCallId('bash-env-call'),
-    name: 'bash',
-    arguments: { command: 'true' },
-    ...(sessionId === undefined
-      ? {}
-      : {
-        agent: {
-          session: {
-            header: { version: SESSION_FORMAT_VERSION, id: sessionId, createdAt: 0, isSeeded: false },
-          },
-        } as unknown as Agent,
-      }),
-  }
+const execution = (sessionId?: string) => ({ sessionId })
+function controller(home?: string) {
+  return new ShellEnvController<ReturnType<typeof execution>>(home, call => call.sessionId)
 }
 
-describe('ShellEnvRegistry', () => {
+describe('ShellEnvController', () => {
   it('collects unconditional shell facts and the current agent session id', () => {
-    const ctx = new Context()
-    const registry = new ShellEnvRegistry(ctx, { rshHome: './test-dsh-home' })
+    const registry = controller('./test-dsh-home')
 
     expect(registry.collect(execution())).toEqual({
       RSH_HOME: resolve('./test-dsh-home'),
@@ -57,23 +34,22 @@ describe('ShellEnvRegistry', () => {
 
   it('resolves RSH_HOME from the ambient override or the user-home default', () => {
     vi.stubEnv('RSH_HOME', './ambient-dsh-home')
-    const fromEnvironment = new ShellEnvRegistry(new Context())
+    const fromEnvironment = controller()
     expect(fromEnvironment.collect(execution()).RSH_HOME).toBe(resolve('./ambient-dsh-home'))
 
     vi.stubEnv('RSH_HOME', undefined)
-    const fromDefault = new ShellEnvRegistry(new Context())
-    expect(fromDefault.collect(execution()).RSH_HOME).toBe(join(homedir(), '.dsh'))
+    const fromDefault = controller()
+    expect(fromDefault.collect(execution()).RSH_HOME).toBe(defaultRshHome())
   })
 
   it('collects declared contributor variables and omits unavailable values', () => {
-    const ctx = new Context()
-    const registry = new ShellEnvRegistry(ctx, { rshHome: './test-dsh-home' })
+    const registry = controller('./test-dsh-home')
     registry.register({
       name: 'optional-session-fact',
       variables: {
         RSH_SESSION_OPTIONAL: { description: 'Optional session-scoped test fact.' },
       },
-      resolve: exec => exec.agent === undefined ? {} : { RSH_SESSION_OPTIONAL: exec.agent.session.header.id },
+      resolve: exec => exec.sessionId === undefined ? {} : { RSH_SESSION_OPTIONAL: exec.sessionId },
     })
     registry.register({
       name: 'always-available-fact',
@@ -101,8 +77,7 @@ describe('ShellEnvRegistry', () => {
   })
 
   it('rejects duplicate variable ownership at registration time', () => {
-    const ctx = new Context()
-    const registry = new ShellEnvRegistry(ctx, { rshHome: './test-dsh-home' })
+    const registry = controller('./test-dsh-home')
     registry.register({
       name: 'first',
       variables: { RSH_SHARED: { description: 'First owner.' } },
@@ -117,7 +92,7 @@ describe('ShellEnvRegistry', () => {
   })
 
   it('rejects duplicate contributor names and malformed declarations', () => {
-    const registry = new ShellEnvRegistry(new Context(), { rshHome: './test-dsh-home' })
+    const registry = controller('./test-dsh-home')
     registry.register({
       name: 'declared',
       variables: { RSH_DECLARED: { description: 'Declared fact.' } },
@@ -152,8 +127,7 @@ describe('ShellEnvRegistry', () => {
   })
 
   it('rejects undeclared variables returned by a contributor', () => {
-    const ctx = new Context()
-    const registry = new ShellEnvRegistry(ctx, { rshHome: './test-dsh-home' })
+    const registry = controller('./test-dsh-home')
     registry.register({
       name: 'drifted-provider',
       variables: { RSH_DECLARED: { description: 'Declared fact.' } },
@@ -164,7 +138,7 @@ describe('ShellEnvRegistry', () => {
   })
 
   it('rejects non-string values returned by a contributor', () => {
-    const registry = new ShellEnvRegistry(new Context(), { rshHome: './test-dsh-home' })
+    const registry = controller('./test-dsh-home')
     registry.register({
       name: 'wrong-value-type',
       variables: { RSH_STRING: { description: 'String fact.' } },
@@ -174,27 +148,8 @@ describe('ShellEnvRegistry', () => {
     expect(() => registry.collect(execution())).toThrow(/wrong-value-type.*non-string.*RSH_STRING/)
   })
 
-  it('removes an effect-scoped contributor when its plugin is disposed', async () => {
-    const ctx = new Context()
-    const registry = new ShellEnvRegistry(ctx, { rshHome: './test-dsh-home' })
-    const fiber = await ctx.plugin({
-      inject: ['shellEnv'],
-      apply(inner: Context) {
-        inner.shellEnv.register({
-          name: 'temporary',
-          variables: { RSH_TEMPORARY: { description: 'Temporary fact.' } },
-          resolve: () => ({ RSH_TEMPORARY: 'present' }),
-        })
-      },
-    })
-
-    expect(registry.collect(execution()).RSH_TEMPORARY).toBe('present')
-    await fiber.dispose()
-    expect(registry.collect(execution())).not.toHaveProperty('RSH_TEMPORARY')
-  })
-
   it('returns an explicit contributor disposer', () => {
-    const registry = new ShellEnvRegistry(new Context(), { rshHome: './test-dsh-home' })
+    const registry = controller('./test-dsh-home')
     const dispose = registry.register({
       name: 'explicit-disposal',
       variables: { RSH_EXPLICIT_DISPOSAL: { description: 'Explicitly disposed fact.' } },
@@ -206,10 +161,42 @@ describe('ShellEnvRegistry', () => {
     expect(registry.collect(execution())).not.toHaveProperty('RSH_EXPLICIT_DISPOSAL')
   })
 
-  it('the plugin registers the service with no contributors on load', async () => {
-    const ctx = new Context()
-    await ctx.plugin(BashEnvPlugin)
-    expect(ctx.shellEnv).toBeInstanceOf(ShellEnvRegistry)
-    expect(ctx.shellEnv.list()).toEqual([])
-  })
+})
+
+it('installs built-ins and removes a contributor when its Native installation leaves', async () => {
+  const scope = new NativeScope()
+  let shellEnv: NativeServices['shellEnv'] | undefined
+  const capture: NativePlugin = {
+    apiVersion: 1, name: 'capture-environment', targets: ['host'], requires: ['shellEnv'], provides: [],
+    resolve: () => (context) => { shellEnv = context.require('shellEnv') },
+  }
+  const contributor: NativePlugin = {
+    apiVersion: 1, name: 'test-environment-contributor', targets: ['host'], requires: ['shellEnv'], provides: [],
+    resolve: () => (context) => {
+      context.effect(context.require('shellEnv').register({
+        name: 'temporary',
+        variables: { RSH_TEMPORARY: { description: 'Temporary test fact.' } },
+        resolve: () => ({ RSH_TEMPORARY: 'present' }),
+      }))
+    },
+  }
+  const base = [
+    { plugin, scope, config: { rshHome: './test-dsh-home' } },
+    { plugin: capture, scope, config: undefined },
+  ]
+  const host = new NativeHost(resolveInstallation([...base, { plugin: contributor, scope, config: undefined }], 'host'))
+  try {
+    await host.start()
+    if (shellEnv === undefined) throw new Error('missing Native environment')
+    expect(shellEnv.list()).toEqual([{ contributor: 'temporary', description: 'Temporary test fact.', key: 'RSH_TEMPORARY' }])
+    await host.replace(resolveInstallation(base, 'host'))
+    expect(shellEnv.list()).toEqual([])
+  } finally {
+    await host.stop()
+  }
+})
+
+it('rejects unknown configuration keys and invalid home overrides', () => {
+  expect(() => plugin.resolve({ other: './home' })).toThrow('unknown native configuration field other')
+  expect(() => plugin.resolve({ rshHome: 1 })).toThrow('rshHome must be a string')
 })

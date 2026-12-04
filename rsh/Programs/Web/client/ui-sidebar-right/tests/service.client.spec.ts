@@ -9,7 +9,6 @@
  * complete until the tab knows how it was navigated to.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
 import type { SessionId } from '@redspark/rsh-session/types'
 import type { LayoutState, PaneId, TabId } from '@redspark/rsh-client-ui-dockkit'
 import { dockPaneIds, findTabPane, getPane } from '@redspark/rsh-client-ui-dockkit'
@@ -33,8 +32,7 @@ const t = ((key: string) => key) as Parameters<typeof guideDefinition>[0]
 
 /** A controller over a real registry and a real store, bound as a mounted seat would be. */
 function harness() {
-  const ctx = new Context()
-  const tabs = new SidebarRightTabRegistry(ctx)
+  const tabs = new SidebarRightTabRegistry()
   tabs.register(guideDefinition(t))
   // A type claiming `file:` addresses, standing in for whatever package owns
   // them: this service's contract is that SOME registered type claims, not that

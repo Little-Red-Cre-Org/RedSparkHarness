@@ -10,15 +10,6 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../../../../Core/storage/storage"
     },
     {
@@ -29,9 +20,6 @@
     },
     {
       "path": "../../../../Engine/session/session-persistence/tsconfig.host.json"
-    },
-    {
-      "path": "../../../../Core/typert/protocol"
     },
     {
       "path": "../../../../Core/util/brand"

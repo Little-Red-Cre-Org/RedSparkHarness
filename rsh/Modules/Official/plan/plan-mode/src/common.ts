@@ -64,7 +64,7 @@ export const PLAN_OFF_ATTACHMENTS_TEXT = 'Attachments cannot accompany /plan off
 
 /** Deployment-owned plan guidance. */
 export interface PlanModeConfig {
-  /** Guidance for the `plan:policy` prompt section (Cordis) or the plan-mode entry notice (native) while plan mode is active. */
+  /** Guidance included in the logged notice when entering plan mode. */
   section: string
 }
 
@@ -97,19 +97,6 @@ export function resolveConfig(config: PlanModeConfig): PlanModeConfig {
     throw new Error(`PlanModeConfig has unknown key(s) ${unknown.join(', ')} — config is { section }`)
   }
   return { section }
-}
-
-/**
- * Read the plan's first markdown heading.
- * @param plan - plan markdown supplied to the exit tool.
- * @returns the first heading text at any level, or `undefined` when none exists.
- */
-export function firstHeading(plan: string): string | undefined {
-  for (const line of plan.split('\n')) {
-    const match = /^#{1,6}\s+(.+?)\s*$/.exec(line)
-    if (match) return match[1]
-  }
-  return undefined
 }
 
 /**

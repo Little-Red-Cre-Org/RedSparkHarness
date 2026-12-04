@@ -1,4 +1,3 @@
-import { Context } from '@redspark/cordis'
 import { AttachmentId } from '@redspark/rsh-attachment'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -9,7 +8,7 @@ import sharp from 'sharp'
 import { CompressionLimiter } from '../src/compression-limiter.ts'
 import { LocalAttachmentBackend } from '../src/backend.ts'
 import { NativeLocalAttachmentStore } from '../src/native.ts'
-import LocalAttachmentStore, {
+import {
   DEFAULT_NORMALIZED_IMAGE_MAX_BYTES,
   DEFAULT_NORMALIZED_IMAGE_MAX_DIMENSION,
   DEFAULT_NORMALIZED_IMAGE_MAX_PIXELS,
@@ -23,7 +22,7 @@ import LocalAttachmentStore, {
 
 describe('local attachment service', () => {
   it('resolves every omitted admission limit explicitly', () => {
-    const service = new LocalAttachmentStore(new Context(), {})
+    const service = new LocalAttachmentBackend({})
     expect(DEFAULT_MAX_IMAGE_BYTES).toBe(20 * 1024 * 1024)
     expect(DEFAULT_MAX_IMAGES_PER_MESSAGE).toBe(20)
     expect(DEFAULT_MAX_MESSAGE_IMAGE_BYTES).toBe(200 * 1024 * 1024)
@@ -61,17 +60,17 @@ describe('local attachment service', () => {
   })
 
   it('resolves and validates the instance image-compression concurrency', () => {
-    expect(new LocalAttachmentStore(new Context(), { imageCompressionConcurrency: 1 }).imageCompressionConcurrency).toBe(1)
+    expect(new LocalAttachmentBackend({ imageCompressionConcurrency: 1 }).imageCompressionConcurrency).toBe(1)
     for (const imageCompressionConcurrency of [0, 1.5, 9]) {
-      expect(() => new LocalAttachmentStore(new Context(), { imageCompressionConcurrency }))
+      expect(() => new LocalAttachmentBackend({ imageCompressionConcurrency }))
         .toThrow(/imageCompressionConcurrency must be an integer from 1 through 8/)
     }
   })
 
   it('saves and reads through the service boundary', async () => {
     const rshHome = await mkdtemp(join(tmpdir(), 'dsh-attachment-service-'))
+    const service = new NativeLocalAttachmentStore(new LocalAttachmentBackend({ rshHome }))
     try {
-      const service = new LocalAttachmentStore(new Context(), { rshHome })
       const data = Uint8Array.from(Buffer.from(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWNgZGIGAAAOAAeCcsnOAAAAAElFTkSuQmCC',
         'base64',
@@ -106,6 +105,7 @@ describe('local attachment service', () => {
       for await (const chunk of service.readFileStream(streamRef)) streamed.push(chunk)
       expect(Buffer.concat(streamed)).toEqual(Buffer.from(fileData))
     } finally {
+      await service.close()
       await rm(rshHome, { recursive: true, force: true })
     }
   })
@@ -113,7 +113,7 @@ describe('local attachment service', () => {
   it('commits a fully prepared image batch in input order', async () => {
     const rshHome = await mkdtemp(join(tmpdir(), 'dsh-attachment-batch-success-'))
     try {
-      const service = new LocalAttachmentStore(new Context(), { rshHome })
+      const service = new LocalAttachmentBackend({ rshHome })
       const first = new Uint8Array(await sharp({
         create: { width: 2, height: 1, channels: 3, background: { r: 1, g: 2, b: 3 } },
       }).png().toBuffer())
@@ -137,7 +137,7 @@ describe('local attachment service', () => {
   it.each([3, 4] as const)('admits a 16-bit %s-channel PNG as an 8-bit normalized object', async (channels) => {
     const rshHome = await mkdtemp(join(tmpdir(), 'dsh-attachment-16-bit-'))
     try {
-      const service = new LocalAttachmentStore(new Context(), { rshHome })
+      const service = new LocalAttachmentBackend({ rshHome })
       const source = new Uint8Array(await sharp({
         create: { width: 7, height: 5, channels, background: { r: 12, g: 34, b: 56, alpha: 0.5 } },
       }).toColourspace('rgb16').png().toBuffer())
@@ -156,7 +156,7 @@ describe('local attachment service', () => {
   it('prepares every batch member before any write', async () => {
     const rshHome = await mkdtemp(join(tmpdir(), 'dsh-attachment-batch-'))
     try {
-      const service = new LocalAttachmentStore(new Context(), { rshHome })
+      const service = new LocalAttachmentBackend({ rshHome })
       const valid = Uint8Array.from(Buffer.from(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWNgZGIGAAAOAAeCcsnOAAAAAElFTkSuQmCC',
         'base64',
@@ -205,14 +205,14 @@ describe('local attachment service', () => {
   it('validates without persisting: a rejected image leaves no storage root behind', async () => {
     const rshHome = await mkdtemp(join(tmpdir(), 'dsh-attachment-validate-'))
     try {
-      const service = new LocalAttachmentStore(new Context(), { rshHome })
+      const service = new LocalAttachmentBackend({ rshHome })
       await expect(service.validateImage({ data: Uint8Array.of(1, 2, 3), mediaType: 'image/png' }))
         .rejects.toThrow(/Unsupported or malformed image data/)
       const valid = Uint8Array.from(Buffer.from(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWNgZGIGAAAOAAeCcsnOAAAAAElFTkSuQmCC',
         'base64',
       ))
-      const limited = new LocalAttachmentStore(new Context(), { rshHome, maxImageBytes: 1 })
+      const limited = new LocalAttachmentBackend({ rshHome, maxImageBytes: 1 })
       await expect(limited.validateImage({ data: valid, mediaType: 'image/png' }))
         .rejects.toMatchObject({ code: 'IMAGE_TOO_LARGE' })
       await expect(service.validateImage({ data: valid, mediaType: 'image/png' })).resolves.toBeUndefined()

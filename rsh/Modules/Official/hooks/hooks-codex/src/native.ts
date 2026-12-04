@@ -1,8 +1,8 @@
 /**
  * Native bridge for unmodified Codex command hooks.
  *
- * It supports the five points the Cordis bridge owns — SessionStart,
- * UserPromptSubmit, PreToolUse, PostToolUse and Stop — with Codex's snake_case
+ * The supported events are SessionStart,
+ * UserPromptSubmit, PreToolUse, PostToolUse and Stop, with Codex's snake_case
  * payloads, its model and permission_mode fields, no trailing stdin newline, its
  * regex-only matchers, and its block-only decision vocabulary. Shared execution,
  * matching, merging and the durable hook invocation pair live in the shared hook
@@ -403,35 +403,37 @@ function install(context: NativeContext, settings: Settings): void {
   // aborts a still-running hook process and drains the continuation.
   const detached = createDetachedRuns()
   context.own(() => detached.drain())
-  // The first request reads the start announcement outcome; a later request does not.
-  let startContext: Promise<UserMessage | undefined> | undefined
+  const startContexts = new WeakMap<Session, Promise<UserMessage | undefined>>()
 
   context.on('session/starting', (notice: NativeSessionStartNotice) => {
     const payload = { ...base(notice.session, 'SessionStart', settings.model), source: notice.source }
     const run = runPoint(context, settings, 'SessionStart', notice.source, payload, {
       session: notice.session, plainStdoutAsContext: true,
-      signal: AbortSignal.any([detached.signal, notice.signal]),
+      signal: AbortSignal.any([context.signal, detached.signal, notice.signal]),
     }).then(merged => contextFrom(merged)).catch((error: unknown) => {
       console.warn(`hooks-codex: SessionStart hook failed: ${String(error)}`)
       return undefined
     })
     detached.track(run)
-    startContext = run
+    startContexts.set(notice.session, run)
   })
 
   const requestContexts = context.optional('requestContexts')
   if (requestContexts !== undefined) {
-    // SessionStart is announced in parallel and cannot gate the opening request, so
-    // the outcome is offered as a request-context provider: the first request awaits
-    // it and later requests contribute nothing.
+    // Keep the context available until the Program durably accepts its request.
     context.effect(requestContexts.register(context.scope, {
       id: REQUEST_CONTEXT_ID, order: 0,
-      async prepare(): Promise<PreparedNativeRequestContext> {
-        const pending = startContext
-        startContext = undefined
+      async prepare({ owner }): Promise<PreparedNativeRequestContext> {
+        const session = owner.session
+        const pending = startContexts.get(session)
         if (pending === undefined) return { messages: [], commit() {} }
         const message = await pending
-        return { messages: message === undefined ? [] : [message], commit() {} }
+        return {
+          messages: message === undefined ? [] : [message],
+          commit() {
+            if (startContexts.get(session) === pending) startContexts.delete(session)
+          },
+        }
       },
     }))
   }
@@ -439,8 +441,8 @@ function install(context: NativeContext, settings: Settings): void {
   const activeSessions = context.optional('activeSessions')
   if (activeSessions !== undefined) {
     context.effect(activeSessions.onAttached((owner) => {
+      if (!context.scope.contains(owner.agent.scope)) return
       context.effect(owner.beforeStep((ask, next) => admitPrompt(context, settings, ask, next), ADMISSION_ORDER))
-      return Promise.resolve()
     }))
   }
 

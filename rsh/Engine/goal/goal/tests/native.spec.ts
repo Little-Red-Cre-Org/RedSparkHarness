@@ -2,15 +2,16 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { NativeAgentId, NativeAgentRegistry } from '@redspark/rsh-native-agent'
 import { NativeScope } from '@redspark/rsh-native-runtime'
 import { NativeActiveSessionRegistry, type NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
 import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 import { Session, SessionId, SESSION_FORMAT_VERSION, type SessionEvent } from '@redspark/rsh-session/native'
-import { NativeGoalRegistry, resolveNativeGoalConfig } from '../src/native.ts'
+import { createUserMessage } from '@redspark/rsh-llm/native'
+import { NativeGoalRegistry, resolveNativeGoalConfig, type NativeGoalConfig } from '../src/index.ts'
 
-async function fixture() {
+async function fixture(config: Partial<NativeGoalConfig> = { defaultMaxGoalRounds: 2 }) {
   const root = await mkdtemp(join(tmpdir(), 'rsh-native-goal-'))
   const storage = new JsonlSessionBackend({ root, compression: 'none' })
   const header = { id: SessionId('goal-parent'), version: SESSION_FORMAT_VERSION, createdAt: 1, isSeeded: false,
@@ -21,7 +22,7 @@ async function fixture() {
   const agent = { id: NativeAgentId(header.id), scope: new NativeScope() }
   agents.register(agent)
   const active = new NativeActiveSessionRegistry(agents)
-  const goals = new NativeGoalRegistry(agents, active, resolveNativeGoalConfig({ defaultMaxGoalRounds: 2 }))
+  const goals = new NativeGoalRegistry(agents, active, resolveNativeGoalConfig(config))
   const pending: SessionEvent[] = []
   const observers = new Set<(event: SessionEvent) => void>()
   let leases = 0
@@ -152,4 +153,67 @@ it('checks observed absence inside the serialized create admission rather than r
     expect(state.goals.get(state.agent)?.objective).toBe('First accepted Goal.')
     expect((await state.writer.read()).events.filter(event => event.type === 'goal/change')).toHaveLength(1)
   } finally { release.resolve(undefined); await state.close() }
+})
+
+it('validates Goal defaults and stores the explicit request cap', async () => {
+  expect(resolveNativeGoalConfig(undefined)).toEqual({ defaultMaxGoalRounds: 256 })
+  for (const defaultMaxGoalRounds of [0, 1.1, -1, Number.MAX_SAFE_INTEGER + 1]) {
+    expect(() => resolveNativeGoalConfig({ defaultMaxGoalRounds })).toThrow()
+  }
+  const state = await fixture({})
+  try {
+    await state.attach()
+    expect(() => state.goals.create(state.agent, { objective: ' ' })).toThrow(expect.objectContaining({ code: 'GOAL_INVALID_OBJECTIVE' }))
+    const initial = await state.goals.create(state.agent, { objective: ' Use the default. ' })
+    expect(initial).toMatchObject({ objective: 'Use the default.', maxGoalRounds: 256 })
+    await expect(state.goals.create(state.agent, { objective: 'Displace active work.' }))
+      .rejects.toMatchObject({ code: 'GOAL_ALREADY_EXISTS' })
+    const completed = await state.goals.complete(state.agent, initial)
+    const replacement = await state.goals.create(state.agent, { objective: 'New work.', maxGoalRounds: 3, expectedRef: completed })
+    expect(replacement).toMatchObject({ objective: 'New work.', maxGoalRounds: 3, revision: 1 })
+    expect(replacement.id).not.toBe(completed.id)
+  } finally { await state.close() }
+})
+
+it('checks the live Goal cap against the admitted round and resumes after a cap edit', async () => {
+  const state = await fixture()
+  try {
+    await state.attach()
+    const initial = await state.goals.create(state.agent, { objective: 'Resume only with capacity.', maxGoalRounds: 1 })
+    state.owner.append('turn/start', { turn: 1 })
+    state.owner.append('user/message', createUserMessage({
+      source: { kind: 'goal', goalId: initial.id, revision: initial.revision, round: 1 },
+      content: [{ type: 'text', text: 'An accepted automatic round.' }],
+    }), { surfaceOp: 'append' })
+    state.owner.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    await state.owner.flush()
+    expect(() => state.goals.block(state.agent, initial, { code: '  round-limit  ', message: 'Capacity used.' }))
+      .toThrow(expect.objectContaining({ code: 'GOAL_INVALID_BLOCK_REASON' }))
+    const blocked = await state.goals.block(state.agent, initial, { code: 'round-limit', message: '  Capacity used.  ' })
+    expect(blocked).toMatchObject({
+      phase: 'blocked', roundsStarted: 1, blockedReason: { code: 'round-limit', message: 'Capacity used.' },
+    })
+    await expect(state.goals.resume(state.agent, blocked)).rejects.toMatchObject({ code: 'GOAL_INVALID_TRANSITION' })
+    const edited = await state.goals.edit(state.agent, blocked, { maxGoalRounds: 2 })
+    const resumed = await state.goals.resume(state.agent, edited)
+    expect(resumed).toMatchObject({ phase: 'active', activation: 'armed', roundsStarted: 1, maxGoalRounds: 2 })
+    expect(resumed.blockedReason).toBeUndefined()
+  } finally { await state.close() }
+})
+
+it('keeps mutation timestamps increasing when the clock moves backward', async () => {
+  const state = await fixture()
+  const clock = vi.spyOn(Date, 'now')
+  try {
+    await state.attach()
+    clock.mockReturnValue(1500)
+    const created = await state.goals.create(state.agent, { objective: 'Use monotonic mutation time.' })
+    clock.mockReturnValue(1300)
+    const edited = await state.goals.edit(state.agent, created, { objective: 'Measure timestamp continuity.' })
+    expect(created).toMatchObject({ createdAt: 1500, updatedAt: 1500 })
+    expect(edited).toMatchObject({ createdAt: 1500, updatedAt: 1501, revision: 2 })
+  } finally {
+    clock.mockRestore()
+    await state.close()
+  }
 })

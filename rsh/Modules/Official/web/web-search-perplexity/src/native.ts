@@ -1,6 +1,5 @@
 /**
- * Native installation of the Perplexity search provider. It registers into the selected `web` service
- * with the same configuration, launch-environment key fallback, and provider id as the Cordis plugin.
+ * Native Perplexity provider for the selected `web` service.
  * @module @redspark/rsh-web-search-perplexity/native
  */
 
@@ -14,7 +13,7 @@ export { Config, resolvePerplexityOptions } from './config.ts'
 export { PerplexitySearchProvider, PERPLEXITY_PROVIDER_ID } from './provider.ts'
 
 /**
- * Validate native configuration with the Cordis schema and reject fields it does not declare.
+ * Validate profile fields and reject unknown keys.
  * @param input - untrusted profile configuration.
  * @returns the validated configuration.
  */

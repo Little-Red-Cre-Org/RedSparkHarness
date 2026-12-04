@@ -1,5 +1,5 @@
 ---
-description: "工作流编排能力：运行由模型编写的、扇出 subagent 的脚本，供选择或构建在 ctx.workflowEngine 之上的用户与维护者阅读。"
+description: "工作流编排能力：运行由模型编写的、扇出 subagent 的脚本，供选择或构建在 workflow 之上的用户与维护者阅读。"
 kind: "package-reference"
 ---
 
@@ -50,7 +50,7 @@ return { reviewed: reviews.length }
 
 ### 编程方式运行
 
-Cordis 消费方可以直接通过 `ctx.workflowEngine.start({ script, meta, args?, parent, signal? })` 启动运行；这个旧入口使用可选的 `@redspark/rsh-agent` peer。Native 消费方通过 `context.require('workflow').start(name, request)` 选择 Provider，并可在不安装该 peer 的情况下消费 `./native` Definition。两条路径都会把每个子 agent 归属于调用它的 agent，并接受取消；选定的实现会在发布运行前校验 meta 块并解析脚本。
+通过 `context.require('workflow').start(name, request)` 传入可见的 Provider 名称及调用 Agent 已获准执行的工具调用。Provider 在发布运行前解析脚本并校验元数据。
 
 返回的运行公开 `id`、`meta`、`result`、`cancel(reason?)` 与 `dispose()`。result 绝不拒绝：脚本失败以 `stopReason: 'error'` 兑现，取消以 `'cancelled'` 兑现。调用方拥有该运行——每条路径都要调用 `dispose()`；它会取消剩余工作，并等待选定 Provider 的脚本与子任务清理策略。必要时，Native Provider 会在脚本宽限期之后继续等待已接受子 Session 清理。
 
@@ -76,21 +76,21 @@ Cordis 消费方可以直接通过 `ctx.workflowEngine.start({ script, meta, arg
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 服务定义、`workflow/*` 事件声明、`WorkflowError` 及其 fatal 标志 |
+| [`src/errors.ts`](src/errors.ts) | 运行错误和错误代码 |
 | [`src/native.ts`](src/native.ts) | Native workflow Definition 与有作用域的执行 Provider registry |
 | [`src/types.ts`](src/types.ts) | provider-neutral 词汇：`WorkflowRun`、`WorkflowMeta`、`WorkflowResult` 与 agent 事件信息 |
-| [`src/runtime-types.ts`](src/runtime-types.ts) | 仅宿主的 `WorkflowStartRequest` 与 `WorkflowRun` 句柄 |
-| [`src/invariant.ts`](src/invariant.ts) | 不变式伴生插件：事件配对与身份校验 |
 
 ### 生命周期与归属
 
 Cordis 引擎中的运行由调用方负责：卸载引擎会阻止新的启动，但不会撤销已接受的运行，因此调用方必须 dispose 自己启动的每个运行。Native Provider 也会跟踪已接受的运行，并在安装卸载时取消和排空它们。两种模式下，`dispose()` 都会在需要时取消，并应用所选 Provider 的脚本与子任务清理策略；若已接受的子任务仍在释放 Session 写入器与资源，Native 清理可在脚本终止后继续等待。
 
-`workflow/start` 与 `workflow/end` 为运行配对；`workflow/phase` 与 `workflow/log` 携带脚本叙述；`workflow/agent-start` 与 `workflow/agent-end` 按 `seq` 为每次子 agent 调用配对。每个监听器都独立隔离：抛错的监听器只记录日志，不会饿死同级监听器或改变执行，并且每个监听器都会收到自己的 payload 副本。
+每个子任务的启动按序号与一次结束配对。Provider 会报告进度观察器的失败，工作流可继续执行。
+
+Definition 不发布独立的运行时 invariant companion。工具的持久记录检查由 [tool-workflow](../tool-workflow/README.zh.md) 提供。
 
 ### 失败纪律
 
-`WorkflowError` 携带机器可路由的 code 与 `fatal` 标志；每个 code 都是致命的，`parallel()` 与 `pipeline()` 会重新抛出致命错误，而不是把条目映射为 `null`——拼错的选项必须明确终止脚本。code 覆盖启动失败、约定违规、超出上限、提供方与结果故障、不可序列化值与取消；完整集合与含义见 [`src/index.ts`](src/index.ts)。
+`WorkflowError` 携带机器可路由的 code 与 `fatal` 标志；每个 code 都是致命的，`parallel()` 与 `pipeline()` 会重新抛出致命错误，而不是把条目映射为 `null`——拼错的选项必须明确终止脚本。code 覆盖启动失败、约定违规、超出上限、提供方与结果故障、不可序列化值与取消；完整集合与含义见 [`src/errors.ts`](src/errors.ts)。
 
 逐项 `null` 只保留给子运行失败与阶段内普通脚本错误，因此以非完成结束原因正常结算的子 agent 不属于基础设施异常：`agent()` 返回 `null`，让脚本处理普通子 agent 失败。
 
@@ -132,6 +132,8 @@ Cordis 引擎中的运行由调用方负责：卸载引擎会阻止新的启动�
 - **没有已保存或嵌套工作流**——该能力只启动调用方提供的脚本，工作流脚本不会收到用于递归编排的 `workflow()` 钩子。
 - **没有 token 预算词汇**——引擎限制并发、条目与子 agent，但请求与结果都不会统计跨子 agent 的模型 token。
 - **Cordis 运行由持有方负责**——卸载其引擎不会发现独立的活动句柄，因此每个消费方都必须 dispose 自己启动的运行；Native Provider 会另外跟踪并在卸载时排空已接受运行。
+
+本包省略运行时不变量伴随模块。Provider 持有运行状态，工具伴随模块检查持久化的展示记录。
 
 <a id="dev-note"></a>
 ### 开发备注

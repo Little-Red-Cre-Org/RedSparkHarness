@@ -9,6 +9,12 @@ import { describe, toTodoList, foldTodos } from './todo-core.ts'
 import type { TodoItem } from './todo-types.ts'
 export type { TodoItem } from './todo-types.ts'
 
+/** Todo tool policy selected by the deployment. */
+export interface Config {
+  /** Permit several entries to be marked in progress at once. */
+  readonly allowParallelInProgress: boolean
+}
+
 const itemSchema: JsonSchemaNode = {
   type: 'object', additionalProperties: false, required: ['content', 'status'],
   properties: {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LlmError } from '@redspark/rsh-llm'
+import { LlmError } from '@redspark/rsh-llm/native'
 import { DONE, parseSse } from '../src/sse.ts'
 
 /**

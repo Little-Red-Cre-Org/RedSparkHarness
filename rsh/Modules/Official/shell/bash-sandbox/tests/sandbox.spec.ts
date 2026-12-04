@@ -1,5 +1,5 @@
 /**
- * Consumer-side `SandboxBashExecutor` tests. A fake Cordis sandbox service makes wrapping,
+ * Bash confinement through the Native shell Provider. A recording sandbox Provider makes wrapping,
  * policy hand-off, fail-closed propagation, classification, and fact stamping deterministic;
  * real-provider integration lives in `tests/landlock.e2e.ts`. A mode-0555 directory supplies
  * the Unix denial signature used by the classifier without requiring a real sandbox runner.
@@ -8,18 +8,17 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterAll, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import type { ShellRunResult, CollectedOutput } from '@redspark/rsh-shell'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import { SANDBOX_UNAVAILABLE, SandboxProvider, SandboxUnavailableError } from '@redspark/rsh-sandbox'
-import type { ConfinedArgv, SandboxExecutionPolicy, SandboxMode, SandboxPolicy } from '@redspark/rsh-sandbox'
-import { SandboxPolicyService } from '@redspark/rsh-sandbox-policy'
-import { SandboxBashExecutor } from '@redspark/rsh-bash-sandbox'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
-import type { SubprocessHandle, SubprocessOutputReader } from '@redspark/rsh-subprocess'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { LocalSubprocessController } from '@redspark/rsh-subprocess-local/src/controller.ts'
+import { NativeSandboxPolicy } from '@redspark/rsh-native-sandbox-policy/native'
+import { plugin } from '../src/native.ts'
+import type { ShellOperations, ShellRunResult, CollectedOutput } from '@redspark/rsh-shell/native'
+import { SANDBOX_UNAVAILABLE, SandboxUnavailableError } from '@redspark/rsh-sandbox/native'
+import type { ConfinedArgv, ProcessSandbox, SandboxExecutionPolicy, SandboxMode, SandboxPolicy } from '@redspark/rsh-sandbox/native'
+import type { SubprocessHandle, SubprocessOutputReader } from '@redspark/rsh-subprocess/native'
 import { classifyDenial, classifyRunnerFailure, isRunnerSpawnFailure } from '../src/helpers.ts'
-import type { Config } from '@redspark/rsh-bash-sandbox'
+import type { Config } from '../../bash-local/src/controller.ts'
 
 const spillDir = mkdtempSync(join(tmpdir(), 'dsh-bash-sandbox-spec-'))
 
@@ -50,34 +49,48 @@ const RUNNER_FORMS = [
 const passthrough = (argv: readonly string[]): ConfinedArgv =>
   ({ argv: [...argv], enforcement: 'full', denialSignatures: UNIX_SIGNATURES, runnerFailureRules: RUNNER_FAILURE })
 
-/**
- * Boot a context with a recording fake `ctx.sandbox` (behavior injectable
- * per test) and the executor under test on top of it.
- */
+const hosts: NativeHost[] = []
+afterEach(async () => {
+  await Promise.all(hosts.splice(0).map(host => host.stop()))
+})
+
 async function setup(
   config: { mode?: SandboxMode; workspaceRoot?: string } & Config = {},
   behavior: (argv: readonly string[], policy: SandboxPolicy) => ConfinedArgv = passthrough,
 ) {
-  const { mode, workspaceRoot, ...execConfig } = config
+  const { mode = 'read-only', workspaceRoot = resolve(process.cwd()), ...execConfig } = config
+  const controller = new LocalSubprocessController((message) => { process.emitWarning(message) })
+  controller.internals = { spillDir }
   const calls: ConfineCall[] = []
-  class FakeSandboxProvider extends SandboxProvider {
-    confine(argv: readonly string[], policy: SandboxPolicy): ConfinedArgv {
-      calls.push({ argv: [...argv], policy })
-      return behavior(argv, policy)
-    }
+  const confine: ProcessSandbox['confine'] = (argv, policy) => {
+    calls.push({ argv: [...argv], policy })
+    return behavior(argv, policy)
   }
-  const ctx = new Context()
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(FakeSandboxProvider)
-  await ctx.plugin(SandboxPolicyService, {
-    ...mode !== undefined ? { mode } : {},
-    ...workspaceRoot !== undefined ? { workspaceRoot } : {},
-  })
-  await ctx.plugin(LocalSubprocessRuntime)
-  ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
-  await ctx.plugin(SandboxBashExecutor, { graceMs: 200, ...execConfig })
-  const bash = ctx.shell as SandboxBashExecutor
-  return { ctx, bash, calls }
+  const scope = new NativeScope()
+  let shell: ShellOperations | undefined
+  const infrastructure: NativePlugin = {
+    apiVersion: 1, name: 'fixture-shell-services', targets: ['host'], requires: [],
+    provides: ['subprocess', 'sandbox', 'sandboxPolicy'],
+    resolve: () => (context) => {
+      context.provide('subprocess', controller)
+      context.provide('sandbox', { confine, confineChildProcess: confine })
+      context.provide('sandboxPolicy', new NativeSandboxPolicy({ mode, workspaceRoot }))
+      context.own(() => controller.dispose())
+    },
+  }
+  const select: NativePlugin = {
+    apiVersion: 1, name: 'fixture-shell-consumer', targets: ['host'], requires: ['shell'], provides: [],
+    resolve: () => (context) => { shell = context.require('shell') },
+  }
+  const host = new NativeHost(resolveInstallation([
+    { plugin: infrastructure, scope, config: undefined },
+    { plugin, scope, config: { graceMs: 200, ...execConfig } },
+    { plugin: select, scope, config: undefined },
+  ], 'host'))
+  hosts.push(host)
+  await host.start()
+  if (shell === undefined) throw new Error('missing Native shell')
+  return { bash: shell, subprocess: controller, calls, stop: () => host.stop() }
 }
 
 function output(text: string): CollectedOutput {
@@ -104,10 +117,10 @@ describe('the provider hand-off', () => {
     }])
   })
 
-  it('hands the provider\'s returned argv directly to ctx.subprocess.spawn', async () => {
+  it('hands the provider\'s returned argv directly to subprocess.spawn', async () => {
     const returnedArgv = ['env', 'RSH_WRAP=1', 'bash', '-c', 'printf "%s" "$RSH_WRAP"']
-    const { ctx, bash } = await setup({}, () => ({ argv: returnedArgv, enforcement: 'full', denialSignatures: UNIX_SIGNATURES, runnerFailureRules: RUNNER_FAILURE }))
-    const spawn = vi.spyOn(ctx.subprocess, 'spawn')
+    const { subprocess, bash } = await setup({}, () => ({ argv: returnedArgv, enforcement: 'full', denialSignatures: UNIX_SIGNATURES, runnerFailureRules: RUNNER_FAILURE }))
+    const spawn = vi.spyOn(subprocess, 'spawn')
     const result = await bash.run(bash.resolve({ command: 'printf "%s" "$RSH_WRAP"' }))
     expect(result.stdout.text).toBe('1')
     expect(spawn).toHaveBeenCalledTimes(1)
@@ -222,13 +235,13 @@ describe('fail closed', () => {
 
   it('keeps Node-shaped synchronous ENOEXEC ordinary in run() and start()', async () => {
     const runner = join(spillDir, 'malformed-runner')
-    const { ctx, bash } = await setup({}, argv => ({
+    const { subprocess, bash } = await setup({}, argv => ({
       argv: [runner, ...argv],
       enforcement: 'full',
       denialSignatures: UNIX_SIGNATURES,
       runnerFailureRules: RUNNER_FAILURE,
     }))
-    vi.spyOn(ctx.subprocess, 'spawn').mockImplementation(() => {
+    vi.spyOn(subprocess, 'spawn').mockImplementation(() => {
       throw Object.assign(new Error('spawn ENOEXEC'), { code: 'ENOEXEC', syscall: 'spawn' })
     })
 
@@ -248,7 +261,7 @@ describe('fail closed', () => {
 
   it('classifies a synchronous SubprocessRuntime EACCES with the exact runner path', async () => {
     const runner = join(spillDir, 'unexecutable-runner')
-    const { ctx, bash } = await setup({}, argv => ({
+    const { subprocess, bash } = await setup({}, argv => ({
       argv: [runner, ...argv],
       enforcement: 'full',
       denialSignatures: UNIX_SIGNATURES,
@@ -256,7 +269,7 @@ describe('fail closed', () => {
     }))
     // This pins an alternative SubprocessRuntime's synchronous seam, not the
     // shipped local behavior.
-    vi.spyOn(ctx.subprocess, 'spawn').mockImplementation(() => {
+    vi.spyOn(subprocess, 'spawn').mockImplementation(() => {
       throw Object.assign(new Error('spawn EACCES'), { code: 'EACCES', syscall: 'spawn', path: runner })
     })
 
@@ -268,7 +281,7 @@ describe('fail closed', () => {
 
   it('keeps a synchronous cwd-owned ENOENT as the original start() error', async () => {
     const runner = './sandbox-runner'
-    const { ctx, bash } = await setup({}, argv => ({
+    const { subprocess, bash } = await setup({}, argv => ({
       argv: [runner, ...argv],
       enforcement: 'full',
       denialSignatures: UNIX_SIGNATURES,
@@ -277,7 +290,7 @@ describe('fail closed', () => {
     const parent = mkdtempSync(join(tmpdir(), 'dsh-sandbox-missing-cwd-'))
     const workdir = join(parent, 'missing')
     const failure = Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT', syscall: `spawn ${runner}`, path: runner })
-    vi.spyOn(ctx.subprocess, 'spawn').mockImplementation(() => { throw failure })
+    vi.spyOn(subprocess, 'spawn').mockImplementation(() => { throw failure })
     try {
       let thrown: unknown
       try {
@@ -570,11 +583,11 @@ describe('background sandbox facts', () => {
   })
 
   it('does not invent runner evidence when a provider rejection has no structured reason', async () => {
-    const { ctx, bash } = await setup()
+    const { subprocess, bash } = await setup()
     const emptyReader: SubprocessOutputReader = {
       readFrom: () => ({ text: '', nextOffset: 0, lossy: false }),
     }
-    vi.spyOn(ctx.subprocess, 'spawn').mockReturnValue({
+    vi.spyOn(subprocess, 'spawn').mockReturnValue({
       stdin: undefined,
       stdout: undefined,
       stderr: undefined,
@@ -660,9 +673,9 @@ describe('background sandbox facts', () => {
   })
 
   it('disposal kills wrapped background jobs (inherited HMR safety)', async () => {
-    const { ctx, bash } = await setup()
+    const { stop, bash } = await setup()
     const task = bash.start(bash.resolve({ command: 'sleep 30' }))
-    await ctx.fiber.dispose()
+    await stop()
     expect(task.status).toBe('killed')
   })
 })

@@ -46,6 +46,7 @@ it('records and replays a session search through the shipped Native query profil
       installations: [
         { id: 'app', config: { cwd: workspace, provider: 'fixture', model: 'session-query', systemPrompt: 'Use session_search to answer the request.', maxSteps: 3 } },
         { id: 'time-context', disabled: true },
+        { id: 'skill-filesystem', config: { includeDefaultRoots: false, customSkillDirs: [] } },
       ],
     }, null, 2)}\n`)
 
@@ -83,7 +84,7 @@ it('records and replays a session search through the shipped Native query profil
 }\n`)
 
     const child = await execa(process.execPath, [
-      '--import', pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href,
+      '--import', pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href,
       join(root, 'rsh/Programs/CLI/lib/bin.js'), '--profile', 'native-headless-query', '--patch', patchPath, task,
     ], { env: { ...process.env, RSH_HOME: home }, reject: false, timeout: 60_000 })
     expect(child.timedOut, child.stderr).toBe(false)

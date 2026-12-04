@@ -35,21 +35,25 @@ Shipped profiles mount the plugin so an overlay can enable it, but the default c
 <a id="native-host-entry"></a>
 ### Native Host entry
 
-The `./native` entry requires `deepseekLlmApiExtensions` and `activeSessions`. For a matching live `sessionId`, it reads that exact owner's durable events; after HTTP 2xx, acceptance appends the uploaded watermark through the same owner and flushes it. Requests without a matching active Session omit the field. The Native entry remains opt-in by default, and shipped profiles keep their Cordis composition.
+The root and `./native` entries export the same installer. It requires `deepseekLlmApiExtensions` and `activeSessions`. For a matching live `sessionId`, it reads that exact owner's durable events; after HTTP 2xx, acceptance appends the uploaded watermark through the same owner and flushes it. Requests without a matching active Session omit the field.
 
 <a id="request-field"></a>
 ## Request field
 
-For a request carrying a live `sessionId`, the plugin folds the greatest accepted watermark for that exact Session format generation, snapshots `Session.events`, and sends the contiguous suffix after the watermark. A process-local fold scans each event once and consumes later appends incrementally; restart and HMR rebuild it from the durable log. The version-1 field contains `sessionFormatVersion`, a raw session header (`seedLength` is present only for a seeded Session), numeric `afterSeq` and `throughSeq`, and every complete canonical event translated to raw-number envelope fields. Forked sessions ignore inherited parent watermarks because both the recorded Session id and format generation must match the request source. Surface events require `surfaceOp`, with numeric `startSeq` and `endSeq` for replacements; only user and tool events may carry `sourceEventSeqs`. Assistant provenance stays in the embedded stream, and log-only events carry neither metadata field.
+For a request carrying a live `sessionId`, the plugin folds the greatest accepted watermark for that exact Session format generation, reads the exact active owner’s journal, and sends the contiguous suffix after the watermark. The version-1 field contains `sessionFormatVersion`, a raw session header (`seedLength` is present only for a seeded Session), numeric `afterSeq` and `throughSeq`, and every complete canonical event translated to raw-number envelope fields. Forked sessions ignore inherited parent watermarks because both the recorded Session id and format generation must match the request source. Surface events require `surfaceOp`, with numeric `startSeq` and `endSeq` for replacements; only user and tool events may carry `sourceEventSeqs`. Assistant provenance stays in the embedded stream, and log-only events carry neither metadata field.
 
 <a id="acceptance-and-retry"></a>
 ## Acceptance and retry
 
 The DeepSeek adapter calls the prepared contribution's `accept()` after HTTP 2xx, before it consumes the SSE body. Acceptance appends `session-log-deepseek/delivery-accepted` with the uploaded `throughSeq` and `sessionFormatVersion`; a record that omits the format field denotes v0. The next request uploads that event as part of its new suffix. Transport and non-2xx failures append no acceptance record, so later requests resend the uncertain range. Concurrent deliveries may be accepted out of order; folding the maximum matching `throughSeq` prevents cursor regression.
 
-A crash after server acceptance but before the watermark reaches persistence can replay an accepted range after restart. This is the at-least-once failure direction: uncertainty creates duplicates, never a skipped sequence. The ordinary session checkpoint policy persists the watermark at the next semantic checkpoint; this plugin performs no independent I/O.
+A crash after server acceptance but before the watermark reaches persistence can replay an accepted range after restart. This is the at-least-once failure direction: uncertainty creates duplicates, never a skipped sequence. The contributing owner flushes the watermark before the adapter consumes the response stream.
 
 Direct requests without a live Session omit `dsh_session_log`. Normal agent, compaction, and session-title calls carry their live Session id.
+
+### Runtime invariant
+
+A diagnostic Native Host calls `registerInvariant(invariants, activeSessions)` from `@redspark/rsh-session-log-deepseek/invariant`. It checks existing watermarks on attachment and rejects new watermarks that name another Session or an event at or after the watermark record itself. Earlier Session formats retain their original interpretation.
 
 <a id="model-experience"></a>
 ## Model Experience

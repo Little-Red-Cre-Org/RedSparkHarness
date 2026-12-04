@@ -48,7 +48,6 @@
     "@redspark/rsh-session-projection": "workspace:^",
     "@redspark/rsh-session-projection-cache": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-agent": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^"
   },
@@ -63,9 +62,6 @@
       "optional": true
     },
     "@redspark/rsh-native-runtime": {
-      "optional": true
-    },
-    "@redspark/cordis": {
       "optional": true
     },
     "@redspark/rsh-native-session-execution": {
@@ -83,7 +79,6 @@
     "@redspark/rsh-session-projection-cache": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-agent": "workspace:^"
   },
   "dsh": {

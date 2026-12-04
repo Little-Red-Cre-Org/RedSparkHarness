@@ -53,7 +53,8 @@ export function terminalFixture(cancellation: boolean, script?: readonly ReplayE
     const script = ${JSON.stringify(script ?? [])};
     export const plugin = { apiVersion: 1, name: 'fixture-tui-model', targets: ['host'], requires: [], provides: ${JSON.stringify(modelProvides)},
       resolve: () => context => { const adapter = { async *stream(request) {
-        if (pauseFirstRequest && request.messages.at(-1)?.source?.kind === 'goal') {
+        const humanSource = request.messages.findLast(message => message.source?.kind === 'user' || message.source?.kind === 'goal')?.source;
+        if (pauseFirstRequest && humanSource?.kind === 'goal') {
           pauseFirstRequest = false;
           await writeFile(home + '/goal-request.json', JSON.stringify(request.messages));
           await writeFile(home + '/goal-request-started', 'started');
@@ -112,13 +113,16 @@ export function terminalFixture(cancellation: boolean, script?: readonly ReplayE
   const shipped = shippedNativeProfileComposition(home, 'native-tui')
   const selected = new Set(['app', 'session-execution', 'agents', 'tools', 'model-execution', 'storage'])
   if (presetMode === 'shipped') for (const id of ['prompt', 'goal', 'goal-round-driver', 'tool-goal', 'tool-todo',
-    'commands', 'command-goal', 'agent-presets', 'preset-standard', 'preset-minimal']) selected.add(id)
+    'commands', 'command-goal', 'agent-presets', 'preset-standard', 'preset-minimal', 'sandbox-policy', 'subprocess', 'sandbox',
+    'minimal-terminals', 'minimal-terminal-bash', 'minimal-persistent-bash', 'minimal-persistent-pwsh']) selected.add(id)
   if (modelControls) selected.add('model-selection')
   if (taskScheduler) selected.add('task-scheduler')
   if (humanInteractions) for (const id of ['approval', 'user-questions', 'ask-user-tool']) { selected.add(id) }
   const installations = shipped.installations.filter(row => selected.has(row.id)).map(row => row.id === 'app'
     ? { ...row, config: { ...row.config as object, cwd: workspace, provider: 'fixture', model: 'fixture', maxSteps: humanInteractions ? 5 : 3 } }
-    : row.id === 'storage' ? { ...row, config: { root: storage, compression: 'none' } } : row)
+    : row.id === 'storage' ? { ...row, config: { root: storage, compression: 'none' } }
+      : row.id === 'sandbox-policy' ? { ...row, config: { ...row.config as object, workspaceRoot: workspace } }
+        : row)
   installations.push({ id: 'fs', plugin: '@redspark/rsh-fs-local', scope: 'root', config: { cwd: workspace } },
     { id: 'model', plugin: 'fixture-tui-model', scope: 'root' })
   if (presetMode === 'shipped') installations.push({ id: 'help-command-fixture', plugin: 'fixture-tui-help-command', scope: 'root' })

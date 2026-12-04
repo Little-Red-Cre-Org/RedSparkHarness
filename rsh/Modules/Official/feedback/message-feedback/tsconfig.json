@@ -9,15 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../../../../Core/util/brand"
     },
     {
@@ -28,9 +19,6 @@
     },
     {
       "path": "../../../../Engine/session/session-persistence/tsconfig.host.json"
-    },
-    {
-      "path": "../../../../Core/typert/protocol"
     },
     {
       "path": "../command-feedback"

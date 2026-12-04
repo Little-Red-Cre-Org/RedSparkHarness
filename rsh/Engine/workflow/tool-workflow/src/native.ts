@@ -6,6 +6,7 @@ import type { NativeWorkflowOperations } from '@redspark/rsh-workflow/native'
 import type { WorkflowResult, WorkflowRunId, WorkflowMeta } from '@redspark/rsh-workflow/types'
 import type { JsonValue } from '@redspark/rsh-util-values'
 import { runNativeForegroundWorkflow } from './foreground.ts'
+import { registerInvariant } from './invariant.ts'
 import type {} from '@redspark/rsh-native-prompt/native'
 
 const Configuration = z.object({ provider: z.string().min(1), toolName: z.string().min(1).default('workflow'),
@@ -59,12 +60,15 @@ function assertCompleted(result: WorkflowResult): void {
 
 /** Model-facing foreground orchestration backed by a selected native worker Provider. */
 export const plugin: NativePlugin = {
-  apiVersion: 1, name: '@redspark/rsh-tool-workflow', targets: ['host'], requires: ['workflow', 'tools', 'promptSections'], provides: [],
+  apiVersion: 1, name: '@redspark/rsh-tool-workflow', targets: ['host'], requires: ['workflow', 'tools', 'promptSections'], optional: ['activeSessions', 'invariants'], provides: [],
   resolve(input) {
     const config = resolveNativeWorkflowToolConfig(input)
-    return (context) => {
+    return async (context) => {
       const workflow = context.require('workflow')
       if (workflow.provider(config.provider, context.scope) === undefined) throw new Error('native-workflow-tool: Provider is missing')
+      const invariants = context.optional('invariants')
+      const sessions = context.optional('activeSessions')
+      if (invariants !== undefined && sessions !== undefined) context.effect(await registerInvariant(invariants, sessions))
       context.effect(context.require('promptSections').register({ name: `tool:${config.toolName}`, order: config.promptOrder,
         text: () => `Use ${config.toolName} only when the user explicitly requests a workflow or large multi-agent orchestration. For one or two delegations, prefer subagent calls.`,
       }, context.scope))

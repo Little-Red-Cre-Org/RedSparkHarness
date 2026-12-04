@@ -2,13 +2,11 @@
 // plus the shared estimator's pricing branches.
 
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { createMessage, createSystemMessage, createUserMessage } from '@redspark/rsh-llm'
-import type { ContentBlock, ToolSchema } from '@redspark/rsh-llm'
-import SessionStore, { SessionLogOffset, SessionSeq } from '@redspark/rsh-session'
-import type { Session, SessionEvent, SessionSeq as SessionSeqType } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import TokenMeter from '@redspark/rsh-token-meter'
+import { projectionFixture, type ProjectionFixture } from './projection-fixture.ts'
+import { createMessage, createSystemMessage, createUserMessage } from '@redspark/rsh-llm/native'
+import type { ContentBlock, ToolSchema } from '@redspark/rsh-llm/native'
+import { SessionLogOffset, SessionSeq } from '@redspark/rsh-session/native'
+import type { Session, SessionEvent, SessionSeq as SessionSeqType } from '@redspark/rsh-session/native'
 import type { ContextBreakdownProjection } from '@redspark/rsh-token-meter/client'
 import { CompactionId } from '@redspark/rsh-compaction'
 import { contextBreakdownProjectionDefinition } from '../src/breakdown-projection.ts'
@@ -19,9 +17,9 @@ import {
   estimateToolsTokens,
 } from '../src/estimate.ts'
 
-const contexts: Context[] = []
-afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
+const contexts: ProjectionFixture[] = []
+afterEach(() => {
+  for (const fixture of contexts.splice(0)) fixture.dispose()
 })
 
 const CONFIG = { provider: 'test', model: 'test-model' }
@@ -32,16 +30,14 @@ const TOOLS: ToolSchema[] = [{
   parameters: { type: 'object', properties: {} },
 }]
 
-async function harness(): Promise<{ ctx: Context; session: Session }> {
-  const ctx = new Context()
+async function harness(): Promise<{ ctx: ProjectionFixture; session: Session }> {
+  const ctx = projectionFixture()
   contexts.push(ctx)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(TokenMeter)
-  return { ctx, session: ctx.sessions.create() }
+  ctx.install()
+  return { ctx, session: ctx.createSession() }
 }
 
-const projected = (ctx: Context, session: Session): ContextBreakdownProjection => {
+const projected = (ctx: ProjectionFixture, session: Session): ContextBreakdownProjection => {
   const value = ctx.sessionProjections.snapshot(session).values.contextBreakdown
   if (value === undefined) throw new Error('contextBreakdown projection is not registered')
   return value
@@ -79,7 +75,7 @@ function replaceSystem(session: Session, node: SessionSeqType, text: string): Se
  * replaced span from the measurement service's own nodes and log the
  * shadow-price event directly before the replace.
  */
-function appendSummaryMeter(ctx: Context, session: Session, start: SessionSeqType, end: SessionSeqType): void {
+function appendSummaryMeter(ctx: ProjectionFixture, session: Session, start: SessionSeqType, end: SessionSeqType): void {
   const nodes = ctx.tokenMeter.measure(session).nodes
   const startIdx = nodes.findIndex(node => node.seq === start)
   const endIdx = nodes.findIndex(node => node.seq === end)
@@ -391,15 +387,13 @@ describe('contextBreakdown session projection', () => {
   })
 
   it('replays late registration, resumes a compact checkpoint, and discards scalar version 2', async () => {
-    const ctx = new Context()
+    const ctx = projectionFixture()
     contexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    const session = ctx.sessions.create()
+    const session = ctx.createSession()
     appendSystem(session, 'head')
     const first = appendUser(session, 'question')
     const last = appendSystem(session, 'x'.repeat(4000))
-    await ctx.plugin(TokenMeter)
+    ctx.install()
     expect(projected(ctx, session)).toMatchObject({ systemTokens: 1004, messageTokens: 15 })
     const checkpoint = JSON.parse(JSON.stringify(
       ctx.sessionProjections.checkpoint(session),
@@ -460,27 +454,25 @@ describe('contextBreakdown session projection', () => {
       expect(restored.checkpoint).toEqual(current)
       expect(restored.checkpoint['contextBreakdown']?.ver).toBe(4)
     } finally {
-      await ctx.fiber.dispose()
+      ctx.dispose()
     }
   })
 
   it('restores from a JSON checkpoint and unregisters with the token-meter fiber', async () => {
-    const ctx = new Context()
+    const ctx = projectionFixture()
     contexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    const meterFiber = await ctx.plugin(TokenMeter)
-    const session = ctx.sessions.create()
+    const meterFiber = ctx.install()
+    const session = ctx.createSession()
     appendSystem(session, 'You are terse.')
     appendUser(session, 'abcd')
     const checkpoint = JSON.parse(JSON.stringify(
       ctx.sessionProjections.checkpoint(session),
     )) as ReturnType<typeof ctx.sessionProjections.checkpoint>
 
-    await meterFiber.dispose()
+    meterFiber()
     expect(ctx.sessionProjections.snapshot(session).values).not.toHaveProperty('contextBreakdown')
 
-    await ctx.plugin(TokenMeter)
+    ctx.install()
     expect(ctx.sessionProjections.viewCheckpoint(checkpoint).contextBreakdown).toEqual({
       systemTokens: 8,
       toolsTokens: 0,

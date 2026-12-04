@@ -1,6 +1,6 @@
 /** Opaque webhook identities shared by adapters, rules, and Session provenance. */
 
-import type { Branded } from '@redspark/rsh-brand'
+import { brandString, type Branded } from '@redspark/rsh-brand'
 
 /** Identifies one programmatic webhook rule. */
 export type WebhookRuleId = Branded<'WebhookRuleId'>
@@ -17,7 +17,7 @@ export type WebhookDeliveryId = Branded<'WebhookDeliveryId'>
  * @returns the same string with its compile-time brand.
  */
 export function WebhookRuleId(value: string): WebhookRuleId {
-  return value as WebhookRuleId
+  return brandString<WebhookRuleId>(value)
 }
 
 /**
@@ -26,7 +26,7 @@ export function WebhookRuleId(value: string): WebhookRuleId {
  * @returns the same string with its compile-time brand.
  */
 export function WebhookSourceId(value: string): WebhookSourceId {
-  return value as WebhookSourceId
+  return brandString<WebhookSourceId>(value)
 }
 
 /**
@@ -35,5 +35,5 @@ export function WebhookSourceId(value: string): WebhookSourceId {
  * @returns the same string with its compile-time brand.
  */
 export function WebhookDeliveryId(value: string): WebhookDeliveryId {
-  return value as WebhookDeliveryId
+  return brandString<WebhookDeliveryId>(value)
 }

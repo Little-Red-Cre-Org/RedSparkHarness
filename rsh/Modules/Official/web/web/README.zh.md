@@ -1,5 +1,5 @@
 ---
-description: "web 访问服务（ctx.web）：部署方与插件作者如何通过可互换的提供方搜索 web 与抓取 URL，以及统一的选择策略与错误词汇。"
+description: "web 访问服务（web）：部署方与插件作者如何通过可互换的提供方搜索 web 与抓取 URL，以及统一的选择策略与错误词汇。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-使用 `dsh-web` 搜索 web 或抓取 URL，而无需让调用方依赖特定厂商。它为每项操作选择可用后端，并为调用方提供一致的取消、错误和结果上限。在调用 `ctx.web.search()` 或 `ctx.web.fetch()` 的插件或工具中选择它；已交付的 `dsh-tool-web` 工具会为你加载它。搜索或抓取需要已配置且可用的提供方，因为本包自身不发起网络请求。
+使用 `dsh-web` 搜索 web 或抓取 URL，而无需让调用方依赖特定厂商。它为每项操作选择可用后端，并为调用方提供一致的取消、错误和结果上限。在调用 `web.search()` 或 `web.fetch()` 的插件或工具中选择它；已交付的 `dsh-tool-web` 工具会为你加载它。搜索或抓取需要已配置且可用的提供方，因为本包自身不发起网络请求。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-需要 web 访问的组合会加载 `dsh-web` 服务并挂载至少一个后端——搜索提供方和／或抓取提供方——插件或工具作者随后直接调用 `ctx.web.search()` 与 `ctx.web.fetch()`。服务会为每次调用解析后端，因此除非调用方配置了提供方 id，否则它们看不到提供方 id。
+需要 web 访问的组合会加载 `dsh-web` 服务并挂载至少一个后端——搜索提供方和／或抓取提供方——插件或工具作者随后直接调用 `web.search()` 与 `web.fetch()`。服务会为每次调用解析后端，因此除非调用方配置了提供方 id，否则它们看不到提供方 id。
 
 ### 何时选择
 
@@ -35,10 +35,15 @@ kind: "package-reference"
 
 加载服务并让唯一挂载的后端自动选择，或用 `searchProvider`／`fetchProvider` 固定提供方 id。环境变量 `$RSH_WEB_SEARCH_PROVIDER` 与 `$RSH_WEB_FETCH_PROVIDER` 提供相同字段，不是另一条优先级链。
 
-```yaml
-- name: '@redspark/rsh-web'
-- name: '@redspark/rsh-web-search-exa'
-- name: '@redspark/rsh-web-fetch-http'
+```json
+{
+  "formatVersion": 1,
+  "installations": [
+    { "id": "web", "plugin": "@redspark/rsh-web", "scope": "root" },
+    { "id": "web-search-exa", "plugin": "@redspark/rsh-web-search-exa", "scope": "root" },
+    { "id": "web-fetch-http", "plugin": "@redspark/rsh-web-fetch-http", "scope": "root" }
+  ]
+}
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -46,21 +51,19 @@ kind: "package-reference"
 | `searchProvider` | （未设置） | 固定的搜索提供方 id；未设置时仅在恰好一个可用时自动选择 |
 | `fetchProvider` | （未设置） | 固定的抓取提供方 id；未设置时仅在恰好一个可用时自动选择 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-web)是每个受支持字段及其 JSDoc 的穷尽式真源。
-
 ### 搜索与抓取
 
 `search()` 执行一次查询，返回可选的提供方答案与可引用的来源列表；服务强制执行 `request.maxResults`：截断 `sources[]` 并设置 `truncated`。`fetch()` 获取一个 URL，返回其最终 URL、状态码、解码后的正文与截断标志；非 2xx 响应是结果，不是错误。
 
 ```text
 // Search the web; sources[] is capped to maxResults:
-const result = await ctx.web.search({ query: 'redspark harness', maxResults: 8 })
+const result = await web.search({ query: 'redspark harness', maxResults: 8 }, operation)
 
 // Fetch one URL; a non-2xx response is a result, not an error:
-const page = await ctx.web.fetch({ url: 'https://example.com' })
+const page = await web.fetch({ url: 'https://example.com' }, operation)
 ```
 
-两个调用都接受可选的 `AbortSignal`，用于把取消转发给提供方。规范化的请求与结果形状是调用方赖以构建的约定；[web 子系统](../../../../Docs/subsystems/web.zh.md) 参考中的词汇章节对其有穷尽式描述。
+两个调用都接收 `NativeWebOperation` 中的调用取消信号与 Session 事件记录器。请求和结果字段见 [Web 子系统](../../../../Docs/subsystems/web.zh.md)。
 
 ### 提供方选择
 
@@ -83,7 +86,7 @@ const page = await ctx.web.fetch({ url: 'https://example.com' })
 
 ### 原生入口
 
-原生组合导入 `./native`。该入口提供 `web` 服务并依赖 `launchEnvironment`，复用共享 `selection.ts` 中相同的选择规则、重复 id 拒绝、`maxResults` 截断与 `WebError` 错误码。配置中的固定选择优先于从 process 层读取的 `$RSH_WEB_SEARCH_PROVIDER` / `$RSH_WEB_FETCH_PROVIDER`。原生 Provider 会收到发起调用的取消信号与 Session `appendEvent`；移除 Provider 时会关闭其准入、取消已接受的操作，并在其结束后完成。随附的 `native-headless`、`native-web` 与 `native-tui` 组合以 `searchProvider: deepseek-official` 与 `fetchProvider: http` 安装它（[Agent Note](../../../../../.agents/notes/implemented/architecture/2026-10-08-native-web-tools.zh.md)）。
+`./native` 入口提供 `web`，需要 `launchEnvironment`。配置档中指定的提供方优先于进程环境。移除提供方会取消已接受的操作并等待它们结束。内置的 Native Headless、Web 和 TUI 配置档分别选择 `deepseek-official` 搜索和 `http` 抓取。
 
 -----
 
@@ -107,7 +110,7 @@ const page = await ctx.web.fetch({ url: 'https://example.com' })
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`WebRuntime` 服务、两个提供方注册表与执行时选择 |
+| [`src/native.ts`](src/native.ts) | 插件入口：`NativeWebService` 服务、两个提供方注册表与执行时选择 |
 | [`src/types.ts`](src/types.ts) | 词汇：请求／结果类型、封闭的 `WebFetchBody` 联合与 `WebError` 分类体系 |
 | — | 不发布运行时不变式配套项；提供方映射是私有数据，服务会在每次调用时执行提供方选择并强制执行结果上限；该 seam 不发布独立注册表，也不发布请求／结果观测流。 |
 
@@ -117,7 +120,7 @@ const page = await ctx.web.fetch({ url: 'https://example.com' })
 
 ### 选择流程
 
-执行时，服务先按配置 id、再按唯一可用提供方解析提供方，没有明确赢家时抛出对应的 `WebError`。搜索结果随后经过 `capSources`：把 `sources[]` 截断到 `maxResults` 并标记 `truncated`。注册基于 effect：提供方随调用 fiber 注册，fiber 释放时注销；同一能力类型下重复的 id 会在注册时被拒绝。
+执行时，服务先按配置 id、再按唯一可用提供方解析提供方，没有明确赢家时抛出对应的 `WebError`。搜索结果随后经过 `capSources`：把 `sources[]` 截断到 `maxResults` 并标记 `truncated`。提供方通过 `context.effect()` 管理注册。在同一种能力中重复注册 ID 会失败。
 
 </details>
 
@@ -132,7 +135,6 @@ const page = await ctx.web.fetch({ url: 'https://example.com' })
 - [web 包映射](../README.zh.md)——六包家族与各角色。
 - [dsh-tool-web](../tool-web/README.zh.md)——构建于本服务之上的面向模型 `web_search` 与 `web_fetch` 工具。
 - [dsh-web-fetch-http](../web-fetch-http/README.zh.md)——已交付的匿名 HTTP(S) 抓取后端。
-- [生成配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-web)——每个受支持配置字段及其源声明。
 - [web 能力 seam 决策](../../../../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.zh.md)——搜索与抓取为何共用一项提供方选择服务。
 
 -----
@@ -149,7 +151,6 @@ const page = await ctx.web.fetch({ url: 'https://example.com' })
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 这些限制说明本服务单独使用时在哪些方面不完整。它们是当前包约束。
 

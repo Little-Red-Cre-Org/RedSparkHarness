@@ -17,7 +17,7 @@ it('rejects vendored and scoped Cordis ids through the Native Vite configuration
       return undefined
     },
   }
-  const native = createWebViteConfig(false)
+  const native = createWebViteConfig()
   const buildOptions = native.build ?? {}
   await expect(build({
     ...native,

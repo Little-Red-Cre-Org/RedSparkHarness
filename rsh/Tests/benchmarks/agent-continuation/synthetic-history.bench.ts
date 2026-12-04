@@ -1,8 +1,8 @@
 /** Current-generation benchmark seeds retain the system head across continuation. */
 import { expect, it } from 'vitest'
-import { createSystemMessage } from '@redspark/rsh-llm'
+import { createSystemMessage } from '@redspark/rsh-llm/native'
 import { parseSessionLog } from '@redspark/rsh-llm-replay'
-import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-session'
+import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
 import { syntheticHistory as browserHistory } from '../long-session-browser/synthetic-history.ts'
 import { syntheticHistory } from './workload.ts'
 

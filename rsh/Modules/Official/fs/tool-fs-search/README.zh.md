@@ -27,18 +27,19 @@ kind: "package-reference"
 
 在 `ctx.subprocess` 后端之后挂载工具；无需宿主 `rg` 安装，也无需文件系统提供方。模型随后获得按修改时间排序的文件发现与按行组织的内容搜索，两者都有界并受超时防护。
 
-包根入口是 Cordis 兼容入口；原生组合应导入 `./native`，以免安装可选 Cordis 对等依赖（peer dependency）。`dsh-output-retention` 与 `dsh-timeout` 是运行时依赖；`dsh-errors` 是必需对等依赖，使搜索错误与宿主共享同一个 `HarnessError` 类身份。
+根入口与 `./native` 导出相同的 Native 工具插件。`dsh-errors` 与 Host 共用 `HarnessError`。
 
 ### 最小组合
 
 一个子进程后端，然后是工具；spill 后端为可选，使达到上限的结果可完整恢复。
 
-```yaml
-- name: '@redspark/rsh-subprocess-local'
-- name: '@redspark/rsh-tool-fs-search'
-  config:
-    sampleOverCapGlobResults: false
-- name: '@redspark/rsh-spill-local'
+```json
+{
+  "id": "search-tools",
+  "plugin": "@redspark/rsh-tool-fs-search",
+  "scope": "root",
+  "config": { "sampleOverCapGlobResults": true }
+}
 ```
 
 `sampleOverCapGlobResults` 是必填项且没有回退值：部署必须显式选择超过上限时的排序约定。格式化 spill 成功时，两种模式都会在 spill 产物中保留完整排序列表。
@@ -68,7 +69,7 @@ kind: "package-reference"
 | `stderrMaxBytes` | `65536` | `rg` stderr 的诊断尾部预算 |
 | `searchMetaMaxBytes` | `65536` | 一次搜索序列化 `presentationMeta` 的字节上限；超出部分丢弃尾部的组/路径 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-tool-fs-search)是每个受支持字段及其 JSDoc 的穷尽式真源。
+[Native 配置 schema](src/native.ts) 定义可接受的字段。
 
 ### 部署要求
 
@@ -96,12 +97,11 @@ Node 部署在受支持的 macOS、Linux 与 Windows 目标上获得 `@vscode/ri
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`Config`、工具组合、上限校验 |
-| [`src/glob.ts`](src/glob.ts) | `glob` schema、argv、解析、内联采样、格式化 |
-| [`src/grep.ts`](src/grep.ts) | `grep` schema、argv、`--json` 解析、预览保留、格式化 |
-| [`src/search-core.ts`](src/search-core.ts) | 共享 spawn 助手、`SEARCH_*` 错误、spill 交接、工作目录相对展示 |
+| [`src/native.ts`](src/native.ts) | 插件入口：`Config`、工具组合、上限校验 |
+| [`src/glob-core.ts`](src/glob-core.ts) | `glob` schema、argv、解析、内联采样、格式化 |
+| [`src/grep-core.ts`](src/grep-core.ts) | `grep` schema、argv、`--json` 解析、预览保留、格式化 |
+| [`src/ripgrep-core.ts`](src/ripgrep-core.ts) | 共享 spawn 助手、`SEARCH_*` 错误、spill 交接、工作目录相对展示 |
 | [`src/presentation.ts`](src/presentation.ts) | 搜索卡片元数据投影 |
-| [`src/direct-call.ts`](src/direct-call.ts) | spill 后处理的直接调用结果接受 |
 
 ### 搜索如何运行
 
@@ -109,7 +109,7 @@ Node 部署在受支持的 macOS、Linux 与 Windows 目标上获得 `@vscode/ri
 
 ### 两类预算、两类产物
 
-原始 stdout 与 stderr 是内部传输细节；工具始终把完整结果收集到内存中，只有内联页面设有上限。当调用产生超过内联上限的逻辑结果时，尽力而为的 spill 会把完整格式化预览保存到 spill 存储，页面携带其 locator；完整值不会进入模型上下文的分派则跳过 spill。spill 缺失或失败时保留内联页面，并报告完整结果无法保存——绝不会成为错误。收集与 spill 交接位于 `src/search-core.ts` 与 `src/presentation.ts`。
+原始 stdout 与 stderr 是内部传输细节；工具始终把完整结果收集到内存中，只有内联页面设有上限。当调用产生超过内联上限的逻辑结果时，尽力而为的 spill 会把完整格式化预览保存到 spill 存储，页面携带其 locator；完整值不会进入模型上下文的分派则跳过 spill。spill 缺失或失败时保留内联页面，并报告完整结果无法保存——绝不会成为错误。收集与 spill 交接位于 `src/ripgrep-core.ts` 与 `src/presentation.ts`。
 
 </details>
 
@@ -136,7 +136,7 @@ Node 部署在受支持的 macOS、Linux 与 Windows 目标上获得 `@vscode/ri
 
 #### 模型看到的内容
 
-组装时，每个段落通过 `ctx.tools.get(name, scope)` 检查对应工具，仅在其可见时输出。grep 段落仅在 read 可见时包含后续使用 read 的句子。同一受支持工具集合下，原文和段落顺序保持不变，包括通过 `run_code` 暴露的 PTC 能力。 这种按 scope 选择文本的机制适用于系统提示词段落。工具 schema 描述仍是注册时的文本；具体而言，即使 scope 隐藏了 read，grep 的 schema 仍会推荐 read。尚未实现按 scope 改变 schema 措辞。
+组装时，每个段落通过 `tools.schemas(scope)` 检查对应工具，仅在其可见时输出。grep 段落仅在 read 可见时包含后续使用 read 的句子。同一受支持工具集合下，原文和段落顺序保持不变，包括通过 `run_code` 暴露的 PTC 能力。 这种按 scope 选择文本的机制适用于系统提示词段落。工具 schema 描述仍是注册时的文本；具体而言，即使 scope 隐藏了 read，grep 的 schema 仍会推荐 read。尚未实现按 scope 改变 schema 措辞。
 
 ##### 启用 `sampleOverCapGlobResults: true` 时的 Glob 指导
 

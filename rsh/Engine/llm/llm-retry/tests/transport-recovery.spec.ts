@@ -1,78 +1,113 @@
-import { createUserMessage, expandAssistantStream } from '@redspark/rsh-llm'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import type { Agent } from '@redspark/rsh-agent'
-import AgentLoop from '@redspark/rsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@redspark/rsh-agent-loop-testkit'
-import * as LlmDeepSeek from '@redspark/rsh-llm-deepseek'
-import type { MockLlmBehavior, MockLlmServer } from '@redspark/rsh-llm-mock-server'
-import { startMockLlmServer } from '@redspark/rsh-llm-mock-server'
-import { SessionId } from '@redspark/rsh-session'
-import type { SessionEvent } from '@redspark/rsh-session'
-import * as Retry from '../src/index.ts'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { plugin as credentials } from '@redspark/rsh-credentials-local/native'
+import { localFilesystemPlugin } from '@redspark/rsh-fs-local/native'
+import { createLaunchEnvironmentSnapshot, launchEnvironmentProvider } from '@redspark/rsh-launch-environment/native'
+import { plugin as deepseek } from '@redspark/rsh-llm-deepseek/native'
+import { createUserMessage, expandAssistantStream } from '@redspark/rsh-llm/native'
+import { startMockLlmServer, type MockLlmBehavior, type MockLlmServer } from '@redspark/rsh-llm-mock-server'
+import { plugin as agents } from '@redspark/rsh-native-agent/native'
+import { NativeHeadlessApplication, plugin as application } from '@redspark/rsh-native-headless/native'
+import { plugin as modelExecution } from '@redspark/rsh-native-model-execution/native'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { plugin as activeSessions } from '@redspark/rsh-native-session-execution'
+import { SessionId, type SessionEvent } from '@redspark/rsh-session/native'
+import { plugin as persistence } from '@redspark/rsh-session-persistence-jsonl/native'
+import type { NativeSessionPersistenceOperations } from '@redspark/rsh-session-persistence/native'
+import { plugin as retry } from '../src/native.ts'
 
-let context: Context | undefined
+const cleanup: (() => Promise<void>)[] = []
 const servers: MockLlmServer[] = []
-
 afterEach(async () => {
-  await context?.fiber.dispose()
-  context = undefined
+  for (const dispose of cleanup.splice(0).reverse()) await dispose()
   await Promise.all(servers.splice(0).map(server => server.close()))
 })
 
-async function start(
-  sequence: readonly MockLlmBehavior[],
-  options: Omit<Parameters<typeof startMockLlmServer>[0], 'sequence'> = {},
-): Promise<MockLlmServer> {
+async function start(sequence: readonly MockLlmBehavior[],
+  options: Omit<Parameters<typeof startMockLlmServer>[0], 'sequence'> = {}): Promise<MockLlmServer> {
   const server = await startMockLlmServer({ sequence, ...options })
   servers.push(server)
   return server
 }
 
-async function harness(
-  baseURL: string,
-  options: { streamIdleTimeoutMs?: number; initialDelayMs?: number } = {},
-): Promise<Context> {
-  vi.stubEnv('DEEPSEEK_API_KEY', 'mock-key')
-  const ctx = new Context()
-  await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(LlmDeepSeek, {
-    baseURL,
-    streamIdleTimeoutMs: options.streamIdleTimeoutMs ?? 1_000,
-    retryPolicy: {
-      mode: 'normal',
-      maxRetries: 2,
-      backoff: {
-        initialDelayMs: options.initialDelayMs ?? 10,
-        maxDelayMs: options.initialDelayMs ?? 10,
-        jitterRatio: 0,
-      },
+/** Exercise the actual official provider, retry registration and durable Program writer. */
+async function harness(baseURL: string, options: { streamIdleTimeoutMs?: number; initialDelayMs?: number } = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'rsh-native-wire-retry-'))
+  cleanup.push(() => rm(root, { recursive: true, force: true }))
+  const scope = new NativeScope()
+  const observers = new Set<(event: SessionEvent) => void>()
+  let app: NativeHeadlessApplication | undefined
+  let storage: NativeSessionPersistenceOperations | undefined
+  const capture: NativePlugin = {
+    apiVersion: 1, name: 'wire-retry-test-observer', targets: ['host'],
+    requires: ['application', 'activeSessions', 'sessionPersistence'], provides: [],
+    resolve: () => (context) => {
+      const service = context.require('application')
+      if (!(service instanceof NativeHeadlessApplication)) throw new Error('wire retry: headless Program unavailable')
+      app = service
+      storage = context.require('sessionPersistence')
+      const owners = context.require('activeSessions')
+      const releases = new Map<SessionId, () => void>()
+      context.effect(owners.onAttached(async (owner) => {
+        releases.set(owner.session.id, owner.onEvent((event) => {
+          for (const observe of observers) observe(event)
+        }))
+      }))
+      context.effect(owners.onDetached(async (owner) => {
+        releases.get(owner.session.id)?.()
+        releases.delete(owner.session.id)
+      }))
+      context.own(() => { for (const dispose of releases.values()) dispose() })
     },
-  })
-  await ctx.plugin(Retry)
-  await ctx.plugin(AgentLoop, { agents: [] })
-  return ctx
+  }
+  const environment = launchEnvironmentProvider(createLaunchEnvironmentSnapshot([
+    { source: 'process', values: { RSH_HOME: root, DEEPSEEK_API_KEY: 'mock-key' } },
+  ]))
+  const host = new NativeHost(resolveInstallation([
+    { plugin: agents, scope, config: undefined },
+    { plugin: activeSessions, scope, config: undefined },
+    { plugin: environment, scope, config: undefined },
+    { plugin: credentials, scope, config: { rshHome: root, watch: false } },
+    { plugin: localFilesystemPlugin, scope, config: { cwd: root } },
+    { plugin: persistence, scope, config: { root: join(root, 'sessions'), compression: 'none' } },
+    { plugin: modelExecution, scope, config: undefined },
+    { plugin: deepseek, scope, config: {
+      baseURL, streamIdleTimeoutMs: options.streamIdleTimeoutMs ?? 1_000,
+      retryPolicy: {
+        mode: 'normal', maxRetries: 2,
+        backoff: { initialDelayMs: options.initialDelayMs ?? 10, maxDelayMs: options.initialDelayMs ?? 10, jitterRatio: 0 },
+      },
+    } },
+    { plugin: retry, scope, config: undefined },
+    { plugin: application, scope, config: { cwd: root, provider: 'deepseek-official', model: 'mock-model', systemPrompt: 'Test response.' } },
+    { plugin: capture, scope, config: undefined },
+  ], 'host'))
+  cleanup.push(() => host.stop())
+  await host.start()
+  if (app === undefined || storage === undefined) throw new Error('wire retry: Native fixture unavailable')
+  const program = app
+  const sessions = storage
+  return {
+    observe(callback: (event: SessionEvent) => void) { observers.add(callback) },
+    async send(id: SessionId, expectedFailure?: string) {
+      const turn = program.executeTurn({ id, resume: false, message: createUserMessage({
+        content: [{ type: 'text', text: 'recover through the provider boundary' }], source: { kind: 'user' },
+      }) }, new AbortController().signal)
+      if (expectedFailure === undefined) await turn
+      else await expect(turn).rejects.toMatchObject({ failure: { code: expectedFailure } })
+      const reader = await sessions.open(id, 'read')
+      try { return (await reader.read()).events } finally { await reader.close() }
+    },
+  }
 }
 
-function waitForIdle(_ctx: Context, agent: Agent): Promise<void> {
-  return agent.whenIdle()
-}
-
-function sendAndWait(ctx: Context, agent: Agent): Promise<void> {
-  const idle = waitForIdle(ctx, agent)
-  agent.followup(createUserMessage({ content: [{ type: 'text', text: 'recover through the provider boundary' }], source: { kind: 'user' } }))
-  return idle
-}
-
-function finalAssistantText(agent: Agent): string | undefined {
-  const message = agent.session.deriveMessages().at(-1)
-  if (message?.role !== 'assistant') return undefined
-  return message.content
-    .filter(block => block.type === 'text')
-    .map(block => block.text)
-    .join('')
+function finalAssistantText(events: readonly SessionEvent[]): string | undefined {
+  const message = events.findLast(event => event.type === 'assistant/message')
+  return message?.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
 }
 
 async function unusedPort(): Promise<number> {
@@ -86,92 +121,86 @@ async function unusedPort(): Promise<number> {
 describe('bounded retry through the real DeepSeek HTTP/SSE adapter', () => {
   it('recovers from a true refused connection after the endpoint starts during backoff', async () => {
     const port = await unusedPort()
-    context = await harness(`http://127.0.0.1:${port}`, { initialDelayMs: 100 })
-    const agent = await context.agentLoop.create(SessionId('wire-refused'), {
-      provider: 'deepseek-official',
-      model: 'mock-model',
-    })
+    const fixture = await harness(`http://127.0.0.1:${port}`, { initialDelayMs: 100 })
+    const id = SessionId('wire-refused')
     let recoveryServer: Promise<MockLlmServer> | undefined
-    context.on('session/event', (session, event) => {
-      if (session !== agent.session || event.type !== 'llm/retry' || event.data.retry !== 1) return
+    fixture.observe((event) => {
+      if (event.type !== 'llm/retry' || event.data.retry !== 1) return
       recoveryServer = start(['success'], { port, apiKey: 'mock-key', successText: 'connected after retry' })
     })
 
-    await sendAndWait(context, agent)
+    const events = await fixture.send(id)
     const server = await recoveryServer
 
     expect(server).toBeDefined()
     expect(server?.requests).toHaveLength(1)
-    expect(agent.session.snapshotEvents().filter(event => event.type === 'step/start')
+    expect(events.filter(event => event.type === 'step/start')
       .map(event => [event.data.turn, event.data.step]))
       .toEqual([[1, 1]])
-    expect(agent.session.snapshotEvents().filter(event => event.type === 'llm/retry').map(event => event.data.failure.code))
+    expect(events.filter(event => event.type === 'llm/retry').map(event => event.data.failure.code))
       .toEqual(['TRANSPORT'])
-    expect(finalAssistantText(agent)).toBe('connected after retry')
+    expect(finalAssistantText(events)).toBe('connected after retry')
   })
 
-  it.each([
-    ['stream_disconnect', 1] as const,
-    ['partial_disconnect', 3] as const,
-  ])('retries %s without committing failed chunks', async (behavior, failedChunkCount) => {
-    const server = await start([behavior, 'success'], {
-      apiKey: 'mock-key',
-      partialText: 'discard me',
-      chunkSize: 100,
-      disconnectDelayMs: 20,
-      successText: 'recovered response',
-    })
-    context = await harness(server.baseURL)
-    const agent = await context.agentLoop.create(SessionId(`wire-${behavior}`), {
-      provider: 'deepseek-official',
-      model: 'mock-model',
-    })
+  it.each(['stream_disconnect', 'partial_disconnect'] as const)(
+    'retries %s without committing failed chunks', async (behavior) => {
+      const server = await start([behavior, 'success'], {
+        apiKey: 'mock-key',
+        partialText: 'discard me',
+        chunkSize: 100,
+        disconnectDelayMs: 20,
+        successText: 'recovered response',
+      })
+      const fixture = await harness(server.baseURL)
+      const id = SessionId(`wire-${behavior}`)
 
-    await sendAndWait(context, agent)
+      const events = await fixture.send(id)
 
-    expect(server.requests).toHaveLength(2)
-    expect(server.requests[0]?.body).toEqual(server.requests[1]?.body)
-    const retryEvent = agent.session.snapshotEvents().find(event => event.type === 'llm/retry')
-    const failedAttempts = agent.session.snapshotEvents().filter((event): event is SessionEvent<'assistant/attempt'> =>
-      event.type === 'assistant/attempt'
+      expect(server.requests).toHaveLength(2)
+      expect(server.requests[0]?.body).toEqual(server.requests[1]?.body)
+      const retryEvent = events.find(event => event.type === 'llm/retry')
+      const failedAttempts = events.filter((event): event is SessionEvent<'assistant/attempt'> =>
+        event.type === 'assistant/attempt'
       && retryEvent !== undefined
       && event.seq < retryEvent.seq,
-    )
-    expect(failedAttempts).toHaveLength(1)
-    expect(expandAssistantStream(failedAttempts[0]!.data.stream)).toHaveLength(failedChunkCount)
-    expect(agent.session.snapshotEvents().filter(event => event.type === 'assistant/message')
-      .map(event => [event.data.turn, event.data.step]))
-      .toEqual([[1, 1]])
-    expect(agent.session.snapshotEvents().filter(event => event.type === 'llm/retry').map(event => event.data.failure.code))
-      .toEqual(['TRANSPORT'])
-    expect(finalAssistantText(agent)).toBe('recovered response')
-  })
+      )
+      const discarded = failedAttempts.flatMap(event => expandAssistantStream(event.data.stream))
+      if (behavior === 'partial_disconnect') {
+        expect(JSON.stringify(discarded)).toContain('discard me')
+      } else {
+        expect(discarded).toEqual([])
+      }
+      expect(JSON.stringify(server.requests[1]?.body)).not.toContain('discard me')
+      expect(events.filter(event => event.type === 'assistant/message')
+        .map(event => [event.data.turn, event.data.step]))
+        .toEqual([[1, 1]])
+      expect(events.filter(event => event.type === 'llm/retry').map(event => event.data.failure.code))
+        .toEqual(['TRANSPORT'])
+      expect(finalAssistantText(events)).toBe('recovered response')
+    })
 
   it('retries a wire-valid content-less completion without committing an empty message', async () => {
     const server = await start(['empty', 'success'], {
       apiKey: 'mock-key',
       successText: 'recovered from empty',
     })
-    context = await harness(server.baseURL)
-    const agent = await context.agentLoop.create(SessionId('wire-empty'), {
-      provider: 'deepseek-official',
-      model: 'mock-model',
-    })
+    const fixture = await harness(server.baseURL)
+    const id = SessionId('wire-empty')
 
-    await sendAndWait(context, agent)
+    const events = await fixture.send(id)
 
     expect(server.requests).toHaveLength(2)
     expect(server.requests[0]?.body).toEqual(server.requests[1]?.body)
-    expect(agent.session.snapshotEvents().filter(event => event.type === 'llm/retry').map(event => event.data.failure.code))
+    expect(events.filter(event => event.type === 'llm/retry').map(event => event.data.failure.code))
       .toEqual(['EMPTY_RESPONSE'])
-    expect(agent.session.snapshotEvents().filter(event => event.type === 'assistant/message')
+    expect(events.filter(event => event.type === 'assistant/message')
       .map(event => [event.data.turn, event.data.step]))
       .toEqual([[1, 1]])
-    expect(agent.session.snapshotEvents().at(-1)).toMatchObject({
+    expect(events.at(-1)).toMatchObject({
       type: 'turn/end',
       data: { reason: { kind: 'completed' } },
     })
-    expect(finalAssistantText(agent)).toBe('recovered from empty')
+    expect(finalAssistantText(events)).toBe('recovered from empty')
   })
 
   it('exposes a clean partial EOF as non-default-retryable STREAM_CLOSED', async () => {
@@ -180,20 +209,17 @@ describe('bounded retry through the real DeepSeek HTTP/SSE adapter', () => {
       partialText: 'discarded clean eof',
       chunkSize: 100,
     })
-    context = await harness(server.baseURL)
-    const agent = await context.agentLoop.create(SessionId('wire-partial-eof'), {
-      provider: 'deepseek-official',
-      model: 'mock-model',
-    })
+    const fixture = await harness(server.baseURL)
+    const id = SessionId('wire-partial-eof')
 
-    await sendAndWait(context, agent)
+    const events = await fixture.send(id, 'STREAM_CLOSED')
 
     expect(server.requests).toHaveLength(1)
-    const attempt = agent.session.snapshotEvents().find(event => event.type === 'assistant/attempt' && event.data.turn === 1)
-    expect(attempt?.type === 'assistant/attempt' ? expandAssistantStream(attempt.data.stream) : []).toHaveLength(3)
-    expect(agent.session.snapshotEvents().some(event => event.type === 'assistant/message')).toBe(false)
-    expect(agent.session.snapshotEvents().some(event => event.type === 'llm/retry')).toBe(false)
-    expect(agent.session.snapshotEvents().at(-1)).toMatchObject({
+    const attempt = events.find(event => event.type === 'assistant/attempt' && event.data.turn === 1)
+    expect(JSON.stringify(attempt?.type === 'assistant/attempt' ? expandAssistantStream(attempt.data.stream) : [])).toContain('discarded clean eof')
+    expect(events.some(event => event.type === 'assistant/message')).toBe(false)
+    expect(events.some(event => event.type === 'llm/retry')).toBe(false)
+    expect(events.at(-1)).toMatchObject({
       type: 'turn/end',
       data: { reason: { kind: 'error', error: { message: 'SSE stream ended without [DONE]', code: 'STREAM_CLOSED' } } },
     })
@@ -206,36 +232,30 @@ describe('bounded retry through the real DeepSeek HTTP/SSE adapter', () => {
     })
     // This crosses the real HTTP idle timer, so leave scheduler slack between
     // the stalled attempt and the mock server's immediate successful response.
-    context = await harness(server.baseURL, { streamIdleTimeoutMs: 1_000 })
-    const agent = await context.agentLoop.create(SessionId('wire-stall'), {
-      provider: 'deepseek-official',
-      model: 'mock-model',
-    })
+    const fixture = await harness(server.baseURL, { streamIdleTimeoutMs: 1_000 })
+    const id = SessionId('wire-stall')
 
-    await sendAndWait(context, agent)
+    const events = await fixture.send(id)
 
     expect(server.requests.map(record => record.behavior)).toEqual(['stall', 'success'])
-    expect(agent.session.snapshotEvents().filter(event => event.type === 'llm/retry').map(event => event.data.failure.code))
+    expect(events.filter(event => event.type === 'llm/retry').map(event => event.data.failure.code))
       .toEqual(['TIMEOUT'])
-    expect(finalAssistantText(agent)).toBe('recovered after timeout')
+    expect(finalAssistantText(events)).toBe('recovered after timeout')
   }, 10_000)
 
   it('stops after the configured transport retry budget is exhausted', async () => {
     const server = await start(['connection_reset', 'connection_reset', 'connection_reset'], {
       apiKey: 'mock-key',
     })
-    context = await harness(server.baseURL)
-    const agent = await context.agentLoop.create(SessionId('wire-exhausted'), {
-      provider: 'deepseek-official',
-      model: 'mock-model',
-    })
+    const fixture = await harness(server.baseURL)
+    const id = SessionId('wire-exhausted')
 
-    await sendAndWait(context, agent)
+    const events = await fixture.send(id, 'TRANSPORT')
 
     expect(server.requests).toHaveLength(3)
-    expect(agent.session.snapshotEvents().filter(event => event.type === 'step/start')).toHaveLength(1)
-    expect(agent.session.snapshotEvents().filter(event => event.type === 'llm/retry')).toHaveLength(2)
-    const end = agent.session.snapshotEvents().at(-1)
+    expect(events.filter(event => event.type === 'step/start')).toHaveLength(1)
+    expect(events.filter(event => event.type === 'llm/retry')).toHaveLength(2)
+    const end = events.at(-1)
     expect(end).toMatchObject({
       type: 'turn/end',
       data: { reason: { kind: 'error', error: { code: 'TRANSPORT' } } },

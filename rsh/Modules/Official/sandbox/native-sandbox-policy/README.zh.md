@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-sandbox-policy` 提供所选 sandbox 文件系统使用的 mode 和根目录。profile 必须指定 `read-only`、`workspace-write` 或 `danger-full-access` 以及绝对回退根目录。Session 调用使用不可变的 Session 工作区，因此 bridge 不会悄悄回退到不受限制的本地后端。
+Native 策略 Provider 为文件写入和受限进程解析当前 Session 的模式与工作区。配置必须提供明确的默认模式和绝对工作区路径。记录 `sandbox/mode` 覆盖后，下次调用即采用该模式。
 
 ## 目录
 

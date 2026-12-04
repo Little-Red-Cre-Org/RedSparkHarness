@@ -1,6 +1,6 @@
 # AGENTS.md
 
-RedSpark Harness is an all-plugin Cordis agent harness. Read [rsh/Docs/architecture.md](rsh/Docs/architecture.md) before changing source packages under `rsh/`; follow [rsh/Docs/AGENTS.md](rsh/Docs/AGENTS.md) for documentation.
+RedSpark Harness is a Native agent harness composed from plugins. Read [rsh/Docs/architecture.md](rsh/Docs/architecture.md) before changing source packages under `rsh/`; follow [rsh/Docs/AGENTS.md](rsh/Docs/AGENTS.md) for documentation.
 
 ## Pre-stable APIs and released Session data
 
@@ -12,14 +12,13 @@ Public APIs are pre-stable; update every consumer. [Session version/status](rsh/
 
 ```
 rsh/
-  Core/             Infrastructure, utilities, subprocesses, storage, Typert
-    vendor/         Pinned Cordis sources and synchronization instructions
+  Core/             Infrastructure, utilities, subprocesses, storage
+    vendor/         Pinned utility libraries and synchronization instructions
     native/         @redspark/node-addon-system source of record
   Engine/           Agent execution, models, context, Session and workflow packages
   Modules/
     Official/       First-party tools, providers and integrations
     Community/      Community extensions and experimental packages
-  Compatibility/DSH/  DSH bundles and application boot glue
   Programs/
     CLI/            Profile-based dsh launcher
     Desktop/        Electron shell and packaging
@@ -74,23 +73,23 @@ Run checks before pushes via [dsh-pre-push-checks](.agents/skills/dsh-pre-push-c
 
 ## Secrets / .env
 
-Real-API tests and demos read `DEEPSEEK_API_KEY`, optional `DEEPSEEK_BASE_URL`, and root `.env`. cordis.yml allows `!!js` (never `!js`) under plugin `config` and entry `disabled`; other metadata stays literal, so conditional composition also uses overlays ([primer](rsh/Docs/cordis-primer.md#loader-configuration)). Never commit credentials. CI e2e skips without a key; [testing.md](rsh/Docs/testing.md) owns key policy.
+Real-API tests and demos read `DEEPSEEK_API_KEY`, optional `DEEPSEEK_BASE_URL`, and root `.env`.
 
 ## Conventions
 
-- Every npm package is `@redspark/rsh-<name>`; vendored packages are rescoped ([mapping](rsh/Docs/rescope.md)) and `private: true`. Cordis-free packages, mixed native/compatibility packages, and compatibility-only packages follow the explicit [native package policy](rsh/Scripts/native-package-policy.ts); `check-workspace-constraints` and `verify-native-dependencies` enforce their peer and source rules.
-- ESM everywhere (`"type": "module"`). Use package names across packages and `.ts` in local relative imports. Config subprocesses run built `lib/` under plain Node; source regressions use their declared launcher ([testing policy](rsh/Docs/testing.md#test-subprocess-launch-modes)). The `dsh` CLI source launch runs through tsx's ESM-only hook (`node --import tsx/esm`); modules it reaches must stay ESM (no CJS-only exports) — Node's native TypeScript modes are unavailable across the engines range ([source-launch contract](.agents/notes/implemented/architecture/2026-07-29-dsh-source-launch-tsx-esm.md)). Raw/Web `cordis.yml` bare plugins must appear in their resolver manifest's `dependencies`; `verify-cordis-config` enforces it.
-- **Registrations are effects**: every contribution goes through `ctx.effect()` / `ctx.on()`; a registry's `register()` returns the disposer.
+- Every npm package is `@redspark/rsh-<name>`; vendored packages are rescoped ([mapping](rsh/Docs/rescope.md)) and `private: true`. Native source and exported compiler faces follow the explicit [native package policy](rsh/Scripts/native-package-policy.ts); `check-workspace-constraints` and `verify-native-dependencies` enforce dependency retirement and source rules.
+- ESM everywhere (`"type": "module"`). Use package names across packages and `.ts` in local relative imports. Config subprocesses run built `lib/` under plain Node; source regressions use their declared launcher ([testing policy](rsh/Docs/testing.md#test-subprocess-launch-modes)). The `dsh` CLI source launch runs through tsx's ESM-only hook (`node --import tsx/esm`); modules it reaches must stay ESM (no CJS-only exports) — Node's native TypeScript modes are unavailable across the engines range ([source-launch contract](.agents/notes/implemented/architecture/2026-07-29-dsh-source-launch-tsx-esm.md)).
+- **Registrations are effects**: every contribution goes through `context.effect()` / `context.on()`; a registry's `register()` returns the disposer.
 - **Runtime invariants assert owned relationships.** Publish `./invariant` only when independent observations can diverge. Otherwise omit its source and wiring and record why in its README; empty installers and checks of service presence, plugin metadata, effects, or fixed examples are invalid ([package invariant rules](rsh/AGENTS.md)).
 - **Typed events use declaration merging** and merge-extensible maps. Event JSDoc needs `@mode` and payload `@param`; scoped keys absent from payloads need `@dshScopeScan unsupported`. Public service methods document parameters and non-void returns. `SessionEventMap` members are required-on-read by default — builds that do not know a type refuse the log unless the event carries the envelope's `ignorable: true`; only structural format changes bump `SESSION_FORMAT_VERSION` ([mechanism](.agents/notes/implemented/architecture/2026-08-10-session-log-version-mechanism.md)).
 - **Switch on discriminant tags.** Closed unions end in `assertNever`; merge-extensible unions fall through a documented default.
-- **Waterfall listeners MUST call `next()`** to delegate; returning without it short-circuits the chain ([semantics](rsh/Docs/cordis-primer.md#cordis-waterfall-semantics)).
+- **Waterfall listeners MUST call `next()`** to delegate; returning without it short-circuits the chain ([semantics](rsh/Docs/user/develop/framework/events.md)).
 - **Model-visible ⟺ logged**: anything that reaches a model request must be reconstructable from the session log; a new model-visible input requires a session event.
-- **Plugins, not loop changes**: new behavior goes on documented extension points; changing `agent-loop` requires updating rsh/Docs/architecture.md.
+- **Plugins, not loop changes**: new behavior goes on documented extension points; changing Native turn execution requires updating rsh/Docs/architecture.md.
 - **A capability seam comprises Service Definition / Service Provider / Consumer roles.** It is complete, never one role; split only when roles evolve independently ([glossary](rsh/Docs/glossary.md#capability-seam)).
 - **Prefer maintained dependencies over hand-rolling** when they genuinely delete owned code and tests ([policy](.agents/notes/implemented/process/2026-07-26-dependencies-over-hand-rolling.md)).
 - **Explicit > implicit at package boundaries**: defaulting is an explicit `resolve(request): Spec` step in the owning implementation, never a hidden `?? default` inside `run()` (the `dsh-shell` request/spec split is the template).
-- **No hardcoded tunables in plugins**: deployment-varying choices are validated `Config` fields changeable from cordis.yml; a `DEFAULT_*` constant or test hook is not configurability. Protocol constants, external specs, and security invariants stay fixed.
+- **No hardcoded tunables in plugins**: deployment-varying choices are validated `Config` fields changeable through the Native profile; a `DEFAULT_*` constant or test hook is not configurability. Protocol constants, external specs, and security invariants stay fixed.
 - **Misconfiguration fails loud** at load when self-contained, otherwise at the earliest resolvable point; never silently skip a missing referent.
 - **Opaque cross-boundary ids are branded** (`Branded<B>` from `dsh-brand`), never bare `string`.
 - **Trust TypeScript at typed same-process boundaries.** Do not add runtime validation, fallback behavior, or hostile-input tests solely for values the static interface requires; validate at parser/config, queued, model/tool JSON, durable/file, worker, process, and wire boundaries.

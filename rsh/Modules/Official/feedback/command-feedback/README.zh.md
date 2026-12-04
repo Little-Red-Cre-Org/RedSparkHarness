@@ -1,5 +1,5 @@
 ---
-description: "会话反馈：`/feedback` 命令、Web 反馈弹窗背后的 `sessionFeedback` Host Remote，以及固定的分类表；供用户与维护者选择、组合或排查反馈采集。"
+description: "会话反馈：`/feedback` 命令、Web 反馈弹窗背后的 `sessionFeedback` Native service，以及固定的分类表；供用户与维护者选择、组合或排查反馈采集。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-command-feedback` 让用户告诉 harness 他们对会话的看法。输入 `/feedback` 加一条评价，评价即被记录，并以会话 id 与匿名用户 id 确认；Web 反馈弹窗通过 `sessionFeedback` Host Remote 记录分类与可选描述。记录是即时的，绝不会启动模型工作：模型既看不到这条评价，也不会被打断。本包同时拥有所有反馈界面共用的固定分类表。它随标准 `dsh` 基础组合交付，无需任何配置；无头模式、ACP（Agent Client Protocol）与 JSON-RPC 入口不提供斜杠命令。
+在 Web 中用 `/feedback <文本>` 或反馈弹窗记录会话评价。评价写入持久日志后，命令会确认会话与匿名用户 ID。弹窗也接受固定的反馈分类。两种入口都不会启动模型轮次。
 
 ## 目录
 
@@ -57,18 +57,7 @@ kind: "package-reference"
 
 ### 从自己的 UI 记录反馈
 
-反馈不一定来自斜杠命令或弹窗：任何 UI、钩子或 host 集成都可以通过 `recordFeedback` 或 `sessionFeedback` Remote 直接记录评价，享有同样的保证且无需模型轮次。想要斜杠命令的自定义应用，把 Session 存储、命令注册表与本插件组合在一起即可；`sessionFeedback` Remote 从 Session 存储中解析 live Session：
-
-```yaml
-- id: session
-  name: '@redspark/rsh-session'
-- id: commands
-  name: '@redspark/rsh-commands'
-- id: command-feedback
-  name: '@redspark/rsh-command-feedback'
-```
-
-Web 客户端随附该命令。无头模式、ACP 自动化和 JSON-RPC 不提供斜杠命令，因此 `/feedback` 在那里不可用。
+将包根入口或 `./native` 与 `activeSessions` 服务一起安装。Provider 注册 `sessionFeedback`，存在可见的 Native `commands` 注册表时也注册 `/feedback`。Native 集成通过确切的活跃根 owner 调用 `sessionFeedback.record(owner, entry, signal)`。Web 路由先取得该 owner 再调用 Provider。
 
 -----
 
@@ -84,13 +73,14 @@ Web 客户端随附该命令。无头模式、ACP 自动化和 JSON-RPC 不提�
 
 ### 评价如何被记录
 
-生产方去除文本空白，把空白文本记为缺省，并向会话日志写入一个事件，即使条目既无文本也无分类；`/feedback` 处理器自行拒绝空输入，其余部分是该生产方的薄包装层；`sessionFeedback.record` Remote 则按 id 找到 live Session 后同样调用它，没有 live 持有者时回答 `session-not-found`。两条路径都不启动模型工作。写入是即时但未 flush 的：确认文本表示条目已到达日志，而不是已落盘。某个 harness home 首次接受的命令评价还会创建确认文本所报告的匿名用户 id。精确的生产方约定见 [`src/index.ts`](src/index.ts)；事件载荷、分类表与 Remote 词汇见 [`src/types.ts`](src/types.ts)。
+确切的 Program owner 去除首尾空白，并将评价追加到 Session。Provider flush 写入者并核对包含新事件的已接受前缀，再确认成功。命令记录省略原始文本。写入成功后，提交观察方收到已接受前缀。
 
 ### 源码索引
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`recordFeedback` 生产方、`sessionFeedback` Remote 服务、`/feedback` 命令注册 |
+| [`src/index.ts`](src/index.ts) | 包根入口导出 |
+| [`src/native.ts`](src/native.ts) | Native 服务与命令安装器 |
 | [`src/types.ts`](src/types.ts) | `feedback/record` 事件声明、分类表，以及 Remote 请求与结果类型 |
 | — | 未发布配套的运行时不变式；每个 `feedback/record` 都是独立的仅追加事实，不涉及跨事件关系或与可变数据的关系。 |
 
@@ -106,7 +96,7 @@ Web 客户端随附该命令。无头模式、ACP 自动化和 JSON-RPC 不提�
 - [dsh-commands](../../interaction/commands/README.zh.md)——发现全局命令并定义 `recordInput` 语义的注册表。
 - [会话持久化子系统](../../../../Docs/subsystems/persistence.zh.md)——追加事件如何持久化、flush 屏障的含义。
 - [匿名用户身份](../../../../Core/identity/anonymous-user-id/README.zh.md)——确认文本报告的 id。
-- [ui-message-feedback](../../../../Programs/Web/client/ui-message-feedback/README.zh.md)——通过 `sessionFeedback` Remote 记录的 Web 反馈弹窗。
+- [ui-message-feedback](../../../../Programs/Web/client/ui-message-feedback/README.zh.md)——通过 `sessionFeedback` 服务 记录的 Web 反馈弹窗。
 - [反馈包索引](../README.zh.md)——展示仅写入日志的采集与逐消息反馈在包中的并列位置。
 
 -----
@@ -139,7 +129,6 @@ Web 客户端随附该命令。无头模式、ACP 自动化和 JSON-RPC 不提�
 - **只有分类与文本**——一条条目至多携带一个分类和一个自由文本字符串，没有严重程度或关联事件链接。
 - **Remote 只服务 live Session**——没有 live 持有者的 Session，`sessionFeedback.record` 回答 `session-not-found`；弹窗打开期间 Session 退役时，Web 弹窗会报告该失败。
 - **不支持修改或撤回**——会话日志是仅追加的，本包也不新增 tombstone，因此错误的条目会一直保留在记录中，只能由后续条目取代。
-- **没有显式持久化屏障**——确认文本紧随追加而非 flush，因此紧临崩溃前记录的条目可能与其他未 flush 的尾部一同丢失。需要该保证的消费方可自行等待 `ctx.sessions.flush(session)`。
 - **新会话上没有可见的确认**——Web transcript（文本记录）只在会话激活后渲染命令行，因此在仍为空白的新会话上输入 `/feedback <text>` 会记录事件但不会显示确认行；弹窗的 toast 不依赖文本记录。
 - **随附的产品入口中只有 Web 使用此命令**——无头模式、ACP 自动化和 JSON-RPC 不提供命令适配器，因此 `/feedback` 在那里不可用。
 
