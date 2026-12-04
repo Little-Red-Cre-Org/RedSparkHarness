@@ -15,6 +15,7 @@ import { plugin as executionPlugin, type NativeSessionExecutionOperations, type 
   type NativeRootExecutionOperations } from '@redspark/rsh-native-session-execution'
 
 import { plugin as modelExecutionPlugin } from '@redspark/rsh-native-model-execution/native'
+import { plugin as modelSelectionPlugin } from '@redspark/rsh-native-model-selection/native'
 import { plugin as toolsPlugin } from '@redspark/rsh-native-tools/native'
 import type { NativeToolRegistry } from '@redspark/rsh-native-tools'
 
@@ -33,10 +34,16 @@ import { NativeHeadlessApplication, plugin as appPlugin } from '@redspark/rsh-na
 /**
  * Start the real native Host with a scripted model Provider.
  * @param script - ordered model responses.
+ * @param existingRoot - retained Host data directory when reopening.
+ * @param builtinTools - whether the root admits built-in tools.
+ * @param reasoningEffort - profile reasoning effort.
+ * @param maxTokens - profile output limit.
+ * @param includeGoals - install the Goal lifecycle.
+ * @param managedModels - install the model directory and Session selection service.
  * @returns live services and a draining Host teardown.
  */
 export async function fixture(script: ConstructorParameters<typeof MockAdapter>[0], existingRoot?: string, builtinTools = true,
-  reasoningEffort?: string, maxTokens?: number, includeGoals = false) {
+  reasoningEffort?: string, maxTokens?: number, includeGoals = false, managedModels = false) {
   const ownsRoot = existingRoot === undefined
   const root = existingRoot ?? await mkdtemp(join(tmpdir(), 'rsh-task-scheduler-host-'))
   const scope = new NativeScope()
@@ -77,7 +84,17 @@ export async function fixture(script: ConstructorParameters<typeof MockAdapter>[
       if (schedules instanceof NativeTaskSchedulerRegistry) scheduler = schedules
     } }
   const modelProvider: NativePlugin = { apiVersion: 1, name: 'schedule-model', targets: ['host'],
-    requires: [], provides: ['model'], resolve: () => (context) => { context.provide('model', model) } }
+    requires: [], provides: managedModels ? ['model', 'modelDirectory'] : ['model'], resolve: () => (context) => {
+      context.provide('model', model)
+      if (managedModels) context.provide('modelDirectory', {
+        providers: () => [{ id: 'mock', name: 'Mock' }],
+        resolve: async (provider, id) => {
+          const info = await model.resolveModel(provider, id)
+          return { ...info, reasoning: { efforts: [{ id: ReasoningEffortId('high'), name: 'High' }] } }
+        },
+        catalog: async defaults => ({ default: defaults, routableProviders: ['mock'], groups: [], failures: [] }),
+      })
+    } }
   let schedulerConfig = { path: join(root, 'tasks.sqlite'), pollMs: 100, runTimeoutMs: 1000 }
   let schedulerRequest: InstallationRequest = { plugin: schedulePlugin, scope, config: schedulerConfig }
   let requests: InstallationRequest[] = [
@@ -95,6 +112,7 @@ export async function fixture(script: ConstructorParameters<typeof MockAdapter>[
     schedulerRequest,
     { plugin: promptPlugin, scope, config: undefined },
     { plugin: modelExecutionPlugin, scope, config: undefined },
+    ...(managedModels ? [{ plugin: modelSelectionPlugin, scope, config: undefined }] : []),
     { plugin: localFilesystemPlugin, scope, config: { cwd: root } },
     { plugin: storagePlugin, scope, config: { root: join(root, 'sessions'), compression: 'none' } },
     { plugin: modelProvider, scope, config: undefined },

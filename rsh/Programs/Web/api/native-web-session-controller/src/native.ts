@@ -2381,6 +2381,56 @@ export class NativeWebSessionService {
     return service
   }
 
+  /**
+   * List interactive workspace Session candidates for the schedule manager.
+   * @param signal - cancellation for the storage listing.
+   * @param planOwners - optional identities from existing scheduled plans, including older workspace associations.
+   * @returns Session ids and workspace paths in descending creation order.
+   */
+  async scheduledTaskOwners(signal: AbortSignal, planOwners?: ReadonlySet<SessionId>):
+  Promise<readonly { readonly id: SessionId; readonly workspace: string }[]> {
+    const owners = this.active.owners()
+    const stored = await this.persistence.list({ signal })
+    signal.throwIfAborted()
+    const scheduled = new Set(owners.filter(owner => owner.rootOrigin === 'scheduled').map(owner => owner.session.id))
+    const headers = new Map(stored.map(({ header }) => [header.id, header]))
+    for (const owner of owners) {
+      if (owner.invocation === 'root' && owner.rootOrigin !== 'scheduled') headers.set(owner.session.id, owner.session.header)
+    }
+    const registry = this.selections.workspaceRegistry
+    const archived = new Set(registry?.archivedSessionIds ?? [])
+    const inWorkspace = new Set(registry?.list().flatMap(workspace => workspace.sessionIds))
+    return [...headers.values()]
+      .filter(header => header.origin !== 'subagent' && !scheduled.has(header.id) && (planOwners === undefined
+        ? !archived.has(header.id) && (registry === undefined || inWorkspace.has(header.id))
+        : planOwners.has(header.id)))
+      .sort((left, right) => right.createdAt - left.createdAt)
+      .flatMap(({ id, cwd }) => cwd === undefined ? [] : [{ id, workspace: cwd }])
+  }
+
+  /**
+   * Admit an operation on an existing interactive root through its normal workspace route.
+   * @param id - stored Session id.
+   * @param operation - work that requires the Session owner.
+   * @param signal - cancellation for route admission and the operation.
+   * @returns the operation result after the Program settles any writes.
+   */
+  async withInteractiveRoot<T>(id: SessionId, operation: (owner: NativeActiveSessionOwner, signal: AbortSignal) => Promise<T>,
+    signal: AbortSignal): Promise<T> {
+    const owner = this.active.owners().find(candidate => candidate.session.id === id)
+    const header = owner?.session.header ?? (await this.persistence.stat(id, { signal }))?.header
+    if (header === undefined || header.origin === 'subagent' || (owner !== undefined && owner.invocation !== 'root')) {
+      throw new Error('The owning conversation is unavailable.')
+    }
+    const route = await this.routeForSession(id, signal, header)
+    return this.executor.executeSessionOperation({ id, resume: true, route }, async (activeOwner, accepted) => {
+      if (activeOwner.rootOrigin === 'scheduled' || activeOwner.invocation !== 'root') {
+        throw new Error('Task management requires an interactive workspace conversation.')
+      }
+      return operation(activeOwner, accepted)
+    }, signal)
+  }
+
   private async listSessions(signal: AbortSignal): Promise<NativeSessionListItem[]> {
     const stored = await this.persistence.list({ signal })
     signal.throwIfAborted()

@@ -1,5 +1,5 @@
 /** Transactional task claims. A claimed occurrence is never automatically replayed. */
-import { isDirectReminder } from './time.ts'
+import { followingOccurrence, isBeijingWorkday, isDirectReminder, latestOccurrence } from './time.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
@@ -10,6 +10,8 @@ import { ReasoningEffortId } from '@redspark/rsh-llm/native'
 import type { NativeRootRouteId } from '@redspark/rsh-native-session-execution'
 import type { ClaimedRun, Run, RunId, Task, TaskId, TaskInput } from './types.ts'
 import type { TaskNotice } from './gui-types.ts'
+
+const SCHEMA_VERSION = 6
 
 const nativeConfigurationSchema = z.object({
   cwd: z.string().refine(isAbsolute), provider: z.string().min(1), model: z.string().min(1), systemPrompt: z.string(),
@@ -34,6 +36,11 @@ const inputSchema = z.object({
   at: z.iso.datetime({ offset: true }),
   endAt: z.iso.datetime({ offset: true }).optional(),
   everySeconds: z.number().int().positive().max(Math.floor(Number.MAX_SAFE_INTEGER / 1000)).optional(),
+  calendar: z.enum(['daily', 'weekdays', 'weekly']).optional(),
+  delivery: z.enum(['agent', 'reminder']).optional(),
+  selection: z.strictObject({
+    provider: z.string().min(1), model: z.string().min(1), reasoningEffort: z.string().min(1).optional(),
+  }).optional(),
 }).strict().refine(input => input.nativeRoute === undefined
   ? input.nativeConfiguration === undefined && input.agentPreset !== undefined && input.permissionPreset !== undefined
   : input.nativeConfiguration !== undefined && input.agentPreset === undefined && input.permissionPreset === undefined,
@@ -42,6 +49,7 @@ const taskSchema = inputSchema.safeExtend({
   pausedRemainingMs: z.number().int().nonnegative().optional(),
   resumeSessionId: z.string().min(1).optional(),
   id: z.uuid(), ownerSessionId: z.string().min(1),
+  revision: z.number().int().nonnegative().optional(),
   journalSessionId: z.string().optional(),
   state: z.enum(['active', 'paused', 'deleted']), nextAt: z.number().int().nullable(),
 })
@@ -63,11 +71,11 @@ export class TaskStore {
     try {
       this.db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;')
       const version = this.db.prepare('PRAGMA user_version').get()?.['user_version']
-      if (version !== 0 && version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5) throw new Error(`unsupported scheduler database version: ${String(version)}`)
+      if (typeof version !== 'number' || !Number.isInteger(version) || version < 0 || version > SCHEMA_VERSION) throw new Error(`unsupported scheduler database version: ${String(version)}`)
       this.db.exec('CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, scheduled_at INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE(task_id, scheduled_at));')
       this.tasks()
       this.runs()
-      this.db.exec('CREATE TABLE IF NOT EXISTS notice_reads (id TEXT PRIMARY KEY, run_id TEXT NOT NULL); CREATE TABLE IF NOT EXISTS notice_deleted (id TEXT PRIMARY KEY); PRAGMA user_version=5;')
+      this.db.exec(`CREATE TABLE IF NOT EXISTS notice_reads (id TEXT PRIMARY KEY, run_id TEXT NOT NULL); CREATE TABLE IF NOT EXISTS notice_deleted (id TEXT PRIMARY KEY); PRAGMA user_version=${SCHEMA_VERSION};`)
     } catch (error) { this.db.close(); throw error }
   }
   /** Bind every retained reminder receipt to its single conversation after durable publication.
@@ -125,8 +133,7 @@ export class TaskStore {
     })
     for (const task of tasks.values()) {
       if (task.state !== 'active' || task.nextAt === null || task.nextAt > now || (task.endAt !== undefined && now >= Date.parse(task.endAt))) continue
-      const period = task.everySeconds === undefined ? undefined : task.everySeconds * 1000
-      const time = period === undefined ? task.nextAt : task.nextAt + Math.floor((now - task.nextAt) / period) * period
+      const time = latestOccurrence(task, task.nextAt, now)
       const id = `${task.id}:${time}:due`
       notices.push({ id, taskId: task.id, recurring: task.everySeconds !== undefined, title: task.title, body: task.prompt.slice(0, 2000), time, phase: 'due', sessionId: null, read: read.has(id) })
     }
@@ -208,6 +215,50 @@ export class TaskStore {
    */
   create(ownerSessionId: string, input: TaskInput, now: number, minEverySeconds: number): Task {
     const parsed = inputSchema.parse(input)
+    const nextAt = this.validateTiming(parsed, now, minEverySeconds)
+    const task: Task = { ...parsed, id: brandString<TaskId>(randomUUID()), ownerSessionId, state: 'active', nextAt }
+    this.transaction(() => { this.writeTask(task) })
+    return task
+  }
+
+  /**
+   * Replace a plan’s settings if its revision is current and it has no running occurrence.
+   * @param owner - exact creating Session.
+   * @param id - existing plan id.
+   * @param revision - expected management revision.
+   * @param input - replacement human settings with retained Program configuration.
+   * @param now - admission time in Unix milliseconds.
+   * @param minimum - minimum fixed interval in seconds.
+   * @returns the updated plan with its original identity and receipts.
+   */
+  edit(owner: string, id: TaskId, revision: number, input: TaskInput, now: number, minimum: number): Task {
+    const parsed = inputSchema.parse(input)
+    return this.transaction(() => {
+      const current = this.tasks().find(task => task.id === id && task.ownerSessionId === owner && task.state !== 'deleted')
+      if (current === undefined || current.kind === 'goal') throw new Error('This plan cannot be edited here.')
+      if ((current.revision ?? 0) !== revision) throw new Error('This task changed. Reopen the editor before saving.')
+      const runs = this.runs().filter(run => run.taskId === id)
+      if (runs.some(run => run.state === 'running')) throw new Error('Wait for the running occurrence to finish before editing.')
+      if (runs.length > 0 && isDirectReminder(parsed) !== isDirectReminder(current)) {
+        throw new Error('A task with run history keeps its original execution type.')
+      }
+      const changedTiming = parsed.at !== current.at
+        || parsed.everySeconds !== current.everySeconds || parsed.calendar !== current.calendar
+      const nextAt = changedTiming ? this.validateTiming(parsed, now, minimum) : current.nextAt
+      if (!changedTiming && parsed.endAt !== current.endAt && parsed.endAt !== undefined
+        && Date.parse(parsed.endAt) <= Math.max(now, Date.parse(parsed.at), nextAt ?? now)) {
+        throw new Error('endAt must be later than the next eligible occurrence')
+      }
+      const remaining = changedTiming && nextAt !== null ? nextAt - now : current.pausedRemainingMs
+      const next: Task = { ...parsed, id, ownerSessionId: owner, revision: revision + 1, nextAt, state: current.state,
+        ...(nextAt !== null && current.state === 'paused' && remaining !== undefined ? { pausedRemainingMs: remaining } : {}),
+        ...current.journalSessionId === undefined ? {} : { journalSessionId: current.journalSessionId } }
+      this.writeTask(next)
+      return next
+    })
+  }
+
+  private validateTiming(parsed: z.output<typeof inputSchema>, now: number, minEverySeconds: number): number {
     if (parsed.kind === 'goal' && (!parsed.completionCriteria || parsed.everySeconds !== undefined)) {
       throw new Error('Goal tasks require completion criteria and cannot repeat on a timer')
     }
@@ -216,10 +267,11 @@ export class TaskStore {
     if (parsed.endAt !== undefined && Date.parse(parsed.endAt) <= nextAt) throw new Error('endAt must be later than at')
     if (parsed.everySeconds !== undefined && !Number.isSafeInteger(nextAt + parsed.everySeconds * 1000)) throw new Error('recurrence exceeds the supported timestamp range')
     if (parsed.everySeconds !== undefined && parsed.everySeconds < minEverySeconds) throw new Error(`everySeconds must be at least ${minEverySeconds}`)
-    const task: Task = { ...parsed, id: brandString<TaskId>(randomUUID()), ownerSessionId, state: 'active', nextAt }
-    taskSchema.parse(task)
-    this.transaction(() => { this.writeTask(task) })
-    return task
+    if (parsed.calendar !== undefined && parsed.everySeconds !== (parsed.calendar === 'weekly' ? 604800 : 86400)) {
+      throw new Error('The calendar rule and recurrence interval disagree.')
+    }
+    if (parsed.calendar === 'weekdays' && !isBeijingWorkday(nextAt)) throw new Error('A workday task must start Monday through Friday.')
+    return nextAt
   }
   /**
    * Change future admission without cancelling an already claimed occurrence.
@@ -251,7 +303,9 @@ export class TaskStore {
         const remaining = task.pausedRemainingMs ?? (task.everySeconds !== undefined ? task.everySeconds * 1000
           : task.countdownStartedAt ? Math.max(0, Date.parse(task.at) - Date.parse(task.countdownStartedAt))
             : Math.max(0, task.nextAt - now))
-        const nextAt = now + remaining
+        const nextAt = task.calendar !== undefined && task.nextAt <= now
+          ? followingOccurrence(task, latestOccurrence(task, task.nextAt, now)) ?? task.nextAt
+          : task.calendar !== undefined ? task.nextAt : now + remaining
         if (!Number.isSafeInteger(nextAt)) throw new Error('recurrence exceeds the supported timestamp range')
         if (task.endAt !== undefined && nextAt >= Date.parse(task.endAt)) throw new Error('Resumed execution would reach or exceed the schedule end time')
         task.nextAt = nextAt
@@ -287,13 +341,12 @@ export class TaskStore {
         && (allowGoals || task.kind !== 'goal') && task.state === 'active' && task.nextAt !== null && task.nextAt <= now
         && !runs.some(run => run.taskId === task.id && run.state === 'running')).sort((a, b) => (a.nextAt ?? 0) - (b.nextAt ?? 0))[0]
       if (!task || task.nextAt === null) return undefined
-      const period = task.everySeconds === undefined ? undefined : task.everySeconds * 1000
-      const scheduledAt = period === undefined ? task.nextAt : task.nextAt + Math.floor((now - task.nextAt) / period) * period
+      const scheduledAt = latestOccurrence(task, task.nextAt, now)
       const id = brandString<RunId>(randomUUID())
       const run: ClaimedRun = { id, taskId: task.id, scheduledAt, startedAt: now,
         deadline: now + timeoutMs, finishedAt: null, state: 'running',
         sessionId: task.resumeSessionId ?? `scheduled-${id}`, detail: '' }
-      task.nextAt = period === undefined ? null : scheduledAt + period
+      task.nextAt = followingOccurrence(task, scheduledAt)
       if (task.nextAt !== null && task.endAt !== undefined && task.nextAt >= Date.parse(task.endAt)) task.nextAt = null
       this.writeRun(run)
       this.writeTask(task)

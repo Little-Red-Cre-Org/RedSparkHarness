@@ -28,6 +28,7 @@
     "tests/native-ptc-round.e2e.ts",
     "tests/native-question-cancel.e2e.ts",
     "tests/native-schedule-catalog.e2e.ts",
+    "tests/native-scheduled-task-manager.e2e.ts",
     "tests/native-session-grant.e2e.ts",
     "tests/native-skill-tool-row.e2e.ts",
     "tests/native-workflow-open.e2e.ts",

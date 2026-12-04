@@ -27,9 +27,17 @@ export interface TaskInput {
   /** Optional exclusive admission deadline; running work is not cancelled. */
   endAt?: string | undefined
   everySeconds?: number | undefined
+  /** Wall-clock recurrence on the Beijing calendar. */
+  calendar?: 'daily' | 'weekdays' | 'weekly' | undefined
+  /** Explicit delivery for a task created in the management UI. */
+  delivery?: 'agent' | 'reminder' | undefined
+  /** Model selection applied durably to each fresh execution Session. */
+  selection?: { provider: string; model: string; reasoningEffort?: string | undefined } | undefined
 }
 /** Persisted plan; null nextAt means no further admission (claimed one-shot or exhausted schedule window). */
 export interface Task extends TaskInput {
+  /** Management revision. Older plans start at revision zero. */
+  revision?: number | undefined
   /** Frozen delay to the next occurrence while a scheduled task is paused. */
   pausedRemainingMs?: number
   journalSessionId?: string

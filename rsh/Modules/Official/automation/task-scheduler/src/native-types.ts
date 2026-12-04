@@ -2,7 +2,7 @@
 import type { NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
 import type { NativeScheduledGoalHost } from '@redspark/rsh-goal/native'
 import type { SessionId } from '@redspark/rsh-session/types'
-import type { CreateTaskRequest } from './gui-types.ts'
+import type { CreateTaskRequest, ManageTaskRequest } from './gui-types.ts'
 import type { Run, Task, TaskId } from './types.ts'
 
 /** Owner-scoped durable management; management never sends a model request. */
@@ -15,6 +15,17 @@ export interface NativeTaskSchedulerOperations {
    * @returns the saved plan without starting execution.
    */
   create(owner: NativeActiveSessionOwner, request: CreateTaskRequest, signal: AbortSignal): Task
+  /** @returns accepted recurrence minimum and availability of per-task model selection. */
+  managementOptions(): { readonly minEverySeconds: number; readonly modelOverrides: boolean }
+  /**
+   * @param owner - exact attached interactive root owner.
+   * @param request - explicit settings for an ordinary scheduled task.
+   * @param existing - optional identity and revision for an edit.
+   * @param signal - caller cancellation before the durable write.
+   * @returns the persisted plan.
+   */
+  saveManaged(owner: NativeActiveSessionOwner, request: ManageTaskRequest,
+    existing: { readonly id: TaskId; readonly revision: number } | undefined, signal: AbortSignal): Promise<Task>
   /**
    * Read nondeleted plans owned by this exact Session.
    * @param owner - exact attached interactive root owner.
@@ -66,11 +77,15 @@ export interface NativeTaskScheduleView {
   readonly id: string
   readonly sessionId: SessionId
   readonly title: string
-  readonly state: 'active' | 'paused' | 'failed'
+  readonly state: 'active' | 'paused' | 'failed' | 'completed'
   readonly schedule: string
   readonly timeZone: string
   readonly nextRunAt?: number
   readonly lastRunAt?: number
+  readonly calendar?: 'daily' | 'weekdays' | 'weekly'
+  readonly revision?: number
+  readonly lastRunState?: Run['state']
+  readonly delivery?: 'agent' | 'reminder'
   /**
    * Which producer owns this plan. Optional because durable rows written before
    * the field existed carry none, and a required field would make the whole list

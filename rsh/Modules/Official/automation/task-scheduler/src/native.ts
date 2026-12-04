@@ -63,7 +63,8 @@ parameters: { type: 'object', properties: {
 /** Complete native Definition/Provider and scoped model-tool Consumer. */
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-task-scheduler', targets: ['host'],
-  requires: ['rootExecution', 'activeSessions', 'agents', 'tools'], optional: ['promptToolPreparation'], provides: ['taskScheduler', 'scheduledGoalHost'],
+  requires: ['rootExecution', 'activeSessions', 'agents', 'tools'],
+  optional: ['promptToolPreparation', 'modelDirectory', 'modelSelection'], provides: ['taskScheduler', 'scheduledGoalHost'],
   resolve(input) {
     const config = resolveNativeTaskSchedulerConfig(input)
     return (context) => {
@@ -72,11 +73,14 @@ export const plugin: NativePlugin = {
       const owners = context.require('activeSessions')
       const tools = context.require('tools')
       const contributions = new WeakMap<NativeAgent, () => Promise<void>>()
+      const directory = context.optional('modelDirectory')
+      const selection = context.optional('modelSelection')
       let scheduler: NativeTaskSchedulerRegistry
       try {
         scheduler = new NativeTaskSchedulerRegistry(store, context.require('rootExecution'), agents, owners,
           async (agent) => { await contributions.get(agent)?.() }, config,
-          (error) => { console.warn(`native-task-scheduler: ${String(error)}`) })
+          (error) => { console.warn(`native-task-scheduler: ${String(error)}`) },
+          directory === undefined || selection === undefined ? undefined : { directory, selection })
       } catch (failure: unknown) { store.close(); throw failure }
       context.own(() => scheduler.dispose())
       context.provide('taskScheduler', scheduler)

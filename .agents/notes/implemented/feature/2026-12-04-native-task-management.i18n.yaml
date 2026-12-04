@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (rsh/Docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-native-task-management.md
+2026-12-04-native-task-management.md: ff637b21962655890b6cb5c835e8b7314f1b79b4
+2026-12-04-native-task-management.zh.md: 427773cd5973d9c30c7fbf69268396c1a234040b

@@ -1,16 +1,18 @@
 /** Native task management and root execution over the shared SQLite plan authority. */
 import { SessionId } from '@redspark/rsh-session/native'
-import { createUserMessage } from '@redspark/rsh-llm/native'
+import { createUserMessage, ReasoningEffortId } from '@redspark/rsh-llm/native'
+import type { NativeModelDirectory } from '@redspark/rsh-native-model-execution/model-directory'
+import type { NativeModelSelectionOperations } from '@redspark/rsh-native-model-selection/native'
 import type { NativeAgent, NativeAgentRegistry } from '@redspark/rsh-native-agent'
 import type { NativeActiveSessionOperations, NativeActiveSessionOwner, NativePromptToolAdmission, NativeRootExecutionOperations, NativeRootRouteId } from '@redspark/rsh-native-session-execution'
 import type { GoalRef, GoalView } from '@redspark/rsh-goal/types'
 import type { NativeScheduledGoalAdmission, NativeScheduledGoalAdmissionLease, NativeScheduledGoalExecutor,
   NativeScheduledGoalHost } from '@redspark/rsh-goal/native'
-import type { CreateTaskRequest } from './gui-types.ts'
+import type { CreateTaskRequest, ManageTaskRequest } from './gui-types.ts'
 import type { NativeTaskScheduleView, NativeTaskSchedulerOperations } from './native-types.ts'
 import { SchedulerEngine } from './engine.ts'
 import { TaskStore } from './store.ts'
-import { delayedTime, validateTimingDescription } from './time.ts'
+import { delayedTime, isDirectReminder, validateTimingDescription } from './time.ts'
 import type { ClaimedRun, SchedulerOptions, Task, TaskId } from './types.ts'
 import { appendNativeReminderRecord } from './native-reminder.ts'
 
@@ -50,7 +52,10 @@ export class NativeTaskSchedulerRegistry implements NativeTaskSchedulerOperation
   constructor(private readonly store: TaskStore, private readonly roots: NativeRootExecutionOperations,
     private readonly agents: NativeAgentRegistry, private readonly owners: NativeActiveSessionOperations,
     private readonly excludeScheduled: (agent: NativeAgent) => Promise<void>, private readonly options: SchedulerOptions,
-    report: (error: unknown) => void) {
+    report: (error: unknown) => void, private readonly models?: {
+      readonly directory: NativeModelDirectory
+      readonly selection: NativeModelSelectionOperations
+    }) {
     this.scheduledGoalHost = { authority: { redeem: (admission, owner, signal) => this.redeemGoalClaim(admission, owner, signal) },
       registerExecutor: executor => this.registerGoalExecutor(executor) }
     this.detachStoreChanges = store.onChange(() => {
@@ -119,6 +124,36 @@ export class NativeTaskSchedulerRegistry implements NativeTaskSchedulerOperation
       ...start === undefined ? {} : { countdownStartedAt: new Date(start).toISOString() } }, now, this.options.minEverySeconds)
   }
   /** @inheritdoc */
+  managementOptions() {
+    return { minEverySeconds: this.options.minEverySeconds, modelOverrides: this.models !== undefined }
+  }
+  /** @inheritdoc */
+  async saveManaged(owner: NativeActiveSessionOwner, request: ManageTaskRequest,
+    existing: { readonly id: TaskId; readonly revision: number } | undefined, signal: AbortSignal): Promise<Task> {
+    this.assertOwner(owner)
+    signal.throwIfAborted()
+    if (request.selection !== undefined) {
+      if (request.delivery === 'reminder') throw new Error('Personal reminders do not use a model.')
+      if (this.models === undefined) throw new Error('Per-task model selection is unavailable.')
+      const { provider, model, reasoningEffort } = request.selection
+      const resolved = await this.models.directory.resolve(provider, model, signal)
+      if (reasoningEffort !== undefined && !resolved.reasoning?.efforts.some(effort => effort.id === reasoningEffort)) {
+        throw new Error('The model no longer offers this reasoning effort.')
+      }
+    }
+    signal.throwIfAborted()
+    this.assertOwner(owner)
+    const current = existing === undefined ? undefined : this.list(owner).find(task => task.id === existing.id)
+    if (existing !== undefined && current === undefined) throw new Error('Task not found in this Session.')
+    const route = current === undefined ? this.roots.capture(owner) : this.route(current)
+    const input = { ...request, kind: 'scheduled' as const, nativeRoute: route.id,
+      nativeConfiguration: { ...route.configuration }, workspace: route.configuration.cwd,
+      provider: route.configuration.provider, model: route.configuration.model }
+    const now = Date.now()
+    return existing === undefined ? this.store.create(owner.session.id, input, now, this.options.minEverySeconds)
+      : this.store.edit(owner.session.id, existing.id, existing.revision, input, now, this.options.minEverySeconds)
+  }
+  /** @inheritdoc */
   list(owner: NativeActiveSessionOwner): readonly Task[] {
     this.assertOwner(owner)
     const tasks = this.store.tasks().filter(task => task.ownerSessionId === owner.session.id && task.state !== 'deleted')
@@ -132,14 +167,17 @@ export class NativeTaskSchedulerRegistry implements NativeTaskSchedulerOperation
     return this.store.tasks().flatMap((task): NativeTaskScheduleView[] => {
       if (task.state === 'deleted') return []
       const lastRun = runs.get(task.id)
-      if (task.state !== 'paused' && task.nextAt === null && (lastRun === undefined || lastRun.state === 'completed')) return []
       const state = task.state === 'paused' ? 'paused'
-        : lastRun !== undefined && lastRun.state !== 'running' && lastRun.state !== 'completed' ? 'failed' : 'active'
+        : lastRun !== undefined && lastRun.state !== 'running' && lastRun.state !== 'completed' ? 'failed'
+          : task.nextAt === null && lastRun?.state !== 'running' ? 'completed' : 'active'
       return [{ id: task.id, sessionId: SessionId(task.ownerSessionId), title: task.title, state,
         schedule: task.everySeconds === undefined ? task.at : `${task.at}; every ${task.everySeconds}s`,
         timeZone: taskTimeZone(task.at),
         ...(task.nextAt === null ? {} : { nextRunAt: task.nextAt }),
-        ...(lastRun === undefined ? {} : { lastRunAt: lastRun.startedAt }),
+        ...(lastRun === undefined ? {} : { lastRunAt: lastRun.startedAt, lastRunState: lastRun.state }),
+        delivery: isDirectReminder(task) ? 'reminder' : 'agent',
+        ...task.calendar === undefined ? {} : { calendar: task.calendar },
+        ...task.revision === undefined ? {} : { revision: task.revision },
         // Omitted when the durable row has no kind, so a reader can tell
         // "unknown producer" from "known scheduled plan" instead of guessing.
         ...(task.kind === undefined ? {} : { kind: task.kind }) }]
@@ -147,7 +185,7 @@ export class NativeTaskSchedulerRegistry implements NativeTaskSchedulerOperation
   }
   /** @inheritdoc */
   liveOwners(): readonly NativeActiveSessionOwner[] {
-    return this.owners.owners()
+    return this.owners.owners().filter(owner => this.accepts(owner))
   }
   /** @inheritdoc */
   onSchedulesChanged(listener: () => void): () => void {
@@ -244,6 +282,12 @@ export class NativeTaskSchedulerRegistry implements NativeTaskSchedulerOperation
       this.assertRootOwner(owner, route.id, id, true)
       effective.throwIfAborted()
       await this.excludeScheduled(owner.agent)
+      if (task.selection !== undefined) {
+        if (this.models === undefined) throw new Error('Per-task model selection is unavailable.')
+        const { provider, model, reasoningEffort } = task.selection
+        await this.models.selection.select(owner, { expectedRevision: null, selected: { provider, model,
+          ...reasoningEffort === undefined ? {} : { reasoningEffort: ReasoningEffortId(reasoningEffort) } } }, effective)
+      }
       effective.throwIfAborted()
     }, signal)
     let reason: string | undefined

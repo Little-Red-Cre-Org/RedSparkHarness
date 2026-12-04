@@ -1,0 +1,29 @@
+- heading "New task" [level=2]
+- text: Task name
+- textbox "Task name"
+- text: Instructions
+- textbox "Instructions"
+- text: Owning workspace conversation
+- combobox "Owning workspace conversation":
+  - option "{{cwd}}" [selected]
+- group "Timing":
+  - text: Timing Repeat
+  - combobox "Repeat":
+    - option "Once"
+    - option "Daily"
+    - option "Weekdays" [selected]
+    - option "Weekly"
+    - option "Fixed interval"
+  - text: First run
+  - textbox "First run": 2034-07-24T{{clock}}
+  - text: End time (optional)
+  - textbox "End time (optional)"
+  - paragraph: Times use UTC+8. No new runs start at or after the end time.
+- group "Local execution":
+  - text: Local execution Execution type
+  - combobox "Execution type":
+    - option "Agent task"
+    - option "Conversation reminder" [selected]
+  - paragraph: Writes a reminder to the owning conversation while RSH is running.
+- button "Cancel"
+- button "Save task"

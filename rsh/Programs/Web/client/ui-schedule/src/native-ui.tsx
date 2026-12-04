@@ -60,10 +60,13 @@ export function applyScheduleFrame(
   switch (frame.type) {
     case 'baseline': {
       const next: Record<string, readonly NativeScheduledJob[]> = {}
-      for (const job of frame.jobs) next[job.sessionId] = [...(next[job.sessionId] ?? []), job]
+      for (const job of frame.jobs) {
+        if (job.state !== 'completed') next[job.sessionId] = [...(next[job.sessionId] ?? []), job]
+      }
       return next
     }
     case 'upsert': {
+      if (frame.job.state === 'completed') return applyScheduleFrame(current, { type: 'remove', id: frame.job.id })
       const rows = current[frame.job.sessionId] ?? []
       const index = rows.findIndex(row => row.id === frame.job.id)
       const replaced = index === -1

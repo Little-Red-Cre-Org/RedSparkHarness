@@ -67,6 +67,7 @@
   "files": [
     "lib/native.js",
     "lib/client/SidebarRoot.module.css",
+    "lib/schedule-manager.module.css",
     "lib/types/**/*.d.ts"
   ]
 }

@@ -1,5 +1,5 @@
 /** Native navigation surface over the Session, layout, and schedule owners. */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import {
@@ -11,7 +11,7 @@ import { resolveSlotLabel } from '@redspark/rsh-client-ui-slots'
 import { createSnapshotStore } from '@redspark/rsh-client-store'
 import type { HostObservable } from '@redspark/rsh-client-ui-slots'
 import type {
-  NativeScheduleClient, NativeScheduleFrame, NativeScheduledJob, NativeSessionClient, NativeSessionListItem, NativeSessionRpcError,
+  NativeSessionClient, NativeSessionListItem, NativeSessionRpcError,
 } from '@redspark/rsh-client-native-session/native'
 import type {
   NativeDirectoryPickerClient, NativeWorkspace, NativeWorkspaceBaseline, NativeWorkspaceClient, NativeWorkspaceFrame,
@@ -24,7 +24,6 @@ import type { MainPanelId } from '@redspark/rsh-client-ui-layout/native'
 import type {
   InjectFace, PropsLocale, PropsRuntime, SnapshotSelectorHook, TranslateNS,
 } from '@redspark/rsh-client-ui-slots'
-import type { NativeLocaleSnapshot } from '@redspark/rsh-client-locale/native'
 import type {} from '@redspark/rsh-client-ui-renderer/native'
 import type {} from '@redspark/rsh-client-ui-layout/native'
 import type {} from '@redspark/rsh-client-ui-session/native'
@@ -35,7 +34,8 @@ import { SidebarRoot } from './client/SidebarRoot.tsx'
 import css from './client/SidebarRoot.module.css'
 import { en as sidebarEn, zh as sidebarZh, type SidebarKey } from './client/locales.ts'
 import { en as nativeSidebarEn, zh as nativeSidebarZh, type NativeSidebarKey } from './locales.ts'
-import { scheduleActions, type ScheduleAction } from './schedule-actions.ts'
+import { NativeScheduledTasksPanel } from './schedule-manager.tsx'
+export { NativeScheduledTasksPanel } from './schedule-manager.tsx'
 
 declare module '@redspark/rsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -807,136 +807,6 @@ function ScheduledTasksAction({ wide, open, t }: { wide: boolean; open: () => vo
   </Tooltip>
 }
 
-function scheduleTime(timestamp: number, timeZone: string, locale: NativeLocaleSnapshot['locale']): string {
-  const offsetMinutes = timeZone === 'UTC' ? 0
-    : (timeZone[3] === '+' ? 1 : -1) * (Number(timeZone.slice(4, 6)) * 60 + Number(timeZone.slice(7, 9)))
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })
-    .format(timestamp + offsetMinutes * 60000)
-}
-
-function scheduleInterval(seconds: number, t: NativeSidebarTranslate): string {
-  if (seconds % 3600 === 0) return t('schedule.hours', { n: seconds / 3600 })
-  if (seconds % 60 === 0) return t('schedule.minutes', { n: seconds / 60 })
-  return t('schedule.seconds', { n: seconds })
-}
-
-function applyScheduleFrame(jobs: readonly NativeScheduledJob[], frame: NativeScheduleFrame): readonly NativeScheduledJob[] {
-  switch (frame.type) {
-    case 'baseline': return frame.jobs
-    case 'upsert': {
-      const index = jobs.findIndex(job => job.id === frame.job.id)
-      return index === -1 ? [...jobs, frame.job] : jobs.map((job, row) => row === index ? frame.job : job)
-    }
-    case 'remove': return jobs.filter(job => job.id !== frame.id)
-    default: return assertNever(frame)
-  }
-}
-
-/** Render the read-only Native Schedule list while following Host changes.
- * Closing the panel aborts its live feed.
- * @param props - Schedule client, locale hook, return action and localized copy.
- * @returns The live scheduled-task list panel.
- */
-export function NativeScheduledTasksPanel({ client, close, useLocale, t }: {
-  client: NativeScheduleClient
-  close: () => void
-  useLocale: SnapshotSelectorHook<NativeLocaleSnapshot>
-  t: NativeSidebarTranslate
-}): ReactNode {
-  const locale = useLocale(snapshot => snapshot.locale)
-  const [jobs, setJobs] = useState<readonly NativeScheduledJob[]>([])
-  const [ready, setReady] = useState(false)
-  const [error, setError] = useState(false)
-  /** Per-plan failure text, so one refusal does not blank the whole list. */
-  const [failures, setFailures] = useState<Readonly<Record<string, string>>>({})
-  /** The plan whose delete is awaiting a second click, if any. */
-  const [confirming, setConfirming] = useState<string | null>(null)
-  useEffect(() => {
-    const controller = new AbortController()
-    void (async () => {
-      try {
-        for await (const frame of client.follow(controller.signal)) {
-          if (frame.type === 'baseline') setReady(true)
-          setJobs(current => applyScheduleFrame(current, frame))
-        }
-      } catch {
-        if (!controller.signal.aborted) setError(true)
-      }
-    })()
-    return () => { controller.abort() }
-  }, [client])
-  /**
-   * Apply one control and keep its failure next to its own card.
-   *
-   * A refusal is real information — the Host rejects a resume that would pass
-   * the plan's end time, and a Goal resume outside a human turn — so it is
-   * shown rather than swallowed. The list is replaced by the Host's answer, and
-   * the live follow feed will keep it current afterwards.
-   */
-  const apply = (id: string, action: ScheduleAction): void => {
-    setConfirming(null)
-    setFailures((current) => { const { [id]: _dropped, ...rest } = current; return rest })
-    const run = action === 'pause' ? client.pause(id)
-      : action === 'resume' ? client.resume(id)
-        : client.delete(id)
-    void run.then((next) => { setJobs(next) }).catch((reason: unknown) => {
-      const message = reason instanceof Error ? reason.message : String(reason)
-      setFailures(current => ({ ...current, [id]: message }))
-    })
-  }
-  const onControl = (id: string, action: ScheduleAction): void => {
-    // Delete is destructive and irreversible from this screen, so it takes two
-    // clicks; the first one only arms the confirm state on that row.
-    if (action === 'delete' && confirming !== id) { setConfirming(id); return }
-    apply(id, action)
-  }
-  return <section className={css.schedulePanel} aria-labelledby="native-scheduled-tasks-title">
-    <header className={css.schedulePanelHeader}>
-      <h1 id="native-scheduled-tasks-title">{t('scheduleAction')}</h1>
-      <button type="button" className={css.scheduleClose} onClick={close}>{t('schedule.close')}</button>
-    </header>
-    {error && <p className={css.scheduleError} role="alert">{t('schedule.error')}</p>}
-    {!ready ? <p className={css.scheduleEmpty} role="status">{t('schedule.loading')}</p>
-      : jobs.length === 0 ? <div className={css.scheduleEmpty}>
-        <p>{t('schedule.empty')}</p>
-        <p>{t('schedule.emptyHint')}</p>
-      </div>
-        : jobs.map((job) => {
-          const separator = '; every '
-          const separatorIndex = job.schedule.indexOf(separator)
-          const start = separatorIndex === -1 ? job.schedule : job.schedule.slice(0, separatorIndex)
-          const repeat = separatorIndex === -1 ? undefined : job.schedule.slice(separatorIndex + separator.length)
-          const scheduledAt = scheduleTime(Date.parse(start), job.timeZone, locale)
-          const everySeconds = repeat === undefined ? undefined : Number.parseInt(repeat, 10)
-          return <article className={css.scheduleCard} key={job.id}>
-            <div className={css.scheduleCardHeader}>
-              <strong>{job.title}</strong>
-              <span className={css.scheduleBadge} data-state={job.state}>{t(`schedule.state.${job.state}`)}</span>
-            </div>
-            <p className={css.scheduleTiming}>{everySeconds === undefined
-              ? t('schedule.once', { time: scheduledAt, zone: job.timeZone })
-              : t('schedule.every', { interval: scheduleInterval(everySeconds, t), time: scheduledAt, zone: job.timeZone })}</p>
-            <div className={css.scheduleNextRun}>
-              <span>{t('schedule.nextRun')}</span>
-              <strong>{job.nextRunAt === undefined ? t('schedule.noNextRun')
-                : scheduleTime(job.nextRunAt, job.timeZone, locale)}</strong>
-            </div>
-            {scheduleActions(job).length === 0 ? null : <div className={css.scheduleControls}>
-              {scheduleActions(job).map(action => <button type="button" key={action}
-                className={css.scheduleControl} data-action={action}
-                onClick={() => { onControl(job.id, action) }}>
-                {t(action === 'delete' && confirming === job.id ? 'schedule.confirmDelete' : `schedule.${action}`)}
-              </button>)}
-            </div>}
-            {failures[job.id] === undefined ? null
-              : <p className={css.scheduleError} role="alert">
-                {t('schedule.actionFailed', { reason: failures[job.id] })}
-              </p>}
-          </article>
-        })}
-  </section>
-}
-
 /** Native SidebarRoot and its optional Session browser are installed independently from AppFrame. */
 export const plugin: NativePlugin = {
   apiVersion: 1,
@@ -1006,6 +876,11 @@ export const plugin: NativePlugin = {
       name: 'main', key: scheduledTasksPanelId, locale: 'nativeSidebar',
       inject: () => ({
         client: scheduleClient,
+        modelCatalog: nativeSession.modelCatalog.bind(nativeSession),
+        openSession: async (id: NativeSessionId) => {
+          await controller.select(id)
+          layout.selectPanel(null)
+        },
         close: () => { layout.selectPanel(null) },
         hooks: { locale: context.require('clientLocale') },
       }),

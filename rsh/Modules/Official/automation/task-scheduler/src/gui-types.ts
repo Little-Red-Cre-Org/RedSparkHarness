@@ -34,6 +34,9 @@ export interface CreateTaskRequest {
   endAt?: string | undefined
   everySeconds?: number | undefined
 }
+
+/** Explicit settings submitted by the graphical task manager. */
+export type ManageTaskRequest = Pick<Task, 'title' | 'prompt' | 'at' | 'endAt' | 'everySeconds' | 'calendar' | 'delivery' | 'selection'>
 /** A currently open root session eligible to own scheduled tasks. */
 export interface SchedulerOwner {
   id: SessionId

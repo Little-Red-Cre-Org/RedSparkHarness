@@ -48,7 +48,9 @@ Goal tasks take an objective and completion criteria, start once at a future tim
 <a id="graphical-management"></a>
 ## Graphical management
 
-The [Native schedule controller](../../../../Programs/Web/host/native-schedule-controller/README.md) reports active plans and their next occurrence through the Host Connection. The schedule catalog is read-only. Create and manage plans with `task_schedule`.
+Open Scheduled tasks in Native Web or Desktop to search and filter plans, review upcoming runs and retained receipts, and create, edit, pause, resume, or delete regular tasks. Each plan belongs to a workspace conversation and can be managed while that conversation is idle. The [Native schedule controller](../../../../Programs/Web/host/native-schedule-controller/README.md) uses the same store as `task_schedule`.
+
+The editor offers one-shot, daily, Monday–Friday, weekly, and fixed-interval schedules with an optional cutoff. Calendar schedules keep the selected UTC+8 clock after a pause. Fixed intervals preserve the remaining wait. Agent occurrences open independent execution Sessions and can use an explicit model and supported reasoning effort. Personal reminders appear in the owning Session without an Agent turn. A plan with retained runs keeps its execution type so each receipt still points to its original Session.
 
 <a id="reminders"></a>
 ## Reminders

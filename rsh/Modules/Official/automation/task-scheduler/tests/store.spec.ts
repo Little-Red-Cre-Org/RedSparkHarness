@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TaskStore } from '../src/store.ts'
 import { reminderStartTime } from '../src/history.ts'
@@ -23,6 +24,85 @@ afterEach(() => { vi.useRealTimers(); for (const { dir, stores } of resources.sp
 } })
 
 describe('durable scheduled tasks', () => {
+  it('edits a running cadence cutoff without moving its next occurrence or changing receipt ownership', () => {
+    const { store } = open()
+    const recurring = { ...input, everySeconds: 300, delivery: 'agent' } as const
+    const plan = store.create('owner', recurring, now, 300)
+    const { run } = store.claim(now + 1000, 10000, 1)!
+    store.settle({ ...run, state: 'completed' }, now + 1001, 50)
+    const editTime = now + 60_000
+    const endAt = new Date(now + 900_000).toISOString()
+    expect(() => store.edit('owner', plan.id, 0, {
+      ...recurring, endAt: new Date(now + 120_000).toISOString(),
+    }, editTime, 300)).toThrow('next eligible occurrence')
+    expect(() => store.edit('owner', plan.id, 0, { ...recurring, delivery: 'reminder' }, editTime, 300))
+      .toThrow('original execution type')
+    expect(store.edit('owner', plan.id, 0, { ...recurring, endAt }, editTime, 300))
+      .toMatchObject({ nextAt: now + 301_000, endAt })
+    expect(store.runs()[0]?.sessionId).toBe(run.sessionId)
+  })
+
+  it('upgrades a version-five database while retaining the original schedule and receipts', () => {
+    const { store, path, resource } = open()
+    const plan = store.create('owner', { ...input, everySeconds: 300 }, now, 300)
+    const { run } = store.claim(now + 1000, 10000, 1)!
+    store.settle({ ...run, state: 'completed' }, now + 1001, 50)
+    store.close()
+    resource.stores.length = 0
+    const legacy = new DatabaseSync(path)
+    try { legacy.exec('PRAGMA user_version=5') }
+    finally { legacy.close() }
+    const migrated = new TaskStore(path)
+    resource.stores.push(migrated)
+    expect(migrated.tasks()[0]).toMatchObject({ id: plan.id, nextAt: now + 301000, everySeconds: 300 })
+    expect(migrated.runs()).toEqual([expect.objectContaining({ id: run.id, state: 'completed' })])
+    expect(migrated.edit('owner', plan.id, 0, { ...input, title: 'Retained plan', everySeconds: 300 }, now, 300).revision).toBe(1)
+  })
+
+  it('coalesces missed workdays and preserves the Beijing clock across a weekend and pause', () => {
+    vi.useFakeTimers()
+    const friday = Date.parse('2026-12-04T09:00:00+08:00')
+    const monday = Date.parse('2026-12-07T09:00:00+08:00')
+    const wednesday = Date.parse('2026-12-09T09:00:00+08:00')
+    const { store } = open()
+    const workdays = { ...input, everySeconds: 86400, calendar: 'weekdays' } as const
+    expect(() => store.create('owner', { ...workdays, at: '2026-12-05T09:00:00+08:00' }, friday - 1, 300)).toThrow('Monday through Friday')
+    const task = store.create('owner', { ...workdays, at: '2026-12-04T09:00:00+08:00' }, friday - 1, 300)
+    const weekend = Date.parse('2026-12-06T14:00:00+08:00')
+    const first = store.claim(weekend, 10000, 1)!
+    expect(first.run.scheduledAt).toBe(friday)
+    expect(first.task.nextAt).toBe(monday)
+    store.settle({ ...first.run, state: 'completed' }, weekend + 1, 50)
+    expect(store.claim(monday - 1, 10000, 1)).toBeUndefined()
+    vi.setSystemTime(weekend)
+    store.change('owner', task.id, 'paused')
+    vi.setSystemTime(Date.parse('2026-12-08T14:00:00+08:00'))
+    expect(store.change('owner', task.id, 'active').nextAt).toBe(wednesday)
+    expect(store.claim(wednesday, 10000, 1)?.run.scheduledAt).toBe(wednesday)
+  })
+
+  it('edits a paused plan transactionally and keeps earlier receipts after reopening', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(now)
+    const { store, path, resource } = open()
+    const original = { ...input, everySeconds: 300 }
+    const task = store.create('owner', original, now, 300)
+    const { run } = store.claim(now + 1000, 10000, 1)!
+    const replacement = { ...original, title: 'Review changes', at: new Date(now + 60000).toISOString() }
+    expect(() => store.edit('owner', task.id, 0, replacement, now, 300)).toThrow('running occurrence')
+    store.settle({ ...run, state: 'completed' }, now + 1001, 50)
+    expect(() => store.edit('other', task.id, 0, replacement, now, 300)).toThrow('cannot be edited')
+    store.change('owner', task.id, 'paused')
+    expect(store.edit('owner', task.id, 0, replacement, now, 300)).toMatchObject({
+      id: task.id, title: replacement.title, state: 'paused', revision: 1, nextAt: now + 60000,
+    })
+    const reopened = new TaskStore(path)
+    resource.stores.push(reopened)
+    expect(() => reopened.edit('owner', task.id, 0, original, now, 300)).toThrow('Reopen the editor')
+    expect(reopened.tasks()[0]?.title).toBe(replacement.title)
+    expect(reopened.runs()).toEqual([expect.objectContaining({ id: run.id, state: 'completed' })])
+  })
+
   it.each([undefined, 300])('freezes the remaining wait across restart and repeated pause/resume (period %s)', (everySeconds) => {
     vi.useFakeTimers(); vi.setSystemTime(now)
     const { store, path, resource } = open()

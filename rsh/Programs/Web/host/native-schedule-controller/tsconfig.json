@@ -9,6 +9,7 @@
     { "path": "../../../../Core/runtime-diagnostics/native-runtime" },
     { "path": "../../client/connection/tsconfig.host.json" },
     { "path": "../../client/native-session" },
+    { "path": "../../api/native-web-session-controller" },
     { "path": "../../../../Modules/Official/automation/task-scheduler" }
   ]
 }

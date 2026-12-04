@@ -1,0 +1,80 @@
+/** The browser manages a persistent reminder through the Native scheduler. */
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { expect, it, onTestFailed } from 'vitest'
+import { launchNativeWeb } from './native-scaffold.ts'
+import { assertFixtureInventory, captureStableAria, compareOrRefreshGolden, webSnapshotMode } from './scaffold.ts'
+import { connectNativeWorkspace, saveFailureShot } from './support.ts'
+
+const inventory = fileURLToPath(new URL('./expected/scheduled-task-manager', import.meta.url))
+const golden = 'editor.expected.md'
+const mode = webSnapshotMode()
+
+it.skipIf(mode === 'record')('creates, edits, filters, and handles a scheduled conversation reminder', async () => {
+  const scaffold = await launchNativeWeb({ drop: ['pi-ai', 'session-title-llm'] })
+  onTestFailed(() => saveFailureShot(scaffold.page, 'native-scheduled-task-manager'))
+  try {
+    const { page } = scaffold
+    await connectNativeWorkspace(page, scaffold.workspaceCwd)
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Workspace for scheduled reminders')
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    const openManager = () => page.getByRole('button', { name: 'Scheduled tasks', exact: true }).click()
+    await openManager()
+    const manager = page.getByRole('region', { name: 'Scheduled tasks', exact: true })
+    const details = manager.getByRole('region', { name: 'Task details', exact: true })
+    const newTask = manager.getByRole('button', { name: 'New task', exact: true })
+    const save = details.getByRole('button', { name: 'Save task', exact: true })
+    const edit = details.getByRole('button', { name: 'Edit task', exact: true })
+    const setTime = async (delay: number) => {
+      const beijingTime = new Date(Date.now() + delay + 8 * 3_600_000).toISOString().slice(0, 19)
+      await details.getByLabel('First run', { exact: true }).fill(beijingTime.endsWith(':00') ? beijingTime.slice(0, 16) : beijingTime)
+    }
+    await newTask.click()
+    const repeat = details.getByLabel('Repeat', { exact: true })
+    await repeat.selectOption('weekdays')
+    await details.getByLabel('Execution type', { exact: true }).selectOption('reminder')
+    await details.getByLabel('First run', { exact: true }).fill('2034-07-24T09:30')
+    await compareOrRefreshGolden(join(inventory, golden),
+      await captureStableAria(page, 'section[aria-labelledby="native-scheduled-tasks-title"] form', scaffold.workspaceCwd), mode)
+    await assertFixtureInventory(inventory, [golden], 'native-web')
+    await details.getByLabel('Task name', { exact: true }).fill('Build checklist')
+    await details.getByLabel('Instructions', { exact: true }).fill('Review the release checklist')
+    await repeat.selectOption('once')
+    await setTime(300_000)
+    await save.click()
+    const row = manager.getByRole('button', { name: 'Build checklist', exact: true })
+    await expect.poll(async () => await row.isVisible() ? 'task created' : manager.getByRole('alert').allTextContents(),
+      { timeout: 6000 }).toBe('task created')
+    await details.getByRole('button', { name: 'Pause', exact: true }).click()
+    await manager.getByLabel('Task status', { exact: true }).selectOption('paused')
+    await row.waitFor()
+    await details.getByRole('button', { name: 'Resume', exact: true }).click()
+    await row.waitFor({ state: 'hidden' })
+    await manager.getByLabel('Task status', { exact: true }).selectOption('all')
+    const search = manager.getByRole('searchbox', { name: 'Search tasks' })
+    await search.fill('missing title')
+    await row.waitFor({ state: 'hidden' })
+    await search.clear()
+    await row.click()
+    await edit.click()
+    await details.getByLabel('Task name', { exact: true }).fill('Unsaved name')
+    await details.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await row.waitFor()
+    await edit.click()
+    await details.getByLabel('Task name', { exact: true }).fill('Release checklist')
+    await setTime(9_000)
+    await save.click()
+    const completed = manager.getByRole('button', { name: 'Release checklist', exact: true })
+    await completed.waitFor()
+    await expect.poll(async () => (await details.getByRole('region', { name: 'Run history' })
+      .getByText('Completed', { exact: true }).count()), { timeout: 30_000 }).toBe(1)
+    await manager.getByLabel('Task status', { exact: true }).selectOption('completed')
+    await completed.click()
+    await details.getByRole('button', { name: 'Delete', exact: true }).click()
+    await details.getByRole('button', { name: 'Confirm delete', exact: true }).click()
+    await completed.waitFor({ state: 'hidden' })
+    expect(scaffold.pageErrors).toEqual([])
+  } finally {
+    await scaffold.close()
+  }
+}, 120_000)

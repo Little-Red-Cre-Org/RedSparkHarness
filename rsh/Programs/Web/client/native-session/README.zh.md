@@ -88,7 +88,7 @@ type NativeSettingsEvent =
 
 同一 Cordis-free 安装还提供 `clientNativeWorkspace` 与 `clientNativeDirectoryPicker`。Workspace 方法以 `{ workspaces, archivedSessionIds }` 返回 `list()`，以完整基线及后续 upsert/remove/order/archive 帧返回 `follow(signal)`，并提供创建、重命名、仅删除注册、排序、会话排序、归档、按标题或路径大小写不敏感搜索及 `connectWorkspace`。创建与连接接受可选的 `trust` 标记；Host RPC 错误会保留 code 与 details，供信任确认流程使用。删除会释放该 Workspace 的空闲运行时路由，同时保留目录与 Session 日志。连接会复用未归档、属于该 Workspace、记录的 `cwd` 与 Workspace 路径一致且尚未开始 turn（或记录定时任务通知）的 Session，否则会创建并关联一个空白 Session。目录方法提供 Host OS 目录对话框、单层 `{ path, entries, crumbs }` 浏览以及创建一个子目录。Host 集成从 `workspace-protocol` 子路径导入可序列化的 Workspace 与目录类型。
 
-`clientNativeSchedule` 服务通过 `list()` 和 `follow(signal)` 提供活动、暂停和失败任务行。完整基线及后续 upsert/remove 帧只包含计划元数据，不包含提示或执行配置；Host 错误保留 `native/schedules` 错误码。
+`clientNativeSchedule` 服务通过 `list()` 和 `follow(signal)` 提供计划中、已暂停、已完成和失败的任务行。基线和后续 upsert/remove 帧包含计划元数据。`manage` 提供所属会话选项、任务设置、回执查询，以及新建和编辑计划。编辑请求携带已读取的修订号，Host 错误保留 `native/schedules` 错误码。
 
 `clientNativeWorkspaceFiles` 服务提供 `list(sessionId, path, signal?)`、`stat(sessionId, path, signal?)`、`follow(sessionId, signal)`、`read(sessionId, path, range, signal?)`、`readAll(sessionId, path, signal?)` 和 `readRelated(sessionId, path, relativePath, signal?)`。路径相对于该 Session 的工作区；`relativePath` 从基础文件所在目录解析。目录列表返回 `{ path, entries, truncated }`；stat 返回 `{ absolutePath, version, bytes? }`；文本页增加 `{ offset, text, lines, eof }`；完整读取增加 `{ offset: 0, data, eof: true }`，其中 `data` 是 base64 字节。`follow` 先产出 `ready` 帧，再产出 Host 仪表化文件系统观察生成的 `change` 帧；中止其 signal 会结束流。这些方法复用 `@redspark/rsh-api-workspace-files/native-types` 中的响应类型。
 

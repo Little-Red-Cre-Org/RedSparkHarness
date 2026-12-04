@@ -48,7 +48,9 @@ kind: "package-reference"
 <a id="graphical-management"></a>
 ## 图形管理
 
-[Native 调度控制器](../../../../Programs/Web/host/native-schedule-controller/README.zh.md)通过 Host Connection 提供活动计划与下一次执行时间。调度清单只读，创建和管理计划使用 `task_schedule`。
+在 Native Web 或桌面的「定时任务」中，可以搜索和筛选计划、查看下次执行和保留的回执，以及新建、编辑、暂停、恢复、删除常规定时任务。每个任务归属一个工作区会话，会话空闲时也可管理计划。[Native 调度控制器](../../../../Programs/Web/host/native-schedule-controller/README.zh.md)与 `task_schedule` 共用同一个任务库。
+
+编辑器支持仅一次、每天、周一至周五、每周和固定间隔，可填写结束时间。日历计划暂停后保留所选 UTC+8 时刻，固定间隔则保留暂停时剩余的等待时间。Agent 的每次执行都开启独立会话，可以指定模型及其支持的思考强度。个人提醒出现在所属会话中，无需启动 Agent。任务已有运行记录时会保留执行方式，每条回执仍指向原有会话。
 
 <a id="reminders"></a>
 ## 主动提醒
