@@ -146,6 +146,7 @@ flowchart TD
     pkg_client_ui_attachment["client-ui-attachment"]
     pkg_client_ui_brand_official["client-ui-brand-official"]
     pkg_client_ui_commands["client-ui-commands"]
+    pkg_client_ui_context_insight["client-ui-context-insight"]
     pkg_client_ui_conversation["client-ui-conversation"]
     pkg_client_ui_deliverables["client-ui-deliverables"]
     pkg_client_ui_dockkit["client-ui-dockkit"]
@@ -911,6 +912,7 @@ flowchart TD
 | [`client-ui-attachment`](../Programs/Web/client/ui-attachment) | `client` | — |
 | [`client-ui-brand-official`](../Programs/Web/client/ui-brand-official) | `client` | — |
 | [`client-ui-commands`](../Programs/Web/client/ui-commands) | `client` | — |
+| [`client-ui-context-insight`](../Programs/Web/client/ui-context-insight) | `client` | — |
 | [`client-ui-conversation`](../Programs/Web/client/ui-conversation) | `client` | — |
 | [`client-ui-dockkit`](../Programs/Web/client/ui-dockkit) | `client` | — |
 | [`client-ui-input-trigger`](../Programs/Web/client/ui-input-trigger) | `client` | — |

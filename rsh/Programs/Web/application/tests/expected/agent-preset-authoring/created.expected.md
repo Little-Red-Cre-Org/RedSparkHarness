@@ -13,6 +13,9 @@
     - button "Agent presets":
       - img
       - text: Agent presets
+    - button "Context settings":
+      - img
+      - text: Context settings
   - button "Open settings file"
   - button "Close settings":
     - img

@@ -11,6 +11,8 @@ import { brandString } from '@redspark/rsh-brand'
 import schemastery from '@redspark/schemastery'
 import { z } from 'zod'
 import { NativeSessionFeed } from './follow.ts'
+import { inspectNativeContext, nativeContextDetail } from './context-insight.ts'
+import { NATIVE_CONTEXT_OVERVIEW_PAGE, type NativeContextSummary } from '@redspark/rsh-client-native-session/list-types'
 import type { NativePendingSubmission, NativeSubmissionAcknowledgement, NativeSubmissionEditResult, NativeSubmissionPromotionResult,
   NativeSubmissionsSnapshot, NativeSubmissionRequestId } from '@redspark/rsh-client-native-session/follow-types'
 import type { Branded } from '@redspark/rsh-brand'
@@ -101,7 +103,7 @@ import { NativeWebDirectoryService } from './directories.ts'
 import {
   NativeHostControlError, authorizeSubagentHistory, forkNativeWebSession, interruptNativeSubagent,
   listNativeSubagents, nativeHistoryCursorFits, parseNativeSubagentFollow, promptNativeSubagent,
-  readAddressedSubagentHistory, type NativeWebSubagentHostDeps,
+  readAddressedSubagentContextHistory, readAddressedSubagentHistory, type NativeWebSubagentHostDeps,
 } from './subagent-host.ts'
 
 type NativeSessionAdmissionId = Branded<'native-web-admission'>
@@ -485,7 +487,37 @@ export function resolveNativeWebSessionConfig(input: unknown): Config {
     workspaceFiles: fileLimits }
 }
 
-const endpoints = new Set(['session/list', 'session/history', 'session/create', 'session/prompt', 'session/cancel', 'session/status', 'session/start', 'session/await', 'session/attach', 'session/model-controls',
+const contextOverviewMaxRowBytes = 64 * 1024
+function boundedContextOverview(summary: NativeContextSummary): NativeContextSummary {
+  if (Buffer.byteLength(JSON.stringify(summary)) <= contextOverviewMaxRowBytes) return summary
+  const withTop = (count: number): NativeContextSummary => ({
+    ...summary,
+    ledgersTruncated: true,
+    days: summary.days.map(day => ({
+      ...day, programs: day.programs.slice(0, count), skills: day.skills.slice(0, count), toolNames: day.toolNames.slice(0, count),
+    })),
+  })
+  for (const count of [4, 2]) {
+    const subset = withTop(count)
+    if (Buffer.byteLength(JSON.stringify(subset)) <= contextOverviewMaxRowBytes) return subset
+  }
+  return withTop(0)
+}
+
+const contextPage = z.object({
+  stepsBefore: z.number().int().nonnegative().optional(),
+  activityBefore: z.number().int().nonnegative().optional(),
+})
+const contextDetailSelect = z.object({
+  seq: z.number().int().nonnegative().optional(), cursor: z.number().int().nonnegative().optional(),
+  cut: z.number().int().nonnegative().optional(), entry: z.number().int().nonnegative().optional(),
+  offset: z.number().int().nonnegative().optional(),
+})
+const contextChildAddress = { address: z.unknown() }
+const contextChildPage = contextPage.extend(contextChildAddress).strict()
+const contextChildDetail = contextDetailSelect.extend(contextChildAddress).strict()
+
+const endpoints = new Set(['session/list', 'session/history', 'session/context', 'session/context-detail', 'session/context-overview', 'session/create', 'session/prompt', 'session/cancel', 'session/status', 'session/start', 'session/await', 'session/attach', 'session/model-controls',
   'session/mode-controls', 'session/select-model', 'session/select-preset', 'session/select-plan-mode', 'session/permission-controls', 'session/select-permission',
   'session/answer-human', 'session/rename-title', 'session/refresh-title', 'session/search', 'session/archive', 'session/commands', 'session/command', 'settings/describe', 'settings/mutate', 'settings/open-document',
   'session/queue', 'session/steer', 'session/dequeue', 'session/submissions', 'session/submission/edit', 'session/submission/promote',
@@ -494,7 +526,7 @@ const endpoints = new Set(['session/list', 'session/history', 'session/create', 
   'agent-presets/can-open-directory', 'agent-presets/open-directory',
   'models/providers', 'models/configurable-providers', 'models/discover', 'plugins/inventory',
   'credentials/describe', 'credentials/set', 'credentials/unset', 'authorization/list', 'authorization/begin', 'authorization/answer', 'authorization/decline', 'authorization/cancel',
-  'accounts/list', 'accounts/usage', 'accounts/balance', 'accounts/sign-out',
+  'accounts/list', 'accounts/usage', 'accounts/balance', 'accounts/deepseek-api-balance', 'accounts/sign-out',
   'workspaces/list', 'workspaces/create', 'workspaces/rename', 'workspaces/delete', 'workspaces/reorder', 'workspaces/reorder-session',
   'workspaces/archive-session', 'workspaces/search', 'workspaces/connect',
   'directories/pick', 'directories/list', 'directories/create-directory',
@@ -1940,7 +1972,7 @@ export class NativeWebSessionService {
   private isSubagentControl(endpoint: string, payload: unknown): boolean {
     if (endpoint === 'session/fork' || endpoint === 'subagents/list' || endpoint === 'subagents/prompt'
       || endpoint === 'subagents/interruptByParent') return true
-    return endpoint === 'session/history' && this.payloadHasSubagentAddress(payload)
+    return ['session/history', 'session/context', 'session/context-detail'].includes(endpoint) && this.payloadHasSubagentAddress(payload)
   }
 
   private async performSubagentControl(endpoint: string, payload: unknown, signal: AbortSignal): Promise<unknown> {
@@ -1949,7 +1981,15 @@ export class NativeWebSessionService {
     if (endpoint === 'subagents/list') return listNativeSubagents(deps, payload, signal)
     if (endpoint === 'subagents/prompt') return promptNativeSubagent(deps, payload, signal)
     if (endpoint === 'subagents/interruptByParent') return interruptNativeSubagent(deps, payload, signal)
-    return readAddressedSubagentHistory(deps, payload, signal)
+    if (endpoint === 'session/history') return readAddressedSubagentHistory(deps, payload, signal)
+    if (endpoint === 'session/context') {
+      const { address, ...page } = contextChildPage.parse(payload)
+      const history = await readAddressedSubagentContextHistory(deps, { address }, signal)
+      return inspectNativeContext(history.events, history.inheritedEventCount, true, page)
+    }
+    const { address, ...detail } = contextChildDetail.parse(payload)
+    const history = await readAddressedSubagentContextHistory(deps, { address }, signal)
+    return nativeContextDetail(history.events, detail)
   }
 
   private async subagentControl(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ConnectionRpcResult<unknown>> {
@@ -2083,6 +2123,12 @@ export class NativeWebSessionService {
         return { ok: true, value: await this.requests.run(signal, accepted => this.attach(payload, accepted)) }
       }
       if (endpoint === 'session/command') return { ok: true, value: await this.requests.run(signal, accepted => this.command(payload, accepted)) }
+      if (endpoint === 'session/context-overview') {
+        const { sessionIds } = z.strictObject({
+          sessionIds: z.array(z.string().min(1).max(256)).min(1).max(NATIVE_CONTEXT_OVERVIEW_PAGE),
+        }).parse(payload)
+        return { ok: true, value: await this.requests.run(signal, accepted => this.contextOverview(sessionIds.map(sessionId), accepted)) }
+      }
       if (endpoint === 'session/queue' || endpoint === 'session/steer') {
         const target = endpoint === 'session/queue' ? 'next-turn' : 'next-step'
         return { ok: true, value: await this.requests.run(signal, accepted => this.submit(payload, target, accepted)) }
@@ -2113,7 +2159,9 @@ export class NativeWebSessionService {
                     : endpoint === 'session/rename-title' ? ['sessionId', 'title']
                       : endpoint === 'session/refresh-title' ? ['sessionId']
                         : endpoint === 'session/answer-human' ? ['sessionId', 'admissionId', 'id', 'answer']
-                          : endpoint === 'session/cancel' ? ['sessionId', 'admissionId'] : ['sessionId']
+                          : endpoint === 'session/cancel' ? ['sessionId', 'admissionId']
+                            : endpoint === 'session/context-detail' ? ['sessionId', ...Object.keys(contextDetailSelect.shape)]
+                              : endpoint === 'session/context' ? ['sessionId', ...Object.keys(contextPage.shape)] : ['sessionId']
         for (const key of Object.keys(fields)) if (!allowed.includes(key)) throw new Error(`native web session: unexpected field ${key}`)
         if (endpoint === 'agent-presets/list') return this.agentPresetsList()
         if (endpoint === 'session/model-controls') {
@@ -2242,10 +2290,17 @@ export class NativeWebSessionService {
           }
           return { changed: true }
         }
-        if (endpoint === 'session/history') return readNativeSessionHistory(id, {
-          active: this.active, persistence: this.persistence, maxHistoryEvents: this.config.maxHistoryEvents,
-          label: 'native web session', onCleanupFailure: (error) => { this.requests.recordCleanupFailure(error) },
-        }, accepted)
+        if (endpoint === 'session/history' || endpoint === 'session/context' || endpoint === 'session/context-detail') {
+          const page = endpoint === 'session/context' ? contextPage.parse(fields) : undefined
+          const detail = endpoint === 'session/context-detail' ? contextDetailSelect.parse(fields) : undefined
+          const history = await readNativeSessionHistory(id, {
+            active: this.active, persistence: this.persistence, maxHistoryEvents: this.config.maxHistoryEvents,
+            label: 'native web session', onCleanupFailure: (error) => { this.requests.recordCleanupFailure(error) },
+          }, accepted)
+          if (page !== undefined) return inspectNativeContext(history.events, history.inheritedEventCount, true, page)
+          if (detail !== undefined) return nativeContextDetail(history.events, detail)
+          return history
+        }
         if (endpoint === 'session/commands') return this.commandCatalog(id, accepted)
         if (endpoint === 'session/submissions') return this.pendingSubmissions(id, accepted)
         if (endpoint === 'session/answer-human') {
@@ -2538,6 +2593,31 @@ export class NativeWebSessionService {
       hasActiveSchedule: history === undefined ? false
         : hasFoldedActiveSchedule(history.events, history.inheritedEventCount),
     }
+  }
+
+  private async contextOverview(ids: readonly SessionId[], signal: AbortSignal): Promise<{
+    readonly items: readonly { sessionId: SessionId; summary?: NativeContextSummary }[]
+  }> {
+    const archived = new Set(this.selections.workspaceRegistry?.archivedSessionIds ?? [])
+    const items: { sessionId: SessionId; summary?: NativeContextSummary }[] = []
+    for (const id of new Set(ids)) {
+      signal.throwIfAborted()
+      let summary: NativeContextSummary | undefined
+      if (!archived.has(id)) {
+        try {
+          const history = await readNativeSessionHistory(id, {
+            active: this.active, persistence: this.persistence, maxHistoryEvents: this.config.maxHistoryEvents,
+            label: 'native web context overview', onCleanupFailure: (error) => { this.requests.recordCleanupFailure(error) },
+          }, signal)
+          summary = boundedContextOverview(inspectNativeContext(history.events, history.inheritedEventCount, false).summary)
+        } catch {
+          // Unavailable history is local to this requested row.
+          signal.throwIfAborted()
+        }
+      }
+      items.push({ sessionId: id, ...summary === undefined ? {} : { summary } })
+    }
+    return { items }
   }
 
   private async searchSessions(payload: unknown, signal: AbortSignal): Promise<NativeSessionSearchPage> {

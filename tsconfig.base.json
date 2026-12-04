@@ -460,6 +460,7 @@
       "@redspark/rsh-client-ui-approval/native": ["./rsh/Programs/Web/client/ui-approval/src/native.ts"],
       "@redspark/rsh-client-ui-brand-official/native": ["./rsh/Programs/Web/client/ui-brand-official/src/native.ts"],
       "@redspark/rsh-client-ui-commands/native": ["./rsh/Programs/Web/client/ui-commands/src/native.ts"],
+      "@redspark/rsh-client-ui-context-insight/native": ["./rsh/Programs/Web/client/ui-context-insight/src/native.tsx"],
       "@redspark/rsh-client-ui-deliverables/native": ["./rsh/Programs/Web/client/ui-deliverables/src/native.tsx"],
       "@redspark/rsh-client-ui-goal/native": ["./rsh/Programs/Web/client/ui-goal/src/native.ts"],
       "@redspark/rsh-client-ui-input-trigger/native": ["./rsh/Programs/Web/client/ui-input-trigger/src/native.tsx"],

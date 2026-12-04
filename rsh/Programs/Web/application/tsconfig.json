@@ -24,6 +24,7 @@
     "tests/native-bash-abort-row.e2e.ts",
     "tests/native-feedback-command.e2e.ts",
     "tests/native-conversation.e2e.ts",
+    "tests/native-context-insights.e2e.ts",
     "tests/native-present.e2e.ts",
     "tests/native-ptc-round.e2e.ts",
     "tests/native-question-cancel.e2e.ts",

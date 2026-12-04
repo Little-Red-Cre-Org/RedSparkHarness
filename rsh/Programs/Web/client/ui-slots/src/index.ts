@@ -506,7 +506,7 @@ export type InjectParams<K extends keyof SlotMap & string, H> =
       : ([H] extends [StoreDecl] ? [actions: BoundActions<HandleOf<H>>] : [])
 
 /**
- * A list-entry display label: a plain string, or a thunk re-evaluated per
+ * An entry display label: a plain string, or a thunk re-evaluated per
  * read so registration-time text (nav rows, tabs) follows the active locale
  * without re-registration. Owners resolve through {@link resolveSlotLabel}.
  */
@@ -523,6 +523,7 @@ export type KindOptions<
 > =
   SlotMap[K]['kind'] extends 'keyed' ? {
     key: EntryKey
+    label?: SlotLabel
     /** Cell shadowing rank (ascending, default 0, lowest renders; same key + same priority throws — see {@link SlotCore.register}). */
     priority?: number
   }

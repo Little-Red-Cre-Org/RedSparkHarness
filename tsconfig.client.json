@@ -123,6 +123,7 @@
     { "path": "./rsh/Programs/Web/client/ui-subagent" },
     { "path": "./rsh/Programs/Web/client/ui-dockkit" },
     { "path": "./rsh/Programs/Web/client/ui-sidebar-right" },
+    { "path": "./rsh/Programs/Web/client/ui-context-insight" },
     { "path": "./rsh/Programs/Web/client/ui-jobs" },
     { "path": "./rsh/Programs/Web/client/ui-schedule" },
     { "path": "./rsh/Programs/Web/client/ui-goal" },

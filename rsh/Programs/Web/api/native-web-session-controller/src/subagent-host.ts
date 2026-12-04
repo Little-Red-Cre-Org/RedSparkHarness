@@ -134,6 +134,9 @@ const historyRequest = z.strictObject({
     mode: z.enum(['one-shot', 'continuable']),
   }),
 })
+const contextHistoryRequest = z.strictObject({
+  address: historyRequest.shape.address.partial({ mode: true }),
+})
 const followRequest = z.strictObject({
   parentSessionId: sessionText,
   childSessionId: sessionText,
@@ -153,6 +156,10 @@ function parsePayload<T>(schema: z.ZodType<T>, payload: unknown): T {
 
 function liveOwner(active: NativeActiveSessionOperations, id: SessionId): NativeActiveSessionOwner | undefined {
   return active.owners().find(owner => owner.session.id === id)
+}
+
+async function exactHeader(deps: NativeWebSubagentHostDeps, id: SessionId, signal: AbortSignal): Promise<SessionHeader | undefined> {
+  return liveOwner(deps.active, id)?.session.header ?? (await deps.persistence.stat(id, { signal }))?.header
 }
 
 async function headerMap(deps: NativeWebSubagentHostDeps, signal: AbortSignal): Promise<Map<SessionId, SessionHeader>> {
@@ -345,8 +352,7 @@ export async function listNativeSubagents(deps: NativeWebSubagentHostDeps, paylo
   return { entries: sortable.map(item => item.entry), parentAvailable: parentLive }
 }
 
-function requireParent(headers: ReadonlyMap<SessionId, SessionHeader>, parentId: SessionId, child: SessionHeader): SessionHeader {
-  const parent = headers.get(parentId)
+function requireParent(parent: SessionHeader | undefined, parentId: SessionId, child: SessionHeader): SessionHeader {
   if (parent === undefined || !isDirectChild(child, parent, parentId)) {
     throw new NativeHostControlError('subagent/unauthorized', 'Subagent parent does not own this child.', { childSessionId: child.id })
   }
@@ -361,7 +367,7 @@ async function addressedChild(deps: NativeWebSubagentHostDeps, parentId: Session
   const headers = await headerMap(deps, signal)
   const observed = await observeSession(deps, childId, signal)
   if (observed.kind !== 'history') return observed
-  const parent = requireParent(headers, parentId, observed.history.header)
+  const parent = requireParent(headers.get(parentId), parentId, observed.history.header)
   return { kind: 'history', history: observed.history, parent, headers }
 }
 
@@ -509,6 +515,34 @@ export async function readAddressedSubagentHistory(
 }
 
 /**
+ * Inspect a child directly from durable history without activating its parent.
+ * @param deps - Session readers.
+ * @param payload - direct parent and child address, with mode when already observed.
+ * @param signal - caller cancellation.
+ * @returns bounded authenticated child history.
+ */
+export async function readAddressedSubagentContextHistory(
+  deps: NativeWebSubagentHostDeps, payload: unknown, signal: AbortSignal,
+): Promise<HostHistory> {
+  const { address: input } = parsePayload(contextHistoryRequest, payload)
+  const address = {
+    kind: 'subagent',
+    parentSessionId: SessionId(input.parentSessionId),
+    childSessionId: SessionId(input.childSessionId),
+    mode: input.mode,
+  } as const
+  const child = await exactHeader(deps, address.childSessionId, signal)
+  signal.throwIfAborted()
+  if (child === undefined) return authorizeHistoryObservation({ kind: 'missing' }, address)
+  const parent = await exactHeader(deps, address.parentSessionId, signal)
+  signal.throwIfAborted()
+  requireParent(parent, address.parentSessionId, child)
+  const observed = await observeSession(deps, address.childSessionId, signal)
+  if (observed.kind === 'history') requireParent(parent, address.parentSessionId, observed.history.header)
+  return authorizeHistoryObservation(observed, address)
+}
+
+/**
  * Parse a subagent follow body.
  * @param payload - parent, child, mode, and last applied sequence.
  * @returns branded address fields and the cursor.
@@ -531,30 +565,39 @@ export function parseNativeSubagentFollow(payload: unknown): {
 /**
  * Read a child selected by a follow or history address.
  * @param deps - Session readers.
- * @param address - parent, child, and descriptor mode.
+ * @param address - direct parent, child, and optional expected descriptor mode.
  * @param signal - caller cancellation.
  * @returns bounded child history after parent, workspace, and descriptor checks.
  */
 export async function authorizeSubagentHistory(
-  deps: NativeWebSubagentHostDeps, address: SubagentAddress, signal: AbortSignal,
+  deps: NativeWebSubagentHostDeps,
+  address: Omit<SubagentAddress, 'mode'> & { mode?: SubagentAddress['mode'] | undefined },
+  signal: AbortSignal,
 ): Promise<HostHistory> {
   const addressed = await addressedChild(deps, address.parentSessionId, address.childSessionId, signal)
-  if (addressed.kind === 'missing') {
+  return authorizeHistoryObservation(addressed, address)
+}
+
+function authorizeHistoryObservation(
+  observed: Awaited<ReturnType<typeof observeSession>>,
+  address: Omit<SubagentAddress, 'mode'> & { mode?: SubagentAddress['mode'] | undefined },
+): HostHistory {
+  if (observed.kind === 'missing') {
     throw new NativeHostControlError('subagent/not-found', 'Subagent was not found.', {
       parentSessionId: address.parentSessionId, childSessionId: address.childSessionId,
     })
   }
-  if (addressed.kind === 'unavailable') throw new NativeHostControlError('native/session', 'Session request failed.', {})
-  const folded = foldedDescriptor(addressed.history)
+  if (observed.kind === 'unavailable') throw new NativeHostControlError('native/session', 'Session request failed.', {})
+  const folded = foldedDescriptor(observed.history)
   if (!('descriptor' in folded)) {
     throw new NativeHostControlError('subagent/catalog-diagnostic', 'Subagent descriptor is unavailable.', {
       parentSessionId: address.parentSessionId, childSessionId: address.childSessionId, reason: folded.reason,
     })
   }
-  if (folded.descriptor.mode !== address.mode) {
+  if (address.mode !== undefined && folded.descriptor.mode !== address.mode) {
     throw new NativeHostControlError('subagent/unauthorized', 'Subagent parent does not own this child.', { childSessionId: address.childSessionId })
   }
-  return addressed.history
+  return observed.history
 }
 
 /**

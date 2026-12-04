@@ -1,0 +1,72 @@
+{
+  "name": "@redspark/rsh-client-ui-context-insight",
+  "description": "Native Context Insights, request explorer, and agent family views",
+  "version": "1.0.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Little-Red-Cre-Org/RedSparkHarness.git",
+    "directory": "rsh/Programs/Web/client/ui-context-insight"
+  },
+  "type": "module",
+  "exports": {
+    "./native": {
+      "types": "./lib/types/native.d.ts",
+      "default": "./lib/native.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "native": {
+      "apiVersion": 1,
+      "entry": "./native",
+      "targets": [
+        "client"
+      ],
+      "requires": [
+        "clientSlots",
+        "clientLocale",
+        "clientNativeLayout",
+        "clientNativeSession",
+        "clientNativeSessionPresentation",
+        "clientNativeConversation",
+        "clientNativeCommands"
+      ],
+      "optional": [
+        "clientNativeWorkspaceFiles"
+      ],
+      "provides": []
+    }
+  },
+  "scripts": {
+    "bundle": "tsdown",
+    "watch": "tsdown --watch"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@redspark/rsh-client-locale": "workspace:^",
+    "@redspark/rsh-client-native-application": "workspace:^",
+    "@redspark/rsh-client-native-session": "workspace:^",
+    "@redspark/rsh-client-store": "workspace:^",
+    "@redspark/rsh-client-ui-commands": "workspace:^",
+    "@redspark/rsh-client-ui-layout": "workspace:^",
+    "@redspark/rsh-client-ui-primitives": "workspace:^",
+    "@redspark/rsh-client-ui-renderer": "workspace:^",
+    "@redspark/rsh-client-ui-session": "workspace:^",
+    "@redspark/rsh-client-ui-sidebar": "workspace:^",
+    "@redspark/rsh-client-ui-sidebar-right": "workspace:^",
+    "@redspark/rsh-client-ui-slots": "workspace:^",
+    "@redspark/rsh-native-runtime": "workspace:^",
+    "@redspark/rsh-session": "workspace:^",
+    "@types/react": "~18.3.1",
+    "react": "^18.2.0"
+  },
+  "files": [
+    "lib/native.js",
+    "lib/views.module.css",
+    "lib/types/**/*.d.ts"
+  ]
+}

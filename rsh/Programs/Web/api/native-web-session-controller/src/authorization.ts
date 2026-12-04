@@ -1,6 +1,6 @@
 /** Allowlisted browser operations for native credential authorization. */
 import { z } from 'zod'
-import { parseCredentialKey, type CredentialKey, type NativeCredentials } from '@redspark/rsh-credentials/native'
+import { credentialKey, parseCredentialKey, type CredentialKey, type NativeCredentials } from '@redspark/rsh-credentials/native'
 import type { AuthorizationPromptId, NativeAuthorization, NativeAuthorizationAttempt } from '@redspark/rsh-authorization/native'
 import { AuthorizationError } from '@redspark/rsh-authorization/native'
 import type { ConnectionRpcResult } from '@redspark/rsh-client-connection/native-host'
@@ -145,6 +145,12 @@ export class NativeWebAccounts {
         accountsListRequest.parse(payload)
         const entries = await this.accounts?.list(signal) ?? []
         return { ok: true, value: entries.filter(entry => this.keys.includes(entry.key)) }
+      }
+      if (endpoint === 'accounts/deepseek-api-balance') {
+        accountsListRequest.parse(payload)
+        if (!this.keys.includes(credentialKey('deepseek-account', 'default'))) throw new Error('DeepSeek balances are not allowlisted')
+        const value = await this.accounts?.deepseekApiBalance?.(signal) ?? { status: 'unsupported' }
+        return { ok: true, value }
       }
       const { key: rawKey } = accountKeyRequest.parse(payload)
       const key = parseCredentialKey(rawKey)

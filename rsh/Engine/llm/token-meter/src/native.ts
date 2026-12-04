@@ -44,3 +44,6 @@ export const plugin: NativePlugin = {
 }
 
 export type { TokenMeasurement, TokenMeasurementBaseline } from './meter-types.ts'
+
+export { deriveContextPressure } from './usage-projection.ts'
+export { estimateContent, estimateMessage, estimateToolsTokens, ROLE_OVERHEAD } from './estimate.ts'

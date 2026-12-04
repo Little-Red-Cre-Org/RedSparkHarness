@@ -35,7 +35,7 @@ export interface MenuRowWithIcon extends MenuRow {
 /** Row names per section, highest usage first; rows outside both lists close the Commands section in catalog order. */
 const SECTION_ROWS: Readonly<Record<MenuSection, readonly string[]>> = {
   add: ['file', 'goal', 'plan', 'feedback'],
-  commands: ['compact', 'permission', 'model', 'export'],
+  commands: ['compact', 'permission', 'model', 'export', 'context'],
 }
 
 /** The dictionary keys and glyph of one built-in Host command's client face. */
@@ -60,6 +60,7 @@ const HOST_FACES: ReadonlyMap<BuiltinCommandName, HostFace> = new Map([
   hostFace('plan', IconPlanOutline14),
   hostFace('feedback', IconSendOutline16),
   hostFace('compact', IconCompactOutline16),
+  hostFace('context', IconCompactOutline16),
   hostFace('permission', IconShieldOutline16),
   hostFace('export', IconDownloadOutline16),
 ])

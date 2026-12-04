@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Records what a Session's context is made of and how it grew, as three host-only Session projections that replay from the durable log without the Agent being alive. Ported from the Cordis `dsh-context` plugin: that plugin shipped one prebuilt browser half (617 KB) bound to six Cordis client services, none of which exist on a Native deployment, so what survives here is the durable analysis rather than the bundle.
+Use `/context` to inspect a Session's composition and recent request headers. The Host can replay the three analysis projections from a stored Session without starting its Agent.
 
 ## Table of Contents
 
@@ -90,8 +90,8 @@ None. No request prefix changes because the command ran, so no cache is invalida
 
 ## Known Limitations and Deferred Work
 
-- **The desktop cannot read these states yet.** The projections reach the profiles that compose `session-projections`, which today is `native-headless-query` only. `native-web` and `native-tui` compose no projection registry, so bringing this to the desktop needs a projection channel on the Web Host — a separate change with Host and client sides.
-- **No dashboard.** The Cordis plugin also rendered a cross-session Insights page, a Context tab, a Fleet view and a right-sidebar panel. Those are not ported; only the durable analysis and the command are.
+- **Host projections.** A profile must install `session-projections` to use the three analysis units.
+- **Browser and Desktop.** [Context Insights](../../../Programs/Web/client/ui-context-insight/README.md) documents the graphical views and their usage measurements.
 - **Character counts, not provider tokens.** No tokenizer is available here, so the estimate is arithmetic on characters rather than the provider's own count. A `request/context` event carries a `contextWindow` when the route advertises one, and the report shows it without claiming the estimate matches it.
 - **Cost is not computed.** The original read a priced catalog; this package has none, so no monetary figure is reported.
 

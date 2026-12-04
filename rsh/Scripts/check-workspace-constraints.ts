@@ -199,6 +199,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@redspark/rsh-client-ui-dockkit': ['lib/**/*.css'],
   '@redspark/rsh-client-web': ['lib/boot-page.js', 'lib/**/*.css', 'lib/native-boot.js'],
   '@redspark/rsh-client-ui-theme': ['lib/theme-contract.js', 'lib/styles'],
+  '@redspark/rsh-client-ui-context-insight': ['lib/views.module.css'],
   '@redspark/rsh-client-ui-sidebar-right': [
     'lib/native-ui.module.css',
     'lib/native-files.module.css',
@@ -400,6 +401,7 @@ const subpathOnlyLibraries = new Set([
   '@redspark/rsh-client-ui-attachment',
   '@redspark/rsh-client-ui-brand-official',
   '@redspark/rsh-client-ui-commands',
+  '@redspark/rsh-client-ui-context-insight',
   '@redspark/rsh-client-ui-conversation',
   '@redspark/rsh-client-ui-deliverables',
   '@redspark/rsh-client-ui-goal',

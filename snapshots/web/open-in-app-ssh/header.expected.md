@@ -5,3 +5,5 @@
 - tablist "Conversation views":
   - tab "Conversation" [selected]
   - tab "Trajectory"
+  - tab "Context"
+  - tab "Fleet"

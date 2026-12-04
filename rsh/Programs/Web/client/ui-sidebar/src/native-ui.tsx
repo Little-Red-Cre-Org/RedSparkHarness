@@ -797,15 +797,6 @@ function nextWorkspaceSnapshot(snapshot: NativeWorkspaceSnapshot, frame: NativeW
   }
 }
 
-function ScheduledTasksAction({ wide, open, t }: { wide: boolean; open: () => void; t: NativeSidebarTranslate }) {
-  return <Tooltip label={t('scheduleAction')} delayMs={500} disabled={wide}>
-    <button type="button" className={css.scheduleAction} aria-label={t('scheduleAction')}
-      title={t('scheduleAction')} onClick={() => { open() }}>
-      <IconClockOutline16 size={wide ? 16 : 18} />
-      {wide && <span>{t('scheduleAction')}</span>}
-    </button>
-  </Tooltip>
-}
 
 /** Native SidebarRoot and its optional Session browser are installed independently from AppFrame. */
 export const plugin: NativePlugin = {
@@ -1021,11 +1012,9 @@ export const plugin: NativePlugin = {
         renameWorkspace={renameWorkspace} deleteWorkspace={deleteWorkspace}
         reorderWorkspace={reorderWorkspace} reorderSession={reorderSession}
         collapseNarrow={collapseNarrow} toggleSidebar={toggleSidebar} t={t} />))))
-    context.effect(slots.inject('sidebar.header.action', () => slots.register({
-      name: 'sidebar.header.action', id: 'scheduled-tasks', order: 10, locale: 'nativeSidebar',
-      inject: () => ({ open: () => { layout.selectPanel(scheduledTasksPanelId) } }),
-    }, ({ wide, open, t }: { wide: boolean; open: () => void; t: NativeSidebarTranslate }) => (
-      <ScheduledTasksAction wide={wide} open={open} t={t} />))))
+    context.effect(slots.inject('sidebar.panellist', () => slots.register({
+      name: 'sidebar.panellist', id: scheduledTasksPanelId, order: 10, label: () => locale.bind('nativeSidebar')('scheduleAction'),
+    }, ({ size }) => <IconClockOutline16 size={size} />)))
     syncPanels()
   },
 }

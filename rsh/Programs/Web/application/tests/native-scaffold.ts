@@ -41,6 +41,8 @@ export interface NativeSeedOptions {
   readonly systemPrompt?: string
   /** Agent preset recorded in the Session header. */
   readonly agentPreset?: string
+  /** Parent identity when seeding a direct child in the same workspace. */
+  readonly parentSessionId?: string
   /** Header creation time; fixes timestamps that a golden would otherwise carry. */
   readonly createdAt?: number
 }
@@ -197,7 +199,9 @@ async function writeSeed(seedId: string, options: NativeSeedOptions,
     createdAt: options.createdAt ?? Date.UTC(2025, 0, 1),
     isSeeded: false,
     cwd: workspace,
-    delegationDepth: 0,
+    ...options.parentSessionId === undefined ? { delegationDepth: 0 } : {
+      origin: 'subagent', parentSession: SessionId(options.parentSessionId), delegationDepth: 1,
+    },
     ...options.agentPreset === undefined ? {} : { agentPreset: options.agentPreset },
   }
   const backend = new JsonlSessionBackend({ root: sessionRoot, compression: 'none' })

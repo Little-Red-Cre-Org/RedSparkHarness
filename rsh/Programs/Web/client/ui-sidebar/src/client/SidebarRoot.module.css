@@ -293,41 +293,6 @@
   white-space: nowrap;
 }
 
-/* Scheduled tasks occupy the optional action row above New Session. */
-.scheduleAction {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 38px;
-  margin: 0 2px 8px;
-  padding: 8px 16px;
-  box-sizing: border-box;
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: 12px;
-  background: var(--dsw-alias-button-elevated-fill);
-  color: var(--dsw-alias-label-primary);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.scheduleAction:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.collapsed .scheduleAction {
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  margin: 0 0 12px;
-  padding: 0;
-  border-color: transparent;
-  background: transparent;
-}
-
 .collapsed .newSessionLabel {
   max-width: 0;
 }

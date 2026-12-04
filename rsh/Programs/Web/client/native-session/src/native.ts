@@ -51,6 +51,17 @@ export type {
 } from './workspaces.ts'
 export type { NativeModelControls } from './model-controls.ts'
 
+import { nativeContextSchema, nativeContextDetailSchema, nativeContextSummarySchema, NATIVE_CONTEXT_OVERVIEW_PAGE,
+  type NativeContextSnapshot, type NativeContextDetail, type NativeContextDetailRequest, type NativeContextPage, type NativeContextSummary } from './context-types.ts'
+
+export { NATIVE_CONTEXT_OVERVIEW_PAGE } from './context-types.ts'
+
+/** One overview summary, with an absent summary if its durable history is unavailable. */
+export interface NativeContextOverviewItem {
+  readonly sessionId: SessionId
+  readonly summary?: NativeContextSummary
+}
+
 type NativeSessionAdmissionId = Branded<'native-web-admission'>
 
 /** Raster upload bytes encoded by the browser; the Host admits their durable references. */
@@ -75,6 +86,9 @@ export interface NativeSubagentAddress {
   readonly childSessionId: SessionId
   readonly mode: 'one-shot' | 'continuable'
 }
+
+/** Read-only child address. The Host can validate the recorded mode directly. */
+export type NativeSubagentContextAddress = Omit<NativeSubagentAddress, 'mode'> & { mode?: NativeSubagentAddress['mode'] }
 
 /** One direct-child catalog row or a contained descriptor failure. */
 export type NativeSubagentCatalogEntry =
@@ -688,6 +702,11 @@ export interface NativeSessionClient {
    * @returns balance status; unsupported when no provider is installed.
    */
   accountsBalance(key: string, signal?: AbortSignal): Promise<NativeAccountBalance>
+  /** Read balances from the configured official DeepSeek API route.
+   * @param signal - caller cancellation.
+   * @returns wallet data or a safe status.
+   */
+  deepseekApiBalance(signal?: AbortSignal): Promise<NativeAccountBalance>
   /** Sign out of one configured account key.
    * @param key - allowlisted credential record key.
    * @param signal - caller cancellation.
@@ -853,6 +872,42 @@ export interface NativeSessionClient {
     readonly events: readonly SessionEvent[]
     readonly inheritedEventCount: number
   }>
+  /** Read request timeline and activity without copying prompt content.
+   * @param sessionId - stored identity.
+   * @param signal - caller cancellation.
+   * @param page - optional older attempt or activity cut.
+   * @returns bounded inspection snapshot.
+   */
+  contextInsights(sessionId: SessionId, signal?: AbortSignal, page?: NativeContextPage): Promise<NativeContextSnapshot>
+  /** Read one page of context summaries after the user opens the overview.
+   * @param sessionIds - visible Session identities, at most NATIVE_CONTEXT_OVERVIEW_PAGE.
+   * @param signal - caller cancellation.
+   * @returns results in request order, including unavailable rows.
+   */
+  contextOverview(sessionIds: readonly SessionId[], signal?: AbortSignal): Promise<readonly NativeContextOverviewItem[]>
+  /** Read an exact child through its parent and delegation mode.
+   * @param address - confirmed subagent address.
+   * @param signal - caller cancellation.
+   * @param page - optional older attempt or activity cut.
+   * @returns child context and activity.
+   */
+  subagentContext(address: NativeSubagentContextAddress, signal?: AbortSignal, page?: NativeContextPage): Promise<NativeContextSnapshot>
+  /** Open a page from one confirmed child context.
+   * @param address - confirmed subagent address.
+   * @param request - chosen attempt or current prompt and continuation.
+   * @param signal - caller cancellation.
+   * @returns child prompt page.
+   */
+  subagentContextDetail(
+    address: NativeSubagentContextAddress, request: NativeContextDetailRequest, signal?: AbortSignal,
+  ): Promise<NativeContextDetail>
+  /** Read one page from the current prompt or a dispatched attempt's prompt.
+   * @param sessionId - stored identity.
+   * @param request - chosen attempt, or current prompt, and continuation position.
+   * @param signal - caller cancellation.
+   * @returns page in prompt order.
+   */
+  contextDetail(sessionId: SessionId, request: NativeContextDetailRequest, signal?: AbortSignal): Promise<NativeContextDetail>
   /**
    * Fork one closed source turn into a new root Session.
    * @param sessionId - source Session. It is not modified.
@@ -1515,7 +1570,7 @@ function decodeReply(endpoint: string, value: unknown): unknown {
     return value.map(item => accountSummarySchema.parse(item))
   }
   if (endpoint === 'accounts/usage') return accountUsageSchema.parse(value)
-  if (endpoint === 'accounts/balance') return accountBalanceSchema.parse(value)
+  if (endpoint === 'accounts/balance' || endpoint === 'accounts/deepseek-api-balance') return accountBalanceSchema.parse(value)
   if (endpoint === 'accounts/sign-out') {
     if (fields(value).updated !== true) throw new TypeError('invalid native account sign-out acknowledgement')
     return undefined
@@ -1618,6 +1673,13 @@ function decodeReply(endpoint: string, value: unknown): unknown {
       z.strictObject({ accepted: z.literal(true) }).parse(data)
       return { accepted: true }
     }
+    case 'session/context-overview': return z.strictObject({ items: z.array(z.strictObject({
+      sessionId: z.string().min(1), summary: nativeContextSummarySchema.optional(),
+    })).max(NATIVE_CONTEXT_OVERVIEW_PAGE) }).parse(data).items.map(({ sessionId, summary }) => ({
+      sessionId: sessionId as SessionId, ...summary === undefined ? {} : { summary },
+    }))
+    case 'session/context': return nativeContextSchema.parse(data)
+    case 'session/context-detail': return nativeContextDetailSchema.parse(data)
     case 'session/history':
       if (!Array.isArray(data.events) || typeof data.inheritedEventCount !== 'number'
         || !Number.isSafeInteger(data.inheritedEventCount) || data.inheritedEventCount < 0
@@ -2007,6 +2069,7 @@ export function createNativeSessionClient(
     authorizationList: signal => call('authorization/list', {}, signal),
     accountsList: signal => call('accounts/list', {}, signal),
     accountsUsage: (key, signal) => call('accounts/usage', { key }, signal),
+    deepseekApiBalance: signal => call('accounts/deepseek-api-balance', {}, signal),
     accountsBalance: (key, signal) => call('accounts/balance', { key }, signal),
     async accountsSignOut(key, signal) { await call('accounts/sign-out', { key }, signal) },
     authorizationBegin: (key, method, signal) => call('authorization/begin', { key, ...(method === undefined ? {} : { method }) }, signal),
@@ -2160,6 +2223,11 @@ export function createNativeSessionClient(
       'session/commands', { sessionId }, signal)).commands,
     create: signal => call('session/create', {}, signal),
     history: (sessionId, signal) => call('session/history', { sessionId }, signal),
+    contextInsights: (sessionId, signal, page) => call('session/context', { sessionId, ...page }, signal),
+    contextOverview: (sessionIds, signal) => call('session/context-overview', { sessionIds }, signal),
+    subagentContext: (address, signal, page) => call('session/context', { address: { kind: 'subagent', ...address }, ...page }, signal),
+    subagentContextDetail: (address, request, signal) => call('session/context-detail', { address: { kind: 'subagent', ...address }, ...request }, signal),
+    contextDetail: (sessionId, request, signal) => call('session/context-detail', { sessionId, ...request }, signal),
     fork: (sessionId, atSeq, signal) => call('session/fork', { sessionId, ...atSeq === undefined ? {} : { atSeq } }, signal),
     subagentsList: (parentSessionId, signal) => call('subagents/list', { parentSessionId }, signal),
     subagentPrompt: (request, signal) => call('subagents/prompt', request, signal),

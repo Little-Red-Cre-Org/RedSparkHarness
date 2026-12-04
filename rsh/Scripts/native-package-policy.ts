@@ -213,6 +213,7 @@ export const nativePackageDirectories: ReadonlySet<string> = new Set([
   'rsh/Modules/Official/webhook/webhook',
   'rsh/Modules/Official/automation/task-scheduler',
   'rsh/Programs/Web/client/ui-sidebar-right',
+  'rsh/Programs/Web/client/ui-context-insight',
   'rsh/Programs/Web/client/ui-settings',
   'rsh/Programs/Web/client/locale',
   'rsh/Programs/Web/client/ui-approval',

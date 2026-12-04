@@ -40,6 +40,8 @@ Session 文件 RPC 使用 `session/files/list`、`stat`、`read`、`read-all` �
 
 控制器还提供经过身份验证的 GET `/api/present.host` 与 POST `/api/present.open?sessionId=&seq=&index=&action=`。host 读取返回服务 Host 名称、桌面可用性和文件管理器类型。open 路由从冷 Session 句柄重新读取指定 `deliverables/presented` 事件，不启动 Agent；随后要求声明路径在 Session `cwd`（header 缺少时使用配置根目录）内解析为普通文件，再映射到 Host 进程路径，并通过选定的 Native command Provider 打开或显示。坐标无效返回 400，桌面不可用返回 409，声明或文件不存在返回 404，目标越出根目录或无法映射返回 422。
 
+`session/context` 读取上下文摘要、近期请求和活动分页。`session/context-detail` 按选定请求或固定日志序号分页读取提示词条目。两个操作均接受 Session ID 或经过授权的父子会话地址。`session/context-overview` 为每个可读会话返回有大小限制的摘要，并标识不可用的会话，无需读取提示词正文。
+
 控制器要求 `workspaceRegistry`，并提供 `workspaces/list`、`workspaces/create`、`workspaces/rename`、`workspaces/delete`、`workspaces/reorder`、`workspaces/reorder-session`、`workspaces/archive-session`、`workspaces/search` 与 `workspaces/connect`。经过身份验证的 POST `/api/workspaces/follow` 先发送完整基线，再发送 Workspace upsert/remove/order 与归档集合帧。移除 Workspace 注册前，`workspaces/delete` 会退休其空闲 Session owner 并释放已选运行时路由；目录与 Session 日志都会保留。native-web profile 将 Workspace 注册表安装到共享 JSON domain 存储，并配置 `workspaceRoutes`；路由准入会拒绝受保护的系统目录，并要求规范路径位于 `allowedRoots` 内或已经信任。`workspace-trust` 设置 namespace 会持久化获准的规范路径。创建和连接都会使用该信任列表；`trust: true` 会先保存请求路径，再重试准入。根目录外失败使用带 `{ path }` 的 `native/workspace-untrusted`；受保护目录使用 `native/workspace-forbidden` 和拒绝原因。其他失败保留 `native/workspaces` 代码与通用文案。所选 sandbox policy 会按 Session `cwd` 解析 workspace root，因此文件系统写入仍限制在各 Workspace 内。
 
 控制器还提供 `directories/pick`、`directories/list` 与 `directories/create-directory`。picker 会打开现有 Host OS 目录对话框；list 返回 `{ path, home, entries, crumbs }`，未给出路径时从启动 `cwd` 开始，create-directory 创建一个子目录。其他 Workspace 失败使用 `native/workspaces`；目录失败使用通用错误消息和 `native/directories`。

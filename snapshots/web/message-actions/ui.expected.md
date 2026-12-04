@@ -7,6 +7,8 @@
   - tablist "Conversation views":
     - tab "Conversation" [selected]
     - tab "Trajectory"
+    - tab "Context"
+    - tab "Fleet"
   - tabpanel "Conversation":
     - region "Session records":
       - text: "Use the read tool twice in one assistant message: read a.txt and b.txt. Then reply with the single word DONE and stop."

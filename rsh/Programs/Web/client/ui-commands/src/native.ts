@@ -190,6 +190,13 @@ export const plugin: NativePlugin = {
       const executeCommand = async (sessionId: SessionId, line: string, signal = context.signal) => {
         const token = /^\/([^\s]+)/u.exec(line)?.[1]
         const descriptor = token === undefined ? undefined : directory.resolve(sessionId, token)
+        if (descriptor !== undefined && line.trim() === `/${descriptor.name}`) {
+          const decoration = decorations.get(descriptor.name)
+          if (decoration?.ui.kind === 'action' && decoration.available(sessionId)) {
+            decoration.ui.run(sessionId)
+            return undefined
+          }
+        }
         const execution = await client.executeCommand(sessionId, line, signal)
         if (descriptor !== undefined && builtinCommandName(descriptor) === 'export' && execution.result.kind === 'success') {
           await downloadSessionLog(sessionId, signal)

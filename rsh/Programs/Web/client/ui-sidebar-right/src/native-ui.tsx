@@ -1,5 +1,7 @@
 /** Native Session details, projected from the selected roster row and durable history. */
 import { useEffect, useState, type ReactNode } from 'react'
+import { createSnapshotStore } from '@redspark/rsh-client-store'
+import { resolveSlotLabel } from '@redspark/rsh-client-ui-slots'
 import type { SessionEvent, SessionId } from '@redspark/rsh-session/types'
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type { NativeSessionClient, NativeWorkspaceFilesClient } from '@redspark/rsh-client-native-session/native'
@@ -152,22 +154,44 @@ function Activity({ history, snapshot, t }: {
   )
 }
 
-function SessionDetails({ useConversation, useLayoutInfo, readHistory, workspaceFiles, close, t }: {
+type DetailsSections = {
+  (key: 'native.rightbar.section', owner: { readonly sessionId: SessionId }, options: { entryKey: string }): ReactNode
+}
+
+declare module '@redspark/rsh-client-ui-slots' {
+  interface SlotMap {
+    /** Sections contributed by optional Native right-panel features. */
+    'native.rightbar.section': { kind: 'keyed'; scope: 'root'; owner: { readonly sessionId: SessionId } }
+  }
+}
+
+type DetailsSectionLabel = { readonly key: string; readonly label: string }
+
+function SessionDetails({ useConversation, useLayoutInfo, useExtraSections, readHistory, workspaceFiles, close, t, renderSlot }: {
   useConversation: SnapshotSelectorHook<NativeConversationSnapshot>
   useLayoutInfo: SnapshotSelectorHook<LayoutInfo>
+  useExtraSections: SnapshotSelectorHook<readonly DetailsSectionLabel[]>
   readHistory: NativeSessionClient['history']
   workspaceFiles: NativeWorkspaceFilesClient | undefined
   close: () => void
   t: NativeRightbarTranslate
+  renderSlot: DetailsSections
 }) {
   const snapshot = useConversation(value => value)
   const visible = useLayoutInfo(value => value.rightbarShown)
-  const [section, setSection] = useState<'overview' | 'activity' | 'files' | 'preview'>('overview')
+  const available = useExtraSections(value => value)
+  const [selected, setSection] = useState('overview')
+  const extra = available.find(entry => entry.key === selected)
+  const section = selected === 'overview' || selected === 'activity' || selected === 'files' || selected === 'preview'
+    ? selected : extra === undefined || snapshot.selected === undefined ? 'overview' : undefined
   const [history, setHistory] = useState<HistoryState>()
   const sessionId = snapshot.selected
 
   useEffect(() => {
-    if (!visible || sessionId === undefined) return undefined
+    if (!visible || section !== 'activity' || sessionId === undefined) {
+      setHistory(undefined)
+      return undefined
+    }
     const controller = new AbortController()
     let active = true
     setHistory({ sessionId, kind: 'loading' })
@@ -176,7 +200,7 @@ function SessionDetails({ useConversation, useLayoutInfo, readHistory, workspace
       () => { if (active) setHistory({ sessionId, kind: 'failed' }) },
     )
     return () => { active = false; controller.abort() }
-  }, [readHistory, sessionId, visible])
+  }, [readHistory, section, sessionId, visible])
 
   if (!visible) return null
   return (
@@ -188,6 +212,9 @@ function SessionDetails({ useConversation, useLayoutInfo, readHistory, workspace
       <div className={css.sections} role="group" aria-label={t('sections')}>
         <Pill active={section === 'overview'} aria-pressed={section === 'overview'} onClick={() => { setSection('overview') }}>{t('overview')}</Pill>
         <Pill active={section === 'activity'} aria-pressed={section === 'activity'} onClick={() => { setSection('activity') }}>{t('activity')}</Pill>
+        {snapshot.selected === undefined ? null : available.map(entry =>
+          <Pill key={entry.key} active={extra?.key === entry.key} aria-pressed={extra?.key === entry.key}
+            onClick={() => { setSection(entry.key) }}>{entry.label}</Pill>)}
         {workspaceFiles === undefined ? null : <>
           <Pill active={section === 'files'} aria-pressed={section === 'files'} onClick={() => { setSection('files') }}>{t('files')}</Pill>
           <Pill active={section === 'preview'} aria-pressed={section === 'preview'} onClick={() => { setSection('preview') }}>{t('filePreview')}</Pill>
@@ -195,11 +222,14 @@ function SessionDetails({ useConversation, useLayoutInfo, readHistory, workspace
       </div>
       <div className={css.content}>
         {section === 'overview' ? <Overview snapshot={snapshot} t={t} /> : null}
+        {extra === undefined || sessionId === undefined ? null : <div className={css.scroll}>
+          {renderSlot('native.rightbar.section', { sessionId }, { entryKey: extra.key })}
+        </div>}
         {section === 'activity' ? <Activity history={history} snapshot={snapshot} t={t} /> : null}
         {workspaceFiles === undefined ? null : <NativeFilesPanel
           sessionId={sessionId}
           workspaceRoot={snapshot.header?.cwd}
-          section={section}
+          section={section ?? 'overview'}
           service={workspaceFiles}
           onOpenPreview={() => { setSection('preview') }}
           t={t}
@@ -236,26 +266,43 @@ export const plugin: NativePlugin = {
     const readHistory: NativeSessionClient['history'] = (sessionId, signal) => session.history(sessionId, signal)
     const locale = context.require('clientLocale')
     context.own(locale.register('nativeSidebarRight', { en: rightbarEn, zh: rightbarZh }))
+    const extraSections = createSnapshotStore<readonly DetailsSectionLabel[]>([])
+    const syncSections = (): void => {
+      const next = slots.entries('native.rightbar.section').flatMap(({ options }) => {
+        const label = resolveSlotLabel(options.label)
+        return options.key === undefined || label === undefined ? [] : [{ key: options.key, label }]
+      })
+      const current = extraSections.getSnapshot()
+      if (next.length !== current.length || next.some((entry, index) =>
+        entry.key !== current.at(index)?.key || entry.label !== current.at(index)?.label)) extraSections.set(next)
+    }
+    context.own(slots.subscribe('native.rightbar.section', syncSections))
+    context.own(locale.subscribe(syncSections))
     context.effect(slots.inject('rightbar', () => slots.register({ name: 'rightbar', locale: 'nativeSidebarRight',
+      children: { 'native.rightbar.section': { kind: 'keyed', scope: 'root' } },
       inject: () => ({
-        hooks: { conversation: controller, layoutInfo: layout.layoutInfo }, readHistory, workspaceFiles,
+        hooks: { conversation: controller, layoutInfo: layout.layoutInfo, extraSections }, readHistory, workspaceFiles,
         close: () => { layout.closeRightbar() },
       }) },
-    ({ useConversation, useLayoutInfo, readHistory: loadHistory, close, t }: {
+    ({ useConversation, useLayoutInfo, useExtraSections, readHistory: loadHistory, close, t, renderSlot }: {
       useConversation: SnapshotSelectorHook<NativeConversationSnapshot>
       useLayoutInfo: SnapshotSelectorHook<LayoutInfo>
+      useExtraSections: SnapshotSelectorHook<readonly DetailsSectionLabel[]>
       readHistory: NativeSessionClient['history']
       workspaceFiles: NativeWorkspaceFilesClient | undefined
       close: () => void
       t: NativeRightbarTranslate
+      renderSlot: DetailsSections
     }) => (
       <SessionDetails
         useConversation={useConversation}
         useLayoutInfo={useLayoutInfo}
+        useExtraSections={useExtraSections}
         readHistory={loadHistory}
         workspaceFiles={workspaceFiles}
         close={close}
         t={t}
+        renderSlot={renderSlot}
       />
     ))))
     context.effect(slots.inject('native.conversation.actions', () => slots.register({
