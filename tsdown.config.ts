@@ -9,13 +9,14 @@ function isBuildFaceClient(value: unknown): boolean {
   throw new Error(`tsdown: --env.RSH_BUILD_FACE must be host or client, received ${String(value)}`)
 }
 
+// tsdown treats each directory as a glob pattern, which uses forward slashes.
 const workspace = globSync([
   ...PACKAGE_MANIFEST_GLOBS,
   'rsh/Core/vendor/*/package.json',
   'rsh/Programs/CLI/package.json',
   'rsh/Programs/Desktop/package.json',
   'rsh/Programs/DesktopHost/package.json',
-], { cwd: import.meta.dirname }).map(dirname).sort()
+], { cwd: import.meta.dirname }).map(file => dirname(file).replaceAll('\\', '/')).sort()
 
 /** Build Host JavaScript and the package-local Client entries from TypeScript output. */
 export default defineConfig(({ env }) => {
