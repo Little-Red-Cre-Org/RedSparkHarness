@@ -25,33 +25,19 @@ kind: "package-library"
 <a id="use-this-package"></a>
 ## 使用本包
 
-作为部署方，选择一个后端并挂载它，当记录不能以捕获原样离开进程时添加脱敏规则。作为后端作者，实现三成员约定，并以一种捕获模式组装协调器。
-
-### 选择并挂载后端
-
-只加载一个后端插件；它把捕获协调器与投递流水线注册为 `ctx.sessionTelemetry`。重复加载会抛出异常。必需的 [`sharing` 成员](#the-sharing-disclosure) 报告部署模式，不代表会话准入或投递。只有在未挂载任何遥测服务时，消费方才可报告「未配置」。`/feedback` 命令确认记录，不读取此策略。
-
-Native Host 使用独立的 `./native-definition` 导出获取 `NativeSessionTelemetryOperations` 与 `session-telemetry/record` 事件。被选中的后端通过 Native runtime 提供 `sessionTelemetry` 服务键，而不是 Cordis context。`./records` 导出纯 ledger 投影，供 Native 后端复用；该路径不组装 Cordis 协调器或其 handoff 游标。
-
-### 后端约定
-
-后端实现三个成员：`emit(record)` 必须是非阻塞入队，因为它会在会话事件路径上同步执行；可选的 `flush()` 是轮次结束后的即发即忘提示，多数后端为了遵循 SDK 自身的批处理计划而省略它；`shutdown()` 排空已入队记录，并在 SDK 停止后结束，dispose（资源释放）会等待它。实现 `flush()` 的后端必须安排并发 flush 与最终 `shutdown()` 排空的先后顺序。
-
-### 捕获内容
-
-捕获以两种模式之一运行。`live` 捕获在追加时跟随会话事件、在挂载时回放已存活会话并记录生命周期标记；`on-demand` 捕获只在后端通过 `captureSession(session, throughSeq?)` 请求前缀时读取权威会话日志。协调器选项决定是否包含存储历史。每条权威会话事件都按顺序映射为一条 ledger 记录。`assistant/message` 或 `assistant/attempt` 记录会携带完整的嵌入式紧凑流，包括失败和重试输出。每条 ledger 记录还携带 `session.id`、`session.format_version`、数值型事件标识、可选 header 事实与预先映射的严重级别（`tool/result.isError`、`turn/end` 的错误原因与 `agent-error` 映射为 `error`；其余为 `info`）。
+挂载一个提供 `sessionTelemetry` 的 Native 后端。[OpenTelemetry Provider](../session-telemetry-otel/README.zh.md) 接收持久化反馈提交，并将获准导出的日志前缀交给 SDK。
 
 ### 共享披露
 
 <a id="the-sharing-disclosure"></a>
 
-每个后端通过 `sharing` 披露部署模式：`full`、`feedback-only` 或 `disabled`。后端还可限制符合条件的会话。该属性不是投递回执；交接是非阻塞入队，批处理、重试与丢失策略属于后端 SDK。
+`sharing` 报告配置的模式。`/feedback` 回执确认 Session 写入。可通过导出器观察 collector 的投递结果。
 
 ### 脱敏记录
 
 <a id="the-redact-waterfall"></a>
 
-协调器复制权威事件后，每条外发记录都会立即经过 `sessionTelemetry/record` waterfall（瀑布式事件）。本包不带任何规则：未挂载监听器时，记录以捕获时的原样到达后端，因此导出数据能干净到什么程度，恰恰取决于部署方挂载了什么规则。监听器通过变换 `next()` 的返回值来堆叠；抛出异常的监听器以 fail-closed 方式拦下这一条记录。脱敏只作用于外发副本——权威会话日志永不改写。
+在拥有脱敏策略的 Native 作用域注册 `session-telemetry/record` 监听器。调用 `next()` 合并后续变换。监听器抛出异常时，Provider 暂不交接该记录。脱敏作用于副本，保留权威 Session 日志。
 
 -----
 
@@ -61,29 +47,14 @@ Native Host 使用独立的 `./native-definition` 导出获取 `NativeSessionTel
 <details>
 <summary>实现细节——点击展开</summary>
 
-本节解释捕获设计；可观察行为已在[使用本包](#use-this-package)中完整说明。
-
-### 设计理念
-
-seam 建立在一个边界之上：harness 的职责止于 `emit()`。完整事件捕获、脱敏与 handoff 游标都在这里；批处理、重试、排队与丢失策略属于上报 SDK，本包有意不建模也不包装。Cordis peers 仅供 Cordis 入口与协调器使用；Native 后端使用无 Cordis 依赖的 `./records` 和 `./native-definition` 导出。设计与被否决的替代方案见[复活 Agent Note](../../../../.agents/notes/implemented/feature/2026-07-23-session-telemetry-otel-revival.zh.md)。
-
-### 源码地图
-
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis Service Definition 与 `session-telemetry/record` waterfall 声明 |
-| [`src/types.ts`](src/types.ts) | 共享记录词汇与后端约定 |
-| [`src/coordinator.ts`](src/coordinator.ts) | 捕获：live 监听器、生命周期本地 on-demand 回放、脱敏、handoff 游标、异常隔离 |
-| [`src/native-definition.ts`](src/native-definition.ts) | Native 服务与记录脱敏事件 Definition |
-| [`src/records.ts`](src/records.ts) | 与 Native 后端共享的纯 ledger 投影 |
+| [`src/index.ts`](src/index.ts) | 公开类型导出 |
+| [`src/types.ts`](src/types.ts) | 共享记录类型 |
+| [`src/native-definition.ts`](src/native-definition.ts) | Native 服务和记录脱敏事件 |
+| [`src/records.ts`](src/records.ts) | 日志事件副本投影和本会话反馈检查 |
 
-### 捕获流程
-
-实时捕获通过组合 fiber 的 effect 注册 Session 事件、刷新提示、关闭标记与 agent/error 观察器。按需捕获只注册释放 effect，并按历史策略读取请求的权威日志前缀。同步处理器隔离失败，避免影响 agent loop（智能体循环）或其他监听器。
-
-### handoff 游标
-
-模块作用域的 `WeakMap<Session, seq>` 记录已交接而非已投递的最高序号。重新收养同一对象时从该游标之后继续。捕获通常从 `firstLiveSeq` 开始；显式 `includeHistory: true` 从未交接对象的 seq 0 开始，包含恢复或 fork 历史。后端负责捕获授权。存储的历史本身不授权捕获；OTel 后端等待新的显式反馈。接收方按 `(session.id, session.format_version, event.seq)` 对重复记录去重。
+日志记录携带事件正文、序号、时间戳及 Session 身份，包括分叉的继承长度。助手事件保留紧凑流。投影将记录的工具和轮次失败标为 `error`，脱敏策略可以指定 `warn`。
 
 </details>
 
@@ -115,11 +86,8 @@ seam 建立在一个边界之上：harness 的职责止于 `emit()`。完整事�
 <a id="known-limitations-and-deferred-work"></a>
 
 
-这些限制定义部署方能得到的投递与数据保护保证。它们是当前包约束。
-
-- **尽力而为的投递**——游标标记的是已交接而非已投递；在重载窗口内被拆除的会话无法重新收养，崩溃时留在后端队列中的内容会丢失。持久化 outbox（spool、每 sink 游标、at-least-once）推迟到有部署方提出明确的崩溃丢失要求时再实现。
-- **不内置脱敏规则**——未挂载 `sessionTelemetry/record` 监听器时，记录以捕获时的原样离开进程，包括文件内容或命令输出中内嵌的任何凭据；向共享 collector 导出的部署方自行负责其规则集。
-- **按需脱敏使用当前状态**——未捕获的事件只存在于权威会话日志中；后续的 `captureSession()` 会使用当时挂载的策略，深拷贝并脱敏其当前值，且不存在捕获时的遥测快照或持久化的捕获前 spool。
+- **投递保证** 由所选后端和 SDK 决定。OpenTelemetry Provider 在进程内跟踪交接，无持久化投递回执。
+- **脱敏规则** 由部署方提供。作用域没有策略时，记录原样通过。
 
 <a id="dev-note"></a>
 ### 开发备注
@@ -131,4 +99,4 @@ seam 建立在一个边界之上：harness 的职责止于 `emit()`。完整事�
 
 </details>
 
-**运行时不变式：** 不发布伴生入口。本包的全部输出都是后端交接，即在所有权威事件流之外同步调用 `emit()`；捕获侧不追加会话事件，因此不存在可供独立 companion 观察的事件与数据关系。
+**运行时不变式：** 本包投影副本，不拥有独立的 Session 或导出器状态，因此不发布伴生检查。

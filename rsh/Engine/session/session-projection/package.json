@@ -46,28 +46,35 @@
   "peerDependencies": {
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
-    "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-native-runtime": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/rsh-native-session-execution": { "optional": true },
-    "@redspark/rsh-native-runtime": { "optional": true },
-    "@redspark/cordis": { "optional": true }
+    "@redspark/rsh-native-session-execution": {
+      "optional": true
+    },
+    "@redspark/rsh-native-runtime": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
-    "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-native-runtime": "workspace:^"
   },
   "dsh": {
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
-      "requires": ["activeSessions"],
+      "targets": [
+        "host"
+      ],
+      "requires": [
+        "activeSessions"
+      ],
       "optional": [],
-      "provides": ["sessionProjections"]
+      "provides": [
+        "sessionProjections"
+      ]
     }
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-permission-presets",
-  "description": "User-facing permission presets (ctx.permissionPresets) for the RedSpark Harness: one product-level Permissions select bundling the sandbox-mode and approval-policy knobs, written through to their own session events",
+  "description": "Native permission presets and durable Session sandbox mode and approval choices",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -14,10 +14,21 @@
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
-      "requires": ["activeSessions", "agents", "sandboxPolicy", "approval"],
-      "optional": [],
-      "provides": ["permissionPresets"]
+      "targets": [
+        "host"
+      ],
+      "requires": [
+        "activeSessions",
+        "agents",
+        "sandboxPolicy",
+        "approval"
+      ],
+      "optional": [
+        "commands"
+      ],
+      "provides": [
+        "permissionPresets"
+      ]
     }
   },
   "type": "module",
@@ -62,50 +73,31 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/rsh-compat-settings-definition": "workspace:^",
-    "@redspark/rsh-shell": "workspace:^",
     "@redspark/rsh-commands": "workspace:^",
     "@redspark/rsh-sandbox": "workspace:^",
-    "@redspark/rsh-sandbox-policy": "workspace:^",
-    "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
-    "@redspark/rsh-user-approval": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-agent": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
-    "@redspark/rsh-native-sandbox-policy": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-native-sandbox-policy": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": { "optional": true },
-    "@redspark/rsh-compat-settings-definition": { "optional": true },
-    "@redspark/rsh-shell": { "optional": true },
-    "@redspark/rsh-commands": { "optional": true },
-    "@redspark/rsh-sandbox-policy": { "optional": true },
-    "@redspark/rsh-session": { "optional": true },
-    "@redspark/rsh-session-projection": { "optional": true },
-    "@redspark/rsh-user-approval": { "optional": true }
+    "@redspark/rsh-commands": {
+      "optional": true
+    }
   },
   "dependencies": {
     "@redspark/rsh-approval-definition": "workspace:^",
-    "@redspark/schemastery": "workspace:^",
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@redspark/rsh-compat-settings-definition": "workspace:^",
-    "@redspark/rsh-shell": "workspace:^",
     "@redspark/rsh-commands": "workspace:^",
-    "@redspark/rsh-invariants": "workspace:^",
     "@redspark/rsh-sandbox": "workspace:^",
-    "@redspark/rsh-sandbox-policy": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
-    "@redspark/rsh-settings": "workspace:^",
-    "@redspark/rsh-user-approval": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-agent": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
     "@redspark/rsh-native-sandbox-policy": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-native-approval": "workspace:^",
+    "@redspark/rsh-invariants": "workspace:^"
   }
 }

@@ -66,7 +66,7 @@ it.skipIf(MODE === 'record')('keeps a drifted provider repairable beside healthy
     await dialog.getByRole('button', { name: '删除模型 1', exact: true }).click()
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     await dialog.getByText('已保存 openrouter。', { exact: true }).waitFor({ timeout: 20_000 })
-    expect(await dialog.getByText(FAILURE, { exact: true }).count()).toBe(0)
+    await expect.poll(() => dialog.getByText(FAILURE, { exact: true }).count()).toBe(0)
     const repaired = await readFile(join(scaffold.home, 'settings.yaml'), 'utf8')
     expect(repaired).not.toContain('111')
     expect(repaired).toContain('baseURL: https://gateway.example/v1')

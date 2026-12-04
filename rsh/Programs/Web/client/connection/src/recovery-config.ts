@@ -1,5 +1,5 @@
-/** Shared validation for Host-configured and browser-local connection recovery. */
-import z from '@redspark/schemastery'
+/** Validate readiness deadlines and reconnect delays supplied to the Client. */
+import { z } from 'zod'
 
 /** Timing for generation readiness and automatic reconnection. */
 export interface ConnectionRecoveryConfig {
@@ -21,13 +21,13 @@ export interface ConnectionRecoveryConfig {
 // Browsers and Node share this maximum signed 32-bit timer delay.
 const MAX_TIMER_MS = 2_147_483_647
 
-/** Schema shared by the Host plugin and the Client's recovery input parser. */
-export const ConnectionRecoveryConfigSchema: z<ConnectionRecoveryConfig> = z.object({
-  backoffBaseMs: z.natural().min(1).max(MAX_TIMER_MS).default(500),
-  backoffFactor: z.number().min(1).max(Number.MAX_VALUE).default(2),
-  backoffMaxMs: z.natural().min(1).max(MAX_TIMER_MS).default(10_000),
-  generationReadyWarnMs: z.natural().min(1).max(MAX_TIMER_MS).default(3_000),
-  generationReadyTimeoutMs: z.natural().min(1).max(MAX_TIMER_MS).default(15_000),
+const timerDelay = z.number().int().min(1).max(MAX_TIMER_MS)
+const recoveryConfig = z.object({
+  backoffBaseMs: timerDelay.default(500),
+  backoffFactor: z.number({ error: 'backoffFactor must be finite' }).min(1).default(2),
+  backoffMaxMs: timerDelay.default(10_000),
+  generationReadyWarnMs: timerDelay.default(3_000),
+  generationReadyTimeoutMs: timerDelay.default(15_000),
 })
 
 /**
@@ -36,9 +36,5 @@ export const ConnectionRecoveryConfigSchema: z<ConnectionRecoveryConfig> = z.obj
  * @returns validated, complete recovery timing.
  */
 export function resolveConnectionConfig(config: unknown = {}): Required<ConnectionRecoveryConfig> {
-  const resolved = ConnectionRecoveryConfigSchema(config as ConnectionRecoveryConfig) as Required<ConnectionRecoveryConfig>
-  if (!Number.isFinite(resolved.backoffFactor)) {
-    throw new RangeError('connection recovery backoffFactor must be finite')
-  }
-  return resolved
+  return recoveryConfig.parse(config)
 }

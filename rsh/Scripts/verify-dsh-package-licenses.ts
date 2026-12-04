@@ -7,7 +7,7 @@ import { existsSync, globSync, readFileSync } from 'node:fs'
 import { dirname, resolve, sep } from 'node:path'
 
 const ROOT = resolve(import.meta.dirname, '..', '..')
-const RSH_PACKAGE_NAME = /^@redspark\/dsh(?:-|$)/
+const RSH_PACKAGE_NAME = /^@redspark\/rsh(?:-|$)/
 const RESEARCH_LICENSE_PACKAGE = {
   manifestPath: 'rsh/Modules/Official/subagent/acp-child/package.json',
   name: '@redspark/rsh-acp-child',

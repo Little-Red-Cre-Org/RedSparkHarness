@@ -27,26 +27,7 @@ kind: "package-reference"
 
 当组合需要工作流能力时挂载本引擎：每个编排脚本都在独立 worker thread 中、宿主事件循环之外运行，已发布组合中的 `workflow` 与 `ralph` 工具都在其上执行。不要把它当作真正不可信脚本的沙箱——恶意代码需要独立进程或容器引擎。
 
-### 最小配置
-
-加载本引擎即注册 `ctx.workflowEngine`；在其上添加 `dsh-tool-workflow` 会把 `workflow` 工具交给模型。每个配置字段都是可选的：
-
-```yaml
-- name: '@redspark/rsh-workflow-worker-thread'
-- name: '@redspark/rsh-tool-workflow'
-```
-
-| 字段 | 默认值 | 含义 |
-|---|---|---|
-| `provider` | `spawn` | `agent()` 调用使用的宿主侧 subagent 提供方。 |
-| `maxConcurrentAgents` | `0` | 并发 `agent()` 上限；`0` 会根据可用 CPU 并行度解析。 |
-| `maxTotalAgents` | `1000` | 一次运行最多启动的 `agent()` 调用总数——失控循环的后备闸。 |
-| `maxItemsPerCall` | `4096` | 一次 `parallel()` 或 `pipeline()` 调用接受的条目数。 |
-| `syncTimeoutMs` | `5000` | 脚本最初同步片段的 VM 超时时间，单位为毫秒。 |
-| `disposeGraceMs` | `5000` | 旧 Provider 强制结算运行并终止 worker 前的期限。 |
-
-负责该引擎的消费方可以为一次运行设置 `WorkflowStartRequest.subagentProvider` 与 `WorkflowStartRequest.maxTotalAgents`——这是引擎级策略，不是脚本钩子；普通 `workflow` 工具两者都不设置，单次运行的子 agent 总数上限可以降低、但绝不能提高已配置的上限。生成的[配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-workflow-worker-thread)是每个受支持字段的穷尽式真源。
-
+<a id="native-profile-configuration"></a>
 ### Native profile 配置
 
 Native profile 会把 `@redspark/rsh-workflow-worker-thread/native` 安装为选定的 `workflow` Provider。worker 经由 NativeSubagent Definition 委派，并要求配置的 provider 名称与已安装 Provider 一致。Native 配置会在安装 Provider 前完成解析：
@@ -96,7 +77,6 @@ worker 会把每次 Native `agent()` 调用的有效委派上下文、最近的�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`Config` schema、前置校验、`start()` 接线 |
 | [`src/native.ts`](src/native.ts) | Native worker Provider 注册与共享 Subagent 路由 |
 | [`src/host.ts`](src/host.ts) | 一次运行的宿主侧：worker 启动、子 agent 编排、结算、dispose |
 | [`src/worker.ts`](src/worker.ts) | worker 入口：脚本执行、钩子实现、值物化 |
@@ -127,7 +107,7 @@ worker 会把每次 Native `agent()` 调用的有效委派上下文、最近的�
 
 在宿主的认领点，终态结果遵循先到者胜：已接受的外部取消会覆盖后到的非取消 worker 结果，先认领的结果或 worker 死亡不能被可重入清理回调改写。worker 错误、消息失败或提前退出会在清理前关闭消息接纳，然后以 `error` 兑现；除非取消已接管该运行。
 
-宿主维护已转发子 agent 启动的台账；优雅退出的 worker 提供对应的结束事件，死亡或强制终止则把缺失的结束事件合成为已取消——每个已转发的 `workflow/agent-start` 都会且只会配对一次。
+宿主维护已转发子 agent 启动的台账；优雅退出的 worker 提供对应的结束事件，死亡或强制终止则把缺失的结束事件合成为已取消——每个已转发的 `agentStart` 都会且只会配对一次。
 
 </details>
 
@@ -139,7 +119,7 @@ worker 会把每次 Native `agent()` 调用的有效委派上下文、最近的�
 当引擎级约定不够用时阅读以下页面。它们从 seam 契约逐步进入面向模型的消费方与设计决策。
 
 - [工作流子系统](../../../Docs/subsystems/workflow.zh.md)——本引擎实现的 seam 约定。
-- [工作流 seam](../workflow/README.zh.md)——`ctx.workflowEngine` 背后的运行与结果词汇。
+- [工作流 seam](../workflow/README.zh.md)——`workflow` 背后的运行与结果词汇。
 - [workflow 工具](../tool-workflow/README.zh.md)——在本引擎上运行脚本的模型侧消费方。
 - [组地图](../README.zh.md)——工作流能力家族及其包。
 - [动态工作流 Agent Note](../../../../.agents/notes/implemented/feature/2026-07-05-dynamic-workflows.zh.md)——seam 设计及其决策。

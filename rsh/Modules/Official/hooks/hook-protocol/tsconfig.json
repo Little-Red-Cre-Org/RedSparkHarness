@@ -8,12 +8,9 @@
     "src"
   ],
   "references": [
-    {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
+    { "path": "../../../../Core/runtime-diagnostics/native-runtime" },
+    { "path": "../../../../Engine/core/native-agent/tsconfig.host.json" },
+    { "path": "../../../../Engine/core/native-headless" },
     {
       "path": "../../shell/shell"
     },

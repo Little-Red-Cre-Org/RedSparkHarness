@@ -4,10 +4,11 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
+import type { NativeHost } from '@redspark/rsh-native-runtime'
 import type { SandboxPolicy } from '@redspark/rsh-sandbox'
 import { launcherPath } from '@redspark/node-addon-system/landlock-run'
-import { LocalSandboxProvider } from '@redspark/rsh-sandbox-local'
+import type { LocalSandboxBackend } from '../src/backend.ts'
+import { mountLocalSandbox } from './fixture.ts'
 
 /**
  * Keyless backend integration through `confine()` and the workspace `landlock-run` launcher, with
@@ -21,12 +22,12 @@ const landlockUsable = probe.status === 0
 /** The running kernel's enforcement level, from the launcher's probe report — every wrap below must carry exactly this. */
 const enforcement = /partially enforced/.test(probe.stdout ?? '') ? 'partial' : 'full'
 
-let ctx: Context | undefined
+let host: NativeHost | undefined
 const tempDirs: string[] = []
 
 afterEach(async () => {
-  await ctx?.fiber.dispose()
-  ctx = undefined
+  await host?.stop()
+  host = undefined
   await Promise.all(tempDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
 
@@ -36,16 +37,16 @@ async function tempDir(base: string): Promise<string> {
   return dir
 }
 
-async function provider(): Promise<LocalSandboxProvider> {
-  ctx = new Context()
-  await ctx.plugin(LocalSandboxProvider, {})
-  const sandbox = ctx.sandbox as LocalSandboxProvider
+async function provider(): Promise<LocalSandboxBackend> {
+  const mounted = await mountLocalSandbox()
+  host = mounted.host
+  const sandbox = mounted.sandbox
   sandbox.internals = { probeBwrap: () => false }
   return sandbox
 }
 
 /** Confine a shell command under `policy` and run it for real; returns the spawn result and the wrap's enforcement. */
-function runConfined(sandbox: LocalSandboxProvider, command: string, policy: SandboxPolicy) {
+function runConfined(sandbox: LocalSandboxBackend, command: string, policy: SandboxPolicy) {
   const confined = sandbox.confine(['bash', '-c', command], policy)
   const result = spawnSync(confined.argv[0] as string, confined.argv.slice(1), { timeout: 30_000, encoding: 'utf8' })
   return { result, enforcement: confined.enforcement }

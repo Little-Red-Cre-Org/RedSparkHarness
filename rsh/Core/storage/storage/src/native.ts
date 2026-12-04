@@ -22,7 +22,7 @@ declare module '@redspark/rsh-native-runtime' {
   interface NativeServices { storage: NativeStorageOperations; storageBackendsReady: NativeStorageBackendsReady }
 }
 
-/** Native Provider of the same backend registry implementation used by compatibility storage. */
+/** Native Provider of the named backend registry. */
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-storage', targets: ['host'], requires: [], provides: ['storage'],
   resolve: () => (context) => { context.provide('storage', { backend: new BackendRegistry() }) },

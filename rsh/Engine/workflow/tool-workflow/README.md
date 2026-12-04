@@ -41,10 +41,10 @@ While the script runs, the parent turn waits: the tool starts the run, awaits it
 
 | Field | Default | Meaning |
 |---|---|---|
+| `provider` | — | Selected workflow execution Provider. |
 | `toolName` | `workflow` | The model-facing tool name to register. |
+| `promptOrder` | `600` | Prompt section order. |
 | `maxResultChars` | `50000` | Rendered-result ceiling; longer JSON is truncated with a notice. |
-
-The generated [configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-tool-workflow) is the exhaustive source for every accepted field.
 
 Native compositions mount `@redspark/rsh-tool-workflow/native` with a `provider` name visible in the scoped Native workflow Definition; the worker Provider is installed separately. Root calls record run and child progress in the invoking Session before returning the result.
 
@@ -60,7 +60,7 @@ This section explains how the consumer is split from the engine and how the run 
 
 ### Design concept
 
-The consumer owns the model-facing schema, the `tool:<toolName>` system-prompt guidance, and the result envelope; Cordis and Native installations select execution through their respective workflow Definitions. Usage guidance ships with the tool plugin as a prompt section, never in the deployment persona.
+The Consumer registers the model-facing schema and prompt guidance in the selected scope. It dispatches each run through its configured workflow Provider.
 
 ### Run lifecycle
 
@@ -78,7 +78,7 @@ Decided up front per the [render-intent Agent Note](../../../../.agents/notes/im
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: tool registration, run lifecycle, recorder wiring |
+| [`src/foreground.ts`](src/foreground.ts) | Foreground run ordering and caller Session recording |
 | [`src/native.ts`](src/native.ts) | Native tool registration, scoped Provider selection, and root Session progress recording |
 | [`src/types.ts`](src/types.ts) | The four log-only record event payloads and their `SessionEventMap` declaration |
 | [`src/invariant.ts`](src/invariant.ts) | Invariant companion: durable workflow-record protocol validation |
@@ -113,7 +113,7 @@ Every parent request in this plugin's registration scope receives the workflow g
 ##### Workflow guidance
 
 ```markdown
-Use the <toolName> tool ONLY when the user explicitly asks for a workflow or for large multi-agent orchestration: you write a JavaScript script (the tool description documents the exact format) that fans work out across many subagents with phases and structured results. For one or two delegations, prefer plain subagent calls.
+Use the <toolName> tool only when the user explicitly requests a workflow or large multi-agent orchestration. For one or two delegations, prefer subagent calls.
 ```
 
 #### Token effect

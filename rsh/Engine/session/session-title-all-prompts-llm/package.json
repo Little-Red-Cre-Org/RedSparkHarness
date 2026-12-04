@@ -35,27 +35,19 @@
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-title": "workspace:^",
-    "@redspark/rsh-session-title-llm": "workspace:^",
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-native-runtime": "workspace:^"
+    "@redspark/rsh-session-title-llm": "workspace:^"
   },
   "dependencies": {
-    "@redspark/schemastery": "workspace:^"
+    "@redspark/rsh-native-runtime": "workspace:^"
   },
   "devDependencies": {
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-title": "workspace:^",
     "@redspark/rsh-session-title-llm": "workspace:^",
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
-    "@redspark/rsh-agent-loop": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
     "@redspark/rsh-llm": {
       "optional": true
     },
@@ -63,9 +55,6 @@
       "optional": true
     },
     "@redspark/rsh-session-title": {
-      "optional": true
-    },
-    "@redspark/rsh-native-runtime": {
       "optional": true
     }
   },

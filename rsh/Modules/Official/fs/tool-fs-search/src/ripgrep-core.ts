@@ -14,9 +14,9 @@
  * subprocess seam, parse only complete in-memory stdout within
  * `rawOutputMaxBytes`, and never read spill files. The model-facing recovery
  * artifact is the formatted result saved through `ctx.spillStore.saveText()`
- * ({@link trySaveFormattedResult}).
+ * through the Native consumer.
  *
- * @module @redspark/rsh-tool-fs-search/search-core
+ * @module @redspark/rsh-tool-fs-search/ripgrep-core
  */
 
 import { existsSync } from 'node:fs'
@@ -214,7 +214,7 @@ export function resolveRgPath(): Promise<string> {
  * @returns the complete stdout, the zero-result flag, and the resolved workdir.
  */
 export async function runRipgrep(
-  subprocess: SubprocessOperations,
+  subprocess: Pick<SubprocessOperations, 'spawn'>,
   exec: { readonly signal: AbortSignal; readonly cwd?: string },
   toolName: string,
   argv: readonly string[],
@@ -326,7 +326,7 @@ export function previewLine(line: string, maxBytes: number): string {
 /**
  * Apply the shared inline cap to a canonical `grep` match list: preview each
  * retained line to `maxLineBytes` and keep the first `maxMatches`. The single
- * retention pass both the model-facing render ({@link module:@redspark/rsh-tool-fs-search/grep}
+ * retention pass both the model-facing render ({@link module:@redspark/rsh-tool-fs-search/grep-core}
  * `formatGrepOutput`) and the search-card projection
  * ({@link module:@redspark/rsh-tool-fs-search/presentation} `grepSearchMeta`)
  * consume, so text and card never disagree about which matches survived.

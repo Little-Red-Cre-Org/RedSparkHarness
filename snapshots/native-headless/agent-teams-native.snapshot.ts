@@ -26,7 +26,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 const scenario = join(root, 'snapshots/native-headless/agent-teams')
 const fixtureOutput = join(scenario, sessionFixtureName(0, SESSION_FORMAT_VERSION))
 const bin = join(root, 'rsh/Programs/CLI/lib/bin.js')
-const contextProbe = pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href
+const contextProbe = pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href
 const task = 'Create one shared Team task and confirm the roster.'
 
 function currentMode(): string | undefined { return process.env.RSH_SNAPSHOT }

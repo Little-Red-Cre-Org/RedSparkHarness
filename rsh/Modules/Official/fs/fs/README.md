@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh-fs` for consistent host, confined, or remote filesystem operations. Consumers resolve stable identities, map shared host files when supported, perform bounded reads, list directories, and make atomic text changes. Guards are optional; callers may reject a changed file. Choose `fs-local`, `fs-sandbox`, or `fs-e2b`; `dsh-tool-fs` provides model tools. `dsh.runtime` declares the filesystem Definition, and `runtime` adapts its Cordis service entry without changing `ctx.fs`.
+The filesystem Definition provides stable target identities, bounded reads, directory listings, and atomic updates with optional version guards. Native Hosts select a local, confined, or remote Provider for the `fs` service.
 
 `FsError` extends the shared Core `HarnessError` from `dsh-errors`, preserving constructor identity with the LLM re-export without a model-service dependency.
 
@@ -27,17 +27,17 @@ Use `dsh-fs` for consistent host, confined, or remote filesystem operations. Con
 <a id="use-this-package"></a>
 ## Use this package
 
-You rarely load `dsh-fs` directly: you mount a backend that registers as `ctx.fs`, then either call the service from your own plugin or let the `dsh-tool-fs` tools call it for you. This page serves the two audiences that do touch it — deployments choosing a backend, and developers implementing or consuming the contract.
+You rarely load `dsh-fs` directly: you mount a backend that registers as `fs`, then either call the service from your own plugin or let the `dsh-tool-fs` tools call it for you. This page serves the two audiences that do touch it — deployments choosing a backend, and developers implementing or consuming the contract.
 
-`@redspark/rsh-fs/native` declares the native `fs` service and scoped decision/observation events; it installs no provider. Native consumers use `FileSystemOperations`, while the root Cordis entry retains `FileSystem` registration. The operations declarations still reference sandbox policy types from the current compatibility-bound package. `dsh-invariants` and `dsh-plugin-host` are optional peers required by their selected compatibility invariant/runtime entries; `./native` loads neither.
+Both the root and `./native` export `FileSystemOperations` and declare the `fs` service and scoped observation events. The backend selected by the Host supplies the service.
 
 ### Choosing and mounting a backend
 
-Pick [`fs-local`](../fs-local/README.md) for ordinary host files, [`fs-sandbox`](../fs-sandbox/README.md) when a session's mutations must be confined to its workspace and temp roots, and [`fs-e2b`](../../e2b/fs-e2b/README.md) when file state must live in a remote execution world. Mounting any backend populates `ctx.fs`; swapping backends changes nothing for the policy plugin, the tools, or the tool schemas. A composition that mounts no backend has no `ctx.fs` at all, and the tools fail at registration.
+Pick [`fs-local`](../fs-local/README.md) for ordinary host files, [`fs-sandbox`](../fs-sandbox/README.md) when a session's mutations must be confined to its workspace and temp roots, and [`fs-e2b`](../../e2b/fs-e2b/README.md) when file state must live in a remote execution world. Mounting any backend populates `fs`; swapping backends changes nothing for the policy plugin, the tools, or the tool schemas. A composition that mounts no backend has no `fs` at all, and the tools fail at registration.
 
 ### What the service lets you do
 
-Through `ctx.fs` you can resolve any path to a stable target identity, read a whole text file or stream it in chunks, read raw bytes up to an explicit cap, list one directory level, atomically create or replace a file, and apply a literal text edit atomically. The version guard on both mutations is optional: omit it for unconditional create-or-overwrite, or supply it to fail when the file changed since you last observed it. Every operation returns data or a typed `FsError` carrying a stable code such as `FS_NOT_FOUND`, `FS_STALE_VERSION`, or `FS_AMBIGUOUS_EDIT`, so callers branch on the code, never on message text.
+Through `fs` you can resolve any path to a stable target identity, read a whole text file or stream it in chunks, read raw bytes up to an explicit cap, list one directory level, atomically create or replace a file, and apply a literal text edit atomically. The version guard on both mutations is optional: omit it for unconditional create-or-overwrite, or supply it to fail when the file changed since you last observed it. Every operation returns data or a typed `FsError` carrying a stable code such as `FS_NOT_FOUND`, `FS_STALE_VERSION`, or `FS_AMBIGUOUS_EDIT`, so callers branch on the code, never on message text.
 
 -----
 
@@ -63,7 +63,7 @@ The contract is built on one separation and three commitments:
 | File | Role |
 |---|---|
 | [`src/operations.ts`](src/operations.ts) | Runtime-independent operation declarations and defaults |
-| [`src/index.ts`](src/index.ts) | Cordis service registration, the `ctx.fs` declaration, and the `fs/*` event vocabulary |
+| [`src/native.ts`](src/native.ts) | Native `fs` service and scoped intent and observation events |
 | [`src/types.ts`](src/types.ts) | Vocabulary: `FsTarget`/`FsTargetKey`, `FsVersion`, `FsObservation`, `FsWriteIntent`, `FsError` and its codes |
 
 ### How a call flows
@@ -92,7 +92,7 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Filesystem subsystem](../../../../Docs/subsystems/filesystem.md) — exhaustive provider contract, policy events, and error taxonomy.
 - [fs-local](../fs-local/README.md) — the host-filesystem backend implementing this contract.
 - [fs-sandbox](../fs-sandbox/README.md) — the sandbox-enforcing backend implementing this contract.
-- [tool-fs](../tool-fs/README.md) — the model-facing tools that consume `ctx.fs`.
+- [tool-fs](../tool-fs/README.md) — the model-facing tools that consume `fs`.
 - [fs-observation-policy](../fs-observation-policy/README.md) — the policy plugin that guards mutations through the `fs/*` events.
 - [Capability seams note](../../../../../.agents/notes/implemented/architecture/2026-06-13-capability-seams.md) — why the filesystem stack splits into contract, provider, policy, and tools.
 
@@ -118,6 +118,8 @@ These limits define when the contract is a poor fit or needs special operational
 - **Thirteen primitives only** — no delete, rename, copy, or watch; `listDir` lists a single level, with recursion, globbing, pagination, and search out of scope ([directory-listing note](../../../../../.agents/notes/archived/architecture/2026-07-03-filesystem-directory-listing-seam.md)).
 - **No I/O deadline** — the seam arms no timeout; cancellation is a best-effort optional `AbortSignal` per primitive ([fs family stance](../README.md)).
 - **Resolve-then-operate costs a remote backend two round-trips per tool call** — folding or caching resolution is left to such a backend.
+
+No invariant companion is published because the filesystem definitions describe operations whose Providers own the observed and stored file state.
 
 <a id="dev-note"></a>
 ### Dev Note

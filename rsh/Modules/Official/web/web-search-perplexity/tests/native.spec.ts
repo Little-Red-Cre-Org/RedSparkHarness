@@ -1,4 +1,4 @@
-/** The native Perplexity provider keeps the Cordis configuration, key fallback, and request shape. */
+/** Native Perplexity registration, routing, and disposal. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
 import { createLaunchEnvironmentSnapshot, launchEnvironmentProvider } from '@redspark/rsh-launch-environment/native'
@@ -57,6 +57,16 @@ describe('native web-search-perplexity', () => {
     expect(((fetchSpy.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<string, string>)['authorization']).toBe('Bearer config-key')
     const missing = await boot(undefined)
     await expect(missing.web.search({ query: 'hello' }, operation())).rejects.toMatchObject({ code: 'WEB_PROVIDER_CONFIGURED_UNAVAILABLE' })
+  })
+
+  it('uses the default endpoint and model while forwarding the configured token and recency limits', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => jsonResponse({ choices: [{ message: { content: 'the answer' } }] }))
+    const bench = await boot({ maxTokens: 256, searchRecency: 'month' }, { PERPLEXITY_API_KEY: 'env-key' })
+    await bench.web.search({ query: 'hello' }, operation())
+    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('https://api.perplexity.ai/chat/completions')
+    expect(JSON.parse(init.body as string)).toMatchObject({ model: 'sonar', max_tokens: 256, search_recency_filter: 'month' })
   })
 
   it('removal cancels an admitted search and unregisters the provider', async () => {

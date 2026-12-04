@@ -736,6 +736,12 @@
     "bug-fix/2026-09-03-session-search-result-reveal.i18n.yaml": "sha256:ad9dcedeb25ab3eddbc51660935abaf6e6e92eefb66fd14f8852ba5f30e725b5",
     "bug-fix/2026-09-03-session-search-result-reveal.md": "sha256:ce8983a9ffa3d1b59946aeecf0e10177c8316c3621d5d0718a03e8eedcd05fd9",
     "bug-fix/2026-09-03-session-search-result-reveal.zh.md": "sha256:cd3ca0290f259a252e0b19fd0f15ac62232847be6f186e16f72652044a034bbe",
+    "bug-fix/2026-09-10-built-bundle-css-exemption.i18n.yaml": "sha256:0e6963675e435a43423fda06bffd8982ccabea34c999b8ac3f0d74d1266b4db3",
+    "bug-fix/2026-09-10-built-bundle-css-exemption.md": "sha256:85288d0a1b4f39bfef0bf7704fe9bdc3053495def360b31b017292784356baa9",
+    "bug-fix/2026-09-10-built-bundle-css-exemption.zh.md": "sha256:20ab67f3a7aae3ba9a14aff50e70faeafc001ecca566cdb2f53f55d46aafdaa0",
+    "bug-fix/2026-10-15-windows-pkg-profile-proxy-module-identity.i18n.yaml": "sha256:0662a1124af3cb68545a736c2f777b3fa5bbdfd80403655a3ca21db68a93ae97",
+    "bug-fix/2026-10-15-windows-pkg-profile-proxy-module-identity.md": "sha256:4ffa94d66dd401a7ddc20252a9b91c577437a5306f0ce38507052e923b006b9b",
+    "bug-fix/2026-10-15-windows-pkg-profile-proxy-module-identity.zh.md": "sha256:5539942ca1ac3a134b3c75767b7f56ae3f44f97fd39555f4326bec099f3a68d4",
     "feature/2026-06-14-acp-agent-client-protocol.i18n.yaml": "sha256:006795baa43ae962a8d125cc0f1e9f134bc2ee9fb758b6e7669e3fa0126e1918",
     "feature/2026-06-14-acp-agent-client-protocol.md": "sha256:6828c0af74bb3fb96206ca6b21c0e56a000b50e4744aad4bc2c05092f3a5a31b",
     "feature/2026-06-14-acp-agent-client-protocol.zh.md": "sha256:ba104e841a1fb84edbd3b6c8119d50445b7785255a7a8d13bb9ac8a2cb4d2e69",
@@ -1884,6 +1890,15 @@
     "testing/2026-08-28-ci-test-reliability-skill.zh.md": "sha256:f58bc370c9a1bf2fe2badd5bf10bd1a8c1012133bb506206113d5c12cb60f93a",
     "testing/2026-08-29-windows-lane-hook-and-lefthook-budget.i18n.yaml": "sha256:d6bd5a532f5ed27678291659c5a9424a854e97da6c8bdddba16e4ac4764b9762",
     "testing/2026-08-29-windows-lane-hook-and-lefthook-budget.md": "sha256:18a9c2d55ddf166ea3ae854e48cdbd69a9851ab6d68da71c650085ff9611753a",
-    "testing/2026-08-29-windows-lane-hook-and-lefthook-budget.zh.md": "sha256:571322ae3764969df7bfca845ab5fbec2b577762c53701333db7f6c10489cb9b"
+    "testing/2026-08-29-windows-lane-hook-and-lefthook-budget.zh.md": "sha256:571322ae3764969df7bfca845ab5fbec2b577762c53701333db7f6c10489cb9b",
+    "testing/2026-09-06-client-assembly-test-line.i18n.yaml": "sha256:f6c1d985cadd9b3f5b6fc92c97a82e50cc5325d3bf444a7309300067c48b7fc9",
+    "testing/2026-09-06-client-assembly-test-line.md": "sha256:2cd320f3225b1d492d3a6525a67409251aeab9bf4d036de2f33524c8115b2da0",
+    "testing/2026-09-06-client-assembly-test-line.zh.md": "sha256:4c4e4e02c796dfb2a6e9a012174322de0d3c91f1b5d76d29653771a79c2702db",
+    "testing/2026-09-07-subagent-teardown-test-budgets.i18n.yaml": "sha256:8c912933e7db15c98d5f8807e8db4d1c57cb9db9f8269936e45a6ed7352dd09e",
+    "testing/2026-09-07-subagent-teardown-test-budgets.md": "sha256:7b37ef7c9e5fe353fd82ce627d413c504d2ac5932c0cd8868e39175bf86f9d43",
+    "testing/2026-09-07-subagent-teardown-test-budgets.zh.md": "sha256:edc07fc4437f393424d80d3d97d912790f4ec7395f574f493410ea3a5a715287",
+    "testing/2026-09-09-user-patch-hmr-test-delivery.i18n.yaml": "sha256:9f420d594286ab8e258dcd9c3f0a05ad98c0928e6f99dc31c808bc4fbfe2a10a",
+    "testing/2026-09-09-user-patch-hmr-test-delivery.md": "sha256:8f0928b16aee10446dcc006aec0136ac20e02e16e76c83d5a11ed12fb9103d63",
+    "testing/2026-09-09-user-patch-hmr-test-delivery.zh.md": "sha256:bd234f74140e36a5573703ad9d4e48f6fb49a75f7bb4d719b8137824254ba62e"
   }
 }

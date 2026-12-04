@@ -4,7 +4,7 @@ import type { AttachmentId, ImageVariantId } from './brand.ts'
 
 export type { AttachmentId } from './brand.ts'
 
-/** Provider-owned image-path lookup shared by native and Cordis consumers. */
+/** Provider-owned image-path lookup. */
 export interface AttachmentHostPathProvider {
   /**
    * Resolve one durable image reference to its implementation-owned host path.
@@ -34,27 +34,73 @@ export interface ImageRequestAttachmentStore extends AttachmentHostPathProvider 
 export interface AttachmentOperations extends ImageRequestAttachmentStore {
   /** Deployment-resolved image admission limits. */
   readonly imageLimits: ImageAttachmentLimits
-  /** @param input - submitted encoded image. @returns completion after validation. */
+  /**
+   * Validate an encoded raster without writing it.
+   * @param input - bytes, media type, and optional name.
+   * @returns completion after decoding and validation.
+   */
   validateImage(input: SaveImageAttachment): Promise<void>
-  /** @param inputs - submitted images in message order. @returns durable references in the same order. */
+  /**
+   * Validate an ordered batch before publishing durable objects.
+   * @param inputs - submitted images in message order.
+   * @returns durable references in the same order.
+   */
   saveImages(inputs: readonly SaveImageAttachment[]): Promise<readonly ImageAttachmentRef[]>
-  /** @param input - submitted encoded image. @returns its durable normalized reference. */
+  /**
+   * Validate and publish one normalized image.
+   * @param input - submitted encoded image.
+   * @returns its durable normalized reference.
+   */
   saveImage(input: SaveImageAttachment): Promise<ImageAttachmentRef>
-  /** @param ref - durable image reference. @param signal - optional cancellation. @returns verified bytes. */
+  /**
+   * Read and verify one normalized image.
+   * @param ref - durable image reference.
+   * @param signal - optional read cancellation.
+   * @returns verified bytes and the image reference.
+   */
   readImage(ref: ImageAttachmentRef, signal?: AbortSignal): Promise<StoredImageAttachment>
-  /** @param input - exact file bytes. @returns durable file reference. */
+  /**
+   * Commit one file byte-for-byte.
+   * @param input - exact file bytes and optional name.
+   * @returns the durable file reference.
+   */
   saveFile(input: SaveFileAttachment): Promise<FileAttachmentRef>
-  /** @param input - bounded file chunks. @returns durable file reference. */
+  /**
+   * Commit one file from bounded chunks with backpressure.
+   * @param input - ordered file chunks and optional cancellation.
+   * @returns the durable file reference.
+   */
   saveFileStream(input: SaveFileStreamAttachment): Promise<FileAttachmentRef>
-  /** @param ref - durable file reference. @param signal - optional cancellation. @returns verified chunks. */
+  /**
+   * Read and verify one stored file in bounded chunks.
+   * @param ref - durable file reference.
+   * @param signal - optional read cancellation.
+   * @returns verified file chunks in order.
+   */
   readFileStream(ref: FileAttachmentRef, signal?: AbortSignal): AsyncIterable<Uint8Array>
-  /** @param ref - durable file reference. @returns provider-owned host path, when available. */
+  /**
+   * Resolve a file to its Provider-owned host path.
+   * @param ref - durable file reference.
+   * @returns the absolute path when the Provider can expose one.
+   */
   fileHostPath(ref: FileAttachmentRef): string | undefined
-  /** @param input - canonical base64 file upload. @returns durable file reference. */
+  /**
+   * Decode and persist a canonical file upload.
+   * @param input - base64 file upload and optional name.
+   * @returns the durable file reference.
+   */
   admitEncodedFile(input: EncodedFileAttachment): Promise<FileAttachmentRef>
-  /** @param content - ordered wire prompt content. @returns content with durable image references. */
+  /**
+   * Replace prompt image uploads with durable references.
+   * @param content - ordered wire prompt content.
+   * @returns the admitted content in the original order.
+   */
   admitPromptContent(content: readonly AttachmentAdmissionPart[]): Promise<AdmittedPromptContentPart[]>
-  /** @param error - caught failure. @returns whether it has a stable attachment error code. */
+  /**
+   * Identify a failure from attachment operations.
+   * @param error - caught failure.
+   * @returns whether the failure has a stable attachment error code.
+   */
   isAttachmentError(error: unknown): boolean
 }
 
@@ -148,7 +194,7 @@ export interface EncodedImageAttachment {
 /**
  * Browser-submitted prompt content accepted by Host prompt endpoints; the
  * accepting Host promotes image parts to durable references through
- * `ctx.attachments.admitPromptContent()` before any message is created, so a wire caller can
+ * `admitPromptContent()` before any message is created, so a wire caller can
  * never cite an attachment it did not upload.
  */
 export type PromptContentPart =

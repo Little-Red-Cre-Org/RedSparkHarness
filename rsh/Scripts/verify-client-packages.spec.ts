@@ -68,8 +68,6 @@ function facts(
     ),
     platformModules: options.platformModules ?? [],
     preloadedExternals: options.preloadedExternals ?? [],
-    parserPreloadIds: options.parserPreloadIds
-      ?? (options.preloadedExternals ?? []).map(value => value.replace(/\/client$/, '')),
     malformed: options.malformed ?? [],
   }
 }
@@ -168,19 +166,6 @@ describe('package modes', () => {
     expect(found.join('\n')).toContain('does not use the staticLinked preset')
     expect(found.join('\n')).toContain('has no dynamic dsh.client row')
   })
-
-  it('requires every preloaded external to have a parser preload row', () => {
-    const bootstrap = declaration('bootstrap')
-    expect(collectClientPackageViolations(facts([], {
-      declarations: [bootstrap],
-      preloadedExternals: [bootstrap.name + '/client'],
-      parserPreloadIds: [],
-    }))).toEqual([
-      'rsh/Compatibility/DSH/web/frontend/src/platform.ts: parser-preloaded external '
-      + '"@redspark/rsh-client-bootstrap/client" has no matching PARSER_PRELOAD_IDS row in '
-      + 'rsh/Programs/Web/client/modules/src/index.ts',
-    ])
-  })
 })
 
 describe('module requests', () => {
@@ -194,7 +179,7 @@ describe('module requests', () => {
     const slots = declaration('slots')
     expect(collectClientPackageViolations(facts([], { declarations: [ui, slots] }))).toEqual([
       ui.manifest + ': client feature package requests runtime external '
-      + '"@redspark/rsh-client-slots/client"; import shared types only or call an injected Cordis service',
+      + '"@redspark/rsh-client-slots/client"; import shared types only or call an declared Native service',
     ])
   })
 

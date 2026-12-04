@@ -12,7 +12,7 @@ import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl'
 import { formatSystemPromptSnapshot, formatToolSchemasSnapshot, normalizeSessionSnapshot, redactSessionSnapshotIds,
   normalizedSystemPrompts, normalizedToolSchemas, sessionFixtureName } from '@redspark/rsh-session-snapshot'
 import { formatSessionReferenceMention } from '../../rsh/Engine/context/session-reference/src/uri.ts'
-import { toolCallResponse, textResponse } from '../../rsh/Engine/core/agent-loop/tests/mock-adapter.ts'
+import { toolCallResponse, textResponse } from '../../rsh/Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import { ensureShippedNativeProfile, shippedNativeProfileComposition } from '../../rsh/Programs/CLI/src/native-profile-template.ts'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -190,7 +190,7 @@ it('replays real workflow children and a committed structured report through dsh
     writeFileSync(join(profile, 'rsh.profile.json'), JSON.stringify({ ...composition, installations }))
 
     const child = await execa(process.execPath, ['--import', pathToFileURL(join(root,
-      'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href,
+      'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href,
       join(root, 'rsh/Programs/CLI/lib/bin.js'), '--profile', 'native-headless', responses.task],
     { env: { ...process.env, RSH_HOME: home }, reject: false, timeout: 60_000 })
     expect(child.exitCode, child.stderr).toBe(0)
@@ -278,7 +278,7 @@ it('replays real workflow children and a committed structured report through dsh
       ? { ...row, config: parallelResponses } : row)
     writeFileSync(join(profile, 'rsh.profile.json'), JSON.stringify({ ...composition, installations: parallelInstallations }))
     const parallelProcess = await execa(process.execPath, ['--import', pathToFileURL(join(root,
-      'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href,
+      'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href,
       join(root, 'rsh/Programs/CLI/lib/bin.js'), '--profile', 'native-headless', parallelResponses.task],
     { env: { ...process.env, RSH_HOME: home }, reject: false, timeout: 60_000 })
     expect(parallelProcess.exitCode, parallelProcess.stderr).toBe(0)

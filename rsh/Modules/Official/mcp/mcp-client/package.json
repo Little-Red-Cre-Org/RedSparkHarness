@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-mcp-client",
-  "description": "MCP client bridge: connects to MCP servers and registers their tools on ctx.tools",
+  "description": "Native MCP client bridge for scoped tools from external servers",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -42,15 +42,9 @@
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
-  "peerDependencies": {
-    "@redspark/rsh-scope": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
   "dependencies": {
     "@agentclientprotocol/sdk": "1.4.0",
     "@modelcontextprotocol/sdk": "^1.32.1",
-    "@redspark/schemastery": "workspace:^",
     "zod": "^4.4.3",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
@@ -63,11 +57,8 @@
   },
   "devDependencies": {
     "@redspark/rsh-attachment-local": "workspace:^",
-    "@redspark/rsh-scope": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
     "@modelcontextprotocol/server-everything": "^2026.7.4",
     "@modelcontextprotocol/server-filesystem": "^2026.7.4",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-http-proxy": "workspace:^",
     "@redspark/rsh-native-agent": "workspace:^",
     "@redspark/rsh-session": "workspace:^"
@@ -87,17 +78,6 @@
         "model"
       ],
       "provides": []
-    }
-  },
-  "peerDependenciesMeta": {
-    "@redspark/rsh-scope": {
-      "optional": true
-    },
-    "@redspark/rsh-tools": {
-      "optional": true
-    },
-    "@redspark/cordis": {
-      "optional": true
     }
   }
 }

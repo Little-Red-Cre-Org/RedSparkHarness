@@ -213,7 +213,7 @@ it('captures PTC business bindings without promoting them to direct model calls'
     expect(snapshot.programSchemas?.map(schema => schema.name)).toEqual(['business'])
     const admitted = await snapshot.prepare(call)
     expect(await admitted.execute()).toEqual({ content: [], isError: false, value: 'business-result' })
-    registry.acceptResult(admitted.call, { content: [], isError: false, value: 'business-result' })
+    await registry.acceptResult(admitted.call, { content: [], isError: false, value: 'business-result' })
     expect(executeBusiness).toHaveBeenCalledOnce()
   } finally {
     await snapshot.dispose()

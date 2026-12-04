@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Schedule delivers durable reminders as ordinary follow-up messages in the same conversation. Create one-time reminders by delay or absolute time, repeat at fixed intervals, list pending reminders, and cancel them. Reminders survive restarts, but delivery needs a live root agent; closed sessions keep reminders overdue until resumed. Schedule does not send email, SMS, push, or browser notifications. Enable the Cordis Schedule overlay to expose reminder tools and the active-reminder catalog, or opt a Native Host profile into its Native entry to expose reminder tools. Sidebar alarms indicate known active reminders but do not confirm that delivery is running.
+Schedule delivers durable reminders as ordinary follow-up messages in the same conversation. Create one-time reminders by delay or absolute time, repeat at fixed intervals, list pending reminders, and cancel them. Reminders survive restarts and wait for a live root agent to resume the conversation. Install the Schedule plugin in your profile to enable the three management tools.
 
 ## Table of Contents
 
@@ -25,23 +25,18 @@ Schedule delivers durable reminders as ordinary follow-up messages in the same c
 <a id="use-this-package"></a>
 ## Use this package
 
-Use Schedule when you want a reminder to arrive as a message in the same conversation — for example, "remind me in 30 minutes to follow up on the migration" or "check back every hour while this build runs". The agent creates, lists, and cancels reminders through its ordinary tools; you only enable the overlay once.
+Use Schedule when you want a reminder to arrive as a message in the same conversation — for example, "remind me in 30 minutes to follow up on the migration" or "check back every hour while this build runs". The agent creates, lists, and cancels reminders through its ordinary tools; enable Schedule in the profile once.
 
 ### When to choose it
 
 Choose Schedule when you want reminders delivered as messages in the same live conversation. Avoid it when delivery must reach you outside the session — there is no email, SMS, push, or browser notification — or when you need calendar-style rules such as "every weekday at 9": repeating reminders run on a fixed interval only.
 
+<a id="enable-reminders"></a>
 ### Enable Schedule
-
-For a Cordis `dsh web` session, add the Schedule overlay; the reminder tools then appear in the conversation:
-
-```sh
-dsh web --patch rsh/Programs/CLI/config/examples/schedule/cordis.yml
-```
 
 Ask the model "remind me in 10 minutes to review the PR"; it replies with the reminder's id, target time, and `scheduled` state. If storage cannot be confirmed at that moment, the tool reports `persistence_uncertain` and suggests re-listing instead of claiming success.
 
-The Cordis overlay installs on root Agents created after it loads. A Native profile can opt in to the separate Native Host entry by adding this installation to its `rsh.profile.json`:
+Add this installation to your profile’s `rsh.profile.json`:
 
 ```json
 {
@@ -51,11 +46,11 @@ The Cordis overlay installs on root Agents created after it loads. A Native prof
 }
 ```
 
-The Native profile must provide `activeSessions` and `tools`; omit `config` or use an empty object. Native Schedule attaches to existing and future exact root Session owners, not delegated Agents. Shipped Native profiles remain unchanged.
+The profile needs `activeSessions` and `tools`. Omit `config` or use an empty object. See the [Web setup guide](../../../Docs/user/guide/schedule.md) for a custom Web profile.
 
 ### Schedule a reminder
 
-One-time reminders come in two forms: after a delay — for example "in 30 minutes" — or at an absolute time, given either as an instant with an explicit offset such as `2026-09-01T15:00:00+08:00` or as a local date and time with a named zone such as `Europe/Berlin` (the browser's zone applies only when the time-context overlay is present). Repeating reminders run on a fixed interval of at least 5 minutes and stay aligned to the time you first set them. Every reminder needs content to show when it fires.
+One-time reminders come in two forms: after a delay — for example "in 30 minutes" — or at an absolute time, given either as an instant with an explicit offset such as `2026-09-01T15:00:00+08:00` or as a local date and time with a named zone such as `Europe/Berlin` (the browser's zone applies only when the profile includes request time context). Repeating reminders run on a fixed interval of at least 5 minutes and stay aligned to the time you first set them. Every reminder needs content to show when it fires.
 
 A successful create returns the reminder with its id, target time, state, and delivery mode; `schedule_list` shows all pending reminders in the order you created them; canceling by id removes a pending reminder, and an unknown or already-finished id reports `schedule_not_found` without changing anything.
 
@@ -77,11 +72,11 @@ This section explains the design decisions behind the plugin and points at the c
 
 ### Scope and composition
 
-The package has separate Cordis and Native Host entries. `src/index.ts` keeps the Cordis overlay, requiring its agent, session, tool, and persistence services and installing on root Agents created after it loads. `src/native.ts` requires `activeSessions` and `tools`, attaches to existing and future exact root Session owners, and rejects calls from delegated Agents or another Session. The Cordis and invariant entries own the Cordis-only peers; package metadata keeps those peers optional for Native-only consumers. Both entries reuse the same durable event fold and serialized management operations. Neither entry installs on child Agents.
+The Host plugin requires `activeSessions` and `tools`. It attaches to existing and future root Session owners and limits tool calls to the exact owning Agent and Session.
 
-Time-context is not a Schedule dependency. The official Web overlay mounts `@redspark/rsh-time-context` so the model can interpret natural language in the browser's request-local zone, but the model must still pass an explicit offset or `time_zone` to `schedule_create`; Schedule never imports or infers from model context.
+Native Web includes `@redspark/rsh-native-time-context`, so the model can interpret natural language in the browser’s request-local zone. The model supplies an explicit numeric offset or `time_zone` to Schedule.
 
-Session projection is optional. When `ctx.sessionProjections` exists, the plugin registers the strict `schedule` unit and exposes the complete active `ScheduleRecord[]`; a headless composition without the registry keeps the same tools and runtime. The browser-safe record vocabulary is available from the type-only `@redspark/rsh-schedule/client` export. The shipped Web bundle resolves `ui-schedule` through a disabled row, and the explicit Schedule overlay enables that row alongside the Host Schedule services.
+When the profile provides `sessionProjections`, Schedule registers its `schedule` fold and exposes the complete active records. The type-only `@redspark/rsh-schedule/client` export provides browser-safe record types.
 
 ### Design philosophy
 
@@ -96,14 +91,11 @@ The package rests on one separation and three commitments:
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis overlay entry and root-Agent installation |
+| [`src/index.ts`](src/index.ts) | Host plugin and public event-fold exports |
 | [`src/native.ts`](src/native.ts) | Native Host entry, exact root-owner attachment, timer projection, and tool scope |
-| [`src/tools.ts`](src/tools.ts) | Cordis tool definitions and adapters to shared operations |
 | [`src/operations.ts`](src/operations.ts) | Shared tool validation, preflight, and durable mutations |
 | [`src/types.ts`](src/types.ts) | Public durable values and management result and error types |
 | [`src/domain.ts`](src/domain.ts) | Strict decoding, fold, due selection, time validation, framing, occurrence arithmetic |
-| [`src/runtime.ts`](src/runtime.ts) | Cordis live timer owner: maintenance claim, follow-up, dispatch barrier |
-| [`src/persistence.ts`](src/persistence.ts) | Schedule-owned use of the shared session durability barrier |
 | [`src/projection.ts`](src/projection.ts) | Optional seed-aware Session projection and strict checkpoint schema |
 | [`src/client.ts`](src/client.ts) | Browser-safe type-only `ScheduleRecord` export |
 | [`src/transaction.ts`](src/transaction.ts) | Agent-scoped serialization for reads and durable mutations |
@@ -125,13 +117,11 @@ Calendar normalization is deterministic. Local times inside a daylight-saving ga
 
 ### Management pipeline
 
-One Agent-scoped queue serializes each accepted management transaction with the live owner's due transaction from preflight through any post-append barrier. `schedule_create` checkpoints, allocates a never-reused id, appends the create event, and checkpoints again; a cancelled caller stops before append. Every successful management preflight also asks the live owner to recompute, which recovers a retained create or delete batch after a previous post-append barrier returned `persistence_uncertain`. Both Cordis tools and Native Host tools use [`src/operations.ts`](src/operations.ts) and [`src/transaction.ts`](src/transaction.ts).
+One Agent-scoped queue serializes each accepted management transaction with the live owner's due transaction from preflight through any post-append barrier. `schedule_create` checkpoints, allocates a never-reused id, appends the create event, and checkpoints again; a cancelled caller stops before append. Every successful management preflight also asks the live owner to recompute, which recovers a retained create or delete batch after a previous post-append barrier returned `persistence_uncertain`.
 
-Every read or decision from the fold first awaits `ctx.sessions.flush(session)`; a missing, rejected, or detached persistence path returns `persistence_uncertain`, and create and an actual delete await a second barrier after append before confirming the mutation. Shape-only failures are validated before the serialized transaction. Input, time, and durability failures return a closed set of stable version-1 error codes; [`src/types.ts`](src/types.ts) defines the union and error descriptions, while [`src/operations.ts`](src/operations.ts) performs management validation.
+Each read or decision awaits the active Session owner’s flush before reading committed history. Create and actual delete await a second flush after append. A rejected or detached writer returns `persistence_uncertain`. Input, time, and durability failures use the version 1 error codes in [`src/types.ts`](src/types.ts).
 
 ### Live owner
-
-The Cordis runtime splits long waits into bounded timer segments and rereads the wall clock after every wake. Due work claims the idle maintenance phase, samples one decision time, builds the complete escaped framing before `followup()`, appends dispatch only after synchronous enqueue returns, releases maintenance, and then awaits durability. Missed fixed-rate intervals are never enumerated: integer arithmetic selects each record's latest due creation-anchor-aligned occurrence and advances it directly to the first future target.
 
 The Native Host runtime keeps a timer projection for each exact live root owner. A due timer refolds committed history, then calls the owner's `runIdle`; when a Session turn is busy, the awaited terminal idle hook rechecks through the same per-Agent FIFO before the sole writer is released. It waits for `enqueue` to confirm durable admission before appending and flushing the dispatch event. Dispatch means the follow-up was queued and recorded, not that the model succeeded or the user read the answer. Cold Sessions are not woken; they process overdue reminders only after a root owner resumes them. Owner or plugin disposal cancels timers and drains accepted work without deleting durable records.
 
@@ -162,7 +152,7 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-The Cordis overlay exposes the three generated tool schemas to live root Agents created after it loads. For a Native profile, owner attachment completes before the first model request's tool snapshot, so that request includes the three schemas when its tool allowlist permits them. The [generated tool catalog](../../../Docs/tool-catalog.md#redsparkrsh-schedule) owns the exact argument and result schemas. Tool results contain the canonical JSON values described above.
+The root owner attaches before its first model request takes a snapshot of tool schemas. If the profile allows the tools, the model sees the three schemas from the [generated tool catalog](../../../Docs/tool-catalog.md#redsparkrsh-schedule) and receives canonical JSON results.
 
 #### Token effect
 
@@ -222,7 +212,6 @@ The batch appends after existing history and preserves its reusable prefix. Its 
 
 <a id="known-limitations-and-deferred-work"></a>
 
-
 These limits describe when Schedule does not fit your use case or needs special operational care. They are current package constraints, not a general reminder-service comparison or a task backlog.
 
 - **Session-local delivery only** — a reminder runs on time only while its original Session is live; a cold Session receives no external notification and processes an overdue record only after resume.
@@ -230,8 +219,7 @@ These limits describe when Schedule does not fit your use case or needs special 
 - **Explicit local zone** — `at` never imports browser context; callers must translate natural language into either an offset-bearing RFC 3339 string or a local object with `time_zone`.
 - **Fixed intervals, not calendar rules** — `every_seconds` is creation-anchor-aligned and cannot run more often than every five minutes; calendar or Cron expressions are not part of the protocol.
 - **Latest-only catch-up** — an overdue Every record contributes only its latest due occurrence, so Schedule never replays a missed backlog.
-- **Narrow crash duplicate window** — a crash after synchronous follow-up admission but before the dispatch checkpoint can repeat the reminder; the package does not claim model completion, user acknowledgement, or exactly-once effects.
-- **Cordis load-order boundary** — the compatibility overlay installs on root Agents created after it loads. The Native Host entry attaches to existing and future root owners, but remains an explicit profile installation and never attaches to delegated Agents.
+- **Narrow crash duplicate window** — a crash after durable follow-up admission but before the dispatch checkpoint can repeat the reminder; the package does not claim model completion, user acknowledgement, or exactly-once effects.
 - **Catalog is read-only current state** — the optional Web surface has no history, mutation, retry, or acknowledgement semantics; terminal records disappear and delivery remains ordinary conversation output.
 
 <a id="dev-note"></a>

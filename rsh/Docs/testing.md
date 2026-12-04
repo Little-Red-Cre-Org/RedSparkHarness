@@ -26,7 +26,7 @@ We are DeepSeek — do not ration real-API tests. A no-key test proves plumbing;
 
 ## Prefer the real implementation over a mock
 
-Mock only the expensive or non-deterministic boundary (LLM adapter, network, clock); keep everything downstream real. A hand-rolled stand-in proves the bridge moves bytes, not that the shipping tool behaves as asserted. Bridge tool-call tests keep the real tool registry and pipeline behind the scripted mock model: `makeBridgeHarness()` mounts the loop, session store, tool registry, and JSONL persistence with a `MockAdapter` as the only mock (rsh/Programs/ACP/packages/acp/tests/harness.ts).
+Replace expensive or nondeterministic components such as the model, network, and clock. The ACP lifecycle tests drive the real tool registry, execution pipeline, and JSONL persistence with a scripted model. [Native ACP tests](../Programs/ACP/packages/native-acp/tests/lifecycle.e2e.ts)
 
 Recovery tests separate pre/post-chunk failures by step and prove failed chunks derive no message or tool side effect. Cover exhaustion, cancellation, policy composition, persistence, status, wire counts, transport-closing idle timeouts, and shipping Loader composition.
 
@@ -38,7 +38,7 @@ An e2e assertion re-runs the command or re-reads the file externally; a keyword 
 
 - Product-visible plugins require a non-unit REAL-composition test. Hand-built `ctx.plugin(...)` suites are insufficient: boot test-only `cordis.yml` through Loader and app/process, mock only external services or nondeterministic inputs, and assert model-visible request/log, durable state, or user-visible output. Keep opt-ins out of shipped defaults.
 - A guard only guards if the regression fails it. For a plugin without `inject` (bundle/composition plugins), a Loader smoke stays green when a default export replaces the required named exports — add an explicit `expect('default' in mod).toBe(false)` plus an `unwrapExports` round-trip assertion, and prove it: introduce the regression, watch red, revert.
-- "Real entry path" means the published artifact: a package `bin` runs built `lib/bin.js` under plain `node`, exposing failures tsx masks (settle races, module resolution, swallowed load failures). The same applies to non-index runtime entries (the worker-thread sibling `lib/worker.cjs`) and singleton modules shared across bundles (`rsh/Programs/SDK/packages/server/tests/built-scope-carrier.e2e.ts`). Keep the built-artifact smokes green (`rsh/examples/*/tests/built-bin.e2e.ts`), and assert a genuinely-missing config exits non-zero.
+- "Real entry path" means the published artifact: a package `bin` runs built `lib/bin.js` under plain `node`, exposing failures tsx masks (settle races, module resolution, swallowed load failures). The same applies to non-index runtime entries (the worker-thread sibling `lib/worker.cjs`) and singleton modules shared across bundles (`snapshots/native-sdk/text-turn.snapshot.ts`). Keep the built-artifact smokes green (`rsh/examples/*/tests/built-bin.e2e.ts`), and assert a genuinely-missing config exits non-zero.
 
 ## Test resolution: source plane only
 

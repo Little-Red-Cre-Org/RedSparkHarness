@@ -1,21 +1,16 @@
 /** Package-owned compaction log-stream invariants. @module @redspark/rsh-compaction/invariant */
 
-import type { Context } from '@redspark/cordis'
-import { isReplacementSurfaceEvent, SessionSeq } from '@redspark/rsh-session'
-import type { Session, SessionEvent } from '@redspark/rsh-session'
+import { isReplacementSurfaceEvent, SessionSeq } from '@redspark/rsh-session/native'
+import type { SessionEvent } from '@redspark/rsh-session/native'
 import { SurfaceManager } from '@redspark/rsh-session/surface'
-import type { InvariantFailure, InvariantInstaller } from '@redspark/rsh-invariants'
+import type { InvariantFailure, NativeInvariantRegistry } from '@redspark/rsh-invariants/native'
+import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
 import type { CompactionId } from './brand.ts'
 import { isCompactCheckpointSource } from './checkpoint.ts'
 import type { CompactionCheckpointSource } from './checkpoint.ts'
 import type {} from './types.ts'
 
 const PACKAGE_NAME = '@redspark/rsh-compaction'
-
-/** Cordis companion plugin name. */
-export const name = 'compaction-invariant'
-/** Service required before the companion can reserve package ownership. */
-export const inject = ['invariants']
 
 interface CompactionTrace {
   compactionId: CompactionId
@@ -148,17 +143,16 @@ function validateTurnBoundary(
   fail(`${event.type} cannot cross an open ${owner}`)
 }
 
-/** Advance the committed turn cursor after its boundary has been accepted. */
-function applyTurnBoundary(trace: SessionTrace, event: SessionEvent): boolean {
-  if (event.type === 'turn/start') {
-    trace.openTurn = event.data.turn
-    return true
-  }
-  if (event.type === 'turn/end') {
-    trace.openTurn = null
-    return true
-  }
-  return false
+/** Apply a committed fact to the independent transaction and surface trace. */
+function commitTrace(
+  trace: SessionTrace,
+  event: SessionEvent,
+  transition: CompactionTransition | undefined,
+): void {
+  if (transition !== undefined) trace.compaction = applyCompactionTransition(transition)
+  if (event.type === 'turn/start') trace.openTurn = event.data.turn
+  if (event.type === 'turn/end') trace.openTurn = null
+  trace.surfaceEvents.push(event)
 }
 
 /** Require a numbered bracket inside its exact turn, or a standalone bracket between turns. */
@@ -283,80 +277,57 @@ function applyCompactionTransition(
   return undefined
 }
 
-/** Install compaction start/summary/end checks. */
-// Event owners keep precommit staging local so their vocabularies never move into a central helper.
-/* jscpd:ignore-start */
-const install: InvariantInstaller = Object.assign((ctx: Context, fail: InvariantFailure) => {
-  const traces = new WeakMap<Session, SessionTrace>()
-  const staged = new WeakMap<SessionEvent, { session: Session; transition: CompactionTransition }>()
-  const seed = (session: Session): SessionTrace => {
-    const surfaceEvents: SessionEvent[] = []
-    const trace: SessionTrace = {
-      openTurn: null,
-      compaction: undefined,
-      surfaceEvents,
-      surface: new SurfaceManager(surfaceEvents),
-    }
-    traces.set(session, trace)
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    const events = session.snapshotEvents()
-    const staleOrphanStartSeqs = inheritedOrphanStartSeqs(events)
-    for (const event of events) {
-      // Constructor-seed repair boundaries can precede the end-seed marker
-      // that proves an inherited orphan stale. Replay that inherited prefix
-      // without letting the soon-to-be-cleared bracket veto its repair.
-      if (
-        trace.compaction === undefined
-        || !staleOrphanStartSeqs.has(trace.compaction.startSeq)
-      ) {
-        validateTurnBoundary(trace, event, fail)
-      }
-      const transition = validateCompactionEvent(trace, event, fail)
-      if (transition !== undefined) trace.compaction = applyCompactionTransition(transition)
-      applyTurnBoundary(trace, event)
-      trace.surfaceEvents.push(event)
-    }
-    return trace
-  }
-  const traceFor = (session: Session): SessionTrace => traces.get(session) ?? seed(session)
-
-  for (const session of ctx.sessions.list()) seed(session)
-  ctx.on('session/created', (session) => { seed(session) }, { global: true })
-  ctx.on('session/event', (session, event) => {
-    const trace = traceFor(session)
-    validateTurnBoundary(trace, event, fail)
-    const changedTurn = applyTurnBoundary(trace, event)
-    if (!changedTurn && event.type !== 'session/end-seed'
-      && event.type !== 'compaction/start'
-      && event.type !== 'compaction/summary'
-      && event.type !== 'compaction/end') {
-      trace.surfaceEvents.push(event)
-      return
-    }
-    if (!changedTurn) {
-      const candidate = staged.get(event)
-      /* v8 ignore next -- internal/dispatch stages every compaction event */
-      if (candidate === undefined || candidate.session !== session) return fail('compaction event published without pre-commit validation')
-      staged.delete(event)
-      trace.compaction = applyCompactionTransition(candidate.transition)
-    }
-    trace.surfaceEvents.push(event)
-  }, { global: true })
-  ctx.on('internal/dispatch', (_mode, eventName, args) => {
-    if (eventName !== 'session/event') return
-    const [session, event] = args as [Session, SessionEvent]
-    const trace = traceFor(session)
-    validateTurnBoundary(trace, event, fail)
-    const transition = validateCompactionEvent(trace, event, fail)
-    if (transition !== undefined) staged.set(event, { session, transition })
-  }, { global: true })
-}, { inject: ['sessions'] })
-/* jscpd:ignore-end */
-
-/**
- * Register the compact invariant companion.
- * @param ctx - Cordis context carrying the invariant service.
- * @returns the installed registration's disposer after setup succeeds.
+/** Validate existing and newly attached Session owners and guard compaction writes.
+ * @param invariants - selected diagnostic registry.
+ * @param activeSessions - exact Program Session owners.
+ * @returns awaited removal of the observers and their append guards.
  */
-export const apply = (ctx: Context): Promise<() => void> =>
-  Promise.resolve(ctx.invariants.register(PACKAGE_NAME, install))
+export const registerInvariant = (invariants: NativeInvariantRegistry,
+  activeSessions: NativeActiveSessionOperations): Promise<() => Promise<void>> =>
+  invariants.register(PACKAGE_NAME, (host, fail) => {
+    const tracked = new Map<NativeActiveSessionOwner, () => void>()
+    const watch = (owner: NativeActiveSessionOwner): void => {
+      if (tracked.has(owner)) return
+      const { session } = owner
+      const surfaceEvents: SessionEvent[] = []
+      const trace: SessionTrace = {
+        openTurn: null,
+        compaction: undefined,
+        surfaceEvents,
+        surface: new SurfaceManager(surfaceEvents),
+      }
+      // oxlint-disable-next-line typescript/no-deprecated -- The diagnostic replays the existing log when an owner attaches.
+      const inherited = session.snapshotEvents()
+      const stale = inheritedOrphanStartSeqs(inherited)
+      for (const event of inherited) {
+        // A constructor repair can close an interrupted turn before end-seed
+        // retires the inherited compaction that belonged to it.
+        if (trace.compaction === undefined || !stale.has(trace.compaction.startSeq)) {
+          validateTurnBoundary(trace, event, fail)
+        }
+        commitTrace(trace, event, validateCompactionEvent(trace, event, fail))
+      }
+      tracked.set(owner, session.onBeforeAppend((event) => {
+        // Read only committed events. Another append guard can veto a candidate
+        // after this diagnostic accepts it.
+        for (let seq = surfaceEvents.length; seq < session.seq; seq += 1) {
+          // oxlint-disable-next-line typescript/no-deprecated -- Advance through the committed suffix without copying the log.
+          const accepted = session.eventAt(SessionSeq(seq))
+          if (accepted === undefined) return fail('accepted Session event is missing')
+          commitTrace(trace, accepted, validateCompactionEvent(trace, accepted, fail))
+        }
+        validateTurnBoundary(trace, event, fail)
+        validateCompactionEvent(trace, event, fail)
+      }))
+    }
+    host.own(() => {
+      for (const release of tracked.values()) release()
+      tracked.clear()
+    })
+    host.own(activeSessions.onDetached((owner) => {
+      tracked.get(owner)?.()
+      tracked.delete(owner)
+    }))
+    host.own(activeSessions.onAttached((owner) => { watch(owner) }))
+    for (const owner of activeSessions.owners()) watch(owner)
+  })

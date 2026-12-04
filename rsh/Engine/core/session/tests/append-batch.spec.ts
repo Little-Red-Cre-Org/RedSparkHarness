@@ -2,20 +2,14 @@
 import { expect, it } from 'vitest'
 import { createUserMessage } from '@redspark/rsh-llm/native'
 import { Session, SessionId, SessionSeq } from '../src/native.ts'
-import { Context } from '@redspark/cordis'
-import SessionStore from '../src/index.ts'
 
-it('publishes the complete accepted batch in order through the existing store', async () => {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  const session = ctx.sessions.create(SessionId('batch-publication'))
-  const observed: { session: Session; length: number; seq: number }[] = []
-  ctx.on('session/event', (current, event) => {
-    observed.push({ session: current, length: current.seq, seq: event.seq })
-  })
+it('publishes the complete accepted batch in order', () => {
+  const session = Session.create(SessionId('batch-publication'))
+  const observed: { length: number; seq: number }[] = []
+  session.onAppend((event) => { observed.push({ length: session.seq, seq: event.seq }) })
   session.appendBatch([{ type: 'turn/start', data: { turn: 1 } },
     { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } }])
-  expect(observed).toEqual([{ session, length: 2, seq: 0 }, { session, length: 2, seq: 1 }])
+  expect(observed).toEqual([{ length: 2, seq: 0 }, { length: 2, seq: 1 }])
 })
 
 it('rejects every fact when a later guard vetoes the batch', () => {
@@ -29,25 +23,6 @@ it('rejects every fact when a later guard vetoes the batch', () => {
     { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
   ])).toThrow('veto')
   expect(session.snapshotEvents()).toEqual([])
-})
-
-it('abandons prospective invariant state after a later dispatch veto', async () => {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  const session = ctx.sessions.create(SessionId('batch-dispatch-veto'))
-  const published: number[] = []
-  ctx.on('session/event', (_current, event) => { published.push(event.seq) })
-  const remove = ctx.on('internal/dispatch', (_mode, name, args) => {
-    if (name === 'session/event' && (args[1] as { type: string }).type === 'turn/end') throw new Error('dispatch veto')
-  })
-  expect(() => session.appendBatch([{ type: 'turn/start', data: { turn: 1 } },
-    { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } }])).toThrow('dispatch veto')
-  expect(session.seq).toBe(0)
-  expect(published).toEqual([])
-  remove()
-  session.append('turn/start', { turn: 1 })
-  session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-  expect(published).toEqual([0, 1])
 })
 
 it('accepts immutable contiguous facts and derives their surface in order', () => {

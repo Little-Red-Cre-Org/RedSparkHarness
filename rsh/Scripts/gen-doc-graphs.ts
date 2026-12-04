@@ -1,23 +1,19 @@
 /**
- * Generate the relationship layer above the module, Cordis, and tool catalogs.
+ * Generate relationships among Native modules, events, tools, and Programs.
  * Enumerable facts come from source; hybrid graphs add manifests for policy the
  * source cannot infer, while curated graphs explain flow and ownership.
  * `--check` verifies the generated set.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import ts from 'typescript'
-import { projectCordisCatalog } from '@redspark/rsh-typert-generator'
-import { CORDIS_CATALOG_POLICY } from './gen-cordis-catalog.ts'
-import type { EventEntry, ServiceEntry } from '@redspark/rsh-typert-generator'
 import {
   collectPackageGraph,
   escapeMermaidLabel as escLabel,
   graphNodeId as nodeId,
   type PackageGraphNode,
 } from './package-graph.ts'
-import { TypeScriptProject } from './ts-project.ts'
 import { shippedNativeProfileComposition } from '../Programs/CLI/src/native-profile-template.ts'
 
 const root = resolve(import.meta.dirname, '..', '..')
@@ -33,6 +29,7 @@ interface ServiceRole {
   pkg: string
   title: string
   mode: 'core' | 'seam' | 'bundle'
+  native?: true
   implementations?: string[]
   consumers?: string[]
   companions?: string[]
@@ -40,29 +37,11 @@ interface ServiceRole {
 }
 
 
-interface EventRelation {
-  dispatchers: Map<string, Set<string>>
-  listeners: Set<string>
-}
-
-/** One scanned package source file and its owning package short name. */
-export interface PackageSource {
-  /** Repository-relative path. */
-  rel: string
-  /** Package short name from the `packages/<group>/<pkg>/src` path. */
-  pkg: string
-  /** The bound program source file. */
-  sourceFile: ts.SourceFile
-}
-
-type EventReceiverKind = 'context' | 'agent-dispatch' | 'events-service'
-
 const GROUP_ORDER = [
   'util',
   'attachment',
   'llm',
   'core',
-  'typert',
   'goal',
   'experimental',
   'process',
@@ -81,7 +60,6 @@ const GROUP_ORDER = [
   'spill',
   'todo',
   'plan',
-  'cordis',
   'hooks',
   'session-persistence',
   'session-query',
@@ -97,13 +75,15 @@ const GROUP_ORDER = [
 const SERVICE_ROLES: ServiceRole[] = [
   {
     key: 'taskScheduler',
+    native: true,
     pkg: 'task-scheduler',
-    title: 'Persistent task management Remote adapter',
+    title: 'Persistent task management service',
     mode: 'core',
     note: 'Owns authenticated task creation, lifecycle changes, run history, and reminder acknowledgement.',
   },
   {
     key: 'attachments',
+    native: true,
     pkg: 'attachment',
     title: 'Durable binary attachment storage',
     mode: 'seam',
@@ -112,16 +92,18 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'The host commits accepted images before session events; provider adapters resolve authorized durable references into provider-native content.',
   },
   {
-    key: 'llm',
-    pkg: 'llm',
-    title: 'LLM adapter registry',
+    key: 'model',
+    native: true,
+    pkg: 'native-model-execution',
+    title: 'Selected model stream',
     mode: 'seam',
-    implementations: ['llm-deepseek', 'llm-pi-ai', 'llm-replay'],
-    consumers: ['agent-loop', 'compaction-basic'],
-    note: 'Adapters register provider implementations; the loop and compaction call the provider-neutral stream service.',
+    implementations: ['llm-deepseek', 'llm-pi-ai'],
+    consumers: ['native-headless', 'native-web-host', 'native-subagent'],
+    note: 'Native profiles select a streaming Provider. The Native executor captures route metadata and dispatch from the same installation.',
   },
   {
     key: 'deepseekLlmApiExtensions',
+    native: true,
     pkg: 'deepseek-llm-api-extensions',
     title: 'Official DeepSeek request extensions',
     mode: 'seam',
@@ -131,6 +113,7 @@ const SERVICE_ROLES: ServiceRole[] = [
   },
   {
     key: 'tokenMeter',
+    native: true,
     pkg: 'token-meter',
     title: 'Replay token measurement',
     mode: 'core',
@@ -139,6 +122,7 @@ const SERVICE_ROLES: ServiceRole[] = [
   },
   {
     key: 'toolResultPruner',
+    native: true,
     pkg: 'compaction-tool-result-pruner',
     title: 'Model-free tool-result pruning',
     mode: 'core',
@@ -146,87 +130,28 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Rewrites oversized current tool results through replayable single-node surface replacements before summary compaction.',
   },
   {
-    key: 'sessions',
-    pkg: 'session',
-    title: 'In-memory session store',
-    mode: 'core',
-    consumers: ['agent-loop', 'agent', 'session-persistence', 'session-query', 'session-query-sqlite', 'subagent-in-process-driver', 'invariants', 'message-feedback'],
-    note: 'Owns append-only Session instances and emits the durable session event feed.',
-  },
-  {
-    key: 'credentialsController',
-    pkg: 'api-settings-controller',
-    title: 'Host credential-surface Remote controller',
-    mode: 'core',
-    note: 'Projects the credential-reference seam onto the generated Remote namespace: batch fan-out, view projection, and refusal mapping live here, not on the seam Definition.',
-  },
-  {
-    key: 'authorizationController',
-    pkg: 'api-settings-controller',
-    title: 'Host account-authorization Remote controller',
-    mode: 'core',
-    note: 'Exposes deployment-selected account flows as redacted metadata and browser-owned notice/prompt streams; credentials remain with their Host provider.',
-  },
-  {
-    key: 'settingsController',
-    pkg: 'api-settings-controller',
-    title: 'Host settings-surface Remote controller',
-    mode: 'core',
-    note: 'Projects the user-settings seam onto the generated Remote namespace: the read is always redacted and every refusal is classified here, not on the seam Definition.',
-  },
-  {
-    key: 'invariants',
-    pkg: 'invariants',
-    title: 'Package-owned invariant registry',
-    mode: 'core',
-    consumers: ['session', 'agent', 'scope', 'agent-loop'],
-    note: 'Companion subpaths register owner-local checks; the service owns selection, uniqueness, child fibers, and package-attributed failures.',
-  },
-  {
-    key: 'typert',
-    pkg: 'typert-registry',
-    title: 'Runtime type registry',
-    mode: 'core',
-    consumers: ['typert-loader'],
-    note: 'Plugins register live Zod contributions directly or through the Typert Loader. Compatibility consumers query schemas and reflection metadata.',
-  },
-  {
-    key: 'sessionPersistence',
-    pkg: 'session-persistence',
-    title: 'Durable session persistence seam',
-    mode: 'seam',
-    implementations: ['session-persistence-jsonl'],
-    consumers: ['agent-loop', 'tool-bash', 'hooks-claude-code', 'hooks-codex', 'session-query', 'session-query-sqlite', 'message-feedback'],
-    note: 'The JSONL backend persists the SessionEvent vocabulary as one artifact per Session.',
-  },
-  {
     key: 'settings',
+    native: true,
     pkg: 'settings',
     title: 'User-settings seam',
     mode: 'seam',
     implementations: ['settings-file'],
-    consumers: ['api-settings-controller', 'llm-deepseek', 'llm-pi-ai'],
-    note: 'Plugins register namespace schemas and resolve layered values; providers store the raw document. The LLM adapters register their entry config as the composition base under the user section; the settings controller serves redacted layered descriptors and writes the user layer.',
-  },
-  {
-    key: 'subagentModelSelection',
-    pkg: 'tool-subagent',
-    title: 'Subagent model-selection preference',
-    mode: 'core',
-    consumers: ['tool-subagent'],
-    note: 'Owns the default-off settings namespace that Agent-scoped delegation tools sample when composing a new top-level Session.',
+    consumers: ['native-web-session-controller', 'llm-deepseek', 'llm-pi-ai'],
+    note: 'Plugins register namespace schemas and resolve layered values; providers store the raw document. The LLM adapters register their entry config as the composition base under the user section; the Native Web Host serves redacted layered descriptors and writes the user layer.',
   },
   {
     key: 'credentials',
+    native: true,
     pkg: 'credentials',
     title: 'Credential seam',
     mode: 'seam',
     implementations: ['credentials-local'],
-    consumers: ['api-settings-controller', 'llm-deepseek', 'llm-pi-ai'],
-    note: 'Configuration carries references to secrets; providers own the values. Consumers resolve per operation, so a rotated credential reaches the very next request; the settings controller exposes value-free views and write-only storage.',
+    consumers: ['native-web-session-controller', 'llm-deepseek', 'llm-pi-ai'],
+    note: 'Configuration carries references to secrets; providers own the values. Consumers resolve per operation, so a rotated credential reaches the very next request; the Native Web Host exposes value-free views and write-only storage.',
   },
   {
     key: 'authorization',
+    native: true,
     pkg: 'authorization',
     title: 'Authorization flow registry',
     mode: 'seam',
@@ -239,16 +164,18 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'session-telemetry',
     title: 'Session telemetry seam',
     mode: 'seam',
+    native: true,
     implementations: ['session-telemetry-otel'],
     consumers: [],
-    note: 'The seam captures, redacts, and hands session records to one backend; nothing else consumes the service — its output leaves the process.',
+    note: 'The OpenTelemetry Provider accepts durable feedback prefixes and runs scoped redaction before SDK handoff.',
   },
   {
     key: 'storage',
     pkg: 'storage',
     title: 'Non-session storage hub',
+    native: true,
     mode: 'seam',
-    implementations: ['storage-json', 'storage-sqlite'],
+    implementations: ['storage-json'],
     consumers: ['storage-domain'],
     note: 'Backends register side by side under names; data forms (domain first) mount on the hub and translate typed operations into opaque KV-unit primitives.',
   },
@@ -256,34 +183,39 @@ const SERVICE_ROLES: ServiceRole[] = [
     key: 'storageDomain',
     pkg: 'storage-domain',
     title: 'Domain data facility',
+    native: true,
     mode: 'core',
     consumers: ['workspace'],
     note: 'Waits for every configured backend, then publishes the domain form as one lifecycle-bound service for typed durable state.',
   },
   {
     key: 'messageFeedback',
+    native: true,
     pkg: 'message-feedback',
     title: 'Lifecycle-bound message feedback',
     mode: 'core',
-    note: 'Owns per-assistant-message feedback in the canonical Session log, target validation, per-item compare-and-set, and the Host unary Remote contract. Feedback stays outside model history; log export follows the consumer policy.',
+    note: 'Owns per-assistant-message feedback in the canonical Session log, target validation, per-item compare-and-set, and the Native Session feedback routes. Feedback stays outside model history.',
   },
   {
     key: 'sessionFeedback',
+    native: true,
     pkg: 'command-feedback',
     title: 'Session-level feedback recorder',
     mode: 'core',
-    note: 'Records one Session-level remark with its category as a log-only feedback/record event on a live Session through the Host unary Remote contract; the /feedback command shares the same producer.',
+    note: 'Records one Session-level remark with its category as a log-only feedback/record event on a live Session through the Native provider. The /feedback command uses the same owner and writer.',
   },
   {
     key: 'workspaceRegistry',
     pkg: 'workspace',
     title: 'Workspace entity registry',
+    native: true,
     mode: 'core',
     consumers: [],
     note: 'Owns WorkspaceId-branded records over the domain facility; stable sessionIds accounts drive Host RPC and GUI projections.',
   },
   {
     key: 'sessionQuery',
+    native: true,
     pkg: 'session-query',
     title: 'Session reads, traces, filters, and search',
     mode: 'seam',
@@ -293,46 +225,34 @@ const SERVICE_ROLES: ServiceRole[] = [
   },
   {
     key: 'fileReferences',
+    native: true,
     pkg: 'file-reference',
     title: 'File reference discovery',
     mode: 'seam',
-    implementations: ['file-reference-local'],
+    implementations: ['native-file-reference-local'],
     consumers: [],
     note: 'The interface returns path-only completion candidates within an Agent cwd; providers own namespace access and ranking without reading file contents.',
   },
   {
-    key: 'sessionReferenceResolver',
+    key: 'sessionReference',
+    native: true,
     pkg: 'session-reference',
     title: 'Cross-session snapshot preparation',
     mode: 'core',
     note: 'Projects bounded current-surface conversation snapshots into durable untrusted message context; host adapters own mention syntax.',
   },
   {
-    key: 'sessionTitle',
+    key: 'sessionTitles',
+    native: true,
     pkg: 'session-title',
     title: 'Log-backed session titles',
     mode: 'seam',
-    implementations: ['session-title-first-prompt-llm', 'session-title-all-prompts-llm'],
+    implementations: ['session-title-first-prompt-llm'],
     note: 'Owns the deterministic fallback, latest-title fold, and sole optional asynchronous provider registration.',
   },
   {
-    key: 'systemPrompt',
-    pkg: 'system-prompt',
-    title: 'System prompt assembly registry',
-    mode: 'core',
-    consumers: ['agent-loop', 'tools', 'tool-fs', 'tool-terminal', 'tool-web'],
-    note: 'Collects prompt sections and model-facing tool schemas for each step.',
-  },
-  {
-    key: 'tools',
-    pkg: 'tools',
-    title: 'Tool registry and guarded execution pipeline',
-    mode: 'core',
-    consumers: ['agent-loop', 'tool-ask-user', 'tool-bash', 'tool-fs', 'tool-terminal', 'tool-skill', 'tool-subagent', 'tool-todo', 'tool-web'],
-    note: 'Registers capabilities, owns PTC mode transport, and routes calls through pre-policy, monotonic guards, around dispatch, post-policy, and final-result observation.',
-  },
-  {
     key: 'userQuestions',
+    native: true,
     pkg: 'user-questions',
     title: 'Human question/answer seam',
     mode: 'seam',
@@ -341,6 +261,7 @@ const SERVICE_ROLES: ServiceRole[] = [
   },
   {
     key: 'planMode',
+    native: true,
     pkg: 'plan-mode',
     title: 'Plan collaboration state',
     mode: 'core',
@@ -348,28 +269,23 @@ const SERVICE_ROLES: ServiceRole[] = [
   },
   {
     key: 'agentPresets',
+    native: true,
     pkg: 'agent-presets',
     title: 'Per-session agent composition',
     mode: 'core',
-    note: 'Discovers preset directories over trusted and user-authored roots and mounts one preset cordis.yml under an agent scope during creation, rejecting a row that never activates or that publishes into the root service realm.',
+    note: 'Discovers trusted and writable preset folders. The selected standing composition supplies Session leases for an exact installation generation.',
   },
   {
     key: 'commands',
+    native: true,
     pkg: 'commands',
     title: 'Human command registry',
     mode: 'core',
     note: 'Plugins register direct human commands without sending invocations to the model.',
   },
   {
-    key: 'sessionProjections',
-    pkg: 'session-projection',
-    title: 'Session projection units',
-    mode: 'core',
-    consumers: ['tool-todo', 'session-title'],
-    note: 'Domains register state-driven fold units; the eager drive keeps per-session watermark states and the Session controller serves baselines and pushes changed values.',
-  },
-  {
     key: 'sessionProjectionCache',
+    native: true,
     pkg: 'session-projection-cache',
     title: 'Persisted projection cache',
     mode: 'core',
@@ -378,6 +294,7 @@ const SERVICE_ROLES: ServiceRole[] = [
   },
   {
     key: 'skills',
+    native: true,
     pkg: 'skill',
     title: 'Skill provider registry',
     mode: 'seam',
@@ -386,31 +303,8 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Merges provider skill catalogs; tool-skill renders the session-prefix catalog and loads complete skill bodies.',
   },
   {
-    key: 'agents',
-    pkg: 'agent',
-    title: 'Agent service',
-    mode: 'core',
-    consumers: ['agent-loop', 'acp', 'subagent-in-process-driver'],
-    note: 'Owns live Agent handles, the create/resume factory seam, and process-local initiator propagation.',
-  },
-  {
-    key: 'agentDefaultModel',
-    pkg: 'agent-default-model',
-    title: 'Default Agent model selection',
-    mode: 'core',
-    consumers: ['headless'],
-    note: 'Layers the default ModelSelection through settings so direct and Host-backed Agent entry points share one state owner.',
-  },
-  {
-    key: 'agentLoop',
-    pkg: 'agent-loop',
-    title: 'Concrete loop driver',
-    mode: 'bundle',
-    consumers: ['sdk-minimal'],
-    note: 'The one concrete loop plugin; extension packages depend on dsh-agent events and services, not on this package.',
-  },
-  {
     key: 'goals',
+    native: true,
     pkg: 'goal',
     title: 'Same-session goal domain',
     mode: 'core',
@@ -418,24 +312,27 @@ const SERVICE_ROLES: ServiceRole[] = [
   },
   {
     key: 'subprocess',
+    native: true,
     pkg: 'subprocess',
     title: 'Subprocess seam',
     mode: 'seam',
     implementations: ['subprocess-local', 'subprocess-e2b'],
-    consumers: ['bash-local', 'bash-sandbox', 'terminal-bash', 'lsp-stdio', 'subagent-acp', 'subagent-codex', 'subagent-claude-code'],
-    note: 'The bash executors, the PTY shell backend, the LSP host, and the out-of-process ACP, Codex, and Claude Code subagent backends spawn through ctx.subprocess; the service owns process coordinates, tree/session lifetime, stdio dispositions, terminal mechanics, and kill escalation.',
+    consumers: ['bash-local', 'bash-sandbox', 'terminal-bash', 'lsp-stdio', 'acp-child', 'codex-app-server', 'subagent-claude-code'],
+    note: 'The bash executors, the PTY shell backend, the LSP host, and the out-of-process ACP, Codex, and Claude Code subagent backends spawn through the Native subprocess Provider; the service owns process coordinates, tree/session lifetime, stdio dispositions, terminal mechanics, and kill escalation.',
   },
   {
     key: 'shell',
+    native: true,
     pkg: 'shell',
     title: 'Bash executor seam',
     mode: 'seam',
-    implementations: ['bash-local', 'bash-sandbox', 'pwsh-local'],
-    consumers: ['tool-bash', 'tool-pwsh', 'hooks-claude-code', 'hooks-codex'],
-    note: 'The model-facing shell tools and hook bridges consume this seam; sandboxed, remote, or PowerShell executors replace bash-local without touching them.',
+    implementations: ['bash-local', 'bash-sandbox', 'pwsh-local', 'pwsh-sandbox'],
+    consumers: ['tool-bash', 'tool-pwsh'],
+    note: 'Sandboxed, remote, or PowerShell executors supply the shell operations consumed by the model-facing shell tools.',
   },
   {
     key: 'shellEnv',
+    native: true,
     pkg: 'shell-env',
     title: 'Managed bash environment registry',
     mode: 'core',
@@ -444,15 +341,17 @@ const SERVICE_ROLES: ServiceRole[] = [
   },
   {
     key: 'terminals',
+    native: true,
     pkg: 'terminal',
     title: 'Persistent PTY session registry',
     mode: 'seam',
     implementations: ['terminal-bash'],
-    consumers: ['tool-terminal'],
+    consumers: ['tool-terminal', 'tool-bash-persistent', 'tool-pwsh-persistent'],
     note: 'The registry owns exact-Agent session identity and cleanup; backends own terminal mechanics, while tool-terminal exposes the owner-scoped model tools.',
   },
   {
     key: 'sandbox',
+    native: true,
     pkg: 'sandbox',
     title: 'Process-sandbox seam',
     mode: 'seam',
@@ -462,7 +361,8 @@ const SERVICE_ROLES: ServiceRole[] = [
   },
   {
     key: 'sandboxPolicy',
-    pkg: 'sandbox-policy',
+    native: true,
+    pkg: 'native-sandbox-policy',
     title: 'Sandbox policy home',
     mode: 'core',
     implementations: [],
@@ -471,15 +371,17 @@ const SERVICE_ROLES: ServiceRole[] = [
   },
   {
     key: 'approval',
-    pkg: 'user-approval',
+    native: true,
+    pkg: 'approval-definition',
     title: 'Approval seam',
     mode: 'seam',
-    implementations: [],
-    consumers: ['tools', 'tool-bash', 'acp'],
-    note: 'One-shot permission decisions dispatched over the `approval/request` waterfall; answerers are listeners (the ACP bridge for its own agents), absence fails closed to `unavailable`.',
+    implementations: ['native-approval'],
+    consumers: ['native-tools', 'native-headless'],
+    note: 'The approval Provider dispatches ordered answerers for the exact Agent. Programs record the request and decision before dispatching the approved operation.',
   },
   {
     key: 'permissionPresets',
+    native: true,
     pkg: 'permission-presets',
     title: 'Permission presets',
     mode: 'core',
@@ -488,7 +390,8 @@ const SERVICE_ROLES: ServiceRole[] = [
   },
   {
     key: 'codeRuntime',
-    pkg: 'code-runtime',
+    native: true,
+    pkg: 'code-runtime-definition',
     title: 'Code-execution seam',
     mode: 'seam',
     implementations: ['native-code-runtime', 'experimental-code-runtime-python'],
@@ -496,67 +399,58 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Runs one model-written program against host-provided async bindings; backends differ by substrate and language (the tool registry consumes it for PTC mode).',
   },
   {
-    key: 'pluginHost',
-    pkg: 'plugin-host',
-    title: 'RSH plugin-role registry',
-    mode: 'core',
-    note: 'The optional DSH compatibility bridge records adapter roles and mounts allowlisted Cordis entries through their existing Fiber lifecycle; it does not replace the Cordis Loader or service container.',
-  },
-  {
     key: 'fs',
+    native: true,
     pkg: 'fs',
     title: 'Filesystem provider seam',
     mode: 'seam',
     implementations: ['fs-local', 'fs-sandbox', 'fs-e2b'],
     consumers: ['tool-fs'],
     companions: ['fs-observation-policy'],
-    note: 'tool-fs executes read/write/edit through ctx.fs; fs-sandbox fences mutations by the shared sandbox mode; fs-observation-policy contributes observed-state checks through the fs/* event gate.',
+    note: 'File tools execute scoped reads and guarded mutations through fs. The filesystem sandbox applies the Session policy. The observation policy supplies version and creation guards.',
   },
   {
     key: 'compaction',
+    native: true,
     pkg: 'compaction',
     title: 'Compaction seam',
     mode: 'seam',
     implementations: ['compaction-basic'],
-    consumers: ['compaction-basic'],
-    note: 'The basic backend consumes post-step pressure and request-error recovery events; there is no model-facing compact tool.',
+    consumers: ['command-compact'],
+    note: 'The Provider compacts before step admission, recovers provider context overflow, and serves idle compaction requested by the human command.',
   },
   {
     key: 'subagents',
-    pkg: 'subagent',
+    native: true,
+    pkg: 'native-subagent',
     title: 'Subagent provider and continuation service',
     mode: 'seam',
-    implementations: ['subagent-spawn-in-process', 'subagent-fork-in-process', 'subagent-acp', 'subagent-codex', 'subagent-claude-code', 'subagent-rsh-sdk'],
+    implementations: ['acp-child', 'codex-app-server', 'subagent-claude-code', 'sdk-child'],
     consumers: ['tool-subagent', 'tool-subagent-control', 'tool-ralph'],
     note: 'Providers implement transports; the service also owns optional Activation-based continuation orchestration, tool-subagent selects one-shot or continuable delegation, tool-subagent-control delivers follow-ups, and tool-ralph requires one fresh structured-output route.',
   },
   {
-    key: 'inspector',
-    pkg: 'inspector',
-    title: 'Cross-realm runtime inspection',
-    mode: 'core',
-    note: 'Owns the Worker-hosted CDP target and the transport-independent Host and Client observation and Cordis-tree query API.',
-  },
-  {
     key: 'jobs',
-    pkg: 'jobs',
+    native: true,
+    pkg: 'native-jobs',
     title: 'Background job registry',
     mode: 'seam',
-    implementations: ['jobs-local'],
-    consumers: ['tool-bash', 'tool-terminal', 'tool-subagent', 'tool-jobs'],
-    note: 'Producers (background bash, PTY sends, and subagent delegations) register running work; tool-jobs is the model-facing controller that reads, lists, and kills it; jobs-local is the process-local registry.',
+    consumers: ['tool-bash', 'tool-pwsh', 'tool-terminal', 'native-subagent', 'native-tool-jobs', 'native-web-host'],
+    note: 'The Native registry admits Agent-owned work and retains the output. Tools and Web read, list, wait on, or cancel the same records.',
   },
   {
     key: 'web',
     pkg: 'web',
+    native: true,
     title: 'Web access provider registry',
     mode: 'seam',
     implementations: ['web-search-exa', 'web-search-perplexity', 'web-search-deepseek', 'web-fetch-http'],
     consumers: ['tool-web'],
-    note: 'Search and fetch providers register into one ctx.web seam; tool-web owns the stable model-facing names.',
+    note: 'The Native web registry selects search and fetch providers. The tool-web package owns the model-facing schemas.',
   },
   {
     key: 'spillStore',
+    native: true,
     pkg: 'spill',
     title: 'Spill storage seam',
     mode: 'seam',
@@ -565,41 +459,18 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'The backend saves oversized tool text and returns a model-facing locator plus retrieval hint; spill-policy is the tools/post-execute consumer that decides when to spill.',
   },
   {
-    key: 'directoryPicker',
-    pkg: 'host-directory-picker',
-    title: 'Workspace-directory picking seam',
-    mode: 'seam',
-    implementations: ['host-directory-picker-native', 'host-directory-picker-browse'],
-    consumers: [],
-    note: 'Discriminated interaction capability: the native backend opens one OS chooser on the host display, the browse backend serves listing/creation primitives for the in-app browser; dual-face backends fill ui-workspace directory-flow slots from their browser halves (no wire advertisement).',
-  },
-  {
-    key: 'webServer',
-    pkg: 'host-webserver',
-    title: 'HTTP route registration',
-    mode: 'core',
-    consumers: ['client-connection', 'client-modules', 'client-hmr'],
-    note: 'Plain node:http carrier: named-route registry, index transform taps, and the static dist fallback; web-transport plugins register their own routes.',
-  },
-  {
-    key: 'clientModules',
-    pkg: 'client-modules',
-    title: 'Client plugin graph host',
-    mode: 'core',
-    consumers: ['client-hmr'],
-    note: 'Composes the __RSH_BOOT__ entry graph from an incremental dsh.client scan, serves plugin bundles, and notifies rebuilt/graph-changed subscribers.',
-  },
-  {
-    key: 'workflowEngine',
+    key: 'workflow',
+    native: true,
     pkg: 'workflow',
     title: 'Workflow script engine',
     mode: 'seam',
     implementations: ['workflow-worker-thread'],
     consumers: ['tool-workflow', 'tool-ralph'],
-    note: 'One engine per context, as in bash, with no named-provider registry; the general workflow and fixed Ralph consumers start runs whose agent() calls fan out through ctx.subagents.',
+    note: 'Consumers select a visible execution Provider by name. The worker Provider delegates child work through the Native Subagent Definition.',
   },
   {
-    key: 'webhookRuntime',
+    key: 'webhookRules',
+    native: true,
     pkg: 'webhook',
     title: 'Webhook rule runtime',
     mode: 'core',
@@ -608,6 +479,7 @@ const SERVICE_ROLES: ServiceRole[] = [
   },
   {
     key: 'lsp',
+    native: true,
     pkg: 'lsp',
     title: 'Language-server navigation seam',
     mode: 'seam',
@@ -615,6 +487,22 @@ const SERVICE_ROLES: ServiceRole[] = [
     consumers: ['tool-lsp'],
     note: 'Provider registration and selection plus normalized query execution over exactly four operations; the seam offers no protocol escape hatch, so a backend translates into the normalized request and result.',
   },
+  { key: 'invariants', native: true, pkg: 'invariants', title: 'Package invariant registry', mode: 'core',
+    note: 'Owns diagnostic registration and scoped subscriptions.' },
+  { key: 'sessionPersistence', native: true, pkg: 'session-persistence-jsonl', title: 'Durable Session persistence', mode: 'seam',
+    note: 'Owns JSONL Session handles, immutable generations, and write leases.' },
+  { key: 'sessionProjections', native: true, pkg: 'session-projection', title: 'Session projections', mode: 'core',
+    note: 'Folds committed events at an exact Session cut and publishes validated views.' },
+  { key: 'promptSections', native: true, pkg: 'native-prompt', title: 'Prompt contributions', mode: 'core',
+    note: 'Assembles model-facing prompt sections and request context.' },
+  { key: 'tools', native: true, pkg: 'native-tools', title: 'Tool contributions', mode: 'core',
+    note: 'Selects scoped tool declarations and applies execution policy.' },
+  { key: 'agents', native: true, pkg: 'native-agent', title: 'Active Agent registry', mode: 'core',
+    note: 'Owns live Agent identity and contribution lifetimes.' },
+  { key: 'activeSessions', native: true, pkg: 'native-session-execution', title: 'Exact Session ownership', mode: 'core',
+    note: 'Publishes the Agent and sole writer that own each active Session.' },
+  { key: 'rootExecution', native: true, pkg: 'native-headless', title: 'Root Session executor', mode: 'core',
+    note: 'Admits turns, idle transactions, and forks through the selected Program.' },
 ]
 
 function generatedHeader(title: string): string[] {
@@ -639,10 +527,6 @@ function linkFromDoc(docRel: string, targetRel: string): string {
   return relative(dirname(docRel), targetRel).replaceAll('\\', '/')
 }
 
-function mermaidCode(value: string): string {
-  return `<code>${value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</code>`
-}
-
 function repoLink(path: string, label: string, up = '..'): string {
   const target = path.startsWith('rsh/') ? path.slice('rsh/'.length) : path
   return `[${label}](${up}/${target})`
@@ -665,8 +549,23 @@ function tableCell(value: string): string {
   return value.replace(/\|/g, '\\|').replace(/\n/g, '<br>')
 }
 
-function assertServiceRolesComplete(services: readonly ServiceEntry[]): void {
-  const discovered = new Set(services.map(service => service.key))
+function assertServiceRolesComplete(packages: ReadonlyMap<string, Pkg>): void {
+  const discovered = new Set<string>()
+  for (const role of SERVICE_ROLES) {
+    if (role.native !== true) continue
+    const providers = [role.pkg, ...role.implementations ?? []]
+    for (const name of providers) {
+      const provider = packages.get(name)
+      if (provider === undefined) throw new Error(`missing Native service package: ${name}`)
+      const manifest = JSON.parse(readFileSync(resolve(root, provider.rel, 'package.json'), 'utf8')) as {
+        dsh?: { native?: { provides?: readonly string[] } }
+      }
+      if (manifest.dsh?.native?.provides?.includes(role.key)) {
+        discovered.add(role.key)
+        break
+      }
+    }
+  }
   const classified = new Set(SERVICE_ROLES.map(role => role.key))
   const missing = [...discovered].filter(key => !classified.has(key)).sort()
   const stale = [...classified].filter(key => !discovered.has(key)).sort()
@@ -678,10 +577,10 @@ function assertServiceRolesComplete(services: readonly ServiceEntry[]): void {
   }
 }
 
-function renderCapabilitySeams(pkgs: Pkg[], services: readonly ServiceEntry[]): string {
-  assertServiceRolesComplete(services)
+function renderCapabilitySeams(pkgs: Pkg[]): string {
   const pkgsByShort = new Map(pkgs.map(pkg => [pkg.short, pkg]))
-  const maintenance = 'hybrid: services are discovered from Cordis declarations; interface/implementation/consumer roles are classified in `rsh/Scripts/gen-doc-graphs.ts` with a completeness guard'
+  assertServiceRolesComplete(pkgsByShort)
+  const maintenance = 'hybrid: service roles are checked against Native manifests and classified in `rsh/Scripts/gen-doc-graphs.ts` with a completeness guard'
   const nodes = new Map<string, string>()
   const edges = new Set<string>()
   const companionEdges = new Set<string>()
@@ -700,7 +599,7 @@ function renderCapabilitySeams(pkgs: Pkg[], services: readonly ServiceEntry[]): 
     const svc = nodeId('svc', role.key)
     const owner = nodeId('pkg', role.pkg)
     addNode(owner, role.pkg)
-    addNode(svc, `ctx.${role.key}<br/>${role.title}`)
+    addNode(svc, `${role.native ? role.key : `ctx.${role.key}`}<br/>${role.title}`)
     addEdge(owner, svc)
     for (const impl of role.implementations ?? []) {
       addNode(nodeId('pkg', impl), impl)
@@ -716,9 +615,9 @@ function renderCapabilitySeams(pkgs: Pkg[], services: readonly ServiceEntry[]): 
     }
   }
   lines.push(...nodes.values(), ...[...edges].sort(), ...[...companionEdges].sort())
-  lines.push('```', '', '| ctx key | Role | Owner | Implementations | Direct consumers | Companion plugins | Note |', '| --- | --- | --- | --- | --- | --- | --- |')
+  lines.push('```', '', '| Service key | Role | Owner | Implementations | Direct consumers | Companion plugins | Note |', '| --- | --- | --- | --- | --- | --- | --- |')
   for (const role of SERVICE_ROLES) {
-    lines.push(`| \`ctx.${role.key}\` | \`${role.mode}\` | ${pkgLink(pkgsByShort.get(role.pkg), role.pkg)} | ${pkgList(role.implementations, pkgsByShort)} | ${pkgList(role.consumers, pkgsByShort)} | ${pkgList(role.companions, pkgsByShort)} | ${tableCell(role.note)} |`)
+    lines.push(`| \`${role.native ? role.key : `ctx.${role.key}`}\` | \`${role.mode}\` | ${pkgLink(pkgsByShort.get(role.pkg), role.pkg)} | ${pkgList(role.implementations, pkgsByShort)} | ${pkgList(role.consumers, pkgsByShort)} | ${pkgList(role.companions, pkgsByShort)} | ${tableCell(role.note)} |`)
   }
   lines.push('', ...maintenanceFooter(maintenance))
   return lines.join('\n')
@@ -762,634 +661,119 @@ function renderAppComposition(): string {
   return lines.join('\n')
 }
 
-type CallSiteIndex = Map<ts.SignatureDeclaration | ts.JSDocSignature, ts.CallExpression[]>
+interface EventDeclaration {
+  readonly name: string
+  readonly mode: string
+  readonly source: string
+}
 
 /**
- * The only method names visitSource classifies; receiver typing runs on these
- * alone. Obligation: every method name matched by a branch inside visitSource
- * must appear here — the prefilter drops non-members before any branch runs,
- * so a branch for an unlisted name is silently dead.
+ * Read each production Native event declaration and its literal dispatch mode.
+ * @param projectRoot - checked-out repository containing Native packages.
+ * @returns event declarations sorted by event name.
  */
-const EVENT_API_METHODS = new Set(['on', 'once', 'emit', 'parallel', 'serial', 'waterfall', 'dispatch'])
-
-/** Collect event relations from source files in one TypeScript program. */
-export class EventRelationCollector {
-  private readonly relations = new Map<string, EventRelation>()
-  private readonly fileCallSites = new Map<ts.SourceFile, CallSiteIndex>()
-  private readonly localCalleeProofs = new Map<ts.FunctionDeclaration, boolean>()
-  private globalCallSites: CallSiteIndex | null = null
-  private readonly contextType: ts.Type
-  private readonly agentDispatchType: ts.Type
-  private readonly eventsServiceType: ts.Type
-  private readonly packageSourceFiles: ReadonlySet<ts.SourceFile>
-
-  constructor(
-    private readonly project: TypeScriptProject,
-    private readonly sources: readonly PackageSource[],
-  ) {
-    this.contextType = this.declaredType('rsh/Core/vendor/cordis/src/context.ts', 'Context')
-    this.agentDispatchType = this.declaredType('rsh/Engine/core/agent/src/dispatch.ts', 'AgentEventDispatch')
-    this.eventsServiceType = this.declaredType('rsh/Core/vendor/cordis/src/events.ts', 'EventsService')
-    this.packageSourceFiles = new Set(sources.map(source => source.sourceFile))
-  }
-
-  /** Return all event relations discovered from the Program. */
-  collect(): Map<string, EventRelation> {
-    for (const source of this.sources) this.visitSource(source)
-    return this.relations
-  }
-
-  /** Resolve one named class/interface declaration to its merged instance type. */
-  private declaredType(relativePath: string, name: string): ts.Type {
-    const sourceFile = this.project.sourceFile(relativePath)
-    const declaration = sourceFile.statements.find((statement): statement is ts.ClassDeclaration | ts.InterfaceDeclaration => {
-      return (ts.isClassDeclaration(statement) || ts.isInterfaceDeclaration(statement)) && statement.name?.text === name
-    })
-    const symbol = declaration?.name && this.project.checker.getSymbolAtLocation(declaration.name)
-    if (!symbol) throw new Error(`cannot resolve TypeScript type ${name} from ${relativePath}`)
-    return this.project.checker.getDeclaredTypeOfSymbol(symbol)
-  }
-
-  /** Index resolved function calls in the given files for narrow argument-flow recovery. */
-  private buildCallSiteIndex(files: Iterable<ts.SourceFile>): CallSiteIndex {
-    const index: CallSiteIndex = new Map()
-    const visit = (node: ts.Node): void => {
-      if (ts.isCallExpression(node)) {
-        const declaration = this.project.checker.getResolvedSignature(node)?.declaration
-        if (declaration) {
-          const calls = index.get(declaration) ?? []
-          calls.push(node)
-          index.set(declaration, calls)
+export function collectNativeEventDeclarations(projectRoot: string): EventDeclaration[] {
+  const declarations = new Map<string, EventDeclaration>()
+  for (const rel of globSync('rsh/**/src/**/*.ts', { cwd: projectRoot, exclude: ['**/node_modules/**', '**/lib/**'] })) {
+    const source = ts.createSourceFile(rel, readFileSync(resolve(projectRoot, rel), 'utf8'),
+      ts.ScriptTarget.Latest, true)
+    for (const statement of source.statements) {
+      if (!ts.isModuleDeclaration(statement) || !ts.isStringLiteral(statement.name)
+        || statement.name.text !== '@redspark/rsh-native-runtime' || statement.body === undefined
+        || !ts.isModuleBlock(statement.body)) continue
+      for (const declaration of statement.body.statements) {
+        if (!ts.isInterfaceDeclaration(declaration) || declaration.name.text !== 'NativeEvents') continue
+        for (const member of declaration.members) {
+          if (!ts.isPropertySignature(member) || !ts.isStringLiteral(member.name)
+            || member.type === undefined || !ts.isTypeLiteralNode(member.type)) continue
+          const mode = member.type.members.find(property => ts.isPropertySignature(property)
+            && property.name.getText(source) === 'mode')
+          if (mode === undefined || !ts.isPropertySignature(mode) || mode.type === undefined
+            || !ts.isLiteralTypeNode(mode.type) || !ts.isStringLiteral(mode.type.literal)) {
+            throw new Error(`${rel}: Native event ${member.name.text} must declare a literal dispatch mode`)
+          }
+          if (declarations.has(member.name.text)) throw new Error(`${rel}: duplicate Native event ${member.name.text}`)
+          const row = source.getLineAndCharacterOfPosition(member.getStart(source)).line + 1
+          declarations.set(member.name.text, { name: member.name.text, mode: mode.type.literal.text, source: `${rel}:${row}` })
         }
       }
-      ts.forEachChild(node, visit)
     }
-    for (const file of files) visit(file)
-    return index
   }
-
-  /**
-   * Return every indexed call resolving to one local helper declaration.
-   * Fast path: when every same-file reference to the non-exported helper is
-   * provably a direct callee, module scoping confines all of its calls to that
-   * file, so only that file is indexed. Any other reference form may alias
-   * the function value outward, so the original full package-source index
-   * decides instead.
-   */
-  private callSitesFor(owner: ts.FunctionDeclaration): ts.CallExpression[] {
-    if (!this.globalCallSites && !this.provenLocalCallee(owner)) {
-      this.globalCallSites = this.buildCallSiteIndex(this.packageSourceFiles)
-    }
-    if (this.globalCallSites) return this.globalCallSites.get(owner) ?? []
-    const file = owner.getSourceFile()
-    let index = this.fileCallSites.get(file)
-    if (!index) {
-      index = this.buildCallSiteIndex([file])
-      this.fileCallSites.set(file, index)
-    }
-    return index.get(owner) ?? []
-  }
-
-  /**
-   * Prove every same-file reference to one helper is a direct callee. The
-   * proof owns its premises: an exported helper or a helper in a global
-   * script file (no import/export means program-wide scope, callable from
-   * another file with no same-file reference at all) fails immediately.
-   * Alias escapes (re-export statements, default exports, value reads)
-   * resolve back to the owner symbol at a non-callee position and fail the
-   * proof, as does anything the scan cannot positively classify.
-   */
-  private provenLocalCallee(owner: ts.FunctionDeclaration): boolean {
-    const cached = this.localCalleeProofs.get(owner)
-    if (cached !== undefined) return cached
-    if (hasExportModifier(owner) || !ts.isExternalModule(owner.getSourceFile())) {
-      this.localCalleeProofs.set(owner, false)
-      return false
-    }
-    const name = owner.name
-    const ownerSymbol = name && this.project.checker.getSymbolAtLocation(name)
-    let proven = !!ownerSymbol
-    const refersToOwner = (identifier: ts.Identifier): boolean => {
-      // Shorthand properties resolve to the property symbol; ask for the value side.
-      const local = ts.isShorthandPropertyAssignment(identifier.parent)
-        ? this.project.checker.getShorthandAssignmentValueSymbol(identifier.parent)
-        : this.project.checker.getSymbolAtLocation(identifier)
-      if (!local) return false
-      const symbol = local.flags & ts.SymbolFlags.Alias
-        ? this.project.checker.getAliasedSymbol(local)
-        : local
-      return symbol === ownerSymbol
-    }
-    const visit = (node: ts.Node): void => {
-      if (!proven) return
-      if (ts.isIdentifier(node) && node !== name && node.text === name?.text
-        && !isDirectCallee(node) && refersToOwner(node)) {
-        proven = false
-        return
-      }
-      ts.forEachChild(node, visit)
-    }
-    visit(owner.getSourceFile())
-    this.localCalleeProofs.set(owner, proven)
-    return proven
-  }
-
-  /** Walk one package source file and classify event API calls by receiver type. */
-  private visitSource(source: PackageSource): void {
-    const visit = (node: ts.Node): void => {
-      if (ts.isCallExpression(node)) {
-        if (this.isAgentEventEmitter(node.expression)) {
-          const event = node.arguments[2]
-          if (event) {
-            for (const name of this.finiteStringValues(event) ?? []) {
-              this.addDispatcher(name, source.pkg, 'emitAgentEvent')
-            }
-          }
-        } else if (ts.isPropertyAccessExpression(node.expression) && EVENT_API_METHODS.has(node.expression.name.text)) {
-          const receiverKind = this.receiverKind(node.expression.expression)
-          const method = node.expression.name.text
-          if (receiverKind === 'events-service' && method === 'dispatch') {
-            const argumentList = node.arguments[1]
-            if (argumentList) {
-              for (const event of this.eventNamesFromArgumentList(argumentList, new Set())) {
-                this.addDispatcher(event, source.pkg, 'events.dispatch')
-              }
-            }
-          } else if (receiverKind === 'context' || receiverKind === 'agent-dispatch') {
-            const eventNames = this.eventNamesFromCall(node, receiverKind)
-            if (method === 'on' || method === 'once') {
-              for (const event of eventNames) this.ensure(event).listeners.add(source.pkg)
-            } else if (method === 'emit' || method === 'parallel' || method === 'serial' || method === 'waterfall') {
-              for (const event of eventNames) this.addDispatcher(event, source.pkg, method)
-            }
-          }
-        }
-      }
-      ts.forEachChild(node, visit)
-    }
-    visit(source.sourceFile)
-  }
-
-  /** Match the exported contained-notification helper by declaration identity. */
-  private isAgentEventEmitter(expression: ts.Expression): boolean {
-    if (!ts.isIdentifier(expression)) return false
-    const local = this.project.checker.getSymbolAtLocation(expression)
-    if (!local) return false
-    const symbol = local.flags & ts.SymbolFlags.Alias
-      ? this.project.checker.getAliasedSymbol(local)
-      : local
-    const declarations = symbol.declarations ?? []
-    return declarations.some((declaration) => {
-      return ts.isFunctionDeclaration(declaration)
-        && declaration.name?.text === 'emitAgentEvent'
-        && this.project.relativePath(declaration.getSourceFile()) === 'rsh/Engine/core/agent/src/dispatch.ts'
-    })
-  }
-
-  /** Classify a receiver using assignability to the repository's actual event API types. */
-  private receiverKind(receiver: ts.Expression): EventReceiverKind | undefined {
-    const type = this.project.checker.getTypeAtLocation(receiver)
-    if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Never)) return undefined
-    if (this.project.checker.isTypeAssignableTo(type, this.eventsServiceType)) return 'events-service'
-    if (this.project.checker.isTypeAssignableTo(type, this.contextType)) return 'context'
-    if (this.project.checker.isTypeAssignableTo(type, this.agentDispatchType)) return 'agent-dispatch'
-    return undefined
-  }
-
-  /** Resolve the event-name argument for Context and fused agent dispatch calls. */
-  private eventNamesFromCall(call: ts.CallExpression, receiverKind: Exclude<EventReceiverKind, 'events-service'>): Set<string> {
-    const candidates = receiverKind === 'context' ? call.arguments.slice(0, 2) : call.arguments.slice(0, 1)
-    for (const candidate of candidates) {
-      const values = this.finiteStringValues(candidate)
-      if (values) return values
-    }
-    return new Set()
-  }
-
-  /** Recover the event slot from the argument array handed to EventsService.dispatch(). */
-  private eventNamesFromArgumentList(expression: ts.Expression, seen: Set<ts.Node>): Set<string> {
-    const current = unwrapExpression(expression)
-    if (seen.has(current)) return new Set()
-    seen.add(current)
-
-    if (ts.isArrayLiteralExpression(current)) {
-      for (const element of current.elements.slice(0, 2)) {
-        if (ts.isOmittedExpression(element) || ts.isSpreadElement(element)) continue
-        const values = this.finiteStringValues(element)
-        if (values) return values
-      }
-      return new Set()
-    }
-    if (ts.isConditionalExpression(current)) {
-      return unionSets(
-        this.eventNamesFromArgumentList(current.whenTrue, new Set(seen)),
-        this.eventNamesFromArgumentList(current.whenFalse, new Set(seen)),
-      )
-    }
-    if (!ts.isIdentifier(current)) return new Set()
-
-    const symbol = this.project.checker.getSymbolAtLocation(current)
-    if (!symbol) return new Set()
-    const events = new Set<string>()
-    for (const declaration of symbol.declarations ?? []) {
-      if (ts.isVariableDeclaration(declaration) && declaration.initializer && isConstDeclaration(declaration)) {
-        addAll(events, this.eventNamesFromArgumentList(declaration.initializer, new Set(seen)))
-      } else if (ts.isParameter(declaration)) {
-        addAll(events, this.eventNamesFromParameter(declaration, seen))
-      }
-    }
-    return events
-  }
-
-  /** Follow a non-exported local helper parameter back to every resolved call site. */
-  private eventNamesFromParameter(parameter: ts.ParameterDeclaration, seen: Set<ts.Node>): Set<string> {
-    const owner = parameter.parent
-    if (!ts.isFunctionDeclaration(owner) || hasExportModifier(owner)) return new Set()
-    const index = owner.parameters.indexOf(parameter)
-    if (index < 0) return new Set()
-    const events = new Set<string>()
-    for (const call of this.callSitesFor(owner)) {
-      const argument = call.arguments[index]
-      if (argument) addAll(events, this.eventNamesFromArgumentList(argument, new Set(seen)))
-    }
-    return events
-  }
-
-  /** Return a finite string-literal value set, rejecting widened and generic strings. */
-  private finiteStringValues(expression: ts.Expression): Set<string> | undefined {
-    const current = unwrapExpression(expression)
-    if (ts.isStringLiteralLike(current)) return new Set([current.text])
-    if (this.isForwardedAgentEventParameter(current)) return undefined
-    return finiteStringTypeValues(this.project.checker.getTypeAtLocation(current))
-  }
-
-  /** Reject the contextual parameter inside the AgentEventDispatch forwarding object. */
-  private isForwardedAgentEventParameter(expression: ts.Expression): boolean {
-    if (!ts.isIdentifier(expression)) return false
-    const declarations = this.project.checker.getSymbolAtLocation(expression)?.declarations ?? []
-    return declarations.some((declaration) => {
-      if (!ts.isParameter(declaration)) return false
-      const method = declaration.parent
-      if (!ts.isMethodDeclaration(method) || !ts.isObjectLiteralExpression(method.parent)) return false
-      const contextualType = this.project.checker.getContextualType(method.parent)
-      return contextualType !== undefined
-        && this.project.checker.isTypeAssignableTo(contextualType, this.agentDispatchType)
-    })
-  }
-
-  /** Get or create one relation row. */
-  private ensure(event: string): EventRelation {
-    const existing = this.relations.get(event)
-    if (existing) return existing
-    const relation = { dispatchers: new Map<string, Set<string>>(), listeners: new Set<string>() }
-    this.relations.set(event, relation)
-    return relation
-  }
-
-  /** Add one dispatcher method without duplicating package/method labels. */
-  private addDispatcher(event: string, pkg: string, method: string): void {
-    const relation = this.ensure(event)
-    const methods = relation.dispatchers.get(pkg) ?? new Set<string>()
-    methods.add(method)
-    relation.dispatchers.set(pkg, methods)
-  }
+  return [...declarations.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/** Return whether an identifier is the callee of a call, seen through value-preserving wrappers. */
-function isDirectCallee(identifier: ts.Identifier): boolean {
-  let current: ts.Node = identifier
-  while (
-    ts.isParenthesizedExpression(current.parent)
-    || ts.isAsExpression(current.parent)
-    || ts.isTypeAssertionExpression(current.parent)
-    || ts.isNonNullExpression(current.parent)
-    || ts.isSatisfiesExpression(current.parent)
-  ) {
-    current = current.parent
-  }
-  return ts.isCallExpression(current.parent) && current.parent.expression === current
-}
-
-/** Peel syntax-only wrappers that do not change an expression's runtime value. */
-function unwrapExpression(expression: ts.Expression): ts.Expression {
-  let current = expression
-  while (
-    ts.isParenthesizedExpression(current)
-    || ts.isAsExpression(current)
-    || ts.isTypeAssertionExpression(current)
-    || ts.isNonNullExpression(current)
-    || ts.isSatisfiesExpression(current)
-  ) {
-    current = current.expression
-  }
-  return current
-}
-
-/** Return every value only when a type is a closed string-literal union. */
-function finiteStringTypeValues(type: ts.Type): Set<string> | undefined {
-  if (type.flags & ts.TypeFlags.StringLiteral) {
-    return new Set([(type as ts.StringLiteralType).value])
-  }
-  if (type.flags & ts.TypeFlags.Never) return new Set()
-  if (!type.isUnion()) return undefined
-  const values = new Set<string>()
-  for (const member of type.types) {
-    const memberValues = finiteStringTypeValues(member)
-    if (!memberValues) return undefined
-    addAll(values, memberValues)
-  }
-  return values
-}
-
-/** Return whether a variable declaration belongs to a const declaration list. */
-function isConstDeclaration(declaration: ts.VariableDeclaration): boolean {
-  return (declaration.parent.flags & ts.NodeFlags.Const) !== 0
-}
-
-/** Return whether a declaration is visible to callers outside its source module. */
-function hasExportModifier(node: ts.Node): boolean {
-  return ts.canHaveModifiers(node) && (ts.getModifiers(node)?.some((modifier) => {
-    return modifier.kind === ts.SyntaxKind.ExportKeyword || modifier.kind === ts.SyntaxKind.DefaultKeyword
-  }) ?? false)
-}
-
-/** Add every member of source to target. */
-function addAll<T>(target: Set<T>, source: ReadonlySet<T>): void {
-  for (const value of source) target.add(value)
-}
-
-/** Return the union of two sets without mutating either input. */
-function unionSets<T>(left: ReadonlySet<T>, right: ReadonlySet<T>): Set<T> {
-  const out = new Set(left)
-  addAll(out, right)
-  return out
-}
-
-/**
- * Select the package source files of one project in deterministic order.
- * @param project - the loaded repository TypeScript project.
- * @returns RSH package source files tagged with their package directory name.
- */
-export function collectPackageSources(project: TypeScriptProject): PackageSource[] {
-  return project.sourceFiles().flatMap((sourceFile): PackageSource[] => {
-    const rel = project.relativePath(sourceFile)
-    const marker = '/src/'
-    const markerIndex = rel.indexOf(marker)
-    if (markerIndex < 0) return []
-    const packageRel = rel.slice(0, markerIndex)
-    const pkg = packageRel.split('/').at(-1)
-    return pkg === undefined ? [] : [{ rel, pkg, sourceFile }]
-  }).sort((left, right) => left.rel.localeCompare(right.rel))
-}
-
-/**
- * Collect event relations from separate Host and Client compiler programs.
- * @param projectRoot - repository root containing both compiler aggregates.
- * @returns dispatchers and listeners merged by event name.
- */
-export function collectEventRelations(projectRoot: string): Map<string, EventRelation> {
-  const relations = new Map<string, EventRelation>()
-  for (const face of ['host', 'client'] as const) {
-    const project = new TypeScriptProject(projectRoot, face)
-    const faceRelations = new EventRelationCollector(project, collectPackageSources(project)).collect()
-    for (const [event, relation] of faceRelations) {
-      const combined = relations.get(event) ?? { dispatchers: new Map<string, Set<string>>(), listeners: new Set<string>() }
-      for (const [pkg, methods] of relation.dispatchers) {
-        const combinedMethods = combined.dispatchers.get(pkg) ?? new Set<string>()
-        addAll(combinedMethods, methods)
-        combined.dispatchers.set(pkg, combinedMethods)
-      }
-      addAll(combined.listeners, relation.listeners)
-      relations.set(event, combined)
-    }
-  }
-  return relations
-}
-
-function relationPackages(map: Map<string, Set<string>>, pkgsByShort: Map<string, Pkg>): string {
-  if (map.size === 0) return '-'
-  return [...map.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([pkg, methods]) => `${pkgLink(pkgsByShort.get(pkg), pkg)} (${[...methods].sort().map(m => `\`${m}\``).join(', ')})`)
-    .join(', ')
-}
-
-function listenerPackages(listeners: Set<string>, pkgsByShort: Map<string, Pkg>): string {
-  if (listeners.size === 0) return '-'
-  return [...listeners].sort().map(pkg => pkgLink(pkgsByShort.get(pkg), pkg)).join(', ')
-}
-
-function renderEventRelations(pkgs: Pkg[], events: readonly EventEntry[]): string {
-  const relations = collectEventRelations(root)
-  const pkgsByShort = new Map(pkgs.map(pkg => [pkg.short, pkg]))
-  for (const pkg of pkgs) {
-    const directoryName = pkg.rel.split('/').at(-1)
-    if (directoryName !== undefined) pkgsByShort.set(directoryName, pkg)
-  }
-  const maintenance = 'generated: Cordis event declarations come from the Host catalog; producer/listener edges are resolved from separate Host and Client TypeScript Programs, then merged by event'
-  const lines = generatedHeader('Event Producer And Consumer Matrix')
-  lines.push(
-    'This matrix shows which packages dispatch each harness-owned event and which packages listen to it. Events are many-to-many, so the dense relation data is presented as a table rather than one large graph. Receiver and event-name types also cover contained dispatch sites that deliberately bypass `ctx.emit`, such as subagent lifecycle containment.',
+function renderEventRelations(): string {
+  return [
+    ...generatedHeader('Native Runtime Events'),
+    'Native events coordinate live Host plugins. See the [persistence catalog](persistence-catalog.md) for durable Session events.',
     '',
-    '| Event | Mode | Declared in | Dispatchers | Listeners |',
-    '| --- | --- | --- | --- | --- |',
-  )
-  for (const event of [...events].sort((a, b) => a.name.localeCompare(b.name))) {
-    const relation = relations.get(event.name) ?? { dispatchers: new Map<string, Set<string>>(), listeners: new Set<string>() }
-    lines.push(`| \`${event.name}\` | \`${event.mode}\` | ${sourceLink(event.source)} | ${relationPackages(relation.dispatchers, pkgsByShort)} | ${listenerPackages(relation.listeners, pkgsByShort)} |`)
-  }
-  // Every declared event needs a dispatcher: zero means dead vocabulary or an
-  // unrecognized semantic dispatch form. Listener-free extension points remain
-  // valid.
-  const undispatched = [...events]
-    .filter(event => (relations.get(event.name)?.dispatchers.size ?? 0) === 0)
-    .map(event => event.name)
-    .sort()
-  if (undispatched.length > 0) {
-    throw new Error(
-      `event-producer-consumer matrix: no dispatcher found for declared event${undispatched.length > 1 ? 's' : ''} `
-      + `${undispatched.map(name => `"${name}"`).join(', ')} — dead vocabulary, or a dispatch form the semantic scan misses `
-      + '(teach rsh/Scripts/gen-doc-graphs.ts that form)',
-    )
-  }
-  const declared = new Set(events.map(event => event.name))
-  const extra = [...relations.keys()].filter(event => !declared.has(event)).sort()
-  if (extra.length > 0) {
-    lines.push('', '## Non-harness or undeclared event strings seen in package source', '', '| Event string | Dispatchers | Listeners |', '| --- | --- | --- |')
-    for (const event of extra) {
-      const relation = relations.get(event)
-      if (!relation) continue
-      lines.push(`| \`${event}\` | ${relationPackages(relation.dispatchers, pkgsByShort)} | ${listenerPackages(relation.listeners, pkgsByShort)} |`)
-    }
-  }
-  lines.push('', ...maintenanceFooter(maintenance))
-  return lines.join('\n')
+    '| Event | Mode | Declaration |',
+    '| --- | --- | --- |',
+    ...collectNativeEventDeclarations(root).map(event => `| \`${event.name}\` | \`${event.mode}\` | ${sourceLink(event.source)} |`),
+    '',
+    ...maintenanceFooter('generated from NativeEvents declarations'),
+  ].join('\n')
 }
 
 function renderLifecycle(): string {
-  const maintenance = 'curated Mermaid sequence; exact event signatures live in the generated Cordis catalog'
   return [
     ...generatedHeader('Agent Turn And Step Lifecycle'),
-    'This sequence is the visual companion to [architecture.md](architecture.md#turn-flow). It keeps durable replay facts on `session/event` and live control/status on `agent/*`.',
+    'The selected [Program](architecture.md#turn-flow) owns Agent execution and the Session writer.',
     '',
     '```mermaid',
     'sequenceDiagram',
     '  participant User',
-    '  participant Agent',
-    '  participant Driver',
-    '  participant Hooks as hook listeners',
-    '  participant Prompt as ctx.systemPrompt',
-    '  participant LLM as ctx.llm',
-    '  participant Tools as ctx.tools',
+    '  participant Program',
     '  participant Session',
-    '  participant SDK as UI or SDK listener',
-    '  User->>Agent: followup(content)',
-    `  Agent-->>SDK: ${mermaidCode('agent/inbox/spliced')}`,
-    `  Agent-->>SDK: ${mermaidCode('agent/inbox/inserted')} { message }`,
-    '  Agent->>Driver: queued work wakes driver',
-    `  Driver-->>SDK: ${mermaidCode('agent/status')} running`,
-    `  Driver->>Session: ${mermaidCode('turn/start')}`,
-    '  Note over Agent,Driver: claim pending next-step input plus one queued prompt',
-    `  Driver-->>SDK: ${mermaidCode('agent/inbox/spliced')} pure deletion`,
-    `  Driver-->>SDK: ${mermaidCode('agent/inbox/claimed')} { message, turn } per message`,
-    `  Driver->>Prompt: ${mermaidCode('system-prompt/assemble')} waterfall`,
-    `  Driver->>Hooks: ${mermaidCode('agent/pre-step')} waterfall`,
-    '  Hooks-->>Driver: authoritative reject or enter(messages)',
-    '  alt proposed step rejected, first batch empty, or pre-step failed',
-    '    Driver-->>Driver: claimed batch stays removed, the open turn spends no step',
-    '  else enter proposed step',
-    `  Driver->>Session: ${mermaidCode('step/start')}`,
-    `  Driver->>Hooks: ${mermaidCode('agent/request')} waterfall`,
-    '  Driver->>LLM: prepareCall(config, signal)',
-    '  Note over Driver,LLM: cancellation during either async phase commits neither system nor users',
-    '  Note over Driver,Session: synchronous admission using the prepared call capability',
-    `  Driver->>Session: ${mermaidCode('system/message')} ordered per-node reconciliation`,
-    `  Driver->>Session: ${mermaidCode('user/message')} per entered message`,
-    `  Driver->>Session: ${mermaidCode('request/header')} and ${mermaidCode('request/context')} as needed`,
-    '  Driver->>Driver: derive and freeze request from the log',
-    `  Driver->>LLM: bound prepared call through ${mermaidCode('llm/stream')} waterfall`,
-    '  LLM-->>Driver: StreamChunk*',
-    `  Driver-->>SDK: ${mermaidCode('agent/assistant-stream')} chunk*`,
-    '  alt final adapter or terminal in-band request failure',
-    `    Driver->>Session: ${mermaidCode('assistant/attempt')}`,
-    `    Driver-->>SDK: ${mermaidCode('agent/assistant-stream')} committed end`,
-    `    Driver->>Hooks: ${mermaidCode('agent/request-error')} waterfall`,
-    '    Hooks-->>Driver: return retry action or preserve the original error',
-    '    Note over Driver,LLM: retry in the open step: prepare and reconcile the same rendered assembly without repeating pre-step or users',
-    '  else model request succeeded',
-    `  Driver->>Session: ${mermaidCode('assistant/message')}`,
-    `  Driver-->>SDK: ${mermaidCode('agent/assistant-stream')} committed end`,
-    '  Driver->>Tools: classify pending call by executionMode',
-    '  loop barriers and bounded rolling pool, reclassify before start',
-    '    opt call starts',
-    `      Driver->>Session: ${mermaidCode('tool/call')}`,
-    '      Driver->>Tools: ordered pre, concurrent execute',
-    '      Tools-->>Session: tool-owned events when applicable',
-    '    end',
-    '    opt next model-order result ready',
-    '      Driver->>Tools: ordered post',
-    `      Driver->>Session: ${mermaidCode('tool/result')}`,
+    '  participant Model',
+    '  participant Tools',
+    '  User->>Program: Submit input',
+    '  Program->>Session: Admit input and open turn',
+    '  loop Each admitted model step',
+    '    Program->>Session: Persist request context',
+    '    Program->>Model: Dispatch derived request',
+    '    Model-->>Program: Stream response',
+    '    Program->>Session: Record assistant message or failed attempt',
+    '    opt Model requested a tool',
+    '      Program->>Session: Persist tool call',
+    '      Program->>Tools: Execute admitted call',
+    '      Program->>Session: Persist tool result',
     '    end',
     '  end',
-    `  Driver->>Session: ${mermaidCode('step/end')}`,
-    '  opt natural stop and next-step inbox empty',
-    `    Driver->>Hooks: ${mermaidCode('agent/turn-stopping')} serial terminal checkpoint`,
-    '  end',
-    '  opt next-step input is pending',
-    '    Driver-->>Driver: claim pending next-step input',
-    `    Driver-->>SDK: ${mermaidCode('agent/inbox/claimed')} { message, turn } per message`,
-    `    Driver->>Hooks: ${mermaidCode('agent/pre-step')} waterfall`,
-    '    Hooks-->>Driver: authoritative reject or enter(messages)',
-    '  end',
-    '  end',
-    '  end',
-    `  Driver->>Session: ${mermaidCode('turn/end')}`,
-    `  Driver-->>SDK: ${mermaidCode('agent/status')} idle`,
+    '  Program->>Session: Persist turn settlement',
+    '  Program-->>User: Return result',
     '```',
     '',
-    'The `assistant/message` event records every successful provider call, including content-less and `max-tokens` finishes, and embeds the exact compact timed stream. Empty content stays out of derived history. A failed, retried, cancelled, or stream-error attempt that reaches settlement without a surface message records its stream as `assistant/attempt`. Live `agent/assistant-stream` chunk frames are transient; replay reads either durable settlement, and a hard process loss before settlement leaves no durable attempt stream.',
-    '',
-    '`dsh-compaction-basic` uses `agent/pre-step` for pressure before request derivation and `agent/request-error` only for canonical context overflow. Once either trigger qualifies, optional tool-result pruning runs before summary selection. Recovery runs within the open step and retries only when pruning or summarization advances the surface replacement generation; otherwise the original request error remains authoritative. Each retry prepares its call and reconciles the retained rendered assembly before request derivation, without repeating assembly, pre-step, or user admission.',
-    '',
-    'The returned `agent/pre-step` decision is authoritative; listeners wrapping `next()` preserve downstream messages and `startsRequestSeries` unless replacement is intentional. Steering and injected context pass through the same waterfall after a later claim operation takes their next-step batch.',
-    '',
-    'SDK users that need replayable transcript data should consume `session/event`; `agent/*` is the live coordination API for queue/status, prompt interception, request construction, steering, continuation, and errors.',
-    '',
-    ...maintenanceFooter(maintenance),
+    ...maintenanceFooter('curated Native turn and durability sequence'),
   ].join('\n')
 }
 
 function renderToolPipeline(): string {
-  const maintenance = 'curated Mermaid flow; exact tool schemas and event signatures live in generated catalogs'
   return [
     ...generatedHeader('Tool Execution Pipeline'),
-    'This graph shows where policy, hooks, sandboxing, filesystem guards, result rewriting, final-outcome observation, and UI rendering run without changing the loop. The `tools/pre-execute` waterfall runs first, monotonic guards run next, and the `tools/execute` and `tools/post-execute` waterfalls follow; the three waterfalls may transform a call. Definition-owned `finalizeContent` and `tools/result` run afterward.',
+    'The [Native tool registry](../Engine/core/native-tools/README.md) owns contribution lookup, call admission, and scoped execution policy.',
     '',
     '```mermaid',
     'flowchart TD',
-    '  model["Assistant message contains tool-call block"]',
-    `  toolCall["Session event: ${mermaidCode('tool/call')}<br/>logged before execution"]`,
-    '  presentCall["UI pending card<br/>presentCall(args)"]',
-    `  pre["${mermaidCode('tools/pre-execute')} waterfall<br/>hooks, permission, sandbox"]`,
-    '  guards["Registered monotonic guards<br/>deny or abstain; identity protected"]',
-    '  denied["denied or approval refused<br/>tool body skipped"]',
-    `  approval["${mermaidCode('ctx.approval')} one-shot prompt<br/>absent or unanswerable: deny"]`,
-    `  around["${mermaidCode('tools/execute')} waterfall<br/>timeout, retry, metrics (around dispatch)"]`,
-    '  toolBody["Registered tool execute() body"]',
-    `  fsGate["${mermaidCode('fs/write-intent')} or ${mermaidCode('fs/edit-intent')}<br/>tool-fs mutations only"]`,
-    `  owned["Tool-owned session events<br/>${mermaidCode('todo/write')}, ${mermaidCode('fs/observed')}, ${mermaidCode('hook/invoked')}, ${mermaidCode('hook/result')}, ${mermaidCode('tool/ptc-dispatch')}"]`,
-    `  post["${mermaidCode('tools/post-execute')} waterfall<br/>accept, block, replace, add context"]`,
-    '  normalized["Registry outer normalization<br/>pipeline/result snapshot throws become isError"]',
-    '  finalize["ToolDefinition.finalizeContent<br/>last content-only invariant"]',
-    `  final["${mermaidCode('tools/result')} synchronous notification<br/>frozen authoritative outcome"]`,
-    '  context["Active-batch additionalContexts FIFO<br/>injected user/message after recorded tool results"]',
-    `  toolResult["Session event: ${mermaidCode('tool/result')}<br/>single model-facing outcome"]`,
-    '  allResults["Tool batch settled<br/>recorded tool/result events complete"]',
-    '  presentResult["UI completed card<br/>presentResult(args, result)"]',
-    '  model --> toolCall',
-    '  toolCall --> presentCall',
-    '  toolCall --> pre',
-    '  pre -->|allow| guards',
-    '  guards -->|allow| around',
-    '  guards -->|deny| denied',
-    '  guards -.->|throw| normalized',
-    '  around --> toolBody',
-    '  pre -->|deny| denied',
-    '  pre -->|ask| approval',
-    '  approval -->|allowed-once| guards',
-    '  approval -->|rejected, cancelled, unavailable| denied',
-    '  approval -.->|throw| normalized',
-    '  denied --> post',
-    '  pre -.->|throw| normalized',
-    '  toolBody --> fsGate',
-    '  fsGate --> toolBody',
-    '  toolBody --> owned',
-    '  toolBody --> around',
-    '  around --> post',
-    '  around -.->|wrapper throws| normalized',
-    '  post -.->|throw| normalized',
-    '  post --> finalize',
-    '  normalized --> finalize',
-    '  finalize --> final',
-    '  final --> toolResult',
-    '  toolResult --> presentResult',
-    '  toolResult --> allResults',
-    '  allResults --> context',
+    '  call["Model requests tool"] --> logged["Program persists tool/call"]',
+    '  logged --> admission["Registry validates arguments and resolves policy"]',
+    '  admission -->|accepted| execute["Execute selected tool"]',
+    '  admission -->|denied| result["Return tool outcome"]',
+    '  execute --> result',
+    '  result --> durable["Program persists tool/result"]',
+    '  durable --> observers["Notify result observers"]',
     '```',
     '',
-    'Filesystem read-before-edit checks stay below `tool-fs` on `fs/*` events. Generic pre/post waterfalls host hooks and approval policy; `ctx.approval` resolves asks before monotonic guards, and owner policy that must not be reordered remains a registered guard. Around-dispatch concerns such as timeouts wrap `tools/execute`. The registry losslessly snapshots the candidate result and normalizes a snapshot failure before the visible definition\'s snapshotted `finalizeContent` callback enforces its synchronous content-only invariant. `tools/result` then observes the immutable, lossless-JSON outcome. This lets hooks span tool families without coupling the tools to one policy service. PTC mode sends both the reserved `run_code` transport and its serialized sub-calls through the pipeline; sub-calls carry the parent token, log `tool/ptc-dispatch`, return denials as binding rejections, and omit `additionalContexts` to preserve call/result adjacency.',
-    '',
-    ...maintenanceFooter(maintenance),
+    ...maintenanceFooter('curated Native execution and result ownership'),
   ].join('\n')
 }
 
 function renderDocs(): GraphDoc[] {
   const pkgs = collectPackageGraph(root, GROUP_ORDER, 'gen-doc-graphs')
-  const { model } = projectCordisCatalog(root, CORDIS_CATALOG_POLICY)
   const docs: GraphDoc[] = [
-    { rel: 'rsh/Docs/capability-seams.md', content: renderCapabilitySeams(pkgs, model.services) },
+    { rel: 'rsh/Docs/capability-seams.md', content: renderCapabilitySeams(pkgs) },
     { rel: NATIVE_WEB_EXAMPLE.rel, content: renderAppComposition() },
-    { rel: 'rsh/Docs/event-producer-consumer.md', content: renderEventRelations(pkgs, model.events) },
+    { rel: 'rsh/Docs/event-producer-consumer.md', content: renderEventRelations() },
     { rel: 'rsh/Docs/agent-lifecycle.md', content: renderLifecycle() },
     { rel: 'rsh/Docs/tool-execution-pipeline.md', content: renderToolPipeline() },
   ]
@@ -1401,7 +785,7 @@ function renderIndex(docs: GraphDoc[]): string {
   const labels: Record<string, string> = {
     'rsh/Docs/capability-seams.md': 'capability seams and core services',
     'rsh/Programs/CLI/composition.md': 'Native Web composition',
-    'rsh/Docs/event-producer-consumer.md': 'event producer/consumer matrix',
+    'rsh/Docs/event-producer-consumer.md': 'Native runtime events',
     'rsh/Docs/agent-lifecycle.md': 'agent turn and step lifecycle',
     'rsh/Docs/tool-execution-pipeline.md': 'tool execution pipeline',
   }
@@ -1423,7 +807,7 @@ function renderIndex(docs: GraphDoc[]): string {
   const maintenance = 'mixed: each linked page declares generated, hybrid, or curated mode'
   return [
     ...generatedHeader('Documentation Graph Index'),
-    'These diagrams show relationships that the generated catalogs do not. Use them to find package relationships, capability seams, event flow, model-facing tools, app composition, and runtime lifecycle paths. Exact signatures and type definitions still live in the [subsystem pages](subsystems/core.md) (types + the generated Cordis API regions) and [tool-catalog.md](tool-catalog.md).',
+    'These diagrams show relationships that the generated catalogs do not. Use them to find package relationships, capability seams, event flow, model-facing tools, app composition, and runtime lifecycle paths. The [subsystem references](subsystems/core.md) and [tool catalog](tool-catalog.md) describe the related interfaces.',
     '',
     'The process decision behind this index is recorded in [the documentation graph Agent Note](../../.agents/notes/archived/process/2026-07-03-documentation-graph-atlas.md).',
     '',

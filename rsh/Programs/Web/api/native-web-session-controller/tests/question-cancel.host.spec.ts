@@ -30,7 +30,7 @@ import type { NativeSessionFollowFrame } from '@redspark/rsh-client-native-sessi
 import type { NativeWebHumanPrompt } from '@redspark/rsh-client-native-session/human'
 import type { CredentialRecord } from '@redspark/rsh-credentials/native'
 import type { GenerateOptions, StreamChunk } from '@redspark/rsh-llm/native'
-import { toolCallResponse, textResponse } from '../../../../../Engine/core/agent-loop/tests/mock-adapter.ts'
+import { toolCallResponse, textResponse } from '../../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import { plugin } from '../src/native.ts'
 
 it.each([{ choice: 'Keep' }])('cancels only the exact question and keeps other waits answerable ($choice)', async ({ choice }) => {

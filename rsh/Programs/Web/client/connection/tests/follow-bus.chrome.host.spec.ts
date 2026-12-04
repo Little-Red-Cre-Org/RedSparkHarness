@@ -3,12 +3,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { Context } from '@redspark/cordis'
 import { describe, expect, it, vi } from 'vitest'
 import type { BrowserAuth } from '../src/browser-auth.ts'
 import { FOLLOW_BUS_PATH } from '../src/follow-bus.ts'
 import { bridge } from '../src/http-bridge.ts'
-import { HostConnectionService } from '../src/rpc-host.ts'
+import { connectionFixture } from './registry-fixture.ts'
 
 const OPEN_CONTENT_LENGTH = String(Buffer.byteLength('{"type":"open"}\n'))
 const SESSION_COOKIE = 'dsh-test=live'
@@ -68,7 +67,6 @@ interface PlaywrightChromium {
   readonly chromium: {
     launch(options: {
       readonly args: readonly string[]
-      readonly channel: 'chrome'
       readonly headless: true
     }): Promise<{ newContext(): Promise<ChromeContext>; close(): Promise<void> }>
   }
@@ -151,12 +149,7 @@ describe('native follow connection bus in Chrome', () => {
     expect(clientSource.includes('TransformStream')).toBe(false)
     expect(clientSource.includes("duplex: 'half'")).toBe(false)
 
-    const ctx = new Context()
-    const fiber = ctx.plugin((pluginCtx) => {
-      new HostConnectionService(pluginCtx, [], fakeBrowserAuth())
-    })
-    await fiber.await()
-    const connection = ctx.get('connection') as HostConnectionService
+    const { connection, dispose } = connectionFixture(fakeBrowserAuth())
     const handler = connection.createSharedFetchHandler('/api')
     const encoder = new TextEncoder()
     const disposers = RESIDENT.map(endpoint => connection.fetch.register({
@@ -231,7 +224,6 @@ describe('native follow connection bus in Chrome', () => {
       if (address === null || typeof address === 'string') throw new Error('follow bus listener has no port')
       const origin = `http://127.0.0.1:${String(address.port)}`
       browser = await playwright.chromium.launch({
-        channel: 'chrome',
         headless: true,
         args: ['--no-sandbox', '--disable-dev-shm-usage'],
       })
@@ -273,7 +265,7 @@ describe('native follow connection bus in Chrome', () => {
       await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
       await disposeDescribe()
       await Promise.all(disposers.map(dispose => dispose()))
-      await fiber.dispose()
+      await dispose()
     }
   }, 60_000)
 })

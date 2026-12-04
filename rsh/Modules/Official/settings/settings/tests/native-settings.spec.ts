@@ -66,3 +66,40 @@ it('publishes schema-backed redacted native views and preserves hidden fields du
   expect(scope.revision).toBe(2)
   await settings.dispose()
 })
+
+it('keeps writes independent of an active observer and drains only the started call after unsubscribe', async () => {
+  let document: NativeSettingsSection = {}
+  const settings = new NativeSettings({
+    load: async () => document,
+    persist: async update => (document = update(document)),
+  })
+  await settings.start()
+  const scope = settings.register('ui', { choice: 'initial' }, value => value)
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const received: Array<readonly [unknown, unknown]> = []
+  const unsubscribe = scope.watch(async (next, previous) => {
+    received.push([next.choice, previous.choice])
+    entered.resolve(undefined)
+    await release.promise
+  })
+  try {
+    await scope.update({ choice: 'first' }, 0)
+    await entered.promise
+    await scope.update({ choice: 'second' }, 1)
+    expect(Object.isFrozen(scope.get())).toBe(true)
+    expect(scope.get().choice).toBe('second')
+    expect(scope.revision).toBe(2)
+    unsubscribe()
+    let closed = false
+    const close = settings.dispose().then(() => { closed = true })
+    await Promise.resolve()
+    expect(closed).toBe(false)
+    release.resolve(undefined)
+    await close
+    expect(received).toEqual([['first', 'initial']])
+  } finally {
+    release.resolve(undefined)
+    await settings.dispose()
+  }
+})

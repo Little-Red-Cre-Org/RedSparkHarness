@@ -25,80 +25,18 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当 PowerShell 命令不得以 harness 进程的完整文件权限运行时，用本执行器替代 `dsh-pwsh-local`。它注册为 `ctx.shell`，继承 `dsh-pwsh-local` 的进程机制，并要求一个 `ctx.sandbox` 提供方加上 `ctx.sandboxPolicy`。
+在有 `subprocess`、`sandbox` 和 `sandboxPolicy` 的 Native 配置中挂载 `@redspark/rsh-pwsh-sandbox`，为 PowerShell 选择受限执行。进程的工作目录和超时在此安装项配置。默认模式和工作区由 `sandboxPolicy` 提供。
 
-### 何时选择
-
-当部署需要为 PowerShell 命令提供文件级隔离时选择它，通常是在 Windows 上。隔离实体本身是平台无关的：沙箱 seam 选择平台的 runner——Windows 上是 ACL 受限令牌链，其他平台是 bwrap/Landlock/Seatbelt——而本执行器只负责 pwsh 侧。沙箱策略（模式加工作区根目录）不是本包的配置：它随每次调用从 `ctx.sandboxPolicy` 而来，工具调用传调用会话解析后的策略，直接调用回退到部署策略。
-
-### 模式与文件影响
-
-| 模式 | 文件影响 |
-|---|---|
-| `read-only`（默认） | 写入被拒绝；由于受限令牌必须保留 Everyone，边界仍是不完整的 |
-| `workspace-write` | 只能写入策略的工作区根目录加一个私有临时目录；spawn 前 `TMP`/`TEMP` 会被重写到该目录 |
-| `danger-full-access` | 不作限制；绝不咨询提供方，结果携带 `sandbox: { mode, denied: false }` |
-
-### 最小配置
-
-在 Windows 上挂载 ACL 受限令牌提供方；在 Linux 与 macOS 上则改挂本地 runner 提供方。执行器自身的配置与本地 pwsh 执行器的配置项完全相同；生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-pwsh-sandbox)是完整真源。
-
-```yaml
-- id: sandbox
-  name: '@redspark/rsh-sandbox-windows-acl'
-- id: sandbox-policy
-  name: '@redspark/rsh-sandbox-policy'
-  config:
-    mode: read-only
-    workspaceRoot: !!js process.cwd() # fallback for calls without a session cwd
-- id: bash
-  name: '@redspark/rsh-pwsh-sandbox'
-```
-
-### 拒绝与升权
-
-被拒绝的命令作为事实被报告：结果携带 `sandbox: { mode, denied: true }`，工具层把它转成标准的权限拒绝面——与 bash 工具使用同一个。当升权可用时，模型可以使用范围最小的更宽松模式并附上一句理由，对同一条命令重试一次；批准提示会询问用户，获得批准前不会执行任何命令。本执行器自身绝不协商权限。
-
-### 失败与恢复
-
-如果没有 runner 能强制执行受限模式，前台调用以 `SANDBOX_UNAVAILABLE` 失败，后台进程则记录 runner 失败事实——绝不会静默无隔离运行。只有当提供方拒绝中的 `ENOENT`/`EACCES` 路径或 syscall 独立指向 `argv[0]` 时，才将其归因于隔离 runner；否则仍沿用本地执行器不区分阶段的提供方失败语义。
+<a id="adjusting-budgets-at-runtime"></a>
 
 -----
 
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
-<details>
-<summary>实现细节——点击展开</summary>
+执行器使用本地进程控制器，并由沙箱 Provider 包装命令参数。受限模式在 runner 不可用时失败，后台结果记录让调用者区分 runner 错误和文件访问拒绝。当前策略与调用覆写在每次执行时解析。
 
-本节解释执行器的设计并指出实现它们的代码位置；可观察行为已在[使用本包](#use-this-package)中完整说明。
-
-### 设计概念
-
-本执行器是 `dsh-bash-sandbox` 的 pwsh 孪生：它继承 `dsh-pwsh-local` 的进程机制，消费其 argv 级 seam（`argv()`/`runArgv()`/`startArgv()`/`onProcessDone()`），并在 spawn 前把精确的 pwsh 调用经 `ctx.sandbox.confine()` 包装。隔离实体本身是平台无关的——沙箱 seam 解析到平台的 runner——而本包只负责 pwsh 侧：所选模式、强制执行完整度，以及结果上的拒绝分类。
-
-### 源码地图
-
-| 文件 | 职责 |
-|---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`SandboxPwshExecutor`、按进程保留事实、run/start 包装 |
-| [`src/controller.ts`](src/controller.ts) | 在共用隔离机制上选择原生 PowerShell 参数 |
-| [`src/native.ts`](src/native.ts) | 需要 subprocess、sandbox 与策略的原生 `shell` Provider |
-| [`src/helpers.ts`](src/helpers.ts) | 拒绝、runner 失败与 runner spawn 失败分类 |
-| — | 不发布运行时不变式伴生入口；除所属 seam 所执行的约定外，本包不暴露独立事件序列或可变数据关系；分类可在结果中观察。 |
-| `tests/` | 跨 ACL 与平台 runner 演练的行为 |
-
-### 主要流程
-
-对受限模式，`resolve()` 标记每次调用的策略；`run` 与 `start` 把 pwsh argv 经提供方包装，再把受限 argv 交给继承的子进程路径。结算时执行器对结果分类：runner 失败优先于拒绝（命令从未运行），stderr 携带 runner 拒绝方言的失败运行报告 `denied: true`，每次受限运行都携带模式与强制执行事实。`danger-full-access` 完全绕过提供方，并标记 `denied: false`。
-
-### 不变式
-
-- **失败关闭**——受限模式没有可用 runner 时抛 `SANDBOX_UNAVAILABLE`；受限策略绝不会出现无隔离直通。
-- **seam 只报告拒绝**——本执行器从不授予权限；批准流程位于工具层。
-- **按进程保留事实**——隔离事实在结算前按句柄保留，因为提供方在不同的重叠调用中可能采用不同的强制执行方式。
-
-</details>
+本包省略运行时不变量伴生检查，因为子进程与沙箱 Provider 分别拥有生命周期和权限关系。
 
 -----
 

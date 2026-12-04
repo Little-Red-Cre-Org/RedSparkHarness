@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import LlmRuntime, { createUserMessage, ToolCallId, ReasoningEffortId  } from '@redspark/rsh-llm'
-import type { Message, ToolSchema } from '@redspark/rsh-llm'
-import * as LlmPiAi from '@redspark/rsh-llm-pi-ai'
+import { createUserMessage, ToolCallId, ReasoningEffortId  } from '@redspark/rsh-llm/native'
+import type { Message, ToolSchema } from '@redspark/rsh-llm/native'
 import type { PiAiProviderProfile } from '@redspark/rsh-llm-pi-ai'
-import * as LlmDeepSeek from '@redspark/rsh-llm-deepseek'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { assemblePrepared } from '../../llm-deepseek/tests/assemble.ts'
+import { nativeDeepSeekFixture } from '../../llm-deepseek/tests/native-fixture.ts'
 import { assemble, type AssembledResult } from './assemble.ts'
+import { startNativePiAi } from './native-fixture.ts'
 
 /**
  * Real-API e2e for the pi-ai-backed adapter: V4 Flash defaults and
@@ -14,26 +17,27 @@ import { assemble, type AssembledResult } from './assemble.ts'
  */
 
 const FLASH = 'deepseek-flash'
-const contexts: Context[] = []
+const hosts: Awaited<ReturnType<typeof startNativePiAi>>[] = []
 
-async function harness(_model: string, config: Partial<PiAiProviderProfile> = {}) {
-  const ctx = new Context()
-  contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LlmPiAi, {
-    providers: {
-      deepseek: {
-        ...process.env.DEEPSEEK_API_KEY === undefined ? {} : { apiKey: process.env.DEEPSEEK_API_KEY },
-        ...process.env.DEEPSEEK_BASE_URL === undefined ? {} : { baseURL: process.env.DEEPSEEK_BASE_URL },
-        ...config,
+async function harness(config: Partial<PiAiProviderProfile> = {}) {
+  const host = await startNativePiAi({
+    environment: { DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY },
+    config: {
+      providers: {
+        deepseek: {
+          apiKeyEnv: 'DEEPSEEK_API_KEY',
+          ...process.env.DEEPSEEK_BASE_URL === undefined ? {} : { baseURL: process.env.DEEPSEEK_BASE_URL },
+          ...config,
+        },
       },
     },
   })
-  return ctx
+  hosts.push(host)
+  return { llm: host.current.model }
 }
 
 afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
+  await Promise.all(hosts.splice(0).map(host => host.close()))
 })
 
 function ask(text: string): Message[] {
@@ -66,7 +70,7 @@ const weatherTool: ToolSchema = {
 
 describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-pi-ai e2e (real API)', () => {
   it(`${FLASH} + provider-default reasoning: plain text generation`, async () => {
-    const ctx = await harness(FLASH)
+    const ctx = await harness()
     const result = await assemble(ctx,{
       model: FLASH,
       messages: ask('Reply with exactly the word: pong'),
@@ -77,7 +81,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-pi-ai e2e (real API)', () =>
   })
 
   it('flash + reasoning off: plain text without reasoning blocks', async () => {
-    const ctx = await harness(FLASH)
+    const ctx = await harness()
     const result = await assemble(ctx,{
       model: FLASH,
       reasoningEffort: ReasoningEffortId('off'),
@@ -90,7 +94,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-pi-ai e2e (real API)', () =>
   })
 
   it(`${FLASH} + reasoning high: reasoning blocks present`, async () => {
-    const ctx = await harness(FLASH)
+    const ctx = await harness()
     const result = await assemble(ctx,{
       model: FLASH,
       reasoningEffort: ReasoningEffortId('high'),
@@ -103,7 +107,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-pi-ai e2e (real API)', () =>
   })
 
   it('flash + reasoning max: tool-call round trip', async () => {
-    const ctx = await harness(FLASH)
+    const ctx = await harness()
 
     const first = await assemble(ctx,{
       model: FLASH,
@@ -147,22 +151,26 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-pi-ai e2e (real API)', () =>
   })
 
   it('produces the same block structure as llm-deepseek for the same prompt', async () => {
-    // Loose structural equivalence between the two independent adapters:
-    // same block KINDS in the same order for a deterministic prompt — the
-    // cross-implementation check that the StreamChunk design holds.
-    const deepseekCtx = new Context()
-    contexts.push(deepseekCtx)
-    await deepseekCtx.plugin(LlmRuntime)
-    await deepseekCtx.plugin(LlmDeepSeek, { thinking: 'disabled' })
-
-    const piCtx = await harness(FLASH)
-
-    const prompt = ask('Reply with exactly the word: pong')
-    const [fromDeepSeek, fromPiAi] = await Promise.all([
-      assemble(deepseekCtx, { provider: 'deepseek-official', model: FLASH, messages: prompt, maxTokens: 50 }),
-      assemble(piCtx, { model: FLASH, messages: prompt, maxTokens: 50 }),
-    ])
-    expect(blockKinds(fromPiAi)).toEqual(blockKinds(fromDeepSeek))
-    expect(fromPiAi.finish.kind).toBe(fromDeepSeek.finish.kind)
+    const home = await mkdtemp(join(tmpdir(), 'rsh-provider-parity-'))
+    try {
+      const official = await nativeDeepSeekFixture({
+        home, config: { thinking: 'disabled' },
+        environment: { DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL: process.env.DEEPSEEK_BASE_URL },
+      })
+      try {
+        const piCtx = await harness()
+        const messages = ask('Reply with exactly the word: pong')
+        const [fromDeepSeek, fromPiAi] = await Promise.all([
+          assemblePrepared(official.current.model, { model: FLASH, messages, maxTokens: 50 }),
+          assemble(piCtx, { model: FLASH, messages, maxTokens: 50 }),
+        ])
+        expect(blockKinds(fromPiAi)).toEqual(blockKinds(fromDeepSeek))
+        expect(fromPiAi.finish.kind).toBe(fromDeepSeek.finish.kind)
+      } finally {
+        await official.close()
+      }
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
   })
 })

@@ -1,15 +1,4 @@
-/**
- * Pure types of the permission domain: the ONE home of the `permissions`
- * projection-key declaration plus its payload types, free of this package's
- * host-side value imports (cordis, schemastery). Two namespace projections
- * serve it — the package root re-export for host consumers, `./client` (the
- * browser half-entry's re-export) for client aggregates — with zero content
- * duplication.
- *
- * @module @redspark/rsh-permission-presets/types
- */
-
-import type {} from '@redspark/rsh-session-projection/types'
+/** Durable permission event and client-facing values. */
 import type {} from '@redspark/rsh-session/types'
 
 /** The select-option shape a presentation layer advertises for one preset (or for the derived `custom` state). */
@@ -23,7 +12,7 @@ export interface PresetOption {
 }
 
 /**
- * Whole `permissions` projection value: every switchable preset in table
+ * Current permission selector: every switchable preset in table
  * order (plus the derived current-only `custom` when the knobs match no
  * entry) and the effective current value.
  */
@@ -34,25 +23,12 @@ export interface PermissionSelect {
   currentValue: string
 }
 
-declare module '@redspark/rsh-session-projection/types' {
-  interface SessionProjectionMap {
-    /**
-     * The session's permission select, folded from the three whole-value
-     * knob events (`permission/preset`, `sandbox/mode`, `approval/policy`)
-     * over the composition defaults. Key absence means no permission service
-     * is composed — clients hide the control.
-     */
-    permissions: PermissionSelect
-  }
-}
-
 declare module '@redspark/rsh-session/types' {
   interface SessionEventMap {
     /**
      * Records the selected preset as durable, log-only user intent. The knob
      * events follow in the same turn and control execution; this event stays
-     * out of the model transcript and lets the permission projection unit
-     * preserve a selection when bundles match.
+     * out of the model transcript and lets the preset Provider preserve a selection when bundles match.
      */
     'permission/preset': { preset: string }
   }

@@ -27,7 +27,6 @@ The Definition, compatibility adapter, and runtime Providers divide the portable
 | Package | Role | ctx key |
 |---|---|---|
 | [`code-runtime-definition`](../../../Engine/core/code-runtime-definition/README.md) | Defines portable code-run requests and provider operations without a framework dependency | — |
-| [`compat-code-runtime/`](../../../Compatibility/DSH/bridge/compat-code-runtime/README.md) | Implements the Cordis `ctx.codeRuntime` service contract | `ctx.codeRuntime` |
 | [`native-code-runtime/`](native-code-runtime/README.md) | Supplies the native worker runtime shared by execution Providers | — |
 | [`code-runtime-process-sandbox/`](code-runtime-process-sandbox/README.md) | Provides sandboxed process execution for explicitly native profiles | — |
 | [`experimental/code-runtime-python/`](../../Community/experimental/code-runtime-python/README.md) | The experimental Python backend: owns the fd-3 wire protocol between a Node host and a CPython subprocess | — |

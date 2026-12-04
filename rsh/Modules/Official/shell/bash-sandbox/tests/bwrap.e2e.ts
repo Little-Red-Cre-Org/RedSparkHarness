@@ -4,13 +4,11 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { LocalSandboxProvider } from '@redspark/rsh-sandbox-local'
-import { SandboxPolicyService } from '@redspark/rsh-sandbox-policy'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
 import { bwrapProfileArgs } from '@redspark/rsh-sandbox-local/src/profiles.ts'
-import { SandboxBashExecutor } from '@redspark/rsh-bash-sandbox'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
+import type { NativeHost } from '@redspark/rsh-native-runtime'
+import type { ShellOperations } from '@redspark/rsh-shell/native'
+import { plugin } from '../src/native.ts'
+import { startShellFixture } from './native-fixture.ts'
 
 /**
  * Keyless integration of the real provider and executor through public run/start paths. With
@@ -25,12 +23,12 @@ import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
 const probe = spawnSync('bwrap', [...bwrapProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', 'true'], { timeout: 5_000, stdio: 'ignore' })
 const bwrapUsable = probe.status === 0
 
-let ctx: Context | undefined
+let host: NativeHost | undefined
 const tempDirs: string[] = []
 
 afterEach(async () => {
-  await ctx?.fiber.dispose()
-  ctx = undefined
+  await host?.stop()
+  host = undefined
   await Promise.all(tempDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
 
@@ -40,17 +38,15 @@ async function tempDir(base: string): Promise<string> {
   return dir
 }
 
-async function sandboxedBash(workspace: string, mode: 'read-only' | 'workspace-write'): Promise<SandboxBashExecutor> {
-  ctx = new Context()
-  await ctx.plugin(LocalSandboxProvider, {})
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: workspace })
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(SandboxBashExecutor, { cwd: workspace, timeoutMs: 30_000 })
-  return ctx.shell as SandboxBashExecutor
+async function sandboxedBash(workspace: string, mode: 'read-only' | 'workspace-write'): Promise<ShellOperations> {
+  const fixture = await startShellFixture({
+    shell: plugin, mode, workspace, shellConfig: { cwd: workspace, timeoutMs: 30_000 },
+  })
+  host = fixture.host
+  return fixture.shell
 }
 
-describe.skipIf(!bwrapUsable)('bash-sandbox: real bwrap confinement through ctx.shell', () => {
+describe.skipIf(!bwrapUsable)('bash-sandbox: real bwrap confinement through the Native shell Provider', () => {
   it('read-only denies a write — the file must NOT exist, and EROFS text classifies as a denial', async () => {
     const workdir = await tempDir(homedir())
     const bash = await sandboxedBash(workdir, 'read-only')

@@ -2,12 +2,12 @@
 
 import { createUserMessage } from '@redspark/rsh-llm/native'
 import type { JsonValue } from '@redspark/rsh-util-values'
-import type { MessageId } from '@redspark/rsh-llm/native'
+import type { MessageId, ToolSchema } from '@redspark/rsh-llm/native'
 import type { NativeAgent } from '@redspark/rsh-native-agent'
 import type { NativePlugin, NativeContext } from '@redspark/rsh-native-runtime'
 import type { NativeToolExecution, NativeValueToolContribution } from '@redspark/rsh-native-tools'
 import type { JsonSchemaNode } from '@redspark/rsh-native-tools/json-schema'
-import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
+import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution/active-session-protocol'
 import { SessionLogOffset } from '@redspark/rsh-session/native'
 import type {} from '@redspark/rsh-native-session-execution/native'
 import type {} from '@redspark/rsh-native-tools/native'
@@ -22,6 +22,10 @@ import type { FoldedSchedules, ScheduleDueDecision } from './domain.ts'
 import { createSchedule, deleteSchedule, listSchedules } from './operations.ts'
 import type { ScheduleOperationOwner, ScheduleCreateArgs } from './operations.ts'
 import { runScheduleTransaction } from './transaction.ts'
+import { scheduleProjectionDefinition } from './projection.ts'
+import type {} from '@redspark/rsh-session-projection/native'
+import { registerInvariant } from './invariant.ts'
+import type {} from '@redspark/rsh-invariants/native'
 import type { ScheduleChange } from './types.ts'
 
 /** Largest delay that Node timers represent without clamping. */
@@ -74,7 +78,35 @@ const LIST_DESCRIPTION = 'List every active reminder in the current session in c
 const DELETE_DESCRIPTION = 'Delete one active reminder in the current session by the exact id returned by schedule_create or '
   + 'schedule_list. Unknown or already-finished ids return deleted false.'
 
-/** Render the same canonical JSON value exposed by the Cordis tool. */
+const CREATE_SCHEMA: ToolSchema = { name: 'schedule_create', description: CREATE_DESCRIPTION, parameters: {
+  type: 'object', properties: {
+    prompt: { type: 'string' }, after_seconds: { type: 'integer' },
+    at: { oneOf: [
+      { type: 'string' },
+      { type: 'object', properties: { date: { type: 'string' }, time: { type: 'string' }, time_zone: { type: 'string' } },
+        required: ['date', 'time', 'time_zone'], additionalProperties: false },
+    ] },
+    every_seconds: { type: 'integer' },
+  }, required: ['prompt'], additionalProperties: false,
+} }
+
+const LIST_SCHEMA: ToolSchema = { name: 'schedule_list', description: LIST_DESCRIPTION, parameters: {
+  type: 'object', properties: {}, additionalProperties: false,
+} }
+
+const DELETE_SCHEMA: ToolSchema = { name: 'schedule_delete', description: DELETE_DESCRIPTION, parameters: {
+  type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false,
+} }
+
+/**
+ * Read the schemas registered for a live root Session.
+ * @returns detached model schemas in registration order.
+ */
+export function scheduleToolSchemas(): ToolSchema[] {
+  return [CREATE_SCHEMA, LIST_SCHEMA, DELETE_SCHEMA].map(schema => structuredClone(schema))
+}
+
+/** Render the canonical management result as model-visible JSON. */
 function renderValue(_call: NativeToolExecution, value: JsonValue) {
   return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], isError: false }
 }
@@ -87,17 +119,7 @@ function ownerCallError(owner: OwnerState, call: NativeToolExecution) {
 
 function createTool(owner: OwnerState): NativeValueToolContribution {
   return {
-    schema: { name: 'schedule_create', description: CREATE_DESCRIPTION, parameters: {
-      type: 'object', properties: {
-        prompt: { type: 'string' }, after_seconds: { type: 'integer' },
-        at: { oneOf: [
-          { type: 'string' },
-          { type: 'object', properties: { date: { type: 'string' }, time: { type: 'string' }, time_zone: { type: 'string' } },
-            required: ['date', 'time', 'time_zone'], additionalProperties: false },
-        ] },
-        every_seconds: { type: 'integer' },
-      }, required: ['prompt'], additionalProperties: false,
-    } },
+    schema: CREATE_SCHEMA,
     output: { schema: CreateOutput, render: renderValue },
     execute: async (call) => {
       const failure = ownerCallError(owner, call)
@@ -108,9 +130,7 @@ function createTool(owner: OwnerState): NativeValueToolContribution {
 
 function listTool(owner: OwnerState): NativeValueToolContribution {
   return {
-    schema: { name: 'schedule_list', description: LIST_DESCRIPTION, parameters: {
-      type: 'object', properties: {}, additionalProperties: false,
-    } },
+    schema: LIST_SCHEMA,
     output: { schema: ListOutput, render: renderValue },
     execute: async (call) => {
       const failure = ownerCallError(owner, call)
@@ -121,9 +141,7 @@ function listTool(owner: OwnerState): NativeValueToolContribution {
 
 function deleteTool(owner: OwnerState): NativeValueToolContribution {
   return {
-    schema: { name: 'schedule_delete', description: DELETE_DESCRIPTION, parameters: {
-      type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false,
-    } },
+    schema: DELETE_SCHEMA,
     output: { schema: DeleteOutput, render: renderValue },
     execute: async (call) => {
       const failure = ownerCallError(owner, call)
@@ -473,18 +491,23 @@ export const plugin: NativePlugin = {
   name: '@redspark/rsh-schedule',
   targets: ['host'],
   requires: ['activeSessions', 'tools'],
+  optional: ['invariants', 'sessionProjections'],
   provides: [],
   resolve(input) {
     if (input !== undefined && (typeof input !== 'object' || input === null || Array.isArray(input) || Object.keys(input).length > 0)) {
       throw new Error('schedule: native configuration must be empty')
     }
     return async (context) => {
-      const service = new NativeScheduleService(context.require('activeSessions'), context,
-        (message) => { console.warn(message) })
+      const sessions = context.require('activeSessions')
+      const invariants = context.optional('invariants')
+      if (invariants !== undefined) context.effect(await registerInvariant(invariants, sessions))
+      const projections = context.optional('sessionProjections')
+      if (projections !== undefined) context.effect(projections.register(scheduleProjectionDefinition))
+      const service = new NativeScheduleService(sessions, context, (message) => { console.warn(message) })
       context.own(() => service.dispose())
-      context.effect(context.require('activeSessions').onAttached(owner => service.attach(owner)))
-      context.effect(context.require('activeSessions').onDetached(owner => service.detach(owner)))
-      for (const owner of context.require('activeSessions').owners()) await service.attach(owner)
+      context.effect(sessions.onAttached(owner => service.attach(owner)))
+      context.effect(sessions.onDetached(owner => service.detach(owner)))
+      for (const owner of sessions.owners()) await service.attach(owner)
     }
   },
 }

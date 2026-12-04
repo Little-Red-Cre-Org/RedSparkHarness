@@ -9,19 +9,7 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../../../../Core/native/system/packages/entry"
-    },
-    {
-      "path": "../../../../Engine/llm/llm"
     },
     {
       "path": "../sandbox"

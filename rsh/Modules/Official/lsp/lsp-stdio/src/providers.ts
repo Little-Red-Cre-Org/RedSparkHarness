@@ -1,6 +1,5 @@
 /**
- * Stdio language-server resolution and registration shared by the Cordis plugin and the native Provider.
- * Cordis `apply` stays in `index.ts` because it binds a Cordis context. This module does not import Cordis.
+ * Stdio language-server resolution, registration, and request ownership.
  * @module @redspark/rsh-lsp-stdio/providers
  */
 
@@ -91,7 +90,7 @@ function throwTeardownFailures(results: readonly PromiseSettledResult<void>[], m
   if (failures.length > 1) throw new AggregateError(failures, message)
 }
 
-/** Filesystem and process ports shared by the Cordis plugin and the native Provider. */
+/** Filesystem and process ports used by the Native Provider. */
 export interface StdioHostPorts {
   readonly fs: FileSystemOperations
   readonly resolveExecutable: (
@@ -107,7 +106,7 @@ export interface StdioHostPorts {
  * so sibling executable lookups stop, then waits for them to settle.
  * @param ports - filesystem and subprocess operations in the server's execution world.
  * @param config - resolved plugin configuration (schemastery has filled every default).
- * @param setup - cancellation for this load, including Cordis fiber disposal during apply.
+ * @param setup - cancellation for this load, including Native Host cancellation.
  * @returns one unpublished provider per server entry.
  */
 export async function loadStdioProviders(

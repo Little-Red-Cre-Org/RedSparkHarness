@@ -33,11 +33,9 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-anonymous-user-id": "workspace:^",
     "@redspark/rsh-atomic-write": "workspace:^",
     "@redspark/rsh-attachment": "workspace:^",
-    "@redspark/rsh-compat-settings-definition": "workspace:^",
     "@redspark/rsh-credentials": "workspace:^",
     "@redspark/rsh-deepseek-llm-api-extensions": "workspace:^",
     "@redspark/rsh-fs": "workspace:^",
@@ -50,32 +48,35 @@
   "dependencies": {
     "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-util-values": "workspace:^",
-    "@redspark/schemastery": "workspace:^",
     "eventsource-parser": "^3.1.0",
     "@redspark/rsh-native-model-execution": "workspace:^",
-    "@redspark/rsh-native-runtime": "workspace:^"
+    "@redspark/rsh-native-runtime": "workspace:^",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-anonymous-user-id": "workspace:^",
     "@redspark/rsh-atomic-write": "workspace:^",
     "@redspark/rsh-attachment": "workspace:^",
     "@redspark/rsh-attachment-local": "workspace:^",
-    "@redspark/rsh-compat-settings-definition": "workspace:^",
     "@redspark/rsh-credentials": "workspace:^",
+    "@redspark/rsh-credentials-local": "workspace:^",
     "@redspark/rsh-deepseek-llm-api-extensions": "workspace:^",
     "@redspark/rsh-fs": "workspace:^",
+    "@redspark/rsh-fs-local": "workspace:^",
     "@redspark/rsh-home-paths": "workspace:^",
+    "@redspark/rsh-http-proxy": "workspace:^",
     "@redspark/rsh-launch-environment": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-plugin-package-inventory-deepseek": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^",
+    "@redspark/rsh-native-headless": "workspace:^",
+    "@redspark/rsh-native-prompt": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
+    "@redspark/rsh-native-tools": "workspace:^",
+    "@redspark/rsh-plugin-package-inventory-deepseek": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-log-deepseek": "workspace:^",
-    "@redspark/rsh-settings": "workspace:^",
-    "@redspark/rsh-timeout": "workspace:^",
-    "@redspark/rsh-http-proxy": "workspace:^"
+    "@redspark/rsh-session-persistence-jsonl": "workspace:^",
+    "@redspark/rsh-timeout": "workspace:^"
   },
   "dsh": {
     "native": {
@@ -98,14 +99,6 @@
         "model",
         "modelDirectory"
       ]
-    }
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/rsh-compat-settings-definition": {
-      "optional": true
     }
   }
 }

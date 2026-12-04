@@ -16,8 +16,8 @@ import {
   groupMatchesByFile,
   searchViewFromMeta,
 } from '../src/presentation.ts'
-import type { GrepMatch } from '../src/search-core.ts'
-import { retainGlobPaths, retainGrepMatches } from '../src/search-core.ts'
+import type { GrepMatch } from '../src/ripgrep-core.ts'
+import { retainGlobPaths, retainGrepMatches } from '../src/ripgrep-core.ts'
 
 const match = (path: string, lineNumber: number, line: string): GrepMatch => ({ path, lineNumber, line })
 

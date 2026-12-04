@@ -40,7 +40,7 @@ export default defineConfig({
   plugins: [tsconfigPaths({ projects: ['./tsconfig.base.json'] }), standardDecoratorPlugin()],
   test: {
     execArgv: vitestExecArgv,
-    setupFiles: ['./rsh/Scripts/test-proxy-environment.ts', './rsh/Scripts/test-invariants.ts'],
+    setupFiles: ['./rsh/Scripts/test-proxy-environment.ts'],
     // rsh/Programs/CLI only, not rsh/Programs/*: rsh/Programs/Web/application/tests/*.e2e.ts needs the built
     // frontend dist and runs under vitest.web.config.ts (the test:web job).
     include: [
@@ -50,7 +50,6 @@ export default defineConfig({
     ],
     exclude: [
       '**/*.expected.e2e.ts',
-      'rsh/Modules/Community/experimental/inspector/tests/client-browser.e2e.ts',
     ],
     // Real model calls: generous timeouts, and retries for transient flakes
     // (the shared internal key hits concurrency quotas). No coverage — the

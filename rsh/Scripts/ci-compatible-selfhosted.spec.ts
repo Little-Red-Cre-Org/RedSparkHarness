@@ -77,7 +77,6 @@ describe('Node compatibility self-hosted routing', () => {
     ])
     expect(job.env.RSH_GATE_CONCURRENCY).toBe('${{ matrix.gate_concurrency }}')
     expect(job.steps.map(step => step.run)).toContain('pnpm run check:node-compat')
-    expect(job.steps.map(step => step.run)).toContain('pnpm exec vitest run rsh/Compatibility/DSH/boot/app-boot/tests/loader-shape.compat.spec.ts')
     expect(workflow.jobs['python-sdk']['runs-on']).toBe('ubuntu-latest')
   })
 

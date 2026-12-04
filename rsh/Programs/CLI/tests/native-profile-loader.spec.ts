@@ -36,6 +36,7 @@ async function packageEntry(profileDir: string, name: string, marker: string, va
 
 async function emptyNativePackage(
   profileDir: string, name: string, requires: readonly string[], provides: readonly string[],
+  implementations: Readonly<Record<string, string>> = {},
 ): Promise<void> {
   const dir = join(profileDir, 'node_modules', name)
   await mkdir(dir, { recursive: true })
@@ -43,7 +44,7 @@ async function emptyNativePackage(
     name, version: '1.0.0', type: 'module', exports: { './native': './native.mjs', './package.json': './package.json' },
     dsh: { native: { apiVersion: 1, entry: './native', targets: ['host'], requires, optional: [], provides } },
   }))
-  const registrations = provides.map(service => `context.provide(${JSON.stringify(service)}, {})`).join(';')
+  const registrations = provides.map(service => `context.provide(${JSON.stringify(service)}, ${implementations[service] ?? '{}'})`).join(';')
   await writeFile(join(dir, 'native.mjs'), `export const plugin = { apiVersion: 1, name: ${JSON.stringify(name)}, targets: ['host'],
     requires: ${JSON.stringify(requires)}, provides: ${JSON.stringify(provides)}, resolve: () => context => { ${registrations} } }\n`)
 }
@@ -75,13 +76,16 @@ it('inherits the nearest visible pi-ai provider catalog into the opt-in SDK chil
     const unrelatedProviders = { route: { baseURL: 'https://unrelated.invalid/v1' } }
     await emptyNativePackage(profileDir, '@redspark/rsh-llm-pi-ai', [], ['model'])
     await childPackages(profileDir, 'sdk')
-    await emptyNativePackage(profileDir, 'test-credentials', [], ['credentials'])
+    await emptyNativePackage(profileDir, 'test-credentials', [], ['credentials'], {
+      credentials: '{ onRecordUpdated: () => () => {}, describeRecord: async () => ({ configured: false }), resolve: async () => undefined }',
+    })
     await emptyNativePackage(profileDir, 'test-child-connection', [], ['childConnection'])
     await emptyNativePackage(profileDir, 'test-child-sandbox', [], ['sandbox'])
     await writeFile(join(profileDir, 'rsh.profile.json'), JSON.stringify({
       formatVersion: 1, scopes: [{ id: 'root' }, { id: 'nested', parent: 'root' }, { id: 'other' }], installations: [
         { id: 'root-pi-ai', plugin: '@redspark/rsh-llm-pi-ai', scope: 'root', config: { providers: rootProviders } },
         { id: 'other-pi-ai', plugin: '@redspark/rsh-llm-pi-ai', scope: 'other', config: { providers: unrelatedProviders } },
+        { id: 'other-credentials', plugin: 'test-credentials', scope: 'other' },
         { id: 'nested-pi-ai', plugin: '@redspark/rsh-llm-pi-ai', scope: 'nested', config: { providers: nestedProviders } },
         { id: 'credentials', plugin: 'test-credentials', scope: 'root' },
         { id: 'child-connection', plugin: 'test-child-connection', scope: 'nested' },
@@ -112,7 +116,9 @@ it('uses the nearest visible model Provider catalog and process Providers for AC
   try {
     await emptyNativePackage(profileDir, '@redspark/rsh-llm-pi-ai', [], ['model'])
     await childPackages(profileDir, 'acp')
-    await emptyNativePackage(profileDir, 'test-credentials', [], ['credentials'])
+    await emptyNativePackage(profileDir, 'test-credentials', [], ['credentials'], {
+      credentials: '{ onRecordUpdated: () => () => {}, describeRecord: async () => ({ configured: false }), resolve: async () => undefined }',
+    })
     await emptyNativePackage(profileDir, 'test-child-connection', [], ['childConnection'])
     await emptyNativePackage(profileDir, 'test-child-sandbox', [], ['sandbox'])
     await emptyNativePackage(profileDir, 'test-remote-acp-launcher', [], ['acpChildRuntimeLauncher'])
@@ -189,7 +195,9 @@ it.each([
   try {
     await emptyNativePackage(profileDir, '@redspark/rsh-llm-pi-ai', [], ['model'])
     await childPackages(profileDir, packageKind)
-    await emptyNativePackage(profileDir, 'test-credentials', [], ['credentials'])
+    await emptyNativePackage(profileDir, 'test-credentials', [], ['credentials'], {
+      credentials: '{ onRecordUpdated: () => () => {}, describeRecord: async () => ({ configured: false }), resolve: async () => undefined }',
+    })
     const scopes = [{ id: 'root' }, { id: 'first', parent: 'root' }, { id: 'second', parent: 'root' }]
     const base = { formatVersion: 1, scopes, installations: [
       { id: 'pi-ai', plugin: '@redspark/rsh-llm-pi-ai', scope: 'root', config: { providers: { route: {} } } },

@@ -447,8 +447,7 @@ export interface ClaudeCodeProductRun {
 }
 
 /**
- * Start the official SDK query once and share its lifecycle between compatibility
- * and Native adapters.
+ * Start the official SDK query and own its managed child lifecycle.
  * @param prompt - exact one-shot text task.
  * @param spec - product model, environment, process owner, and diagnostics.
  * @param signal - caller cancellation captured for the query and process range.

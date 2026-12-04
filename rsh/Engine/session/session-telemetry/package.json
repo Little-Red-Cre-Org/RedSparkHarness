@@ -30,7 +30,6 @@
       "types": "./lib/types/native-definition.d.ts",
       "default": "./lib/types/native-definition.js"
     },
-    "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
   "files": [
@@ -41,24 +40,18 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-command-feedback": "workspace:^",
     "@redspark/rsh-message-feedback": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/rsh-agent": { "optional": true },
-    "@redspark/cordis": { "optional": true }
   },
   "devDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-command-feedback": "workspace:^",
     "@redspark/rsh-message-feedback": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
   },
-  "scripts": { "bundle": "tsdown" }
+  "scripts": {
+    "bundle": "tsdown"
+  }
 }

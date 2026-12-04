@@ -2,8 +2,7 @@
  * Native session titles over the selected Program's sole Session writer: the
  * deterministic fallback after the first eligible human message, one optional
  * provider started once the main request route is logged, and explicit user
- * renames. The durable `session/title` event and the provider contract are
- * shared with the Cordis service.
+ * renames. Titles use the durable `session/title` event.
  *
  * Agent Note:
  * - .agents/notes/implemented/architecture/2026-10-08-native-session-title-and-plan-mode.md
@@ -13,6 +12,7 @@
 
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type { NativeAgent } from '@redspark/rsh-native-agent'
+import type {} from '@redspark/rsh-invariants/native'
 import type { NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
 import type {} from '@redspark/rsh-native-session-execution/native'
 import type { SessionEvent, SessionEventMap, SessionEventType } from '@redspark/rsh-session/native'
@@ -31,6 +31,8 @@ import {
   type SessionTitleConfig,
 } from './facts.ts'
 import type { SessionTitleSnapshot, TitleInputState } from './types.ts'
+import { registerInvariant } from './invariant.ts'
+import { registerSessionTitleProjections } from './projections.ts'
 
 export {
   collectSessionTitleMessages,
@@ -263,11 +265,16 @@ export const plugin: NativePlugin = {
   name: '@redspark/rsh-session-title',
   targets: ['host'],
   requires: ['activeSessions'],
+  optional: ['invariants', 'sessionProjections'],
   provides: ['sessionTitles'],
   resolve(input) {
     const config = resolveSessionTitleConfig(input)
     return async (context) => {
       const sessions = context.require('activeSessions')
+      const invariants = context.optional('invariants')
+      if (invariants !== undefined) context.own(await registerInvariant(invariants, sessions))
+      const projections = context.optional('sessionProjections')
+      if (projections !== undefined) context.own(registerSessionTitleProjections(projections))
       const service = new NativeSessionTitleService(config, (message) => { console.warn(message) })
       context.own(() => service.dispose())
       context.effect(sessions.onAttached(owner => service.attach(owner)))

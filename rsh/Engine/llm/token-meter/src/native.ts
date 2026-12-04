@@ -3,8 +3,10 @@ import type { EpochHeader, Session } from '@redspark/rsh-session/native'
 import type { Message } from '@redspark/rsh-llm/native'
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type {} from '@redspark/rsh-native-model-execution/native'
+import type {} from '@redspark/rsh-session-projection/native'
 import type { TokenMeasurement } from './meter-types.ts'
 import { ReplayTokenMeter } from './meter-core.ts'
+import { registerTokenMeterProjections } from './register-projections.ts'
 
 /** Durable replay metering without another Session writer. */
 export interface NativeTokenMeterOperations {
@@ -27,13 +29,15 @@ declare module '@redspark/rsh-native-runtime' {
 /** Install one read-only replay estimator over the selected model's request pricing. */
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-token-meter', targets: ['host'],
-  requires: ['model'], provides: ['tokenMeter'],
+  requires: ['model'], optional: ['sessionProjections'], provides: ['tokenMeter'],
   resolve(input) {
     if (input !== undefined && (typeof input !== 'object' || input === null || Array.isArray(input) || Object.keys(input).length !== 0)) {
       throw new Error('token-meter: native configuration must be empty')
     }
     return (context) => {
       const model = context.require('model')
+      const projections = context.optional('sessionProjections')
+      if (projections !== undefined) context.own(registerTokenMeterProjections(projections))
       context.provide('tokenMeter', new ReplayTokenMeter({ imageRequestPricing: (provider, id) => model.imageRequestPricing?.(provider, id) }))
     }
   },

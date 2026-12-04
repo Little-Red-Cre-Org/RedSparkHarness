@@ -25,9 +25,9 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 agent 需要在命令之间保持 shell 状态的任何组合中加载本插件——例如长时间构建会话、已激活的环境，或为后续步骤导出变量的脚本。它注册 `bash` 工具，需要 `ctx.tools` 与 `ctx.terminals` 服务，并在执行时需要拥有者 agent 会话。
+在 agent 需要在命令之间保持 shell 状态的任何组合中加载本插件——例如长时间构建会话、已激活的环境，或为后续步骤导出变量的脚本。它注册 `bash` 工具，需要 `tools` 与 `terminals` 服务，并在执行时需要拥有者 agent 会话。
 
-`./native` 入口在 Native 宿主上注册同一个 `bash` 工具。它需要 native 的 `agents`、`terminals` 与 `tools` 服务，以及由 `backendType` 点名的终端后端。Native 组合选择 `@redspark/rsh-tool-bash-persistent/native`；包根仍是 Cordis 插件，只在 `apply` 运行时加载。`@redspark/cordis`、`@redspark/rsh-agent` 与 `@redspark/rsh-tools` 是可选 peer，因此 Cordis 组合仍须安装它们，Native 组合则不必。
+`./native` 在 Native Host 注册 `bash` 工具，需要 `agents`、`terminals`、`tools` 和已注册的 `backendType`。
 
 ### 何时选择
 
@@ -38,9 +38,19 @@ kind: "package-reference"
 默认的 `shell` 后端通过 `dsh-terminal-bash` 启动交互式 bash；部署方可以注册其他 PTY 后端并按名称选择。
 
 ```yaml
-- name: '@redspark/rsh-terminal'
-- name: '@redspark/rsh-terminal-bash'
-- name: '@redspark/rsh-tool-bash-persistent'
+installations:
+  - id: terminals
+    plugin: '@redspark/rsh-terminal'
+    scope: root
+  - id: terminal-backend
+    plugin: '@redspark/rsh-terminal-bash'
+    scope: root
+    config:
+      type: shell
+      shellDialect: bash
+  - id: persistent-bash
+    plugin: '@redspark/rsh-tool-bash-persistent'
+    scope: root
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -50,7 +60,7 @@ kind: "package-reference"
 | `maxOutputChars` | `16,000` | 保留的命令输出字符上限；固定诊断信息在其后追加 |
 | `description` | `Run commands in a persistent bash shell. State, including the current directory and exported environment variables, persists across calls for this agent.` | 面向模型的环境约定；部署方可描述自己的环境 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-tool-bash-persistent)是每个受支持字段及其 JSDoc 的穷尽式真源。
+字段声明与默认值见[配置](src/persistent-core.ts)。
 
 ### agent 可以依赖什么
 
@@ -58,7 +68,7 @@ kind: "package-reference"
 
 ### 可能出什么问题
 
-没有拥有者 agent 会话的调用会以 `bash requires an owning agent session` 失败，没有 PTY 后端的组合会激活该工具，但首次调用以 `no PTY backend registered for "shell"` 失败。交互式前台子进程（例如 REPL）只有在后端证明其 stdin 等待时才提前返回部分输出；否则调用一直运行到 `timeoutMs`，随后关闭不确定的 shell 并报告重置。取消也会重置并丢弃结果，即使完整状态标记已经可观察。
+所选 PTY 后端缺失时，shell 无法创建。交互式前台子进程（例如 REPL）只有在后端证明其 stdin 等待时才提前返回部分输出；否则调用一直运行到 `timeoutMs`，随后关闭不确定的 shell 并报告重置。取消也会重置并丢弃结果，即使完整状态标记已经可观察。
 
 -----
 
@@ -82,13 +92,12 @@ kind: "package-reference"
 | 文件 | 职责 |
 |---|---|
 | [`src/persistent-core.ts`](src/persistent-core.ts) | 运行时中立的 shell 复用、标记提取与渲染 |
-| [`src/index.ts`](src/index.ts) | Cordis 适配器：工具注册与按 owner 的终端端口 |
 | [`src/native.ts`](src/native.ts) | Native 适配器：同一工具，走 native 终端注册表 |
 | — | 不发布运行时不变式伴生入口；core 私有的 owner-to-shell 缓存没有可观察的事件或数据关系。shell 复用仍可通过工具执行观察。生命周期测试会验证其清理行为，无需仅为不变式增加公共 API。 |
 
 ### 命令流程
 
-首条命令通过所选终端端口生成 shell（Cordis 走 `ctx.terminals.spawn`，Native 走 `terminals.open`），禁用输入回显（`stty -echo`），并等待就绪。随后每条命令都包装成一行物理文本——printf 起始标记、用 `$'…'` 转义的命令体、printf 结束标记加 `$?`——因此内嵌换行无法把终端提示符泄漏进结果。工具以 1,000 行一页轮询 scrollback，直到出现结束标记，提取区间并连同任何状态标记一起渲染。超时会中止截止时间、捕获部分输出并重置 shell。
+首条命令通过所选终端端口生成 shell（`terminals.open`），禁用输入回显（`stty -echo`），并等待就绪。随后每条命令都包装成一行物理文本——printf 起始标记、用 `$'…'` 转义的命令体、printf 结束标记加 `$?`——因此内嵌换行无法把终端提示符泄漏进结果。工具以 1,000 行一页轮询 scrollback，直到出现结束标记，提取区间并连同任何状态标记一起渲染。超时会中止截止时间、捕获部分输出并重置 shell。
 
 </details>
 
@@ -100,13 +109,12 @@ kind: "package-reference"
 当包级约定不够用时阅读以下页面。它们从 terminal 家族逐步进入 seam、后端，以及按所有者会话背后的设计笔记。
 
 - [terminal 包映射](../../terminal/README.zh.md)——持久 PTY 能力家族。
-- [terminal seam](../../terminal/terminal/README.zh.md)——工具背后的 `ctx.terminals` 服务。
+- [terminal seam](../../terminal/terminal/README.zh.md)——工具背后的 `terminals` 服务。
 - [terminal-bash 后端](../../terminal/terminal-bash/README.zh.md)——默认的 `shell` 后端。
 - [tool-terminal](../../terminal/tool-terminal/README.zh.md)——面向交互工作的六个模型侧 terminal 工具。
 - [持久 PTY 会话 Agent Note](../../../../../.agents/notes/implemented/feature/2026-07-16-persistent-pty-sessions.zh.md)——按所有者会话的设计及其理由。
-- [Native 持久 Bash](../../../../../.agents/notes/implemented/architecture/2026-11-13-native-persistent-bash.zh.md)——运行时中立的 core，以及 Cordis 与 Native 适配器。
+- [Native 持久 Bash](../../../../../.agents/notes/implemented/architecture/2026-11-13-native-persistent-bash.zh.md)——运行时中立的 core，以及 Native 适配器。
 - [生成的工具目录](../../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-bash-persistent)——`bash` 参数 schema 的确切内容。
-- [生成的配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-tool-bash-persistent)——每个受支持配置字段及其源声明。
 
 -----
 

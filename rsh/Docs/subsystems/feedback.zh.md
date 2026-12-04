@@ -285,9 +285,9 @@ live 持有者的内存日志直接提供目标 Session 的观测；cold 读取�
 
 fork 种子可以包含父 Session 的反馈事件，但 payload 保留父级 `sessionId`，因此不会成为子 Session 的当前反馈。删除条目会追加删除标记；早先的评分与备注仍保留在日志中。
 
-## 持久化与 Remote 约定
+## 持久化与 Web 路由
 
-成功的消息反馈变更会等待权威持久化完成：live 操作通过所属 Session 追加，并要求有 `ctx.sessions.flush` 监听器参与；cold 操作通过写句柄追加并 flush。持久化故障会原样传播，不会报告成功。`maxNoteBytes` 为必填项，按 UTF-8 字节限制备注文本；Web Host 组合将其设为 `8192`。该包通过 `TypertRemoteService` 与 `@Remote` 发布 Host `messageFeedback.list`、`messageFeedback.put` 和 `messageFeedback.delete` 一元 Remote 约定；`command-feedback` 以同样方式发布面向 live Session 的 Session 级备注 `sessionFeedback.record`。下方生成的 Cordis API 是方法级权威。
+Native `messageFeedback` Provider 通过确切 owner 提交活动会话的修改，并通过持久化写句柄提交冷会话的修改。[Provider 接口](../../Modules/Official/feedback/message-feedback/src/native-definition.ts)定义返回值和取消方式，[Web Session 控制器](../../Programs/Web/host/native-web-host/README.zh.md)提供读取、写入和删除路由。Web Host 将 `maxNoteBytes` 设为 `8192`。
 
 插件释放会关闭操作接纳，并排空已进入各 Session 队列的工作。
 
@@ -312,88 +312,3 @@ fork 种子可以包含父 Session 的反馈事件，但 payload 保留父级 `s
 - Native 界面通过反馈路由刷新评分列表，并从冲突响应读取当前条目。
 - 弹窗不预先校验 `maxNoteBytes`；针对消息的超长描述在提交时以 `note-too-large` 失败，而不是在输入过程中。Session 级备注没有大小上限，`/feedback` 命令从来也没有。
 - 会话级备注要求会话处于活动状态，否则返回 `session-not-found`。
-
-<!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
-
-<a id="cordis-surface"></a>
-
-## Cordis API
-
-Generated from source by `rsh/Scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
-
-<a id="ctxmessagefeedback--messagefeedbackservice"></a>
-
-### `ctx.messageFeedback` — `MessageFeedbackService`
-
-Session-log service; cold operations never construct a Session or Agent.
-
-```ts cordis-catalog
-/**
- * Read current feedback from the canonical log.
- * @param request - Session to inspect.
- * @returns immutable items or a definite persistence miss.
- */
-@Remote('list') list(request: MessageFeedbackListRequest): Promise<MessageFeedbackListResult>
-
-/**
- * Create or replace feedback after checking its current version.
- * Matching no-ops retain the version and append no event.
- * @param request - Target, desired value, and observed item version.
- * @returns the durable item or an explicit business failure.
- */
-@Remote('put') put(request: MessageFeedbackPutRequest): Promise<MessageFeedbackPutResult>
-
-/**
- * Delete one item after checking its version; absence succeeds without an event.
- * @param request - Session, message, and observed item version.
- * @returns the stable absent postcondition or an explicit failure.
- */
-@Remote('delete') delete(request: MessageFeedbackDeleteRequest): Promise<MessageFeedbackDeleteResult>
-```
-
-Source: [`rsh/Modules/Official/feedback/message-feedback/src/index.ts`](../../Modules/Official/feedback/message-feedback/src/index.ts)
-
-<a id="ctxsessionfeedback--sessionfeedbackservice"></a>
-
-### `ctx.sessionFeedback` — `SessionFeedbackService`
-
-Host Remote through which a product surface records a Session-level remark.
-
-```ts cordis-catalog
-/**
- * Record one remark on a live Session.
- * @param request - target Session plus the optional text and category.
- * @returns the recorded postcondition, or `session-not-found` when no live
- * Session carries the id.
- */
-@Remote('record') record(request: SessionFeedbackRecordRequest): Promise<SessionFeedbackRecordResult>
-```
-
-Source: [`rsh/Modules/Official/feedback/command-feedback/src/index.ts`](../../Modules/Official/feedback/command-feedback/src/index.ts)
-
-<a id="feedback-events"></a>
-
-### `feedback/*` events
-
-<a id="feedbackcommitted--parallel"></a>
-
-#### `feedback/committed` — parallel
-
-Observe a durable cold feedback mutation without publishing a live Session. Observers run before write ownership is released and must not await another message-feedback operation for this Session. The payload is borrowed read-only; deep-clone it before transferring ownership (for example, to Session.fromRestore).
-
-```ts cordis-catalog
-/**
- * Observe a durable cold feedback mutation without publishing a live Session.
- * Observers run before write ownership is released and must not await
- * another message-feedback operation for this Session. The payload is borrowed
- * read-only; deep-clone it before transferring ownership (for example, to Session.fromRestore).
- * @param inspection - committed canonical prefix, including the feedback as its last event.
- * @mode parallel
- */
-'feedback/committed'(inspection: SessionInspection): void
-```
-
-Types: [SessionInspection](persistence.zh.md)
-
-Source: [`rsh/Modules/Official/feedback/message-feedback/src/index.ts`](../../Modules/Official/feedback/message-feedback/src/index.ts)
-<!-- END GENERATED cordis-surface -->

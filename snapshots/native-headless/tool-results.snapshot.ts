@@ -63,7 +63,7 @@ it('records mode-selected tool results, extra model input and whole-batch conclu
   ] }))
   try {
     const child = await execa(process.execPath, [
-      '--import', pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href,
+      '--import', pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href,
       join(root, 'rsh/Programs/CLI/lib/bin.js'), '--profile', 'native-headless', '--patch', patch, task,
     ], { env: { ...process.env, RSH_HOME: home }, reject: false, timeout: 30_000 })
     expect(child.exitCode, child.stderr).toBe(0)

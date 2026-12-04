@@ -26,7 +26,7 @@ kind: "package-library"
 
 ### 适用场景
 
-`dsh-tools` 和原生应用消费 `CodeRuntimeDefinition`。`native-code-runtime` 实现原生 Host 契约，`compat-code-runtime` 则将相同操作适配到 Cordis Service。消费者另行选择 Provider，并通过其 `run()` 操作传入请求。
+Native Consumer 通过 `CodeRuntimeDefinition` 调用所选 Provider 的 `run()`，Provider 持有执行和清理状态。
 
 ### 入口
 
@@ -50,7 +50,6 @@ import type { CodeRunRequest, CodeRuntimeDefinition, NativeCodeRunRequest } from
 
 - [代码运行时子系统](../../../Docs/subsystems/code-runtime.zh.md)
 - [原生 Worker 线程 Provider](../../../Modules/Official/code-runtime/native-code-runtime/README.zh.md)
-- [Cordis 代码运行时桥接](../../../Compatibility/DSH/bridge/compat-code-runtime/README.zh.md)
 - [原生代码运行时决策](../../../../.agents/notes/implemented/architecture/2026-09-23-native-code-runtime.zh.md)
 
 <a id="model-experience"></a>

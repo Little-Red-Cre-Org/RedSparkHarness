@@ -1,20 +1,19 @@
 import { readFile } from 'node:fs/promises'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { AttachmentId, AttachmentStore, ImageVariantId } from '@redspark/rsh-attachment'
+import { AttachmentId, ImageVariantId } from '@redspark/rsh-attachment/brand'
 import type {
   ImageAttachmentLimits,
   ImageAttachmentRef,
   ImageRequestPolicy,
   RequestImageAttachment,
-  SaveImageAttachment,
   StoredImageAttachment,
-} from '@redspark/rsh-attachment'
-import LlmRuntime, { createUserMessage, ToolCallId } from '@redspark/rsh-llm'
-import type { Message, ToolSchema } from '@redspark/rsh-llm'
-import * as LlmPiAi from '@redspark/rsh-llm-pi-ai'
+} from '@redspark/rsh-attachment/native'
+import { createUserMessage, ToolCallId } from '@redspark/rsh-llm/native'
+import type { Message, ToolSchema } from '@redspark/rsh-llm/native'
+import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type { PiAiReplayResponse } from '../src/replay.ts'
 import { assemble, type AssembledResult } from './assemble.ts'
+import { imageAttachmentFixture, startNativePiAi } from './native-fixture.ts'
 
 interface ProviderCase {
   provider: 'openai' | 'anthropic'
@@ -51,22 +50,13 @@ const providerCases: ProviderCase[] = [
   },
 ]
 
-const contexts: Context[] = []
+const hosts: Awaited<ReturnType<typeof startNativePiAi>>[] = []
 
-async function harness(image?: StoredImageAttachment): Promise<Context> {
-  const ctx = new Context()
-  contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LlmPiAi, {
-    providers: Object.fromEntries(providerCases.map(profile => [profile.provider, {
-      ...profile.apiKey === undefined ? {} : { apiKey: profile.apiKey },
-      ...profile.baseURL === undefined ? {} : { baseURL: profile.baseURL },
-      ...profile.headers === undefined ? {} : { headers: profile.headers },
-    }])),
-  })
+async function harness(image?: StoredImageAttachment) {
+  const providers: { plugin: NativePlugin }[] = []
   if (image !== undefined) {
     const fixture = image
-    class E2eAttachmentStore extends AttachmentStore {
+    class E2eAttachmentStore {
       readonly imageLimits: ImageAttachmentLimits = {
         maxImageBytes: fixture.data.byteLength,
         maxImagesPerMessage: 1,
@@ -76,13 +66,6 @@ async function harness(image?: StoredImageAttachment): Promise<Context> {
         mediaTypes: [fixture.ref.mediaType],
       }
 
-      validateImage(_input: SaveImageAttachment): Promise<void> {
-        return Promise.reject(new Error('e2e attachment fixture is read-only'))
-      }
-
-      saveImage(_input: SaveImageAttachment): Promise<ImageAttachmentRef> {
-        return Promise.reject(new Error('e2e attachment fixture is read-only'))
-      }
 
       readImage(ref: ImageAttachmentRef): Promise<StoredImageAttachment> {
         if (ref.attachmentId !== fixture.ref.attachmentId) {
@@ -91,7 +74,7 @@ async function harness(image?: StoredImageAttachment): Promise<Context> {
         return Promise.resolve(fixture)
       }
 
-      override readImageRequest(ref: ImageAttachmentRef, _policy: ImageRequestPolicy): Promise<RequestImageAttachment> {
+      readImageRequest(ref: ImageAttachmentRef, _policy: ImageRequestPolicy): Promise<RequestImageAttachment> {
         if (ref.attachmentId !== fixture.ref.attachmentId) {
           return Promise.reject(new Error('unknown e2e attachment fixture'))
         }
@@ -109,13 +92,28 @@ async function harness(image?: StoredImageAttachment): Promise<Context> {
         })
       }
     }
-    await ctx.plugin(E2eAttachmentStore)
+    providers.push({ plugin: {
+      apiVersion: 1, name: 'pi-ai-e2e-image', targets: ['host'], requires: [], provides: ['attachments'],
+      resolve: () => (context) => { context.provide('attachments', imageAttachmentFixture(new E2eAttachmentStore())) },
+    } })
   }
-  return ctx
+  const host = await startNativePiAi({
+    providers,
+    environment: { AZURE_OPENAI_API_KEY: azureOpenAIKey, ANTHROPIC_API_KEY: anthropicApiKey },
+    config: {
+      providers: Object.fromEntries(providerCases.map(profile => [profile.provider, {
+        ...profile.apiKey === undefined ? {} : { apiKeyEnv: profile.provider === 'openai' ? 'AZURE_OPENAI_API_KEY' : 'ANTHROPIC_API_KEY' },
+        ...profile.baseURL === undefined ? {} : { baseURL: profile.baseURL },
+        ...profile.headers === undefined ? {} : { headers: profile.headers },
+      }])),
+    },
+  })
+  hosts.push(host)
+  return { llm: host.current.model }
 }
 
 afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
+  await Promise.all(hosts.splice(0).map(host => host.close()))
 })
 
 function ask(text: string): Message[] {

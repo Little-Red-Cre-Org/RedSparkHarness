@@ -14,8 +14,6 @@ Status: implemented
 
 `@redspark/rsh-native-persona` 只要求预设作用域的 `promptSections` 能力。它通过 `PersonaPromptSections` 呈现该注册表，不导入任何 Cordis 包。包中移除 `@redspark/rsh-cordis-bridge` 及其 Cordis peer 依赖。
 
-`cordisHostingNativeReferences` 现在只列出 `rsh/Core/runtime-diagnostics/cordis-bridge`；`native-persona` 不再是获准的 Cordis host。
-
 ## 考虑过的替代方案
 
 **保留桥接，以后再删 Cordis。** 否决。桥接让每个 shipped Web 与 TUI persona 行都成为 Cordis 运行时消费者，删除的第一步就会在任何 legacy 包被移除之前破坏 Native 启动。
@@ -24,4 +22,4 @@ Status: implemented
 
 ## 后果
 
-Native profile 可以在未安装任何 Cordis 包的情况下激活 persona 行。Cordis `dsh-persona` 插件保持相同配置、段落名称、顺序与抑制行为。`@redspark/rsh-cordis-bridge` 仍保留给显式托管 Cordis 插件的 Native 入口，但没有 shipped Native profile 再这样做。
+Native profile 可以在未安装任何 Cordis 包的情况下激活 persona 行。Cordis `dsh-persona` 插件保持相同配置、段落名称、顺序与抑制行为。

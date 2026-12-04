@@ -8,7 +8,7 @@
 
 import {
   decodeSeqRanges,
-} from '@redspark/rsh-session'
+} from '@redspark/rsh-session/native'
 import { prepareSessionSnapshotFixtureForComparison } from '@redspark/rsh-llm-replay'
 import { redactSessionSnapshotIds } from './identity.ts'
 

@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-07-16-persistent-pty-sessions.md
-2026-07-16-persistent-pty-sessions.md: 492b514aede0364037a5c0afdc4ff9f43a4abd0a
-2026-07-16-persistent-pty-sessions.zh.md: 32d5329e2faa83e725e9738a354382878650995b
+2026-07-16-persistent-pty-sessions.md: 270e34c24379ba22aebb74dfe1500ca269c524b0
+2026-07-16-persistent-pty-sessions.zh.md: 452c328071a897045101c09aea7698e9101d8628

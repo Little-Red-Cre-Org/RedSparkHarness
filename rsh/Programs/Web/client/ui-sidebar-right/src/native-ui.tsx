@@ -236,7 +236,7 @@ export const plugin: NativePlugin = {
     const readHistory: NativeSessionClient['history'] = (sessionId, signal) => session.history(sessionId, signal)
     const locale = context.require('clientLocale')
     context.own(locale.register('nativeSidebarRight', { en: rightbarEn, zh: rightbarZh }))
-    context.own(slots.inject('rightbar', () => slots.register({ name: 'rightbar', locale: 'nativeSidebarRight',
+    context.effect(slots.inject('rightbar', () => slots.register({ name: 'rightbar', locale: 'nativeSidebarRight',
       inject: () => ({
         hooks: { conversation: controller, layoutInfo: layout.layoutInfo }, readHistory, workspaceFiles,
         close: () => { layout.closeRightbar() },
@@ -258,7 +258,7 @@ export const plugin: NativePlugin = {
         t={t}
       />
     ))))
-    context.own(slots.inject('native.conversation.actions', () => slots.register({
+    context.effect(slots.inject('native.conversation.actions', () => slots.register({
       name: 'native.conversation.actions', id: 'native-session-details', locale: 'nativeSidebarRight',
       inject: () => ({ hooks: { layoutInfo: layout.layoutInfo }, toggle: () => { layout.toggleRightbar() } }),
     }, ({ useLayoutInfo, toggle, t }: {

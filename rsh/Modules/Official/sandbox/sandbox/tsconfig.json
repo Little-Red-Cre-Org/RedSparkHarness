@@ -9,15 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Engine/llm/llm"
-    },
-    {
       "path": "../../../../Engine/core/session"
     },
     {

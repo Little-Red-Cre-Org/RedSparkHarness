@@ -2,12 +2,13 @@
 
 import {
   applicationDistributionDirectories,
+  mixedNativeLibraryDirectories,
   nativePackageDirectories,
   type ApplicationDistributionKind,
 } from './native-package-policy.ts'
 
 /** Packages treated as Client/Host packages without declaring `dsh.client`. */
-const CLIENT_FACE_INCLUDE: readonly string[] = []
+const CLIENT_FACE_INCLUDE: readonly string[] = ['@redspark/rsh-client-connection']
 
 /** Packages exempted from automatic Client/Host treatment despite declaring `dsh.client`. */
 const CLIENT_FACE_EXCLUDE: readonly string[] = []
@@ -34,9 +35,9 @@ const PUBLISHED_TYPE_DEPENDENCIES = {
     '@redspark/rsh-native-tools',
   ],
   '@redspark/rsh-client-ui-slots': ['@redspark/rsh-client-store', '@redspark/rsh-native-runtime', '@types/react'],
-  '@redspark/rsh-client-modules': ['@redspark/rsh-http-routes'],
   '@redspark/rsh-client-web': ['@redspark/rsh-client-ui-slots'],
   '@redspark/rsh-llm': ['@redspark/rsh-attachment'],
+  '@redspark/rsh-client-file-upload': ['@redspark/rsh-client-native-session', '@redspark/rsh-native-runtime', '@redspark/rsh-session'],
   '@redspark/rsh-client-native-session': [
     '@redspark/rsh-native-runtime',
     '@redspark/rsh-client-connection',
@@ -155,6 +156,7 @@ const CLIENT_RUNTIME_DEPENDENCIES = {
   '@redspark/rsh-client-ui-primitives': ['@shikijs/langs','anser','clsx','katex','mdast-util-from-markdown','mdast-util-gfm','mdast-util-math','micromark-core-commonmark','micromark-extension-gfm','micromark-extension-math','micromark-factory-space','micromark-util-character','micromark-util-classify-character','micromark-util-sanitize-uri','micromark-util-symbol','shiki'],
   '@redspark/rsh-client-store': ['immer', 'zustand'],
   '@redspark/rsh-client-web': ['@redspark/rsh-native-runtime', 'dequal'],
+  '@redspark/rsh-client-file-upload': ['@redspark/rsh-brand'],
   '@redspark/rsh-client-native-session': ['eventsource-parser', 'zod', '@redspark/rsh-command-feedback'],
   '@redspark/rsh-client-ui-session': ['@redspark/rsh-util-workspace-path'],
   '@redspark/rsh-client-ui-renderer': ['use-sync-external-store'],
@@ -197,50 +199,14 @@ const CLIENT_RUNTIME_DEPENDENCIES = {
 /** Legacy Host peers omitted by the separately published native entry. */
 export const OPTIONAL_NATIVE_HOST_PEERS: Readonly<Record<string, readonly string[]>> = {
   '@redspark/rsh-tool-pwsh': ['@redspark/rsh-tools'],
-  '@redspark/rsh-tool-pwsh-persistent': ['@redspark/rsh-tools'],
-  '@redspark/rsh-experimental-code-runtime-python': ['@redspark/rsh-code-runtime'],
   '@redspark/rsh-tool-bash': ['@redspark/rsh-tools'],
-  '@redspark/rsh-tool-bash-persistent': ['@redspark/rsh-tools'],
-  '@redspark/rsh-file-reference': ['@redspark/rsh-agent'],
-  '@redspark/rsh-skill': ['@redspark/rsh-scope'],
-  '@redspark/rsh-client-file-upload': ['@redspark/rsh-scope'],
-  '@redspark/rsh-workflow': ['@redspark/rsh-agent'],
-  '@redspark/rsh-fs-sandbox': ['@redspark/cordis', '@redspark/rsh-plugin-host', '@redspark/rsh-sandbox-policy'],
   '@redspark/rsh-session': ['@redspark/rsh-scope'],
-  '@redspark/rsh-permission-presets': [
-    '@redspark/rsh-compat-settings-definition',
-    '@redspark/rsh-shell',
-    '@redspark/rsh-commands',
-    '@redspark/rsh-invariants',
-    '@redspark/rsh-sandbox-policy',
-    '@redspark/rsh-session',
-    '@redspark/rsh-session-projection',
-    '@redspark/rsh-user-approval',
-  ],
+  '@redspark/rsh-permission-presets': ['@redspark/rsh-commands'],
+  '@redspark/rsh-session-log-export': ['@redspark/rsh-commands'],
   '@redspark/rsh-session-title': ['@redspark/rsh-agent', '@redspark/rsh-invariants'],
   '@redspark/rsh-compaction': ['@redspark/rsh-invariants'],
-  '@redspark/rsh-session-reference': [
-    '@redspark/rsh-agent',
-    '@redspark/rsh-system-prompt',
-    '@redspark/rsh-typert-protocol',
-  ],
-  '@redspark/rsh-command-feedback': ['@redspark/rsh-typert-protocol'],
-  '@redspark/rsh-message-feedback': ['@redspark/rsh-typert-protocol'],
   '@redspark/rsh-authorization': ['@redspark/rsh-invariants'],
-  '@redspark/rsh-llm': ['@redspark/rsh-typert-protocol'],
-  '@redspark/rsh-webhook': [
-    '@redspark/rsh-agent',
-    '@redspark/rsh-agent-default-model',
-    '@redspark/rsh-invariants',
-  ],
-  '@redspark/rsh-task-scheduler': ['@redspark/rsh-tools', '@redspark/rsh-typert-protocol'],
-  '@redspark/rsh-tool-session-query': ['@redspark/rsh-tools'],
-  '@redspark/rsh-web': ['@redspark/cordis'],
-  '@redspark/rsh-web-fetch-http': ['@redspark/cordis'],
-  '@redspark/rsh-web-search-deepseek': ['@redspark/cordis', '@redspark/rsh-agent', '@redspark/rsh-compat-settings-definition', '@redspark/rsh-session', '@redspark/rsh-native-tools', '@redspark/rsh-settings-definition'],
-  '@redspark/rsh-web-search-exa': ['@redspark/cordis'],
-  '@redspark/rsh-web-search-perplexity': ['@redspark/cordis'],
-  '@redspark/rsh-tool-web': ['@redspark/cordis', '@redspark/rsh-system-prompt', '@redspark/rsh-tools'],
+  '@redspark/rsh-web-search-deepseek': ['@redspark/rsh-native-tools', '@redspark/rsh-settings-definition'],
 }
 
 /** Client runtime peers whose values must resolve to the shared application instances. */
@@ -271,7 +237,6 @@ export const SHARED_CLIENT_RUNTIME_PEERS: Readonly<Record<string, readonly strin
 /** Workspace packages whose complete runtime surface is safe across duplicate installations. */
 const DUPLICATE_SAFE_PACKAGES: readonly string[] = [
   '@redspark/rsh-brand',
-  '@redspark/rsh-typert-protocol',
   '@redspark/rsh-util-crypto',
   '@redspark/rsh-util-values',
 ]
@@ -284,12 +249,9 @@ const DUPLICATE_SAFE_PACKAGES: readonly string[] = [
  */
 const SAFE_HOST_DEPENDENCY_EXPORTS = {
   '@redspark/rsh-approval-definition': ['sessionApprovalPolicy'],
-  '@redspark/rsh-approval-definition/legacy': ['APPROVAL_POLICIES', 'setApprovalPolicy'],
   '@redspark/rsh-commands/brand': ['CommandDefinitionId'],
-  '@redspark/rsh-llm': ['boundContextSummary', 'errorChain'],
   '@redspark/rsh-llm/native': ['boundContextSummary'],
   '@redspark/rsh-json-rpc-line': ['JsonRpcLineTransport'],
-  '@redspark/rsh-sandbox-policy': ['SANDBOX_MODES', 'setSandboxMode'],
   '@redspark/rsh-subprocess/native': ['disposeChildConnection'],
   '@redspark/rsh-session-format': ['sessionFormatLogFilename'],
   '@redspark/rsh-timeout': ['MAX_TIMER_DELAY_MS'],
@@ -299,19 +261,14 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
 /** Runtime exports that require every consumer to resolve the provider's shared peer instance. */
 const PEER_REQUIRED_HOST_EXPORTS = {
   '@redspark/rsh-errors': ['HarnessError', 'errorChain', 'isHarnessError'],
-  '@redspark/rsh-llm': ['APP_IDENTITY', 'createUserMessage'],
   '@redspark/rsh-llm/native': ['APP_IDENTITY', 'createUserMessage', 'ReasoningEffortId', 'ToolCallId', 'fileHandleText'],
   '@redspark/rsh-anonymous-user-id': ['getOrCreateAnonymousUserId'],
   '@redspark/rsh-native-subagent/native': ['serializeNativeExternalJson'],
-  '@redspark/rsh-scope': ['scopeOf', 'scopeTarget'],
-  '@redspark/rsh-session': ['Session', 'SessionId'],
-  '@redspark/rsh-session-telemetry': ['SessionTelemetryBackend', 'SessionTelemetryCoordinator'],
   '@redspark/rsh-session-telemetry/records': ['isFeedbackEvent', 'ledgerRecord'],
   '@redspark/rsh-session/types': ['SESSION_FORMAT_VERSION'],
   '@redspark/rsh-session/native': ['SessionId'],
   '@redspark/rsh-session-persistence/native': ['SessionPersistenceNotFoundError'],
   '@redspark/rsh-session-title/normalize': ['normalizeSessionTitle'],
-  '@redspark/rsh-tools': ['defineTool'],
 } as const satisfies HostDependencyExports
 
 /** Exact import specifier to reviewed runtime exports. */
@@ -339,7 +296,7 @@ export interface PackageDependencyPolicy {
 
 /** Repository dependency policy consumed by verification and benchmarking. */
 export const PACKAGE_DEPENDENCY_POLICY: PackageDependencyPolicy = {
-  cordisFreePackageDirectories: nativePackageDirectories,
+  cordisFreePackageDirectories: new Set([...nativePackageDirectories, ...mixedNativeLibraryDirectories.keys()]),
   applicationDistributionDirectories,
   clientFaceInclude: CLIENT_FACE_INCLUDE,
   clientFaceExclude: CLIENT_FACE_EXCLUDE,

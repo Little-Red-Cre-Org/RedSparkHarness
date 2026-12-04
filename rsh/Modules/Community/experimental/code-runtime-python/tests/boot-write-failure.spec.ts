@@ -3,7 +3,6 @@ import { existsSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
 
 /**
  * A synchronous `proto.write` throw on the fd-3 pipe is the one boot path a real
@@ -20,7 +19,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...original, execFileSync: execFileSyncMock, spawn: spawnMock }
 })
 
-const { PythonCodeRuntime } = await import('../src/index.ts')
+const { installPythonRuntime } = await import('./native-fixture.ts')
 
 /** A `child_process.ChildProcess` stand-in whose fd-3 pipe rejects every write. */
 function fakeChildWithThrowingFd3(): EventEmitter {
@@ -136,17 +135,16 @@ function fakeChildBackpressuredThenDestroyed(): { child: EventEmitter; proto: Pa
   return { child, proto }
 }
 
-describe('PythonCodeRuntime — boot-write failure', () => {
+describe('Native Python runtime — boot-write failure', () => {
   it('force-kills a version probe that exceeds its load-time deadline', async () => {
-    const ctx = new Context()
-    const fiber = await ctx.plugin(PythonCodeRuntime)
+    const { close } = await installPythonRuntime()
 
     expect(execFileSyncMock).toHaveBeenCalledWith(
       expect.any(String),
       expect.arrayContaining(['-I', '-c']),
       expect.objectContaining({ timeout: 5_000, killSignal: 'SIGKILL' }),
     )
-    await fiber.dispose()
+    await close()
   })
 
   it('resolves a worker-exit when the fd-3 boot write throws (no TDZ ReferenceError)', async () => {
@@ -157,15 +155,13 @@ describe('PythonCodeRuntime — boot-write failure', () => {
     // executor and REJECTED run() instead of resolving the worker-exit the catch
     // constructs. This test would see that rejection; the fix makes it resolve.
     spawnMock.mockImplementation(() => fakeChildWithThrowingFd3())
-    const ctx = new Context()
-    const fiber = await ctx.plugin(PythonCodeRuntime)
-    const runtime = ctx.codeRuntime as InstanceType<typeof PythonCodeRuntime>
+    const { runtime, close } = await installPythonRuntime()
 
     const result = await runtime.run({ program: 'return 1', bindings: [] })
 
     expect(result.error?.kind).toBe('worker-exit')
     expect(result.error?.message).toContain('failed to boot python subprocess')
-    await fiber.dispose()
+    await close()
   })
 
   it('resolves a worker-exit and removes the staging dir when spawn throws synchronously', async () => {
@@ -187,9 +183,7 @@ describe('PythonCodeRuntime — boot-write failure', () => {
       stagedBootstrap = args[args.length - 1]
       throw Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' })
     })
-    const ctx = new Context()
-    const fiber = await ctx.plugin(PythonCodeRuntime)
-    const runtime = ctx.codeRuntime as InstanceType<typeof PythonCodeRuntime>
+    const { runtime, close } = await installPythonRuntime()
 
     const result = await runtime.run({ program: 'return 1', bindings: [] })
 
@@ -197,7 +191,7 @@ describe('PythonCodeRuntime — boot-write failure', () => {
     expect(result.error?.message).toContain('python spawn error')
     expect(stagedBootstrap).toBeDefined()
     expect(existsSync(dirname(stagedBootstrap as string))).toBe(false)
-    await fiber.dispose()
+    await close()
   })
 
   it('resolves a worker-exit when the run write after boot-ack throws', async () => {
@@ -205,15 +199,13 @@ describe('PythonCodeRuntime — boot-write failure', () => {
     // the boot frame but rejects the run write must settle the run as a
     // worker-exit rather than reject run() or leave it hanging.
     spawnMock.mockImplementation(() => fakeChildWithAckThenThrowingFd3())
-    const ctx = new Context()
-    const fiber = await ctx.plugin(PythonCodeRuntime)
-    const runtime = ctx.codeRuntime as InstanceType<typeof PythonCodeRuntime>
+    const { runtime, close } = await installPythonRuntime()
 
     const result = await runtime.run({ program: 'return 1', bindings: [] })
 
     expect(result.error?.kind).toBe('worker-exit')
     expect(result.error?.message).toContain('failed to boot python subprocess')
-    await fiber.dispose()
+    await close()
   })
 
   it('resolves a worker-exit when spawn reports an async error', async () => {
@@ -222,15 +214,13 @@ describe('PythonCodeRuntime — boot-write failure', () => {
     // `error` event, not a synchronous throw. The run must settle as a
     // worker-exit from that event.
     spawnMock.mockImplementation(() => fakeChildWithAsyncSpawnError())
-    const ctx = new Context()
-    const fiber = await ctx.plugin(PythonCodeRuntime)
-    const runtime = ctx.codeRuntime as InstanceType<typeof PythonCodeRuntime>
+    const { runtime, close } = await installPythonRuntime()
 
     const result = await runtime.run({ program: 'return 1', bindings: [] })
 
     expect(result.error?.kind).toBe('worker-exit')
     expect(result.error?.message).toContain('python spawn error')
-    await fiber.dispose()
+    await close()
   })
 
   it('does not hang the reply drain when the pipe is destroyed mid-backpressure', async () => {
@@ -249,9 +239,7 @@ describe('PythonCodeRuntime — boot-write failure', () => {
       proto = fake.proto
       return fake.child
     })
-    const ctx = new Context()
-    const fiber = await ctx.plugin(PythonCodeRuntime, { maxWallMs: 3000 })
-    const runtime = ctx.codeRuntime as InstanceType<typeof PythonCodeRuntime>
+    const { runtime, close } = await installPythonRuntime({ maxWallMs: 3000 })
 
     const result = await runtime.run({
       program: 'return 1',
@@ -267,6 +255,6 @@ describe('PythonCodeRuntime — boot-write failure', () => {
     expect(proto).toBeDefined()
     expect(proto?.listenerCount('drain')).toBe(0)
     expect(proto?.listenerCount('close')).toBe(0)
-    await fiber.dispose()
+    await close()
   })
 })

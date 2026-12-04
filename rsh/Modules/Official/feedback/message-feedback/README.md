@@ -22,9 +22,7 @@ This service records positive or negative ratings, an optional category from the
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount `dsh-message-feedback` alongside `sessions` and `sessionPersistence`. It needs no storage-domain service. The Web bundle supplies the browser consumer and a note limit of 8192 bytes.
-
-Native profiles select the package's `./native` entry with `activeSessions` and `sessionPersistence`; it provides `messageFeedback` with the same configuration and request/result types.
+The root and `./native` entries export the same installer. It requires the Native `activeSessions` and `sessionPersistence` services and provides `messageFeedback`. The Web Host selects a note limit of 8192 bytes.
 
 ### Configuration
 
@@ -32,7 +30,7 @@ Native profiles select the package's `./native` entry with `activeSessions` and 
 |---|---|---|
 | `maxNoteBytes` | required | Positive safe integer specifying the maximum UTF-8 byte length of one optional note. |
 
-A supplied note must contain a non-whitespace character and fit the configured byte limit. Blank notes return `note-blank`; oversized notes return `note-too-large`. Accepted text is preserved exactly, including surrounding whitespace. Omitting a note clears it. Note validation precedes Session lookup. A supplied category must be one of the [fixed feedback categories](../command-feedback/README.md#the-web-feedback-dialog); the Remote schema rejects any other value, and omitting the category clears it.
+A supplied note must contain a non-whitespace character and fit the configured byte limit. Blank notes return `note-blank`; oversized notes return `note-too-large`. Accepted text is preserved exactly, including surrounding whitespace. Omitting a note clears it. Note validation precedes Session lookup. A supplied category must be one of the [fixed feedback categories](../command-feedback/README.md#the-web-feedback-dialog); the Web route rejects any other value, and omitting the category clears it.
 
 ### Reading and changing feedback
 
@@ -53,19 +51,19 @@ Targets must be non-empty assistant messages produced by append-origin events. U
 
 `feedback/message-put` stores the owning Session id and complete item, including its version and timestamps. `feedback/message-delete` stores the owner and message id. Current state is derived from these events, ignoring other Session owners. Durable payloads are validated before use. No second feedback store or cache exists.
 
-DSH/Cordis live operations append through `Session.append` and await `sessions.flush`, then verify the captured log endpoint and Session header through a persistence read handle before reporting success. Cold mutations hold a persistence write handle across read, validation, comparison, append, flush, and close. Cold reads use a read handle. Neither path constructs a Session or appends lifecycle events.
+Cold mutations hold one write handle across comparison, append, flush and close. Cold listings open a read handle. An active writer that appears during the durable preflight takes ownership of the operation.
 
 Native live operations use the exact Program owner. After a material mutation and flush, they read the canonical prefix through that mutation with `readCommittedEvents()` and await `feedback/committed` observers before completing. Natural owner detachment drains transactions already selected on that owner; queued operations that have not selected an owner do not hold its detach barrier.
 
 A per-Session queue serializes operations within one service instance; the persistence write handle excludes competing cold writers. Disposal stops admission and drains admitted operations before releasing the service. Persistence failures reject instead of becoming business failures. A failed flush does not roll back an accepted event; callers can list and retry with its version. Successful no-op mutations also flush the current prefix.
 
-Cold material mutations emit `feedback/committed` after flush with a borrowed read-only canonical prefix; observers must deep-clone it before transferring ownership. Observers finish before write ownership is released, must not await another feedback operation for that Session, and cannot reject an already committed mutation. DSH/Cordis live consumers observe `session/event`.
+Cold material mutations emit `feedback/committed` after flush with a borrowed read-only canonical prefix; observers must deep-clone it before transferring ownership. Observers finish before write ownership is released, must not await another feedback operation for that Session, and cannot reject an already committed mutation.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Remote service, payload validation, event projection, and persistence ownership |
+| [`src/index.ts`](src/index.ts) | Package root exports |
 | [`src/native.ts`](src/native.ts) | Native Provider, exact-owner transactions, and detach draining |
 | [`src/shared.ts`](src/shared.ts) | Shared payload validation and current-feedback derivation |
 | [`src/types.ts`](src/types.ts) | Requests, results, and Session event declarations; types only |
@@ -106,4 +104,4 @@ Independent. Feedback does not change the model request prefix.
 <a id="dev-note"></a>
 ### Dev Note
 
-The [package tests](tests/message-feedback.spec.ts) cover current-state and durable-history semantics; the [Loader composition](tests/loader-composition.spec.ts) verifies live and cold JSONL operations across restart.
+The [package tests](tests/message-feedback.spec.ts) cover current-state and durable-history semantics; the [Native composition](tests/native-composition.spec.ts) verifies live and cold JSONL operations across restart.

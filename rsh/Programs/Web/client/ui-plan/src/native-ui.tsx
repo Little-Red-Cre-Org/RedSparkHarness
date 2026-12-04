@@ -167,7 +167,7 @@ export const plugin: NativePlugin = {
     const client = context.require('clientNativeSession')
     context.own(locale.register(NS, { en, zh }))
     const plan = followPlan(client, conversation, context.signal)
-    context.own(slots.inject('native.conversation.actions', () => slots.register({
+    context.effect(slots.inject('native.conversation.actions', () => slots.register({
       name: 'native.conversation.actions',
       id: 'plan-mode',
       // Between the shell's own Session actions and the background-job list.

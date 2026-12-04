@@ -11,7 +11,7 @@ English | [中文](README.zh.md)
 
 An operator at the host's display picks a workspace directory through a native OS chooser: `dsh-host-directory-picker-native` opens one platform directory chooser per pick and resolves the chosen absolute path (`null` on cancel). macOS drives `osascript`, Linux uses Zenity with a KDialog fallback, and Windows opens the modern `IFileOpenDialog` in a spawned child process. Only viable when the operator sits at the host's display — remote deployments compose the [browse backend](../directory-picker-browse/README.md) instead. One composition row also registers the matching browser-side interaction in the workspace flow.
 
-Native Host integrations can import `pickNativeDirectory(signal)` from `@redspark/rsh-host-directory-picker-native/native-picker` without loading the Cordis service entry.
+Native Host integrations can import `pickNativeDirectory(signal)` from `@redspark/rsh-host-directory-picker-native/native-picker`.
 
 ## Table of Contents
 
@@ -53,7 +53,7 @@ A cancel returns `null`, not an error. Missing platform tooling, a failed choose
 
 ### Design concept
 
-The backend is a thin service over a platform chooser: `NativeDirectoryPicker` registers the `native` capability whose `pick` forwards to `pickNativeDirectory`, and the chooser runs as a subprocess so the host process never blocks on the dialog. The command boundary (`DirectoryPickerRunner`) and platform facts are injectable, and the shared no-shell subprocess runner lives in [`dsh-native-command`](../../../../Core/util/native-command/README.md).
+The Host provider delegates `directoryPicker.pick` to `pickNativeDirectory`. The platform chooser runs in a subprocess. Tests can supply a `DirectoryPickerRunner` and platform facts. [Native command runner](../../../../Core/util/native-command/README.md)
 
 ### Platform mechanics
 
@@ -63,7 +63,7 @@ Platform tools run without a shell: `osascript` on macOS, and Zenity with a KDia
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `NativeDirectoryPicker` service with the stable `native` capability |
+| [`src/index.ts`](src/index.ts) | Native provider and folder chooser exports |
 | [`src/native-picker.ts`](src/native-picker.ts) | Chooser dispatch: platform selection, subprocess running, abort wiring |
 | [`src/win32-dialog.ts`](src/win32-dialog.ts) + siblings | Windows child-process `IFileOpenDialog` via koffi, DPI handling, `WM_CLOSE` abort |
 
@@ -96,7 +96,6 @@ None; this package neither assembles nor sends a provider request.
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 These limits define when the native interaction is unavailable or fragile. They are current package constraints, not a task backlog.
 

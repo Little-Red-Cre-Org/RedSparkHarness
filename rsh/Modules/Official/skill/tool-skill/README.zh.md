@@ -25,7 +25,7 @@ agent 可以在会话期间发现并加载 skill。在首次请求前，如果�
 <a id="use-this-package"></a>
 ## 使用本包
 
-与 skill 注册表一起挂载该插件，即可让 agent 拥有会话 skill 目录和 `skill` 加载工具。它需要 `ctx.agents`、`ctx.tools` 与 `ctx.skills`。
+将该插件加入提供 `skills`、`tools` 和 `requestContexts` 的 Native profile，即可让 agent 使用会话目录和 `skill` 加载工具。
 
 ### 何时选择
 
@@ -36,16 +36,20 @@ agent 可以在会话期间发现并加载 skill。在首次请求前，如果�
 与 skill 注册表和至少一个提供方一起加载该插件。唯一配置项限制目录中渲染的规范化描述长度。
 
 ```yaml
-- name: '@redspark/rsh-skill'
-- name: '@redspark/rsh-skill-filesystem'
-- name: '@redspark/rsh-tool-skill'
+- id: skills
+  plugin: '@redspark/rsh-skill'
+  scope: root
+- id: skill-filesystem
+  plugin: '@redspark/rsh-skill-filesystem'
+  scope: root
+- id: tool-skill
+  plugin: '@redspark/rsh-tool-skill'
+  scope: root
 ```
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `catalogDescriptionMaxLength` | `500` | 会话目录中渲染的规范化描述最大长度；最小为 3 |
-
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-tool-skill)是每个受支持字段的穷尽式真源。
 
 Native Host profile 会与 Native `dsh-skill`、`dsh-native-tools` 和 request-context 提供方一起选择本包的 `./native` 入口。Native 消费方提供 `skillInvocations` 供手动 Skill 路由使用：调用方必须传入同一个 `requestContexts` 注册表、该 consumer 的安装 scope 必须包含所选 Agent scope，并且精确的 request-context 注册必须在加载前后仍是最近的可见胜者，才会接受允许用户调用的 Skill。匹配的指令通过共享 request-context 服务准备；目录发布仍会检查本轮捕获的精确 `skill` 工具注册。
 
@@ -78,13 +82,12 @@ Native Host profile 会与 Native `dsh-skill`、`dsh-native-tools` 和 request-c
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis 插件入口：工具注册、目录与手势 pre-step 监听器、渲染与 digest |
 | [`src/native.ts`](src/native.ts) | Native Host 消费方，使用捕获的工具可见性与 request-context 写入器 |
 | — | 不发布运行时不变式伴生入口；这个面向模型的适配器没有独立的生命周期流；执行关系由它调用的能力 seam 负责。 |
 
 ### 目录生命周期
 
-在每次符合条件的 `agent/pre-step`，插件都会快照调用会话的 skill 目录，应用 `skill` 工具的精确可见性，过滤出模型可调用的 skill，并把条目 digest 与会话日志中最新可见的 `skill-catalog` 消息做比较。digest 变化时，它把包含完整替换目录的持久用户角色消息交给 `enter` 决策；空替换会显式停用较早的名称。提供方快照不完整时不发送任何内容，并为下一次 pre-step 保留最后一份可用视图。可见性检查针对本插件所注册的精确工具定义，因此作用域内同名的遮蔽项会同时移除 schema 及其指引；该插件既可全局挂载，也可挂在单个 agent 的组合内。
+每次符合条件的模型请求都会收集调用会话的目录，并将可见且可由模型调用的 skill 摘要与最新适用的 `skill-catalog` 消息比较。摘要变化时追加持久化的替换目录，空目录会停用此前的名称。不完整的观察保留上一份视图。可见性检查使用请求捕获的确切工具注册，同名的作用域工具会移除此目录的指引。
 
 ### 调用边界
 
@@ -113,7 +116,7 @@ Native Host profile 会与 Native `dsh-skill`、`dsh-native-tools` 和 request-c
 
 #### 模型看到什么
 
-如果存在模型可调用 skill，且可见的正是这个 `skill` 工具，agent 会在第一个请求之前收到下方目录模板，其中包含每个已排序 skill 的一条随数据而定的条目。该目录是一条持久的用户角色消息。后续成员关系、描述或可见性的变化会使用同一个 `<available_skills>` 信封追加完整替换；删除所有 skill 时，会追加一个空信封，并明确指示不得使用旧名称。模板的结尾一句是防止双重加载的规则：用户显式的手势边界（下文的 pre-step 监听器）会把同一份 `renderSkillContent` 输出（共享自 `@redspark/rsh-skill`）内联注入，目录则告诉模型遵循该块，而不是再经工具重新加载该 skill；替换目录模板的两个分支——包括清空后的目录——都携带同一条防双重加载规则。
+如果存在模型可调用 skill，且可见的正是这个 `skill` 工具，agent 会在第一个请求之前收到下方目录模板，其中包含每个已排序 skill 的一条随数据而定的条目。该目录是一条持久的用户角色消息。后续成员关系、描述或可见性的变化会使用同一个 `<available_skills>` 信封追加完整替换；删除所有 skill 时，会追加一个空信封，并明确指示不得使用旧名称。模板的结尾一句是防止双重加载的规则：用户显式的请求上下文提供方会把同一份 `renderSkillContent` 输出（共享自 `@redspark/rsh-skill`）内联注入，目录则告诉模型遵循该块，而不是再经工具重新加载该 skill；替换目录模板的两个分支——包括清空后的目录——都携带同一条防双重加载规则。
 
 ##### Skill 目录模板
 

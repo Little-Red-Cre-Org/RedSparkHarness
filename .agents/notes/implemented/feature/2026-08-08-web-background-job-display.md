@@ -6,7 +6,7 @@ English | [中文](2026-08-08-web-background-job-display.zh.md)
 
 ## Problem
 
-`ctx.jobs` already runs every long-lived piece of work the harness starts in the background — `bash`, `pwsh`, `pty-send`, and one-shot background subagents — but its only reader was the model. [`dsh-tool-jobs`](../../../../rsh/Engine/jobs/tool-jobs/README.md) exposes `job_list`, `job_output`, and `job_kill`, and nothing else observed the registry.
+`ctx.jobs` already runs every long-lived piece of work the harness starts in the background — `bash`, `pwsh`, `pty-send`, and one-shot background subagents — but its only reader was the model. `dsh-tool-jobs` exposes `job_list`, `job_output`, and `job_kill`, and nothing else observed the registry.
 
 A human at the Web client therefore could not see that a build was running, could not distinguish a finished task from a stuck one, and could not stop one. The only trace was the `run_in_background` tool card that printed a job id somewhere earlier in the transcript, and that card never updates again.
 
@@ -29,7 +29,9 @@ One frame in the Session Controller control stream:
 `SessionJob` is browser-safe and owned beside the other Session Remote contracts in `rsh/Programs/Web/api/session-controller/src/types.ts`:
 
 ```ts
-import type { JobId } from '@redspark/rsh-jobs/brand'
+import type { Branded } from '@redspark/rsh-brand'
+
+type JobId = Branded<'JobId'>
 
 export interface SessionJob {
   id: JobId
@@ -42,7 +44,7 @@ export interface SessionJob {
 }
 ```
 
-`JobId` comes from the cordis-free [`@redspark/rsh-jobs/brand`](../../../../rsh/Engine/jobs/jobs/src/brand.ts) leaf — the same arrangement as the `@redspark/rsh-llm/brand` import `api/subagents.ts` already uses, because the `dsh-jobs` root reaches `dsh-agent` and is unreachable from a client program even as a type. Like every other non-root subpath in this workspace, it carries an explicit `tsconfig.base.json` `paths` entry; without one the Typert analyzer resolves the specifier to `lib/types/` and rejects the reference as unexported.
+`JobId` comes from the cordis-free `@redspark/rsh-jobs/brand` leaf — the same arrangement as the `@redspark/rsh-llm/brand` import `api/subagents.ts` already uses, because the `dsh-jobs` root reaches `dsh-agent` and is unreachable from a client program even as a type. Like every other non-root subpath in this workspace, it carries an explicit `tsconfig.base.json` `paths` entry; without one the Typert analyzer resolves the specifier to `lib/types/` and rejects the reference as unexported.
 
 `kind` is `string` on the wire rather than `JobKind`. The kind map is merge-extensible by producer plugins, so a client build cannot enumerate the closed set; presentation falls through a documented default for an unrecognized kind.
 
@@ -117,7 +119,7 @@ A running one-shot background subagent therefore appears both there and in the s
 
 The retired `background-job-list.e2e.ts` scenario was the end-to-end proof and ran keyless: a real `run_in_background` bash call registers with `ctx.jobs`, the header count and row appear with no user interaction, and killing the task through the registry flips the open list to its producer detail. It asserted the whole delivery path rather than any single layer.
 
-Below it, [`jobs-local`](../../../../rsh/Engine/jobs/jobs-local/tests/jobs.spec.ts) pins the change feed at all four commit points, its containment of a throwing observer, and its removal on both explicit disposal and fiber teardown; `control-jobs` pins the complete baseline, three change pushes, dropped internal fields, unowned fan-out, no-resume guarantee, registry-absent composition, and the prohibition on consuming model output; and the client suites pin baseline replacement, the last-wins fold, the absent-key representation, removal cleanup, and the component's ordering, duration, and dismissal behavior.
+Below it, `jobs-local` pins the change feed at all four commit points, its containment of a throwing observer, and its removal on both explicit disposal and fiber teardown; `control-jobs` pins the complete baseline, three change pushes, dropped internal fields, unowned fan-out, no-resume guarantee, registry-absent composition, and the prohibition on consuming model output; and the client suites pin baseline replacement, the last-wins fold, the absent-key representation, removal cleanup, and the component's ordering, duration, and dismissal behavior.
 
 ## Consequences
 

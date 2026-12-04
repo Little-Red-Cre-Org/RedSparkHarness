@@ -48,16 +48,7 @@
     "koffi": "3.1.1",
     "@redspark/rsh-native-runtime": "workspace:^"
   },
-  "peerDependencies": {
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
-  },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
     "tsx": "^4.19.2",
     "@redspark/rsh-native-runtime": "workspace:^"
   },

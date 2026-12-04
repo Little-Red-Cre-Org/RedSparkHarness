@@ -31,7 +31,7 @@ kind: "package-library"
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
-渲染相关导出直接复用生产实现。[DOM 序列化器](src/snapshot.ts)去除快照类名中生成的 CSS Module 哈希。
+渲染辅助函数来自 [Native 渲染器入口](../../../Programs/Web/client/ui-renderer/src/native.ts)。[DOM 序列化器](src/snapshot.ts)去除快照类名中生成的 CSS Module 哈希。
 
 -----
 

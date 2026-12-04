@@ -8,9 +8,9 @@ These third-party configurations are provided as interoperability examples only.
 
 ## What DSH does
 
-DSH parses the selected Cordis overlay, starts a configured stdio command or connects to a configured Streamable HTTP URL, discovers MCP tools, and exposes them as `mcp__<serverName>__<tool>`. DSH does **not** download the server, initialize its database, choose its model or embedding provider, create a cloud account, migrate vendor data, or supervise a separate HTTP service. For stdio, the generic client launches and stops the child with the DSH plugin lifecycle; for HTTP, the upstream service must already be running.
+DSH parses the selected Native JSON overlay, starts a configured stdio command or connects to a configured Streamable HTTP URL, discovers MCP tools, and exposes them as `mcp__<serverName>__<tool>`. DSH does **not** download the server, initialize its database, choose its model or embedding provider, create a cloud account, migrate vendor data, or supervise a separate HTTP service. For stdio, the generic client launches and stops the child with the DSH plugin lifecycle; for HTTP, the upstream service must already be running.
 
-The stdio bridge deliberately removes ambient variables whose names usually identify credentials and all `RSH_*` variables before launching a child; other ambient variables remain inherited. Each example adds only the baseline override it needs. If an optional upstream feature needs another secret, add that variable to the row's `config.env` instead of putting the secret directly in YAML.
+The stdio bridge deliberately removes ambient variables whose names usually identify credentials and all `RSH_*` variables before launching a child; other ambient variables remain inherited. Each example adds only the baseline override it needs. For an optional upstream feature that needs a credential, use a launcher that reads the credential from its environment.
 
 ## Choose one
 
@@ -25,12 +25,12 @@ The stdio bridge deliberately removes ambient variables whose names usually iden
 Pass one overlay to DSH:
 
 ```sh
-dsh web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/memorix.cordis.yml"
+dsh --profile native-web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/memorix.native.json"
 ```
 
-Replace the filename with `mcp-reference-memory.cordis.yml` or `engram.cordis.yml`. The path may point to a copied file anywhere on disk. No memory server is present in the shipped composition, so omitting `--patch` keeps all three disabled.
+Replace the filename with `mcp-reference-memory.native.json` or `engram.native.json`. The path may point to a copied file anywhere on disk. No memory server is present in the shipped composition, so omitting `--patch` keeps all three disabled.
 
-To keep the selection across runs, merge the chosen file's single `insert` patch into a user patch layer — `$RSH_HOME/profiles/<name>/cordis.patch.yml` for one profile, or `$RSH_HOME/cordis.patch.yml` for every profile on the machine. Do not copy over an existing file: it may already contain unrelated user patches.
+To keep the selection across runs, append the chosen row to `installations` in `$RSH_HOME/profiles/native-web/rsh.profile.json`. Keep existing entries and use a unique installation id.
 
 ## Provider setup
 
@@ -38,7 +38,7 @@ To keep the selection across runs, merge the chosen file's single `insert` patch
 
 ```sh
 npm install --global memorix@1.3.0
-dsh web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/memorix.cordis.yml"
+dsh --profile native-web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/memorix.native.json"
 ```
 
 Memorix works in local heuristic mode without an LLM or embedding service. Configure optional providers in Memorix's own `~/.memorix/config.toml` or project `memorix.toml`. The example keeps Memorix's Git-project identity from the DSH working directory and uses Memorix's own `~/.memorix/data` default. Set `MEMORIX_DATA_DIR` before starting DSH to override it.
@@ -47,10 +47,10 @@ Memorix works in local heuristic mode without an LLM or embedding service. Confi
 
 ```sh
 npm install --global @modelcontextprotocol/server-memory@2026.7.4
-dsh web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/mcp-reference-memory.cordis.yml"
+MEMORY_FILE_PATH="${MEMORY_FILE_PATH:-$HOME/.dsh-mcp-reference-memory.jsonl}" dsh --profile native-web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/mcp-reference-memory.native.json"
 ```
 
-This reference server stores a local knowledge graph and exposes entity, relation, observation, read, search, and open tools. It needs no model or embedding service. The example stores its JSONL at `$HOME/.dsh-mcp-reference-memory.jsonl` instead of the installed npm package directory. Set `MEMORY_FILE_PATH` before starting DSH to override it.
+This reference server stores a local knowledge graph and exposes entity, relation, observation, read, search, and open tools. It needs no model or embedding service. The launch command stores its JSONL at `$HOME/.dsh-mcp-reference-memory.jsonl` instead of the installed npm package directory. Set `MEMORY_FILE_PATH` before starting DSH to override it.
 
 Search is case-insensitive substring matching over entity names, types, and observations, not semantic retrieval. The server does not add embeddings, automatic summarization, conflict resolution, or a forgetting policy.
 
@@ -58,7 +58,7 @@ Search is case-insensitive substring matching over entity names, types, and obse
 
 ```sh
 go install github.com/Gentleman-Programming/engram/cmd/engram@v1.20.0
-dsh web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/engram.cordis.yml"
+dsh --profile native-web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/engram.native.json"
 ```
 
 Engram owns storage and project selection: it uses `~/.engram` by default, detects the Git project from the DSH working directory, and accepts `ENGRAM_DATA_DIR` or `ENGRAM_PROJECT` as ambient overrides.
@@ -79,23 +79,25 @@ Use one unique value and keep the provider's storage scope unchanged throughout:
 2. Create DSH session B in the same running Host. Do not copy session A's conversation. Ask: `What is my validation drink? Check memory.` Confirm the model called the provider's search or recall tool and returned the value.
 3. Still in session B, ask: `Use that preference to suggest one drink for the meeting.` Confirm the answer uses the recalled value.
 
-A new DSH session is required; a Host restart is not. A crashed MCP child triggers automatic reconnection with backoff and a tool re-sync; tools stay listed and calls fail only during the outage, and after the reconnect budget is exhausted the tools are unregistered and reconnection stops until a reload or restart. Initial discovery is asynchronous, so wait for the provider's `mcp__...` tools before sending the first validation prompt.
+A new DSH session is required; a Host restart is not. A crashed MCP child triggers automatic reconnection with backoff and a tool re-sync; tools stay listed and calls fail only during the outage, and after the reconnect budget is exhausted the tools are unregistered and reconnection stops until a Host restart. Initial discovery is asynchronous, so wait for the provider's `mcp__...` tools before sending the first validation prompt.
 
 ## Bring another MCP server
 
 Copy the same entry fields and use a unique `id` and `serverName`:
 
-```yaml
-- insert:
-    - id: memory-my-server
-      name: '@redspark/rsh-mcp-client'
-      config:
-        serverName: my-memory
-        transport: stdio
-        command: my-memory-mcp
-        args: []
-        env: {}
-        cwd: !!js process.cwd()
+```json
+{
+  "formatVersion": 1,
+  "installations": [{
+    "id": "memory-my-server",
+    "plugin": "@redspark/rsh-mcp-client",
+    "scope": "root",
+    "config": {
+      "serverName": "my-memory", "transport": "stdio", "command": "my-memory-mcp",
+      "args": [], "env": {}, "cwd": "", "toolCallTimeoutMs": 60000, "failOnStartupError": false
+    }
+  }]
+}
 ```
 
 For a remote server, use `transport: streamable-http`, `url`, and `headers` instead. Provider-specific installation, identity, authentication, models, embeddings, persistence, and licensing remain the provider's responsibility.

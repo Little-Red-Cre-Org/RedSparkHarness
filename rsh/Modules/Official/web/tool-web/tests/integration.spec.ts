@@ -1,35 +1,18 @@
-/**
- * Integration: the real fetch backend (`dsh-web-fetch-http`) + a real search provider
- * (`dsh-web-search-exa`) + the real seam (`dsh-web`) + the model tool (`dsh-tool-web`) + the
- * tool-call timeout policy (`dsh-tool-call-timeout-policy`), exercised through `ctx.tools.execute()` —
- * nothing bypasses the tool registry. Fetch verifies world effects against loopback HTTP with
- * public-address resolution replaced by the fixture address; search uses the real Exa provider
- * with only its network boundary stubbed.
- */
-
+/** Native web tools over the real HTTP, Exa and timeout plugins, with local network fixtures. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { AddressInfo } from 'node:net'
-import { Context } from '@redspark/cordis'
-import { ToolCallId } from '@redspark/rsh-llm'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import ToolRuntime, { type ToolExecutionResult } from '@redspark/rsh-tools'
-import WebRuntime from '@redspark/rsh-web'
-import * as WebFetchLocal from '@redspark/rsh-web-fetch-http'
-import * as WebSearchExa from '@redspark/rsh-web-search-exa'
-import * as ToolWeb from '@redspark/rsh-tool-web'
-import * as TimeoutPolicy from '@redspark/rsh-tool-call-timeout-policy'
+import { HttpFetchProvider, LOCAL_FETCH_PROVIDER_ID, plugin as fetchPlugin } from '@redspark/rsh-web-fetch-http/native'
+import { EXA_PROVIDER_ID, plugin as searchPlugin } from '@redspark/rsh-web-search-exa/native'
 import { publicHttpNetwork } from '../../web-fetch-http/src/network.ts'
-
-const testToolSignal = new AbortController().signal
+import { mountWebTools } from './native-fixture.ts'
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => void
 
 let server: Server
 let base: string
 let handler: Handler
-let ctx: Context
-let fiber: Awaited<ReturnType<Context['plugin']>>
+let bench: Awaited<ReturnType<typeof mountWebTools>>
 
 beforeEach(async () => {
   vi.spyOn(publicHttpNetwork, 'resolve').mockResolvedValue([{ address: '127.0.0.1', family: 4 }])
@@ -38,35 +21,25 @@ beforeEach(async () => {
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 
-  ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(WebRuntime, { searchProvider: WebSearchExa.EXA_PROVIDER_ID, fetchProvider: WebFetchLocal.LOCAL_FETCH_PROVIDER_ID })
-  await ctx.plugin(WebFetchLocal, {})
-  await ctx.plugin(WebSearchExa, { apiKey: 'exa-key', baseURL: 'https://api.exa.test' })
-  // The shipped deployment shape: the tool-call budget is declared by tool-web
-  // config (default 30s, attached as ToolDefinition.timeoutMs) and enforced by
-  // the zero-config timeout-policy plugin, set above the provider backstop so the
-  // policy normally wins.
-  await ctx.plugin(TimeoutPolicy)
-  fiber = await ctx.plugin(ToolWeb)
+  bench = await mountWebTools({
+    webConfig: { searchProvider: EXA_PROVIDER_ID, fetchProvider: LOCAL_FETCH_PROVIDER_ID },
+    extra: [
+      { plugin: fetchPlugin, config: undefined },
+      { plugin: searchPlugin, config: { apiKey: 'exa-key', baseURL: 'https://api.exa.test' } },
+    ],
+  })
 })
 
 afterEach(async () => {
-  await fiber.dispose()
+  await bench?.stop()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   await new Promise<void>(resolve => server.close(() => { resolve() }))
 })
 
-let counter = 0
-function call(name: string, args: unknown): Promise<ToolExecutionResult> {
-  return ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId(`call-${++counter}`), name, arguments: args })
-}
-
 describe('web_fetch integration over the real backend', () => {
   it('fetches an html page and renders it to markdown', async () => {
-    const out = await call('web_fetch', { url: base })
+    const out = await bench.call('web_fetch', { url: base })
     expect(out.isError).toBe(false)
     const text = out.content.map(b => b.type === 'text' ? b.text : '').join('')
     expect(text).toContain(`Fetched ${base}`)
@@ -76,22 +49,20 @@ describe('web_fetch integration over the real backend', () => {
 
   it('reports a 404 as a result, not an error', async () => {
     handler = (_req, res) => { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('missing') }
-    const out = await call('web_fetch', { url: base })
+    const out = await bench.call('web_fetch', { url: base })
     expect(out.isError).toBe(false)
     expect(out.content.map(b => b.type === 'text' ? b.text : '').join('')).toContain('HTTP 404')
   })
 
   it('surfaces WEB_INVALID_URL as a structured tool error', async () => {
-    const out = await call('web_fetch', { url: 'ftp://example.com' })
-    expect(out.isError).toBe(true)
-    expect(out.error?.info?.code).toBe('WEB_INVALID_URL')
+    await expect(bench.call('web_fetch', { url: 'ftp://example.com' }))
+      .rejects.toMatchObject({ code: 'WEB_INVALID_URL' })
   })
 
   it('surfaces a blocked cross-origin redirect as WEB_REDIRECT_BLOCKED', async () => {
     handler = (_req, res) => { res.writeHead(302, { location: 'https://example.com/' }); res.end() }
-    const out = await call('web_fetch', { url: base })
-    expect(out.isError).toBe(true)
-    expect(out.error?.info?.code).toBe('WEB_REDIRECT_BLOCKED')
+    await expect(bench.call('web_fetch', { url: base }))
+      .rejects.toMatchObject({ code: 'WEB_REDIRECT_BLOCKED' })
   })
 })
 
@@ -101,7 +72,7 @@ describe('web_search integration over the real Exa provider', () => {
       JSON.stringify({ results: [{ url: 'https://result.test', title: 'Result', highlights: ['a highlight'] }] }),
       { status: 200, headers: { 'content-type': 'application/json' } },
     )))
-    const out = await call('web_search', { queries: ['deepseek-official'] })
+    const out = await bench.call('web_search', { queries: ['deepseek-official'] })
     expect(out.isError).toBe(false)
     expect(out.content.map(b => b.type === 'text' ? b.text : '').join('')).toContain('[Result](https://result.test)')
   })
@@ -109,7 +80,7 @@ describe('web_search integration over the real Exa provider', () => {
 
 describe('tool-call timeout policy over the migrated web tools', () => {
   it('neither model schema exposes a timeout parameter after the migration', () => {
-    const byName = new Map(ctx.tools.schemas().map(s => [s.name, s]))
+    const byName = new Map(bench.tools.schemas(bench.scope).map(s => [s.name, s]))
     const fetchParams = byName.get('web_fetch')!.parameters as { properties: Record<string, unknown> }
     const searchParams = byName.get('web_search')!.parameters as { properties: Record<string, unknown>; required?: string[] }
     expect(Object.keys(fetchParams.properties)).toEqual(['url'])
@@ -123,8 +94,7 @@ describe('tool-call timeout returns TOOL_TIMEOUT (deadline wins over a slow fetc
   let slowServer: Server
   let slowBase: string
   let openSockets: ServerResponse[]
-  let tctx: Context
-  let tfiber: Awaited<ReturnType<Context['plugin']>>
+  let slowBench: Awaited<ReturnType<typeof mountWebTools>>
 
   beforeEach(async () => {
     // A server that never responds: it holds the connection open until the
@@ -135,29 +105,25 @@ describe('tool-call timeout returns TOOL_TIMEOUT (deadline wins over a slow fetc
     await new Promise<void>(resolve => slowServer.listen(0, '127.0.0.1', resolve))
     slowBase = `http://127.0.0.1:${(slowServer.address() as AddressInfo).port}`
 
-    tctx = new Context()
-    await tctx.plugin(SystemPrompt)
-    await tctx.plugin(ToolRuntime)
-    await tctx.plugin(WebRuntime, { fetchProvider: WebFetchLocal.LOCAL_FETCH_PROVIDER_ID })
-    // Provider backstop well ABOVE the tool-call budget, so the policy wins.
-    await tctx.plugin(WebFetchLocal, { timeoutMs: 30_000 })
-    await tctx.plugin(TimeoutPolicy)
-    // The tool-call budget is declared by tool-web config, enforced by the policy.
-    tfiber = await tctx.plugin(ToolWeb, { fetchTimeoutMs: 50 })
+    slowBench = await mountWebTools({
+      webConfig: { fetchProvider: LOCAL_FETCH_PROVIDER_ID },
+      config: { fetchTimeoutMs: 50 },
+      extra: [{ plugin: fetchPlugin, config: { timeoutMs: 30_000 } }],
+    })
   })
 
   afterEach(async () => {
     for (const res of openSockets) res.destroy()
-    await tfiber.dispose()
+    await slowBench?.stop()
     await new Promise<void>(resolve => slowServer.close(() => { resolve() }))
   })
 
   it('returns a structured TOOL_TIMEOUT (not the provider WEB_FETCH_TIMEOUT) when the tool-call budget wins', async () => {
-    const out = await tctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('slow-1'), name: 'web_fetch', arguments: { url: slowBase } })
+    const out = await slowBench.call('web_fetch', { url: slowBase })
     expect(out.isError).toBe(true)
     // The outer tool-call deadline won: TOOL_TIMEOUT, owned by dsh-tool-call-timeout-policy,
     // NOT the provider's own WEB_FETCH_TIMEOUT (its 30s backstop never fired).
-    expect(out.error?.info?.code).toBe('TOOL_TIMEOUT')
+    expect(out.error?.code).toBe('TOOL_TIMEOUT')
     const text = out.content.map(b => (b.type === 'text' ? b.text : '')).join('')
     expect(text).toContain('timed out after 50ms')
   })
@@ -165,7 +131,7 @@ describe('tool-call timeout returns TOOL_TIMEOUT (deadline wins over a slow fetc
   it('the provider backstop still protects a direct provider call (no tool-call policy in that path)', async () => {
     // A direct provider caller bypasses tools/execute, so a short configured backstop
     // must produce provider-owned WEB_FETCH_TIMEOUT rather than TOOL_TIMEOUT.
-    const direct = new WebFetchLocal.HttpFetchProvider({
+    const direct = new HttpFetchProvider({
       maxResponseBytes: 5_000_000,
       maxBodyChars: 100_000,
       timeoutMs: 50,

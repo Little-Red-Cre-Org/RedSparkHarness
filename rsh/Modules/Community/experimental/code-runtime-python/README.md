@@ -25,13 +25,13 @@ This private experimental package lets source-checkout compositions run model-ge
 <a id="use-this-package"></a>
 ## Use this package
 
-Choose this private experimental package only in an explicit source-checkout composition. Register `PythonCodeRuntime` beside `dsh-tools` and `run()` executes each program in a fresh CPython 3.10+ subprocess, resolving with `result.value` on success and `result.error` on failure (the orthogonal `CodeRunFailure.kind` taxonomy classifies parse failures, thrown exceptions, invalid completions, output overflows, budget expiry, aborts, and substrate death). It rejects only for seam misuse — a malformed binding namespace, or a call after disposal. Configuration is rejected at load: a non-Unix platform; an explicit `pythonBin` that is not an executable regular file or a bare name that does not resolve on `PATH`; a non-CPython, pre-3.10, or probe-failing interpreter; a non-positive or non-integer budget; a `maxLogBytes` below the truncation-marker floor (64); a timer value `setTimeout` would clamp; a budget larger than the effective fd-3 frame cap (lowered when the host heap cannot safely parse a near-cap frame); or an `addressSpaceMb`/output-budget pair whose worst-case peak would breach `RLIMIT_AS`.
+Choose this private experimental package only in an explicit source-checkout composition. Install its Native `plugin` to provide `codeRuntime`. The `run()` method executes each program in a fresh CPython 3.10+ subprocess, resolving with `result.value` on success and `result.error` on failure (the orthogonal `CodeRunFailure.kind` taxonomy classifies parse failures, thrown exceptions, invalid completions, output overflows, budget expiry, aborts, and substrate death). It rejects only for seam misuse — a malformed binding namespace, or a call after disposal. Configuration is rejected at load: a non-Unix platform; an explicit `pythonBin` that is not an executable regular file or a bare name that does not resolve on `PATH`; a non-CPython, pre-3.10, or probe-failing interpreter; a non-positive or non-integer budget; a `maxLogBytes` below the truncation-marker floor (64); a timer value `setTimeout` would clamp; a budget larger than the effective fd-3 frame cap (lowered when the host heap cannot safely parse a near-cap frame); or an `addressSpaceMb`/output-budget pair whose worst-case peak would breach `RLIMIT_AS`.
 
-The `./native` entry provides the same runtime as `codeRuntime`. It requires no other Native service. A Native composition selects `@redspark/rsh-experimental-code-runtime-python/native`; the package root remains the Cordis plugin. `@redspark/cordis` and `@redspark/rsh-code-runtime` are optional peers, so a Cordis composition must still install them, while a Native composition does not. No shipped profile mounts this entry.
+The package root and `./native` expose the Native `codeRuntime` installer. It requires no other Native service.
 
 ### What you get
 
-The package's default export is the `PythonCodeRuntime` plugin. Its public surface also re-exports the host-side protocol vocabulary: `validateChildFrame` (rebuilds every inbound frame), the lossless-JSON codec and meters (`encodeJsonPlain`, `checkDoneValue`, `hasUnsafeIntegerToken`, `hasNonLosslessNumber`), `logTruncationMarker` (the shared truncation-marker text), plus `resolvePythonBin` (interpreter lookup against the current `PATH`), `readProcessStart` (process-start statistics for tests), `detachResidual` (a test seam for the settled run's resource cleanup), and `hostFrameParseCeiling` (the heap-derived frame parse cap a given heap limit admits). Every cap is a validated `Config` field with a default: `cpuSeconds` (60), `maxWallMs` (600000), `addressSpaceMb` (512, not applied on Darwin), `maxLogBytes` (65536), `maxValueBytes` (32768), `graceMs` (3000), and `pythonBin` (`python3`, resolved, executable-checked, version-probed under a five-second force-kill deadline, and frozen at load). Each child receives only `TMPDIR`; ambient credentials, `PATH`, `HOME`, and other host state stay unavailable.
+The package exports the Native `plugin` and the host-side protocol vocabulary: `validateChildFrame` (rebuilds every inbound frame), the lossless-JSON codec and meters (`encodeJsonPlain`, `checkDoneValue`, `hasUnsafeIntegerToken`, `hasNonLosslessNumber`), `logTruncationMarker` (the shared truncation-marker text), plus `resolvePythonBin` (interpreter lookup against the current `PATH`), `readProcessStart` (process-start statistics for tests), `detachResidual` (a test seam for the settled run's resource cleanup), and `hostFrameParseCeiling` (the heap-derived frame parse cap a given heap limit admits). Every cap is a validated `Config` field with a default: `cpuSeconds` (60), `maxWallMs` (600000), `addressSpaceMb` (512, not applied on Darwin), `maxLogBytes` (65536), `maxValueBytes` (32768), `graceMs` (3000), and `pythonBin` (`python3`, resolved, executable-checked, version-probed under a five-second force-kill deadline, and frozen at load). Each child receives only `TMPDIR`; ambient credentials, `PATH`, `HOME`, and other host state stay unavailable.
 
 ### The wire
 
@@ -71,7 +71,7 @@ Completion values and binding arguments cross as exact JSON: values serialize wi
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis adapter: `PythonCodeRuntime` registers the shared runtime and re-exports the protocol vocabulary |
+| [`src/index.ts`](src/index.ts) | Public exports for the Native installer, configuration, and worker protocol |
 | [`src/runtime.ts`](src/runtime.ts) | Shared runtime: spawn, frame pump, budgets, containment, teardown |
 | [`src/native.ts`](src/native.ts) | Native installer: provides `codeRuntime` and owns teardown |
 | [`src/protocol.ts`](src/protocol.ts) | Host side: frame codec, hostile-frame validators, lossless-JSON meters, shared marker text |
@@ -90,9 +90,9 @@ Completion values and binding arguments cross as exact JSON: values serialize wi
 
 Read these when the runtime contract is not enough. They move from the seam definition to the design record and the companion backend.
 
-- [Code runtime seam](../../../../Compatibility/DSH/bridge/compat-code-runtime/README.md) — the abstract contract this backend implements.
+- [Code runtime seam](../../../../Engine/core/code-runtime-definition/README.md) — the abstract contract this backend implements.
 - [fd-3 protocol Agent Note](../../../../../.agents/notes/implemented/architecture/2026-07-31-code-runtime-python-fd3-protocol.md) — design rationale and wire contract.
-- [Native Python code runtime](../../../../../.agents/notes/implemented/architecture/2026-11-13-native-python-code-runtime.md) — the shared runtime and the Cordis and Native installers.
+- [Native Python code runtime](../../../../../.agents/notes/implemented/architecture/2026-11-13-native-python-code-runtime.md) — the shared runtime and the Native installer.
 - [Settlement-fixes Agent Note](../../../../../.agents/notes/archived/bug-fix/2026-07-31-code-runtime-python-settlement-fixes.md) — settlement, metering, and containment fixes and their regression cases.
 - [Native worker runtime](../../../Official/code-runtime/native-code-runtime/README.md) — the released TypeScript sibling.
 - [Code runtime subsystem reference](../../../../Docs/subsystems/code-runtime.md) — request/result vocabulary, bindings, and failure taxonomy.

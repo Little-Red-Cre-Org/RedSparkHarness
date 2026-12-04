@@ -1,19 +1,12 @@
-/**
- * The native execution policy records the same TOOL_TIMEOUT outcome as the Cordis wrapper and leaves
- * undeclared tools, fast bodies and caller cancellation to their ordinary outcomes.
- */
+/** Native per-tool deadlines and cancellation settlement. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { HarnessError, ToolCallId } from '@redspark/rsh-llm'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import ToolRuntime, { defineContentToolFixture } from '@redspark/rsh-tools'
+import { HarnessError, ToolCallId } from '@redspark/rsh-llm/native'
 import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
 import { NativeAgentId, NativeAgentRegistry } from '@redspark/rsh-native-agent'
 import { plugin as agentPlugin } from '@redspark/rsh-native-agent/native'
 import { plugin as toolsPlugin } from '@redspark/rsh-native-tools/native'
 import { NativeToolRegistry, type NativeToolContribution, type NativeToolExecution } from '@redspark/rsh-native-tools'
 import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
-import * as timeoutPolicy from '../src/index.ts'
 import { nativeToolTimeoutPolicy, nativeToolTimeoutResult, plugin, TOOL_TIMEOUT } from '../src/native.ts'
 
 type Behavior = 'resolve-on-abort' | 'reject-on-abort' | 'fast'
@@ -53,45 +46,17 @@ function nativeTool(
   }
 }
 
-async function cordisOutcome(behavior: Behavior) {
-  const ctx = new Context()
-  try {
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(timeoutPolicy)
-    ctx.tools.register(defineContentToolFixture({ name: 'slow', description: 'slow', parameters: {}, timeoutMs: 100,
-      execute(_args, exec) {
-        if (behavior === 'fast') return Promise.resolve([{ type: 'text' as const, text: 'ok' }])
-        return new Promise((resolve, reject) => {
-          exec.signal.addEventListener('abort', () => {
-            if (behavior === 'resolve-on-abort') resolve([{ type: 'text' as const, text: 'stopped cooperatively' }])
-            else reject(new HarnessError('web fetch aborted', 'WEB_ABORTED'))
-          }, { once: true })
-        })
-      } }))
-    const pending = ctx.tools.execute({ signal: new AbortController().signal, callId: ToolCallId('c1'), name: 'slow', arguments: {} })
-    await vi.advanceTimersByTimeAsync(150)
-    const result = await pending
-    // The Cordis loop records `error.info` on tool/result; native records the same pair directly.
-    return { content: result.content, isError: result.isError, ...result.error === undefined ? {} : { error: result.error.info } }
-  } finally {
-    await ctx.fiber.dispose()
-  }
-}
-
 describe('native timeout policy', () => {
   beforeEach(() => { vi.useFakeTimers() })
   afterEach(() => { vi.useRealTimers() })
 
-  it.each(['resolve-on-abort', 'reject-on-abort'] as const)('records the Cordis TOOL_TIMEOUT outcome when the body %s', async (behavior) => {
-    const cordis = await cordisOutcome(behavior)
+  it.each(['resolve-on-abort', 'reject-on-abort'] as const)('records TOOL_TIMEOUT outcome when the body %s', async (behavior) => {
     const state = nativeFixture()
     state.tools.aroundExecution(nativeToolTimeoutPolicy)
     state.tools.register(nativeTool('slow', behavior, 100))
     const pending = state.tools.execute(state.call('slow'))
     await vi.advanceTimersByTimeAsync(150)
     const native = await pending
-    expect(native).toEqual(cordis)
     expect(native).toEqual({
       content: [{ type: 'text', text: 'Error: tool call timed out after 100ms' }],
       isError: true,

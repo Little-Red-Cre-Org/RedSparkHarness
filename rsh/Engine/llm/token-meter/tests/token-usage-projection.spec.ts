@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { createMessage, createUserMessage } from '@redspark/rsh-llm'
-import type { TokenUsage } from '@redspark/rsh-llm'
-import SessionStore from '@redspark/rsh-session'
-import type { Session, SessionSeq } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import TokenMeter from '@redspark/rsh-token-meter'
+import { projectionFixture, type ProjectionFixture } from './projection-fixture.ts'
+import { createMessage, createUserMessage } from '@redspark/rsh-llm/native'
+import type { TokenUsage } from '@redspark/rsh-llm/native'
+import type { Session, SessionSeq } from '@redspark/rsh-session/native'
 import type { ContextPressureProjection, TokenUsageProjection } from '@redspark/rsh-token-meter/client'
 import { RetryId } from '@redspark/rsh-llm-retry'
 import { CompactionId } from '@redspark/rsh-compaction'
@@ -18,15 +15,13 @@ const ZERO: TokenUsageProjection = {
 }
 
 async function harness(): Promise<{
-  ctx: Context
+  ctx: ProjectionFixture
   session: Session
-  meterFiber: Awaited<ReturnType<Context['plugin']>>
+  meterFiber: () => void
 }> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  const meterFiber = await ctx.plugin(TokenMeter)
-  return { ctx, session: ctx.sessions.create(), meterFiber }
+  const ctx = projectionFixture()
+  const meterFiber = ctx.install()
+  return { ctx, session: ctx.createSession(), meterFiber }
 }
 
 function startStep(session: Session, turn: number, step: number): void {
@@ -66,7 +61,7 @@ function finalUsage(
   session.append('step/end', { turn, step })
 }
 
-const projected = (ctx: Context, session: Session): TokenUsageProjection => {
+const projected = (ctx: ProjectionFixture, session: Session): TokenUsageProjection => {
   const value = ctx.sessionProjections.snapshot(session).values.tokenUsage
   if (value === undefined) throw new Error('tokenUsage projection is not registered')
   return value
@@ -77,7 +72,7 @@ const projected = (ctx: Context, session: Session): TokenUsageProjection => {
  * replaced span from the measurement service's own nodes and log the
  * shadow-price event directly before the replace.
  */
-function appendSummaryMeter(ctx: Context, session: Session, start: SessionSeq, end: SessionSeq): void {
+function appendSummaryMeter(ctx: ProjectionFixture, session: Session, start: SessionSeq, end: SessionSeq): void {
   const nodes = ctx.tokenMeter.measure(session).nodes
   const startIdx = nodes.findIndex(node => node.seq === start)
   const endIdx = nodes.findIndex(node => node.seq === end)
@@ -295,10 +290,10 @@ describe('tokenUsage session projection', () => {
       ctx.sessionProjections.checkpoint(session),
     )) as ReturnType<typeof ctx.sessionProjections.checkpoint>
 
-    await meterFiber.dispose()
+    meterFiber()
     expect(ctx.sessionProjections.snapshot(session).values).not.toHaveProperty('tokenUsage')
 
-    await ctx.plugin(TokenMeter)
+    ctx.install()
     expect(ctx.sessionProjections.viewCheckpoint(checkpoint).tokenUsage).toEqual({
       uncachedInputTokens: 8,
       outputTokens: 2,
@@ -308,7 +303,7 @@ describe('tokenUsage session projection', () => {
   })
 })
 
-const pressure = (ctx: Context, session: Session): ContextPressureProjection => {
+const pressure = (ctx: ProjectionFixture, session: Session): ContextPressureProjection => {
   const value = ctx.sessionProjections.snapshot(session).values.contextPressure
   if (value === undefined) throw new Error('contextPressure projection is not registered')
   return value
@@ -441,10 +436,10 @@ describe('contextPressure session projection', () => {
     )) as ReturnType<typeof ctx.sessionProjections.checkpoint>
     expect(checkpoint.contextPressure?.ver).toBe(4)
 
-    await meterFiber.dispose()
+    meterFiber()
     expect(ctx.sessionProjections.snapshot(session).values).not.toHaveProperty('contextPressure')
 
-    await ctx.plugin(TokenMeter)
+    ctx.install()
     expect(ctx.sessionProjections.viewCheckpoint(checkpoint).contextPressure).toEqual({
       pressureTokens: 42,
       projectedTokens: 42,
@@ -493,12 +488,13 @@ describe('contextPressure session projection', () => {
       const last = appendUser(session, 'last')
       appendSummaryMeter(ctx, session, first, last)
       const target = endpoint === 'start' ? last : first
-      session.append('user/message', createUserMessage({
+      expect(() => session.append('user/message', createUserMessage({
         content: [{ type: 'text', text: 'summary' }], source: { kind: 'plugin', plugin: 'test' },
-      }), { surfaceOp: { op: 'replace', startSeq: target, endSeq: target }, sourceEventSeqs: [target] })
+      }), { surfaceOp: { op: 'replace', startSeq: target, endSeq: target }, sourceEventSeqs: [target] }))
+        .toThrow('has no adjacent shadow price')
       expect(() => pressure(ctx, session)).toThrow('has no adjacent shadow price')
     } finally {
-      await ctx.fiber.dispose()
+      ctx.dispose()
     }
   })
 

@@ -10,14 +10,12 @@ import {
   type NpmPackageLock,
   type RegistryIndex,
 } from './benchmark-npm-resolution.ts'
+import { checkRetiredFrameworkDependencies } from './check-workspace-constraints.ts'
 
 const RSH_PACKAGE = '@redspark/rsh'
-const CORDIS_PACKAGE = '@redspark/cordis'
 const SDK_CLIENT_PACKAGE = '@redspark/rsh-sdk-client'
-const NESTED_RSH_ALIAS = 'dsh-previous'
-const NESTED_RSH_PATH = `node_modules/${NESTED_RSH_ALIAS}`
-const OLD_CANONICAL_RSH_PATH = `${NESTED_RSH_PATH}/node_modules/${RSH_PACKAGE}`
-const NESTED_SDK_CLIENT_PATH = `${NESTED_RSH_PATH}/node_modules/${SDK_CLIENT_PACKAGE}`
+const NESTED_CLI_ALIAS = 'dsh-previous'
+const NESTED_CLI_PATH = `node_modules/${NESTED_CLI_ALIAS}`
 const ROOT_SDK_CLIENT_PATH = `node_modules/${SDK_CLIENT_PACKAGE}`
 const REACT_PACKAGES = ['react', 'react-dom'] as const
 const DEPENDENCY_FIELDS = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const
@@ -116,7 +114,7 @@ function setDifference(left: ReadonlySet<string>, right: ReadonlySet<string>): s
 }
 
 /**
- * Assert that npm isolates both DSH releases while sharing the Cordis runtime.
+ * Assert that npm isolates both Native releases and shares their React runtime.
  * @param packageLock - Metadata-only package lock produced by npm.
  * @returns Counts for the verified DSH packages and dependency edges.
  */
@@ -132,6 +130,10 @@ export function assertDualRshInstallLayout(packageLock: NpmPackageLock): DshInst
 
   for (const [path, manifest] of installed) {
     const name = packageNameAtPath(path, manifest)
+    errors.push(...checkRetiredFrameworkDependencies({
+      dir: path === '' ? '.' : path,
+      manifest: { ...manifest, ...name === undefined ? {} : { name } },
+    }))
     if (name === undefined || !isRshPackage(name)) continue
     const version = manifest.version
     if (version !== nestedVersion && version !== rootVersion) {
@@ -142,8 +144,8 @@ export function assertDualRshInstallLayout(packageLock: NpmPackageLock): DshInst
     const expectedPaths = version === rootVersion
       ? [`node_modules/${name}`]
       : name === RSH_PACKAGE
-        ? [NESTED_RSH_PATH, OLD_CANONICAL_RSH_PATH]
-        : [`${NESTED_RSH_PATH}/node_modules/${name}`]
+        ? [NESTED_CLI_PATH]
+        : [`${NESTED_CLI_PATH}/node_modules/${name}`]
     if (!expectedPaths.includes(path)) {
       const expectedPath = expectedPaths.join(' or ')
       errors.push(`${path}: expected ${name}@${version} at ${expectedPath}`)
@@ -159,10 +161,6 @@ export function assertDualRshInstallLayout(packageLock: NpmPackageLock): DshInst
           if (field === 'optionalDependencies' || optionalPeer) continue
           errors.push(`${path}: ${field} ${dependency} does not resolve`)
           continue
-        }
-        if (targetPath === OLD_CANONICAL_RSH_PATH
-          && (path !== NESTED_SDK_CLIENT_PATH || dependency !== RSH_PACKAGE)) {
-          errors.push(`${path}: only the old SDK client may resolve the extra canonical CLI at ${targetPath}`)
         }
         checkedRshEdges++
         const targetManifest = packageLock.packages[targetPath]
@@ -183,48 +181,6 @@ export function assertDualRshInstallLayout(packageLock: NpmPackageLock): DshInst
     }
   }
 
-  const oldAlias = packageLock.packages[NESTED_RSH_PATH]
-  const oldCanonical = packageLock.packages[OLD_CANONICAL_RSH_PATH]
-  if (oldAlias === undefined || packageNameAtPath(NESTED_RSH_PATH, oldAlias) !== RSH_PACKAGE) {
-    errors.push(`${NESTED_RSH_PATH}: expected ${RSH_PACKAGE}@${nestedVersion}`)
-  }
-  if (oldCanonical === undefined || packageNameAtPath(OLD_CANONICAL_RSH_PATH, oldCanonical) !== RSH_PACKAGE) {
-    errors.push(`${OLD_CANONICAL_RSH_PATH}: expected ${RSH_PACKAGE}@${nestedVersion}`)
-  }
-  if (oldAlias !== undefined && oldCanonical !== undefined) {
-    for (const field of [...DEPENDENCY_FIELDS, 'peerDependenciesMeta'] as const) {
-      if (JSON.stringify(oldAlias[field] ?? {}) !== JSON.stringify(oldCanonical[field] ?? {})) {
-        errors.push(`${OLD_CANONICAL_RSH_PATH}: ${field} differs from the dsh-previous release metadata`)
-      }
-    }
-  }
-
-  const sdkClients = [
-    { path: ROOT_SDK_CLIENT_PATH, version: rootVersion, cliPath: `node_modules/${RSH_PACKAGE}` },
-    { path: NESTED_SDK_CLIENT_PATH, version: nestedVersion, cliPath: OLD_CANONICAL_RSH_PATH },
-  ] as const
-  for (const sdk of sdkClients) {
-    const manifest = packageLock.packages[sdk.path]
-    if (manifest === undefined || packageNameAtPath(sdk.path, manifest) !== SDK_CLIENT_PACKAGE) {
-      errors.push(`${sdk.path}: expected ${SDK_CLIENT_PACKAGE}@${sdk.version}`)
-      continue
-    }
-    if (manifest.version !== sdk.version) {
-      errors.push(`${sdk.path}: expected ${SDK_CLIENT_PACKAGE}@${sdk.version}, got ${String(manifest.version)}`)
-    }
-    const range = manifest.dependencies?.[RSH_PACKAGE]
-    if (range !== sdk.version) {
-      errors.push(`${sdk.path}: expected an exact ${RSH_PACKAGE}@${sdk.version} dependency, got ${String(range)}`)
-    }
-    const targetPath = resolvePackagePath(packageLock.packages, sdk.path, RSH_PACKAGE)
-    const target = targetPath === undefined ? undefined : packageLock.packages[targetPath]
-    if (targetPath !== sdk.cliPath || target === undefined || packageNameAtPath(targetPath, target) !== RSH_PACKAGE) {
-      errors.push(`${sdk.path}: ${RSH_PACKAGE} must resolve to ${sdk.cliPath}`)
-    } else if (target.version !== sdk.version) {
-      errors.push(`${sdk.path}: ${RSH_PACKAGE} resolves to ${targetPath}@${String(target.version)}, expected ${sdk.version}`)
-    }
-  }
-
   const sharedReactPaths = new Map<string, string>()
   for (const dependency of REACT_PACKAGES) {
     const rootPath = `node_modules/${dependency}`
@@ -238,7 +194,7 @@ export function assertDualRshInstallLayout(packageLock: NpmPackageLock): DshInst
     }
   }
 
-  const cliPaths = [`node_modules/${RSH_PACKAGE}`, NESTED_RSH_PATH, OLD_CANONICAL_RSH_PATH]
+  const cliPaths = [`node_modules/${RSH_PACKAGE}`, NESTED_CLI_PATH]
   for (const cliPath of cliPaths) {
     const cli = packageLock.packages[cliPath]
     if (cli === undefined) continue
@@ -277,21 +233,45 @@ export function assertDualRshInstallLayout(packageLock: NpmPackageLock): DshInst
 
   const nestedNames = namesByVersion.get(nestedVersion) ?? new Set<string>()
   const rootNames = namesByVersion.get(rootVersion) ?? new Set<string>()
-  if (!nestedNames.has(RSH_PACKAGE)) errors.push(`${NESTED_RSH_PATH}: missing ${RSH_PACKAGE}@${nestedVersion}`)
+  if (!nestedNames.has(RSH_PACKAGE)) errors.push(`${NESTED_CLI_PATH}: missing ${RSH_PACKAGE}@${nestedVersion}`)
   if (!rootNames.has(RSH_PACKAGE)) errors.push(`node_modules/${RSH_PACKAGE}: missing ${RSH_PACKAGE}@${rootVersion}`)
   const onlyNested = setDifference(nestedNames, rootNames)
   const onlyRoot = setDifference(rootNames, nestedNames)
   if (onlyNested.length > 0) errors.push(`only ${nestedVersion} contains: ${onlyNested.join(', ')}`)
   if (onlyRoot.length > 0) errors.push(`only ${rootVersion} contains: ${onlyRoot.join(', ')}`)
 
-  const cordisPaths = installed.flatMap(([path, manifest]) =>
-    packageNameAtPath(path, manifest) === CORDIS_PACKAGE ? [path] : [])
-  if (cordisPaths.length !== 1 || cordisPaths[0] !== `node_modules/${CORDIS_PACKAGE}`) {
-    errors.push(`expected one shared ${CORDIS_PACKAGE} at node_modules/${CORDIS_PACKAGE}, got ${cordisPaths.join(', ')}`)
-  }
-
   if (errors.length > 0) throw new Error(`invalid npm install layout:\n${errors.map(error => `  - ${error}`).join('\n')}`)
   return { dshPackagesPerVersion: rootNames.size, checkedRshEdges }
+}
+
+/**
+ * Verify that a fresh consumer installing the current SDK gets the exact CLI
+ * release selected by that SDK.
+ * @param packageLock - npm's computed install layout for an SDK consumer.
+ * @param version - exact SDK and CLI release selected by the consumer.
+ */
+export function assertSdkInstallLayout(packageLock: NpmPackageLock, version: string): void {
+  const sdk = packageLock.packages[ROOT_SDK_CLIENT_PATH]
+  if (sdk?.version !== version || packageNameAtPath(ROOT_SDK_CLIENT_PATH, sdk) !== SDK_CLIENT_PACKAGE) {
+    throw new Error(`${ROOT_SDK_CLIENT_PATH}: expected ${SDK_CLIENT_PACKAGE}@${version}`)
+  }
+  const range = sdk.dependencies?.[RSH_PACKAGE]
+  if (range !== version) {
+    throw new Error(`${ROOT_SDK_CLIENT_PATH}: expected an exact ${RSH_PACKAGE}@${version} dependency, got ${String(range)}`)
+  }
+  const cliPath = resolvePackagePath(packageLock.packages, ROOT_SDK_CLIENT_PATH, RSH_PACKAGE)
+  const cli = cliPath === undefined ? undefined : packageLock.packages[cliPath]
+  if (cliPath === undefined || cli?.version !== version || packageNameAtPath(cliPath, cli) !== RSH_PACKAGE) {
+    throw new Error(`${ROOT_SDK_CLIENT_PATH}: installed CLI must resolve to ${RSH_PACKAGE}@${version}`)
+  }
+  for (const [path, manifest] of Object.entries(packageLock.packages)) {
+    const name = packageNameAtPath(path, manifest)
+    const errors = checkRetiredFrameworkDependencies({
+      dir: path === '' ? '.' : path,
+      manifest: { ...manifest, ...name === undefined ? {} : { name } },
+    })
+    if (errors.length > 0) throw new Error(errors.join('\n'))
+  }
 }
 
 function workspaceVersion(root: string): string {
@@ -306,14 +286,17 @@ async function main(): Promise<void> {
   const [nestedVersion, rootVersion] = SYNTHETIC_RSH_VERSIONS
   const result = await resolveNpmPackageLock(index, {
     [RSH_PACKAGE]: rootVersion,
-    [NESTED_RSH_ALIAS]: `npm:${RSH_PACKAGE}@${nestedVersion}`,
+    [NESTED_CLI_ALIAS]: `npm:${RSH_PACKAGE}@${nestedVersion}`,
   }, TIMEOUT_MS)
   if (result.archiveRequests !== 0) throw new Error(`npm requested ${String(result.archiveRequests)} package archive(s)`)
   const summary = assertDualRshInstallLayout(result.packageLock)
+  const sdk = await resolveNpmPackageLock(index, { [SDK_CLIENT_PACKAGE]: rootVersion }, TIMEOUT_MS)
+  if (sdk.archiveRequests !== 0) throw new Error(`npm requested ${String(sdk.archiveRequests)} SDK archive(s)`)
+  assertSdkInstallLayout(sdk.packageLock, rootVersion)
   console.log(
     `verify-npm-install-layout: ${String(summary.dshPackagesPerVersion)} DSH package(s) per release and `
     + `${String(summary.checkedRshEdges)} internal edge(s) verified in ${(result.durationMs / 1000).toFixed(2)} s; `
-    + `both releases share one Cordis installation; ${String(result.unknownPackages.length)} unavailable optional `
+    + `both releases share React and a fresh SDK install selects its exact CLI; ${String(result.unknownPackages.length)} unavailable optional `
     + 'package name(s) ignored by npm.',
   )
 }

@@ -22,10 +22,6 @@
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
     },
-    "./invariant": {
-      "types": "./lib/types/invariant.d.ts",
-      "default": "./lib/invariant.js"
-    },
     "./types": {
       "types": "./lib/types/types.d.ts",
       "default": "./lib/types/types.js"
@@ -43,7 +39,6 @@
   },
   "files": [
     "lib/index.js",
-    "lib/invariant.js",
     "lib/native.js",
     "lib/event-validation.js",
     "lib/types/**/*.js",
@@ -51,21 +46,10 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-scope": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/rsh-scope": { "optional": true },
-    "@redspark/cordis": { "optional": true }
+    "@redspark/rsh-llm": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/rsh-invariants": "workspace:^",
-    "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-scope": "workspace:^",
-    "@redspark/rsh-typert-protocol": "workspace:^",
-    "@redspark/rsh-typert-registry": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-llm": "workspace:^"
   },
   "dependencies": {
     "@redspark/rsh-brand": "workspace:^",

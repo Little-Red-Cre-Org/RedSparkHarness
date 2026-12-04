@@ -9,38 +9,10 @@
   ],
   "references": [
     {
-      "path": "../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../Core/vendor/loader"
-    },
-    {
-      "path": "../../Core/vendor/include"
-    },
-    {
-      "path": "../../Compatibility/DSH/boot/app-boot"
-    },
-    {
-      "path": "../../Compatibility/DSH/boot/cmdline"
-    },
-    {
-      "path": "../../Compatibility/DSH/bundle/headless"
-    },
-    {
-      "path": "../Web/host/webserver"
-    },
-    {
-      "path": "../Web/host/frontend-static"
-    },
-    {
       "path": "../../Engine/core/session"
     },
-    {
-      "path": "../../Engine/core/system-prompt"
-    },
-    {
-      "path": "../../Engine/core/tools"
-    },
+
+
     {
       "path": "../../Core/util/launch-environment"
     },
@@ -61,9 +33,6 @@
     },
     {
       "path": "../Web/host/native-web-assets"
-    },
-    {
-      "path": "../../Tests/test-support/loader-smoke"
     },
     {
       "path": "../../Engine/session-query/session-query-sqlite"

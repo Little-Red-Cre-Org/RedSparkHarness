@@ -33,17 +33,14 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/rsh-storage": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-storage": "workspace:^"
   },
   "dependencies": {
-    "@redspark/schemastery": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@redspark/rsh-storage": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "zod": "^4.4.3"
   },
@@ -61,11 +58,6 @@
         "storageBackendsReady"
       ],
       "optional": []
-    }
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
     }
   }
 }

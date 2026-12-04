@@ -1,7 +1,7 @@
 /** Human command Definition over exact Program-owned Session transactions. */
 import type { NativeAgent } from '@redspark/rsh-native-agent'
 import type { NativeScope } from '@redspark/rsh-native-runtime'
-import type { NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
+import type { NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution/active-session-protocol'
 import type { Session } from '@redspark/rsh-session/native'
 import type { FileBlock, ImageBlock } from '@redspark/rsh-llm/native'
 import type { CommandId } from './brand.ts'

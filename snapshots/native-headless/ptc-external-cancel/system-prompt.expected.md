@@ -31,6 +31,7 @@ interface ToolOutputMap {
     remoteId: string;
     stopReason: "completed" | "max-tokens" | "aborted" | "refusal" | "error";
     output: Record<string, JsonValue>[];
+    diagnostic?: string;
   };
 }
 

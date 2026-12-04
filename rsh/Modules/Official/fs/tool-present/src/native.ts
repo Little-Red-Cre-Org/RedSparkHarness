@@ -1,6 +1,6 @@
 /** Native present contribution: declares finished files as deliverables of the open turn. */
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
-import type { FileSystemOperations } from '@redspark/rsh-fs/native'
+import { FsError, type FileSystemOperations } from '@redspark/rsh-fs/native'
 import type { NativeToolExecution, NativeValueToolContribution } from '@redspark/rsh-native-tools'
 import type { PresentedFile } from './types.ts'
 
@@ -8,8 +8,8 @@ import type { PresentedFile } from './types.ts'
 const DEFAULT_MAX_FILES = 8
 
 /** Validated delivery limit from the profile row. */
-interface Config {
-  readonly maxFiles: number
+export interface Config {
+  readonly maxFiles?: number
 }
 
 /** Result a successful delivery returns to the model. */
@@ -23,7 +23,7 @@ interface PresentedOutcome {
  * @param input - raw row configuration.
  * @returns the validated limit.
  */
-function resolveConfig(input: unknown): Config {
+function resolveConfig(input: unknown): Required<Config> {
   const raw = (input ?? {}) as { maxFiles?: unknown }
   const maxFiles = raw.maxFiles ?? DEFAULT_MAX_FILES
   if (typeof maxFiles !== 'number' || !Number.isSafeInteger(maxFiles) || maxFiles < 1) {
@@ -36,9 +36,11 @@ function resolveConfig(input: unknown): Config {
  * Build the present contribution over the mounted filesystem.
  * @param fs - formatted filesystem operations the Session addresses paths through.
  * @param maxFiles - maximum files one call may declare.
+ * @param pending - prepared delivery by the registry-owned argument snapshot.
  * @returns the value tool and its presentation.
  */
-function presentTool(fs: FileSystemOperations, maxFiles: number): NativeValueToolContribution {
+function presentTool(fs: FileSystemOperations, maxFiles: number,
+  pending: WeakMap<object, PresentedOutcome>): NativeValueToolContribution {
   return {
     schema: {
       name: 'present',
@@ -110,14 +112,14 @@ function presentTool(fs: FileSystemOperations, maxFiles: number): NativeValueToo
         if (entry !== undefined && entry.type !== 'file') throw new Error(`Cannot present ${path}: not a regular file`)
         const target = await fs.resolve(path, { cwd, signal: call.signal })
         const info = await fs.stat(target, call.signal)
-        if (info === undefined) throw new Error(`Cannot present ${path}: file not found. Check the path, create the file if needed, and retry.`)
+        if (info === undefined) throw new FsError(`Cannot present ${path}: file not found. Check the path, create the file if needed, and retry.`, 'FS_NOT_FOUND')
         if (info.type !== 'file') throw new Error(`Cannot present ${path}: not a regular file`)
         files.push(file.description === undefined ? { path } : { path, description: file.description })
       }
       call.signal.throwIfAborted()
-      // The durable record of a delivery is the event, not the tool result.
-      await call.appendEvent('deliverables/presented', { turn: call.turn, callId: call.callId, files })
-      return { turn: call.turn, files }
+      const outcome = { turn: call.turn, files }
+      pending.set(args, outcome)
+      return outcome
     },
   }
 }
@@ -131,7 +133,16 @@ export const plugin: NativePlugin = {
     return (context) => {
       const fs = context.require('fs')
       const tools = context.require('tools')
-      context.effect(tools.registerValueTool(presentTool(fs, config.maxFiles), context.scope))
+      const pending = new WeakMap<object, PresentedOutcome>()
+      context.effect(tools.registerValueTool(presentTool(fs, config.maxFiles, pending), context.scope))
+      context.effect(tools.onResult(async (call, result) => {
+        const args = call.arguments
+        if (typeof args !== 'object' || args === null) return
+        const outcome = pending.get(args)
+        pending.delete(args)
+        if (outcome === undefined || result.isError) return
+        await call.appendEvent('deliverables/presented', { turn: outcome.turn, callId: call.callId, files: [...outcome.files] })
+      }, context.scope))
     }
   },
 }

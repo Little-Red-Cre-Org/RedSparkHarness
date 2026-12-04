@@ -1,6 +1,5 @@
 /** Recorded subagent-spawn-in-process scenario replayed through a Native profile. */
-import { existsSync, readFileSync } from 'node:fs'
-import { readdir } from 'node:fs/promises'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
@@ -16,7 +15,6 @@ const fixture = join(scene, 'session.v3.jsonl')
 
 it('replays the recorded subagent-spawn-in-process session through a Native profile', async () => {
   const recorded = parseSessionLog(readFileSync(fixture, 'utf8'))
-  const expected = recorded.map(event => event.type).filter(type => type !== 'session')
   const input = recorded.find(event => event.type === 'user/message' && event.data.source.kind === 'user')
   if (input?.type !== 'user/message' || input.data.content[0]?.type !== 'text') throw new Error('subagent-spawn-in-process: no recorded task')
 
@@ -42,6 +40,9 @@ it('replays the recorded subagent-spawn-in-process session through a Native prof
       { name: 'rsh-agent-instructions', path: 'rsh/Engine/context/agent-instructions' },
       { name: 'rsh-tool-fs', path: 'rsh/Modules/Official/fs/tool-fs' },
       { name: 'rsh-llm-replay', path: 'rsh/Tests/test-support/llm-replay' },
+      { name: 'rsh-request-context', path: 'rsh/Engine/context/request-context' },
+      { name: 'rsh-hooks-claude-code', path: 'rsh/Modules/Official/hooks/hooks-claude-code' },
+      { name: 'rsh-hooks-codex', path: 'rsh/Modules/Official/hooks/hooks-codex' },
     ],
     localPackages: [
       reexportPackage('rsh-llm-replay-native', '@redspark/rsh-llm-replay/native'),
@@ -74,8 +75,8 @@ it('replays the recorded subagent-spawn-in-process session through a Native prof
           systemPrompt: 'Use the read and write tools.', maxSteps: 6 } }
       }
       if (['code-runtime', 'time-context'].includes(row.id)) return { ...row, disabled: true }
-  // The recorded call passes run_in_background, so the Jobs rows stay enabled.
-  if (row.id === 'jobs' || row.id === 'tool-jobs') return { ...row, disabled: false }
+      // The recorded call uses a background job.
+      if (row.id === 'jobs' || row.id === 'tool-jobs') return { ...row, disabled: false }
       return row
     },
     model: { plugin: 'rsh-llm-replay-native', config: { file: fixture, script: deriveReplayScript(recorded) } },
@@ -94,6 +95,11 @@ it('replays the recorded subagent-spawn-in-process session through a Native prof
       { id: 'agent-instructions', plugin: '@redspark/rsh-agent-instructions', scope: 'root', config: { maxBytes: 65536 } },
       { id: 'prompt', plugin: '@redspark/rsh-native-prompt', scope: 'root', config: { personaPrefix: 'You are a coding assistant using the {{model}} model.' } },
       { id: 'subagents', plugin: '@redspark/rsh-native-subagent', scope: 'root', config: { providerName: 'spawn' } },
+      { id: 'request-contexts', plugin: '@redspark/rsh-request-context', scope: 'root' },
+      { id: 'claude-hooks', plugin: '@redspark/rsh-hooks-claude-code', scope: 'root',
+        config: { configPath: join(paths.workspace, 'claude-hooks.json') } },
+      { id: 'codex-hooks', plugin: '@redspark/rsh-hooks-codex', scope: 'root',
+        config: { configPath: join(paths.workspace, 'codex-hooks.json') } },
       { id: 'tool-subagent', plugin: '@redspark/rsh-tool-subagent', scope: 'root',
         config: { provider: 'spawn', toolName: 'subagent', backgroundMode: 'one-shot', maxDepth: 1 } },
       { id: 'subprocess-local', plugin: '@redspark/rsh-subprocess-local', scope: 'root' },
@@ -102,6 +108,17 @@ it('replays the recorded subagent-spawn-in-process session through a Native prof
     ],
   })
   try {
+    const childContext = 'Child startup guidance.'
+    const sessionContext = 'Opening Codex guidance.'
+    const hook = (command: string) => [{ hooks: [{ type: 'command', command }] }]
+    const childOutput = JSON.stringify({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: childContext } })
+    writeFileSync(join(scenario.paths.workspace, 'claude-hooks.json'), JSON.stringify({ hooks: {
+      SubagentStart: hook(`printf '%s' '${childOutput}'`),
+      SubagentStop: hook('cat > child-stop.json'),
+    } }))
+    writeFileSync(join(scenario.paths.workspace, 'codex-hooks.json'), JSON.stringify({ hooks: {
+      SessionStart: hook(`printf '%s' '${sessionContext}'`),
+    } }))
     await scenario.run(input.data.content[0].text)
     const storage = new JsonlSessionBackend({ root: scenario.paths.sessions, compression: 'none' })
     try {
@@ -122,7 +139,21 @@ it('replays the recorded subagent-spawn-in-process session through a Native prof
         // on the parent as subagent/catalog; the Native application records the descriptor
         // inside the child's own log, which this scenario also replays.
         const child = (await storage.list()).find(entry => entry.header.delegationDepth > 0)
-        expect(child).toBeDefined()
+        if (child === undefined) throw new Error('subagent-spawn-in-process: no persisted child Session')
+        await using childReader = await storage.open(child.header.id, 'read')
+        const { events: childEvents } = await childReader.read()
+        const openingMessages = (sessionEvents: typeof childEvents) => {
+          const firstRequest = sessionEvents.findIndex(event => event.type === 'request/header')
+          return sessionEvents.slice(0, firstRequest).flatMap(event => event.type === 'user/message'
+            ? event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []) : [])
+        }
+        expect(openingMessages(events)).toContain(sessionContext)
+        expect(openingMessages(events)).not.toContain(childContext)
+        expect(openingMessages(childEvents)).toEqual(expect.arrayContaining([sessionContext, childContext]))
+        expect(JSON.parse(readFileSync(join(scenario.paths.workspace, 'child-stop.json'), 'utf8'))).toMatchObject({
+          hook_event_name: 'SubagentStop', session_id: child.header.id, agent_id: child.header.id,
+          agent_type: 'general-purpose', cwd: child.header.cwd, stop_hook_active: false,
+        })
         expect(JSON.stringify(events)).toContain('"kind":"subagent"')
         expect(events.filter(event => event.type === 'turn/end'))
           .toMatchObject([{ data: { reason: { kind: 'completed' } } }])

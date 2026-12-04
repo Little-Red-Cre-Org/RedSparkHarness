@@ -2,7 +2,7 @@
 
 English | [中文](client-resources.zh.md)
 
-The client resource model turns an address into live data for any Web Client component. [`dsh-client-resources`](../../Programs/Web/client/resources/README.md) provides the `ctx.resources` service and the `useResource` global standard hook; a package that owns a kind of content registers one **provider** for its **protocol**, and a component reads the content's current state by **address** without importing the owner's runtime. The right Sidebar's tabs are the model's first consumer ([Right Sidebar](sidebar-right.md)); the decision record is the [client resource model Agent Note](../../../.agents/notes/implemented/architecture/2026-09-05-client-resource-model.md).
+The client resource model turns an address into live data for any Web Client component. [`dsh-client-resources`](../../Programs/Web/client/resources/README.md) provides the `clientNativeResources` service and the `useResource` global standard hook; a package that owns a kind of content registers one **provider** for its **protocol**, and a component reads the content's current state by **address** without importing the owner's runtime. The right Sidebar's tabs are the model's first consumer ([Right Sidebar](sidebar-right.md)); the decision record is the [client resource model Agent Note](../../../.agents/notes/implemented/architecture/2026-09-05-client-resource-model.md).
 
 This page is the developer reference: how to write an address, how to register a provider, how to read a resource, what the states and failures mean, and how the model holds and releases a resource.
 
@@ -20,30 +20,25 @@ A resource address is a `dsh-resource://<type>/…` URL. The host names the prot
 
 ## Registering a provider
 
-The owner of a protocol declares its value type on `ResourceProtocolMap` and registers one provider inside its own `ctx.effect`, so the protocol lives exactly as long as the plugin ([provide a protocol](../../Programs/Web/client/resources/README.md#provide-a-protocol)). `open(address, { signal })` returns a stream of `RemoteResult` frames — the current state first, then one frame per change — and must stop when `signal` aborts. A failure is an `ok: false` frame carrying a `RemoteFailure`; a throw inside the stream is a programming error and is not caught.
+The owner of a protocol declares its value type on `ResourceProtocolMap` and registers one provider inside its own `context.own`, so the protocol lives exactly as long as the plugin ([provide a protocol](../../Programs/Web/client/resources/README.md#provide-a-protocol)). `open(address, { signal })` returns a stream of `ResourceFrame` frames — the current state first, then one frame per change — and must stop when `signal` aborts. A failure is an `ok: false` frame carrying a `ResourceFrameFailure`; a throw inside the stream is a programming error and is not caught.
 
 ```ts ignore-check
-import type { Context } from '@redspark/cordis'
-import type { RemoteResult } from '@redspark/rsh-typert-protocol'
-import type {} from '@redspark/rsh-client-resources/client'
-
-interface NoteView { readonly title: string; readonly updatedAt: string }
+import type { NativeContext } from '@redspark/rsh-native-runtime'
+import type {} from '@redspark/rsh-client-resources/native'
 
 declare module '@redspark/rsh-client-ui-slots' {
   interface ResourceProtocolMap { note: NoteView }
 }
 
-export const inject = ['resources', 'remote']
-
-export function apply(ctx: Context): void {
-  ctx.effect(() => ctx.resources.register<'note'>({
+export function registerNotes(context: NativeContext): void {
+  const resources = context.require('clientNativeResources')
+  context.own(resources.register<'note'>({
     protocol: 'note',
-    async *open(address, { signal }): AsyncIterable<RemoteResult<NoteView>> {
-      const id = new URL(address).pathname.slice(1)
-      yield await ctx.remote.notes.read(id, signal)
-      for await (const change of ctx.remote.notes.follow(id, signal)) yield change
+    async *open(address, { signal }) {
+      yield await readNote(address, signal)
+      for await (const change of followNote(address, signal)) yield change
     },
-  }), 'my-notes: note resource provider')
+  }))
 }
 ```
 
@@ -58,7 +53,7 @@ Every slot component receives `useResource` in its props, whatever its scope ([S
 | `none` | No provider is registered for the address's protocol, or the address is not a resource address | `undefined` | `undefined` |
 | `loading` | The provider's stream is open and has not yielded yet | `undefined` | `undefined` |
 | `live` | The latest frame succeeded | the latest `ok` value | `undefined` |
-| `failed` | The latest frame reported a failure | the last `ok` value, kept | the frame's `RemoteFailure` |
+| `failed` | The latest frame reported a failure | the last `ok` value, kept | the frame's `ResourceFrameFailure` |
 
 ```tsx ignore-check
 import type { PropsRuntime } from '@redspark/rsh-client-ui-slots'
@@ -82,10 +77,10 @@ A consumer presents `failed` itself: the model keeps the last value beside the f
 
 ## Holding and releasing
 
-A resource is alive while it has a holder: a subscribed `useResource`, or a pin. `ctx.resources.pin(address, signal)` keeps a resource open without subscribing until `signal` aborts, and an already-aborted signal pins nothing; the right Sidebar pins every open tab record's address for the record's life, so switching tabs unmounts a body without closing its stream. The first holder opens the provider's stream; the last release aborts it, discards the value, and returns the snapshot to `loading` (provider present) or `none` (absent). A frame the provider yields after that release is dropped, and the iterator is returned. `ctx.resources.source(address)` is the bare observable behind the hook, reference-stable per address, for callers outside React; reading its snapshot does not hold the resource ([lifecycle](../../Programs/Web/client/resources/README.md#lifecycle)).
+A resource is alive while it has a holder: a subscribed `useResource`, or a pin. `resources.pin(address, signal)` keeps a resource open without subscribing until `signal` aborts, and an already-aborted signal pins nothing; the right Sidebar pins every open tab record's address for the record's life, so switching tabs unmounts a body without closing its stream. The first holder opens the provider's stream; the last release aborts it, discards the value, and returns the snapshot to `loading` (provider present) or `none` (absent). A frame the provider yields after that release is dropped, and the iterator is returned. `resources.source(address)` is the bare observable behind the hook, reference-stable per address, for callers outside React; reading its snapshot does not hold the resource ([lifecycle](../../Programs/Web/client/resources/README.md#lifecycle)).
 
 Streams carry metadata, not content. The `file` provider's value is `WorkspaceFileStat { absolutePath, version, bytes? }`: the first frame comes from Host `stat`, and later observations update the version. A consumer reads content through the Workspace Files Remote namespace; Preview owns refresh independently per tab ([`dsh-api-workspace-files`](../../Programs/Web/api/workspace-files/README.md)).
 
 ## Limits
 
-Records live for the page lifetime: an address's record stays after its last holder leaves, holding no stream and no value, so memory grows with the number of distinct addresses ever read. A provider that ignores `signal` keeps running until its next frame. The failure type is the Remote face's `RemoteFailure`, so a provider whose source is not a Remote call mints one. A misspelled protocol or a malformed address reads as `none` with no other diagnostic.
+Records live for the page lifetime: an address's record stays after its last holder leaves, holding no stream and no value, so memory grows with the number of distinct addresses ever read. A provider that ignores `signal` keeps running until its next frame. The failure type is the Remote face's `ResourceFrameFailure`, so a provider whose source is not a Remote call mints one. A misspelled protocol or a malformed address reads as `none` with no other diagnostic.

@@ -28,11 +28,11 @@ kind: "package-reference"
 提供方与配置 API 使用根导出中的框架无关 Settings 声明。浏览器消费方使用 `/types`；Native 提供方与消费方使用 `/native`。
 
 ```ts
-import type { SettingsService } from '@redspark/rsh-settings-definition'
+import type { SettingsNamespace } from '@redspark/rsh-settings-definition'
 import type { NativeSettingsService } from '@redspark/rsh-settings-definition/native'
 ```
 
-这些导入只在编译期解析类型约定，不会创建 Settings 服务或加载提供方。Cordis 插件使用 [`compat-settings-definition`](../../../Compatibility/DSH/bridge/compat-settings-definition/README.zh.md) 中的 `Context.settings` 声明。
+这些导入提供编译时声明。Native Host 安装具体 Provider 后，Consumer 才能获取设置服务。
 
 -----
 
@@ -59,7 +59,6 @@ import type { NativeSettingsService } from '@redspark/rsh-settings-definition/na
 
 - [Settings 子系统](../../../Docs/subsystems/settings.zh.md)——服务类型、Cordis API、Native API 与事件。
 - [官方 Settings 组](../../../Modules/Official/settings/README.zh.md)——具体 Settings 实现。
-- [Cordis 兼容声明](../../../Compatibility/DSH/bridge/compat-settings-definition/README.zh.md)——`Context.settings` 与注册选项。
 - [Settings 声明所有权说明](../../../../.agents/notes/implemented/architecture/2026-10-07-settings-definition-ownership.zh.md)——Core 与 Compatibility 声明采用不同所有者的原因。
 
 -----

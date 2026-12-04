@@ -645,8 +645,6 @@ export class DeepSeekAdapter extends LlmAdapter {
       // transport boundary, never a serialization failure.
       const payload = JSON.stringify({ ...body, ...extensions.fields })
 
-      // TODO(http): adopt the Cordis HTTP service when shared transport configuration
-      // outweighs its additional runtime dependencies.
       let response: Response
       try {
         response = await fetch(`${connection.baseURL}/chat/completions`, {

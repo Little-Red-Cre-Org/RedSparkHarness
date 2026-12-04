@@ -1,6 +1,7 @@
 /** Opt-in native scheduled Agent work with scoped management and durable SQLite claims. */
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
+import type { ToolSchema } from '@redspark/rsh-llm/native'
 import { brandString } from '@redspark/rsh-brand'
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type {} from '@redspark/rsh-native-tools/native'
@@ -43,6 +44,22 @@ export function resolveNativeTaskSchedulerConfig(input: unknown): NativeTaskSche
   return Configuration.parse(input)
 }
 
+/** The fixed model schema registered for an interactive root Session. */
+export const taskScheduleToolSchema: ToolSchema = { name: 'task_schedule', description:
+    'Manage explicitly requested persistent scheduled work: create Agent work or a durable Goal, list, pause, resume, delete or inspect history. '
+    + 'Agent and Goal occurrences use an independent root Session with this Program route and permissions. '
+    + 'Personal reminders are appended to the creating Session without invoking a model. Plans survive restart; missed recurring periods coalesce. '
+    + 'Pausing a Goal pauses its continuation; pause/delete on Agent work only stops future starts. Interrupted receipts are not replayed. '
+    + 'A Goal is completed only after its durable phase is complete and its root settles. Resuming a stopped Goal requires a direct human turn. '
+    + 'Scheduled runs cannot schedule tasks.',
+parameters: { type: 'object', properties: {
+  action: { type: 'string', enum: ['create', 'list', 'pause', 'resume', 'delete', 'history'] },
+  kind: { type: 'string', enum: ['goal', 'scheduled'] }, completion_criteria: { type: 'string' },
+  max_goal_rounds: { type: 'integer' },
+  id: { type: 'string' }, title: { type: 'string' }, prompt: { type: 'string' }, at: { type: 'string' },
+  after_seconds: { type: 'integer' }, end_at: { type: 'string' }, every_seconds: { type: 'integer' },
+}, required: ['action'], additionalProperties: false } }
+
 /** Complete native Definition/Provider and scoped model-tool Consumer. */
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-task-scheduler', targets: ['host'],
@@ -69,20 +86,7 @@ export const plugin: NativePlugin = {
         if (installed.has(agent)) return undefined
         if (!accepted && !tools.schemas(agent.scope).some(tool => tool.name === 'task_schedule')) return undefined
         const registration = accepted ? tools.registerValueTool({
-          schema: { name: 'task_schedule', description:
-            'Manage explicitly requested persistent scheduled work: create Agent work or a durable Goal, list, pause, resume, delete or inspect history. '
-            + 'Agent and Goal occurrences use an independent root Session with this Program route and permissions. '
-            + 'Personal reminders are appended to the creating Session without invoking a model. Plans survive restart; missed recurring periods coalesce. '
-            + 'Pausing a Goal pauses its continuation; pause/delete on Agent work only stops future starts. Interrupted receipts are not replayed. '
-            + 'A Goal is completed only after its durable phase is complete and its root settles. Resuming a stopped Goal requires a direct human turn. '
-            + 'Scheduled runs cannot schedule tasks.',
-          parameters: { type: 'object', properties: {
-            action: { type: 'string', enum: ['create', 'list', 'pause', 'resume', 'delete', 'history'] },
-            kind: { type: 'string', enum: ['goal', 'scheduled'] }, completion_criteria: { type: 'string' },
-            max_goal_rounds: { type: 'integer' },
-            id: { type: 'string' }, title: { type: 'string' }, prompt: { type: 'string' }, at: { type: 'string' },
-            after_seconds: { type: 'integer' }, end_at: { type: 'string' }, every_seconds: { type: 'integer' },
-          }, required: ['action'], additionalProperties: false } },
+          schema: taskScheduleToolSchema,
           execute: call => Promise.resolve().then(async () => {
             if (call.agent !== agent || agents.currentInitiator() !== call.agent) throw new Error('Task management requires exact initiating Agent')
             const active = owners.owner(call.agent, call.session)

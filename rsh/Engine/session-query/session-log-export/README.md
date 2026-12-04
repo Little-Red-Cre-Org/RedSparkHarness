@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-session-log-export` lets Web users download a Session tree and its attachments as a ZIP. Native Host consumers can request the same canonical archive as a byte stream and choose how to deliver it. The package does not select a Host path or transport. Setup and usage come first; implementation details follow.
+Run `/export` in Web to download the current Session, its descendants, and referenced attachments as a ZIP. Native Host callers can open a byte stream in the same format.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Use this package when Web users need a session download or a Native Host consumer needs an archive stream. Mount the Web plugin for the Session Header action and `/export`; select the Native entry with Session query, persistence, attachments, and active-session providers for programmatic access.
+The Web profile installs `@redspark/rsh-session-log-export`. Other Native Hosts can select the same Provider with Session query, persistence, attachment, and active-session services.
 
 ### When to choose it
 
@@ -33,14 +33,7 @@ Choose it for a Web download or a Native Host caller that owns its stream destin
 
 ### Composition
 
-```yaml
-- id: session-log-download
-  name: '@redspark/rsh-session-log-export'
-```
-
-The Web bundle mounts the package with Connection, `dsh-commands`, `dsh-client-ui-commands`, and `dsh-client-ui-conversation`.
-
-The Native Host entry provides `sessionLogExport`. Call `createArchive(sessionId, { includeDescendants, signal })`; it returns the archive filename and stream, or `undefined` when the root Session is absent.
+The Provider registers `sessionLogExport`. Call `createArchive(sessionId, { includeDescendants, signal })` for the filename and ZIP stream when the root Session exists. The Provider registers the authenticated download route when Web Connection is available.
 
 ### Configuration
 
@@ -57,11 +50,11 @@ The Native Host entry provides `sessionLogExport`. Call `createArchive(sessionId
 
 ### What to expect
 
-The Web dialog reports three phases: preparing, download started, or failed. Closing the dialog does not cancel an in-flight download, and the dialog does not reopen when that operation later settles. One session admits one active browser download at a time; repeated gestures share that operation. Both Host paths flush a live Session before reading canonical persistence; Native export checks that the exact active owner remains the same through the read. Each logical log uses the current generation's canonical filename (`session.jsonl` for v0, otherwise `session.vN.jsonl`), including beneath each sub-session directory. Images use `media/<attachmentId>.<ext>`, and generic files use `files/<digest-prefix>/<digest>/<name>`. Generic-file bytes are read and compressed as bounded chunks, so exporting a large upload does not buffer it in full.
+The browser checks that the root log is readable with `HEAD` before downloading. Export flushes the exact live Session owner before reading storage. Logs use the current generation filename (`session.jsonl` for v0, otherwise `session.vN.jsonl`). Images use `media/<attachmentId>.<ext>` and generic files use `files/<digest-prefix>/<digest>/<name>`. Generic files are read and compressed in bounded chunks.
 
 ### Failures
 
-The dialog shows a preparation error when the preflight fails before ZIP streaming starts — for example an unreachable or misconfigured host endpoint. A descendant or attachment read failure after the browser accepts the GET is reported by the browser download manager, not by the dialog. Native callers receive root preparation errors from `createArchive`; descendant or attachment errors fail the returned stream, and provider disposal aborts and drains accepted archive work.
+Root preparation failures reject a programmatic call and fail Web preflight. After the ZIP stream starts, the browser download manager reports descendant or attachment read failures. Provider disposal cancels and waits for admitted reads and production.
 
 -----
 
@@ -75,13 +68,13 @@ This section explains how the package wires the export control and points at the
 
 ### Design split
 
-The package has three parts. The Cordis adapter ([`src/index.ts`](src/index.ts)) registers the `/export` command and contributes the exact `GET`/`HEAD /api/session.export` Fetch route to Connection. The Native Host provider ([`src/native.ts`](src/native.ts)) exposes `sessionLogExport` and drains accepted reads and ZIP producers during disposal. Both adapters use [`src/archive.ts`](src/archive.ts) for canonical reads and bounded ZIP production; the browser controls live in `src/client/index.ts`. The Web route remains the Cordis adapter, so its transport migration is outside this Native capability.
+[`src/native.ts`](src/native.ts) registers the archive service, Web route and command, and owns the export lifecycle. [`src/archive.ts`](src/archive.ts) reads canonical logs and produces a bounded ZIP stream.
 
 ### Download flow
 
-Both entry paths issue a `HEAD` preflight to `/api/session.export?...`, then hand the GET URL to the browser download manager without buffering the ZIP in JavaScript. One controller owns one in-flight download per session, collapses concurrent gestures into that operation, and cancels the preflight on plugin disposal. Modal state lives in a snapshot store keyed by session, so the button and the command share one dialog per session.
+Web requests `HEAD /api/session.export` after the command record settles. When preflight succeeds, the browser download manager issues GET and receives the ZIP stream. Concurrent preflights for the same Session share one request.
 
-The Host route is a feature-owned exact Fetch contribution. Connection applies its Host/Origin and browser-session checks and bridges the streaming `Response`; this package owns query validation, live-session flushes, handle-based log reads and attachment reads, ZIP generation, and HTTP status semantics.
+Connection checks Host, Origin, and browser-session authorization. This package validates query fields and checks that the exact live Session owner is current through the log read.
 
 </details>
 
@@ -125,8 +118,7 @@ None. The log-only command lifecycle and browser download do not change the deri
 These limits define when this package is a poor fit or needs special operational care. They are current package constraints, not a task backlog.
 
 - **Stream, not a destination writer** — Native callers choose the transport or path, and the browser chooses its download destination.
-- **Web route remains Cordis-owned** — the Native service does not register or replace `/api/session.export`; Web transport migration belongs to its carrier owner.
-- **Preflight reports only pre-stream failures** — a descendant or attachment failure after the browser accepts the GET is reported by the browser download manager, not by the dialog.
+- **Preflight reports only pre-stream failures** — a descendant or attachment failure after the browser accepts the GET is reported by the browser download manager.
 
 <a id="dev-note"></a>
 ### Dev Note

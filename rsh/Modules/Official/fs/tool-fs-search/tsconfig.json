@@ -9,31 +9,13 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../../../../Core/util/output-retention"
     },
     {
-      "path": "../../../../Engine/llm/llm"
+      "path": "../../../../Core/subprocess/subprocess"
     },
     {
-      "path": "../../../../Engine/core/session"
-    },
-    {
-      "path": "../../../../Engine/core/tools"
-    },
-    {
-      "path": "../../../../Engine/core/system-prompt"
-    },
-    {
-      "path": "../../shell/shell"
+      "path": "../../../../Core/util/errors"
     },
     {
       "path": "../../spill/spill"

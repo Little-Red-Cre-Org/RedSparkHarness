@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/user/guide/schedule.md
-schedule.md: d8263ac9052f9ebe75cb450379c12aa02b36e95e
-schedule.zh.md: 6e0f683c5a5ae137965d37eccb7dd1c18449bd1b
+schedule.md: 32ff06cdef11b41598df2ae88f8c61c09d7bbacb
+schedule.zh.md: 63fb83fda4a0b47d519f0edbd3d754127f5a38bf

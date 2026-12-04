@@ -1,10 +1,9 @@
 /** V2 content admission refuses entire generations without publishing a valid prefix. */
 
-import { Context } from '@redspark/cordis'
-import { SessionId } from '@redspark/rsh-session'
+import { SessionId } from '@redspark/rsh-session/native'
 import type { SessionFormatJsonObject } from '@redspark/rsh-session-format'
-import { SessionFormatUnsupportedError } from '@redspark/rsh-session-persistence'
-import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
+import { SessionFormatUnsupportedError } from '@redspark/rsh-session-persistence/native'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -111,7 +110,7 @@ const carriers: readonly Carrier[] = [{
 ]
 
 let root: string | undefined
-const contexts: Context[] = []
+const contexts: JsonlSessionBackend[] = []
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-content-admission-'))
@@ -119,17 +118,16 @@ beforeEach(async () => {
 
 afterEach(async () => {
   try {
-    for (const ctx of contexts.splice(0).reverse()) await ctx.fiber.dispose()
+    for (const ctx of contexts.splice(0).reverse()) await ctx.close()
   } finally {
     if (root !== undefined) await rm(root, { recursive: true, force: true })
   }
 })
 
-async function mount(compression: JsonlCompression): Promise<Context> {
+async function mount(compression: JsonlCompression): Promise<JsonlSessionBackend> {
   if (root === undefined) throw new Error('persistence fixture is not initialized')
-  const ctx = new Context()
+  const ctx = new JsonlSessionBackend({ root, compression })
   contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root, compression })
   return ctx
 }
 
@@ -173,7 +171,7 @@ describe.each(modes)('V2 content EOF refusal ($compression, $access)', ({ compre
     const path = await store(compression, rows)
     const original = await observe(path)
     const ctx = await mount(compression)
-    const opened = ctx.sessionPersistence.open(id, access).then(async (handle) => {
+    const opened = ctx.open(id, access).then(async (handle) => {
       try { await handle.read() } finally { await handle.close() }
     })
     await expect(opened).rejects.toBeInstanceOf(SessionFormatUnsupportedError)
@@ -195,7 +193,7 @@ describe.each(['none', 'zstd'] as const)('V2 admitted content publication (%s)',
     const path = await store(compression, rows)
     const original = await observe(path)
     const ctx = await mount(compression)
-    const reader = await ctx.sessionPersistence.open(id, 'read')
+    const reader = await ctx.open(id, 'read')
     const restored = await (async () => {
       try {
         expect(reader.header.version).toBe(3)
@@ -214,7 +212,7 @@ describe.each(['none', 'zstd'] as const)('V2 admitted content publication (%s)',
     expect(await observe(path)).toEqual(original)
     await expectOnlyGenerations([path])
 
-    const writer = await ctx.sessionPersistence.open(id, 'write')
+    const writer = await ctx.open(id, 'write')
     try {
       expect((await writer.read()).events).toEqual(restored.events)
       await writer.flush()
@@ -233,9 +231,9 @@ describe.each(['none', 'zstd'] as const)('V2 admitted content publication (%s)',
     expect(await observe(path)).toEqual(original)
     await expectOnlyGenerations([path, successor])
 
-    await ctx.fiber.dispose()
+    await ctx.close()
     const fresh = await mount(compression)
-    const reopened = await fresh.sessionPersistence.open(id, 'read')
+    const reopened = await fresh.open(id, 'read')
     try {
       expect(reopened.header.version).toBe(3)
       expect((await reopened.read()).events).toEqual(restored.events)

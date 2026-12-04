@@ -124,7 +124,7 @@ export const plugin = { apiVersion: 1, name: 'web-model', targets: ['host'], req
  } }) } }`)
   try {
     const child = await execa(process.execPath, ['--import', pathToFileURL(join(root,
-      'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href,
+      'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href,
       join(root, 'rsh/Programs/CLI/lib/bin.js'), '--profile', 'native-headless', task],
     { env: { ...process.env, RSH_HOME: home, DEEPSEEK_API_KEY: 'snapshot-fixture-key' },
       reject: false, timeout: 30_000 })
@@ -158,7 +158,7 @@ export const plugin = { apiVersion: 1, name: 'web-model', targets: ['host'], req
     }
 
     const timeoutChild = await execa(process.execPath, ['--import', pathToFileURL(join(root,
-      'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href,
+      'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href,
       join(root, 'rsh/Programs/CLI/lib/bin.js'), '--profile', 'native-headless', task],
     { env: { ...process.env, RSH_HOME: home, DEEPSEEK_API_KEY: 'snapshot-fixture-key', RSH_WEB_TIMEOUT_PROBE: '1' },
       reject: false, timeout: 30_000 })

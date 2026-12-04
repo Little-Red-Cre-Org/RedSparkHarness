@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { NpmPackageLock, RegistryIndex } from './benchmark-npm-resolution.ts'
 import {
   assertDualRshInstallLayout,
+  assertSdkInstallLayout,
   buildDualRshRegistry,
 } from './verify-npm-install-layout.ts'
 
@@ -10,53 +11,20 @@ function validLayout(): NpmPackageLock {
     lockfileVersion: 3,
     packages: {
       '': { dependencies: { '@redspark/rsh': '0.2.0', 'dsh-previous': 'npm:@redspark/rsh@0.1.0' } },
-      'node_modules/@redspark/cordis': { version: '4.0.1' },
       'node_modules/react': { version: '18.3.1' },
       'node_modules/react-dom': { version: '18.3.1', peerDependencies: { react: '^18.2.0' } },
       'node_modules/@redspark/rsh': {
         version: '0.2.0',
-        dependencies: {
-          '@redspark/rsh-child': '^0.2.0',
-          '@redspark/rsh-sdk-client': '^0.2.0',
-          react: '^18.2.0',
-          'react-dom': '^18.2.0',
-        },
-        peerDependencies: { '@redspark/cordis': '^4.0.1' },
+        dependencies: { '@redspark/rsh-child': '^0.2.0', react: '^18.2.0', 'react-dom': '^18.2.0' },
       },
       'node_modules/@redspark/rsh-child': {
         version: '0.2.0',
         dependencies: { '@redspark/rsh-leaf': '^0.2.0' },
       },
       'node_modules/@redspark/rsh-leaf': { version: '0.2.0' },
-      'node_modules/@redspark/rsh-sdk-client': {
-        version: '0.2.0',
-        dependencies: { '@redspark/rsh': '0.2.0' },
-      },
       'node_modules/dsh-previous': {
-        name: '@redspark/rsh',
-        version: '0.1.0',
-        dependencies: {
-          '@redspark/rsh-child': '^0.1.0',
-          '@redspark/rsh-sdk-client': '^0.1.0',
-          react: '^18.2.0',
-          'react-dom': '^18.2.0',
-        },
-        peerDependencies: { '@redspark/cordis': '^4.0.1' },
-      },
-      'node_modules/dsh-previous/node_modules/@redspark/rsh': {
-        name: '@redspark/rsh',
-        version: '0.1.0',
-        dependencies: {
-          '@redspark/rsh-child': '^0.1.0',
-          '@redspark/rsh-sdk-client': '^0.1.0',
-          react: '^18.2.0',
-          'react-dom': '^18.2.0',
-        },
-        peerDependencies: { '@redspark/cordis': '^4.0.1' },
-      },
-      'node_modules/dsh-previous/node_modules/@redspark/rsh-sdk-client': {
-        version: '0.1.0',
-        dependencies: { '@redspark/rsh': '0.1.0' },
+        name: '@redspark/rsh', version: '0.1.0',
+        dependencies: { '@redspark/rsh-child': '^0.1.0', react: '^18.2.0', 'react-dom': '^18.2.0' },
       },
       'node_modules/dsh-previous/node_modules/@redspark/rsh-child': {
         version: '0.1.0',
@@ -68,7 +36,7 @@ function validLayout(): NpmPackageLock {
 }
 
 describe('npm install layout verifier', () => {
-  it('preserves an exact SDK pin and accepts its isolated two-release layout', () => {
+  it('accepts isolated CLI release closures and preserves the SDK pin', () => {
     const index: RegistryIndex = new Map([
       ['@redspark/rsh', new Map([['0.1.1-rc.2', {
         name: '@redspark/rsh',
@@ -77,12 +45,6 @@ describe('npm install layout verifier', () => {
           '@redspark/rsh-child': '^0.1.1-rc.2',
           '@redspark/rsh-sdk-client': '^0.1.1-rc.2',
         },
-        peerDependencies: { '@redspark/cordis': '^4.0.1' },
-      }]])],
-      ['@redspark/rsh-sdk-client', new Map([['0.1.1-rc.2', {
-        name: '@redspark/rsh-sdk-client',
-        version: '0.1.1-rc.2',
-        dependencies: { '@redspark/rsh': '0.1.1-rc.2' },
       }]])],
       ['@redspark/rsh-child', new Map([['0.1.1-rc.2', {
         name: '@redspark/rsh-child',
@@ -93,9 +55,9 @@ describe('npm install layout verifier', () => {
         version: '0.1.1-rc.2',
         dependencies: { '@redspark/rsh': '0.1.1-rc.2' },
       }]])],
-      ['@redspark/cordis', new Map([['4.0.1', {
-        name: '@redspark/cordis',
-        version: '4.0.1',
+      ['react', new Map([['18.3.1', {
+        name: 'react',
+        version: '18.3.1',
       }]])],
     ])
 
@@ -109,11 +71,24 @@ describe('npm install layout verifier', () => {
     expect(dual.get('@redspark/rsh-sdk-client')?.get('0.1.0')?.dependencies).toEqual({
       '@redspark/rsh': '0.1.0',
     })
-    expect(dual.get('@redspark/cordis')).toBe(index.get('@redspark/cordis'))
+    expect(dual.get('react')).toBe(index.get('react'))
     expect(assertDualRshInstallLayout(validLayout())).toEqual({
-      dshPackagesPerVersion: 4,
-      checkedRshEdges: 10,
+      dshPackagesPerVersion: 3,
+      checkedRshEdges: 4,
     })
+  })
+
+  it('requires the SDK to install the exact CLI it declares', () => {
+    const packages = {
+      'node_modules/@redspark/rsh-sdk-client': {
+        version: '0.2.0', dependencies: { '@redspark/rsh': '0.2.0' },
+      },
+      'node_modules/@redspark/rsh': { version: '0.2.0' },
+    }
+    expect(() =>{  assertSdkInstallLayout({ lockfileVersion: 3, packages }, '0.2.0') }).not.toThrow()
+    packages['node_modules/@redspark/rsh'].version = '0.1.0'
+    expect(() =>{  assertSdkInstallLayout({ lockfileVersion: 3, packages }, '0.2.0') })
+      .toThrow('installed CLI must resolve to @redspark/rsh@0.2.0')
   })
 
   it('rejects duplicate React copies and versions outside the CLI declarations', () => {
@@ -142,7 +117,7 @@ describe('npm install layout verifier', () => {
     )
   })
 
-  it('rejects a second Cordis installation', () => {
+  it('rejects every retired framework installation', () => {
     const layout = validLayout()
     const packages = {
       ...layout.packages,
@@ -150,7 +125,7 @@ describe('npm install layout verifier', () => {
     }
 
     expect(() => assertDualRshInstallLayout({ ...layout, packages })).toThrow(
-      'expected one shared @redspark/cordis',
+      'retired framework package @redspark/cordis',
     )
   })
 })

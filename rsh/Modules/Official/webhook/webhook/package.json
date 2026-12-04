@@ -30,16 +30,11 @@
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
     },
-    "./invariant": {
-      "types": "./lib/types/invariant.d.ts",
-      "default": "./lib/invariant.js"
-    },
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
   "files": [
     "lib/index.js",
-    "lib/invariant.js",
     "lib/native.js",
     "lib/definition.js",
     "lib/shared-*.js",
@@ -50,17 +45,26 @@
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
-      "requires": ["rootExecution", "workspaceRegistry", "agentPresets", "permissionPresets"],
-      "optional": ["modelSelection", "modelDirectory"],
-      "provides": ["webhookRules"]
+      "targets": [
+        "host"
+      ],
+      "requires": [
+        "rootExecution",
+        "workspaceRegistry",
+        "agentPresets",
+        "permissionPresets"
+      ],
+      "optional": [
+        "modelSelection",
+        "modelDirectory"
+      ],
+      "provides": [
+        "webhookRules"
+      ]
     }
   },
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-agent-default-model": "workspace:^",
     "@redspark/rsh-agent-presets": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-permission-presets": "workspace:^",
@@ -72,19 +76,8 @@
     "@redspark/rsh-native-model-execution": "workspace:^",
     "@redspark/rsh-native-model-selection": "workspace:^"
   },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": { "optional": true },
-    "@redspark/rsh-agent": { "optional": true },
-    "@redspark/rsh-agent-default-model": { "optional": true }
-  },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/cordis-plugin-include": "workspace:^",
-    "@redspark/cordis-plugin-loader": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-agent-default-model": "workspace:^",
     "@redspark/rsh-agent-presets": "workspace:^",
-    "@redspark/rsh-invariants": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-permission-presets": "workspace:^",
     "@redspark/rsh-session": "workspace:^",

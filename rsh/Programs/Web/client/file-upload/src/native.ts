@@ -1,11 +1,6 @@
 /**
- * Native entry for staged Session file uploads.
- *
- * The compatibility plugin posts Blob and stream bodies to the Cordis route and
- * sends exact bytes through `remote.fileUploads`. A Native host has neither that
- * route nor that remote, so this plugin posts every body, including exact bytes,
- * to `POST /api/native-session/file-upload` and returns the Native receipt the
- * Session client already accepts on queue and steer.
+ * Staged Session uploads over the Native file upload route. The returned receipt
+ * authorizes a later prompt, queue, or steer for the receiving Session.
  */
 
 import { brandString } from '@redspark/rsh-brand'
@@ -14,15 +9,13 @@ import type { SessionId } from '@redspark/rsh-session/types'
 import type { NativeSessionFileReceipt, NativeSessionFileReceiptId } from '@redspark/rsh-client-native-session/follow-types'
 import { selectFileUploadCarrier, type FileUploadTransport } from './client/carrier.ts'
 
-/** Native Session raw-byte route. The compatibility route stays in `protocol.ts`. */
 const NATIVE_FILE_UPLOAD_PATH = '/api/native-session/file-upload'
 
 /**
  * Failure of one Native upload.
  *
- * Transport and business failures both reject. The compatibility service returns
- * a `RemoteResult` for business failures; this service has no Remote carrier, so
- * a business refusal is an error whose `code` is the Host code.
+ * Host refusals carry the Host error code. Invalid response bodies and HTTP
+ * failures carry local error codes.
  */
 export class NativeFileUploadError extends Error {
   /**

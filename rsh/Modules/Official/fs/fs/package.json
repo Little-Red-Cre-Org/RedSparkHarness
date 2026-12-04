@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-fs",
-  "description": "Abstract filesystem capability seam (ctx.fs) for the RedSpark Harness — vocabulary types, the FileSystem service (text IO + optional version-guarded atomic mutations), and the fs/* policy event vocabulary",
+  "description": "Native filesystem operations, stable target identities, and guarded-mutation events",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -11,27 +11,12 @@
     "directory": "rsh/Modules/Official/fs/fs"
   },
   "type": "module",
-  "dsh": {
-    "runtime": {
-      "apiVersion": 1,
-      "role": "definition",
-      "capability": "filesystem"
-    }
-  },
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
   "exports": {
     ".": {
       "types": "./lib/types/index.d.ts",
       "default": "./lib/index.js"
-    },
-    "./invariant": {
-      "types": "./lib/types/invariant.d.ts",
-      "default": "./lib/invariant.js"
-    },
-    "./runtime": {
-      "types": "./lib/types/runtime-definition.d.ts",
-      "default": "./lib/runtime-definition.js"
     },
     "./package.json": "./package.json",
     "./types": {
@@ -49,10 +34,7 @@
   },
   "files": [
     "lib/index.js",
-    "lib/invariant.js",
     "lib/native.js",
-    "lib/runtime-definition.js",
-    "lib/runtime.js",
     "lib/operations.js",
     "lib/types.js",
     "lib/shared-*.js",
@@ -61,22 +43,11 @@
   "license": "MIT",
   "peerDependencies": {
     "@redspark/rsh-brand": "workspace:^",
-    "@redspark/rsh-invariants": "workspace:^",
-    "@redspark/rsh-plugin-host": "workspace:^",
-    "@redspark/rsh-sandbox": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/rsh-invariants": { "optional": true },
-    "@redspark/rsh-plugin-host": { "optional": true },
-    "@redspark/cordis": { "optional": true }
+    "@redspark/rsh-sandbox": "workspace:^"
   },
   "devDependencies": {
     "@redspark/rsh-brand": "workspace:^",
-    "@redspark/rsh-invariants": "workspace:^",
-    "@redspark/rsh-plugin-host": "workspace:^",
-    "@redspark/rsh-sandbox": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-sandbox": "workspace:^"
   },
   "dependencies": {
     "@redspark/rsh-errors": "workspace:^",

@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { AttachmentId, ImageVariantId } from '@redspark/rsh-attachment'
-import type { ImageAttachmentRef, ImageMediaType, RequestImageAttachment } from '@redspark/rsh-attachment'
-import { createUserMessage, ToolCallId, ReasoningEffortId, createMessage } from '@redspark/rsh-llm'
-import type { ContentBlock, GenerateOptions, Message } from '@redspark/rsh-llm'
+import { AttachmentId, ImageVariantId } from '@redspark/rsh-attachment/brand'
+import type { ImageMediaType } from '@redspark/rsh-attachment/types'
+import type { ImageAttachmentRef, RequestImageAttachment } from '@redspark/rsh-attachment/native'
+import { ToolCallId } from '@redspark/rsh-llm/brand'
+import { createUserMessage, ReasoningEffortId, createMessage } from '@redspark/rsh-llm/native'
+import type { ContentBlock, GenerateOptions, Message } from '@redspark/rsh-llm/native'
 import {
   serializeMessages,
   serializeMessagesWithImages,

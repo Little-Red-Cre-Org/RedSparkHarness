@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-原生 `./native` 入口通过选定的子进程与沙箱策略服务，复用 Cordis 的 `LocalPtySession`、清理器、shell 环境及启动准备。`type` 选择后端；`shellDialect` 选择 bash 或 pwsh 默认值，shell、尺寸、保留输出与就绪字段使用共享的已验证配置。原生 `graceMs` 提供 `disposeGraceMs`。受限策略要求沙箱 Provider，不会回退为不受限执行。原生沙箱模式由安装固定，并保持关联到终端直到等待关闭完成。
+Native `./native` 入口通过选定的 `subprocess` 和 `sandboxPolicy` 服务创建 PTY。受限 PTY 将 Session ID 传给所选沙箱提供方，以使用同一会话的沙箱状态。
 
 在 Windows 上，本地 ConPTY 进程不受 Job 容器约束。本地子进程 Provider 会提示后代清理较弱：逃离直接可观察进程树的进程可能在关闭后继续存活。原生后端继承这一限制，不会声称已完整清理无法观察的进程。
 
@@ -40,28 +40,28 @@ kind: "package-reference"
 挂载终端服务、子进程提供方、沙箱与策略服务、此后端以及一个工具包：
 
 ```yaml
-- name: '@redspark/rsh-terminal'
-- name: '@redspark/rsh-subprocess-local'
-- name: '@redspark/rsh-sandbox-local'
-- name: '@redspark/rsh-sandbox-policy'
-- name: '@redspark/rsh-terminal-bash'
-- name: '@redspark/rsh-tool-terminal'
+installations:
+  - id: terminal-backend
+    plugin: '@redspark/rsh-terminal-bash'
+    scope: root
+    config:
+      type: shell
 ```
 
-`danger-full-access` 直接启动 shell。受限模式要求同一执行世界中存在 `ctx.sandbox` 提供方：缺少时，spawn 会在 shell 启动前失败。
+`danger-full-access` 直接启动 shell。受限模式需要同一执行环境中的 `sandbox` 提供方。
 
 ### 配置
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `backendType` | `shell` | 注册到 `ctx.terminals` 的后端类型 |
+| `type` | 必填 | 在 `terminals` 上注册的后端类型 |
 | `shellDialect` | `bash` | 交互式 shell 栈：`bash` 或 `pwsh` |
 | `shellPath` / `shellArgs` | 按方言 | shell 可执行文件与参数；为空时选择方言默认值 |
 | `maxReadBytes` | `262144` | 一次读取或一次结算发送返回的最大 UTF-8 字节数 |
 | `timeoutMs` | `30000` | 一次发送等待的绝对上限 |
-| `disposeGraceMs` | `3000` | 清理升级到 `SIGKILL` 前的宽限时间 |
+| `graceMs` | `3000` | 清理升级到 `SIGKILL` 前的宽限时间 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-terminal-bash)是每个字段的穷尽式真源，包括就绪计时（`pollIntervalMs`、`exactProbeAfterMs`、`idleSilenceMs`、`handoffGraceMs`）、终端尺寸（`rows`、`cols`）与 scrollback 上限（`scrollbackLines`、`scrollbackMaxBytes`）。
+[配置声明](src/config.ts)说明 shell、启动、保留输出和就绪参数，`type` 与 `graceMs` 由 [Native 入口](src/native.ts)解析。
 
 ### shell 方言与就绪
 
@@ -69,7 +69,7 @@ kind: "package-reference"
 
 ### 沙箱与安全运行
 
-shell 在整个生命周期内运行在有效的沙箱边界之下。在 Cordis 组合中，当所有者仍有打开的会话或进行中的 spawn 时，改变有效沙箱模式会被拒绝——请先等待创建完成并关闭会话，避免以更宽权限打开的终端在权限降级后继续存在。后端只提供终端专属的环境覆盖；共享凭据清理由子进程提供方负责。
+创建 PTY 时确定其沙箱模式。从分配开始到确认关闭，Session 拒绝更改该模式，无变化的模式记录仍可接受。子进程提供方负责清理环境中的凭据。
 
 ### 可观察结果与失败
 
@@ -93,7 +93,7 @@ shell 在整个生命周期内运行在有效的沙箱边界之下。在 Cordis 
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 后端注册、沙箱模式限制、argv 与环境组装、启动序列 |
+| [`src/native.ts`](src/native.ts) | 后端注册、沙箱模式检查、命令参数和启动 |
 | [`src/config.ts`](src/config.ts) | 方言解析、默认值与每个计时字段的校验 |
 | [`src/session.ts`](src/session.ts) | `LocalPtySession`：发送生命周期、就绪轮询、scrollback、信号、关闭 |
 | [`src/sanitize.ts`](src/sanitize.ts) | 流式控制序列清理器与行规范化 |
@@ -119,7 +119,7 @@ shell 在整个生命周期内运行在有效的沙箱边界之下。在 Cordis 
 
 当包级约定不够用时阅读以下页面。它们从共享终端模型进入服务、工具与执行世界基底。
 
-- [终端子系统参考](../../../../Docs/subsystems/terminal.zh.md)——此后端实现的服务约定与生成的 `ctx.terminals` 接口面。
+- [终端子系统参考](../../../../Docs/subsystems/terminal.zh.md)——此后端实现的服务约定。
 - [terminal 服务](../terminal/README.zh.md)——后端注册、所有者限制与清理语义。
 - [tool-terminal 工具](../tool-terminal/README.zh.md)——操作会话的面向模型工具。
 - [子进程 seam](../../../../Docs/subsystems/subprocess.zh.md)——负责 PTY 分配与进程树清理的终端原语。

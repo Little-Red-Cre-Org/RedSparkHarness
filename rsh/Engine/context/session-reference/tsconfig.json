@@ -9,15 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../../../Modules/Official/spill/spill"
     },
     {
@@ -30,12 +21,6 @@
       "path": "../../core/session"
     },
     {
-      "path": "../../core/agent"
-    },
-    {
-      "path": "../../core/system-prompt"
-    },
-    {
       "path": "../../compaction/compaction"
     },
     {
@@ -43,15 +28,6 @@
     },
     {
       "path": "../../../Core/runtime-diagnostics/native-runtime"
-    },
-    {
-      "path": "../../session/session-projection"
-    },
-    {
-      "path": "../../session/session-projection-cache"
-    },
-    {
-      "path": "../../session/session-title"
     }
   ]
 }

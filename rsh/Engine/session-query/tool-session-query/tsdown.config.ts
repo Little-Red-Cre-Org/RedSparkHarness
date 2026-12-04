@@ -1,6 +1,6 @@
 import { defineConfig } from 'tsdown'
 
-/** Bundle the Cordis adapter and Cordis-free Native Consumer. */
+/** Bundle the Native Session query tools. */
 export default defineConfig({
   entry: ['lib/types/{index,native}.js'],
   outDir: 'lib',

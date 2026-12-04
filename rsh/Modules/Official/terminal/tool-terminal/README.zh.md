@@ -27,7 +27,7 @@ kind: "package-reference"
 
 原生 `./native` 入口要求配置与选定后端匹配的 `type`，并注册六个终端工具。`maxResultBytes` 限制渲染输出；`enableRunInBackground` 默认 true，并在安装时要求原生 Jobs Provider。仅需前台执行的组合将其设为 false。前台取消会中断发送，后台工作仍由确切 Agent 持有，并通过 NativeJobs 结算。NativeJobs 直接接收清理后的 send 输出；`job_output` 读取保留的实时文本，不消费 send viewport。最终格式化输出替换实时文本并保留截断元数据。返回文本及发送展示元数据进入应用持有的 Session 结果。
 
-包根入口仍是 Cordis 插件入口，仅在调用 `apply` 时加载兼容实现。Cordis 对等依赖（peer dependency）对于包管理器安装保持可选；原生组合应选择 `./native`，Cordis 组合则需安装兼容入口使用的 `dsh-tools` 对等依赖。
+Native profile 通过本包的 `./native` 入口注册工具。
 
 当组合挂载了终端后端、且模型应当能跨调用使用终端状态时启用这些工具——使用调试器单步调试、在 REPL 中探索，或中断前台命令后回到 shell。指引章节会引导模型对有界操作使用单次 bash、read、write 与 edit 工具。
 
@@ -45,25 +45,37 @@ kind: "package-reference"
 ### 组合方式
 
 ```yaml
-- name: '@redspark/rsh-terminal'
-- name: '@redspark/rsh-terminal-bash'
-- name: '@redspark/rsh-tool-terminal'
+installations:
+  - id: terminal
+    plugin: '@redspark/rsh-terminal'
+    scope: root
+  - id: terminal-backend
+    plugin: '@redspark/rsh-terminal-bash'
+    scope: root
+    config:
+      type: shell
+  - id: terminal-tools
+    plugin: '@redspark/rsh-tool-terminal'
+    scope: root
+    config:
+      type: shell
 ```
 
-工具需要 `ctx.terminals`——必须挂载一个后端——以及用于指引章节的系统提示词服务。后台发送还额外要求任务服务及其面向模型的控制器（`@redspark/rsh-tool-jobs`）。
+在提供 Native `agents`、`tools`、`subprocess` 和 `sandboxPolicy` 的 Host profile 中加入这些条目。启用后台发送时还需要 `jobs`；工具在 `promptSections` 可用时注册使用指引。
 
 ### 配置
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
+| `type` | 必填 | `terminal_open` 接受的已注册后端类型 |
 | `enableRunInBackground` | `true` | 公开并接受 `run_in_background`；设为 `false` 时移除 schema 字段并拒绝该参数 |
 | `maxResultBytes` | `262144` | 每个完整终端结果的 UTF-8 上限（最小值 `64`）；在等待、会话、分页、截断与任务状态元数据全部加入后计算 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-tool-terminal)与[工具目录](../../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-terminal)是配置字段与 schema 的穷尽式真源。
+[工具目录](../../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-terminal)列出模型实际看到的 schema。
 
 ### 后台发送
 
-`terminal_send(run_in_background: true)` 立即返回 job id，而不是等待。任务用 `job_output` 收集——它会等待并读取增量输出——用 `job_kill` 停止，后者向前台进程组投递真正的 `SIGINT`。缺少任务接口面时，后台模式会在写入输入之前失败。
+`terminal_send(run_in_background: true)` 立即返回任务 ID。Native Jobs Provider 发布增量输出和完成状态；取消任务会中止活跃的发送。禁用后台发送时，工具在写入前拒绝此参数。
 
 ### 可观察结果与失败
 
@@ -81,24 +93,19 @@ kind: "package-reference"
 
 ### 设计理念
 
-本包是薄适配器：6 个工具以执行 agent 作为所有者转发到 `ctx.terminals`，呈现层渲染有界结果。后台发送把在途操作注册到 `ctx.jobs`，由通用任务接口面负责等待、增量读取与 `SIGINT` 投递。
+六个工具以执行调用的 Agent 作为会话所有者。读取、发送、发信号和关闭都在注册表中检查该 Agent 的所有权。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 公开 Cordis 兼容入口与延迟加载 |
-| [`src/compat.ts`](src/compat.ts) | 6 个工具定义、schema、指引章节、后台任务集成 |
-| [`src/config.ts`](src/config.ts) | 公开配置类型与 schema |
+| [`src/native.ts`](src/native.ts) | 工具注册、会话操作和后台任务 |
+| [`src/config.ts`](src/config.ts) | Native profile 配置字段 |
 | [`src/render.ts`](src/render.ts) | 结果渲染与完整结果的 UTF-8 上限 |
 
 ### 结果上限
 
-每个终端自身的单文本结果都会在规范化后的工具或流水线错误、策略拒绝与短路、替换与阻止、以及通用任务状态文本之后，受 `maxResultBytes` 限制；截断保留 UTF-8 边界并为截断标记预留空间。结构化的多块策略结果保留其结构。64 字节的最小上限保证注册表签发的每个会话或 job id 都出现在创建确认中。
-
-### UI 呈现意图
-
-前台发送使用终端调用与结果卡片；后台发送与其他 5 个工具使用通用 `execute`、`read` 或 `delete` 卡片。所有工具都不输出源位置。
+工具在 UTF-8 边界截断结果正文，能容纳时保留等待、会话与分页标记。创建应答保留分配的 ID。
 
 </details>
 
@@ -125,12 +132,12 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-该插件贡献以下固定指引章节：
+当 `promptSections` 可用时，插件提供以下指引。
 
 ##### 终端指引
 
 ```markdown
-Use a terminal session only when work needs persistent terminal state or interactive stdin; prefer shell/read/write/edit for bounded one-shot operations. Track every terminal session id and close sessions that no longer matter. An inferred_idle or timeout result does not prove the foreground command exited.
+Use a terminal only for persistent state or interactive stdin. Close unused sessions. An inferred_idle or timeout result does not prove the foreground command exited.
 ```
 
 #### Token 影响
@@ -173,11 +180,10 @@ spawn 返回 id 与有界启动输出。发送与读取返回有界终端文本�
 
 <a id="known-limitations-and-deferred-work"></a>
 
-
 这些限制说明缺失的面向模型接口面。它们是当前包约束，不是任务积压。
 
 - **没有 TUI 或按键序列接口面**——具名按键序列、全屏 TUI 交互、BEL、调整大小与自动启动均未出现在任何 schema 中。
-- **后台模式要求任务接口面**——`run_in_background` 同时需要 `@redspark/rsh-jobs` 及其面向模型的控制器（`@redspark/rsh-tool-jobs`）；缺少时会拒绝该参数。
+- **后台发送需要 Native Jobs Provider**。禁用后台发送时，工具不会接受 `run_in_background`。
 
 <a id="dev-note"></a>
 ### 开发备注

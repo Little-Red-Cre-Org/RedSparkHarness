@@ -57,7 +57,7 @@ const seq = brandNumber<SessionSeq>(7)
 
 ### When to brand
 
-Brand values that cross package boundaries and could plausibly be confused — `ToolCallId` in `dsh-llm`, the shared agent/session `SessionId` in `dsh-session`, `JobId` in `dsh-jobs`, and `SessionSeq` versus `SessionLogOffset` in `dsh-session`. Values that stay local or cannot be confused do not need this abstraction.
+Brand values that cross package boundaries and could plausibly be confused — `ToolCallId` in `dsh-llm`, the shared agent/session `SessionId` in `dsh-session`, `NativeJobId` in `dsh-jobs`, and `SessionSeq` versus `SessionLogOffset` in `dsh-session`. Values that stay local or cannot be confused do not need this abstraction.
 
 -----
 
@@ -82,7 +82,7 @@ The private symbol never exists at runtime: TypeScript erases it, so branded val
 
 ### Why it stays dependency-free
 
-Keeping these helpers in their own package means `dsh-jobs` can brand `JobId` without importing an unrelated capability package, while each capability still owns the meaning and validation of its concrete ids.
+Keeping these helpers in their own package means `dsh-jobs` can brand `NativeJobId` without importing an unrelated capability package, while each capability still owns the meaning and validation of its concrete ids.
 
 </details>
 
@@ -95,7 +95,7 @@ Read these pages when you need the values these primitives brand or the type con
 
 - [Core subsystem](../../../Docs/subsystems/core.md) — where the shared `SessionId` brand and the type rules are documented.
 - [LSP subsystem](../../../Docs/subsystems/lsp.md) — `LspProviderId`, a branded provider id built on this primitive.
-- [Jobs package](../../../Engine/jobs/jobs/README.md) — the `JobId` brand owned by the jobs capability.
+- [Jobs package](../../../Engine/core/native-jobs/README.md) — the `NativeJobId` brand owned by the jobs capability.
 
 -----
 

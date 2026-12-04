@@ -16,7 +16,7 @@ import type { NormalizationPolicy } from './normalization.ts'
 import { LocalImageRequestStore } from './request-store.ts'
 import { commitPreparedImageFile, prepareImageFile, readImageFile, validateImageFile, type PreparedImageFile } from './store.ts'
 
-/** Content-addressed storage used by native and Cordis attachment providers. */
+/** Content-addressed storage for durable attachments and request transforms. */
 export class LocalAttachmentBackend implements AttachmentOperations {
   /** Versioned absolute storage root. */
   readonly root: string

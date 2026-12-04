@@ -1,4 +1,5 @@
 /** Shipped Native Web switches all three standing policies before its next turn. */
+import type {} from '@redspark/rsh-permission-presets/types'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'

@@ -1,5 +1,5 @@
 ---
-description: "The DeepSeek-backed search provider for ctx.web: how deployments mount native DeepSeek web search through the Anthropic-compatible Messages API, with per-search credential resolution."
+description: "The DeepSeek-backed search provider for web: how deployments mount native DeepSeek web search through the Anthropic-compatible Messages API, with per-search credential resolution."
 kind: "package-reference"
 ---
 
@@ -25,7 +25,7 @@ With `dsh-web-search-deepseek`, the harness searches the web through DeepSeek's 
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the provider in a composition that already loads the web service; it registers as the `deepseek-official` search provider, so `ctx.web.search()` resolves it automatically when it is the only usable search backend — or pin it with `searchProvider: deepseek-official`.
+Mount the provider in a composition that already loads the web service; it registers as the `deepseek-official` search provider, so `web.search()` resolves it automatically when it is the only usable search backend — or pin it with `searchProvider: deepseek-official`.
 
 ### When to choose it
 
@@ -33,27 +33,34 @@ Choose this backend when a deployment wants DeepSeek's native server-side web se
 
 ### Minimal configuration
 
-Load the web service and the provider; the key resolves from `ctx.credentials` when that service is mounted, otherwise from the process environment. The search endpoint uses the Anthropic-compatible base (`https://api.deepseek.com/anthropic/v1`), distinct from the chat-completions base the LLM adapter uses — never reuse `$DEEPSEEK_BASE_URL`.
+Load the web service and the provider; the key resolves from `credentials` when that service is mounted, otherwise from the process environment. The search endpoint uses the Anthropic-compatible base (`https://api.deepseek.com/anthropic/v1`), distinct from the chat-completions base the LLM adapter uses — never reuse `$DEEPSEEK_BASE_URL`.
 
-```yaml
-- name: '@redspark/rsh-web'
-- name: '@redspark/rsh-web-search-deepseek'
-  config:
-    apiKeyEnv: DEEPSEEK_API_KEY
-    baseURL: https://gateway.internal/anthropic/v1
+```json
+{
+  "formatVersion": 1,
+  "installations": [
+    { "id": "web", "plugin": "@redspark/rsh-web", "scope": "root" },
+    {
+      "id": "web-search-deepseek",
+      "plugin": "@redspark/rsh-web-search-deepseek",
+      "scope": "root",
+      "config": { "apiKeyEnv": "DEEPSEEK_API_KEY", "baseURL": "https://gateway.internal/anthropic/v1" }
+    }
+  ]
+}
 ```
 
 | Field | Default | Meaning |
 |---|---|---|
 | `apiKey` | omitted | Literal DeepSeek API key; prefer `apiKeyEnv` so no secret enters configuration. A non-empty literal wins |
-| `apiKeyEnv` | `DEEPSEEK_API_KEY` | Credential reference resolved for each search through `ctx.credentials`, or from the process environment when that service is absent. A missing value fails the call as `WEB_PROVIDER_CREDENTIAL_MISSING` |
+| `apiKeyEnv` | `DEEPSEEK_API_KEY` | Credential reference resolved for each search through `credentials`, or from the process environment when that service is absent. A missing value fails the call as `WEB_PROVIDER_CREDENTIAL_MISSING` |
 | `baseURL` | `https://api.deepseek.com/anthropic/v1` | Anthropic-compatible endpoint base; `/messages` is appended. Falls back to `$DEEPSEEK_SEARCH_BASE_URL`; an unparseable value makes the provider unavailable |
 | `model` | `deepseek-v4-flash` | Anthropic-format model name |
 | `apiVersion` | `2023-06-01` | `anthropic-version` header value |
 | `maxTokens` | `4096` | Positive-integer upper bound on generated tokens for the Messages request |
 | `maxUses` | `5` | Positive-integer maximum `web_search` server-tool uses per request |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-web-search-deepseek) is the exhaustive source for every accepted field and its JSDoc. The entry above is the base layer of the provider's Settings section; a user layer over it reaches the next search, because the provider projects the section per call rather than capturing it at registration.
+The profile entry supplies the Settings base layer. The provider reads this section on every search, so a user override reaches the next search.
 
 ### What a search returns
 
@@ -69,7 +76,7 @@ Failures throw `WebError` with a machine-routable code: a missing credential is 
 
 ### Native entry
 
-Native compositions import `./native`, which requires `web` and `launchEnvironment` and optionally `settings` and `credentials`. It shares configuration, key resolution (credentials service first, then the launch environment), base-URL precedence and the provider with the Cordis entry. Its settings section registers with the native settings service and applies live. Before each auxiliary request leaves the process, it awaits a `web/deepseek-search-llm-request` event appended to the consuming invocation's Session; if recording fails, the request is not sent ([Agent Note](../../../../../.agents/notes/implemented/architecture/2026-10-08-native-web-tools.md)).
+The `./native` entry requires `web` and `launchEnvironment` and accepts optional `settings` and `credentials` services. The provider waits for the invoking Session to persist its search-request event before sending the request.
 
 -----
 
@@ -92,14 +99,14 @@ The provider is built on two commitments:
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: config schema, Settings section installation, per-search option projection |
+| [`src/native.ts`](src/native.ts) | Provider registration, live settings, and request logging |
 | [`src/provider.ts`](src/provider.ts) | The `DeepSeekSearchProvider`: Messages request dispatch, block parsing, citation joining, credential resolution |
 | [`src/types.ts`](src/types.ts) | Anthropic wire types for the search response |
 | — | No runtime invariant companion is published; the package emits a pre-dispatch log event but owns no later authoritative dispatch event to relate it to. Exact envelope equality is pinned at the provider boundary instead. |
 
 ### Request flow
 
-Each search projects the current Settings section into provider options — endpoint, model, key reference, limits — then resolves the credential reference through `ctx.credentials` (or the environment), appends the log-only session event, and dispatches the Messages request with the native `web_search` server tool. The response's `web_search_tool_result` blocks become `sources[]`; `cited_text` entries from text blocks are joined to their URLs as snippets; results are deduplicated by URL; and the service enforces the requested source bound on the way back.
+Each search projects the current Settings section into provider options — endpoint, model, key reference, limits — then resolves the credential reference through `credentials` (or the environment), appends the log-only session event, and dispatches the Messages request with the native `web_search` server tool. The response's `web_search_tool_result` blocks become `sources[]`; `cited_text` entries from text blocks are joined to their URLs as snippets; results are deduplicated by URL; and the service enforces the requested source bound on the way back.
 
 </details>
 
@@ -114,7 +121,6 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Web package map](../README.md) — the six-package family and each role.
 - [dsh-web](../web/README.md) — the web service this provider registers into.
 - [dsh-tool-web](../tool-web/README.md) — the model-facing `web_search` tool that renders this provider's sources.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-web-search-deepseek) — every accepted config field and its source declaration.
 - [Web capability seam decision](../../../../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.md) — why search and fetch share one provider-selection service.
 
 -----

@@ -1,7 +1,7 @@
 /** Behaviour of the Python runtime closure prune that removes legacy staged packages. */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   installedMatching,
@@ -35,21 +35,23 @@ function staging(packages: Record<string, Record<string, unknown>>): string {
 }
 
 describe('reachableStagedPackages', () => {
-  it('keeps an optional peer a retained package imports at runtime, but not a legacy Cordis one', () => {
-    const nodeModules = staging({
-      '@scope/presets': {
-        peerDependencies: { '@scope/scope': '1', '@redspark/cordis': '1' },
-        peerDependenciesMeta: { '@scope/scope': { optional: true }, '@redspark/cordis': { optional: true } },
-      },
-      '@scope/scope': {},
-      '@redspark/cordis': {},
-    })
+  it.each(['@redspark/cordis', '@redspark/rsh-http-routes-cordis', '@redspark/rsh-tools'])(
+    'omits the optional peer %s and retains the required peer', (optionalPeer) => {
+      const nodeModules = staging({
+        '@scope/presets': {
+          peerDependencies: { '@scope/scope': '1', [optionalPeer]: '1' },
+          peerDependenciesMeta: { [optionalPeer]: { optional: true } },
+        },
+        '@scope/scope': {},
+        [optionalPeer]: {},
+      })
 
-    const { reachable } = reachableStagedPackages(readStagedPackages(nodeModules), ['@scope/presets'])
+      const { reachable } = reachableStagedPackages(readStagedPackages(nodeModules), ['@scope/presets'])
 
-    expect(reachable.has('@scope/scope')).toBe(true)
-    expect(reachable.has('@redspark/cordis')).toBe(false)
-  })
+      expect(reachable.has('@scope/scope')).toBe(true)
+      expect(reachable.has(optionalPeer)).toBe(false)
+    },
+  )
 
   it('does not follow optionalDependencies of a leaf package', () => {
     const nodeModules = staging({
@@ -115,6 +117,35 @@ describe('pruneStagedClosure', () => {
 
     expect(existsSync(join(nodeModules, '@scope/nested-owner/node_modules'))).toBe(false)
     expect(result.retainedNested).toBeUndefined()
+  })
+
+  it('removes an equivalent package link that points back to its owner', () => {
+    const nodeModules = staging({ '@scope/owner': { version: '1.0.0' } })
+    const owner = join(nodeModules, '@scope/owner')
+    const nestedScope = join(owner, 'node_modules/@scope')
+    mkdirSync(nestedScope, { recursive: true })
+    symlinkSync(owner, join(nestedScope, 'owner'), 'junction')
+
+    const result = pruneStagedClosure(nodeModules, ['@scope/owner'])
+
+    expect(existsSync(join(owner, 'node_modules'))).toBe(false)
+    expect(existsSync(join(owner, 'package.json'))).toBe(true)
+    expect(result.retainedNested).toBeUndefined()
+  })
+
+  it('leaves a linked workspace package’s own dependencies in place', () => {
+    const nodeModules = staging({})
+    const productScope = join(nodeModules, '@scope')
+    const workspace = join(dirname(nodeModules), 'workspace')
+    const workspaceDependencies = join(workspace, 'node_modules')
+    mkdirSync(workspaceDependencies, { recursive: true })
+    mkdirSync(productScope, { recursive: true })
+    writeFileSync(join(workspace, 'package.json'), '{"name":"@scope/workspace","version":"1.0.0"}')
+    symlinkSync(workspace, join(productScope, 'workspace'), 'junction')
+
+    pruneStagedClosure(nodeModules, ['@scope/workspace'])
+
+    expect(existsSync(workspaceDependencies)).toBe(true)
   })
 
   it('keeps a nested tree whose copy declares another version', () => {
@@ -237,24 +268,35 @@ describe('pruneStagedClosure', () => {
   })
 })
 
+it('finds a framework package retained inside a nested dependency tree', () => {
+  const nodeModules = staging({ '@scope/owner': {} })
+  const nested = join(nodeModules, '@scope/owner/node_modules/@redspark/rsh-typert-protocol')
+  mkdirSync(nested, { recursive: true })
+  writeFileSync(join(nested, 'package.json'), '{"name":"@redspark/rsh-typert-protocol"}')
+
+  expect(installedMatching(nodeModules, /typert/u)).toEqual(['@redspark/rsh-typert-protocol'])
+})
+
 describe('missingStagedNeighbours', () => {
-  it('reports a retained package whose optional peer is absent', () => {
+  it('allows an optional peer to be absent', () => {
     const nodeModules = staging({
       '@scope/presets': { peerDependencies: { '@scope/scope': '1' }, peerDependenciesMeta: { '@scope/scope': { optional: true } } },
     })
 
-    expect(missingStagedNeighbours(nodeModules, [], '@scope/')).toEqual(['@scope/presets -> @scope/scope'])
+    expect(missingStagedNeighbours(nodeModules, [], '@scope/')).toEqual([])
   })
 
-  it('keeps the same legacy Cordis exemption as the closure walk', () => {
+  it('applies the Cordis adapter exemption only to optional peers', () => {
+    const adapter = '@redspark/rsh-http-routes-cordis'
     const nodeModules = staging({
-      '@scope/presets': {
-        peerDependencies: { '@redspark/cordis': '1' },
-        peerDependenciesMeta: { '@redspark/cordis': { optional: true } },
+      '@scope/optional': {
+        peerDependencies: { [adapter]: '1' },
+        peerDependenciesMeta: { [adapter]: { optional: true } },
       },
+      '@scope/required': { peerDependencies: { [adapter]: '1' } },
     })
 
-    expect(missingStagedNeighbours(nodeModules)).toEqual([])
+    expect(missingStagedNeighbours(nodeModules)).toEqual([`@scope/required -> ${adapter}`])
   })
 
   it('skips packages the caller excluded and neighbours outside the scope', () => {

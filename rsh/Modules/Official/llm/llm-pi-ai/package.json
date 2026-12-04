@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-llm-pi-ai",
-  "description": "pi-ai-backed DeepSeek adapter for the RedSpark Harness LLM seam (design-verification twin of dsh-llm-deepseek)",
+  "description": "pi-ai model Provider and settings catalog for Native RedSpark Harness profiles",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -33,11 +33,9 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-attachment": "workspace:^",
     "@redspark/rsh-authorization": "workspace:^",
     "@redspark/rsh-deepseek-account": "workspace:^",
-    "@redspark/rsh-compat-settings-definition": "workspace:^",
     "@redspark/rsh-credentials": "workspace:^",
     "@redspark/rsh-fs": "workspace:^",
     "@redspark/rsh-launch-environment": "workspace:^",
@@ -55,11 +53,12 @@
     "jose": "6.2.3"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
+    "@redspark/rsh-credentials-local": "workspace:^",
+    "@redspark/rsh-fs-local": "workspace:^",
+    "@redspark/rsh-settings-file": "workspace:^",
     "@redspark/rsh-attachment": "workspace:^",
     "@redspark/rsh-authorization": "workspace:^",
     "@redspark/rsh-deepseek-account": "workspace:^",
-    "@redspark/rsh-compat-settings-definition": "workspace:^",
     "@redspark/rsh-credentials": "workspace:^",
     "@redspark/rsh-fs": "workspace:^",
     "@redspark/rsh-launch-environment": "workspace:^",
@@ -97,16 +96,10 @@
     }
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
     "@redspark/rsh-authorization": {
       "optional": true
     },
     "@redspark/rsh-deepseek-account": {
-      "optional": true
-    },
-    "@redspark/rsh-compat-settings-definition": {
       "optional": true
     },
     "@redspark/rsh-settings-definition": {

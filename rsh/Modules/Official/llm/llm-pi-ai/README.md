@@ -37,39 +37,57 @@ Each profile may set a `retryPolicy`; omission uses normal mode with five retrie
 
 In a native Host with a settings Provider, the `llm-pi-ai` namespace overlays the profile's provider routes. Valid file edits reach the next model request; a Host without settings keeps its configured routes.
 
-```yaml
-- name: '@redspark/rsh-llm-pi-ai'
-  config:
-    providers:
-      openai:
-        apiKeyEnv: OPENAI_API_KEY
-        baseURL: https://proxy.example.com:8443
-        reasoning: high
-        requestImagePixelBudget: 4194304 # total pixels; 2048 by 2048 default
-        requestImageMaxBytes: 1048576    # raw bytes before base64 expansion
-        maxRequestImageBytes: 20971520   # accumulated base64 payload
-        retryPolicy:
-          mode: normal
-          maxRetries: 3
-      anthropic:
-        apiKeyEnv: ANTHROPIC_API_KEY
-        models:
-          - id: claude-sonnet-4-5
-            contextWindow: 200000
-      acme-gateway:
-        displayName: Acme Gateway
-        apiKeyEnv: ACME_GATEWAY_API_KEY
-        api: openai-completions
-        baseURL: https://gateway.acme.example/v1
-        compat:
-          thinkingFormat: deepseek
-        models:
-          - id: acme-think
-            name: Acme Think
-            contextWindow: 262144
-            reasoningEfforts:
-              off:
-              high: high
+```json
+{
+  "id": "llm-pi-ai",
+  "plugin": "@redspark/rsh-llm-pi-ai",
+  "scope": "root",
+  "config": {
+    "providers": {
+      "openai": {
+        "apiKeyEnv": "OPENAI_API_KEY",
+        "baseURL": "https://proxy.example.com:8443",
+        "reasoning": "high",
+        "requestImagePixelBudget": 4194304,
+        "requestImageMaxBytes": 1048576,
+        "maxRequestImageBytes": 20971520,
+        "retryPolicy": {
+          "mode": "normal",
+          "maxRetries": 3
+        }
+      },
+      "anthropic": {
+        "apiKeyEnv": "ANTHROPIC_API_KEY",
+        "models": [
+          {
+            "id": "claude-sonnet-4-5",
+            "contextWindow": 200000
+          }
+        ]
+      },
+      "acme-gateway": {
+        "displayName": "Acme Gateway",
+        "apiKeyEnv": "ACME_GATEWAY_API_KEY",
+        "api": "openai-completions",
+        "baseURL": "https://gateway.acme.example/v1",
+        "compat": {
+          "thinkingFormat": "deepseek"
+        },
+        "models": [
+          {
+            "id": "acme-think",
+            "name": "Acme Think",
+            "contextWindow": 262144,
+            "reasoningEfforts": {
+              "off": null,
+              "high": "high"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
 ```
 
 | Field | Default | Meaning |
@@ -88,7 +106,7 @@ In a native Host with a settings Provider, the `llm-pi-ai` namespace overlays th
 | `maxRequestImageBytes` | `20 MiB` | Aggregate base64 image-payload bound with oldest-first offload |
 | `retryPolicy` | normal, 5 retries | Provider-owned retry policy executed by `dsh-llm-retry` |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-llm-pi-ai) is the exhaustive source for every accepted field and its JSDoc.
+The [provider profile definition](src/config.ts) lists every field and its defaults.
 
 ### Sign in to a provider
 
@@ -114,11 +132,11 @@ The prepared call reports whether each requested `maxTokens` ceiling can be enfo
 
 ### Change configuration at runtime
 
-Profiles are re-read once per operation through the optional settings seam: the base and the user's `llm-pi-ai:` settings section merge per provider, so a user can add a route, override one field of a composition route, or point a route at another proxy, all effective on the next request with no restart. A section the adapter could not serve is refused where it is written — `settings.mutate` answers `settings-rejected` — and a stored section that later fails keeps the namespace's last good value. When the route set or a route's retry policy changes, the plugin re-registers atomically: a conflicting route leaves the previous routes serving.
+Profiles are re-read once per operation through the optional settings seam: the base and the user's `llm-pi-ai:` settings section merge per provider, so a user can add a route, override one field of a composition route, or point a route at another proxy, all effective on the next request with no restart. An invalid managed write is rejected before persistence. An invalid file edit leaves the last accepted routes active while the user repairs the document. The selected Provider publishes new routes and retry policies together after validating the changed profiles.
 
 ### Discover models from endpoints
 
-The plugin answers "which models can this provider serve?" for a route a configuration surface is editing or drafting. A route the installed catalog ships is answered from that catalog with no network call, except `openai-codex`, whose account-scoped catalog is refreshed for `listModels` and fetched from `GET https://api.openai.com/v1/models` for configuration discovery with the same SIWC access token used for inference; only `models[]` entries with `visibility: "list"` are shown, using `slug` as the request id, `display_name` as its label, and `context_window` as context metadata when present. Other unlisted routes are interrogated over the wire: `openai-completions` and `openai-responses` use `GET {baseURL}/models` with bearer auth, while `anthropic-messages` uses native `GET /v1/models?limit=1000` semantics with `x-api-key` and `anthropic-version`. Network model-list requests use a 30-second deadline and honor cancellation. A named configured route supplies its stored credential and profile `headers` inside the Host, so deployment headers configured through `settings.yaml` or Cordis config reach model discovery without becoming discovery-request or Models-page fields; a key typed into the form still wins over the stored credential. The generic parser accepts either the standard `data` array or an enriched `models` map, normalizing each candidate's id, display name, context window, and output-token cap. The reply is candidate metadata a surface may offer for adoption — nothing is stored, and `settings.yaml` remains the only thing that decides what a route serves.
+The plugin answers "which models can this provider serve?" for a route a configuration surface is editing or drafting. A route the installed catalog ships is answered from that catalog with no network call, except `openai-codex`, whose account-scoped catalog is refreshed for `listModels` and fetched from `GET https://api.openai.com/v1/models` for configuration discovery with the same SIWC access token used for inference; only `models[]` entries with `visibility: "list"` are shown, using `slug` as the request id, `display_name` as its label, and `context_window` as context metadata when present. Other unlisted routes are interrogated over the wire: `openai-completions` and `openai-responses` use `GET {baseURL}/models` with bearer auth, while `anthropic-messages` uses native `GET /v1/models?limit=1000` semantics with `x-api-key` and `anthropic-version`. Network model-list requests use a 30-second deadline and honor cancellation. A named configured route supplies its stored credential and profile `headers` inside the Host, so deployment headers configured through `settings.yaml` or Native profile configuration reach model discovery without becoming discovery-request or Models-page fields; a key typed into the form still wins over the stored credential. The generic parser accepts either the standard `data` array or an enriched `models` map, normalizing each candidate's id, display name, context window, and output-token cap. The reply is candidate metadata a surface may offer for adoption — nothing is stored, and `settings.yaml` remains the only thing that decides what a route serves.
 
 ### Failures and recovery
 
@@ -152,14 +170,14 @@ The adapter is built on immutable snapshots and per-operation resolution. Each o
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: profile resolution, settings wiring, directory and route registration |
-| [`src/auth.ts`](src/auth.ts) | The credential store and ambient auth context over the harness credential plane |
-| [`src/login.ts`](src/login.ts) | Authorization flows for the installed providers that ship a login |
+| [`src/index.ts`](src/index.ts) | Public adapter, Provider types and supported protocols |
+| [`src/auth-core.ts`](src/auth-core.ts) | The credential store and ambient auth context over the harness credential plane |
+| [`src/login-core.ts`](src/login-core.ts) | Authorization flows for the installed providers that ship a login |
 | [`src/siwc.ts`](src/siwc.ts) | App-owned Sign in with ChatGPT OAuth registration, callback, verification, and refresh |
 | [`src/native-responses.ts`](src/native-responses.ts) | Account-bound Native Codex Responses projection and raw HTTP transport |
 | [`src/config.ts`](src/config.ts) | Profile schema, resolution, and serviceability checks |
 | [`src/catalog.ts`](src/catalog.ts) | Installed-catalog integration and drift gates |
-| [`src/configurable-providers.ts`](src/configurable-providers.ts) | Shared configurable directory projection for Cordis and Native Providers |
+| [`src/configurable-providers.ts`](src/configurable-providers.ts) | Configurable provider directory projection |
 | [`src/native.ts`](src/native.ts) | Native model, model-directory and model-settings Providers |
 | [`src/provider.ts`](src/provider.ts) | The supported-protocol table and provider construction |
 | [`src/context.ts`](src/context.ts) | Harness-to-pi-ai context conversion, image handling, replay restore |
@@ -192,13 +210,13 @@ Read these pages when the package-level contract is not enough. They move from t
 - [LLM streaming subsystem](../../../../Docs/subsystems/llm-streaming.md) — the `StreamChunk` protocol and adapter contract.
 - [llm-retry](../../../../Engine/llm/llm-retry/README.md) — the retry executor that applies each profile's `retryPolicy`.
 - [Twin LLM adapters](../../../../../.agents/notes/implemented/architecture/2026-06-13-twin-llm-adapters.md) — why the DeepSeek route ships two structurally different adapters.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-llm-pi-ai) — every accepted config field and its source declaration.
+- [Provider profile definition](src/config.ts) — configuration fields and defaults.
 
 -----
 
 <a id="model-experience"></a>
 
-The native `modelDirectory` uses this installation’s exact adapter and configured routes. Catalog failures are isolated per Provider, and an unadvertised model can still resolve through its actual route. `modelSettings.configurableProviders()` shares the Cordis directory projection, and `discover()` uses the same endpoint discovery path while keeping a supplied `apiKey` in the current call only. Profile or `llm-pi-ai` credential-record changes emit `llm/adapters-updated`. The installed DeepSeek catalog contains `deepseek-flash` and `deepseek-v4-pro`. Removal drains accepted lookups, credential resolutions and Native Responses transports before releasing the adapter; a transport close failure is reported after both work groups settle.
+The native `modelDirectory` uses this installation’s exact adapter and configured routes. Catalog failures are isolated per Provider, and an unadvertised model can still resolve through its actual route. `modelSettings.configurableProviders()` lists the configurable routes. `discover()` keeps a supplied `apiKey` scoped to the current call. Profile or `llm-pi-ai` credential-record changes emit `llm/adapters-updated`. The installed DeepSeek catalog contains `deepseek-flash` and `deepseek-v4-pro`. Removal drains accepted lookups, credential resolutions and Native Responses transports before releasing the adapter; a transport close failure is reported after both work groups settle.
 
 ## Model Experience
 
@@ -239,7 +257,7 @@ These limits define where the adapter stops and future work begins. They are cur
 - **`maxRequestImageBytes` counts base64 image payload only** — text, tools, descriptors, and JSON structure ride outside the bound, so it must sit below the gateway's request-body cap with headroom. Offload is a deterministic request projection and is not recorded as a session event.
 - **An authorization attempt lives only in the process that started it** — reloading the page mid-login abandons that attempt. The SIWC registration IDs remain durable across attempts, while signing out deletes only the stored grant record and does not tell the issuer.
 - **Provider-native discovery answers through this plugin's ambient context** — a route naming no credential defers to the catalog provider's own resolution, which asks for environment values (`AZURE_OPENAI_API_KEY`, `AWS_PROFILE`, and each provider's own set) and for local credential files. Both questions are answered here: the credential seam is consulted before the process environment, and file existence is checked against the host process's filesystem with `~` expanded. What it cannot do is *read* a credential file's contents — a provider that parses `~/.aws/credentials` itself does so directly, outside the seam.
-- **Settings can add or override routes, not remove composition routes** — the user layer merges over the composition base, so deleting a `cordis.yml`-provided provider is a composition change.
+- **Settings can add or override routes, not remove composition routes** — the user layer merges over the composition base, so deleting a profile-provided provider is a composition change.
 - **The layered merge has no delete for dict keys** — a `reasoningEfforts` level, `modelOverrides` entry, or `compat` field the base declares can be overridden but not removed by the user layer.
 - **`headers` can carry a credential the redactor never sees** — profile resolution rejects names and values Fetch cannot represent, but the dict remains plain strings; store credentials as `apiKeyEnv` references.
 - **Static route catalogs do not refresh themselves** — most catalogs are what `settings.yaml` and the installed provider describe; the ChatGPT-plan route is the exception and refreshes its account catalog when a consumer asks for models.
@@ -251,7 +269,7 @@ These limits define where the adapter stops and future work begins. They are cur
 - **`GenerateOptions.stop` is unsupported** — pi-ai's common stream options cannot guarantee stop-sequence behavior across providers.
 - **Only a leading in-history `system` message becomes pi-ai's `systemPrompt`** — pi-ai has one system slot, so a later `system` message, or a leading one when `GenerateOptions.system` is also set, folds into a `user` message at its position; provider-specific placement of the prompt follows pi-ai rather than a harness-owned wire override. Images in system or assistant history, including the leading system message, fail with `UNSUPPORTED_CONTENT` on both conversion paths.
 - **Provider HTTP status is unavailable** — pi-ai error events do not expose a stable HTTP status across providers.
-- **Retry policy is provider-owned, not an SDK retry** — pi-ai SDK retries stay disabled so durable agent steps and `llm/retry` events own every visible attempt, and direct `ctx.llm.stream()` calls remain single-attempt.
+- **Retry policy is provider-owned, not an SDK retry** — pi-ai SDK retries stay disabled so durable agent steps and `llm/retry` events own every visible attempt, and direct adapter stream calls remain single-attempt.
 
 <a id="dev-note"></a>
 ### Dev Note

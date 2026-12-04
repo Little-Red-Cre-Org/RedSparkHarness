@@ -1,5 +1,5 @@
 /**
- * SQLite KV backend shared by the Cordis plugin and the Native provider.
+ * SQLite database owner for key-value storage.
  * @module @redspark/rsh-storage-sqlite/backend
  */
 
@@ -13,11 +13,11 @@ import { SqliteKvUnit } from './unit.ts'
 export interface SqliteStorageConfig {
   /** Database path, or `:memory:` for an in-process database. */
   readonly path: string
-  /** SQLite journal mode. Native and Cordis resolvers default this to `wal`. */
+  /** SQLite journal mode. Profile resolution defaults this to `wal`. */
   readonly journalMode: JournalMode
 }
 
-/** SQLite key-value backend shared by the Cordis plugin and the Native provider. */
+/** SQLite key-value backend and database lifecycle. */
 export class SqliteStorageBackend implements StorageBackend {
   /** The key-value facet; the only shape this backend serves. */
   readonly kv: KvFacet = { open: descriptor => this.openUnit(descriptor) }

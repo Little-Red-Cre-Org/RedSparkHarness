@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-宿主驱动 UI 使用 `dsh-file-reference` 提供 `@file` 补全：UI 为指定 agent（智能体）请求路径候选，模型输入 `@path` 或 `@"path with spaces"`，选中候选后，匹配的 mention 作为普通提示词文本插入。seam 本身不拥有文件系统访问——具体提供方（如 `@redspark/rsh-file-reference-local`）负责提供候选、排序、缓存与失效。选中候选绝不读取或附带文件内容；模型必须调用文件系统工具才能查看文件。Session Controller 通过 `fileReferences/list` Remote 向浏览器消费方暴露同一发现能力。
+宿主驱动 UI 使用 `@redspark/rsh-file-reference` 提供 `@file` 补全：UI 为指定 agent（智能体）请求路径候选，模型输入 `@path` 或 `@"path with spaces"`，选中候选后，匹配的 mention 作为普通提示词文本插入。seam 本身不拥有文件系统访问——具体提供方（如 `@redspark/rsh-native-file-reference-local`）负责提供候选、排序、缓存与失效。选中候选绝不读取或附带文件内容；模型必须调用文件系统工具才能查看文件。Session Controller 通过 `fileReferences/list` Remote 向浏览器消费方暴露同一发现能力。
 
 ## 目录
 
@@ -33,11 +33,11 @@ kind: "package-reference"
 
 ### 获取候选
 
-`ctx.fileReferences.list(agent, query, signal)` 返回指定 agent 工作目录中仅含路径的文件与目录候选，由提供方确定性地排序。目录 mention 呈现时带尾随 `/`，使补全可以继续深入下一层。浏览器消费方通过 Session Controller 适配器的 `ctx.remote.fileReferences.list` 调用同一发现能力；末位 signal 参数可取消慢速自动补全。
+`fileReferences.list(agent, session, query, signal)` 返回指定 agent 工作目录中仅含路径的文件与目录候选，由提供方确定性地排序。目录 mention 呈现时带尾随 `/`，使补全可以继续深入下一层。浏览器消费方通过 Session Controller 适配器的 `fileReferences/list` 调用同一发现能力；末位 signal 参数可取消慢速自动补全。
 
 ### 搭配提供方
 
-Native Host profile 请挂载 `@redspark/rsh-native-file-reference-local`；Cordis profile 请挂载 `@redspark/rsh-file-reference-local`。其他命名空间（远程或虚拟文件系统）需要发现能力与生效工具一致的提供方。当指定 agent 可以调用 `read` 时，提供方可以安装稳定的 `FILE_REFERENCE_PROMPT` 指引，告诉模型先读取被引用文件、再声称检查过它。
+如需发现本地文件，请在 Native Host profile 中安装 `@redspark/rsh-native-file-reference-local`。其他命名空间（远程或虚拟文件系统）需要发现能力与生效工具一致的提供方。当指定 agent 可以调用 `read` 时，提供方可以安装稳定的 `FILE_REFERENCE_PROMPT` 指引，告诉模型先读取被引用文件、再声称检查过它。
 
 -----
 
@@ -51,15 +51,15 @@ Native Host profile 请挂载 `@redspark/rsh-native-file-reference-local`；Cord
 
 ### 设计理念
 
-本包把抽象发现服务与共享、浏览器安全的 mention 语法分开，由提供方负责命名空间访问、排序、缓存与失效。该服务保持 wire 中立；`dsh-api-session-controller` 持有 `fileReferences/list` Remote 适配器，并在解析 Agent 后委派给当前提供方。
+本包把抽象发现服务与共享、浏览器安全的 mention 语法分开，由提供方负责命名空间访问、排序、缓存与失效。该服务保持 wire 中立；`dsh-api-session-controller` 持有 `fileReferences/list` Remote 适配器，并在解析确切的 Agent 和活跃会话后委派给当前提供方。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis `FileReferenceService` 与公共导出 |
-| [`src/native.ts`](src/native.ts) | 不依赖 Cordis 的 Native `NativeFileReferenceOperations` 声明 |
-| [`src/prompt.ts`](src/prompt.ts) | 两个提供方共用的稳定 `FILE_REFERENCE_PROMPT` |
+| [`src/index.ts`](src/index.ts) | 公共发现能力与 mention 导出 |
+| [`src/native.ts`](src/native.ts) | Native `NativeFileReferenceOperations` 声明 |
+| [`src/prompt.ts`](src/prompt.ts) | 供提供方使用的稳定 `FILE_REFERENCE_PROMPT` |
 | [`src/search-core.ts`](src/search-core.ts) | 与提供方无关的有界排序和遍历算法 |
 | [`src/grammar.ts`](src/grammar.ts) | `activeAtToken` 识别与 `formatFileMention` 渲染 |
 | [`src/types.ts`](src/types.ts) | 仅含路径的结果类型 `FileReferenceCandidate` |
@@ -79,7 +79,6 @@ UI 通过 `activeAtToken` 识别活动 `@` token，用查询文本调用 `list`�
 包级约定不够用时阅读以下页面。它们从随附提供方进入共享引用表面，以及候选所指向的工具。
 
 - [Native 本地文件引用提供方](../../../Modules/Official/fs/native-file-reference-local/README.zh.md)——基于所选文件系统服务的 Native Host 实现。
-- [Cordis 本地文件引用提供方](../file-reference-local/README.zh.md)——本 seam 的 Cordis 本地工作区实现。
 - [会话引用子系统](../../../Docs/subsystems/session-reference.zh.md)——宿主 UI 背后的共享文件引用与会话引用约定。
 - [上下文组地图](../README.zh.md)——相邻的请求上下文包。
 - [文件系统工具目录](../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-fs)——被引用路径所对应的 `read` 工具。

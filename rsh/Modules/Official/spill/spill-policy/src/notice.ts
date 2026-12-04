@@ -1,6 +1,6 @@
 /** Browser-safe formatting and recognition of persisted spill-policy notices. */
 import { describeOmitted, type Omitted } from '@redspark/rsh-output-retention'
-import type { SpillRef } from '@redspark/rsh-spill/native'
+import type { SpillRef } from '@redspark/rsh-spill/types'
 
 const OPEN = '('
 const CLOSE = ')'

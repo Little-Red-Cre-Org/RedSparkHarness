@@ -26,4 +26,4 @@ Status: implemented
 
 ## Consequences
 
-两个原生浏览器入口现在无需 Cordis 即可安装、导入和完成类型检查。默认 Web 应用和 `dsh-client-web` 根 API 使用 Native 路径；保留的 `AppWebEntry` 壳归属独立发布的 `dsh-web-compatibility` 包。[Native Web 包决策](../architecture/2026-10-17-native-web-default-and-compatibility-browser-owner.zh.md)负责应用入口与分发拆分。未来任何原生入口若在运行时请求其他包，都需要声明自身的安装闭包，并提供隔离消费者证据；单有 `./native` 出口不能证明这些条件。
+Web 应用和 `dsh-client-web` 浏览器 API 均可沿 Native 路径完成安装、导入和类型检查。

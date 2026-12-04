@@ -25,15 +25,7 @@ This package gives clients whole-session turn and step counts plus LLM, tool, fi
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the plugin beside the session store and the projection registry when clients should display whole-session conversation figures that survive paging and compaction. The unit registers only when the registry is present.
-
-### Composition
-
-```yaml
-- name: '@redspark/rsh-session'
-- name: '@redspark/rsh-session-projection'
-- name: '@redspark/rsh-session-stats'
-```
+Import `sessionStatsProjectionDefinition` from the package and register it with the Native projection registry. The installation owns the returned disposer.
 
 ### What the figures mean
 
@@ -50,7 +42,7 @@ Every field is 0 until its first contributing event; the composed registry alway
 
 ### Failures and recovery
 
-The unit is inert without the projection registry: `inject` keeps the fiber pending and nothing registers, so other assemblies lack the `sessionStats` key. Unmounting the plugin removes the key, because registrations are effects on the mounting fiber. A crash-interrupted step counts after the session reloads, when crash recovery appends its synthetic `step/end`.
+The registry serves the `sessionStats` value until its registration is disposed. A crash-interrupted step counts after recovery writes its closing `step/end`.
 
 -----
 
@@ -70,7 +62,7 @@ The unit is a pure fold over committed session events: `step/end` is the counted
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `inject`, unit registration on the mounting fiber |
+| [`src/index.ts`](src/index.ts) | Public projection definition |
 | [`src/projection.ts`](src/projection.ts) | The fold: state shape, per-event transitions, wire view |
 | [`src/types.ts`](src/types.ts) | One home of the `sessionStats` projection-key declaration and field types |
 
@@ -131,4 +123,4 @@ None.
 
 </details>
 
-**Runtime invariant:** No companion is published. The package owns a single pure projection fold whose wire payload is schema-validated by the projection registry at every snapshot and change-feed emission, and the event relations the fold relies on (`step/end` exactly once per entered step, monotonic host-assigned turn numbers, chunk and tool events carrying their step coordinates and call ids) are owned and runtime-checked by dsh-agent-loop and the session surface, not here.
+No runtime invariant companion is published. The package owns a single pure projection fold whose wire payload is schema-validated by the projection registry at every snapshot and change-feed emission, and the event relations the fold relies on (`step/end` exactly once per entered step, monotonic host-assigned turn numbers, chunk and tool events carrying their step coordinates and call ids) are owned and runtime-checked by dsh-agent-loop and the session surface, not here.

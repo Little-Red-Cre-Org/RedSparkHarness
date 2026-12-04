@@ -3,13 +3,12 @@
 // through one serialized read-modify-write so a rotating credential cannot be
 // lost between processes.
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { credentialKey, credentialKeyScope, credentialRef, parseCredentialKey } from '@redspark/rsh-credentials'
-import type { CredentialKey, CredentialRecord } from '@redspark/rsh-credentials'
-import { LocalCredentialProvider } from '../src/index.ts'
+import { credentialKey, credentialKeyScope, credentialRef, parseCredentialKey } from '@redspark/rsh-credentials/native'
+import type { CredentialKey, CredentialRecord } from '@redspark/rsh-credentials/native'
+import { startCredentials } from './native-fixture.ts'
 
 /** Credential documents are seeded owner-only, exactly as the provider creates them. */
 function writeCredentials(file: string, text: string): Promise<void> {
@@ -32,22 +31,19 @@ async function tempDir(): Promise<string> {
   return dir
 }
 
-async function boot(config: ConstructorParameters<typeof LocalCredentialProvider>[1]): Promise<Context> {
-  const ctx = new Context()
-  const fiber = ctx.plugin(LocalCredentialProvider, config)
-  cleanups.push(async () => { await fiber.dispose() })
-  await fiber
-  return ctx
+async function boot(config: Parameters<typeof startCredentials>[0]) {
+  const installed = await startCredentials(config)
+  cleanups.push(installed.close)
+  return installed
 }
-
 /** Store one record outright; the seam offers only the read-modify-write path. */
-function put(ctx: Context, key: CredentialKey, record: CredentialRecord): Promise<CredentialRecord | undefined> {
+function put(ctx: Awaited<ReturnType<typeof boot>>, key: CredentialKey, record: CredentialRecord): Promise<CredentialRecord | undefined> {
   return ctx.credentials.modifyRecord(key, () => Promise.resolve(record))
 }
 
-function recordUpdates(ctx: Context): CredentialKey[] {
+function recordUpdates(ctx: Awaited<ReturnType<typeof boot>>): CredentialKey[] {
   const seen: CredentialKey[] = []
-  ctx.on('credentials/record-updated', (key) => { seen.push(key) })
+  ctx.credentials.onRecordUpdated( (key) => { seen.push(key) })
   return seen
 }
 
@@ -336,11 +332,9 @@ describe('record mutation', () => {
 
   it('refuses record writes once disposed', async () => {
     const dir = await tempDir()
-    const ctx = new Context()
-    const fiber = ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
-    await fiber
+    const ctx = await boot({ path: join(dir, '.credentials.yaml'), watch: false })
     const credentials = ctx.credentials
-    await fiber.dispose()
+    await ctx.close()
 
     await expect(credentials.modifyRecord(CODEX, () => Promise.resolve({ kind: 'grant', payload: 1 })))
       .rejects.toThrow(/disposed/)

@@ -1,5 +1,5 @@
 ---
-description: "MCP client bridge for deployments and maintainers choosing, configuring, or debugging connections to external MCP servers whose tools register on ctx.tools."
+description: "MCP client bridge for deployments and maintainers choosing, configuring, or debugging connections to external MCP servers whose tools register in a Native profile."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-mcp-client` lets the model call tools from external Model Context Protocol (MCP) servers as native harness tools. Configure one server per entry, and its tools appear under stable names such as `mcp__github__create_issue`. Use it for filesystem, GitHub, database, memory, or other MCP tool servers; no server is enabled by default. Tool definitions add tokens to every model request, while a slow or crashed server can delay startup or make its tools fail until recovery. The package bridges tools only; MCP resources and prompts are unsupported.
+`@redspark/rsh-mcp-client` lets the model call tools from external Model Context Protocol (MCP) servers as native harness tools. Configure one server per entry, and its tools appear under stable names such as `mcp__github__create_issue`. Use it for filesystem, GitHub, database, memory, or other MCP tool servers; no server is enabled by default. Tool definitions add tokens to every model request, while a slow or crashed server can delay startup or make its tools fail until recovery. The package bridges tools only; MCP resources and prompts are unsupported.
 
 ## Table of Contents
 
@@ -25,35 +25,40 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Add `dsh-mcp-client` when the model should call tools from an external MCP server as if they were native. One configuration entry per server is the entire setup: give the server a short unique name and a transport, and its tools appear as `mcp__<serverName>__<tool>`. Choose stdio when the server runs as a local program and Streamable HTTP when it runs as a service. If you already use MCP tool servers from another client, the same server rows work here.
+Add `@redspark/rsh-mcp-client` when the model should call tools from an external MCP server as if they were native. One configuration entry per server is the entire setup: give the server a short unique name and a transport, and its tools appear as `mcp__<serverName>__<tool>`. Choose stdio when the server runs as a local program and Streamable HTTP when it runs as a service. If you already use MCP tool servers from another client, the same server rows work here.
 
-The `./native` entry registers MCP value tools in the selected NativeTools scope. Native and Cordis entries share transport supervision, paginated discovery, canonical raw results and image projection. The Cordis entry alone uses the optional `dsh-scope` and `dsh-tools` peers. Native configuration supplies every transport field, `toolCallTimeoutMs` and `failOnStartupError` explicitly; `reconnect` uses the same validated defaults shown below. Startup failure rejects activation when requested. Shutdown stops reconnect, closes the transport, drains synchronization and all tool registrations, and reports cleanup failures. Image results require the selected Attachment Provider and exact Session model route to declare image input; refusal retains canonical raw values and produces diagnostic text. Cancellation retains the calling signal reason and prevents later tool-result acceptance.
+The `./native` entry registers MCP value tools in the selected Native tool scope. Supply every transport field, `toolCallTimeoutMs` and `failOnStartupError`. Omit `reconnect` to use the defaults below. Uninstall stops reconnect, closes the transport, drains synchronization and tool calls, and reports cleanup failures. Images enter the Session only when an Attachment Provider is available and the recorded model route declares image input. Refusals preserve the raw value and replace the image with a text diagnostic.
 
 The `./acp-config` leaf converts standard ACP stdio/HTTP declarations with the same namespace, environment and header validation for both carriers. Its caller supplies the owning configuration parser and timeout. `installNativeMcpClient` accepts the actual Consumer scope, resource owner and diagnostic logger; the [native ACP carrier](../../../../Programs/ACP/packages/native-acp/README.md) owns each Session independently and sends diagnostics to stderr.
 
 ### Minimal configuration
 
-Add one entry per server; nothing else is required. After the harness starts, the server's tools appear in the model's tool list.
+Save the JSON overlay and start `dsh --profile native-web --patch /path/to/mcp.native.json`. Use one row for each server. A stdio `cwd` of `""` inherits the Host working directory.
 
-```yaml
-- id: mcp-github
-  name: '@redspark/rsh-mcp-client'
-  config:
-    serverName: github
-    transport: stdio
-    command: npx
-    args: ['-y', '@modelcontextprotocol/server-github']
-    env:
-      GITHUB_TOKEN: !!js process.env.GITHUB_TOKEN
-
-- id: mcp-web
-  name: '@redspark/rsh-mcp-client'
-  config:
-    serverName: web
-    transport: streamable-http
-    url: http://localhost:3000/mcp
-    headers:
-      Authorization: !!js '`Bearer ${process.env.MCP_TOKEN}`'
+```json
+{
+  "formatVersion": 1,
+  "installations": [
+    {
+      "id": "mcp-local",
+      "plugin": "@redspark/rsh-mcp-client",
+      "scope": "root",
+      "config": {
+        "serverName": "local", "transport": "stdio", "command": "my-mcp-server",
+        "args": [], "env": {}, "cwd": "", "toolCallTimeoutMs": 60000, "failOnStartupError": false
+      }
+    },
+    {
+      "id": "mcp-web",
+      "plugin": "@redspark/rsh-mcp-client",
+      "scope": "root",
+      "config": {
+        "serverName": "web", "transport": "streamable-http", "url": "http://localhost:3000/mcp",
+        "headers": {}, "toolCallTimeoutMs": 60000, "failOnStartupError": false
+      }
+    }
+  ]
+}
 ```
 
 | Field | Default | Meaning |
@@ -62,14 +67,14 @@ Add one entry per server; nothing else is required. After the harness starts, th
 | `serverName` | required | Namespace for the server's tool names; `[A-Za-z0-9_-]{1,32}`, unique inside one registration scope |
 | `command` / `args` / `env` / `cwd` | — | stdio: executable, arguments, extra env merged over scrubbed ambient env, working directory |
 | `url` / `headers` | — | streamable-http: endpoint URL and extra request headers |
-| `toolCallTimeoutMs` | `60,000` | Timeout per `tools/call` invocation |
-| `failOnStartupError` | `false` | Reject plugin activation when the initial connection or tool synchronization fails |
+| `toolCallTimeoutMs` | required | Timeout per `tools/call` invocation |
+| `failOnStartupError` | required | Reject plugin activation when the initial connection or tool synchronization fails |
 | `reconnect.enabled` | `true` | Reconnect automatically after a lost connection |
 | `reconnect.initialDelayMs` | `500` | First reconnect delay; doubles per consecutive failed attempt |
 | `reconnect.maxDelayMs` | `30,000` | Backoff ceiling; also the uptime after which the attempt budget resets |
 | `reconnect.maxAttempts` | `10` | Consecutive failed attempts per outage before giving up |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-mcp-client) is the exhaustive source for every accepted field.
+See the [transport configuration types](src/types.ts) for the accepted fields.
 
 After startup, the server's tools appear as `mcp__<serverName>__<tool>` — try a prompt that uses one. If the initial connection fails, the harness still starts but no tools from that server appear, and an error is logged; set `failOnStartupError: true` to make a startup failure abort the harness instead.
 
@@ -85,15 +90,15 @@ The model sees each tool under a stable server-qualified name: `mcp__<serverName
 
 ### Calling tools and reading results
 
-When the model calls an MCP tool, the call runs against the remote server with a per-call timeout (default 60 seconds) and can be cancelled like any other tool call. The result comes back as ordinary text in block order; resource links appear as text with their name and URI. If the server reports an error, the call fails visibly — the model does not see a fake success.
+When the model calls an MCP tool, the call runs against the remote server with a configured per-call timeout and can be cancelled like any other tool call. The result comes back as ordinary text in block order; resource links appear as text with their name and URI. If the server reports an error, the call fails visibly — the model does not see a fake success.
 
-Images are supported when the current model accepts image input and the harness attachment feature is enabled; they then appear in the conversation like other images. Otherwise — and for audio or embedded resources — the model sees a clear diagnostic message instead of nothing.
+Native validates advertised numeric and array-count limits. It carries `format` as metadata for the server. Images are supported when the current model accepts image input and the harness attachment feature is enabled; they then appear in the conversation like other images. Otherwise — and for audio or embedded resources — the model sees a clear diagnostic message instead of nothing.
 
 ### Startup, updates, and reconnection
 
 The server's tools appear before the harness starts its first turn. When the server changes its tool list, the model's tool set updates automatically; if the update fails, the previous tool set keeps working.
 
-When a server connection drops — for example a local server process crashes — the plugin reconnects automatically with delays that double from 500 ms up to 30 s and then refreshes the tool set; reconnect progress is visible in the logs. During an outage the last known tools stay listed but calls to them fail until the server recovers. After ten consecutive failed attempts the server's tools are removed and reconnection stops until you reload the configuration or restart the harness; a server that stays connected for a while resets that counter. Set `reconnect.enabled: false` to disable automatic reconnection — tools then stay listed but fail until you reload. Editing the configuration entry reloads the server connection in place, and unchanged names stay unchanged.
+When a server connection drops — for example a local server process crashes — the plugin reconnects automatically with delays that double from 500 ms up to 30 s and then refreshes the tool set; reconnect progress is visible in the logs. During an outage the last known tools stay listed but calls to them fail until the server recovers. After ten consecutive failed attempts the server's tools are removed and reconnection stops until the Host restarts; a server that stays connected for a while resets that counter. Set `reconnect.enabled: false` to disable automatic reconnection — tools then stay listed but fail until the Host restarts. Restart the Host to apply config edits.
 
 -----
 
@@ -108,7 +113,7 @@ This section explains the design decisions behind the bridge and points at the c
 ### Design philosophy
 
 - **Server-qualified identity.** Every MCP tool has the stable identity `(serverName, rawName)`. The namespace is local configuration, never the remote `serverInfo.name` — the remote name is untrusted, not unique across deployments, and can change on upgrade, none of which may silently rename model-facing tools.
-- **Naming is a pinned contract.** Public names are pure functions of `(serverName, rawName)` and satisfy the DeepSeek function-name contract; lossy normalization appends a 12-hex-char SHA-256 hash so distinct identities never collapse. Session history and permission rules therefore survive HMR swaps, re-syncs, and other servers' changes.
+- **Naming is a pinned contract.** Public names are pure functions of `(serverName, rawName)` and satisfy the DeepSeek function-name contract; lossy normalization appends a 12-hex-char SHA-256 hash so distinct identities never collapse. Session history and permission rules therefore survive Host restarts, re-syncs, and other servers' changes.
 - **The raw name is the only wire name.** `tools/call` always receives the raw name; the public name is never sent to the server and never parsed to recover the raw name.
 - **Full generation or none.** Syncs swap generations atomically: a fetch failure keeps the previous generation, and a registration conflict rolls back the entire attempted generation.
 - **One canonical value, one projection.** The executor returns the protocol-complete canonical `McpResult`; a separate ordered projection prepares Native content, and `finalizeContent` installs it only when the registry's post-execute result is unchanged, so policy blocks and value replacements stay authoritative.
@@ -117,15 +122,15 @@ This section explains the design decisions behind the bridge and points at the c
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `Config` schema, `serverName` reservation, activation await |
-| [`src/connection.ts`](src/connection.ts) | Connection supervisor: client generations, reconnect policy, attempt budget, disposal |
-| [`src/tools.ts`](src/tools.ts) | Tool bridge: discovery, naming, registration swap, execution, image projection |
+| [`src/index.ts`](src/index.ts) | Native package entry |
+| [`src/connection-core.ts`](src/connection-core.ts) | Connection supervisor: client generations, reconnect policy, attempt budget, disposal |
+| [`src/tool-core.ts`](src/tool-core.ts) | Tool bridge: discovery, naming, registration swap, execution, image projection |
 | [`src/transport.ts`](src/transport.ts) | Transport factory: stdio spawn with scrubbed env, Streamable HTTP |
 | — | No runtime invariant companion is published; MCP generations contribute through the tool registry, but the bridge exposes no independent server-to-tool snapshot after an asynchronous resync. |
 
 ### Lifecycle and sync
 
-`apply` resolves the reconnect policy, reserves the `serverName` inside the current registration scope, starts the supervisor, and awaits the initial connection plus discovery. Independent Agent scopes may reuse the same namespace because their tools and transports are isolated; a duplicate inside one scope fails at load. The supervisor serializes every sync — initial, notification, and reconnect — through one queue so two syncs can never interleave their dispose-previous/register-next swap. Disposal cancels pending reconnects, closes the live client, waits for the in-flight attempt and queued syncs to quiesce, and unregisters the current generation.
+`installNativeMcpClient` resolves the reconnect policy, reserves the `serverName` inside the current registration scope, starts the supervisor, and awaits the initial connection plus discovery. Independent Agent scopes may reuse the same namespace because their tools and transports are isolated; a duplicate inside one scope fails at load. The supervisor serializes every sync — initial, notification, and reconnect — through one queue so two syncs can never interleave their dispose-previous/register-next swap. Disposal cancels pending reconnects, closes the live client, waits for the in-flight attempt and queued syncs to quiesce, and unregisters the current generation.
 
 The supervisor listens for `notifications/tools/list_changed` and queues a re-sync; a fetch-phase failure keeps the previous generation registered, while a registration conflict rolls back the attempted generation. Each outage shares one attempt budget: after `maxAttempts` consecutive failures the tools are unregistered and reconnection stops, and a connection that stays up past `maxDelayMs` resets the budget.
 
@@ -146,11 +151,10 @@ The child environment starts from the subprocess seam's `scrubbedParentEnv()` �
 
 Read these pages when the package-level contract is not enough. They move from the shared tool registry to the bridge's design evidence and worked example configurations.
 
-- [Tools subsystem reference](../../../../Docs/subsystems/tools.md) — the `ToolRuntime` and `ctx.tools.register()` contract that receives the bridged tools.
+- [Tools subsystem reference](../../../../Docs/subsystems/tools.md) — the Native registry that receives bridged tools.
 - [MCP client plugin Agent Note](../../../../../.agents/notes/implemented/feature/2026-07-07-mcp-client-plugin.md) — the naming invariants, discovery and execution design, alternatives, and consequences.
 - [Canonical tool output contract Agent Note](../../../../../.agents/notes/implemented/architecture/2026-07-20-canonical-tool-output-contract.md) — how MCP results map into the canonical tool-output contract.
 - [Third-party memory MCP guide](../../../../Docs/user/guide/mcp-memory.md) — three memory-server overlays using this package.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-mcp-client) — every accepted config field and its source declaration.
 
 -----
 

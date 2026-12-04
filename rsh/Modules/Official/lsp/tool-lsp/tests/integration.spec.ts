@@ -3,20 +3,11 @@ import { mkdtemp, mkdir, rm, writeFile, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Context } from '@redspark/cordis'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import ToolRuntime from '@redspark/rsh-tools'
-import LocalFileSystem from '@redspark/rsh-fs-local'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
-import Lsp from '@redspark/rsh-lsp'
-import * as LspLocal from '@redspark/rsh-lsp-stdio'
-import * as TimeoutPolicy from '@redspark/rsh-tool-call-timeout-policy'
-import * as ToolLsp from '@redspark/rsh-tool-lsp'
-
-/**
- * Focused in-process integration of the model-facing tool, seam, local provider, and timeout policy.
- * The `lsp-definition` ACP snapshot owns the shipped Loader/app entry path.
- */
+import { plugin as filesystem } from '@redspark/rsh-fs-local/native'
+import { plugin as subprocess } from '@redspark/rsh-subprocess-local/native'
+import { plugin as stdio } from '@redspark/rsh-lsp-stdio/native'
+import { plugin as timeoutPolicy } from '@redspark/rsh-tool-call-timeout-policy/native'
+import { mountLspTool } from './harness.ts'
 
 let root: string
 let ws: string
@@ -46,55 +37,46 @@ function serverScript(hang: boolean): string {
     + '}});'
 }
 
-async function mount(hang: boolean, timeoutMs?: number): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(Lsp)
-  await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(LspLocal, {
-    servers: {
-      inline: {
-        command: process.execPath,
-        args: ['-e', serverScript(hang)],
-        extensionToLanguage: { '.ts': 'typescript' },
-        shutdownTimeoutMs: 200,
-        killGraceMs: 200,
-      },
-    },
-  })
-  await ctx.plugin(TimeoutPolicy)
-  await ctx.plugin(ToolLsp, timeoutMs !== undefined ? { timeoutMs } : {})
-  return ctx
-}
-
-let seq = 0
-const testToolSignal = new AbortController().signal
-function call(ctx: Context, args: unknown) {
-  return ctx.tools.execute({
-    signal: testToolSignal,
-    callId: `int-${++seq}` as never,
-    name: 'lsp',
-    arguments: args,
-    agent: { session: { header: { cwd: ws } } } as never,
+async function mount(hang: boolean, timeoutMs?: number) {
+  return mountLspTool({
+    config: timeoutMs === undefined ? undefined : { timeoutMs },
+    extra: scope => [
+      { plugin: filesystem, scope, config: { cwd: process.cwd() } },
+      { plugin: subprocess, scope, config: undefined },
+      { plugin: timeoutPolicy, scope, config: undefined },
+      { plugin: stdio, scope, config: { servers: {
+        inline: {
+          command: process.execPath,
+          args: ['-e', serverScript(hang)],
+          extensionToLanguage: { '.ts': 'typescript' },
+          shutdownTimeoutMs: 200,
+          killGraceMs: 200,
+        },
+      } } },
+    ],
   })
 }
 
 describe('tool-lsp integration', () => {
   it('round-trips a definition query through the real provider and renders a location', async () => {
-    const ctx = await mount(false)
-    const result = await call(ctx, { operation: 'goToDefinition', file_path: 'a.ts', line: 1, character: 7 })
-    expect(result.isError).toBe(false)
-    expect(result.content[0]).toEqual({ type: 'text', text: 'a.ts:1:1' })
-    await ctx.fiber.dispose()
+    const fixture = await mount(false)
+    try {
+      const result = await fixture.call({ operation: 'goToDefinition', file_path: 'a.ts', line: 1, character: 7 }, ws)
+      expect(result.isError).toBe(false)
+      expect(result.content[0]).toEqual({ type: 'text', text: 'a.ts:1:1' })
+    } finally {
+      await fixture.host.stop()
+    }
   }, 30_000)
 
   it('enforces the TOOL_TIMEOUT budget when the server hangs', async () => {
-    const ctx = await mount(true, 300)
-    const result = await call(ctx, { operation: 'goToDefinition', file_path: 'a.ts', line: 1, character: 7 })
-    expect(result.isError).toBe(true)
-    expect(result.error?.info?.code).toBe('TOOL_TIMEOUT')
-    await ctx.fiber.dispose()
+    const fixture = await mount(true, 300)
+    try {
+      const result = await fixture.call({ operation: 'goToDefinition', file_path: 'a.ts', line: 1, character: 7 }, ws)
+      expect(result.isError).toBe(true)
+      expect(result.error?.code).toBe('TOOL_TIMEOUT')
+    } finally {
+      await fixture.host.stop()
+    }
   }, 30_000)
 })

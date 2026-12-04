@@ -3,7 +3,7 @@ import type { NativePlugin } from '@redspark/rsh-native-runtime'
 export type {} from '@redspark/rsh-subprocess/native'
 import { LocalSubprocessController } from './controller.ts'
 
-/** Explicit local process owner with the same lifecycle semantics as the Cordis adapter. */
+/** Own local subprocesses and terminals for the lifetime of this installation. */
 export const plugin: NativePlugin = {
   apiVersion: 1,
   name: '@redspark/rsh-subprocess-local',

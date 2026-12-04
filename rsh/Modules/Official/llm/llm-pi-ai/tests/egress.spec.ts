@@ -31,26 +31,21 @@ async function observe(run: () => Promise<unknown>): Promise<string[]> {
   try { await run().catch(() => undefined) } finally { await dispose() }
   return seen
 }
-import { vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import LlmRuntime from '@redspark/rsh-llm'
-import * as LlmPiAi from '../src/index.ts'
 import { discoverModels } from '../src/discovery.ts'
+import { startNativePiAi } from './native-fixture.ts'
 
-/** Drive the shipping adapter's provider stream at an unresolvable endpoint. */
+/** Drive the Native Provider's inference stream through the configured proxy. */
 async function streamOnce(): Promise<void> {
-  vi.stubEnv('PI_TEST_KEY', 'probe-key')
+  const host = await startNativePiAi({
+    environment: { PI_TEST_KEY: 'probe-key' },
+    config: { providers: { deepseek: { apiKeyEnv: 'PI_TEST_KEY', baseURL: 'http://pi-stream-probe.invalid' } } },
+  })
   try {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmPiAi, {
-      providers: { deepseek: { apiKeyEnv: 'PI_TEST_KEY', baseURL: 'http://pi-stream-probe.invalid' } },
-    })
-    for await (const _chunk of ctx.llm.stream({ provider: 'deepseek', model: 'deepseek-flash', messages: [] })) {
-      // The endpoint never answers; the proxy record is the assertion.
+    for await (const _chunk of host.current.model.stream({ provider: 'deepseek', model: 'deepseek-flash', messages: [] })) {
+      /* The proxy records the attempted request. */
     }
   } finally {
-    vi.unstubAllEnvs()
+    await host.close()
   }
 }
 describe('pi-ai discovery egress', () => {

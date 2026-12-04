@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-09-05-session-reference-spill-reuse.md
-2026-09-05-session-reference-spill-reuse.md: 2e0ed4d777f02cb5cd2fdba2b4b33c5db64246b2
-2026-09-05-session-reference-spill-reuse.zh.md: 6b27dfb7c0ee2c4bfcf7eaced0df43711da282f9
+2026-09-05-session-reference-spill-reuse.md: de696b06ceaefe014e6214c17b21d6794d7175d5
+2026-09-05-session-reference-spill-reuse.zh.md: bca2a37f9e19255ec4f1bc5752fe9f1c39e0c61b

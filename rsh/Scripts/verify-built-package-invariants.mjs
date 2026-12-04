@@ -18,19 +18,15 @@ import { parseArgs } from 'node:util'
 const repositoryRoot = resolve(import.meta.dirname, '..', '..')
 const { values: options } = parseArgs({
   args: process.argv.slice(2),
-  options: { 'packages-root': { type: 'string' }, 'loader-url': { type: 'string' } },
+  options: { 'packages-root': { type: 'string' } },
 })
 const packagesRoot = resolve(options['packages-root'] ?? repositoryRoot)
-const loaderUrl = options['loader-url']
-  ?? pathToFileURL(resolve(repositoryRoot, 'rsh/Core/vendor/loader/lib/index.js')).href
 const failures = []
 const manifests = globSync('rsh/**/package.json', {
   cwd: packagesRoot,
   exclude: ['**/node_modules/**', 'rsh/Core/vendor/**', 'rsh/Core/native/**'],
 }).sort()
 let companionCount = 0
-const { default: Loader } = await import(loaderUrl)
-const loader = Object.create(Loader.prototype)
 
 for (const manifestPath of manifests) {
   const packageDir = dirname(resolve(packagesRoot, manifestPath))
@@ -66,13 +62,17 @@ for (const manifestPath of manifests) {
     )
     const { default: companion } = await import(pathToFileURL(probePath).href)
     if ('default' in companion) throw new Error('companion has a default export')
-    const unwrapped = loader.unwrapExports(companion)
-    if (unwrapped !== companion) throw new Error('Loader collapsed the companion namespace')
-    if (typeof unwrapped.name !== 'string') throw new Error('companion name is missing')
-    if (!Array.isArray(unwrapped.inject) || !unwrapped.inject.includes('invariants')) {
-      throw new Error('companion does not inject invariants')
-    }
-    if (typeof unwrapped.apply !== 'function') throw new Error('companion apply is missing')
+    if (typeof companion.registerInvariant !== 'function') throw new Error('registerInvariant export is missing')
+    let registrations = 0
+    const dispose = await companion.registerInvariant({
+      async register(name, installer) {
+        if (name !== packageName || typeof installer !== 'function') throw new Error('invalid Native invariant registration')
+        registrations++
+        return async () => {}
+      },
+    })
+    if (registrations !== 1 || typeof dispose !== 'function') throw new Error('companion did not register one disposable invariant')
+    await dispose()
   } catch (error) {
     failures.push(`${packageName}: ${error instanceof Error ? error.message : String(error)}`)
   } finally {
@@ -86,7 +86,7 @@ if (failures.length > 0) {
   process.exit(1)
 }
 
-console.log(`verify-built-package-invariants: ${companionCount} compiled companion(s) passed plain-Node Loader checks.`)
+console.log(`verify-built-package-invariants: ${companionCount} compiled companion(s) passed plain-Node Native registration checks.`)
 
 function copyDeclaredLibFiles(packageDir, stagedPackageDir, files) {
   for (const pattern of files) {

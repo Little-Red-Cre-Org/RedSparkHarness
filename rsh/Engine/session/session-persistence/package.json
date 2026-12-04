@@ -38,20 +38,12 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-timeout": "workspace:^"
   },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
-  },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-brand": "workspace:^",
-    "@redspark/rsh-scope": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-timeout": "workspace:^"
   },

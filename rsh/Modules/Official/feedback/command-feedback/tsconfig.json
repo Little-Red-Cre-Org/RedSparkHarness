@@ -9,12 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../../interaction/commands"
     },
     {
@@ -22,9 +16,6 @@
     },
     {
       "path": "../../../../Core/identity/anonymous-user-id"
-    },
-    {
-      "path": "../../../../Core/typert/protocol"
     },
     {
       "path": "../../../../Core/runtime-diagnostics/native-runtime"

@@ -25,8 +25,7 @@ declare module '@redspark/rsh-client-ui-slots' {
 }
 
 /**
- * One provider frame. Structurally a Typert `RemoteResult`: `ok` carries the
- * value, and a failure carries the error the snapshot keeps while `failed`.
+ * One provider frame carries a value or the failure the snapshot keeps while `failed`.
  */
 export type ResourceFrame<T> =
   | { readonly ok: true; readonly value: T }

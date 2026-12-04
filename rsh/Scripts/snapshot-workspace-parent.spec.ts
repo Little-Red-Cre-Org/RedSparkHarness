@@ -2,11 +2,9 @@ import { existsSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, parse } from 'node:path'
-import { Context } from '@redspark/cordis'
-import { SandboxedFileSystem } from '@redspark/rsh-fs-sandbox'
-import { canonicalPath } from '@redspark/rsh-sandbox'
-import SandboxPolicyService from '@redspark/rsh-sandbox-policy'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
+import type { NativeHost } from '@redspark/rsh-native-runtime'
+import { canonicalPath } from '@redspark/rsh-sandbox/native'
+import { mountSandboxedFs } from '../Modules/Official/fs/fs-sandbox/tests/fixture.ts'
 import { describe, expect, it } from 'vitest'
 import { assertWorkspaceOutsideTemp, outsideTempWorkspaceParent } from './snapshot-workspace-parent.ts'
 
@@ -46,8 +44,7 @@ describe('snapshot workspace parent', () => {
 
   it('allows the allocated workspace but denies sibling writes and cleans the complete tree', async () => {
     const base = await mkdtemp(join(outsideTempWorkspaceParent(), 'dsh-snapshot-parent-'))
-    const ctx = new Context()
-    const fibers: Awaited<ReturnType<Context['plugin']>>[] = []
+    let host: NativeHost | undefined
     try {
       const temporary = join(base, '_temp')
       await mkdir(temporary)
@@ -57,18 +54,18 @@ describe('snapshot workspace parent', () => {
       assertWorkspaceOutsideTemp(workspace)
       expect(dirname(workspace)).toBe(canonicalPath(base))
       expect((await stat(workspace)).dev).toBe((await stat(temporary)).dev)
-      fibers.push(await ctx.plugin(SessionProjectionRegistry))
-      fibers.push(await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace }))
-      fibers.push(await ctx.plugin(SandboxedFileSystem, { cwd: workspace }))
+      const fixture = await mountSandboxedFs({ cwd: workspace, workspaceRoot: workspace, mode: 'workspace-write' })
+      host = fixture.host
+      const fs = fixture.fs
       const inside = join(workspace, 'inside.txt')
-      await ctx.fs.writeText(await ctx.fs.resolve(inside), 'inside')
+      await fs.writeText(await fs.resolve(inside), 'inside')
       expect(await readFile(inside, 'utf8')).toBe('inside')
-      await expect(ctx.fs.writeText(await ctx.fs.resolve(outside), 'outside'))
+      await expect(fs.writeText(await fs.resolve(outside), 'outside'))
         .rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
       expect(existsSync(outside)).toBe(false)
     } finally {
       try {
-        for (const fiber of fibers.reverse()) await fiber.dispose()
+        await host?.stop()
       } finally {
         await rm(base, { recursive: true, force: true })
       }

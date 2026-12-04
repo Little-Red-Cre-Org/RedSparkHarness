@@ -1,14 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
 import { appendFile, mkdir, mkdtemp, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
-import { SessionSeq, SessionId } from '@redspark/rsh-session'
-import type { SessionEvent, SessionHeader } from '@redspark/rsh-session'
-import type { SessionPersistence } from '@redspark/rsh-session-persistence'
-import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
+import { SessionSeq, SessionId } from '@redspark/rsh-session/native'
+import type { SessionEvent, SessionHeader } from '@redspark/rsh-session/native'
+import type { NativeSessionPersistenceOperations } from '@redspark/rsh-session-persistence/native'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 import {
   generationLogPath, logPath, scanLog, sessionDir, toHeaderLine, type JsonlCompression,
 } from '../src/format.ts'
@@ -24,7 +23,7 @@ import {
 
 const MAGIC = Buffer.from([0x28, 0xB5, 0x2F, 0xFD])
 const roots: string[] = []
-const contexts: Context[] = []
+const contexts: JsonlSessionBackend[] = []
 
 interface ZstdReaderInternals {
   readZstdPrefix(buffer: Buffer, signal?: AbortSignal): Promise<{ events: SessionEvent[] }>
@@ -44,18 +43,14 @@ async function freshRoot(prefix = 'dsh-jsonl-zstd-'): Promise<string> {
   return root
 }
 
-async function mount(root: string, compression?: JsonlCompression): Promise<Context> {
-  const ctx = new Context()
-  contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, {
-    root,
-    ...(compression === undefined ? {} : { compression }),
-  })
-  return ctx
+async function mount(root: string, compression?: JsonlCompression, warn?: (message: string) => void): Promise<JsonlSessionBackend> {
+  const backend = new JsonlSessionBackend({ root, ...(compression === undefined ? {} : { compression }) }, warn)
+  contexts.push(backend)
+  return backend
 }
 
 /** Create + append + close: persist one whole log through the write handle. */
-async function writeLog(persistence: SessionPersistence, m: SessionHeader, events: readonly SessionEvent[]): Promise<void> {
+async function writeLog(persistence: NativeSessionPersistenceOperations, m: SessionHeader, events: readonly SessionEvent[]): Promise<void> {
   const handle = await persistence.create(m)
   try {
     await handle.append(events)
@@ -65,7 +60,10 @@ async function writeLog(persistence: SessionPersistence, m: SessionHeader, event
 }
 
 /** Open a read handle, read the whole log, and close. */
-async function readAll(persistence: SessionPersistence, id: SessionId): Promise<{ meta: SessionHeader; events: readonly SessionEvent[] }> {
+async function readAll(persistence: NativeSessionPersistenceOperations, id: SessionId): Promise<{
+  meta: SessionHeader
+  events: readonly SessionEvent[]
+}> {
   const handle = await persistence.open(id, 'read')
   try {
     return { meta: handle.header, events: (await handle.read()).events }
@@ -75,7 +73,7 @@ async function readAll(persistence: SessionPersistence, id: SessionId): Promise<
 }
 
 /** Append one contiguous batch through a temporary write handle. */
-async function appendBatch(persistence: SessionPersistence, id: SessionId, events: readonly SessionEvent[]): Promise<void> {
+async function appendBatch(persistence: NativeSessionPersistenceOperations, id: SessionId, events: readonly SessionEvent[]): Promise<void> {
   const handle = await persistence.open(id, 'write')
   try {
     await handle.append(events)
@@ -150,18 +148,17 @@ function emptyStructuralFrame(descriptor: number): Buffer {
 
 afterEach(async () => {
   vi.restoreAllMocks()
-  for (const ctx of contexts.splice(0).reverse()) await ctx.fiber.dispose()
+  for (const ctx of contexts.splice(0).reverse()) await ctx.close()
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
 })
 
 runPersistenceContract('jsonl-zstd', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-jsonl-zstd-contract-'))
-  const instance = async (): Promise<{ persistence: SessionPersistence; dispose: () => Promise<void> }> => {
-    const ctx = new Context()
-    const fiber = await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
+  const instance = async (): Promise<{ persistence: NativeSessionPersistenceOperations; dispose: () => Promise<void> }> => {
+    const ctx = new JsonlSessionBackend({ root, compression: 'zstd' })
     return {
-      persistence: ctx.sessionPersistence,
-      dispose: async () => { await fiber.dispose() },
+      persistence: ctx,
+      dispose: async () => { await ctx.close() },
     }
   }
   const primary = await instance()
@@ -379,21 +376,21 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
     const root = await freshRoot()
     const ctx = await mount(root, 'zstd')
     const m = meta('empty-zstd', '/work')
-    const handle = await ctx.sessionPersistence.create(m)
+    const handle = await ctx.create(m)
     await handle.flush()
     await handle.close()
 
     const buffer = await readFile(logPath(root, '/work', m.id, 'zstd'))
     expect(scanZstdFrames(buffer).frames).toHaveLength(1)
     expect((await decodeCompleteFrames(buffer)).toString()).toBe(`${JSON.stringify(toHeaderLine(m))}\n`)
-    await expect(readAll(ctx.sessionPersistence, m.id)).resolves.toMatchObject({ events: [] })
+    await expect(readAll(ctx, m.id)).resolves.toMatchObject({ events: [] })
   })
 
   it('writes one header frame and one first-batch frame under Zstandard', async () => {
     const root = await freshRoot()
     const ctx = await mount(root, 'zstd')
     const header = meta('default-zstd', '/work')
-    await writeLog(ctx.sessionPersistence, header, oneTurnLog())
+    await writeLog(ctx, header, oneTurnLog())
 
     const path = logPath(root, header.cwd, header.id, 'zstd')
     const buffer = await readFile(path)
@@ -408,7 +405,7 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
       ...oneTurnLog().map(e => JSON.stringify(e)),
       '',
     ].join('\n'))
-    expect((await readAll(ctx.sessionPersistence, header.id)).events).toEqual(oneTurnLog())
+    expect((await readAll(ctx, header.id)).events).toEqual(oneTurnLog())
   })
 
   it('serves a migrated compressed v0 read without publishing a successor', async () => {
@@ -429,7 +426,7 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
     await mkdir(sessionDir(root, header.cwd, header.id), { recursive: true })
     await writeFile(sourcePath, source)
 
-    await expect(readAll(ctx.sessionPersistence, header.id)).resolves.toEqual({
+    await expect(readAll(ctx, header.id)).resolves.toEqual({
       meta: { ...header, delegationDepth: 0 },
       events: [
         historical[0],
@@ -457,20 +454,16 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
     const root = await freshRoot()
     const ctx = await mount(root, 'zstd')
     const header = meta('raw-zero-frame', '/work')
-    await writeLog(ctx.sessionPersistence, header, oneTurnLog())
+    await writeLog(ctx, header, oneTurnLog())
     // The path still exists, so zero frames is corruption rather than absence.
     await writeFile(logPath(root, '/work', header.id, 'zstd'), Buffer.alloc(0))
-    await expect(readAll(ctx.sessionPersistence, header.id)).rejects.toThrow()
+    await expect(readAll(ctx, header.id)).rejects.toThrow()
   })
 
-  it('resolves the default when a programmatic wrapper bypasses Loader schema normalization', async () => {
+  it('resolves the default when compression is omitted', async () => {
     const root = await freshRoot()
-    const ctx = new Context()
-    contexts.push(ctx)
-    let backend!: JsonlSessionPersistence
-    await ctx.plugin((inner: Context) => {
-      backend = new JsonlSessionPersistence(inner, { root })
-    })
+    const backend = new JsonlSessionBackend({ root })
+    contexts.push(backend)
     const header = meta('direct-default')
     const path = logPath(root, header.cwd, header.id, 'none')
 
@@ -492,7 +485,7 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
     const root = await freshRoot()
     const ctx = await mount(root, 'zstd')
     const header = meta('append-frame')
-    const handle = await ctx.sessionPersistence.create(header)
+    const handle = await ctx.create(header)
     await handle.append(oneTurnLog())
     const path = logPath(root, header.cwd, header.id, 'zstd')
     const before = await readFile(path)
@@ -506,22 +499,22 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
     const after = await readFile(path)
     expect(after.subarray(0, before.length)).toEqual(before)
     expect(scanZstdFrames(after).frames).toHaveLength(3)
-    expect((await readAll(ctx.sessionPersistence, header.id)).events).toEqual([...oneTurnLog(), ...secondTurn])
+    expect((await readAll(ctx, header.id)).events).toEqual([...oneTurnLog(), ...secondTurn])
   })
 
   it('lists from a multi-chunk header frame without decoding a corrupt event frame', async () => {
     const root = await freshRoot()
     const ctx = await mount(root, 'zstd')
     const header = meta('large-header', `/work/${'x'.repeat(24_000)}`)
-    await writeLog(ctx.sessionPersistence, header, oneTurnLog())
+    await writeLog(ctx, header, oneTurnLog())
     const path = logPath(root, header.cwd, header.id, 'zstd')
     const buffer = Buffer.from(await readFile(path))
     const eventFrame = scanZstdFrames(buffer).frames[1]!
     buffer[eventFrame.end - 1] = buffer[eventFrame.end - 1]! ^ 0xFF
     await writeFile(path, buffer)
 
-    expect((await ctx.sessionPersistence.list()).map(item => item.header.id)).toEqual([header.id])
-    await expect(readAll(ctx.sessionPersistence, header.id)).rejects.toThrow(/frame at byte .* failed validation/)
+    expect((await ctx.list()).map(item => item.header.id)).toEqual([header.id])
+    await expect(readAll(ctx, header.id)).rejects.toThrow(/frame at byte .* failed validation/)
   })
 
   it('stops multi-frame inspection when cancellation arrives at a slice deadline', async () => {
@@ -534,7 +527,7 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
     const stream = Buffer.concat([headerFrame, eventFrame, laterFrame])
     const controller = new AbortController()
     const reason = new Error('cancel after Zstandard decode starts')
-    const reader = (ctx.sessionPersistence as unknown as { backend: ZstdReaderInternals }).backend
+    const reader = ctx as unknown as ZstdReaderInternals
     vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(501)
     const pending = reader.readZstdPrefix(stream, controller.signal)
     queueMicrotask(() => { controller.abort(reason) })
@@ -552,7 +545,7 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
       compressZstdFrame(`${JSON.stringify(event)}\n`)
     )))
     const stream = Buffer.concat([headerFrame, ...eventFrames])
-    const reader = (ctx.sessionPersistence as unknown as { backend: ZstdReaderInternals }).backend
+    const reader = ctx as unknown as ZstdReaderInternals
     vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(501)
 
     const prefix = await reader.readZstdPrefix(stream)
@@ -566,8 +559,8 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
       const root = await freshRoot()
       const ctx = await mount(root, compression)
       const header = meta(`cancel-${compression}-header-read`, '/work')
-      await writeLog(ctx.sessionPersistence, header, oneTurnLog())
-      await ctx.sessionPersistence.list()
+      await writeLog(ctx, header, oneTurnLog())
+      await ctx.list()
       const path = logPath(root, header.cwd, header.id, compression)
       const probe = await open(path, 'r')
       const prototype = Object.getPrototypeOf(probe) as { read: HeaderRead }
@@ -587,17 +580,17 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
         return result
       })
 
-      await expect(ctx.sessionPersistence.list({ signal: controller.signal })).rejects.toBe(reason)
+      await expect(ctx.list({ signal: controller.signal })).rejects.toBe(reason)
       expect(read).toHaveBeenCalledTimes(1)
     },
   )
 
   it('recovers complete records from a torn final frame and rewrites them on the next append', async () => {
     const root = await freshRoot()
-    const ctx = await mount(root, 'zstd')
+    const warn = vi.fn<(message: string) => void>()
+    const ctx = await mount(root, 'zstd', warn)
     const header = meta('recover-torn', '/proj')
-    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
-    await writeLog(ctx.sessionPersistence, header, oneTurnLog())
+    await writeLog(ctx, header, oneTurnLog())
     const path = logPath(root, header.cwd, header.id, 'zstd')
     const committed = await readFile(path)
     const openTurn: SessionEvent[] = [
@@ -623,7 +616,7 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
     // Complete JSONL records already flushed into the torn frame are real
     // emitted events: reads recover them, while the half-written chunk stays
     // invisible and the file keeps its bytes until the write path repairs it.
-    const loaded = await readAll(ctx.sessionPersistence, header.id)
+    const loaded = await readAll(ctx, header.id)
     expect(loaded.events.map(event => event.seq)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
     expect(loaded.events[6]).toEqual(openTurn[0])
     expect(loaded.events[7]).toEqual(openTurn[1])
@@ -634,7 +627,7 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
       { type: 'step/end', seq: SessionSeq(8), time: 10, data: { turn: 2, step: 1 } },
       { type: 'turn/end', seq: SessionSeq(9), time: 11, data: { turn: 2, reason: { kind: 'interrupted' } } },
     ]
-    await appendBatch(ctx.sessionPersistence, header.id, closers)
+    await appendBatch(ctx, header.id, closers)
     expect(warn).toHaveBeenCalledWith('session-persistence-jsonl: session "recover-torn" recovered from a torn tail; incomplete tail bytes were discarded')
 
     const repaired = await readFile(path)
@@ -648,8 +641,7 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
     const root = await freshRoot()
     const ctx = await mount(root, 'zstd')
     const header = meta('retry-torn-rewrite', '/proj')
-    vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
-    await writeLog(ctx.sessionPersistence, header, oneTurnLog())
+    await writeLog(ctx, header, oneTurnLog())
     const path = logPath(root, header.cwd, header.id, 'zstd')
     const recovered: SessionEvent[] = [
       { type: 'turn/start', seq: SessionSeq(6), time: 7, data: { turn: 2 } },
@@ -670,10 +662,10 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
       return newlines >= 2 && !decoded.endsWith('\n')
     }))
 
-    const handle = await ctx.sessionPersistence.open(header.id, 'write')
+    const handle = await ctx.open(header.id, 'write')
     try {
       const failure = new Error('rewrite refused')
-      const storage = (ctx.sessionPersistence as unknown as { backend: { persistBatch: () => Promise<void> } }).backend
+      const storage = ctx as unknown as { persistBatch: () => Promise<void> }
       vi.spyOn(storage, 'persistBatch').mockRejectedValueOnce(failure)
       const closers: SessionEvent[] = [
         { type: 'step/end', seq: SessionSeq(8), time: 10, data: { turn: 2, step: 1 } },
@@ -697,12 +689,12 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
     const root = await freshRoot()
     const ctx = await mount(root, 'zstd')
     const header = meta('partial-magic')
-    await writeLog(ctx.sessionPersistence, header, oneTurnLog())
+    await writeLog(ctx, header, oneTurnLog())
     const path = logPath(root, header.cwd, header.id, 'zstd')
     const committed = await readFile(path)
     await appendFile(path, MAGIC.subarray(0, 2))
 
-    expect((await readAll(ctx.sessionPersistence, header.id)).events).toEqual(oneTurnLog())
+    expect((await readAll(ctx, header.id)).events).toEqual(oneTurnLog())
     // Reads never repair: the torn bytes stay until a write-path append.
     expect(await readFile(path)).toEqual(Buffer.concat([committed, MAGIC.subarray(0, 2)]))
   })
@@ -711,7 +703,7 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
     const root = await freshRoot()
     const ctx = await mount(root, 'zstd')
     const header = meta('partial-checksum')
-    await writeLog(ctx.sessionPersistence, header, oneTurnLog())
+    await writeLog(ctx, header, oneTurnLog())
     const path = logPath(root, header.cwd, header.id, 'zstd')
     const committed = await readFile(path)
     const secondTurn: SessionEvent[] = [
@@ -724,13 +716,13 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
     // One missing checksum byte leaves the frame structurally torn, but its
     // complete records decode in full: reads recover them, and the next
     // append rewrites them as a complete checksummed frame.
-    const loaded = await readAll(ctx.sessionPersistence, header.id)
+    const loaded = await readAll(ctx, header.id)
     expect(loaded.events).toEqual([...oneTurnLog(), ...secondTurn])
     const thirdTurn: SessionEvent[] = [
       { type: 'turn/start', seq: SessionSeq(8), time: 9, data: { turn: 3 } },
       { type: 'turn/end', seq: SessionSeq(9), time: 10, data: { turn: 3, reason: { kind: 'completed' } } },
     ]
-    await appendBatch(ctx.sessionPersistence, header.id, thirdTurn)
+    await appendBatch(ctx, header.id, thirdTurn)
     const repaired = await readFile(path)
     expect(repaired.subarray(0, committed.length)).toEqual(committed)
     expect(scanZstdFrames(repaired).tornStart).toBeUndefined()
@@ -741,19 +733,19 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
     const root = await freshRoot()
     const ctx = await mount(root, 'zstd')
     const header = meta('complete-bad-jsonl')
-    await writeLog(ctx.sessionPersistence, header, oneTurnLog())
+    await writeLog(ctx, header, oneTurnLog())
     await appendFile(
       logPath(root, header.cwd, header.id, 'zstd'),
       await compressZstdFrame('{"type":"turn/start"'),
     )
-    await expect(readAll(ctx.sessionPersistence, header.id)).rejects.toThrow(/complete frame contains a torn JSONL record/)
+    await expect(readAll(ctx, header.id)).rejects.toThrow(/complete frame contains a torn JSONL record/)
   })
 
   it('rolls back a checksummed append frame when fsync fails', async () => {
     const root = await freshRoot()
     const ctx = await mount(root, 'zstd')
     const header = meta('zstd-fsync-rollback')
-    const handle = await ctx.sessionPersistence.create(header)
+    const handle = await ctx.create(header)
     await handle.append(oneTurnLog())
     const path = logPath(root, header.cwd, header.id, 'zstd')
     const before = await readFile(path)
@@ -779,7 +771,7 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
     spy.mockRestore()
     await handle.append(secondTurn)
     await handle.close()
-    expect((await readAll(ctx.sessionPersistence, header.id)).events).toEqual([...oneTurnLog(), ...secondTurn])
+    expect((await readAll(ctx, header.id)).events).toEqual([...oneTurnLog(), ...secondTurn])
   })
 
   it('skips empty, incomplete, and non-header compressed artifacts while rejecting malformed header frames', async () => {
@@ -794,7 +786,7 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
       await writeFile(logPath(root, undefined, sessionId, 'zstd'), content)
     }
     const ctx = await mount(root, 'zstd')
-    expect(await ctx.sessionPersistence.list()).toEqual([])
+    expect(await ctx.list()).toEqual([])
 
     const twoLinesId = SessionId('two-lines')
     await mkdir(sessionDir(root, undefined, twoLinesId), { recursive: true })
@@ -803,8 +795,8 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
       JSON.stringify({ type: 'turn/start' }),
       '',
     ].join('\n')))
-    await expect(ctx.sessionPersistence.list()).rejects.toThrow(/first frame is not exactly one header line/)
-    await expect(ctx.sessionPersistence.open(twoLinesId, 'read'))
+    await expect(ctx.list()).rejects.toThrow(/first frame is not exactly one header line/)
+    await expect(ctx.open(twoLinesId, 'read'))
       .rejects.toThrow(/first frame is not exactly one header line/)
   })
 
@@ -820,11 +812,11 @@ describe('JsonlSessionPersistence: Zstandard encoding', () => {
     await writeFile(logPath(root, undefined, SessionId('bad-checksum'), 'zstd'), corruptHeader)
     const ctx = await mount(root, 'zstd')
 
-    await expect(ctx.sessionPersistence.open(SessionId('partial-only'), 'read'))
+    await expect(ctx.open(SessionId('partial-only'), 'read'))
       .rejects.toThrow(/empty or header-less Zstandard session log/)
-    await expect(ctx.sessionPersistence.open(SessionId('empty-header'), 'read'))
+    await expect(ctx.open(SessionId('empty-header'), 'read'))
       .rejects.toThrow(/first frame is not exactly one header line/)
-    await expect(ctx.sessionPersistence.list()).rejects.toThrow(/header frame failed validation/)
+    await expect(ctx.list()).rejects.toThrow(/header frame failed validation/)
   })
 })
 
@@ -832,22 +824,22 @@ describe('JsonlSessionPersistence: encoding selection', () => {
   it('rejects roots owned by the opposite encoding in both directions', async () => {
     const rawRoot = await freshRoot('dsh-jsonl-raw-mismatch-')
     const raw = await mount(rawRoot, 'none')
-    await writeLog(raw.sessionPersistence, meta('raw-log'), oneTurnLog())
+    await writeLog(raw, meta('raw-log'), oneTurnLog())
     const zstdBackend = await mount(rawRoot, 'zstd')
-    await expect(zstdBackend.sessionPersistence.list()).rejects.toThrow(/configured for compression "zstd"/)
+    await expect(zstdBackend.list()).rejects.toThrow(/configured for compression "zstd"/)
 
     const zstdRoot = await freshRoot('dsh-jsonl-zstd-mismatch-')
     const zstd = await mount(zstdRoot, 'zstd')
-    await writeLog(zstd.sessionPersistence, meta('zstd-log'), oneTurnLog())
+    await writeLog(zstd, meta('zstd-log'), oneTurnLog())
     const rawBackend = await mount(zstdRoot, 'none')
-    await expect(rawBackend.sessionPersistence.list()).rejects.toThrow(/configured for compression "none"/)
+    await expect(rawBackend.list()).rejects.toThrow(/configured for compression "none"/)
   })
 
   it('stores plaintext when the composition does not choose an encoding', async () => {
     const root = await freshRoot('dsh-jsonl-default-')
     const ctx = await mount(root)
     const header = meta('default-encoding')
-    await writeLog(ctx.sessionPersistence, header, oneTurnLog())
+    await writeLog(ctx, header, oneTurnLog())
 
     const written = await readdir(sessionDir(root, header.cwd, header.id))
     expect(written.filter(name => name.endsWith('.jsonl'))).toHaveLength(1)
@@ -857,7 +849,7 @@ describe('JsonlSessionPersistence: encoding selection', () => {
   it('rechecks targeted artifacts and listing after an initially empty root', async () => {
     const root = await freshRoot()
     const ctx = await mount(root, 'zstd')
-    expect(await ctx.sessionPersistence.list()).toEqual([])
+    expect(await ctx.list()).toEqual([])
 
     const loadHeader = meta('late-raw-load', '/late')
     await mkdir(sessionDir(root, loadHeader.cwd, loadHeader.id), { recursive: true })
@@ -866,17 +858,17 @@ describe('JsonlSessionPersistence: encoding selection', () => {
       ...oneTurnLog().map(e => JSON.stringify(e)),
       '',
     ].join('\n'))
-    await expect(ctx.sessionPersistence.open(loadHeader.id, 'read')).rejects.toThrow(/uses \.jsonl/)
-    await expect(ctx.sessionPersistence.open(loadHeader.id, 'write')).rejects.toThrow(/uses \.jsonl/)
-    await expect(ctx.sessionPersistence.list()).rejects.toThrow(/uses \.jsonl/)
+    await expect(ctx.open(loadHeader.id, 'read')).rejects.toThrow(/uses \.jsonl/)
+    await expect(ctx.open(loadHeader.id, 'write')).rejects.toThrow(/uses \.jsonl/)
+    await expect(ctx.list()).rejects.toThrow(/uses \.jsonl/)
   })
 
   it('refuses materialization when an opposite artifact appears after create', async () => {
     const root = await freshRoot()
     const ctx = await mount(root, 'zstd')
-    await ctx.sessionPersistence.list()
+    await ctx.list()
     const header = meta('late-raw-materialize', '/late')
-    const handle = await ctx.sessionPersistence.create(header)
+    const handle = await ctx.create(header)
     await mkdir(sessionDir(root, header.cwd, header.id), { recursive: true })
     await writeFile(logPath(root, header.cwd, header.id, 'none'), [
       JSON.stringify(toHeaderLine(header)),

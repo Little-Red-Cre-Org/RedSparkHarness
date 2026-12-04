@@ -11,7 +11,7 @@ kind: "package-reference"
 
 当过大的纯文本工具结果不应进入模型上下文时，挂载本包。超过 `maxInlineBytes` 的结果会变成有界的首尾预览，并附带定位信息与取回指引；完整文本仍可通过已配置的 spill 后端访问。spill 失败时原始结果仍然可见，省略 `maxInlineBytes` 则会禁用该策略。同一上限也约束 `run_code` 子调用的持久日志副本，但不会改变程序收到的值。
 
-`./notice` 是基于原生 spill 引用类型的无 Cordis 格式化与识别库，不注册保留策略或服务；兼容的根安装器保持独立。
+浏览器可用的 `./notice` 导出负责格式化和识别持久 spill 通知。
 
 ## 目录
 
@@ -33,18 +33,17 @@ kind: "package-reference"
 
 以 UTF-8 字节计的 `maxInlineBytes` 预算加载策略，并同时挂载 spill 后端：
 
-```yaml
-- name: '@redspark/rsh-spill-local'
-- name: '@redspark/rsh-spill-policy'
-  config:
-    maxInlineBytes: 50000
+```json
+[
+  { "id": "spill-store", "plugin": "@redspark/rsh-spill-local", "scope": "root" },
+  { "id": "spill-policy", "plugin": "@redspark/rsh-spill-policy", "scope": "root",
+    "config": { "maxInlineBytes": 50000 } }
+]
 ```
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `maxInlineBytes` | 省略 | 纯文本结果面向模型的上下文上限（UTF-8 字节）；省略时完全禁用该策略 |
-
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-spill-policy)是每个受支持字段的穷尽式真源。负数或小数上限会让插件加载失败，而不是破坏每次调用的行为。
 
 ### 模型看到什么
 
@@ -60,11 +59,11 @@ kind: "package-reference"
 
 ### 哪些结果会受影响
 
-策略只作用于最终、已接受且纯文本的结果。不超过上限的结果、包含任何非文本块的结果、嵌套复合调用、`read` 结果、被阻止的决策与已接受的值替换都会原样通过。此前已经发生的提供方级截断（例如 `web-fetch-http.maxBodyChars`）无法在此恢复——spill 文件保存的是工具实际返回的内容。
+面向模型的策略限制最终纯文本结果的大小。嵌套调用和直接 `read` 的结果原样通过。文件保存的是工具实际返回的格式化文本。
 
 ### 尽力而为的故障行为
 
-缺少会话所有者、缺少 `ctx.spillStore` 后端或 `saveText` 拒绝时，会记录警告并返回原始结果。spill 失败绝不会把成功的调用变成错误，也绝不会隐藏内联结果。
+未配置存储或保存失败时，原始结果保留在内联内容中。
 
 ### 持久日志副本
 
@@ -97,14 +96,13 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`Config` 校验、两个 waterfall 监听器、共享替换辅助函数 |
+| [`src/native.ts`](src/native.ts) | Native 配置校验、结果与日志投影、统一的预览规则 |
 | [`src/notice.ts`](src/notice.ts) | 浏览器安全的通知格式化与识别，以 `./notice` 发布 |
-| [`src/types.ts`](src/types.ts) | `SpillPolicyExec`：策略读取所属会话 id 所需的最小结构化工具执行视图 |
 | — | 不发布运行时不变式伴生入口；除在所属 seam 处强制执行的约定外，本包不公开独立的事件序列或可变数据关系。 |
 
 ### 故障模式
 
-两条分支都适用尽力而为降级：没有会话所有者、没有后端、保存被拒绝或没有上限内的替换时，记录警告并保留原始内容。加载时校验会拒绝负数或小数 `maxInlineBytes`，让错误配置失败在部署阶段，而不是让每次超大调用都失败。
+存储失败或通知超过预算时，两种投影都保留原文。安装时拒绝负数或小数形式的 `maxInlineBytes`。
 
 </details>
 
@@ -143,7 +141,6 @@ kind: "package-reference"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-
 这些限制说明策略在哪些情况下无法提供帮助。它们是当前的包约束。
 
 - **文本识别无法认证输出来源**——工具也能打印相同的通知文本；`hasSpillNotice` 识别的是文本约定，不能证明策略保存过结果。
@@ -164,6 +161,6 @@ kind: "package-reference"
 
 #### 未来：更早的 spill
 
-该策略只能看到最终格式化文本，因此已被提供方截断或只以运行时产物形式存在的内容（例如 bash 流或 subagent 展开）仍在触达范围之外；通过 `ctx.spillStore` 实现的工具自有早期 spill 仍然延期。
+该策略只能看到最终格式化文本，因此已被提供方截断或只以运行时产物形式存在的内容（例如 bash 流或 subagent 展开）仍在触达范围之外；通过 `spillStore` 实现的工具自有早期 spill 仍然延期。
 
 </details>

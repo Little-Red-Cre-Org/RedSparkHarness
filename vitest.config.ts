@@ -4,7 +4,6 @@ import tsconfigPaths from 'vite-tsconfig-paths'
 import { resolvePwshPath } from './rsh/Modules/Official/shell/pwsh-local/src/resolve.ts'
 import { defineConfig } from 'vitest/config'
 import { standardDecoratorPlugin, vitestExecArgv } from './vitest.shared.ts'
-import { schedulerRemoteTestPlugin } from './rsh/Scripts/test-scheduler-remote.ts'
 import { COVERAGE_EXEMPT_ENV, coverageExemptHeavySuites } from './rsh/Scripts/coverage-exempt.ts'
 import { COVERAGE_PARTITION_MODE_ENV } from './rsh/Scripts/coverage-partitions.ts'
 import { PACKAGE_MANIFEST_GLOBS } from './rsh/Scripts/workspace-manifest-globs.ts'
@@ -48,14 +47,11 @@ const windowsUnsupportedTests = process.platform === 'win32'
       // Oracle-diff suites: they compare the worker's POSIX path/url faces
       // against the host Node's own answers, which are win32 semantics on
       // Windows. The worker always speaks POSIX; the Linux lanes hold the diff.
-      'rsh/Modules/Community/experimental/webworker-runtime/tests/node/path-diff.spec.ts',
-      'rsh/Modules/Community/experimental/webworker-runtime/tests/node/shim-diff.spec.ts',
       // The subprocess ladder over the worker's child_process face: its kill
       // rung reaches the in-worker process table through `process.kill`,
       // which the ladder's win32 branch replaces with taskkill-by-real-pid —
       // undeliverable to a table pid. The worker host always reports 'linux',
       // so the Linux lanes hold the ladder.
-      'rsh/Modules/Community/experimental/webworker-runtime/tests/node/child-process.spec.ts',
     ]
   : []
 
@@ -64,8 +60,6 @@ const windowsUnsupportedTests = process.platform === 'win32'
 const nonLinuxWebWorkerTests = process.platform === 'linux'
   ? []
   : [
-      'rsh/Modules/Community/experimental/webworker-runtime/tests/node/fs-watch-stream.spec.ts',
-      'rsh/Modules/Community/experimental/webworker-runtime/tests/node/sandbox-stack.spec.ts',
     ]
 
 const platformUnsupportedTests = [...windowsUnsupportedTests, ...nonLinuxWebWorkerTests]
@@ -148,19 +142,17 @@ const coveragePartitionMode = coveragePartitionRaw === '1'
 // Keep the narrow exception in forks while the rest of the inventory avoids per-file processes.
 const processBoundTests = [
   'rsh/Engine/session/session-persistence-jsonl/tests/jsonl.spec.ts',
-  'rsh/Compatibility/DSH/subagent/subagent-acp/tests/subagent-acp.spec.ts',
   'rsh/Core/subprocess/subprocess-local/tests/process-exit.spec.ts',
   'rsh/Core/subprocess/subprocess-local/tests/spawn.spec.ts',
   'rsh/Engine/context/time-context/tests/time-context.spec.ts',
   'rsh/Modules/Official/llm/llm-pi-ai/tests/adapter.spec.ts',
-  'rsh/Compatibility/DSH/boot/app-boot/tests/app-boot.spec.ts',
   'rsh/Engine/workflow/workflow-worker-thread/tests/session.spec.ts',
 ]
 
 export default defineConfig({
-  plugins: [pathsPlugin(), standardDecoratorPlugin(), schedulerRemoteTestPlugin()],
+  plugins: [pathsPlugin(), standardDecoratorPlugin()],
   test: {
-    setupFiles: ['./rsh/Scripts/test-proxy-environment.ts', './rsh/Scripts/test-invariants.ts'],
+    setupFiles: ['./rsh/Scripts/test-proxy-environment.ts'],
     // .tsx: client component specs (jsdom via per-file @vitest-environment pragma).
     include: testIncludes,
     exclude: platformUnsupportedTests,
@@ -168,7 +160,7 @@ export default defineConfig({
     // Node stability; process-bound suites stay separate for inventory control.
     projects: [
       {
-        plugins: [pathsPlugin(), standardDecoratorPlugin(), schedulerRemoteTestPlugin()],
+        plugins: [pathsPlugin(), standardDecoratorPlugin()],
         test: {
           name: 'thread-safe',
           execArgv: vitestExecArgv,
@@ -176,7 +168,7 @@ export default defineConfig({
           // MaybeLocal in cjs_lexer::Parse) from worker threads on macOS,
           // Linux, and Windows. Forked workers avoid that shared thread path.
           pool: 'forks',
-          setupFiles: ['./rsh/Scripts/test-proxy-environment.ts', './rsh/Scripts/test-invariants.ts'],
+          setupFiles: ['./rsh/Scripts/test-proxy-environment.ts'],
           include: testIncludes,
           exclude: [
             ...platformUnsupportedTests,
@@ -186,12 +178,12 @@ export default defineConfig({
         },
       },
       {
-        plugins: [pathsPlugin(), standardDecoratorPlugin(), schedulerRemoteTestPlugin()],
+        plugins: [pathsPlugin(), standardDecoratorPlugin()],
         test: {
           name: 'process-bound',
           execArgv: vitestExecArgv,
           pool: 'forks',
-          setupFiles: ['./rsh/Scripts/test-proxy-environment.ts', './rsh/Scripts/test-invariants.ts'],
+          setupFiles: ['./rsh/Scripts/test-proxy-environment.ts'],
           include: processBoundTests,
           exclude: [
             ...platformUnsupportedTests,
@@ -258,28 +250,12 @@ export default defineConfig({
         'rsh/Programs/Web/client/web/src/*',
         'rsh/Programs/Web/host/webserver/src/*',
         // The experimental Worker runtime executes its image in a separate realm.
-        'rsh/Modules/Community/experimental/webworker-runtime/src/**',
-        'rsh/Modules/Community/experimental/webworker-packer/src/*',
         // Inspector execution adapters run in a Node Worker, the Host native
         // inspector session, or a browser realm, outside attributable parent
         // Vitest coverage.
-        'rsh/Modules/Community/experimental/inspector/src/client/**',
-        'rsh/Modules/Community/experimental/inspector/src/host/bridge/**',
-        'rsh/Modules/Community/experimental/inspector/src/host/cdp/**',
-        'rsh/Modules/Community/experimental/inspector/src/worker/bridge/**',
-        'rsh/Modules/Community/experimental/inspector/src/worker/cdp/**',
-        'rsh/Modules/Community/experimental/inspector/src/worker/realms/**',
-        'rsh/Modules/Community/experimental/inspector/src/worker/{entry,server}.ts',
         // Keep already-complete Inspector modules under the per-file gate and
         // enumerate the remaining direct-test debt instead of exempting src/**.
         // TODO(inspector): close these branch gaps and remove the entries.
-        'rsh/Modules/Community/experimental/inspector/src/host/plugin.ts',
-        'rsh/Modules/Community/experimental/inspector/src/shared/bridge/{control-codec,rpc}.ts',
-        'rsh/Modules/Community/experimental/inspector/src/shared/bridge/messages/observation.ts',
-        'rsh/Modules/Community/experimental/inspector/src/shared/bridge/messages/query/codec.ts',
-        'rsh/Modules/Community/experimental/inspector/src/shared/bridge/messages/runtime/{command-codec,console-frames,frames,value-codec}.ts',
-        'rsh/Modules/Community/experimental/inspector/src/shared/bridge/messages/sources/{codec,frames}.ts',
-        'rsh/Modules/Community/experimental/inspector/src/worker/inspection/{cordis-store,query-router,realm-store}.ts',
         'rsh/Programs/Web/client/modules/src/client/system.ts',
         'rsh/Programs/Web/client/hmr/src/client/index.ts',
         // Web config-tree boot round: the new host-side web-transport halves
@@ -327,11 +303,9 @@ export default defineConfig({
         'rsh/Programs/Web/client/ui-settings-models/src/client/welcome-store.ts',
         // Typert correctness is checked by its uninstrumented suites,
         // including compiler fixtures and byte-for-byte catalog reproduction.
-        'rsh/Core/typert/*/src/**/*.{ts,tsx}',
         // Experimental webworker-runtime is outside the coverage requirement
         // by decision: its correctness signal is its uninstrumented suite and
         // the packer's end-to-end image spec.
-        'rsh/Modules/Community/experimental/webworker-runtime/src/**/*.ts',
         // Projection/command round: executor lifecycle branches and the
         // registry's drive tails need the same maturing lanes. TODO(gui):
         // cover and remove with the client test lane above.

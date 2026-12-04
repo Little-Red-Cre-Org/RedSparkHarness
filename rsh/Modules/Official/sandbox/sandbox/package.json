@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-sandbox",
-  "description": "Abstract process-sandbox seam (ctx.sandbox) for the RedSpark Harness: same-world confinement vocabulary and the SandboxProvider contract",
+  "description": "Native process-sandbox Definition, per-call policy and fail-closed outcomes",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -43,21 +43,9 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^"
   },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/rsh-llm": {
-      "optional": true
-    }
-  },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^"
   },
   "dependencies": {

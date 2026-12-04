@@ -1,8 +1,7 @@
 /**
  * Native compaction Provider: automatic step-boundary pressure compaction
  * through each active Session owner's pre-step admission, and explicit idle
- * compaction for `/compact`, over the same range selection, summarization and
- * durable bracket as the Cordis backend.
+ * compaction for `/compact`, with a durable transaction bracket around the replaced span.
  *
  * @module @redspark/rsh-compaction-basic/native
  */

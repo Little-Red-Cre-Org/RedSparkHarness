@@ -23,10 +23,14 @@ export class NativeContinuationSession {
   private failure: { readonly error: unknown } | undefined
   private closing: Promise<void> | undefined
   private readonly checkpoints = new Set<NativeDurabilityCheckpoint>()
+  private readonly committed: SessionEvent[]
 
   private readonly stopAppend: () => void
 
-  private constructor(readonly session: Session, readonly writer: Writer, readonly initialEvents: readonly SessionEvent[]) {
+  private constructor(readonly session: Session, readonly writer: Writer,
+    initialEvents: readonly SessionEvent[], pending: readonly SessionEvent[]) {
+    this.committed = initialEvents.slice(0, initialEvents.length - pending.length)
+    this.pending.push(...pending)
     this.stopAppend = session.onAppend((event) => { this.track(event) })
     for (const event of initialEvents) this.foldInbox(event)
     const origins = initialEvents.filter(event => event.seq >= writer.inheritedEventCount && event.type === 'session/root-origin')
@@ -44,9 +48,7 @@ export class NativeContinuationSession {
    */
   static adopt(session: Session, writer: Writer, events: readonly SessionEvent[],
     pending: readonly SessionEvent[]): NativeContinuationSession {
-    const owner = new NativeContinuationSession(session, writer, events)
-    owner.pending.push(...pending)
-    return owner
+    return new NativeContinuationSession(session, writer, events, pending)
   }
 
   /**
@@ -61,7 +63,7 @@ export class NativeContinuationSession {
     signal.throwIfAborted()
     const writer = await storage.create(header, { signal })
     try {
-      return new NativeContinuationSession(Session.create(header.id, undefined, header), writer, [])
+      return new NativeContinuationSession(Session.create(header.id, undefined, header), writer, [], [])
     } catch (error) { return closeAfterFailure(writer, error) }
   }
 
@@ -82,8 +84,7 @@ export class NativeContinuationSession {
       const restored: SessionEvent[] = []
       const session = Session.fromRestore(id, events, writer.header, writer.inheritedEventCount, stored.eventState,
         (event) => { restored.push(event) })
-      const owner = new NativeContinuationSession(session, writer, [...events, ...restored])
-      owner.pending.push(...closers, ...restored)
+      const owner = new NativeContinuationSession(session, writer, [...events, ...restored], [...closers, ...restored])
       await owner.persist()
       return owner
     } catch (error) { return closeAfterFailure(writer, error) }
@@ -322,6 +323,7 @@ export class NativeContinuationSession {
       for (const checkpoint of this.checkpoints) await checkpoint(this.session)
       await this.writer.flush()
       for (const event of events) {
+        this.committed.push(event)
         for (const observer of this.accepted) {
           try { observer(event) } catch (error: unknown) {
             console.error('native-continuation: accepted-event observer failed', error)
@@ -331,6 +333,20 @@ export class NativeContinuationSession {
     })
     this.persistence = operation.catch((error: unknown) => { this.failure = { error } })
     return operation
+  }
+
+  /**
+   * Consult the exclusive writer's accepted history for local turn admission.
+   * The returned view grows after subsequent successful flushes.
+   * @param signal - cancellation while waiting for the preceding writes.
+   * @returns the accepted history, excluding the unflushed tail.
+   */
+  async acceptedEvents(signal: AbortSignal): Promise<readonly SessionEvent[]> {
+    signal.throwIfAborted()
+    await this.persistence
+    signal.throwIfAborted()
+    this.assertOpen()
+    return this.committed
   }
 
   /**

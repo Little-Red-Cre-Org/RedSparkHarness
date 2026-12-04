@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package renders a read-only catalog of the current Session's active Schedule reminders in the Web header. It reads the complete `schedule` projection and issues no RPC or mutation. The browser derives status, local time, relative time, and ordering without adding those presentation values to durable state. The shipped Web bundle keeps the plugin disabled until the explicit Schedule overlay enables both the Host Schedule services and this client row.
+This package renders a read-only catalog of the current Session's active Schedule reminders in the Web header. It reads the complete `schedule` projection and issues no RPC or mutation. The browser derives status, local time, relative time, and ordering without adding those presentation values to durable state.
 
 ## Table of Contents
 
@@ -25,13 +25,10 @@ This package renders a read-only catalog of the current Session's active Schedul
 <a id="use-this-package"></a>
 ## Use this package
 
-Enable the Schedule overlay before starting the Web Session that should expose reminders:
 
-```sh
-dsh web --patch rsh/Programs/CLI/config/examples/schedule/cordis.yml
-```
+To enable Session-local reminders, follow the [Schedule user guide](../../../../Docs/user/guide/schedule.md). Native Web includes the catalog in its Client composition.
 
-The shipped Web graph already resolves `@redspark/rsh-client-ui-schedule` through a disabled `ui-schedule` row; the overlay enables that row together with `@redspark/rsh-schedule`. The trigger appears only while the Session is successfully open and the projection contains at least one active record. Opening it shows overdue rows first, then future rows by target time, with exact ties preserving the projection's creation order.
+The trigger appears only while the Session is successfully open and the projection contains at least one active record. Opening it shows overdue rows first, then future rows by target time, with exact ties preserving the projection's creation order.
 
 ### Read and dismiss the catalog
 

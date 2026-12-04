@@ -15,8 +15,8 @@
  * @module @redspark/rsh-token-meter/surface-projection
  */
 
-import { deriveEventMessage, isSurfaceEvent, SessionSeq } from '@redspark/rsh-session'
-import type { SessionEvent } from '@redspark/rsh-session'
+import { deriveEventMessage, isSurfaceEvent, SessionSeq } from '@redspark/rsh-session/native'
+import type { SessionEvent } from '@redspark/rsh-session/native'
 // Type-only: the `compaction/*` SessionEventMap merges (shadow-price events).
 import type {} from '@redspark/rsh-compaction'
 import { estimateMessage } from './estimate.ts'

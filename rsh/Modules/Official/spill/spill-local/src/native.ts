@@ -6,6 +6,14 @@ import { SpillLocator, type SpillOperations } from '@redspark/rsh-spill/native'
 import { gatherSweepRoots, sweepSpillRoots } from './cleanup.ts'
 import { privateRoot, saveTextFile } from './store.ts'
 
+/** Filesystem location and startup retention policy for local spill artifacts. */
+export interface LocalSpillConfig {
+  /** Absolute or working-directory-relative root. The default is private to this process. */
+  readonly root?: string
+  /** Age in days after which files expire. The default is 30. Zero disables the sweep. */
+  readonly cleanupPeriodDays?: number
+}
+
 /** Local storage is owned until every admitted file write and startup sweep has settled. */
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-spill-local', targets: ['host'], requires: [], provides: ['spillStore'],

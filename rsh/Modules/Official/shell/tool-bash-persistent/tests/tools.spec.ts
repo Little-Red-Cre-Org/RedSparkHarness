@@ -1,78 +1,46 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { ToolCallId } from '@redspark/rsh-llm'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@redspark/rsh-session'
-import AgentRegistry from '@redspark/rsh-agent'
-import type { Agent } from '@redspark/rsh-agent'
-import TerminalSessionService from '@redspark/rsh-terminal'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin, type NativeServices } from '@redspark/rsh-native-runtime'
+import { NativeAgentId, type NativeAgent, plugin as agentsPlugin } from '@redspark/rsh-native-agent'
+import { ToolCallId } from '@redspark/rsh-llm/native'
+import { SESSION_FORMAT_VERSION, Session, SessionId } from '@redspark/rsh-session/native'
+import { plugin as terminalsPlugin, type NativeTerminalBackend } from '@redspark/rsh-terminal/native'
 import type {
-  TerminalBackend,
-  TerminalBackendSession,
-  TerminalReadRequest,
-  TerminalSendOperation,
-  TerminalSendRequest,
-  TerminalSessionStatus,
-  TerminalSignal,
-  TerminalWaitReason,
-} from '@redspark/rsh-terminal'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import ToolRuntime from '@redspark/rsh-tools'
-import * as ToolBashPersistent from '@redspark/rsh-tool-bash-persistent'
-import { createPersistentBashRuntime, resolvePersistentBashConfig } from '../src/persistent-core.ts'
-import { unsupportedInbox } from '@redspark/rsh-agent-loop-testkit'
+  TerminalBackendSession, TerminalReadRequest, TerminalSendOperation, TerminalSendRequest,
+  TerminalSessionStatus, TerminalSignal, TerminalWaitReason,
+} from '@redspark/rsh-terminal/protocol'
+import { plugin as toolsPlugin } from '@redspark/rsh-native-tools/native'
+import { plugin } from '../src/native.ts'
+import { createPersistentBashRuntime, resolvePersistentBashConfig, type PersistentBashConfigInput } from '../src/persistent-core.ts'
 
-const contexts: Context[] = []
+type TestContext = Pick<NativeServices, 'agents' | 'terminals' | 'tools'> & { scope: NativeScope }
+const hosts: NativeHost[] = []
+const sessions = new WeakMap<NativeAgent, Session>()
+let nextOwner = 0
 let callNumber = 0
 
-afterEach(async () => {
-  for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
-})
+afterEach(async () => { await Promise.all(hosts.splice(0).map(host => host.stop())) })
 
-function agent(ctx: Context, cwd: string | undefined): Agent {
-  const id = SessionId(`persistent-bash-owner-${callNumber}`)
-  const scope = ctx.plugin(() => {})
-  const session = Session.create(id, [], {
-    version: SESSION_FORMAT_VERSION,
-    id,
-    createdAt: 0,
-    isSeeded: false,
+function agent(ctx: TestContext, cwd: string | undefined): NativeAgent {
+  const id = SessionId(`persistent-bash-owner-${++nextOwner}`)
+  const owner = { id: NativeAgentId(id), scope: new NativeScope(ctx.scope) }
+  sessions.set(owner, Session.create(id, [], {
+    id, version: SESSION_FORMAT_VERSION, createdAt: 0, isSeeded: false,
     ...cwd === undefined ? {} : { cwd },
-  })
-  const value: Agent = {
-    id,
-    options: {},
-    session,
-    inbox: unsupportedInbox(),
-    status: 'idle',
-    ctx: scope.ctx,
-    send: () => {},
-    followup: () => {},
-    steer: () => ({ outcome: Promise.resolve({ status: 'rejected' as const }) }),
-    inject: () => {},
-    cancel() {},
-    runMaintenance: task => task(new AbortController().signal),
-    whenIdle: () => Promise.resolve(),
-  }
-  ctx.agents.register(value)
-  return value
+  }))
+  ctx.agents.register(owner)
+  return owner
 }
 
-function text(result: { content: { type: string; text?: string }[] }): string {
+function text(result: { content: readonly { type: string; text?: string }[] }): string {
   return result.content.filter(block => block.type === 'text').map(block => block.text).join('')
 }
 
-function call(
-  ctx: Context,
-  owner: Agent | undefined,
-  command: string,
-  signal = new AbortController().signal,
-) {
-  return ctx.tools.execute({
-    signal,
-    callId: ToolCallId(`persistent-bash-${++callNumber}`),
-    name: 'bash',
-    arguments: { command },
-    ...owner === undefined ? {} : { agent: owner },
+function call(ctx: TestContext, owner: NativeAgent, command: string, signal = new AbortController().signal) {
+  const session = sessions.get(owner)
+  if (session === undefined) throw new Error('Persistent bash test owner has no session')
+  return ctx.tools.executeModelCall({
+    signal, callId: ToolCallId(`persistent-bash-${++callNumber}`), name: 'bash', arguments: { command },
+    agent: owner, session, appendEvent: async (type, data, ...options) => session.append(type, data, ...options),
   })
 }
 
@@ -111,6 +79,7 @@ class StubPtySession implements TerminalBackendSession {
   closed: string[] = []
   mode: StubMode
   sends = 0
+  readonly cancellationArmed = Promise.withResolvers<undefined>()
   pendingText = ''
   historyTruncated = false
   throwOnSend = false
@@ -145,6 +114,7 @@ class StubPtySession implements TerminalBackendSession {
           resolve(this.result(output, 'stdin_read'))
         }, { once: true })
       })
+      this.cancellationArmed.resolve(undefined)
       return this.operation(done)
     }
     if (this.mode === 'idle-then-normal') {
@@ -285,49 +255,66 @@ class StubPtySession implements TerminalBackendSession {
 
 function stubBackend(initialMode: StubMode = 'normal') {
   const sessions: StubPtySession[] = []
-  const backend: TerminalBackend = {
+  const backend: NativeTerminalBackend = {
     type: 'stub',
     async spawn() {
       if (initialMode === 'spawn-error') throw new Error('stub spawn failed')
       const session = new StubPtySession(initialMode)
       sessions.push(session)
-      return session
+      return {
+        pid: session.pid,
+        status: () => session.status().kind,
+        interaction: session,
+        close: () => session.close('closed'),
+      }
     },
   }
   return { backend, sessions }
 }
 
 async function setup(
-  config: ToolBashPersistent.Config = { backendType: 'stub' },
+  config: PersistentBashConfigInput = { backendType: 'stub' },
   initialMode: StubMode = 'normal',
+  overrideBackend?: NativeTerminalBackend,
 ) {
-  const ctx = new Context()
-  contexts.push(ctx)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(TerminalSessionService)
+  const scope = new NativeScope()
   const stub = stubBackend(initialMode)
-  ctx.terminals.registerBackend(stub.backend)
-  const fiber = await ctx.plugin(ToolBashPersistent, config)
-  return { ctx, stub, fiber, owner: agent(ctx, '/workspace') }
+  let context: TestContext | undefined
+  const probe: NativePlugin = {
+    apiVersion: 1, name: 'persistent-bash-test-probe', targets: ['host'], requires: ['agents', 'terminals', 'tools'], provides: [],
+    resolve: () => (install) => {
+      const terminals = install.require('terminals')
+      install.effect(terminals.registerBackend(overrideBackend ?? stub.backend))
+      context = { scope, terminals, tools: install.require('tools'), agents: install.require('agents') }
+    },
+  }
+  const installation = { plugin, scope, config }
+  const host = new NativeHost(resolveInstallation([
+    { plugin: agentsPlugin, scope, config: undefined },
+    { plugin: toolsPlugin, scope, config: undefined },
+    { plugin: terminalsPlugin, scope, config: undefined },
+    { plugin: probe, scope, config: undefined },
+    installation,
+  ], 'host'))
+  hosts.push(host)
+  await host.start()
+  if (context === undefined) throw new Error('Native terminal tool services missing')
+  return { ctx: context, stub, removeTool: () => host.remove(installation), owner: agent(context, '/workspace') }
 }
 
 describe('tool-bash-persistent', () => {
   it('registers a configurable schema and reuses one owner shell', async () => {
-    const { ctx, owner, stub, fiber } = await setup({
+    const { ctx, owner, stub, removeTool } = await setup({
       backendType: 'stub',
       description: 'deployment-specific persistent shell',
     })
-    const schema = ctx.tools.schemas()[0]
-    expect(ctx.tools.schemas().map(item => item.name)).toEqual(['bash'])
+    const schema = ctx.tools.modelSchemas(ctx.scope)[0]
+    expect(ctx.tools.modelSchemas(ctx.scope).map(item => item.name)).toEqual(['bash'])
     expect(schema?.description).toBe('deployment-specific persistent shell')
     expect(schema?.parameters).toMatchObject({
       required: ['command'],
       properties: { command: { type: 'string' } },
     })
-    expect(ctx.tools.get('bash')?.presentCall?.({ command: 'pwd' }))
-      .toEqual({ card: 'terminal', title: 'pwd' })
 
     expect(text(await call(ctx, owner, 'echo one'))).toBe('hello from stub\n[Command finished with exit code 0]')
     expect(text(await call(ctx, owner, 'echo two'))).toBe('hello from stub\n[Command finished with exit code 0]')
@@ -338,13 +325,12 @@ describe('tool-bash-persistent', () => {
     expect(text(await call(ctx, ownerWithoutCwd, 'pwd'))).toBe('hello from stub\n[Command finished with exit code 0]')
     expect(stub.sessions).toHaveLength(2)
 
-    await fiber.dispose()
-    expect(ctx.tools.schemas()).toEqual([])
-    expect(ctx.tools.get('bash')).toBeUndefined()
+    await removeTool()
+    expect(ctx.tools.modelSchemas(ctx.scope)).toEqual([])
   })
 
   it('handles inferred idle, stdin_read fallback, shell exit, clipping, and cleanup', async () => {
-    const { ctx, owner, stub, fiber } = await setup({
+    const { ctx, owner, stub, removeTool } = await setup({
       backendType: 'stub',
       maxOutputChars: 10,
     })
@@ -386,7 +372,7 @@ describe('tool-bash-persistent', () => {
     expect(exited).toContain('[shell exited: code 9]')
     expect(exited).not.toContain('[Command finished with exit code 9]')
     expect(exited).toContain('next bash call starts from the workspace')
-    expect(session.closed).toContain('persistent bash shell exited')
+    expect(session.closed).toEqual(['closed'])
 
     await call(ctx, owner, 'new shell')
     expect(stub.sessions).toHaveLength(2)
@@ -399,9 +385,9 @@ describe('tool-bash-persistent', () => {
     expect(stub.sessions).toHaveLength(3)
     const externallyClosed = ctx.terminals.list(owner)[0]?.sessionId
     expect(externallyClosed).toBeDefined()
-    await ctx.terminals.kill(owner, externallyClosed!, 'external cleanup')
-    await fiber.dispose()
-    expect(stub.sessions[2]?.closed).toEqual(['external cleanup'])
+    await ctx.terminals.close(owner, externallyClosed!)
+    await removeTool()
+    expect(stub.sessions[2]?.closed).toEqual(['closed'])
   })
 
   it('waits for status digits after a torn completion marker', async () => {
@@ -422,7 +408,7 @@ describe('tool-bash-persistent', () => {
     const result = text(await call(ctx, owner, 'exit'))
     expect(result).toContain('[shell exited: code 9]')
     expect(result).toContain('next bash call starts from the workspace')
-    expect(session.closed).toContain('persistent bash shell exited')
+    expect(session.closed).toEqual(['closed'])
 
     expect(text(await call(ctx, owner, 'echo "$PWD"'))).toBe('hello from stub\n[Command finished with exit code 0]')
     expect(stub.sessions).toHaveLength(2)
@@ -499,7 +485,7 @@ describe('tool-bash-persistent', () => {
     expect(text(result)).toContain('partial output')
     expect(text(result)).toContain('[Command timed out or OOM]')
     expect(text(result)).toContain('next bash call starts from the workspace')
-    expect(stub.sessions[0]?.closed).toContain('persistent bash command timed out')
+    expect(stub.sessions[0]?.closed).toEqual(['closed'])
   })
 
   it.each(['wait-for-abort', 'end-on-abort'] as const)(
@@ -510,14 +496,13 @@ describe('tool-bash-persistent', () => {
       stub.sessions[0]!.mode = mode
       const controller = new AbortController()
       const cancelled = call(ctx, owner, 'hang', controller.signal)
+      const rejected = expect(cancelled).rejects.toThrow('caller stopped')
+      await stub.sessions[0]!.cancellationArmed.promise
       const queued = call(ctx, owner, 'after cancellation')
-      setTimeout(() => {
-        controller.abort(new Error('caller stopped'))
-      }, 5)
-
-      expect((await cancelled).isError).toBe(true)
+      controller.abort(new Error('caller stopped'))
+      await rejected
       expect(text(await queued)).toBe('hello from stub\n[Command finished with exit code 0]')
-      expect(stub.sessions[0]?.closed).toContain('persistent bash command aborted')
+      expect(stub.sessions[0]?.closed).toEqual(['closed'])
       expect(stub.sessions).toHaveLength(2)
     },
   )
@@ -526,14 +511,14 @@ describe('tool-bash-persistent', () => {
     'fails initialization and closes the unusable shell for %s',
     async (mode) => {
       const { ctx, owner, stub } = await setup({ backendType: 'stub' }, mode)
-      expect((await call(ctx, owner, 'pwd')).isError).toBe(true)
-      expect(stub.sessions[0]?.closed).toContain('persistent bash initialization failed')
+      await expect(call(ctx, owner, 'pwd')).rejects.toThrow()
+      expect(stub.sessions[0]?.closed).toEqual(['closed'])
     },
   )
 
   it('clears a failed spawn without trying to close an unpublished shell', async () => {
     const { ctx, owner, stub } = await setup({ backendType: 'stub' }, 'spawn-error')
-    expect((await call(ctx, owner, 'pwd')).isError).toBe(true)
+    await expect(call(ctx, owner, 'pwd')).rejects.toThrow()
     expect(stub.sessions).toHaveLength(0)
   })
 
@@ -541,41 +526,32 @@ describe('tool-bash-persistent', () => {
     const { ctx, owner, stub } = await setup()
     await call(ctx, owner, 'warm up')
     stub.sessions[0]!.mode = 'send-error'
-    expect((await call(ctx, owner, 'fails')).isError).toBe(true)
-    expect(stub.sessions[0]?.closed).toContain('persistent bash send failed')
+    await expect(call(ctx, owner, 'fails')).rejects.toThrow()
+    expect(stub.sessions[0]?.closed).toEqual(['closed'])
     expect(text(await call(ctx, owner, 'recovers'))).toBe('hello from stub\n[Command finished with exit code 0]')
     expect(stub.sessions).toHaveLength(2)
   })
 
   it('cancels and awaits a pending shell spawn when the plugin is disposed', async () => {
-    const ctx = new Context()
-    contexts.push(ctx)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(TerminalSessionService)
     const spawnStarted = Promise.withResolvers<undefined>()
     const spawnAborted = Promise.withResolvers<undefined>()
-    ctx.terminals.registerBackend({
+    const slow: NativeTerminalBackend = {
       type: 'slow',
       spawn: spec => new Promise((_resolve, reject) => {
-        spawnStarted.resolve(undefined)
-        spec.signal?.addEventListener('abort', () => {
+        spec.signal.addEventListener('abort', () => {
           spawnAborted.resolve(undefined)
-          const reason: unknown = spec.signal?.reason
-          reject(reason instanceof Error
-            ? reason
-            : new Error('slow PTY spawn aborted', { cause: reason }))
+          reject(spec.signal.reason as Error)
         }, { once: true })
+        spawnStarted.resolve(undefined)
       }),
-    })
-    const fiber = await ctx.plugin(ToolBashPersistent, { backendType: 'slow' })
-    const owner = agent(ctx, '/workspace')
+    }
+    const { ctx, owner, removeTool } = await setup({ backendType: 'slow' }, 'normal', slow)
     const running = call(ctx, owner, 'pwd')
+    const rejected = expect(running).rejects.toThrow()
     await spawnStarted.promise
-    await fiber.dispose()
+    await removeTool()
     await spawnAborted.promise
-    expect((await running).isError).toBe(true)
+    await rejected
     expect(ctx.terminals.list(owner)).toEqual([])
   })
 
@@ -584,11 +560,9 @@ describe('tool-bash-persistent', () => {
     await call(ctx, owner, 'warm up')
     const id = ctx.terminals.list(owner)[0]?.sessionId
     expect(id).toBeDefined()
-    await ctx.terminals.kill(owner, id!, 'external cleanup')
-    const failed = await call(ctx, owner, 'echo gone')
-    expect(failed.isError).toBe(true)
-    expect(text(failed)).toContain('unknown PTY session')
-    expect(stub.sessions[0]?.closed).toEqual(['external cleanup'])
+    await ctx.terminals.close(owner, id!)
+    await expect(call(ctx, owner, 'echo gone')).rejects.toThrow('unknown session')
+    expect(stub.sessions[0]?.closed).toEqual(['closed'])
     expect(text(await call(ctx, owner, 'echo fresh'))).toBe('hello from stub\n[Command finished with exit code 0]')
     expect(stub.sessions).toHaveLength(2)
   })
@@ -609,25 +583,24 @@ describe('tool-bash-persistent', () => {
 
   it('rejects invalid config and invalid calls', async () => {
     const { ctx, owner, stub } = await setup()
-    expect((await call(ctx, undefined, 'pwd')).isError).toBe(true)
-    expect(text(await call(ctx, owner, ' '))).toContain('command must be a non-empty string')
+    await expect(call(ctx, owner, ' ')).rejects.toThrow('command must be a non-empty string')
 
     const controller = new AbortController()
     controller.abort(new Error('caller stopped'))
-    expect((await call(ctx, owner, 'pwd', controller.signal)).isError).toBe(true)
+    await expect(call(ctx, owner, 'pwd', controller.signal)).rejects.toThrow()
     expect(stub.sessions).toHaveLength(0)
 
     expect(() => {
-      ToolBashPersistent.apply(new Context(), { backendType: '' })
+      plugin.resolve({ backendType: '' })
     }).toThrow('backendType must be non-empty')
     expect(() => {
-      ToolBashPersistent.apply(new Context(), { timeoutMs: 0 })
+      plugin.resolve({ timeoutMs: 0 })
     }).toThrow('timeoutMs must be a positive safe integer')
     expect(() => {
-      ToolBashPersistent.apply(new Context(), { maxOutputChars: 0 })
+      plugin.resolve({ maxOutputChars: 0 })
     }).toThrow('maxOutputChars must be a positive safe integer')
     expect(() => {
-      ToolBashPersistent.apply(new Context(), { description: ' ' })
+      plugin.resolve({ description: ' ' })
     }).toThrow('description must be non-empty')
   })
 })

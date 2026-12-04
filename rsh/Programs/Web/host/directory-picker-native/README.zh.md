@@ -11,7 +11,7 @@ kind: "package-reference"
 
 坐在宿主屏幕前的操作者通过原生 OS 选择器选择工作区目录：`dsh-host-directory-picker-native` 每次选择打开一个平台目录选择器，并解析出所选绝对路径（取消时为 `null`）。macOS 驱动 `osascript`，Linux 使用 Zenity 并以 KDialog 回退，Windows 在 spawn 的子进程中打开现代 `IFileOpenDialog`。只有操作者坐在宿主屏幕前时才可用——远程部署应组合[浏览后端](../directory-picker-browse/README.zh.md)。一行组合配置还会在工作区流程中注册匹配的浏览器侧交互。
 
-Native Host 集成可从 `@redspark/rsh-host-directory-picker-native/native-picker` 导入 `pickNativeDirectory(signal)`，无需加载 Cordis 服务入口。
+Native Host 集成可从 `@redspark/rsh-host-directory-picker-native/native-picker` 导入 `pickNativeDirectory(signal)`。
 
 ## 目录
 
@@ -53,7 +53,7 @@ Native Host 集成可从 `@redspark/rsh-host-directory-picker-native/native-pick
 
 ### 设计理念
 
-后端是平台选择器之上的一层薄服务：`NativeDirectoryPicker` 注册 `native` 能力，其 `pick` 转发给 `pickNativeDirectory`，选择器以子进程运行，因此宿主进程不会因对话框而阻塞。命令边界（`DirectoryPickerRunner`）与平台事实可注入；共享的免 shell 子进程运行器位于 [`dsh-native-command`](../../../../Core/util/native-command/README.zh.md)。
+Host 提供方调用 `pickNativeDirectory` 实现 `directoryPicker.pick`。平台选择器在子进程中运行。测试可提供 `DirectoryPickerRunner` 和平台信息。[Native 命令运行器](../../../../Core/util/native-command/README.zh.md)
 
 ### 平台机制
 
@@ -63,7 +63,7 @@ Native Host 集成可从 `@redspark/rsh-host-directory-picker-native/native-pick
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：持有稳定 `native` 能力的 `NativeDirectoryPicker` 服务 |
+| [`src/index.ts`](src/index.ts) | Native 提供方和文件夹选择器导出 |
 | [`src/native-picker.ts`](src/native-picker.ts) | 选择器分发：平台选择、子进程运行、中止接线 |
 | [`src/win32-dialog.ts`](src/win32-dialog.ts) 及同族文件 | Windows 经 koffi 的子进程 `IFileOpenDialog`、DPI 处理、`WM_CLOSE` 中止 |
 
@@ -96,7 +96,6 @@ Native Host 集成可从 `@redspark/rsh-host-directory-picker-native/native-pick
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 这些限制说明原生交互何时不可用或不稳定。它们是当前包约束，不是任务积压。
 

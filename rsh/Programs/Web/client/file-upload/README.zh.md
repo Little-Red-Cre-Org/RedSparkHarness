@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包让浏览器功能为一个 Session 存储 `Blob`、精确字节或 `ReadableStream<Uint8Array>`，并取得供后续 prompt 使用的不透明凭证。普通服务页面发送 Blob 和 stream 请求体时，不会在页面线程聚合全部字节；Host 位于其他执行上下文中的页面会在 Cordis 启动前提供 Fetch 形式的载体。调用方可以观察已消费字节并取消活动操作。stream 请求体只能消费一次，跨 Worker 边界时会转移所有权。独立的 `?fixture` 页面通过生成的 Remote 处理可重放的 Blob 与精确字节输入。
+本包为指定 Session 上传 `Blob`、精确字节或一次性的 `ReadableStream<Uint8Array>`，并返回供该 Session 后续 prompt、排队或引导请求使用的凭证。调用方可以取消正在进行的上传，并观察浏览器专用 Worker 报告的进度。
 
 ## 目录
 
@@ -25,16 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在注入 `fileUpload` 的消费方之前挂载本包，再调用 `ctx.fileUpload.upload(sessionId, body, name, signal, onProgress)`。Session 标识同时用于寻址原始路由和生成的 Remote 兜底；调用方不组装这两种请求。
-
-```yaml
-- id: file-upload
-  name: '@redspark/rsh-client-file-upload'
-```
-
-本包没有 Cordis 配置字段。`Blob` 在专用 Worker 内通过 XMLHttpRequest 发送，因此服务可以报告浏览器上传进度，并在浏览器提供总量时一并报告。`ReadableStream` 会转移给该 Worker，再增量传入 Fetch；进度只报告已消费字节，不包含总量。`AbortSignal` 会终止专用 Worker，或传递给页面自己提供的载体。精确字节与 fixture Blob 输入使用生成的 Remote。
-
-Native 入口提供 `clientFileUpload`，且不接受配置。它通过同一载体把 Blob、stream 和精确字节都发到 `POST /api/native-session/file-upload`，并以 `NativeFileUploadError` 拒绝，而不是返回 `RemoteResult`。精确字节在该路由上作为 Blob 发送，没有生成的 Remote 兜底。没有 `__RSH_FILE_UPLOAD__` 的 `?fixture` 页面仍会拒绝上传。
+随发行的客户端 profile 安装 `@redspark/rsh-client-file-upload`，无需提供配置。Native 客户端插件可以要求 `clientFileUpload` 并调用 `upload(sessionId, body, name, signal, onProgress)`。Host 拒绝请求时，上传以带有 Host 错误码的 `NativeFileUploadError` 结束。带 `?fixture` 的页面需要提供自己的 `__RSH_FILE_UPLOAD__` 载体才能上传。
 
 -----
 
@@ -44,23 +35,19 @@ Native 入口提供 `clientFileUpload`，且不接受配置。它通过同一载
 <details>
 <summary>实现细节——点击展开</summary>
 
-Client 插件提供 `ctx.fileUpload`。其 `upload()` 方法接收所属 Session 标识，组装原始路由请求，并为可重放输入调用生成的 Remote 兜底。提供方只读取一次可选的 Cordis 启动前 `__RSH_FILE_UPLOAD__` 钩子。没有该钩子时，每个非 fixture 原始请求拥有一个短期 Worker，并在完成、失败或取消后释放。存在该钩子时，服务通过页面自己提供的 Fetch 载体发送请求体；Web Worker runtime 会通过请求帧转移 stream 请求体，再以带背压的分片形式交给 Host HTTP bridge。
+`clientFileUpload` 把所有请求体发往 `POST /api/native-session/file-upload`，并将精确字节包成 Blob。专用 Worker 通过 XMLHttpRequest 报告 Blob 上传进度，通过 Fetch 增量发送流。取消上传会终止 Worker，或将取消信号传给页面自有的 Fetch 载体。
 
-Host 插件提供 `ctx.fileUploads`。它拥有经过认证的流式路由、编码 Remote 兜底、命令凭证解析器与暂存凭证生命周期；编码准入、附件错误识别与字节存储仍由 `ctx.attachments` 提供。凭证表以接收方 Agent 的 Session 对象为键。Session Controller 注册可恢复休眠普通 Agent 的解析器，并在 prompt 准入时消费凭证。Prompt 投递通过可释放事务持有每个凭证绑定。成功投递提交事务前，释放会恢复原绑定；提交后，队列或历史观察会退休该凭证。
+客户端安装服务时只读取一次页面钩子。页面自有的 Fetch 载体接收请求体，不触发专用 Worker 的进度回调。[Native Web Session 控制器](../../api/native-web-session-controller/README.zh.md)负责凭证的准入和消费。
 
 | 文件 | 职责 |
 |---|---|
-| `src/index.ts` | Host 流式路由、附件服务准入与按 Agent scope 管理的凭证生命周期 |
-| [`src/types.ts`](src/types.ts) | 编码请求、凭证与持久结果类型 |
-| `src/client/contract.ts` | Client 上传、进度与页面钩子类型 |
-| `src/client/runtime.ts` | 专用 Worker 与页面自有载体实现 |
-| `src/client/index.ts` | Client 插件注册与 `ctx.fileUpload` 声明 |
-| [`src/client/carrier.ts`](src/client/carrier.ts) | 共享的 Worker 与页面自有 Fetch 载体 |
-| [`src/native.ts`](src/native.ts) | Native Session 路由上的 `clientFileUpload` 服务 |
+| [`src/types.ts`](src/types.ts) | 页面自有的 Fetch 钩子 |
+| [`src/client/carrier.ts`](src/client/carrier.ts) | 专用 Worker 和页面自有的 Fetch 载体 |
+| [`src/native.ts`](src/native.ts) | Native Session 上传和凭证验证 |
 
 </details>
 
-**运行时不变式：** 不发布伴生入口。每个上传凭证只属于一个准确的 Session，每个请求只使用一个已选定载体。载体不支持的 stream 会在发送请求体前失败。
+**运行时不变式：** 不发布伴生入口。本包在每次安装时选择一个载体，逐个验证收到的响应。Host 管理凭证标识和消费。
 
 -----
 
@@ -69,7 +56,6 @@ Host 插件提供 `ctx.fileUploads`。它拥有经过认证的流式路由、编
 
 - [Connection](../connection/README.zh.md)——认证 RPC、Host 精确路由与 connection generation。
 - [Session Controller](../../api/native-web-session-controller/README.zh.md)——消费暂存凭证的 prompt 准入。
-- [Web Worker runtime](../../../../Modules/Community/experimental/webworker-runtime/README.zh.md)——页面到 Host Worker 的请求隧道。
 - [客户端组地图](../README.zh.md)——浏览器服务与 UI 功能包。
 
 -----

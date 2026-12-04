@@ -21,7 +21,7 @@ const installedRoot = process.env.RSH_PTC_EXTERNAL_CANCEL_INSTALLED_ROOT === und
   ? undefined : resolve(process.env.RSH_PTC_EXTERNAL_CANCEL_INSTALLED_ROOT)
 const bin = installedRoot === undefined ? join(root, 'rsh/Programs/CLI/lib/bin.js')
   : join(installedRoot, 'node_modules/@redspark/rsh/lib/bin.js')
-const contextProbe = pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href
+const contextProbe = pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href
 const task = 'Delegate a nested task through the external child and cancel it during the nested request.'
 
 function normalizeEmbeddedRequestBodies(raw: string, cwd: string): string {
@@ -167,7 +167,10 @@ it('records and cold-replays PTC cancellation through a captured external Respon
         const deadline = Date.now() + 10_000
         while (!existsSync(audit) || !readFileSync(audit, 'utf8').split(/\r?\n/).includes('forward-enter:2')) {
           if (childFailure !== undefined) throw childFailure
-          if (childSettled) throw new Error('ptc-external-cancel: child exited before nested Responses readiness')
+          if (childSettled) {
+            const finished = await launchedChild
+            throw new Error(`ptc-external-cancel: child exited before nested Responses readiness: ${finished.stderr}`)
+          }
           if (Date.now() >= deadline) throw new Error('ptc-external-cancel: timed out waiting for nested Responses readiness')
           await new Promise(resolve => setTimeout(resolve, 20))
         }

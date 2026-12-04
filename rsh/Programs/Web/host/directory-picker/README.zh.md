@@ -27,7 +27,7 @@ web GUI 让操作者通过 OS 选择器或应用内浏览器选择工作区目�
 
 挂载且只挂载一个目录选择后端，然后让工作区流程驱动它：seam 本身只是服务约定，因此没有后端的组合就无从选择目录。
 
-包根出口定义 Cordis 服务，加载时需要宿主提供 Cordis。Cordis peer 为可选，因为 `./types` 与 `./error` 都没有运行时依赖。`./error` 导出 `DirectoryPickerError` 与 `DirectoryPickerErrorCode`，供不能加载 Cordis 服务的调用方使用。
+通过 `./native-capability` 使用已安装的 `directoryPicker` 服务，通过 `./types` 获取目录列表类型，通过 `./error` 获取结构化错误。
 
 ### 选择后端
 
@@ -51,7 +51,7 @@ web GUI 让操作者通过 OS 选择器或应用内浏览器选择工作区目�
 
 ### 设计理念
 
-该 seam 建立在一个分离之上：后端提供的交互形态是约定，而不是实现细节。`DirectoryPicker` 是只有一个 `capability()` 方法的抽象 Cordis 服务；后端子类以 `ctx.directoryPicker` 注册，加载第二个实现会抛出标准的重复服务错误。能力对象在服务生命周期内必须保持稳定，因为消费方可能跨调用持有它。
+Native Host 提供方注册一个 `directoryPicker` 能力。`capability()` 在该安装的生命周期内返回同一个对象。
 
 ### 可合并扩展的词汇
 
@@ -61,7 +61,7 @@ web GUI 让操作者通过 OS 选择器或应用内浏览器选择工作区目�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Service Definition：抽象 `DirectoryPicker`、能力词汇、Context 合并；重新导出 `DirectoryPickerError` |
+| [`src/index.ts`](src/index.ts) | 能力类型与结构化错误 |
 | [`src/error.ts`](src/error.ts) | 不导入 Cordis 的 `DirectoryPickerError` 与 `DirectoryPickerErrorCode` |
 
 ### 失败词汇
@@ -97,7 +97,6 @@ web GUI 让操作者通过 OS 选择器或应用内浏览器选择工作区目�
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 这些限制说明 seam 约定何时把决定留给未来的消费方。它们是当前包约束，不是任务积压。
 

@@ -28,7 +28,7 @@ Use client resources when a component knows live data only by URL address, such 
 <a id="use-this-package"></a>
 ## Use this package
 
-Nothing needs configuration to mount: the plugin provides `ctx.resources` and contributes the `resource` root keyed hook through `ctx.slots.provideRoot`, so every slot component receives it whatever its scope.
+Nothing needs configuration to mount: the plugin provides `clientNativeResources` and contributes the `resource` root keyed hook through `clientSlots.provideRoot`, so every slot component receives it whatever its scope.
 
 <a id="read-a-resource"></a>
 ### Read a resource
@@ -38,23 +38,25 @@ Every slot component receives `useResource` in its props. `useResource<P>(addres
 <a id="provide-a-protocol"></a>
 ### Provide a protocol
 
-The protocol's owning client package declares its value type in `ResourceProtocolMap` and registers one provider as an owned effect. `open` yields `RemoteResult` frames: the current content first and one frame per later change, with a failure as an `ok: false` frame rather than a throw; it must stop when `signal` aborts:
+The protocol's owning client package declares its value type in `ResourceProtocolMap` and registers one provider as an owned effect. `open` yields `ResourceFrame` frames: the current content first and one frame per later change, with a failure as an `ok: false` frame rather than a throw; it must stop when `signal` aborts:
 
 ```ts ignore-check
+import type { NativeContext } from '@redspark/rsh-native-runtime'
+import type {} from '@redspark/rsh-client-resources/native'
+
 declare module '@redspark/rsh-client-ui-slots' {
   interface ResourceProtocolMap { note: NoteView }
 }
 
-export const inject = ['resources']
-
-export function apply(ctx) {
-  ctx.effect(() => ctx.resources.register<'note'>({
+export function registerNotes(context: NativeContext): void {
+  const resources = context.require('clientNativeResources')
+  context.own(resources.register<'note'>({
     protocol: 'note',
     async *open(address, { signal }) {
       yield await readNote(address, signal)
       for await (const change of followNote(address, signal)) yield change
     },
-  }), 'my-notes: note resource provider')
+  }))
 }
 ```
 
@@ -63,7 +65,7 @@ A protocol has exactly one provider; a second registration throws. Registering a
 <a id="hold-a-resource-open"></a>
 ### Hold a resource open
 
-`ctx.resources.pin(address, signal)` keeps a resource open without subscribing, until `signal` aborts. The right Sidebar pins every open tab's address for the tab record's lifetime, so switching tabs unmounts the body without closing its stream and switching back reads the latest value. `ctx.resources.source(address)` is the bare observable behind the hook, for callers outside React.
+`resources.pin(address, signal)` keeps a resource open without subscribing, until `signal` aborts. The right Sidebar pins every open tab's address for the tab record's lifetime, so switching tabs unmounts the body without closing its stream and switching back reads the latest value. `resources.source(address)` is the bare observable behind the hook, for callers outside React.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation

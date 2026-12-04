@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
-import { Context } from '@redspark/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  apply, createClientModuleSystem, parseBootManifest,
+  ClientModuleSystem, parseBootManifest,
   type BootModuleRow, type ClientBundleRegistration, type ClientModuleCreateOptions,
   type ClientModuleLoader, type ClientModuleLoaderTarget, type RshWindow,
-} from '../src/client/index.ts'
+} from '../src/client/native.ts'
 
 const MODULES_ID = '@redspark/rsh-client-modules'
 
@@ -14,7 +13,7 @@ const comboUrl = (ids: readonly string[], rev: string): string =>
 const BOOTSTRAP_URL = comboUrl([MODULES_ID], 'bootstrap')
 const APPLICATION_URL = comboUrl(['a', 'b'], 'application')
 const win = globalThis as RshWindow
-const bootstrapExports = { apply, createClientModuleSystem }
+const bootstrapExports = { ClientModuleSystem, parseBootManifest }
 
 type Factory = ClientBundleRegistration['factory']
 
@@ -49,10 +48,13 @@ function registrationTarget(pending: ClientBundleRegistration[] = []): ClientMod
     mode: 'queue',
     pendingQueue,
     load: (registration) => { pendingQueue.push(registration) },
-    create: options => createClientModuleSystem(target, {
-      id: MODULES_ID,
-      exports: bootstrapExports,
-    }, options),
+    create: options => new ClientModuleSystem({
+      manifest: parseBootManifest(options.boot),
+      staticModules: options.staticModules,
+      registrationTarget: target,
+      bootstrapModule: { id: MODULES_ID, exports: bootstrapExports },
+      ...(options.loadBundle === undefined ? {} : { loadBundle: options.loadBundle }),
+    }),
   }
   return target
 }
@@ -121,12 +123,6 @@ function bench(
   })
   return { loader, target, fetched, gates }
 }
-
-describe('Cordis plugin face', () => {
-  it('rejects activation before the HTML facade creates the module system', () => {
-    expect(() => { apply(new Context()) }).toThrow('createClientModuleSystem must run before plugin boot')
-  })
-})
 
 describe('lazy CJS arrival', () => {
   it('drains registrations queued by parser-blocking preload scripts into the same live facade', async () => {
@@ -291,13 +287,6 @@ describe('bootstrap module', () => {
     expect(exports.dep).toBe(bootstrapExports)
     expect(await b.loader.import(`${MODULES_ID}/client`, '', {})).toBe(bootstrapExports)
     expect(b.fetched).toEqual([APPLICATION_URL])
-  })
-
-  it('publishes the same closed-over system when the modules Cordis plugin activates', () => {
-    const b = bench([])
-    const ctx = new Context()
-    apply(ctx)
-    expect(ctx.modules).toBe(b.loader)
   })
 
   it('rejects a second queued registration for the bootstrap id', () => {

@@ -15,7 +15,7 @@ import { NativeHeadlessApplication, plugin as applicationPlugin } from '@redspar
 import { createUserMessage, type GenerateOptions, type StreamChunk } from '@redspark/rsh-llm/native'
 import { SessionId } from '@redspark/rsh-session/native'
 import { plugin as titlePlugin } from '@redspark/rsh-session-title/native'
-import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse } from '../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import { plugin } from '../src/native.ts'
 
 /** One adapter serving the main conversation and the title purpose from separate scripts. */

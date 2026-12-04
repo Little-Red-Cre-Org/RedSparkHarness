@@ -66,8 +66,6 @@ Removing a route or closing the table disconnects admitted requests whose HTTP b
 ## Further Exploration
 
 - [HTTP routes subsystem](../../../Docs/subsystems/http-routes.md) — route matching, listener ownership, and disposal semantics.
-- [Cordis HTTP compatibility library](../../../Compatibility/DSH/bridge/http-routes-cordis/README.md) — the legacy `ctx.webServer` contract.
-- [WebServer package](../../../Programs/Web/host/webserver/README.md) — the Cordis listener Provider and transport behavior.
 
 -----
 

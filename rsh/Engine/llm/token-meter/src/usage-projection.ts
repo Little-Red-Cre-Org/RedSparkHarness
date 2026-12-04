@@ -3,11 +3,11 @@
  */
 
 import { z } from 'zod'
-import { lastAssistantStreamChunk, type TokenUsage } from '@redspark/rsh-llm'
+import { lastAssistantStreamChunk, type TokenUsage } from '@redspark/rsh-llm/native'
 import type {} from '@redspark/rsh-llm-retry/types'
-import { SessionSeq } from '@redspark/rsh-session'
-import type { SessionEvent } from '@redspark/rsh-session'
-import type { ProjectionDefinition } from '@redspark/rsh-session-projection'
+import { SessionSeq } from '@redspark/rsh-session/native'
+import type { SessionEvent } from '@redspark/rsh-session/native'
+import type { ProjectionDefinition } from '@redspark/rsh-session-projection/definition'
 import type { ContextPressureProjection, TokenUsageProjection } from './projection.ts'
 import { foldSurfaceProjection } from './surface-projection.ts'
 

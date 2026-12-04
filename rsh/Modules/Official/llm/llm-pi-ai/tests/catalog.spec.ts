@@ -2,11 +2,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import LlmRuntime, { createUserMessage, ReasoningEffortId } from '@redspark/rsh-llm'
-import type { StreamChunk } from '@redspark/rsh-llm'
-import FileSettingsProvider from '@redspark/rsh-settings-file'
-import * as LlmPiAi from '@redspark/rsh-llm-pi-ai'
+import { createUserMessage, ReasoningEffortId } from '@redspark/rsh-llm/native'
+import type { StreamChunk } from '@redspark/rsh-llm/native'
+import type { Config, PiAiModelProfile, PiAiProviderProfile } from '../src/config.ts'
+import type { NativeModelDirectory } from '@redspark/rsh-native-model-execution/model-directory'
+import { editPiAiProviders, editPiAiSettings, startNativePiAi } from './native-fixture.ts'
 import { PiAiAdapter } from '@redspark/rsh-llm-pi-ai'
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { createModels, getSupportedThinkingLevels } from '@earendil-works/pi-ai'
@@ -18,7 +18,15 @@ import { assemble } from './assemble.ts'
 import { memoryAuth } from './auth-double.ts'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
 
+const signal = new AbortController().signal
+
+async function listedModels(directory: NativeModelDirectory, provider: string) {
+  const catalog = await directory.catalog({ provider, model: '' }, signal)
+  return catalog.groups.find(group => group.id === provider)?.models ?? []
+}
+
 const homes: string[] = []
+const hosts: Awaited<ReturnType<typeof startNativePiAi>>[] = []
 
 // Routes name their credential by reference; the value lives in the
 // environment, which is the layer the adapter falls back to without a
@@ -30,6 +38,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  await Promise.all(hosts.splice(0).map(host => host.close()))
   vi.unstubAllEnvs()
   await closeMockServers()
   await Promise.all(homes.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
@@ -43,17 +52,16 @@ async function home(): Promise<string> {
   return dir
 }
 
-/** The dormant composition plus a real settings service, as the product mounts it. */
-async function bootWithSettings(dir: string, config: LlmPiAi.Config): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(FileSettingsProvider, { path: join(dir, 'settings.yaml'), watch: false })
-  await ctx.plugin(LlmPiAi, config)
-  return ctx
+/** Mount the actual Provider over a temporary settings file. */
+async function bootWithSettings(dir: string, config: Config) {
+  const ctx = await harness(config, { home: dir, settings: true })
+  const settings = ctx.settings
+  if (settings === undefined) throw new Error('expected Native settings')
+  return { ...ctx, settings }
 }
 
 /** A complete hand-declared route: nothing about it exists in pi-ai's catalog. */
-function gateway(baseURL: string, overrides: Record<string, unknown> = {}): LlmPiAi.Config {
+function gateway(baseURL: string, overrides: Record<string, unknown> = {}): Config {
   return {
     providers: {
       'acme-gateway': {
@@ -68,17 +76,18 @@ function gateway(baseURL: string, overrides: Record<string, unknown> = {}): LlmP
   }
 }
 
-async function harness(config: LlmPiAi.Config): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LlmPiAi, config)
-  return ctx
+async function harness(config: Config, options: { home?: string; settings?: boolean } = {}) {
+  const host = await startNativePiAi({ config, environment: { [KEY_ENV]: process.env[KEY_ENV] }, ...options })
+  hosts.push(host)
+  return { ...host.current, llm: host.current.model }
 }
 
 describe('OpenAI Codex subscription catalog', () => {
   it('does not advertise pi-ai’s static Codex catalog before sign-in', async () => {
     const ctx = await harness({ providers: { 'openai-codex': {} } })
-    await expect(ctx.llm.listModels('openai-codex')).rejects.toMatchObject({ code: 'MISSING_CREDENTIAL' })
+    const catalog = await ctx.directory.catalog({ provider: 'openai-codex', model: '' }, signal)
+    expect(catalog.groups).toEqual([])
+    expect(catalog.failures).toEqual([{ id: 'openai-codex', name: 'openai-codex', message: expect.stringMatching(/sign|credential/i) as unknown }])
   })
 })
 
@@ -107,10 +116,10 @@ describe('hand-declared providers', () => {
     const server = await mockServer([])
     const ctx = await harness(gateway(`${server.url}/v1`))
 
-    expect(await ctx.llm.listModels('acme-gateway')).toEqual([
-      { provider: 'acme-gateway', id: 'acme-large', name: 'Acme Large', inputModalities: ['text'] },
+    expect(await listedModels(ctx.directory, 'acme-gateway')).toEqual([
+      { id: 'acme-large', name: 'Acme Large' },
     ])
-    const info = await ctx.llm.resolveModelInfo('acme-gateway', 'acme-large')
+    const info = await ctx.directory.resolve('acme-gateway', 'acme-large', signal)
     expect(info).toMatchObject({
       provider: 'acme-gateway',
       id: 'acme-large',
@@ -129,21 +138,21 @@ describe('hand-declared providers', () => {
     // byte-for-byte the same request as naming no effort — so a provider whose
     // own default is to think would keep thinking with `off` selected. The
     // capability is reported unavailable instead of offering that control.
-    expect((await ctx.llm.resolveModelInfo('acme-gateway', 'acme-large')).reasoning).toBeUndefined()
+    expect((await ctx.directory.resolve('acme-gateway', 'acme-large', signal)).reasoning).toBeUndefined()
 
     // A catalog route is unaffected: its models carry the metadata that makes
     // `off` actually disable thinking.
     const withCatalog = await harness({ providers: { deepseek: { baseURL: server.url } } })
     const [catalogModel] = getBuiltinModels('deepseek')
     if (catalogModel === undefined) throw new Error('the installed catalog ships no deepseek model')
-    expect((await withCatalog.llm.resolveModelInfo('deepseek', catalogModel.id)).reasoning?.efforts.map(e => e.id))
+    expect((await withCatalog.directory.resolve('deepseek', catalogModel.id, signal)).reasoning?.efforts.map(e => e.id))
       .toContain('off')
   })
 
   it('joins the configurable-provider directory so a settings surface can reach it', async () => {
     const server = await mockServer([])
     const ctx = await harness(gateway(`${server.url}/v1`))
-    const directory = ctx.llm.listConfigurableProviders()
+    const directory = ctx.modelSettings.configurableProviders()
 
     expect(directory).toContainEqual({
       provider: 'acme-gateway',
@@ -234,35 +243,36 @@ describe('hand-declared providers', () => {
     // a written section, the plugin's own registration, and `ctx.llm`.
     const dir = await home()
     const ctx = await bootWithSettings(dir, {})
-    await ctx.settings.update('llm-pi-ai', {
-      providers: {
-        'acme-gateway': {
-          api: 'openai-completions',
-          baseURL: 'https://acme.test/v1',
-          models: [{ id: 'bare' }, { id: 'seeing', input: ['text', 'image'] }],
-        },
-        'vision-gateway': {
-          api: 'openai-completions',
-          baseURL: 'https://vision.test/v1',
-          defaultInput: ['text', 'image'],
-          models: [{ id: 'bare' }, { id: 'deaf', input: ['text'] }],
-        },
-        'anthropic': { defaultInput: ['text'] },
+    await editPiAiProviders(ctx.settings, {
+      'acme-gateway': {
+        api: 'openai-completions',
+        baseURL: 'https://acme.test/v1',
+        models: [{ id: 'bare' }, { id: 'seeing', input: ['text', 'image'] }],
       },
+      'vision-gateway': {
+        api: 'openai-completions',
+        baseURL: 'https://vision.test/v1',
+        defaultInput: ['text', 'image'],
+        models: [{ id: 'bare' }, { id: 'deaf', input: ['text'] }],
+      },
+      'anthropic': { defaultInput: ['text'] },
     })
 
-    const listed = async (provider: string): Promise<Record<string, readonly string[] | undefined>> =>
-      Object.fromEntries((await ctx.llm.listModels(provider)).map(model => [model.id, model.inputModalities]))
+    const listed = async (provider: string): Promise<Record<string, readonly string[] | undefined>> => {
+      const models = await listedModels(ctx.directory, provider)
+      return Object.fromEntries(await Promise.all(models.map(async ({ id }) =>
+        [id, (await ctx.directory.resolve(provider, id, signal)).inputModalities] as const)))
+    }
 
     expect(await listed('acme-gateway')).toEqual({ bare: ['text'], seeing: ['text', 'image'] })
     expect(await listed('vision-gateway')).toEqual({ bare: ['text', 'image'], deaf: ['text'] })
-    expect((await ctx.llm.resolveModelInfo('acme-gateway', 'seeing')).inputModalities).toEqual(['text', 'image'])
+    expect((await ctx.directory.resolve('acme-gateway', 'seeing', signal)).inputModalities).toEqual(['text', 'image'])
 
     // A catalog vision model keeps what the catalog records even under a
     // narrower route default: the route value is a fallback, not an override.
     const vision = getBuiltinModels('anthropic').find(model => model.input.includes('image'))
     if (vision === undefined) throw new Error('the installed catalog ships no anthropic vision model')
-    expect((await ctx.llm.resolveModelInfo('anthropic', vision.id)).inputModalities).toEqual(vision.input)
+    expect((await ctx.directory.resolve('anthropic', vision.id, signal)).inputModalities).toEqual(vision.input)
   })
 
   it('reads an entry’s empty modality list as no answer, and the route’s as unserviceable', () => {
@@ -297,7 +307,7 @@ describe('hand-declared providers', () => {
   })
 
   it('rejects a model the route cannot identify', () => {
-    const declare = (model: LlmPiAi.PiAiModelProfile): (() => unknown) =>
+    const declare = (model: PiAiModelProfile): (() => unknown) =>
       () => resolveProfiles({ 'acme-gateway': { api: 'openai-completions', baseURL: 'https://acme.test', models: [model] } })
 
     expect(declare({ id: '' })).toThrow(/empty id/)
@@ -408,7 +418,7 @@ describe('hand-declared providers', () => {
   })
 
   it('rejects a capacity that is not a positive integer', () => {
-    const declare = (model: LlmPiAi.PiAiModelProfile): (() => unknown) =>
+    const declare = (model: PiAiModelProfile): (() => unknown) =>
       () => resolveProfiles({ 'acme-gateway': { api: 'openai-completions', baseURL: 'https://acme.test', models: [model] } })
 
     expect(declare({ id: 'm', contextWindow: 0, maxTokens: 1 })).toThrow(/contextWindow must be a positive integer/)
@@ -435,7 +445,7 @@ describe('catalog routes with per-model configuration', () => {
     const server = await mockServer([])
     const ctx = await harness({ providers: { deepseek: { baseURL: server.url } } })
 
-    const listed = await ctx.llm.listModels('deepseek')
+    const listed = await listedModels(ctx.directory, 'deepseek')
     expect(listed.map(model => model.id).sort())
       .toEqual(getBuiltinModels('deepseek').map(model => model.id).sort())
   })
@@ -453,7 +463,7 @@ describe('catalog routes with per-model configuration', () => {
       },
     })
 
-    const info = await ctx.llm.resolveModelInfo('deepseek', catalogModel.id)
+    const info = await ctx.directory.resolve('deepseek', catalogModel.id, signal)
     // The configured field wins and the name still comes from the catalog. The
     // catalog's own output cap is the model's capability, not a cap anyone
     // chose, so it must not arrive as the request default.
@@ -461,7 +471,7 @@ describe('catalog routes with per-model configuration', () => {
     expect(info.name).toBe(catalogModel.name)
     expect(info.defaultMaxTokens).toBeUndefined()
     // An explicit list replaces the catalog rather than adding to it.
-    expect((await ctx.llm.listModels('deepseek')).map(model => model.id)).toEqual([catalogModel.id])
+    expect((await listedModels(ctx.directory, 'deepseek')).map(model => model.id)).toEqual([catalogModel.id])
   })
 
   it('materializes a request default only from a configured output cap', async () => {
@@ -479,7 +489,7 @@ describe('catalog routes with per-model configuration', () => {
 
     // Configuring the cap is the deployment choosing one, so it becomes the
     // default the seam materializes into requests that name none.
-    expect((await ctx.llm.resolveModelInfo('deepseek', catalogModel.id)).defaultMaxTokens).toBe(4096)
+    expect((await ctx.directory.resolve('deepseek', catalogModel.id, signal)).defaultMaxTokens).toBe(4096)
   })
 
   it('adds a model the installed catalog does not describe to a catalog route', async () => {
@@ -616,12 +626,12 @@ describe('catalog routes with per-model configuration', () => {
 
 describe('per-model reasoning efforts', () => {
   /** One hand-declared route holding exactly the given models. */
-  function declared(models: LlmPiAi.PiAiModelProfile[]): Record<string, LlmPiAi.PiAiProviderProfile> {
+  function declared(models: PiAiModelProfile[]): Record<string, PiAiProviderProfile> {
     return { 'acme-gateway': { api: 'openai-completions', baseURL: 'https://acme.test', models } }
   }
 
   /** The first materialized model of one route, or throw. */
-  function modelOf(providers: Record<string, LlmPiAi.PiAiProviderProfile>, route = 'acme-gateway'): Model<Api> {
+  function modelOf(providers: Record<string, PiAiProviderProfile>, route = 'acme-gateway'): Model<Api> {
     const [model] = resolveProfiles(providers).get(route)?.piProvider?.getModels() ?? []
     if (model === undefined) throw new Error(`route "${route}" resolved no models`)
     return model
@@ -698,7 +708,7 @@ describe('per-model reasoning efforts', () => {
   })
 
   it('rejects a declaration that offers nothing or spells a level it cannot send', () => {
-    const declare = (efforts: NonNullable<LlmPiAi.PiAiModelProfile['reasoningEfforts']>): (() => unknown) =>
+    const declare = (efforts: NonNullable<PiAiModelProfile['reasoningEfforts']>): (() => unknown) =>
       () => resolveProfiles(declared([{ id: 'm', reasoningEfforts: efforts }]))
 
     expect(declare({})).toThrow(/empty reasoningEfforts/)
@@ -785,7 +795,7 @@ describe('modelOverrides', () => {
 
 describe('compat switches', () => {
   /** The materialized models of one route, keyed by id. */
-  function modelsOf(providers: Record<string, LlmPiAi.PiAiProviderProfile>, route: string): Map<string, Model<Api>> {
+  function modelsOf(providers: Record<string, PiAiProviderProfile>, route: string): Map<string, Model<Api>> {
     const models = resolveProfiles(providers).get(route)?.piProvider?.getModels() ?? []
     return new Map(models.map(model => [model.id, model]))
   }
@@ -987,14 +997,12 @@ describe('compat switches', () => {
     // and `Model.compat`.
     const dir = await home()
     const ctx = await bootWithSettings(dir, {})
-    await expect(ctx.settings.update('llm-pi-ai', {
-      providers: {
-        'acme-gateway': {
-          api: 'openai-completions',
-          baseURL: 'https://acme.test/v1',
-          compat: { supportsDeveloperRole: null },
-          models: [{ id: 'acme-a' }],
-        },
+    await expect(editPiAiProviders(ctx.settings, {
+      'acme-gateway': {
+        api: 'openai-completions',
+        baseURL: 'https://acme.test/v1',
+        compat: { supportsDeveloperRole: null },
+        models: [{ id: 'acme-a' }],
       },
     })).rejects.toThrow(/compat "supportsDeveloperRole" with no value/)
   })
@@ -1006,15 +1014,13 @@ describe('compat switches', () => {
     const server = await mockServer([{ events: textEvents }])
     const dir = await home()
     const ctx = await bootWithSettings(dir, {})
-    await ctx.settings.update('llm-pi-ai', {
-      providers: {
-        'acme-gateway': {
-          apiKeyEnv: KEY_ENV,
-          api: 'openai-completions',
-          baseURL: `${server.url}/v1`,
-          compat: { supportsDeveloperRole: false },
-          models: [{ id: 'acme-think', reasoningEfforts: { off: null, high: 'high' } }],
-        },
+    await editPiAiProviders(ctx.settings, {
+      'acme-gateway': {
+        apiKeyEnv: KEY_ENV,
+        api: 'openai-completions',
+        baseURL: `${server.url}/v1`,
+        compat: { supportsDeveloperRole: false },
+        models: [{ id: 'acme-think', reasoningEfforts: { off: null, high: 'high' } }],
       },
     })
 
@@ -1168,58 +1174,30 @@ describe('resolution snapshots', () => {
 })
 
 describe('configurable-provider directory', () => {
-  it('keeps the previous directory when a route collides with another adapter family', async () => {
-    const dir = await home()
-    const ctx = await bootWithSettings(dir, {})
-    ctx.llm.registerConfigurableProviders([
-      { provider: 'deepseek-official', displayName: 'DeepSeek', settingsNs: 'llm-deepseek', settingsPath: [] },
-    ])
-    const before = ctx.llm.listConfigurableProviders().length
-    expect(before).toBeGreaterThan(30)
-
-    await ctx.settings.update('llm-pi-ai', {
-      providers: {
-        'deepseek-official': {
-          api: 'openai-completions',
-          baseURL: 'https://acme.test/v1',
-          models: [{ id: 'm', contextWindow: 1, maxTokens: 1 }],
-        },
-      },
-    })
-
-    // The refused swap costs a diagnostic, not the directory: every entry the
-    // page needs is still declared.
-    expect(ctx.llm.listConfigurableProviders()).toHaveLength(before)
-    expect(ctx.llm.listConfigurableProviders().find(entry => entry.provider === 'deepseek-official')?.settingsNs)
-      .toBe('llm-deepseek')
-  })
-
   it('replaces its entries atomically as declared routes come and go', async () => {
     const dir = await home()
     const ctx = await bootWithSettings(dir, {})
-    const catalogOnly = ctx.llm.listConfigurableProviders().length
+    const catalogOnly = ctx.modelSettings.configurableProviders().length
 
-    await ctx.settings.update('llm-pi-ai', {
-      providers: {
-        'acme-gateway': {
-          displayName: 'Acme Gateway',
-          api: 'openai-completions',
-          baseURL: 'https://acme.test/v1',
-          models: [{ id: 'm', contextWindow: 1, maxTokens: 1 }],
-        },
+    await editPiAiProviders(ctx.settings, {
+      'acme-gateway': {
+        displayName: 'Acme Gateway',
+        api: 'openai-completions',
+        baseURL: 'https://acme.test/v1',
+        models: [{ id: 'm', contextWindow: 1, maxTokens: 1 }],
       },
     })
-    expect(ctx.llm.listConfigurableProviders()).toHaveLength(catalogOnly + 1)
-    expect(ctx.llm.listConfigurableProviders().find(entry => entry.provider === 'acme-gateway')?.displayName)
+    expect(ctx.modelSettings.configurableProviders()).toHaveLength(catalogOnly + 1)
+    expect(ctx.modelSettings.configurableProviders().find(entry => entry.provider === 'acme-gateway')?.displayName)
       .toBe('Acme Gateway')
 
-    await ctx.settings.replace('llm-pi-ai', {})
-    expect(ctx.llm.listConfigurableProviders()).toHaveLength(catalogOnly)
+    await editPiAiSettings(ctx.settings, [{ op: 'unset', path: ['providers'] }])
+    expect(ctx.modelSettings.configurableProviders()).toHaveLength(catalogOnly)
   })
 
   it('offers every installed catalog route, including one that only signs in', async () => {
     const ctx = await harness({})
-    const offered = ctx.llm.listConfigurableProviders().map(entry => entry.provider)
+    const offered = ctx.modelSettings.configurableProviders().map(entry => entry.provider)
 
     // `openai-codex` is the one installed provider that authenticates through
     // OAuth alone. It is offered like any other because the collection now
@@ -1235,7 +1213,7 @@ describe('configurable-provider directory', () => {
     // route pi-ai ships is not mislabelled as one this deployment invented.
     const ctx = await harness({ providers: { openai: { apiKeyEnv: KEY_ENV } } })
 
-    expect(ctx.llm.listConfigurableProviders()).toContainEqual({
+    expect(ctx.modelSettings.configurableProviders()).toContainEqual({
       provider: 'openai',
       displayName: 'openai',
       settingsNs: 'llm-pi-ai',

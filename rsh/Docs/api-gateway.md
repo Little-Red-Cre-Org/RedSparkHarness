@@ -8,7 +8,7 @@ Native Web and Desktop use the same Host routes for Conversation, workspaces, se
 
 The [Native Session Client](../Programs/Web/client/native-session/README.md) sends calls over the shared [Connection](../Programs/Web/client/connection/README.md). The [Native Web Session controller](../Programs/Web/api/native-web-session-controller/README.md) owns Session and Workspace routes. It uses bounded Session history reads and separately admitted event streams for live delivery.
 
-The [Web Client architecture](subsystems/web-client.md) shows where UI state is kept and how the Host and Client are composed. The [Typert reference](subsystems/typert.md) describes the declaration and generation tools used by compatibility packages.
+The [Web Client architecture](subsystems/web-client.md) shows where UI state is kept and how the Host and Client are composed.
 
 ## Compatibility history
 

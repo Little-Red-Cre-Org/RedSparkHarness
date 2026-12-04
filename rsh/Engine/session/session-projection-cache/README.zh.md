@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包保存持久的逐会话投影检查点，让历史列表、统计信息与 goal 快照无需加载每个会话日志即可读取缓存值。Cordis 与 Native Host Provider 使用相同记录和身份校验。冷投影折叠可从已检查点化的前缀之后继续，从而减少重启后的工作量。会话日志始终是权威：崩溃可能使检查点陈旧，但不会使其领先于已提交事件；不兼容记录会被忽略或备份。当重启的会话需要频繁读取投影时选择本包；当投影只服务活会话，或额外存储写入与无限增长的检查点保留成本超过节省的工作量时跳过本包。
+Native 缓存持久保存投影检查点，使精确 Session 观察从匹配的日志前缀继续折叠。Session 日志提供权威事件。
 
 ## 目录
 
@@ -35,14 +35,16 @@ kind: "package-reference"
 
 两个节流字段均必填——写入节奏是部署选择，没有普适正确值：
 
-缓存通过存储栈打开自己的域，因此 base 先挂 `storage`、`storage-json`（根 `rshHomePath('storages')`）与 `storage-domain`（`backend: json`）：
+所选存储组件必须提供用于 `session_projcache` 的 `storageDomain`。
 
 ```yaml
-- id: session-projection-cache
-  name: '@redspark/rsh-session-projection-cache'
-  config:
-    writeEveryEvents: 200
-    writeIntervalMs: 5000
+installations:
+  - id: session-projection-cache
+    plugin: '@redspark/rsh-session-projection-cache'
+    scope: root
+    config:
+      writeEveryEvents: 200
+      writeIntervalMs: 5000
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -50,9 +52,7 @@ kind: "package-reference"
 | `writeEveryEvents` | 必填 | 在各必写点之间强制一次持久检查点写入的每会话已提交事件数 |
 | `writeIntervalMs` | 必填 | 各必写点之间脏检查点最长可保持未写入的时间 |
 
-本插件注入 `storageDomain`、`sessionProjections` 与 `sessions`。生成的[配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-session-projection-cache)是每个受支持字段及其 JSDoc 的穷尽式真源。
-
-Cordis-free 的 `./native` 入口提供 Native Host `sessionProjectionCache` 服务。它要求 `activeSessions`、`sessionProjections` 与 `storageDomain`，并接受相同的两个必填节流字段。Native owner 脱离时会在调用其监听器移除函数前将 owner 状态标记为已脱离。若移除抛出异常，缓存仍会尝试最终检查点、移出 owner 状态，并原样报告该异常；仍注册的回调不能排入缓存工作。Provider 关闭时会尝试移除两个 observer 和所有 owner 监听器，排空最终写入，关闭存储域，然后报告清理错误。
+安装 `./native`，并提供 `activeSessions`、`sessionProjections` 和 `storageDomain`。分离 owner 时，即使移除监听器失败也会尝试写入最终检查点。Provider 关闭时等待已接纳写入并关闭领域，随后报告清理错误。
 
 ### 检查点如何写入
 
@@ -62,13 +62,13 @@ Cordis-free 的 `./native` 入口提供 Native Host `sessionProjectionCache` 服
 
 ### 读取缓存值
 
-`cachedSnapshot(meta, inheritedEventCount)` 以零 I/O 从存储域的内存表同步提供客户端值。它只接受身份匹配的记录以及版本和 schema 均匹配的 key，再按所服务行的最低水位返回 `{ asOfSeq, values }` 切面。`cachedPredecessorTitle(meta, inheritedEventCount)` 是更窄的列表专用例外：生命周期匹配且已通过结构准入的 predecessor record 只能公开与当前版本兼容的 `title` row。该 title 是 durable prefix 中可能过时的事实，而不是 fold seed；它携带 sentinel `asOfSeq: -1`，因为改变事件数量的 Session 迁移会使 predecessor row 的数字序号失效。其他 predecessor row 仍不可用。未 seeded 的列表知道切点为零；仅 header 的 seeded 列表不知道数字切点，因此两条快速路径都要跳过，直到权威正文读取提供它。`coldSnapshot(meta, inheritedEventCount, events)` 接受精确切点与完整有序日志，在折叠时跳过已检查点化的前缀，并在自身不读取持久化层的情况下刷新记录。
+`cachedCheckpoint(header, inheritedEventCount)` 返回与 Session 生命周期精确匹配的独立行。查询读取方先校验行的 schema、版本和事件水位，再用检查点初始化折叠。没有可用检查点时，查询读取权威日志。
 
 ### 缓存保证什么
 
 日志领先，缓存跟随：活会话检查点先把会话的缓冲事件持久化，然后才保存缓存记录。因此崩溃可能让缓存落后于日志，但绝不会让缓存领先。读取和写入共享存储域内一致的内存状态；逐单元写入链只在持久化成功后修改内存。每个带版本戳的记录必须匹配当前运行单元的 schema 与完整生命周期身份（`formatVersion`、`createdAt`、`cwd`、`isSeeded` 和 `inheritedEventCount`），因此从另一会话格式代或 fork 切点折叠出的行不能播种调用方。JSON 后端把每条记录存于仅所有者可访问的 `<root>/session_projcache/sessions/<id>.json` 目录树中。
 
-升级绝不拖垮启动，也不会暴露未经证明的折叠结果。版本戳落在 spec `compatibleVersions` 集合内的记录仍可被结构化读取并等待当前检查点重写，但缺失或更旧的 `formatVersion` 绝不匹配当前 Session，因此不能作为 hydrate seed。生命周期匹配的 predecessor title 只能通过上述列表 hint 读取，因为 title 文本在相邻 Session format edge 之间保持不变，并且该 row 仍须通过当前 projection `stateVersion` 与 schema。格式匹配后，缺失的 lineage 字段解码为 unseeded lineage——对非 fork 会话精确无误，seeded 调用方则通不过身份比对、回落冷折叠。仍然通不过 schema 校验的存量记录会按域的 `invalidRecords: 'backup-and-skip'` 策略移出为 `<id>.json.bak.<时间戳>`、连同原因写入日志，并由下一次检查点重建。
+兼容版本的存储记录可以打开并等待后续重写。缓存格式必须匹配 Session 格式才可用于初始化折叠。缺少谱系字段表示切点为零的未 seeded Session。存储将无效记录移至 `<id>.json.bak.<stamp>` 并记录校验错误。下一次检查点可重建缺失行。
 
 -----
 
@@ -92,7 +92,7 @@ Cordis-free 的 `./native` 入口提供 Native Host `sessionProjectionCache` 服
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`SessionProjectionCache` 服务、后台写入监听器、缓存读取 |
+| [`src/index.ts`](src/index.ts) | 记录 schema 与持久化领域规范 |
 | [`src/native.ts`](src/native.ts) | Native 缓存 Provider、精确 owner 监听器与写入排空 |
 | [`src/spec.ts`](src/spec.ts) | `session_projcache` 域 spec 与记录身份类型 |
 | — | 不发布运行时不变式伴生入口；完整正确性关系只能通过对持久化日志重新执行折叠来检查；持久化边界通过 schema 校验，读路径的版本与水位防护由包规范证明，相关局部约束在写入与读取路径强制执行。 |

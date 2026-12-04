@@ -25,7 +25,7 @@
  */
 
 import { snapshotJsonValue } from '@redspark/rsh-util-values'
-import type { SessionEvent } from '@redspark/rsh-session/native'
+import type { SessionEvent, SessionId } from '@redspark/rsh-session/native'
 import type { ReasoningEffortId } from '@redspark/rsh-llm/native'
 /** Versioned descriptor tool visibility values. */
 interface ToolRestriction { readonly allow?: readonly string[]; readonly deny?: readonly string[] }
@@ -415,4 +415,28 @@ export function foldSubagentDescriptor(events: readonly SessionEvent[]): Subagen
   )
   if (event === undefined) return undefined
   return parseSubagentDescriptor(event.data)
+}
+
+/** Current payload version for `subagent/catalog` events. */
+export const SUBAGENT_CATALOG_VERSION = 0
+
+/** One complete parent-owned catalog fact. */
+export type SubagentCatalogEvent =
+  & {
+    readonly version: 0
+    readonly childId: SessionId
+    readonly childCreatedAt: number
+  } & (
+    | { readonly mode: 'one-shot'; readonly label?: string }
+    | { readonly mode: 'continuable'; readonly label: string }
+  )
+
+declare module '@redspark/rsh-session/types' {
+  interface SessionEventMap {
+    /**
+     * A direct child's complete discovery fact.
+     * @param data - versioned parent-owned catalog entry.
+     */
+    'subagent/catalog': SubagentCatalogEvent
+  }
 }

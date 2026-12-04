@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-tool-call-timeout-policy",
-  "description": "Tool-call timeout policy: a tools/execute wrapper that arms a per-tool deadline on exec.signal and returns TOOL_TIMEOUT when it wins",
+  "description": "Native cooperative per-tool deadlines and structured TOOL_TIMEOUT results",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -47,36 +47,18 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-timeout": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^"
   },
   "devDependencies": {
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-timeout": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/rsh-native-tools": "workspace:^"
+    "@redspark/rsh-native-tools": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^",
+    "@redspark/rsh-session": "workspace:^"
   },
-  "peerDependenciesMeta": {
-    "@redspark/rsh-llm": {
-      "optional": true
-    },
-    "@redspark/rsh-tools": {
-      "optional": true
-    },
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/rsh-native-runtime": {
-      "optional": true
-    },
-    "@redspark/rsh-native-tools": {
-      "optional": true
-    }
+  "dependencies": {
+    "@redspark/rsh-timeout": "workspace:^"
   }
 }

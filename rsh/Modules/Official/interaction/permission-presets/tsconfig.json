@@ -9,15 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../../../../Engine/core/session"
     },
     {
@@ -33,31 +24,13 @@
       "path": "../../sandbox/sandbox"
     },
     {
-      "path": "../../sandbox/sandbox-policy"
-    },
-    {
-      "path": "../../shell/shell"
-    },
-    {
-      "path": "../../../../Compatibility/DSH/bridge/compat-user-approval"
-    },
-    {
       "path": "../../../../Engine/core/approval-definition"
     },
     {
       "path": "../../../../Core/runtime-diagnostics/invariants"
     },
     {
-      "path": "../../../../Engine/session/session-projection"
-    },
-    {
-      "path": "../../settings/settings"
-    },
-    {
       "path": "../commands"
-    },
-    {
-      "path": "../../../../Compatibility/DSH/bridge/compat-settings-definition"
     }
   ]
 }

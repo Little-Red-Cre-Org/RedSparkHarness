@@ -12,25 +12,10 @@
       "path": "../../../Core/util/brand"
     },
     {
-      "path": "../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../llm"
     },
     {
       "path": "../../core/session"
-    },
-    {
-      "path": "../../core/agent"
-    },
-    {
-      "path": "../../session/session-projection"
     },
     {
       "path": "../../../Core/runtime-diagnostics/invariants"
@@ -43,6 +28,9 @@
     },
     {
       "path": "../../core/native-model-execution/tsconfig.host.json"
+    },
+    {
+      "path": "../../core/native-session-execution/tsconfig.host.json"
     }
   ]
 }

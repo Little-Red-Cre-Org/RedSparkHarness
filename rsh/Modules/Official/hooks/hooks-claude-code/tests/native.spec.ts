@@ -20,6 +20,8 @@ import { ToolCallId } from '@redspark/rsh-llm/native'
 import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
 import { NativeToolRegistry, type NativeToolExecution } from '@redspark/rsh-native-tools'
 import type { ShellOperations } from '@redspark/rsh-shell/native'
+import type { NativeRequestContextProvider, NativeRequestContextRequest } from '@redspark/rsh-request-context-definition'
+import type { NativeSessionStartNotice } from '@redspark/rsh-native-headless/lifecycle-events'
 import { plugin } from '../src/native.ts'
 
 const dirs: string[] = []
@@ -76,13 +78,18 @@ function fixture(configPath: string, shell: ShellOperations) {
     signal: new AbortController().signal, turn: 1,
     appendEvent: async (type, data, ...opts) => session.append(type, data, ...opts),
   })
-  return { scope, tools, session, call, configPath, shell }
+  return { scope, agent, tools, session, call, configPath, shell }
+}
+
+interface OpeningContextFixture {
+  start?: (notice: NativeSessionStartNotice) => void
+  provider?: NativeRequestContextProvider
 }
 
 /** Install the bridge over a fixture and return its disposer. */
 async function installBridge(
   state: ReturnType<typeof fixture>,
-  scope: NativeScope, shell: ShellOperations, tools: NativeToolRegistry,
+  scope: NativeScope, shell: ShellOperations, tools: NativeToolRegistry, opening?: OpeningContextFixture,
 ): Promise<() => Promise<void>> {
   const disposers: (() => Promise<void> | void)[] = []
   const resolved = plugin.resolve({ configPath: state.configPath }) as (context: unknown) => void
@@ -90,10 +97,22 @@ async function installBridge(
     scope,
     signal: new AbortController().signal,
     require: (key: string) => { if (key !== 'shell') throw new Error(`unexpected capability ${key}`); return shell },
-    optional: (key: string) => (key === 'tools' ? tools : undefined),
+    optional(key: string) {
+      if (key === 'tools') return tools
+      if (key === 'requestContexts' && opening !== undefined) return {
+        register(_scope: NativeScope, provider: NativeRequestContextProvider) {
+          opening.provider = provider
+          return async () => { delete opening.provider }
+        },
+      }
+      return undefined
+    },
     own: (dispose: () => Promise<void> | void) => { disposers.push(dispose); return async () => { await dispose() } },
     effect: (dispose: () => Promise<void> | void) => { disposers.push(dispose); return async () => { await dispose() } },
-    on: () => async () => {},
+    on(key: string, callback: (notice: NativeSessionStartNotice) => void) {
+      if (key === 'session/starting' && opening !== undefined) opening.start = callback
+      return async () => {}
+    },
     provide: () => {},
   })
   return async () => { for (const dispose of disposers.reverse()) await dispose() }
@@ -191,4 +210,41 @@ describe('Native Claude Code bridge', () => {
     // A missing config file warns and registers no hooks instead of failing activation.
     expect(plugin.resolve({ configPath: join(tmpdir(), 'absent-hooks.json') })).toBeTypeOf('function')
   })
+})
+
+
+it('isolates opening hook context by Session and consumes it only after acceptance', async () => {
+  const config = writeConfig({ SessionStart: [{ hooks: [{ type: 'command', command: 'opening.sh' }] }] })
+  const shell: ShellOperations = {
+    ...stubShell({}),
+    async run(spec) {
+      const input = JSON.parse(String(spec.stdin)) as { session_id: string }
+      const stdout = JSON.stringify({
+        hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `opening context for ${input.session_id}` },
+      })
+      return stubShell({ 'opening.sh': { stdout } }).run(spec)
+    },
+  }
+  const state = fixture(config, shell)
+  const opening: OpeningContextFixture = {}
+  const dispose = await installBridge(state, state.scope, shell, state.tools, opening)
+  const signal = new AbortController().signal
+  const id = SessionId('other-hook-session')
+  const second = Session.create(id, [], { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: '/' })
+  try {
+    const { start, provider } = opening
+    if (start === undefined || provider === undefined) throw new Error('Missing Native opening hook registrations')
+    for (const session of [state.session, second]) start({ agent: state.agent, session, source: 'startup', signal })
+    const prepare = (session: Session) => provider.prepare({ owner: { session } } as NativeRequestContextRequest)
+    const firstAttempt = await prepare(state.session)
+    expect(firstAttempt.messages[0]?.content).toEqual([{ type: 'text', text: `opening context for ${state.session.id}` }])
+    const firstRetry = await prepare(state.session)
+    expect(firstRetry.messages).toEqual(firstAttempt.messages)
+    firstRetry.commit()
+    expect((await prepare(state.session)).messages).toEqual([])
+    const other = await prepare(second)
+    expect(other.messages[0]?.content).toEqual([{ type: 'text', text: `opening context for ${second.id}` }])
+  } finally {
+    await dispose()
+  }
 })

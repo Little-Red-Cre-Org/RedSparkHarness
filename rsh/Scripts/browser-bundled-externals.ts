@@ -165,7 +165,7 @@ async function collectShell(
   seen: Set<string>,
 ): Promise<void> {
   const sourceRoot = canonicalExistingPath(root)
-  for (const path of globSync(['rsh/Programs/**/vite.config.ts', 'rsh/Compatibility/DSH/web/frontend/vite.config.ts'], { cwd: root }).sort()) {
+  for (const path of globSync(['rsh/Programs/**/vite.config.ts'], { cwd: root }).sort()) {
     const dir = dirname(resolve(root, path))
     const manifest = readManifest(resolve(dir, 'package.json'))
     if (manifest.private === true || manifest.exports?.['./dist/*'] === undefined) continue

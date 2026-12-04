@@ -29,7 +29,7 @@ As a deployment, configure this policy through the [first-prompt](../session-tit
 
 ### Registering a provider
 
-A provider plugin calls `registerSessionTitleLlmProvider(ctx, config, id, automatic, selectMessages)`; the helper validates the shared config, registers the provider on `ctx.sessionTitle`, and runs every generation through the shared policy. The two shipped plugins register the `first-prompt` and `all-prompts` cadences with their message selectors, and a second registration on the service throws.
+Call `nativeSessionTitleLlmPlugin(spec)` with the provider ID, automatic cadence, and message selector. The title service accepts one provider registration.
 
 ### Route and failure contract
 
@@ -37,7 +37,7 @@ A provider plugin calls `registerSessionTitleLlmProvider(ctx, config, id, automa
 
 ### Native runtime
 
-The `./native` entry exports the same framework-free generation (`generateSessionTitle`, config validation, and the `selectFirstPrompt`/`selectAllPrompts` selectors) plus `nativeSessionTitleLlmPlugin(spec)`, which builds a native provider plugin that requires `sessionTitles` and `model`. It streams through the selected `model` adapter and records `session/title-llm-request` through the title service's `appendEvent` before dispatch. The Cordis helper and the native plugin call the same generation code; only the model stream and the record writer differ.
+The root and `./native` entries export `generateSessionTitle`, configuration validation, and the `selectFirstPrompt` and `selectAllPrompts` selectors. The plugin factory requires `sessionTitles` and `model`. It records `session/title-llm-request` through the title service before dispatch and streams through the selected model adapter.
 
 ### Configuration
 
@@ -72,13 +72,12 @@ One shared policy so provider plugins cannot drift: config validation, route res
 
 | File | Role |
 |---|---|
-| [`src/core.ts`](src/core.ts) | Framework-free policy shared by both entries: the request event, config validation, route resolution, framing, dispatch, output validation, and message selectors |
-| [`src/index.ts`](src/index.ts) | Cordis glue: Loader config schema and the provider registration helper over `ctx.sessionTitle` and `ctx.llm` |
+| [`src/core.ts`](src/core.ts) | Framework-free policy for title providers: the request event, config validation, route resolution, framing, dispatch, output validation, and message selectors |
 | [`src/native.ts`](src/native.ts) | Native glue: `nativeSessionTitleLlmPlugin` over the native `sessionTitles` and `model` services |
 
 ### Request flow
 
-A generation validates the config once at registration; each revision frames the selected messages as JSON, measures the framed prompt's UTF-8 bytes against `maxInputBytes`, resolves the route (the explicit pair or the logged `request/header`), appends a log-only `session/title-llm-request` event carrying the exact dispatchable request, then streams through `ctx.llm` under a composed timeout and cancellation deadline. The dispatched envelope carries `purpose: 'session-title'` and deliberately lacks the agent loop's process-local request identity; the DeepSeek adapter maps that purpose to thinking-disabled so the small output budget is reserved for visible title text, and other adapters own their purpose-specific behavior. Output assembles into text blocks only; tool calls, malformed or empty output, and non-stop finish reasons reject, and a later model failure leaves the request record intact.
+A generation validates the config once at registration; each revision frames the selected messages as JSON, measures the framed prompt's UTF-8 bytes against `maxInputBytes`, resolves the route (the explicit pair or the logged `request/header`), appends a log-only `session/title-llm-request` event carrying the exact dispatchable request, then streams through `model` under a composed timeout and cancellation deadline. The dispatched envelope carries `purpose: 'session-title'` and deliberately lacks the agent loop's process-local request identity; the DeepSeek adapter maps that purpose to thinking-disabled so the small output budget is reserved for visible title text, and other adapters own their purpose-specific behavior. Output assembles into text blocks only; tool calls, malformed or empty output, and non-stop finish reasons reject, and a later model failure leaves the request record intact.
 
 </details>
 

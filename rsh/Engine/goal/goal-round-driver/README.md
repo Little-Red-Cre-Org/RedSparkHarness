@@ -35,13 +35,16 @@ Mount the driver beside the goal service and the goal tools; the driver itself t
 
 ```yaml
 - id: goal
-  name: '@redspark/rsh-goal'
+  scope: root
+  plugin: '@redspark/rsh-goal'
 
 - id: tool-goal
-  name: '@redspark/rsh-tool-goal'
+  scope: root
+  plugin: '@redspark/rsh-tool-goal'
 
 - id: goal-round-driver
-  name: '@redspark/rsh-goal-round-driver'
+  scope: root
+  plugin: '@redspark/rsh-goal-round-driver'
 ```
 
 `maxGoalRounds` belongs to the goal definition, while the model-facing blocked threshold belongs to `dsh-tool-goal`; duplicating either value in the driver could produce divergent policy.
@@ -73,21 +76,21 @@ This section explains how the driver schedules rounds without races; the observa
 ### Design
 
 - **Reservation, then admission.** At idle the driver reserves `roundsStarted + 1` for the current `{ goalId, revision }`, queues one `<goal_round>` prompt with a goal message source, and only an entered `user/message` increments `roundsStarted`. A reservation rejected as stale does not consume the round number.
-- **Race fences.** The `agent/pre-step` listener verifies the complete claimed record against the current goal both before and after downstream listeners, so a stale, cancelled, or competing prompt is rejected before its step enters. Human work that arrives before a reservation makes automatic work yield until the agent is idle again.
-- **Durability checkpoint.** `goal/changed` creates a durability obligation: before queuing work the driver awaits `ctx.sessions.flush()` and rechecks the goal revision and competing input after the await. A flush failure arriving through `agent/error` disarms continuation before another round can start.
-- **Fail-closed teardown.** Teardown closes admission, disarms every live goal, cancels active work with the `parent` cause, and awaits the driver plus agent quiescence while its event fence remains installed.
+- **Step admission.** The owner step hook checks the exact reserved message and Goal revision both before and after downstream admission. The commit check rejects a stale reservation. Pending human input takes priority at idle.
+- **Durable input.** The driver uses the active owner’s idle checkpoint and inbox. The exact admitted Goal message consumes the round only after it enters Session history.
+- **Teardown.** Unload disarms Goals and interrupts and drains automatic work owned by the driver. A human-owned turn can finish on the same root.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: driver state machine, race fences, teardown |
+| [`src/native.ts`](src/native.ts) | Native driver, step admission and shutdown |
 | [`src/prompt.ts`](src/prompt.ts) | The retained `<goal_round>` continuation prompt |
 | [`src/invariant.ts`](src/invariant.ts) | Invariant companion: goal-round messages must match the package-owned prompt |
 
 ### The round prompt
 
-The retained prompt is one text block: the JSON-quoted objective and `round/maxGoalRounds` on the first lines, then the working instructions. The invariant companion reconstructs the goal from the durable prefix and rejects any goal-sourced message whose content does not match the prompt exactly.
+The retained prompt is one text block: the JSON-quoted objective and `round/maxGoalRounds` on the first lines, then the working instructions. A diagnostic Native Host calls `registerInvariant(invariants, activeSessions)` from `./invariant`. On attachment and before append, it reconstructs the Goal from preceding Session events and requires the retained content to match the canonical round prompt.
 
 ### Native profile
 
@@ -133,7 +136,7 @@ These limits define when the driver is a poor fit or needs special care. They ar
 
 - **No independent evaluator** — the model-facing goal policy decides when evidence is sufficient for completion and whether a blocker is semantically unchanged; evaluator-backed certification remains deferred.
 - **Same-session execution only** — this package deliberately does not spawn a fresh agent, fork a session prefix, or implement Ralph-style independent attempts; that workflow belongs to its own plugin layer.
-- **Accepted-queue unload race** — Cordis plugin unload is asynchronous. A goal prompt already accepted by the agent inbox can begin and consume its round before unload starts; teardown then cancels the request, disarms the goal, and awaits quiescence. No later round starts.
+- **Already accepted prompt**. A round recorded before unload has consumed its budget. The driver still drains the automatic turn it owns.
 - **Round cap, not resource budget** — token, currency, time, and provider quota policies remain independent. Their session events are not attributed to the goal message or mapped into goal blocker codes.
 - **No abnormal auto-retry** — transient provider and persistence failures require a later human-authorized resume rather than an implicit retry policy.
 

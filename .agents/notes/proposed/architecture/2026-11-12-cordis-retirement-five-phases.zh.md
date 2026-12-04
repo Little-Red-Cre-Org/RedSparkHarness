@@ -51,14 +51,14 @@ Native 侧没有任何文件读取 Cordis 服务名：没有 `native.ts`、也�
 - `dsh.nativeProfileTemplates` 里的 13 个名字都以 Native 启动。`--from-default-profile <已发布模板>` 为自定义名字写出 Native manifest，`sdk-minimal` 保持拒绝。
 - 没有任何 `snapshot.yml` 声明 `legacy-headless`、`legacy-sdk` 或 `legacy-acp`；Cordis 快照运行器适配器已删除。
 - [仅面向 Cordis 的检查跟随 Native 启动](../../implemented/bug-fix/2026-11-21-cordis-only-gates-follow-the-native-boot.zh.md) 退役了最后两个仍会写出 `bundles` manifest 的 fixture。
-- 仍扣住 bundle 的是阶段 B 剩下的 Web 覆盖：`rsh/Programs/Web/application/tests/` 下 87 个文件通过 `scaffold.ts` 在宿主内启动 `bundle/base` 与 `bundle/web-app`。阶段 A 的出口不要求搬迁它们；删除 bundle 才要求。
+- Web bundle、Gateway 和 Remotes 已退役。[Native Web 场景迁移](2026-11-24-native-web-scaffold-and-scenario-migration.zh.md)记录了哪些 Native 用例覆盖现有行为，以及哪些旧断言已退役。
 - 出口：`dsh` 没有任何启动 Cordis 的路径，且每个 Cordis manifest 都被以指名 `rsh/Docs/native-config-migration.md` 的信息拒绝。
 
 ### 阶段 B —— 补齐 Native 能力
 
 - `NativeExternalSubagentOutcome`（`rsh/Engine/subagent/native-subagent/src/external-driver.ts:361`）的可选 diagnostic 已经发布；[Native 外部 diagnostic](../../implemented/architecture/2026-11-13-native-external-diagnostic.zh.md) 记录它。`native-sdk` 挂载平台对应的持久 shell。`code-runtime-python` 保持不挂载。[Native SDK 持久 shell](../../implemented/architecture/2026-11-13-native-sdk-persistent-shell.zh.md) 记录这两个决定。外部一次性执行也可以作为归 Agent 所有的 job 运行；[Native 外部后台](../../implemented/architecture/2026-11-14-native-external-background.zh.md) 记录它。
 - 可组装的 ACP child 不再是缺口：`rsh-acp-child` 已经提供 `externalSubagentDriver`。没有已发布 profile 承载实验性的 Python runtime：已发布的包不得点名它，而且运行代码的 profile 已经通过 `@redspark/rsh-code-runtime-process-sandbox` 提供 `codeRuntime`。
-- 207 个 legacy 与 web 用例按场景分批迁到 Native profile，每批把用例差异作为自己的证据。80 个 Native 回放已通过的 `snapshots/session/` 目录现在是 `profile: headless`，因此 Cordis 启动器不再选中它们。[Cordis 回放在 Native 回放通过后停止](../../implemented/testing/2026-11-14-cordis-replay-stops-when-native-passes.zh.md) 记录 composition 规则，以及让其余 6 个 `legacy-headless` 目录、加上 `legacy-acp` 和其余 `web` 目录留下的阻塞原因。`native-web-session-core`、`native-conversation`、`native-question-cancel`、`native-session-grant` 与 `bash-abort-row` 在各自的 Native 回放通过后离开该清单。已没有任何 `snapshots/web/` 目录选择 `profile: web`：最后十六个改到 `native-web`，十六个退役，记录在 [One Native Web scaffold for the remaining browser scenarios](2026-11-24-native-web-scaffold-and-scenario-migration.zh.md)。`default` 的 web 成员 `skill-tool-row` 与 `workflow-run` 在 `native-workflow-open.e2e.ts` 通过后离开。`web-schedule` 在 `native-schedule-catalog.e2e.ts` 用 Session 日志折叠出的目录与侧栏标记通过后离开。`minimal-preset` 在 `native-minimal-preset.e2e.ts` 通过后离开。`web-ptc` 在 `native-present.e2e.ts` 与 `native-ptc-round.e2e.ts` 都通过后离开。`sdk-upload`、`session-title`、`image`、`system-prompt-in-history`、`ptc`、`sdk-minimal`、`sdk-default`、`sdk-dsh-sdk-diagnostic`、`default` 与 `subagent-continuable-inheritance` 在各自的 Native 回放通过后离开 SDK 启动器；1 个 `snapshots/sdk/` 目录仍是 `legacy-sdk`。其余 `legacy-sdk` 与 `legacy-acp` 用例的阻塞原因记在那篇笔记里。
+- 已提交的快照清单均未选择 `web`、`legacy-headless`、`legacy-sdk` 或 `legacy-acp`。[Native Web 场景迁移](2026-11-24-native-web-scaffold-and-scenario-migration.zh.md)和[旧回放退役](../../implemented/testing/2026-11-18-legacy-headless-and-sdk-snapshot-lanes-retire.zh.md)记录了各场景的测试归属。
 - 出口：没有任何用例在没有记录阻塞原因的情况下仍通过 `legacy-headless`、`legacy-sdk` 或 `legacy-acp` 回放，且 `native-sdk` 覆盖 `sdk-minimal` 原本覆盖的能力。
 
 ### 阶段 C —— 脱掉 Cordis 骨架
@@ -77,6 +77,7 @@ Native 侧没有任何文件读取 Cordis 服务名：没有 `native.ts`、也�
 
 ### 阶段 D —— 排空剩余引用
 
+- 纯 Native 的 Web Client 包声明各自的 Native 依赖与编译器引用。[浏览器测试辅助包](../../../../rsh/Tests/test-support/client-runtime/README.zh.md)使用 Native 渲染器入口。
 - 456 个文件只为类型而 import `@redspark/cordis`。每个都要把它的声明搬到所属包或一个 `./native` 子路径下，而 25 个被 import 的名字集中在 `Context`（1153 处）与 `Service`（102 处）。
 - 2026-11-12 时有 84 个 `cordis-only` 包，35 个在 `rsh/Programs/Web`，20 个在 `rsh/Modules/Official`。现在的分级在 [Cordis cleanup keeps the legacy writers and three packages](2026-11-15-cordis-cleanup-keeps-legacy-writers.zh.md)。D 仍跟着仍然是 `cordis-only` 的那些包走。
 - 出口：`@redspark/cordis` 只被 `rsh/Core/vendor` 和那两个受许可的托管入口 import。

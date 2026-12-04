@@ -24,9 +24,6 @@ export type SettingsNamespaceInput<Value extends string> = Value extends Setting
       ? ValidNamespaceTail<Rest> extends true ? Value : never
       : never
 
-/** Origin of one committed settings change. */
-export type SettingsUpdateSource = 'update' | 'provider'
-
 /** One schema-declared secret slot inside a redacted namespace value. */
 export interface SettingsSecretView {
   /** Path from the section root to the removed field. */

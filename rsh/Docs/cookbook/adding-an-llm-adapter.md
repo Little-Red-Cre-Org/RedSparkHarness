@@ -4,23 +4,32 @@ English | [中文](adding-an-llm-adapter.zh.md)
 
 How to connect a new model provider. Reference implementations: `rsh/Modules/Official/llm/llm-deepseek` (direct HTTP, SSE framed by `eventsource-parser`) and `rsh/Modules/Official/llm/llm-pi-ai` (wrapping an LLM library). Read the `StreamChunk` doc in `rsh/Engine/llm/llm/src/types.ts` first — it records the protocol conventions both adapters were verified against.
 
-## The shape
+## Install a model Provider
 
-```ts ignore-check
-class MyAdapter extends LlmAdapter {
-  async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> { … }
+```ts
+import { LlmAdapter, type GenerateOptions, type StreamChunk } from '@redspark/rsh-llm/native'
+import { NativeAdapterModel } from '@redspark/rsh-native-model-execution/native'
+import type { NativePlugin } from '@redspark/rsh-native-runtime'
+
+export function exampleModelPlugin(Adapter: new () => LlmAdapter) {
+  return {
+    apiVersion: 1,
+    name: 'example-model',
+    targets: ['host'],
+    requires: [],
+    provides: ['model'],
+    resolve: () => context => {
+      const model = new NativeAdapterModel(new Adapter(), context.signal)
+      context.own(() => model.close())
+      context.provide('model', model)
+    },
+  } satisfies NativePlugin
 }
 
-export const name = 'llm-myprovider'
-export const inject = ['llm']
-export const Config: z<Config> = z.object({ apiKey: z.string(), … })
-
-export function apply(ctx: Context, config: Config) {
-  ctx.llm.registerAdapter(['my-provider'], new MyAdapter(…))
-}
+export type Stream = (options: GenerateOptions) => AsyncIterable<StreamChunk>
 ```
 
-Registration is effect-based (HMR-safe); one adapter per provider route — duplicates throw, and multi-route registration is all-or-nothing. `options.provider` selects the adapter and `options.model` is the provider model id, so a dynamic catalog adapter can serve new models without lifecycle reconfiguration. Secrets are cordis-native: schemastery Config with env fallbacks, fed from cordis.yml via `!!js process.env.MY_KEY`. Never read ad-hoc key files in code.
+The profile selects the installation that provides `model`. The adapter receives the provider and model selected for the request. Resolve credentials through the selected credential service when a request needs them.
 
 ## Protocol obligations (the contract two implementations verified)
 

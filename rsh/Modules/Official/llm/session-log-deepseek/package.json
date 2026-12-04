@@ -58,7 +58,6 @@
     "@redspark/schemastery": "workspace:^"
   },
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-deepseek-llm-api-extensions": "workspace:^",
     "@redspark/rsh-invariants": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
@@ -66,17 +65,11 @@
     "@redspark/rsh-native-session-execution": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
     "@redspark/rsh-invariants": {
       "optional": true
     }
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/cordis-plugin-include": "workspace:^",
-    "@redspark/cordis-plugin-loader": "workspace:^",
     "@redspark/rsh-command-feedback": "workspace:^",
     "@redspark/rsh-deepseek-llm-api-extensions": "workspace:^",
     "@redspark/rsh-invariants": "workspace:^",
@@ -87,6 +80,10 @@
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-persistence-jsonl": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/rsh-native-session-execution": "workspace:^"
+    "@redspark/rsh-native-session-execution": "workspace:^",
+    "@redspark/rsh-credentials-local": "workspace:^",
+    "@redspark/rsh-launch-environment": "workspace:^",
+    "@redspark/rsh-native-model-execution": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^"
   }
 }

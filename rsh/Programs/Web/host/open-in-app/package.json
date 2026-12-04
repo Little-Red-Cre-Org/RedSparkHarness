@@ -45,28 +45,15 @@
     "@redspark/rsh-launch-environment": "workspace:^",
     "@redspark/rsh-native-command": "workspace:^",
     "@redspark/rsh-subprocess": "workspace:^",
-    "@redspark/schemastery": "workspace:^"
+    "@redspark/schemastery": "workspace:^",
+    "@redspark/rsh-native-runtime": "workspace:^"
   },
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-http-routes": "workspace:^",
-    "@redspark/rsh-http-routes-cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/rsh-http-routes-cordis": {
-      "optional": true
-    }
+    "@redspark/rsh-http-routes": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/cordis-plugin-loader": "workspace:^",
     "@redspark/rsh-client-connection": "workspace:^",
-    "@redspark/rsh-host-webserver": "workspace:^",
     "@redspark/rsh-http-routes": "workspace:^",
-    "@redspark/rsh-http-routes-cordis": "workspace:^",
     "@redspark/rsh-launch-environment": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
   },

@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { createUserMessage, ToolCallId , createMessage, createToolResultMessage } from '@redspark/rsh-llm'
-import SessionStore, {
+import { createUserMessage, ToolCallId , createMessage, createToolResultMessage } from '@redspark/rsh-llm/native'
+import {
   SESSION_FORMAT_VERSION,
   SessionId,
   SessionSeq,
-} from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import type { SessionEvent, SessionHeader } from '@redspark/rsh-session'
+} from '@redspark/rsh-session/native'
+import type { SessionEvent, SessionHeader } from '@redspark/rsh-session/native'
 import {
   buildSessionEventRecords,
   buildSessionEventSearchDocuments,
@@ -18,8 +16,8 @@ import {
   materializeSessionEventResultFilters,
   materializeSessionResultFilters,
   type SessionQueryErrorCode,
-} from '@redspark/rsh-session-query'
-import { TestSessionQueryEngine } from './test-service.ts'
+} from '../src/index.ts'
+import { createQueryFixture } from './query-fixture.ts'
 
 const id = SessionId('session')
 
@@ -283,10 +281,7 @@ describe('session-query document and filter helpers', () => {
   })
 
   it('exposes the scan path on the combined query service', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(TestSessionQueryEngine)
+    const ctx = createQueryFixture()
     const session = ctx.sessions.create(id)
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'Alpha\n beta' }], source: { kind: 'user' },
@@ -296,18 +291,21 @@ describe('session-query document and filter helpers', () => {
     }), { surfaceOp: 'append' })
     await expect(ctx.sessionQuery.filterEvents(id, [{ kind: 'text', text: 'alpha beta' }]))
       .resolves.toMatchObject([{ seq: 0, text: 'Alpha\n beta' }])
+    await ctx.close()
   })
 })
 
-it('registers exact and abstract search behavior under one ctx key', async () => {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  const fiber = await ctx.plugin(TestSessionQueryEngine)
-  const session = ctx.sessions.create(id)
+it('uses selected search operations beside exact reads on the same service', async () => {
+  const ctx = createQueryFixture({
+    search: {
+      searchSessions: async () => ({ items: [] }),
+      searchEvents: async () => ({ session: header(id), items: [] }),
+    },
+  })
+  ctx.sessions.create(id)
   await expect(ctx.sessionQuery.searchSessions({ query: 'AI' })).resolves.toEqual({ items: [] })
   await expect(ctx.sessionQuery.searchEvents({ sessionId: id, query: 'AI' }))
-    .resolves.toEqual({ session: session.header, items: [] })
-  await fiber.dispose()
-  expect(ctx.sessionQuery).toBeUndefined()
+    .resolves.toEqual({ session: header(id), items: [] })
+  await expect(ctx.sessionQuery.readSession(id)).resolves.toMatchObject({ session: { id }, events: [] })
+  await ctx.close()
 })

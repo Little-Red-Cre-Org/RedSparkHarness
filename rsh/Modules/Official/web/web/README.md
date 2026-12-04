@@ -1,5 +1,5 @@
 ---
-description: "The web access service (ctx.web): how deployments and plugin authors search the web and fetch URLs through interchangeable providers, with one selection policy and error vocabulary."
+description: "The web access service (web): how deployments and plugin authors search the web and fetch URLs through interchangeable providers, with one selection policy and error vocabulary."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh-web` to search the web or fetch a URL without tying callers to a specific vendor. It selects a usable backend for each operation and gives callers consistent cancellation, errors, and result limits. Choose it for plugins or tools that call `ctx.web.search()` or `ctx.web.fetch()`; the shipped `dsh-tool-web` tools load it for you. A search or fetch requires a configured, usable provider because this package does not make network requests on its own.
+Use `dsh-web` to search the web or fetch a URL without tying callers to a specific vendor. It selects a usable backend for each operation and gives callers consistent cancellation, errors, and result limits. Choose it for plugins or tools that call `web.search()` or `web.fetch()`; the shipped `dsh-tool-web` tools load it for you. A search or fetch requires a configured, usable provider because this package does not make network requests on its own.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Use `dsh-web` to search the web or fetch a URL without tying callers to a specif
 <a id="use-this-package"></a>
 ## Use this package
 
-A composition that needs web access loads the `dsh-web` service and mounts at least one backend — a search provider and/or a fetch provider — and plugin or tool authors then call `ctx.web.search()` and `ctx.web.fetch()` directly. The service resolves the backend for each call, so callers never see provider ids unless they configured one.
+A composition that needs web access loads the `dsh-web` service and mounts at least one backend — a search provider and/or a fetch provider — and plugin or tool authors then call `web.search()` and `web.fetch()` directly. The service resolves the backend for each call, so callers never see provider ids unless they configured one.
 
 ### When to choose it
 
@@ -35,10 +35,15 @@ Choose the service when a plugin or tool must search or fetch without hard-codin
 
 Load the service and let a single mounted backend auto-select, or pin a provider id with `searchProvider`/`fetchProvider`. The environment variables `$RSH_WEB_SEARCH_PROVIDER` and `$RSH_WEB_FETCH_PROVIDER` feed the same fields and are not a separate priority chain.
 
-```yaml
-- name: '@redspark/rsh-web'
-- name: '@redspark/rsh-web-search-exa'
-- name: '@redspark/rsh-web-fetch-http'
+```json
+{
+  "formatVersion": 1,
+  "installations": [
+    { "id": "web", "plugin": "@redspark/rsh-web", "scope": "root" },
+    { "id": "web-search-exa", "plugin": "@redspark/rsh-web-search-exa", "scope": "root" },
+    { "id": "web-fetch-http", "plugin": "@redspark/rsh-web-fetch-http", "scope": "root" }
+  ]
+}
 ```
 
 | Field | Default | Meaning |
@@ -46,21 +51,19 @@ Load the service and let a single mounted backend auto-select, or pin a provider
 | `searchProvider` | (unset) | Pinned search provider id; unset auto-selects when exactly one is usable |
 | `fetchProvider` | (unset) | Pinned fetch provider id; unset auto-selects when exactly one is usable |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-web) is the exhaustive source for every accepted field and its JSDoc.
-
 ### Searching and fetching
 
 `search()` runs one query and returns an optional provider answer plus a list of citeable sources; the service enforces `request.maxResults` by truncating `sources[]` and setting `truncated`. `fetch()` retrieves one URL and returns its final URL, status code, decoded body, and a truncation flag; a non-2xx response is a result, not an error.
 
 ```text
 // Search the web; sources[] is capped to maxResults:
-const result = await ctx.web.search({ query: 'redspark harness', maxResults: 8 })
+const result = await web.search({ query: 'redspark harness', maxResults: 8 }, operation)
 
 // Fetch one URL; a non-2xx response is a result, not an error:
-const page = await ctx.web.fetch({ url: 'https://example.com' })
+const page = await web.fetch({ url: 'https://example.com' }, operation)
 ```
 
-Both calls accept an optional `AbortSignal` that is forwarded to the provider for cancellation. The normalized request and result shapes are the contract callers build on; the vocabulary section of the [web subsystem](../../../../Docs/subsystems/web.md) reference describes them exhaustively.
+Both calls take the invocation’s cancellation signal and Session event recorder in a `NativeWebOperation`. The [web subsystem](../../../../Docs/subsystems/web.md) defines the request and result fields.
 
 ### Provider selection
 
@@ -83,7 +86,7 @@ Failures throw `WebError` with a stable, machine-routable code; the message adds
 
 ### Native entry
 
-Native compositions import `./native`, which provides the `web` service and requires `launchEnvironment`. It reuses the same selection rules, duplicate-id rejection, `maxResults` capping and `WebError` codes from the shared `selection.ts`. Configured pins win over `$RSH_WEB_SEARCH_PROVIDER` / `$RSH_WEB_FETCH_PROVIDER` read from the process layer. Native providers receive the consuming invocation's cancellation signal and Session `appendEvent`; removing a provider closes its admission, cancels its admitted operations and resolves after they settle. The shipped `native-headless`, `native-web` and `native-tui` compositions install it with `searchProvider: deepseek-official` and `fetchProvider: http` ([Agent Note](../../../../../.agents/notes/implemented/architecture/2026-10-08-native-web-tools.md)).
+The `./native` entry provides `web` and requires `launchEnvironment`. Profile pins take precedence over the process environment. Removing a provider cancels admitted operations and waits for them to settle. The shipped Native Headless, Web and TUI profiles select `deepseek-official` for search and `http` for fetch.
 
 -----
 
@@ -107,7 +110,7 @@ The package is built on one deliberate separation:
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: the `WebRuntime` service, both provider registries, and execution-time selection |
+| [`src/native.ts`](src/native.ts) | Plugin entry: the `NativeWebService` service, both provider registries, and execution-time selection |
 | [`src/types.ts`](src/types.ts) | Vocabulary: request/result types, the closed `WebFetchBody` union, and the `WebError` taxonomy |
 | — | No runtime invariant companion is published; provider maps are private and selection/result caps are enforced on each call; the seam publishes no independent registry or request/result observation stream. |
 
@@ -117,7 +120,7 @@ The request and result types define the normalized vocabulary callers build on �
 
 ### Selection flow
 
-At call time the service resolves the provider — configured id first, then the unique usable provider — and throws the matching `WebError` when no clear winner exists. A search result then passes through `capSources`, which truncates `sources[]` to `maxResults` and flags `truncated`. Registration is effect-based: providers register with the calling fiber and unregister when it disposes, and a duplicate id within a capability kind is rejected at registration.
+At call time the service resolves the provider — configured id first, then the unique usable provider — and throws the matching `WebError` when no clear winner exists. A search result then passes through `capSources`, which truncates `sources[]` to `maxResults` and flags `truncated`. The provider owns its registration through `context.effect()`. Duplicate IDs within one capability fail at registration.
 
 </details>
 
@@ -132,7 +135,6 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Web package map](../README.md) — the six-package family and each role.
 - [dsh-tool-web](../tool-web/README.md) — the model-facing `web_search` and `web_fetch` tools over this service.
 - [dsh-web-fetch-http](../web-fetch-http/README.md) — the shipped anonymous HTTP(S) fetch backend.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-web) — every accepted config field and its source declaration.
 - [Web capability seam decision](../../../../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.md) — why search and fetch share one provider-selection service.
 
 -----
@@ -149,7 +151,6 @@ No direct invalidation; the named consumer owns any request-prefix changes.
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 These limits define when the service is incomplete on its own. They are current package constraints.
 

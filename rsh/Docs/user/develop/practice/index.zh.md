@@ -2,154 +2,84 @@
 
 [English](index.md) | 中文
 
-本文分为两部分：先参考三种角色能力模式的概念，再通过高级教程构建一项能力。请先完成[基础插件路径](../basic/index.zh.md)和[服务教程](../framework/service.zh.md)。
+可替换能力由 Service Definition、Service Provider 和 Consumer 共同提供。阅读[基础插件路径](../basic/index.zh.md)和[服务教程](../framework/service.zh.md)后，可以按下面三个模块组织一项能力。
 
-## 概念参考
+## 服务定义
 
-当一项能力足够通用，需要支持可替换的提供方时（例如 Bash 执行），harness 会区分三种角色：**Service Definition**、**Service Provider** 和 **Consumer**。角色需要独立演进或替换时，将它们放入不同包；否则一个包可以承担多个角色。完整能力构成其 seam。任何单一角色都不是 seam。
+声明请求与结果的类型，并把服务名称加入 Native Host 服务表。
 
-## 以 Bash 为例
+```ts
+import type {} from '@redspark/rsh-native-runtime'
 
-以 Bash 执行能力为例：
+interface ExampleTransform {
+  execute(input: string): Promise<string>
+}
 
-- **Service Definition** (`dsh-shell`)：定义 Cordis 服务以及 Bash 请求和结果类型
-- **Service Provider** (`dsh-bash-local`)：在本地计算机上执行命令
-- **Consumer** (`dsh-tool-bash`)：将该能力公开为模型可调用的工具
-
-```
-┌─────────────┐     ┌──────────────────┐     ┌──────────────┐
-│  dsh-shell   │────▶│  dsh-bash-local  │     │ dsh-tool-bash│
-│(definition) │     │    (provider)     │     │(consumer/tool)│
-└─────────────┘     └──────────────────┘     └──────────────┘
-       ▲                                            │
-       └────────────────────────────────────────────┘
-                    inject: ['shell']
-```
-
-## 拆分的好处
-
-### 提供方可替换
-
-同一个 Service Definition 可以有多个提供方，可通过 `cordis.yml` 选择：
-
-```yaml
-# Local execution
-- name: '@redspark/rsh-bash-local'
-
-# Replace this row with another package that provides the same service.
-```
-
-更换提供方时，Service Definition 和工具均保持不变。
-
-### 独立演进
-
-- 调用方开始依赖 Service Definition 的约定后，Service Definition 很少改动。
-- Service Provider 可以独立优化性能和安全性。
-- Consumer 可以调整能力向模型呈现的方式。
-
-### 依赖解耦
-
-- Service Provider 依赖 Service Definition。
-- Consumer 依赖 Service Definition。
-- Service Provider 和 Consumer **互不依赖**。
-
-当前内置系列及其包链接由[能力 seam 参考](../../../capability-seams.zh.md)负责。
-
-## 教程：开发三种角色的能力
-
-### 第一步：编写 Service Definition
-
-```ts ignore-check
-// rsh/my-cap/my-cap/src/index.ts
-import { Service, type Context } from '@redspark/cordis'
-
-declare module '@redspark/cordis' {
-  interface Context {
-    myCap: MyCapService
+declare module '@redspark/rsh-native-runtime' {
+  interface NativeServices {
+    exampleTransform: ExampleTransform
   }
 }
-
-export abstract class MyCapService extends Service {
-  constructor(ctx: Context) {
-    super(ctx, 'myCap')
-  }
-
-  /** Execute the capability. */
-  abstract execute(request: MyCapRequest): Promise<MyCapResult>
-}
-
-export interface MyCapRequest {
-  input: string
-}
-
-export interface MyCapResult {
-  output: string
-}
 ```
 
-### 第二步：编写 Service Provider
+## 本地提供方
 
-```ts ignore-check
-// rsh/my-cap/my-cap-local/src/index.ts
-import type { Context } from '@redspark/cordis'
-import { MyCapService, type MyCapRequest, type MyCapResult } from '@redspark/rsh-my-cap'
+本例 Provider 接收文本并返回大写文本。将它导出为 Provider 包的 Native 插件入口。
 
-class MyCapLocal extends MyCapService {
-  async execute(request: MyCapRequest): Promise<MyCapResult> {
-    // Local provider behavior.
-    return { output: request.input.toUpperCase() }
-  }
-}
+```ts
+import type { NativePlugin } from '@redspark/rsh-native-runtime'
 
-export const name = 'my-cap-local'
-
-export function apply(ctx: Context) {
-  ctx.plugin(MyCapLocal)
-}
+export const plugin = {
+  apiVersion: 1,
+  name: 'example-transform-local',
+  targets: ['host'],
+  requires: [],
+  provides: ['exampleTransform'],
+  resolve: () => context => {
+    context.provide('exampleTransform', {
+      async execute(input) {
+        return input.toUpperCase()
+      },
+    })
+  },
+} satisfies NativePlugin
 ```
 
-### 第三步：编写消费方
+## 工具消费方
 
-```ts ignore-check
-// rsh/my-cap/tool-my-cap/src/index.ts
-import type { Context } from '@redspark/cordis'
-import { defineTool } from '@redspark/rsh-tools'
+Consumer 声明所需服务，并把模型工具注册到当前安装作用域。停止安装时释放该注册项。
 
-export const name = 'tool-my-cap'
-export const inject = ['tools', 'myCap']
+```ts
+import type { NativePlugin } from '@redspark/rsh-native-runtime'
+import type {} from '@redspark/rsh-native-tools/native'
 
-export function apply(ctx: Context) {
-  ctx.tools.register(defineTool({
-    name: 'my_cap',
-    description: 'Execute my capability.',
-    parameters: {
-      input: { type: 'string', required: true },
-    },
-    output: {
-      schema: { type: 'string' },
-      render: (_args, value) => [{ type: 'text', text: value }],
-    },
-    async execute(args) {
-      const result = await ctx.myCap.execute({ input: args.input })
-      return result.output
-    },
-  }))
-}
+export const plugin = {
+  apiVersion: 1,
+  name: 'example-transform-tool',
+  targets: ['host'],
+  requires: ['exampleTransform', 'tools'],
+  provides: [],
+  resolve: () => context => {
+    const transform = context.require('exampleTransform')
+    context.effect(context.require('tools').register({
+      schema: {
+        name: 'example_transform',
+        description: 'Uppercase a text value.',
+        parameters: {
+          type: 'object',
+          properties: { input: { type: 'string' } },
+          required: ['input'],
+        },
+      },
+      async execute(call) {
+        const { input } = call.arguments as { input: string }
+        return { content: [{ type: 'text', text: await transform.execute(input) }], isError: false }
+      },
+    }, context.scope))
+  },
+} satisfies NativePlugin
 ```
 
-### 在 cordis.yml 中组合
+## 安装
 
-```yaml
-- name: '@redspark/rsh-my-cap-local'
-- name: '@redspark/rsh-tool-my-cap'
-```
-
-## 设计要点
-
-- **不要预防性拆分**：只有角色需要独立演进时，才使用不同包。简单的工具插件无需拆分。
-- **Service Definition 拥有 Request/Result 类型**：Service Provider 和 Consumer 只依赖 Service Definition 包。
-- **显式优于隐式**：实现应通过显式的 `resolve(request): Spec` 步骤处理默认值，而不是在 `run()` 中隐藏 `?? default`。
-
-## 下一步
-
-- [LLM（大语言模型）适配器](./llm-adapter.zh.md)：实现一个 LLM 提供方
+在 Native profile 的同一作用域内安装提供方和消费方。每个包的清单需声明与入口一致的 `dsh.native`。参见[能力 seam](../../../capability-seams.zh.md)和[模型适配器](./llm-adapter.zh.md)。

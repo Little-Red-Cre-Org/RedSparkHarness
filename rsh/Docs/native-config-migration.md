@@ -14,7 +14,7 @@ The Native CLI checks configuration for installed, enabled plugins in `rsh.profi
 
 ## Plugin-set differences
 
-An existing directory is not converted by renaming it. `dsh.profile.bundles` or `runtime: "legacy"` keeps Cordis execution. `desktop` is neither a `dsh.nativeProfileTemplates` name nor a `PROFILE_TEMPLATES` name (`rsh/Compatibility/DSH/boot/app-boot/src/profile.ts:105`). A new `headless`, `sdk`, `acp`, or `rsh` directory writes the installation list from `shippedNativeProfileComposition` (`rsh/Programs/CLI/src/native-profile-template.ts:235`). That list is not the Cordis bundle tuple in `PROFILE_TEMPLATES`.
+Move an existing profile to a valid Native manifest and `rsh.profile.json`. Renaming a directory does not convert its files. Electron owns the reserved `desktop` profile.
 
 `sdk` becomes `native-sdk`. On non-Windows it installs `@redspark/rsh-tool-bash-persistent` with sandbox mode `danger-full-access` (`rsh/Programs/CLI/src/native-profile-template.ts:108-117`). Windows installs `@redspark/rsh-tool-pwsh-persistent` instead. The refused `sdk-minimal` bundle declares both persistent shell packages. `@redspark/rsh-tool-str-replace-editor` has no `./native` export, so no shipped template installs it.
 

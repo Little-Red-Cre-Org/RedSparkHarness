@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-挂载服务，让会话获得客户端可以显示、且绝不触及模型的标题。常用路径是显式的：加载会话存储、以必填上限挂载服务，并可选挂载一个提供方插件。
+选用 `sessionTitles` 时配置 `activeSessions` 和三项标题上限。客户端可显示 Session 持久日志中的标题。
 
 ### 选择标题来源
 
@@ -35,13 +35,13 @@ kind: "package-reference"
 
 所有上限都是必填项；该库不提供默认值。以三个上限挂载服务：
 
-```yaml
-- name: '@redspark/rsh-session'
-- name: '@redspark/rsh-session-title'
-  config:
-    fallbackMaxWords: 8
-    fallbackMaxBytes: 96
-    maxTitleBytes: 120
+```json
+{
+  "id": "session-title",
+  "plugin": "@redspark/rsh-session-title",
+  "scope": "root",
+  "config": { "fallbackMaxWords": 8, "fallbackMaxBytes": 96, "maxTitleBytes": 120 }
+}
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -50,15 +50,13 @@ kind: "package-reference"
 | `fallbackMaxBytes` | 必填 | 回退允许的最大 UTF-8 字节数；不得超过 `maxTitleBytes` |
 | `maxTitleBytes` | 必填 | 接受任何来源标题的最大 UTF-8 字节数 |
 
-生成的[配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-session-title)是每个受支持字段及其 JSDoc 的穷尽式真源。
-
 ### 添加提供方
 
-可选异步提供方可通过 `ctx.sessionTitle.register(provider)` 注册一个；第二次注册会立即抛出。随附的模型支持提供方是[首消息](../session-title-first-prompt-llm/README.zh.md)与[全消息](../session-title-all-prompts-llm/README.zh.md)，两者都使用共享的 [LLM（大语言模型）生成策略](../session-title-llm/README.zh.md)。提供方只有在带标记、由循环构建的请求的确切路由与已记录 `request/header` 匹配时才启动，较新的修订会取代并中止旧工作。
+可选异步提供方可通过 `sessionTitles.register(provider)` 注册一个；第二次注册会立即抛出。随附的模型支持提供方是[首消息](../session-title-first-prompt-llm/README.zh.md)与[全消息](../session-title-all-prompts-llm/README.zh.md)，两者都使用共享的 [LLM（大语言模型）生成策略](../session-title-llm/README.zh.md)。
 
 ### 读取标题
 
-`get(session)` 从活跃或回放会话读取折叠出的最新标题，`foldSessionTitle(events)` 是对日志的纯折叠。服务要求 `ctx.sessionProjections` 并注册两个单元：客户端可见的 `title` 单元（供客户端列表行使用的已接受标题字符串）和仅供 host 使用的 `titleInput` 单元——后者折叠第一条与最新一条合格消息及其计数，使调度与回退读取通过 `stateOf()` 达到 O(1)；某次提供方生成所需的完整合格前缀，则会在执行时从会话日志中扫描取得。显式 `refresh(session)` 在需要时物化回退，然后对当前符合条件的消息显式运行已注册提供方。
+对已附着的 Agent，`get(agent)` 返回最新标题快照。`foldSessionTitle(events)` 从存储事件读取最新标题。组合选用 `sessionProjections` 时，还会收到版本 1 的客户端标题投影 `title` 和 Host 侧输入汇总 `titleInput`。
 
 ### 失败与恢复
 
@@ -66,7 +64,7 @@ kind: "package-reference"
 
 ### 原生运行时
 
-`./native` 入口以 `sessionTitles` 服务为原生 profile 提供同样的标题。它依赖 `activeSessions`，折叠每个已附着 Session owner 的日志，并通过该 owner 写入 `session/title`。`get(agent)`、`rename(owner, title)`、`refresh(owner)` 与 `register(provider)` 的行为与 Cordis 方法一致；`drainOwner(owner)` 等待已接受的标题工作结算且不改变修订号。原生提供方还会收到 `appendEvent`，用于写入自己的纯日志记录。自动提供方工作在主请求的 `request/header` 之后启动，路由未变时在 `step/end` 之后启动，并在标题持久化前保持 owner 打开。内置 `native-tui` 与 `native-web` profile 以首消息提供方和 Cordis 基础 bundle 的上限安装它。
+服务折叠每个已附着 owner 的日志，并通过该 owner 追加 `session/title`。`drainOwner(owner)` 等待已接纳的工作。提供方可用 `appendEvent` 写入自己的纯日志记录。自动工作在主路由确定后开始，并持有 owner 直到标题持久化。Native TUI 和 Web 选用首条提示词提供方。
 
 -----
 
@@ -86,16 +84,16 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis 胶水层：配置 schema、`title` 与 `titleInput` 投影单元、事件与 `llm/stream` 接线、服务生命周期 |
-| [`src/engine.ts`](src/engine.ts) | 两个入口共享的框架无关标题行为：提供方注册表、修订与取代、调度节奏、回退、重命名、刷新与接受 |
+| [`src/projections.ts`](src/projections.ts) | 持久标题和输入汇总投影 |
+| [`src/engine.ts`](src/engine.ts) | 提供方注册、启动时机、修订取代、回退、改名和刷新 |
 | [`src/facts.ts`](src/facts.ts) | 框架无关事实：`session/title` 事件、提供方 id、消息提取、结果校验、日志折叠与配置校验 |
 | [`src/native.ts`](src/native.ts) | 原生胶水层：owner 附着与折叠、事件转发、持久化、owner 驻留与提供方 `appendEvent` |
 | [`src/normalize.ts`](src/normalize.ts) | 标题文本清洗、UTF-8 安全截断与确定性回退 |
 | [`src/types.ts`](src/types.ts) | `title` 投影键声明的归属位置 |
 
-### 一个引擎，两个运行时
+### Session 归属
 
-[`src/engine.ts`](src/engine.ts) 只实现一次所有标题决策。每个运行时把一个 Session 适配为 target：折叠的标题与输入事实、合格消息、存活状态、经唯一 writer 的追加，原生入口另有持久化与 owner 驻留。Cordis 转发 `session/event` 与带标记的循环请求；原生入口从 owner 的持久观察者转发 `user/message`、`request/header` 与 `step/end`。
+Native 服务接收已接纳的 `user/message`、`request/header` 和 `step/end` 事件。可选的诊断注册表校验，自动标题引用不同的较早人类消息，用户改名的引用列表为空。
 
 ### 生命周期与并发
 
@@ -142,7 +140,6 @@ kind: "package-reference"
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 这些限制说明标题服务不提供什么。它们是当前包约束。
 

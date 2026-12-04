@@ -12,16 +12,10 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../../../../Core/vendor/schemastery"
     },
     {
       "path": "../../../../Core/util/http-routes/tsconfig.host.json"
-    },
-    {
-      "path": "../../../../Compatibility/DSH/bridge/http-routes-cordis"
     },
     {
       "path": "../../../../Core/subprocess/subprocess"

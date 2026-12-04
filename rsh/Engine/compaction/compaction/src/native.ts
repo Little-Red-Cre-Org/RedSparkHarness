@@ -1,7 +1,6 @@
 /**
- * Cordis-free compaction Definition for native Providers and Consumers. The
- * durable `compaction/*` events, checkpoint source and manual failure classes
- * are the same values the Cordis Service Definition exports.
+ * Native compaction service definition, durable events, checkpoint sources and
+ * manual failure classes.
  * @module @redspark/rsh-compaction/native
  */
 

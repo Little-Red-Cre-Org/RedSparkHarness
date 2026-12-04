@@ -9,16 +9,10 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../locale"
     },
     {
       "path": "../ui-settings"
-    },
-    {
-      "path": "../../../../Engine/preset/agent-presets/tsconfig.client.json"
     },
     {
       "path": "../ui-primitives"
@@ -31,9 +25,6 @@
     },
     {
       "path": "../../../../Core/util/brand"
-    },
-    {
-      "path": "../../host/plugin-inventory"
     },
     {
       "path": "../native-session"

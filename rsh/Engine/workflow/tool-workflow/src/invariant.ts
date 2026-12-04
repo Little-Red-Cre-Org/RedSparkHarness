@@ -1,16 +1,11 @@
 /** Package-owned durable workflow-record invariants. @module @redspark/rsh-tool-workflow/invariant */
 
-import type { Context } from '@redspark/cordis'
-import type { Session, SessionEvent } from '@redspark/rsh-session'
-import type { InvariantFailure, InvariantInstaller } from '@redspark/rsh-invariants'
+import type { SessionEvent } from '@redspark/rsh-session/native'
+import type { InvariantFailure, NativeInvariantRegistry } from '@redspark/rsh-invariants/native'
+import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution/active-session-protocol'
 import type {} from './types.ts'
 
 const PACKAGE_NAME = '@redspark/rsh-tool-workflow'
-
-/** Cordis companion plugin name. */
-export const name = 'tool-workflow-invariant'
-/** Services required to validate existing and newly appended Session logs. */
-export const inject = ['invariants']
 
 interface RunTrace {
   ended: boolean
@@ -128,41 +123,55 @@ function applyEvent(trace: WorkflowTrace, event: SessionEvent, fail: InvariantFa
   }
 }
 
-/** Install an independent incremental fold over every attached Session. */
-const install: InvariantInstaller = Object.assign((ctx: Context, fail: InvariantFailure) => {
-  const traces = new WeakMap<Session, WorkflowTrace>()
-  const staged = new WeakMap<SessionEvent, { session: Session; trace: WorkflowTrace }>()
-
-  const seed = (session: Session): WorkflowTrace => {
-    const trace: WorkflowTrace = new Map()
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    for (const event of session.snapshotEvents().filter(isWorkflowRecordEvent)) applyEvent(trace, event, fail)
-    traces.set(session, trace)
-    return trace
-  }
-  ctx.sessions.list().forEach(seed)
-  ctx.on('session/created', (session) => { seed(session) }, { global: true })
-  ctx.on('internal/dispatch', (_mode, eventName, args) => {
-    if (eventName !== 'session/event') return
-    const [session, event] = args as [Session, SessionEvent]
-    if (!isWorkflowRecordEvent(event)) return
-    // session/event dispatch follows list() or session/created seeding.
-    const trace = cloneTraceForEvent(traces.get(session) as WorkflowTrace, event, fail)
-    applyEvent(trace, event, fail)
-    staged.set(event, { session, trace })
-  }, { global: true })
-  ctx.on('session/event', (session, event) => {
-    if (!isWorkflowRecordEvent(event)) return
-    const candidate = staged.get(event)
-    /* v8 ignore next 2 -- internal/dispatch stages the exact session/event callback arguments. */
-    if (candidate === undefined || candidate.session !== session) {
-      return fail('session/event reached publication without matching workflow-record validation')
+/** Validate resident and prospective workflow records on the exact active Session.
+ * @param invariants - selected Native diagnostics registry.
+ * @param sessions - registry owning the active Sessions.
+ * @returns release of the owner and append observers.
+ */
+export function registerInvariant(
+  invariants: NativeInvariantRegistry,
+  sessions: NativeActiveSessionOperations,
+): Promise<() => Promise<void>> {
+  return invariants.register(PACKAGE_NAME, (host, fail) => {
+    const watched = new Map<NativeActiveSessionOwner, () => void>()
+    const attach = (owner: NativeActiveSessionOwner): void => {
+      if (watched.has(owner)) return
+      const session = owner.session
+      // oxlint-disable-next-line typescript/no-deprecated -- Seed from the resident log before observing appends.
+      const events = session.snapshotEvents()
+      let committed: WorkflowTrace = new Map()
+      let committedLength = events.length
+      for (const event of events) {
+        if (isWorkflowRecordEvent(event)) applyEvent(committed, event, fail)
+      }
+      const staged = new WeakMap<SessionEvent, WorkflowTrace>()
+      const unguard = session.onBeforeAppend((event, prior) => {
+        if (!isWorkflowRecordEvent(event)) return
+        let base = committed
+        for (let index = prior.length - 1; index >= committedLength; index -= 1) {
+          const candidate = prior[index]
+          const previous = candidate === undefined ? undefined : staged.get(candidate)
+          if (previous !== undefined) {
+            base = previous
+            break
+          }
+        }
+        const trace = cloneTraceForEvent(base, event, fail)
+        applyEvent(trace, event, fail)
+        staged.set(event, trace)
+      })
+      const unobserve = session.onAppend((event) => {
+        committed = staged.get(event) ?? committed
+        committedLength = event.seq + 1
+      })
+      watched.set(owner, () => { unobserve(); unguard() })
     }
-    staged.delete(event)
-    traces.set(session, candidate.trace)
-  }, { global: true })
-}, { inject: ['sessions'] })
-
-/** Register this package's invariant companion. */
-export const apply = (ctx: Context): Promise<() => void> =>
-  Promise.resolve(ctx.invariants.register(PACKAGE_NAME, install))
+    host.own(() => {
+      for (const release of watched.values()) release()
+      watched.clear()
+    })
+    host.own(sessions.onAttached((owner) => { attach(owner) }))
+    host.own(sessions.onDetached((owner) => { watched.get(owner)?.(); watched.delete(owner) }))
+    for (const owner of sessions.owners()) attach(owner)
+  })
+}

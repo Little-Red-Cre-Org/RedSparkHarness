@@ -1,17 +1,4 @@
-/**
- * Service Definition for the `ctx.directoryPicker` capability seam: how the web-GUI host lets an operator
- * select a workspace directory. Backends differ in interaction shape, not
- * just mechanism, so the service exposes a discriminated capability instead
- * of one method set: a `native` backend opens one OS chooser on the
- * host's display, while a `browse` backend serves listing/creation primitives
- * for an in-app browser (and thereby works for remote clients no OS dialog
- * can reach). Consumers switch on `capability().kind`; the union is
- * merge-extensible, and the documented default for an unknown kind is to
- * hide the picking affordance rather than fail.
- * @module @redspark/rsh-host-directory-picker
- */
-
-import { Context, Service } from '@redspark/cordis'
+/** Directory picker operations, listing types, and errors. */
 import { DirectoryPickerError } from './error.ts'
 import type { DirectoryListing } from './types.ts'
 
@@ -74,30 +61,3 @@ export type DirectoryPickerCapability = DirectoryPickerCapabilities[keyof Direct
 
 export type { DirectoryPickerErrorCode } from './error.ts'
 export { DirectoryPickerError }
-
-declare module '@redspark/cordis' {
-  interface Context {
-    directoryPicker: DirectoryPicker
-  }
-}
-
-/**
- * Abstract directory-picking service. Subclass, implement `capability()`, and
- * load the subclass as a plugin — it registers as `ctx.directoryPicker` (one
- * implementation per context; loading a second throws, cordis' standard
- * duplicate-service behavior). The capability object must be stable for the
- * service lifetime: consumers may capture it across calls.
- */
-export abstract class DirectoryPicker extends Service {
-  constructor(ctx: Context) {
-    super(ctx, 'directoryPicker')
-  }
-
-  /**
-   * The backend's interaction capability.
-   * @returns the discriminated capability consumers switch on.
-   */
-  abstract capability(): DirectoryPickerCapability
-}
-
-export default DirectoryPicker

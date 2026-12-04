@@ -1,5 +1,5 @@
 ---
-description: "The Perplexity-backed search provider for ctx.web: how deployments mount OpenAI-compatible Perplexity search with generated answers and citations."
+description: "The Perplexity-backed search provider for the Native web capability: how deployments mount OpenAI-compatible Perplexity search with generated answers and citations."
 kind: "package-reference"
 ---
 
@@ -25,7 +25,7 @@ With `dsh-web-search-perplexity`, the harness searches the web through Perplexit
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the provider in a composition that already loads the web service; it registers as the `perplexity` search provider, so `ctx.web.search()` resolves it automatically when it is the only usable search backend — or pin it with `searchProvider: perplexity`.
+Mount the provider in a composition that already loads the web service; it registers as the `perplexity` search provider, so `web.search()` resolves it automatically when it is the only usable search backend — or pin it with `searchProvider: perplexity`.
 
 ### When to choose it
 
@@ -35,11 +35,13 @@ Choose this backend when a deployment holds a Perplexity API key and wants a mod
 
 Load the web service and the provider; the API key falls back to `$PERPLEXITY_API_KEY` from the launch environment, and all other settings have safe defaults.
 
-```yaml
-- name: '@redspark/rsh-web'
-- name: '@redspark/rsh-web-search-perplexity'
-  config:
-    apiKey: !!js process.env.PERPLEXITY_API_KEY
+```json
+{
+  "formatVersion": 1,
+  "installations": [
+    { "id": "search-perplexity", "plugin": "@redspark/rsh-web-search-perplexity", "scope": "root" }
+  ]
+}
 ```
 
 | Field | Default | Meaning |
@@ -50,7 +52,6 @@ Load the web service and the provider; the API key falls back to `$PERPLEXITY_AP
 | `maxTokens` | `1024` | Upper bound on generated answer tokens (`max_tokens`); must be a positive integer |
 | `searchRecency` | (unset) | Recency window sent as `search_recency_filter`: `day`, `week`, `month`, or `year`. Unset sends no filter |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-web-search-perplexity) is the exhaustive source for every accepted field and its JSDoc.
 
 ### What a search returns
 
@@ -62,7 +63,7 @@ Provider failures — HTTP errors, network failures, unparseable or wrong-shape 
 
 ### Native entry
 
-Native compositions import `./native`, which requires `web` and `launchEnvironment`. It registers the same `perplexity` provider with the same configuration and `$PERPLEXITY_API_KEY` fallback as the Cordis entry. Removing the installation cancels admitted searches and waits for them to settle. Shipped native compositions do not install it; add the row and pin `searchProvider: perplexity` to select it ([Agent Note](../../../../../.agents/notes/implemented/architecture/2026-10-08-native-web-tools.md)).
+The `./native` entry uses `web` and `launchEnvironment`. Removing it cancels admitted searches and waits for them to settle. Set `searchProvider: perplexity` on the web installation to select it. [Native web tools](../../../../../.agents/notes/implemented/architecture/2026-10-08-native-web-tools.md)
 
 -----
 
@@ -107,7 +108,7 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Web package map](../README.md) — the six-package family and each role.
 - [dsh-web](../web/README.md) — the web service this provider registers into.
 - [dsh-tool-web](../tool-web/README.md) — the model-facing `web_search` tool that renders this provider's sources.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-web-search-perplexity) — every accepted config field and its source declaration.
+
 - [Web capability seam decision](../../../../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.md) — why search and fetch share one provider-selection service.
 
 -----

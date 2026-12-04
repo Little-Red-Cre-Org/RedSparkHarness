@@ -29,7 +29,7 @@ Status: implemented
 
 当既有政策已经说明某张模块表会提供某个裸说明符时，该说明符不需要任何安装段落。两个来源是读取的，而非重述的：
 
-- 直接从 `rsh/Compatibility/DSH/web/frontend/src/platform.ts` 导入的 `PLATFORM_MODULES` 与 `PRELOADED_CLIENT_EXTERNALS`。仓库刻意不把这些写进包 manifest：基线外部模块对每个动态 bundle 都是隐式的，不得在 manifest 中重复（`rsh/Programs/Web/client/AGENTS.md`，"Shared modules and the module graph"）。直接导入该常量，意味着这条门禁既不会偏离它描述的模块表，也不会在该模块表变化时腐化。
+- 直接从 `rsh/Scripts/browser-platform-modules.ts` 导入的 `PLATFORM_MODULES` 与 `PRELOADED_CLIENT_EXTERNALS`。仓库刻意不把这些写进包 manifest：基线外部模块对每个动态 bundle 都是隐式的，不得在 manifest 中重复（`rsh/Programs/Web/client/AGENTS.md`，"Shared modules and the module graph"）。直接导入该常量，意味着这条门禁既不会偏离它描述的模块表，也不会在该模块表变化时腐化。
 - 包自身的 `dsh.client.external` 条目（`tsdown.client.ts` 把它们读进同一个外部模块集合）。这样的精确请求由动态 row 或某个静态表键来应答，因此同样不自行安装任何东西。
 
 豁免所保留的区分，正是第三种缺陷所依赖的那条区分：client 包 `devDependencies` 里的 `react` 和 `@redspark/rsh-client-store` 合法，因为模块表提供它们；而 `@redspark/rsh-host-open-in-app/shared` 不合法，因为既没有表条目也没有安装段落应答它。

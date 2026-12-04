@@ -1,17 +1,12 @@
 /** Package-owned invariants for DeepSeek session-log acceptance watermarks. */
 
-import type { Context } from '@redspark/cordis'
-import { SessionSeq } from '@redspark/rsh-session'
-import type { Session, SessionEvent } from '@redspark/rsh-session'
-import type { InvariantFailure, InvariantInstaller } from '@redspark/rsh-invariants'
+import { SessionSeq } from '@redspark/rsh-session/native'
+import type { Session, SessionEvent } from '@redspark/rsh-session/native'
+import type { InvariantFailure, NativeInvariantRegistry } from '@redspark/rsh-invariants/native'
+import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution/active-session-protocol'
 import type {} from './types.ts'
 
 const PACKAGE_NAME = '@redspark/rsh-session-log-deepseek'
-
-/** Cordis companion plugin name. */
-export const name = 'session-log-deepseek-invariant'
-/** Service required before the companion can reserve package ownership. */
-export const inject = ['invariants']
 
 /** Validate one acceptance watermark against its containing event and session. */
 function validateDeliveryAccepted(session: Session, event: SessionEvent<'session-log-deepseek/delivery-accepted'>, fail: InvariantFailure): void {
@@ -42,34 +37,37 @@ function validateDeliveryAccepted(session: Session, event: SessionEvent<'session
   }
 }
 
-/** Validate acceptance watermarks already present in one Session. */
-function validateSession(session: Session, fail: InvariantFailure): void {
-  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-  for (const event of session.snapshotEvents()) {
-    if (event.type === 'session-log-deepseek/delivery-accepted') validateDeliveryAccepted(session, event, fail)
-  }
-}
-
-/** Validate one live session-event dispatch. */
-function validateDispatched(args: unknown[], fail: InvariantFailure): void {
-  const [session, event] = args as [Session, SessionEvent]
-  if (event.type === 'session-log-deepseek/delivery-accepted') validateDeliveryAccepted(session, event, fail)
-}
-
-/** Install validation for restored, newly created, and newly appended watermarks. */
-const install: InvariantInstaller = Object.assign((ctx: Context, fail: InvariantFailure) => {
-  const validateExisting = (session: Session): void => { validateSession(session, fail) }
-  ctx.sessions.list().forEach(validateExisting)
-  ctx.on('session/created', validateExisting, { global: true })
-  ctx.on('internal/dispatch', (_mode, eventName, args) => {
-    if (eventName === 'session/event') validateDispatched(args, fail)
-  }, { global: true })
-}, { inject: ['sessions'] })
-
 /**
- * Register this package's invariant companion.
- * @param ctx - Cordis context carrying the invariant service.
- * @returns the installed registration's disposer after setup succeeds.
+ * Check current-format watermarks on existing and newly attached active Sessions.
+ * @param invariants - selected diagnostic registry.
+ * @param activeSessions - exact active Session owners.
+ * @returns removal and drain of the owned append guards.
  */
-export const apply = (ctx: Context): Promise<() => void> =>
-  Promise.resolve(ctx.invariants.register(PACKAGE_NAME, install))
+export function registerInvariant(
+  invariants: NativeInvariantRegistry,
+  activeSessions: NativeActiveSessionOperations,
+): Promise<() => Promise<void>> {
+  return invariants.register(PACKAGE_NAME, (host, fail) => {
+    const watched = new Map<NativeActiveSessionOwner, () => void>()
+    const attach = (owner: NativeActiveSessionOwner): void => {
+      if (watched.has(owner)) return
+      const session = owner.session
+      const validate = (event: SessionEvent): void => {
+        if (event.type === 'session-log-deepseek/delivery-accepted') validateDeliveryAccepted(session, event, fail)
+      }
+      // oxlint-disable-next-line typescript/no-deprecated -- Validate the resident history before guarding appends.
+      for (const event of session.snapshotEvents()) validate(event)
+      watched.set(owner, session.onBeforeAppend(validate))
+    }
+    host.own(() => {
+      for (const release of watched.values()) release()
+      watched.clear()
+    })
+    host.own(activeSessions.onAttached((owner) => { attach(owner) }))
+    host.own(activeSessions.onDetached((owner) => {
+      watched.get(owner)?.()
+      watched.delete(owner)
+    }))
+    for (const owner of activeSessions.owners()) attach(owner)
+  })
+}

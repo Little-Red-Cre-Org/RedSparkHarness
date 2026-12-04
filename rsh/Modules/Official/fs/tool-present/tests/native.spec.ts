@@ -23,7 +23,7 @@ describe('native present', () => {
     const registered: unknown[] = []
     const context = {
       require: (name: string) => (name === 'tools'
-        ? { registerValueTool: (tool: unknown) => { registered.push(tool); return () => Promise.resolve() } }
+        ? { registerValueTool: (tool: unknown) => { registered.push(tool); return () => Promise.resolve() }, onResult: () => () => {} }
         : { lstat: async () => undefined, resolve: async () => ({}), stat: async () => ({ type: 'file' }) }),
       effect: (disposer: unknown) => disposer,
       scope: undefined,

@@ -1,33 +1,9 @@
-/**
- * Native Provider for the spill policy.
- *
- * The Native tool registry exposes the same two extension points the Cordis
- * one does — a prepended result waterfall (`postResult`) and a log-only
- * waterfall for nested program dispatch (`postPtcDispatchLog`) — so this port
- * keeps the policy's behaviour verbatim and differs only in how the two are
- * reached and how the owning Session is read.
- *
- * The decision rules, in the order that makes them correct:
- *
- * - An omitted `maxInlineBytes` registers nothing at all.
- * - A cap that is not a non-negative integer fails the deployment at load,
- *   never a tool call: `TextRetainer` would otherwise throw inside every
- *   oversized call and turn it into an error.
- * - The notice's own byte cost is reserved inside the cap, so the replacement
- *   (preview, blank line, notice) cannot exceed the documented budget.
- * - When the notice alone would exceed the cap there is no within-cap
- *   replacement, so the original content is kept rather than spilling.
- * - The model-facing arm skips `read` and nested calls; the dispatch-log arm
- *   bounds both, because a log copy is not model context.
- * - Every failure keeps the original inline content. A spill failure must never
- *   turn a successful call into an error or hide what it returned.
- *
- * @module @redspark/rsh-spill-policy/native
- */
+/** Spill oversized plain-text tool results and durable program-dispatch copies. */
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type { NativeToolExecution, NativeToolResult } from '@redspark/rsh-native-tools'
 import type { ContentBlock } from '@redspark/rsh-llm/types'
 import type { ToolCallId } from '@redspark/rsh-llm/brand'
+import type { SessionId } from '@redspark/rsh-session/types'
 import type { Omitted } from '@redspark/rsh-output-retention'
 import { TextRetainer } from '@redspark/rsh-output-retention'
 import type { SaveTextSpill, SpillRef } from '@redspark/rsh-spill/native'
@@ -90,13 +66,12 @@ export const plugin: NativePlugin = {
       async function spillReplacement(
         text: string,
         totalBytes: number,
-        sessionId: string | undefined,
+        sessionId: SessionId,
         toolName: string,
         callId: ToolCallId,
         label: 'result' | 'dispatch',
         signal: AbortSignal,
       ): Promise<string | undefined> {
-        if (sessionId === undefined) return undefined
         const spillStore = context.optional('spillStore')
         if (spillStore === undefined) return undefined
         const save: SaveTextSpill = {
@@ -104,7 +79,7 @@ export const plugin: NativePlugin = {
           source: { kind: 'tool', toolName, callId, label },
           suggestedName: `${toolName}.txt`,
           content: text,
-        } as SaveTextSpill
+        }
         let ref: SpillRef
         try {
           ref = await spillStore.saveText(save, signal)

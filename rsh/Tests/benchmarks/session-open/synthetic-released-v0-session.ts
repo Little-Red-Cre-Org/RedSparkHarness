@@ -2,22 +2,23 @@
 
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { SESSION_FORMAT_VERSION } from '@redspark/rsh-session'
-import { generationLogFilename } from '../../../Engine/session/session-persistence-jsonl/src/format.ts'
+import { SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
+import { generationLogFilename, projectKey } from '../../../Engine/session/session-persistence-jsonl/src/format.ts'
 import { compressZstdFrame } from '../../../Engine/session/session-persistence-jsonl/src/zstd.ts'
 import {
   SYNTHETIC_SESSION_CWD,
-  SYNTHETIC_SESSION_DIRECTORY,
   SYNTHETIC_SESSION_ID,
   SYNTHETIC_V0_FILENAME,
 } from './session-open.constants.ts'
 
 export {
   SYNTHETIC_SESSION_CWD,
-  SYNTHETIC_SESSION_DIRECTORY,
   SYNTHETIC_SESSION_ID,
   SYNTHETIC_V0_FILENAME,
 } from './session-open.constants.ts'
+
+/** Storage directory derived from the fixture's cwd and Session id. */
+export const SYNTHETIC_SESSION_DIRECTORY = join(projectKey(SYNTHETIC_SESSION_CWD), SYNTHETIC_SESSION_ID)
 
 /** Fixed workload parameters used by every Session-opening scenario. */
 export interface SyntheticV0SessionShape {

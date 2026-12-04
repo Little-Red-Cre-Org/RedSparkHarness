@@ -1,28 +1,27 @@
 /**
- * SessionProjectionRegistry unit drive: eager apply on committed events with
+ * Native projection registry drive: eager apply on committed events with
  * lazy cell build (registration after events, session after registration),
  * the Object.is no-change gates (same state or raw view reference ⇒ zero
  * change-feed work), snapshot consistency (asOfSeq = last event seq; values
  * from the watermark cache), duplicate-key rejection, stateVersion validation,
- * and effect-tied removal of registrations and change listeners (HMR safety).
+ * and lifetime-bound removal of registrations and change listeners.
  */
 
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
+import { randomUUID } from 'node:crypto'
 import { NativeHost, NativeScope, resolveInstallation, type NativePlugin, type NativeServices } from '@redspark/rsh-native-runtime'
 import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution/active-session-protocol'
 import { z } from 'zod'
-import SessionStore, {
+import {
   SESSION_FORMAT_VERSION,
   Session,
   SessionId,
   SessionLogOffset,
   SessionSeq,
-} from '@redspark/rsh-session'
-import type { SessionEvent, SessionHeader } from '@redspark/rsh-session'
+} from '@redspark/rsh-session/native'
+import type { SessionEvent, SessionHeader } from '@redspark/rsh-session/native'
 import { Session as NativeSession, SessionId as NativeSessionId } from '@redspark/rsh-session/native'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import type { ProjectionDefinition } from '@redspark/rsh-session-projection'
+import type { ProjectionDefinition } from '@redspark/rsh-session-projection/definition'
 import { ProjectionRegistryCore } from '../src/registry-core.ts'
 import { NativeSessionProjectionRegistry, plugin as nativeProjectionPlugin } from '../src/native.ts'
 
@@ -114,11 +113,15 @@ const cutUnit = (): ProjectionDefinition<'test/cut', number> => ({
   stateVersion: 1,
 })
 
-async function harness(): Promise<{ ctx: Context; session: Session }> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  return { ctx, session: ctx.sessions.create() }
+function harness() {
+  const projections = new NativeSessionProjectionRegistry()
+  const createSession = () => {
+    const session = Session.create(SessionId(randomUUID()))
+    projections.attach({ session, onEvent: (observer: (event: SessionEvent) => void) =>
+      session.onAppend(observer) } as NativeActiveSessionOwner)
+    return session
+  }
+  return { projections, createSession, session: createSession() }
 }
 
 const mark = (session: Session, marks: string[]): SessionEvent =>
@@ -195,22 +198,18 @@ function sequenceName(sequence: readonly number[], prefix: string): string {
 
 describe('SessionProjectionRegistry drive', () => {
   it('supplies the exact inherited cut to live, restored, and hydrated projection initialization', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    ctx.sessionProjections.register(cutUnit())
+    const projections = new NativeSessionProjectionRegistry()
+    projections.register(cutUnit())
     const inherited: SessionEvent[] = [
       { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
       { type: 'turn/end', seq: SessionSeq(1), time: 2, data: { turn: 1, reason: { kind: 'completed' } } },
     ]
-    const session = ctx.sessions.create(SessionId('projection-cut'), {
-      seed: inherited,
-      inheritedEventCount: SessionLogOffset(inherited.length),
-      meta: { isSeeded: true },
-    })
+    const id = SessionId('projection-cut')
+    const session = Session.create(id, inherited, { id, version: SESSION_FORMAT_VERSION, createdAt: 1, isSeeded: true },
+      SessionLogOffset(inherited.length))
 
-    expect(ctx.sessionProjections.stateOf(session, 'test/cut')).toBe(inherited.length)
-    const restored = ctx.sessionProjections.restore(
+    expect(projections.stateOf(session, 'test/cut')).toBe(inherited.length)
+    const restored = projections.restore(
       {},
       inherited,
       SessionLogOffset(0),
@@ -224,39 +223,39 @@ describe('SessionProjectionRegistry drive', () => {
       { ...session.header, id: SessionId('projection-cut-prepared') },
       session.inheritedEventCount,
     )
-    expect(ctx.sessionProjections.hydrate(
+    expect(projections.hydrate(
       prepared,
       {},
       inherited,
       SessionLogOffset(0),
     ).asOfSeq).toBe(1)
-    expect(ctx.sessionProjections.stateOf(prepared, 'test/cut')).toBe(inherited.length)
+    expect(projections.stateOf(prepared, 'test/cut')).toBe(inherited.length)
   })
 
   it('drives a registered unit over committed events and snapshots the current value', async () => {
-    const { ctx, session } = await harness()
-    ctx.sessionProjections.register(marksUnit())
+    const { projections, session } = harness()
+    projections.register(marksUnit())
     mark(session, ['a'])
     mark(session, ['a', 'b'])
-    const snapshot = ctx.sessionProjections.snapshot(session)
+    const snapshot = projections.snapshot(session)
     expect(snapshot.values['test/marks']).toEqual({ marks: ['a', 'b'] })
     expect(snapshot.asOfSeq).toBe(session.seq - 1)
   })
 
   it('builds the cell lazily from the full log for a unit registered after events flowed', async () => {
-    const { ctx, session } = await harness()
+    const { projections, session } = harness()
     mark(session, ['pre-registration'])
-    ctx.sessionProjections.register(marksUnit())
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['pre-registration'] })
+    projections.register(marksUnit())
+    expect(projections.snapshot(session).values['test/marks']).toEqual({ marks: ['pre-registration'] })
     // The lazily-built cell then continues on the live drive path.
     mark(session, ['after'])
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['after'] })
+    expect(projections.snapshot(session).values['test/marks']).toEqual({ marks: ['after'] })
   })
 
   it('serves init-derived state and asOfSeq -1 for an empty log', async () => {
-    const { ctx, session } = await harness()
-    ctx.sessionProjections.register(marksUnit())
-    const snapshot = ctx.sessionProjections.snapshot(session)
+    const { projections, session } = harness()
+    projections.register(marksUnit())
+    const snapshot = projections.snapshot(session)
     expect(snapshot.asOfSeq).toBe(-1)
     expect(snapshot.values['test/marks']).toEqual({ marks: [] })
   })
@@ -332,10 +331,10 @@ describe('SessionProjectionRegistry drive', () => {
   })
 
   it('notifies onChanged with the validated view and the causing seq, and skips same-reference applies', async () => {
-    const { ctx, session } = await harness()
-    ctx.sessionProjections.register(marksUnit())
+    const { projections, session } = harness()
+    projections.register(marksUnit())
     const seen: { key: string; value: unknown; seq: SessionSeq; sessionId: string }[] = []
-    ctx.sessionProjections.onChanged((changedSession, key, value, seq) => {
+    projections.onChanged((changedSession, key, value, seq) => {
       seen.push({ key, value, seq, sessionId: String(changedSession.id) })
     })
     const event = mark(session, ['a'])
@@ -345,20 +344,20 @@ describe('SessionProjectionRegistry drive', () => {
   })
 
   it('reports a throwing subscriber and continues later listeners and registered units', async () => {
-    const { ctx, session } = await harness()
-    ctx.sessionProjections.register(marksUnit())
-    ctx.sessionProjections.register(stableViewUnit(state => state.value))
-    ctx.sessionProjections.register(countUnit())
+    const { projections, session } = harness()
+    projections.register(marksUnit())
+    projections.register(stableViewUnit(state => state.value))
+    projections.register(countUnit())
     const changed: string[] = []
     const failure = new Error('subscriber failed')
     const report = vi.spyOn(console, 'error').mockImplementation(() => {})
-    ctx.sessionProjections.onChanged(() => { throw failure })
-    ctx.sessionProjections.onChanged((_session, key) => { changed.push(key) })
+    projections.onChanged(() => { throw failure })
+    projections.onChanged((_session, key) => { changed.push(key) })
 
     try {
       mark(session, ['observed'])
       expect(changed).toEqual(['test/marks', 'test/stable-view'])
-      expect(ctx.sessionProjections.stateOf(session, 'test/count')).toBe(1)
+      expect(projections.stateOf(session, 'test/count')).toBe(1)
       expect(report).toHaveBeenCalledTimes(2)
       expect(report).toHaveBeenCalledWith('session-projection: change listener failed for "test/marks"', failure)
       expect(report).toHaveBeenCalledWith('session-projection: change listener failed for "test/stable-view"', failure)
@@ -368,24 +367,24 @@ describe('SessionProjectionRegistry drive', () => {
   })
 
   it('does not compute a view while no change listener exists', async () => {
-    const { ctx, session } = await harness()
+    const { projections, session } = harness()
     const view = vi.fn((state: StableViewState) => state.value)
-    ctx.sessionProjections.register(stableViewUnit(view))
+    projections.register(stableViewUnit(view))
 
     session.append('turn/start', { turn: 1 })
     session.append('turn/start', { turn: 2 })
 
-    expect(ctx.sessionProjections.stateOf(session, 'test/stable-view')?.revision).toBe(2)
+    expect(projections.stateOf(session, 'test/stable-view')?.revision).toBe(2)
     expect(view).not.toHaveBeenCalled()
   })
 
   it('publishes the first observed view and suppresses later same-reference views', async () => {
-    const { ctx, session } = await harness()
+    const { projections, session } = harness()
     const view = vi.fn((state: StableViewState) => state.value)
-    ctx.sessionProjections.register(stableViewUnit(view))
+    projections.register(stableViewUnit(view))
 
     const seen: unknown[] = []
-    ctx.sessionProjections.onChanged((_session, key, value) => {
+    projections.onChanged((_session, key, value) => {
       if (key === 'test/stable-view') seen.push(value)
     })
 
@@ -401,11 +400,11 @@ describe('SessionProjectionRegistry drive', () => {
   })
 
   it('publishes the first view after an unobserved state change', async () => {
-    const { ctx, session } = await harness()
+    const { projections, session } = harness()
     const view = vi.fn((state: StableViewState) => state.value)
-    ctx.sessionProjections.register(stableViewUnit(view))
+    projections.register(stableViewUnit(view))
     const first: unknown[] = []
-    const stop = ctx.sessionProjections.onChanged((_session, key, value) => {
+    const stop = projections.onChanged((_session, key, value) => {
       if (key === 'test/stable-view') first.push(value)
     })
 
@@ -415,7 +414,7 @@ describe('SessionProjectionRegistry drive', () => {
     expect(view).toHaveBeenCalledTimes(1)
 
     const resumed: unknown[] = []
-    ctx.sessionProjections.onChanged((_session, key, value) => {
+    projections.onChanged((_session, key, value) => {
       if (key === 'test/stable-view') resumed.push(value)
     })
     session.append('turn/start', { turn: 3 })
@@ -426,12 +425,12 @@ describe('SessionProjectionRegistry drive', () => {
   })
 
   it('matches every four-state identity sequence across listener gaps and raw-view identities', async () => {
-    const { ctx } = await harness()
+    const { projections, createSession } = harness()
     const initialState: MarksState = { marks: ['initial'] }
     const stateByEvent = new Map<string, MarksState>()
     const viewByState = new Map<MarksState, MarksView>()
     const computedViews: MarksView[] = []
-    ctx.sessionProjections.register({
+    projections.register({
       key: 'test/marks',
       stateSchema: marksViewSchema.nullable(),
       init: () => initialState,
@@ -477,12 +476,12 @@ describe('SessionProjectionRegistry drive', () => {
               stateByEvent.set(`${scenario}:${String(index)}`, states[stateSequence[index] as number] as MarksState)
             }
 
-            const session = ctx.sessions.create()
+            const session = createSession()
             const notifications: number[] = []
             let stop: (() => void) | undefined
             const setListening = (listening: boolean): void => {
               if (listening && stop === undefined) {
-                stop = ctx.sessionProjections.onChanged((changedSession, key, _value, seq) => {
+                stop = projections.onChanged((changedSession, key, _value, seq) => {
                   if (changedSession === session && key === 'test/marks') notifications.push(seq)
                 })
               } else if (!listening && stop !== undefined) {
@@ -555,45 +554,45 @@ describe('SessionProjectionRegistry drive', () => {
   })
 
   it('drives independently per session (cells are per-session watermarks)', async () => {
-    const { ctx, session } = await harness()
-    const other = ctx.sessions.create()
-    ctx.sessionProjections.register(marksUnit())
+    const { projections, session, createSession } = harness()
+    const other = createSession()
+    projections.register(marksUnit())
     mark(session, ['one'])
     mark(other, ['two'])
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['one'] })
-    expect(ctx.sessionProjections.snapshot(other).values['test/marks']).toEqual({ marks: ['two'] })
+    expect(projections.snapshot(session).values['test/marks']).toEqual({ marks: ['one'] })
+    expect(projections.snapshot(other).values['test/marks']).toEqual({ marks: ['two'] })
   })
 
   it('updates host-only units without publishing them to wire listeners', async () => {
-    const { ctx, session } = await harness()
-    ctx.sessionProjections.register(marksUnit())
-    ctx.sessionProjections.register(countUnit())
+    const { projections, session } = harness()
+    projections.register(marksUnit())
+    projections.register(countUnit())
     const changedKeys: string[] = []
-    ctx.sessionProjections.onChanged((_session, key) => {
+    projections.onChanged((_session, key) => {
       changedKeys.push(key)
     })
     session.append('turn/start', { turn: 1 })
     expect(changedKeys).toEqual([])
-    expect(ctx.sessionProjections.stateOf(session, 'test/count')).toBe(1)
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({ 'test/marks': { marks: [] } })
+    expect(projections.stateOf(session, 'test/count')).toBe(1)
+    expect(projections.snapshot(session).values).toEqual({ 'test/marks': { marks: [] } })
   })
 
   it('shares one unit between registrants of the same key', async () => {
-    const { ctx, session } = await harness()
-    ctx.sessionProjections.register(marksUnit())
+    const { projections, session } = harness()
+    projections.register(marksUnit())
 
     // One definition already serves every session (cells are keyed by
     // Session), and registrants are per-session now: an agent preset mounts
     // the same tool package once per agent.
-    expect(() => ctx.sessionProjections.register(marksUnit())).not.toThrow()
+    expect(() => projections.register(marksUnit())).not.toThrow()
     mark(session, ['kept'])
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['kept'] })
+    expect(projections.snapshot(session).values['test/marks']).toEqual({ marks: ['kept'] })
   })
 
   it('keeps the unit until the last registrant releases it', async () => {
-    const { ctx, session } = await harness()
-    const first = ctx.sessionProjections.register(marksUnit())
-    const second = ctx.sessionProjections.register(marksUnit())
+    const { projections, session } = harness()
+    const first = projections.register(marksUnit())
+    const second = projections.register(marksUnit())
     mark(session, ['kept'])
 
     first()
@@ -602,9 +601,9 @@ describe('SessionProjectionRegistry drive', () => {
     // The regression this counts against: without last-release semantics, one
     // session ending strips the projection from every other live session,
     // because the first registrant owns the only disposer.
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['kept'] })
+    expect(projections.snapshot(session).values['test/marks']).toEqual({ marks: ['kept'] })
     second()
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({})
+    expect(projections.snapshot(session).values).toEqual({})
 
     const core = new ProjectionRegistryCore()
     const oldDispose = core.register(marksUnit())
@@ -630,86 +629,83 @@ describe('SessionProjectionRegistry drive', () => {
   })
 
   it('refuses to share a key across a stateVersion change', async () => {
-    const { ctx } = await harness()
-    ctx.sessionProjections.register(marksUnit())
+    const { projections } = harness()
+    projections.register(marksUnit())
 
     // The one incompatibility a runtime comparison can name: the versioned
     // contract says the cached state shape differs, so the two cannot share
     // cells. Everything else about a definition is functions.
-    expect(() => ctx.sessionProjections.register({ ...marksUnit(), stateVersion: 9 }))
+    expect(() => projections.register({ ...marksUnit(), stateVersion: 9 }))
       .toThrow(/already registered at stateVersion 1; refusing to share it with stateVersion 9/)
   })
 
   it('rejects a non-integer or negative stateVersion at register time', async () => {
-    const { ctx } = await harness()
-    expect(() => ctx.sessionProjections.register({ ...marksUnit(), stateVersion: -1 })).toThrow(/stateVersion/)
-    expect(() => ctx.sessionProjections.register({ ...marksUnit(), stateVersion: 1.5 })).toThrow(/stateVersion/)
+    const { projections } = harness()
+    expect(() => projections.register({ ...marksUnit(), stateVersion: -1 })).toThrow(/stateVersion/)
+    expect(() => projections.register({ ...marksUnit(), stateVersion: 1.5 })).toThrow(/stateVersion/)
   })
 
   it('register() disposer removes the key (with its cells) and frees it for re-registration', async () => {
-    const { ctx, session } = await harness()
-    const dispose = ctx.sessionProjections.register(marksUnit())
+    const { projections, session } = harness()
+    const dispose = projections.register(marksUnit())
     mark(session, ['cached'])
     dispose()
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({})
-    ctx.sessionProjections.register(marksUnit())
+    expect(projections.snapshot(session).values).toEqual({})
+    projections.register(marksUnit())
     // Fresh registration rebuilds from the log, not from a stale cell.
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['cached'] })
+    expect(projections.snapshot(session).values['test/marks']).toEqual({ marks: ['cached'] })
   })
 
-  it('removes registrations and change listeners when their owning fiber unloads (HMR safety)', async () => {
-    const { ctx, session } = await harness()
+  it('removes the registered projection and subscriber when their disposers run', () => {
+    const { projections, session } = harness()
     const notifications: string[] = []
-    const fiber = await ctx.plugin(Object.assign((inner: Context) => {
-      inner.sessionProjections.register(marksUnit())
-      inner.sessionProjections.onChanged((_session, key) => {
-        notifications.push(key)
-      })
-    }, { inject: ['sessionProjections'] }))
+    const releaseProjection = projections.register(marksUnit())
+    const releaseListener = projections.onChanged((_session, key) => { notifications.push(key) })
     mark(session, ['live'])
     expect(notifications).toEqual(['test/marks'])
-    await fiber.dispose()
+    releaseListener()
+    releaseProjection()
     mark(session, ['after-dispose'])
     expect(notifications).toEqual(['test/marks'])
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({})
+    expect(projections.snapshot(session).values).toEqual({})
   })
 
   it('snapshot serves client views and excludes host-only state', async () => {
-    const { ctx, session } = await harness()
-    ctx.sessionProjections.register(marksUnit())
-    ctx.sessionProjections.register(countUnit())
+    const { projections, session } = harness()
+    projections.register(marksUnit())
+    projections.register(countUnit())
     mark(session, ['a', 'b'])
-    const values = ctx.sessionProjections.snapshot(session).values
+    const values = projections.snapshot(session).values
     expect(values['test/marks']).toEqual({ marks: ['a', 'b'] })
     expect('test/count' in values).toBe(false)
-    expect(ctx.sessionProjections.stateOf(session, 'test/count')).toBe(1)
+    expect(projections.stateOf(session, 'test/count')).toBe(1)
     expect('test/unregistered' in values).toBe(false)
   })
 
   it('checkpoints every persisted unit with its stateVersion and per-cell watermark', async () => {
-    const { ctx, session } = await harness()
-    ctx.sessionProjections.register(marksUnit())
-    ctx.sessionProjections.register({ ...countUnit(), stateVersion: 7 })
+    const { projections, session, createSession } = harness()
+    projections.register(marksUnit())
+    projections.register({ ...countUnit(), stateVersion: 7 })
     const markEvent = mark(session, ['a'])
-    const rows = ctx.sessionProjections.checkpoint(session)
+    const rows = projections.checkpoint(session)
     expect(rows['test/marks']).toEqual({ ver: 1, seq: markEvent.seq, val: { marks: ['a'] } })
     expect(rows['test/count']).toEqual({ ver: 7, seq: markEvent.seq, val: 1 })
     // Empty log: init-derived state at watermark -1.
-    const fresh = ctx.sessions.create()
-    expect(ctx.sessionProjections.checkpoint(fresh)['test/marks']).toEqual({ ver: 1, seq: -1, val: null })
+    const fresh = createSession()
+    expect(projections.checkpoint(fresh)['test/marks']).toEqual({ ver: 1, seq: -1, val: null })
   })
 
   it('checkpoint states are detached clones — mutating them cannot corrupt the watermark cache', async () => {
-    const { ctx, session } = await harness()
-    ctx.sessionProjections.register(marksUnit())
+    const { projections, session } = harness()
+    projections.register(marksUnit())
     mark(session, ['a'])
-    const rows = ctx.sessionProjections.checkpoint(session)
+    const rows = projections.checkpoint(session)
     // Hostile (or merely careless) consumer mutates the handed-out state.
     ;(rows['test/marks']?.val as { marks: string[] }).marks.push('INJECTED')
     // The registry's authoritative cell is untouched: snapshot and a fresh
     // checkpoint both still serve the committed value.
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['a'] })
-    expect(ctx.sessionProjections.checkpoint(session)['test/marks']?.val).toEqual({ marks: ['a'] })
+    expect(projections.snapshot(session).values['test/marks']).toEqual({ marks: ['a'] })
+    expect(projections.checkpoint(session)['test/marks']?.val).toEqual({ marks: ['a'] })
 
     const core = new ProjectionRegistryCore()
     core.register(marksUnit())
@@ -721,45 +717,45 @@ describe('SessionProjectionRegistry drive', () => {
   })
 
   it('restoreFloor anchors one below the lowest usable watermark and at 0 for missing or mismatched rows', async () => {
-    const { ctx } = await harness()
-    expect(ctx.sessionProjections.restoreFloor({})).toBeUndefined() // no unit registered
-    ctx.sessionProjections.register(marksUnit())
-    ctx.sessionProjections.register(countUnit())
-    expect(ctx.sessionProjections.restoreFloor({})).toBe(0)
+    const { projections } = harness()
+    expect(projections.restoreFloor({})).toBeUndefined() // no unit registered
+    projections.register(marksUnit())
+    projections.register(countUnit())
+    expect(projections.restoreFloor({})).toBe(0)
     // Lowest usable watermark is count's 5 → the anchored tail starts AT 5
     // (one below the first needed seq 6), so the read proves seq 5 still exists.
-    expect(ctx.sessionProjections.restoreFloor({
+    expect(projections.restoreFloor({
       'test/marks': { ver: 1, seq: SessionSeq(10), val: { marks: [] } },
       'test/count': { ver: 1, seq: SessionSeq(5), val: 6 },
     })).toBe(5)
     // A version-mismatched row forces that key back to a full refold.
-    expect(ctx.sessionProjections.restoreFloor({
+    expect(projections.restoreFloor({
       'test/marks': { ver: 2, seq: SessionSeq(10), val: { marks: [] } },
       'test/count': { ver: 1, seq: SessionSeq(5), val: 6 },
     })).toBe(0)
     // A fresh (-1) row still needs the whole tail from 0.
-    expect(ctx.sessionProjections.restoreFloor({
+    expect(projections.restoreFloor({
       'test/marks': { ver: 1, seq: -1, val: null },
       'test/count': { ver: 1, seq: -1, val: 0 },
     })).toBe(0)
   })
 
   it('restore folds the tail past each usable row and refolds from init on version mismatch', async () => {
-    const { ctx } = await harness()
-    ctx.sessionProjections.register(marksUnit())
-    ctx.sessionProjections.register(countUnit())
+    const { projections } = harness()
+    projections.register(marksUnit())
+    projections.register(countUnit())
     const tail: SessionEvent[] = [
       { type: 'test/mark', seq: SessionSeq(3), time: 3, data: { marks: ['new'] } },
       { type: 'turn/end', seq: SessionSeq(4), time: 4, data: { turn: 1, reason: { kind: 'completed' } } },
     ]
-    expect(() => ctx.sessionProjections.restore({
+    expect(() => projections.restore({
       'test/marks': { ver: 1, seq: SessionSeq(2), val: { marks: ['old', '2'] } },
       'test/count': { ver: 1, seq: SessionSeq(2), val: 3 },
     }, [tail[1]!], SessionLogOffset(3), RESTORE_HEADER, SessionLogOffset(0)))
       .toThrow(/cannot restore across missing seq 3/)
     // marks row usable (watermark 2, tail starts at 3); count row mismatched — but
     // a mismatch with baseSeq > 0 cannot silently refold: it throws for a re-read.
-    expect(() => ctx.sessionProjections.restore({
+    expect(() => projections.restore({
       'test/marks': { ver: 1, seq: SessionSeq(2), val: { marks: ['old'] } },
       'test/count': { ver: 99, seq: SessionSeq(2), val: 3 },
     }, tail, SessionLogOffset(3), RESTORE_HEADER, SessionLogOffset(0)))
@@ -771,7 +767,7 @@ describe('SessionProjectionRegistry drive', () => {
       { type: 'test/mark', seq: SessionSeq(2), time: 2, data: { marks: ['old', '2'] } },
       ...tail,
     ]
-    const { snapshot, checkpoint } = ctx.sessionProjections.restore({
+    const { snapshot, checkpoint } = projections.restore({
       'test/marks': { ver: 1, seq: SessionSeq(2), val: { marks: ['old', '2'] } },
       'test/count': { ver: 99, seq: SessionSeq(2), val: 3 },
     }, full, SessionLogOffset(0), RESTORE_HEADER, SessionLogOffset(0))
@@ -784,9 +780,9 @@ describe('SessionProjectionRegistry drive', () => {
   })
 
   it('restore over a suffix folds only past each row watermark and serves an exact empty-tail cut', async () => {
-    const { ctx } = await harness()
-    ctx.sessionProjections.register(marksUnit())
-    ctx.sessionProjections.register(countUnit())
+    const { projections } = harness()
+    projections.register(marksUnit())
+    projections.register(countUnit())
     const rows = {
       'test/marks': { ver: 1, seq: SessionSeq(4), val: { marks: ['done'] } },
       'test/count': { ver: 1, seq: SessionSeq(2), val: 3 },
@@ -795,7 +791,7 @@ describe('SessionProjectionRegistry drive', () => {
       { type: 'turn/start', seq: SessionSeq(3), time: 3, data: { turn: 2 } },
       { type: 'turn/end', seq: SessionSeq(4), time: 4, data: { turn: 2, reason: { kind: 'completed' } } },
     ]
-    const { snapshot, checkpoint } = ctx.sessionProjections.restore(
+    const { snapshot, checkpoint } = projections.restore(
       rows,
       tail,
       SessionLogOffset(3),
@@ -810,7 +806,7 @@ describe('SessionProjectionRegistry drive', () => {
     expect('test/count' in snapshot.values).toBe(false)
 
     // Empty tail (checkpoint is current): the cut sits at baseSeq - 1.
-    const { snapshot: current, checkpoint: currentCheckpoint } = ctx.sessionProjections.restore({
+    const { snapshot: current, checkpoint: currentCheckpoint } = projections.restore({
       'test/marks': { ver: 1, seq: SessionSeq(4), val: { marks: ['done'] } },
       'test/count': { ver: 1, seq: SessionSeq(4), val: 5 },
     }, [], SessionLogOffset(5), RESTORE_HEADER, SessionLogOffset(0))
@@ -820,33 +816,33 @@ describe('SessionProjectionRegistry drive', () => {
   })
 
   it('viewCheckpoint serves version-matching rows without any log and skips mismatched keys', async () => {
-    const { ctx } = await harness()
-    ctx.sessionProjections.register(marksUnit())
-    ctx.sessionProjections.register(countUnit())
+    const { projections } = harness()
+    projections.register(marksUnit())
+    projections.register(countUnit())
     const rows = {
       'test/marks': { ver: 1, seq: SessionSeq(4), val: { marks: ['stored'] } },
       'test/count': { ver: 99, seq: SessionSeq(4), val: 5 }, // mismatched: absent
     }
-    const values = ctx.sessionProjections.viewCheckpoint(rows)
+    const values = projections.viewCheckpoint(rows)
     expect(values['test/marks']).toEqual({ marks: ['stored'] })
     expect('test/count' in values).toBe(false)
-    expect(ctx.sessionProjections.viewCheckpoint(rows, [])).toEqual({})
-    expect(ctx.sessionProjections.viewCheckpoint({})).toEqual({})
+    expect(projections.viewCheckpoint(rows, [])).toEqual({})
+    expect(projections.viewCheckpoint({})).toEqual({})
   })
 
   it('viewCheckpoint and restore exclude host-only state while retaining its checkpoint', async () => {
-    const { ctx } = await harness()
-    ctx.sessionProjections.register(marksUnit())
-    ctx.sessionProjections.register(countUnit())
+    const { projections } = harness()
+    projections.register(marksUnit())
+    projections.register(countUnit())
     const rows = {
       'test/marks': { ver: 1, seq: SessionSeq(4), val: { marks: ['stored'] } },
       'test/count': { ver: 1, seq: SessionSeq(4), val: 5 },
     }
-    expect(ctx.sessionProjections.viewCheckpoint(rows)).toEqual({
+    expect(projections.viewCheckpoint(rows)).toEqual({
       'test/marks': { marks: ['stored'] },
     })
 
-    const restored = ctx.sessionProjections.restore(
+    const restored = projections.restore(
       rows,
       [],
       SessionLogOffset(5),
@@ -860,14 +856,14 @@ describe('SessionProjectionRegistry drive', () => {
   })
 
   it('rejects version-matching rows whose state no longer matches the registered schema', async () => {
-    const { ctx } = await harness()
-    ctx.sessionProjections.register(marksUnit())
+    const { projections } = harness()
+    projections.register(marksUnit())
     const drifted = {
       'test/marks': { ver: 1, seq: SessionSeq(2), val: { marks: 'not-an-array' } },
     }
 
-    expect(ctx.sessionProjections.viewCheckpoint(drifted)).toEqual({})
-    expect(() => ctx.sessionProjections.restore(
+    expect(projections.viewCheckpoint(drifted)).toEqual({})
+    expect(() => projections.restore(
       drifted,
       [],
       SessionLogOffset(3),
@@ -877,16 +873,16 @@ describe('SessionProjectionRegistry drive', () => {
   })
 
   it('restore rejects a row claiming events past the supplied log end (shrunk log ⇒ re-read)', async () => {
-    const { ctx } = await harness()
-    ctx.sessionProjections.register(countUnit())
+    const { projections } = harness()
+    projections.register(countUnit())
     const rows = { 'test/count': { ver: 1, seq: SessionSeq(9), val: 10 } }
     // The anchored floor sits ON the watermark, so the tail read must return
     // at least seq 9 from an intact log…
-    const floor = ctx.sessionProjections.restoreFloor(rows)
+    const floor = projections.restoreFloor(rows)
     expect(floor).toBe(9)
     // …an intact log serves the anchor event and the checkpoint stands as-is.
     const anchor: SessionEvent = { type: 'turn/end', seq: SessionSeq(9), time: 9, data: { turn: 2, reason: { kind: 'completed' } } }
-    const anchored = ctx.sessionProjections.restore(
+    const anchored = projections.restore(
       rows,
       [anchor],
       SessionLogOffset(9),
@@ -897,7 +893,7 @@ describe('SessionProjectionRegistry drive', () => {
     expect(anchored.checkpoint['test/count']).toEqual({ ver: 1, seq: 9, val: 10 })
     // …while a log crash-repaired down to fewer events returns an empty tail:
     // the row overreaches the proven end and a tail read cannot fix this key.
-    expect(() => ctx.sessionProjections.restore(
+    expect(() => projections.restore(
       rows,
       [],
       SessionLogOffset(9),
@@ -909,7 +905,7 @@ describe('SessionProjectionRegistry drive', () => {
       { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } },
       { type: 'turn/end', seq: SessionSeq(1), time: 1, data: { turn: 1, reason: { kind: 'completed' } } },
     ]
-    const { snapshot, checkpoint } = ctx.sessionProjections.restore(
+    const { snapshot, checkpoint } = projections.restore(
       rows,
       events,
       SessionLogOffset(0),
@@ -922,8 +918,8 @@ describe('SessionProjectionRegistry drive', () => {
   })
 
   it('fails loud when a unit view violates its own schema (async unit output is unrepresentable)', async () => {
-    const { ctx, session } = await harness()
-    ctx.sessionProjections.register({
+    const { projections, session } = harness()
+    projections.register({
       key: 'test/marks',
       stateSchema: z.object({ marks: z.array(z.string()) }).nullable(),
       init: () => null as MarksState,
@@ -936,7 +932,7 @@ describe('SessionProjectionRegistry drive', () => {
       },
       stateVersion: 1,
     })
-    expect(() => ctx.sessionProjections.snapshot(session)).toThrow()
+    expect(() => projections.snapshot(session)).toThrow()
   })
 })
 
@@ -1129,8 +1125,8 @@ describe('Native session-projection Provider lifecycle', () => {
         }
       },
     } as unknown as NativeActiveSessionOwner
-    let attachedObserver: ((owner: NativeActiveSessionOwner) => Promise<void>) | undefined
-    let detachedObserver: ((owner: NativeActiveSessionOwner) => Promise<void>) | undefined
+    let attachedObserver: NativeActiveSessionObserver | undefined
+    let detachedObserver: NativeActiveSessionObserver | undefined
     const removeAttached = vi.fn((): Promise<void> => {
       if (attachedObserver !== undefined) attachedObservers.delete(attachedObserver)
       if (cleanupFails) throw cleanupFailure

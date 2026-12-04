@@ -90,7 +90,7 @@ it('reads an image through dsh with real native Pi metadata, persists its bytes 
   ] }))
   try {
     const result = await execa(process.execPath, [
-      '--import', pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href,
+      '--import', pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href,
       join(root, 'rsh/Programs/CLI/lib/bin.js'), '--profile', 'native-read-image', '--patch', patch, task,
     ], { env: { ...process.env, RSH_HOME: home, NATIVE_IMAGE_KEY: 'native-image-fixture-key' }, reject: false, timeout: 30_000 })
     expect(result.exitCode, result.stderr).toBe(0)

@@ -10,19 +10,7 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../../../../Engine/llm/llm"
-    },
-    {
-      "path": "../../../../Engine/core/session"
-    },
-    {
-      "path": "../../../../Engine/subagent/subagent"
     },
     {
       "path": "../../../../Core/subprocess/subprocess"

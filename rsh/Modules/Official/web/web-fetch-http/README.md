@@ -1,5 +1,5 @@
 ---
-description: "The anonymous public HTTP(S) fetch backend for ctx.web: how deployments mount bounded, safe URL retrieval with same-origin redirects and text-only decoding."
+description: "The anonymous public HTTP(S) fetch backend for web: how deployments mount bounded, safe URL retrieval with same-origin redirects and text-only decoding."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-With `dsh-web-fetch-http`, the harness can fetch public HTTP(S) pages through the web service (`ctx.web`) and get their status code plus bounded, decoded content without sending credentials. Choose it when a composition needs safe retrieval with URL validation, public-address resolution, connection pinning, same-origin redirects, byte and character caps, and an explicit product `User-Agent`. It returns non-2xx responses as results rather than errors, and rejects non-public destinations, binary data, and unsupported content types. The model-facing `web_fetch` tool lives in `dsh-tool-web`, which renders this provider's bodies.
+With `dsh-web-fetch-http`, the harness can fetch public HTTP(S) pages through the web service (`web`) and get their status code plus bounded, decoded content without sending credentials. Choose it when a composition needs safe retrieval with URL validation, public-address resolution, connection pinning, same-origin redirects, byte and character caps, and an explicit product `User-Agent`. It returns non-2xx responses as results rather than errors, and rejects non-public destinations, binary data, and unsupported content types. The model-facing `web_fetch` tool lives in `dsh-tool-web`, which renders this provider's bodies.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ With `dsh-web-fetch-http`, the harness can fetch public HTTP(S) pages through th
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the provider in a composition that already loads the web service; it registers as the `http` fetch provider, so `ctx.web.fetch()` resolves it automatically when it is the only usable fetch backend — or pin it with `fetchProvider: http`.
+Mount the provider in a composition that already loads the web service; it registers as the `http` fetch provider, so `web.fetch()` resolves it automatically when it is the only usable fetch backend — or pin it with `fetchProvider: http`.
 
 ### When to choose it
 
@@ -35,9 +35,22 @@ Choose this backend when a deployment must fetch public pages with bounded outpu
 
 Load the web service and the provider; configurable limits have safe defaults and validate at plugin construction, so an invalid value fails loudly instead of building a provider with nonsensical caps. The URL security limit is fixed at 2,048 characters.
 
-```yaml
-- name: '@redspark/rsh-web'
-- name: '@redspark/rsh-web-fetch-http'
+```json
+{
+  "formatVersion": 1,
+  "installations": [
+    {
+      "id": "web",
+      "plugin": "@redspark/rsh-web",
+      "scope": "root"
+    },
+    {
+      "id": "web-fetch-http",
+      "plugin": "@redspark/rsh-web-fetch-http",
+      "scope": "root"
+    }
+  ]
+}
 ```
 
 | Field | Default | Meaning |
@@ -48,14 +61,13 @@ Load the web service and the provider; configurable limits have safe defaults an
 | `maxRedirects` | `5` | Maximum same-origin redirect hops (`0` follows none) |
 | `userAgent` | `redspark-harness/…` | `User-Agent` header sent on every request |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-web-fetch-http) is the exhaustive source for every accepted field and its JSDoc.
 
 ### What a fetch returns
 
 A successful call yields a `WebFetchResult`: the final URL after allowed redirects, the HTTP status code, a decoded body classified as `html` or `text`, and a `truncated` flag. A non-2xx response is a result, not an error — the status code is part of the fetched resource state; `WebError` is reserved for failures to safely retrieve or represent the resource.
 
 ```text
-const page = await ctx.web.fetch({ url: 'https://example.com' })
+const page = await web.fetch({ url: 'https://example.com' }, operation)
 // page.body.kind === 'html' | 'text'; page.statusCode === 200 | 404 | ...
 ```
 
@@ -69,7 +81,7 @@ Failures throw `WebError` with a machine-routable code: `WEB_INVALID_URL`, `WEB_
 
 ### Native entry
 
-Native compositions import `./native`, which requires `web`. It registers the same `http` provider with the same limits, public-destination policy and fetch timeout as the Cordis entry, and receives the consuming invocation's cancellation signal. Removing the installation cancels admitted fetches and waits for them to settle ([Agent Note](../../../../../.agents/notes/implemented/architecture/2026-10-08-native-web-tools.md)).
+The `./native` entry requires `web`. Removing the provider cancels and drains its admitted fetches.
 
 -----
 
@@ -86,13 +98,13 @@ This section explains the design decisions behind the provider; the observable b
 The package is built on one separation and one layered timeout:
 
 - **Safe retrieval vs. presentation.** This provider owns URL validation, public-address enforcement, connection pinning, HTTP transport, redirect policy, caps, charset decoding, and binary rejection; `dsh-tool-web` owns HTML→markdown and truncation formatting. A non-2xx response is data, not failure.
-- **Two timeout layers.** The provider's `timeoutMs` is a resource backstop for direct `ctx.web.fetch()` callers; the model-facing tool-call budget belongs to `dsh-tool-call-timeout-policy`, which arms `exec.signal`. When the outer deadline fires first the provider reports `WEB_ABORTED` and the policy replaces it with `TOOL_TIMEOUT`; `WEB_FETCH_TIMEOUT` therefore identifies a direct service caller whose provider budget elapsed.
+- **Two timeout layers.** The provider's `timeoutMs` is a resource backstop for direct `web.fetch()` callers; the model-facing tool-call budget belongs to `dsh-tool-call-timeout-policy`, which arms `exec.signal`. When the outer deadline fires first the provider reports `WEB_ABORTED` and the policy replaces it with `TOOL_TIMEOUT`; `WEB_FETCH_TIMEOUT` therefore identifies a direct service caller whose provider budget elapsed.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: config schema, limit validation, provider registration |
+| [`src/native.ts`](src/native.ts) | Plugin entry: config schema, limit validation, provider registration |
 | [`src/provider.ts`](src/provider.ts) | The `HttpFetchProvider`: pinned transport, redirect following, capped reads, charset decoding |
 | [`src/network.ts`](src/network.ts) | Public-address resolution, DNS64 discovery, and connection pinning |
 | [`src/policy.ts`](src/policy.ts) | URL validation, same-origin checks, content-type classification, charset parsing |
@@ -115,7 +127,6 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Web package map](../README.md) — the six-package family and each role.
 - [dsh-web](../web/README.md) — the web service this provider registers into.
 - [dsh-tool-web](../tool-web/README.md) — the model-facing `web_fetch` tool that renders this provider's bodies.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-web-fetch-http) — every accepted config field and its source declaration.
 - [Web capability seam decision](../../../../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.md) — why search and fetch share one provider-selection service.
 
 -----

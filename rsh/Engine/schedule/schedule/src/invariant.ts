@@ -1,56 +1,47 @@
-/**
- * Package-owned strict Schedule stream invariant.
- * @module @redspark/rsh-schedule/invariant
- */
-
-import type { Context } from '@redspark/cordis'
-import type { Session, SessionEvent } from '@redspark/rsh-session'
-import type { InvariantFailure, InvariantInstaller } from '@redspark/rsh-invariants'
+/** Validate the owned Schedule suffix before attaching and appending. */
+import type { InvariantFailure, NativeInvariantRegistry } from '@redspark/rsh-invariants/native'
+import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution/active-session-protocol'
+import { SessionLogOffset, type SessionEvent } from '@redspark/rsh-session/native'
 import { foldScheduleEvents, ScheduleLogError } from './domain.ts'
 
 const PACKAGE_NAME = '@redspark/rsh-schedule'
 
-/** Cordis invariant-companion plugin name. */
-export const name = 'tool-schedule-invariant'
-/** Service required before reserving this package's invariant ownership. */
-export const inject = ['invariants']
-
-/** Validate a complete exact-session stream under its fork suffix policy. */
-function validate(events: readonly SessionEvent[], fail: InvariantFailure): void {
+function validate(events: readonly SessionEvent[], inherited: SessionLogOffset, fail: InvariantFailure): void {
   try {
-    foldScheduleEvents(events)
+    foldScheduleEvents(events, inherited)
   } catch (error: unknown) {
-    /* v8 ignore next -- foldScheduleEvents normalizes every rejected stream to ScheduleLogError. */
     if (!(error instanceof ScheduleLogError)) throw error
     fail(error.message)
   }
 }
 
-/* jscpd:ignore-start -- package companions share replay and dispatch plumbing */
-/** Install replay and pre-append validation for the owned event stream. */
-const install: InvariantInstaller = Object.assign((ctx: Context, fail: InvariantFailure) => {
-  for (const session of ctx.sessions.list()) {
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    validate(session.ownEvents(), fail)
-  }
-  ctx.on('session/created', (session) => {
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    validate(session.ownEvents(), fail)
-  }, { global: true })
-  ctx.on('internal/dispatch', (_mode, eventName, args) => {
-    if (eventName !== 'session/event') return
-    const [session, event] = args as [Session, SessionEvent]
-    if (event.type !== 'schedule/change') return
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    validate([...session.ownEvents(), event], fail)
-  }, { global: true })
-}, { inject: ['sessions'] })
-/* jscpd:ignore-end */
-
 /**
- * Register the package-owned invariant companion.
- * @param ctx - Cordis context carrying the invariant registry.
- * @returns Exact registration disposer after child setup succeeds.
+ * Validate resident and prospective Schedule events using the Session's fork cut.
+ * @param invariants - selected Native diagnostics registry.
+ * @param sessions - registry owning the active Sessions.
+ * @returns release of owner observers and append guards.
  */
-export const apply = (ctx: Context): Promise<() => void> =>
-  Promise.resolve(ctx.invariants.register(PACKAGE_NAME, install))
+export function registerInvariant(
+  invariants: NativeInvariantRegistry,
+  sessions: NativeActiveSessionOperations,
+): Promise<() => Promise<void>> {
+  return invariants.register(PACKAGE_NAME, (host, fail) => {
+    const watched = new Map<NativeActiveSessionOwner, () => void>()
+    const attach = (owner: NativeActiveSessionOwner): void => {
+      if (watched.has(owner)) return
+      const inherited = SessionLogOffset(owner.inheritedEventCount)
+      // oxlint-disable-next-line typescript/no-deprecated -- Check the resident log before observing prospective appends.
+      validate(owner.session.snapshotEvents(), inherited, fail)
+      watched.set(owner, owner.session.onBeforeAppend((event, prior) => {
+        if (event.type === 'schedule/change') validate([...prior, event], inherited, fail)
+      }))
+    }
+    host.own(() => {
+      for (const release of watched.values()) release()
+      watched.clear()
+    })
+    host.own(sessions.onAttached((owner) => { attach(owner) }))
+    host.own(sessions.onDetached((owner) => { watched.get(owner)?.(); watched.delete(owner) }))
+    for (const owner of sessions.owners()) attach(owner)
+  })
+}

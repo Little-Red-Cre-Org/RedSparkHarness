@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-web",
-  "description": "Abstract web access capability seam (ctx.web) for the RedSpark Harness — search/fetch provider registry, registration-order-independent selection, request/result vocabulary, and the WebError taxonomy",
+  "description": "Search and fetch provider selection, operation lifetime, and result types for RedSpark Harness",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -50,25 +50,17 @@
   "license": "MIT",
   "peerDependencies": {
     "@redspark/rsh-llm": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
     "@redspark/rsh-launch-environment": "workspace:^"
   },
-  "dependencies": {
-    "@redspark/schemastery": "workspace:^"
-  },
   "devDependencies": {
     "@redspark/rsh-llm": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
     "@redspark/rsh-launch-environment": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
     "@redspark/rsh-native-tools": {
       "optional": true
     }

@@ -6,12 +6,11 @@
  * point (inside component bodies, contained per entry) and parameter
  * derivation, and cache granularity (entry x scope key). Ledger semantics
  * (declaration conflicts, store instance accounting) belong to the renderer
- * SlotRegistry suite, not here.
+ * slot registry suite, not here.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render } from '@testing-library/react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { Context } from '@redspark/cordis'
 import {
   SlotOwnershipError, StaleAuthorizationError,
   type ActionsDecl, type SessionProviderComponent, type SlotEntryDef,
@@ -20,7 +19,7 @@ import {
 import type {
   RenderOpts, ScopedStandardSourceBinding, SlotRendererHost, SlotScopeAdapter,
   StandardSourceBinding, StoreInstanceLike,
-} from '@redspark/rsh-client-ui-renderer/client'
+} from '@redspark/rsh-client-ui-slots'
 import { createSlotRenderer } from '../src/client/scoped-slots.tsx'
 
 type AnyProps = Record<string, unknown>
@@ -86,7 +85,7 @@ function observable<T>(initial: T) {
  * ledger; session bindings are identity-stable per id.
  */
 function makeHost() {
-  const scopeCtx = new Context()
+  const scopeCtx = {}
   const entries = new Map<string, StoredEntry[]>()
   const specs = new Map<string, DeclaredSpec>()
   const versions = new Map<string, number>()
@@ -1134,7 +1133,7 @@ describe('session-maybe adoption identity', () => {
     expect(view.container.textContent).toBe('blank#1')
     const binding: ScopedStandardSourceBinding = {
       key: 'replacement',
-      lifetime: { identity: new Context(), onDispose: () => {} },
+      lifetime: { identity: {}, onDispose: () => {} },
       hooks: { session: observable({ sid: 'replacement' }) },
       keyedHooks: {},
       props: { sessionId: 'replacement' },

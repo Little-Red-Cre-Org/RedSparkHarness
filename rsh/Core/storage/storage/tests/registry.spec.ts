@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import Storage, { BackendRegistry, storageBackendServiceKey } from '../src/index.ts'
+import { BackendRegistry } from '../src/index.ts'
 import type { StorageBackend } from '../src/index.ts'
 
 const fakeBackend = (): StorageBackend => ({ close: async () => {} })
@@ -22,49 +21,14 @@ describe('BackendRegistry', () => {
     registry.register('json', fakeBackend())
     expect(() => registry.register('json', fakeBackend())).toThrowMatchingObject({ code: 'duplicate-backend' })
   })
-})
-
-describe('Storage service', () => {
-  it('derives stable lifecycle service keys for named backends', () => {
-    expect(storageBackendServiceKey('json')).toBe('storage.backend.json')
-    expect(storageBackendServiceKey('tenant-a')).toBe('storage.backend.tenant-a')
-  })
-
-  it('mounts on the context and exposes registry plus form mounting', async () => {
-    const ctx = new Context()
-    await ctx.plugin(Storage)
-    expect(ctx.storage).toBeInstanceOf(Storage)
-
-    const facility = { marker: true }
-    const dispose = ctx.storage.mount('domain' as never, facility as never)
-    expect(ctx.storage.form('domain' as never)).toBe(facility)
-    expect(ctx.storage.domain).toBe(facility)
-    expect(() => ctx.storage.mount('domain' as never, facility as never)).toThrowMatchingObject({
-      code: 'duplicate-mount',
-    })
-    dispose()
-    expect(() => ctx.storage.form('domain' as never)).toThrowMatchingObject({ code: 'form-not-mounted' })
-    expect(() => ctx.storage.domain).toThrowMatchingObject({ code: 'form-not-mounted' })
-  })
-
-  it('ignores a stale disposer after dispose and re-mount / re-register', async () => {
-    const ctx = new Context()
-    await ctx.plugin(Storage)
-    const first = { first: true }
-    const second = { second: true }
-    const staleMount = ctx.storage.mount('domain' as never, first as never)
-    staleMount()
-    ctx.storage.mount('domain' as never, second as never)
-    staleMount()
-    expect(ctx.storage.form('domain' as never)).toBe(second)
-
-    const backendA = fakeBackend()
-    const backendB = fakeBackend()
-    const staleRegister = ctx.storage.backend.register('json', backendA)
-    staleRegister()
-    ctx.storage.backend.register('json', backendB)
-    staleRegister()
-    expect(ctx.storage.backend.get('json')).toBe(backendB)
+  it('ignores a stale disposer when a name is registered again', () => {
+    const registry = new BackendRegistry()
+    const replacement = fakeBackend()
+    const stale = registry.register('json', fakeBackend())
+    stale()
+    registry.register('json', replacement)
+    stale()
+    expect(registry.get('json')).toBe(replacement)
   })
 })
 

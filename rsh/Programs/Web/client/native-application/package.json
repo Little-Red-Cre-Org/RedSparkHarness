@@ -43,7 +43,9 @@
         "clientLocale",
         "clientNativeTheme"
       ],
-      "optional": [],
+      "optional": [
+        "clientNativeCommands"
+      ],
       "provides": [
         "clientApplication",
         "clientNativeConversation",
@@ -111,6 +113,7 @@
     "@redspark/rsh-client-ui-user-questions": "workspace:^",
     "@redspark/rsh-client-ui-tool": "workspace:^",
     "@redspark/rsh-tool-todo": "workspace:^",
-    "@redspark/rsh-util-crypto": "workspace:^"
+    "@redspark/rsh-util-crypto": "workspace:^",
+    "@redspark/rsh-client-ui-commands": "workspace:^"
   }
 }

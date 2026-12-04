@@ -1,22 +1,21 @@
-import { createUserMessage, createMessage } from '@redspark/rsh-llm'
-import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import SessionStore, { SessionLogOffset, SessionSeq, SESSION_FORMAT_VERSION, SessionId } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import type { Session, SessionEvent, SessionHeader, SessionId as SessionIdType } from '@redspark/rsh-session'
-import SessionPersistence, {
+import { createUserMessage, createMessage } from '@redspark/rsh-llm/native'
+import { afterEach, describe, expect, it } from 'vitest'
+import { SessionLogOffset, SessionSeq, SESSION_FORMAT_VERSION, SessionId } from '@redspark/rsh-session/native'
+import type { Session, SessionEvent, SessionHeader, SessionId as SessionIdType } from '@redspark/rsh-session/native'
+import {
   SessionPersistenceNotFoundError,
   SessionPersistenceRevision,
   SessionReadOnlyError,
-} from '@redspark/rsh-session-persistence'
+} from '@redspark/rsh-session-persistence/native'
 import type {
+  NativeSessionPersistenceOperations,
   SessionAccess,
   SessionHandle,
   SessionHandleReadResult,
   SessionPersistenceSnapshot,
-} from '@redspark/rsh-session-persistence'
-import { type SessionQueryErrorCode } from '@redspark/rsh-session-query'
-import { TestSessionQueryEngine } from './test-service.ts'
+} from '@redspark/rsh-session-persistence/native'
+import { type SessionQueryErrorCode } from '@redspark/rsh-session-query/native'
+import { createQueryFixture } from './query-fixture.ts'
 
 type MutableSessionHeader = { -readonly [K in keyof SessionHeader]: SessionHeader[K] }
 
@@ -75,13 +74,15 @@ class TraceHandle implements SessionHandle {
   }
 }
 
-class TracePersistence extends SessionPersistence {
+class TracePersistence implements NativeSessionPersistenceOperations {
   static entries = new Map<SessionIdType, { meta: SessionHeader; events: SessionEvent[] }>()
   static listCalls = 0
   static readCalls = 0
   static listFailure: Error | undefined
   static readFailure: Error | undefined
   static afterList: (() => void) | undefined
+  static statFailure: Error | undefined
+  static afterStat: (() => void) | undefined
 
   static reset(entries: readonly { meta: SessionHeader; events: SessionEvent[] }[] = []): void {
     this.entries = new Map(entries.map(entry => [entry.meta.id, structuredClone(entry)]))
@@ -90,6 +91,8 @@ class TracePersistence extends SessionPersistence {
     this.listFailure = undefined
     this.readFailure = undefined
     this.afterList = undefined
+    this.statFailure = undefined
+    this.afterStat = undefined
   }
 
   create(header: SessionHeader): Promise<SessionHandle> {
@@ -107,12 +110,12 @@ class TracePersistence extends SessionPersistence {
   }
 
   stat(id: SessionIdType): Promise<SessionPersistenceSnapshot | undefined> {
+    if (TracePersistence.statFailure !== undefined) return Promise.reject(TracePersistence.statFailure)
     const entry = TracePersistence.entries.get(id)
     if (entry === undefined) return Promise.resolve(undefined)
-    return Promise.resolve({
-      header: structuredClone(entry.meta),
-      revision: SessionPersistenceRevision(`events:${entry.events.length}`),
-    })
+    const snapshot = { header: structuredClone(entry.meta), revision: SessionPersistenceRevision(`events:${entry.events.length}`) }
+    TracePersistence.afterStat?.()
+    return Promise.resolve(snapshot)
   }
 
   list(): Promise<readonly SessionPersistenceSnapshot[]> {
@@ -127,12 +130,15 @@ class TracePersistence extends SessionPersistence {
   }
 }
 
-async function queryContext(): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(TestSessionQueryEngine)
-  return ctx
+const fixtures: ReturnType<typeof createQueryFixture>[] = []
+afterEach(async () => {
+  await Promise.all(fixtures.splice(0).map(fixture => fixture.close()))
+})
+
+function queryFixture() {
+  const fixture = createQueryFixture()
+  fixtures.push(fixture)
+  return fixture
 }
 
 function expectCode(code: SessionQueryErrorCode): Error {
@@ -189,7 +195,7 @@ function appendTraceEvents(session: Session): void {
 
 describe('session lineage tracing', () => {
   it('returns complete ancestry, deterministic descendant trees, and detached records', async () => {
-    const ctx = await queryContext()
+    const ctx = queryFixture()
     const root = ctx.sessions.create(SessionId('root'), { meta: { createdAt: 0 } })
     const parent = ctx.sessions.create(SessionId('parent'), {
       meta: { createdAt: 1, parentSession: root.id },
@@ -227,7 +233,7 @@ describe('session lineage tracing', () => {
   })
 
   it('represents root and unresolved-parent traces explicitly', async () => {
-    const ctx = await queryContext()
+    const ctx = queryFixture()
     const root = ctx.sessions.create(SessionId('root'), { meta: { createdAt: 1 } })
     const partial = ctx.sessions.create(SessionId('partial'), {
       meta: { createdAt: 2, parentSession: SessionId('outside') },
@@ -246,7 +252,7 @@ describe('session lineage tracing', () => {
   })
 
   it('rejects target-connected cycles and missing targets', async () => {
-    const ctx = await queryContext()
+    const ctx = queryFixture()
     ctx.sessions.create(SessionId('a'), {
       meta: { createdAt: 1, parentSession: SessionId('b') },
     })
@@ -263,8 +269,8 @@ describe('session lineage tracing', () => {
   it('uses one cross-corpus observation and preserves persistence failure semantics', async () => {
     const durable = header('durable')
     TracePersistence.reset([{ meta: durable, events: [appendEvent(0)] }])
-    const ctx = await queryContext()
-    await ctx.plugin(TracePersistence)
+    const ctx = queryFixture()
+    ctx.usePersistence(new TracePersistence())
 
     await expect(ctx.sessionQuery.traceSession(durable.id)).resolves.toMatchObject({
       target: { live: false, persisted: true },
@@ -279,7 +285,7 @@ describe('session lineage tracing', () => {
   })
 
   it('constructs deeply nested descendants without consuming the JavaScript call stack', async () => {
-    const ctx = await queryContext()
+    const ctx = queryFixture()
     const root = ctx.sessions.create(SessionId('deep-0'), { meta: { createdAt: 0 } })
     let parent = root
     for (let depth = 1; depth < 3_000; depth += 1) {
@@ -302,7 +308,7 @@ describe('session lineage tracing', () => {
 
 describe('session event tracing', () => {
   it('returns direct replacement and cited source-event links in their contract order', async () => {
-    const ctx = await queryContext()
+    const ctx = queryFixture()
     const session = ctx.sessions.create(SessionId('trace'))
     appendTraceEvents(session)
 
@@ -345,7 +351,7 @@ describe('session event tracing', () => {
   })
 
   it('returns fresh trace arrays and target records', async () => {
-    const ctx = await queryContext()
+    const ctx = queryFixture()
     const session = ctx.sessions.create(SessionId('detached'))
     appendTraceEvents(session)
 
@@ -366,12 +372,12 @@ describe('session event tracing', () => {
   it('inspects persisted logs once, prefers live logs, and preserves failures and conflicts', async () => {
     const durable = header('shared', 1, { cwd: '/same' })
     TracePersistence.reset([{ meta: durable, events: [appendEvent(0)] }])
-    const ctx = await queryContext()
-    await ctx.plugin(TracePersistence)
+    const ctx = queryFixture()
+    ctx.usePersistence(new TracePersistence())
 
     await expect(ctx.sessionQuery.traceEvent({ sessionId: durable.id, seq: SessionSeq(0) }))
       .resolves.toMatchObject({ target: { type: 'user/message', surface: 'current' } })
-    expect([TracePersistence.listCalls, TracePersistence.readCalls]).toEqual([1, 1])
+    expect([TracePersistence.listCalls, TracePersistence.readCalls]).toEqual([0, 1])
 
     const live = ctx.sessions.create(durable.id, { meta: { createdAt: 1, cwd: '/same' } })
     live.append('turn/start', { turn: 1 })
@@ -386,20 +392,20 @@ describe('session event tracing', () => {
     TracePersistence.readFailure = new Error('inspect unavailable')
     await expect(ctx.sessionQuery.traceEvent({ sessionId: durable.id, seq: SessionSeq(1) }))
       .resolves.toMatchObject({ target: { type: 'user/message' } })
-    expect([TracePersistence.listCalls, TracePersistence.readCalls]).toEqual([1, 1])
+    expect([TracePersistence.listCalls, TracePersistence.readCalls]).toEqual([0, 1])
 
     TracePersistence.reset([{ meta: durable, events: [appendEvent(0)] }])
-    const failedCtx = await queryContext()
-    await failedCtx.plugin(TracePersistence)
-    TracePersistence.listFailure = new Error('list unavailable')
+    const failedCtx = queryFixture()
+    failedCtx.usePersistence(new TracePersistence())
+    TracePersistence.statFailure = new Error('stat unavailable')
     await expect(failedCtx.sessionQuery.traceEvent({ sessionId: durable.id, seq: SessionSeq(0) }))
       .rejects.toThrow(expectCode('SESSION_QUERY_PERSISTENCE_FAILED'))
-    TracePersistence.listFailure = undefined
+    TracePersistence.statFailure = undefined
     TracePersistence.readFailure = new Error('inspect unavailable')
     await expect(failedCtx.sessionQuery.traceEvent({ sessionId: durable.id, seq: SessionSeq(0) }))
       .rejects.toThrow(expectCode('SESSION_QUERY_PERSISTENCE_FAILED'))
     TracePersistence.readFailure = undefined
-    TracePersistence.afterList = () => {
+    TracePersistence.afterStat = () => {
       mutableHeader(TracePersistence.entries.get(durable.id)!.meta).cwd = '/changed'
     }
     await expect(failedCtx.sessionQuery.traceEvent({ sessionId: durable.id, seq: SessionSeq(0) }))
@@ -427,8 +433,8 @@ describe('session event tracing', () => {
       surfaceOp: { op: 'replace', startSeq: SessionSeq(9), endSeq: SessionSeq(9) },
     }]
     TracePersistence.reset([{ meta: bad, events: malformed }])
-    const ctx = await queryContext()
-    await ctx.plugin(TracePersistence)
+    const ctx = queryFixture()
+    ctx.usePersistence(new TracePersistence())
 
     await expect(ctx.sessionQuery.traceEvent({ sessionId: bad.id, seq: SessionSeq(9) }))
       .rejects.toThrow(expectCode('SESSION_QUERY_EVENT_NOT_FOUND'))
@@ -480,8 +486,8 @@ describe('session event tracing', () => {
     const durable = header('invalid-provenance')
     const events = structuredClone(rawEvents) as unknown as SessionEvent[]
     TracePersistence.reset([{ meta: durable, events }])
-    const ctx = await queryContext()
-    await ctx.plugin(TracePersistence)
+    const ctx = queryFixture()
+    ctx.usePersistence(new TracePersistence())
 
     await expect(ctx.sessionQuery.traceEvent({ sessionId: durable.id, seq: SessionSeq(0) }))
       .rejects.toThrow(expectCode('SESSION_QUERY_INVALID_SURFACE'))
@@ -497,8 +503,8 @@ describe('session event tracing', () => {
       surfaceOp: 'append',
     }] as unknown as SessionEvent[]
     TracePersistence.reset([{ meta: durable, events }])
-    const ctx = await queryContext()
-    await ctx.plugin(TracePersistence)
+    const ctx = queryFixture()
+    ctx.usePersistence(new TracePersistence())
 
     await expect(ctx.sessionQuery.traceEvent({ sessionId: durable.id, seq: SessionSeq(0) }))
       .rejects.toThrow(expectCode('SESSION_QUERY_INVALID_SURFACE'))
@@ -507,8 +513,8 @@ describe('session event tracing', () => {
   it('applies the same surface contract to listEvents', async () => {
     const durable = header('list-regression')
     TracePersistence.reset([{ meta: durable, events: [appendEvent(0), appendEvent(1, [0, 0])] }])
-    const ctx = await queryContext()
-    await ctx.plugin(TracePersistence)
+    const ctx = queryFixture()
+    ctx.usePersistence(new TracePersistence())
 
     await expect(ctx.sessionQuery.listEvents(durable.id))
       .rejects.toThrow(expectCode('SESSION_QUERY_INVALID_SURFACE'))

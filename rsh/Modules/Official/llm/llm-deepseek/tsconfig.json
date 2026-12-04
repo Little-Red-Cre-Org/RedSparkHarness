@@ -9,15 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../../../../Engine/llm/llm"
     },
     {
@@ -45,9 +36,6 @@
       "path": "../../../../Core/util/launch-environment"
     },
     {
-      "path": "../../../../Modules/Official/settings/settings"
-    },
-    {
       "path": "../../../../Core/util/timeout"
     },
     {
@@ -66,7 +54,7 @@
       "path": "../../../../Core/runtime-diagnostics/native-runtime"
     },
     {
-      "path": "../../../../Compatibility/DSH/bridge/compat-settings-definition"
+      "path": "../../../../Core/util/values"
     }
   ]
 }

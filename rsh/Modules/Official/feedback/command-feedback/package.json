@@ -15,10 +15,18 @@
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
-      "requires": ["activeSessions"],
-      "optional": ["commands"],
-      "provides": ["sessionFeedback"]
+      "targets": [
+        "host"
+      ],
+      "requires": [
+        "activeSessions"
+      ],
+      "optional": [
+        "commands"
+      ],
+      "provides": [
+        "sessionFeedback"
+      ]
     }
   },
   "main": "lib/index.js",
@@ -31,14 +39,6 @@
     "./types": {
       "types": "./lib/types/types.d.ts",
       "default": "./lib/types/types.js"
-    },
-    "./typert": {
-      "types": "./lib/typert.host.d.ts",
-      "default": "./lib/typert.host.js"
-    },
-    "./remote": {
-      "types": "./lib/typert.remote-client.d.ts",
-      "default": "./lib/typert.remote-client.js"
     },
     "./native": {
       "types": "./lib/types/native.d.ts",
@@ -56,45 +56,36 @@
     "lib/native.js",
     "lib/shared-*.js",
     "lib/types/**/*.js",
-    "lib/types/**/*.d.ts",
-    "lib/typert.host.js",
-    "lib/typert.host.d.ts",
-    "lib/typert.remote-client.js",
-    "lib/typert.remote-client.d.ts"
+    "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
   "peerDependencies": {
     "@redspark/rsh-commands": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-anonymous-user-id": "workspace:^",
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-typert-protocol": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
     "@redspark/rsh-session-persistence": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": { "optional": true },
-    "@redspark/rsh-typert-protocol": { "optional": true },
-    "@redspark/rsh-native-runtime": { "optional": true }
+    "@redspark/rsh-native-runtime": {
+      "optional": true
+    }
   },
   "dependencies": {
     "zod": "^4.4.3"
   },
-  "scripts": { "bundle": "tsdown" },
+  "scripts": {
+    "bundle": "tsdown"
+  },
   "devDependencies": {
-    "@redspark/cordis-plugin-include": "workspace:^",
-    "@redspark/cordis-plugin-loader": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-agent-loop-testkit": "workspace:^",
     "@redspark/rsh-commands": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-anonymous-user-id": "workspace:^",
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-typert-protocol": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
-    "@redspark/rsh-session-persistence": "workspace:^"
+    "@redspark/rsh-session-persistence": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^"
   }
 }

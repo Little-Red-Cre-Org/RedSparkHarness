@@ -1,5 +1,7 @@
+import { globSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { defineConfig } from 'tsdown'
-import { typertPlugin } from './rsh/Core/typert/generator/lib/types/tsdown-plugin.js'
+import { PACKAGE_MANIFEST_GLOBS } from './rsh/Scripts/workspace-manifest-globs.ts'
 
 function isBuildFaceClient(value: unknown): boolean {
   if (value === undefined || value === 'host') return false
@@ -7,64 +9,19 @@ function isBuildFaceClient(value: unknown): boolean {
   throw new Error(`tsdown: --env.RSH_BUILD_FACE must be host or client, received ${String(value)}`)
 }
 
-/**
- * The ordinary workspace build consumes JavaScript emitted by the Host
- * TypeScript project and runs Typert. The Client pass selects packages that
- * declare a browser bundle and lets their package-local configs emit both
- * their Node loader entry and browser artifact.
- */
+const workspace = globSync([
+  ...PACKAGE_MANIFEST_GLOBS,
+  'rsh/Core/vendor/*/package.json',
+  'rsh/Programs/CLI/package.json',
+  'rsh/Programs/Desktop/package.json',
+  'rsh/Programs/DesktopHost/package.json',
+], { cwd: import.meta.dirname }).map(dirname).sort()
+
+/** Build Host JavaScript and the package-local Client entries from TypeScript output. */
 export default defineConfig(({ env }) => {
   const client = isBuildFaceClient(env?.RSH_BUILD_FACE)
   return {
-    workspace: client
-      ? [
-          'rsh/Core/vendor/*',
-          'rsh/Core/identity/*',
-          'rsh/Core/runtime-diagnostics/*',
-          'rsh/Core/settings/*',
-          'rsh/Core/storage/*',
-          'rsh/Core/subprocess/*',
-          'rsh/Core/typert/*',
-          'rsh/Core/util/*',
-          'rsh/Engine/*/*',
-          'rsh/Modules/Official/*/*',
-          'rsh/Modules/Community/*/*',
-          'rsh/Compatibility/DSH/*/*',
-          'rsh/Programs/TUI/*',
-          'rsh/Programs/CLI',
-          'rsh/Programs/Desktop',
-          'rsh/Programs/DesktopHost',
-          'rsh/Programs/ACP/packages/*',
-          'rsh/Programs/SDK/packages/*',
-          'rsh/Programs/Web/api/*',
-          'rsh/Programs/Web/client/*',
-          'rsh/Programs/Web/host/*',
-          'rsh/Tests/test-support/*',
-        ]
-      : [
-          'rsh/Core/vendor/*',
-          'rsh/Core/identity/*',
-          'rsh/Core/runtime-diagnostics/*',
-          'rsh/Core/settings/*',
-          'rsh/Core/storage/*',
-          'rsh/Core/subprocess/*',
-          'rsh/Core/typert/*',
-          'rsh/Core/util/*',
-          'rsh/Engine/*/*',
-          'rsh/Modules/Official/*/*',
-          'rsh/Modules/Community/*/*',
-          'rsh/Compatibility/DSH/*/*',
-          'rsh/Programs/TUI/*',
-          'rsh/Programs/CLI',
-          'rsh/Programs/Desktop',
-          'rsh/Programs/DesktopHost',
-          'rsh/Programs/ACP/packages/*',
-          'rsh/Programs/SDK/packages/*',
-          'rsh/Programs/Web/api/*',
-          'rsh/Programs/Web/client/*',
-          'rsh/Programs/Web/host/*',
-          'rsh/Tests/test-support/*',
-        ],
+    workspace,
     entry: client ? '' : ['lib/types/{index,invariant,startup,runtime,runtime-definition}.js'],
     outDir: 'lib',
     format: ['esm'],
@@ -73,6 +30,5 @@ export default defineConfig(({ env }) => {
     fixedExtension: false,
     dts: false,
     clean: false,
-    plugins: client ? [] : [typertPlugin({ mode: 'workspace', faces: ['host'] })],
   }
 })

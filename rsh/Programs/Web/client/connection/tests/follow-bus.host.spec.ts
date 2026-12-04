@@ -1,12 +1,12 @@
 /** JSON /api responses share one follow bus; unary calls keep their own request. */
 
-import { Context } from '@redspark/cordis'
 import { describe, expect, it, vi } from 'vitest'
 import type { BrowserAuth } from '../src/browser-auth.ts'
 import { randomUuid } from '../src/client/random-uuid.ts'
 import { createWebConnectionRpc } from '../src/client/rpc.ts'
 import { createFollowBusClient, FOLLOW_BUS_FRAME_OVERHEAD_BYTES, FOLLOW_BUS_ID_HEADER, FOLLOW_BUS_PATH } from '../src/follow-bus.ts'
-import { HostConnectionService } from '../src/rpc-host.ts'
+import type { HostConnectionHandle } from '../src/rpc.ts'
+import { connectionFixture } from './registry-fixture.ts'
 import type { ConnectionFetchHandler } from '../src/rpc.ts'
 
 const encoder = new TextEncoder()
@@ -47,28 +47,23 @@ function fakeBrowserAuth(session: TestSession): BrowserAuth {
 }
 
 async function harness(maxRequestBodyBytes?: number): Promise<{
-  readonly connection: HostConnectionService
+  readonly connection: HostConnectionHandle
   readonly handler: ConnectionFetchHandler
   readonly session: TestSession
   readonly dispose: () => Promise<void>
 }> {
   const session: TestSession = { cookie: SESSION_COOKIE, expiresAt: Number.POSITIVE_INFINITY, host: '127.0.0.1' }
-  const ctx = new Context()
-  const fiber = ctx.plugin((pluginCtx) => {
-    new HostConnectionService(pluginCtx, [], fakeBrowserAuth(session), maxRequestBodyBytes)
-  })
-  await fiber.await()
-  const connection = ctx.get('connection') as HostConnectionService
+  const { connection, dispose } = connectionFixture(fakeBrowserAuth(session), maxRequestBodyBytes)
   return {
     connection,
     handler: connection.createSharedFetchHandler('/api'),
     session,
-    dispose: () => fiber.dispose(),
+    dispose,
   }
 }
 
 function register(
-  connection: HostConnectionService,
+  connection: HostConnectionHandle,
   path: string,
   requestBody: 'buffered' | 'streaming',
   fetch: (request: Request) => Promise<Response>,
@@ -101,7 +96,7 @@ function sseRoute(label: string): {
 }
 
 function pageFetch(
-  connection: HostConnectionService,
+  connection: HostConnectionHandle,
   handler: ConnectionFetchHandler,
   calls: string[],
   session: TestSession,

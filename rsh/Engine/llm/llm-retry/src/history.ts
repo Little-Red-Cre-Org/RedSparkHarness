@@ -1,6 +1,6 @@
 /** Durable request-route lookup for one open model step. @module @redspark/rsh-llm-retry/history */
 
-import type { SessionEvent } from '@redspark/rsh-session'
+import type { SessionEvent } from '@redspark/rsh-session/native'
 
 /**
  * Find the provider in force for one currently open step.

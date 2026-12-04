@@ -29,7 +29,7 @@ The gap has a shape worth naming. Each defect is one step further from its cause
 
 A bare specifier needs no installing section when existing policy already says a module table answers it. Two sources are read rather than restated:
 
-- `PLATFORM_MODULES` and `PRELOADED_CLIENT_EXTERNALS` from `rsh/Compatibility/DSH/web/frontend/src/platform.ts`, imported directly. The repository keeps these out of package manifests on purpose: baseline externals are implicit for every dynamic bundle and must not be repeated in manifests (`rsh/Programs/Web/client/AGENTS.md`, "Shared modules and the module graph"). Importing the constant means this gate cannot drift from the table it describes, and cannot drift if that table changes.
+- `PLATFORM_MODULES` and `PRELOADED_CLIENT_EXTERNALS` from `rsh/Scripts/browser-platform-modules.ts`, imported directly. The repository keeps these out of package manifests on purpose: baseline externals are implicit for every dynamic bundle and must not be repeated in manifests (`rsh/Programs/Web/client/AGENTS.md`, "Shared modules and the module graph"). Importing the constant means this gate cannot drift from the table it describes, and cannot drift if that table changes.
 - The package's own `dsh.client.external` entries (`tsdown.client.ts` reads them into the same externals set). Such an exact request is answered by the dynamic row or a static table key, so it likewise installs nothing of its own.
 
 The distinction the exemption preserves is the one the third defect turned on: `react` and `@redspark/rsh-client-store` in a client package's `devDependencies` are legal because the module table supplies them, while `@redspark/rsh-host-open-in-app/shared` was not, because no table entry and no installing section answered it.

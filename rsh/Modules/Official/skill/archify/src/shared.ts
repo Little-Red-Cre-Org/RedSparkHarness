@@ -1,4 +1,4 @@
-/** Cordis-free Archify package assets, routing controls, and matching helpers. */
+/** Archify package assets, routing controls, and matching helpers. */
 import { readFile, readdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -47,7 +47,7 @@ export interface Config {
   diagramPhrases?: string[]
 }
 
-/** Cordis and Native configuration schema for automatic Archify routing. */
+/** Configuration schema for automatic Archify routing. */
 export const Config: z<Config> = z.object({
   autoInvoke: z.boolean().default(true),
   maxUserTextChars: z.number().step(1).min(1).default(DEFAULT_MAX_USER_TEXT_CHARS),
@@ -55,7 +55,7 @@ export const Config: z<Config> = z.object({
   diagramPhrases: z.array(z.string()).default([...DEFAULT_DIAGRAM_PHRASES]),
 })
 
-/** Resolved controls shared by compatibility and Native routes. */
+/** Resolved controls for the Native request route. */
 export type ResolvedConfig = Required<Config>
 
 /** Resolve defaults and normalize deployment phrase lists.

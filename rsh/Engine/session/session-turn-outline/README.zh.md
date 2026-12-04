@@ -25,15 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当客户端需要在不持有完整事件日志的情况下导航会话的每一轮时，在会话存储与投影注册表旁挂载此插件。只有存在注册表时单元才会注册。
-
-### 组合
-
-```yaml
-- name: '@redspark/rsh-session'
-- name: '@redspark/rsh-session-projection'
-- name: '@redspark/rsh-session-turn-outline'
-```
+从包入口导入 `turnOutlineProjectionDefinition`，并在 Native 投影注册表中注册。安装项负责释放注册。
 
 ### 各字段含义
 
@@ -48,7 +40,7 @@ wire 值是按 `turn` 严格递增的完整条目数组（整值规则）：消�
 
 ### 失败与恢复
 
-没有投影注册表时单元是惰性的：`inject` 使 fiber 保持挂起，不注册任何内容，因此其他装配缺少 `turnOutline` 键。卸载插件会移除该键，因为注册是挂载 fiber 上的 effect。持久缓存行在恢复时经受 schema 校验——包括轮次严格递增的顺序——损坏的行被丢弃而不会喂坏折叠。
+注册仅在持有者释放之前提供 `turnOutline` 值。注册表恢复时会校验已保存的行，包括轮次严格递增的顺序。
 
 -----
 
@@ -68,7 +60,7 @@ wire 值是按 `turn` 严格递增的完整条目数组（整值规则）：消�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`inject`、在挂载 fiber 上注册单元 |
+| [`src/index.ts`](src/index.ts) | 公开投影定义 |
 | [`src/projection.ts`](src/projection.ts) | 折叠：条目追加、预览填充、wire 视图 |
 | [`src/types.ts`](src/types.ts) | `turnOutline` 投影键声明与条目类型的唯一归属 |
 | — | 不发布运行时不变式伴生入口：本包仅拥有一个纯投影折叠，`session-projection` 会对其对外值执行 schema 校验；重新折叠同一日志只会复制实现，无法比较独立维护的观测，而轮次边界顺序由 session 与 agent-loop 负责。 |
@@ -113,7 +105,7 @@ wire 值是按 `turn` 严格递增的完整条目数组（整值规则）：消�
 - **wire 值随会话增长**——每次推送携带完整大纲（整值规则），CJK 字符占满预算时每轮上限约 600 字节、通常远小于此；把预览拆成按需读取推迟到数千轮量级的会话真正需要时。
 - **回复只预览已落定的轮次**——它在 `turn/end` 提交，进行中的轮次（或从未记下结束边界的轮次）在边界落地前只有提示词预览。
 - **没有合格文本的轮次保持 `''`**——纯图片、纯命令的轮次可导航但按轮次号标注，步骤全程不产文本的轮次没有回复预览。
-- **仅在组合了投影注册表时挂载**——其他装配不提供 `turnOutline` 键，其消费方回退到仅按已加载窗口导航。
+- **通过投影注册表注册**——其他装配不提供 `turnOutline` 键，其消费方回退到仅按已加载窗口导航。
 
 <a id="dev-note"></a>
 ### 开发备注

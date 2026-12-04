@@ -1,6 +1,5 @@
 /**
- * Real-backend end-to-end: LocalSandboxProvider (win32 chain → the
- * windows-acl runner), SandboxPolicyService, and SandboxPwshExecutor with
+ * Native end-to-end using the Windows ACL runner and PowerShell Provider with
  * REAL pwsh spawns confined through the runner — the debug-instance
  * verification of both modes on ordinary user-owned paths: read-only denies
  * writes, workspace-write allows its promised roots while denying escape
@@ -12,13 +11,12 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import type { SandboxExecutionPolicy } from '@redspark/rsh-sandbox'
-import { resolvePwshPath } from '@redspark/rsh-pwsh-local'
-import { LocalSandboxProvider } from '@redspark/rsh-sandbox-local'
-import { SandboxPolicyService } from '@redspark/rsh-sandbox-policy'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
-import { SandboxPwshExecutor } from '../src/index.ts'
+import type { SandboxExecutionPolicy } from '@redspark/rsh-sandbox/native'
+import { resolvePwshPath } from '@redspark/rsh-pwsh-local/native'
+import type { NativeHost } from '@redspark/rsh-native-runtime'
+import type { ShellOperations } from '@redspark/rsh-shell/native'
+import { plugin } from '../src/native.ts'
+import { startShellFixture } from '../../bash-sandbox/tests/native-fixture.ts'
 
 const isWin32 = process.platform === 'win32'
 
@@ -32,7 +30,8 @@ describe.skipIf(!isWin32 || !pwshAvailable())('pwsh-sandbox real ACL confinement
   let outsideTempDir!: string
   let secretFile!: string
   let escapeFile!: string
-  let executor!: SandboxPwshExecutor
+  let executor!: ShellOperations
+  let host: NativeHost | undefined
 
   beforeAll(async () => {
     // The workspace escape sits under the profile. A separate directory under
@@ -46,15 +45,13 @@ describe.skipIf(!isWin32 || !pwshAvailable())('pwsh-sandbox real ACL confinement
     writeFileSync(secretFile, 'top secret - must stay readable to prove the read boundary')
     escapeFile = join(scratchRoot, 'escaped.txt')
 
-    const ctx = new Context()
-    await ctx.plugin(LocalSandboxProvider, {})
-    await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: writableDir })
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(SandboxPwshExecutor, {})
-    executor = ctx.shell as SandboxPwshExecutor
+    const fixture = await startShellFixture({ shell: plugin, mode: 'workspace-write', workspace: writableDir })
+    executor = fixture.shell
+    host = fixture.host
   })
 
-  afterAll(() => {
+  afterAll(async () => {
+    await host?.stop()
     rmSync(scratchRoot, { recursive: true, force: true })
     rmSync(outsideTempDir, { recursive: true, force: true })
   })

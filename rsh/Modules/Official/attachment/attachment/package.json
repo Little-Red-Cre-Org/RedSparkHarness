@@ -28,15 +28,10 @@
   "license": "MIT",
   "peerDependencies": {
     "@redspark/rsh-brand": "workspace:^",
-    "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": { "optional": true }
+    "@redspark/rsh-native-runtime": "workspace:^"
   },
   "devDependencies": {
     "@redspark/rsh-brand": "workspace:^",
-    "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-native-runtime": "workspace:^"
   }
 }

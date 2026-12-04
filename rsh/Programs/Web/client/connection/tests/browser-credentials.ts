@@ -1,5 +1,4 @@
-import type { Context } from '@redspark/cordis'
-import type { CredentialProvider, CredentialRecord } from '@redspark/rsh-credentials'
+import type { CredentialRecord } from '@redspark/rsh-credentials/native'
 
 /** Mutable credential-record double for Connection authentication tests. */
 export class RecordCredentials {
@@ -28,9 +27,4 @@ export class RecordCredentials {
     this.record = undefined
     return Promise.resolve()
   }
-}
-
-/** Provide the record operations Connection needs during authentication setup. */
-export function provideBrowserCredentials(ctx: Context): void {
-  ctx.provide('credentials', new RecordCredentials() as unknown as CredentialProvider)
 }

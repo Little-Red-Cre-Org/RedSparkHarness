@@ -1,78 +1,54 @@
-/** Package-owned durable todo-snapshot invariants. @module @redspark/rsh-tool-todo/invariant */
-
-import type { Context } from '@redspark/cordis'
+/** Validates todo snapshots against their committed Session turn. */
+import type { InvariantFailure, NativeInvariantRegistry } from '@redspark/rsh-invariants/native'
+import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
+import { SessionSeq, type Session, type SessionEvent } from '@redspark/rsh-session/native'
 import { validateTodos } from './todo-core.ts'
-import type { Session, SessionEvent } from '@redspark/rsh-session'
-import type { InvariantFailure, InvariantInstaller } from '@redspark/rsh-invariants'
+import type {} from './todo-types.ts'
 
 const PACKAGE_NAME = '@redspark/rsh-tool-todo'
 
-/** Cordis companion plugin name. */
-export const name = 'tool-todo-invariant'
-/** Service required before the companion can reserve package ownership. */
-export const inject = ['invariants']
-
-/* jscpd:ignore-start -- package companions share replay and dispatch plumbing */
-/** Incremental turn state for one committed session log. */
-interface TurnTrace {
-  open: boolean
-}
-
-/** Advance the trace after one event has committed. */
-function advanceTrace(trace: TurnTrace, event: SessionEvent): void {
-  if (event.type === 'turn/start') trace.open = true
-  if (event.type === 'turn/end') trace.open = false
-}
-
-/** Validate one package-owned event against the preceding committed trace. */
-function validateEvent(event: SessionEvent, trace: TurnTrace, fail: InvariantFailure): void {
+function checkWrite(event: SessionEvent, open: boolean, fail: InvariantFailure): void {
   if (event.type !== 'todo/write') return
+  if (!open) fail('todo/write appended outside any open turn')
   validateTodos(event.data.todos, fail)
-  if (!trace.open) fail('todo/write appended outside any open turn')
 }
 
-/** Validate one existing log in a single pass and return its tail trace. */
-function seedTrace(session: Session, fail: InvariantFailure): TurnTrace {
-  const trace: TurnTrace = { open: false }
-  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-  for (const event of session.snapshotEvents()) {
-    validateEvent(event, trace, fail)
-    advanceTrace(trace, event)
-  }
-  return trace
-}
-
-/** Install validation for loaded and newly appended whole-list todo snapshots. */
-const install: InvariantInstaller = Object.assign((ctx: Context, fail: InvariantFailure) => {
-  const traces = new WeakMap<Session, TurnTrace>()
-  const seed = (session: Session): void => {
-    traces.set(session, seedTrace(session, fail))
-  }
-  const traceFor = (session: Session): TurnTrace => {
-    let trace = traces.get(session)
-    if (trace === undefined) {
-      trace = seedTrace(session, fail)
-      traces.set(session, trace)
-    }
-    return trace
-  }
-  for (const session of ctx.sessions.list()) seed(session)
-  ctx.on('session/created', (session) => { seed(session) }, { global: true })
-  ctx.on('internal/dispatch', (_mode, eventName, args) => {
-    if (eventName !== 'session/event') return
-    const [session, event] = args as [Session, SessionEvent]
-    validateEvent(event, traceFor(session), fail)
-  }, { global: true })
-  ctx.on('session/event', (session, event) => {
-    advanceTrace(traceFor(session), event)
-  }, { global: true })
-}, { inject: ['sessions'] })
-/* jscpd:ignore-end */
-
-/**
- * Register the todo invariant companion.
- * @param ctx - Cordis context carrying the invariant service.
- * @returns the installed registration's disposer after setup succeeds.
+/** Validate existing and newly attached Session owners, and guard their todo writes.
+ * @param invariants - selected invariant registry.
+ * @param activeSessions - exact Program Session owners.
+ * @returns awaited removal of the observers and their append guards.
  */
-export const apply = (ctx: Context): Promise<() => void> =>
-  Promise.resolve(ctx.invariants.register(PACKAGE_NAME, install))
+export const registerInvariant = (invariants: NativeInvariantRegistry,
+  activeSessions: NativeActiveSessionOperations): Promise<() => Promise<void>> =>
+  invariants.register(PACKAGE_NAME, (host, fail) => {
+    const tracked = new Map<NativeActiveSessionOwner, () => void>()
+    const watch = (owner: NativeActiveSessionOwner): void => {
+      if (tracked.has(owner)) return
+      const { session } = owner
+      let open = false
+      let seen = 0
+      const advance = (log: Session): void => {
+        for (; seen < log.seq; seen += 1) {
+          // oxlint-disable-next-line typescript/no-deprecated -- Read only the committed suffix without copying the log.
+          const event = log.eventAt(SessionSeq(seen))
+          if (event === undefined) return fail('accepted Session event is missing')
+          if (event.type === 'turn/start') open = true
+          if (event.type === 'turn/end') open = false
+          checkWrite(event, open, fail)
+        }
+      }
+      advance(session)
+      tracked.set(owner, session.onBeforeAppend((event) => {
+        if (event.type !== 'todo/write') return
+        advance(session)
+        checkWrite(event, open, fail)
+      }))
+    }
+    host.own(() => { for (const release of tracked.values()) release(); tracked.clear() })
+    host.own(activeSessions.onDetached((owner) => {
+      tracked.get(owner)?.()
+      tracked.delete(owner)
+    }))
+    host.own(activeSessions.onAttached((owner) => { watch(owner) }))
+    for (const owner of activeSessions.owners()) watch(owner)
+  })

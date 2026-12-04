@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PassThrough } from 'node:stream'
 import { LocalPtySession } from '@redspark/rsh-terminal-bash/src/session.ts'
 import type { ResolvedConfig } from '@redspark/rsh-terminal-bash/src/config.ts'
-import type { TerminalSendOperation, TerminalSessionStatus, TerminalSignal } from '@redspark/rsh-terminal'
+import type { TerminalSendOperation, TerminalSessionStatus, TerminalSignal } from '@redspark/rsh-terminal/protocol'
 import type {
   SubprocessOutcome,
   SubprocessTerminalHandle,
   SubprocessTerminalSignal,
-} from '@redspark/rsh-subprocess'
-import { TerminalError } from '@redspark/rsh-terminal'
+} from '@redspark/rsh-subprocess/native'
+import { TerminalError } from '@redspark/rsh-terminal/error'
 import type {
   ProcessIdentity,
   ProcessInspector,

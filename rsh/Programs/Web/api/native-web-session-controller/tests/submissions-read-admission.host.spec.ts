@@ -14,7 +14,7 @@ import { plugin as modelExecutionPlugin } from '@redspark/rsh-native-model-execu
 import { plugin as meterPlugin } from '@redspark/rsh-token-meter/native'
 import { plugin as toolsPlugin } from '@redspark/rsh-native-tools/native'
 import { SessionId } from '@redspark/rsh-session/native'
-import { MockAdapter } from '../../../../../Engine/core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter } from '../../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import { NativeHeadlessApplication, plugin as appPlugin } from '@redspark/rsh-native-headless/native'
 import { NativeWebSessionService, resolveNativeWebSessionConfig } from '../src/native.ts'
 

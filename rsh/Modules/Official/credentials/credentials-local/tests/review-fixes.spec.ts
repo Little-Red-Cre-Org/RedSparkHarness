@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { credentialKey, credentialRef } from '@redspark/rsh-credentials'
-import { LocalCredentialProvider } from '../src/index.ts'
+import { credentialKey, credentialRef } from '@redspark/rsh-credentials/native'
+import { startCredentials } from './native-fixture.ts'
 
 function writeCredentials(file: string, text: string): Promise<void> {
   return writeFile(file, text, { mode: 0o600 })
@@ -26,21 +25,18 @@ async function tempDir(): Promise<string> {
   return dir
 }
 
-async function boot(config: ConstructorParameters<typeof LocalCredentialProvider>[1]): Promise<Context> {
-  const ctx = new Context()
-  const fiber = ctx.plugin(LocalCredentialProvider, config)
-  cleanups.push(async () => { await fiber.dispose() })
-  await fiber
-  return ctx
+async function boot(config: Parameters<typeof startCredentials>[0]) {
+  const installed = await startCredentials(config)
+  cleanups.push(installed.close)
+  return installed
 }
-
 describe('read-modify-write', () => {
   it('folds an unobserved external edit into a write instead of overwriting it', async () => {
     const dir = await tempDir()
     const path = join(dir, '.credentials.yaml')
     const ctx = await boot({ path, watch: false })
     const seen: string[] = []
-    ctx.on('credentials/reference-updated', (ref) => { seen.push(ref) })
+    ctx.onReference((ref) => { seen.push(ref) })
     await ctx.credentials.set(ALPHA, 'one')
     // The external edit has landed on disk but no watcher reported it (watch
     // is off — the same blind spot as a debounce window or a missed event).
@@ -112,11 +108,11 @@ describe('contained update fan-out', () => {
   it('does not fail a committed set when a listener throws, and later listeners still run', async () => {
     const dir = await tempDir()
     const ctx = await boot({ path: join(dir, '.credentials.yaml'), watch: false })
-    ctx.on('credentials/reference-updated', () => {
+    ctx.onReference(() => {
       throw new Error('observer boom')
     })
     const second = vi.fn()
-    ctx.on('credentials/reference-updated', second)
+    ctx.onReference(second)
     await expect(ctx.credentials.set(ALPHA, 'one')).resolves.toBeUndefined()
     expect(second).toHaveBeenCalledWith(ALPHA)
     expect(await ctx.credentials.resolve(ALPHA)).toEqual({ value: 'one', source: 'file' })
@@ -125,25 +121,22 @@ describe('contained update fan-out', () => {
   it('contains an async listener rejection', async () => {
     const dir = await tempDir()
     const ctx = await boot({ path: join(dir, '.credentials.yaml'), watch: false })
-    // An unknown-returning function keeps the typed surface legal while the
-    // runtime value is still the rejected promise the containment must handle.
-    const boom = (): unknown => Promise.reject(new Error('async observer boom'))
-    ctx.on('credentials/reference-updated', boom)
+    const boom = () => Promise.reject(new Error('async observer boom'))
+    ctx.onReference(boom)
     await expect(ctx.credentials.set(ALPHA, 'one')).resolves.toBeUndefined()
     await new Promise(resolve => setTimeout(resolve, 10))
   })
 
-  it('rethrows an invariant-coded failure after the commit and the remaining listeners', async () => {
+  it('publishes later notifications when a diagnostic listener fails after a commit', async () => {
     const dir = await tempDir()
     const path = join(dir, '.credentials.yaml')
     const ctx = await boot({ path, watch: false })
-    ctx.on('credentials/reference-updated', () => {
+    ctx.onReference(() => {
       throw Object.assign(new Error('forged relation'), { code: 'INVARIANT' })
     })
     const second = vi.fn()
-    ctx.on('credentials/reference-updated', second)
-    await expect(ctx.credentials.set(ALPHA, 'one')).rejects.toThrow(/forged relation/)
-    // Harness-fatal by design — but the write itself committed first.
+    ctx.onReference(second)
+    await expect(ctx.credentials.set(ALPHA, 'one')).resolves.toBeUndefined()
     expect(second).toHaveBeenCalledWith(ALPHA)
     expect(await readFile(path, 'utf8')).toContain(`${ALPHA}: one`)
     expect(await ctx.credentials.resolve(ALPHA)).toEqual({ value: 'one', source: 'file' })

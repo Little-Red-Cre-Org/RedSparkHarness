@@ -51,7 +51,7 @@ it('runs confined PTC through dsh, cancels a real job and cold-reads the sole du
   ] }))
   try {
     const processResult = await execa(process.execPath, [
-      '--import', pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href,
+      '--import', pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href,
       join(root, 'rsh/Programs/CLI/lib/bin.js'), '--profile', 'native-ptc', '--patch', patch, task,
     ], { env: { ...process.env, RSH_HOME: home }, reject: false, timeout: 30_000 })
     expect(processResult.exitCode, processResult.stderr).toBe(0)

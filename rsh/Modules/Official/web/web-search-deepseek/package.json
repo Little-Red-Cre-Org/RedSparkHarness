@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-web-search-deepseek",
-  "description": "DeepSeek-backed search provider (native web_search via the Anthropic-compatible API) for the RedSpark Harness web capability seam (ctx.web)",
+  "description": "DeepSeek web search provider over the Anthropic-compatible Messages API",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -51,13 +51,9 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-compat-settings-definition": "workspace:^",
     "@redspark/rsh-credentials": "workspace:^",
     "@redspark/rsh-launch-environment": "workspace:^",
-    "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-web": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
     "@redspark/rsh-settings-definition": "workspace:^"
@@ -66,15 +62,10 @@
     "@redspark/schemastery": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-compat-settings-definition": "workspace:^",
     "@redspark/rsh-credentials": "workspace:^",
     "@redspark/rsh-credentials-local": "workspace:^",
     "@redspark/rsh-launch-environment": "workspace:^",
-    "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-web": "workspace:^",
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-settings": "workspace:^",
     "@redspark/rsh-http-proxy": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
@@ -82,18 +73,6 @@
     "@redspark/rsh-settings-file": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/rsh-agent": {
-      "optional": true
-    },
-    "@redspark/rsh-compat-settings-definition": {
-      "optional": true
-    },
-    "@redspark/rsh-session": {
-      "optional": true
-    },
     "@redspark/rsh-native-tools": {
       "optional": true
     },

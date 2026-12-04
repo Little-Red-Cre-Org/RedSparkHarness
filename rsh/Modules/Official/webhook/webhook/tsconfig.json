@@ -9,15 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/loader"
-    },
-    {
-      "path": "../../../../Core/vendor/include"
-    },
-    {
       "path": "../../../../Core/util/brand"
     },
     {
@@ -25,12 +16,6 @@
     },
     {
       "path": "../../../../Engine/core/session"
-    },
-    {
-      "path": "../../../../Engine/core/agent"
-    },
-    {
-      "path": "../../../../Engine/core/agent-default-model"
     },
     {
       "path": "../../../../Engine/preset/agent-presets/tsconfig.host.json"
@@ -43,9 +28,6 @@
     },
     {
       "path": "../../workspace/workspace/tsconfig.host.json"
-    },
-    {
-      "path": "../../../../Core/runtime-diagnostics/invariants"
     },
     {
       "path": "../../../../Core/runtime-diagnostics/native-runtime"

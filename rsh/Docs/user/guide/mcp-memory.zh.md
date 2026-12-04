@@ -8,9 +8,9 @@
 
 ## DSH 负责什么
 
-DSH 解析选中的 Cordis overlay，启动已配置的 stdio 命令或连接已配置的 Streamable HTTP URL，发现 MCP 工具，并以 `mcp__<serverName>__<tool>` 的形式公开这些工具。DSH **不负责** 下载服务器、初始化其数据库、选择模型或 embedding 提供方、创建云端账户、迁移提供方数据，也不监管独立的 HTTP 服务。对于 stdio，通用客户端会随 DSH 插件生命周期启动和停止子进程；对于 HTTP，上游服务必须已经运行。
+DSH 解析选中的 Native JSON 补丁，启动已配置的 stdio 命令或连接已配置的 Streamable HTTP URL，发现 MCP 工具，并以 `mcp__<serverName>__<tool>` 的形式公开这些工具。DSH **不负责** 下载服务器、初始化其数据库、选择模型或 embedding 提供方、创建云端账户、迁移提供方数据，也不监管独立的 HTTP 服务。对于 stdio，通用客户端会随 DSH 插件生命周期启动和停止子进程；对于 HTTP，上游服务必须已经运行。
 
-stdio 桥接器在启动子进程前会主动移除环境中名称通常表示凭据的变量和所有 `RSH_*` 变量；其余环境变量仍会继承。每份示例仅添加其基线所需的覆盖项。如果某个可选的上游功能还需要其他密钥，请将该变量添加到配置项的 `config.env`，不要把密钥直接写进 YAML。
+stdio 桥接器在启动子进程前会主动移除环境中名称通常表示凭据的变量和所有 `RSH_*` 变量；其余环境变量仍会继承。每份示例仅添加其基线所需的覆盖项。如果某个可选的上游功能还需要其他密钥，可用一个读取环境变量的启动器将密钥传给服务。
 
 ## 选择一个
 
@@ -25,12 +25,12 @@ stdio 桥接器在启动子进程前会主动移除环境中名称通常表示�
 将一份 overlay 传给 DSH：
 
 ```sh
-dsh web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/memorix.cordis.yml"
+dsh --profile native-web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/memorix.native.json"
 ```
 
-请将文件名替换为 `mcp-reference-memory.cordis.yml` 或 `engram.cordis.yml`。该路径可以指向磁盘任意位置的一份复制文件。交付组合不包含任何记忆服务器，因此不传 `--patch` 就会让这三项全部保持关闭。
+请将文件名替换为 `mcp-reference-memory.native.json` 或 `engram.native.json`。该路径可以指向磁盘任意位置的一份复制文件。交付组合不包含任何记忆服务器，因此不传 `--patch` 就会让这三项全部保持关闭。
 
-如果要跨次运行保留所选配置，请将对应文件中的单个 `insert` patch 合并到用户 patch 层：只对一个 profile 生效则写入 `$RSH_HOME/profiles/<name>/cordis.patch.yml`，对本机所有 profile 生效则写入 `$RSH_HOME/cordis.patch.yml`。不要覆盖已有文件，其中可能已经包含无关的用户 patch。
+要保留此配置供下次启动使用，请将对应条目追加到 `$RSH_HOME/profiles/native-web/rsh.profile.json` 的 `installations` 数组中。保留已有条目，并使用唯一的安装 ID。
 
 ## 提供方设置
 
@@ -38,7 +38,7 @@ dsh web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/memorix.cordis
 
 ```sh
 npm install --global memorix@1.3.0
-dsh web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/memorix.cordis.yml"
+dsh --profile native-web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/memorix.native.json"
 ```
 
 Memorix 无需 LLM（大语言模型）或 embedding 服务，即可在本地启发式模式下运行。请在 Memorix 自己的 `~/.memorix/config.toml` 或项目 `memorix.toml` 中配置可选提供方。该示例沿用 DSH 工作目录中的 Git 项目标识，并使用 Memorix 自身的默认目录 `~/.memorix/data`。若要覆盖该目录，请在启动 DSH 前设置 `MEMORIX_DATA_DIR`。
@@ -47,10 +47,10 @@ Memorix 无需 LLM（大语言模型）或 embedding 服务，即可在本地启
 
 ```sh
 npm install --global @modelcontextprotocol/server-memory@2026.7.4
-dsh web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/mcp-reference-memory.cordis.yml"
+MEMORY_FILE_PATH="${MEMORY_FILE_PATH:-$HOME/.dsh-mcp-reference-memory.jsonl}" dsh --profile native-web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/mcp-reference-memory.native.json"
 ```
 
-该参考服务器存储本地知识图谱，并公开实体、关系、观察、读取、搜索和打开工具。它不需要模型或 embedding 服务。该示例将 JSONL 存储在 `$HOME/.dsh-mcp-reference-memory.jsonl`，而不是已安装的 npm 包目录中。若要覆盖该路径，请在启动 DSH 前设置 `MEMORY_FILE_PATH`。
+该参考服务器存储本地知识图谱，并公开实体、关系、观察、读取、搜索和打开工具。它不需要模型或 embedding 服务。该启动命令将 JSONL 存储在 `$HOME/.dsh-mcp-reference-memory.jsonl`，而不是已安装的 npm 包目录中。若要覆盖该路径，请在启动 DSH 前设置 `MEMORY_FILE_PATH`。
 
 搜索只对实体名称、类型和观察进行不区分大小写的子字符串匹配，不是语义检索。该服务器不提供 embedding、自动摘要、冲突消解或遗忘策略。
 
@@ -58,7 +58,7 @@ dsh web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/mcp-reference-
 
 ```sh
 go install github.com/Gentleman-Programming/engram/cmd/engram@v1.20.0
-dsh web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/engram.cordis.yml"
+dsh --profile native-web --patch "$PWD/rsh/Programs/CLI/config/examples/mcp-memory/engram.native.json"
 ```
 
 Engram 负责存储和项目选择：它默认使用 `~/.engram`，从 DSH 工作目录检测 Git 项目，并接受 `ENGRAM_DATA_DIR` 或 `ENGRAM_PROJECT` 作为环境覆盖项。
@@ -79,23 +79,25 @@ Engram 负责存储和项目选择：它默认使用 `~/.engram`，从 DSH 工�
 2. 在同一个仍在运行的 Host 中创建 DSH 会话 B。不要复制会话 A 的对话。提出：`What is my validation drink? Check memory.`。确认模型调用了提供方的搜索或召回工具，并返回该值。
 3. 继续在会话 B 中提出：`Use that preference to suggest one drink for the meeting.`。确认回答使用了召回的值。
 
-必须新建 DSH 会话，但不需要重启 Host。MCP 子进程崩溃后会触发带退避的自动重连与工具重新同步；停机期间工具仍保持列出，调用只在停机期间失败；重连预算耗尽后工具会被注销，重连停止，直到重新加载或重启。初始发现过程是异步的，因此发送第一条验证提示词前，请等待提供方的 `mcp__...` 工具出现。
+必须新建 DSH 会话，但不需要重启 Host。MCP 子进程崩溃后会触发带退避的自动重连与工具重新同步；停机期间工具仍保持列出，调用只在停机期间失败；重连预算耗尽后工具会被注销，重连停止，直到 Host 重启。初始发现过程是异步的，因此发送第一条验证提示词前，请等待提供方的 `mcp__...` 工具出现。
 
 ## 接入其他 MCP 服务器
 
 复制相同的条目字段，并使用唯一的 `id` 和 `serverName`：
 
-```yaml
-- insert:
-    - id: memory-my-server
-      name: '@redspark/rsh-mcp-client'
-      config:
-        serverName: my-memory
-        transport: stdio
-        command: my-memory-mcp
-        args: []
-        env: {}
-        cwd: !!js process.cwd()
+```json
+{
+  "formatVersion": 1,
+  "installations": [{
+    "id": "memory-my-server",
+    "plugin": "@redspark/rsh-mcp-client",
+    "scope": "root",
+    "config": {
+      "serverName": "my-memory", "transport": "stdio", "command": "my-memory-mcp",
+      "args": [], "env": {}, "cwd": "", "toolCallTimeoutMs": 60000, "failOnStartupError": false
+    }
+  }]
+}
 ```
 
 对于远程服务器，请改用 `transport: streamable-http`、`url` 和 `headers`。提供方专属的安装、身份、认证、模型、embedding、持久化和许可仍由提供方负责。

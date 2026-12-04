@@ -24,19 +24,19 @@ The goal group lets one agent session pursue a durable completion objective acro
 
 | Package | Role | ctx key |
 |---|---|---|
-| [`goal`](goal/README.md) | One durable goal per session: create, edit, pause, resume, complete, block, and clear | `ctx.goals` |
-| [`tool-goal`](tool-goal/README.md) | Model tools `get_goal`, `create_goal`, `update_goal` | registers on `ctx.tools` |
-| [`command-goal`](command-goal/README.md) | Human `/goal` command in UI command planes | registers on `ctx.commands` |
-| [`goal-round-driver`](goal-round-driver/README.md) | Automatic continuation: turns an active goal into sequential Rounds | no service key |
+| [`goal`](goal/README.md) | One durable goal per session: create, edit, pause, resume, complete, block, and clear | `goals` |
+| [`tool-goal`](tool-goal/README.md) | Model tools `get_goal`, `create_goal`, `update_goal` | registers on `tools` |
+| [`command-goal`](command-goal/README.md) | Human `/goal` command in UI command planes | registers on `commands` |
+| [`goal-round-driver`](goal-round-driver/README.md) | Automatic continuation: turns an active goal into sequential Rounds | `goalContinuation` |
 
 -----
 
 <a id="related-documentation"></a>
 ## Related documentation
 
-- [Goal subsystem](../../Docs/subsystems/goal.md) — goal types, durable `goal/change` events, and the generated service API.
+- [Goal subsystem](../../Docs/subsystems/goal.md) — goal types, durable `goal/change` events, and the Native service API.
 - [Generated tool catalog](../../Docs/tool-catalog.md#redsparkrsh-tool-goal) — the three goal-tool schemas the model receives.
-- [Generated configuration catalog](../../Docs/config-catalog.md#redsparkrsh-goal) — every accepted config field of the goal service.
+- [Goal service configuration](goal/README.md#set-up-the-service).
 - [Goal domain Agent Note](../../../.agents/notes/implemented/feature/2026-07-19-persisted-same-session-goal-domain.md) — the domain design and its decisions.
 
 -----

@@ -1,19 +1,7 @@
 /**
- * Native host half of open-in-app.
- *
- * A Native profile has no Cordis `webServer`; a Native process that serves its
- * own HTTP listener exposes the same `HttpRouteListener` as `httpRoutes`, so
- * this row registers the byte-identical handlers from `routes.ts` there. The
- * trust fence is the Native Connection handle's own `requestRejection`, so
- * loopback and origin rules still gate every caller before any catalog fact is
- * reachable.
- *
- * `httpRoutes` is optional, not required: the shipped composition is shared by
- * carriers that serve the browser over HTTP (`native-web-host`) and carriers
- * that tunnel every call through a private channel (the Desktop shell), and the
- * latter never provides a route listener. A row that demanded one would fail
- * assembly for the whole profile, so absence means "no HTTP surface here" and
- * the row installs nothing rather than refusing to load.
+ * Registers the catalog, icon, and launch routes on the Native HTTP listener.
+ * Connection authorizes each request before catalog resolution. Carriers without
+ * an HTTP listener do not mount these routes.
  */
 
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
@@ -68,8 +56,6 @@ export const plugin: NativePlugin = {
   resolve(input) {
     const config = resolveConfig(input)
     return (context) => {
-      // A carrier without a route listener serves the browser some other way and
-      // has nowhere to mount these routes; its button reads the catalog it has.
       const http = context.optional('httpRoutes')
       if (http === undefined) return
       // The route carrier and the trust fence are read by service name: their

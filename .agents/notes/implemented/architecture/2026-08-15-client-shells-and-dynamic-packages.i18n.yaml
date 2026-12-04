@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-08-15-client-shells-and-dynamic-packages.md
-2026-08-15-client-shells-and-dynamic-packages.md: 08bb8bf929aed836d67de4f5ffcd56b70f662103
-2026-08-15-client-shells-and-dynamic-packages.zh.md: 267258cad0b7eb23d27999283680ac19dd06aca9
+2026-08-15-client-shells-and-dynamic-packages.md: 200a707691be8bd74805c5fe695c5f760adcdc3f
+2026-08-15-client-shells-and-dynamic-packages.zh.md: d6efd5e384043322adf3d350244786e1aa826e3e

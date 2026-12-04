@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-spill",
-  "description": "Abstract spill storage seam (ctx.spillStore) for the RedSpark Harness — save oversized tool text and return a retrieval locator",
+  "description": "Native spill storage interface for the RedSpark Harness \u2014 save oversized tool text and return a retrieval locator",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -23,12 +23,17 @@
     "./native": {
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
+    },
+    "./types": {
+      "types": "./lib/types/types.d.ts",
+      "default": "./lib/types/types.js"
     }
   },
   "files": [
     "lib/index.js",
     "lib/native.js",
     "lib/shared-*.js",
+    "lib/types/**/*.js",
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
@@ -36,14 +41,12 @@
     "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
   },
   "devDependencies": {
     "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
   },
   "dsh": {
@@ -51,20 +54,6 @@
       "apiVersion": 1,
       "role": "definition",
       "capability": "spill-storage"
-    }
-  },
-  "peerDependenciesMeta": {
-    "@redspark/rsh-brand": {
-      "optional": true
-    },
-    "@redspark/rsh-llm": {
-      "optional": true
-    },
-    "@redspark/rsh-session": {
-      "optional": true
-    },
-    "@redspark/cordis": {
-      "optional": true
     }
   }
 }

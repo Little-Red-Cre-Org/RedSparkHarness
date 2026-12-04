@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-tool-lsp",
-  "description": "Model-facing lsp tool over the RedSpark Harness LSP capability seam (ctx.lsp) — one read-only tool with goToDefinition/findReferences/goToImplementation/hover operations, one-based UTF-16 cursor coordinates, bounded location rendering, and hover normalization",
+  "description": "Model-facing lsp tool over the RedSpark Harness LSP capability seam (ctx.lsp) \u2014 one read-only tool with goToDefinition/findReferences/goToImplementation/hover operations, one-based UTF-16 cursor coordinates, bounded location rendering, and hover normalization",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -20,7 +20,7 @@
     },
     "./native": {
       "types": "./lib/types/native.d.ts",
-      "default": "./lib/types/native.js"
+      "default": "./lib/native.js"
     },
     "./src/*": "./src/*",
     "./package.json": "./package.json"
@@ -29,25 +29,29 @@
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
-      "requires": ["tools", "lsp", "promptSections"],
+      "targets": [
+        "host"
+      ],
+      "requires": [
+        "tools",
+        "lsp",
+        "promptSections"
+      ],
       "optional": [],
       "provides": []
     }
   },
   "files": [
     "lib/index.js",
-    "lib/types/**/*.js",
+    "lib/native.js",
+    "lib/shared-*.js",
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-lsp": "workspace:^",
-    "@redspark/rsh-system-prompt": "workspace:^",
-    "@redspark/rsh-timeout": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^"
+    "@redspark/rsh-timeout": "workspace:^"
   },
   "dependencies": {
     "@redspark/rsh-native-prompt": "workspace:^",
@@ -57,23 +61,17 @@
     "@redspark/schemastery": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-fs-local": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-lsp": "workspace:^",
     "@redspark/rsh-lsp-stdio": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-subprocess-local": "workspace:^",
-    "@redspark/rsh-system-prompt": "workspace:^",
     "@redspark/rsh-timeout": "workspace:^",
     "@redspark/rsh-tool-call-timeout-policy": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
     "@redspark/rsh-native-prompt": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/rsh-native-tools": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": { "optional": true }
+    "@redspark/rsh-native-tools": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^"
   }
 }

@@ -74,7 +74,7 @@ A stored log the current build cannot faithfully interpret is refused with a dir
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-This section explains how the seam realizes durable storage and how backends plug in; the observable contract is covered in [Use this package](#use-this-package) and the generated [Cordis API](../../../Docs/subsystems/persistence.md#cordis-surface).
+This section explains how the seam realizes durable storage and how backends plug in; the observable contract is covered in [Use this package](#use-this-package) and the generated [Cordis API](../../../Docs/subsystems/persistence.md#the-backend).
 
 ### Design concept
 
@@ -121,7 +121,7 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Session persistence subsystem](../../../Docs/subsystems/persistence.md) — the full service contract, handle semantics, flush checkpoint, crash recovery, and generated Cordis API.
 - [Handle-based persistence Agent Note](../../../../.agents/notes/implemented/architecture/2026-08-27-handle-based-session-persistence.md) — the seam design and its ownership model.
 - [JSONL persistence backend](../session-persistence-jsonl/README.md) — the shipped per-session-file backend.
-- [Session checkpoint policy](../session-checkpoint-policy/README.md) — the plugin that flushes through `session/flush` at semantic boundaries.
+- [Native Headless durability checkpoints](../../core/native-headless/README.md#durability-checkpoints) — when model requests, tool dispatch and settled turns flush.
 - [Session package map](../README.md) — adjacent persistence, projection, title, and telemetry packages.
 
 `./native` owns `NativeSessionPersistenceOperations` and the native `sessionPersistence` service. Its five operations retain the existing handle, freshness, cancellation and single-writer obligations. The compatibility Service implements that Definition and inherits its method documentation. Provider teardown stays with the selected Provider; Consumers do not receive service-wide close ownership.

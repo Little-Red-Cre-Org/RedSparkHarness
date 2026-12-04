@@ -9,28 +9,19 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/loader"
-    },
-    {
-      "path": "../../../../Core/vendor/include"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../../credentials/credentials"
     },
     {
       "path": "../../../../Engine/core/session"
     },
-    { "path": "../../../../Core/util/http-routes/tsconfig.host.json" },
-    { "path": "../../../../Compatibility/DSH/bridge/http-routes-cordis" },
+    {
+      "path": "../../../../Core/util/http-routes/tsconfig.host.json"
+    },
     {
       "path": "../webhook"
     },
-    { "path": "../../../../Core/runtime-diagnostics/native-runtime" }
+    {
+      "path": "../../../../Core/runtime-diagnostics/native-runtime"
+    }
   ]
 }

@@ -25,19 +25,22 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this provider behind `ctx.sandbox` and a confined executor, and every command the executor spawns runs confined under the policy you resolve. The [compatibility fixture](../../../../Tests/test-support/loader-smoke/tests/fixtures/compat-headless.patch.yml) owns the default policy and executor wiring.
+Install this Provider in the Native Host to supply `sandbox` to confined executors.
 
 ### When to choose it
 
-Choose it when commands must run confined on the host: it is the default backend for Linux, macOS, and Windows compositions that mount `ctx.sandbox`. Choose a different mechanism when the process must run in an isolated environment — a container or remote executor replaces whole capabilities, and this provider shares the host kernel and filesystem.
+Choose it when commands must run confined on the host: it is the default backend for Linux, macOS, and Windows compositions that mount `sandbox`. Choose a different mechanism when the process must run in an isolated environment — a container or remote executor replaces whole capabilities, and this provider shares the host kernel and filesystem.
 
 ### Minimal configuration
 
 Load the sandbox service and mount the provider; the defaults below are the selection policy.
 
-```yaml
-- id: sandbox
-  name: '@redspark/rsh-sandbox-local'
+```json
+{
+  "id": "sandbox",
+  "plugin": "@redspark/rsh-sandbox-local",
+  "scope": "root"
+}
 ```
 
 | Field | Default | Meaning |
@@ -45,8 +48,6 @@ Load the sandbox service and mount the provider; the defaults below are the sele
 | `runnerCommand` | `[]` | Custom runner argv; the bwrap-compatible child profile includes `--chdir` and read-only/writable binds, full enforcement is asserted, and built-in selection and probes are skipped |
 | `runnerFailureSignatures` | `[]` | Case-insensitive stderr substrings identifying the custom runner's own failure dialect; required with `runnerCommand` |
 | `probeTimeoutMs` | `5,000` | Timeout for each functional probe of a competing runner candidate |
-
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-sandbox-local) is the exhaustive source for every accepted field and its JSDoc.
 
 ### Confined execution and enforcement
 
@@ -86,13 +87,13 @@ On Windows, a `read-only` child gets a per-call grant for `privateHome` plus a r
 
 ### Denial and runner-failure dialects
 
-Each runner's kernel speaks its own denial dialect, carried on every wrap as `denialSignatures`, and `runnerFailureRules` give each runner's fatal signature, so consumers classify a runner refusal before checking denial signatures. The exact strings and exit codes live in [`src/index.ts`](src/index.ts).
+Each runner's kernel speaks its own denial dialect, carried on every wrap as `denialSignatures`, and `runnerFailureRules` give each runner's fatal signature, so consumers classify a runner refusal before checking denial signatures. The exact strings and exit codes live in [`src/backend.ts`](src/backend.ts).
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: runner chain selection, functional probes, per-call wrap, ACL grant lifecycle |
+| [`src/native.ts`](src/native.ts) | Host installation and grant teardown |
 | [`src/profiles.ts`](src/profiles.ts) | Per-platform profile builders: bwrap mounts, Landlock grants, Seatbelt SBPL |
 | — | No runtime invariant companion is published; this package exposes no independent event sequence or mutable data relation beyond contracts enforced at its owning seam. |
 
@@ -113,7 +114,7 @@ Start with the subsystem reference for the shared vocabulary, then the seam cont
 
 -----
 
-The Host `./native` entry provides `sandbox` using the same local backend and configuration as the Cordis service. Each installation owns its private temporary grants; removal revokes them and reports cleanup failures. Workspace grants retain their documented process-lifetime cache. Neither entry changes the selected backend’s enforcement strength.
+The Native Provider owns the runner, cached probes, and write grants. The Host releases grants when the installation stops.
 
 <a id="model-experience"></a>
 ## Model Experience

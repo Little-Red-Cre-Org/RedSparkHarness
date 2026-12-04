@@ -224,8 +224,7 @@ describe('CI workflow', () => {
     expect(coverageCommands.map(step => step.run)).toContain('pnpm run check:ci:coverage')
     // Windows coverage runs zero-build like the Linux lane: workspace imports
     // resolve to src through the tsconfig paths map, and the lib-consuming
-    // suites (webworker-packer image-loadable, webworker-runtime
-    // transform-corpus, client ui-trajectory client-bundle) self-skip on
+    // suite for the UI trajectory Client bundle self-skips on
     // unbuilt checkouts. The regex catches a regression spelled as
     // 'corepack pnpm run build' or folded into a multi-line run block, which
     // an exact string match would miss.

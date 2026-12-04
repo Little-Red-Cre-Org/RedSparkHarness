@@ -1,5 +1,5 @@
 /**
- * LocalSandboxProvider tests. No real runner is assumed to exist on the test
+ * Native local sandbox Provider tests. No real runner is assumed to exist on the test
  * host: `runnerCommand` injects deterministic runner argvs, and `internals`
  * injects probe verdicts plus fake Landlock launcher / `sandbox-exec`
  * scripts, so profile dialects, ladder selection, verdict caching,
@@ -11,14 +11,13 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
+import { NativeHost, NativeScope, resolveInstallation } from '@redspark/rsh-native-runtime'
 import { LAUNCHER_FAILURE_EXIT } from '@redspark/node-addon-system/landlock-run'
 import { SANDBOX_UNAVAILABLE, SandboxUnavailableError } from '@redspark/rsh-sandbox'
 import type { SandboxPolicy } from '@redspark/rsh-sandbox'
-import {
-  LocalSandboxProvider,
-} from '@redspark/rsh-sandbox-local'
-import type { Config } from '@redspark/rsh-sandbox-local'
+import type { Config, SandboxInternals } from '../src/backend.ts'
+import { plugin } from '../src/native.ts'
+import { mountLocalSandbox } from './fixture.ts'
 import { bwrapProfileArgs, landlockProfileArgs, seatbeltProfileArgs } from '../src/profiles.ts'
 
 const RO: SandboxPolicy = { mode: 'read-only', workspaceRoot: '/ws' }
@@ -26,16 +25,19 @@ const WW: SandboxPolicy = { mode: 'workspace-write', workspaceRoot: '/ws' }
 
 /** Every temp dir created by this file (fake launchers and runner entries), removed after each test. */
 const tempDirs: string[] = []
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+const hosts: NativeHost[] = []
+afterEach(async () => {
+  try {
+    for (const host of hosts.splice(0)) await host.stop()
+  } finally {
+    for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  }
 })
 
-async function setup(config: Config = {}, internals: LocalSandboxProvider['internals'] = {}) {
-  const ctx = new Context()
-  await ctx.plugin(LocalSandboxProvider, config)
-  const sandbox = ctx.sandbox as LocalSandboxProvider
-  sandbox.internals = internals
-  return { ctx, sandbox }
+async function setup(config: Config = {}, internals: SandboxInternals = {}) {
+  const fixture = await mountLocalSandbox(config, internals)
+  hosts.push(fixture.host)
+  return fixture
 }
 
 /**
@@ -335,10 +337,9 @@ describe('the default landlock probe (launcher CLI contract)', () => {
 })
 
 describe('probeTimeoutMs config', () => {
-  it('rejects 0 at construction: Node treats a 0 spawnSync timeout as UNBOUNDED, the opposite of the field', async () => {
-    const ctx = new Context()
-    await expect(ctx.plugin(LocalSandboxProvider, { probeTimeoutMs: 0 }))
-      .rejects.toThrow(/probeTimeoutMs must be a positive finite number/)
+  it('rejects a zero timeout before installing the Provider', () => {
+    expect(() => resolveInstallation([{ plugin, scope: new NativeScope(), config: { probeTimeoutMs: 0 } }], 'host'))
+      .toThrow(/probeTimeoutMs must be a positive finite number/)
   })
 
   it('bounds the default probes: a launcher slower than the configured timeout reads as unusable', async () => {

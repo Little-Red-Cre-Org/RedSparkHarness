@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { NativeHost, NativeScope, resolveInstallation, type InstallationRequest, type NativeContext, type NativePlugin } from '@redspark/rsh-native-runtime'
 import { localFilesystemPlugin } from '@redspark/rsh-fs-local/native'
+import { plugin as sandboxedFilesystemPlugin } from '@redspark/rsh-fs-sandbox/native'
 import { LocalFileSystemBackend } from '@redspark/rsh-fs-local/backend'
 import { plugin as policyPlugin } from '@redspark/rsh-fs-observation-policy/native'
 import { plugin as toolFsPlugin } from '@redspark/rsh-tool-fs/native'
@@ -42,6 +43,7 @@ import { plugin as instructionsPlugin } from '@redspark/rsh-agent-instructions/n
 import { plugin as timeContextPlugin } from '@redspark/rsh-native-time-context/native'
 import { plugin as tmuxContextPlugin } from '@redspark/rsh-native-tmux-context/native'
 import { plugin as requestContextsPlugin } from '@redspark/rsh-request-context/native'
+import { NativeRequestContextProviderId } from '@redspark/rsh-request-context-definition'
 import { plugin as skillsPlugin } from '@redspark/rsh-skill/native'
 import type { NativeSkills } from '@redspark/rsh-skill/native'
 import type { SkillProvider } from '@redspark/rsh-skill/types'
@@ -60,7 +62,7 @@ import type { NativeActiveSessionOwner, NativeRootExecutionOperations, NativeRoo
   NativeSessionExecutionOperations, NativeSessionOwnerApproval } from '@redspark/rsh-native-session-execution'
 import type { NativeToolDelegationContext, NativeToolExecution } from '@redspark/rsh-native-tools'
 import { ToolCallId } from '@redspark/rsh-llm/native'
-import { MockAdapter, maxTokensResponse, textResponse, toolCallResponse } from '../../agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, maxTokensResponse, textResponse, toolCallResponse } from '../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import { plugin as appPlugin, type NativeHeadlessApplication } from '../src/native.ts'
 import { plugin as taskSchedulerPlugin } from '@redspark/rsh-task-scheduler/native'
 
@@ -108,6 +110,7 @@ async function fixture(
     /** In-process subagent_fork: seed completed parent turns and omit the open turn. */
     forkSubagent?: boolean
     sandboxPolicy?: NativeSandboxPolicy
+    sandboxFiles?: boolean
     /** Render tools:sdk from the live registry in a non-native tool mode. */
     sdkPrompt?: boolean
     /** Install the native task scheduler beside that SDK section. */
@@ -118,6 +121,7 @@ async function fixture(
     externalSubagentDriver?: NativeExternalSubagentDriver
     skillDirectory?: string
     observeSkillProvider?: (provider: SkillProvider) => void
+    openingContext?: NativePlugin
   } = {},
 ) {
   const ownsDirectory = options.directory === undefined
@@ -150,7 +154,7 @@ async function fixture(
   }
   const selectedModelSelection = options.modelSelection
   const needsSessionExecution = options.fileReferences || options.toolSubagent || options.forkSubagent
-    || options.taskScheduler === true
+    || options.openingContext !== undefined || options.taskScheduler === true
     || selectedModelSelection !== undefined || skillDirectory !== undefined
   const modelSelectionProvider: NativePlugin | undefined = selectedModelSelection === undefined ? undefined : {
     apiVersion: 1, name: 'test-model-selection', targets: ['host'], requires: [], provides: ['modelSelection'],
@@ -233,8 +237,11 @@ async function fixture(
       ...(skillDirectory === undefined ? [] : [
         { plugin: skillsPlugin, scope, config: undefined },
         { plugin: skillProviderObserver!, scope, config: undefined },
+      ]),
+      ...(skillDirectory === undefined && options.openingContext === undefined ? [] : [
         { plugin: requestContextsPlugin, scope, config: undefined },
       ]),
+      ...(options.openingContext === undefined ? [] : [{ plugin: options.openingContext, scope, config: undefined }]),
       ...(modelSelectionProvider === undefined ? [] : [{ plugin: modelSelectionProvider, scope, config: undefined }]),
       ...(attachmentProvider === undefined ? [] : [{ plugin: attachmentProvider, scope, config: undefined }]),
       { plugin: appPlugin, scope, config: { cwd: workspace, provider: 'mock', model: 'fixture', systemPrompt: 'Use tools.', maxSteps: options.maxSteps ?? 4, ...(options.ptc ? { builtinTools: false } : {}),
@@ -273,7 +280,8 @@ async function fixture(
         { plugin: toolFsPlugin, scope, config: undefined },
         { plugin: fileReferencePlugin, scope, config: undefined },
       ] : []),
-      { plugin: localFilesystemPlugin, scope, config: { cwd: workspace } },
+      ...(options.sandboxFiles ? [{ plugin: toolFsPlugin, scope, config: undefined }] : []),
+      { plugin: options.sandboxFiles ? sandboxedFilesystemPlugin : localFilesystemPlugin, scope, config: { cwd: workspace } },
       { plugin: storagePlugin, scope, config: { root: sessions, compression: 'none' } },
       { plugin: model, scope, config: undefined },
       ...(options.taskScheduler === true ? [{ plugin: taskSchedulerPlugin, scope,
@@ -403,6 +411,48 @@ function imageAttachmentOperations(readImage: AttachmentOperations['readImage'])
   }
 }
 
+it('accepts announced Session context in the opening model request', async () => {
+  const guidance = createUserMessage({
+    source: { kind: 'plugin', plugin: 'opening-context-test' },
+    content: [{ type: 'text', text: 'Opening Session guidance.' }],
+  })
+  const openings = new Set<Session>()
+  const startProvider: NativePlugin = {
+    apiVersion: 1, name: 'opening-context-test', targets: ['host'], requires: ['requestContexts'], provides: [],
+    resolve: () => (context) => {
+      context.on('session/starting', ({ session }) => { openings.add(session) })
+      context.effect(context.require('requestContexts').register(context.scope, {
+        id: NativeRequestContextProviderId('opening-context-test'),
+        order: 0,
+        async prepare({ owner }) {
+          return {
+            messages: openings.has(owner.session) ? [guidance] : [],
+            commit: () => { openings.delete(owner.session) },
+          }
+        },
+      }))
+    },
+  }
+
+  const state = await fixture([textResponse('done')], { openingContext: startProvider })
+  try {
+    const id = SessionId('opening-guidance')
+    const result = await state.app.executeTurn({ id, resume: false, message: createUserMessage({
+      source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }],
+    }) }, new AbortController().signal)
+    expect(result).toEqual({ exitCode: 0, answer: 'done' })
+    expect(state.adapter.requests).toHaveLength(1)
+    expect(state.adapter.requests[0]?.messages).toContainEqual(guidance)
+    const backend = new JsonlSessionBackend({ root: state.sessions, compression: 'none' })
+    await using reader = await backend.open(id, 'read')
+    const { events } = await reader.read(0, Number.MAX_SAFE_INTEGER)
+    expect(events).toContainEqual(expect.objectContaining({ type: 'user/message', data: guidance }))
+  } finally {
+    await state.host.stop()
+    await rm(state.directory, { recursive: true, force: true })
+  }
+})
+
 it('streams current Session attachment reads while denying other outside reads and writes', async () => {
   const attachmentDirectory = await mkdtemp(join(tmpdir(), 'rsh-native-file-read-'))
   const attachmentPath = join(attachmentDirectory, 'notes.txt')
@@ -477,7 +527,7 @@ it('streams current Session attachment reads while denying other outside reads a
           const readText = read.result.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
           expect(read.result.isError).toBe(false)
           expect(readText).toBe(new TextDecoder().decode(bytes))
-          read.acceptRecordedResult()
+          await read.acceptRecordedResult()
           return readText
         } finally { await operations.dispose() }
       },
@@ -670,7 +720,7 @@ it('reads deduplicated images only after an external tool result and its settlem
           const invocation = await operations.execute({ callId: ToolCallId('accepted-image-call'),
             name: 'headless_external_images', arguments: {} }, call.signal)
           await expect(invocation.readAcceptedImages()).rejects.toThrow('must be accepted before reading images')
-          const accepted = invocation.acceptRecordedResult()
+          const accepted = await invocation.acceptRecordedResult()
           expect(accepted.settlementContexts).toHaveLength(1)
           const images = await invocation.readAcceptedImages()
           expect(images.map(image => image.ref.attachmentId)).toEqual([first.attachmentId, second.attachmentId])
@@ -679,7 +729,7 @@ it('reads deduplicated images only after an external tool result and its settlem
 
           const slow = await operations.execute({ callId: ToolCallId('drained-image-call'),
             name: 'headless_external_images', arguments: { slow: true } }, call.signal)
-          slow.acceptRecordedResult()
+          await slow.acceptRecordedResult()
           const pendingRead = slow.readAcceptedImages()
           const rejectedRead = expect(pendingRead).rejects.toThrow()
           await readEntered.promise
@@ -1350,7 +1400,7 @@ it.each([
           const direct = await operations.execute({ callId: ToolCallId('captured-echo'), name: 'headless_external_echo',
             arguments: { value: 'captured' } }, call.signal)
           expect(direct.result.value).toEqual({ value: 'captured' })
-          direct.acceptRecordedResult()
+          await direct.acceptRecordedResult()
           expect(calls.at(-1)?.delegationContext).toEqual(delegation)
 
           const builtin = operations.execute({ callId: ToolCallId('captured-code'), name: 'run_code',
@@ -3441,5 +3491,70 @@ it('starts an unseeded child when the parent has no completed turn', async () =>
   } finally {
     await state.host.stop()
     await rm(state.directory, { recursive: true, force: true })
+  }
+})
+
+it('a fork applies the current sandbox override and approval pin after its completed-turn seed', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'rsh-native-delegated-files-'))
+  const policy = new NativeSandboxPolicy({ mode: 'workspace-write', workspaceRoot: join(directory, 'work') })
+  const state = await fixture([
+    toolCallResponse('mode-allow', 'set_test_mode', { mode: 'workspace-write' }),
+    textResponse('baseline ready'),
+    toolCallResponse('mode-deny', 'set_test_mode', { mode: 'read-only' }),
+    toolCallResponse('fork', 'subagent_fork', { description: 'verify file policy', prompt: 'check the file policy' }),
+    toolCallResponse('denied', 'write', { file_path: 'blocked.txt', content: 'must stay absent' }),
+    toolCallResponse('escalation', 'write', { file_path: 'escalated.txt', content: 'must stay absent',
+      sandbox_permissions: 'workspace-write', justification: 'verify that child requires its own approval' }),
+    textResponse('child done'),
+    textResponse('parent done'),
+  ], { directory, forkSubagent: true, sandboxPolicy: policy, sandboxFiles: true, approvalPolicy: 'ask', maxSteps: 6 })
+  let releaseTool: (() => Promise<void>) | undefined
+  let releaseApproval: (() => void) | undefined
+  try {
+    releaseTool = state.tools.registerValueTool({
+      schema: { name: 'set_test_mode', description: 'Record a fixture sandbox override.', parameters: {
+        type: 'object', additionalProperties: false, required: ['mode'],
+        properties: { mode: { type: 'string', enum: ['workspace-write', 'read-only'] } },
+      } },
+      output: { schema: { type: 'string' }, render: () => ({ content: [], isError: false }) },
+      async execute(call) {
+        const { mode } = call.arguments as { mode: 'workspace-write' | 'read-only' }
+        await call.appendEvent('sandbox/mode', { mode })
+        return mode
+      },
+    }, state.scope)
+    const answer = vi.fn(() => 'allowed-once' as const)
+    releaseApproval = state.approval?.registerAnswerer(answer)
+    await expect(state.host.run(state.scope, { kind: 'native-child-policy-baseline' }, invocation =>
+      state.app.run(['set the initial file policy'], invocation.signal))).resolves.toBe(0)
+    const parent = (await storedSessions(state.sessions))[0]
+    if (parent === undefined) throw new Error('missing parent Session')
+    await expect(state.host.run(state.scope, { kind: 'native-child-policy-fork' }, invocation =>
+      state.app.run(['--resume', parent.id, 'restrict file access and delegate'], invocation.signal))).resolves.toBe(0)
+    const child = (await storedSessions(state.sessions)).find(row => row.id !== parent.id)
+    if (child === undefined) throw new Error('missing delegated Session')
+    expect(child.inheritedEventCount).toBeGreaterThan(0)
+    expect(child.events.slice(0, child.inheritedEventCount)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'sandbox/mode', data: { mode: 'workspace-write' } }),
+    ]))
+    expect(child.events[child.inheritedEventCount]?.type).toBe('session/end-seed')
+    const ownedPolicy = child.events.slice(child.inheritedEventCount).filter(event =>
+      event.type === 'subagent/descriptor' || event.type === 'sandbox/mode' || event.type === 'approval/policy')
+    expect(ownedPolicy).toMatchObject([
+      { type: 'subagent/descriptor' },
+      { type: 'sandbox/mode', data: { mode: 'read-only', source: 'delegation' } },
+      { type: 'approval/policy', data: { policy: 'never', source: 'delegation' } },
+    ])
+    const none = [join(state.workspace, 'blocked.txt'), join(state.workspace, 'escalated.txt')]
+    for (const file of none) await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' })
+    const results = JSON.stringify(child.events.filter(event => event.type === 'tool/result'))
+    expect(results).toContain('tool write approval rejected')
+    expect(results).toContain('the user rejected escalating this operation')
+    expect(answer).not.toHaveBeenCalled()
+  } finally {
+    releaseApproval?.()
+    await releaseTool?.()
+    await state.host.stop()
+    await rm(directory, { recursive: true, force: true })
   }
 })

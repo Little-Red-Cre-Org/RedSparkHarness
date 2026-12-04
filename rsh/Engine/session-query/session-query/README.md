@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-session-query` lets application code list, filter, read, and search session history, inspect bounded event context, and trace session or event relationships. Reads prefer live sessions over persisted copies and return detached clones from one consistent observation. Its Cordis-free Native entry shares the same query Definition and exact-read helpers; the SQLite Native provider combines those reads with ranked search over one captured source.
+Query live and stored Session history, inspect bounded event context, and trace relationships from the Native Host. Reads prefer active owners and return snapshots from one consistent observation. The SQLite Provider adds ranked full-text search over the same sources.
 
 ## Table of Contents
 
@@ -25,16 +25,16 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Use `ctx.sessionQuery` from Cordis application code when you need to read or search session history without touching the session service or a storage backend directly. The shipped composition mounts `@redspark/rsh-session-query-sqlite` ([README](../session-query-sqlite/README.md)) for ranked full-text search. Native compositions import this package's Cordis-free `./native` API; the SQLite package's `./native` Provider supplies the combined query service from `activeSessions` and optional persistence.
+Install the exact Provider from the root or `./native` entry and request `sessionQuery` from the Host. Select [`@redspark/rsh-session-query-sqlite`](../session-query-sqlite/README.md) as the sole Provider when the program needs ranked full-text search. Both entries expose the same `SessionQueryOperations` interface.
 
-Importing `./native` requires the `dsh-native-agent` peer to resolve its turn-boundary projection Definition; installing the peer does not mount a Native Provider.
+Importing the Provider requires the `@redspark/rsh-native-agent` peer for its turn-boundary projection definition.
 
 ### What you can do
 
 | Operation | What you get |
 |---|---|
 | `listSessions()` | Every logical session, newest first, with `live` and `persisted` availability flags |
-| `readSession(id)` | The complete detached raw log, without making the session live; Cordis and Native cold reads replay-validate it |
+| `readSession(id)` | The complete detached raw log, without making the session live; cold reads replay-validate it |
 | `filterSessions(filters)` | Sessions matching ANDed metadata and availability predicates |
 | `filterEvents(id, filters)` | Semantic event documents matching metadata and literal-text predicates |
 | `readTitleSnapshots(ids)` | The latest folded title per session, bound to its source header |
@@ -84,9 +84,9 @@ This section explains the design decisions behind the service and points at the 
 
 The service is built on one separation and three commitments:
 
-- **Live-preferred logical corpus.** Every read resolves one consistent observation: live `ctx.sessions` wins, optional `ctx.sessionPersistence` fills the rest, and conflicting immutable headers fail rather than merge.
+- **Live-preferred corpus.** The active owner supplies live history. The selected persistence provider supplies cold history. Conflicting immutable headers fail the read.
 - **Detached results.** All returned headers, events, and records are cloned; nothing exposes live state or a retained subscription.
-- **Exact reads concrete, search abstract.** Reads, filters, and traces are implemented here once; the two full-text methods are the only abstract surface a backend owns.
+- **Shared exact reads.** The search backend supplies two full-text operations to the same runtime that serves exact reads, filters and traces.
 - **One canonical surface fold.** `listEvents`, `readSurface`, and `traceEvent` validate the whole log with the same `dsh-session` fold, so search and traces agree with model-history derivation.
 
 The decision history lives in the [unified service decision](../../../../.agents/notes/archived/architecture/2026-07-23-unified-session-query-service.md), the [tracing note](../../../../.agents/notes/archived/feature/2026-07-13-session-query-tracing.md), and the [SQLite provider note](../../../../.agents/notes/archived/feature/2026-07-10-sqlite-session-query-provider.md).
@@ -95,13 +95,11 @@ The decision history lives in the [unified service decision](../../../../.agents
 
 | File | Role |
 |---|---|
-| [`src/definition.ts`](src/definition.ts) | Cordis-free `SessionQueryOperations` Definition shared by Native and Cordis providers |
-| [`src/index.ts`](src/index.ts) | Cordis provider, legacy query adapter, config validation |
-| [`src/native.ts`](src/native.ts) | Cordis-free Native query runtime and shared-service exports |
+| [`src/definition.ts`](src/definition.ts) | `SessionQueryOperations` service interface |
+| [`src/index.ts`](src/index.ts) | Package root exports |
+| [`src/native.ts`](src/native.ts) | Native query runtime and shared-service exports |
 | [`src/native-source.ts`](src/native-source.ts) | Exact active-owner and persistence adapters with fixed live cuts |
 | [`src/native-observation.ts`](src/native-observation.ts) | Native source selection, leases, revision checks, and projection snapshots |
-| [`src/corpus.ts`](src/corpus.ts) | Live-preferred corpus resolution, optional persistence binding, batch projections |
-| [`src/observation.ts`](src/observation.ts) | Live-preferred point observations with a bounded revision-keyed prepared-Session cache |
 | [`src/cold-read.ts`](src/cold-read.ts) | Handle-based cold log read with in-memory interrupted-turn closers |
 | [`src/types.ts`](src/types.ts) | Public records, filters, requests, and page types |
 | [`src/config.ts`](src/config.ts) | Inherited config and the closed `SessionQueryError` taxonomy |
@@ -114,17 +112,15 @@ The decision history lives in the [unified service decision](../../../../.agents
 
 ### Corpus resolution
 
-`SessionCorpus` binds optional `ctx.sessionPersistence` through a fiber and resolves each read live-first: a known live target is snapshotted without consulting persistence; otherwise the session is listed, read completely through a short-lived read handle, and re-checked for a live attachment before cloning. A cold log whose writer crashed mid-turn is balanced in memory with `interruptedTurnClosers` — persistence is never mutated by a read. Header compatibility is asserted between listed and loaded observations. Batch title reads run one metadata listing and bounded-concurrency reads, isolating per-session failures while cancellation rejects the whole batch.
+Listings combine durable records from a stable persistence binding with current active owners. Point reads consult persistence only when no owner is active. Cold reads close their handle before returning and repair interrupted turns in memory. Batch title reads bound concurrency, report per-Session errors and join accepted work before returning the caller’s cancellation reason.
 
 ### Observation cache
 
-`observeSession` builds point observations without a listing preflight. A live observation fixes its cut as the current log length and materializes `events` on first read, so header-, cursor-, or projection-only consumers never copy the log; the log only appends, so a late first read still yields exactly that prefix. The cold path stats the stored session first and consults its own bounded cache keyed by the persistence instance and the `stat` revision: an unchanged revision reuses the restored unpublished Session without re-reading the log; a changed revision, or a replaced persistence instance, reloads through the handle seam and replaces the entry. The cache holds `preparedSessionCacheSize` entries with least-recently-used eviction, entries pinned by active observation leases are never evicted, and a session that goes live mid-read retries the live path.
-
-The Native reader captures an exact owner token and event count before starting a read. It rechecks the owner incarnation after awaiting, or retries from persistence if that owner detached. Cold preparations are keyed by binding identity and durable revision; retained observation leases pin them until disposal, and provider close stops admission, aborts and joins started source operations, then clears unpinned entries. A matching checkpoint can shorten projection replay, but cold reads still load and validate the authoritative event log.
+An observation fixes the live owner and event count before awaiting the log. If the owner detaches during the read, the reader selects the current source again. Cold observations compare the persistence binding and revision before and after reading. The bounded cache reuses matching revisions and evicts the least recently used unpinned revision. Observation leases pin revisions until disposal. Optional matching checkpoint rows shorten projection replay.
 
 ### Reads and traces
 
-Cordis `readSession` replay-validates a detached clone through `Session.fromRestore` without acquiring a writer or registering the validation Session; it returns the original events without local resume markers. Native cold reads also replay-validate, while Native active reads use history validated by the resident Session. `readSurface`, `listEvents`, and `traceEvent` share one `foldSurface` pass that classifies events as `current`, `shadowed`, or `log-only` and validates zero-based contiguous seqs, surface-marker eligibility, and replacement or citation integrity; any violation fails with `SESSION_QUERY_INVALID_SURFACE`. Traces are one-shot: session lineage reads the corpus once and walks parents and descendant trees deterministically, and event traces follow positional replacers to the final node while keeping cited-source links non-transitive.
+Exact log, surface and window reads validate detached cold history with `Session.fromRestore` without exposing its local resume marker. `listEvents` folds the raw cut and `traceEvent` checks that its target exists before validating the surface and event relationships. Session lineage reads the corpus once and walks parents and descendants in deterministic order.
 
 </details>
 
@@ -160,9 +156,8 @@ None; this package neither assembles nor sends a provider request.
 These limits define when this package is a poor fit or needs special operational care. They are current package constraints, not a task backlog.
 
 - **No caller authorization** — this is trusted context-wide infrastructure; a model tool or UI must constrain which sessions its caller may inspect.
-- **No provider coordinator or fallback** — the service is abstract over search, so a composition must mount a concrete backend; there is no search-provider registry or fallback implementation.
-- **Search requires one selected backend** — the exact-only Native runtime rejects search as disabled; the SQLite package supplies the Native and Cordis search implementations, with one selected provider per composition.
-- **Exact reads inspect complete histories** — Cordis exact reads and Native cold reads replay-validate full logs; Native active reads use the resident Session's validated history. Surface projection and event traces still inspect every relevant event, so very large histories pay per-call cost; `listSessions` stays lightweight.
+- **Search requires one selected backend** — the exact-only Native runtime rejects search as disabled; the SQLite Provider implements ranked search.
+- **Exact reads inspect complete histories** — cold snapshot and window reads validate full logs; active reads use the resident Session's validated history. Surface projection and event traces still inspect every relevant event, so very large histories pay per-call cost; `listSessions` stays lightweight.
 - **Literal text scan, not full-text search** — the `text` filter scans extracted documents with a regular expression and does not rank; ranked search requires the mounted backend.
 
 <a id="dev-note"></a>

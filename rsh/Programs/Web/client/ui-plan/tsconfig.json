@@ -12,9 +12,6 @@
       "path": "../../../../Core/runtime-diagnostics/native-runtime"
     },
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../../../../Modules/Official/plan/plan-mode"
     },
     {

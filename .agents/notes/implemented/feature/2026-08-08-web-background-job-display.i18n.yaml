@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-08-08-web-background-job-display.md
-2026-08-08-web-background-job-display.md: 437c4bd333152c4b901e7219113d71a3691d6b0a
-2026-08-08-web-background-job-display.zh.md: 66104be8f3fe0bcb2aa50e4d56da27ab8e49f719
+2026-08-08-web-background-job-display.md: 5be8822bee7f34b7b381b89305bcc3230fc554db
+2026-08-08-web-background-job-display.zh.md: 51762a372ad0bde6f458ff356ba6adc0b9001236

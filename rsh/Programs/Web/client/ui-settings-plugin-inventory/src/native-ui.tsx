@@ -1,17 +1,4 @@
-/**
- * Native entrypoint for the read-only plugin inventory tab.
- *
- * The Cordis half registers `settings.plugins.tab` and reads the Loader's
- * composition through `ctx.remote.pluginInventory`. A Native host has neither
- * that Remote namespace nor a Loader: the running profile reports its own
- * installation inventory through `clientNativeSession.pluginInventoryList`.
- *
- * Everything below the data port is the browser build's own component,
- * unchanged — {@link PluginInventorySettingsTab} already takes its catalog as
- * an injected `list` callback plus a `presetName` resolver. This entry binds
- * those two ports to the Native transport and adapts the installation rows
- * onto the snapshot the component renders.
- */
+/** Read-only Plugins tab backed by the Host installation inventory. */
 
 import type { ReactNode } from 'react'
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
@@ -19,7 +6,7 @@ import type {
   NativePluginInventory, NativePluginInventoryEntry, NativeSessionClient,
 } from '@redspark/rsh-client-native-session/native'
 import { brandString } from '@redspark/rsh-brand'
-import type { PluginEntryId } from '@redspark/rsh-host-plugin-inventory/types'
+import type { PluginEntryId } from './client/inventory-types.ts'
 import type { TranslateNS } from '@redspark/rsh-client-ui-slots'
 import type {} from '@redspark/rsh-client-ui-renderer/native'
 import type {} from '@redspark/rsh-client-locale/native'
@@ -27,7 +14,7 @@ import {
   PluginInventorySettingsTab,
   type PluginInventorySettingsTabInjected,
 } from './client/PluginInventorySettingsTab.tsx'
-import type { PluginInventorySnapshot } from '@redspark/rsh-host-plugin-inventory/types'
+import type { PluginInventorySnapshot } from './client/inventory-types.ts'
 import { en, zh, type PluginInventoryLocaleKey } from './client/locales.ts'
 
 /** Dictionary namespace owned by this plugin, shared with the browser half. */
@@ -39,7 +26,7 @@ export {
   type PluginInventorySettingsTabInjected,
   type PluginInventorySettingsTabProps,
 } from './client/PluginInventorySettingsTab.tsx'
-export type { PluginInventorySnapshot } from '@redspark/rsh-host-plugin-inventory/types'
+export type { PluginInventorySnapshot } from './client/inventory-types.ts'
 
 // The tab seat is declared by the Native settings shell. This package's own
 // program cannot reach the Cordis contract module that declares it (that module
@@ -135,7 +122,7 @@ export const plugin: NativePlugin = {
     // The Native transport reports installations, not preset compositions, so
     // no preset roster reaches the catalog and this resolver never runs.
     const presetName: PluginInventorySettingsTabInjected['presetName'] = preset => preset.name ?? preset.id
-    context.own(slots.inject('settings.plugins.tab', () => slots.register({
+    context.effect(slots.inject('settings.plugins.tab', () => slots.register({
       name: 'settings.plugins.tab',
       id: 'all',
       order: 10,

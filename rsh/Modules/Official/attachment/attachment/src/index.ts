@@ -1,11 +1,10 @@
-/** Durable attachment storage seam (`ctx.attachments`). @module @redspark/rsh-attachment */
+/** Durable attachment operations and optional Provider defaults. @module @redspark/rsh-attachment */
 
-import { Context, Service } from '@redspark/cordis'
 import { admitEncodedFile as admitFileInput, admitPromptContent as admitPromptInput, validateImageBatch as validateBatch } from './admission.ts'
 import { AttachmentError, isAttachmentError as matchesAttachmentError } from './error.ts'
 import type {
   AdmittedPromptContentPart,
-  AttachmentHostPathProvider,
+  AttachmentOperations,
   AttachmentAdmissionPart,
   EncodedFileAttachment,
   FileAttachmentRef,
@@ -27,6 +26,7 @@ export { requestImageDimensions } from './request-projection.ts'
 export type {
   AttachmentId as AttachmentIdType,
   AttachmentHostPathProvider,
+  AttachmentOperations,
   AdmittedPromptContentPart,
   AttachmentAdmissionPart,
   EncodedFileAttachment,
@@ -45,18 +45,8 @@ export type {
   StoredImageAttachment,
 } from './types.ts'
 
-declare module '@redspark/cordis' {
-  interface Context {
-    attachments: AttachmentStore
-  }
-}
-
-/** Immutable binary attachment service. Implementations validate bytes before publishing a reference. */
-export abstract class AttachmentStore extends Service implements AttachmentHostPathProvider {
-  constructor(ctx: Context) {
-    super(ctx, 'attachments')
-  }
-
+/** Immutable binary attachment operations with defaults for providers that only support images. */
+export abstract class AttachmentStore implements AttachmentOperations {
   /** Deployment-resolved image policy used by authoritative and fast-path validation. */
   abstract readonly imageLimits: ImageAttachmentLimits
 

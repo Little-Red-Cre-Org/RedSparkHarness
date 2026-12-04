@@ -16,7 +16,7 @@ import type { WebhookRuleId } from './brand.ts'
 import type { NativeWebhookRuleOperations } from './native-definition.ts'
 import type { VerifiedWebhookDelivery, WebhookRule, WebhookSessionRequest } from './types.ts'
 import type {} from '@redspark/rsh-permission-presets/native-definition'
-import type {} from '@redspark/rsh-session-title/types'
+import type {} from '@redspark/rsh-session-title/native'
 import type {} from './types.ts'
 
 interface AnyRule {
@@ -213,6 +213,9 @@ export class NativeWebhookRuleRegistry implements NativeWebhookRuleOperations {
       caller.throwIfAborted()
       await this.root.maintenance({ route: route.id, id, resume: false, preset: selectedPreset.id }, async (owner) => {
         sessionOwner = owner
+        if (owner.session.header.cwd !== workspace.path) {
+          throw new Error('webhook: Session cwd differs from its admitted Workspace path')
+        }
         owner.append('session/title', { title: request.title, messageSeqs: [], source: { kind: 'user' } })
         await this.permissions.apply(owner, request.permissionPreset, caller)
         if (request.model !== undefined) {
@@ -225,6 +228,10 @@ export class NativeWebhookRuleRegistry implements NativeWebhookRuleOperations {
       caller.throwIfAborted()
       await workspace.attachSession(id)
       attached = true
+      const owners = this.workspaces.list().filter(item => item.sessionIds.includes(id))
+      if (owners.length !== 1 || owners[0]?.id !== workspace.id) {
+        throw new Error('webhook: Session must belong to its admitted Workspace before running')
+      }
       caller.throwIfAborted()
       const message = createUserMessage({
         content: [{ type: 'text', text: request.prompt }],

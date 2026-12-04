@@ -9,7 +9,8 @@ import { NativeSettings } from '@redspark/rsh-settings/native'
 import type { NativeSettingsSection } from '@redspark/rsh-settings-definition/native'
 import type {} from '@redspark/rsh-settings-definition/native'
 
-interface NativeConfig {
+/** Profile settings for one persisted settings document. */
+export interface NativeConfig {
   path?: string
   rshHome?: string
   watch?: boolean
@@ -61,7 +62,7 @@ export const plugin: NativePlugin = {
     const watch = config.watch ?? true
     const debounceMs = config.debounceMs ?? 100
     return async (context) => {
-      const [{ withFileLock, writeFileAtomic }, { resolveRshHome }] = await Promise.all([
+      const [{ withFileLock, writeFileAtomic }, { canonicalizeWatchPath, resolveRshHome }] = await Promise.all([
         import('@redspark/rsh-atomic-write'),
         import('@redspark/rsh-home-paths'),
       ])
@@ -102,7 +103,7 @@ export const plugin: NativePlugin = {
           if ((error as NodeJS.ErrnoException | null)?.code !== 'EEXIST') throw error
         }
       })
-      const watcher = watch ? watchFile(filename, {
+      const watcher = watch ? watchFile(await canonicalizeWatchPath(filename), {
         ignoreInitial: true,
         awaitWriteFinish: { stabilityThreshold: debounceMs, pollInterval: Math.max(1, Math.min(debounceMs, 10)) },
       }) : undefined
@@ -171,7 +172,7 @@ export function parseNativeSettingsDocument(text: string, filename: string, form
       })
       throw new Error(`settings-file: invalid YAML document at ${filename}: ${locations.join('; ')}`)
     }
-    value = document.toJS() as unknown
+    value = (document.toJS() ?? {}) as unknown
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new TypeError('settings-file: ' + filename + ' must be a map of namespace sections')

@@ -138,6 +138,7 @@ export const plugin: NativePlugin = {
       const registry = await createNativeHostConnectionRegistry({}, credentials, {
         ...(config.trustedHosts === undefined ? {} : { trustedHosts: config.trustedHosts }),
         ...(config.cookieMaxAgeDays === undefined ? {} : { cookieMaxAgeDays: config.cookieMaxAgeDays }),
+        ...(config.maxRequestBodyBytes === undefined ? {} : { maxRequestBodyBytes: config.maxRequestBodyBytes }),
       })
       const host = await listenNativeHttpHost(registry, assets, bridge, {
         ...(config.host === undefined ? {} : { host: config.host }),

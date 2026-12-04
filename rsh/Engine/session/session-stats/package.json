@@ -37,19 +37,14 @@
   "license": "MIT",
   "peerDependencies": {
     "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-session-projection": "workspace:^"
   },
   "dependencies": {
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@redspark/cordis-plugin-include": "workspace:^",
-    "@redspark/cordis-plugin-loader": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-session-projection": "workspace:^"
   }
 }

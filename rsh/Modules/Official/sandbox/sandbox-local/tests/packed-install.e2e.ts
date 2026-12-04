@@ -107,7 +107,7 @@ describe.skipIf(!packable)('sandbox-local: packed-tarball distribution (publish-
     }
     tarballs.push(...nativeTarballs)
 
-    // Peer ranges resolve to the tarballs, the framework peer included. Do not omit optional
+    // Peer ranges resolve to the tarballs. Do not omit optional
     // dependencies because the launcher selects its OS/CPU package through one.
     writeFileSync(join(consumerDir, 'package.json'), JSON.stringify({ name: 'dsh-packed-consumer', private: true, type: 'module' }))
     const install = spawnSync('npm', ['install', '--no-audit', '--no-fund', ...tarballs], {
@@ -124,12 +124,15 @@ describe.skipIf(!packable)('sandbox-local: packed-tarball distribution (publish-
     writeFileSync(join(consumerDir, 'consumer.mjs'), `
       import { spawnSync } from 'node:child_process'
       import { existsSync } from 'node:fs'
-      import { Context } from '@redspark/cordis'
+      import { NativeHost, NativeScope, resolveInstallation } from '@redspark/rsh-native-runtime'
       import { launcherPath } from '@redspark/node-addon-system/landlock-run'
-      import { LocalSandboxProvider } from '@redspark/rsh-sandbox-local'
-      const ctx = new Context()
-      await ctx.plugin(LocalSandboxProvider, {})
-      const sandbox = ctx.sandbox
+      import { plugin } from '@redspark/rsh-sandbox-local/native'
+      const scope = new NativeScope()
+      let sandbox
+      const capture = { apiVersion: 1, name: 'packed-sandbox-capture', targets: ['host'], requires: ['sandbox'], provides: [],
+        resolve: () => context => { sandbox = context.require('sandbox') } }
+      const host = new NativeHost(resolveInstallation([{ plugin, scope, config: {} }, { plugin: capture, scope }], 'host'))
+      await host.start()
       sandbox.internals = { probeBwrap: () => false }
       const launcher = launcherPath()
       const probe = spawnSync(launcher, ['--probe'], { encoding: 'utf8', timeout: 5000 })
@@ -150,6 +153,7 @@ describe.skipIf(!packable)('sandbox-local: packed-tarball distribution (publish-
           out.confineOutcome = error?.code === 'SANDBOX_UNAVAILABLE' ? 'fail-closed' : String(error)
         }
       }
+      await host.stop()
       console.log(JSON.stringify(out))
     `)
     const consumer = spawnSync('node', ['consumer.mjs', workDir], { cwd: consumerDir, encoding: 'utf8', timeout: 60_000 })

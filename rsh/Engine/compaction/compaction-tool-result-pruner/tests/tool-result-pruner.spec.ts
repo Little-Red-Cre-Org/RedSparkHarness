@@ -1,23 +1,12 @@
+/** Deterministic pruning, surface replacement, and replay. */
 import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { ToolCallId , createMessage, createToolResultMessage } from '@redspark/rsh-llm'
-import type { ContentBlock } from '@redspark/rsh-llm'
-import SessionStore, {
-  Session,
-  SessionId,
-} from '@redspark/rsh-session'
-import type { SurfaceEvent } from '@redspark/rsh-session'
-import * as SessionInvariant from '@redspark/rsh-session/invariant'
-import InvariantRegistry from '@redspark/rsh-invariants'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import TokenMeter from '@redspark/rsh-token-meter'
-import ToolResultPruner, {
-  codePointLength,
-  DEFAULTS,
-  PRUNE_MARKER,
-  resolveConfig,
-} from '@redspark/rsh-compaction-tool-result-pruner'
-import type { ToolResultPruneConfig } from '@redspark/rsh-compaction-tool-result-pruner'
+import { ToolCallId, createMessage, createToolResultMessage, type ContentBlock } from '@redspark/rsh-llm/native'
+import { Session, SessionId, type SurfaceEvent } from '@redspark/rsh-session/native'
+import {
+  codePointLength, DEFAULTS, PRUNE_MARKER, resolveConfig, type ToolResultPruneConfig,
+} from '../src/native.ts'
+import { measureContent, pruneContent, pruneSessionSurface } from '../src/core.ts'
+import type {} from '@redspark/rsh-compaction/native'
 
 const MODEL = 'test-model'
 const SMALL: ToolResultPruneConfig = {
@@ -26,19 +15,19 @@ const SMALL: ToolResultPruneConfig = {
   tailChars: 3,
 }
 
-function service(config: ToolResultPruneConfig = SMALL): ToolResultPruner {
-  const ctx = new Context()
-  // Service constructors self-register, so `ctx.tokenMeter` resolves for the
-  // shadow-price pricing without a full plugin boot.
-  new SessionProjectionRegistry(ctx)
-  void new TokenMeter(ctx)
-  return new ToolResultPruner(ctx, config)
-}
+const shadowPrice = 117
 
-/** Pricing oracle mirroring the service's estimator for expectations. */
-const METER_CTX = new Context()
-new SessionProjectionRegistry(METER_CTX)
-const METER = new TokenMeter(METER_CTX)
+function service(input: ToolResultPruneConfig = SMALL) {
+  const config = resolveConfig(input)
+  return {
+    config,
+    measureContent,
+    pruneContent: (content: readonly ContentBlock[]) => pruneContent(config, content),
+    pruneSession: (session: Session) => pruneSessionSurface(config, {
+      session, append: session.append.bind(session), estimateMessage: () => shadowPrice,
+    }),
+  }
+}
 
 function appendToolStep(
   session: Session,
@@ -226,7 +215,7 @@ describe('ToolResultPruner session transaction', () => {
       data: {
         shadowedRange: { start: originalSeq, end: originalSeq },
         shadowedSeqs: [originalSeq],
-        shadowedTokenCount: METER.estimateMessage(original.data.message),
+        shadowedTokenCount: shadowPrice,
       },
     })
   })
@@ -259,22 +248,5 @@ describe('ToolResultPruner session transaction', () => {
     const replay = Session.create(session.id, session.snapshotEvents())
     expect(replay.deriveMessages()).toEqual(session.deriveMessages())
     expect(replay.surface.replaceGeneration).toBe(session.surface.replaceGeneration)
-  })
-
-  it('runs under real invariants between closed steps but not outside a turn', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(InvariantRegistry)
-    await ctx.plugin(SessionInvariant)
-    await ctx.plugin(TokenMeter)
-    const prune = new ToolResultPruner(ctx, SMALL)
-    const session = ctx.sessions.create(SessionId('invariants'))
-    appendToolStep(session, 1, 'a', [{ type: 'text', text: 'A'.repeat(100) }])
-    expect(() => prune.pruneSession(session)).toThrow(/outside any open turn/)
-    session.append('turn/start', {
-      turn: 2,
-    })
-    expect(() => prune.pruneSession(session)).not.toThrow()
   })
 })

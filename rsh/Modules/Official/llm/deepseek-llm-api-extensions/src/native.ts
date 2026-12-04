@@ -4,7 +4,6 @@ import type {
   DeepSeekLlmApiExtensionMap,
   DeepSeekLlmApiExtensionProvider,
   DeepSeekLlmApiExtensionRequest,
-  DeepSeekLlmApiJson,
   PreparedDeepSeekLlmApiExtensions,
 } from './types.ts'
 import { prepareDeepSeekLlmApiExtensions } from './registry-core.ts'
@@ -40,7 +39,7 @@ declare module '@redspark/rsh-native-runtime' {
   }
 }
 
-type ErasedProvider = DeepSeekLlmApiExtensionProvider<DeepSeekLlmApiJson>
+type ErasedProvider = DeepSeekLlmApiExtensionProvider<unknown>
 
 /** Construct the Native registry service for one provider-root scope. */
 function registryProvider(context: NativeContext): NativeDeepSeekLlmApiExtensions {

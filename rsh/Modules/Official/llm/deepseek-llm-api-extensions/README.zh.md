@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-用于向 DeepSeek 官方 LLM（大语言模型）API 请求添加顶层字段的提供方特定注册表。Cordis 组合将 `DeepSeekLlmApiExtensionRegistry` 注册为 `ctx.deepseekLlmApiExtensions`；Native 组合则使用 `./native` 提供的显式作用域 `deepseekLlmApiExtensions` 服务。贡献插件各自认领一个声明合并字段，`dsh-llm-deepseek` 会在序列化基础请求后准备当前贡献。插件需要添加经过验证的提供方特定元数据且不能修改基础适配器时可使用它。
+通过按 scope 选择的 Native `deepseekLlmApiExtensions` 服务为官方 DeepSeek 请求添加顶层字段。每个插件负责自己的字段，`@redspark/rsh-llm-deepseek` 在序列化基础请求后准备这些字段。
 
 ## 目录
 
@@ -24,8 +24,8 @@ kind: "package-reference"
 <a id="service"></a>
 ## 服务
 
-- `register(field, provider)` 为调用 fiber 保留一个字段。重复或格式错误的名称会同步失败；dispose（资源释放）该注册后，后续提供方可以再次认领。
-- `prepare(request)` 对已注册提供方取快照，并发准备贡献，克隆并冻结返回的 JSON 值，然后返回 `{ fields, accept }`。准备失败会在 HTTP 分发前拒绝请求；请求取消后，即使某个提供方忽略信号，注册表也会停止等待。
+- `register(scope, field, provider)` 在指定 scope 内保留一个字段。重复或格式错误的名称同步失败，释放注册后其他 Provider 可再次注册。
+- `prepare(scope, request)` 对可见提供方取快照，并发准备贡献，克隆并冻结返回的 JSON 值，然后返回 `{ fields, accept }`。准备失败会在 HTTP 分发前拒绝请求；请求取消后，即使某个提供方忽略信号，注册表也会停止等待。
 - `accept()` 对每个捕获的 2xx 后回调只运行一次。并发调用会等待同一次结算，所有回调都在报告失败前完成，多个失败会合并为一个 `AggregateError`。
 
 每个提供方都会看到确切的已序列化基础请求体、请求 `AbortSignal`，以及可选的 `sessionId` 与辅助调用 `purpose`。提供方必须在取消后迅速停止自身工作；字段不适用于当前请求时返回 `undefined`。即使 HMR（热模块替换）在 HTTP 接受前移除了注册，已准备的操作仍会保留其捕获的提供方。
@@ -35,12 +35,12 @@ kind: "package-reference"
 <a id="native-host-api"></a>
 ## Native Host API
 
-`./native` 包导出会在不使用 Cordis 的情况下提供同一个 `deepseekLlmApiExtensions` 服务。`register(scope, field, provider)` 将字段绑定到可见的 Native 作用域，并返回注册 disposer；`prepare(scope, request)` 会为每个字段选择最近的可见贡献方。`dsh-llm-deepseek` 将此服务声明为可选，因此未安装注册表的 Native 模型仍可运行，只是不带贡献字段。
+包根入口与 `./native` 导出同一安装器。子 scope 可以注册自己的字段 Provider。官方适配器为每个字段准备最近的可见 Provider。
 
 <a id="model-experience"></a>
 ## 模型体验
 
-通过 `@redspark/rsh-llm-deepseek` 间接生效；该包在模型的 `messages`、系统提示词与工具 schema 之外发送已注册的 Cordis 或 Native 字段。
+通过 `@redspark/rsh-llm-deepseek` 间接生效；该包在模型的 `messages`、系统提示词与工具 schema 之外发送已注册字段。
 
 #### KV Cache 影响
 

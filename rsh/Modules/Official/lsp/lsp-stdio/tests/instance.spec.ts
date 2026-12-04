@@ -4,8 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile, realpath } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { Context } from '@redspark/cordis'
-import LocalFileSystem from '@redspark/rsh-fs-local'
+import { LocalFileSystemBackend, resolveLocalFilesystemConfig } from '@redspark/rsh-fs-local/backend'
 import { LspInstance, readHostSource } from '@redspark/rsh-lsp-stdio'
 import { encodeMessage } from '@redspark/rsh-lsp-stdio'
 import type { ConnectionSpawner, ConnectionWriter } from '@redspark/rsh-lsp-stdio/src/connection.ts'
@@ -18,8 +17,7 @@ const fixtureServer = fileURLToPath(new URL('./fixture-server.ts', import.meta.u
 
 let root: string
 let ws: string
-let ctx: Context
-let fs: LocalFileSystem
+let fs: LocalFileSystemBackend
 const live: LspInstance[] = []
 
 beforeEach(async () => {
@@ -27,17 +25,15 @@ beforeEach(async () => {
   ws = join(root, 'ws')
   await mkdir(ws)
   await writeFile(join(ws, 'a.ts'), 'const x = 1\n')
-  ctx = new Context()
-  await ctx.plugin(LocalFileSystem, { cwd: root })
-  fs = ctx.fs as LocalFileSystem
+  fs = new LocalFileSystemBackend(resolveLocalFilesystemConfig({ cwd: root }))
 })
 
 afterEach(async () => {
   const instances = live.splice(0)
-  const ownedContext = ctx
+  const filesystem = fs
   const directory = root
   for (const instance of instances) await instance.dispose()
-  await ownedContext.fiber.dispose()
+  await filesystem.close()
   await rm(directory, { recursive: true, force: true })
 })
 

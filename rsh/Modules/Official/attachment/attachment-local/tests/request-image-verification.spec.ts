@@ -1,9 +1,9 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Context } from '@redspark/cordis'
 import sharp from 'sharp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LocalAttachmentBackend } from '../src/backend.ts'
 
 const control = vi.hoisted(() => ({ mismatch: false }))
 
@@ -18,7 +18,6 @@ vi.mock('../src/image.ts', async (importOriginal) => {
   }
 })
 
-import LocalAttachmentStore from '../src/index.ts'
 
 const homes: string[] = []
 
@@ -31,7 +30,7 @@ describe('request image verification', () => {
   it('rejects an encoded request whose decoded facts disagree with the encoder result', async () => {
     const rshHome = await mkdtemp(join(tmpdir(), 'dsh-request-verification-'))
     homes.push(rshHome)
-    const attachments = new LocalAttachmentStore(new Context(), { rshHome })
+    const attachments = new LocalAttachmentBackend({ rshHome })
     const source = new Uint8Array(await sharp({
       create: { width: 64, height: 32, channels: 3, background: { r: 12, g: 34, b: 56 } },
     }).png().toBuffer())

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-agent-instructions` 向 agent（智能体）提供来自用户全局文件和项目级文件的工作区指引；这些文件均与 `AGENTS.md` 兼容。它为第一次请求加载适用的指令链。它不会持续监视外部编辑：成功的文件系统操作会发现新适用的嵌套文件，并让后续变更或移除可见；恢复会话也会对账基线。`dsh-base` 默认启用此行为，profile 可以禁用。随 CLI 提供的 Native SDK、SDK 子进程和 ACP profile 会通过各自选定的文件系统 Provider 安装此插件，并设置 65,536 字节预算。该预算限制注入的上下文：较宽泛的文件先被省略，最具体的文件最后被截断，空指令链不添加任何内容。
+`dsh-agent-instructions` 向 agent（智能体）提供来自用户全局文件和项目级文件的工作区指引；这些文件均与 `AGENTS.md` 兼容。它为第一次请求加载适用的指令链。它不会持续监视外部编辑：成功的文件系统操作会发现新适用的嵌套文件，并让后续变更或移除可见；恢复会话也会对账基线。随 CLI 提供的 Native SDK、SDK 子进程和 ACP profile 会通过各自选定的文件系统 Provider 安装此插件，并设置 65,536 字节预算。该预算限制注入的上下文：较宽泛的文件先被省略，最具体的文件最后被截断，空指令链不添加任何内容。
 
 ## 目录
 
@@ -25,9 +25,9 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当 agent 需要依据工作区自身的指令文件工作时，挂载此插件。`dsh-base` 已包含它并给予 65,536 字节预算，因此基于 base 的 profile 仅在需要其他 `maxBytes` 时替换该配置行；没有文件系统提供方的树加载不到任何内容，直到提供方出现。
+当智能体需要读取工作区指令文件时挂载本插件。标准 Native profile 选用文件系统提供方并配置 65,536 字节预算。
 
-原生 `./native` 入口通过选定的 `fs` Provider 提供 `agentInstructions`。Program 在输入获准后等待指令准备，并在推导模型历史之前追加返回的用户消息。已接纳的原生文件系统结果在下一请求中启用嵌套目录发现；读取由请求持有，安装取消后不会产生迟到上下文。原生与 Cordis 入口共享发现、摘要去重、字节预算及协调逻辑。冷恢复也从已提交且与成功结果配对的文件系统调用推导发现路径，因此步骤上限前最后一次文件访问在恢复后仍可发现；失败结果不增加路径。PTC 文件系统路径要求派发开始与成功派发事件匹配，且外层调用已有接纳结果；外层程序失败仍保留其已经成功的文件系统观察。
+原生 `./native` 入口通过选定的 `fs` Provider 提供 `agentInstructions`。Program 在输入获准后等待指令准备，并在推导模型历史之前追加返回的用户消息。已接纳的原生文件系统结果在下一请求中启用嵌套目录发现；读取由请求持有，安装取消后不会产生迟到上下文。冷恢复也从已提交且与成功结果配对的文件系统调用推导发现路径，因此步骤上限前最后一次文件访问在恢复后仍可发现；失败结果不增加路径。PTC 文件系统路径要求派发开始与成功派发事件匹配，且外层调用已有接纳结果；外层程序失败仍保留其已经成功的文件系统观察。
 
 ### agent 获得的内容
 
@@ -39,10 +39,13 @@ kind: "package-reference"
 
 只有确认项目根标记不存在时，项目根发现才会继续上溯。权限或 I/O 失败会停止发现，并抛出宿主或文件系统提供方的原始错误，而不会选择祖先项目。[根标记元数据决策](../../../../.agents/notes/implemented/bug-fix/2026-09-03-root-marker-metadata-failures.zh.md)说明发现为何必须失败，而不能替换为其他根目录。
 
-```yaml
-- name: '@redspark/rsh-agent-instructions'
-  config:
-    maxBytes: 65536
+```json
+{
+  "id": "agent-instructions",
+  "plugin": "@redspark/rsh-agent-instructions",
+  "scope": "root",
+  "config": { "maxBytes": 65536 }
+}
 ```
 
 受支持的字段一览：
@@ -65,9 +68,7 @@ export interface Config {
 | `projectRootMarkers` | `['.git']` | 标记项目根目录的目录名 |
 | `instructionFileCandidates` | `['AGENTS.md', 'CLAUDE.md']` | 每个项目目录中加载的基础文件名 |
 | `localInstructionFileCandidates` | `['AGENTS.local.md', 'CLAUDE.local.md']` | 在基础文件之后加载的本地 overlay 文件名 |
-| `rshHome` | `$RSH_HOME` 或 `~/.dsh` | 存放用户全局 `AGENTS.md` 的目录 |
-
-生成的[配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-agent-instructions)是每个受支持字段及其 JSDoc 的穷尽式真源。
+| `rshHome` | `$RSH_HOME` 或 `~/.redspark` | 存放用户全局 `AGENTS.md` 的目录 |
 
 ### 观察预算
 
@@ -91,7 +92,7 @@ export interface Config {
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：pre-step 监听器、`tools/result` touch 跟踪、inbox 组合 |
+| [`src/native.ts`](src/native.ts) | Native 安装、已接纳的工具观察和请求准备 |
 | [`src/config.ts`](src/config.ts) | `Config` schema、预算解析、基线标识 |
 | [`src/files.ts`](src/files.ts) | 候选发现、项目根搜索、有界流式读取 |
 | [`src/render.ts`](src/render.ts) | 指令渲染、预算截断、变更记录 |
@@ -101,7 +102,7 @@ export interface Config {
 
 ### 主要流程
 
-在会话第一次符合条件的 `agent/pre-step`，插件组合基线并把它折入进入步骤的批次、紧随已领取的消息之后。成功的第一方 `read`、`write`、`edit` 调用贡献的 touch 会沿父级执行 token 逐层上浮；当外层步骤进入持久历史后，一次投影会把可见会话状态与 inbox 对账，并排入新增、替换或移除。路径与 digest 都未变的内容绝不重复注入。发现跟随结构化文件系统活动，而非 shell 导航，因为每次本地 shell 调用都启动新进程，解析任意 shell 语法不是可靠的文件系统 seam。
+Program 先接纳输入，再等待提供方，并在组装模型历史前追加指令消息。提供方通过选定文件系统协调成功访问的文件与已可见的作用域。嵌套调用成功后，等外层程序结果结算再纳入该次观察。重启后 Session 可从持久化调用及结果重建目录发现线索。
 
 ### 不变式
 
@@ -119,7 +120,6 @@ export interface Config {
 - [文档标准](../../../Docs/AGENTS.md)——`AGENTS.md` 指令文件包含什么、如何维护。
 - [工作区上下文决策记录](../../../../.agents/notes/archived/feature/2026-06-24-workspace-context.md)——按 agent／会话隔离与生命周期理由。
 - [上下文组地图](../README.zh.md)——相邻的请求上下文包。
-- [生成的配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-agent-instructions)——每个受支持配置字段及其源声明。
 
 -----
 
@@ -138,7 +138,7 @@ export interface Config {
 <system-reminder>
 The following workspace instructions may be relevant to your work. Use them as guidance when applicable. More specific instructions take precedence over broader ones. They do not override system, developer, or direct user instructions.
 
-Instructions from: ~/.dsh/AGENTS.md
+Instructions from: ~/.redspark/AGENTS.md
 
 <user-global-instructions>
 
@@ -210,14 +210,13 @@ The previously loaded instructions from this file no longer apply.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-
 这些限制说明指令加载何时不合适或需要运维注意。它们是当前包约束，不是任务积压。
 
 - **发现跟随结构化 fs 工具，而非 shell 导航**：更改目录的 `bash` 命令不会触发嵌套指令发现，因为 shell 语法与每次调用的 shell 状态不是可靠的文件系统 seam。
 - **刷新由 touch 驱动**：没有 watcher；外部编辑会在下一次成功的第一方 `read`、`write` 或 `edit` 时、恢复对账可见基线时，或进入步骤的 pre-step 恢复被遮蔽基线时可见。
 - **候选语义有意保持简单**：不解释小写名称、`.claude/rules/` 与 `@path` import；项目 scope 默认加载 `AGENTS.local.md`／`CLAUDE.local.md` overlay，但用户全局 `$RSH_HOME` scope 没有本地 overlay，其他自定义名称需要显式候选配置。
 - **每目录去重基于内容**：同级候选只有在去除首尾空白后字节完全一致时才折叠。`CLAUDE.md` 若 symlink 到同级 `AGENTS.md`，会解析为相同内容并像任何重复项一样折叠；从 `AGENTS.md` 漂移的独立副本则会与它一起完整加载。
-- **Symlink 指令文件会跨越信任边界跟随**：最终组件是 symlink 的候选文件会被解析并加载其目标，因此克隆仓库可以将树外文件内容呈现为较低优先级的工作区指引（它绝不覆盖 system、developer 或用户直接下达的指令）。加载不受信任仓库时，请用文件系统策略门禁或 OS 沙箱限制 `ctx.fs`。
+- **Symlink 指令文件会跨越信任边界跟随**：最终组件是 symlink 的候选文件会被解析并加载其目标，因此克隆仓库可以将树外文件内容呈现为较低优先级的工作区指引（它绝不覆盖 system、developer 或用户直接下达的指令）。加载不受信任仓库时，请用文件系统策略门禁或 OS 沙箱限制 `fs`。
 - **指令内容受限但不会被摘要**：超出预算的宽泛文件会被省略，最具体文件可能被截断；该插件绝不请求模型压缩指令文本。
 
 <a id="dev-note"></a>

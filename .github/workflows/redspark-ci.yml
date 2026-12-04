@@ -76,7 +76,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Preparing the Python SDK environment failed with exit code $LASTEXITCODE" }
           "python=$sdkPython" >> $env:GITHUB_OUTPUT
       - name: Native profile and pi-ai lifecycle regressions
-        run: pnpm exec vitest run rsh/Programs/CLI/tests/native-profile-template.spec.ts rsh/Modules/Official/llm/llm-pi-ai/tests/native-responses.spec.ts rsh/Modules/Community/experimental/webworker-runtime/tests/vfs-example-fixture.spec.ts
+        run: pnpm exec vitest run rsh/Programs/CLI/tests/native-profile-template.spec.ts rsh/Modules/Official/llm/llm-pi-ai/tests/native-responses.spec.ts
       - name: Native request context, skill, Archify, and TUI regressions
         run: >-
           pnpm exec vitest run
@@ -141,8 +141,6 @@ jobs:
           snapshots/native-sdk/archify.snapshot.ts
         env:
           RSH_NATIVE_SDK_PYTHON: ${{ steps.sdk-python.outputs.python }}
-      - name: RSH terminal regressions
-        run: pnpm --filter @redspark/rsh-rsh test
       - name: Native terminal profile smoke
         run: pnpm exec vitest run --config vitest.snapshot.config.ts snapshots/native-tui/native-tui.snapshot.ts
         env:

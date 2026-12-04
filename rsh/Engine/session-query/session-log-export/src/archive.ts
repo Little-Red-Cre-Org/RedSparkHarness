@@ -586,7 +586,7 @@ export function streamSessionLogZipManaged(
   return { stream, done, cancel }
 }
 
-/** Create a bounded ZIP byte stream for the Cordis route adapter.
+/** Create a bounded ZIP byte stream for one canonical read.
  * @param deps - canonical query, persistence, attachment, and flush operations.
  * @param rootContent - serialized root log yielded as the first archive entry.
  * @param sessionId - root Session id.

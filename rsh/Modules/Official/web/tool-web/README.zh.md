@@ -1,5 +1,5 @@
 ---
-description: "构建于 ctx.web 之上的面向模型 web 工具（web_search、web_fetch）：部署方如何启用、配置并观察模型看到的搜索与抓取工具。"
+description: "构建于 web 之上的面向模型 web 工具（web_search、web_fetch）：部署方如何启用、配置并观察模型看到的搜索与抓取工具。"
 kind: "package-reference"
 ---
 
@@ -31,14 +31,21 @@ kind: "package-reference"
 
 当模型需要发现当前信息或阅读特定页面时选择本包：`web_search` 返回可选的答案与来源 URL，`web_fetch` 以文本形式取回页面内容。只想要其中一个工具的产品通过配置禁用另一个（`{ search: false }` 或 `{ fetch: false }`）；仅当抓取也启用时，搜索指引才会提及 `web_fetch`，仅启用搜索的组合则会要求模型使用返回的 snippet 并引用其 URL。
 
+<a id="configuration"></a>
 ### 最小配置
 
 加载 web 服务、至少一个后端与本包；两个工具默认都会注册。
 
-```yaml
-- name: '@redspark/rsh-web'
-- name: '@redspark/rsh-web-search-exa'
-- name: '@redspark/rsh-tool-web'
+```json
+{
+  "formatVersion": 1,
+  "installations": [
+    { "id": "web", "plugin": "@redspark/rsh-web", "scope": "root" },
+    { "id": "web-search-exa", "plugin": "@redspark/rsh-web-search-exa", "scope": "root" },
+    { "id": "web-fetch-http", "plugin": "@redspark/rsh-web-fetch-http", "scope": "root" },
+    { "id": "tool-web", "plugin": "@redspark/rsh-tool-web", "scope": "root" }
+  ]
+}
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -51,7 +58,7 @@ kind: "package-reference"
 | `searchTimeoutMs` | `30000` | `web_search` 的协作式工具调用超时预算（ms） |
 | `fetchMaxOutputChars` | `200000` | 同步转换的源字符数与单次完整 `web_fetch` 输出的上限 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-tool-web)是每个受支持字段及其 JSDoc 的穷尽式真源。`searchMaxQueries` 在完全相同的字符串去重与提供方请求扇出之前限制可接受的数组；校验会在任何搜索开始前拒绝超限数组。超时预算附加到每个工具定义，由 [`@redspark/rsh-tool-call-timeout-policy`](../../guard/timeout-policy/README.zh.md) 强制执行；面向模型的 schema 不公开超时参数。
+`searchMaxQueries` 在完全相同的字符串去重与提供方请求扇出之前限制可接受的数组；校验会在任何搜索开始前拒绝超限数组。超时预算附加到每个工具定义，由 [`@redspark/rsh-tool-call-timeout-policy`](../../guard/timeout-policy/README.zh.md) 强制执行；面向模型的 schema 不公开超时参数。
 
 ### 使用 web_search
 
@@ -81,7 +88,7 @@ schema 校验会在执行前拒绝缺失或非数组的 `queries` 字段、非�
 
 ### 原生入口
 
-原生组合导入 `./native`。该入口依赖 `tools` 与 `web`，可选依赖 `promptSections`。它与 Cordis 入口调用同一份共享核心，因此模型可见的参数 schema、参数错误、查询合并、结果文本、展示 meta 与提示词指引完全一致，并接受相同的配置字段。两条路径上的调用截止时间都由工具调用超时守卫负责，因此原生工具只遵循调用信号，不会自行启动计时器（[Agent Note](../../../../../.agents/notes/implemented/architecture/2026-10-08-native-web-tools.zh.md)）。
+`./native` 入口需要 `tools` 和 `web`。配置档提供 `promptSections` 时，工具会注册按作用域显示的用法提示。工具调用超时策略执行配置的截止时间。
 
 -----
 
@@ -97,21 +104,21 @@ schema 校验会在执行前拒绝缺失或非数组的 `queries` 字段、非�
 
 本包建立在一个分离与一条注册规则之上：
 
-- **消费方拥有面向模型的约定。** 工具名称、schema、snake_case 参数名称、提示词区段、结果上限、格式化与呈现都定义在这里；提供方选择完全留在 `ctx.web` 内部。工具绝不会调用提供方的 `available()`，也绝不枚举提供方——唯一执行路径是 `ctx.web.search()`／`ctx.web.fetch()`。
+- **消费方拥有面向模型的约定。** 工具名称、schema、snake_case 参数名称、提示词区段、结果上限、格式化与呈现都定义在这里；提供方选择完全留在 `web` 内部。工具绝不会调用提供方的 `available()`，也绝不枚举提供方——唯一执行路径是 `web.search()`／`web.fetch()`。
 - **启用状态驱动注册。** 工具在配置启用时注册，与后端可用性无关，因此插件加载顺序、凭据状态与 HMR（热模块替换）时机永远不会进入面向模型的约定。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：配置 schema、启用状态、超时预算、工具注册 |
-| [`src/search.ts`](src/search.ts) | `web_search` 工具：参数校验、查询扇出、合并、格式化、呈现元数据 |
-| [`src/fetch.ts`](src/fetch.ts) | `web_fetch` 工具：HTML→markdown 转换、输出上限、格式化、呈现元数据 |
+| [`src/native.ts`](src/native.ts) | 插件入口：配置 schema、启用状态、超时预算、工具注册 |
+| [`src/search-core.ts`](src/search-core.ts) | `web_search` 工具：参数校验、查询扇出、合并、格式化、呈现元数据 |
+| [`src/fetch-core.ts`](src/fetch-core.ts) | `web_fetch` 工具：HTML→markdown 转换、输出上限、格式化、呈现元数据 |
 | — | 不发布运行时不变量配套入口；这个面向模型的适配器没有独立的生命周期事件流；执行关系由它调用的能力 seam 负责。 |
 
 ### 搜索流程
 
-`web_search` 校验参数（非空数组、数量上限、非空白字符串），把完全相同的重复查询折叠为首现位置，然后通过 `ctx.web` 并发执行 1 至 `searchMaxQueries` 个不同搜索。失败通过融合信号中止批次；调用会等待每个已启动搜索结算后才返回首次失败。成功结果按排名轮询合并、按 URL 去重、在 `searchMaxResults` 处截断，并格式化为面向模型的文本。
+`web_search` 校验参数（非空数组、数量上限、非空白字符串），把完全相同的重复查询折叠为首现位置，然后通过 `web` 并发执行 1 至 `searchMaxQueries` 个不同搜索。失败通过融合信号中止批次；调用会等待每个已启动搜索结算后才返回首次失败。成功结果按排名轮询合并、按 URL 去重、在 `searchMaxResults` 处截断，并格式化为面向模型的文本。
 
 ### 抓取流程
 
@@ -135,7 +142,6 @@ schema 校验会在执行前拒绝缺失或非数组的 `queries` 字段、非�
 - [dsh-web](../web/README.zh.md)——工具经由其执行的 web 服务。
 - [生成工具目录](../../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-web)——精确的 `web_search` 与 `web_fetch` schema。
 - [dsh-tool-call-timeout-policy](../../guard/timeout-policy/README.zh.md)——强制执行每个工具超时预算的部署策略。
-- [生成配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-tool-web)——每个受支持配置字段及其源声明。
 - [web 能力 seam 决策](../../../../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.zh.md)——搜索与抓取为何共用一项提供方选择服务。
 
 -----
@@ -147,7 +153,7 @@ schema 校验会在执行前拒绝缺失或非数组的 `queries` 字段、非�
 
 #### 模型看到的内容
 
-组装时，每个区段通过 `ctx.tools.get(name, scope)` 检查对应工具，仅在其可见时输出。搜索根据抓取配置及其在该 scope 中的可见性，选择原有的启用抓取或仅搜索文本。抓取仅在搜索可见时包含搜索结果示例。两个工具都可用时原文保持不变；这也适用于通过 `run_code` 暴露的 PTC 能力。
+组装时，每个区段通过 `tools.schemas(scope)` 检查对应工具，仅在其可见时输出。搜索根据抓取配置及其在该 scope 中的可见性，选择原有的启用抓取或仅搜索文本。抓取仅在搜索可见时包含搜索结果示例。两个工具都可用时原文保持不变；这也适用于通过 `run_code` 暴露的 PTC 能力。
 
 ##### 启用抓取时的 Web 搜索指引
 
@@ -249,11 +255,10 @@ schema 校验会在执行前拒绝缺失或非数组的 `queries` 字段以及�
 
 <a id="known-limitations-and-deferred-work"></a>
 
-
 这些限制说明工具在哪些情况下不完整或需要部署配合。它们是当前包约束。
 
 - **Native SDK 与 ACP 组合暂不安装 web 相关行。**
-- **没有覆盖整个批次的原生搜索计数器**：`searchMaxQueries` 限制 `ctx.web.search` 调用数，但提供方可以在每次调用内执行多次原生搜索；例如，配置了 `maxUses` 的以模型为后端的提供方最多可以执行 `searchMaxQueries × maxUses` 次原生搜索，`searchMaxResults` 只限制返回给调用方的组合来源。部署通过这些独立的消费方与提供方设置控制成本，因为服务不知道提供方内部的搜索计量单位。
+- **没有覆盖整个批次的原生搜索计数器**：`searchMaxQueries` 限制 `web.search` 调用数，但提供方可以在每次调用内执行多次原生搜索；例如，配置了 `maxUses` 的以模型为后端的提供方最多可以执行 `searchMaxQueries × maxUses` 次原生搜索，`searchMaxResults` 只限制返回给调用方的组合来源。部署通过这些独立的消费方与提供方设置控制成本，因为服务不知道提供方内部的搜索计量单位。
 - **HTML→markdown 转换会省略无法安全表示的输入**——[turndown](https://github.com/mixmark-io/turndown) 会通过真实 DOM 转换至多 `fetchMaxOutputChars` 个源字符。512 层嵌套守卫与转换异常会产生固定省略标记，而不是返回原始 HTML；表格 `colspan` 仍不受支持，因为 GFM 无法表示跨列单元格（[已归档的依赖决策](../../../../../.agents/notes/archived/simplification/2026-07-26-turndown-for-tool-web-html-markdown.md)）。
 - **面向模型的接口有意保持精简，后续扩展暂缓**：`max_results` 保持为配置上限（不是模型参数），`web_fetch` 只接受 `url`（没有 `format`／`prompt`／LLM（大语言模型）摘要模式）；两项都列为 [seam Agent Note](../../../../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.zh.md) 中的后续步骤。
 - **公开抓取不请求审批**——随产品交付的 `cordis`、`code` 与 `standard` preset 在所有 sandbox 和审批模式下公开 `web_fetch`。HTTP 提供方会阻止非公开目标，但模型仍可向公开 URL 发送数据。需要逐次确认的部署必须添加 `tools/pre-execute` 策略或禁用抓取。

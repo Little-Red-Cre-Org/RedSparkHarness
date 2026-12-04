@@ -932,7 +932,7 @@ function RootOutlet({ ownerProps }: { ownerProps: object }) {
 
 /**
  * Build the renderer installed into the `ui-renderer` SlotRegistry
- * (ctx.slots.install(createSlotRenderer()) at boot; the service owns the
+ * (the Client renderer installs it at startup and owns the
  * install/renderSlot contract and the double-install/not-installed throws).
  * @returns the renderer.
  */

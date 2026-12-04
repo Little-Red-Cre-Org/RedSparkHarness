@@ -1,112 +1,128 @@
-import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import Loader from '@redspark/cordis-plugin-loader'
-import AgentRegistry from '@redspark/rsh-agent'
-import type { Agent, AgentStatus } from '@redspark/rsh-agent'
-import CommandRuntime from '@redspark/rsh-commands'
-import GoalService from '@redspark/rsh-goal'
-import type { GoalRef } from '@redspark/rsh-goal'
-import SessionStore, { Session, SessionId, type SessionEvent } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import * as commandGoal from '@redspark/rsh-command-goal'
-import { createInboxStub } from '@redspark/rsh-agent-loop-testkit'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AttachmentId } from '@redspark/rsh-attachment/brand'
+import { plugin as commandPlugin, type CommandResult, type NativeCommandOperations, type NativeCommandRequest } from '@redspark/rsh-commands/native'
+import { plugin as goalPlugin, type NativeGoalOperations } from '@redspark/rsh-goal/native'
+import type { GoalRef } from '@redspark/rsh-goal/types'
+import { NativeAgentId, type NativeAgentRegistry } from '@redspark/rsh-native-agent'
+import { plugin as agentPlugin } from '@redspark/rsh-native-agent/native'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { plugin as sessionPlugin, type NativeActiveSessionOperations, type NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
+import { Session, SessionId, type SessionEvent, type UserMessage } from '@redspark/rsh-session/native'
+import { plugin } from '../src/index.ts'
 
-interface Harness {
-  readonly ctx: Context
-  readonly agent: Agent
-  readonly session: Session
-  readonly plugin: Awaited<ReturnType<Context['plugin']>>
-}
+const cleanups: (() => Promise<void>)[] = []
+afterEach(async () => {
+  for (const release of cleanups.splice(0).reverse()) await release()
+})
 
-/** Build a live idle agent accepted by the exact-identity goal service. */
-function stubAgent(ctx: Context, id: string): { agent: Agent; session: Session } {
-  // Store-created: the command executor durably logs lifecycle events on it.
-  const session = ctx.sessions.create(SessionId(id))
-  const inbox = createInboxStub()
-  let status: AgentStatus = 'idle'
-  const agent: Agent = {
-    id: session.id,
-    options: {},
-    session,
-    inbox,
-    ctx: new Context(),
-    get status() { return status },
-    send: () => {},
-    followup: () => {},
-    steer: () => {},
-    inject(input) { this.inbox.append('next-step', input) },
-    cancel() { status = 'idle' },
-    runMaintenance: task => task(new AbortController().signal),
-    whenIdle() { return Promise.resolve() },
+/** Use the shipped command and Goal registries with an exact root owner and a committed in-memory event prefix. */
+async function harness() {
+  const scope = new NativeScope()
+  const installation = { plugin, scope, config: undefined }
+  let agents: NativeAgentRegistry | undefined
+  let sessions: NativeActiveSessionOperations | undefined
+  let commands: NativeCommandOperations | undefined
+  let goals: NativeGoalOperations | undefined
+  const capture: NativePlugin = {
+    apiVersion: 1, name: 'command-goal-test-observer', targets: ['host'],
+    requires: ['agents', 'activeSessions', 'commands', 'goals'], provides: [],
+    resolve: () => (context) => {
+      agents = context.require('agents')
+      sessions = context.require('activeSessions')
+      commands = context.require('commands')
+      goals = context.require('goals')
+    },
   }
-  return { agent, session }
-}
-
-/** Mount the real command registry, goal domain, and producer. */
-async function harness(): Promise<Harness> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(CommandRuntime)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(GoalService)
-  const plugin = await ctx.plugin(commandGoal)
-  const { agent, session } = stubAgent(ctx, `command-goal-${Math.random()}`)
-  ctx.agents.register(agent)
-  return { ctx, agent, session, plugin }
-}
-
-/** The log with executor-owned command lifecycle bookkeeping stripped (goal assertions target domain events). */
-function domainEvents(session: Session): readonly SessionEvent[] {
-  const lifecycle = new Set<number>()
-  for (const event of session.snapshotEvents()) {
-    if (event.type !== 'command/run' && event.type !== 'command/done') continue
-    lifecycle.add(event.seq)
-    // The zero-step wrap around a lifecycle event is bookkeeping too.
-    const before = session.snapshotEvents()[event.seq - 1]
-    const after = session.snapshotEvents()[event.seq + 1]
-    if (before?.type === 'turn/start') lifecycle.add(before.seq)
-    if (after?.type === 'turn/end') lifecycle.add(after.seq)
+  const host = new NativeHost(resolveInstallation([
+    { plugin: agentPlugin, scope, config: undefined }, { plugin: sessionPlugin, scope, config: undefined },
+    { plugin: commandPlugin, scope, config: undefined }, { plugin: goalPlugin, scope, config: undefined },
+    installation, { plugin: capture, scope, config: undefined },
+  ], 'host'))
+  cleanups.push(() => host.stop())
+  await host.start()
+  if (agents === undefined || sessions === undefined || commands === undefined || goals === undefined) {
+    throw new Error('command-goal test: Native services unavailable')
   }
-  return session.snapshotEvents().filter(event => !lifecycle.has(event.seq))
+  const registry = commands
+  const id = SessionId('command-goal')
+  const session = Session.create(id)
+  const agent = { id: NativeAgentId(id), scope }
+  cleanups.push(agents.register(agent))
+  const events: SessionEvent[] = []
+  const pending: SessionEvent[] = []
+  const inbox: UserMessage[] = []
+  const observers = new Set<(event: SessionEvent) => void>()
+  const owner: NativeActiveSessionOwner = {
+    agent, session, invocation: 'root', inheritedEventCount: 0, writerAvailable: true,
+    append(type, data, ...options) {
+      const event = session.append(type, data, ...options)
+      pending.push(event as SessionEvent)
+      return event
+    },
+    appendBatch(inputs) {
+      const batch = session.appendBatch(inputs)
+      pending.push(...batch)
+      return batch
+    },
+    async flush() {
+      for (const event of pending.splice(0)) {
+        events.push(event)
+        for (const observe of observers) observe(event)
+      }
+    },
+    async readEvents() { return events.slice() },
+    async readCommittedEvents(limit) { return events.slice(0, limit) },
+    messages(target) { return target === 'next-turn' ? inbox.slice() : [] },
+    async enqueue(message, target) {
+      expect(target).toBe('next-turn')
+      inbox.push(message)
+      return message.id
+    },
+    async remove() {},
+    async editPendingText() { throw new Error('command-goal test does not edit pending messages') },
+    async promotePending() { throw new Error('command-goal test does not promote pending messages') },
+    retain() { return () => {} },
+    retainBackground() { return () => {} },
+    onEvent(observe) { observers.add(observe); return () => { observers.delete(observe) } },
+    onIdle() { return async () => {} },
+    beforeStep() { return async () => {} },
+  }
+  cleanups.push(await sessions.register(owner))
+  return {
+    agent, commands, goals, host, installation, events, inbox,
+    domainEvents() { return events.filter(event => event.type !== 'command/run' && event.type !== 'command/done') },
+    dispatch: (suffix = '', attachments: NativeCommandRequest['attachments'] = []) => registry.dispatch({
+      agent, session, line: `/goal${suffix}`, attachments, signal: new AbortController().signal,
+    }),
+  }
 }
 
-/** Execute `/goal` through the same registry boundary as a UI adapter. */
-async function run(test: Harness, suffix = ''): Promise<NonNullable<Awaited<ReturnType<CommandRuntime['execute']>>>['result']> {
-  const execution = await test.ctx.commands.execute(
-    test.agent,
-    `/goal${suffix}`,
-    [],
-    new AbortController().signal,
-  )
+type Harness = Awaited<ReturnType<typeof harness>>
+
+/** Execute /goal through the Native command registry, as the Program does. */
+async function run(test: Harness, suffix = '', attachments?: NativeCommandRequest['attachments']): Promise<CommandResult> {
+  const execution = await test.dispatch(suffix, attachments)
   if (execution === undefined) throw new Error('goal command was not registered')
   return execution.result
 }
 
 /** Current exact compare-and-set ref. */
-function ref(goal: NonNullable<ReturnType<GoalService['get']>>): GoalRef {
+function ref(goal: NonNullable<ReturnType<NativeGoalOperations['get']>>): GoalRef {
   return { id: goal.id, revision: goal.revision }
 }
 
 describe('@redspark/rsh-command-goal registration', () => {
-  it('registers one global command with Loader-safe exports and disposes it', async () => {
+  it('registers one global command in the Native registry and removes it on unload', async () => {
     const test = await harness()
-    expect(commandGoal.name).toBe('command-goal')
-    expect(commandGoal.inject).toEqual(['commands', 'goals'])
-    expect('default' in commandGoal).toBe(false)
-    const loader = Object.create(Loader.prototype) as Loader
-    expect(loader.unwrapExports(commandGoal)).toBe(commandGoal)
-
-    expect(test.ctx.commands.list(test.agent)).toContainEqual({
+    expect(test.commands.list(test.agent.scope)).toContainEqual({
       definitionId: '@redspark/rsh-command-goal',
       name: 'goal',
       description: 'Set or view the goal for a long-running task',
       input: { hint: '[<objective>|clear|edit <objective>|pause|resume]', attachments: true },
     })
-    expect(test.ctx.commands.find(test.agent, 'goal')).toBeDefined()
-
-    await test.plugin.dispose()
-    expect(test.ctx.commands.find(test.agent, 'goal')).toBeUndefined()
+    await test.host.remove(test.installation)
+    expect(test.commands.list(test.agent.scope)).toEqual([])
+    await expect(test.dispatch()).resolves.toBeUndefined()
   })
 })
 
@@ -117,7 +133,7 @@ describe('/goal human command', () => {
       kind: 'success',
       text: 'No goal is currently set.\nUsage: /goal [<objective>|clear|edit <objective>|pause|resume]',
     })
-    expect(domainEvents(test.session)).toEqual([])
+    expect(test.domainEvents()).toEqual([])
   })
 
   it('creates a trimmed objective and refuses silent replacement of unfinished work', async () => {
@@ -128,21 +144,21 @@ describe('/goal human command', () => {
     expect(created.text).toContain('Objective: finish the release')
     expect(created.text).toContain('Rounds: 0/256')
     expect(created.text).toContain('Activation: armed')
-    expect(test.ctx.goals.get(test.agent)?.objective).toBe('finish the release')
-    expect(domainEvents(test.session).map(event => event.type)).toEqual(['goal/change'])
+    expect(test.goals.get(test.agent)?.objective).toBe('finish the release')
+    expect(test.domainEvents().map(event => event.type)).toEqual(['goal/change'])
 
-    const count = domainEvents(test.session).length
+    const count = test.domainEvents().length
     await expect(run(test, ' replacement')).resolves.toEqual({
       kind: 'error',
       text: 'A goal is already active. Use /goal edit <objective> to change it or /goal clear before replacing it.',
     })
-    expect(domainEvents(test.session)).toHaveLength(count)
+    expect(test.domainEvents()).toHaveLength(count)
   })
 
   it('treats only exact control words as controls', async () => {
     const test = await harness()
     await run(test, ' pause everything only after verification')
-    expect(test.ctx.goals.get(test.agent)?.objective).toBe('pause everything only after verification')
+    expect(test.goals.get(test.agent)?.objective).toBe('pause everything only after verification')
   })
 
   it('edits inline, requires an objective, and starts a new goal when the old one is complete', async () => {
@@ -156,19 +172,19 @@ describe('/goal human command', () => {
 
     const test = await harness()
     await run(test, ' first')
-    const first = test.ctx.goals.get(test.agent)!
+    const first = test.goals.get(test.agent)!
     const updated = await run(test, ' EDIT\n  second  ')
     expect(updated.kind).toBe('success')
     expect(updated.text).toContain('Goal updated')
-    expect(test.ctx.goals.get(test.agent)).toMatchObject({ id: first.id, objective: 'second', revision: 2 })
+    expect(test.goals.get(test.agent)).toMatchObject({ id: first.id, objective: 'second', revision: 2 })
 
-    const current = test.ctx.goals.get(test.agent)!
-    test.ctx.goals.complete(test.agent, ref(current))
+    const current = test.goals.get(test.agent)!
+    await test.goals.complete(test.agent, ref(current))
     const replacement = await run(test, ' edit third')
     expect(replacement.kind).toBe('success')
     expect(replacement.text).toContain('Goal created')
-    expect(test.ctx.goals.get(test.agent)).toMatchObject({ objective: 'third', revision: 1 })
-    expect(test.ctx.goals.get(test.agent)?.id).not.toBe(first.id)
+    expect(test.goals.get(test.agent)).toMatchObject({ objective: 'third', revision: 1 })
+    expect(test.goals.get(test.agent)?.id).not.toBe(first.id)
   })
 
   it('returns direct missing-state results for pause, resume, and clear', async () => {
@@ -193,30 +209,30 @@ describe('/goal human command', () => {
     const paused = await run(test, ' PAUSE')
     expect(paused.kind).toBe('success')
     expect(paused.text).toContain('Goal paused')
-    expect(test.ctx.goals.get(test.agent)).toMatchObject({ phase: 'paused', activation: 'disarmed' })
+    expect(test.goals.get(test.agent)).toMatchObject({ phase: 'paused', activation: 'disarmed' })
     const resumed = await run(test, ' resume')
     expect(resumed.kind).toBe('success')
     expect(resumed.text).toContain('Goal resumed')
-    expect(test.ctx.goals.get(test.agent)).toMatchObject({ phase: 'active', activation: 'armed' })
+    expect(test.goals.get(test.agent)).toMatchObject({ phase: 'active', activation: 'armed' })
     await expect(run(test, ' clear')).resolves.toEqual({ kind: 'success', text: 'Goal cleared.' })
-    expect(test.ctx.goals.get(test.agent)).toBeUndefined()
+    expect(test.goals.get(test.agent)).toBeUndefined()
   })
 
   it('shows every durable phase and distinguishes disarmed active state', async () => {
     const test = await harness()
-    test.ctx.goals.create(test.agent, { objective: 'state matrix', maxGoalRounds: 1 })
-    test.ctx.goals.disarm(test.agent)
+    await test.goals.create(test.agent, { objective: 'state matrix', maxGoalRounds: 1 })
+    test.goals.disarm(test.agent)
     expect((await run(test)).text)
       .toContain('Status: active\nObjective: state matrix\nRounds: 0/1\nActivation: disarmed')
     expect((await run(test)).text).toContain('/goal resume')
 
-    let goal = test.ctx.goals.get(test.agent)!
-    goal = test.ctx.goals.resume(test.agent, ref(goal))
-    goal = test.ctx.goals.pause(test.agent, ref(goal))
+    let goal = test.goals.get(test.agent)!
+    goal = await test.goals.resume(test.agent, ref(goal))
+    goal = await test.goals.pause(test.agent, ref(goal))
     expect((await run(test)).text).toContain('Status: paused')
 
-    goal = test.ctx.goals.resume(test.agent, ref(goal))
-    goal = test.ctx.goals.block(test.agent, ref(goal), {
+    goal = await test.goals.resume(test.agent, ref(goal))
+    goal = await test.goals.block(test.agent, ref(goal), {
       code: 'upstream-unavailable',
       message: 'Provider unavailable',
     })
@@ -224,123 +240,54 @@ describe('/goal human command', () => {
     expect(blocked.text).toContain('Status: blocked')
     expect(blocked.text).toContain('Blocker: upstream-unavailable: Provider unavailable')
 
-    goal = test.ctx.goals.resume(test.agent, ref(goal))
-    test.ctx.goals.complete(test.agent, ref(goal))
+    goal = await test.goals.resume(test.agent, ref(goal))
+    await test.goals.complete(test.agent, ref(goal))
     const complete = await run(test)
     expect(complete.text).toContain('Status: complete')
     expect(complete.text).toContain('Commands: /goal <objective>, /goal clear')
   })
 
-  it('does not turn unexpected implementation failures into expected command results', async () => {
+  it('records the original unexpected failure in the command settlement', async () => {
     const test = await harness()
-    vi.spyOn(test.ctx.goals, 'get').mockImplementationOnce(() => { throw new Error('unexpected failure') })
-    await expect(run(test)).rejects.toThrow('unexpected failure')
+    vi.spyOn(test.goals, 'get').mockImplementationOnce(() => { throw new Error('unexpected failure') })
+    await expect(run(test)).resolves.toEqual({ kind: 'error', text: 'unexpected failure' })
+    expect(test.events.at(-1)).toMatchObject({ type: 'command/done', data: { kind: 'error', text: 'unexpected failure' } })
   })
 })
 
 describe('/goal attachments', () => {
-  const PNG = 'AAAA'
+  const attachments = [
+    { type: 'image', attachment: { attachmentId: AttachmentId('goal-image'), mediaType: 'image/png',
+      bytes: 3, width: 1, height: 1, name: 'ref.png' } },
+    { type: 'file', attachment: { attachmentId: AttachmentId('goal-notes'), bytes: 5, name: 'notes.txt' } },
+  ] as const satisfies NativeCommandRequest['attachments']
 
-  /** Wire the fake store the executor admits through (once per harness). */
-  function provideStore(test: Harness): void {
-    let saved = 0
-    const saveImage = (input: { mediaType: string; name?: string }) => {
-      saved += 1
-      return Promise.resolve({
-        attachmentId: `att-${saved}`, mediaType: input.mediaType, bytes: 3, width: 1, height: 1,
-        ...input.name === undefined ? {} : { name: input.name },
-      })
-    }
-    test.ctx.provide('attachments', {
-      imageLimits: {
-        maxImageBytes: 1024, maxImagesPerMessage: 4, maxMessageImageBytes: 1024,
-        maxImagePixels: 1_000_000, mediaTypes: ['image/png'],
-      },
-      validateImage: () => Promise.resolve(),
-      saveImage,
-      async saveImages(inputs: readonly { mediaType: string; name?: string }[]) {
-        const refs = []
-        for (const input of inputs) refs.push(await saveImage(input))
-        return refs
-      },
-      saveFile(input: { data: Uint8Array; name?: string }) {
-        saved += 1
-        return Promise.resolve({
-          attachmentId: `att-${saved}`, bytes: input.data.byteLength, name: input.name ?? 'attachment',
-        })
-      },
-    })
-    test.ctx.commands.registerFileReceiptResolver((_agent, receiptId) => receiptId === 'receipt-notes'
-      ? { attachmentId: 'file-notes' as never, bytes: 5, name: 'notes.txt' }
-      : undefined)
-  }
-
-  /** Run /goal with a mixed composer batch through the executor boundary. */
-  async function runWithAttachments(test: Harness, suffix: string, includeFile = true) {
-    const attachments = [
-      { type: 'image' as const, mediaType: 'image/png' as const, data: PNG, name: 'ref.png' },
-      ...(includeFile ? [{ type: 'file' as const, receiptId: 'receipt-notes' }] : []),
-    ]
-    const execution = await test.ctx.commands.execute(test.agent, `/goal${suffix}`, attachments, new AbortController().signal)
-    if (execution === undefined) throw new Error('goal command was not registered')
-    return execution.result
-  }
-
-  it('submits one user followup carrying mixed attachments ahead of the round prompt', async () => {
+  it('submits exactly one next-turn message after creating, editing, or replacing the completed goal', async () => {
     const test = await harness()
-    provideStore(test)
-    const followup = vi.fn()
-    ;(test.agent as unknown as { followup: typeof followup }).followup = followup
-    const result = await runWithAttachments(test, ' rebuild the cathedral')
-    expect(result.kind).toBe('success')
-    expect(followup).toHaveBeenCalledTimes(1)
-    const message = followup.mock.calls[0]?.[0] as {
-      content: ReadonlyArray<Record<string, unknown>>
-      source: { kind: string }
-    }
-    expect(message.source).toEqual({ kind: 'user' })
-    expect(message.content.map(block => block.type)).toEqual(['image', 'file', 'text'])
-    expect(message.content.at(-1)).toEqual({ type: 'text', text: 'Reference attachments for the goal objective.' })
-    expect((message.content[0] as { attachment: { name: string } }).attachment.name).toBe('ref.png')
-    expect((message.content[1] as { attachment: { name: string } }).attachment.name).toBe('notes.txt')
+    expect((await run(test, ' rebuild the cathedral', attachments)).kind).toBe('success')
+    const message = test.inbox[0]
+    expect(test.inbox).toHaveLength(1)
+    expect(message?.source).toEqual({ kind: 'user' })
+    expect(message?.content).toEqual([...attachments, { type: 'text', text: 'Reference attachments for the goal objective.' }])
+    expect((await run(test, ' edit refined objective', attachments)).kind).toBe('success')
+    expect(test.inbox).toHaveLength(2)
+    await test.goals.complete(test.agent, ref(test.goals.get(test.agent)!))
+    expect((await run(test, ' edit after completion', attachments)).kind).toBe('success')
+    expect(test.inbox).toHaveLength(3)
   })
 
-  it('accompanies an edit and a post-complete recreate the same way', async () => {
+  it('rejects attachments on controls and on refused replacement', async () => {
     const test = await harness()
-    provideStore(test)
-    const followup = vi.fn()
-    ;(test.agent as unknown as { followup: typeof followup }).followup = followup
-    test.ctx.goals.create(test.agent, { objective: 'initial objective' })
-    const result = await runWithAttachments(test, ' edit refined objective')
-    expect(result.kind).toBe('success')
-    expect(followup).toHaveBeenCalledTimes(1)
-  })
-
-  it('rejects attachments on sub-commands that cannot use them, leaving the domain untouched', async () => {
-    const test = await harness()
-    provideStore(test)
-    const followup = vi.fn()
-    ;(test.agent as unknown as { followup: typeof followup }).followup = followup
-    test.ctx.goals.create(test.agent, { objective: 'active objective' })
+    await run(test, ' active objective')
     for (const suffix of [' pause', '', ' clear']) {
-      const result = await runWithAttachments(test, suffix, false)
-      expect(result).toEqual({
+      await expect(run(test, suffix, attachments)).resolves.toEqual({
         kind: 'error',
         text: 'Attachments only accompany a goal objective: /goal <objective> or /goal edit <objective>.',
       })
     }
-    expect(followup).not.toHaveBeenCalled()
-    expect(test.ctx.goals.get(test.agent)?.phase).toBe('active')
-  })
-
-  it('does not submit attachments when goal creation is refused', async () => {
-    const test = await harness()
-    provideStore(test)
-    const followup = vi.fn()
-    ;(test.agent as unknown as { followup: typeof followup }).followup = followup
-    test.ctx.goals.create(test.agent, { objective: 'existing objective' })
-    const result = await runWithAttachments(test, ' replacement objective')
-    expect(result.kind).toBe('error')
-    expect(followup).not.toHaveBeenCalled()
+    expect((await run(test, ' replacement objective', attachments)).kind).toBe('error')
+    expect(test.inbox).toEqual([])
+    expect(test.goals.get(test.agent)).toMatchObject({ phase: 'active', objective: 'active objective' })
+    expect(test.domainEvents().map(event => event.type)).toEqual(['goal/change'])
   })
 })

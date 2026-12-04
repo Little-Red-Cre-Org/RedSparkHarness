@@ -20,7 +20,7 @@ export interface StdioConfig {
   /**
    * Stable local namespace for this server's model-facing tool names
    * (`mcp__<serverName>__<rawName>`). Must match `[A-Za-z0-9_-]{1,32}` and be
-   * unique across live mcp-client instances.
+   * unique among server installations visible to the same tool caller.
    */
   serverName: string
   /** Executable used to start the server. */
@@ -29,7 +29,7 @@ export interface StdioConfig {
   args: string[]
   /** Extra env vars merged on top of scrubbed ambient env. */
   env: Record<string, string>
-  /** Working directory for the child process. */
+  /** Working directory for the child process. An empty string inherits the Host working directory. */
   cwd: string
   /** Per-tool-call timeout in milliseconds. */
   toolCallTimeoutMs: number
@@ -46,7 +46,7 @@ export interface StreamableHttpConfig {
   /**
    * Stable local namespace for this server's model-facing tool names
    * (`mcp__<serverName>__<rawName>`). Must match `[A-Za-z0-9_-]{1,32}` and be
-   * unique across live mcp-client instances.
+   * unique among server installations visible to the same tool caller.
    */
   serverName: string
   /** MCP endpoint URL. */
@@ -66,7 +66,6 @@ export type McpClientConfig = StdioConfig | StreamableHttpConfig
 
 /** Configuration for one selected MCP transport. */
 export type Config = McpClientConfig
-
 
 /** Canonical MCP result retained for program callers. */
 export type McpResult<Structured extends JsonValue = JsonValue> = { content: JsonValue[]; structuredContent?: Structured }

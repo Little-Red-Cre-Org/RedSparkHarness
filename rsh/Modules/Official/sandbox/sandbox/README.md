@@ -29,22 +29,18 @@ Compose this service with one backend and a confined consumer, and every command
 
 ### When to choose it
 
-Choose this package when a composition confines subprocesses on the host: it is the contract the local backends and the confined executors both implement, so mounting `sandbox-local` behind `ctx.sandbox` and a confined executor behind `ctx.shell` gives every bash or pwsh call a confined default. Choose something else when the process must run in an isolated environment — a container, microVM, or remote executor replaces the whole `ctx.shell`/`ctx.fs` capability rather than adding a backend here.
+Choose this package when a composition confines subprocesses on the host: it is the contract the local backends and the confined executors both implement, so mounting `sandbox-local` behind `sandbox` and a confined executor behind `shell` gives every bash or pwsh call a confined default. Choose something else when the process must run in an isolated environment — a container, microVM, or remote executor replaces the whole `shell`/`fs` capability rather than adding a backend here.
 
 ### Confining a command
 
-Mount the service with a backend and a confined executor; the [compatibility fixture](../../../../Tests/test-support/loader-smoke/tests/fixtures/compat-headless.patch.yml) shows one Cordis composition.
+Install a sandbox Provider, a Session policy Provider, and a confined shell executor in the Native profile.
 
-```yaml
-- id: sandbox
-  name: '@redspark/rsh-sandbox-local'     # the per-platform backend provider (ctx.sandbox)
-- id: sandbox-policy
-  name: '@redspark/rsh-sandbox-policy'    # the deployment default mode and workspace-write root
-  config:
-    mode: workspace-write                    # the deployment default every session starts from
-    workspaceRoot: !!js process.cwd()        # the boundary workspace-write may write under
-- id: bash
-  name: '@redspark/rsh-bash-sandbox'      # the confined executor behind ctx.shell
+```json
+[
+  { "id": "sandbox", "plugin": "@redspark/rsh-sandbox-local", "scope": "root" },
+  { "id": "sandbox-policy", "plugin": "@redspark/rsh-native-sandbox-policy", "scope": "root" },
+  { "id": "bash", "plugin": "@redspark/rsh-bash-sandbox", "scope": "root" }
+]
 ```
 
 With this composition, a bash call runs confined under `workspace-write`: writes inside the workspace succeed, writes outside it are denied, and the model can recover through the escalation flow below.
@@ -81,7 +77,7 @@ This section explains the design decisions behind the contract and points at the
 
 ### Design philosophy
 
-- **Same-world by contract.** `ctx.sandbox` wraps argv under a host-path file policy; containers, microVMs, and remote execution replace the surrounding capability seam instead.
+- **Same-world by contract.** `sandbox` wraps argv under a host-path file policy; containers, microVMs, and remote execution replace the surrounding capability seam instead.
 - **Policy rides the call.** `SandboxPolicy` is carried per call, never fixed on the provider: two consumers may confine under different policies at the same instant, and an escalated retry is a new call with a wider policy. Defaulting and resolution are explicit consumer steps.
 - **Fail closed.** `confine()` returns enforcing argv or throws `SandboxUnavailableError`; silent unconfined passthrough is forbidden, and functional probes arbitrate multi-runner chains.
 - **One vocabulary for denial and escalation.** The marker and hint texts and the strictly-wider ladder live here so the bash and fs families cannot drift apart.
@@ -90,7 +86,6 @@ This section explains the design decisions behind the contract and points at the
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `SandboxProvider` service, mode/enforcement/policy types, fail-closed error |
 | [`src/native.ts`](src/native.ts) | Host-only `ProcessSandbox` service and child-path types |
 | [`src/escalation.ts`](src/escalation.ts) | Escalation vocabulary: wider-mode ladder, argument validation, denial and hint markers, approval choreography |
 | [`src/roots.ts`](src/roots.ts) | Host-only `./roots` export: writable-root derivation shared by the Seatbelt profile and the in-process fs fence |
@@ -115,9 +110,9 @@ Start with the subsystem reference for the exhaustive contract, then the backend
 
 - [Process sandbox subsystem](../../../../Docs/subsystems/sandbox.md) — the complete vocabulary, per-call policy, and classification dialects.
 - [The subprocess sandbox decision](../../../../../.agents/notes/implemented/feature/2026-07-06-sandbox.md) — capability boundary, escalation design, and deferred phases.
-- [Local sandbox backends](../sandbox-local/README.md) — the per-platform runners behind `ctx.sandbox`.
+- [Local sandbox backends](../sandbox-local/README.md) — the per-platform runners behind `sandbox`.
 - [Bash sandbox executor](../../shell/bash-sandbox/README.md) — the confined bash consumer.
-- [Sandbox policy package](../sandbox-policy/README.md) — where the per-call mode and workspace root come from.
+- [Sandbox policy package](../native-sandbox-policy/README.md) — where the per-call mode and workspace root come from.
 
 -----
 

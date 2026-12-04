@@ -1,9 +1,10 @@
 import { expect, it, vi } from 'vitest'
 import { HarnessError } from '@redspark/rsh-llm/native'
 import { credentialKey, type CredentialKey, type CredentialRecord, type NativeCredentials } from '@redspark/rsh-credentials/native'
-import { NativeScope, RuntimeEvents } from '@redspark/rsh-native-runtime'
-import { NativeAuthorizationProvider, type NativeAuthorization } from '../src/native.ts'
-import type { AuthorizationFrame } from '../src/types.ts'
+import { NativeHost, NativeScope, resolveInstallation, RuntimeEvents, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { plugin as invariantsPlugin } from '@redspark/rsh-invariants/native'
+import { NativeAuthorizationProvider, plugin as authorizationPlugin, type NativeAuthorization } from '../src/native.ts'
+import type { AuthorizationFlow, AuthorizationFrame } from '../src/types.ts'
 
 const KEY = credentialKey('llm-pi-ai', 'openai-codex')
 const OTHER = credentialKey('llm-pi-ai', 'anthropic')
@@ -255,3 +256,97 @@ it.each(['drains-write', 'during-describe'] as const)(
     }
   },
 )
+
+it('refuses an unregistered key, method, duplicate flow and concurrent attempt', async () => {
+  const state = harness()
+  const runStarted = Promise.withResolvers<string>()
+  const release = Promise.withResolvers<undefined>()
+  try {
+    expect(() => state.authorization.begin({ key: OTHER })).toThrow(expect.objectContaining({ code: 'NO_FLOW' }))
+    const flow: AuthorizationFlow = {
+      key: KEY, label: 'Codex', methods: [
+        { id: 'oauth', label: 'Sign in' }, { id: 'api-key', label: 'API key' },
+      ] as const,
+      async run(session) {
+        runStarted.resolve(session.method)
+        await release.promise
+        session.signal.throwIfAborted()
+        await state.credentials.modifyRecord(KEY, async () => ({ kind: 'api-key', key: 'fixture-key' }))
+      },
+    }
+    const remove = state.authorization.registerFlow(flow)
+    expect(() => state.authorization.registerFlow(flow)).toThrow(expect.objectContaining({ code: 'DUPLICATE_FLOW' }))
+    expect(() => state.authorization.begin({ key: KEY, method: 'missing' })).toThrow(expect.objectContaining({ code: 'UNKNOWN_METHOD' }))
+
+    const attempt = state.authorization.begin({ key: KEY, method: 'api-key' })
+    expect(await runStarted.promise).toBe('api-key')
+    expect(state.authorization.describe(KEY)?.inFlight).toBe(true)
+    expect(() => state.authorization.begin({ key: KEY })).toThrow(expect.objectContaining({ code: 'ALREADY_IN_FLIGHT' }))
+    release.resolve(undefined)
+    await expect(attempt.outcome).resolves.toEqual({ status: 'authorized' })
+    expect(state.authorization.describe(KEY)?.inFlight).toBe(false)
+    await remove()
+    expect(state.authorization.list()).toEqual([])
+  } finally {
+    release.resolve(undefined)
+    await state.provider.dispose()
+  }
+})
+
+it('requires a fresh commit and releases an attempt cancelled before its runner starts', async () => {
+  const state = harness()
+  const run = vi.fn(async () => {})
+  const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    await state.credentials.modifyRecord(KEY, async () => ({ kind: 'api-key', key: 'earlier-key' }))
+    state.authorization.registerFlow({ key: KEY, label: 'Codex', methods: [{ id: 'oauth', label: 'Sign in' }], run })
+    const cancelled = state.authorization.begin({ key: KEY, signal: AbortSignal.abort() })
+    await expect(cancelled.outcome).resolves.toEqual({ status: 'cancelled' })
+    expect(run).not.toHaveBeenCalled()
+    await expect(state.authorization.begin({ key: KEY }).outcome).rejects.toMatchObject({ code: 'NOT_COMMITTED' })
+    expect(run).toHaveBeenCalledOnce()
+    expect(state.authorization.current(KEY)).toBeUndefined()
+  } finally {
+    quiet.mockRestore()
+    await state.provider.dispose()
+  }
+})
+
+it('diagnoses settlement while the exact attempt still owns the key', async () => {
+  const state = harness()
+  const scope = new NativeScope()
+  const release = Promise.withResolvers<undefined>()
+  const dependencies: NativePlugin = {
+    apiVersion: 1, name: 'authorization-test-credentials', targets: ['host'], requires: [], provides: ['credentials'],
+    resolve: () => (context) => { context.provide('credentials', state.credentials) },
+  }
+  let authorization: NativeAuthorization | undefined
+  const observer: NativePlugin = {
+    apiVersion: 1, name: 'authorization-test-reader', targets: ['host'], requires: ['authorization'], provides: [],
+    resolve: () => (context) => { authorization = context.require('authorization') },
+  }
+  const host = new NativeHost(resolveInstallation([
+    ...[dependencies, invariantsPlugin, authorizationPlugin, observer].map(plugin => ({ plugin, scope, config: undefined })),
+  ], 'host'))
+  try {
+    await host.start()
+    if (authorization === undefined) throw new Error('expected the Native authorization Provider')
+    authorization.registerFlow({
+      key: KEY, label: 'Codex', methods: [{ id: 'oauth', label: 'Sign in' }],
+      async run(session) { await release.promise; session.signal.throwIfAborted() },
+    })
+    const attempt = authorization.begin({ key: KEY })
+    const signalSettlement = () => host.events.parallel(scope, 'authorization/settled', KEY, 'cancelled', attempt.id)
+    await expect(signalSettlement()).rejects.toMatchObject({
+      errors: [expect.objectContaining({ message: expect.stringContaining('still holds credential key') as unknown }) as unknown],
+    })
+    const cancellation = attempt.cancel()
+    release.resolve(undefined)
+    await cancellation
+    await expect(signalSettlement()).resolves.toBeUndefined()
+  } finally {
+    release.resolve(undefined)
+    await host.stop()
+    await state.provider.dispose()
+  }
+})

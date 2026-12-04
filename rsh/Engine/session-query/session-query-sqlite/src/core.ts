@@ -690,7 +690,7 @@ export class SqliteSessionQueryCore {
     ]
     assertPortableBindingCount(bindings.length)
     // The browser fixture mirrors these rank keys in
-    // `rsh/Programs/Web/client/connection/src/client/fixture.ts`; update both together.
+    // `rsh/Programs/Web/client/connection/tests/browser-fixture.ts`; update both together.
     return this._requireDb().prepare(`
       ${selected.sql},
       filtered AS (

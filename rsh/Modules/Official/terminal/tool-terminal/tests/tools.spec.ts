@@ -1,516 +1,242 @@
-import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import Loader from '@redspark/cordis-plugin-loader'
-import { ToolCallId } from '@redspark/rsh-llm'
-import { Session, SessionId } from '@redspark/rsh-session'
-import AgentRegistry from '@redspark/rsh-agent'
-import type { Agent } from '@redspark/rsh-agent'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import ToolRuntime, { renderToolsSdk } from '@redspark/rsh-tools'
-import type { ToolSdkSchema } from '@redspark/rsh-tools/src/ts-types.ts'
-import TerminalSessionService, { TerminalSessionId } from '@redspark/rsh-terminal'
-import type { TerminalBackend, TerminalBackendSession, TerminalSendOperation, TerminalSendRequest, TerminalSessionStatus, TerminalSignal } from '@redspark/rsh-terminal'
-import LocalJobRegistry from '@redspark/rsh-jobs-local'
-import * as ToolTasks from '@redspark/rsh-tool-jobs'
-import * as ToolPty from '../src/compat.ts'
-import * as ToolTerminalEntry from '../src/index.ts'
-import { unsupportedInbox } from '@redspark/rsh-agent-loop-testkit'
+import { tmpdir } from 'node:os'
+import { afterEach, expect, it } from 'vitest'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin, type NativeServices } from '@redspark/rsh-native-runtime'
+import { NativeAgentId, type NativeAgent, plugin as agentsPlugin } from '@redspark/rsh-native-agent'
+import { NativeJobId, plugin as jobsPlugin } from '@redspark/rsh-native-jobs'
+import { plugin as toolsPlugin } from '@redspark/rsh-native-tools/native'
+import { renderToolsSdkDeclarations } from '@redspark/rsh-native-tools/sdk-typescript'
+import { NativeTerminalId, plugin as terminalsPlugin } from '@redspark/rsh-terminal/native'
+import type { TerminalBackendSession, TerminalReadRequest, TerminalSendRequest, TerminalSessionStatus, TerminalSignal } from '@redspark/rsh-terminal/protocol'
+import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
+import { ToolCallId } from '@redspark/rsh-llm/native'
+import { plugin } from '../src/native.ts'
 
-function fakeAgent(ctx: Context, rawId: string): Agent {
-  const scope = ctx.plugin(() => {})
-  const id = SessionId(rawId)
-  const session = Session.create(id)
-  const agent: Agent = {
-    id, options: {}, session, inbox: unsupportedInbox(),
-    status: 'idle',
-    ctx: scope.ctx,
-    send: () => {},
-    followup: () => {}, steer: () => {}, inject: () => {}, cancel() {},
-    runMaintenance: job => job(new AbortController().signal),
-    whenIdle: () => Promise.resolve(),
-  }
-  ctx.agents.register(agent)
-  return agent
-}
+const names = ['terminal_open', 'terminal_list', 'terminal_send', 'terminal_read', 'terminal_signal', 'terminal_close']
+const hosts: NativeHost[] = []
+afterEach(async () => { await Promise.all(hosts.splice(0).map(host => host.stop())) })
 
-class StubSession implements TerminalBackendSession {
-  readonly motd = 'stub prompt'
+class StubPty implements TerminalBackendSession {
+  readonly motd = 'ready'
   readonly pid = 42
-  statusValue: TerminalSessionStatus = { kind: 'running' }
-  operation: TerminalSendOperation | undefined
-  autoSettle = true
-  rejectOperation = false
-  closeGate: PromiseWithResolvers<undefined> | undefined
   viewport = 'command output'
-  delta = 'live output'
-  deltaTruncated = false
+  holdSend = false
+  rejectSend = false
+  sendStarted = Promise.withResolvers<TerminalSendRequest>()
+  closeStarted = Promise.withResolvers<undefined>()
+  holdClose: PromiseWithResolvers<undefined> | undefined
+  lastRead: TerminalReadRequest | undefined
+  private state: TerminalSessionStatus = { kind: 'running' }
 
-  startSend(_request: TerminalSendRequest): TerminalSendOperation {
-    let settle!: () => void
-    let reject!: (error: unknown) => void
-    let cancelled = false
-    const done = new Promise<void>((resolve, rejectPromise) => { settle = resolve; reject = rejectPromise }).then(() => ({
-      viewport: cancelled ? '^C' : this.viewport,
-      waitReason: 'stdin_read' as const,
-      sessionStatus: this.statusValue,
-      truncated: false,
-    }))
-    const operation: TerminalSendOperation = {
+  startSend(request: TerminalSendRequest) {
+    const exit = Promise.withResolvers<string>()
+    const interrupt = (): void => { exit.resolve('^C') }
+    const signal = request.signal
+    signal?.addEventListener('abort', interrupt, { once: true })
+    const done = exit.promise.then(viewport => ({
+      viewport, waitReason: 'stdin_read' as const, sessionStatus: this.state, truncated: false,
+    })).finally(() => { signal?.removeEventListener('abort', interrupt) })
+    if (this.rejectSend) exit.reject(new Error('operation failed'))
+    else if (!this.holdSend) exit.resolve(this.viewport)
+    request.onOutput?.('live output')
+    this.sendStarted.resolve(request)
+    return {
       done,
-      readOutput: () => ({ delta: this.delta, truncated: this.deltaTruncated }),
-      cancel: () => {
-        if (cancelled) return false
-        cancelled = true
-        settle()
-        return true
-      },
+      cancel() { interrupt(); return true },
+      readOutput: () => ({ delta: 'live output', truncated: false }),
     }
-    this.operation = operation
-    if (this.rejectOperation) queueMicrotask(() => { reject(new Error('operation failed')) })
-    else if (this.autoSettle) queueMicrotask(settle)
-    return operation
   }
 
-  read() {
+  read(request: TerminalReadRequest) {
+    this.lastRead = request
     return { text: 'history', totalLines: 1, lineBegin: 0, lineEnd: 1, truncated: false }
   }
 
-  async signal(signal: TerminalSignal) {
-    return { delivered: true as const, targetPgid: signal === 'SIGINT' ? 10 : 11 }
+  signal(signal: TerminalSignal) {
+    return Promise.resolve({ delivered: true as const, targetPgid: signal === 'SIGINT' ? 10 : 11 })
   }
 
-  status() { return this.statusValue }
+  status() { return this.state }
 
   async close() {
-    if (this.closeGate !== undefined) await this.closeGate.promise
-    this.statusValue = { kind: 'exited', exitCode: 0, signal: null }
+    this.closeStarted.resolve(undefined)
+    await this.holdClose?.promise
+    this.state = { kind: 'exited', exitCode: 0, signal: null }
   }
 }
 
-function stubBackend() {
-  const sessions: StubSession[] = []
-  const backend: TerminalBackend = {
-    type: 'stub',
-    async spawn() {
-      const session = new StubSession()
-      sessions.push(session)
-      return session
+async function setup({ background = false, maxResultBytes }: { background?: boolean; maxResultBytes?: number } = {}) {
+  const scope = new NativeScope()
+  const sessions: StubPty[] = []
+  const cwdValues: Array<string | undefined> = []
+  const owner = { id: NativeAgentId('terminal-owner'), scope: new NativeScope(scope) }
+  const other = { id: NativeAgentId('terminal-other'), scope: new NativeScope(scope) }
+  let services: Pick<NativeServices, 'tools' | 'terminals'> & { jobs?: NativeServices['jobs'] } | undefined
+  const probe: NativePlugin = {
+    apiVersion: 1, name: 'terminal-tool-test', targets: ['host'], requires: ['agents', 'tools', 'terminals'],
+    optional: ['jobs'], provides: [],
+    resolve: () => (context) => {
+      const agents = context.require('agents')
+      const terminals = context.require('terminals')
+      const jobs = context.optional('jobs')
+      context.effect(agents.register(owner))
+      context.effect(agents.register(other))
+      context.effect(terminals.registerBackend({
+        type: 'stub',
+        spawn(spec) {
+          cwdValues.push(spec.cwd)
+          const interaction = new StubPty()
+          sessions.push(interaction)
+          return Promise.resolve({
+            pid: interaction.pid, interaction,
+            status: () => interaction.status().kind,
+            close: () => interaction.close(),
+          })
+        },
+      }))
+      services = { terminals, tools: context.require('tools'), ...jobs === undefined ? {} : { jobs } }
     },
   }
-  return { backend, sessions }
-}
-
-async function setup(jobs: boolean, config: ToolPty.Config = {}) {
-  const base = await setupBase(jobs)
-  await base.ctx.plugin(ToolPty, config)
-  return base
-}
-
-async function setupBase(jobs: boolean) {
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(TerminalSessionService)
-  const stub = stubBackend()
-  ctx.terminals.registerBackend(stub.backend)
-  if (jobs) {
-    await ctx.plugin(LocalJobRegistry)
-    await ctx.plugin(ToolTasks)
+  const host = new NativeHost(resolveInstallation([
+    { plugin: agentsPlugin, scope, config: undefined },
+    { plugin: toolsPlugin, scope, config: undefined },
+    { plugin: terminalsPlugin, scope, config: undefined },
+    { plugin, scope, config: { type: 'stub', enableRunInBackground: background,
+      ...maxResultBytes === undefined ? {} : { maxResultBytes },
+    } },
+    { plugin: probe, scope, config: undefined },
+    ...(background ? [{ plugin: jobsPlugin, scope, config: undefined }] : []),
+  ], 'host'))
+  hosts.push(host)
+  await host.start()
+  if (services === undefined) throw new Error('terminal tool services were not installed')
+  const { tools, terminals, jobs } = services
+  const cwd = tmpdir()
+  const ledger = new Map<NativeAgent, Session>()
+  for (const agent of [owner, other]) {
+    const id = SessionId(agent.id)
+    ledger.set(agent, Session.create(id, [], { id, version: SESSION_FORMAT_VERSION, createdAt: 0, cwd, isSeeded: false }))
   }
-  return { ctx, stub, agent: fakeAgent(ctx, jobs ? 'with-tasks' : 'foreground') }
+
+  let sequence = 0
+  function call(name: string, args: unknown, agent = owner, signal = host.signal) {
+    const session = ledger.get(agent)
+    if (session === undefined) throw new Error('terminal test Agent has no Session')
+    return tools.executeModelCall({
+      agent, session, name, arguments: args, signal, callId: ToolCallId(`terminal-test-${++sequence}`),
+      appendEvent: async (type, data, ...options) => session.append(type, data, ...options),
+    })
+  }
+
+  function pty(): StubPty {
+    const opened = sessions[0]
+    if (opened === undefined) throw new Error('terminal test did not open a PTY')
+    return opened
+  }
+
+  return { terminals, tools, jobs, owner, other, call, pty, cwd, cwdValues }
 }
 
-let callNumber = 0
-const TOOL_NAMES = ['terminal_open', 'terminal_send', 'terminal_read', 'terminal_signal', 'terminal_close', 'terminal_list'] as const
-const testToolSignal = new AbortController().signal
-function call(ctx: Context, name: string, args: unknown, agent?: Agent) {
-  return ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId(`pty-call-${++callNumber}`), name, arguments: args, ...agent ? { agent } : {} })
-}
-
-function callWithSignal(ctx: Context, name: string, args: unknown, agent: Agent, signal: AbortSignal) {
-  return ctx.tools.execute({ callId: ToolCallId(`pty-call-${++callNumber}`), name, arguments: args, agent, signal })
-}
-
-function text(result: { content: { type: string; text?: string }[] }): string {
+function text(result: { content: readonly { type: string; text?: string }[] }): string {
   return result.content.filter(block => block.type === 'text').map(block => block.text).join('')
 }
 
-describe('tool-terminal foreground API', () => {
-  it('awaits the public lazy Cordis entry when started by the real Loader', async () => {
-    const { ctx, agent } = await setupBase(false)
-    await ctx.plugin(Loader)
-    ctx.loader.internal = {
-      version: 'v2',
-      async import(specifier: string) {
-        if (specifier !== '@redspark/rsh-tool-terminal') throw new Error(`unexpected Loader import: ${specifier}`)
-        return ToolTerminalEntry
-      },
-    } as unknown as NonNullable<typeof ctx.loader.internal>
-
-    await ctx.loader.create({ name: '@redspark/rsh-tool-terminal' })
-    await ctx.loader.await()
-
-    expect(ctx.tools.get('terminal_open')).toBeDefined()
-    expect(text(await call(ctx, 'terminal_open', { type: 'stub' }, agent))).toContain('started terminal session pty-1')
-  })
-
-  it('registers exactly six schemas and drives the full owner-scoped lifecycle', async () => {
-    const { ctx, agent } = await setup(false)
-    expect(TOOL_NAMES.every(name => ctx.tools.get(name) !== undefined)).toBe(true)
-
-    const spawned = await call(ctx, 'terminal_open', { type: 'stub', name: 'main' }, agent)
-    expect(text(spawned)).toContain('started terminal session pty-1 (main)')
-    expect(spawned).toMatchObject({
-      isError: false,
-      value: {
-        sessionId: 'pty-1',
-        name: 'main',
-        type: 'stub',
-        pid: 42,
-        status: { kind: 'running' },
-        motd: 'stub prompt',
-      },
-    })
-    const listed = await call(ctx, 'terminal_list', {}, agent)
-    expect(text(listed)).toContain('pty-1 (main) [stub] running pid=42')
-    expect(listed).toMatchObject({ isError: false, value: [{ sessionId: 'pty-1', name: 'main', type: 'stub', pid: 42, status: { kind: 'running' } }] })
-    const read = await call(ctx, 'terminal_read', { sessionId: 'pty-1' }, agent)
-    expect(text(read)).toContain('history\n[lines: 0-1 of 1]')
-    expect(read).toMatchObject({ isError: false, value: { text: 'history', totalLines: 1, lineBegin: 0, lineEnd: 1, truncated: false } })
-    const signalled = await call(ctx, 'terminal_signal', { sessionId: 'pty-1', signal: 'SIGINT' }, agent)
-    expect(text(signalled)).toBe('delivered SIGINT to foreground process group 10')
-    expect(signalled).toMatchObject({ isError: false, value: { delivered: true, targetPgid: 10 } })
-    const sent = await call(ctx, 'terminal_send', { sessionId: 'pty-1', text: 'echo hi' }, agent)
-    expect(text(sent)).toContain('command output\n[wait: stdin_read]\n[session: running]')
-    expect(sent).toMatchObject({
-      isError: false,
-      value: {
-        kind: 'foreground',
-        viewport: 'command output',
-        waitReason: 'stdin_read',
-        sessionStatus: { kind: 'running' },
-        truncated: false,
-      },
-      meta: {
-        viewport: 'command output',
-        waitReason: 'stdin_read',
-        sessionStatus: { kind: 'running' },
-        truncated: false,
-      },
-    })
-    const closed = await call(ctx, 'terminal_close', { sessionId: 'pty-1' }, agent)
-    expect(text(closed)).toBe('closed terminal session pty-1')
-    expect(closed).toMatchObject({ isError: false, value: { sessionId: 'pty-1', outcome: 'closed' } })
-    const empty = await call(ctx, 'terminal_list', {}, agent)
-    expect(text(empty)).toBe('(no terminal sessions)')
-    expect(empty).toMatchObject({ isError: false, value: [] })
-  })
-
-  it('projects every terminal DTO into the generated PTC mode output map', async () => {
-    const { ctx } = await setup(false)
-    const schemas = TOOL_NAMES.map((toolName): ToolSdkSchema => {
-      const definition = ctx.tools.get(toolName)
-      if (definition === undefined) throw new Error(`missing terminal tool ${toolName}`)
-      return {
-        name: definition.name,
-        description: definition.description,
-        parameters: definition.parameters,
-        output: definition.output.schema,
-      }
-    })
-    const sdk = renderToolsSdk(schemas)
-    const outputMapStart = sdk.indexOf('interface ToolOutputMap')
-    const outputMapEnd = sdk.indexOf('\n\ntype ToolName', outputMapStart)
-
-    expect(sdk.slice(outputMapStart, outputMapEnd)).toMatchInlineSnapshot(`
-      "interface ToolOutputMap {
-        terminal_close: {
-          sessionId: string;
-          outcome: "closed" | "already-closing";
-        };
-        terminal_list: ({
-          sessionId: string;
-          name?: string;
-          type: string;
-          pid?: number;
-          status: {
-            kind: "running";
-          } | {
-            kind: "exited";
-            exitCode: number | null;
-            signal: string | null;
-          };
-        })[];
-        terminal_open: {
-          sessionId: string;
-          name?: string;
-          type: string;
-          pid?: number;
-          status: {
-            kind: "running";
-          } | {
-            kind: "exited";
-            exitCode: number | null;
-            signal: string | null;
-          };
-          motd: string;
-        };
-        terminal_read: {
-          text: string;
-          totalLines: number;
-          lineBegin: number;
-          lineEnd: number;
-          truncated: boolean;
-        };
-        terminal_send: {
-          kind: "background";
-          jobId: string;
-        } | {
-          kind: "foreground";
-          viewport: string;
-          waitReason: "stdin_read" | "inferred_idle" | "timeout" | "session_exit";
-          sessionStatus: {
-            kind: "running";
-          } | {
-            kind: "exited";
-            exitCode: number | null;
-            signal: string | null;
-          };
-          truncated: boolean;
-        };
-        terminal_signal: {
-          delivered: true;
-          targetPgid: number;
-        };
-      }"
-    `)
-  })
-
-  it('fails without an initiating agent and rejects background before writing', async () => {
-    const { ctx, agent, stub } = await setup(false)
-    expect((await call(ctx, 'terminal_open', { type: 'stub' })).isError).toBe(true)
-    await call(ctx, 'terminal_open', { type: 'stub' }, agent)
-    const result = await call(ctx, 'terminal_send', { sessionId: 'pty-1', text: 'sleep 1', run_in_background: true }, agent)
-    expect(result.isError).toBe(true)
-    expect(stub.sessions[0]?.operation).toBeUndefined()
-  })
-
-  it('validates required values and forwards optional spawn/read arguments', async () => {
-    const { ctx, agent } = await setup(false)
-    expect((await call(ctx, 'terminal_open', { type: '' }, agent)).isError).toBe(true)
-    expect((await call(ctx, 'terminal_send', { sessionId: '', text: 'x' }, agent)).isError).toBe(true)
-    expect((await call(ctx, 'terminal_send', { sessionId: 1, text: 'x' }, agent)).isError).toBe(true)
-    expect((await call(ctx, 'terminal_send', { sessionId: 'pty-1', text: 1 }, agent)).isError).toBe(true)
-    await call(ctx, 'terminal_open', { type: 'stub', name: 'named', cwd: '/tmp' }, agent)
-    expect(text(await call(ctx, 'terminal_read', { sessionId: 'pty-1', offset: 2, count: 3 }, agent))).toContain('history')
-  })
-
-  it('declares terminal presentation only for foreground sends', async () => {
-    const { ctx } = await setup(false)
-    const definition = ctx.tools.get('terminal_send')
-    expect(definition?.presentCall?.({ sessionId: 'pty-1', text: 'python3' })).toMatchObject({ card: 'terminal', title: 'python3' })
-    expect(definition?.presentCall?.({ sessionId: 'pty-1', text: 'make', run_in_background: true })).toMatchObject({ card: 'generic' })
-    expect(definition?.presentCall?.({ sessionId: 'pty-1', text: '' })).toMatchObject({ card: 'terminal', title: '(send input)' })
-    expect(definition?.presentResult?.({ sessionId: 'pty-1', text: 'x', run_in_background: true }, { content: [], isError: false })).toBeUndefined()
-    expect(definition?.presentResult?.({ sessionId: 'pty-1', text: 'x' }, { content: [], isError: true })).toBeUndefined()
-    expect(definition?.presentResult?.({ sessionId: 'pty-1', text: 'x' }, { content: [], isError: false })).toBeUndefined()
-    expect(definition?.presentResult?.({ sessionId: 'pty-1', text: 'x' }, { content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }], isError: false })).toBeUndefined()
-    expect(definition?.presentResult?.({ sessionId: 'pty-1', text: 'x' }, { content: [undefined as never], isError: false })).toBeUndefined()
-    expect(definition?.presentResult?.({ sessionId: 'pty-1', text: 'x' }, { content: [{ type: 'text', text: 'ok' }], isError: false })).toEqual({ card: 'terminal', output: 'ok' })
-
-    expect(ctx.tools.get('terminal_open')?.presentCall?.({ type: 'stub' })).toMatchObject({ card: 'generic', title: 'Open terminal stub' })
-    expect(ctx.tools.get('terminal_open')?.presentCall?.({ type: 'stub', name: 'main' })).toMatchObject({ card: 'generic', title: 'Open terminal main' })
-    expect(ctx.tools.get('terminal_read')?.presentCall?.({ sessionId: 'pty-1' })).toMatchObject({ card: 'generic', title: 'Read terminal pty-1' })
-    expect(ctx.tools.get('terminal_signal')?.presentCall?.({ sessionId: 'pty-1', signal: 'SIGINT' })).toMatchObject({ card: 'generic', title: 'Signal terminal pty-1' })
-    expect(ctx.tools.get('terminal_close')?.presentCall?.({ sessionId: 'pty-1' })).toMatchObject({ card: 'generic', title: 'Close terminal pty-1' })
-    expect(ctx.tools.get('terminal_list')?.presentCall?.({})).toMatchObject({ card: 'generic', title: 'List terminal sessions' })
-  })
-
-  it('configuration-gates background sends and validates the final result bound', async () => {
-    const disabled = await setup(true, { enableRunInBackground: false })
-    const definition = disabled.ctx.tools.get('terminal_send')
-    expect(definition?.parameters).not.toHaveProperty('properties.run_in_background')
-    expect(definition?.description).not.toContain('Background mode')
-    await call(disabled.ctx, 'terminal_open', { type: 'stub' }, disabled.agent)
-    expect((await call(disabled.ctx, 'terminal_send', {
-      sessionId: 'pty-1', text: 'work', run_in_background: true,
-    }, disabled.agent)).isError).toBe(true)
-
-    const defaults = await setupBase(false)
-    ToolPty.apply(defaults.ctx)
-    expect(defaults.ctx.tools.get('terminal_send')?.parameters).toHaveProperty('properties.run_in_background')
-
-    const invalid = await setupBase(false)
-    expect(() => { ToolPty.apply(invalid.ctx, { maxResultBytes: 0 }) }).toThrow('maxResultBytes')
-    expect(() => { ToolPty.apply(invalid.ctx, { maxResultBytes: 63 }) }).toThrow('at least 64')
-  })
-
-  it('bounds normalized errors and preserves allocated ids at the minimum result cap', async () => {
-    const { ctx, agent } = await setup(true, { maxResultBytes: 64 })
-    const failed = await call(ctx, 'terminal_open', { type: 'x'.repeat(1_000) }, agent)
-    expect(failed.isError).toBe(true)
-    expect(Buffer.byteLength(text(failed))).toBeLessThanOrEqual(64)
-    expect(text(failed)).toContain('[output truncated]')
-
-    const opened = await call(ctx, 'terminal_open', { type: 'stub', name: 'n'.repeat(1_000) }, agent)
-    expect(text(opened)).toContain('pty-1')
-    expect(Buffer.byteLength(text(opened))).toBeLessThanOrEqual(64)
-    const background = await call(ctx, 'terminal_send', {
-      sessionId: 'pty-1', text: 'work', run_in_background: true,
-    }, agent)
-    expect(text(background)).toContain('pty-send-1')
-    expect(Buffer.byteLength(text(background))).toBeLessThanOrEqual(64)
-  })
-
-  it('bounds terminal results after policy decisions and pipeline failures', async () => {
-    const { ctx, agent } = await setup(false, { maxResultBytes: 64 })
-    ctx.on('tools/pre-execute', async (exec, next) => {
-      if (exec.name === 'terminal_list') return { kind: 'deny', reason: 'd'.repeat(1_000) }
-      if (exec.name === 'terminal_signal') throw new Error(`pre failed: ${'p'.repeat(1_000)}`)
-      return next()
-    })
-    ctx.on('tools/execute', async (exec, next) => {
-      if (exec.name === 'terminal_close') throw new Error(`around failed: ${'e'.repeat(1_000)}`)
-      return next()
-    })
-    ctx.on('tools/post-execute', async (exec, _result, next) => {
-      if (exec.name === 'terminal_open') {
-        return { kind: 'accept', content: [{ type: 'text', text: 'a'.repeat(1_000) }] }
-      }
-      if (exec.name === 'terminal_read') {
-        return { kind: 'block', feedback: [{ type: 'text', text: 'b'.repeat(1_000) }] }
-      }
-      if (exec.name === 'terminal_send') throw new Error(`post failed: ${'o'.repeat(1_000)}`)
-      return next()
-    })
-
-    const denied = await call(ctx, 'terminal_list', {}, agent)
-    expect(denied.isError).toBe(true)
-    expect(Buffer.byteLength(text(denied))).toBeLessThanOrEqual(64)
-    expect(text(denied)).toContain('[output truncated]')
-
-    const replaced = await call(ctx, 'terminal_open', { type: 'stub' }, agent)
-    expect(replaced.isError).toBe(false)
-    expect(Buffer.byteLength(text(replaced))).toBeLessThanOrEqual(64)
-    expect(text(replaced)).toContain('[output truncated]')
-
-    const blocked = await call(ctx, 'terminal_read', { sessionId: 'pty-1' }, agent)
-    expect(blocked.isError).toBe(true)
-    expect(Buffer.byteLength(text(blocked))).toBeLessThanOrEqual(64)
-    expect(text(blocked)).toContain('[output truncated]')
-
-    const failures = [
-      await call(ctx, 'terminal_signal', { sessionId: 'pty-1', signal: 'SIGINT' }, agent),
-      await call(ctx, 'terminal_close', { sessionId: 'pty-1' }, agent),
-      await call(ctx, 'terminal_send', { sessionId: 'pty-1', text: 'work' }, agent),
-    ]
-    for (const failure of failures) {
-      expect(failure.isError).toBe(true)
-      expect(Buffer.byteLength(text(failure))).toBeLessThanOrEqual(64)
-      expect(text(failure)).toContain('[output truncated]')
-    }
-  })
-
-  it('leaves a structured around-dispatch failure unchanged', async () => {
-    const { ctx, agent } = await setup(false, { maxResultBytes: 64 })
-    ctx.on('tools/execute', async (exec, next) => exec.name === 'terminal_list'
-      ? { content: [], isError: true, error: { message: 'structured failure' } }
-      : next())
-    const result = await call(ctx, 'terminal_list', {}, agent)
-    expect(result.isError).toBe(true)
-    expect(result.content).toEqual([])
-  })
+it('registers six canonical DTOs and renders the Native program bindings', async () => {
+  const { tools, owner } = await setup()
+  expect(tools.modelSchemas(owner.scope).map(schema => schema.name)).toEqual(names)
+  const schemas = tools.sdkSchemas(owner.scope)
+  expect(schemas.map(schema => schema.name)).toEqual(names)
+  const sdk = renderToolsSdkDeclarations(schemas)
+  expect(sdk).toContain('interface ToolOutputMap')
+  for (const name of names) expect(sdk).toContain(`  ${name}:`)
+  expect(sdk).toContain('waitReason: "stdin_read" | "inferred_idle" | "timeout" | "session_exit"')
+  expect(sdk).toContain('closed: boolean')
+  expect(sdk).toContain('targetPgid: number')
 })
 
-describe('tool-terminal task integration', () => {
-  it('registers a generic task and exposes incremental output', async () => {
-    const { ctx, agent } = await setup(true)
-    await call(ctx, 'terminal_open', { type: 'stub' }, agent)
-    const started = await call(ctx, 'terminal_send', { sessionId: 'pty-1', text: 'build', run_in_background: true }, agent)
-    expect(text(started)).toBe('started background job pty-send-1')
-    expect(started).toMatchObject({ isError: false, value: { kind: 'background', jobId: 'pty-send-1' } })
-    const output = await call(ctx, 'job_output', { job_id: 'pty-send-1', wait: true }, agent)
-    expect(text(output)).toContain('live output')
-    expect(text(output)).toContain('[status: completed, wait: stdin_read]')
+it('opens, lists, sends, reads, signals, and closes a named owner-scoped terminal', async () => {
+  const { call, pty, other, cwd, cwdValues } = await setup()
+  const opened = await call('terminal_open', { type: 'stub', name: 'main', cwd })
+  expect(opened.value).toEqual({ sessionId: 'pty-1', name: 'main', type: 'stub', pid: 42, status: 'running', motd: 'ready' })
+  expect(text(opened)).toContain('pty-1 (main)')
+  expect(cwdValues).toEqual([cwd])
+  expect((await call('terminal_list', {}, other)).value).toEqual([])
+  await expect(call('terminal_read', { sessionId: 'pty-1' }, other)).rejects.toThrow('another Agent')
+  expect((await call('terminal_list', {})).value).toMatchObject([{ name: 'main', status: 'running' }])
+  const sent = await call('terminal_send', { sessionId: 'pty-1', text: 'echo hi', submit: false })
+  expect(sent).toMatchObject({
+    value: { kind: 'foreground', viewport: 'command output', waitReason: 'stdin_read' },
+    meta: { viewport: 'command output', sessionStatus: { kind: 'running' } },
   })
-
-  it('bounds foreground and background results after terminal and task metadata', async () => {
-    const { ctx, agent, stub } = await setup(true, { maxResultBytes: 64 })
-    await call(ctx, 'terminal_open', { type: 'stub' }, agent)
-    stub.sessions[0]!.viewport = '界'.repeat(100)
-    const foreground = await call(ctx, 'terminal_send', { sessionId: 'pty-1', text: 'foreground' }, agent)
-    expect(Buffer.byteLength(text(foreground))).toBeLessThanOrEqual(64)
-
-    stub.sessions[0]!.delta = '界'.repeat(100)
-    stub.sessions[0]!.deltaTruncated = true
-    await call(ctx, 'terminal_send', { sessionId: 'pty-1', text: 'background', run_in_background: true }, agent)
-    const background = await call(ctx, 'job_output', { job_id: 'pty-send-1', wait: true }, agent)
-    expect(Buffer.byteLength(text(background))).toBeLessThanOrEqual(64)
-    expect(text(background)).toContain('[status: completed')
-    expect(text(background).match(/\[output truncated\]/g)).toHaveLength(1)
-    expect(text(background)).toContain('[output truncated]\n[status: completed')
-  })
-
-  it('rejects pre-aborted background calls, maps job cancellation, and contains operation failure', async () => {
-    const { ctx, agent, stub } = await setup(true)
-    await call(ctx, 'terminal_open', { type: 'stub' }, agent)
-    const controller = new AbortController()
-    controller.abort()
-    expect((await callWithSignal(ctx, 'terminal_send', { sessionId: 'pty-1', text: 'x', run_in_background: true }, agent, controller.signal)).isError).toBe(true)
-
-    stub.sessions[0]!.autoSettle = false
-    expect(text(await call(ctx, 'terminal_send', { sessionId: 'pty-1', text: '', run_in_background: true }, agent))).toContain('pty-send-1')
-    expect(text(await call(ctx, 'job_kill', { job_id: 'pty-send-1' }, agent))).toContain('requested cancellation')
-    await new Promise(resolve => setTimeout(resolve, 0))
-    expect(text(await call(ctx, 'job_output', { job_id: 'pty-send-1' }, agent))).toContain('[status: killed')
-
-    stub.sessions[0]!.rejectOperation = true
-    stub.sessions[0]!.autoSettle = false
-    expect(text(await call(ctx, 'terminal_send', { sessionId: 'pty-1', text: 'bad', run_in_background: true }, agent))).toContain('pty-send-2')
-    await new Promise(resolve => setTimeout(resolve, 0))
-    expect(text(await call(ctx, 'job_output', { job_id: 'pty-send-2' }, agent))).toContain('[status: failed')
-  })
-
-  it('reports foreground cancellation after the terminal operation settles', async () => {
-    const { ctx, agent, stub } = await setup(false)
-    await call(ctx, 'terminal_open', { type: 'stub' }, agent)
-    stub.sessions[0]!.autoSettle = false
-    const controller = new AbortController()
-    const pending = callWithSignal(ctx, 'terminal_send', { sessionId: 'pty-1', text: 'sleep' }, agent, controller.signal)
-    await Promise.resolve()
-    controller.abort()
-    stub.sessions[0]!.operation?.cancel()
-    expect((await pending).isError).toBe(true)
-  })
-
-  it('renders the already-closing kill result', async () => {
-    const { ctx, agent, stub } = await setup(false)
-    await call(ctx, 'terminal_open', { type: 'stub' }, agent)
-    stub.sessions[0]!.closeGate = Promise.withResolvers<undefined>()
-    const first = ctx.terminals.kill(agent, TerminalSessionId('pty-1'))
-    const second = call(ctx, 'terminal_close', { sessionId: 'pty-1' }, agent)
-    stub.sessions[0]!.closeGate?.resolve(undefined)
-    await first
-    const result = await second
-    expect(text(result)).toBe('terminal session pty-1 was already closing')
-    expect(result).toMatchObject({ isError: false, value: { sessionId: 'pty-1', outcome: 'already-closing' } })
-  })
-
-  it('renders an exited session detail for background completion', async () => {
-    const { ctx, agent, stub } = await setup(true)
-    await call(ctx, 'terminal_open', { type: 'stub' }, agent)
-    stub.sessions[0]!.statusValue = { kind: 'exited', exitCode: null, signal: null }
-    await call(ctx, 'terminal_send', { sessionId: 'pty-1', text: 'exit', run_in_background: true }, agent)
-    const output = await call(ctx, 'job_output', { job_id: 'pty-send-1', wait: true }, agent)
-    expect(text(output)).toContain('session exited: unknown')
-  })
+  expect(await pty().sendStarted.promise).toMatchObject({ text: 'echo hi', submit: false })
+  const read = await call('terminal_read', { sessionId: 'pty-1', offset: 2, count: 3 })
+  expect(text(read)).toContain('history')
+  expect(pty().lastRead).toEqual({ offset: 2, count: 3 })
+  const delivered = await call('terminal_signal', { sessionId: 'pty-1', signal: 'SIGINT' })
+  expect(delivered.value).toEqual({ delivered: true, targetPgid: 10 })
+  expect((await call('terminal_close', { sessionId: 'pty-1' })).value).toEqual({ sessionId: 'pty-1', closed: true })
+  expect((await call('terminal_list', {})).value).toEqual([])
 })
 
-describe('tool-terminal plugin shape', () => {
-  it('is a named function plugin with no default export', () => {
-    expect('default' in ToolPty).toBe(false)
-    expect(ToolPty.name).toBe('tool-terminal')
-    expect(ToolPty.inject).toEqual(['terminals', 'tools', 'systemPrompt'])
-  })
+it('validates arguments, refuses unconfigured background sends before writing, and checks the result cap', async () => {
+  const { call, pty, tools, owner } = await setup({ maxResultBytes: 64 })
+  await expect(call('terminal_open', { type: 'other' })).rejects.toThrow()
+  await expect(call('terminal_open', { type: 'stub', cwd: 'relative' })).rejects.toThrow('absolute')
+  const opened = await call('terminal_open', { type: 'stub', name: 'n'.repeat(1000) })
+  expect(text(opened)).toContain('pty-1')
+  expect(Buffer.byteLength(text(opened))).toBeLessThanOrEqual(64)
+  const schema = tools.modelSchemas(owner.scope).find(candidate => candidate.name === 'terminal_send')
+  expect(schema?.parameters).not.toHaveProperty('properties.run_in_background')
+  await expect(call('terminal_send', { sessionId: 'pty-1', text: 1 })).rejects.toThrow()
+  await expect(call('terminal_send', { sessionId: 'pty-1', text: 'work', run_in_background: true })).rejects.toThrow()
+  pty().viewport = '界'.repeat(100)
+  const sent = await call('terminal_send', { sessionId: 'pty-1', text: 'foreground' })
+  expect(Buffer.byteLength(text(sent))).toBeLessThanOrEqual(64)
+  expect(text(sent)).toContain('[output truncated]')
+  expect(() => plugin.resolve({ type: 'stub', maxResultBytes: 63 })).toThrow('at least 64')
+})
+
+it('surfaces live background output and drains a cancellation before allowing the next send', async () => {
+  const { call, pty, owner, jobs } = await setup({ background: true })
+  if (jobs === undefined) throw new Error('terminal test Jobs Provider missing')
+  await call('terminal_open', { type: 'stub' })
+  pty().holdSend = true
+  const raw = await call('terminal_send', { sessionId: 'pty-1', text: 'background', run_in_background: true })
+  const active = NativeJobId((raw.value as { jobId: string }).jobId)
+  await pty().sendStarted.promise
+  expect(jobs.read(active, owner).output).toContain('live output')
+  expect(jobs.cancel(active, owner)).toBe('requested')
+  await expect(jobs.wait(active, owner, 1000)).resolves.toMatchObject({ status: 'cancelled' })
+  pty().rejectSend = true
+  const failed = await call('terminal_send', { sessionId: 'pty-1', text: 'fail', run_in_background: true })
+  await expect(jobs.wait(NativeJobId((failed.value as { jobId: string }).jobId), owner, 1000))
+    .resolves.toMatchObject({ status: 'failed', detail: 'operation failed' })
+})
+
+it('propagates foreground cancellation to the backend before the call settles', async () => {
+  const { call, owner, pty } = await setup()
+  const abort = new AbortController()
+  await call('terminal_open', { type: 'stub' })
+  pty().holdSend = true
+  const pending = call('terminal_send', { sessionId: 'pty-1', text: 'foreground' }, owner, abort.signal)
+  const request = await pty().sendStarted.promise
+  abort.abort(new Error('terminal caller cancelled'))
+  await expect(pending).rejects.toThrow('terminal caller cancelled')
+  expect(request.signal?.aborted).toBe(true)
+})
+
+it('keeps a second close attached to the same backend cleanup', async () => {
+  const { call, terminals, owner, pty } = await setup()
+  await call('terminal_open', { type: 'stub' })
+  const release = Promise.withResolvers<undefined>()
+  pty().holdClose = release
+  const first = terminals.close(owner, NativeTerminalId('pty-1'))
+  let second: Promise<boolean> | undefined
+  try {
+    await pty().closeStarted.promise
+    second = terminals.close(owner, NativeTerminalId('pty-1'))
+  } finally {
+    release.resolve(undefined)
+  }
+  await expect(first).resolves.toBe(true)
+  await expect(second).resolves.toBe(false)
 })

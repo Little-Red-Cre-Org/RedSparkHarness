@@ -397,13 +397,9 @@ describe('docsPages locale routes', () => {
 
   it('projects the audited tutorial entry links from explicit locale index pages', () => {
     const entries = [
-      ['rsh/Docs/user/develop/basic/config.md', '../framework/index.md'],
       ['rsh/Docs/user/develop/basic/publish.md', '../framework/index.md'],
-      ['rsh/Docs/user/develop/basic/tool.md', './index.md'],
-      ['rsh/Docs/user/develop/basic/tool.md', '../practice/index.md'],
-      ['rsh/Docs/user/develop/framework/events.md', '../practice/index.md'],
-      ['rsh/Docs/user/develop/framework/service.md', '../practice/index.md'],
       ['rsh/Docs/user/develop/practice/index.md', '../basic/index.md'],
+      ['rsh/Docs/user/develop/practice/index.md', '../framework/service.md'],
       ['rsh/Docs/user/guide/index.md', '../develop/basic/index.md'],
     ] as const
 
@@ -457,30 +453,19 @@ describe('docsPages locale routes', () => {
     const translated = rootPages.filter(page => page.contentLocale === 'zh-CN')
     const fallbacks = rootPages.filter(page => page.contentLocale === 'en-US')
 
-    expect(translated).toHaveLength(49)
+    const english = docsPages.filter(page => page.locale === 'en' && page.route.startsWith('en/reference/subsystems/'))
+    expect(english.length).toBeGreaterThan(0)
+    expect(translated.map(page => page.route).sort()).toEqual(english.map(page => page.route.slice(3)).sort())
     expect(translated.every(page => page.source.endsWith('.zh.md'))).toBe(true)
     expect(fallbacks).toEqual([])
   })
 
-  it('publishes the Cordis core API under matching locale structures', () => {
-    const files = ['context.md', 'events.md', 'fiber.md', 'registry.md', 'service.md']
-    for (const file of files) {
-      const root = docsPages.find(page => page.route === `reference/cordis-api/${file}`)
-      const english = docsPages.find(page => page.route === `en/reference/cordis-api/${file}`)
-      expect(root?.source).toBe(`rsh/Docs/cordis-api/${file.replace(/\.md$/, '.zh.md')}`)
-      expect(root?.contentLocale).toBe('zh-CN')
-      expect(root?.section).toBe('Cordis API')
-      expect(english?.source).toBe(`rsh/Docs/cordis-api/${file}`)
-      expect(english?.contentLocale).toBe('en-US')
-      expect(english?.section).toBe('Cordis Core API')
-    }
-  })
-
-  it('keeps Cordis inherited on the English fallback in both locales', () => {
-    const pages = docsPages.filter(page => page.route.endsWith('reference/cordis-api/inherited.md'))
-    expect(pages).toHaveLength(2)
-    expect(pages.every(page => page.source === 'rsh/Docs/cordis-api/inherited.md')).toBe(true)
-    expect(pages.every(page => page.contentLocale === 'en-US')).toBe(true)
+  it('publishes Native profile migration in both locales', () => {
+    const root = docsPages.find(page => page.route === 'reference/native-config-migration.md')
+    const english = docsPages.find(page => page.route === 'en/reference/native-config-migration.md')
+    expect(root?.source).toBe('rsh/Docs/native-config-migration.zh.md')
+    expect(english?.source).toBe('rsh/Docs/native-config-migration.md')
+    expect(docsPages.filter(page => page.route.includes('cordis-api/') || page.route.includes('cordis-tutorial/'))).toEqual([])
   })
 
   it('includes persistence event headings in both locale outlines', () => {
@@ -502,11 +487,6 @@ describe('docsPages locale routes', () => {
       'reference/config-catalog.md',
       'reference/tool-catalog.md',
       'reference/persistence-catalog.md',
-      'reference/cordis-api/context.md',
-      'reference/cordis-api/events.md',
-      'reference/cordis-api/fiber.md',
-      'reference/cordis-api/registry.md',
-      'reference/cordis-api/service.md',
     ]
     const pages = routes.map(route => docsPages.find(page => page.route === route))
     expect(pages.every(page => page?.contentLocale === 'zh-CN')).toBe(true)

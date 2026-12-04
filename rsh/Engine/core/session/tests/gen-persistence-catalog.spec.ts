@@ -67,7 +67,7 @@ describe('gen-persistence-catalog collectLogEvents', () => {
       'rsh/Engine/group/alien/package.json': '{ "name": "@redspark/rsh-alien" }\n',
       'rsh/Engine/group/alien/src/types.ts':
         'export interface SessionEventMap {\n  /** Not the real vocabulary. */\n  \'alien/event\': { turn: number }\n}\n',
-    }))).toThrow(/top-level interface SessionEventMap .* is outside @redspark\/dsh-session \(package @redspark\/dsh-alien\)/)
+    }))).toThrow(/top-level interface SessionEventMap .* is outside @redspark\/rsh-session \(package @redspark\/rsh-alien\)/)
   })
 
   it('hard-errors on a non-exported top-level interface even in the owning package', () => {

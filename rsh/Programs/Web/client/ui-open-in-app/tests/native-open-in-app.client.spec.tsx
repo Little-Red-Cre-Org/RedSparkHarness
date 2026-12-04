@@ -105,11 +105,13 @@ describe('native open-in-app plugin', () => {
     const activation = plugin.resolve(undefined) as (context: {
       require: (name: string) => unknown
       own: (disposer: unknown) => void
+      effect: (disposer: unknown) => void
       signal: AbortSignal
     }) => void
     activation({
       require: (name: string) => name === 'clientSlots' ? slots : name === 'clientLocale' ? locale : conversation,
       own: () => {},
+      effect: () => {},
       signal: new AbortController().signal,
     })
     expect(registered).toEqual([{ name: 'native.conversation.actions', id: 'open-in-app', order: -10 }])

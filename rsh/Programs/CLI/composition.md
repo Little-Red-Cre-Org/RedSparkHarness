@@ -118,6 +118,10 @@ flowchart LR
   cfg --> plugin_native_web_workspace
   plugin_native_web_open_in_app["open-in-app<br/>@redspark/rsh-host-open-in-app"]
   cfg --> plugin_native_web_open_in_app
+  plugin_native_web_session_query["session-query<br/>@redspark/rsh-session-query"]
+  cfg --> plugin_native_web_session_query
+  plugin_native_web_session_log_export["session-log-export<br/>@redspark/rsh-session-log-export"]
+  cfg --> plugin_native_web_session_log_export
   plugin_native_web_storage["storage<br/>@redspark/rsh-session-persistence-jsonl"]
   cfg --> plugin_native_web_storage
   plugin_native_web_attachments["attachments<br/>@redspark/rsh-attachment-local"]
@@ -257,6 +261,8 @@ flowchart LR
 | `jobs-controller` | `@redspark/rsh-native-jobs-controller` |
 | `workspace` | `@redspark/rsh-workspace` |
 | `open-in-app` | `@redspark/rsh-host-open-in-app` |
+| `session-query` | `@redspark/rsh-session-query` |
+| `session-log-export` | `@redspark/rsh-session-log-export` |
 | `storage` | `@redspark/rsh-session-persistence-jsonl` |
 | `attachments` | `@redspark/rsh-attachment-local` |
 | `sandbox-policy` | `@redspark/rsh-native-sandbox-policy` |

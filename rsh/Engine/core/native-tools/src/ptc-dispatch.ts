@@ -106,7 +106,7 @@ export function createNativePtcDispatch(
           try {
             const log = await tools.projectPtcDispatchLog(settlementCall, result)
             await parent.appendEvent('tool/ptc-dispatch', { ...attribution, isError: log.isError, content: [...log.content] })
-            tools.acceptResult(settlementCall, result)
+            await tools.acceptResult(settlementCall, result)
           } catch (error: unknown) { failPersistence(error); completion.reject(error) }
         },
       }

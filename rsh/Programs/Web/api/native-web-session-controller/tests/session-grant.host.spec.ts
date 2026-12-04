@@ -33,7 +33,7 @@ import type { NativeSessionPersistenceOperations, SessionHandle } from '@redspar
 import type { NativeRootExecutionOperations, NativeRootRouteId } from '@redspark/rsh-native-session-execution'
 import { brandString } from '@redspark/rsh-brand'
 import { SessionId } from '@redspark/rsh-session/native'
-import { toolCallResponse, textResponse } from '../../../../../Engine/core/agent-loop/tests/mock-adapter.ts'
+import { toolCallResponse, textResponse } from '../../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import { plugin } from '../src/native.ts'
 
 async function fixture(directory: string, cwd: string) {

@@ -1,5 +1,3 @@
-import { clientBundle } from '../tsdown.client.ts'
+import { staticLinked } from '../tsdown.client.ts'
 
-export default clientBundle('@redspark/rsh-client-ui-renderer', [
-  'lib/types/index.js', 'lib/types/invariant.js', 'lib/types/native.js',
-])
+export default staticLinked('@redspark/rsh-client-ui-renderer', ['lib/types/native.js'])

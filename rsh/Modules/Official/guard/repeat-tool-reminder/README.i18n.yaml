@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Modules/Official/guard/repeat-tool-reminder/README.md
-README.md: b62698115c79017c1e96bca42f9755ab69c4ec81
-README.zh.md: e0e4de9cf81fd14140f39733d0986db65286bcb3
+README.md: 3a2f9d9cdae5e1c1576617ceb7d338449026b831
+README.zh.md: 1f808d2123311e54a309ff36a63e87d36bad21a8

@@ -1,10 +1,10 @@
 /** Reviewed synthetic tool history shared by continuation and child-catalog measurements. */
 
 import { AssistantStreamAccumulator } from '@redspark/rsh-llm/assistant-stream'
-import { MessageId, ToolCallId } from '@redspark/rsh-llm'
-import type { ContentBlock, StreamChunk } from '@redspark/rsh-llm'
-import { Session, SessionId } from '@redspark/rsh-session'
-import type { SessionEvent } from '@redspark/rsh-session'
+import { MessageId, ToolCallId } from '@redspark/rsh-llm/native'
+import type { ContentBlock, StreamChunk } from '@redspark/rsh-llm/native'
+import { Session, SessionId } from '@redspark/rsh-session/native'
+import type { SessionEvent } from '@redspark/rsh-session/native'
 
 /** Workload dimensions, independent of environment and recorded user material. */
 export const WORKLOAD = {

@@ -34,21 +34,15 @@
   "license": "MIT",
   "peerDependencies": {
     "@redspark/rsh-spill": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
   },
   "dependencies": {
-    "@redspark/schemastery": "workspace:^",
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@redspark/cordis-plugin-include": "workspace:^",
-    "@redspark/cordis-plugin-loader": "workspace:^",
-    "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-spill": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
   },
   "dsh": {
@@ -68,11 +62,6 @@
       "provides": [
         "spillStore"
       ]
-    }
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
     }
   }
 }

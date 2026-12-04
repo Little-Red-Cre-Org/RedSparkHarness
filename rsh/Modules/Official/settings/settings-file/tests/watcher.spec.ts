@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
 import z from '@redspark/schemastery'
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { FileSettingsProvider } from '../src/index.ts'
+import { registerTestSection, startFileSettings } from './native-fixture.ts'
 
 // chokidar is the nondeterministic OS boundary: faking it lets these tests
 // drive the event pipeline (error events, races with unreadable files)
 // deterministically. Real end-to-end watching stays covered by local.spec.ts.
+const controls = vi.hoisted(() => ({ autoReady: true }))
+
 vi.mock('chokidar', async () => {
   const { EventEmitter } = await import('node:events')
   class FakeWatcher extends EventEmitter {
@@ -19,6 +20,7 @@ vi.mock('chokidar', async () => {
     watch: vi.fn((path: string, options: unknown) => {
       const watcher = new FakeWatcher()
       instances.push({ path, options, watcher })
+      if (controls.autoReady) queueMicrotask(() => { watcher.emit('ready') })
       return watcher
     }),
     __instances: instances,
@@ -45,6 +47,7 @@ const ThemeSchema: z<{ theme: string }> = z.object({
 const cleanups: Array<() => Promise<void>> = []
 
 afterEach(async () => {
+  controls.autoReady = true
   while (cleanups.length > 0) await cleanups.pop()!()
   ;(await fakeInstances()).length = 0
 })
@@ -55,14 +58,11 @@ async function tempDir(): Promise<string> {
   return dir
 }
 
-async function boot(config: ConstructorParameters<typeof FileSettingsProvider>[1]): Promise<Context> {
-  const ctx = new Context()
-  const fiber = ctx.plugin(FileSettingsProvider, config)
-  cleanups.push(async () => { await fiber.dispose() })
-  await fiber
-  return ctx
+async function boot(config: unknown) {
+  const installed = await startFileSettings(config)
+  cleanups.push(installed.close)
+  return installed
 }
-
 describe('watcher pipeline', () => {
   it('clamps the write-settle poll interval for a zero debounce', async () => {
     const dir = await tempDir()
@@ -75,7 +75,7 @@ describe('watcher pipeline', () => {
     const dir = await tempDir()
     const path = join(dir, 'settings.yaml')
     const ctx = await boot({ path, debounceMs: 5 })
-    const scope = ctx.settings.register('ui-theme', ThemeSchema)
+    const scope = registerTestSection(ctx.settings, 'ui-theme', ThemeSchema)
     const [instance] = await fakeInstances()
 
     instance!.watcher.emit('error', new Error('watch backend failure'))
@@ -93,7 +93,7 @@ describe('watcher pipeline', () => {
     const path = join(dir, 'settings.yaml')
     await writeFile(path, 'ui-theme:\n  theme: light\n')
     const ctx = await boot({ path, debounceMs: 5 })
-    const scope = ctx.settings.register('ui-theme', ThemeSchema)
+    const scope = registerTestSection(ctx.settings, 'ui-theme', ThemeSchema)
 
     await chmod(path, 0o000)
     cleanups.push(() => chmod(path, 0o600))
@@ -104,14 +104,14 @@ describe('watcher pipeline', () => {
     expect(scope.get()).toEqual({ theme: 'light' })
   })
 
-  it('keeps the reload queue alive after an invariant violation escapes a commit', async () => {
+  it('keeps processing external edits when an update listener rejects', async () => {
     const dir = await tempDir()
     const path = join(dir, 'settings.yaml')
     await writeFile(path, 'ui-theme:\n  theme: light\n')
     const ctx = await boot({ path, debounceMs: 5 })
-    const scope = ctx.settings.register('ui-theme', ThemeSchema)
+    const scope = registerTestSection(ctx.settings, 'ui-theme', ThemeSchema)
     let arm = true
-    ctx.on('settings/updated', () => {
+    ctx.onDocument( () => {
       if (!arm) return
       throw Object.assign(new Error('forged relation'), { code: 'INVARIANT' })
     })
@@ -135,13 +135,11 @@ describe('watcher pipeline', () => {
     const dir = await tempDir()
     const path = join(dir, 'settings.yaml')
     await writeFile(path, 'ui-theme:\n  theme: light\n')
-    const ctx = new Context()
-    const fiber = ctx.plugin(FileSettingsProvider, { path, debounceMs: 5 })
-    await fiber
-    ctx.settings.register('ui-theme', ThemeSchema)
+    const ctx = await boot({ path, debounceMs: 5 })
+    registerTestSection(ctx.settings, 'ui-theme', ThemeSchema)
     let disposed = false
     let postDisposeCommits = 0
-    ctx.on('settings/updated', () => {
+    ctx.onDocument( () => {
       if (disposed) postDisposeCommits += 1
     })
 
@@ -151,7 +149,7 @@ describe('watcher pipeline', () => {
     // before it starts, so both closed guards must hold.
     instance!.watcher.emit('all', 'change', path)
     instance!.watcher.emit('all', 'change', path)
-    await fiber.dispose()
+    await ctx.close()
     disposed = true
     instance!.watcher.emit('all', 'change', path)
     instance!.watcher.emit('ready')
@@ -163,7 +161,7 @@ describe('watcher pipeline', () => {
     const dir = await tempDir()
     const path = join(dir, 'settings.yaml')
     const ctx = await boot({ path, debounceMs: 5 })
-    const scope = ctx.settings.register('ui-theme', ThemeSchema)
+    const scope = registerTestSection(ctx.settings, 'ui-theme', ThemeSchema)
     const [instance] = await fakeInstances()
     instance!.watcher.emit('all', 'add', path)
     await new Promise(resolve => setTimeout(resolve, 50))
@@ -175,8 +173,8 @@ describe('watcher pipeline', () => {
     const path = join(dir, 'settings.yaml')
     await writeFile(path, 'ui-theme:\n  theme: light\n')
     const ctx = await boot({ path, debounceMs: 5 })
-    const theme = ctx.settings.register('ui-theme', ThemeSchema)
-    const editor = ctx.settings.register('editor', z.object({
+    const theme = registerTestSection(ctx.settings, 'ui-theme', ThemeSchema)
+    const editor = registerTestSection(ctx.settings, 'editor', z.object({
       tabWidth: z.number().default(2),
     }))
     // The external edit has landed on disk but its watcher event has not
@@ -195,16 +193,19 @@ describe('watcher pipeline', () => {
     const dir = await tempDir()
     const path = join(dir, 'settings.yaml')
     await writeFile(path, 'ui-theme:\n  theme: light\n')
-    const ctx = await boot({ path, debounceMs: 5 })
-    const scope = ctx.settings.register('ui-theme', ThemeSchema)
-    // Written after the initial load but before the watcher became active:
-    // no 'all' event will ever fire for it.
-    await writeFile(path, 'ui-theme:\n  theme: written-before-ready\n')
+    controls.autoReady = false
+    const mounting = boot({ path, debounceMs: 5 })
+    void mounting.catch(() => undefined)
+    await vi.waitFor(async () => { expect(await fakeInstances()).toHaveLength(1) })
     const [instance] = await fakeInstances()
-    instance!.watcher.emit('ready')
-    await vi.waitFor(() => {
-      expect(scope.get().theme).toBe('written-before-ready')
-    })
+    try {
+      await writeFile(path, 'ui-theme:\n  theme: written-before-ready\n')
+    } finally {
+      instance!.watcher.emit('ready')
+    }
+    const ctx = await mounting
+    const scope = registerTestSection(ctx.settings, 'ui-theme', ThemeSchema)
+    expect(scope.get().theme).toBe('written-before-ready')
   })
 
   it('fails a write loud when the on-disk document turned invalid unobserved', async () => {
@@ -212,10 +213,10 @@ describe('watcher pipeline', () => {
     const path = join(dir, 'settings.yaml')
     await writeFile(path, 'ui-theme:\n  theme: light\n')
     const ctx = await boot({ path, debounceMs: 5 })
-    const scope = ctx.settings.register('ui-theme', ThemeSchema)
+    const scope = registerTestSection(ctx.settings, 'ui-theme', ThemeSchema)
     const broken = 'ui-theme: [unclosed\n  flow: {\n'
     await writeFile(path, broken)
-    await expect(scope.update({ theme: 'darker' })).rejects.toThrow(/invalid document/)
+    await expect(scope.update({ theme: 'darker' })).rejects.toThrow(/invalid YAML document/)
     // The user's manual edit stays on disk untouched and the cache keeps the
     // last good value.
     expect(await readFile(path, 'utf8')).toBe(broken)

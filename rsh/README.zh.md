@@ -29,8 +29,7 @@ harness 由 `rsh/` 下的 npm 包组装而成，按能力系列分组：会话�
 | 组 | 职责 |
 |---|---|
 | [`core/`](Engine/core/README.zh.md) | 产品 API 主干：会话、提示词、工具、agent 服务与具体循环 |
-| [`api/`](Programs/Web/api/README.zh.md) | Remote BFF 装配与 Typert RPC 网关 |
-| [`typert/`](Core/typert/README.zh.md) | 类型图生成、产物加载与运行时注册表 |
+| [`api/`](Programs/Web/api/README.zh.md) | Native Web 与 Desktop Host 路由及共享文件类型 |
 | [`goal/`](Engine/goal/README.zh.md) | 同会话 goal 的持久化与生命周期 |
 | [`schedule/`](Engine/schedule/README.zh.md) | 仅限会话内的定时后续操作 |
 | [`automation/`](Modules/Official/automation/README.zh.md) | 持久化计划与独立的 Agent 定时执行 |
@@ -61,9 +60,8 @@ harness 由 `rsh/` 下的 npm 包组装而成，按能力系列分组：会话�
 | [`spill/`](Modules/Official/spill/README.zh.md) | spill 能力系列：存储 seam、本地实现、工具结果 spill 策略 |
 | [`todo/`](Modules/Official/todo/README.zh.md) | 面向模型的 `todo_write` 工具 |
 | [`plan/`](Modules/Official/plan/README.zh.md) | Plan 协作状态，提供直接进入命令与经评审的退出 |
-| [`preset/`](Engine/preset/README.zh.md) | 由 preset `cordis.yml` 按会话组装 agent |
+| [`preset/`](Engine/preset/README.zh.md) | 由 `agent.native.json` preset 按会话组装 Agent |
 | [`guard/`](Modules/Official/guard/README.zh.md) | 循环卫生守卫：建议性重复调用提醒 + `tools/execute` 截止时间强制执行器 |
-| [`bundle/`](Compatibility/DSH/bundle/README.zh.md) | 可安装的 `dsh --profile` 补丁层 |
 | [`hooks/`](Modules/Official/hooks/README.zh.md) | 钩子桥接 + 共享的 Claude Code／Codex 线协议库 |
 | [`session/`](Engine/session/README.zh.md) | 持久会话数据平面：持久化 seam + 后端、投影 seam、基于日志的标题、会话上报 |
 | [`session-query/`](Engine/session-query/README.zh.md) | 会话检索系列：逻辑语料库、有界读取、血缘、语义过滤、SQLite 全文搜索 |
@@ -76,8 +74,6 @@ harness 由 `rsh/` 下的 npm 包组装而成，按能力系列分组：会话�
 | [`cli/`](Programs/CLI/README.zh.md) | 仅通过 profile 启动的命令行应用入口 |
 | [`tui/`](Programs/TUI/README.zh.md) | 原生终端应用与共享展示 |
 | [`interaction/`](Modules/Official/interaction/README.zh.md) | 人机协作平面：批准／交互 seam、权限预设、命令、询问用户的工具 |
-| [`boot/`](Compatibility/DSH/boot/README.zh.md) | 共享的 app bin 启动粘合层 |
-| [`bridge/`](Compatibility/DSH/bridge/README.zh.md) | 由原生运行时 profile 选择的显式 Cordis 贡献 |
 | [`host/`](Programs/Web/host/README.zh.md) | web GUI 宿主半侧：API 网关 + HTTP 路由服务器 |
 | [`client/`](Programs/Web/client/README.zh.md) | web GUI 浏览器半侧：shell、协议层、对象服务、slot、`ui-*` 插件 |
 | [`test-support/`](Tests/test-support/README.zh.md) | 支持基础设施（testkit、不变式、回放、Loader 冒烟测试） |
@@ -98,7 +94,7 @@ harness 由 `rsh/` 下的 npm 包组装而成，按能力系列分组：会话�
 
 依赖图由工具生成：[rsh/Docs/module-graph.md](Docs/module-graph.zh.md)（`pnpm run gen-module-graph`，CI 中有新鲜度门禁）。
 
-**扩展插件依赖 Service Definition，绝不依赖具体提供方。** `dsh-agent-loop` 可替换；UI、钩子和工具插件使用 `dsh-agent`。组合包可以依赖主干插件。能力在需要独立演进时分离 Service Definition／Service Provider／Consumer 角色；详见[能力 seam](../.agents/notes/implemented/architecture/2026-06-13-capability-seams.zh.md)。`dsh.runtime` 记录包的 RSH 角色；runtime-layer constraint check 拒绝 Core 到产品的依赖和具体 Provider 耦合，同时保留经过审阅的组合与迁移边。
+扩展插件声明所需的 Native 服务。Program profile 选择 Provider 并为安装项指定作用域。能力在需要独立演进时分离 Service Definition／Service Provider／Consumer 角色；详见[能力 seam](../.agents/notes/implemented/architecture/2026-06-13-capability-seams.zh.md)。`dsh.runtime` 记录包的 RSH 角色；runtime-layer constraint check 拒绝 Core 到产品的依赖和具体 Provider 耦合，同时保留经过审阅的组合与迁移边。
 
 -----
 

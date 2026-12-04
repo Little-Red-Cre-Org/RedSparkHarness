@@ -1,16 +1,15 @@
 /** Durable composition of historical chunk collapse and V3 system/reference migration. */
 
-import { Context } from '@redspark/cordis'
-import { Session, SessionId, SessionLogOffset, SessionSeq } from '@redspark/rsh-session'
-import type { SessionEvent, SessionHeader } from '@redspark/rsh-session'
+import { Session, SessionId, SessionLogOffset, SessionSeq } from '@redspark/rsh-session/native'
+import type { SessionEvent, SessionHeader } from '@redspark/rsh-session/native'
 import { createSessionFormatCatalog } from '@redspark/rsh-session-format'
 import { releasedV0SessionFormatCodec, releasedV1SessionFormatCodec, sessionFormatV0ToV1 } from '@redspark/rsh-session-format-v0-to-v1'
 import {
   assertReleasedV2Header, RELEASED_V2_EVENT_TYPES, releasedV2SessionFormatCodec,
   restoreReleasedV2Artifact, sessionFormatV1ToV2,
 } from '@redspark/rsh-session-format-v1-to-v2'
-import { SessionFormatUnsupportedError } from '@redspark/rsh-session-persistence'
-import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
+import { SessionFormatUnsupportedError } from '@redspark/rsh-session-persistence/native'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -23,7 +22,7 @@ import { compressZstdFrame, decompressZstdFrame, scanZstdFrames } from '../src/z
 const id = SessionId('multi-edge-seeded')
 const config = { provider: 'mock', model: 'mock' }
 const roots: string[] = []
-const contexts: Context[] = []
+const contexts: JsonlSessionBackend[] = []
 const v2EventTypes = new Set(RELEASED_V2_EVENT_TYPES)
 const v2Catalog = createSessionFormatCatalog({
   currentVersion: 2,
@@ -40,7 +39,7 @@ const v2Catalog = createSessionFormatCatalog({
 
 afterEach(async () => {
   try {
-    await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
+    await Promise.all(contexts.splice(0).map(ctx => ctx.close()))
   } finally {
     await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
   }
@@ -90,9 +89,8 @@ function historicalRows() {
 }
 
 async function mount(root: string, compression: JsonlCompression) {
-  const ctx = new Context()
+  const ctx = new JsonlSessionBackend({ root, compression })
   contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root, compression })
   return ctx
 }
 
@@ -120,8 +118,8 @@ async function observe(path: string) {
   }
 }
 
-async function readSession(ctx: Context, access: 'read' | 'write') {
-  const handle = await ctx.sessionPersistence.open(id, access)
+async function readSession(ctx: JsonlSessionBackend, access: 'read' | 'write') {
+  const handle = await ctx.open(id, access)
   try {
     const result = await handle.read()
     const session = Session.fromRestore(id, result.events, handle.header, handle.inheritedEventCount, result.eventState)
@@ -206,14 +204,14 @@ describe.each([0, 1] as const)('V%s multi-edge durable publication', (version) =
     const ctx = await mount(root, compression)
     const prepared = await readSession(ctx, 'read')
     assertMigrated(prepared)
-    await ctx.sessionPersistence.flush()
+    await ctx.flush()
     expect(await observe(path)).toEqual(source)
     expect(await readdir(dirname(path))).toEqual([basename(path)])
 
     const written = await readSession(ctx, 'write')
     assertMigrated(written)
     expect(written.events).toEqual(prepared.events)
-    await ctx.fiber.dispose()
+    await ctx.close()
     contexts.splice(contexts.indexOf(ctx), 1)
     const successor = generationLogPath(root, undefined, id, 3, compression)
     expect((await readdir(dirname(path))).filter(name => name !== 'session.lock').sort())
@@ -230,7 +228,7 @@ describe.each([0, 1] as const)('V%s multi-edge durable publication', (version) =
     const repeated = await readSession(reopened, 'write')
     expect(repeated.events).toEqual(prepared.events)
     expect(repeated.cut).toBe(prepared.cut)
-    await reopened.sessionPersistence.flush()
+    await reopened.flush()
     expect(await observe(path)).toEqual(source)
     expect(await observe(successor)).toEqual(published)
   })
@@ -267,7 +265,7 @@ describe.each([0, 1] as const)('V%s multi-edge durable publication', (version) =
     expect(await publishedRows(successor, compression)).toEqual([{ type: 'session', ...prepared.header }, ...expected])
     expect((await readdir(dirname(path))).filter(name => name !== 'session.lock').sort())
       .toEqual([basename(path), basename(successor)].sort())
-    await ctx.fiber.dispose()
+    await ctx.close()
     contexts.splice(contexts.indexOf(ctx), 1)
     const reopened = await mount(root, compression)
     const native = await readSession(reopened, 'read')
@@ -293,7 +291,7 @@ describe.each([0, 1] as const)('V%s multi-edge durable publication', (version) =
       const failure = readSession(ctx, access)
       await expect(failure).rejects.toBeInstanceOf(SessionFormatUnsupportedError)
       await expect(failure).rejects.toThrow(/outside an open step/)
-      await ctx.sessionPersistence.flush()
+      await ctx.flush()
       expect(await observe(path)).toEqual(source)
       expect((await readdir(dirname(path))).filter(name => name !== 'session.lock')).toEqual([basename(path)])
     }

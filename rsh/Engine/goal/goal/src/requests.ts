@@ -1,4 +1,4 @@
-/** Shared Goal request resolution for native and compatibility Consumers. */
+/** Goal request validation and defaults. */
 import { GoalError } from './runtime.ts'
 import type { CreateGoalRequest, GoalBlockReason, GoalRef, GoalSnapshot } from './types.ts'
 

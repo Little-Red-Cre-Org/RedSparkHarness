@@ -1,4 +1,4 @@
-/** Cordis-free projection checkpoint Provider over the Native storage domain. */
+/** Projection checkpoint Provider over the Native storage domain. */
 
 import { z } from 'zod'
 import { snapshotJsonValue } from '@redspark/rsh-util-values'

@@ -1,7 +1,7 @@
 /**
  * Quiescence tracking for emit-shaped hook runs that no extension point awaits. Bridges
  * track the run plus its continuation, pass the tracker signal into execution,
- * and drain on disposal so no process or late callback outlives the fiber.
+ * and drain on disposal so no process or late callback outlives its installation.
  * @module @redspark/rsh-hook-protocol/detached
  */
 
@@ -25,18 +25,15 @@ export interface DetachedRuns {
   track(run: Promise<unknown>): void
   /**
    * Abort {@link signal}, then resolve once every tracked chain has settled —
-   * including chains tracked while the drain is in progress. The bridge
-   * registers this as its effect disposer; cordis awaits it, so
-   * `fiber.dispose()` resolving means the bridge's detached work is quiescent.
-   * A run tracked AFTER drain resolves is not awaited by anyone — by then the
-   * bridge's listeners are disposed, so nothing can start one.
+   * including chains tracked while the drain is in progress. Close the
+   * installation's hook admission before draining.
    * @returns resolves when all tracked runs have settled.
    */
   drain(): Promise<void>
 }
 
 /**
- * Create a {@link DetachedRuns} tracker (one per bridge `apply()`); settled
+ * Create a {@link DetachedRuns} tracker (one per bridge installation); settled
  * runs are pruned so a long-lived session does not accumulate them.
  * @returns the tracker.
  */

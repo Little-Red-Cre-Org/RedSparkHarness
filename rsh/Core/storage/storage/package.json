@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-storage",
-  "description": "Storage hub (ctx.storage): named backend registry plus mounted data-form facilities for the RedSpark Harness",
+  "description": "Named storage backend registry for RedSpark Harness",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -37,12 +37,6 @@
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
-  "peerDependencies": {
-    "@redspark/cordis": "workspace:^"
-  },
-  "devDependencies": {
-    "@redspark/cordis": "workspace:^"
-  },
   "dependencies": {
     "@redspark/rsh-native-runtime": "workspace:^"
   },
@@ -58,11 +52,6 @@
         "storage"
       ],
       "optional": []
-    }
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
     }
   }
 }

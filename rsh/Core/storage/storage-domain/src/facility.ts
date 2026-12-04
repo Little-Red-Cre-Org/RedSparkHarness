@@ -34,7 +34,7 @@ export class DomainFacilityCore {
    * @param backends - selected named backend registry.
    * @param effects - durable change notifications and concrete observer/schema failure reporting.
    * @param config - Validated plugin config.
-   * @param lifetime - optional native Provider cancellation; compatibility ownership closes the facility directly.
+   * @param lifetime - optional Provider cancellation.
    */
   constructor(
     private readonly backends: BackendRegistry,
@@ -61,7 +61,7 @@ export class DomainFacilityCore {
    * construct the domain.
    *
    * Lifecycle: the CALLER owns the returned handle and closes it via
-   * `Domain.close()` (typically as its own `ctx.effect` disposer) — the
+   * `Domain.close()` (typically as its own resource disposer) — the
    * facility does not tie the domain to any consumer fiber. Domains still
    * open when the facility unmounts are closed by the plugin disposer.
    * @param spec - The domain declaration, typically from `defineDomain`.

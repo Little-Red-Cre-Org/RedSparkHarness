@@ -26,7 +26,7 @@ import type { GenerateOptions, StreamChunk } from '@redspark/rsh-llm/native'
 import type { NativeAgentInstructions } from '@redspark/rsh-agent-instructions/native'
 import { foldGoal } from '@redspark/rsh-goal/projection'
 import type { SessionEvent } from '@redspark/rsh-session/native'
-import { maxTokensResponse, MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { maxTokensResponse, MockAdapter, textResponse, toolCallResponse } from '../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import { NativeHeadlessApplication, plugin as appPlugin } from '@redspark/rsh-native-headless/native'
 
 async function* signalFaithfulStream(stream: (options: GenerateOptions) => AsyncIterable<StreamChunk>,

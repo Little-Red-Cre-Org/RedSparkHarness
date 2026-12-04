@@ -2,51 +2,31 @@
 
 English | [中文](tool.zh.md)
 
-This tutorial adds a `greet` tool to the Web UI. Complete [Your first plugin](./index.md) first and keep its `scratch-plugin` directory.
-
-## Create the tool plugin
-
-Replace `scratch-plugin/src/my-plugin.ts` with:
+Declare a tool name, its model-facing description, and its JSON argument schema. Register it with the tools service for the installation scope. The effect releases the contribution when the owning installation stops.
 
 ```ts
-import type { Context } from '@redspark/cordis'
-import { defineTool } from '@redspark/rsh-tools'
+import type { NativePlugin } from '@redspark/rsh-native-runtime'
 
-export const name = 'greet-tool'
-export const inject = ['tools']
-
-export function apply(ctx: Context) {
-  ctx.tools.register(defineTool({
-    name: 'greet',
-    description: 'Greet someone by name.',
-    parameters: {
-      name: { type: 'string', required: true, description: 'The name to greet' },
-    },
-    output: {
-      schema: { type: 'string' },
-      render: (_args, value) => [{ type: 'text', text: value }],
-    },
-    async execute(args) {
-      return `Hello, ${args.name}!`
-    },
-  }))
-}
+export const plugin = {
+  apiVersion: 1,
+  name: 'example-tool',
+  targets: ['host'],
+  requires: ['tools'],
+  provides: [],
+  resolve: () => context => {
+    const tools = context.require('tools')
+    context.effect(tools.register({
+      schema: {
+        name: 'example_status',
+        description: 'Report the example status.',
+        parameters: { type: 'object', additionalProperties: false },
+      },
+      async execute() {
+        return { content: [{ type: 'text', text: 'Ready' }], isError: false }
+      },
+    }, context.scope))
+  },
+} satisfies NativePlugin
 ```
 
-`inject` makes Cordis wait for the tool registry. `defineTool` infers and validates `args` from `parameters`; `execute` returns the canonical value declared by `output.schema`, and `output.render` converts that value to model-facing content.
-
-## Run and call the tool
-
-Restart the development command if it is not running:
-
-```sh
-pnpm dsh web --patch ./scratch-plugin/cordis.yml
-```
-
-Open `http://127.0.0.1:3080` and ask: `Use the greet tool to greet Ada.` The model can call `greet` and receives `Hello, Ada!` as the tool result.
-
-## Next steps
-
-- [Plugin configuration](./config.md) — make the greeting configurable.
-- [Tool authoring reference](../../../cookbook/adding-a-tool.md) — look up nested schemas, canonical values, background work, policy hooks, PTC mode, and UI cards.
-- [Capability layering](../practice/index.md) — split a replaceable capability into Service Definition, Service Provider, and Consumer packages.
+[Related reference](../../../cookbook/adding-a-tool.md)

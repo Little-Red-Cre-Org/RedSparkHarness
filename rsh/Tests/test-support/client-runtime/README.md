@@ -31,7 +31,7 @@ Import `createSlotRenderer`, `bindSnapshotSelector`, `makeTranslate`, or `regist
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-The renderer exports forward the production implementation. The [DOM serializer](src/snapshot.ts) removes generated CSS module hashes from snapshot classes.
+The renderer helpers come from the [Native renderer entry](../../../Programs/Web/client/ui-renderer/src/native.ts). The [DOM serializer](src/snapshot.ts) removes generated CSS module hashes from snapshot classes.
 
 -----
 

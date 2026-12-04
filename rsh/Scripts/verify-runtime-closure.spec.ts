@@ -38,7 +38,7 @@ function workspace(root: string, name: string, manifest: Record<string, unknown>
 }
 
 /**
- * Every plugin a shipped profile or preset mounts, so the fixture manifest equals the closure the
+ * Every plugin a shipped Native profile installs, so the fixture manifest equals the closure the
  * equality check validates.
  * @returns dependency map for the runtime manifest fixture.
  */
@@ -50,7 +50,6 @@ function nativeSdkDependencies(): Record<string, string> {
       for (const row of [...composition.installations, ...shippedNativeProfileClientComposition(profile)]) {
         plugins.add(row.plugin)
       }
-      for (const row of shippedNativeProfileClientComposition(profile)) plugins.add(row.plugin)
     }
   }
   return Object.fromEntries([...plugins].map(plugin => [plugin, 'workspace:^']))
@@ -93,117 +92,40 @@ afterEach(() => {
 })
 
 describe('verifyRuntimeClosure', () => {
-  it('requires only plugins active for each published target', async () => {
-    const root = fixture({
-      'rsh/Programs/SDK/python/sdk-runtime/package.json': { name: 'runtime', dependencies: runtimeDependencies({ '@scope/shared': 'workspace:^' }) },
-      'rsh/Programs/SDK/python/sdk-runtime/platforms.json': platforms,
-      'rsh/Engine/preset/agent-presets/presets/standard/agent.cordis.yml': `
-- id: tools
-  name: cordis:group
-  group: true
-  config:
-    - id: shared
-      name: '@scope/shared'
-    - id: linux
-      name: '@scope/linux'
-      disabled: !!js process.platform !== 'linux'
-    - id: macos
-      name: '@scope/macos'
-      disabled: !!js process.platform !== 'darwin'
-    - id: windows
-      name: '@scope/windows'
-      disabled: !!js process.platform !== 'win32'
-`,
-    })
-
-    const result = await verifyRuntimeClosure(root)
-
-    expect(result.presetCount).toBe(1)
-    expect(result.failures).toEqual([
-      'standard preset -> @scope/linux (linux-arm64, linux-x64)',
-      'standard preset -> @scope/macos (macos-arm64, macos-x64)',
-      'standard preset -> @scope/windows (win-x64)',
-    ])
-  })
-
-  it('treats an unsupported disabled expression as active on every target', async () => {
-    const root = fixture({
-      'rsh/Programs/SDK/python/sdk-runtime/package.json': { name: 'runtime', dependencies: runtimeDependencies() },
-      'rsh/Programs/SDK/python/sdk-runtime/platforms.json': platforms,
-      'rsh/Engine/preset/agent-presets/presets/standard/agent.cordis.yml': `
-- id: conditional
-  name: '@scope/conditional'
-  disabled: !!js process.env.RSH_DISABLE_CONDITIONAL === '1'
-`,
-    })
-
-    const result = await verifyRuntimeClosure(root)
-
-    expect(result.failures).toEqual([
-      'standard preset -> @scope/conditional (linux-arm64, linux-x64, macos-arm64, macos-x64, win-x64)',
-    ])
-  })
-
-  it('does not interpret an ordinary plugin array config as nested Loader entries', async () => {
-    const root = fixture({
-      'rsh/Programs/SDK/python/sdk-runtime/package.json': { name: 'runtime', dependencies: runtimeDependencies({ '@scope/plugin': 'workspace:^' }) },
-      'rsh/Programs/SDK/python/sdk-runtime/platforms.json': platforms,
-      'rsh/Engine/preset/agent-presets/presets/standard/agent.cordis.yml': `
-- id: plugin
-  name: '@scope/plugin'
-  config:
-    - name: '@scope/config-value'
-`,
-    })
-
-    const result = await verifyRuntimeClosure(root)
-
-    expect(result.failures).toEqual([])
-  })
-
-  it('requires preset and native-sdk plugins to be linked from the workspace', async () => {
+  it('checks Native SDK profile dependencies for the targets that use them', async () => {
     const root = fixture({
       'rsh/Programs/SDK/python/sdk-runtime/package.json': {
         name: 'runtime',
-        dependencies: runtimeDependencies(
-          { '@scope/plugin': '1.2.3' },
-          ['@redspark/rsh-native-sdk-server'],
-        ),
+        dependencies: runtimeDependencies({
+          '@redspark/rsh-tool-pwsh-persistent': '1.2.3',
+        }, ['@redspark/rsh-native-sdk-server', '@redspark/rsh-tool-bash-persistent']),
       },
       'rsh/Programs/SDK/python/sdk-runtime/platforms.json': platforms,
-      'rsh/Engine/preset/agent-presets/presets/standard/agent.cordis.yml': `
-- id: plugin
-  name: '@scope/plugin'
-`,
     })
 
-    const result = await verifyRuntimeClosure(root)
-
-    expect(result.failures).toEqual([
-      'standard preset -> @scope/plugin [runtime dependency is "1.2.3"; expected workspace:] (linux-arm64, linux-x64, macos-arm64, macos-x64, win-x64)',
+    expect((await verifyRuntimeClosure(root)).failures).toEqual([
       'native-sdk profile -> @redspark/rsh-native-sdk-server (linux-arm64, linux-x64, macos-arm64, macos-x64, win-x64)',
+      'native-sdk profile -> @redspark/rsh-tool-bash-persistent (linux-arm64, linux-x64, macos-arm64, macos-x64)',
+      'native-sdk profile -> @redspark/rsh-tool-pwsh-persistent [runtime dependency is "1.2.3"; expected workspace:] (win-x64)',
     ])
   })
 
-  it('fails when no shipped preset is discovered', async () => {
-    const root = fixture({
+  it('accepts a Native runtime with retired preset files absent or still present', async () => {
+    const files = {
       'rsh/Programs/SDK/python/sdk-runtime/package.json': { name: 'runtime', dependencies: runtimeDependencies() },
       'rsh/Programs/SDK/python/sdk-runtime/platforms.json': platforms,
-    })
-
-    const result = await verifyRuntimeClosure(root)
-
-    expect(result.presetCount).toBe(0)
-    expect(result.failures).toEqual([
-      'no agent presets matched rsh/Engine/preset/agent-presets/presets/*/agent.cordis.yml',
-    ])
+    }
+    expect((await verifyRuntimeClosure(fixture(files))).failures).toEqual([])
+    expect((await verifyRuntimeClosure(fixture({
+      ...files,
+      'rsh/Engine/preset/agent-presets/presets/standard/agent.cordis.yml': '- id: old\n  name: "@scope/legacy-plugin"\n',
+    }))).failures).toEqual([])
   })
 
   it('fails when the runtime platform manifest has no targets', async () => {
     const root = fixture({
       'rsh/Programs/SDK/python/sdk-runtime/package.json': { name: 'runtime', dependencies: runtimeDependencies() },
       'rsh/Programs/SDK/python/sdk-runtime/platforms.json': {},
-      'rsh/Engine/preset/agent-presets/presets/standard/agent.cordis.yml': '[]\n',
     })
 
     const result = await verifyRuntimeClosure(root)
@@ -211,14 +133,18 @@ describe('verifyRuntimeClosure', () => {
     expect(result.failures).toContain('rsh/Programs/SDK/python/sdk-runtime/platforms.json defines no runtime targets')
   })
 
-  it('rejects a dependency no shipped profile or retained package requires', async () => {
+  it('rejects a dependency used only by a retired preset or an optional CLI edge', async () => {
     const root = fixture({
       'rsh/Programs/SDK/python/sdk-runtime/package.json': {
         name: 'runtime',
-        dependencies: runtimeDependencies({ '@scope/legacy-bundle': 'workspace:^' }),
+        dependencies: runtimeDependencies({ '@redspark/rsh': 'workspace:^', '@scope/legacy-bundle': 'workspace:^' }),
       },
       'rsh/Programs/SDK/python/sdk-runtime/platforms.json': platforms,
-      'rsh/Engine/preset/agent-presets/presets/standard/agent.cordis.yml': '[]\n',
+      'rsh/Engine/preset/agent-presets/presets/standard/agent.cordis.yml': '- id: old\n  name: "@scope/legacy-bundle"\n',
+      'rsh/Programs/CLI/package.json': {
+        name: '@redspark/rsh',
+        optionalDependencies: { '@scope/legacy-bundle': 'workspace:^' },
+      },
     })
 
     const result = await verifyRuntimeClosure(root)
@@ -228,11 +154,37 @@ describe('verifyRuntimeClosure', () => {
     ])
   })
 
+  it('accepts a required CLI dependency and rejects a declaration justified only by an optional peer', async () => {
+    const root = fixture({
+      'rsh/Programs/SDK/python/sdk-runtime/package.json': {
+        name: 'runtime',
+        dependencies: runtimeDependencies({
+          '@redspark/rsh': 'workspace:^',
+          '@scope/cli-required': 'workspace:^',
+          '@scope/optional-peer': 'workspace:^',
+        }),
+      },
+      'rsh/Programs/SDK/python/sdk-runtime/platforms.json': platforms,
+      'rsh/Programs/CLI/package.json': {
+        name: '@redspark/rsh',
+        dependencies: { '@scope/cli-required': 'workspace:^' },
+      },
+    })
+    workspace(root, '@scope/cli-required', {
+      peerDependencies: { '@scope/optional-peer': 'workspace:^' },
+      peerDependenciesMeta: { '@scope/optional-peer': { optional: true } },
+    })
+    workspace(root, '@scope/optional-peer', {})
+
+    expect((await verifyRuntimeClosure(root)).failures).toEqual([
+      'runtime -> @scope/optional-peer is declared but no shipped profile or retained package requires it',
+    ])
+  })
+
   it('retains the required workspace-peer closure check', async () => {
     const root = fixture({
       'rsh/Programs/SDK/python/sdk-runtime/package.json': { name: 'runtime', dependencies: runtimeDependencies({ '@scope/root': 'workspace:^' }) },
       'rsh/Programs/SDK/python/sdk-runtime/platforms.json': platforms,
-      'rsh/Engine/preset/agent-presets/presets/minimal/agent.cordis.yml': '[]\n',
     })
     workspace(root, '@scope/root', {
       peerDependencies: { '@scope/required': 'workspace:^', '@scope/optional': 'workspace:^' },
@@ -247,7 +199,7 @@ describe('verifyRuntimeClosure', () => {
     expect(result.failures).toContain('runtime -> @scope/root -> @scope/required')
   })
 
-  it('checks native CLI profile dependencies, required peers, and Cordis edges', async () => {
+  it('checks Native CLI profile dependencies, required peers, and legacy framework edges', async () => {
     const plugins = nativeCliPlugins()
     const dependencies = Object.fromEntries(plugins.map(plugin => [plugin, 'workspace:^']))
     const root = fixture({
@@ -298,15 +250,23 @@ describe('verifyRuntimeClosure', () => {
       writeFileSync(path, `${JSON.stringify({ name, ...manifest }, null, 2)}\n`)
     }
 
-    const requiredPickerPeer = await verifyRuntimeClosure(root, 'rsh/Programs/CLI/package.json', 'native-cli')
-    expect(requiredPickerPeer.failures).toEqual(expect.arrayContaining([
-      expect.stringContaining('@redspark/rsh-host-directory-picker -> required Cordis peer @redspark/cordis'),
+    const legacyEdges = await verifyRuntimeClosure(root, 'rsh/Programs/CLI/package.json', 'native-cli')
+    expect(legacyEdges.failures).toEqual(expect.arrayContaining([
+      expect.stringContaining('@redspark/rsh-host-directory-picker -> required legacy framework peer @redspark/cordis'),
+      expect.stringContaining('@redspark/rsh-api-workspace-files -> legacy framework dependency @redspark/rsh-typert-protocol'),
     ]))
 
     const pickerPath = workspacePaths.get('@redspark/rsh-host-directory-picker')
     if (pickerPath === undefined) throw new Error('directory-picker fixture is missing')
     writeFileSync(pickerPath, `${JSON.stringify({
       name: '@redspark/rsh-host-directory-picker',
+      peerDependencies: { '@redspark/cordis': 'workspace:^' },
+      peerDependenciesMeta: { '@redspark/cordis': { optional: true } },
+    }, null, 2)}\n`)
+    const workspaceFilesPath = workspacePaths.get('@redspark/rsh-api-workspace-files')
+    if (workspaceFilesPath === undefined) throw new Error('workspace-files fixture is missing')
+    writeFileSync(workspaceFilesPath, `${JSON.stringify({
+      name: '@redspark/rsh-api-workspace-files',
       peerDependencies: { '@redspark/cordis': 'workspace:^' },
       peerDependenciesMeta: { '@redspark/cordis': { optional: true } },
     }, null, 2)}\n`)
@@ -357,7 +317,7 @@ describe('verifyRuntimeClosure', () => {
     expect(result.failures).toEqual(expect.arrayContaining([
       expect.stringContaining('@redspark/rsh-task-scheduler'),
       expect.stringContaining(`${missingPlugin} [workspace package not found]`),
-      expect.stringContaining('required Cordis peer @redspark/cordis'),
+      expect.stringContaining('required legacy framework peer @redspark/cordis'),
       expect.stringContaining('@scope/required'),
     ]))
   })

@@ -15,12 +15,6 @@
       "path": "../../../../Core/util/brand"
     },
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../../../../Core/vendor/schemastery"
     },
     {
@@ -42,22 +36,13 @@
       "path": "../../../../Modules/Official/credentials/deepseek-account"
     },
     {
-      "path": "../../../../Modules/Official/settings/settings"
-    },
-    {
       "path": "../../../../Core/util/timeout"
-    },
-    {
-      "path": "../../../../Core/util/http-proxy"
     },
     {
       "path": "../../../../Engine/core/native-model-execution/tsconfig.host.json"
     },
     {
       "path": "../../../../Core/runtime-diagnostics/native-runtime"
-    },
-    {
-      "path": "../../../../Compatibility/DSH/bridge/compat-settings-definition"
     },
     {
       "path": "../../../../Core/settings/settings-definition"

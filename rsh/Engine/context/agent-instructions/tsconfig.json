@@ -9,28 +9,13 @@
   ],
   "references": [
     {
-      "path": "../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../../llm/llm"
-    },
-    {
-      "path": "../../core/agent"
     },
     {
       "path": "../../core/session"
     },
     {
-      "path": "../../session/session-projection"
-    },
-    {
       "path": "../session-reference"
-    },
-    {
-      "path": "../../core/tools"
     },
     {
       "path": "../../../Modules/Official/fs/fs"

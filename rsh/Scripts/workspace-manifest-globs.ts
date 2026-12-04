@@ -1,5 +1,10 @@
 /** Workspace manifest globs shared by repository discovery and validation gates. */
 
+/** Released Session generations retained at the locations used by a retired package. */
+export const RETIRED_SESSION_FIXTURE_PACKAGES: ReadonlySet<string> = new Set([
+  'rsh/Modules/Community/experimental/webworker-runtime',
+])
+
 /** Published harness package manifests that replace the former two-level packages tree. */
 export const RELEASE_MANIFEST_GLOBS = [
   'rsh/Core/identity/*/package.json',
@@ -7,12 +12,10 @@ export const RELEASE_MANIFEST_GLOBS = [
   'rsh/Core/settings/*/package.json',
   'rsh/Core/storage/*/package.json',
   'rsh/Core/subprocess/*/package.json',
-  'rsh/Core/typert/*/package.json',
   'rsh/Core/util/*/package.json',
   'rsh/Engine/*/*/package.json',
   'rsh/Modules/Official/*/*/package.json',
   'rsh/Modules/Community/!(*experimental)/*/package.json',
-  'rsh/Compatibility/DSH/*/*/package.json',
   'rsh/Programs/TUI/*/package.json',
   'rsh/Programs/ACP/packages/*/package.json',
   'rsh/Programs/SDK/packages/*/package.json',
@@ -40,8 +43,6 @@ export const PACKAGE_SOURCE_GLOBS = [
   'rsh/Core/storage/*/src/**/*.tsx',
   'rsh/Core/subprocess/*/src/**/*.ts',
   'rsh/Core/subprocess/*/src/**/*.tsx',
-  'rsh/Core/typert/*/src/**/*.ts',
-  'rsh/Core/typert/*/src/**/*.tsx',
   'rsh/Core/util/*/src/**/*.ts',
   'rsh/Core/util/*/src/**/*.tsx',
   'rsh/Engine/*/*/src/**/*.ts',
@@ -50,8 +51,6 @@ export const PACKAGE_SOURCE_GLOBS = [
   'rsh/Modules/Official/*/*/src/**/*.tsx',
   'rsh/Modules/Community/*/*/src/**/*.ts',
   'rsh/Modules/Community/*/*/src/**/*.tsx',
-  'rsh/Compatibility/DSH/*/*/src/**/*.ts',
-  'rsh/Compatibility/DSH/*/*/src/**/*.tsx',
   'rsh/Programs/TUI/*/src/**/*.ts',
   'rsh/Programs/TUI/*/src/**/*.tsx',
   'rsh/Programs/ACP/packages/*/src/**/*.ts',

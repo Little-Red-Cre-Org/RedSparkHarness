@@ -1,46 +1,24 @@
-/**
- * Consumer-surface tests for the search tools over a FAKE subprocess service
- * and a FAKE spill backend, exercised through `ctx.tools.execute()` so nothing
- * bypasses the tool registry. The fake service makes every seam outcome
- * scriptable — spawn failure, truncated stdout with/without a raw spill path,
- * abort/timeout kills, signal kills, ripgrep exit codes — so these tests
- * verify schemas, argument validation, argv construction, workdir derivation,
- * signal forwarding, `SEARCH_*` error classification, retention,
- * formatted-result spill handoff, and the no-background-job invariant.
- * Real-`rg` behavior is pinned separately in integration.spec.ts.
- */
+/** Search tools over scripted subprocess and spill providers in a Native Host. */
 
-import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { createScope, type Scope } from '@redspark/rsh-scope'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { join, sep } from 'node:path'
-import { createUserMessage, ToolCallId } from '@redspark/rsh-llm'
-import SystemPrompt, { renderPrompt } from '@redspark/rsh-system-prompt'
-import ToolRuntime, { TOOL_ABORTED_BEFORE_DISPATCH, type ToolExecution, type ToolExecutionToken } from '@redspark/rsh-tools'
-import { SubprocessRuntime } from '@redspark/rsh-subprocess'
-import type { SubprocessCollectedOutputs, SubprocessHandle, SubprocessOutcome, SubprocessOutputRead, SubprocessOutputReader, SubprocessSpawnSpec } from '@redspark/rsh-subprocess'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { NativeAgentId, type NativeAgentRegistry } from '@redspark/rsh-native-agent'
+import { plugin as agentsPlugin } from '@redspark/rsh-native-agent/native'
+import { plugin as toolsPlugin } from '@redspark/rsh-native-tools/native'
+import type { NativeToolExecution, NativeToolRegistry } from '@redspark/rsh-native-tools'
+import { plugin as promptsPlugin } from '@redspark/rsh-native-prompt/native'
+import type { NativePromptRegistry } from '@redspark/rsh-native-prompt'
+import { createUserMessage, ToolCallId } from '@redspark/rsh-llm/native'
+import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
+import type { SubprocessCollectedOutputs, SubprocessHandle, SubprocessOperations, SubprocessOutcome, SubprocessOutputRead, SubprocessOutputReader, SubprocessSpawnSpec } from '@redspark/rsh-subprocess/native'
 import { MAX_TIMER_DELAY_MS } from '@redspark/rsh-timeout'
 import { rgPath } from '@vscode/ripgrep'
-import { SpillLocator, SpillStore } from '@redspark/rsh-spill'
-import type { SaveTextSpill, SpillRef } from '@redspark/rsh-spill'
-import * as ToolFsSearch from '@redspark/rsh-tool-fs-search'
-import {
-  buildGlobCommand,
-  buildGrepCommand,
-  formatGrepMatches,
-  parseGrepMatches,
-  presentGlobCall,
-  presentGlobResult,
-  presentGrepCall,
-  presentGrepResult,
-  previewLine,
-  resolveRgPath,
-  runRipgrep,
-  sampleAcrossTopLevel,
-  toWorkdirRelative,
-} from '@redspark/rsh-tool-fs-search'
-
-const testToolSignal = new AbortController().signal
+import { SpillLocator, type SaveTextSpill, type SpillRef } from '@redspark/rsh-spill/native'
+import { buildGlobCommand, buildGrepCommand, formatGrepMatches, parseGrepMatches, previewLine, resolveRgPath, sampleAcrossTopLevel, toWorkdirRelative } from '../src/index.ts'
+import { runRipgrep } from '../src/ripgrep-core.ts'
+import { searchViewFromMeta } from '../src/presentation.ts'
+import { plugin, type Config } from '../src/native.ts'
 
 /**
  * Normalize a POSIX-style test path to the platform separator: the sampler and
@@ -146,17 +124,17 @@ class FakeHandle implements SubprocessHandle {
  * never spawn outside a single awaited foreground call, so every test can
  * assert on the exact spawn specs and settled handles.
  */
-class FakeSubprocess extends SubprocessRuntime {
+class FakeSubprocess implements SubprocessOperations {
   spawns: SubprocessSpawnSpec[] = []
-  override async resolveExecutable(command: string): Promise<string> { return command }
-  override spawnTerminal(): Promise<never> { throw new Error('search tools spawn pipes, never terminals') }
+  async resolveExecutable(command: string): Promise<string> { return command }
+  spawnTerminal(): Promise<never> { throw new Error('search tools spawn pipes, never terminals') }
   handles: FakeHandle[] = []
   /** Arms the per-spawn script; a `{ reject }` return scripts a spawn-level failure. */
   handler: (spec: SubprocessSpawnSpec) => ScriptedRun | { reject: Error } = () => runResult('')
   /** When true, spawned handles drop their collect readers (the defensive branch). */
   dropReaders = false
 
-  override spawn(spec: SubprocessSpawnSpec): SubprocessHandle {
+  spawn(spec: SubprocessSpawnSpec): SubprocessHandle {
     this.spawns.push(spec)
     const handle = new FakeHandle(spec, () => this.handler(spec), this.dropReaders)
     this.handles.push(handle)
@@ -165,11 +143,11 @@ class FakeSubprocess extends SubprocessRuntime {
 }
 
 /** A recording spill backend; arm `failWith` to script a storage failure. */
-class FakeSpill extends SpillStore {
+class FakeSpill {
   saves: SaveTextSpill[] = []
   failWith?: Error
 
-  override saveText(input: SaveTextSpill): Promise<SpillRef> {
+  saveText(input: SaveTextSpill): Promise<SpillRef> {
     if (this.failWith) return Promise.reject(this.failWith)
     this.saves.push(input)
     return Promise.resolve({
@@ -180,49 +158,72 @@ class FakeSpill extends SpillStore {
   }
 }
 
-interface SetupOptions {
-  config?: Partial<ToolFsSearch.Config>
-  spill?: boolean
+const DEFAULT_CONFIG = { sampleOverCapGlobResults: true } satisfies Partial<Config>
+
+const activeHosts: NativeHost[] = []
+afterEach(async () => {
+  await Promise.all(activeHosts.splice(0).map(host => host.stop()))
+  vi.restoreAllMocks()
+})
+
+async function setup(options: { config?: Partial<Config>; spill?: boolean } = {}) {
+  const scope = new NativeScope()
+  const subprocess = new FakeSubprocess()
+  const spill = options.spill === true ? new FakeSpill() : undefined
+  let tools!: NativeToolRegistry
+  let prompts!: NativePromptRegistry
+  let agents!: NativeAgentRegistry
+  const processes: NativePlugin = {
+    apiVersion: 1, name: 'search-process-fixture', targets: ['host'], requires: [], provides: ['subprocess'],
+    resolve: () => (context) => { context.provide('subprocess', subprocess) },
+  }
+  const storage: NativePlugin = {
+    apiVersion: 1, name: 'search-spill-fixture', targets: ['host'], requires: [], provides: ['spillStore'],
+    resolve: () => (context) => { if (spill !== undefined) context.provide('spillStore', spill) },
+  }
+  const observer: NativePlugin = {
+    apiVersion: 1, name: 'search-tool-fixture', targets: ['host'], requires: ['agents', 'tools', 'promptSections'], provides: [],
+    resolve: () => (context) => {
+      tools = context.require('tools')
+      prompts = context.require('promptSections')
+      agents = context.require('agents')
+    },
+  }
+  const search = { plugin, scope, config: { ...DEFAULT_CONFIG, ...options.config } }
+  const host = new NativeHost(resolveInstallation([
+    { plugin: agentsPlugin, scope, config: undefined }, { plugin: toolsPlugin, scope, config: undefined },
+    { plugin: promptsPlugin, scope, config: undefined }, { plugin: processes, scope, config: undefined },
+    ...spill === undefined ? [] : [{ plugin: storage, scope, config: undefined }],
+    search, { plugin: observer, scope, config: undefined },
+  ], 'host'))
+  activeHosts.push(host)
+  await host.start()
+  const owner = { id: NativeAgentId('search-tool-agent'), scope }
+  agents.register(owner)
+  return { ctx: { tools, prompts, scope, owner }, subprocess, spill, remove: () => host.remove(search) }
 }
 
-const DEFAULT_CONFIG = { sampleOverCapGlobResults: true } satisfies ToolFsSearch.Config
-
-async function setup(options: SetupOptions = {}) {
-  const ctx = new Context()
-  const warnings: string[] = []
-  ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(FakeSubprocess)
-  const subprocess = ctx.subprocess as FakeSubprocess
-  if (options.spill === true) await ctx.plugin(FakeSpill)
-  const fiber = await ctx.plugin(ToolFsSearch, { ...DEFAULT_CONFIG, ...options.config })
-  const spill = options.spill === true ? ctx.get('spillStore') as FakeSpill : undefined
-  return { ctx, subprocess, spill, fiber, warnings }
-}
-
-/** A stand-in agent whose session header carries the given cwd (and a stable id). */
-const agent = (cwd?: string) => ({ session: { header: { id: 'session-1', ...cwd !== undefined ? { cwd } : {} } } })
+type Fixture = Awaited<ReturnType<typeof setup>>['ctx']
 
 let callCounter = 0
 function call(
-  ctx: Context,
-  name: string,
-  args: unknown,
-  options: { agent?: object; signal?: AbortSignal; parent?: ToolExecutionToken } = {},
+  ctx: Fixture, name: string, args: unknown,
+  options: { cwd?: string; signal?: AbortSignal; nested?: boolean } = {},
 ) {
-  return ctx.tools.execute({
-    signal: testToolSignal,
-    callId: ToolCallId(`call-${++callCounter}`),
-    name,
-    arguments: args,
-    ...options.agent ? { agent: options.agent as never } : {},
-    ...options.signal ? { signal: options.signal } : {},
-    ...options.parent ? { parent: options.parent } : {},
-  })
+  const id = SessionId('session-1')
+  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false,
+    ...options.cwd === undefined ? {} : { cwd: options.cwd } })
+  const execution: NativeToolExecution = {
+    agent: ctx.owner, session, signal: options.signal ?? new AbortController().signal,
+    callId: ToolCallId(`call-${++callCounter}`), name, arguments: args,
+    appendEvent: async (type, data, ...opts) => session.append(type, data, ...opts),
+  }
+  return ctx.tools.execute(options.nested === true
+    ? { ...execution, parent: { ...execution, name: 'run_code', callId: ToolCallId(`parent-${callCounter}`) } }
+    : execution)
 }
 
-function text(result: { content: { type: string; text?: string }[] }): string {
+function text(result: { content: readonly { type: string; text?: string }[] }): string {
   return result.content.filter(b => b.type === 'text').map(b => b.text).join('')
 }
 
@@ -238,7 +239,7 @@ describe('registration', () => {
     // available, so nothing spawns until a tool call.
     expect(subprocess.spawns).toHaveLength(0)
     expect(ctx.tools.schemas().map(s => s.name).sort()).toEqual(['glob', 'grep'])
-    const prompt = renderPrompt(await ctx.systemPrompt.assemble())
+    const prompt = await ctx.prompts.render()
     expect(prompt).toContain('Use the glob tool')
     expect(prompt).toContain('Use the grep tool')
     expect(prompt).toContain('sampled across top-level entries')
@@ -247,39 +248,38 @@ describe('registration', () => {
     expect(glob?.description).toContain('sampled across top-level entries')
   })
 
-  it('stays pending until ctx.subprocess exists (inject)', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(ToolFsSearch, DEFAULT_CONFIG) // no subprocess service
-    expect(ctx.tools.schemas()).toHaveLength(0)
+  it('rejects a plan without the selected subprocess Provider', () => {
+    const scope = new NativeScope()
+    expect(() => resolveInstallation([
+      { plugin: agentsPlugin, scope, config: undefined }, { plugin: toolsPlugin, scope, config: undefined },
+      { plugin, scope, config: DEFAULT_CONFIG },
+    ], 'host')).toThrow(/subprocess/)
   })
 
-  it('unregisters everything on fiber disposal (HMR safety)', async () => {
-    const { ctx, fiber } = await setup()
+  it('withdraws both schemas and their guidance on removal', async () => {
+    const { ctx, remove } = await setup()
     expect(ctx.tools.schemas()).toHaveLength(2)
-    await fiber.dispose()
+    await remove()
     expect(ctx.tools.schemas()).toHaveLength(0)
-    const sections = (await ctx.systemPrompt.assemble()).sections.map(s => s.name)
-    expect(sections).not.toContain('tool:glob')
-    expect(sections).not.toContain('tool:grep')
+    expect(await ctx.prompts.render()).toBe('')
   })
 
-  it('attaches the configured timeoutMs to both tool definitions', async () => {
-    const { ctx } = await setup({ config: { timeoutMs: 5000 } })
-    expect(ctx.tools.get('glob')?.timeoutMs).toBe(5000)
-    expect(ctx.tools.get('grep')?.timeoutMs).toBe(5000)
-  })
-
-  it('defaults the timeout budget to 30 seconds', async () => {
-    const { ctx } = await setup()
-    expect(ctx.tools.get('glob')?.timeoutMs).toBe(30_000)
-    expect(ctx.tools.get('grep')?.timeoutMs).toBe(30_000)
+  it.each([undefined, 5000])('declares the timeout of both tools with an override of %s', async (timeoutMs) => {
+    const { ctx } = await setup(timeoutMs === undefined ? {} : { config: { timeoutMs } })
+    const seen: Array<number | undefined> = []
+    ctx.tools.aroundExecution((call, declaration, next) => {
+      seen.push(declaration.timeoutMs)
+      return next(call.signal)
+    })
+    await call(ctx, 'glob', { pattern: '*' })
+    await call(ctx, 'grep', { pattern: 'needle' })
+    const expected = timeoutMs ?? 30_000
+    expect(seen).toEqual([expected, expected])
   })
 
   it('describes the modification-time head when over-cap sampling is disabled', async () => {
     const { ctx } = await setup({ config: { sampleOverCapGlobResults: false } })
-    const prompt = renderPrompt(await ctx.systemPrompt.assemble())
+    const prompt = await ctx.prompts.render()
     expect(prompt).toContain('a larger one keeps the modification-time-ordered head')
     expect(prompt).not.toContain('sampled across top-level entries')
     const glob = ctx.tools.schemas().find(schema => schema.name === 'glob')
@@ -290,11 +290,8 @@ describe('registration', () => {
 
 describe('config validation', () => {
   it('requires an explicit over-cap glob sampling choice', () => {
-    expect(() => new ToolFsSearch.Config()).toThrow(/sampleOverCapGlobResults/)
-    expect(new ToolFsSearch.Config({ sampleOverCapGlobResults: false })).toMatchObject({
-      sampleOverCapGlobResults: false,
-      globMaxResults: 100,
-    })
+    expect(() => plugin.resolve({})).toThrow(/sampleOverCapGlobResults/)
+    expect(() => plugin.resolve({ sampleOverCapGlobResults: false })).not.toThrow()
   })
 
   it.each([
@@ -305,23 +302,12 @@ describe('config validation', () => {
     ['graceMs', { graceMs: 0 }],
     ['stderrMaxBytes', { stderrMaxBytes: -1 }],
     ['timeoutMs', { timeoutMs: -100 }],
-  ] as const)('rejects a non-positive or fractional %s at load', async (name, config) => {
-    const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(FakeSubprocess)
-    await expect(ctx.plugin(ToolFsSearch, { ...DEFAULT_CONFIG, ...config })).rejects.toThrow(new RegExp(`tool-fs-search: ${name} must be a positive integer`))
+  ] as const)('rejects a non-positive or fractional %s at load', (name, config) => {
+    expect(() => plugin.resolve({ ...DEFAULT_CONFIG, ...config })).toThrow(new RegExp(name))
   })
 
-  it('rejects a grace beyond the Node timer range at load', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(FakeSubprocess)
-    await expect(ctx.plugin(ToolFsSearch, {
-      ...DEFAULT_CONFIG,
-      graceMs: MAX_TIMER_DELAY_MS + 1,
-    })).rejects.toThrow(`tool-fs-search: graceMs must be no greater than ${MAX_TIMER_DELAY_MS}`)
+  it('rejects a grace beyond the Node timer range at load', () => {
+    expect(() => plugin.resolve({ ...DEFAULT_CONFIG, graceMs: MAX_TIMER_DELAY_MS + 1 })).toThrow(/graceMs/)
   })
 })
 
@@ -382,16 +368,17 @@ describe('workdir derivation and signal forwarding', () => {
   it('forwards the session cwd as the spawn cwd', async () => {
     const { ctx, subprocess } = await setup()
     subprocess.handler = () => runResult('a.ts\n')
-    await call(ctx, 'glob', { pattern: '*' }, { agent: agent('/sessions/s1') })
+    await call(ctx, 'glob', { pattern: '*' }, { cwd: '/sessions/s1' })
     expect(subprocess.spawns[0]?.cwd).toBe('/sessions/s1')
   })
 
   it('defaults the spawn cwd to process.cwd() without a session cwd', async () => {
     const { ctx, subprocess } = await setup()
     subprocess.handler = () => runResult('a.ts\n')
-    await call(ctx, 'glob', { pattern: '*' }, { agent: agent() })
+    await call(ctx, 'glob', { pattern: '*' })
     expect(subprocess.spawns[0]?.cwd).toBe(process.cwd())
     // A non-agent caller takes the same default.
+    subprocess.handler = () => runResult('', { exitCode: 1 })
     await call(ctx, 'grep', { pattern: 'x' })
     expect(subprocess.spawns[1]?.cwd).toBe(process.cwd())
   })
@@ -428,7 +415,8 @@ describe('workdir derivation and signal forwarding', () => {
     const controller = new AbortController()
     subprocess.handler = () => runResult('')
     const result = await call(ctx, 'grep', { pattern: 'x' }, { signal: controller.signal })
-    expect(subprocess.spawns[0]?.signal).toBe(controller.signal)
+    controller.abort('caller stopped')
+    expect(subprocess.spawns[0]?.signal?.reason).toBe('caller stopped')
     expect(result.isError).toBe(false)
   })
 
@@ -442,21 +430,18 @@ describe('workdir derivation and signal forwarding', () => {
       controller.abort('timeout')
       return runResult('', { exitCode: null, signal: 'SIGTERM' })
     }
-    const result = await call(ctx, 'glob', { pattern: '*' }, { signal: controller.signal })
-    expect(result.isError).toBe(true)
-    expect(result.error).toMatchObject({ info: { code: 'SEARCH_ABORTED' } })
-    expect(text(result)).toContain('aborted before completion')
+    const failed = call(ctx, 'glob', { pattern: '*' }, { signal: controller.signal })
+    await expect(failed).rejects.toMatchObject({ code: 'SEARCH_ABORTED' })
+    await expect(failed).rejects.toThrow('aborted before completion')
     expect(subprocess.handles[0]?.terminated).toBe(true)
   })
 
   it('skips a pre-aborted registry call before spawn()', async () => {
     const { ctx, subprocess } = await setup()
     const controller = new AbortController()
-    controller.abort()
+    controller.abort(new Error('pre-aborted search'))
     subprocess.handler = () => { throw new Error('aborted before spawn') }
-    const result = await call(ctx, 'grep', { pattern: 'x' }, { signal: controller.signal })
-    expect(result.isError).toBe(true)
-    expect(result.error).toMatchObject({ info: { name: 'AbortError', code: TOOL_ABORTED_BEFORE_DISPATCH } })
+    await expect(call(ctx, 'grep', { pattern: 'x' }, { signal: controller.signal })).rejects.toThrow('pre-aborted search')
     expect(subprocess.spawns).toHaveLength(0)
   })
 
@@ -464,11 +449,10 @@ describe('workdir derivation and signal forwarding', () => {
     // Direct unit check of runRipgrep's own pre-spawn guard: the registry
     // intercepts most pre-aborted calls, but a signal that aborts between the
     // registry check and execute reaches this branch.
-    const { ctx } = await setup()
+    const { subprocess } = await setup()
     const controller = new AbortController()
     controller.abort()
-    const exec = { signal: controller.signal, name: 'glob', callId: ToolCallId('direct-pre-abort') } as unknown as ToolExecution
-    await expect(runRipgrep(ctx, exec, 'glob', ['--files'], 1_000_000, 3_000, 64 * 1024)).rejects
+    await expect(runRipgrep(subprocess, { signal: controller.signal }, 'glob', ['--files'], 1_000_000, 3_000, 64 * 1024)).rejects
       .toMatchObject({ name: 'SearchError', code: 'SEARCH_ABORTED' })
   })
 
@@ -482,12 +466,11 @@ describe('workdir derivation and signal forwarding', () => {
       return { reject: new Error('spawn ENOENT') }
     }
 
-    const result = await call(ctx, 'grep', { pattern: 'x' }, { signal: controller.signal })
+    const failed = call(ctx, 'grep', { pattern: 'x' }, { signal: controller.signal })
 
-    expect(result.isError).toBe(true)
-    expect(result.error).toMatchObject({ info: { name: 'SearchError', code: 'SEARCH_FAILED' } })
-    expect(text(result)).toContain('subprocess failed before reporting an outcome')
-    expect(text(result)).not.toContain('could not start')
+    await expect(failed).rejects.toMatchObject({ name: 'SearchError', code: 'SEARCH_FAILED' })
+    await expect(failed).rejects.toThrow('subprocess failed before reporting an outcome')
+    await expect(failed).rejects.not.toThrow('could not start')
   })
 
   it('classifies a synchronous spawn-creation throw as SEARCH_FAILED', async () => {
@@ -497,11 +480,10 @@ describe('workdir derivation and signal forwarding', () => {
     const { ctx, subprocess } = await setup()
     subprocess.handler = () => { throw new Error('spawn ERR_INVALID_ARG_VALUE') }
 
-    const result = await call(ctx, 'grep', { pattern: 'x' })
+    const failed = call(ctx, 'grep', { pattern: 'x' })
 
-    expect(result.isError).toBe(true)
-    expect(result.error).toMatchObject({ info: { name: 'SearchError', code: 'SEARCH_FAILED' } })
-    expect(text(result)).toContain('could not start')
+    await expect(failed).rejects.toMatchObject({ name: 'SearchError', code: 'SEARCH_FAILED' })
+    await expect(failed).rejects.toThrow('could not start')
   })
 
   it('classifies a synchronous spawn-creation throw after an abort as SEARCH_ABORTED', async () => {
@@ -515,11 +497,10 @@ describe('workdir derivation and signal forwarding', () => {
       throw new Error('aborted during spawn')
     }
 
-    const result = await call(ctx, 'glob', { pattern: '*' }, { signal: controller.signal })
+    const failed = call(ctx, 'glob', { pattern: '*' }, { signal: controller.signal })
 
-    expect(result.isError).toBe(true)
-    expect(result.error).toMatchObject({ info: { name: 'SearchError', code: 'SEARCH_ABORTED' } })
-    expect(text(result)).toContain('aborted before completion')
+    await expect(failed).rejects.toMatchObject({ name: 'SearchError', code: 'SEARCH_ABORTED' })
+    await expect(failed).rejects.toThrow('aborted before completion')
   })
 
   it('resolves the packaged ripgrep path lazily, once per process', async () => {
@@ -535,10 +516,9 @@ describe('workdir derivation and signal forwarding', () => {
   it('rejects when the subprocess implementation drops a requested collect stream', async () => {
     const { ctx, subprocess } = await setup()
     subprocess.dropReaders = true
-    const result = await call(ctx, 'glob', { pattern: '*' })
-    expect(result.isError).toBe(true)
-    expect(result.error).toMatchObject({ info: { name: 'SearchError', code: 'SEARCH_FAILED' } })
-    expect(text(result)).toContain('no collected output streams')
+    const failed = call(ctx, 'glob', { pattern: '*' })
+    await expect(failed).rejects.toMatchObject({ name: 'SearchError', code: 'SEARCH_FAILED' })
+    await expect(failed).rejects.toThrow('no collected output streams')
   })
 })
 
@@ -557,32 +537,32 @@ describe('exit semantics and failure classification', () => {
   it('a regex parse error classifies as SEARCH_INVALID_PATTERN', async () => {
     const { ctx, subprocess } = await setup()
     subprocess.handler = () => runResult('', { exitCode: 2, stderr: { text: 'rg: regex parse error:\n    (\nerror: unclosed group' } })
-    const result = await call(ctx, 'grep', { pattern: '(' })
-    expect(result.error).toMatchObject({ info: { code: 'SEARCH_INVALID_PATTERN' } })
-    expect(text(result)).toContain('regex parse error')
+    const failed = call(ctx, 'grep', { pattern: '(' })
+    await expect(failed).rejects.toMatchObject({ code: 'SEARCH_INVALID_PATTERN' })
+    await expect(failed).rejects.toThrow('regex parse error')
   })
 
   it('a glob parse error classifies as SEARCH_INVALID_PATTERN', async () => {
     const { ctx, subprocess } = await setup()
     subprocess.handler = () => runResult('', { exitCode: 2, stderr: { text: 'rg: error parsing glob \'[\': unclosed character class' } })
-    const result = await call(ctx, 'glob', { pattern: '[' })
-    expect(result.error).toMatchObject({ info: { code: 'SEARCH_INVALID_PATTERN' } })
+    const failed = call(ctx, 'glob', { pattern: '[' })
+    await expect(failed).rejects.toMatchObject({ code: 'SEARCH_INVALID_PATTERN' })
   })
 
   it('other nonzero exits are SEARCH_FAILED carrying the stderr excerpt', async () => {
     const { ctx, subprocess } = await setup()
     subprocess.handler = () => runResult('', { exitCode: 2, stderr: { text: 'rg: missing.dir: IO error: no such file or directory' } })
-    const result = await call(ctx, 'grep', { pattern: 'x', path: 'missing.dir' })
-    expect(result.error).toMatchObject({ info: { code: 'SEARCH_FAILED' } })
-    expect(text(result)).toContain('IO error')
+    const failed = call(ctx, 'grep', { pattern: 'x', path: 'missing.dir' })
+    await expect(failed).rejects.toMatchObject({ code: 'SEARCH_FAILED' })
+    await expect(failed).rejects.toThrow('IO error')
   })
 
   it('a nonzero exit with EMPTY stderr still reports the exit code', async () => {
     const { ctx, subprocess } = await setup()
     subprocess.handler = () => runResult('', { exitCode: 3 })
-    const result = await call(ctx, 'glob', { pattern: '*' })
-    expect(result.error).toMatchObject({ info: { code: 'SEARCH_FAILED' } })
-    expect(text(result)).toContain('exit 3')
+    const failed = call(ctx, 'glob', { pattern: '*' })
+    await expect(failed).rejects.toMatchObject({ code: 'SEARCH_FAILED' })
+    await expect(failed).rejects.toThrow('exit 3')
   })
 
   it('truncated stderr gains a truncation note and stderr.spillPath is never read', async () => {
@@ -591,24 +571,24 @@ describe('exit semantics and failure classification', () => {
       exitCode: 2,
       stderr: { text: 'tail of diagnostics', lossy: true, spillPath: '/does/not/exist-and-never-read' },
     })
-    const result = await call(ctx, 'grep', { pattern: 'x' })
-    expect(text(result)).toContain('tail of diagnostics [stderr truncated]')
+    const failed = call(ctx, 'grep', { pattern: 'x' })
+    await expect(failed).rejects.toThrow('tail of diagnostics [stderr truncated]')
   })
 
   it('a signal kill (not timeout, not abort) is SEARCH_FAILED', async () => {
     const { ctx, subprocess } = await setup()
     subprocess.handler = () => runResult('', { exitCode: null, signal: 'SIGKILL' })
-    const result = await call(ctx, 'grep', { pattern: 'x' })
-    expect(result.error).toMatchObject({ info: { code: 'SEARCH_FAILED' } })
-    expect(text(result)).toContain('SIGKILL')
+    const failed = call(ctx, 'grep', { pattern: 'x' })
+    await expect(failed).rejects.toMatchObject({ code: 'SEARCH_FAILED' })
+    await expect(failed).rejects.toThrow('SIGKILL')
   })
 
   it('a null exit with no signal (defensive) is SEARCH_FAILED', async () => {
     const { ctx, subprocess } = await setup()
     subprocess.handler = () => runResult('', { exitCode: null, signal: null })
-    const result = await call(ctx, 'glob', { pattern: '*' })
-    expect(result.error).toMatchObject({ info: { code: 'SEARCH_FAILED' } })
-    expect(text(result)).toContain('killed by signal (unknown)')
+    const failed = call(ctx, 'glob', { pattern: '*' })
+    await expect(failed).rejects.toMatchObject({ code: 'SEARCH_FAILED' })
+    await expect(failed).rejects.toThrow('killed by signal (unknown)')
   })
 })
 
@@ -616,9 +596,9 @@ describe('raw output acquisition', () => {
   it('fails with SEARCH_RAW_OUTPUT_OVERFLOW when truncated stdout has a raw spill path', async () => {
     const { ctx, subprocess } = await setup({ config: { rawOutputMaxBytes: 16 } })
     subprocess.handler = () => runResult('', { stdout: { text: 'x', lossy: true, spillPath: '/does/not/get-read' } })
-    const result = await call(ctx, 'glob', { pattern: '*' })
-    expect(result.error).toMatchObject({ info: { code: 'SEARCH_RAW_OUTPUT_OVERFLOW' } })
-    expect(text(result)).toContain('narrow pattern, path, or include')
+    const failed = call(ctx, 'glob', { pattern: '*' })
+    await expect(failed).rejects.toMatchObject({ code: 'SEARCH_RAW_OUTPUT_OVERFLOW' })
+    await expect(failed).rejects.toThrow('narrow pattern, path, or include')
   })
 
   it('fails with SEARCH_RAW_OUTPUT_OVERFLOW when UNTRUNCATED inline stdout exceeds the cap', async () => {
@@ -627,16 +607,16 @@ describe('raw output acquisition', () => {
     // budget) must not smuggle an over-cap parse through the untruncated path.
     const { ctx, subprocess } = await setup({ config: { rawOutputMaxBytes: 16 } })
     subprocess.handler = () => runResult(`${'x'.repeat(64)}\n`)
-    const result = await call(ctx, 'grep', { pattern: 'x' })
-    expect(result.error).toMatchObject({ info: { name: 'SearchError', code: 'SEARCH_RAW_OUTPUT_OVERFLOW' } })
-    expect(text(result)).toContain('narrow pattern, path, or include')
+    const failed = call(ctx, 'grep', { pattern: 'x' })
+    await expect(failed).rejects.toMatchObject({ name: 'SearchError', code: 'SEARCH_RAW_OUTPUT_OVERFLOW' })
+    await expect(failed).rejects.toThrow('narrow pattern, path, or include')
   })
 
   it('fails with SEARCH_RAW_OUTPUT_OVERFLOW when truncated stdout has no spill path', async () => {
     const { ctx, subprocess } = await setup()
     subprocess.handler = () => runResult('', { stdout: { text: 'partial', lossy: true } })
-    const result = await call(ctx, 'grep', { pattern: 'x' })
-    expect(result.error).toMatchObject({ info: { code: 'SEARCH_RAW_OUTPUT_OVERFLOW' } })
+    const failed = call(ctx, 'grep', { pattern: 'x' })
+    await expect(failed).rejects.toMatchObject({ code: 'SEARCH_RAW_OUTPUT_OVERFLOW' })
   })
 })
 
@@ -731,7 +711,7 @@ describe('glob results', () => {
   it('lists workdir-relative paths (absolute output under the workdir is relativized)', async () => {
     const { ctx, subprocess } = await setup()
     subprocess.handler = () => runResult('/sessions/s1/src/a.ts\n/elsewhere/b.ts\nrel/c.ts\n')
-    const result = await call(ctx, 'glob', { pattern: '*' }, { agent: agent('/sessions/s1') })
+    const result = await call(ctx, 'glob', { pattern: '*' }, { cwd: '/sessions/s1' })
     if (result.isError) throw new Error('expected glob success')
     expect(result.value).toEqual({ root: '.', paths: [join('src', 'a.ts'), '/elsewhere/b.ts', 'rel/c.ts'] })
     expect(text(result)).toBe(`${join('src', 'a.ts')}\n/elsewhere/b.ts\nrel/c.ts`)
@@ -739,8 +719,8 @@ describe('glob results', () => {
 
   it('validates arguments (blank pattern, blank path)', async () => {
     const { ctx } = await setup()
-    expect(text(await call(ctx, 'glob', { pattern: '  ' }))).toContain('pattern must be a non-empty string')
-    expect(text(await call(ctx, 'glob', { pattern: '*', path: ' ' }))).toContain('path must be a non-empty string')
+    await expect(call(ctx, 'glob', { pattern: '  ' })).rejects.toThrow('pattern must be a non-empty string')
+    await expect(call(ctx, 'glob', { pattern: '*', path: ' ' })).rejects.toThrow('path must be a non-empty string')
   })
 
   it('threads a valid path through to the spawn as the plain search root element', async () => {
@@ -760,14 +740,14 @@ describe('glob results', () => {
 
   it('caps at globMaxResults and saves the FULL sorted list through spillStore', async () => {
     const { ctx, subprocess, spill } = await setup({ config: { globMaxResults: 2 }, spill: true })
-    ctx.on('tools/post-execute', async () => ({
-      kind: 'accept',
+    ctx.tools.postResult(async (_call, _original, next) => ({
+      ...await next(),
       additionalContexts: [createUserMessage({
         content: [{ type: 'text', text: 'glob context' }], source: { kind: 'plugin', plugin: 'test' },
       })],
     }))
     subprocess.handler = () => runResult('a.ts\nb.ts\nc.ts\nd.ts\n')
-    const result = await call(ctx, 'glob', { pattern: '*.ts' }, { agent: agent('/w') })
+    const result = await call(ctx, 'glob', { pattern: '*.ts' }, { cwd: '/w' })
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected glob success')
     expect(result.value).toEqual({ root: '.', paths: ['a.ts', 'b.ts', 'c.ts', 'd.ts'] })
@@ -790,7 +770,7 @@ describe('glob results', () => {
     // workspace. The sample reaches every top-level entry instead.
     const { ctx, subprocess } = await setup({ config: { globMaxResults: 3 } })
     subprocess.handler = () => runResult(['rsh/Core/vendor/a.ts', 'rsh/Core/vendor/b.ts', 'rsh/Core/vendor/c.ts', 'src/d.ts', 'guide/e.md', 'top.txt'].map(w).join('\n'))
-    const result = await call(ctx, 'glob', { pattern: '*' }, { agent: agent('/w') })
+    const result = await call(ctx, 'glob', { pattern: '*' }, { cwd: '/w' })
     expect(text(result)).toBe(['rsh/Core/vendor/a.ts', 'src/d.ts', 'guide/e.md'].map(w).join('\n') + '\n\n'
       + '(Showing 3 of 6 paths, sampled across 3 of the 4 top-level entries this pattern matched '
       + 'instead of taken in modification-time order. Narrow path to inspect a specific subtree. '
@@ -802,7 +782,7 @@ describe('glob results', () => {
       config: { globMaxResults: 3, sampleOverCapGlobResults: false },
     })
     subprocess.handler = () => runResult(['rsh/Core/vendor/a.ts', 'rsh/Core/vendor/b.ts', 'rsh/Core/vendor/c.ts', 'src/d.ts', 'guide/e.md'].join('\n'))
-    expect(text(await call(ctx, 'glob', { pattern: '*' }, { agent: agent('/w') })))
+    expect(text(await call(ctx, 'glob', { pattern: '*' }, { cwd: '/w' })))
       .toBe('rsh/Core/vendor/a.ts\nrsh/Core/vendor/b.ts\nrsh/Core/vendor/c.ts\n\n'
         + '(Showing 3 of 5 paths. The complete result could not be saved; narrow pattern or path to see more.)')
   })
@@ -815,7 +795,7 @@ describe('glob results', () => {
       'workspace/source/c.ts',
       'workspace/guides/d.md',
     ].map(w).join('\n'))
-    const result = await call(ctx, 'glob', { pattern: '*', path: w('workspace') }, { agent: agent('/w') })
+    const result = await call(ctx, 'glob', { pattern: '*', path: w('workspace') }, { cwd: '/w' })
     expect(text(result)).toContain(['workspace/vendor/a.ts', 'workspace/source/c.ts', 'workspace/guides/d.md'].map(w).join('\n'))
     expect(text(result)).toContain('sampled across 3 of the 3 top-level entries')
   })
@@ -828,7 +808,7 @@ describe('glob results', () => {
       '/w/workspace/source/c.ts',
       '/w/workspace/guides/d.md',
     ].map(w).join('\n'))
-    const result = await call(ctx, 'glob', { pattern: '*', path: w('/w/workspace') }, { agent: agent(w('/w')) })
+    const result = await call(ctx, 'glob', { pattern: '*', path: w('/w/workspace') }, { cwd: w('/w') })
     expect(text(result)).toContain(['workspace/vendor/a.ts', 'workspace/source/c.ts', 'workspace/guides/d.md'].map(w).join('\n'))
     expect(text(result)).toContain('sampled across 3 of the 3 top-level entries')
   })
@@ -836,7 +816,7 @@ describe('glob results', () => {
   it('drops the narrowing hint when the sample reaches every top-level entry', async () => {
     const { ctx, subprocess } = await setup({ config: { globMaxResults: 3 } })
     subprocess.handler = () => runResult(['rsh/Core/vendor/a.ts', 'rsh/Core/vendor/b.ts', 'rsh/Core/vendor/c.ts', 'src/d.ts'].map(w).join('\n'))
-    expect(text(await call(ctx, 'glob', { pattern: '*' }, { agent: agent('/w') })))
+    expect(text(await call(ctx, 'glob', { pattern: '*' }, { cwd: '/w' })))
       .toBe(['rsh/Core/vendor/a.ts', 'rsh/Core/vendor/b.ts', 'src/d.ts'].map(w).join('\n') + '\n\n'
         + '(Showing 3 of 4 paths, sampled across 2 of the 2 top-level entries this pattern matched '
         + 'instead of taken in modification-time order. '
@@ -846,34 +826,35 @@ describe('glob results', () => {
   it('keeps modification-time order untouched when the whole result fits', async () => {
     const { ctx, subprocess } = await setup({ config: { globMaxResults: 4 } })
     subprocess.handler = () => runResult('rsh/Core/vendor/a.ts\nvendor/b.ts\nsrc/c.ts\n')
-    expect(text(await call(ctx, 'glob', { pattern: '*' }, { agent: agent('/w') })))
+    expect(text(await call(ctx, 'glob', { pattern: '*' }, { cwd: '/w' })))
       .toBe('rsh/Core/vendor/a.ts\nvendor/b.ts\nsrc/c.ts')
   })
 
   it('keeps the plain footer for a flat result, where the sample is the modification-time head', async () => {
     const { ctx, subprocess } = await setup({ config: { globMaxResults: 2 } })
     subprocess.handler = () => runResult('a.ts\nb.ts\nc.ts\n')
-    expect(text(await call(ctx, 'glob', { pattern: '*' }, { agent: agent('/w') })))
+    expect(text(await call(ctx, 'glob', { pattern: '*' }, { cwd: '/w' })))
       .toBe('a.ts\nb.ts\n\n(Showing 2 of 3 paths. The complete result could not be saved; narrow pattern or path to see more.)')
   })
 
   it('does not create a spill file when the result fits inline', async () => {
     const { ctx, subprocess, spill } = await setup({ spill: true })
     subprocess.handler = () => runResult('a.ts\nb.ts\n')
-    const result = await call(ctx, 'glob', { pattern: '*' }, { agent: agent('/w') })
+    const result = await call(ctx, 'glob', { pattern: '*' }, { cwd: '/w' })
     expect(text(result)).toBe('a.ts\nb.ts')
     expect(spill?.saves).toHaveLength(0)
   })
 
   it('preserves a downstream canonical value replacement instead of spilling the old value', async () => {
     const { ctx, subprocess, spill } = await setup({ config: { globMaxResults: 1 }, spill: true })
-    ctx.on('tools/post-execute', async () => ({
-      kind: 'accept' as const,
+    ctx.tools.postResult(async (_call, _original, next) => ({
+      ...await next(),
       value: { root: '.', paths: ['replacement-a.ts', 'replacement-b.ts'] },
+      content: [{ type: 'text', text: 'replacement-a.ts' }],
     }))
     subprocess.handler = () => runResult('old-a.ts\nold-b.ts\n')
 
-    const result = await call(ctx, 'glob', { pattern: '*.ts' }, { agent: agent('/w') })
+    const result = await call(ctx, 'glob', { pattern: '*.ts' }, { cwd: '/w' })
 
     if (result.isError) throw new Error('expected glob replacement success')
     expect(result.value).toEqual({ root: '.', paths: ['replacement-a.ts', 'replacement-b.ts'] })
@@ -886,8 +867,8 @@ describe('glob results', () => {
     const { ctx, subprocess, spill } = await setup({ config: { globMaxResults: 2 }, spill: true })
     subprocess.handler = () => runResult('a.ts\nb.ts\nc.ts\nd.ts\n')
     const result = await call(ctx, 'glob', { pattern: '*.ts' }, {
-      agent: agent('/w'),
-      parent: Symbol('run_code') as ToolExecutionToken,
+      cwd: '/w',
+      nested: true,
     })
     if (result.isError) throw new Error('expected glob success')
     expect(result.value).toEqual({ root: '.', paths: ['a.ts', 'b.ts', 'c.ts', 'd.ts'] })
@@ -896,14 +877,13 @@ describe('glob results', () => {
   })
 
   it.each([
-    ['no spill backend loaded', { fail: false, spill: false, ownerless: false }],
-    ['saveText fails', { fail: true, spill: true, ownerless: false }],
-    ['no session owner', { fail: false, spill: true, ownerless: true }],
+    ['no spill backend loaded', { fail: false, spill: false }],
+    ['saveText fails', { fail: true, spill: true }],
   ])('keeps the inline page and reports the unsaved remainder when %s', async (_label, mode) => {
     const { ctx, subprocess, spill } = await setup({ config: { globMaxResults: 1 }, spill: mode.spill })
     if (mode.fail && spill) spill.failWith = new Error('disk full')
     subprocess.handler = () => runResult('a.ts\nb.ts\n')
-    const result = await call(ctx, 'glob', { pattern: '*' }, mode.ownerless ? {} : { agent: agent('/w') })
+    const result = await call(ctx, 'glob', { pattern: '*' }, { cwd: '/w' })
     expect(result.isError).toBe(false) // spill unavailability never fails the search
     expect(text(result)).toBe('a.ts\n\n(Showing 1 of 2 paths. The complete result could not be saved; narrow pattern or path to see more.)')
   })
@@ -943,7 +923,7 @@ describe('grep results', () => {
   it('relativizes absolute match paths against the resolved workdir', async () => {
     const { ctx, subprocess } = await setup()
     subprocess.handler = () => runResult(`${matchLine('/sessions/s1/deep/a.ts', 2, 'hit')}\n`)
-    const result = await call(ctx, 'grep', { pattern: 'hit', path: '/sessions/s1' }, { agent: agent('/sessions/s1') })
+    const result = await call(ctx, 'grep', { pattern: 'hit', path: '/sessions/s1' }, { cwd: '/sessions/s1' })
     expect(text(result)).toContain(`${join('deep', 'a.ts')}\nLine 2: hit`)
   })
 
@@ -972,8 +952,8 @@ describe('grep results', () => {
 
   it('caps at grepMaxMatches and spills the full formatted match list', async () => {
     const { ctx, subprocess, spill } = await setup({ config: { grepMaxMatches: 2 }, spill: true })
-    ctx.on('tools/post-execute', async () => ({
-      kind: 'accept',
+    ctx.tools.postResult(async (_call, _original, next) => ({
+      ...await next(),
       additionalContexts: [createUserMessage({
         content: [{ type: 'text', text: 'grep context' }], source: { kind: 'plugin', plugin: 'test' },
       })],
@@ -984,7 +964,7 @@ describe('grep results', () => {
       matchLine('b.ts', 3, 'three'),
       '',
     ].join('\n'))
-    const result = await call(ctx, 'grep', { pattern: 'e' }, { agent: agent('/w') })
+    const result = await call(ctx, 'grep', { pattern: 'e' }, { cwd: '/w' })
     if (result.isError) throw new Error('expected grep success')
     expect(result.value).toEqual({
       matches: [
@@ -1004,8 +984,9 @@ describe('grep results', () => {
 
   it('preserves a downstream canonical value replacement instead of spilling the old matches', async () => {
     const { ctx, subprocess, spill } = await setup({ config: { grepMaxMatches: 1 }, spill: true })
-    ctx.on('tools/post-execute', async () => ({
-      kind: 'accept' as const,
+    ctx.tools.postResult(async (_call, _original, next) => ({
+      ...await next(),
+      content: [{ type: 'text', text: 'replacement.ts' }],
       value: {
         matches: [
           { path: 'replacement.ts', lineNumber: 7, line: 'first' },
@@ -1015,7 +996,7 @@ describe('grep results', () => {
     }))
     subprocess.handler = () => runResult(`${matchLine('old.ts', 1, 'old')}\n`)
 
-    const result = await call(ctx, 'grep', { pattern: 'old' }, { agent: agent('/w') })
+    const result = await call(ctx, 'grep', { pattern: 'old' }, { cwd: '/w' })
 
     if (result.isError) throw new Error('expected grep replacement success')
     expect(result.value).toEqual({
@@ -1033,8 +1014,8 @@ describe('grep results', () => {
     const { ctx, subprocess, spill } = await setup({ config: { grepMaxMatches: 1 }, spill: true })
     subprocess.handler = () => runResult(`${matchLine('a.ts', 1, 'one')}\n${matchLine('b.ts', 2, 'two')}\n`)
     const result = await call(ctx, 'grep', { pattern: 'o' }, {
-      agent: agent('/w'),
-      parent: Symbol('run_code') as ToolExecutionToken,
+      cwd: '/w',
+      nested: true,
     })
     if (result.isError) throw new Error('expected grep success')
     expect(result.value).toEqual({
@@ -1050,18 +1031,18 @@ describe('grep results', () => {
   it('reports the unsaved remainder when capped with no spill backend', async () => {
     const { ctx, subprocess } = await setup({ config: { grepMaxMatches: 1 } })
     subprocess.handler = () => runResult(`${matchLine('a.ts', 1, 'one')}\n${matchLine('a.ts', 2, 'two')}\n`)
-    const result = await call(ctx, 'grep', { pattern: 'o' }, { agent: agent('/w') })
+    const result = await call(ctx, 'grep', { pattern: 'o' }, { cwd: '/w' })
     expect(result.isError).toBe(false)
     expect(text(result)).toBe('Found 1 of 2 matches\n\na.ts\nLine 1: one\n\n(The complete result could not be saved; narrow pattern, path, or include to see more.)')
   })
 
   it('validates arguments (empty pattern, blank path, bad include)', async () => {
     const { ctx } = await setup()
-    expect(text(await call(ctx, 'grep', { pattern: '' }))).toContain('pattern must be a non-empty string')
-    expect(text(await call(ctx, 'grep', { pattern: 'x', path: '  ' }))).toContain('path must be a non-empty string')
-    expect(text(await call(ctx, 'grep', { pattern: 'x', include: '  ' }))).toContain('include must be a non-empty glob')
-    expect(text(await call(ctx, 'grep', { pattern: 'x', include: '!*.ts' }))).toContain('negated patterns')
-    expect(text(await call(ctx, 'grep', { pattern: 'x', include: '*.ts,*.js' }))).toContain('comma-separated list')
+    await expect(call(ctx, 'grep', { pattern: '' })).rejects.toThrow('pattern must be a non-empty string')
+    await expect(call(ctx, 'grep', { pattern: 'x', path: '  ' })).rejects.toThrow('path must be a non-empty string')
+    await expect(call(ctx, 'grep', { pattern: 'x', include: '  ' })).rejects.toThrow('include must be a non-empty glob')
+    await expect(call(ctx, 'grep', { pattern: 'x', include: '!*.ts' })).rejects.toThrow('negated patterns')
+    await expect(call(ctx, 'grep', { pattern: 'x', include: '*.ts,*.js' })).rejects.toThrow('comma-separated list')
   })
 
   it('accepts a whitespace-only pattern (a legitimate regex) and brace alternation in include', async () => {
@@ -1085,9 +1066,8 @@ describe('rg --json transport failures (SEARCH_FAILED)', () => {
   ])('%s fails the search', async (_label, line) => {
     const { ctx, subprocess } = await setup()
     subprocess.handler = () => runResult(`${line}\n`)
-    const result = await call(ctx, 'grep', { pattern: 'x' })
-    expect(result.isError).toBe(true)
-    expect(result.error).toMatchObject({ info: { name: 'SearchError', code: 'SEARCH_FAILED' } })
+    const failed = call(ctx, 'grep', { pattern: 'x' })
+    await expect(failed).rejects.toMatchObject({ name: 'SearchError', code: 'SEARCH_FAILED' })
   })
 })
 
@@ -1097,7 +1077,7 @@ describe('the no-background-job invariant', () => {
     subprocess.handler = () => runResult('a.ts\n')
     await call(ctx, 'glob', { pattern: '*' })
     subprocess.handler = () => runResult('', { exitCode: 2, stderr: { text: 'boom' } })
-    await call(ctx, 'grep', { pattern: 'x' })
+    await expect(call(ctx, 'grep', { pattern: 'x' })).rejects.toMatchObject({ code: 'SEARCH_FAILED' })
     // One foreground spawn per call, each awaited to settlement before the
     // tool returns — the searches never leave a background handle running.
     expect(subprocess.spawns).toHaveLength(2)
@@ -1106,16 +1086,6 @@ describe('the no-background-job invariant', () => {
 })
 
 describe('presentation', () => {
-  it('glob titles carry the pattern and optional root', () => {
-    expect(presentGlobCall({ pattern: '**/*.ts' })).toMatchObject({ card: 'generic', title: 'Glob **/*.ts', kind: 'search' })
-    expect(presentGlobCall({ pattern: '*.md', path: 'docs' }).title).toBe('Glob *.md in docs')
-  })
-
-  it('grep titles carry the pattern, target, and include filter', () => {
-    expect(presentGrepCall({ pattern: 'todo' })).toMatchObject({ card: 'generic', title: 'Grep todo', kind: 'search' })
-    expect(presentGrepCall({ pattern: 'todo', path: 'src', include: '*.ts' }).title).toBe('Grep todo in src (*.ts)')
-  })
-
   it('grep projects a search card from a real execute, grouped by file with total and truncation', async () => {
     const { ctx, subprocess } = await setup({ config: { grepMaxMatches: 2 } })
     subprocess.handler = () => runResult([
@@ -1124,7 +1094,7 @@ describe('presentation', () => {
       matchLine('b.ts', 3, 'three'),
       '',
     ].join('\n'))
-    const result = await call(ctx, 'grep', { pattern: 'e' }, { agent: agent('/w') })
+    const result = await call(ctx, 'grep', { pattern: 'e' }, { cwd: '/w' })
     if (result.isError) throw new Error('expected grep success')
     // The presentationMeta projection rides the result meta (a surface call).
     expect(result.meta).toEqual({
@@ -1133,7 +1103,7 @@ describe('presentation', () => {
       truncated: true,
       total: 3,
     })
-    const view = presentGrepResult({ pattern: 'e' }, result)
+    const view = searchViewFromMeta(result.meta)
     expect(view).toEqual({
       card: 'search',
       shape: 'matches',
@@ -1146,42 +1116,13 @@ describe('presentation', () => {
   it('glob projects a search card from a real execute, a flat path list with total and truncation', async () => {
     const { ctx, subprocess } = await setup({ config: { globMaxResults: 2 } })
     subprocess.handler = () => runResult('a.ts\nb.ts\nc.ts\n')
-    const result = await call(ctx, 'glob', { pattern: '*.ts' }, { agent: agent('/w') })
+    const result = await call(ctx, 'glob', { pattern: '*.ts' }, { cwd: '/w' })
     if (result.isError) throw new Error('expected glob success')
     expect(result.meta).toEqual({ shape: 'paths', paths: ['a.ts', 'b.ts'], truncated: true, total: 3 })
-    const view = presentGlobResult({ pattern: '*.ts' }, result)
+    const view = searchViewFromMeta(result.meta)
     expect(view).toEqual({ card: 'search', shape: 'paths', paths: ['a.ts', 'b.ts'], truncated: true, total: 3 })
   })
 
-  it('nested Code dispatch computes no meta, so presentResult falls back to the generic card', async () => {
-    const { ctx, subprocess } = await setup()
-    subprocess.handler = () => runResult(`${matchLine('a.ts', 1, 'one')}\n`)
-    const result = await call(ctx, 'grep', { pattern: 'o' }, {
-      agent: agent('/w'),
-      parent: Symbol('run_code') as ToolExecutionToken,
-    })
-    if (result.isError) throw new Error('expected grep success')
-    expect(result.meta).toBeUndefined()
-    expect(presentGrepResult({ pattern: 'o' }, result)).toBeUndefined()
-  })
-
-  it('presentResult returns undefined for a failed result and for the other tool’s meta shape', () => {
-    const errorResult = { content: [{ type: 'text' as const, text: 'boom' }], isError: true }
-    expect(presentGrepResult({ pattern: 'x' }, errorResult)).toBeUndefined()
-    expect(presentGlobResult({ pattern: '*' }, errorResult)).toBeUndefined()
-    // A grep result carrying a paths-shaped meta (and vice versa) is not this
-    // tool's shape: each presenter narrows to its own shape and otherwise falls back.
-    const pathsResult = { content: [], isError: false, meta: { shape: 'paths', paths: ['a.ts'], truncated: false, total: 1 } }
-    const matchesResult = { content: [], isError: false, meta: { shape: 'matches', files: [], truncated: false, total: 0 } }
-    expect(presentGrepResult({ pattern: 'x' }, pathsResult)).toBeUndefined()
-    expect(presentGlobResult({ pattern: '*' }, matchesResult)).toBeUndefined()
-  })
-
-  it('presentResult falls back to the generic card on malformed replayed meta', () => {
-    const malformed = { content: [], isError: false, meta: { shape: 'matches', files: 'nope', truncated: false, total: 0 } }
-    expect(presentGrepResult({ pattern: 'x' }, malformed)).toBeUndefined()
-    expect(presentGlobResult({ pattern: '*' }, { content: [], isError: false, meta: 42 })).toBeUndefined()
-  })
 })
 
 describe('helpers', () => {
@@ -1209,15 +1150,6 @@ describe('helpers', () => {
   })
 })
 
-/** Create a real per-agent scope over the mounted tool plugins. */
-async function guidanceScope(ctx: Context) {
-  const key = {}
-  let scope!: Scope
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) },
-    { inject: ['tools', 'systemPrompt'] }))
-  return { key, scope }
-}
-
 const originalSearchGuidance = {
   glob: 'Use the glob tool — not shell find — to discover files by path pattern. A pattern with no "/" matches basenames at any depth, so "*" matches every file in the tree rather than its top level. '
       + 'Results are files only, never directories, and include hidden and ignored files: a result that fits comes back in modification-time order, while a larger one is sampled across top-level entries, so it spans the tree instead of one subtree.',
@@ -1225,42 +1157,24 @@ const originalSearchGuidance = {
 }
 
 describe('scope-aware search guidance', () => {
-  it.each([[], ['glob'], ['grep'], ['glob', 'grep']].map(allow => ({ allow })))('renders only visible search guidance: $allow', async ({ allow }) => {
+  it.each([[], ['glob'], ['grep'], ['glob', 'grep']].map(allow => ({ allow })))('renders guidance for the visible tools $allow', async ({ allow }) => {
     const { ctx } = await setup()
-    const { key, scope } = await guidanceScope(ctx)
-    scope.ctx.tools.restrict({ allow })
-    try {
-      const assembly = await ctx.systemPrompt.assemble({ scope: key })
-      expect(assembly.tools.map(tool => tool.name)).toEqual([...allow].sort())
-      expect(renderPrompt(assembly)).toBe(withPersona(...allow.map(name => name === 'glob'
-        ? originalSearchGuidance.glob
-        : originalSearchGuidance.grep.replace(' Use read on a matched file when you need surrounding context.', ''))))
-    } finally {
-      await scope.dispose()
-    }
+    const scope = new NativeScope(ctx.scope)
+    ctx.tools.restrict({ allow }, scope)
+    expect(ctx.tools.schemas(scope).map(tool => tool.name)).toEqual(allow)
+    expect(await ctx.prompts.render(scope)).toBe(allow.map(name => name === 'glob'
+      ? originalSearchGuidance.glob
+      : originalSearchGuidance.grep.split(' Use read')[0]).join('\n\n'))
   })
 
-  it('reuses the unchanged grep paragraph when read is visible', async () => {
+  it('includes the recommendation to read surrounding lines only when read is visible', async () => {
     const { ctx } = await setup()
-    ctx.tools.register({
-      name: 'read', description: 'read fixture', parameters: {},
-      output: { schema: { type: 'string' }, render: () => [{ type: 'text', text: '' }] },
-      execute: () => Promise.resolve(''),
-    })
-    const { key, scope } = await guidanceScope(ctx)
-    try {
-      expect(renderPrompt(await ctx.systemPrompt.assemble({ scope: key })))
-        .toBe(withPersona(originalSearchGuidance.glob, originalSearchGuidance.grep))
-      scope.ctx.tools.restrict({ deny: ['read'] })
-      expect(renderPrompt(await ctx.systemPrompt.assemble({ scope: key })))
-        .toBe(withPersona(originalSearchGuidance.glob, originalSearchGuidance.grep.split(' Use read')[0]!))
-    } finally {
-      await scope.dispose()
-    }
+    ctx.tools.register({ schema: { name: 'read', description: 'read fixture', parameters: { type: 'object' } },
+      async execute() { return { content: [], isError: false } },
+    }, ctx.scope)
+    const scope = new NativeScope(ctx.scope)
+    expect(await ctx.prompts.render(scope)).toBe([originalSearchGuidance.glob, originalSearchGuidance.grep].join('\n\n'))
+    ctx.tools.restrict({ deny: ['read'] }, scope)
+    expect(await ctx.prompts.render(scope)).toBe([originalSearchGuidance.glob, originalSearchGuidance.grep.split(' Use read')[0]].join('\n\n'))
   })
 })
-
-/** Preserve the default persona and exact section separators in the oracle. */
-function withPersona(...sections: string[]): string {
-  return ['You are an AI agent powered by RedSpark Harness.', ...sections].join('\n\n')
-}

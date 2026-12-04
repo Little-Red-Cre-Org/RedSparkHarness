@@ -1,5 +1,5 @@
 ---
-description: "Native persona 行不依赖 Cordis 运行时，直接注册预设的提示词段落。"
+description: "为 Agent 预设注册前缀和后缀提示词。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-persona` 是预设 persona 文本的 Native 行。它直接在该预设作用域的提示词注册表上登记前缀和后缀段落，与 Cordis 的 `dsh-persona` 行共用同一个 owner。
+`dsh-native-persona` 在 Agent 预设作用域的提示词注册表上登记 persona 前缀和后缀。
 
 ## 目录
 
@@ -23,7 +23,7 @@ kind: "package-reference"
 
 该行接受共享的 persona 配置：必需的 `prefix`、可选的 `suffix`，以及可选的 `complete` 和 `includeRuntimeContext`。它必须安装在能够读取 `promptSections` 的预设作用域里。Native 的 web 和 TUI 模板把它安装在 `standard` 和 `minimal` 作用域上。
 
-`nativePromptSections` 通过共享的 `PersonaPromptSections` 协议呈现 Native 提示词注册表，并把 persona 段落登记在安装作用域上，而不是注册表根上。该行不导入任何 Cordis 包。
+前缀和后缀使用同名槽位覆盖该作用域的部署默认值。卸载后恢复上层槽位，并解除该预设对运行时上下文的抑制。
 
 <a id="model-experience"></a>
 ## 模型体验
@@ -46,4 +46,4 @@ kind: "package-reference"
 <a id="dev-note"></a>
 ### 开发备注
 
-`@redspark/rsh-persona/native` 拥有两个 persona 段落、完整提示词策略和运行时上下文抑制。段落名称来自 `@redspark/rsh-system-prompt/sections`；本行提供 Native 注册表的顺序。Cordis 入口与这个 Native installer 在注册表适配对象和绑定返回 disposer 的方式上不同：Cordis 用 `ctx.effect`，这里用 `NativeContext.effect`。
+`promptSections` 提供段落名称和排序。预设的安装生命周期负责释放每项注册。

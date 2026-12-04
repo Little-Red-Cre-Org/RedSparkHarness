@@ -30,14 +30,6 @@
       "types": "./lib/types/brand.d.ts",
       "default": "./lib/types/brand.js"
     },
-    "./typert": {
-      "types": "./lib/typert.host.d.ts",
-      "default": "./lib/typert.host.js"
-    },
-    "./remote": {
-      "types": "./lib/typert.remote-client.d.ts",
-      "default": "./lib/typert.remote-client.js"
-    },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
     "./native": {
@@ -55,23 +47,14 @@
     "lib/native.js",
     "lib/shared-*.js",
     "lib/types/**/*.js",
-    "lib/types/**/*.d.ts",
-    "lib/typert.host.js",
-    "lib/typert.host.d.ts",
-    "lib/typert.remote-client.js",
-    "lib/typert.remote-client.d.ts"
+    "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-attachment": "workspace:^",
-    "@redspark/rsh-invariants": "workspace:^",
-    "@redspark/rsh-scope": "workspace:^",
-    "@redspark/rsh-typert-protocol": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-invariants": "workspace:^"
   },
   "dependencies": {
-    "@redspark/rsh-util-crypto": "workspace:^",
     "zod": "^4.4.3",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-agent": "workspace:^",
@@ -81,33 +64,17 @@
     "@redspark/rsh-brand": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-attachment": "workspace:^",
     "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-invariants": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-scope": "workspace:^",
-    "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-typert-protocol": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-session": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/rsh-agent": {
-      "optional": true
-    },
     "@redspark/rsh-attachment": {
       "optional": true
     },
     "@redspark/rsh-invariants": {
-      "optional": true
-    },
-    "@redspark/rsh-scope": {
-      "optional": true
-    },
-    "@redspark/rsh-typert-protocol": {
-      "optional": true
-    },
-    "@redspark/cordis": {
       "optional": true
     }
   },
@@ -125,7 +92,7 @@
       "provides": [
         "commands"
       ],
-      "optional": []
+      "optional": ["invariants"]
     }
   }
 }

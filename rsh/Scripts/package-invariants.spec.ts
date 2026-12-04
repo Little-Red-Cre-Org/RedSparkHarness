@@ -16,15 +16,13 @@ afterEach(() => {
 
 function handwrittenInvariant(packageName: string): string {
   return `
-export const name = 'probe-invariant'
-export const inject = ['invariants']
-const install = (ctx: { on(name: string, listener: (value: number) => void): void }, fail: (message: string) => never) => {
-  ctx.on('probe/value', (value) => {
-    if (value < 0) fail('observed values must be non-negative')
+export function registerInvariant(invariants, values) {
+  return invariants.register(${JSON.stringify(packageName)}, (host, fail) => {
+    host.on('probe/value', (key) => {
+      if (!values.has(key)) fail('missing tracked value')
+    })
   })
 }
-export const apply = (ctx: { invariants: { register(name: string, install: typeof install): () => void } }) =>
-  Promise.resolve(ctx.invariants.register(${JSON.stringify(packageName)}, install))
 `
 }
 
@@ -113,6 +111,25 @@ function configSource(...lines: string[]): string {
 describe('package invariant gate', () => {
   it('accepts a hand-owned checking companion with publication metadata', () => {
     expect(collectPackageInvariantViolations(fixture())).toEqual([])
+  })
+
+  it('checks the owner and failure reporter used by a Native companion', () => {
+    const source = (packageName: string, check: string) => `
+export const registerInvariant = (invariants, cache) =>
+  invariants.register('${packageName}', (host, fail) => {
+    host.on('domain/changed', (change) => { ${check} })
+  })
+`
+    expect(collectPackageInvariantViolations(fixture({
+      source: source('@redspark/rsh-probe', "if (!cache.has(change.key)) fail('missing record')"),
+    }))).toEqual([])
+    const violations = collectPackageInvariantViolations(fixture({
+      source: source('@redspark/rsh-foreign', 'cache.has(change.key)'),
+    }))
+    expect(violations.map(({ message }) => message)).toEqual([
+      'install function must use its bound failure reporter',
+      expect.stringContaining('must register exactly its own package name'),
+    ])
   })
 
   it('accepts a package that cleanly omits an invariant companion', () => {
@@ -250,19 +267,19 @@ describe('package invariant gate', () => {
       message: 'package build override has an unsupported entry declaration',
     },
     {
-      name: 'local clientBundle helper decoy',
+      name: 'local clientLibrary helper decoy',
       companion: true,
-      buildEntry: "function clientBundle(_name: string, _entries: readonly string[]){return {entry:['lib/types/index.js']}}; export default clientBundle('@redspark/rsh-probe',['lib/types/invariant.js'])",
+      buildEntry: "function clientLibrary(_name: string, _entries: readonly string[]){return {entry:['lib/types/index.js']}}; export default clientLibrary('@redspark/rsh-probe',['lib/types/invariant.js'])",
       message: 'package build override has an unsupported entry declaration',
     },
     {
-      name: 'imported clientBundle wrapper preserves entry',
+      name: 'imported clientLibrary wrapper preserves entry',
       companion: false,
       packageDirectory: 'rsh/Programs/Web/client/ui-sidebar-documentpreview',
       packageName: '@redspark/rsh-client-ui-sidebar-documentpreview',
       buildEntry: configSource(
-        "import { clientBundle } from '../tsdown.client.ts'",
-        "const bundle = clientBundle('@redspark/rsh-client-ui-sidebar-documentpreview', ['lib/types/index.js'])",
+        "import { clientLibrary } from '../tsdown.client.ts'",
+        "const bundle = clientLibrary('@redspark/rsh-client-ui-sidebar-documentpreview', ['lib/types/index.js'])",
         'const pdfWorker = []',
         "function pdfLicenseBanner() { return 'license' }",
         "function pdfAssets() { return '{}' }",
@@ -281,10 +298,10 @@ describe('package invariant gate', () => {
       packageDirectory: 'rsh/Programs/Web/client/ui-conversation',
       packageName: '@redspark/rsh-client-ui-conversation',
       buildEntry: configSource(
-        "import { clientBundle, staticLinkedLeaf } from '../tsdown.client.ts'",
-        "const legacy = clientBundle('@redspark/rsh-client-ui-conversation', ['lib/types/index.js'])",
+        "import { clientLibrary, staticLinkedLeaf } from '../tsdown.client.ts'",
+        "const node = clientLibrary('@redspark/rsh-client-ui-conversation', ['lib/types/index.js'])",
         "const native = staticLinkedLeaf('@redspark/rsh-client-ui-conversation', ['lib/types/tool-records.js', 'lib/types/conversation-copy.js'])",
-        'export default (args) => [...legacy(args), ...native(args)]',
+        'export default (args) => [...node(args), ...native(args)]',
       ),
       message: undefined,
     },
@@ -328,13 +345,10 @@ describe('package invariant gate', () => {
 
   it('rejects foreign, duplicate, and unresolved registrations', () => {
     const source = `
-export const name = 'probe-invariant'
-export const inject = ['invariants']
 const selected = process.env.PACKAGE_NAME
-const install = (_ctx: unknown, fail: (message: string) => never) => { fail('probe') }
-export const apply = (ctx: { invariants: { register(name: string, install: typeof install): () => void } }) => {
-  ctx.invariants.register('@redspark/rsh-foreign', install)
-  return ctx.invariants.register(selected!, install)
+export function registerInvariant(invariants) {
+  invariants.register('@redspark/rsh-foreign', (host, fail) => { fail('foreign observation') })
+  return invariants.register(selected!, (host, fail) => { fail('unknown owner observation') })
 }
 `
     const violations = collectPackageInvariantViolations(fixture({ source }))
@@ -344,70 +358,49 @@ export const apply = (ctx: { invariants: { register(name: string, install: typeo
     ]))
   })
 
-  it('rejects generated markers and reporter-free executable installers', () => {
+  it('rejects generated companions and checks the bound failure reporter', () => {
     const generated = fixture({
-      source: `/** @generated */\n${handwrittenInvariant('@redspark/rsh-probe')}`,
+      source: `/** @generated */
+${handwrittenInvariant('@redspark/rsh-probe')}`,
     })
     expect(collectPackageInvariantViolations(generated).map(violation => violation.message))
       .toContain('invariant companions must be hand-owned and may not carry @generated markers')
 
     const reporterFree = fixture({
-      source: `
-export const name = 'probe-invariant'
-export const inject = ['invariants']
-const install = () => { void 0 }
-export const apply = (ctx: { invariants: { register(name: string, install: typeof install): () => void } }) =>
-  Promise.resolve(ctx.invariants.register('@redspark/rsh-probe', install))
-`,
+      source: "export const registerInvariant = invariants => invariants.register('@redspark/rsh-probe', host => { void host })",
     })
     expect(collectPackageInvariantViolations(reporterFree).map(violation => violation.message))
       .toContain('install function must accept the bound failure reporter as its second parameter')
 
     const unused = fixture({
-      source: `
-export const name = 'probe-invariant'
-export const inject = ['invariants']
-const install = (_ctx: unknown, _fail: (message: string) => never) => { void 0 }
-export const apply = (ctx: { invariants: { register(name: string, install: typeof install): () => void } }) =>
-  Promise.resolve(ctx.invariants.register('@redspark/rsh-probe', install))
-`,
+      source: "export const registerInvariant = invariants => invariants.register('@redspark/rsh-probe', (host, fail) => { void host })",
     })
     expect(collectPackageInvariantViolations(unused).map(violation => violation.message))
       .toContain('install function must use its bound failure reporter')
   })
 
-  it('rejects registering a different installer than the checked local function', () => {
-    const decoy = fixture({
-      source: `
-export const name = 'probe-invariant'
-export const inject = ['invariants']
-const install = (_ctx: unknown, fail: (message: string) => never) => { fail('checked decoy') }
-export const apply = (ctx: { invariants: { register(name: string, install: () => void): () => void } }) =>
-  ctx.invariants.register('@redspark/rsh-probe', () => {})
-`,
-    })
-    expect(collectPackageInvariantViolations(decoy).map(violation => violation.message))
-      .toContain('line 6: ctx.invariants.register must use the checked local install function')
+  it('rejects an installer the verifier cannot check', () => {
+    const source = `
+const install = (host, fail) => { fail('decoy') }
+export const registerInvariant = invariants => invariants.register('@redspark/rsh-probe', install)
+`
+    expect(collectPackageInvariantViolations(fixture({ source })).map(violation => violation.message))
+      .toContain('line 3: invariant registration must use an inline callback')
   })
 
   it.each([
-    'export default { name, inject, apply }',
+    'export default { registerInvariant }',
     "export * as default from './probe.ts'",
-  ])('rejects a default export that would collapse the Loader namespace', (defaultExport) => {
-    const source = `${handwrittenInvariant('@redspark/rsh-probe')}\n${defaultExport}\n`
+  ])('rejects a default companion export', (defaultExport) => {
+    const source = `${handwrittenInvariant('@redspark/rsh-probe')}
+${defaultExport}
+`
     expect(collectPackageInvariantViolations(fixture({ source })).map(violation => violation.message))
-      .toContain('must not default-export; Loader must retain the companion namespace')
+      .toContain('must publish registerInvariant as a named export only')
   })
 
   it('rejects empty installers because packages without a check omit the companion', () => {
-    const source = `
-export const name = 'probe-invariant'
-export const inject = ['invariants']
-const PACKAGE_NAME = '@redspark/rsh-probe'
-const install = () => {}
-export const apply = (ctx: { invariants: { register(name: string, install: () => void): () => void } }) =>
-  ctx.invariants.register(PACKAGE_NAME, install)
-`
+    const source = "export const registerInvariant = invariants => invariants.register('@redspark/rsh-probe', () => {})"
     expect(collectPackageInvariantViolations(fixture({ source })).map(violation => violation.message))
       .toContain('empty install function is unnecessary; omit the companion and its publication wiring')
   })

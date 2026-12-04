@@ -1,4 +1,4 @@
-/** Framework-neutral permission preset facts shared by Cordis and Native Providers. */
+/** Permission preset vocabulary and the default Native table. */
 import type { NativeApprovalPolicy } from '@redspark/rsh-approval-definition'
 import type { SandboxMode } from '@redspark/rsh-sandbox/native-types'
 
@@ -21,7 +21,7 @@ export interface PresetSpec {
   description?: string | null
 }
 
-/** Existing product defaults, consumed by both the Cordis and Native Providers. */
+/** Default Native permission table. */
 export const defaultPermissionPresets = {
   'workspace-write': {
     sandbox: 'workspace-write', approval: 'ask',

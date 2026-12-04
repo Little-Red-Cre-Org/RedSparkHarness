@@ -30,7 +30,6 @@ The Core Settings group provides shared declarations for settings providers, API
 ## Related documentation
 
 - [Settings subsystem](../../Docs/subsystems/settings.md) — shared, Cordis, and Native service declarations.
-- [Compatibility bridge group](../../Compatibility/DSH/bridge/README.md) — selected Cordis extensions.
 - [Official Settings group](../../Modules/Official/settings/README.md) — Settings providers and consumers.
 
 <a id="dev-note"></a>

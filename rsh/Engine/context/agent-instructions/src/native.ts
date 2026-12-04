@@ -5,7 +5,7 @@ import type { NativeSessionReferenceOperations } from '@redspark/rsh-session-ref
 import type { NativeToolExecution, NativeToolResult } from '@redspark/rsh-native-tools'
 import type {} from '@redspark/rsh-fs/native'
 import type {} from '@redspark/rsh-native-tools/native'
-import { Config, resolveConfig } from './config.ts'
+import { parseInstructionConfig } from './config.ts'
 import { InstructionComposer } from './composition.ts'
 
 declare module '@redspark/rsh-native-runtime' {
@@ -23,7 +23,11 @@ function touchedFile(name: string, args: unknown): string | undefined {
 export class NativeAgentInstructions {
   private readonly touches = new WeakMap<Session, string[]>()
   private readonly nestedTouches = new WeakMap<NativeToolExecution, string[]>()
-  /** @param composer - shared instruction discovery and durable reconciliation. @param lifetime - installation cancellation. */
+  /**
+   * @param composer - instruction discovery and durable reconciliation.
+   * @param lifetime - installation cancellation.
+   * @param references - selected Session reference preparation service.
+   */
   constructor(
     private readonly composer: InstructionComposer,
     private readonly lifetime: AbortSignal,
@@ -94,7 +98,7 @@ export class NativeAgentInstructions {
     if (this.lifetime.aborted) return
     const paths = this.nestedTouches.get(call) ?? []
     this.nestedTouches.delete(call)
-    if (!result.isError && !call.signal.aborted) {
+    if (!result.isError) {
       const path = touchedFile(call.name, call.arguments)
       if (path !== undefined) paths.push(path)
     }
@@ -118,19 +122,24 @@ export class NativeAgentInstructions {
     const referenceContexts = await this.references?.prepare(session, inputs, effective) ?? []
     effective.throwIfAborted()
     const paths = this.touches.get(session) ?? []
-    const message = await this.composer.compose(session, effective, inputs, [], paths)
-    effective.throwIfAborted()
     this.touches.delete(session)
-    return [...message === undefined ? [] : [message], ...referenceContexts]
+    try {
+      const message = await this.composer.compose(session, effective, inputs, paths)
+      effective.throwIfAborted()
+      return [...message === undefined ? [] : [message], ...referenceContexts]
+    } catch (error) {
+      if (paths.length > 0) this.touches.set(session, [...paths, ...this.touches.get(session) ?? []])
+      throw error
+    }
   }
 }
 
-/** Native instruction Provider sharing discovery, byte budgeting and rendering with Cordis. */
+/** Native instruction Provider for discovery, byte budgeting and durable reconciliation. */
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-agent-instructions', targets: ['host'],
   requires: ['fs'], optional: ['tools', 'sessionReference'], provides: ['agentInstructions'],
   resolve(input) {
-    const config = resolveConfig(Config(input as Config))
+    const config = parseInstructionConfig(input)
     return (context) => {
       const references = context.optional('sessionReference')
       const provider = new NativeAgentInstructions(new InstructionComposer(config, context.require('fs')), context.signal, references)

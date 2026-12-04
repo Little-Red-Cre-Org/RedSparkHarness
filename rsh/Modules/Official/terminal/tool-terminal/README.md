@@ -27,7 +27,7 @@ Use `dsh-tool-terminal` when an agent needs persistent terminal state or interac
 
 The native `./native` entry requires `type` matching the selected backend and registers all six terminal tools. `maxResultBytes` bounds rendered output; `enableRunInBackground` defaults to true and requires a native Jobs Provider at installation. Set it false for a foreground-only composition. Foreground cancellation interrupts the send, while background work remains owned by the exact Agent and settles through NativeJobs. NativeJobs receives sanitized send output directly; `job_output` reads the retained live text without consuming the send viewport. Final formatted output replaces that text and preserves truncation metadata. Returned text and send presentation metadata enter the application-owned Session result.
 
-The package root remains the Cordis plugin entry and loads its compatibility implementation only when `apply` runs. Its Cordis peer dependencies are optional for package-manager installation; native compositions should select `./native`, while Cordis compositions must install the `dsh-tools` peer used by the compatibility entry.
+A Native profile registers the tools through this package’s `./native` entry.
 
 Enable these tools when the composition mounts a terminal backend and the model should be able to use terminal state across calls — stepping a debugger, exploring in a REPL, or returning to a shell after interrupting a foreground command. The guidance section steers the model toward the one-shot bash, read, write, and edit tools for bounded operations.
 
@@ -45,25 +45,37 @@ Enable these tools when the composition mounts a terminal backend and the model 
 ### Composition
 
 ```yaml
-- name: '@redspark/rsh-terminal'
-- name: '@redspark/rsh-terminal-bash'
-- name: '@redspark/rsh-tool-terminal'
+installations:
+  - id: terminal
+    plugin: '@redspark/rsh-terminal'
+    scope: root
+  - id: terminal-backend
+    plugin: '@redspark/rsh-terminal-bash'
+    scope: root
+    config:
+      type: shell
+  - id: terminal-tools
+    plugin: '@redspark/rsh-tool-terminal'
+    scope: root
+    config:
+      type: shell
 ```
 
-The tools need `ctx.terminals` — a backend must be mounted — and the system-prompt service for the guidance section. Background sends additionally require the jobs service and its model-facing controller (`@redspark/rsh-tool-jobs`).
+Add these rows to a Host profile with Native `agents`, `tools`, `subprocess`, and `sandboxPolicy`. Enabling background sends also requires `jobs`. The tools register guidance when `promptSections` is available.
 
 ### Configuration
 
 | Field | Default | Meaning |
 |---|---|---|
+| `type` | Required | Registered backend type accepted by `terminal_open` |
 | `enableRunInBackground` | `true` | Expose and accept `run_in_background`; `false` removes the schema field and rejects the argument |
 | `maxResultBytes` | `262144` | UTF-8 cap (minimum `64`) for each complete terminal result after wait, session, pagination, truncation, and job-status metadata |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-terminal) and [tool catalog](../../../../Docs/tool-catalog.md#redsparkrsh-tool-terminal) are the exhaustive sources for config fields and schemas.
+The [tool catalog](../../../../Docs/tool-catalog.md#redsparkrsh-tool-terminal) lists the actual model-facing schemas.
 
 ### Background sends
 
-`terminal_send(run_in_background: true)` returns a job id immediately instead of waiting. The job is collected with `job_output`, which waits and reads incremental output, and stopped with `job_kill`, which delivers a real `SIGINT` to the foreground process group. Background mode fails before writing input when the jobs surface is absent.
+`terminal_send(run_in_background: true)` returns a job ID immediately. The Native Jobs Provider publishes incremental output and completion. Cancelling the job interrupts the active send. With background sends disabled, the tool rejects the argument before writing.
 
 ### Observable outcomes and failures
 
@@ -81,24 +93,19 @@ This section explains the design behind the tools and points at the code that re
 
 ### Design concept
 
-The package is a thin adapter: the six tools forward to `ctx.terminals` with the executing agent as the owner, and the presentation layer renders bounded results. Background sends register the in-flight operation on `ctx.jobs` so the generic job surface owns waiting, incremental reads, and `SIGINT` delivery.
+Each tool attributes the PTY session to the executing Agent. The registry checks that Agent’s ownership for reads, sends, signals, and closure.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Public Cordis facade and lazy compatibility loading |
-| [`src/compat.ts`](src/compat.ts) | Six tool definitions, schemas, guidance section, background-job integration |
-| [`src/config.ts`](src/config.ts) | Public configuration type and schema |
+| [`src/native.ts`](src/native.ts) | Tool registration, session operations, and background jobs |
+| [`src/config.ts`](src/config.ts) | Native profile configuration fields |
 | [`src/render.ts`](src/render.ts) | Result rendering and the complete-result UTF-8 cap |
 
 ### Result bounding
 
-Every terminal-owned single-text result is capped by `maxResultBytes` after normalized tool or pipeline errors, policy denials and short-circuits, replacements and blocks, and generic job-status text; cuts preserve UTF-8 boundaries and reserve room for a truncation marker. Structured multi-block policy results retain their shape. The minimum cap of 64 bytes keeps every registry-issued session or job id visible in its creation acknowledgement.
-
-### UI render intents
-
-Foreground sends use terminal call and result cards; background sends and the other five tools use generic `execute`, `read`, or `delete` cards. None of the tools emits source locations.
+The tools truncate their text at UTF-8 boundaries and retain wait, session, or pagination markers when they fit. Creation acknowledgements retain the allocated ID.
 
 </details>
 
@@ -125,12 +132,12 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-The plugin contributes this fixed guidance section:
+The plugin contributes this guidance when `promptSections` is available.
 
 ##### Terminal guidance
 
 ```markdown
-Use a terminal session only when work needs persistent terminal state or interactive stdin; prefer shell/read/write/edit for bounded one-shot operations. Track every terminal session id and close sessions that no longer matter. An inferred_idle or timeout result does not prove the foreground command exited.
+Use a terminal only for persistent state or interactive stdin. Close unused sessions. An inferred_idle or timeout result does not prove the foreground command exited.
 ```
 
 #### Token effect
@@ -173,11 +180,10 @@ Append-only; new results follow the reusable request prefix.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-
 These limits define the model-facing surface that is absent. They are current package constraints, not a task backlog.
 
 - **No TUI or key-sequence surface** — named key sequences, full-screen TUI interaction, BEL, resize, and auto-start are not exposed in any schema.
-- **Background mode requires the jobs surface** — `run_in_background` needs both `@redspark/rsh-jobs` and its model-facing controller (`@redspark/rsh-tool-jobs`); without them the argument is rejected.
+- **Background sends require the Native Jobs Provider.** The tool rejects `run_in_background` when background sends are disabled.
 
 <a id="dev-note"></a>
 ### Dev Note

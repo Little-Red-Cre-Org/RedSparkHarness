@@ -75,7 +75,7 @@ The package root only re-exports declarations from [`src/types.ts`](src/types.ts
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Profile launcher](../../../Compatibility/DSH/boot/app-boot/README.md#profiles) — manifest loading and composition.
+- [Profile launcher](../../../Programs/CLI/README.md) — manifest loading and composition.
 - [Public package metadata](../../../../.agents/notes/implemented/architecture/2026-09-10-public-package-manifest.md) — field placement and reader ownership.
 
 <a id="model-experience"></a>

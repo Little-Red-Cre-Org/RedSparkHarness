@@ -1,44 +1,19 @@
+/** Session transaction, failure classification and idle-compaction durability. */
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import AgentLoop from '@redspark/rsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@redspark/rsh-agent-loop-testkit'
-import InvariantRegistry from '@redspark/rsh-invariants'
 import { CommandId } from '@redspark/rsh-commands/brand'
-import * as SessionInvariant from '@redspark/rsh-session/invariant'
-import * as AgentInvariant from '@redspark/rsh-agent/invariant'
-import * as AgentLoopInvariant from '@redspark/rsh-agent-loop/invariant'
-import * as CompactionInvariant from '@redspark/rsh-compaction/invariant'
-import { BasicCompactionEngine } from '@redspark/rsh-compaction-basic'
-import { CompactionId, isCompactCheckpointSource, ManualCompactionError } from '@redspark/rsh-compaction'
-import type { CompactionResult } from '@redspark/rsh-compaction'
-import {
-  createAssistantMessage,
-  createUserMessage,
-  LlmAdapter,
-} from '@redspark/rsh-llm'
-import type {
-  ContentBlock,
-  LlmResolvedModelInfo,
-  Message,
-  StreamChunk,
-  TokenUsage,
-} from '@redspark/rsh-llm'
-import SessionStore, { Session, SessionId, type SessionEvent } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import LlmRuntime from '@redspark/rsh-llm'
-import TokenMeter from '@redspark/rsh-token-meter'
-import type { Agent } from '@redspark/rsh-agent'
-import type {
-  SummarizationInput,
-  SummaryResult,
-} from '@redspark/rsh-compaction-basic/src/summarizer.ts'
+import { CompactionId, isCompactCheckpointSource, ManualCompactionError, type CompactionResult } from '@redspark/rsh-compaction/native'
+import { createAssistantMessage, createMessage, createSystemMessage, createToolResultMessage, createUserMessage, ToolCallId, type ContentBlock, type TokenUsage } from '@redspark/rsh-llm/native'
+import { Session, SessionId, type SessionEvent, SessionSeq } from '@redspark/rsh-session/native'
+import { ReplayTokenMeter } from '../../../llm/token-meter/src/meter-core.ts'
+import { compactIdleSurface, compactTurnRegion } from '../src/policy.ts'
+import type { SummarizationInput, SummaryResult } from '../src/summarizer.ts'
 
 const MODEL = 'mock'
 const SIGNAL = new AbortController().signal
 const PROMPT = 'older conversation history '.repeat(60)
 
 /** A summarizer under test control: it can block, fail, or mutate mid-call. */
-class GatedCompactionEngine extends BasicCompactionEngine {
+class GatedSummary {
   summary: ContentBlock[] = [{ type: 'text', text: 'checkpoint' }]
   rawOutput: ContentBlock[] | undefined
   usage: TokenUsage | undefined
@@ -47,11 +22,7 @@ class GatedCompactionEngine extends BasicCompactionEngine {
   duringSummary: (() => void) | undefined
   calls: SummarizationInput[] = []
 
-  override async summarize(
-    input: SummarizationInput,
-    _agent: Agent,
-    _signal?: AbortSignal,
-  ): Promise<SummaryResult> {
+  async summarize(input: SummarizationInput): Promise<SummaryResult> {
     this.calls.push(input)
     this.duringSummary?.()
     if (this.gate !== undefined) await this.gate
@@ -64,80 +35,6 @@ class GatedCompactionEngine extends BasicCompactionEngine {
       ...this.usage === undefined ? {} : { usage: this.usage },
     }
   }
-}
-
-/** One text answer per request, with a context window large enough to avoid pressure. */
-class TextAdapter extends LlmAdapter {
-  readonly requests: Message[][] = []
-
-  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
-    return Promise.resolve({
-      provider,
-      id: model,
-      name: model,
-      context: { contextWindow: 100_000 },
-    })
-  }
-
-  override async * stream(options: { messages: readonly Message[] }): AsyncIterable<StreamChunk> {
-    this.requests.push([...options.messages])
-    yield { type: 'block-start', index: 0, blockType: 'text' }
-    yield { type: 'block-end', index: 0, block: { type: 'text', text: 'answer' } }
-    yield { type: 'finish', reason: { kind: 'stop' } }
-  }
-}
-
-interface LoopHarness {
-  readonly ctx: Context
-  readonly agent: Agent
-  readonly compact: GatedCompactionEngine
-  readonly adapter: TextAdapter
-  readonly log: string[]
-}
-
-/** Real loop, session store, and invariant companions around manual compaction. */
-async function loopHarness(): Promise<LoopHarness> {
-  const ctx = new Context()
-  await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(InvariantRegistry)
-  await ctx.plugin(SessionInvariant)
-  await ctx.plugin(AgentInvariant)
-  await ctx.plugin(AgentLoopInvariant)
-  await ctx.plugin(CompactionInvariant)
-  await ctx.plugin(AgentLoop, { agents: [] })
-  await ctx.plugin(TokenMeter)
-  const adapter = new TextAdapter()
-  ctx.llm.registerAdapter([MODEL], adapter)
-  const compact = new GatedCompactionEngine(ctx, { auto: false })
-  const agent = await ctx.agentLoop.create(SessionId('manual-compact'), { provider: MODEL, model: MODEL })
-  const log: string[] = []
-  ctx.on('session/event', (_session, event) => {
-    if (event.type === 'turn/start') log.push('turn/start')
-    if (event.type === 'turn/end') log.push('turn/end')
-    if (event.type === 'compaction/start') log.push(`compaction/start:${String(event.data.turn)}`)
-    if (event.type === 'compaction/summary') log.push('compaction/summary')
-    if (event.type === 'compaction/end') log.push(`compaction/end:${String(event.data.turn)}`)
-    if (event.type === 'user/message') log.push('user/message')
-  })
-  ctx.on('session/flush', () => { log.push('flush') })
-  return { ctx, agent, compact, adapter, log }
-}
-
-/** Drive one real turn so the closed history holds a compactable older span. */
-async function seedHistory(harness: LoopHarness): Promise<void> {
-  harness.agent.followup(createUserMessage({
-    content: [{ type: 'text', text: PROMPT }],
-    source: { kind: 'user' },
-  }))
-  await harness.agent.whenIdle()
-  harness.log.length = 0
-}
-
-/** Text of every derived model-visible message, in request order. */
-function derivedText(session: Session): string[] {
-  return session.deriveMessages().map((message: Message) => message.content
-    .map(block => block.type === 'text' ? block.text : '')
-    .join(''))
 }
 
 /** Await one classified manual-compaction rejection. */
@@ -199,213 +96,145 @@ function closedConversation(turns = 2, lastTurnNumber = turns): Session {
   return session
 }
 
-/** A fake idle agent whose maintenance claim is scripted per test. */
-function fakeAgent(
-  session: Session,
-  reserve: () => (() => void) | undefined,
-  maintenanceSignal = new AbortController().signal,
-): Agent {
+function fixture() {
+  const meter = new ReplayTokenMeter({ imageRequestPricing: () => undefined })
+  const summary = new GatedSummary()
+  const dependencies = { meter, summarize: (input: SummarizationInput) => summary.summarize(input) }
+  const flush = vi.fn(async () => {})
   return {
-    session,
-    options: { provider: MODEL, model: MODEL },
-    runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T> {
-      const release = reserve()
-      if (release === undefined) throw new Error('agent already has active work')
-      return task(maintenanceSignal).finally(release)
-    },
-  } as unknown as Agent
+    meter,
+    summary,
+    flush,
+    compactNow: (session: Session, signal: AbortSignal, commandId?: CommandId) =>
+      compactIdleSurface(dependencies, { session, append: session.append.bind(session) }, undefined, flush, signal, commandId),
+    compactRegion: (start: SessionSeq, end: SessionSeq, session: Session, signal?: AbortSignal) =>
+      compactTurnRegion(dependencies, { session, append: session.append.bind(session) }, start, end, undefined, signal),
+  }
 }
 
-/** Service over a store-detached session for failure classification. */
-function detachedService(): { ctx: Context; compact: GatedCompactionEngine; flushes: () => number } {
-  const ctx = new Context()
-  void new LlmRuntime(ctx)
-  void new SessionStore(ctx)
-  new SessionProjectionRegistry(ctx)
-  void new TokenMeter(ctx)
-  ctx.llm.registerAdapter([MODEL], new TextAdapter())
-  let flushes = 0
-  vi.spyOn(ctx.sessions, 'flush').mockImplementation(() => {
-    flushes += 1
-    return Promise.resolve(false)
+const SYSTEM_PROMPT_PLUGIN = '@redspark/rsh-system-prompt'
+
+/**
+ * Closed two-message turns followed by one open turn for durable compaction events.
+ * A `system` text puts a `system/message` at surface node 0 before turn 1's user message.
+ */
+function conversation(turns = 4, text = 'fixture '.repeat(40).trim(), system?: string): Session {
+  const session = Session.create(SessionId(`conversation-${turns}`))
+  for (let turn = 1; turn <= turns; turn += 1) {
+    session.append('turn/start', { turn })
+    if (turn === 1 && system !== undefined) {
+      session.append('system/message', {
+        turn,
+        step: 1,
+        message: createSystemMessage(system, SYSTEM_PROMPT_PLUGIN),
+      }, { surfaceOp: 'append' })
+    }
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: `${text} user ${turn}` }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    session.append('step/start', { turn, step: 1 })
+    if (turn === 1) {
+      session.append('request/header', {
+        header: { config: { provider: MODEL, model: MODEL } },
+        reason: 'initial',
+      })
+    }
+    session.append('assistant/message', {
+      stream: [],
+      turn,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: `${text} assistant ${turn}` }],
+        source: {
+          kind: 'model',
+          ...{ provider: MODEL, model: MODEL },
+        },
+      }),
+    }, { surfaceOp: 'append' })
+    session.append('step/end', { turn, step: 1 })
+    session.append('turn/end', { turn, reason: { kind: 'completed' } })
+  }
+  session.append('turn/start', {
+    turn: turns + 1,
   })
-  return { ctx, compact: new GatedCompactionEngine(ctx, { auto: false }), flushes: () => flushes }
+  return session
+}
+
+function toolConversation(): Session {
+  const session = Session.create(SessionId('tools'))
+  for (let turn = 1; turn <= 3; turn += 1) {
+    const callId = ToolCallId(`call-${turn}`)
+    session.append('turn/start', { turn })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: `request ${turn} `.repeat(300) }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    session.append('step/start', { turn, step: 1 })
+    if (turn === 1) {
+      session.append('request/header', {
+        header: { config: { provider: MODEL, model: MODEL } },
+        reason: 'initial',
+      })
+    }
+    session.append('assistant/message', {
+      stream: [],
+      turn,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [
+          { type: 'text', text: `calling ${turn} `.repeat(300) },
+          { type: 'tool-call', id: callId, name: 'read', arguments: '{}' },
+        ],
+        source: {
+          kind: 'model',
+          ...{ provider: MODEL, model: MODEL },
+        },
+      }),
+    }, { surfaceOp: 'append' })
+    session.append('tool/call', { turn, step: 1, callId, name: 'read', arguments: '{}' })
+    session.append('tool/result', {
+      turn,
+      step: 1,
+      message: createToolResultMessage({
+        callId,
+        content: [{ type: 'text', text: `result ${turn} `.repeat(300) }],
+        isError: false,
+      }),
+    }, { surfaceOp: 'append' })
+    session.append('step/end', { turn, step: 1 })
+    session.append('turn/end', { turn, reason: { kind: 'completed' } })
+  }
+  session.append('turn/start', { turn: 4 })
+  return session
 }
 
 function compactEvents(session: Session): SessionEvent[] {
   return session.snapshotEvents().filter(event => event.type.startsWith('compaction/'))
 }
 
-describe('compactNow through the real loop', () => {
-  it('holds a prompt accepted during summarization until the standalone bracket is flushed', async () => {
-    const harness = await loopHarness()
-    const { agent, compact, adapter, log } = harness
-    await seedHistory(harness)
-    const gate = deferred()
-    compact.gate = gate.promise
-
-    const running = compact.compactNow(agent, SIGNAL)
-    await Promise.resolve()
-    expect(log).toEqual(['compaction/start:null'])
-    agent.followup(createUserMessage({
-      content: [{ type: 'text', text: 'after compaction' }],
-      source: { kind: 'user' },
-    }))
-    await new Promise<void>((resolve) => { setTimeout(resolve, 5) })
-
-    expect(agent.status).toBe('idle')
-    expect(adapter.requests).toHaveLength(1)
-    expect(log).toEqual(['compaction/start:null'])
-
-    gate.resolve()
-    const result = await running
-    expect(result).not.toBeNull()
-    await agent.whenIdle()
-
-    const start = log.indexOf('compaction/start:null')
-    const summary = log.indexOf('compaction/summary')
-    const end = log.indexOf('compaction/end:null')
-    const flush = log.indexOf('flush')
-    const nextTurn = log.indexOf('turn/start')
-    expect(start).toBeLessThan(summary)
-    expect(summary).toBeLessThan(end)
-    expect(end).toBeLessThan(flush)
-    expect(flush).toBeLessThan(nextTurn)
-    expect(adapter.requests).toHaveLength(2)
-    const second = (adapter.requests[1] ?? []).map(message => message.content
-      .map(block => block.type === 'text' ? block.text : '')
-      .join(''))
-    expect(adapter.requests[1]?.[0]?.role).toBe('system')
-    expect(second[1]).toContain('checkpoint')
-    expect(second.at(-1)).toBe('after compaction')
-    expect(second.some(text => text.includes(PROMPT))).toBe(false)
-  })
-
-  it('keeps context injected during summarization pending for the next step', async () => {
-    const harness = await loopHarness()
-    const { agent, compact } = harness
-    await seedHistory(harness)
-    compact.duringSummary = () => {
-      agent.inject(createUserMessage({
-        content: [{ type: 'text', text: 'INJECTED CONTEXT' }],
-        source: { kind: 'plugin', plugin: 'test' },
-      }))
-    }
-
-    const result = await compact.compactNow(agent, SIGNAL)
-
-    expect(result).not.toBeNull()
-    const start = agent.session.snapshotEvents().findLast(event => event.type === 'compaction/start')
-    const injected = agent.inbox.nextStep.find(message =>
-      message.source.kind === 'plugin' && message.source.plugin === 'test')
-    const end = agent.session.snapshotEvents().findLast(event => event.type === 'compaction/end')
-    expect(start).toBeDefined()
-    expect(injected).toBeDefined()
-    expect(end).toBeDefined()
-    expect(agent.session.snapshotEvents().some(event => event.type === 'user/message'
-      && event.data.id === injected?.id)).toBe(false)
-
-    agent.followup(createUserMessage({
-      content: [{ type: 'text', text: 'after compaction' }],
-      source: { kind: 'user' },
-    }))
-    await agent.whenIdle()
-    const messages = derivedText(agent.session)
-    expect(agent.session.deriveMessages()[0]?.role).toBe('system')
-    expect(messages[1]).toContain('checkpoint')
-    expect(messages.filter(text => text.includes('INJECTED CONTEXT'))).toHaveLength(1)
-  })
-
-  it('keeps the marker order when listeners attempt a re-entrant injection', async () => {
-    const harness = await loopHarness()
-    const { ctx, agent, compact } = harness
-    await seedHistory(harness)
-    const attempts: string[] = []
-    ctx.on('session/event', (_session, event) => {
-      if (event.type !== 'compaction/start' && event.type !== 'compaction/summary') return
-      attempts.push(event.type)
-      agent.inject(createUserMessage({
-        content: [{ type: 'text', text: `from ${event.type}` }],
-        source: { kind: 'plugin', plugin: 'listener' },
-      }))
-    })
-
-    const result = await compact.compactNow(agent, SIGNAL)
-
-    expect(attempts).toEqual(['compaction/start', 'compaction/summary'])
-    expect(result).not.toBeNull()
-    expect(agent.session.deriveMessages()[0]?.role).toBe('system')
-    expect(derivedText(agent.session)[1]).toContain('checkpoint')
-    expect(agent.session.snapshotEvents().filter(event => event.type === 'user/message'
-      && event.data.source.kind === 'plugin' && event.data.source.plugin === 'listener')).toHaveLength(0)
-    const types = compactEvents(agent.session).map(event => event.type)
-    expect(types).toEqual(['compaction/start', 'compaction/summary', 'compaction/end'])
-  })
-
-  it('reports busy without summarizing when a prompt already owns the next turn', async () => {
-    const harness = await loopHarness()
-    const { agent, compact, adapter } = harness
-    await seedHistory(harness)
-
-    agent.followup(createUserMessage({
-      content: [{ type: 'text', text: 'first in line' }],
-      source: { kind: 'user' },
-    }))
-    expect((await rejection(() => compact.compactNow(agent, SIGNAL))).code).toBe('busy')
-    expect(compact.calls).toHaveLength(0)
-
-    await agent.whenIdle()
-    expect(adapter.requests).toHaveLength(2)
-    expect(agent.session.snapshotEvents().some(event => event.type === 'compaction/start')).toBe(false)
-  })
-
-  it('releases turn admission after a summarizer failure and records the failed attempt', async () => {
-    const harness = await loopHarness()
-    const { agent, compact, adapter } = harness
-    await seedHistory(harness)
-    compact.error = new Error('summarizer unavailable')
-    const before = [...agent.session.surface.nodes]
-
-    expect((await rejection(compact.compactNow(agent, SIGNAL))).code).toBe('summary')
-    expect(agent.session.surface.nodes).toEqual(before)
-    const markers = compactEvents(agent.session)
-    expect(markers.map(event => event.type)).toEqual(['compaction/start', 'compaction/end'])
-    expect(markers[1]?.type === 'compaction/end' && markers[1].data.error)
-      .toContain('summarizer unavailable')
-
-    agent.followup(createUserMessage({
-      content: [{ type: 'text', text: 'runs after the failure' }],
-      source: { kind: 'user' },
-    }))
-    await agent.whenIdle()
-    expect(adapter.requests).toHaveLength(2)
-  })
-})
-
 describe('compactNow transaction and failure classification', () => {
   it('returns null without writing a bracket for history that cannot be compacted', async () => {
-    const { compact } = detachedService()
+    const { compactNow, summary } = fixture()
     const session = Session.create(SessionId('empty'))
-    let released = 0
-    const agent = fakeAgent(session, () => () => { released += 1 })
 
-    expect(await compact.compactNow(agent, SIGNAL)).toBeNull()
-    expect(released).toBe(1)
-    expect(compact.calls).toHaveLength(0)
+    expect(await compactNow(session, SIGNAL)).toBeNull()
+    expect(summary.calls).toHaveLength(0)
     expect(compactEvents(session)).toEqual([])
   })
 
   it('commits a standalone bracket without consuming a turn number and checkpoints durability', async () => {
-    const { compact, flushes } = detachedService()
+    const { compactNow, flush } = fixture()
     const session = closedConversation(2, 7)
-    const agent = fakeAgent(session, () => () => undefined)
     const commandId = CommandId('manual-compact-command')
 
-    const result = await compact.compactNow(agent, SIGNAL, commandId)
+    const result = await compactNow(session, SIGNAL, commandId)
 
     expect(result).not.toBeNull()
     expect(result?.sourceCommandId).toBe(commandId)
-    expect(flushes()).toBe(1)
+    expect(flush).toHaveBeenCalledOnce()
     expect(session.snapshotEvents().filter(event => event.type === 'turn/start').at(-1)?.data.turn).toBe(7)
     const start = session.snapshotEvents().findLast(event => event.type === 'compaction/start')
     const summaryEvent = session.snapshotEvents().findLast(event => event.type === 'compaction/summary')
@@ -422,22 +251,21 @@ describe('compactNow transaction and failure classification', () => {
   })
 
   it('reports a live unmatched bracket as busy without summarizing', async () => {
-    const { compact } = detachedService()
+    const { compactNow, summary } = fixture()
     const session = closedConversation(2)
     session.append('compaction/start', {
       compactionId: CompactionId('live-manual-compaction'),
       turn: null,
     })
-    const agent = fakeAgent(session, () => () => undefined)
 
-    const error = await rejection(() => compact.compactNow(agent, SIGNAL))
+    const error = await rejection(() => compactNow(session, SIGNAL))
     expect(error.code).toBe('busy')
     expect(error.message).toContain('compaction lock is already active')
-    expect(compact.calls).toHaveLength(0)
+    expect(summary.calls).toHaveLength(0)
   })
 
   it('ignores an unmatched bracket inherited before a later end-seed marker', async () => {
-    const { compact } = detachedService()
+    const { compactNow, summary } = fixture()
     const original = closedConversation(2)
     original.append('compaction/start', {
       compactionId: CompactionId('stale-manual-compaction'),
@@ -446,15 +274,14 @@ describe('compactNow transaction and failure classification', () => {
     const reloaded = Session.create(SessionId('stale-orphan'), original.snapshotEvents())
     const boundary = reloaded.snapshotEvents().findLast(event => event.type === 'session/end-seed')
     const orphan = reloaded.snapshotEvents().find(event => event.type === 'compaction/start')
-    const agent = fakeAgent(reloaded, () => () => undefined)
 
     expect(boundary?.seq).toBeGreaterThan(orphan?.seq ?? Number.MAX_SAFE_INTEGER)
-    await expect(compact.compactNow(agent, SIGNAL)).resolves.not.toBeNull()
-    expect(compact.calls).toHaveLength(1)
+    await expect(compactNow(reloaded, SIGNAL)).resolves.not.toBeNull()
+    expect(summary.calls).toHaveLength(1)
   })
 
   it('scans a stale orphan independently of later repaired turn state', async () => {
-    const { compact } = detachedService()
+    const { compactNow, summary } = fixture()
     const original = closedConversation(2)
     original.append('compaction/start', {
       compactionId: CompactionId('reloaded-manual-compaction'),
@@ -463,37 +290,25 @@ describe('compactNow transaction and failure classification', () => {
     original.append('turn/start', { turn: 3 })
     original.append('turn/end', { turn: 3, reason: { kind: 'interrupted' } })
     const reloaded = Session.create(SessionId('reloaded-orphan'), original.snapshotEvents())
-    const agent = fakeAgent(reloaded, () => () => undefined)
 
-    await expect(compact.compactNow(agent, SIGNAL)).resolves.not.toBeNull()
-    expect(compact.calls).toHaveLength(1)
+    await expect(compactNow(reloaded, SIGNAL)).resolves.not.toBeNull()
+    expect(summary.calls).toHaveLength(1)
   })
 
   it('refuses an open turn in the log', async () => {
-    const { compact } = detachedService()
+    const { compactNow } = fixture()
     const session = closedConversation(2)
     session.append('turn/start', { turn: 3 })
-    const agent = fakeAgent(session, () => () => undefined)
 
-    const error = await rejection(compact.compactNow(agent, SIGNAL))
+    const error = await rejection(compactNow(session, SIGNAL))
     expect(error.code).toBe('busy')
     expect(error.message).toContain('already has an open turn')
   })
 
-  it('reports busy and skips summarization when admission is unavailable', async () => {
-    const { compact } = detachedService()
-    const agent = fakeAgent(closedConversation(2), () => undefined)
-
-    expect((await rejection(() => compact.compactNow(agent, SIGNAL))).code).toBe('busy')
-    expect(compact.calls).toHaveLength(0)
-  })
-
   it('rejects a selected span replaced during summarization and records an error close', async () => {
-    const { compact, flushes } = detachedService()
+    const { compactNow, summary, flush } = fixture()
     const session = closedConversation(2)
-    let released = 0
-    const agent = fakeAgent(session, () => () => { released += 1 })
-    compact.duringSummary = () => {
+    summary.duringSummary = () => {
       const [head] = session.surface.nodes
       session.append('user/message', createUserMessage({
         content: [{ type: 'text', text: 'competing replacement' }],
@@ -504,17 +319,15 @@ describe('compactNow transaction and failure classification', () => {
       })
     }
 
-    expect((await rejection(compact.compactNow(agent, SIGNAL))).code).toBe('changed')
-    expect(released).toBe(1)
-    expect(flushes()).toBe(1)
+    expect((await rejection(compactNow(session, SIGNAL))).code).toBe('changed')
+    expect(flush).toHaveBeenCalledOnce()
     expect(compactEvents(session).map(event => event.type)).toEqual(['compaction/start', 'compaction/end'])
   })
 
   it('rejects a selected span whose middle node was replaced during summarization', async () => {
-    const { compact } = detachedService()
+    const { compactNow, summary } = fixture()
     const session = closedConversation(3)
-    const agent = fakeAgent(session, () => () => undefined)
-    compact.duringSummary = () => {
+    summary.duringSummary = () => {
       const middle = session.surface.nodes[1]
       session.append('user/message', createUserMessage({
         content: [{ type: 'text', text: 'rewritten middle node' }],
@@ -525,24 +338,22 @@ describe('compactNow transaction and failure classification', () => {
       })
     }
 
-    const error = await rejection(compact.compactNow(agent, SIGNAL))
+    const error = await rejection(compactNow(session, SIGNAL))
     expect(error.code).toBe('changed')
     expect(causeOf(error).message).toContain('span changed during summarization')
   })
 
   it('revalidates the selected span after the summarizer continuation settles', async () => {
-    const { compact, flushes } = detachedService()
+    const { compactNow, summary, flush } = fixture()
     const session = closedConversation(2)
     const gate = deferred()
-    compact.gate = gate.promise
-    let released = 0
-    const agent = fakeAgent(session, () => () => { released += 1 })
+    summary.gate = gate.promise
     const head = session.surface.nodes[0]!
     const generation = session.surface.replaceGeneration
 
-    const running = compact.compactNow(agent, SIGNAL)
+    const running = compactNow(session, SIGNAL)
     await Promise.resolve()
-    expect(compact.calls).toHaveLength(1)
+    expect(summary.calls).toHaveLength(1)
 
     gate.resolve()
     queueMicrotask(() => {
@@ -560,8 +371,7 @@ describe('compactNow transaction and failure classification', () => {
     const error = await rejection(running)
     expect(error.code).toBe('changed')
     expect(causeOf(error).message).toContain('selected span')
-    expect(released).toBe(1)
-    expect(flushes()).toBe(1)
+    expect(flush).toHaveBeenCalledOnce()
     expect(session.surface.replaceGeneration).toBe(generation + 1)
     expect(session.surface.nodes).not.toContain(head)
     expect(compactEvents(session).map(event => event.type)).toEqual(['compaction/start', 'compaction/end'])
@@ -570,57 +380,51 @@ describe('compactNow transaction and failure classification', () => {
   })
 
   it('classifies a failing compaction/end as commit failure and leaves one orphan', async () => {
-    const { compact, flushes } = detachedService()
+    const { compactNow, summary, flush } = fixture()
     const session = closedConversation(2)
-    const agent = fakeAgent(session, () => () => undefined)
     const append = session.append.bind(session)
     vi.spyOn(session, 'append').mockImplementation(((type: string, ...rest: never[]) => {
       if (type === 'compaction/end') throw new Error('boundary rejected')
       return (append as (...args: never[]) => unknown)(type as never, ...rest)
     }) as never)
 
-    const error = await rejection(compact.compactNow(agent, SIGNAL))
+    const error = await rejection(compactNow(session, SIGNAL))
     expect(error.code).toBe('commit')
     expect(causeOf(error).message).toBe('boundary rejected')
     vi.restoreAllMocks()
-    expect(flushes()).toBe(0)
+    expect(flush).not.toHaveBeenCalled()
     expect(session.snapshotEvents().findLast(event => event.type.startsWith('compaction/'))?.type)
       .toBe('compaction/summary')
     expect(compactEvents(session).filter(event => event.type === 'compaction/start')).toHaveLength(1)
 
-    const calls = compact.calls.length
-    expect((await rejection(compact.compactNow(agent, SIGNAL))).code).toBe('busy')
-    expect(compact.calls).toHaveLength(calls)
+    const calls = summary.calls.length
+    expect((await rejection(compactNow(session, SIGNAL))).code).toBe('busy')
+    expect(summary.calls).toHaveLength(calls)
   })
 
   it('keeps a failed error-close as the commit failure and does not flush', async () => {
-    const { compact, flushes } = detachedService()
+    const { compactNow, summary, flush } = fixture()
     const session = closedConversation(2)
-    let released = 0
-    const agent = fakeAgent(session, () => () => { released += 1 })
-    compact.error = new Error('summary rejected')
+    summary.error = new Error('summary rejected')
     const append = session.append.bind(session)
     vi.spyOn(session, 'append').mockImplementation(((type: string, ...rest: never[]) => {
       if (type === 'compaction/end') throw new Error('error boundary rejected')
       return (append as (...args: never[]) => unknown)(type as never, ...rest)
     }) as never)
 
-    const error = await rejection(compact.compactNow(agent, SIGNAL))
+    const error = await rejection(compactNow(session, SIGNAL))
     vi.restoreAllMocks()
     expect(error.code).toBe('commit')
     expect(causeOf(error).message).toBe('error boundary rejected')
-    expect(released).toBe(1)
-    expect(flushes()).toBe(0)
+    expect(flush).not.toHaveBeenCalled()
     expect(compactEvents(session).map(event => event.type)).toEqual(['compaction/start'])
   })
 
   it('rejects a selected span whose pricing changed during summarization', async () => {
-    const { ctx, compact } = detachedService()
+    const { compactNow, summary, meter } = fixture()
     const session = closedConversation(2)
-    const agent = fakeAgent(session, () => () => undefined)
-    const meter = ctx.tokenMeter
     const original = meter.measure.bind(meter)
-    compact.duringSummary = () => {
+    summary.duringSummary = () => {
       vi.spyOn(meter, 'measure').mockImplementationOnce((target) => {
         const measurement = original(target)
         return {
@@ -631,49 +435,45 @@ describe('compactNow transaction and failure classification', () => {
       })
     }
 
-    expect((await rejection(compact.compactNow(agent, SIGNAL))).code).toBe('changed')
+    expect((await rejection(compactNow(session, SIGNAL))).code).toBe('changed')
     vi.restoreAllMocks()
   })
 
-  it('classifies a commit-body failure and still releases admission', async () => {
-    const { compact } = detachedService()
+  it('closes the transaction after a commit-body failure', async () => {
+    const { compactNow } = fixture()
     const session = closedConversation(2)
-    let released = 0
-    const agent = fakeAgent(session, () => () => { released += 1 })
     const append = session.append.bind(session)
     vi.spyOn(session, 'append').mockImplementation(((type: string, ...rest: never[]) => {
       if (type === 'compaction/summary') throw new Error('summary record rejected')
       return (append as (...args: never[]) => unknown)(type as never, ...rest)
     }) as never)
 
-    const error = await rejection(compact.compactNow(agent, SIGNAL))
+    const error = await rejection(compactNow(session, SIGNAL))
     vi.restoreAllMocks()
     expect(error.code).toBe('commit')
-    expect(released).toBe(1)
     const end = session.snapshotEvents().findLast(event => event.type === 'compaction/end')
     expect(end?.type === 'compaction/end' && end.data.error).toContain('summary record rejected')
     expect(end?.type === 'compaction/end' && end.data.turn).toBeNull()
   })
 
   it('keeps a commit failure when the durability checkpoint also fails', async () => {
-    const { ctx, compact } = detachedService()
+    const { compactNow, flush } = fixture()
     const session = closedConversation(2)
-    const agent = fakeAgent(session, () => () => undefined)
     const append = session.append.bind(session)
     vi.spyOn(session, 'append').mockImplementation(((type: string, ...rest: never[]) => {
       if (type === 'compaction/summary') throw new Error('summary record rejected')
       return (append as (...args: never[]) => unknown)(type as never, ...rest)
     }) as never)
-    vi.spyOn(ctx.sessions, 'flush').mockRejectedValueOnce(new Error('disk full'))
+    flush.mockRejectedValueOnce(new Error('disk full'))
 
-    const error = await rejection(compact.compactNow(agent, SIGNAL))
+    const error = await rejection(compactNow(session, SIGNAL))
     expect(error.code).toBe('commit')
     expect(causeOf(error).message).toBe('summary record rejected')
     vi.restoreAllMocks()
   })
 
   it('compacts a session with no durable turn boundary without creating one', async () => {
-    const { compact } = detachedService()
+    const { compactNow } = fixture()
     const session = Session.create(SessionId('turnless'))
     for (const text of [PROMPT, 'recent tail']) {
       session.append('user/message', createUserMessage({
@@ -681,9 +481,8 @@ describe('compactNow transaction and failure classification', () => {
         source: { kind: 'user' },
       }), { surfaceOp: 'append' })
     }
-    const agent = fakeAgent(session, () => () => undefined)
 
-    const result = await compact.compactNow(agent, SIGNAL)
+    const result = await compactNow(session, SIGNAL)
 
     expect(result).not.toBeNull()
     expect(session.snapshotEvents().some(event => event.type === 'turn/start')).toBe(false)
@@ -692,12 +491,11 @@ describe('compactNow transaction and failure classification', () => {
   })
 
   it('classifies a durability failure after the standalone bracket committed', async () => {
-    const { ctx, compact } = detachedService()
+    const { compactNow, flush } = fixture()
     const session = closedConversation(2)
-    const agent = fakeAgent(session, () => () => undefined)
-    vi.spyOn(ctx.sessions, 'flush').mockRejectedValueOnce(new Error('disk full'))
+    flush.mockRejectedValueOnce(new Error('disk full'))
 
-    expect((await rejection(compact.compactNow(agent, SIGNAL))).code).toBe('persistence')
+    expect((await rejection(compactNow(session, SIGNAL))).code).toBe('persistence')
     vi.restoreAllMocks()
     expect(session.snapshotEvents().some(event => event.type === 'compaction/summary')).toBe(true)
     const start = session.snapshotEvents().findLast(event => event.type === 'compaction/start')
@@ -705,140 +503,83 @@ describe('compactNow transaction and failure classification', () => {
     expect(end?.data).toEqual({ compactionId: start?.data.compactionId, turn: null })
   })
 
-  it('lets a pre-aborted signal win before reservation, measurement, or summarization', async () => {
-    const cases = [
-      { name: 'busy', session: closedConversation(2), release: undefined },
-      { name: 'empty', session: Session.create(SessionId('pre-aborted-empty')), release: () => undefined },
-      { name: 'compactable', session: closedConversation(2, 9), release: () => undefined },
-    ] as const
-
-    for (const testCase of cases) {
-      const { ctx, compact } = detachedService()
-      const reserve = vi.fn(() => testCase.release)
-      const measure = vi.spyOn(ctx.tokenMeter, 'measure')
-      const agent = fakeAgent(testCase.session, reserve)
-      const before = testCase.session.snapshotEvents()
-      const reason = Object.freeze({ kind: 'cancelled', case: testCase.name })
-      const controller = new AbortController()
-      controller.abort(reason)
-
-      let thrown: unknown
-      try {
-        void compact.compactNow(agent, controller.signal)
-      } catch (error: unknown) {
-        thrown = error
-      }
-      expect(thrown).toBe(reason)
-      expect(reserve).not.toHaveBeenCalled()
-      expect(measure).not.toHaveBeenCalled()
-      expect(compact.calls).toHaveLength(0)
-      expect(testCase.session.snapshotEvents()).toEqual(before)
-      vi.restoreAllMocks()
-    }
-  })
-
   it('preserves the exact cancellation reason when the summarizer also rejects', async () => {
-    const { compact, flushes } = detachedService()
+    const { compactNow, summary, flush } = fixture()
     const controller = new AbortController()
     const reason = new Error('cancelled by the caller')
-    let released = 0
     const session = closedConversation(2)
-    const agent = fakeAgent(session, () => () => { released += 1 })
-    compact.duringSummary = () => { controller.abort(reason) }
-    compact.error = new Error('summarizer aborted')
+    summary.duringSummary = () => { controller.abort(reason) }
+    summary.error = new Error('summarizer aborted')
 
-    await expect(compact.compactNow(agent, controller.signal)).rejects.toBe(reason)
-    expect(released).toBe(1)
-    expect(flushes()).toBe(1)
+    await expect(compactNow(session, controller.signal)).rejects.toBe(reason)
+    expect(flush).toHaveBeenCalledOnce()
     const events = compactEvents(session)
     expect(events.map(event => event.type)).toEqual(['compaction/start', 'compaction/end'])
     expect(events[1]?.type === 'compaction/end' && events[1].data.error)
       .toContain('summarizer aborted')
   })
 
-  it('classifies agent cancellation during maintenance as an expected cancellation', async () => {
-    const { compact } = detachedService()
-    const controller = new AbortController()
-    const reason = new Error('agent cancelled maintenance')
-    const session = closedConversation(2)
-    const agent = fakeAgent(session, () => () => undefined, controller.signal)
-    compact.duringSummary = () => { controller.abort(reason) }
-    compact.error = new Error('summarizer observed cancellation')
-
-    const error = await rejection(compact.compactNow(agent, SIGNAL))
-
-    expect(error.code).toBe('cancelled')
-    expect(error.cause).toBe(reason)
-  })
-
   it('aborts before committing when cancellation lands after summarization', async () => {
-    const { compact } = detachedService()
+    const { compactNow, summary } = fixture()
     const controller = new AbortController()
     const reason = new Error('cancelled by the caller')
     const session = closedConversation(2)
-    const agent = fakeAgent(session, () => () => undefined)
-    compact.duringSummary = () => { controller.abort(reason) }
+    summary.duringSummary = () => { controller.abort(reason) }
 
-    await expect(compact.compactNow(agent, controller.signal)).rejects.toBe(reason)
+    await expect(compactNow(session, controller.signal)).rejects.toBe(reason)
     expect(compactEvents(session).map(event => event.type)).toEqual(['compaction/start', 'compaction/end'])
     expect(session.snapshotEvents().some(event => event.type === 'compaction/summary')).toBe(false)
   })
 
-  it('waits for the durability checkpoint before cancellation wins and admission releases', async () => {
-    const { ctx, compact } = detachedService()
+  it('waits for the durability checkpoint before propagating cancellation', async () => {
+    const { compactNow, flush } = fixture()
     const controller = new AbortController()
     const reason = new Error('cancelled during flush')
-    const flushGate = Promise.withResolvers<boolean>()
-    const flush = vi.spyOn(ctx.sessions, 'flush').mockReturnValueOnce(flushGate.promise)
+    const flushGate = Promise.withResolvers<undefined>()
+    flush.mockReturnValueOnce(flushGate.promise)
     const session = closedConversation(2)
-    let released = 0
-    const agent = fakeAgent(session, () => () => { released += 1 })
 
-    const running = compact.compactNow(agent, controller.signal)
+    const running = compactNow(session, controller.signal)
     let settled = false
     void running.then(
       () => { settled = true },
       () => { settled = true },
     )
     await vi.waitFor(() => {
-      expect(flush).toHaveBeenCalledWith(session)
+      expect(flush).toHaveBeenCalledOnce()
     })
     controller.abort(reason)
     await Promise.resolve()
     expect(settled).toBe(false)
-    expect(released).toBe(0)
 
-    flushGate.resolve(false)
+    flushGate.resolve(undefined)
     await expect(running).rejects.toBe(reason)
-    expect(released).toBe(1)
   })
 
   it('preserves raw output and usage in the manual summary event', async () => {
-    const { compact } = detachedService()
+    const { compactNow, summary } = fixture()
     const session = closedConversation(2)
-    const agent = fakeAgent(session, () => () => undefined)
-    compact.rawOutput = [
+    summary.rawOutput = [
       { type: 'text', text: 'checkpoint' },
       { type: 'reasoning', text: 'hidden reasoning' },
     ]
-    compact.usage = { inputTokens: 40, outputTokens: 5 }
+    summary.usage = { inputTokens: 40, outputTokens: 5 }
 
-    await compact.compactNow(agent, SIGNAL)
+    await compactNow(session, SIGNAL)
 
-    const summary = session.snapshotEvents().find(event => event.type === 'compaction/summary')
-    expect(summary?.type === 'compaction/summary' && summary.data.rawOutput).toEqual(compact.rawOutput)
-    expect(summary?.type === 'compaction/summary' && summary.data.usage).toEqual(compact.usage)
+    const recorded = session.snapshotEvents().find(event => event.type === 'compaction/summary')
+    expect(recorded?.type === 'compaction/summary' && recorded.data.rawOutput).toEqual(summary.rawOutput)
+    expect(recorded?.type === 'compaction/summary' && recorded.data.usage).toEqual(summary.usage)
   })
 
   it('makes duration derivable from the opening and closing marker times', async () => {
-    const { compact } = detachedService()
+    const { compactNow, summary } = fixture()
     const session = closedConversation(2)
-    const agent = fakeAgent(session, () => () => undefined)
-    compact.gate = new Promise<undefined>((resolve) => {
+    summary.gate = new Promise<undefined>((resolve) => {
       setTimeout(() => { resolve(undefined) }, 5)
     })
 
-    await compact.compactNow(agent, SIGNAL)
+    await compactNow(session, SIGNAL)
 
     const start = session.snapshotEvents().findLast(event => event.type === 'compaction/start')
     const end = session.snapshotEvents().findLast(event => event.type === 'compaction/end')
@@ -848,42 +589,289 @@ describe('compactNow transaction and failure classification', () => {
   })
 
   it('excludes concurrent automatic and manual compaction of one session', async () => {
-    const { compact } = detachedService()
+    const { compactNow, compactRegion, summary } = fixture()
     const session = closedConversation(3)
-    const agent = fakeAgent(session, () => () => undefined)
     const gate = deferred()
-    compact.gate = gate.promise
+    summary.gate = gate.promise
 
-    const manual = compact.compactNow(agent, SIGNAL)
+    const manual = compactNow(session, SIGNAL)
     await Promise.resolve()
     const nodes = session.surface.nodes
-    await expect(compact.compactRegion(
+    await expect(compactRegion(
       nodes[0]!,
       nodes[1]!,
-      agent,
+      session,
     )).rejects.toThrow('compaction lock is already active')
 
     gate.resolve()
-    compact.gate = undefined
+    summary.gate = undefined
     const result: CompactionResult | null = await manual
     expect(result).not.toBeNull()
   })
 
   it('excludes a manual request while an explicit region compaction runs', async () => {
-    const { compact } = detachedService()
+    const { compactNow, compactRegion, summary } = fixture()
     const session = closedConversation(3)
     session.append('turn/start', { turn: 4 })
-    const agent = fakeAgent(session, () => () => undefined)
     const gate = deferred()
-    compact.gate = gate.promise
+    summary.gate = gate.promise
     const nodes = session.surface.nodes
-    const region = compact.compactRegion(nodes[0]!, nodes[1]!, agent)
+    const region = compactRegion(nodes[0]!, nodes[1]!, session)
     await Promise.resolve()
 
-    expect((await rejection(compact.compactNow(agent, SIGNAL))).code).toBe('busy')
+    expect((await rejection(compactNow(session, SIGNAL))).code).toBe('busy')
 
     gate.resolve()
-    compact.gate = undefined
+    summary.gate = undefined
     await expect(region).resolves.toMatchObject({ shadowedSeqs: nodes.slice(0, 2) })
   })
+})
+
+describe('compaction region transaction', () => {
+  it('lands a framed, replayable checkpoint with exact source seqs and token price', async () => {
+    const state = fixture()
+    state.summary.rawOutput = [
+      { type: 'reasoning', text: 'private compact thought' },
+      ...state.summary.summary,
+    ]
+    state.summary.usage = { inputTokens: 40, outputTokens: 5 }
+    const session = conversation(3)
+    const before = [...session.surface.nodes]
+    const result = await state.compactRegion(
+      before[0]!,
+      before[3]!,
+      session,
+      SIGNAL,
+    )
+
+    expect(result.shadowedSeqs).toEqual(before.slice(0, 4))
+    expect(result.shadowedTokenCount).toBeGreaterThan(0)
+    expect(JSON.stringify(state.summary.calls[0])).toContain('fixture user 1')
+    const summary = session.snapshotEvents().findLast(event => event.type === 'compaction/summary')
+    expect(summary?.data).toMatchObject({
+      shadowedSeqs: result.shadowedSeqs,
+      shadowedTokenCount: result.shadowedTokenCount,
+      provider: 'summary-provider',
+      model: 'summary-model',
+      rawOutput: state.summary.rawOutput,
+      usage: state.summary.usage,
+    })
+    expect(summary?.data).not.toHaveProperty('llmStreamCall')
+    const head = session.deriveMessages()[0]!
+    expect(head.content[0]?.type).toBe('text')
+    expect(head.content[0]?.type === 'text' ? head.content[0].text : '').toContain('<compacted-summary>')
+    expect(head.content.at(-1)).toEqual({ type: 'text', text: '</compacted-summary>' })
+
+    const replay = Session.create(SessionId('replay'), session.snapshotEvents())
+    expect(replay.deriveMessages()).toEqual(session.deriveMessages())
+  })
+
+  it('replays the system head and latest routed tools so the summarizer reuses the cache', async () => {
+    const state = fixture()
+    const session = conversation(3, undefined, 'CONVERSATION SYSTEM')
+    const tools = [{ name: 'do_thing', description: 'd', parameters: { type: 'object' } }]
+    session.append('request/header', {
+      header: { config: { provider: MODEL, model: MODEL }, tools },
+      reason: 'resume',
+    })
+    const nodes = session.surface.nodes
+    const prefix = session.deriveMessages().slice(0, 3)
+    await state.compactRegion(nodes[1]!, nodes[2]!, session, SIGNAL)
+
+    const input = state.summary.calls[0]
+    expect(input).toEqual({ messages: prefix, tools })
+  })
+
+  it('omits the summarizer system prompt for an empty system head or a system-less surface', async () => {
+    const state = fixture()
+    const emptyHead = conversation(3, undefined, '')
+    const emptyNodes = emptyHead.surface.nodes
+    expect(emptyHead.eventAt(emptyNodes[0]!)?.type).toBe('system/message')
+    await state.compactRegion(emptyNodes[1]!, emptyNodes[2]!, emptyHead, SIGNAL)
+    expect(state.summary.calls[0]!.messages[0]).toMatchObject({ role: 'user' })
+    expect(state.summary.calls[0]!.messages.some(message => message.role === 'system')).toBe(false)
+    expect(emptyHead.surface.nodes[0]).toBe(emptyNodes[0])
+
+    const headless = conversation(3)
+    const nodes = headless.surface.nodes
+    await state.compactRegion(nodes[0]!, nodes[1]!, headless, SIGNAL)
+    expect(state.summary.calls[1]!.messages.some(message => message.role === 'system')).toBe(false)
+    expect(state.summary.calls[1]!.messages[0]).toMatchObject({ role: 'user' })
+  })
+
+  it('surfaces the session rejection of a range that covers the system head', async () => {
+    const state = fixture()
+    const session = conversation(3, undefined, 'PROTECTED SYSTEM')
+    const nodes = [...session.surface.nodes]
+    await expect(state.compactRegion(nodes[0]!, nodes[3]!, session, SIGNAL))
+      .rejects.toThrow(/node 0 holds the system prompt/)
+
+    expect(session.surface.nodes).toEqual(nodes)
+    const end = session.snapshotEvents().findLast(event => event.type === 'compaction/end')
+    expect(end?.type === 'compaction/end' && end.data.error).toBeDefined()
+  })
+
+  it.each([
+    ['start missing', 9_001, undefined, /start seq 9001 not found/],
+    ['end missing', undefined, 9_002, /end seq 9002 not found/],
+  ])('rejects %s', async (_label, startOverride, endOverride, pattern) => {
+    const state = fixture()
+    const session = conversation(2)
+    const nodes = session.surface.nodes
+    await expect(state.compactRegion(
+      startOverride === undefined ? nodes[0]! : SessionSeq(startOverride),
+      endOverride === undefined ? nodes[1]! : SessionSeq(endOverride),
+      session,
+    )).rejects.toThrow(pattern)
+  })
+
+  it('rejects reversed and tool-unbalanced positional boundaries', async () => {
+    const state = fixture()
+    const plain = conversation(2)
+    const nodes = plain.surface.nodes
+    await expect(state.compactRegion(
+      nodes[2]!,
+      nodes[1]!,
+      plain,
+    )).rejects.toThrow(/is after end/)
+
+    const tools = toolConversation()
+    const toolNodes = tools.surface.nodes
+    await expect(state.compactRegion(
+      toolNodes[2]!,
+      toolNodes[4]!,
+      tools,
+    )).rejects.toThrow(/start seq .* not a balanced boundary/)
+    await expect(state.compactRegion(
+      toolNodes[0]!,
+      toolNodes[1]!,
+      tools,
+    )).rejects.toThrow(/end seq .* not a balanced boundary/)
+  })
+
+  it('requires an open turn and an idle compaction bracket', async () => {
+    const state = fixture()
+    const closed = conversation(1)
+    closed.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    const nodes = closed.surface.nodes
+    await expect(state.compactRegion(
+      nodes[0]!,
+      nodes[1]!,
+      closed,
+    )).rejects.toThrow(/no open turn/)
+
+    const locked = conversation(1)
+    locked.append('compaction/start', {
+      compactionId: CompactionId('locked-compaction'),
+      turn: 2,
+    })
+    const lockedNodes = locked.surface.nodes
+    await expect(state.compactRegion(
+      lockedNodes[0]!,
+      lockedNodes[1]!,
+      locked,
+    )).rejects.toThrow(/already in progress/)
+  })
+
+  it('rejects a session with no turn boundary at all', async () => {
+    const state = fixture()
+    const session = Session.create(SessionId('turnless'))
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'orphan' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const node = session.surface.nodes[0]!
+
+    await expect(state.compactRegion(
+      node,
+      node,
+      session,
+    )).rejects.toThrow(/no open turn/)
+  })
+
+  it('records summarizer failures without mutating the surface', async () => {
+    const state = fixture()
+    state.summary.error = new Error('summary unavailable')
+    const session = conversation(2)
+    const before = session.surface.nodes
+
+    await expect(state.compactRegion(
+      before[0]!,
+      before[2]!,
+      session,
+    )).rejects.toThrow('summary unavailable')
+    expect(session.surface.nodes).toEqual(before)
+    expect(session.snapshotEvents().findLast(event => event.type === 'compaction/end')?.data)
+      .toMatchObject({ error: 'summary unavailable' })
+  })
+
+  it('stringifies non-Error failures in the durable end bracket', async () => {
+    const state = fixture()
+    state.summary.error = 'plain failure'
+    const session = conversation(2)
+    const nodes = session.surface.nodes
+    await expect(state.compactRegion(
+      nodes[0]!,
+      nodes[2]!,
+      session,
+    )).rejects.toBe('plain failure')
+    expect(session.snapshotEvents().findLast(event => event.type === 'compaction/end')?.data)
+      .toMatchObject({ error: 'plain failure' })
+  })
+
+  it('tolerates concurrent log-only appends while the selected surface is stable', async () => {
+    const state = fixture()
+    const session = conversation(2)
+    state.summary.duringSummary = () => {
+      session.append('request/header', {
+        header: { config: { provider: MODEL, model: MODEL } },
+        reason: 'change',
+      })
+    }
+    const nodes = session.surface.nodes
+
+    await expect(state.compactRegion(
+      nodes[0]!,
+      nodes[2]!,
+      session,
+    )).resolves.toMatchObject({ shadowedSeqs: nodes.slice(0, 3) })
+    expect(session.snapshotEvents().some(event => event.type === 'compaction/summary')).toBe(true)
+  })
+
+  it('rejects concurrent surface appends before committing the replacement', async () => {
+    const state = fixture()
+    const session = conversation(2)
+    state.summary.duringSummary = () => {
+      session.append('user/message', createUserMessage({
+        content: [{ type: 'text', text: 'concurrent surface mutation' }],
+        source: { kind: 'plugin', plugin: 'test' },
+      }), { surfaceOp: 'append' })
+    }
+    const nodes = session.surface.nodes
+
+    await expect(state.compactRegion(
+      nodes[0]!,
+      nodes[2]!,
+      session,
+    )).rejects.toThrow(/session surface changed/)
+    expect(session.snapshotEvents().some(event => event.type === 'compaction/summary')).toBe(false)
+  })
+
+  it('rejects a non-shrinking framed summary under the conversation meter', async () => {
+    const state = fixture()
+    state.summary.summary = Array.from({ length: 100 }, (_, index) => ({
+      type: 'text',
+      text: `verbose ${index}`,
+    }))
+    const session = conversation(2)
+    const nodes = session.surface.nodes
+
+    await expect(state.compactRegion(
+      nodes[0]!,
+      nodes[2]!,
+      session,
+    )).rejects.toThrow(/summary is not smaller/)
+    expect(session.snapshotEvents().some(event => event.type === 'compaction/summary')).toBe(false)
+  })
+
 })

@@ -11,7 +11,7 @@ import {
 } from '@redspark/rsh-client-ui-slots'
 import type {
   RenderOpts, SlotRendererHost, SlotScopeAdapter, StandardSourceBinding,
-} from '@redspark/rsh-client-ui-renderer/client'
+} from '@redspark/rsh-client-ui-slots'
 import { createSlotRenderer } from '../src/client/scoped-slots.tsx'
 
 type RenderSlotFn = (key: string, owner: object, opts?: RenderOpts) => ReactNode

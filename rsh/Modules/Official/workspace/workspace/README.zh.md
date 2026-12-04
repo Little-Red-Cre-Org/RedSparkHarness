@@ -50,7 +50,7 @@ kind: "package-reference"
 
 ### 原生 Provider
 
-选择 `./native` 可发布 `workspaceRegistry`，无需 Cordis。两种适配器共用一个注册表运行时、既有 `workspace` v2 域、全局 `archivedSessionIds`、引导、恢复标记和写入队列。移除工作区注册项会保留目录与 Session 世代。归档会保留工作区成员记录和世代字节，不会删除 Session。
+安装 `./native` 以提供 `workspaceRegistry`。Provider 使用既有 `workspace` v2 域、全局 `archivedSessionIds`、引导、恢复标记和写入队列。移除工作区注册项会保留目录及 Session 世代。归档保留工作区成员关系及 Session 世代字节。
 
 原生组合要求 `storageDomain`、`sessionPersistence` 和 `activeSessions`。Provider 观察确切的当前 Agent/Session owner，读取不可变的现役会话头；历史父会话元数据不授予所有权。`./workspace-types` 是纯 Host/Client 词汇；`./types` 还加载兼容 Typert 声明。编译面明确分开。
 
@@ -99,13 +99,13 @@ WorkspaceId 和 Workspace 由 [dsh-workspace-definition](../../../../Engine/work
 
 ### API 行为
 
-该 API 是一个由两个所有者构成的小家族：`WorkspaceRegistry` 负责创建、排序与删除项目并管理其会话记账；`Workspace` 实体暴露显示标题、目录状态与会话投影。各方法的精确约定在代码中，而非本 README——参见 [src/index.ts](src/index.ts) 与 [src/entity.ts](src/entity.ts)。
+[工作区注册表](src/runtime.ts) 负责创建、排序和删除项目，并管理会话记账。[工作区实体](src/entity.ts) 提供显示标题、目录状态和会话投影。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`WorkspaceRegistry` 服务、头部索引、引导、操作串行化 |
+| [`src/native.ts`](src/native.ts) | Native Provider 将工作区连接到域存储、活跃 Session 和持久化 |
 | [`src/entity.ts`](src/entity.ts) | 包私有 `Workspace` 实现及其唯一的 `mutate` 写入路径 |
 | [`src/spec.ts`](src/spec.ts) | 领域声明：记录 schema、注册表状态、`defineDomain` 规范 |
 | [`src/types.ts`](src/types.ts) | 公开 `Workspace` 接口与 `WorkspaceId` 品牌 |
@@ -126,7 +126,7 @@ WorkspaceId 和 Workspace 由 [dsh-workspace-definition](../../../../Engine/work
 
 ### 不变式
 
-`workspace-invariant` 伴生插件注册归属关系：`workspaces` 表的每个持久 `domain/changed` 都必须指向实体缓存已持有的记录——只有在注册表从缓存移除实体之后删除才有效，因此绕过注册表的写入路径会触发不变式失败。
+Host 选择 Native `invariants` 服务时，[配套检查](src/invariant.ts) 验证已持久化的 `domain/changed` 写入对应缓存实体，删除后对应实体已从缓存移除。
 
 </details>
 

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to stream DeepSeek models through the `deepseek-official` route, including configurable thinking and reasoning effort, image input for vision models, and an advisory model catalog. Endpoint, credentials, catalog, and thinking policy resolve for each request, so valid user-settings changes apply to the next request without restarting the process. Choose it for DeepSeek's official API or an OpenAI-compatible gateway; it can run beside the pi-ai package because they use different route names.
+This package provides the `deepseek-official` route in a Native profile, with configurable reasoning, image input, and an advisory model catalog. It captures the endpoint and validates catalog and retry settings for the installation and resolves credentials for each request. Use it for DeepSeek’s official API or a compatible gateway.
 
 ## Table of Contents
 
@@ -25,33 +25,33 @@ Use this package to stream DeepSeek models through the `deepseek-official` route
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this plugin when a composition streams DeepSeek models through the harness LLM service. It registers the single `deepseek-official` route and resolves connection facts per request, so a composition entry plus an optional user settings section drive the whole adapter.
+Select `@redspark/rsh-llm-deepseek` as the model Provider in the profile’s `installations` and set the Program route to `deepseek-official`. Each scope selects one provider for `model` and `modelDirectory`.
 
 ### When to choose it
 
-Choose this adapter when the deployment targets DeepSeek's official API, optionally behind an OpenAI-compatible gateway named by `baseURL`. Choose `dsh-llm-pi-ai` when the same composition also routes other providers or hand-declared gateways through pi-ai's catalogs; the two adapters can be mounted together because their route names do not collide. Registering any other adapter for `deepseek-official` fails with `DUPLICATE_ADAPTER`.
+The adapter uses DeepSeek Chat Completions and Files APIs. Set `baseURL` for a gateway that offers those interfaces.
 
 ### Minimal configuration
 
-```yaml
-- name: '@redspark/rsh-llm-deepseek'
-  config:
-    apiKeyEnv: DEEPSEEK_API_KEY  # credential reference, resolved per request
-    baseURL: https://api.deepseek.com # optional; $DEEPSEEK_BASE_URL then this default
-    reasoningEffort: high        # optional; off | low | high | max
-    maxTokens: 256000            # optional per-request output cap
-    maxRequestFilesBytes: 134217728
-    maxInlineRequestImageBytes: 20971520
-    maxImagesPerRequest: 600
-    filesApiTimeoutMs: 60000
+```json
+{
+  "id": "model",
+  "plugin": "@redspark/rsh-llm-deepseek",
+  "scope": "root",
+  "config": {
+    "apiKeyEnv": "DEEPSEEK_API_KEY",
+    "reasoningEffort": "high",
+    "maxTokens": 256000
+  }
+}
 ```
 
-A request selects the route with `provider: deepseek-official`; the model id passes through to the wire, so new DeepSeek models need no re-registration. Omitted `models` advertises the text- and image-capable `deepseek-flash` and `deepseek-v4-flash-vision-exp` alongside the text-only `deepseek-v4-flash` and `deepseek-v4-pro`, each with a 1,000,000-token context window. An explicit list replaces those defaults, and unlisted model ids still pass through as text-only routes. Clients, including model discovery tools, can read the advisory entries through `ctx.llm.listModels('deepseek-official')`. Image-capable entries may set `imagePixelBudget` to a positive integer or `low`, and may set `imageMaxBytes`. An entry may declare `systemPromptUpdate: in-history` when its endpoint reads the latest `system` message at any position of `messages` as the complete effective system prompt; the adapter reports the mode on the resolved model and the prepared call, and the agent loop then appends a changed prompt after the cached history instead of rewriting the leading system message ([decision rule](../../../../Engine/core/agent-loop/README.md#understand-the-implementation)). The default `deepseek-flash` entry declares this mode; other models require an explicit `models` declaration, and any value other than `in-history` fails at load with `llm-deepseek: catalog model "<id>" systemPromptUpdate must be "in-history" when present`.
+A request selects the route with `provider: deepseek-official`; the model id passes through to the wire, so new DeepSeek models need no re-registration. Omitted `models` advertises the text- and image-capable `deepseek-flash` and `deepseek-v4-flash-vision-exp` alongside the text-only `deepseek-v4-flash` and `deepseek-v4-pro`, each with a 1,000,000-token context window. An explicit list replaces those defaults, and unlisted model ids still pass through as text-only routes. Clients, including model discovery tools, can read the advisory entries through the selected `modelDirectory`. Image-capable entries may set `imagePixelBudget` to a positive integer or `low`, and may set `imageMaxBytes`. An entry may declare `systemPromptUpdate: in-history` when its endpoint reads the latest `system` message at any position of `messages` as the complete effective system prompt; the adapter reports the mode on the resolved model and the prepared call, and the agent loop then appends a changed prompt after the cached history instead of rewriting the leading system message ([decision rule](../../../../Engine/core/native-headless/README.md#configuration)). The default `deepseek-flash` entry declares this mode; other models require an explicit `models` declaration, and any value other than `in-history` fails profile validation.
 
 | Field | Default | Meaning |
 |---|---|---|
 | `apiKeyEnv` | `DEEPSEEK_API_KEY` | Credential reference resolved per request through the credentials seam, then the environment |
-| `baseURL` | `https://api.deepseek.com` | Endpoint base; `$DEEPSEEK_BASE_URL` wins when set |
+| `baseURL` | `https://api.deepseek.com` | Endpoint base; omission selects the launch environment value when present |
 | `thinking` | `enabled` | Deployment policy; `disabled` locks every request to `off` |
 | `reasoningEffort` | `high` | Default effort: `off`, `low`, `high`, or `max` |
 | `maxTokens` | `256,000` | Per-request output cap; a model's own cap and explicit request values win |
@@ -70,7 +70,7 @@ A request selects the route with `provider: deepseek-official`; the model id pas
 | `fileQuotaCleanupBatch` | `100` | Oldest harness-owned files removed before one quota retry |
 | `retryPolicy` | normal, 5 retries | Provider-owned retry policy executed by `dsh-llm-retry` |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-llm-deepseek) is the exhaustive source for every accepted field and its JSDoc.
+See the [configuration fields](src/config.ts) for the accepted options.
 
 ### Streaming with thinking and images
 
@@ -82,13 +82,13 @@ Files mode bounds retained request versions by `maxRequestFilesBytes` and `maxIm
 
 `reasoningEffort` selects the advertised default. Exact-model metadata exposes ordered `off`, `low`, `high`, and `max` efforts with selection guidance when deployment policy permits thinking. `low`, `high`, and `max` enable thinking and serialize as `reasoning_effort`, while adapter-owned `off` sends `thinking.type: disabled` instead. An unsupported value fails with `UNSUPPORTED_REASONING_EFFORT` before network I/O, and `thinking: disabled` rejects any non-`off` effort at plugin load. Requests with `purpose: 'session-title'` force thinking off to reserve output for visible title text.
 
-### Dynamic configuration
+### Configuration replacement and credentials
 
-Connection facts are re-read once per operation through the optional settings and credentials seams. A `llm-deepseek:` section in the user settings document overrides any field without a restart; a snapshot that fails a beyond-schema bound keeps the last good facts and logs the failure. The API key resolves per stream call from the same snapshot that supplies the endpoint, image and Files policies, and idle budget, so a rejected settings generation contributes none of them. Image requests resolve the attachment service at request time, so load order does not freeze image availability.
+The endpoint, catalog, image limits, and retry policy are captured when the Provider is installed. Restart the Host after editing its profile. A Native Host validates a proposed replacement before changing the current installation. The selected credential store resolves the key on every request, so the next request can use a rotated credential.
 
 ### Provider-specific request fields
 
-When `ctx.deepseekLlmApiExtensions` is present, the Cordis adapter prepares registered top-level fields from the exact serialized base request before `fetch`. Preparation or field collisions fail before HTTP; after a 2xx response, it accepts every captured contribution before consuming SSE. Transport and non-2xx failures do not accept them. Shipped Cordis compositions use this for the optional incremental `dsh_session_log` field and the default-on active `dsh_plugin_packages` inventory; both stay outside model input. The Native provider uses the same fields when its optional `deepseekLlmApiExtensions` service is installed.
+When the profile supplies `deepseekLlmApiExtensions`, the adapter prepares registered fields for the selected scope before sending each HTTP request. It accepts the prepared contributions after a 2xx response and before reading SSE. Selected Session-log and package inventory contributions travel as top-level request fields outside model input.
 
 ### Failures and recovery
 
@@ -98,7 +98,7 @@ Non-2xx responses fail with stable codes: `AUTH` (401/403), `QUOTA`, `RATE_LIMIT
 
 ### Native installation
 
-The `./native` entry publishes one selected Model Provider using the same DeepSeekAdapter, connection parser and image serialization. Native credentials and launch environment are required; attachments, Fs, `activeSessions`, and `deepseekLlmApiExtensions` are optional. Connection configuration is fixed for the installation. When the request's `sessionId` matches an active Session, extension preparation uses that owner's Agent scope; otherwise it uses the model installation scope. Without the optional extension service, the model still runs without contribution fields. Metadata lookup and HTTP streams retain their installation ownership until completion, and removal cancels admission, closes iterators and reports cleanup failures. Shipped profiles continue to use the Cordis entry.
+The `./native` entry supplies `model` and `modelDirectory` and requires the Native credential store and launch environment. Attachments, filesystem, `activeSessions`, and `deepseekLlmApiExtensions` are optional. Extension preparation uses the exact active Session’s Agent scope when it has an owner. Other requests use the Provider scope. Uninstall closes admission and active iterators and drains accepted work.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -110,13 +110,14 @@ This section explains the design behind the adapter; the observable behavior is 
 
 ### Design philosophy
 
-The plugin is built on one explicit resolve step and one registration fact. `resolveAdapterOptions()` is the single path from raw config to validated connection facts, and the adapter re-reads those facts through a thunk once per operation — base URL, catalog, request defaults, image and Files policies, and idle budget all take effect on the next request, while an in-flight stream keeps the facts it started with. The only fact captured at registration is the retry policy: when its resolved value changes, the plugin re-registers the route in place, in one synchronous section, so no request observes a gap.
+`parseDeepSeekConfig()` reads profile JSON. `resolveAdapterOptions()` validates field relationships and resolves defaults. An installation captures the connection settings and resolves each credential through the selected store at request time. The same owner drains model directory lookups and streams.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `Config` schema, per-request resolution, settings and credential wiring |
+| [`src/native.ts`](src/native.ts) | Native installation and request resource ownership |
+| [`src/config.ts`](src/config.ts) | Profile parsing and deployment constraints |
 | [`src/adapter.ts`](src/adapter.ts) | The `DeepSeekAdapter`: model resolution, image projection, Files fallback, streaming with idle timeout |
 | [`src/file-store.ts`](src/file-store.ts) + [`src/files-api.ts`](src/files-api.ts) | Scoped upload caching, expiry, stale-id recovery, quota cleanup, and remote file operations |
 | [`src/serialize.ts`](src/serialize.ts) | Wire serialization: thinking defaults, Files or inline image blocks, history rules |
@@ -159,7 +160,7 @@ The native `modelDirectory` uses this installation’s exact adapter and officia
 
 #### What the model sees
 
-The selected DeepSeek model receives the harness system prompt, message history, tool schemas, stop sequences, and call config (`maxTokens`, `reasoningEffort`, `temperature`) without adapter-authored prompt prose. Cordis and Native provider-specific request-extension fields remain outside model input. The vision model normally receives retained user and tool-result images as Files API references beside attachment handles and request-preview dimensions. It also receives a normalized-object path when the current execution filesystem maps the attachment provider's host object; the descriptor marks this copy read-only and warns that normalization may have resized or re-encoded the upload. A Files resolution failure sends all retained images as inline data URLs instead, and an over-budget older image keeps the access resolved for that request in its placeholder. Reasoning content from a prior assistant turn is passed back verbatim, whether or not that turn called a tool.
+The selected DeepSeek model receives the harness system prompt, message history, tool schemas, stop sequences, and call config (`maxTokens`, `reasoningEffort`, `temperature`) without adapter-authored prompt prose. Provider-specific request fields travel outside model input. The vision model normally receives retained user and tool-result images as Files API references beside attachment handles and request-preview dimensions. It also receives a normalized-object path when the current execution filesystem maps the attachment provider's host object; the descriptor marks this copy read-only and warns that normalization may have resized or re-encoded the upload. A Files resolution failure sends all retained images as inline data URLs instead, and an over-budget older image keeps the access resolved for that request in its placeholder. Reasoning content from a prior assistant turn is passed back verbatim, whether or not that turn called a tool.
 
 #### Token effect
 
@@ -189,9 +190,7 @@ Loop-retained response blocks append to the next request and preserve its earlie
 
 These limits define where the adapter stops and future work begins. They are current package constraints, not a general DeepSeek comparison or a task backlog.
 
-- **A settings `models` list replaces the composition list wholesale** — settings-layer merging is per-field, and arrays are one field; per-entry catalog merging would need a keyed shape.
 - **`tool_choice` is not mapped** — not part of the core vocabulary (shared with the pi-ai twin).
-- **Requests use raw `fetch`, not `@cordisjs/plugin-http`** — no shared proxy or interception configuration.
 - **Plugin-added content block types are skipped** — core text and supported image blocks are serialized, and empty tool output crosses the wire as the literal `(no output)`.
 - **Images are input-only durable attachments** — direct external URLs and assistant image output are not supported; DeepSeek input normally uses the Files API and uses inline base64 only for per-request recovery.
 - The default catalog pre-registers `deepseek-flash` and its text/image and in-history capabilities without probing gateway availability. Requests can fail with `INVALID_REQUEST` until the gateway enables the id. With `DEEPSEEK_API_KEY` and a supporting gateway configured, `DEEPSEEK_FLASH_E2E=1` enables the Chat Completions check in [this package's e2e suite](tests/adapter.e2e.ts).

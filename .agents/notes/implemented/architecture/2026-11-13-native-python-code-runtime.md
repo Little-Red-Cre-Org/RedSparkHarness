@@ -10,9 +10,9 @@ English | [中文](2026-11-13-native-python-code-runtime.zh.md)
 
 ## Decision
 
-The package is mixed. `src/runtime.ts` owns the CPython subprocess runtime and imports neither Cordis nor `@redspark/rsh-code-runtime`. `src/index.ts` adapts that runtime to `CodeRuntime` and remains the default export. `src/native.ts` provides `codeRuntime` and registers the same teardown.
+`src/runtime.ts` owns the CPython subprocess runtime. `src/native.ts` provides `codeRuntime` and owns teardown, and the package root re-exports its installer.
 
-`run` accepts an optional `onStop`. It runs once when a spawned child is stopping, before the host waits for that child. A throw rejects the run. A request that returns before spawn does not notify. Cordis callers omit `onStop`, so their results stay the same.
+`run` accepts an optional `onStop`. It runs once when a spawned child is stopping, before the host waits for that child. A throw rejects the run. A request that returns before spawn does not notify.
 
 The entry is not mounted on a shipped profile. A release package must not name this experimental package. [Native SDK persistent shell](2026-11-13-native-sdk-persistent-shell.md) leaves it unmounted.
 
@@ -26,6 +26,6 @@ The entry is not mounted on a shipped profile. A release package must not name t
 
 ## Consequences
 
-Cordis callers keep `PythonCodeRuntime`, the same errors, and the same results. A Native host can install `@redspark/rsh-experimental-code-runtime-python/native` without Cordis. `onStop` is the Native stop notice and is absent from the Cordis request. The optional diagnostic field has shipped. The entry stays unmounted.
+A Native Host can install `@redspark/rsh-experimental-code-runtime-python/native` in an explicit source-checkout profile. Its stop callback is part of the Native request.
 
 [fd-3 frame protocol](2026-07-31-code-runtime-python-fd3-protocol.md) records the wire this runtime speaks. [What still depends on Cordis](../../proposed/architecture/2026-11-10-what-still-depends-on-cordis.md) records the survey that named this gap. [Native SDK persistent shell](2026-11-13-native-sdk-persistent-shell.md) records why this entry stays unmounted. [Cordis retirement five phases](../../proposed/architecture/2026-11-12-cordis-retirement-five-phases.md) still owns mounting this entry. [Native external diagnostic](2026-11-13-native-external-diagnostic.md) records the field.

@@ -173,7 +173,7 @@ export interface RepeatToolReminder {
 /**
  * Validate settings per the fail-loud contract and compile the detector.
  * @param settings - settings after defaults.
- * @returns the detector shared by both runtimes.
+ * @returns the compiled repeat detector.
  */
 export function compileRepeatToolReminder(settings: RepeatToolReminderSettings): RepeatToolReminder {
   const thresholds = validateThresholds(settings.thresholds)

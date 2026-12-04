@@ -127,4 +127,4 @@ SDK 会延迟启动内置的 `dsh --profile sdk` 进程，并复用到上下文�
 
 需要隔离 profile、插件、凭据、设置与会话时，应使用新的 home。独立工作应使用新的 session id；只有继续同一段持久对话和会话资源时，才同时复用 harness、home 与 id。
 
-[组合包参考](../../../Compatibility/DSH/bundle/sdk-minimal/README.zh.md)描述已退役的包。[示例参考](../../../Programs/SDK/python/sdk/examples/README.zh.md)定义可运行程序，该程序选择 `sdk`。[Python SDK 参考](../../../Programs/SDK/python/sdk/README.zh.md)介绍生命周期、结果、通知与底层行为；[dsh CLI 参考](../../../Programs/CLI/reference/README.zh.md)介绍 profile 分层。
+[示例参考](../../../Programs/SDK/python/sdk/examples/README.zh.md)定义可运行程序，该程序选择 `sdk`。[Python SDK 参考](../../../Programs/SDK/python/sdk/README.zh.md)介绍生命周期、结果、通知与底层行为；[dsh CLI 参考](../../../Programs/CLI/reference/README.zh.md)介绍 profile 分层。

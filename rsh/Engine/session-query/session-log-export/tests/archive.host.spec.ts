@@ -1,24 +1,20 @@
-/**
- * session.export host path: the GET download endpoint streams a ZIP whose
- * files are the sessions' logical logs serialized as canonical JSONL (root +
- * optional descendants) read through persistence read handles, and the
- * degenerate compositions fail loudly (missing services → 500, missing root →
- * 404, missing descendant → errored stream).
- */
+/** Native Session archive route, canonical JSONL serialization, and bounded ZIP production. */
 
-import { SESSION_FORMAT_VERSION, SessionSeq } from '@redspark/rsh-session'
+import { SESSION_FORMAT_VERSION, SessionSeq } from '@redspark/rsh-session/native'
 import { randomBytes } from 'node:crypto'
-import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin, type NativeServices } from '@redspark/rsh-native-runtime'
+import type { ConnectionFetchHandler } from '@redspark/rsh-client-connection/native-host'
+import type { NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution/active-session-protocol'
+import type { NativeCommandDefinition, NativeCommandInvocation } from '@redspark/rsh-commands/native'
 import { unzipSync, strFromU8 } from 'fflate'
-import type { FileAttachmentRef, ImageAttachmentRef } from '@redspark/rsh-attachment'
-import type { SessionEvent, SessionHeader, SessionId } from '@redspark/rsh-session'
-import type { SessionLineageNode } from '@redspark/rsh-session-query'
-import { SessionPersistenceNotFoundError } from '@redspark/rsh-session-persistence'
-import type { SessionAccess, SessionHandle } from '@redspark/rsh-session-persistence'
-import { HostConnectionService } from '@redspark/rsh-client-connection'
-import type { BrowserAuth } from '@redspark/rsh-client-connection/src/browser-auth.ts'
-import * as SessionLogExport from '../src/index.ts'
+import type { FileAttachmentRef, ImageAttachmentRef } from '@redspark/rsh-attachment/native'
+import type { SessionEvent, SessionHeader, SessionId } from '@redspark/rsh-session/native'
+import type { SessionLineageNode } from '@redspark/rsh-session-query/native'
+import { SessionPersistenceNotFoundError } from '@redspark/rsh-session-persistence/native'
+import type { SessionAccess, SessionHandle } from '@redspark/rsh-session-persistence/native'
+import * as SessionLogExport from '../src/archive.ts'
+import { plugin as archivePlugin } from '../src/native.ts'
 
 const sid = (id: string): SessionId => id as SessionId
 const exportLogName = SessionLogExport.SESSION_LOG_FILENAME
@@ -100,87 +96,111 @@ async function buildApi(
   logs: Record<string, StoredLog>,
   descendants: SessionLineageNode[] = [],
   services: {
-    query?: boolean
-    persistence?: boolean | 'throw'
-    attachments?: boolean | ((ref: ImageAttachmentRef, signal?: AbortSignal) => Promise<ReturnType<typeof storedImage>>)
+    persistence?: 'throw'
+    attachments?: ((ref: ImageAttachmentRef, signal?: AbortSignal) => Promise<ReturnType<typeof storedImage>>)
     readFileStream?: (ref: FileAttachmentRef, signal?: AbortSignal) => AsyncIterable<Uint8Array>
     sessions?: {
       get(id: SessionId): { readonly id: SessionId } | undefined
       flush(session: { readonly id: SessionId }): Promise<boolean>
     }
     open?: (id: SessionId, access: SessionAccess, options?: { signal?: AbortSignal }) => Promise<SessionHandle>
-    traceSession?: (id: SessionId, signal?: AbortSignal) => Promise<{
-      target: { header: SessionHeader; live: boolean; persisted: boolean }
-      ancestors: readonly SessionLineageNode[]
-      complete: boolean
-      root: { header: SessionHeader; live: boolean; persisted: boolean }
-      descendants: readonly SessionLineageNode[]
-    }>
+    traceSession?: NativeServices['sessionQuery']['traceSession']
     compressionLevel?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
   } = {},
 ) {
-  const ctx = new Context()
-  ctx.provide('commands', { register: () => () => {} } as never)
-  const query = services.query ?? true
-  const persistence = services.persistence ?? true
-  if (query) {
-    ctx.provide('sessionQuery', {
-      traceSession: services.traceSession ?? (async () => ({
-        target: { header: header('session-root'), live: false, persisted: true },
-        ancestors: [],
-        complete: true,
-        root: { header: header('session-root'), live: false, persisted: true },
-        descendants,
-      })),
-    } as never)
+  let route: ConnectionFetchHandler | undefined
+  let command: NativeCommandDefinition | undefined
+  const query = {
+    traceSession: services.traceSession ?? (async () => ({
+      target: { header: header('session-root'), live: false, persisted: true },
+      ancestors: [],
+      complete: true,
+      root: { header: header('session-root'), live: false, persisted: true },
+      descendants,
+    })),
+  } satisfies Pick<NativeServices['sessionQuery'], 'traceSession'>
+  const persistence = {
+    open: services.open ?? (async (id: SessionId) => {
+      if (services.persistence === 'throw') throw new Error('/host/private/session.jsonl')
+      const stored = logs[id]
+      if (stored === undefined) throw new SessionPersistenceNotFoundError(id)
+      return readHandle(stored)
+    }),
+  } as NativeServices['sessionPersistence']
+  const attachments = {
+    readImage: services.attachments ?? (async (ref: ImageAttachmentRef) => storedImage(String(ref.attachmentId), ref.mediaType)),
+    readFileStream: services.readFileStream ?? (async function* () { throw new Error('fixture has no files') }),
+  } as NativeServices['attachments']
+  const owners = new Map<SessionId, NativeActiveSessionOwner>()
+  const active = {
+    owners() {
+      for (const key of new Set([...Object.keys(logs), 'session-root', ...descendants.map(child => child.session.header.id)])) {
+        const id = sid(key)
+        const session = services.sessions?.get(id)
+        if (session === undefined || owners.has(id)) continue
+        const owner = {
+          agent: {},
+          session,
+          writerAvailable: true,
+          async flush() { await services.sessions?.flush(session) },
+        } as unknown as NativeActiveSessionOwner
+        owners.set(id, owner)
+      }
+      return [...owners.values()]
+    },
+    owner: (agent, session) => owners.get(session.id)?.agent === agent ? owners.get(session.id) : undefined,
+  } satisfies Pick<NativeServices['activeSessions'], 'owners' | 'owner'>
+  const provider: NativePlugin = {
+    apiVersion: 1,
+    name: 'archive-route-fixture',
+    targets: ['host'],
+    requires: [],
+    provides: ['hostConnection', 'commands', 'sessionQuery', 'sessionPersistence', 'attachments', 'activeSessions'],
+    resolve: () => (context) => {
+      context.provide('sessionQuery', query as unknown as NativeServices['sessionQuery'])
+      context.provide('sessionPersistence', persistence)
+      context.provide('attachments', attachments)
+      context.provide('activeSessions', active as unknown as NativeServices['activeSessions'])
+      context.provide('hostConnection', { fetch: {
+        register(entry) {
+          route = { fetch: entry.fetch, requestBodyMode: () => 'buffered' }
+          return async () => { route = undefined }
+        },
+      } } as NativeServices['hostConnection'])
+      context.provide('commands', {
+        register(entry) {
+          command = entry
+          return async () => { command = undefined }
+        },
+      } as NativeServices['commands'])
+    },
   }
-  if (persistence) {
-    ctx.provide('sessionPersistence', {
-      stat: async (id: SessionId) => {
-        // A custom `open` owns the scenario: absence must reach it, not stop here.
-        if (services.open !== undefined || persistence === 'throw') return { header: header(String(id)) }
-        const stored = logs[id]
-        return stored === undefined ? undefined : { header: stored.header }
-      },
-      open: services.open ?? (async (id: SessionId) => {
-        if (persistence === 'throw') throw new Error('/host/private/session.jsonl')
-        const stored = logs[id]
-        if (stored === undefined) throw new SessionPersistenceNotFoundError(id)
-        return readHandle(stored)
-      }),
-    } as never)
+  const scope = new NativeScope()
+  const host = new NativeHost(resolveInstallation([
+    { plugin: provider, scope, config: undefined },
+    {
+      plugin: archivePlugin, scope,
+      config: services.compressionLevel === undefined ? undefined : { compressionLevel: services.compressionLevel },
+    },
+  ], 'host'))
+  hosts.push(host)
+  await host.start()
+  const handler = {
+    async fetch(request: Request): Promise<Response> {
+      if (route === undefined) return new Response(null, { status: 404 })
+      return await route.fetch(request)
+    },
   }
-  if (services.attachments !== false) {
-    const readImage = typeof services.attachments === 'function'
-      ? services.attachments
-      : async (ref: ImageAttachmentRef) => storedImage(String(ref.attachmentId), ref.mediaType)
-    ctx.provide('attachments', {
-      imageLimits: {} as never,
-      validateImage: async () => {},
-      saveImage: async () => { throw new Error('export never saves images') },
-      readImage,
-      readFileStream: services.readFileStream ?? (async function* () {
-        throw new Error('fixture has no files')
-      }),
-    } as never)
-  }
-  if (services.sessions !== undefined) ctx.provide('sessions', services.sessions as never)
-  const connection = new HostConnectionService(ctx, [], {} as BrowserAuth)
-  const fiber = ctx.plugin(SessionLogExport, {
-    ...services.compressionLevel === undefined
-      ? {}
-      : { compressionLevel: services.compressionLevel },
-  })
-  await fiber.await()
-  const handler = connection.createSharedFetchHandler('/api')
   return {
     fetch: handler,
+    host,
+    command: () => command,
     downloads: {
       sessionLog: (
         request: { sessionId: SessionId; includeDescendants: boolean },
         signal: AbortSignal,
       ): Promise<Response> => {
-        const url = new URL(`http://host${SessionLogExport.SESSION_LOG_EXPORT_PATH}`)
+        const url = new URL('http://host/api/session.export')
         url.searchParams.set('sessionId', request.sessionId)
         url.searchParams.set('includeDescendants', String(request.includeDescendants))
         return handler.fetch(new Request(url, { signal }))
@@ -198,12 +218,12 @@ async function responseBytes(response: Response): Promise<Uint8Array> {
 }
 
 /** Minimal ready services for the direct streamSessionLogZip chunking tests. */
-function directReady(): SessionLogExport.SessionLogExportReady {
+function directReady(): SessionLogExport.SessionLogArchivePorts {
   return {
     sessionQuery: { traceSession: async () => { throw new Error('unused') } },
-    sessionPersistence: { open: async () => { throw new Error('unused') } } as never,
+    sessionPersistence: { open: async () => { throw new Error('unused') } },
     attachments: { readImage: async () => { throw new Error('no media') } } as never,
-    sessions: undefined,
+    flushLiveSession: async () => () => {},
   }
 }
 
@@ -215,18 +235,16 @@ async function directZipFiles(rootContent: string): Promise<Record<string, Uint8
   return unzipSync(new Uint8Array(await new Response(stream).arrayBuffer()))
 }
 
+const hosts: NativeHost[] = []
+afterEach(async () => {
+  await Promise.all(hosts.splice(0).map(host => host.stop()))
+})
+
 describe('session export compression config', () => {
-  it('defaults to level 6 and rejects values outside the integer 0-9 range', () => {
-    expect(SessionLogExport.Config({})).toEqual({
-      compressionLevel: 6,
-    })
-    expect(SessionLogExport.Config({ compressionLevel: 0 }))
-      .toEqual({ compressionLevel: 0 })
-    expect(SessionLogExport.Config({ compressionLevel: 9 }))
-      .toEqual({ compressionLevel: 9 })
-    for (const value of [-1, 10, 1.5]) {
-      expect(() => SessionLogExport.Config({ compressionLevel: value } as never)).toThrow()
-    }
+  it('accepts endpoint levels and rejects values outside the integer 0-9 range', () => {
+    expect(SessionLogExport.DEFAULT_SESSION_LOG_COMPRESSION_LEVEL).toBe(6)
+    for (const level of [0, 9]) expect(() => archivePlugin.resolve({ compressionLevel: level })).not.toThrow()
+    for (const level of [-1, 10, 1.5]) expect(() => archivePlugin.resolve({ compressionLevel: level })).toThrow()
   })
 })
 
@@ -299,6 +317,18 @@ describe('readSessionLogText', () => {
 })
 
 describe('session.export download endpoint', () => {
+  it('owns the pathless Web command and removes the command and route during shutdown', async () => {
+    const api = await buildApi({})
+    const command = api.command()
+    expect(command).toMatchObject({ name: 'export' })
+    if (command === undefined) throw new Error('missing archive command')
+    await expect(command.handler({ rawInput: '' } as NativeCommandInvocation)).resolves.toMatchObject({ kind: 'success' })
+    await expect(command.handler({ rawInput: 'out.zip' } as NativeCommandInvocation)).resolves.toMatchObject({ kind: 'error' })
+    await api.host.stop()
+    expect(api.command()).toBeUndefined()
+    expect((await api.fetch.fetch(new Request('http://host/api/session.export?sessionId=unknown'))).status).toBe(404)
+  })
+
   it('streams a ZIP with the root log serialized as canonical JSONL', async () => {
     const stored = log('session-root')
     const api = await buildApi({ 'session-root': stored })
@@ -458,14 +488,6 @@ describe('session.export download endpoint', () => {
     expect(response.status).toBe(400)
   })
 
-  it('answers 500 when the deployment mounts no persistence or session-query service', async () => {
-    const api = await buildApi({}, [], { query: false, persistence: false })
-    const response = await toFetchHandler(api).fetch(
-      new Request('http://host/api/session.export?sessionId=session-root'),
-    )
-    expect(response.status).toBe(500)
-    expect(await response.text()).toContain('session-query')
-  })
 
   it('fails the whole export when a descendant has no stored log', async () => {
     const api = await buildApi({
@@ -558,7 +580,7 @@ describe('session.export download endpoint', () => {
   })
 
   it('answers 500 without leaking the backend error when the root read fails', async () => {
-    const api = await buildApi({}, [], { query: true, persistence: 'throw' })
+    const api = await buildApi({}, [], { persistence: 'throw' })
     const response = await toFetchHandler(api).fetch(
       new Request('http://host/api/session.export?sessionId=session-root'),
     )
@@ -888,12 +910,4 @@ describe('session.export download endpoint', () => {
     await expect(response.arrayBuffer()).rejects.toThrow('attachment bytes missing')
   })
 
-  it('answers 500 when the deployment mounts no attachments service', async () => {
-    const api = await buildApi({ 'session-root': log('session-root') }, [], { attachments: false })
-    const response = await toFetchHandler(api).fetch(
-      new Request('http://host/api/session.export?sessionId=session-root'),
-    )
-    expect(response.status).toBe(500)
-    expect(await response.text()).toContain('attachments')
-  })
 })

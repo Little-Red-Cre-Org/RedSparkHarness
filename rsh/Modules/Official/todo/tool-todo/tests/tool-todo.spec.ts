@@ -1,58 +1,78 @@
-import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import Loader from '@redspark/cordis-plugin-loader'
-import { createUserMessage, ToolCallId } from '@redspark/rsh-llm'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import ToolRuntime from '@redspark/rsh-tools'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import { Session, SessionId, SessionLogOffset } from '@redspark/rsh-session'
-import type { TodoItem } from '@redspark/rsh-tool-todo'
-import { type Agent } from '@redspark/rsh-agent'
+/** Native todo tool calls and durable events. */
+import { afterEach, describe, expect, it } from 'vitest'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { NativeAgentId, NativeAgentRegistry, type NativeAgent } from '@redspark/rsh-native-agent'
+import { NativeToolRegistry } from '@redspark/rsh-native-tools'
+import { NativeActiveSessionRegistry, type NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
+import { createUserMessage, ToolCallId } from '@redspark/rsh-llm/native'
+import { Session, SessionId, SessionLogOffset } from '@redspark/rsh-session/native'
+import { plugin } from '../src/native.ts'
+import type { TodoItem } from '../src/todo-types.ts'
 
-import * as tool from '../src/index.ts'
+const hosts: NativeHost[] = []
+afterEach(async () => {
+  for (const host of hosts.splice(0).reverse()) await host.stop()
+})
 
-const testToolSignal = new AbortController().signal
-
-/**
- * Drives the REAL plugin body: mounts `dsh-tool-todo` on a real `ToolRuntime`
- * and invokes the registered `todo_write` tool through `ctx.tools.execute`,
- * with a fake parent Agent carrying a real `Session` — so the append the tool
- * makes is observable on a genuine session log (only the agent wrapper is a
- * stand-in; the session and the tool are the shipping code).
- */
-
-/** A parent Agent backed by a real Session — the tool reads `agent.session`. */
-function agentWithSession(id = 'parent-1'): Agent & { session: Session } {
+function agentWithSession(id = 'todo-owner') {
   const session = Session.create(SessionId(id))
-  return { id: SessionId(id), session } as unknown as Agent & { session: Session }
+  session.append('turn/start', { turn: 1 })
+  return { id: NativeAgentId(id), session }
 }
 
-async function setup(allowParallelInProgress: boolean): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(tool, { allowParallelInProgress })
-  return ctx
+async function setup(allowParallelInProgress: boolean) {
+  const scope = new NativeScope()
+  const agents = new NativeAgentRegistry({ emit() {} })
+  const tools = new NativeToolRegistry(agents, scope)
+  const active = new NativeActiveSessionRegistry(agents)
+  const provider: NativePlugin = {
+    apiVersion: 1, name: 'todo-test-providers', targets: ['host'], requires: [], provides: ['tools', 'activeSessions'],
+    resolve: () => (context) => {
+      context.own(async () => { await tools.clear(); await active.dispose(); await agents.dispose() })
+      context.provide('tools', tools)
+      context.provide('activeSessions', active)
+    },
+  }
+  const requests = [
+    { plugin: provider, scope, config: undefined },
+    { plugin, scope, config: { allowParallelInProgress } },
+  ]
+  const host = new NativeHost(resolveInstallation(requests, 'host'))
+  await host.start()
+  hosts.push(host)
+  return { tools, active, agents, scope, host, requests, owners: new WeakMap<Session, NativeAgent>() }
 }
 
 let callCounter = 0
-function callTodo(ctx: Context, args: unknown, over: { agent?: Agent | undefined } = {}) {
-  const agent = 'agent' in over ? over.agent : agentWithSession()
-  return ctx.tools.execute({
-    signal: testToolSignal,
-    callId: ToolCallId(`call-${++callCounter}`),
-    name: 'todo_write',
-    arguments: args,
-    ...agent ? { agent } : {},
-  })
+async function callTodo(ctx: Awaited<ReturnType<typeof setup>>, args: unknown,
+  options: { agent?: ReturnType<typeof agentWithSession>; withoutOwner?: boolean } = {}) {
+  const { id, session } = options.agent ?? agentWithSession()
+  let agent = ctx.owners.get(session)
+  if (agent === undefined) {
+    agent = { id, scope: ctx.scope }
+    ctx.agents.register(agent)
+    ctx.owners.set(session, agent)
+    if (options.withoutOwner !== true) {
+      await ctx.active.register({ agent, session, writerAvailable: true,
+        readEvents: async () => session.snapshotEvents() } as unknown as NativeActiveSessionOwner)
+    }
+  }
+  try {
+    return await ctx.tools.execute({
+      turn: 1, signal: new AbortController().signal, callId: ToolCallId(`call-${++callCounter}`),
+      name: 'todo_write', arguments: args, agent, session,
+      appendEvent: async (type, data, ...opts) => session.append(type, data, ...opts),
+    })
+  } catch (error: unknown) {
+    return { isError: true, value: undefined, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] }
+  }
 }
 
-function text(result: { content: { type: string; text?: string }[] }): string {
-  return result.content.filter(b => b.type === 'text').map(b => b.text).join('')
+function text(result: { content: readonly { type: string; text?: string }[] }): string {
+  return result.content.filter(block => block.type === 'text').map(block => block.text).join('')
 }
 
-describe('dsh-tool-todo', () => {
+describe('Native todo_write', () => {
   it('registers a `todo_write` tool whose schema is an array of {content,status}', async () => {
     const ctx = await setup(true)
     const schema = ctx.tools.schemas().find(s => s.name === 'todo_write')
@@ -197,43 +217,18 @@ describe('dsh-tool-todo', () => {
     expect(text(result)).toContain(fragment)
   })
 
-  it('rejects a non-agent caller (the list has no owning session)', async () => {
+  it('rejects a Agent without an attached Session owner (the list has no owning session)', async () => {
     const ctx = await setup(true)
-    const result = await callTodo(ctx, { todos: [{ content: 'a', status: 'pending' }] }, { agent: undefined })
+    const result = await callTodo(ctx, { todos: [{ content: 'a', status: 'pending' }] }, { withoutOwner: true })
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('owning agent session')
   })
 
-  it('presents the call with a stable title and the list as raw input', async () => {
-    const ctx = await setup(true)
-    const def = ctx.tools.get('todo_write')!
-    const todos = [{ content: 'a', status: 'pending' }]
-    expect(def.presentCall?.({ todos })).toEqual({ card: 'generic', title: 'Update todo list', kind: 'other', rawInput: todos })
-  })
-
-  it('unregisters the tool when its contributing fiber is disposed (HMR-safety)', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(SessionProjectionRegistry)
-    const fiber = await ctx.plugin(tool, { allowParallelInProgress: true })
-    expect(ctx.tools.schemas().some(s => s.name === 'todo_write')).toBe(true)
-    await fiber.dispose()
-    expect(ctx.tools.schemas().some(s => s.name === 'todo_write')).toBe(false)
-  })
-
-  it('has the namespace-plugin export shape (no stray default) so the Loader keeps name/inject/apply', () => {
-    // A default export would make Loader unwrap only apply and drop `inject`.
-    expect('default' in tool).toBe(false)
-    expect(tool.name).toBe('tool-todo')
-    expect(tool.inject).toEqual(['tools', 'sessionProjections'])
-
-    const loader = Object.create(Loader.prototype) as Loader
-    const unwrapped = loader.unwrapExports(tool) as Record<string, unknown>
-    expect(unwrapped).toBe(tool)
-    expect(unwrapped.name).toBe('tool-todo')
-    expect(unwrapped.inject).toEqual(['tools', 'sessionProjections'])
-    expect(typeof unwrapped.apply).toBe('function')
+  it('unregisters the tool when its profile installation is removed', async () => {
+    const { host, requests, tools } = await setup(true)
+    expect(tools.schemas().some(schema => schema.name === 'todo_write')).toBe(true)
+    await host.replace(resolveInstallation(requests.slice(0, 1), 'host'))
+    expect(tools.schemas().some(schema => schema.name === 'todo_write')).toBe(false)
   })
 })
 

@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-session-projection-cache",
-  "description": "Persisted projection cache (ctx.sessionProjectionCache): durable per-session checkpoint records on the session_projcache storage domain (per-record layout), throttled write-behind, and the cached listing read",
+  "description": "Durable per-Session projection checkpoints in Native domain storage",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -34,11 +34,9 @@
   "license": "MIT",
   "dependencies": {
     "@redspark/rsh-util-values": "workspace:^",
-    "@redspark/schemastery": "workspace:^",
     "zod": "^4.4.3"
   },
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-projection": "workspace:^",
     "@redspark/rsh-storage-domain": "workspace:^",
@@ -46,7 +44,6 @@
     "@redspark/rsh-native-session-execution": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-projection": "workspace:^",
     "@redspark/rsh-storage": "workspace:^",
@@ -61,19 +58,24 @@
     },
     "@redspark/rsh-native-session-execution": {
       "optional": true
-    },
-    "@redspark/cordis": {
-      "optional": true
     }
   },
   "dsh": {
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
-      "requires": ["activeSessions", "sessionProjections", "storageDomain"],
+      "targets": [
+        "host"
+      ],
+      "requires": [
+        "activeSessions",
+        "sessionProjections",
+        "storageDomain"
+      ],
       "optional": [],
-      "provides": ["sessionProjectionCache"]
+      "provides": [
+        "sessionProjectionCache"
+      ]
     }
   }
 }

@@ -565,7 +565,7 @@ it('drains accepted response calls and rejects an omitted grant after child comp
       const path = args !== null && typeof args === 'object' && !Array.isArray(args)
         && typeof args.path === 'string' ? args.path : undefined
       return { result: { content: [{ type: 'text', text: `file ${path ?? 'undefined'}` }], isError: false },
-        acceptRecordedResult: () => {
+        acceptRecordedResult: async () => {
           order.push(`accepted:${call.callId}`)
           return { settlementContexts: [acceptedContext], concludesTurn: call.callId === ToolCallId('call_2') }
         },

@@ -4,11 +4,6 @@
  * @module @redspark/rsh-terminal/protocol
  */
 
-import type { Branded } from '@redspark/rsh-brand'
-
-/** Internal exported basis for the public `TerminalSessionId` type/value pair. */
-export type TerminalSessionIdValue = Branded<'TerminalSessionId'>
-
 /**
  * Backend-reported failure to clean partial resources after unpublished setup failed.
  * @param spawnError - original setup or cancellation failure.
@@ -38,16 +33,6 @@ export type TerminalSignal = 'SIGINT' | 'SIGTERM' | 'SIGKILL' | 'SIGTSTP' | 'SIG
 export type TerminalSessionStatus =
   | { kind: 'running' }
   | { kind: 'exited'; exitCode: number | null; signal: NodeJS.Signals | null }
-
-/** Request to create one owner-scoped PTY session. */
-export interface TerminalSpawnRequest {
-  /** Registered backend type. */
-  type: string
-  /** Optional owner-local display name. */
-  name?: string
-  /** Optional initial working directory interpreted by the backend. */
-  cwd?: string
-}
 
 /** Input for one line-oriented terminal interaction. */
 export interface TerminalSendRequest {
@@ -121,21 +106,7 @@ export interface TerminalSignalResult {
   targetPgid: number
 }
 
-/** Owner-visible summary of one published PTY session. */
-export interface TerminalSessionSnapshot {
-  /** Registry-minted identity used by every operation. */
-  sessionId: TerminalSessionIdValue
-  /** Optional owner-local display name. */
-  name?: string
-  /** Backend type that created the session. */
-  type: string
-  /** Top-level process id when the backend has one. */
-  pid?: number
-  /** Current top-level process status. */
-  status: TerminalSessionStatus
-}
-
-/** Backend-owned live session retained by {@link TerminalSessionService}. */
+/** Interactive session retained by the Native terminal registry. */
 export interface TerminalBackendSession {
   /** Initial bounded terminal output returned from `terminal_open`. */
   readonly motd: string
@@ -151,10 +122,4 @@ export interface TerminalBackendSession {
   status(): TerminalSessionStatus
   /** Idempotently close the captured owned process tree and await quiescence. */
   close(reason: string): Promise<void>
-}
-
-/** Successful publication returned by {@link TerminalSessionService.spawn}. */
-export interface TerminalSpawnResult extends TerminalSessionSnapshot {
-  /** Initial bounded output captured before publication. */
-  motd: string
 }

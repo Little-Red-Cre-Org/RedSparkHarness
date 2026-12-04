@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-09-06-environment-prompt-suffix.md
-2026-09-06-environment-prompt-suffix.md: 2f316941716352ce3fa26e85908ac7e0ae6407c5
-2026-09-06-environment-prompt-suffix.zh.md: d1e7b0edcf61ea8f61c298a077640f367b948f43
+2026-09-06-environment-prompt-suffix.md: a555dc40dc2321640a5358ec3f31c4b572d04e80
+2026-09-06-environment-prompt-suffix.zh.md: dbc4e3d5b71c93f0f33e03ac453713ab736154af

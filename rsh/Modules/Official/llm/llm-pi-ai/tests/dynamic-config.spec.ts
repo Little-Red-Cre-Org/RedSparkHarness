@@ -1,17 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
 import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import LlmRuntime, { LlmAdapter } from '@redspark/rsh-llm'
-import { credentialRef } from '@redspark/rsh-credentials'
-import { LocalCredentialProvider } from '@redspark/rsh-credentials-local'
-import { FileSettingsProvider } from '@redspark/rsh-settings-file'
-import * as LlmPiAi from '@redspark/rsh-llm-pi-ai'
-import AuthorizationService from '@redspark/rsh-authorization'
+import { credentialRef } from '@redspark/rsh-credentials/native'
+import { recordKeyFor } from '../src/auth-core.ts'
+import type { Config } from '../src/config.ts'
+import type { NativePlugin } from '@redspark/rsh-native-runtime'
+import type { NativeModelDirectory } from '@redspark/rsh-native-model-execution/model-directory'
+import { editPiAiProviders, editPiAiSettings, startNativePiAi } from './native-fixture.ts'
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { assemble } from './assemble.ts'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
+
+const signal = new AbortController().signal
+
+async function listedModels(directory: NativeModelDirectory, provider: string) {
+  const catalog = await directory.catalog({ provider, model: '' }, signal)
+  return catalog.groups.find(group => group.id === provider)?.models ?? []
+}
 
 const NS = 'llm-pi-ai'
 const SIWC_SCOPES = ['openid', 'profile', 'email', 'offline_access', 'resource.invoke', 'chatgpt.tokens.use.direct']
@@ -33,14 +39,6 @@ function siwcFixture(access: string) {
   }
 }
 
-/** Minimal foreign adapter: only needs to own a route the pi-ai plugin then wants. */
-class StubAdapter extends LlmAdapter {
-
-  override async * stream(): AsyncIterable<never> {
-    throw new Error('stub adapter must never stream')
-  }
-}
-
 const cleanups: Array<() => Promise<void>> = []
 
 afterEach(async () => {
@@ -57,35 +55,30 @@ async function home(): Promise<string> {
 
 async function boot(
   dir: string,
-  config: LlmPiAi.Config,
-  options: { authorization?: boolean; watchSettings?: boolean } = {},
-): Promise<Context> {
-  const ctx = new Context()
-  cleanups.push(async () => {
-    await ctx.fiber.dispose()
-  })
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(FileSettingsProvider, { path: join(dir, 'settings.yaml'), watch: options.watchSettings ?? false })
-  await ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
-  if (options.authorization === true) await ctx.plugin(AuthorizationService)
-  await ctx.plugin(LlmPiAi, config)
-  return ctx
+  config: Config,
+  options: { authorization?: boolean; watchSettings?: boolean; providers?: readonly { plugin: NativePlugin }[] } = {},
+) {
+  const host = await startNativePiAi({ config, home: dir, settings: true, ...options })
+  cleanups.push(host.close)
+  const { authorization, credentials, directory, model, modelSettings, settings } = host.current
+  if (settings === undefined) throw new Error('expected Native settings')
+  return { authorization, credentials, directory, llm: model, modelSettings, settings }
 }
 
 describe('login flows in a real composition', () => {
   it('discovers visible Codex models from the server with provider OAuth auth', async () => {
     const ctx = await boot(await home(), {}, { authorization: true })
-    await ctx.credentials.modifyRecord(LlmPiAi.recordKeyFor('openai-codex'), () => Promise.resolve({
+    await ctx.credentials.modifyRecord(recordKeyFor('openai-codex'), () => Promise.resolve({
       kind: 'grant',
       payload: siwcFixture('opaque-access-token'),
     }))
-    await ctx.settings.mutate(NS, [{ op: 'set', path: ['providers', 'openai-codex'], value: { transport: 'sse' } }])
+    await editPiAiSettings(ctx.settings, [{ op: 'set', path: ['providers', 'openai-codex'], value: { transport: 'sse' } }])
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ models: [
       { slug: 'gpt-6.1-luna', display_name: 'GPT-6.1 Luna', visibility: 'list' },
       { slug: 'hidden-model', display_name: 'Hidden', visibility: 'hide' },
     ] })))
     try {
-      await expect(ctx.llm.discoverModels(NS, { provider: 'openai-codex' })).resolves.toEqual([
+      await expect(ctx.modelSettings.discover(NS, { provider: 'openai-codex' }, signal)).resolves.toEqual([
         { id: 'gpt-6.1-luna', name: 'GPT-6.1 Luna' },
       ])
       expect(fetch).toHaveBeenCalledOnce()
@@ -103,7 +96,7 @@ describe('login flows in a real composition', () => {
 
     // Zero routes configured: signing in is what makes a route worth adding,
     // so the offer cannot wait for a profile to name the provider.
-    const codex = ctx.authorization.describe(LlmPiAi.recordKeyFor('openai-codex'))
+    const codex = ctx.authorization?.describe(recordKeyFor('openai-codex'))
     expect(codex?.methods.map(method => method.id)).toEqual(['oauth'])
   })
 
@@ -112,8 +105,8 @@ describe('login flows in a real composition', () => {
 
     // A headless or ACP composition has no surface to sign in from; everything
     // else this plugin does still works.
-    expect(ctx.get('authorization')).toBeUndefined()
-    expect(ctx.llm.listConfigurableProviders().length).toBeGreaterThan(0)
+    expect(ctx.authorization).toBeUndefined()
+    expect(ctx.modelSettings.configurableProviders().length).toBeGreaterThan(0)
   })
 })
 
@@ -124,7 +117,7 @@ describe('request-level dynamic profiles', () => {
     const path = join(dir, 'settings.yaml')
     await writeFile(path, JSON.stringify({ [NS]: { providers: { deepseek: {} } } }))
     const ctx = await boot(dir, {}, { watchSettings: true })
-    expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek', name: 'deepseek' }])
+    expect(ctx.directory.providers()).toEqual([{ id: 'deepseek', name: 'deepseek' }])
     const replaceSettings = async (value: unknown): Promise<void> => {
       const staged = join(dir, 'settings.next.yaml')
       await writeFile(staged, JSON.stringify(value))
@@ -133,16 +126,16 @@ describe('request-level dynamic profiles', () => {
 
     await replaceSettings({ [NS]: { providers: { openrouter: { models: [{ id: '111' }] } } } })
     // The raw section proves the watcher processed the edit even though validation kept the old resolved value.
-    await expect.poll(() => ctx.settings.describe().find(section => section.ns === NS)?.user, { timeout: 10_000 })
+    await expect.poll(() => ctx.settings.describe().find(section => section.namespace === NS)?.user, { timeout: 10_000 })
       .toEqual({ providers: { openrouter: { models: [{ id: '111' }] } } })
-    expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek', name: 'deepseek' }])
+    expect(ctx.directory.providers()).toEqual([{ id: 'deepseek', name: 'deepseek' }])
 
     await replaceSettings({ [NS]: { providers: {
       openrouter: { api: 'openai-completions', models: [{ id: '111' }] },
     } } })
-    await expect.poll(() => ctx.llm.listProviders(), { timeout: 10_000 })
+    await expect.poll(() => ctx.directory.providers(), { timeout: 10_000 })
       .toEqual([{ id: 'openrouter', name: 'openrouter' }])
-    expect((await ctx.llm.listModels('openrouter')).map(model => model.id)).toEqual(['111'])
+    expect((await listedModels(ctx.directory, 'openrouter')).map(model => model.id)).toEqual(['111'])
   })
 
   it('keeps stored catalog failures editable while isolating requests and validating changed providers', async () => {
@@ -159,37 +152,44 @@ describe('request-level dynamic profiles', () => {
     })
     await writeFile(path, stored)
     await writeFile(join(dir, '.credentials.yaml'), 'version: 1\nrefs:\n  PI_DYNAMIC_KEY: fake-key\n', { mode: 0o600 })
-    const ctx = await boot(dir, {})
+    const diagnostics: Array<string | undefined> = []
+    const observer: NativePlugin = {
+      apiVersion: 1, name: 'pi-ai-test-settings-events', targets: ['host'], requires: ['modelSettings'], provides: [],
+      resolve: () => (context) => {
+        const settings = context.require('modelSettings')
+        context.on('llm/adapters-updated', () => {
+          diagnostics.push(settings.configurableProviders().find(entry => entry.provider === 'openrouter')?.error)
+        })
+      },
+    }
+    const ctx = await boot(dir, {}, { providers: [{ plugin: observer }] })
     const failure = 'llm-pi-ai: provider "openrouter" model "111" needs an api; '
       + 'the installed catalog does not describe it, so set the route\'s api to the wire protocol its endpoint speaks'
 
-    expect(ctx.settings.describe().map(section => section.ns)).toContain(NS)
-    expect(ctx.llm.listProviders()).toEqual([{ id: 'openrouter', name: 'openrouter' }])
-    expect(ctx.llm.listConfigurableProviders()).toContainEqual({
+    expect(ctx.settings.describe().map(section => section.namespace)).toContain(NS)
+    expect(ctx.directory.providers()).toEqual([{ id: 'openrouter', name: 'openrouter' }])
+    expect(ctx.modelSettings.configurableProviders()).toContainEqual({
       provider: 'openrouter', displayName: 'openrouter', settingsNs: NS,
       settingsPath: ['providers', 'openrouter'], declared: false, error: failure,
     })
     expect(await readFile(path, 'utf8')).toBe(stored)
-    expect((await ctx.llm.listModels('openrouter')).map(model => model.id)).toEqual([known.id])
+    expect((await listedModels(ctx.directory, 'openrouter')).map(model => model.id)).toEqual([known.id])
     const bad = await assemble(ctx, { provider: 'openrouter', model: '111', messages: [] })
     expect(bad.finish).toMatchObject({ kind: 'error', failure: { code: 'INVALID_CONFIG', message: failure } })
     expect(server.requests).toHaveLength(0)
     const good = await assemble(ctx, { provider: 'openrouter', model: known.id, messages: [] })
     expect(good.message.content).toEqual([{ type: 'text', text: 'hello' }])
 
-    await ctx.settings.update(NS, { providers: { deepseek: { apiKeyEnv: 'PI_DYNAMIC_KEY', baseURL: server.url } } })
-    expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['openrouter', 'deepseek'])
+    await editPiAiProviders(ctx.settings, { deepseek: { apiKeyEnv: 'PI_DYNAMIC_KEY', baseURL: server.url } })
+    expect(ctx.directory.providers().map(provider => provider.id)).toEqual(['openrouter', 'deepseek'])
     const beforeRejected = await readFile(path, 'utf8')
-    await expect(ctx.settings.update(NS, { providers: { openrouter: { displayName: 'Edited' } } })).rejects.toThrow(failure)
+    await expect(editPiAiProviders(ctx.settings, { openrouter: { displayName: 'Edited' } })).rejects.toThrow(failure)
     expect(await readFile(path, 'utf8')).toBe(beforeRejected)
 
-    const diagnostics: Array<string | undefined> = []
-    ctx.on('llm/adapters-updated', () => {
-      diagnostics.push(ctx.llm.listConfigurableProviders().find(entry => entry.provider === 'openrouter')?.error)
-    })
-    await ctx.settings.mutate(NS, [{ op: 'set', path: ['providers', 'openrouter', 'api'], value: 'openai-completions' }])
-    expect(diagnostics).toEqual([undefined])
-    expect(ctx.llm.listProviders()[0]).toEqual({ id: 'openrouter', name: 'openrouter' })
+    diagnostics.length = 0
+    await editPiAiSettings(ctx.settings, [{ op: 'set', path: ['providers', 'openrouter', 'api'], value: 'openai-completions' }])
+    await expect.poll(() => diagnostics).toEqual([undefined])
+    expect(ctx.directory.providers()[0]).toEqual({ id: 'openrouter', name: 'openrouter' })
     const repaired = await assemble(ctx, { provider: 'openrouter', model: '111', messages: [] })
     expect(repaired.message.content).toEqual([{ type: 'text', text: 'hello' }])
     expect(server.requests).toHaveLength(2)
@@ -202,19 +202,19 @@ describe('request-level dynamic profiles', () => {
       'retired-route': {},
     } } }))
     const ctx = await boot(dir, {})
-    expect(ctx.settings.describe().map(section => section.ns)).toContain(NS)
-    expect(ctx.llm.listConfigurableProviders().find(entry => entry.provider === 'anthropic')?.error)
+    expect(ctx.settings.describe().map(section => section.namespace)).toContain(NS)
+    expect(ctx.modelSettings.configurableProviders().find(entry => entry.provider === 'anthropic')?.error)
       .toContain('modelOverrides names "removed-model"')
-    expect(ctx.llm.listConfigurableProviders().find(entry => entry.provider === 'retired-route')?.error)
+    expect(ctx.modelSettings.configurableProviders().find(entry => entry.provider === 'retired-route')?.error)
       .toContain('resolves no models')
-    expect((await ctx.llm.listModels('anthropic')).length).toBeGreaterThan(0)
-    await expect(ctx.llm.resolveModelInfo('anthropic', 'removed-model')).rejects.toThrow('modelOverrides names "removed-model"')
-    await expect(ctx.llm.resolveModelInfo('retired-route', 'anything')).rejects.toThrow('resolves no models')
-    await ctx.settings.mutate(NS, [{ op: 'unset', path: ['providers', 'retired-route'] }])
-    await ctx.settings.mutate(NS, [{ op: 'unset', path: ['providers', 'anthropic', 'modelOverrides', 'removed-model'] }])
-    expect(ctx.llm.listProviders()).toEqual([{ id: 'anthropic', name: 'anthropic' }])
-    expect(ctx.llm.listConfigurableProviders().find(entry => entry.provider === 'retired-route')).toBeUndefined()
-    expect(ctx.llm.listConfigurableProviders().find(entry => entry.provider === 'anthropic')?.error).toBeUndefined()
+    expect((await listedModels(ctx.directory, 'anthropic')).length).toBeGreaterThan(0)
+    await expect(ctx.directory.resolve('anthropic', 'removed-model', signal)).rejects.toThrow('modelOverrides names "removed-model"')
+    await expect(ctx.directory.resolve('retired-route', 'anything', signal)).rejects.toThrow('resolves no models')
+    await editPiAiSettings(ctx.settings, [{ op: 'unset', path: ['providers', 'retired-route'] }])
+    await editPiAiSettings(ctx.settings, [{ op: 'unset', path: ['providers', 'anthropic', 'modelOverrides', 'removed-model'] }])
+    expect(ctx.directory.providers()).toEqual([{ id: 'anthropic', name: 'anthropic' }])
+    expect(ctx.modelSettings.configurableProviders().find(entry => entry.provider === 'retired-route')).toBeUndefined()
+    expect(ctx.modelSettings.configurableProviders().find(entry => entry.provider === 'anthropic')?.error).toBeUndefined()
   })
 
   it('mounts bare and dormant, then registers routes the moment settings supply providers', async () => {
@@ -229,10 +229,10 @@ describe('request-level dynamic profiles', () => {
     // The exact product posture: `- id: llm-pi-ai` with no config at all.
     const ctx = await boot(dir, {})
 
-    expect(ctx.llm.listProviders()).toEqual([])
+    expect(ctx.directory.providers()).toEqual([])
     // Dormant ≠ invisible: every installed catalog provider is configurable
     // before any route exists, each addressed inside the providers dict.
-    const directory = ctx.llm.listConfigurableProviders()
+    const directory = ctx.modelSettings.configurableProviders()
     expect(directory.length).toBeGreaterThan(30)
     expect(directory).toContainEqual({
       provider: 'openai',
@@ -241,19 +241,17 @@ describe('request-level dynamic profiles', () => {
       settingsPath: ['providers', 'openai'],
       declared: false,
     })
-    await ctx.settings.update(NS, {
-      providers: { deepseek: { apiKeyEnv: 'PI_DYNAMIC_KEY', baseURL: server.url } },
-    })
-    expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['deepseek'])
-    await expect(ctx.llm.listModels('deepseek')).resolves.not.toHaveLength(0)
+    await editPiAiProviders(ctx.settings, { deepseek: { apiKeyEnv: 'PI_DYNAMIC_KEY', baseURL: server.url } })
+    expect(ctx.directory.providers().map(provider => provider.id)).toEqual(['deepseek'])
+    await expect(listedModels(ctx.directory, 'deepseek')).resolves.not.toHaveLength(0)
 
     const result = await assemble(ctx, { provider: 'deepseek', model: 'deepseek-flash', messages: [] })
     expect(result.message.content).toEqual([{ type: 'text', text: 'hello' }])
     expect(server.headers[0]?.authorization).toBe('Bearer pk-from-settings')
 
     // Emptying the user layer returns the adapter to its dormant state.
-    await ctx.settings.replace(NS, {})
-    expect(ctx.llm.listProviders()).toEqual([])
+    await editPiAiSettings(ctx.settings, [{ op: 'unset', path: ['providers'] }])
+    expect(ctx.directory.providers()).toEqual([])
   })
 
   it('adds a provider route from settings and drops it when the user layer resets', async () => {
@@ -268,11 +266,9 @@ describe('request-level dynamic profiles', () => {
       providers: { openai: { apiKeyEnv: 'PI_DYNAMIC_KEY', baseURL: 'http://127.0.0.1:1/v1' } },
     })
 
-    expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['openai'])
-    await ctx.settings.update(NS, {
-      providers: { deepseek: { apiKeyEnv: 'PI_LIVE_KEY', baseURL: server.url } },
-    })
-    expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['openai', 'deepseek'])
+    expect(ctx.directory.providers().map(provider => provider.id)).toEqual(['openai'])
+    await editPiAiProviders(ctx.settings, { deepseek: { apiKeyEnv: 'PI_LIVE_KEY', baseURL: server.url } })
+    expect(ctx.directory.providers().map(provider => provider.id)).toEqual(['openai', 'deepseek'])
 
     const result = await assemble(ctx, { provider: 'deepseek', model: 'deepseek-flash', messages: [] })
     expect(result.message.content).toEqual([{ type: 'text', text: 'hello' }])
@@ -280,8 +276,8 @@ describe('request-level dynamic profiles', () => {
 
     // Reset the user layer: the settings-born route unregisters, the
     // composition route stays.
-    await ctx.settings.replace(NS, {})
-    expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['openai'])
+    await editPiAiSettings(ctx.settings, [{ op: 'unset', path: ['providers'] }])
+    expect(ctx.directory.providers().map(provider => provider.id)).toEqual(['openai'])
     const removed = await assemble(ctx, { provider: 'deepseek', model: 'deepseek-flash', messages: [] })
     expect(removed.finish).toMatchObject({ kind: 'error', failure: { code: 'NO_ADAPTER' } })
   })
@@ -307,20 +303,18 @@ describe('request-level dynamic profiles', () => {
     const dir = await home()
     const ctx = await boot(dir, { providers: { openai: {} } })
 
-    await ctx.settings.update(NS, {
-      providers: {
-        openai: {
-          retryPolicy: { mode: 'always', backoff: { initialDelayMs: 25, maxDelayMs: 100, jitterRatio: 0.2 } },
-        },
+    await editPiAiProviders(ctx.settings, {
+      openai: {
+        retryPolicy: { mode: 'always', backoff: { initialDelayMs: 25, maxDelayMs: 100, jitterRatio: 0.2 } },
       },
     })
-    expect(ctx.llm.providerRetryPolicy('openai')).toEqual({
+    expect(ctx.llm.retryPolicy?.('openai')).toEqual({
       mode: 'always',
       initialDelayMs: 25,
       maxDelayMs: 100,
       jitterRatio: 0.2,
     })
-    expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['openai'])
+    expect(ctx.directory.providers().map(provider => provider.id)).toEqual(['openai'])
   })
 
   it('refuses a settings write this adapter could not serve, leaving its routes alone', async () => {
@@ -331,59 +325,22 @@ describe('request-level dynamic profiles', () => {
     // that lists no models of its own. The section schema resolves the whole
     // profile set, so this is refused where it is written rather than stored
     // and then quietly disabling every route in the namespace.
-    await expect(ctx.settings.update(NS, { providers: { 'not-a-real-provider': {} } }))
+    await expect(editPiAiProviders(ctx.settings, { 'not-a-real-provider': {} }))
       .rejects.toThrow(/resolves no models/)
-    expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['openai'])
+    expect(ctx.directory.providers().map(provider => provider.id)).toEqual(['openai'])
 
-    await expect(ctx.settings.update(NS, {
-      providers: { openai: { headers: { 'bad header name': 'value' } } },
-    })).rejects.toThrow(/provider #0 header #0 is not valid for Fetch/)
-    expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['openai'])
-  })
-
-  it('keeps serving its routes when a settings-born route collides with another adapter', async () => {
-    const dir = await home()
-    await writeFile(
-      join(dir, '.credentials.yaml'),
-      'version: 1\nrefs:\n  PI_LIVE_KEY: live-key\n  PI_OTHER_KEY: other\n',
-      { mode: 0o600 },
-    )
-    const server = await mockServer([{ events: textEvents }, { events: textEvents }])
-    const ctx = await boot(dir, { providers: { openai: { apiKeyEnv: 'PI_LIVE_KEY', baseURL: `${server.url}/v1` } } })
-    // Another adapter owns `anthropic`; the registry must refuse to hand it over.
-    ctx.llm.registerAdapter(['anthropic'], new StubAdapter())
-
-    await ctx.settings.update(NS, {
-      providers: {
-        openai: { apiKeyEnv: 'PI_LIVE_KEY', baseURL: `${server.url}/v1` },
-        anthropic: { apiKeyEnv: 'PI_OTHER_KEY' },
-      },
-    })
-
-    // The conflicting swap was refused whole: the previous route set still
-    // owns openai (an eager dispose would have dropped it), and anthropic
-    // still belongs to its original adapter.
-    expect(ctx.llm.listProviders().map(provider => provider.id).sort()).toEqual(['anthropic', 'openai'])
-    const result = await assemble(ctx, { provider: 'openai', model: 'gpt-4.1', messages: [] })
-    expect(result.finish.kind).toBe('error')
-    expect(server.paths).toEqual(['/v1/responses'])
-
-    // Reverting to the working configuration re-applies, even though its
-    // facts equal the ones the registry already holds.
-    await ctx.settings.replace(NS, {})
-    expect(ctx.llm.listProviders().map(provider => provider.id).sort()).toEqual(['anthropic', 'openai'])
-    await assemble(ctx, { provider: 'openai', model: 'gpt-4.1', messages: [] })
-    expect(server.paths).toEqual(['/v1/responses', '/v1/responses'])
+    await expect(editPiAiProviders(ctx.settings, { openai: { headers: { 'bad header name': 'value' } } })).rejects.toThrow(/provider #0 header #0 is not valid for Fetch/)
+    expect(ctx.directory.providers().map(provider => provider.id)).toEqual(['openai'])
   })
 
   it('ignores a settings document that merely reorders its provider keys', async () => {
     const dir = await home()
     const ctx = await boot(dir, { providers: { openai: {}, anthropic: {} } })
-    const before = ctx.llm.listProviders().map(provider => provider.id)
+    const before = ctx.directory.providers().map(provider => provider.id)
 
     // Same routes, different YAML key order: nothing about the registration
     // changed, so no swap should happen at all.
-    await ctx.settings.update(NS, { providers: { anthropic: {}, openai: {} } })
-    expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(before)
+    await editPiAiProviders(ctx.settings, { anthropic: {}, openai: {} })
+    expect(ctx.directory.providers().map(provider => provider.id)).toEqual(before)
   })
 })

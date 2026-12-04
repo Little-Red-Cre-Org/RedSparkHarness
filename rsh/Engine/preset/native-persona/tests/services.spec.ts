@@ -1,133 +1,79 @@
-/** Native persona registration against the prompt registry. */
-import { describe, expect, it } from 'vitest'
-import type { NativeContext } from '@redspark/rsh-native-runtime'
-import type { NativePromptRegistry } from '@redspark/rsh-native-prompt'
-import { applyPersonaSections } from '@redspark/rsh-persona/native'
-import { plugin, resolveNativePersonaConfig } from '../src/native.ts'
-import { nativePromptSections, PERSONA_PREFIX_SECTION, PERSONA_SUFFIX_SECTION } from '../src/services.ts'
+import { afterEach, describe, expect, it } from 'vitest'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { type NativePromptRegistry } from '@redspark/rsh-native-prompt'
+import { plugin as promptPlugin } from '@redspark/rsh-native-prompt/native'
+import { plugin, resolveNativePersonaConfig, type PersonaConfig } from '../src/index.ts'
 
-/**
- * A Native prompt registry recording the sections a persona row registers.
- * @returns the registry and the rows it currently holds.
- */
-function promptRegistry(): {
-  registry: NativePromptRegistry
-  rows: Map<string, { order: number; text: string; complete?: boolean }>
-  scopes: Map<string, unknown>
-  suppressed: unknown[]
-} {
-  const rows = new Map<string, { order: number; text: string; complete?: boolean }>()
-  const scopes = new Map<string, unknown>()
-  const suppressed: unknown[] = []
-  const registry = {
-    register: (section: { name: string; order: number; text: () => string; complete?: boolean }, scope?: unknown) => {
-      rows.set(section.name, { order: section.order, text: section.text(),
-        ...(section.complete === true ? { complete: true } : {}) })
-      scopes.set(section.name, scope)
-      return () => { rows.delete(section.name); scopes.delete(section.name) }
+const hosts: NativeHost[] = []
+
+afterEach(async () => {
+  for (const host of hosts.splice(0).reverse()) await host.stop()
+})
+
+/** Install actual preset rows in sibling scopes of one deployment registry. */
+async function start(configs: readonly PersonaConfig[]) {
+  const root = new NativeScope()
+  const rows = configs.map(config => ({ plugin, config, scope: new NativeScope(root) }))
+  let prompt: NativePromptRegistry | undefined
+  const observer: NativePlugin = {
+    apiVersion: 1, name: 'persona-test-observer', targets: ['host'], requires: ['promptSections'], provides: [],
+    resolve: () => (context) => {
+      prompt = context.require('promptSections')
+      context.effect(prompt.register({ name: 'guidance', order: 100, text: () => 'Use tools.' }, root))
     },
-    suppressRuntimeContext: (scope?: unknown) => {
-      suppressed.push(scope)
-      return () => { suppressed.splice(suppressed.indexOf(scope), 1) }
-    },
-  } as unknown as NativePromptRegistry
-  return { registry, rows, scopes, suppressed }
+  }
+  const host = new NativeHost(resolveInstallation([
+    { plugin: promptPlugin, scope: root, config: { personaPrefix: 'Deployment.', personaSuffix: 'Global workspace.' } },
+    { plugin: observer, scope: root, config: undefined },
+    ...rows,
+  ], 'host'))
+  hosts.push(host)
+  await host.start()
+  if (prompt === undefined) throw new Error('persona test: Native prompt registry unavailable')
+  return { host, root, rows, prompt }
 }
 
-describe('nativePromptSections', () => {
-  it('forwards a section to the native registry and returns its exact disposer', () => {
-    const { registry, rows } = promptRegistry()
-    const sections = nativePromptSections(registry)
-
-    const dispose = sections.section({ name: 'probe', order: 5, text: 'hello' })
-    expect(rows.get('probe')).toEqual({ order: 5, text: 'hello' })
-
-    dispose()
-    expect(rows.has('probe')).toBe(false)
+describe('Native scoped persona', () => {
+  it('renders scoped templates, preserves deployment text in the parent, and restores both slots on unload', async () => {
+    const { host, root, rows: [row], prompt } = await start([{ prefix: 'Preset.', suffix: 'Workspace {{cwd}}.' }])
+    if (row === undefined) throw new Error('persona test: row unavailable')
+    await expect(prompt.render(row.scope, { variables: { cwd: '/local' } })).resolves
+      .toBe('Preset.\n\nUse tools.\n\nWorkspace /local.')
+    await expect(prompt.render(root)).resolves.toBe('Deployment.\n\nUse tools.\n\nGlobal workspace.')
+    await host.remove(row)
+    await expect(prompt.render(row.scope)).resolves.toBe('Deployment.\n\nUse tools.\n\nGlobal workspace.')
   })
 
-  it('reports the persona orders the registry states', () => {
-    const { registry } = promptRegistry()
-    const sections = nativePromptSections(registry)
-
-    expect(sections.prefixOrder).toBe(0)
-    expect(sections.prefixOrder).toBeLessThan(sections.suffixOrder)
+  it('isolates sibling rows and shadows empty or omitted template text', async () => {
+    const { rows, prompt } = await start([{ prefix: 'First.' }, { prefix: 'Second.', suffix: '' }, { prefix: '' }])
+    expect(await Promise.all(rows.map(row => prompt.render(row.scope)))).toEqual([
+      'First.\n\nUse tools.', 'Second.\n\nUse tools.', 'Use tools.',
+    ])
   })
 
-  it('records runtime-context suppression on the installation scope', () => {
-    const { registry, suppressed } = promptRegistry()
-    const scope = { id: 'minimal' }
-    const sections = nativePromptSections(registry, scope as never)
-
-    const dispose = sections.suppressRuntimeContext()
-    expect(suppressed).toEqual([scope])
-
-    dispose()
-    expect(suppressed).toEqual([])
-  })
-})
-
-describe('native persona row', () => {
-  it('registers both persona sections on the preset scope', async () => {
-    const { registry, rows, scopes } = promptRegistry()
-    const scope = { id: 'standard' }
-    const effects: (() => void)[] = []
-    const context = {
-      scope,
-      require: (name: string) => {
-        expect(name).toBe('promptSections')
-        return registry
-      },
-      effect: (dispose: () => void) => { effects.push(dispose); return () => {} },
-    } as unknown as NativeContext
-
-    await plugin.resolve({ prefix: 'You are native.', suffix: 'Done.' })(context)
-
-    expect(rows.get(PERSONA_PREFIX_SECTION)?.text).toBe('You are native.')
-    expect(rows.get(PERSONA_SUFFIX_SECTION)?.text).toBe('Done.')
-    expect(scopes.get(PERSONA_PREFIX_SECTION)).toBe(scope)
-    expect(scopes.get(PERSONA_SUFFIX_SECTION)).toBe(scope)
-
-    for (const dispose of effects) dispose()
-    expect(rows.size).toBe(0)
+  it('renders only the complete prefix and removes scoped runtime-context suppression on unload', async () => {
+    const { host, root, rows: [row], prompt } = await start([{
+      prefix: 'Only this.', suffix: '{{unregistered}}', complete: true, includeRuntimeContext: false,
+    }])
+    if (row === undefined) throw new Error('persona test: row unavailable')
+    expect(prompt.hasCompleteSection(row.scope)).toBe(true)
+    expect(prompt.runtimeContextSuppressed(row.scope)).toBe(true)
+    expect(prompt.runtimeContextSuppressed(root)).toBe(false)
+    await expect(prompt.render(row.scope)).resolves.toBe('Only this.')
+    await host.remove(row)
+    expect(prompt.runtimeContextSuppressed(row.scope)).toBe(false)
+    expect(prompt.hasCompleteSection(row.scope)).toBe(false)
   })
 
-  it('binds a complete prompt and runtime-context suppression to the row', async () => {
-    const { registry, rows, suppressed } = promptRegistry()
-    const scope = { id: 'minimal' }
-    const effects: (() => void)[] = []
-    const context = {
-      scope,
-      require: () => registry,
-      effect: (dispose: () => void) => { effects.push(dispose); return () => {} },
-    } as unknown as NativeContext
-
-    await plugin.resolve({ prefix: 'fixed', complete: true, includeRuntimeContext: false })(context)
-
-    expect(rows.get(PERSONA_PREFIX_SECTION)).toMatchObject({ text: 'fixed', complete: true })
-    expect(suppressed).toEqual([scope])
-    expect(effects).toHaveLength(3)
+  it('keeps runtime context by default and rejects unresolved visible variables', async () => {
+    const { rows: [row], prompt } = await start([{ prefix: 'Model {{model}}' }])
+    if (row === undefined) throw new Error('persona test: row unavailable')
+    expect(prompt.runtimeContextSuppressed(row.scope)).toBe(false)
+    await expect(prompt.render(row.scope)).rejects.toThrow(/model/)
   })
 
-  it('rejects unknown configuration fields', () => {
-    expect(() => resolveNativePersonaConfig({ prefix: 'x', unknown: true }))
-      .toThrow()
-  })
-})
-
-describe('shared persona owner', () => {
-  it('owns registration through the caller effect', () => {
-    const { registry, rows } = promptRegistry()
-    const effects: (() => void)[] = []
-
-    applyPersonaSections(
-      nativePromptSections(registry),
-      { prefix: 'shared', suffix: '' },
-      (register) => { effects.push(register()) },
-    )
-
-    expect(rows.get(PERSONA_PREFIX_SECTION)?.text).toBe('shared')
-    for (const dispose of effects) dispose()
-    expect(rows.size).toBe(0)
+  it('rejects missing persona text and unknown configuration fields', () => {
+    expect(() => resolveNativePersonaConfig({ suffix: 'text' })).toThrow()
+    expect(() => resolveNativePersonaConfig({ prefix: 'text', unknown: true })).toThrow()
   })
 })

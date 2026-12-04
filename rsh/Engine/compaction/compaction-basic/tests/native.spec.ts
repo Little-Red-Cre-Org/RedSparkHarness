@@ -19,7 +19,7 @@ import { NativeHeadlessApplication, plugin as appPlugin } from '@redspark/rsh-na
 import { createUserMessage, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@redspark/rsh-llm/native'
 import { SessionId, type Session, type SessionEvent } from '@redspark/rsh-session/native'
 import { isCompactCheckpointSource, type NativeCompactionOperations } from '@redspark/rsh-compaction/native'
-import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse, toolCallResponse } from '../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import { PRUNE_MARKER, plugin as prunerPlugin } from '../../compaction-tool-result-pruner/src/native.ts'
 import { plugin as compactCommandPlugin } from '../../command-compact/src/native.ts'
 import { NativeBasicCompaction, plugin as compactionPlugin, resolveNativeBasicCompactionConfig } from '../src/native.ts'

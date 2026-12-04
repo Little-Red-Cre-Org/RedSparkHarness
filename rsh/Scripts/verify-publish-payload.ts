@@ -63,7 +63,7 @@ import ts from 'typescript'
 import {
   PLATFORM_MODULES,
   PRELOADED_CLIENT_EXTERNALS,
-} from '../Compatibility/DSH/web/frontend/src/platform.ts'
+} from './browser-platform-modules.ts'
 import { WORKSPACE_MANIFEST_GLOBS } from './workspace-manifest-globs.ts'
 
 const GATE = 'verify-publish-payload'
@@ -273,7 +273,7 @@ export function moduleTableExemption(
   platformModules: ReadonlySet<string> = new Set(PLATFORM_MODULES),
 ): string | undefined {
   if (platformModules.has(specifier)) {
-    return 'the shell module table supplies it (PLATFORM_MODULES, rsh/Compatibility/DSH/web/frontend/src/platform.ts)'
+    return 'the shell module table supplies it (PLATFORM_MODULES, rsh/Scripts/browser-platform-modules.ts)'
   }
   if (requestedExternals(manifest).has(specifier)) {
     return 'the package requests it through dsh.client.external, whose supplier is the module table'

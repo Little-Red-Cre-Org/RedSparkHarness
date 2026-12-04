@@ -217,9 +217,9 @@ describe('gate graph validation', () => {
     const ids = withPnpmEntrypoint(() => gatesForMode('hygiene').map(subject => subject.id))
 
     expect(ids).toEqual([
-      'rescope-vendor', 'publint', 'constraints', 'native-dependencies', 'package-dependencies', 'application-entrypoints',
-      'dsh-package-licenses', 'package-invariants', 'built-package-invariants', 'node-next-types',
-      'optional-dependency-imports', 'client-packages', 'client-ui-i18n', 'no-bare-dispatcher', 'cordis-config',
+      'publint', 'constraints', 'native-dependencies', 'package-dependencies', 'application-entrypoints',
+      'core-package-set', 'dsh-package-licenses', 'package-invariants', 'built-package-invariants', 'node-next-types',
+      'optional-dependency-imports', 'client-packages', 'client-ui-i18n', 'no-bare-dispatcher',
       'runtime-closure', 'vendored-links',
     ])
     expect(defaultConcurrency('hygiene', ids.length, 8)).toEqual({
@@ -252,7 +252,7 @@ describe('gate graph validation', () => {
 
     expect(ids.slice(0, 10)).toEqual([
       'doc-typecheck', 'docs-site-build', 'doc-graphs', 'markdown-links', 'type-equivalence',
-      'cordis-catalog', 'mermaid', 'scoped-events', 'translation-pairing', 'markdown-wrap',
+      'mermaid', 'translation-pairing', 'markdown-wrap', 'export-jsdoc', 'tool-catalog',
     ])
   })
 
@@ -332,7 +332,7 @@ describe('gate graph validation', () => {
     expect(byId.get('coverage')?.needs).toContain('build')
     expect(byId.get('coverage-exempt-heavy')?.needs).toContain('build')
     expect(byId.get('coverage-exempt-heavy')?.args).toContain(
-      'rsh/Modules/Community/experimental/webworker-packer/tests/image-loadable.spec.ts',
+      'rsh/Scripts/oxlint-contract.spec.ts',
     )
     expect(observational).not.toHaveLength(0)
     for (const gate of observational) {
@@ -491,14 +491,14 @@ describe('Oxlint gate', () => {
   })
 })
 
-describe('Typert contract preparation', () => {
+describe('Host type preparation', () => {
   it('prepares primary source consumers once before they run', () => {
     const subject = withEnv('RSH_OXLINT_THREADS', undefined, () =>
       withPnpmEntrypoint(() => gatesForMode('ci-primary')))
 
-    expect(subject.find(item => item.id === 'typert-contracts')).toMatchObject({
-      displayCommand: 'pnpm run build:lib:host',
-      args: ['/private/pnpm.cjs', 'run', 'build:lib:host'],
+    expect(subject.find(item => item.id === 'host-types')).toMatchObject({
+      displayCommand: 'pnpm run typecheck:host',
+      args: ['/private/pnpm.cjs', 'run', 'typecheck:host'],
     })
     for (const [id, script] of [
       ['typecheck', 'typecheck:contracts-ready'],
@@ -508,7 +508,7 @@ describe('Typert contract preparation', () => {
       expect(subject.find(item => item.id === id)).toMatchObject({
         displayCommand: `pnpm run ${script}`,
         args: ['/private/pnpm.cjs', 'run', script],
-        needs: ['typert-contracts'],
+        needs: ['host-types'],
       })
     }
     expect(subject.find(item => item.id === 'build')?.needs).toEqual([
@@ -625,7 +625,6 @@ describe('Node 24 lane ownership', () => {
     expect(subject.find(item => item.id === 'built-bin-smoke')?.args).toEqual(
       expect.arrayContaining([
         'rsh/Core/subprocess/subprocess-local/tests/spawn-runner-built.e2e.ts',
-        'rsh/Compatibility/DSH/bridge/subagent-codex/tests/loader-composition.e2e.ts',
         'rsh/Modules/Official/subagent/subagent-claude-code/tests/loader-composition.e2e.ts',
         'rsh/Modules/Community/experimental/agent-team/tests/built-lib.e2e.ts',
       ]),

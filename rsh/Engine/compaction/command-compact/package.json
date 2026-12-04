@@ -22,7 +22,6 @@
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
     },
-    "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
   "files": [
@@ -49,25 +48,14 @@
   },
   "peerDependencies": {
     "@redspark/rsh-commands": "workspace:^",
-    "@redspark/rsh-compaction": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
+    "@redspark/rsh-compaction": "workspace:^"
   },
   "dependencies": {
     "@redspark/rsh-native-runtime": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/cordis-plugin-include": "workspace:^",
-    "@redspark/cordis-plugin-loader": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-commands": "workspace:^",
     "@redspark/rsh-compaction": "workspace:^",
-    "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-session": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-session": "workspace:^"
   }
 }

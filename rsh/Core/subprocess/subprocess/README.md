@@ -1,5 +1,5 @@
 ---
-description: "The subprocess service (ctx.subprocess) for composition authors and capability consumers starting, observing, and terminating managed child processes and terminal sessions."
+description: "The subprocess service (subprocess) for composition authors and capability consumers starting, observing, and terminating managed child processes and terminal sessions."
 kind: "package-reference"
 ---
 
@@ -9,9 +9,9 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`ctx.subprocess` resolves executables, starts managed processes and terminal sessions, captures bounded output, and terminates owned ranges. Requests supply argv, cwd, stdio, environment, grace, and cancellation; callers own deadlines, teardown, and model rendering. Environment defaults to a scrubbed parent overlay plus explicit overrides; callers may select full replacement.
+`subprocess` resolves executables, starts managed processes and terminal sessions, captures bounded output, and terminates owned ranges. Requests supply argv, cwd, stdio, environment, grace, and cancellation; callers own deadlines, teardown, and model rendering. Environment defaults to a scrubbed parent overlay plus explicit overrides; callers may select full replacement.
 
-`./native` exposes Cordis-free `SubprocessOperations` and `ChildConnectionDefinition` contracts, a disposer, and an environment helper. `childConnection.connect()` always pipes stdin/stdout/stderr and returns exit facts with managed-range ownership. The root remains the Cordis service.
+`./native` exposes `SubprocessOperations` and `ChildConnectionDefinition` contracts, a disposer, and an environment helper. `childConnection.connect()` always pipes stdin/stdout/stderr and returns exit facts with managed-range ownership. The root remains the Cordis service.
 
 ## Table of Contents
 
@@ -27,13 +27,13 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount a subprocess provider in any composition that must run child processes, and call `ctx.subprocess` from the capability that owns the command. The common path is explicit: resolve the executable, spawn with a fully specified request, read the output you asked for, and terminate the managed range when the work is done.
+Mount a subprocess provider in any composition that must run child processes, and call `subprocess` from the capability that owns the command. The common path is explicit: resolve the executable, spawn with a fully specified request, read the output you asked for, and terminate the managed range when the work is done.
 
 No runtime invariant companion is published because this package only defines the process contract; provider-specific validation and lifecycle checks remain with each provider.
 
 ### Mounting the service
 
-One provider registers `ctx.subprocess` per composition; load it beside the consumers that spawn through it — the bash executors, the LSP host, the PTY shell backend, or an out-of-process subagent backend. Loading a second provider fails loudly (one service per context, Cordis standard).
+One provider registers `subprocess` per composition; load it beside the consumers that spawn through it — the bash executors, the LSP host, the PTY shell backend, or an out-of-process subagent backend. Loading a second provider fails loudly (one service per context, Cordis standard).
 
 ```yaml
 - name: '@redspark/rsh-subprocess-local'
@@ -45,8 +45,9 @@ One provider registers `ctx.subprocess` per composition; load it beside the cons
 The request is fully explicit: the program and arguments, the working directory, one stdio disposition per stream, a termination grace, an optional abort signal, and optional environment overrides. Target and managed-range identities remain provider-private. `done` resolves with the direct command's exit facts (`exitCode` and `signal`) and rejects for spawn or provider failures; collected output stays readable after exit.
 
 ```text
-const executable = await ctx.subprocess.resolveExecutable('bash')
-const handle = ctx.subprocess.spawn({
+const subprocess = context.require('subprocess')
+const executable = await subprocess.resolveExecutable('bash')
+const handle = subprocess.spawn({
   argv: [executable, '-c', 'echo hello'],
   cwd: '/workspace',
   stdio: { stdin: 'ignore', stdout: { maxBytes: 64 * 1024 }, stderr: 'inherit' },
@@ -98,7 +99,6 @@ The seam is built on one separation: the service owns process coordinates and li
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis service entry: abstract `SubprocessRuntime`, `ctx.subprocess` registration, the shared `scrubbedParentEnv` scrub |
 | [`src/native.ts`](src/native.ts) | Framework-free `SubprocessOperations` and `ChildConnectionDefinition` service contracts |
 | [`src/connection.ts`](src/connection.ts) | EOF, Provider termination, and managed-range disposal for a connected child |
 | [`src/types.ts`](src/types.ts) | Vocabulary: spawn/connection specs, environment modes, stdio handles, readers, outcomes, `RSH_*` namespace |
@@ -110,7 +110,7 @@ A spawn returns a live handle immediately without exposing target identity. `don
 
 ### Lifecycle and invariants
 
-One implementation registers per context; loading a second throws (Cordis standard). Disposal of the service terminates every still-running managed process and awaits its exit, so process lifetime survives consumer reloads. `argv` is never shell-interpreted; a consumer that wants a shell passes `['bash', '-c', command]` itself. Terminal allocation cancellation (the spec signal) is separate from the published handle's lifetime.
+The Native Host selects the visible Provider for each scope. Provider teardown terminates and waits for every managed process still running.
 
 </details>
 

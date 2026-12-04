@@ -17,20 +17,14 @@ import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Context } from '@redspark/cordis'
 import { z } from 'zod'
-import SessionStore, { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset } from '@redspark/rsh-session'
-import type { SessionHeader } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import type { ProjectionDefinition } from '@redspark/rsh-session-projection'
-import Storage from '@redspark/rsh-storage'
-import {
-  apply as storageJsonApply, Config as storageJsonConfig, inject as storageJsonInject, name as storageJsonName,
-} from '@redspark/rsh-storage-json'
-import {
-  apply as storageDomainApply, Config as storageDomainConfig, inject as storageDomainInject, name as storageDomainName,
-} from '@redspark/rsh-storage-domain'
-import SessionProjectionCache from '../src/index.ts'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin, type NativeServices } from '@redspark/rsh-native-runtime'
+import { SESSION_FORMAT_VERSION, Session, SessionId, SessionLogOffset, type SessionHeader } from '@redspark/rsh-session/native'
+import { NativeSessionProjectionRegistry, type ProjectionDefinition } from '@redspark/rsh-session-projection/native'
+import { plugin as storage } from '@redspark/rsh-storage/native'
+import { plugin as json } from '@redspark/rsh-storage-json/native'
+import { plugin as domains } from '@redspark/rsh-storage-domain/native'
+import { plugin as cachePlugin } from '../src/native.ts'
 import { projectionCacheDomainSpec } from '../src/spec.ts'
 
 // Declarations must match the shipped title unit's exactly (the repo-wide
@@ -92,21 +86,50 @@ function headerFor(id: SessionId, identity: FixtureDoc['record']['identity']): S
   }
 }
 
-const contexts: Context[] = []
+const hosts: NativeHost[] = []
 const roots: string[] = []
 
-async function harness(root: string) {
-  roots.push(root)
-  const ctx = new Context()
-  contexts.push(ctx)
-  await ctx.plugin(Storage)
-  await ctx.plugin({ name: storageJsonName, inject: storageJsonInject, apply: storageJsonApply, Config: storageJsonConfig }, { root })
-  await ctx.plugin({ name: storageDomainName, inject: storageDomainInject, apply: storageDomainApply, Config: storageDomainConfig }, { backend: 'json' })
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  ctx.sessionProjections.register(titleUnit)
-  await ctx.plugin(SessionProjectionCache, { writeEveryEvents: 100, writeIntervalMs: 60_000 })
-  return { ctx, cache: ctx.sessionProjectionCache }
+async function harness(root: string, session?: Session) {
+  if (!roots.includes(root)) roots.push(root)
+  const scope = new NativeScope()
+  const projections = new NativeSessionProjectionRegistry()
+  projections.register(titleUnit)
+  const owner = session === undefined ? undefined : {
+    session,
+    flush: async () => {},
+    onEvent: () => () => {},
+  }
+  const active = {
+    owners: () => owner === undefined ? [] : [owner],
+    onAttached: () => async () => {},
+    onDetached: () => async () => {},
+  } as unknown as NativeServices['activeSessions']
+  const sources: NativePlugin = {
+    apiVersion: 1, name: 'cache-archive-test-source', targets: ['host'],
+    requires: [], provides: ['activeSessions', 'sessionProjections'],
+    resolve: () => (context) => {
+      context.provide('activeSessions', active)
+      context.provide('sessionProjections', projections)
+    },
+  }
+  let cache: NativeServices['sessionProjectionCache'] | undefined
+  const consumer: NativePlugin = {
+    apiVersion: 1, name: 'cache-archive-test-consumer', targets: ['host'],
+    requires: ['sessionProjectionCache'], provides: [],
+    resolve: () => (context) => { cache = context.require('sessionProjectionCache') },
+  }
+  const host = new NativeHost(resolveInstallation([
+    { plugin: consumer, scope, config: undefined },
+    { plugin: cachePlugin, scope, config: { writeEveryEvents: 100, writeIntervalMs: 60_000 } },
+    { plugin: sources, scope, config: undefined },
+    { plugin: domains, scope, config: { backend: 'json' } },
+    { plugin: json, scope, config: { root } },
+    { plugin: storage, scope, config: undefined },
+  ], 'host'))
+  hosts.push(host)
+  await host.start()
+  if (cache === undefined) throw new Error('Missing Native checkpoint cache')
+  return { host, cache }
 }
 
 /** Lay one per-record fixture document into a fresh backend root. */
@@ -122,30 +145,29 @@ async function placeDoc(root: string, id: string, name: string): Promise<Fixture
  * document is replaced by a current-version one: current domain and Session
  * format stamps, lineage, and the freshly folded title.
  */
-async function assertRewrite(ctx: Context, root: string, id: SessionId): Promise<void> {
-  const session = ctx.sessions.create(id)
-  session.append('fixtures-test/set-title', { title: '重写标题' })
-  session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+async function assertRewrite(host: NativeHost, root: string, id: SessionId, identity: FixtureDoc['record']['identity']): Promise<void> {
+  await host.stop()
+  const session = Session.create(id, [], headerFor(id, identity))
+  const title = session.append('fixtures-test/set-title', { title: '重写标题' })
+  const { cache } = await harness(root, session)
   const path = join(root, projectionCacheDomainSpec.name, 'sessions', `${id}.json`)
-  await vi.waitFor(async () => {
-    const doc = JSON.parse(await readFile(path, 'utf8')) as FixtureDoc
-    expect(doc.version).toBe(projectionCacheDomainSpec.version)
-    expect(doc.record.identity).toMatchObject({
-      formatVersion: SESSION_FORMAT_VERSION,
-      isSeeded: false,
-      inheritedEventCount: 0,
-    })
-    expect(doc.record.rows['title']?.val).toBe('重写标题')
-  }, { timeout: 5_000 })
+  const doc = JSON.parse(await readFile(path, 'utf8')) as FixtureDoc
+  expect(doc.version).toBe(projectionCacheDomainSpec.version)
+  expect(doc.record.identity).toMatchObject({
+    formatVersion: SESSION_FORMAT_VERSION,
+    isSeeded: false,
+    inheritedEventCount: 0,
+  })
+  expect(cache.cachedCheckpoint(session.header, SessionLogOffset(0))?.title).toEqual({ ver: 1, seq: title.seq, val: '重写标题' })
 }
 
 afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
+  await Promise.all(hosts.splice(0).map(host => host.stop()))
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })))
 })
 
 describe('archived version recovery', () => {
-  it('recovers the v3 whole-unit archive through the legacy bootstrap', async () => {
+  it('recovers the v3 whole-unit archive through the Native storage Provider', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-projcache-fx-'))
     await cp(join(FIXTURES, 'v3-single-unit.json'), join(root, `${projectionCacheDomainSpec.name}.json`))
     type SingleUnit = {
@@ -156,19 +178,11 @@ describe('archived version recovery', () => {
     expect(archive.unit.version).toBe(3) // the fixture IS the old format
     const [sid, record] = Object.entries(archive.tables.sessions)[0]!
 
-    const { ctx, cache } = await harness(root)
-    expect(cache.cachedSnapshot(
+    const { host, cache } = await harness(root)
+    expect(cache.cachedCheckpoint(
       headerFor(SessionId(sid), record.identity),
       SessionLogOffset(0),
-      ['title'],
     )).toBeUndefined()
-    expect(cache.cachedPredecessorTitle(
-      headerFor(SessionId(sid), record.identity),
-      SessionLogOffset(0),
-    )).toEqual({
-      asOfSeq: -1,
-      values: { title: record.rows.title?.val },
-    })
 
     // The one-time bootstrap materialized a current-version document.
     const migrated = JSON.parse(
@@ -176,7 +190,8 @@ describe('archived version recovery', () => {
     ) as { version: number }
     expect(migrated.version).toBe(projectionCacheDomainSpec.version)
 
-    await assertRewrite(ctx, root, SessionId(sid))
+    await assertRewrite(host, root, SessionId(sid), record.identity)
+    expect(await readFile(join(root, `${projectionCacheDomainSpec.name}.json`))).toEqual(await readFile(join(FIXTURES, 'v3-single-unit.json')))
   })
 
   for (const [fixture, storedVersion] of [
@@ -190,29 +205,21 @@ describe('archived version recovery', () => {
       const doc = await placeDoc(root, id, fixture)
       expect(doc.version).toBe(storedVersion)
 
-      const { ctx, cache } = await harness(root)
-      expect(cache.cachedSnapshot(
+      const { host, cache } = await harness(root)
+      expect(cache.cachedCheckpoint(
         headerFor(id, doc.record.identity),
         SessionLogOffset(0),
-        ['title'],
       )).toBeUndefined()
-      expect(cache.cachedPredecessorTitle(
-        headerFor(id, doc.record.identity),
-        SessionLogOffset(0),
-      )).toEqual({
-        asOfSeq: -1,
-        values: { title: doc.record.rows.title?.val },
-      })
 
-      await assertRewrite(ctx, root, id)
+      await assertRewrite(host, root, id, doc.record.identity)
     })
   }
 
-  it('serves an explicitly older format title but never a current or newer one through the predecessor path', async () => {
+  it('serves checkpoints only for the exact Session writer format', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-projcache-fx-'))
     const sessionsDir = join(root, projectionCacheDomainSpec.name, 'sessions')
     await mkdir(sessionsDir, { recursive: true })
-    const write = async (id: string, formatVersion: number, rowVersion = 1): Promise<void> => {
+    const write = async (id: string, formatVersion: number): Promise<void> => {
       await writeFile(join(sessionsDir, `${id}.json`), JSON.stringify({
         version: projectionCacheDomainSpec.version,
         record: {
@@ -223,14 +230,13 @@ describe('archived version recovery', () => {
             isSeeded: false,
             inheritedEventCount: 0,
           },
-          rows: { title: { ver: rowVersion, seq: 2, val: `${id} title` } },
+          rows: { title: { ver: 1, seq: 2, val: `${id} title` } },
         },
       }))
     }
     await write('older', SESSION_FORMAT_VERSION - 1)
     await write('current', SESSION_FORMAT_VERSION)
     await write('newer', SESSION_FORMAT_VERSION + 1)
-    await write('stale-title', SESSION_FORMAT_VERSION - 1, 2)
 
     const { cache } = await harness(root)
     const listed = (id: string): SessionHeader => ({
@@ -240,14 +246,10 @@ describe('archived version recovery', () => {
       cwd: '/work',
       isSeeded: false,
     })
-    expect(cache.cachedPredecessorTitle(listed('older'), SessionLogOffset(0))).toEqual({
-      asOfSeq: -1,
-      values: { title: 'older title' },
-    })
-    expect(cache.cachedPredecessorTitle(listed('current'), SessionLogOffset(0))).toBeUndefined()
-    expect(cache.cachedPredecessorTitle(listed('newer'), SessionLogOffset(0))).toBeUndefined()
-    expect(cache.cachedPredecessorTitle(listed('stale-title'), SessionLogOffset(0))).toBeUndefined()
-    expect(cache.cachedPredecessorTitle(listed('missing'), SessionLogOffset(0))).toBeUndefined()
+    expect(cache.cachedCheckpoint(listed('older'), SessionLogOffset(0))).toBeUndefined()
+    expect(cache.cachedCheckpoint(listed('current'), SessionLogOffset(0))?.title).toEqual({ ver: 1, seq: 2, val: 'current title' })
+    expect(cache.cachedCheckpoint(listed('newer'), SessionLogOffset(0))).toBeUndefined()
+    expect(cache.cachedCheckpoint(listed('missing'), SessionLogOffset(0))).toBeUndefined()
   })
 
   it('refuses a lineage-less archive for a seeded caller (identity mismatch, cold rebuild)', async () => {
@@ -257,8 +259,7 @@ describe('archived version recovery', () => {
 
     const { cache } = await harness(root)
     const seeded = { ...headerFor(id, doc.record.identity), isSeeded: true }
-    expect(cache.cachedSnapshot(seeded, SessionLogOffset(2), ['title'])).toBeUndefined()
-    expect(cache.cachedPredecessorTitle(seeded, SessionLogOffset(2))).toBeUndefined()
+    expect(cache.cachedCheckpoint(seeded, SessionLogOffset(2))).toBeUndefined()
   })
 
   it('backs up and skips a record that fails schema validation instead of failing the boot', async () => {
@@ -273,21 +274,16 @@ describe('archived version recovery', () => {
     }))
     const good = await placeDoc(root, SessionId('survivor'), 'v5-session-doc.json')
 
-    const ctx = new Context()
-    contexts.push(ctx)
-    await ctx.plugin(Storage)
-    await ctx.plugin({ name: storageJsonName, inject: storageJsonInject, apply: storageJsonApply, Config: storageJsonConfig }, { root })
-    await ctx.plugin({ name: storageDomainName, inject: storageDomainInject, apply: storageDomainApply, Config: storageDomainConfig }, { backend: 'json' })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    ctx.sessionProjections.register(titleUnit)
-    const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
-    // The boot survives the broken record — this line rejecting IS the fixed bug.
-    await ctx.plugin(SessionProjectionCache, { writeEveryEvents: 100, writeIntervalMs: 60_000 })
-
-    // Concrete console diagnostics: which record, where it went, and why.
-    expect(error).toHaveBeenCalledWith(expect.stringContaining("record 'broken'"))
-    expect(error).toHaveBeenCalledWith(expect.stringContaining('.json.bak.'))
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let state: Awaited<ReturnType<typeof harness>>
+    try {
+      state = await harness(root)
+      expect(error).toHaveBeenCalledWith(expect.stringContaining("record 'broken'"))
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('.json.bak.'))
+    } finally {
+      error.mockRestore()
+    }
+    const { host, cache } = state
 
     // The document was moved aside as <key>.json.bak.<YYYYMMDDHHmm>, bytes intact.
     const entries = await readdir(sessionsDir)
@@ -299,14 +295,12 @@ describe('archived version recovery', () => {
 
     // The broken record reads as absent; its predecessor-stamped neighbor
     // remains available for a safe current rewrite.
-    const cache = ctx.sessionProjectionCache
-    expect(cache.cachedSnapshot(headerFor(SessionId('broken'), { createdAt: 0 }), SessionLogOffset(0)))
+    expect(cache.cachedCheckpoint(headerFor(SessionId('broken'), { createdAt: 0 }), SessionLogOffset(0)))
       .toBeUndefined()
-    expect(cache.cachedSnapshot(
+    expect(cache.cachedCheckpoint(
       headerFor(SessionId('survivor'), good.record.identity),
       SessionLogOffset(0),
-      ['title'],
     )).toBeUndefined()
-    await assertRewrite(ctx, root, SessionId('survivor'))
+    await assertRewrite(host, root, SessionId('survivor'), good.record.identity)
   })
 })

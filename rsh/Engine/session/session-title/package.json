@@ -51,8 +51,6 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-invariants": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
@@ -63,12 +61,6 @@
     "@redspark/rsh-native-session-execution": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/rsh-agent": {
-      "optional": true
-    },
     "@redspark/rsh-invariants": {
       "optional": true
     },
@@ -90,13 +82,9 @@
   },
   "dependencies": {
     "@redspark/rsh-util-values": "workspace:^",
-    "@redspark/schemastery": "workspace:^",
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-agent-loop": "workspace:^",
     "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-invariants": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
@@ -121,7 +109,10 @@
       "requires": [
         "activeSessions"
       ],
-      "optional": [],
+      "optional": [
+        "invariants",
+        "sessionProjections"
+      ],
       "provides": [
         "sessionTitles"
       ]

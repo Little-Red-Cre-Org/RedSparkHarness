@@ -18,7 +18,7 @@
 
 [TaskStore](../../Modules/Official/automation/task-scheduler/src/store.ts) 在同一个 SQLite 即时事务中创建运行回执并推进下次目标时间。任务与目标时间的唯一约束，以及运行中领取记录检查，防止同一次执行重复准入，也防止同一任务的领取重叠。错过的周期合并为最近一次到期目标。超时领取记录转为中断并暂停所属任务，因为其外部影响无法确定。
 
-[SchedulerEngine](../../Modules/Official/automation/task-scheduler/src/engine.ts) 负责轮询和取消。[兼容层执行适配器](../../Modules/Official/automation/task-scheduler/src/execute.ts) 解析预设并创建独立 Agent。[原生 Provider](../../Modules/Official/automation/task-scheduler/src/native-registry.ts) 经由所选 Program 的根 Session 执行权运行，并拒绝已存路线漂移。两条路径都读取持久化轮次结算。插件卸载先停止准入，再等待取消完成，最后关闭连接。应用关闭会停止执行；已保存的计划保留到下次挂载。
+[SchedulerEngine](../../Modules/Official/automation/task-scheduler/src/engine.ts) 负责轮询和取消。[Native Provider](../../Modules/Official/automation/task-scheduler/src/native-registry.ts) 通过所选 Program 的根 Session 执行，拒绝已存路线漂移，并读取持久化轮次结算。插件卸载会停止准入、等待取消完成，再关闭连接。保存的计划在重启后仍可用。
 
 ## 提醒记录
 
@@ -28,100 +28,8 @@
 
 GUI 契约包括 `CreateTaskRequest`（用户填写的计划字段）、`SchedulerOwner`（可选的已打开根会话）和 `SchedulerSnapshot`（所属会话的计划、运行记录与周期限制），声明位于 [gui-types.ts](../../Modules/Official/automation/task-scheduler/src/gui-types.ts)。
 
-[插件组装](../../Modules/Official/automation/task-scheduler/src/index.ts) 与[会话范围的管理工具](../../Modules/Official/automation/task-scheduler/src/tools.ts) 连接这些组件，无需修改 AgentLoop。运行时重构可以替换执行适配器，同时保留计划存储和准入语义。`taskScheduler` Context 服务为可选设置面板提供已认证的 Remote 管理。Agent 参数通过现有传输解析，每个操作都保留所选根会话的归属边界。不增加 Session 事件类型。
-<!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
+[插件组装和会话范围的管理工具](../../Modules/Official/automation/task-scheduler/src/native.ts) 连接这些组件。已认证的设置面板通过[计划控制器](../../Programs/Web/host/native-schedule-controller/README.zh.md) 管理所选根 Session 的计划。
 
-<a id="cordis-surface"></a>
+## Native API
 
-## Cordis API
-
-Generated from source by `rsh/Scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
-
-<a id="ctxtaskscheduler--taskschedulergateway"></a>
-
-### `ctx.taskScheduler` — `TaskSchedulerGateway`
-
-Remote-only adapter sharing the tool's ownership, permissions and task database.
-
-```ts cordis-catalog
-/**
- * Read this authenticated application's reminder inbox, including closed owners.
- * @returns Retained occurrence notifications with read status.
- */
-@Remote notifications(): TaskNotice[]
-
-/** Read all task plans and receipts for this authenticated desktop application.
- * @returns Visible plans, execution history and minimum interval.
- */
-@Remote overview(): SchedulerSnapshot
-
-/** Change a task from the authenticated application, including closed owner conversations.
- * @param id - Task identity.
- * @param action - Requested lifecycle operation.
- * @returns Updated application-wide task snapshot.
- */
-@Remote async updateTask(id: string, action: 'pause' | 'resume' | 'delete'): Promise<SchedulerSnapshot>
-
-/** Remove a finished receipt from the application-wide history.
- * @param id - Finished execution identity.
- * @returns Updated application-wide task snapshot.
- */
-@Remote async removeRun(id: string): Promise<SchedulerSnapshot>
-
-/**
- * Remove a finished record and reminder belonging to the selected session.
- * @param agent - Owning root resolved by Remote.
- * @param id - Finished execution record identity.
- * @returns Updated owner-scoped records and plans.
- */
-@Remote async deleteRun(agent: Agent, id: string): Promise<SchedulerSnapshot>
-
-/**
- * Delete one occurrence reminder without cancelling any scheduled execution.
- * @param id - Exact visible reminder identity.
- * @returns Remaining reminders after durable deletion.
- */
-@Remote deleteNotification(id: string): TaskNotice[]
-
-/**
- * Mark one reminder read; viewing or closing the panel alone does not acknowledge it.
- * @param id - Exact retained notification identifier.
- * @returns Updated application inbox after durable acknowledgement.
- */
-@Remote acknowledge(id: string): TaskNotice[]
-
-/**
- * List open sessions without exposing credentials or changing their lifecycle.
- * @returns Eligible roots with their current workspace and execution settings.
- */
-@Remote owners(): SchedulerOwner[]
-
-/**
- * Read only the selected session's tasks and retained receipts.
- * @param agent - Root session resolved by the Remote Agent lookup.
- * @returns Persisted state and the minimum recurring interval.
- */
-@Remote list(agent: Agent): SchedulerSnapshot
-
-/**
- * Save a task using the selected session's model and permissions; this does not invoke a model.
- * @param agent - Creating root session resolved by the Remote Agent lookup.
- * @param input - Title, prompt, first target and optional period.
- * @returns The refreshed owner-scoped state after durable creation.
- */
-@Remote async create(agent: Agent, input: CreateTaskRequest): Promise<SchedulerSnapshot>
-
-/**
- * Change future admission of an owned task, without cancelling an active occurrence.
- * @param agent - Owning root session resolved by the Remote Agent lookup.
- * @param id - Task identifier belonging to that session.
- * @param action - Pause, resume or delete.
- * @returns Persisted owner-scoped state after the change.
- */
-@Remote change(agent: Agent, id: string, action: 'pause' | 'resume' | 'delete'): SchedulerSnapshot
-```
-
-Types: [Agent](core.zh.md)
-
-Source: [`rsh/Modules/Official/automation/task-scheduler/src/gateway.ts`](../../Modules/Official/automation/task-scheduler/src/gateway.ts)
-<!-- END GENERATED cordis-surface -->
+[计划请求和快照](../../Modules/Official/automation/task-scheduler/src/native-types.ts) 定义管理数据。

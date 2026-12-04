@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-subprocess",
-  "description": "Subprocess seam (ctx.subprocess) for the RedSpark Harness — managed process groups, bounded spill-backed output, and escalated kills behind one abstract service",
+  "description": "Managed subprocess and terminal operations for the Native Host",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -33,16 +33,15 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-http-proxy": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": { "optional": true },
-    "@redspark/rsh-native-runtime": { "optional": true }
+    "@redspark/rsh-native-runtime": {
+      "optional": true
+    }
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-http-proxy": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-launch-environment": "workspace:^"

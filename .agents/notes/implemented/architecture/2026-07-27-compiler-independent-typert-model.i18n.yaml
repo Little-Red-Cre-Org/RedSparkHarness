@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-07-27-compiler-independent-typert-model.md
-2026-07-27-compiler-independent-typert-model.md: eb37415c318dc2c4fcba889fc38661b98bf60063
-2026-07-27-compiler-independent-typert-model.zh.md: 100def3102442adb85d95645345c9b1774e31e7e
+2026-07-27-compiler-independent-typert-model.md: 078e330664cfeba3e6f9b8732b0c618f8b6905c6
+2026-07-27-compiler-independent-typert-model.zh.md: f0b2f7587a94430eaf081df1e786ae1e3924d2c7

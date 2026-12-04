@@ -10,7 +10,7 @@
  * the next disconnect starts a fresh budget while a crash-looping server —
  * even one whose connects briefly succeed — still exhausts the cap instead of
  * restarting forever. Exhaustion unregisters the server's tools and stops;
- * disposal (including HMR) is the only way back from that state.
+ * a new installation starts a fresh connection.
  *
  * @module
  */
@@ -127,7 +127,7 @@ export interface ConnectionHandle {
  * Start the supervised connection for one MCP server and keep it alive per
  * the reconnect policy.
  *
- * @param ctx - Cordis context providing the `tools` registry and logger.
+ * @param ctx - selected tool synchronization and diagnostic ports.
  * @param config - Resolved plugin config selecting the transport and server identity.
  * @param policy - Resolved reconnect policy from {@link resolveReconnectPolicy}.
  * @returns Handle with a `ready` promise for startup-await and a `dispose` for teardown.
@@ -205,7 +205,7 @@ export function startConnection(ctx: McpConnectionPorts, config: Config, policy:
     const lostEstablishedConnection = connectedAt !== undefined
     if (!policy.enabled) {
       const message = lostEstablishedConnection
-        ? 'connection lost and reconnect is disabled — registered tools will fail until an HMR reload or Host restart'
+        ? 'connection lost and reconnect is disabled — registered tools will fail until the installation or Host restarts'
         : 'connection failed and reconnect is disabled — no tools were registered; reload the plugin or restart the Host to connect'
       ctx.logger.error(`${label}: ${message}`)
       return

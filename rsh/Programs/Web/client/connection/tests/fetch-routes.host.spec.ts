@@ -1,26 +1,10 @@
-import { Context } from '@redspark/cordis'
 import { describe, expect, it, vi } from 'vitest'
 import type { BrowserAuth } from '../src/browser-auth.ts'
-import { HostConnectionService } from '../src/rpc-host.ts'
-
-async function mounted(): Promise<{
-  readonly connection: HostConnectionService
-  readonly dispose: () => Promise<void>
-}> {
-  const ctx = new Context()
-  const fiber = ctx.plugin((pluginCtx) => {
-    new HostConnectionService(pluginCtx, [], {} as BrowserAuth)
-  })
-  await fiber.await()
-  return {
-    connection: ctx.get('connection') as HostConnectionService,
-    dispose: () => fiber.dispose(),
-  }
-}
+import { connectionFixture } from './registry-fixture.ts'
 
 describe('Connection exact Fetch routes', () => {
   it('dispatches owned methods and returns 404 for unclaimed requests', async () => {
-    const { connection, dispose: disposeFiber } = await mounted()
+    const { connection, dispose: disposeOwner } = connectionFixture({} as BrowserAuth)
     const route = vi.fn(async (request: Request) =>
       Response.json({ query: new URL(request.url).searchParams.get('sessionId') }))
     const dispose = connection.fetch.register({
@@ -50,11 +34,11 @@ describe('Connection exact Fetch routes', () => {
     await dispose()
     const withdrawn = await shared.fetch(new Request('http://host/api/session.export'))
     expect(withdrawn.status).toBe(404)
-    await disposeFiber()
+    await disposeOwner()
   })
 
   it('rejects invalid and duplicate registrations', async () => {
-    const { connection, dispose: disposeFiber } = await mounted()
+    const { connection, dispose: disposeOwner } = connectionFixture({} as BrowserAuth)
     const fetch = async (): Promise<Response> => new Response()
 
     expect(() => connection.fetch.register({ path: '/outside', methods: ['GET'], requestBody: 'buffered', fetch }))
@@ -78,6 +62,6 @@ describe('Connection exact Fetch routes', () => {
       path: '/api/session.export', methods: ['HEAD'], fetch,
       requestBody: 'buffered',
     })).not.toThrow()
-    await disposeFiber()
+    await disposeOwner()
   })
 })

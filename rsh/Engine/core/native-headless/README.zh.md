@@ -19,6 +19,7 @@ kind: "package-reference"
 - [已知限制与后续工作](#known-limitations-and-deferred-work)
 
 <a id="configuration"></a>
+
 ## 配置
 
 委派调用保留选定沙箱策略，不能通过审批扩张权限。需要审批的请求记录 asked 与 decided 事实，其中策略为 never、结果为 rejected；根请求仍使用选定审批回答者。中断的临时子任务通过既有所有者修复 turn，使已接受事件观察者与持久日志收到相同取消关闭事件。
@@ -27,7 +28,7 @@ kind: "package-reference"
 
 可选的 `agentInstructions` Provider 在每个获准模型请求之前准备工作区指令。应用在分发前将返回的上下文记录为 `user/message`；持久化来源事实控制恢复协调，已接纳的文件系统结果控制嵌套目录发现。
 
-可选的 `requestContexts` 服务为精确活动 Session owner 准备模型可见消息。每个步骤先准备 agent 指令、时间/tmux 上下文与请求上下文，再执行同步准入检查；获准贡献通过同一 writer 追加为 `user/message`，位于 request header 和 context 之前。Headless 在提交 Provider 或启动模型前只持久化一次该步骤。Provider 可见性使用该 turn 的模型目录和 PTC 绑定实际捕获的工具注册。若 Provider 可见但没有精确活动 owner，执行会在 inbox 输入被消费前失败；拒绝或取消的准备不会消费输入，也不会提交上下文。
+可选的 `requestContexts` 服务为精确活动 Session owner 准备模型可见消息。 Headless 在准备首个请求的上下文前广播 `session/starting`，Provider 可以提供该 Session 的启动上下文。每个步骤先准备 agent 指令、时间/tmux 上下文与请求上下文，再执行同步准入检查；获准贡献通过同一 writer 追加为 `user/message`，位于 request header 和 context 之前。Headless 在提交 Provider 或启动模型前只持久化一次该步骤。Provider 可见性使用该 turn 的模型目录和 PTC 绑定实际捕获的工具注册。若 Provider 可见但没有精确活动 owner，执行会在 inbox 输入被消费前失败；拒绝或取消的准备不会消费输入，也不会提交上下文。
 
 可选的 `tmuxContext` Provider 会在每轮第一个步骤准备 agent 的 tmux 位置。准备后，应用会先检查取消状态，再通过唯一 Session writer 追加任何返回消息，然后构造模型请求。已提交的 tmux 消息会从已加载 Session 前缀中播种 Provider，并在每个已提交事件后更新，因此冷恢复后也会抑制未变化的位置。
 
@@ -49,7 +50,7 @@ kind: "package-reference"
 
 writer 刷新后会通知已接纳事件观察者；若某个观察者抛出异常，系统会报告异常，但不会使持久化失败，也不会阻止后续观察者接收事件。
 
-已注册工具使用注册表的模型传输选择和精确 Agent 作用域。工具拥有的事件通过同一 Session writer 追加；并发追加回调串行持久化。应用先接受包含呈现元数据的最终结果，再通知结果观察者，然后在下一次模型请求前追加带来源的额外消息。每个工具结果记录后（包括固定工具与失败结果），应用会向注册表的结算策略请求上下文，并把它们追加在工具自身的消息之前。成功的工具结束标记只在当前批次所有调用结算后结束回合。取消会阻止已移除贡献的迟到成功结果被接受。PTC 子调用开始后，即使取消已开始，Headless 仍会持久化其 `tool/ptc-dispatch` 结算；PTC 启动、新工作及其他事件写入仍要求 signal 处于活动状态。
+已注册工具使用注册表的模型传输选择和精确 Agent 作用域。工具拥有的事件通过同一 Session writer 追加；并发追加回调串行持久化。应用先接受包含呈现元数据的最终结果，再等待结果观察者完成，然后在下一次模型请求前追加带来源的额外消息。每个工具结果记录后（包括固定工具与失败结果），应用会向注册表的结算策略请求上下文，并把它们追加在工具自身的消息之前。成功的工具结束标记只在当前批次所有调用结算后结束回合。取消会阻止已移除贡献的迟到成功结果被接受。PTC 子调用开始后，即使取消已开始，Headless 仍会持久化其 `tool/ptc-dispatch` 结算；PTC 启动、新工作及其他事件写入仍要求 signal 处于活动状态。
 
 已校验的 `builtinTools` 布尔值默认为 `true`。作用域允许列表会隐藏它没有点名的内置工具。设为 `false` 会移除固定文件 schema 和内置 `{program}` 代码工具，并且仅调度注册表贡献。可选 PTC profile 显式选择该值，使注册表拥有的 `run_code` 成为唯一传输工具。Prompt 段在呈现文本进入持久化 system message 前接收精确的请求 Agent scope。
 
@@ -76,6 +77,12 @@ Headless 为 external Responses capture 绑定当前已准入的模型步骤。�
 根调用的 `prepareMessage` 优先于 `message`。准备过程在既有执行所有者内运行，位于有效下一模型选择之后、inbox 准入之前。它返回带身份的输入，不暴露 Session 写入者；拒绝或取消不会准入用户输入。
 
 根任务取消时，即使初始轮次失败或等待结算的信号已被取消，也会关闭并等待已有驻留 epoch 清理完成。执行失败与 epoch 清理失败会一并报告，保留原执行错误。
+
+<a id="durability-checkpoints"></a>
+
+### 持久化检查点
+
+Native Program 在请求模型前刷写完整请求，在调用顶层工具前刷写 `tool/call`，并在报告轮次结算前刷写最后的会话事件。写入失败会阻止相应的模型请求或工具调用。进程中断后，恢复会补齐未结束的步骤与轮次，并将没有结果的已分发工具记为结果未知。常驻会话复用独占写入器已确认的事件来决定下一轮准入。
 
 <a id="dev-note"></a>
 ## 开发备注

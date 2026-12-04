@@ -2,45 +2,17 @@
 
 [English](architecture.md) | 中文
 
-改动 `rsh/` 下的源码包之前，请先阅读本文。本文假定你已了解 Cordis；如果尚未了解，请先阅读[入门](cordis-primer.zh.md)或[教程](cordis-tutorial/index.zh.md)。
+[Native Host](../Core/runtime-diagnostics/native-runtime/README.zh.md) 安装 profile 选定的插件。各安装项声明所需和提供的服务、作用域及释放回调。
 
-建议使用 agent（智能体）探索代码库并理解其架构。
+## Native 运行时
 
-## Cordis
+Host 负责安装顺序、作用域可见性、已接纳操作和清理。插件通过选定服务注册贡献，并将释放器关联到安装项或 Agent 的生命周期。
 
-[Cordis](cordis-primer.zh.md) 是 dsh 底层的框架：插件向共享上下文贡献服务、类型化事件和可逆的副作用。产品的每一部分都是插件，包括模型适配器、工具注册表、会话日志，以及 agent loop（智能体循环）本身，因此每个都可以从配置替换。
+## Profile 与覆盖文件
 
-不存在需要打补丁的特权内核：插件彼此并列挂载，各项注册会随其插件卸载而撤销。RSH runtime 将原生包角色记录为 Definition、Provider、Consumer、policy、projection 或 adapter；可选 DSH 兼容桥 `dsh-plugin-host` 在 `Compatibility/DSH` 内使用 Cordis Fiber 生命周期。
+`dsh` 从 Harness 主目录中选择具名 profile。profile 的 `rsh.profile.json` 声明作用域与安装项。`--patch` 按命令行顺序应用 JSON 覆盖文件，以安装项 ID 为目标，替换完整配置或增加安装项。
 
-[原生库](../Core/runtime-diagnostics/native-runtime/README.zh.md)负责生命周期；profile 选择安装项；[原生 Agent](../Engine/core/native-agent/README.zh.md)负责标识；[原生模型执行](../Engine/core/native-model-execution/README.zh.md)记录助手流；[原生 headless](../Engine/core/native-headless/README.zh.md)运行 turn。Cordis profile 参见[迁移提案](../../.agents/notes/proposed/architecture/2026-09-22-rsh-native-runtime-and-optional-cordis.zh.md)。
-
-## Profile 与组合包
-
-运行中的 `dsh` 是一棵插件树，由启动时按序叠加的各层组合而成。
-
-**profile** 是存放在 Harness home 中的具名组装：Native profile 在 `rsh.profile.json` 中声明，legacy Cordis profile 列出组合包并保存用户自己的 `cordis.patch.yml`。随附模板均为 Native；已退役的浏览器 `web` 入口会失败并给出迁移指引。
-
-**组合包**是 Cordis 配置项及其挂载代码的分发格式，因此它插入的内容始终可被其上各层 patch。
-
-两者都在各自的 `package.json` 中通过 `dsh` 字段声明自己：`dsh.profile` 列出一个 profile 的组合包，`dsh.bundle` 指向一个组合包的 patch 文件。
-
-[`dsh-headless`](../Compatibility/DSH/bundle/headless/README.zh.md) 是 legacy 一次性运行器 overlay，[`dsh-sdk-app`](../Compatibility/DSH/bundle/sdk-app/README.zh.md) 增加 SDK JSON-RPC 服务器，[`dsh-acp-app`](../Compatibility/DSH/bundle/acp-app/README.zh.md) 增加仅用于自动化的 ACP 服务器。[`dsh-sdk-minimal`](../Compatibility/DSH/bundle/sdk-minimal/README.zh.md) 是例外：它拥有完整的显式 SDK 配置树，不再应用 `dsh-base`。
-
-各层按此顺序应用在空条目列表之上：先按 profile 列出的顺序应用每个组合包，然后是 profile 的 `cordis.patch.yml`，然后是 home 级的那份，最后是任意 `--patch` overlay。一条 patch 按 id 定位某个条目并替换其整个 config，或插入新条目。
-
-自定义 Cordis profile 默认实时重载；`headless`、`sdk` 与 `acp` 只加载一次，因为工作开始后替换依赖会破坏一次性或 stdio 生命周期。持久化服务尚未就绪时，由 Loader 管理的新 Agent 会等待组合完成。
-
-Native `native-web` 将 `dsh.profile.configReload` 设为 `live`，以监视 `rsh.profile.json` 和显式传入的 JSON `--patch` 文件，再替换 Host 安装计划。`native-headless`、`native-sdk`、`native-acp` 和 `native-tui` 仍只在启动时加载。详见 [CLI 重载契约](../Programs/CLI/reference/README.zh.md)；Host 配置重载独立于 Cordis patch 重载和 Web Client 资源重建。
-
-要查看你的机器启动的配置树：
-
-```sh
-dsh --profile native-web --dump-config
-```
-
-它打印出的任何条目，都可以由你自己的 patch 替换。
-
-组装机制见 [app-boot](../Compatibility/DSH/boot/app-boot/README.zh.md#profiles)；配置字段见生成的[配置目录](config-catalog.zh.md)。
+`native-web` 可通过 `dsh.profile.configReload: live` 监视 Host profile 与 JSON 覆盖文件。Headless、SDK、ACP 和终端在启动时加载配置。可通过 `dsh --profile native-web --dump-config` 查看实际安装项。[CLI profile 参考](../Programs/CLI/README.zh.md#profiles)说明组合与配置规则。
 
 ## 应用启动
 
@@ -58,77 +30,32 @@ Electron 通过内置的上游 Node.js 进程启动私有 Desktop Host 包；该
 
 ## 核心包
 
-以下是向 Cordis 树贡献内容的部分核心包。
-
-| 包 | 职责 | `ctx` 键 |
-|---|---|---|
-| [`core/session`](subsystems/session.zh.md) | 仅追加的 `SessionEvent` 日志和内存存储 | `ctx.sessions` |
-| [`core/system-prompt`](subsystems/system-prompt.zh.md) | 提示词片段与工具 schema 的组装 | `ctx.systemPrompt` |
-| [`core/tools`](subsystems/tools.zh.md) | 作用域化的工具注册表和带把关的执行流水线 | `ctx.tools` |
-| [`core/agent`](subsystems/core.zh.md) | `Agent` 接口、活跃 agent 注册表和 `agent/*` 事件 | `ctx.agents` |
-| [`core/agent-loop`](subsystems/core.zh.md) | 实现该接口的默认驱动器 | `ctx.agentLoop` |
-| [`core/scope`](subsystems/scope.zh.md) | 按 agent 划分作用域的注册原语 | 库，无 ctx 键 |
-| [`llm/llm`](subsystems/llm-streaming.zh.md) | 消息与流式词汇表，以及适配器 seam | `ctx.llm` |
-| [`webhook/webhook`](subsystems/webhook.zh.md) | 已认证 delivery 的分派和 Workspace Session 创建 | `ctx.webhookRuntime` |
-
-<a id="events"></a>
+| 包 | 职责 |
+|---|---|
+| [Native Agent](../Engine/core/native-agent/README.zh.md) | 活动 Agent 身份和作用域所有权 |
+| [Session](subsystems/session.zh.md) | 只追加事实和派生模型历史 |
+| [Native Session 执行](../Engine/core/native-session-execution/README.zh.md) | 精确的活动 Session 所有权和 Program 执行操作 |
+| [Native Headless](../Engine/core/native-headless/README.zh.md) | 根任务与委派任务的 turn 执行 |
+| [Native 提示词](subsystems/system-prompt.zh.md) | 模型可见区段和运行上下文 |
+| [Native 工具](subsystems/tools.zh.md) | 作用域工具贡献和执行策略 |
+| [Native 模型执行](../Engine/core/native-model-execution/README.zh.md) | Provider 流及模型尝试结算 |
 
 ## 事件
 
-事件就是扩展点，而选对事件域是大多数改动的第一个决定。
-
-- **会话事件**是追加到日志并通过 `session/event` 广播的持久事实。当某个事实必须在重新加载后仍然存在时，使用它。
-- **Agent 事件**（`agent/*`）携带活跃 `Agent`：inbox、步骤、状态、请求、验证、续跑。要观察或拦截进行中的工作时，使用它。
-- **能力事件**无需导入循环即可向某个 seam（`fs/*`、`tools/*`、`telemetry/*`）附加策略和适配器。
-
-[事件映射](event-producer-consumer.zh.md)列出每个事件的生产方与消费方。
+[Session 事件](subsystems/session.zh.md)记录持久事实。[Native 运行时事件](event-producer-consumer.zh.md)协调活动插件。插件通过选定 Host 的作用域发布和订阅。
 
 <a id="turn-flow"></a>
-
 ## 轮次流程
 
-一个**步骤**是一次模型请求加上它调用的工具。一个**轮次**包含零个或多个步骤：它在领取首条输入之前打开，并在不再欠下任何工作时关闭。
+一个 **step** 包含一次模型请求及该请求调用的工具。Program 持有收件箱并记录 turn 与 step 的生命周期。
 
-```text
-turn/start
-  claim next-step input plus one queued message
-  assemble prompt sections + tool schemas; project runtime context
-  -> agent/pre-step                   reject | enter(messages, startsRequestSeries?)
-     reject, or a first enter rewritten empty -> close the turn with no step
-     step/start
-     agent/request -> prepareCall (cancellation commits neither system nor users)
-     reconcile system/message using the prepared call capability
-     append entered messages as user/message; log request/header and request/context as needed
-     derive and freeze model history from the log
-     stream the bound prepared call -> llm/stream -> agent/assistant-stream start
-       agent/assistant-stream chunk*
-       assistant/message | assistant/attempt -> agent/assistant-stream end
-     tool/call* -> tools/pre-execute -> tools/execute -> tools/post-execute -> tool/result*
-     step/end
-     tools owe another request, or next-step input arrived -> claim -> next step
-  -> agent/turn-stopping
-turn/end
-```
+派发前，[Headless](../Engine/core/native-headless/README.zh.md) 解析选定的模型路由、捕获可见工具架构、准备指令和上下文，并应用 step 准入。Program 先持久化已接纳的请求状态，再派生和派发模型请求。[模型执行器](../Engine/core/native-model-execution/README.zh.md) 向 Program 返回流式响应及失败事实。工具调用通过[执行流程](tool-execution-pipeline.zh.md)运行。写入器在 Program 报告完成前持久化结算。
 
-`turn/*`、`step/*`、`system/message`、`user/message`、`assistant/message`、`assistant/attempt` 和 `tool/*` 是持久会话事件；其余是分属三个事件域的实时扩展点。`agent/assistant-stream` 发布进程本地 start、瞬态 chunk 与 end frame。loop 会在 committed end frame 前把完整紧凑 stream 提交为一个 message 或仅日志 attempt；Web Session-follow adapter 是该 live event 唯一的远程消费方。`agent/pre-step`、`agent/request`、`llm/stream` 和三个 `tools/*` 事件是 waterfall（瀑布式事件），其监听器必须调用 `next()` 才能委托下去；`agent/turn-stopping` 是 serial 事件，没有 `next()`。
-
-输入通过同一个 inbox 到达驱动器。有些消息会立即唤醒它；注入的上下文会留在 inbox 中，直到另一条消息将其唤醒。
-
-`agent/pre-step` 决定接纳的输入。监听器可以改写或拒绝已领取消息；首次领取被拒绝或为空时，关闭不含步骤的持久轮次。enter 决策可设置 `startsRequestSeries`：循环记录新的 `request/header`（原因为 `series`，或在封装同时变化时为携带 `startsSeries: true` 的 `change`）。包装监听器通过 `{ ...decision, messages }` 保留该声明。组装与 `step/start` 之后，`agent/request` 和 `prepareCall()` 先解析实际路由，再提交系统提示词与已接纳用户消息；在任一异步阶段取消都不会提交这两者。提示词准入依据已准备调用的能力，而非先前的 `request/context`。每次尝试同步协调同一份已渲染组装结果、仅在首次尝试追加用户消息、按需记录 header/context、派生并冻结请求，再通过绑定调用发起流式请求。重试不重复组装或 `agent/pre-step`。附接后的 surface 替换开启新请求序列，包括恢复后的首次 pre-step 中发生的替换；未变化的恢复延续序列。首次接纳的步骤在用户消息之前预留系统头节点，即使提示词为空（不产生协议消息）。提示词仅通过 `system/message` 历史传递：空渲染文本清除所有生效的系统节点，模型不再看到旧提示词；具备能力的路由可在缓存前缀之后追加非空更新；不具备能力的路由与新请求序列将非空提示词文本归并到首个系统节点，并为非空的后续系统节点记录空内容替换（[决策](../../.agents/notes/implemented/architecture/2026-09-02-system-prompt-as-surface-node.zh.md)；[决策规则](../Engine/core/agent-loop/README.zh.md#understand-the-implementation)）。
-
-Native Headless 的 root 与 delegated Program 共用 request-context 路径。Program 会先准备 instructions、time、tmux 与 request-context 贡献，再执行最终的同步准入检查；随后通过精确活动 Session owner，依次追加 step start、system 消息、已准入输入与 selection、instructions 及其他上下文消息、request-context 消息，以及 request header/context。该单一写入路径完成 flush 后，Program 才提交准备好的 Provider 状态或开始模型执行。Request-context Provider 从模型与 PTC 执行快照读取精确 registration identity，因此沿用同一 allowlist 和 delegation 限制，无需另建可见性目录。可见 Provider 必须有精确活动 owner；即使可见 Provider 集合为空，也会进入正常接受回调。被拒绝的准备状态不会提交；追加或 flush 一旦开始，owner 会排空写入而不回滚。详见 [request-context 子系统](subsystems/request-context.zh.md)与[接受决策](../../.agents/notes/implemented/architecture/2026-10-13-native-request-context-acceptance.zh.md)。
-
-循环发送不可变请求，同时保留实时取消能力。只有已由该循环完整冻结的消息对象身份才能复用冻结证明；[agent-loop](../Engine/core/agent-loop/README.zh.md)拥有请求构造规则。
-
-详情见[时序图](agent-lifecycle.zh.md)、[工具流水线](tool-execution-pipeline.zh.md)和[取消与错误恢复](subsystems/core.zh.md#the-agent-handle)。
+[时序图](agent-lifecycle.zh.md)展示持久化写入、模型操作和工具操作的顺序。
 
 ## 会话日志
 
-会话日志提供模型可见历史；`deriveMessages()` 据此投影请求消息，持久结算记录供恢复、文本记录、遥测与持久化使用。实时 UI 更新来自 `agent/assistant-stream`（[stream 决策](../../.agents/notes/implemented/architecture/2026-09-01-v2-embedded-assistant-streams.zh.md)）。[Session 子系统](subsystems/session.zh.md)负责记录行为；[agent loop](../Engine/core/agent-loop/README.zh.md)负责请求与 stream 行为；[Session 格式版本与发布状态](session-format-status.zh.md)和[已发布格式迁移决策](../../.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.zh.md)规定存储格式。
-
-**模型可见即已记录。** 抵达模型请求的一切都必须能从日志重建，并由一项运行时不变量断言这一点。因此，新增一项模型可见输入就需要新增一个会话事件：扩展 `SessionEventMap` 并从日志渲染。
-
-**投影 seam。** `dsh-session-projection` 提供 `ctx.sessionProjections`：已注册单元增量折叠已提交事件，host 消费方通过 `stateOf()` 读取单个类型化状态，载体通过 `snapshot()` 批量取得裁剪后的客户端视图。host 读取方要么在激活时要求该服务，要么在注册表或必需 key 缺席时明确失败。贡献方可以保留 `ctx.inject(['sessionProjections'], ...)` 注册，但不能为缺失的 host 值静默提供默认值。agent loop 为读取方注册共享的 `turnBoundary` 状态（[决策](../../.agents/notes/implemented/architecture/2026-08-19-session-projection-mandatory-seam.zh.md)）。
+模型可见历史源自日志。需要跨回放保留已接纳事实时，扩展 `SessionEventMap`。[Session 投影](../Engine/session/session-projection/README.zh.md)将精确的事件截面归并为类型化状态和客户端值。[格式参考](session-format-status.zh.md)定义已发行世代及其迁移规则。
 
 ## 能力 seam
 
@@ -140,29 +67,14 @@ seam 正是替换一个提供方就能改变整个产品的原因。文件系统
 
 ## 新行为的归属位置
 
-新行为附加到已有文档记录的扩展点。改动循环本身时，本映射随之更新。
-
-| 目标 | 机制 |
+| 变更 | 扩展点 |
 |---|---|
-| 添加模型提供方 | 在 `ctx.llm` 上注册其适配器 |
-| 添加面向模型的能力 | 在 `ctx.tools` 上注册；其 schema 加入提示词组装 |
-| 让某个会话拥有不同的能力集合 | 组装一个 agent preset；其中的服务行需要 `isolate` realm |
-| 添加 shell 执行 | 注册 `ctx.shell` 后端；本地后端通过 `ctx.subprocess` spawn 进程 |
-| 添加持久化终端执行 | 注册 `ctx.terminals` 后端和 `dsh-tool-terminal` |
-| 添加用户命令 | 在 `ctx.commands` 上注册；它无需模型轮次即可分派 |
-| 添加后台工作 | 在 `ctx.jobs` 上注册；`job_*` 工具负责收集或停止 |
-| 从外部 webhook 启动 Session | 在 `ctx.webhookRuntime` 上注册可信规则，并挂载提供方适配器 |
-| 添加文件系统访问或策略 | 注册 `ctx.fs` 提供方，或监听 `fs/*` 事件 |
-| 限制所启动的进程 | 使用 `ctx.sandbox` 后端；消费方在启动进程前包装 argv |
-| 拦截请求、工具或轮次 | 使用相应的 `agent/*` 或 `tools/*` 事件；`agent/turn-stopping` 会停止轮次 |
-| 添加模型可见上下文 | 调用 `agent.inject()`；它会落到下一次获准的请求中 |
-| 添加 UI 或编辑器集成 | 驱动 `ctx.agents` 并从 `session/event` 渲染 |
-| 添加 Web Client Chat 节点 | 注册 `ConversationNodeDefinition` + keyed renderer |
-| 添加持久会话状态 | 扩展 `SessionEventMap`；从日志渲染和回放 |
-| 生成会话标题 | 注册唯一的 `ctx.sessionTitle` 提供方 |
-| 管理同会话目标 | 使用 `ctx.goals`；通过 `agent/*` 续跑 |
-| 在轮次边界 fork 会话 | `ctx.agents.create({ sessionId, seed, meta: { parentSession, seedLength } })`——只有经 agent-loop 发布的会话才会持久化 |
-| 在新后端存储会话 | 基于共享的句柄脚手架实现 `SessionPersistence`（`create`/`open`/`stat`/`list`/`export`） |
-| 将注册项限定到单个 agent | 使用该 agent 的 `agent.ctx` |
-
-[扩展实操手册](cookbook/extension-cookbook.zh.md)将功能映射到能力，并索引[包](cookbook/adding-a-package.zh.md)、[工具](cookbook/adding-a-tool.zh.md)、[LLM（大语言模型）适配器](cookbook/adding-an-llm-adapter.zh.md)和[设置卡片](cookbook/adding-a-settings-card.zh.md)的分步指南。[Conversation 子系统](subsystems/conversation.zh.md)负责 Chat node 组装。
+| 增加模型 Provider | [Native 模型适配器](cookbook/adding-an-llm-adapter.zh.md) |
+| 增加面向模型的工具 | [Native 工具贡献](cookbook/adding-a-tool.zh.md) |
+| 为每个 Session 选择能力 | [Agent 预设](../Engine/preset/agent-presets/README.zh.md) |
+| 增加 shell 或终端执行 | [Shell 和终端 Provider](subsystems/shell.zh.md) |
+| 增加人工命令 | [命令注册表](subsystems/commands.zh.md) |
+| 通过 webhook 启动 Session | [经过认证的 webhook 规则](subsystems/webhook.zh.md) |
+| 增加模型可见上下文 | [提示词和请求上下文](subsystems/system-prompt.zh.md) |
+| 存储 Session 历史 | [Session 持久化 Definition](subsystems/persistence.zh.md) |
+| 增加 Chat 节点 | [Conversation 节点与渲染器](subsystems/conversation.zh.md) |

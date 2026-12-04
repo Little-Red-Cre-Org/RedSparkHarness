@@ -1,18 +1,56 @@
-import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import SessionStore, { Session, SessionId, SessionSeq } from '@redspark/rsh-session'
-import { createUserMessage } from '@redspark/rsh-llm'
-import { CompactionId, compactCheckpointSource } from '@redspark/rsh-compaction'
-import * as CompactionInvariant from '@redspark/rsh-compaction/invariant'
+/** Native compaction diagnostics over active Session owners. */
+import { afterEach, describe, expect, it } from 'vitest'
+import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { NativeAgentId, NativeAgentRegistry } from '@redspark/rsh-native-agent'
+import { NativeActiveSessionRegistry, type NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution'
+import { Session, SessionId, SessionSeq, type SessionEvent } from '@redspark/rsh-session/native'
+import { createUserMessage } from '@redspark/rsh-llm/native'
+import { CompactionId, compactCheckpointSource } from '@redspark/rsh-compaction/native'
 import { CommandId } from '@redspark/rsh-commands/brand'
-import InvariantRegistry from '@redspark/rsh-invariants'
+import { plugin as invariantsPlugin } from '@redspark/rsh-invariants/native'
+import { registerInvariant } from '../src/invariant.ts'
 
-async function setup(): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(InvariantRegistry)
-  await ctx.plugin(CompactionInvariant)
-  return ctx
+const hosts: NativeHost[] = []
+afterEach(async () => {
+  for (const host of hosts.splice(0).reverse()) await host.stop()
+})
+
+async function setup(install = true) {
+  const scope = new NativeScope()
+  const agents = new NativeAgentRegistry({ emit() {} })
+  const activeSessions = new NativeActiveSessionRegistry(agents)
+  let register: (() => Promise<void>) | undefined
+  const probe: NativePlugin = {
+    apiVersion: 1, name: 'compaction-invariant-probe', targets: ['host'], requires: ['invariants'], provides: [],
+    resolve: () => (context) => {
+      register = async () => { context.own(await registerInvariant(context.require('invariants'), activeSessions)) }
+      context.own(async () => { await activeSessions.dispose(); await agents.dispose() })
+    },
+  }
+  const host = new NativeHost(resolveInstallation([
+    { plugin: invariantsPlugin, scope, config: { enabled: true } },
+    { plugin: probe, scope, config: undefined },
+  ], 'host'))
+  await host.start()
+  hosts.push(host)
+  if (register === undefined) throw new Error('missing compaction diagnostic registry')
+  if (install) await register()
+  let nextId = 0
+  const releases = new Map<Session, () => Promise<void>>()
+  return {
+    install: register,
+    async create(id = SessionId(`compaction-trace-${++nextId}`), options?: { seed: readonly SessionEvent[] }) {
+      const session = Session.create(id, options?.seed)
+      const agent = { id: NativeAgentId(id), scope }
+      agents.register(agent)
+      releases.set(session, await activeSessions.register({ agent, session, writerAvailable: true } as NativeActiveSessionOwner))
+      return session
+    },
+    async detach(session: Session) {
+      await releases.get(session)?.()
+      releases.delete(session)
+    },
+  }
 }
 
 const TEST_COMPACTION_ID = CompactionId('test-compaction')
@@ -42,14 +80,14 @@ const summary = (session: Session, overrides: Record<string, unknown> = {}) => {
   }
 }
 
-function startTurn(session: ReturnType<Context['sessions']['create']>, turn = 1): void {
+function startTurn(session: Session, turn = 1): void {
   session.append('turn/start', { turn })
 }
 
 describe('compaction invariants', () => {
   it('accepts successful and failed compaction lifecycles', async () => {
-    const ctx = await setup()
-    const success = ctx.sessions.create()
+    const state = await setup()
+    const success = await state.create()
     startTurn(success)
     success.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
     const summaryData = summary(success)
@@ -67,15 +105,15 @@ describe('compaction invariants', () => {
     })
     success.append('compaction/end', { compactionId: TEST_COMPACTION_ID, turn: 1 })
 
-    const failed = ctx.sessions.create()
+    const failed = await state.create()
     startTurn(failed, 2)
     failed.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 2 })
     failed.append('compaction/end', { compactionId: TEST_COMPACTION_ID, turn: 2, error: 'provider failed' })
   })
 
   it('rejects shadow identities outside the exact earlier surface span', async () => {
-    const ctx = await setup()
-    const session = ctx.sessions.create()
+    const state = await setup()
+    const session = await state.create()
     const turn = session.append('turn/start', { turn: 1 })
     session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
     const valid = summary(session)
@@ -106,8 +144,8 @@ describe('compaction invariants', () => {
   })
 
   it('validates a model-free prune against the current surface', async () => {
-    const ctx = await setup()
-    const session = ctx.sessions.create()
+    const state = await setup()
+    const session = await state.create()
     const shadow = summary(session)
     expect(() => session.append('compaction/prune', {
       shadowedRange: shadow.shadowedRange,
@@ -117,30 +155,28 @@ describe('compaction invariants', () => {
   })
 
   it('accepts standalone successful and failed compaction lifecycles between turns', async () => {
-    const ctx = await setup()
-    const success = ctx.sessions.create()
+    const state = await setup()
+    const success = await state.create()
     success.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: null })
     success.append('compaction/summary', summary(success))
     success.append('compaction/end', { compactionId: TEST_COMPACTION_ID, turn: null })
 
-    const failed = ctx.sessions.create()
+    const failed = await state.create()
     failed.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: null })
     failed.append('compaction/end', { compactionId: TEST_COMPACTION_ID, turn: null, error: 'provider failed' })
   })
 
   it('clears an inherited open compaction trace at end-seed during replay', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
+    const state = await setup(false)
     const source = Session.create(SessionId('stale-compaction-source'))
     source.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: null })
-    const replayed = ctx.sessions.create(SessionId('stale-compaction-replay'), {
+    const replayed = await state.create(SessionId('stale-compaction-replay'), {
       seed: source.snapshotEvents(),
     })
     expect(replayed.snapshotEvents().map(event => event.type))
       .toEqual(['compaction/start', 'session/end-seed'])
 
-    await ctx.plugin(InvariantRegistry)
-    await ctx.plugin(CompactionInvariant)
+    await state.install()
 
     expect(() => {
       replayed.append('compaction/start', { compactionId: NEXT_COMPACTION_ID, turn: null })
@@ -149,19 +185,17 @@ describe('compaction invariants', () => {
   })
 
   it('allows repair turn boundaries after end-seed clears a seeded numbered orphan', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
+    const state = await setup(false)
     const source = Session.create(SessionId('stale-numbered-compaction-source'))
     startTurn(source)
     source.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
-    const replayed = ctx.sessions.create(SessionId('stale-numbered-compaction-replay'), {
+    const replayed = await state.create(SessionId('stale-numbered-compaction-replay'), {
       seed: source.snapshotEvents(),
     })
     expect(replayed.snapshotEvents().map(event => event.type))
       .toEqual(['turn/start', 'compaction/start', 'session/end-seed'])
 
-    await ctx.plugin(InvariantRegistry)
-    await ctx.plugin(CompactionInvariant)
+    await state.install()
 
     expect(() => replayed.append(
       'turn/end',
@@ -170,13 +204,12 @@ describe('compaction invariants', () => {
   })
 
   it('accepts inherited repair boundaries before the end-seed that clears a standalone orphan', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
+    const state = await setup(false)
     const source = Session.create(SessionId('stale-repaired-compaction-source'))
     source.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: null })
     startTurn(source)
     source.append('turn/end', { turn: 1, reason: { kind: 'interrupted' } })
-    const replayed = ctx.sessions.create(SessionId('stale-repaired-compaction-replay'), {
+    const replayed = await state.create(SessionId('stale-repaired-compaction-replay'), {
       seed: source.snapshotEvents(),
     })
     expect(replayed.snapshotEvents().map(event => event.type)).toEqual([
@@ -186,8 +219,7 @@ describe('compaction invariants', () => {
       'session/end-seed',
     ])
 
-    await ctx.plugin(InvariantRegistry)
-    await expect(ctx.plugin(CompactionInvariant).then(() => undefined)).resolves.toBeUndefined()
+    await expect(state.install().then(() => undefined)).resolves.toBeUndefined()
 
     expect(() => {
       startTurn(replayed, 2)
@@ -196,31 +228,27 @@ describe('compaction invariants', () => {
   })
 
   it('rejects a closed standalone bracket that contains a turn before end-seed', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
+    const state = await setup(false)
     const source = Session.create(SessionId('closed-nested-compaction-source'))
     source.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: null })
     startTurn(source)
     source.append('turn/end', { turn: 1, reason: { kind: 'interrupted' } })
     source.append('compaction/end', { compactionId: TEST_COMPACTION_ID, turn: null, error: 'failed after crossing turn' })
-    const replayed = ctx.sessions.create(SessionId('closed-nested-compaction-replay'), {
+    const replayed = await state.create(SessionId('closed-nested-compaction-replay'), {
       seed: source.snapshotEvents(),
     })
     expect(replayed.snapshotEvents().at(-1)?.type).toBe('session/end-seed')
 
-    await ctx.plugin(InvariantRegistry)
-    await expect(ctx.plugin(CompactionInvariant).then(() => undefined))
+    await expect(state.install().then(() => undefined))
       .rejects.toThrow(/turn\/start cannot cross an open standalone compaction/)
   })
 
   it('rebuilds an open trace when the companion loads after the session', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create()
+    const state = await setup(false)
+    const session = await state.create()
     session.append('turn/start', { turn: 1 })
     session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
-    await ctx.plugin(InvariantRegistry)
-    await ctx.plugin(CompactionInvariant)
+    await state.install()
     expect(() => session.append('compaction/end', {
       compactionId: TEST_COMPACTION_ID,
       turn: 1,
@@ -229,27 +257,24 @@ describe('compaction invariants', () => {
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   })
 
-  it('adopts a bare session and ignores unrelated committed events', async () => {
-    const ctx = await setup()
-    const session = Session.create(SessionId('bare-compaction-session'))
-    expect(() => {
-      ctx.emit('session/event', session, {
-        type: 'turn/start', seq: SessionSeq(0), time: 0,
-        data: { turn: 1 },
-      })
-      ctx.emit('session/event', session, {
-        type: 'step/start', seq: SessionSeq(1), time: 1, data: { turn: 1, step: 1 },
-      })
-      ctx.emit('session/event', session, {
-        type: 'compaction/start', seq: SessionSeq(2), time: 2,
-        data: { compactionId: TEST_COMPACTION_ID, turn: 1 },
-      })
-    }).not.toThrow()
+  it('forgets a rejected candidate and removes checks when the owner detaches', async () => {
+    const state = await setup()
+    const session = await state.create()
+    const reject = session.onBeforeAppend((event) => {
+      if (event.type === 'compaction/start') throw new Error('later guard veto')
+    })
+    expect(() => session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: null }))
+      .toThrow('later guard veto')
+    reject()
+    session.append('compaction/start', { compactionId: NEXT_COMPACTION_ID, turn: null })
+    expect(() =>{  startTurn(session) }).toThrow(/cannot cross an open standalone compaction/)
+    await state.detach(session)
+    expect(() =>{  startTurn(session) }).not.toThrow()
   })
 
   it('rejects compaction outside or for a different open turn', async () => {
-    const ctx = await setup()
-    const session = ctx.sessions.create()
+    const state = await setup()
+    const session = await state.create()
     expect(() => session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 }))
       .toThrow(/outside any open turn/)
     startTurn(session)
@@ -258,39 +283,37 @@ describe('compaction invariants', () => {
   })
 
   it('rejects a standalone bracket while a turn is open and a numbered bracket between turns', async () => {
-    const ctx = await setup()
-    const open = ctx.sessions.create()
+    const state = await setup()
+    const open = await state.create()
     startTurn(open)
     expect(() => open.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: null }))
       .toThrow(/standalone but turn 1 is open/)
 
-    const idle = ctx.sessions.create()
+    const idle = await state.create()
     expect(() => idle.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 }))
       .toThrow(/outside any open turn/)
   })
 
   it('attributes a nested standalone start to the standalone owner', async () => {
-    const ctx = await setup()
-    const session = ctx.sessions.create()
+    const state = await setup()
+    const session = await state.create()
     session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: null })
     expect(() => session.append('compaction/start', { compactionId: NEXT_COMPACTION_ID, turn: null }))
       .toThrow(/standalone compaction is still compacting/)
   })
 
   it('rejects an unenclosed compaction event when replaying an existing session', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create()
+    const state = await setup(false)
+    const session = await state.create()
     startTurn(session)
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
-    await ctx.plugin(InvariantRegistry)
-    await expect(ctx.plugin(CompactionInvariant).then(() => undefined)).rejects.toThrow(/outside any open turn/)
+    await expect(state.install().then(() => undefined)).rejects.toThrow(/outside any open turn/)
   })
 
   it('rejects turn boundaries that cross live standalone or numbered compaction brackets', async () => {
-    const ctx = await setup()
-    const standalone = ctx.sessions.create()
+    const state = await setup()
+    const standalone = await state.create()
     standalone.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: null })
     expect(() => { startTurn(standalone) })
       .toThrow(/turn\/start cannot cross an open standalone compaction/)
@@ -300,7 +323,7 @@ describe('compaction invariants', () => {
       standalone.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     }).not.toThrow()
 
-    const numbered = ctx.sessions.create()
+    const numbered = await state.create()
     startTurn(numbered)
     numbered.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
     expect(() => numbered.append(
@@ -315,8 +338,8 @@ describe('compaction invariants', () => {
   })
 
   it('rejects a replacement checkpoint for another compaction transaction', async () => {
-    const ctx = await setup()
-    const session = ctx.sessions.create()
+    const state = await setup()
+    const session = await state.create()
     const original = session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'original' }],
       source: { kind: 'user' },
@@ -335,8 +358,8 @@ describe('compaction invariants', () => {
   })
 
   it('requires checkpoint provenance to name an open transaction', async () => {
-    const ctx = await setup()
-    const withoutStart = ctx.sessions.create()
+    const state = await setup()
+    const withoutStart = await state.create()
     const original = withoutStart.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'original' }],
       source: { kind: 'user' },
@@ -349,7 +372,7 @@ describe('compaction invariants', () => {
       sourceEventSeqs: [original.seq],
     })).toThrow(/no matching compaction\/start/)
 
-    const emptyCommand = ctx.sessions.create()
+    const emptyCommand = await state.create()
     const replaced = emptyCommand.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'original' }],
       source: { kind: 'user' },
@@ -366,33 +389,33 @@ describe('compaction invariants', () => {
   })
 
   it.each([
-    ['empty start id', (session: ReturnType<Context['sessions']['create']>) => {
+    ['empty start id', (session: Session) => {
       session.append('compaction/start', { compactionId: CompactionId(''), turn: 1 })
     }, /compaction\/start compactionId must be a non-empty string/],
-    ['empty start source command id', (session: ReturnType<Context['sessions']['create']>) => {
+    ['empty start source command id', (session: Session) => {
       session.append('compaction/start', {
         compactionId: TEST_COMPACTION_ID,
         sourceCommandId: CommandId(''),
         turn: 1,
       })
     }, /compaction\/start sourceCommandId must be a non-empty string/],
-    ['summary without start', (session: ReturnType<Context['sessions']['create']>) => {
+    ['summary without start', (session: Session) => {
       session.append('compaction/summary', summary(session))
     }, /no matching compaction\/start/],
-    ['nested start', (session: ReturnType<Context['sessions']['create']>) => {
+    ['nested start', (session: Session) => {
       session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
       session.append('compaction/start', { compactionId: NEXT_COMPACTION_ID, turn: 2 })
     }, /still compacting/],
-    ['repeated summary', (session: ReturnType<Context['sessions']['create']>) => {
+    ['repeated summary', (session: Session) => {
       session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
       session.append('compaction/summary', summary(session))
       session.append('compaction/summary', summary(session))
     }, /repeated within one compaction/],
-    ['summary for another compaction', (session: ReturnType<Context['sessions']['create']>) => {
+    ['summary for another compaction', (session: Session) => {
       session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
       session.append('compaction/summary', summary(session, { compactionId: NEXT_COMPACTION_ID }))
     }, /compaction\/summary id .* does not match compaction\/start id/],
-    ['summary for another source command', (session: ReturnType<Context['sessions']['create']>) => {
+    ['summary for another source command', (session: Session) => {
       session.append('compaction/start', {
         compactionId: TEST_COMPACTION_ID,
         sourceCommandId: TEST_COMMAND_ID,
@@ -400,42 +423,42 @@ describe('compaction invariants', () => {
       })
       session.append('compaction/summary', summary(session, { sourceCommandId: NEXT_COMMAND_ID }))
     }, /compaction\/summary sourceCommandId .* does not match compaction\/start sourceCommandId/],
-    ['empty shadow set', (session: ReturnType<Context['sessions']['create']>) => {
+    ['empty shadow set', (session: Session) => {
       session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
       session.append('compaction/summary', summary(session, { shadowedSeqs: [] }))
     }, /shadowedSeqs must be non-empty/],
-    ['wrong endpoints', (session: ReturnType<Context['sessions']['create']>) => {
+    ['wrong endpoints', (session: Session) => {
       session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
       session.append('compaction/summary', summary(session, { shadowedRange: { start: 1, end: 4 } }))
     }, /shadowedRange must match/],
-    ['non-numeric shadow seq', (session: ReturnType<Context['sessions']['create']>) => {
+    ['non-numeric shadow seq', (session: Session) => {
       session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
       session.append('compaction/summary', summary(session, {
         shadowedRange: { start: 'bad', end: 'bad' }, shadowedSeqs: ['bad'],
       }))
     }, /non-negative safe integer event seq/],
-    ['negative shadow seq', (session: ReturnType<Context['sessions']['create']>) => {
+    ['negative shadow seq', (session: Session) => {
       session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
       session.append('compaction/summary', summary(session, {
         shadowedRange: { start: -1, end: -1 }, shadowedSeqs: [-1],
       }))
     }, /non-negative safe integer event seq/],
-    ['invalid token count', (session: ReturnType<Context['sessions']['create']>) => {
+    ['invalid token count', (session: Session) => {
       session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
       session.append('compaction/summary', summary(session, { shadowedTokenCount: -1 }))
     }, /non-negative safe integer/],
-    ['end without start', (session: ReturnType<Context['sessions']['create']>) => {
+    ['end without start', (session: Session) => {
       session.append('compaction/end', { compactionId: TEST_COMPACTION_ID, turn: 1, error: 'failed' })
     }, /no matching compaction\/start/],
-    ['wrong end turn', (session: ReturnType<Context['sessions']['create']>) => {
+    ['wrong end turn', (session: Session) => {
       session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
       session.append('compaction/end', { compactionId: TEST_COMPACTION_ID, turn: 2, error: 'failed' })
     }, /does not match/],
-    ['end for another compaction', (session: ReturnType<Context['sessions']['create']>) => {
+    ['end for another compaction', (session: Session) => {
       session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
       session.append('compaction/end', { compactionId: NEXT_COMPACTION_ID, turn: 1, error: 'failed' })
     }, /compaction\/end id .* does not match compaction\/start id/],
-    ['end missing the source command', (session: ReturnType<Context['sessions']['create']>) => {
+    ['end missing the source command', (session: Session) => {
       session.append('compaction/start', {
         compactionId: TEST_COMPACTION_ID,
         sourceCommandId: TEST_COMMAND_ID,
@@ -443,7 +466,7 @@ describe('compaction invariants', () => {
       })
       session.append('compaction/end', { compactionId: TEST_COMPACTION_ID, turn: 1, error: 'failed' })
     }, /compaction\/end sourceCommandId .* does not match compaction\/start sourceCommandId/],
-    ['empty end source command id', (session: ReturnType<Context['sessions']['create']>) => {
+    ['empty end source command id', (session: Session) => {
       session.append('compaction/start', {
         compactionId: TEST_COMPACTION_ID,
         sourceCommandId: TEST_COMMAND_ID,
@@ -456,13 +479,13 @@ describe('compaction invariants', () => {
         error: 'failed',
       })
     }, /compaction\/end sourceCommandId must be a non-empty string/],
-    ['success without summary', (session: ReturnType<Context['sessions']['create']>) => {
+    ['success without summary', (session: Session) => {
       session.append('compaction/start', { compactionId: TEST_COMPACTION_ID, turn: 1 })
       session.append('compaction/end', { compactionId: TEST_COMPACTION_ID, turn: 1 })
     }, /requires one compaction\/summary/],
   ])('rejects %s', async (_name, action, message) => {
-    const ctx = await setup()
-    const session = ctx.sessions.create()
+    const state = await setup()
+    const session = await state.create()
     startTurn(session)
     expect(() => { action(session) }).toThrow(message)
   })

@@ -2,34 +2,34 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import LocalCredentialProvider from '@redspark/rsh-credentials-local'
-import { credentialKey, credentialRef } from '@redspark/rsh-credentials'
+import { credentialKey, credentialRef } from '@redspark/rsh-credentials/native'
 import type { ProviderAuthInteraction } from '@earendil-works/pi-ai'
-import { authContextFrom, credentialStoreFrom, recordKeyFor, siwcRegistrationStoreFrom } from '../src/auth.ts'
+import { authContextFrom, credentialStoreFrom, recordKeyFor, siwcRegistrationStoreFrom } from '../src/auth-core.ts'
 import { createSiwcOAuth } from '../src/siwc.ts'
+import { startNativePiAi } from './native-fixture.ts'
 
 const CODEX = recordKeyFor('openai-codex')
 
 const dirs: string[] = []
 
-/** A context whose credential records live in a throwaway `$RSH_HOME`. */
-async function stored(): Promise<Context> {
-  const dir = await mkdtemp(join(tmpdir(), 'dsh-pi-auth-'))
-  dirs.push(dir)
-  const ctx = new Context()
-  await ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
-  return ctx
+const hosts: Awaited<ReturnType<typeof startNativePiAi>>[] = []
+
+/** Read credentials and the launch snapshot from a live Native Host. */
+async function stored() {
+  const host = await startNativePiAi({ environment: { PI_AUTH_AMBIENT: process.env.PI_AUTH_AMBIENT } })
+  hosts.push(host)
+  return host.current
 }
 
 afterEach(async () => {
   vi.unstubAllEnvs()
+  await Promise.all(hosts.splice(0).map(host => host.close()))
   await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
 
 describe('pi-ai credential store over harness records', () => {
   it('reads nothing for a provider with no record', async () => {
-    const store = credentialStoreFrom(await stored())
+    const store = credentialStoreFrom((await stored()).credentials)
 
     await expect(store.read('openai-codex')).resolves.toBeUndefined()
   })
@@ -42,7 +42,7 @@ describe('pi-ai credential store over harness records', () => {
       key: 'siwc-registration-v1:{"extAgentHostId":"legacy-host-fixture"}',
     }))
 
-    await expect(credentialStoreFrom(ctx).list()).resolves.toEqual([])
+    await expect(credentialStoreFrom(ctx.credentials).list()).resolves.toEqual([])
     await expect(ctx.credentials.readMetadata(registrationKey)).resolves.toEqual({
       extAgentHostId: 'legacy-host-fixture',
     })
@@ -58,7 +58,7 @@ describe('pi-ai credential store over harness records', () => {
     const legacy = { kind: 'api-key' as const, key: 'siwc-registration-v1:{broken-json' }
     await ctx.credentials.modifyRecord(registrationKey, () => Promise.resolve(legacy))
 
-    await expect(credentialStoreFrom(ctx).list()).rejects.toThrow(/invalid and was preserved/)
+    await expect(credentialStoreFrom(ctx.credentials).list()).rejects.toThrow(/invalid and was preserved/)
     await expect(ctx.credentials.readMetadata(registrationKey)).resolves.toBeUndefined()
     await expect(ctx.credentials.readRecord(registrationKey)).resolves.toEqual(legacy)
   })
@@ -78,7 +78,7 @@ describe('pi-ai credential store over harness records', () => {
     await ctx.credentials.modifyRecord(registrationKey, () => Promise.resolve(legacy))
     await ctx.credentials.modifyRecord(CODEX, () => Promise.resolve(grant))
 
-    await expect(credentialStoreFrom(ctx).list()).rejects.toThrow(/conflicts with the authorized account/)
+    await expect(credentialStoreFrom(ctx.credentials).list()).rejects.toThrow(/conflicts with the authorized account/)
     await expect(ctx.credentials.readMetadata(registrationKey)).resolves.toBeUndefined()
     await expect(ctx.credentials.readRecord(registrationKey)).resolves.toEqual(legacy)
     await expect(ctx.credentials.readRecord(CODEX)).resolves.toEqual(grant)
@@ -103,7 +103,7 @@ describe('pi-ai credential store over harness records', () => {
       notify() { throw new Error('identity conflict must fail before browser authorization') },
       prompt: async () => '',
     } as ProviderAuthInteraction
-    const oauth = createSiwcOAuth(siwcRegistrationStoreFrom(ctx))
+    const oauth = createSiwcOAuth(siwcRegistrationStoreFrom(ctx.credentials))
 
     await expect(oauth.login(interaction, {})).rejects.toThrow(/conflicts with the authorized account/)
     await expect(ctx.credentials.readMetadata(registrationKey)).resolves.toBeUndefined()
@@ -113,7 +113,7 @@ describe('pi-ai credential store over harness records', () => {
 
   it('round-trips an api-key credential field by field', async () => {
     const ctx = await stored()
-    const store = credentialStoreFrom(ctx)
+    const store = credentialStoreFrom(ctx.credentials)
 
     await store.modify('cloudflare', () =>
       Promise.resolve({ type: 'api_key', key: 'sk-live', env: { ACCOUNT_ID: 'acct-1' } }))
@@ -125,7 +125,7 @@ describe('pi-ai credential store over harness records', () => {
   })
 
   it('stores an api-key credential carrying neither a key nor env', async () => {
-    const store = credentialStoreFrom(await stored())
+    const store = credentialStoreFrom((await stored()).credentials)
 
     await store.modify('bedrock', () => Promise.resolve({ type: 'api_key' }))
 
@@ -134,7 +134,7 @@ describe('pi-ai credential store over harness records', () => {
 
   it('keeps an OAuth credential verbatim, refresh fields and all', async () => {
     const ctx = await stored()
-    const store = credentialStoreFrom(ctx)
+    const store = credentialStoreFrom(ctx.credentials)
     const granted = { type: 'oauth' as const, access: 'at', refresh: 'rt', expires: 42, accountId: 'acc' }
 
     await store.modify('openai-codex', () => Promise.resolve(granted))
@@ -145,7 +145,7 @@ describe('pi-ai credential store over harness records', () => {
 
   it('stores the JSON image of a grant, dropping explicitly-undefined members', async () => {
     const ctx = await stored()
-    const store = credentialStoreFrom(ctx)
+    const store = credentialStoreFrom(ctx.credentials)
     // The github.com Copilot shape: pi-ai sets optional members to explicit
     // undefined, which the strict record validator refuses verbatim.
     const granted = {
@@ -175,7 +175,7 @@ describe('pi-ai credential store over harness records', () => {
 
   it('passes a genuinely unstorable grant value through to the store\'s loud refusal', async () => {
     const ctx = await stored()
-    const store = credentialStoreFrom(ctx)
+    const store = credentialStoreFrom(ctx.credentials)
     // A foreign-prototype member is not the undefined idiom: the image leaves
     // it untouched and the record validator still refuses the write.
     const granted = { type: 'oauth' as const, access: 'at', refresh: 'rt', expires: 42, issued: new Date(0) }
@@ -185,7 +185,7 @@ describe('pi-ai credential store over harness records', () => {
   })
 
   it('shows the mutation the current credential and leaves it alone when declined', async () => {
-    const store = credentialStoreFrom(await stored())
+    const store = credentialStoreFrom((await stored()).credentials)
     await store.modify('openai-codex', () =>
       Promise.resolve({ type: 'oauth', access: 'first', refresh: 'r', expires: 1 }))
     const seen: unknown[] = []
@@ -201,7 +201,7 @@ describe('pi-ai credential store over harness records', () => {
 
   it('lists only the records this adapter family owns', async () => {
     const ctx = await stored()
-    const store = credentialStoreFrom(ctx)
+    const store = credentialStoreFrom(ctx.credentials)
     await store.modify('openai-codex', () =>
       Promise.resolve({ type: 'oauth', access: 'at', refresh: 'rt', expires: 1 }))
     await store.modify('cloudflare', () => Promise.resolve({ type: 'api_key', key: 'k' }))
@@ -217,7 +217,7 @@ describe('pi-ai credential store over harness records', () => {
   })
 
   it('forgets a credential on delete, and stays quiet when there was none', async () => {
-    const store = credentialStoreFrom(await stored())
+    const store = credentialStoreFrom((await stored()).credentials)
     await store.modify('openai-codex', () =>
       Promise.resolve({ type: 'oauth', access: 'at', refresh: 'rt', expires: 1 }))
 
@@ -228,7 +228,7 @@ describe('pi-ai credential store over harness records', () => {
   })
 
   it('reads empty but refuses to write without a credentials service', async () => {
-    const store = credentialStoreFrom(new Context())
+    const store = credentialStoreFrom(undefined)
 
     await expect(store.read('openai-codex')).resolves.toBeUndefined()
     await expect(store.list()).resolves.toEqual([])
@@ -238,7 +238,7 @@ describe('pi-ai credential store over harness records', () => {
   })
 
   it('treats a provider id outside the record grammar as holding nothing', async () => {
-    const store = credentialStoreFrom(await stored())
+    const store = credentialStoreFrom((await stored()).credentials)
 
     // A hand-declared route key is an arbitrary settings dict key, and pi-ai
     // reads it during auth resolution: the answer is "not signed in", never a
@@ -261,17 +261,19 @@ describe('pi-ai ambient auth context', () => {
     const ctx = await stored()
     await ctx.credentials.set(credentialRef('PI_AUTH_SEAM'), 'from-seam')
 
-    await expect(authContextFrom(ctx).env('PI_AUTH_SEAM')).resolves.toBe('from-seam')
+    await expect(authContextFrom(ctx.credentials, ctx.environment).env('PI_AUTH_SEAM')).resolves.toBe('from-seam')
   })
 
   it('falls back to the launch environment when nothing is stored', async () => {
-    await expect(authContextFrom(await stored()).env('PI_AUTH_AMBIENT')).resolves.toBe('from-environment')
+    const ctx = await stored()
+    await expect(authContextFrom(ctx.credentials, ctx.environment).env('PI_AUTH_AMBIENT')).resolves.toBe('from-environment')
   })
 
   it('answers "not set" for a name no reference could ever address', async () => {
     // pi-ai asks about provider-declared names; one outside the reference
     // grammar has no reference to miss, and must not throw.
-    await expect(authContextFrom(await stored()).env('not a var')).resolves.toBeUndefined()
+    const ctx = await stored()
+    await expect(authContextFrom(ctx.credentials, ctx.environment).env('not a var')).resolves.toBeUndefined()
   })
 
   it('answers about the host filesystem, expanding a leading ~', async () => {
@@ -282,7 +284,8 @@ describe('pi-ai ambient auth context', () => {
     // USERPROFILE on Windows, and the expansion under test goes through it.
     vi.stubEnv('HOME', dir)
     vi.stubEnv('USERPROFILE', dir)
-    const context = authContextFrom(await stored())
+    const ctx = await stored()
+    const context = authContextFrom(ctx.credentials, ctx.environment)
 
     await expect(context.fileExists('~/creds')).resolves.toBe(true)
     await expect(context.fileExists('~/missing')).resolves.toBe(false)

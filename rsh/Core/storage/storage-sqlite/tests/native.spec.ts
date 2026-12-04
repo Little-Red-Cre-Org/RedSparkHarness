@@ -1,4 +1,4 @@
-/** Native SQLite registration uses the same backend as the Cordis plugin. */
+/** Native SQLite registration and database ownership. */
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -51,6 +51,8 @@ it('defaults the journal mode and round-trips one record through the selected hu
     await unit.putRecord('records', 'one', { label: 'persisted' })
     expect((await unit.loadAll()).tables.records).toEqual({ one: { label: 'persisted' } })
     await state.host.stop()
+    expect(state.registry.names()).toEqual([])
+    await expect(backend.kv.open(descriptor)).rejects.toMatchObject({ code: 'closed' })
     const restored = await boot(database)
     try {
       const again = restored.registry.get('sqlite')

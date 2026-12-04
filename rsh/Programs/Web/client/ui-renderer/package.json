@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-client-ui-renderer",
-  "description": "Browser UI renderer: React slot bindings, ctx.uiRenderer, and the assembled application root",
+  "description": "Native Client React renderer and scoped slot runtime",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -11,21 +11,7 @@
     "directory": "rsh/Programs/Web/client/ui-renderer"
   },
   "type": "module",
-  "main": "lib/index.js",
-  "types": "lib/types/index.d.ts",
   "exports": {
-    ".": {
-      "types": "./lib/types/index.d.ts",
-      "default": "./lib/index.js"
-    },
-    "./invariant": {
-      "types": "./lib/types/invariant.d.ts",
-      "default": "./lib/invariant.js"
-    },
-    "./client": {
-      "types": "./lib/types/client/index.d.ts",
-      "default": "./lib/client.js"
-    },
     "./native": {
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
@@ -34,10 +20,6 @@
     "./package.json": "./package.json"
   },
   "dsh": {
-    "client": {
-      "platform": "web",
-      "immediately": true
-    },
     "native": {
       "apiVersion": 1,
       "entry": "./native",
@@ -61,20 +43,12 @@
     "use-sync-external-store": "1.2.0"
   },
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "@redspark/rsh-client-ui-slots": "workspace:^"
   },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
-  },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-client-test-runtime": "workspace:^",
-    "@redspark/rsh-invariants": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@types/react": "~18.3.1",
     "@types/react-dom": "~18.3.0",
@@ -84,9 +58,6 @@
     "@redspark/rsh-client-ui-slots": "workspace:^"
   },
   "files": [
-    "lib/index.js",
-    "lib/invariant.js",
-    "lib/client.js",
     "lib/native.js",
     "lib/types/**/*.d.ts"
   ]

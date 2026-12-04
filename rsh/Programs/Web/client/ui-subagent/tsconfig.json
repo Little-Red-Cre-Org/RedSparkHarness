@@ -9,9 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../connection/tsconfig.client.json"
     },
     {
@@ -40,9 +37,6 @@
     },
     {
       "path": "../../../../Engine/core/session"
-    },
-    {
-      "path": "../../../../Engine/subagent/subagent"
     }
   ]
 }

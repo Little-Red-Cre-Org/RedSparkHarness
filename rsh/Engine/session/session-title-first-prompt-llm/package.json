@@ -11,13 +11,7 @@
     "directory": "rsh/Engine/session/session-title-first-prompt-llm"
   },
   "type": "module",
-  "main": "lib/index.js",
-  "types": "lib/types/index.d.ts",
   "exports": {
-    ".": {
-      "types": "./lib/types/index.d.ts",
-      "default": "./lib/index.js"
-    },
     "./package.json": "./package.json",
     "./native": {
       "types": "./lib/types/native.d.ts",
@@ -25,9 +19,7 @@
     }
   },
   "files": [
-    "lib/index.js",
     "lib/native.js",
-    "lib/shared-*.js",
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
@@ -36,23 +28,14 @@
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-title": "workspace:^",
     "@redspark/rsh-session-title-llm": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
   },
-  "dependencies": {
-    "@redspark/schemastery": "workspace:^"
-  },
   "devDependencies": {
-    "@redspark/cordis-plugin-include": "workspace:^",
-    "@redspark/cordis-plugin-loader": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-llm-deepseek": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-title": "workspace:^",
     "@redspark/rsh-session-title-llm": "workspace:^",
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
-    "@redspark/rsh-agent-loop": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-agent": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
@@ -60,12 +43,11 @@
     "@redspark/rsh-native-model-execution": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
     "@redspark/rsh-fs-local": "workspace:^",
-    "@redspark/rsh-session-persistence-jsonl": "workspace:^"
+    "@redspark/rsh-session-persistence-jsonl": "workspace:^",
+    "@redspark/rsh-credentials-local": "workspace:^",
+    "@redspark/rsh-launch-environment": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
     "@redspark/rsh-llm": {
       "optional": true
     },

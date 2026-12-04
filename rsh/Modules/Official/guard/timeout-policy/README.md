@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to give tool calls their configured cooperative time limits and return a clear timeout error to the model after cancellation settles. Calls that finish in time are unchanged. A tool that ignores or slowly handles cancellation can keep the caller waiting because the package cannot hard-stop downstream work. Each tool supplies its own limit; the package has no configuration and is enabled in the `dsh` base bundle and every shipped native profile.
+Native profiles install this policy to enforce each tool's own cooperative deadline and report a structured timeout after the body settles. Tools opt in with `timeoutMs` on the Native contribution. Calls from a `run_code` program go through the same registry.
 
 ## Table of Contents
 
@@ -25,71 +25,16 @@ Use this package to give tool calls their configured cooperative time limits and
 <a id="use-this-package"></a>
 ## Use this package
 
-The common path is one line: add the plugin to the composition — the `dsh` base bundle already has it. Tools that have a limit configured are protected automatically; every other tool is untouched.
-
-### When to choose it
-
-Choose it when the model calls tools that can take a long time, those tools honor `exec.signal`, and you want a predictable timed-out answer after cancellation settles. Avoid it when a tool must be hard-stopped at its limit — the plugin can only ask a tool to stop, so a tool that ignores cancellation keeps running and keeps the caller waiting — and when you want one default limit for every tool, because each tool's limit comes from that tool's own configuration.
-
-### Setting it up
-
-Mount the plugin with no configuration:
-
-```yaml
-- name: '@redspark/rsh-tool-call-timeout-policy'
-```
-
-The limit is set where the tool is configured. For example, `dsh-tool-web`'s `fetchTimeoutMs`/`searchTimeoutMs` settings (default 30,000 ms) put the limit on `web_fetch` and `web_search`. Tools without a limit — the shipped `bash`, `read`, `write`, and `edit` — are never cut off. The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-web) lists the tool settings that produce limits.
-
-### What you get
-
-When the deadline fires, the plugin aborts the derived `exec.signal`. After downstream code honors cancellation and `next()` settles, the model receives `Error: tool call timed out after <ms>ms` as an error result, so it can decide to retry, adjust, or give up. A tool that ignores or slowly handles the signal keeps the caller waiting and produces no timeout result until it settles; calls that finish in time are unchanged.
-
-### Native profiles
-
-The Cordis-free `./native` installer is part of every shipped native profile. It requires the selected `tools` registry, accepts no settings and installs one execution policy for the tools visible in its scope. A native tool declares its budget as `timeoutMs` on its contribution; `dsh-tool-fs-search` declares its `glob` and `grep` budgets this way. A timed-out call records the same `Error: tool call timed out after <ms>ms` text and `{ name: 'ToolTimeoutError', code: 'TOOL_TIMEOUT' }` error as the Cordis wrapper. Calls made from a `run_code` program pass through the same registry, so they get the same deadline.
+Custom profiles mount `@redspark/rsh-tool-call-timeout-policy` in the scope of the selected `tools` registry. The installer accepts empty configuration.
 
 -----
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-<details>
-<summary>Implementation internals — click to expand</summary>
+The policy receives the frozen tool declaration from `tools.aroundExecution` and gives the tool a derived deadline signal only when it declares a budget. Once the policy's deadline wins, a completed or rejected body yields `Error: tool call timed out after <ms>ms` with `{ name: 'ToolTimeoutError', code: 'TOOL_TIMEOUT' }`. A cancelled caller retains the registry's cancellation behavior. Earlier execution policies surround later ones.
 
-This section explains how the plugin arms a deadline around each dispatch and maps it to the `TOOL_TIMEOUT` result, and points at the code that realizes it; the observable behavior is fully covered in [Use this package](#use-this-package).
-
-### Design philosophy
-
-The wrapper is built on four commitments:
-
-- **Enforcement home, not a library.** `dsh-timeout` owns timing and classification (`deadline`, `timeoutOf`); this plugin owns the per-call wiring over `tools/execute`; each capability owns termination. The split is recorded in the [timeout-deadline-library Agent Note](../../../../../.agents/notes/implemented/architecture/2026-07-06-timeout-deadline-library.md).
-- **The tool declares its own budget.** `timeoutMs` lives on the tool's `ToolDefinition`, read from the registry (`ctx.tools.get(exec.name, exec.agent)?.timeoutMs`), so a mistyped tool name is impossible and undeclared tools delegate untouched.
-- **Scoped classification.** `TOOL_TIMEOUT` serves as both the internal `deadline` classification code and the structured error `code`; scoping `timeoutOf` to it keeps a nested outer deadline (another wrapper's timer that fired first) from being misread as this plugin's timeout — it reads as an ordinary upstream cancel.
-- **Signal swap, then restore.** Cordis `next()` ignores passed arguments, so the wrapper mutates the shared `exec` in place: it swaps the derived deadline signal onto `exec` for dispatch and restores the caller's signal in a `finally`, so `tools/post-execute` listeners never see this plugin's possibly-aborted signal.
-
-### How a deadline is armed and mapped
-
-One `tools/execute` listener reads the dispatched tool's declared limit from the registry (`ctx.tools.get(exec.name, exec.agent)?.timeoutMs`); a tool without a limit delegates untouched. For a limited tool, `deadline(exec.signal, timeoutMs, TOOL_TIMEOUT)` builds a fused signal that the wrapper swaps onto `exec` for dispatch and restores in a `finally`, so `tools/post-execute` listeners never see the derived signal. When the wrapper's own timer fired — `timeoutOf(d.signal, 'TOOL_TIMEOUT')` scoped by the code, so a nested outer deadline reads as an ordinary upstream cancel — the dispatched result, already normalized into an error result by dispatch, is replaced with the structured result: `isError: true`, content `Error: tool call timed out after <ms>ms`, and error info `{ name: 'ToolTimeoutError', code: 'TOOL_TIMEOUT' }`.
-
-### Native execution policy
-
-[`src/native.ts`](src/native.ts) registers `nativeToolTimeoutPolicy` with `tools.aroundExecution`. The registry hands each policy the tool's frozen declaration, so the policy reads `timeoutMs` without a registry lookup. It calls the same `runWithToolDeadline` from [`src/core.ts`](src/core.ts) as the Cordis wrapper, passing `next` as the dispatch, and returns `nativeToolTimeoutResult(ms)` when its own timer fired, whether the body returned or threw. Only the result shape and signal hand-off differ between the two entries. The registry skips output-schema validation for that error result because it carries no canonical value. Earlier registrations surround later ones. One difference from Cordis: if the caller cancels after the deadline fired but before the body settles, the native registry reports the caller's cancellation, which already ends the turn.
-
-### Composing with other wrappers
-
-Multiple `tools/execute` listeners compose by Cordis registration order, which chooses the semantics: the timeout registered outer covers a whole retry operation, the timeout registered inner covers each attempt.
-
-### Source map
-
-| File | Role |
-|---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `TOOL_TIMEOUT`, `name`/`inject`/`apply`, the `tools/execute` wrapper |
-| [`src/core.ts`](src/core.ts) | Shared `TOOL_TIMEOUT` code, error name, message text and the `runWithToolDeadline` enforcement both entries call |
-| [`src/native.ts`](src/native.ts) | Native installer, `nativeToolTimeoutPolicy` and `nativeToolTimeoutResult` |
-| — | No runtime invariant companion is published; this stateless policy plugin owns no package-local event history or mutable data relation beyond the seam it intercepts. |
-
-</details>
+No runtime invariant companion is published because the policy retains no package-owned Session events or mutable relationship beyond one tool invocation.
 
 -----
 
@@ -98,9 +43,8 @@ Multiple `tools/execute` listeners compose by Cordis registration order, which c
 
 Read these pages when the package-level contract is not enough. They move from the tool-call pipeline to the timeout-library split, the enforced limits, and the guard group map.
 
-- [Tools subsystem reference](../../../../Docs/subsystems/tools.md) — the `tools/execute` waterfall and decision shapes this wrapper hooks.
 - [Timeout deadline library Agent Note](../../../../../.agents/notes/implemented/architecture/2026-07-06-timeout-deadline-library.md) — the timing/termination split and why the deadline only notifies.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-web) — `dsh-tool-web`'s `fetchTimeoutMs`/`searchTimeoutMs` budgets the policy enforces.
+- [Web tool configuration](../../web/tool-web/README.md#configuration) — `dsh-tool-web`'s `fetchTimeoutMs`/`searchTimeoutMs` budgets the policy enforces.
 - [guard group map](../README.md) — the sibling guard packages and the loop-hygiene family.
 
 -----
@@ -129,8 +73,8 @@ Append-only; newly visible content follows the reusable request prefix and does 
 
 These limits define when the policy is a poor fit. They are current package constraints, not a task backlog.
 
-- **Cooperative, never a hard kill** — the deadline only notifies via `exec.signal`; a tool that ignores the signal does not stop on timeout, the wrapper remains inside `await next()`, and the model receives no timeout result until downstream settles.
-- **No blanket budget** — only tools that declare `timeoutMs` on their `ToolDefinition` get a deadline; undeclared tools (the shipped `bash`, `read`, `write`, and `edit` declare none) have no registry-wide default.
+- **Cooperative, never a hard kill** — the deadline only notifies via the derived signal; a tool that ignores the signal does not stop on timeout, the registry awaits its settlement, and the model receives no timeout result until downstream settles.
+- **No blanket budget** — only tools that declare `timeoutMs` on their `NativeToolContribution` get a deadline; undeclared tools (the shipped `bash`, `read`, `write`, and `edit` declare none) have no registry-wide default.
 - **Native budgets are opt-in per tool** — a native tool that keeps an internal timer and declares no `timeoutMs` still reports its own error shape; `dsh-tool-fs-search` keeps its internal timer as a fallback behind the declared budget.
 
 <a id="dev-note"></a>
@@ -141,6 +85,5 @@ These limits define when the policy is a poor fit. They are current package cons
 
 This Dev Note is working context for maintainers: open questions and directions that are not decided. It is explicitly non-authoritative — shipped behavior, limits, and accepted rationale live in the sections above, the package code, and the linked Agent Notes.
 
-The `src/index.ts` FIXME asks to settle a `@redspark/rsh-timeout-guard` rename; the [naming ledger](../../../../../.agents/notes/archived/architecture/2026-08-11-repository-naming-contract-and-rename-ledger.md) already records `@redspark/rsh-tool-call-timeout-policy` as the decided name, so the FIXME is stale pending a code cleanup.
 
 </details>

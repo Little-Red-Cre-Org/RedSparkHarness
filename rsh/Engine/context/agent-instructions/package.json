@@ -33,28 +33,19 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-fs": "workspace:^",
     "@redspark/rsh-home-paths": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-reference": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^"
   },
   "dependencies": {
     "@redspark/rsh-util-values": "workspace:^",
-    "@redspark/schemastery": "workspace:^"
+    "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/cordis-plugin-loader": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-agent-loop": "workspace:^",
-    "@redspark/rsh-agent-loop-testkit": "workspace:^",
     "@redspark/rsh-fs": "workspace:^",
     "@redspark/rsh-fs-local": "workspace:^",
     "@redspark/rsh-home-paths": "workspace:^",
@@ -62,12 +53,17 @@
     "@redspark/rsh-llm-deepseek": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-reference": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
-    "@redspark/rsh-system-prompt": "workspace:^",
     "@redspark/rsh-tool-fs": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/rsh-native-tools": "workspace:^"
+    "@redspark/rsh-native-tools": "workspace:^",
+    "@redspark/rsh-credentials-local": "workspace:^",
+    "@redspark/rsh-fs-observation-policy": "workspace:^",
+    "@redspark/rsh-launch-environment": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^",
+    "@redspark/rsh-native-headless": "workspace:^",
+    "@redspark/rsh-native-model-execution": "workspace:^",
+    "@redspark/rsh-native-session-execution": "workspace:^",
+    "@redspark/rsh-session-persistence-jsonl": "workspace:^"
   },
   "dsh": {
     "native": {
@@ -89,19 +85,7 @@
     }
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/rsh-agent": {
-      "optional": true
-    },
-    "@redspark/rsh-session-projection": {
-      "optional": true
-    },
     "@redspark/rsh-session-reference": {
-      "optional": true
-    },
-    "@redspark/rsh-tools": {
       "optional": true
     },
     "@redspark/rsh-native-tools": {

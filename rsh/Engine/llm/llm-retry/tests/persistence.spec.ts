@@ -1,34 +1,19 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import SessionStore, { SessionId } from '@redspark/rsh-session'
-import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
+import { describe, expect, it } from 'vitest'
+import { Session, SessionId } from '@redspark/rsh-session/native'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 import { RetryId } from '@redspark/rsh-llm-retry'
 import type {} from '../src/index.ts'
 
-const dirs: string[] = []
-
-afterEach(async () => {
-  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
-})
-
-async function backend(): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  const root = await mkdtemp(join(tmpdir(), 'dsh-llm-retry-jsonl-'))
-  dirs.push(root)
-  await ctx.plugin(JsonlSessionPersistence, { root })
-  return ctx
-}
-
 describe('JSONL retry-event persistence', () => {
   it('round-trips the event losslessly without adding a model message', async () => {
-    const ctx = await backend()
+    const root = await mkdtemp(join(tmpdir(), 'rsh-native-retry-jsonl-'))
+    const backend = new JsonlSessionBackend({ root, compression: 'none' })
     try {
-      const session = ctx.sessions.create(SessionId('retry-jsonl'))
-      const handle = await ctx.sessionPersistence.create(session.header)
+      const session = Session.create(SessionId('retry-jsonl'))
+      const handle = await backend.create(session.header)
       session.append('turn/start', { turn: 1 })
       session.append('step/start', { turn: 1, step: 1 })
       session.append('request/header', {
@@ -52,9 +37,11 @@ describe('JSONL retry-event persistence', () => {
       })
 
       expect(session.deriveMessages()).toEqual([])
-      await ctx.sessions.flush(session)
+      // oxlint-disable-next-line typescript/no-deprecated -- Write the test Session’s immutable event prefix to the real backend.
+      await handle.append(session.snapshotEvents())
+      await handle.flush()
       await handle.close()
-      const reader = await ctx.sessionPersistence.open(session.id, 'read')
+      const reader = await backend.open(session.id, 'read')
       try {
         const loaded = await reader.read()
         expect(loaded.events.find(item => item.type === 'llm/retry')).toEqual(event)
@@ -62,7 +49,8 @@ describe('JSONL retry-event persistence', () => {
         await reader.close()
       }
     } finally {
-      await ctx.fiber.dispose()
+      await backend.close()
+      await rm(root, { recursive: true, force: true })
     }
   })
 })

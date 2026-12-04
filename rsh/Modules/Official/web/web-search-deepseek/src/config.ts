@@ -1,6 +1,5 @@
 /**
- * Framework-free configuration for the DeepSeek search provider, shared by its Cordis plugin and
- * native installation.
+ * Configuration and credential resolution for the DeepSeek search provider.
  * @module @redspark/rsh-web-search-deepseek/config
  */
 

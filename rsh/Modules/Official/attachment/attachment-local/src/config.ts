@@ -79,7 +79,7 @@ export function parseConfig(input: unknown): Config {
 }
 
 /**
- * Resolve and validate limits shared by native and Cordis providers.
+ * Resolve and validate local attachment limits.
  * @param config - parsed local options.
  * @returns immutable image limits and transform concurrency.
  */

@@ -31,21 +31,9 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-terminal": "workspace:^",
     "@redspark/rsh-sandbox": "workspace:^",
-    "@redspark/rsh-sandbox-policy": "workspace:^",
-    "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-subprocess": "workspace:^",
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/rsh-agent": { "optional": true },
-    "@redspark/rsh-sandbox-policy": { "optional": true },
-    "@redspark/rsh-session": { "optional": true },
-    "@redspark/cordis": { "optional": true },
-    "@redspark/rsh-session-projection": { "optional": true }
+    "@redspark/rsh-subprocess": "workspace:^"
   },
   "dependencies": {
     "@redspark/rsh-pwsh-local": "workspace:^",
@@ -54,15 +42,12 @@
     "@xterm/headless": "^6.0.0"
   },
   "devDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-agent-loop-testkit": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^",
     "@redspark/rsh-terminal": "workspace:^",
     "@redspark/rsh-sandbox": "workspace:^",
-    "@redspark/rsh-sandbox-policy": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-subprocess": "workspace:^",
     "@redspark/rsh-subprocess-local": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-sandbox-policy": "workspace:^"
   }
 }

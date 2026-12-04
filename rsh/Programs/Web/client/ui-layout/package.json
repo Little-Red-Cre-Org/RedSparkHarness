@@ -43,14 +43,6 @@
     "watch": "tsdown --watch"
   },
   "license": "MIT",
-  "peerDependencies": {
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
-  },
   "dependencies": {
     "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-client-store": "workspace:^",
@@ -63,7 +55,6 @@
     "@redspark/rsh-client-ui-session": "workspace:^",
     "@redspark/rsh-client-ui-theme": "workspace:^",
     "@types/react": "~18.3.1",
-    "@redspark/cordis": "workspace:^",
     "react": "^18.2.0"
   },
   "files": [

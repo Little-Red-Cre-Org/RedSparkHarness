@@ -33,14 +33,17 @@ Mount `dsh-goal` whenever a session should remember one long-running completion 
 
 A goal suits one long-running completion objective that should continue across autonomous goal rounds — for example shipping a migration or fixing every failing documentation gate. Routine single-turn work should not create a goal. The service keeps at most one current goal per session: an unfinished goal must be edited, paused, resumed, blocked, or cleared before another takes its place, while a completed goal can be replaced directly.
 
-A create request may include `expectedRef`: `null` requires that no current Goal exists; an id/revision reference requires that exact completed Goal before replacement. Native creation checks the detached observation inside its serialized mutation, and compatibility creation checks it before committing. Omitting the field preserves ordinary creation behavior.
+A create request may include `expectedRef`: `null` requires that no current Goal exists; an id/revision reference requires that exact completed Goal before replacement. Creation checks the observed reference inside the serialized mutation. Omitting the field preserves ordinary creation behavior.
 
+<a id="set-up-the-service"></a>
 ### Set up the service
 
 Load the package with a composition entry; the only deployment choice is the default round cap applied to creates that do not name their own.
 
 ```yaml
-- name: '@redspark/rsh-goal'
+- id: goals
+  scope: root
+  plugin: '@redspark/rsh-goal'
   config:
     defaultMaxGoalRounds: 256
 ```
@@ -49,11 +52,11 @@ Load the package with a composition entry; the only deployment choice is the def
 |---|---|---|
 | `defaultMaxGoalRounds` | `256` | Round cap applied when a create request omits its own |
 
-`defaultMaxGoalRounds` must be a positive safe integer; a create request that names its own cap overrides it. The generated [configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-goal) is the exhaustive source for every accepted field.
+`defaultMaxGoalRounds` must be a positive safe integer. A create request can override it with an explicit cap.
 
 ### Session projection
 
-`GoalService` requires `ctx.sessionProjections` ([`@redspark/rsh-session-projection`](../../session/session-projection/README.md)) and registers the `goal` projection unit at startup; a composition that omits the projection registry cannot activate `ctx.goals`. The unit's version 6 host state retains the latest valid current goal, every previously used goal id, and the first strict replay failure. Its client view exposes the current goal or `null` before the first create and after a clear tombstone. The key merges into both `SessionProjectionStateMap` and `SessionProjectionMap`; carriers serve the client value on the history tail page and the `session/projection` push frame.
+The Native service reads ordered history from the exact active owner and subscribes to committed events before exposing the current Goal. Invalid persisted events fail owner attachment.
 
 ### Drive the lifecycle
 
@@ -73,14 +76,14 @@ Pause, completion, blocking, and clear all disarm continuation. Blocking is the 
 
 ### What survives and what does not
 
-Every accepted change is recorded durably in the session log — the only store of goal state — so goal state never depends on transient message delivery. After session resume or fork, the goal, its phase, its revisions, and its admitted-round count are all still there. Automatic continuation is the exception: an active goal is disarmed after any session-start edge, so the agent does not continue on its own until someone explicitly resumes it.
+Every accepted change is recorded durably in the session log — the only store of goal state — so goal state never depends on transient message delivery. After session resume or fork, the goal, its phase, its revisions, and its admitted-round count are all still there. Automatic continuation is the exception: an active goal is disarmed when an owner attaches, so the agent does not continue on its own until someone explicitly resumes it.
 
 ### Observing a goal
 
-Consumers read the current goal with `ctx.goals.get(agent)` and receive a detached view: objective, phase, rounds started versus the cap, blocker reason when blocked, and whether continuation is armed. Mutations must carry the exact `{ id, revision }` from that view, so a consumer holding older state receives a clear stale-revision error instead of silently overwriting newer state:
+Consumers read the current goal with `goals.get(agent)` and receive a detached view: objective, phase, rounds started versus the cap, blocker reason when blocked, and whether continuation is armed. Mutations must carry the exact `{ id, revision }` from that view, so a consumer holding older state receives a clear stale-revision error instead of silently overwriting newer state:
 
 ```text
-const view = ctx.goals.get(agent)      // undefined when no goal is current
+const view = goals.get(agent)      // undefined when no goal is current
 view.phase                             // 'active' | 'paused' | 'blocked' | 'complete'
 view.roundsStarted, view.maxGoalRounds // continuation progress
 view.activation                        // 'armed' | 'disarmed' — not persisted
@@ -99,26 +102,23 @@ This section explains how the service realizes the behavior above; the observabl
 ### Design
 
 - **Event-sourced state.** Every mutation appends a durable `goal/change` event (version 1) carrying the complete post-mutation snapshot; `clear` writes a revisioned tombstone. The session log is the only durable authority.
-- **Compare-and-set mutations.** `ctx.goals` accepts only the exact live `Agent` registered under its id. `get()` returns a detached `GoalView`; mutations take a `GoalRef { id, revision }` and reject stale refs. Creation resolves the deployment default internally before committing.
-- **Activation is process-local.** `armed` and `disarmed` live in a per-session cache and are never persisted. A fresh cache and every `agent/session-start` edge disarm continuation even when replay finds an active durable phase; `disarm()` removes authority without writing a revision or emitting a mutation.
+- **Compare-and-set mutations.** `goals` accepts only the exact live `Agent` registered under its id. `get()` returns a detached `GoalView`; mutations take a `GoalRef { id, revision }` and reject stale refs. Creation resolves the deployment default internally before committing.
+- **Activation is process-local.** `armed` and `disarmed` live in a per-session cache and are never persisted. An attached owner starts disarmed even when replay finds an active durable phase; `disarm()` removes authority without writing a revision or emitting a mutation.
 - **Strict replay.** The fold derives lifecycle mutations only from `goal/change` and rejects malformed shapes, discontinuous revisions, illegal phase transitions, non-monotonic per-goal timestamps, and non-sequential admitted rounds. Positive rounds advance only on admitted goal-sourced `user/message` events, and mutation timestamps clamp against the preceding update when wall time moves backward.
-- **Projection unit.** The package requires the projection registry and registers a strict `goal` unit. Its host state retains replay validation data and the first failure, while its client view exposes the latest valid whole goal or `null`; `GoalService` rejects access after a retained replay failure.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `GoalService`, config schema, mutations, activation cache, projection unit |
-| [`src/domain.ts`](src/domain.ts) | Durable change payloads, `goal/changed` event, goal message-source attribution |
-| [`src/compatibility-events.ts`](src/compatibility-events.ts) | Cordis-only activation event declaration, exported from `./compatibility-events` |
-| [`src/types.ts`](src/types.ts) | Pure client-safe types: `GoalView`, `GoalSnapshot`, `GoalActivationChanged`, projection-key declaration |
+| [`src/native.ts`](src/native.ts) | Native Goal service, configuration, mutations and activation |
+| [`src/types.ts`](src/types.ts) | Portable Goal identity, state and request types |
 | [`src/fold.ts`](src/fold.ts) | Strict replay fold and decoder for durable goal changes |
 | [`src/runtime.ts`](src/runtime.ts) | `GoalId` brand, `GoalError` codes, change-version constant |
 | [`src/invariant.ts`](src/invariant.ts) | Invariant companion: independent incremental fold over every attached session |
 
 ### Events and attribution
 
-`goal/changed` fires after the durable event commits, with listener failures contained; the payload carries the operation, the exact ref, and the fresh view (absent for a clear tombstone). `goal/activation-changed` forwards a process-local `armed`/`disarmed` edge with the exact current ref, or no goal after a clear, without changing durable state. Cordis consumers import this activation event declaration from `@redspark/rsh-goal/compatibility-events`; `./types` and `./native` remain Cordis-free. Admitted continuation rounds are attributed through `GoalMessageSource { goalId, revision, round }` on the `user/message` event, which the strict fold validates as the next admitted round of the current goal.
+Admitted continuation rounds carry `GoalMessageSource { goalId, revision, round }` on their `user/message` events. The fold checks the exact Goal revision and next round. A diagnostic Native Host calls `registerInvariant(invariants, activeSessions)` from `./invariant` to check existing and newly appended records.
 
 ### Native profile
 
@@ -133,9 +133,9 @@ Native profiles select `./native`, which provides `goals` through the exact Prog
 
 The package-level contract is enough for most consumers; read these when you need the surrounding domain and the design rationale.
 
-- [Goal subsystem](../../../Docs/subsystems/goal.md) — the goal types, durable change payloads, and generated service API.
+- [Goal subsystem](../../../Docs/subsystems/goal.md) — the goal types, durable change payloads, and Native service API.
 - [Goal group map](../README.md) — the goal packages and how they compose.
-- [Generated configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-goal) — every accepted config field and its source declaration.
+
 - [Goal domain Agent Note](../../../../.agents/notes/implemented/feature/2026-07-19-persisted-same-session-goal-domain.md) — the domain design, alternatives, and decisions.
 
 -----
@@ -160,7 +160,6 @@ There is no KV-cache effect until another component exposes goal state in model-
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 These limits define when the goal service is a poor fit or needs special care. They are current package constraints, not a task backlog.
 

@@ -1,4 +1,4 @@
-/** Shared preparation and acceptance semantics for Cordis and Native registry faces. */
+/** Request-field preparation and acceptance shared by installed contributors. */
 import type {
   DeepSeekLlmApiExtensionRequest,
   DeepSeekLlmApiJson,
@@ -6,7 +6,7 @@ import type {
 } from './types.ts'
 
 interface ErasedResult {
-  readonly value: DeepSeekLlmApiJson
+  readonly value: unknown
   accept?(): void | Promise<void>
 }
 
@@ -15,7 +15,7 @@ interface ErasedProvider {
 }
 
 /** Recursively freeze a fresh structured clone. */
-function freezeJson<T extends DeepSeekLlmApiJson>(value: T): T {
+function freezeJson<T>(value: T): T {
   if (value !== null && typeof value === 'object') {
     for (const child of Array.isArray(value) ? value : Object.values(value)) freezeJson(child)
     Object.freeze(value)
@@ -67,7 +67,7 @@ export async function prepareDeepSeekLlmApiExtensions(
   const callbacks: Array<() => void | Promise<void>> = []
   for (const { field, result } of prepared) {
     if (result === undefined) continue
-    fields[field] = freezeJson(structuredClone(result.value))
+    fields[field] = freezeJson(structuredClone(result.value)) as DeepSeekLlmApiJson
     const accept = result.accept?.bind(result)
     if (accept !== undefined) callbacks.push(accept)
   }

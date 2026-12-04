@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-workspace",
-  "description": "Workspace entity registry (ctx.workspaceRegistry): durable workspace records with validated session attachment over the domain data form for the RedSpark Harness",
+  "description": "Native Workspace registry with durable workspace records and validated session attachment",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -46,11 +46,6 @@
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
-  "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-invariants": "workspace:^",
-    "@redspark/rsh-typert-protocol": "workspace:^"
-  },
   "dependencies": {
     "@redspark/rsh-brand": "workspace:^",
     "zod": "^4.4.3",
@@ -63,9 +58,7 @@
     "@redspark/rsh-workspace-definition": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-invariants": "workspace:^",
-    "@redspark/rsh-typert-protocol": "workspace:^",
     "@redspark/rsh-storage-json": "workspace:^",
     "@redspark/rsh-native-agent": "workspace:^",
     "@redspark/rsh-session-persistence-jsonl": "workspace:^"
@@ -85,17 +78,16 @@
         "sessionPersistence",
         "activeSessions"
       ],
-      "optional": []
+      "optional": [
+        "invariants"
+      ]
     }
   },
+  "peerDependencies": {
+    "@redspark/rsh-invariants": "workspace:^"
+  },
   "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
     "@redspark/rsh-invariants": {
-      "optional": true
-    },
-    "@redspark/rsh-typert-protocol": {
       "optional": true
     }
   }

@@ -2,33 +2,35 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Context } from '@redspark/cordis'
-import { AttachmentId, ImageVariantId } from '@redspark/rsh-attachment'
-import type { AttachmentStore, ImageAttachmentRef, RequestImageAttachment } from '@redspark/rsh-attachment'
-import { createLaunchEnvironmentSnapshot } from '@redspark/rsh-launch-environment'
-import LlmRuntime, { ToolCallId, createUserMessage,
+import { AttachmentId, ImageVariantId } from '@redspark/rsh-attachment/brand'
+import type { AttachmentOperations, ImageAttachmentRef, RequestImageAttachment } from '@redspark/rsh-attachment/native'
+import { createLaunchEnvironmentSnapshot } from '@redspark/rsh-launch-environment/native'
+import { ToolCallId } from '@redspark/rsh-llm/brand'
+import { createUserMessage,
   CONTEXT_WINDOW_EXCEEDED_CODE,
   LlmError,
   ProviderRequestId,
   QUOTA_EXCEEDED_CODE,
   ReasoningEffortId,
   userAgent,
-} from '@redspark/rsh-llm'
+} from '@redspark/rsh-llm/native'
 import { MAX_TIMER_DELAY_MS } from '@redspark/rsh-timeout'
 import { getOrCreateAnonymousUserId, type AnonymousUserId } from '@redspark/rsh-anonymous-user-id'
-import { SessionId } from '@redspark/rsh-session'
-import DeepSeekLlmApiExtensionRegistry from '@redspark/rsh-deepseek-llm-api-extensions'
-import type { PreparedDeepSeekLlmApiExtensions } from '@redspark/rsh-deepseek-llm-api-extensions'
+import { SessionId } from '@redspark/rsh-session/native'
+import type { NativeModelDirectory } from '@redspark/rsh-native-model-execution/model-directory'
+import { nativeDeepSeekFixture } from './native-fixture.ts'
+import type { PreparedDeepSeekLlmApiExtensions } from '@redspark/rsh-deepseek-llm-api-extensions/types'
 import * as LlmDeepSeek from '@redspark/rsh-llm-deepseek'
 import { DeepSeekAdapter, resolveAdapterOptions } from '@redspark/rsh-llm-deepseek'
 import { httpErrorCode } from '../src/adapter.ts'
 import { resolveRequestImagePolicy } from '../src/request-pricing.ts'
-import { assemble } from './assemble.ts'
+import { assemble, assemblePrepared } from './assemble.ts'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
 import type { Behavior } from './mock-server.ts'
 
 const TEST_USER_ID = '00000000-0000-4000-8000-000000000001' as AnonymousUserId
 let testHome: string
+const active: Array<Awaited<ReturnType<typeof nativeDeepSeekFixture>>> = []
 
 beforeEach(() => {
   testHome = mkdtempSync(join(tmpdir(), 'dsh-llm-deepseek-'))
@@ -36,21 +38,32 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  await Promise.all(active.splice(0).map(fixture => fixture.close()))
   await closeMockServers()
   vi.unstubAllEnvs()
   vi.useRealTimers()
   rmSync(testHome, { recursive: true, force: true })
 })
 
-async function harness(baseURL: string, config: object = {}) {
-  // Configuration carries only the reference; the key comes from the
-  // environment, which is the whole credential plane without a mounted seam.
-  vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
-  const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
-  await ctx.plugin(LlmDeepSeek, { baseURL, ...config })
-  return ctx
+const PROVIDER = 'deepseek-official'
+
+async function boot(config: unknown, apiKey = process.env.DEEPSEEK_API_KEY) {
+  const fixture = await nativeDeepSeekFixture({
+    home: testHome, config, environment: { DEEPSEEK_API_KEY: apiKey, DEEPSEEK_BASE_URL: process.env.DEEPSEEK_BASE_URL },
+  })
+  active.push(fixture)
+  return fixture
+}
+
+function harness(baseURL: string, config: object = {}) {
+  return boot({ baseURL, ...config }, 'test-key')
+}
+
+async function catalogModels(directory: NativeModelDirectory) {
+  const catalog = await directory.catalog({ provider: PROVIDER, model: 'deepseek-v4-flash' }, new AbortController().signal)
+  return catalog.groups.flatMap(group => group.models.map(({ id, name, description }) => ({
+    provider: group.id, id, name, ...description === undefined ? {} : { description },
+  })))
 }
 
 /** Direct adapter over the plugin's real resolve step, with a static key. */
@@ -61,7 +74,7 @@ function noExtensions(): Promise<PreparedDeepSeekLlmApiExtensions> {
 /** Direct adapter over the plugin's real resolve step, with a static key. */
 function adapterOf(
   config: Partial<LlmDeepSeek.Config> & { apiKey?: string } = {},
-  attachments?: AttachmentStore,
+  attachments?: AttachmentOperations,
   files?: LlmDeepSeek.DeepSeekFileStore,
 ): DeepSeekAdapter {
   const { apiKey, ...rest } = config
@@ -105,12 +118,12 @@ function requestImage(ref = imageRef): RequestImageAttachment {
 function attachmentStoreOf(
   project: (ref: ImageAttachmentRef, policy: unknown, signal?: AbortSignal) => Promise<RequestImageAttachment>,
 ): {
-  store: AttachmentStore
+  store: AttachmentOperations
   readImageRequest: ReturnType<typeof vi.fn<typeof project>>
 } {
   const readImageRequest = vi.fn(project)
   return {
-    store: { readImageRequest, imageHostPath: () => undefined } as unknown as AttachmentStore,
+    store: { readImageRequest, imageHostPath: () => undefined } as unknown as AttachmentOperations,
     readImageRequest,
   }
 }
@@ -171,7 +184,7 @@ describe('request image policy', () => {
   })
 
   it('prices descriptor text through the serializer\'s access resolution', () => {
-    const attachments = {} as AttachmentStore
+    const attachments = {} as AttachmentOperations
     const adapter = new DeepSeekAdapter({
       options: () => resolveAdapterOptions({ models: [{ id: 'vision', inputModalities: ['text', 'image'] }] }),
       resolveApiKey: () => Promise.resolve('k'),
@@ -337,7 +350,7 @@ describe('DeepSeekAdapter against a mock server', () => {
     const server = await mockServer([{ kind: 'sse', events: textEvents }])
     const ctx = await harness(server.url)
 
-    const result = await assemble(ctx, {
+    const result = await assemblePrepared(ctx.current.model, {
       model: 'deepseek-v4-pro',
       messages: [createUserMessage({
         content: [{ type: 'text', text: 'hi' }],
@@ -1057,7 +1070,7 @@ describe('DeepSeekAdapter against a mock server', () => {
     async (model) => {
       const server = await mockServer([])
       const resolveApiKey = vi.fn(() => Promise.resolve('k'))
-      const resolveAttachments = vi.fn(() => ({}) as AttachmentStore)
+      const resolveAttachments = vi.fn(() => ({}) as AttachmentOperations)
       const adapter = new DeepSeekAdapter({
         options: () => resolveAdapterOptions({ baseURL: server.url }),
         resolveApiKey,
@@ -1105,12 +1118,12 @@ describe('DeepSeekAdapter against a mock server', () => {
     expect(server.requests).toHaveLength(0)
   })
 
-  it('streams raw chunks through ctx.llm.stream', async () => {
+  it('streams raw chunks through ctx.current.model.stream', async () => {
     const server = await mockServer([{ kind: 'sse', events: textEvents, delayMs: 2 }])
     const ctx = await harness(server.url)
 
     const kinds: string[] = []
-    for await (const chunk of ctx.llm.stream({
+    for await (const chunk of ctx.current.model.stream({
       provider: 'deepseek-official',
       model: 'deepseek-v4-flash',
       messages: [createUserMessage({
@@ -1127,7 +1140,7 @@ describe('DeepSeekAdapter against a mock server', () => {
     const server = await mockServer([{ kind: 'sse', events: textEvents }])
     const ctx = await harness(server.url)
 
-    await assemble(ctx, {
+    await assemble(ctx.current.model, {
       model: 'deepseek-v4-flash',
       messages: [createUserMessage({
         content: [{ type: 'text', text: 'hi' }],
@@ -1144,7 +1157,7 @@ describe('DeepSeekAdapter against a mock server', () => {
     const server = await mockServer([{ kind: 'sse', events: textEvents }])
     const ctx = await harness(server.url)
 
-    await assemble(ctx, {
+    await assemble(ctx.current.model, {
       model: 'deepseek-v4-flash',
       messages: [createUserMessage({
         content: [{ type: 'text', text: 'hi' }],
@@ -1164,14 +1177,14 @@ describe('DeepSeekAdapter against a mock server', () => {
     ])
     const ctx = await harness(server.url, { thinking: 'enabled', reasoningEffort: 'low' })
 
-    await assemble(ctx,{
+    await assemble(ctx.current.model, {
       model: 'deepseek-v4-flash',
       messages: [createUserMessage({
         content: [{ type: 'text', text: 'hi' }],
         source: { kind: 'plugin', plugin: 'test' },
       })],
     })
-    await assemble(ctx,{
+    await assemble(ctx.current.model, {
       model: 'deepseek-v4-flash',
       reasoningEffort: ReasoningEffortId('off'),
       messages: [createUserMessage({
@@ -1179,7 +1192,7 @@ describe('DeepSeekAdapter against a mock server', () => {
         source: { kind: 'plugin', plugin: 'test' },
       })],
     })
-    await assemble(ctx,{
+    await assemble(ctx.current.model, {
       model: 'deepseek-v4-flash',
       reasoningEffort: ReasoningEffortId('max'),
       messages: [createUserMessage({
@@ -1208,8 +1221,8 @@ describe('DeepSeekAdapter against a mock server', () => {
     ])
     const ctx = await harness(server.url, { maxTokens: 32_000 })
 
-    await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
-    await assemble(ctx, { model: 'deepseek-v4-flash', messages: [], maxTokens: 8_192 })
+    await assemblePrepared(ctx.current.model, { model: 'deepseek-v4-flash', messages: [] })
+    await assemblePrepared(ctx.current.model, { model: 'deepseek-v4-flash', messages: [], maxTokens: 8_192 })
 
     expect(server.requests[0]).toMatchObject({ max_tokens: 32_000 })
     expect(server.requests[1]).toMatchObject({ max_tokens: 8_192 })
@@ -1219,7 +1232,7 @@ describe('DeepSeekAdapter against a mock server', () => {
     const server = await mockServer([{ kind: 'sse', events: textEvents }])
     const ctx = await harness(server.url, { thinking: 'disabled' })
 
-    await assemble(ctx,{
+    await assemble(ctx.current.model, {
       model: 'deepseek-v4-flash',
       messages: [createUserMessage({
         content: [{ type: 'text', text: 'hi' }],
@@ -1230,7 +1243,7 @@ describe('DeepSeekAdapter against a mock server', () => {
       thinking: { type: 'disabled' },
     })
     expect(server.requests[0]).not.toHaveProperty('reasoning_effort')
-    await expect(ctx.llm.resolveModelInfo('deepseek-official', 'deepseek-v4-flash'))
+    await expect(ctx.current.model.resolveModel?.('deepseek-official', 'deepseek-v4-flash'))
       .resolves.toMatchObject({
         reasoning: {
           efforts: [{
@@ -1247,16 +1260,14 @@ describe('DeepSeekAdapter against a mock server', () => {
     const server = await mockServer([])
     const ctx = await harness(server.url, { thinking: 'disabled' })
 
-    const result = await assemble(ctx, {
+    await expect(assemble(ctx.current.model, {
       model: 'deepseek-v4-flash',
       reasoningEffort: ReasoningEffortId('high'),
       messages: [createUserMessage({
         content: [{ type: 'text', text: 'hi' }],
         source: { kind: 'plugin', plugin: 'test' },
       })],
-    })
-    expect(result.finish).toMatchObject({
-      kind: 'error',
+    })).rejects.toMatchObject({
       failure: { code: 'UNSUPPORTED_REASONING_EFFORT' },
     })
     expect(server.requests).toHaveLength(0)
@@ -1299,9 +1310,7 @@ describe('DeepSeekAdapter against a mock server', () => {
     }
     const server = await mockServer([behavior])
     const ctx = await harness(server.url)
-    const result = await assemble(ctx,{ model: 'deepseek-v4-flash', messages: [] })
-    expect(result.finish).toEqual({
-      kind: 'error',
+    await expect(assemble(ctx.current.model, { model: 'deepseek-v4-flash', messages: [] })).rejects.toMatchObject({
       failure: { message: `failed with ${status}`, code, status },
     })
   })
@@ -1333,9 +1342,7 @@ describe('DeepSeekAdapter against a mock server', () => {
       }),
     }])
     const ctx = await harness(server.url)
-    const result = await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
-    expect(result.finish).toMatchObject({
-      kind: 'error',
+    await expect(assemble(ctx.current.model, { model: 'deepseek-v4-flash', messages: [] })).rejects.toMatchObject({
       failure: { code: CONTEXT_WINDOW_EXCEEDED_CODE },
     })
   })
@@ -1348,9 +1355,7 @@ describe('DeepSeekAdapter against a mock server', () => {
       headers: { 'retry-after': '2', 'x-request-id': 'req-429' },
     }])
     const ctx = await harness(server.url)
-    const result = await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
-    expect(result.finish).toEqual({
-      kind: 'error',
+    await expect(assemble(ctx.current.model, { model: 'deepseek-v4-flash', messages: [] })).rejects.toMatchObject({
       failure: {
         message: 'slow down',
         code: 'RATE_LIMIT',
@@ -1375,9 +1380,7 @@ describe('DeepSeekAdapter against a mock server', () => {
         },
       }])
       const ctx = await harness(server.url)
-      const result = await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
-      expect(result.finish).toEqual({
-        kind: 'error',
+      await expect(assemble(ctx.current.model, { model: 'deepseek-v4-flash', messages: [] })).rejects.toMatchObject({
         failure: {
           message: 'come back later',
           code: 'SERVER',
@@ -1406,9 +1409,7 @@ describe('DeepSeekAdapter against a mock server', () => {
         headers: { 'retry-after': value },
       }])
       const ctx = await harness(server.url)
-      const result = await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
-      expect(result.finish).toEqual({
-        kind: 'error',
+      await expect(assemble(ctx.current.model, { model: 'deepseek-v4-flash', messages: [] })).rejects.toMatchObject({
         failure: { message: 'retry later', code: 'RATE_LIMIT', status: 429 },
       })
     }
@@ -1431,21 +1432,15 @@ describe('DeepSeekAdapter against a mock server', () => {
   it('keeps the status-line message for JSON error bodies without a message', async () => {
     const server = await mockServer([{ kind: 'http-error', status: 500, body: '{"error":{"type":"x"}}' }])
     const ctx = await harness(server.url)
-    const result = await assemble(ctx,{ model: 'deepseek-v4-flash', messages: [] })
-    expect(result.finish.kind).toBe('error')
-    if (result.finish.kind !== 'error') throw new Error('expected an error finish')
-    expect(result.finish.failure.code).toBe('SERVER')
-    expect(result.finish.failure.message).toMatch(/HTTP 500/)
+    await expect(assemble(ctx.current.model, { model: 'deepseek-v4-flash', messages: [] }))
+      .rejects.toMatchObject({ code: 'SERVER', message: expect.stringMatching(/HTTP 500/) as unknown })
   })
 
   it('keeps the status-line message for non-JSON error bodies', async () => {
     const server = await mockServer([{ kind: 'http-error', status: 502, body: 'Bad Gateway', contentType: 'text/plain' }])
     const ctx = await harness(server.url)
-    const result = await assemble(ctx,{ model: 'deepseek-v4-flash', messages: [] })
-    expect(result.finish.kind).toBe('error')
-    if (result.finish.kind !== 'error') throw new Error('expected an error finish')
-    expect(result.finish.failure.code).toBe('SERVER')
-    expect(result.finish.failure.message).toMatch(/HTTP 502/)
+    await expect(assemble(ctx.current.model, { model: 'deepseek-v4-flash', messages: [] }))
+      .rejects.toMatchObject({ code: 'SERVER', message: expect.stringMatching(/HTTP 502/) as unknown })
   })
 
   it('maps unusual statuses to HTTP_<status>', () => {
@@ -1455,9 +1450,7 @@ describe('DeepSeekAdapter against a mock server', () => {
   it('reports a transport failure with the endpoint in the message', async () => {
     // Port 1 is reserved/unbound, so the service normalizes the fetch failure.
     const ctx = await harness('http://127.0.0.1:1')
-    const result = await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
-    expect(result.finish).toMatchObject({
-      kind: 'error',
+    await expect(assemble(ctx.current.model, { model: 'deepseek-v4-flash', messages: [] })).rejects.toMatchObject({
       failure: {
         code: 'TRANSPORT',
         message: 'DeepSeek API request to http://127.0.0.1:1 failed',
@@ -1465,16 +1458,14 @@ describe('DeepSeekAdapter against a mock server', () => {
     })
   })
 
-  it('classifies an aborted request as an aborted finish', async () => {
+  it('rejects an already aborted request with the caller reason', async () => {
+    const reason = new Error('caller aborted before dispatch')
     const controller = new AbortController()
-    controller.abort()
+    controller.abort(reason)
     const ctx = await harness('http://127.0.0.1:1')
-    const result = await assemble(ctx, {
-      model: 'deepseek-v4-flash',
-      messages: [],
-      signal: controller.signal,
-    })
-    expect(result.finish).toMatchObject({ kind: 'aborted', failure: { code: 'ABORTED' } })
+    await expect(assemble(ctx.current.model, {
+      model: 'deepseek-v4-flash', messages: [], signal: controller.signal,
+    })).rejects.toBe(reason)
   })
 
   it('throws EMPTY_RESPONSE when the response has no body', async () => {
@@ -1498,39 +1489,21 @@ describe('DeepSeekAdapter against a mock server', () => {
       events: ['{"choices":[{"delta":{"content":"par"}}]}'],
     }])
     const ctx = await harness(server.url)
-    const result = await assemble(ctx,{ model: 'deepseek-v4-flash', messages: [] })
-    expect(result.finish.kind).toBe('error')
-    if (result.finish.kind !== 'error') throw new Error('expected an error finish')
-    expect(result.finish.failure.code).toBe('TRANSPORT')
-    expect(result.finish.failure.message).toMatch(/^DeepSeek API stream from .* failed$/)
+    await expect(assemble(ctx.current.model, { model: 'deepseek-v4-flash', messages: [] }))
+      .rejects.toMatchObject({ code: 'TRANSPORT', message: expect.stringMatching(/^DeepSeek API stream from .* failed$/) as unknown })
   })
 
-  it('aborts mid-stream via the request signal', async () => {
-    const server = await mockServer([{ kind: 'sse', events: textEvents, delayMs: 50 }])
+  it('aborts a pending server response via the request signal', async () => {
+    const server = await mockServer([{ kind: 'sse', events: textEvents, delayMs: 250 }])
     const ctx = await harness(server.url)
     const controller = new AbortController()
-
-    const pending = (async () => {
-      const chunks = []
-      for await (const chunk of ctx.llm.stream({
-        provider: 'deepseek-official',
-        model: 'deepseek-v4-flash',
-        messages: [],
-        signal: controller.signal,
-      })) {
-        chunks.push(chunk)
-      }
-      return chunks
-    })()
-
-    setTimeout(() => { controller.abort() }, 30)
-    const chunks = await pending
-    expect(chunks).toHaveLength(1)
-    expect(chunks[0]?.type).toBe('finish')
-    if (chunks[0]?.type !== 'finish') throw new Error('expected a finish chunk')
-    expect(chunks[0].reason.kind).toBe('aborted')
-    if (chunks[0].reason.kind !== 'aborted') throw new Error('expected an aborted finish')
-    expect(chunks[0].reason.failure.code).toBe('ABORTED')
+    const pending = assemble(ctx.current.model, {
+      model: 'deepseek-v4-flash', messages: [], signal: controller.signal,
+    })
+    const rejected = expect(pending).rejects.toMatchObject({ code: 'ABORTED' })
+    await vi.waitFor(() => { expect(server.requests).toHaveLength(1) }, { interval: 5 })
+    controller.abort()
+    await rejected
   })
 
   it('maps connection failures to TRANSPORT without losing the cause', async () => {
@@ -1653,29 +1626,17 @@ describe('plugin registration and config', () => {
     ]) expect(LlmDeepSeek).not.toHaveProperty(helper)
   })
 
-  it('registers the deepseek provider and unregisters on dispose (HMR safety)', async () => {
-    const server = await mockServer([])
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    const fiber = await ctx.plugin(LlmDeepSeek, {
-      baseURL: server.url,
-    })
-    expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek' }])
-    expect(ctx.llm.listConfigurableProviders()).toEqual([{
-      provider: 'deepseek-official',
-      displayName: 'DeepSeek',
-      settingsNs: 'llm-deepseek',
-      settingsPath: [],
-    }])
-    await fiber.dispose()
-    expect(ctx.llm.listProviders()).toEqual([])
-    expect(ctx.llm.listConfigurableProviders()).toEqual([])
+  it('releases the selected model and its directory when the Native Host stops', async () => {
+    const fixture = await boot({})
+    const { model, directory } = fixture.current
+    expect(directory.providers()).toEqual([{ id: PROVIDER, name: 'DeepSeek' }])
+    await fixture.close()
+    expect(() => directory.providers()).toThrow()
+    expect(() => model.stream({ provider: PROVIDER, model: 'deepseek-v4-flash', messages: [] })).toThrow()
   })
 
   it('registers retryPolicy from the provider config', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmDeepSeek, {
+    const ctx = await boot({
       baseURL: 'http://127.0.0.1:1',
       retryPolicy: {
         mode: 'always',
@@ -1683,7 +1644,7 @@ describe('plugin registration and config', () => {
       },
     })
 
-    expect(ctx.llm.providerRetryPolicy('deepseek-official')).toEqual({
+    expect(ctx.current.model.retryPolicy?.('deepseek-official')).toEqual({
       mode: 'always',
       initialDelayMs: 25,
       maxDelayMs: 100,
@@ -1692,29 +1653,25 @@ describe('plugin registration and config', () => {
   })
 
   it('owns the deepseek provider and advertises the default models', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmDeepSeek, { baseURL: 'http://127.0.0.1:1' })
-    expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek' }])
-    await expect(ctx.llm.listModels('deepseek-official')).resolves.toEqual([
-      { provider: 'deepseek-official', id: 'deepseek-flash', name: 'DeepSeek-V41-Flash', inputModalities: ['text', 'image'] },
+    const ctx = await boot({ baseURL: 'http://127.0.0.1:1' })
+    expect(ctx.current.directory.providers()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek' }])
+    await expect(catalogModels(ctx.current.directory)).resolves.toEqual([
+      { provider: 'deepseek-official', id: 'deepseek-flash', name: 'DeepSeek-V41-Flash' },
       {
         provider: 'deepseek-official',
         id: 'deepseek-v4-flash',
         name: 'DeepSeek-V4-Flash',
         description: 'Fast, efficient, and economical; suited to focused, routine, or parallel tasks.',
-        inputModalities: ['text'],
       },
       {
         provider: 'deepseek-official',
         id: 'deepseek-v4-pro',
         name: 'DeepSeek-V4-Pro',
         description: 'Stronger agentic coding, knowledge, and difficult reasoning; suited to complex or quality-critical tasks at higher cost.',
-        inputModalities: ['text'],
       },
-      { provider: 'deepseek-official', id: 'deepseek-v4-flash-vision-exp', name: 'DeepSeek-V4-Flash-Vision-Exp', inputModalities: ['text', 'image'] },
+      { provider: 'deepseek-official', id: 'deepseek-v4-flash-vision-exp', name: 'DeepSeek-V4-Flash-Vision-Exp' },
     ])
-    await expect(ctx.llm.resolveModelInfo('deepseek-official', 'deepseek-flash'))
+    await expect(ctx.current.model.resolveModel?.('deepseek-official', 'deepseek-flash'))
       .resolves.toMatchObject({
         provider: 'deepseek-official',
         id: 'deepseek-flash',
@@ -1740,10 +1697,8 @@ describe('plugin registration and config', () => {
     { model: 'deepseek-v4-pro', inputModalities: ['text'] },
     { model: 'deepseek-v4-flash-vision-exp', inputModalities: ['text', 'image'] },
   ])('keeps $model available with its V4 capabilities', async ({ model, inputModalities }) => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmDeepSeek, { baseURL: 'http://127.0.0.1:1' })
-    const info = await ctx.llm.resolveModelInfo('deepseek-official', model)
+    const ctx = await boot({ baseURL: 'http://127.0.0.1:1' })
+    const info = await ctx.current.model.resolveModel?.('deepseek-official', model)
     expect(info).toMatchObject({
       id: model,
       inputModalities,
@@ -1754,13 +1709,11 @@ describe('plugin registration and config', () => {
   })
 
   it.each(['off', 'low', 'max'] as const)('uses the configured %s reasoning default', async (effort) => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmDeepSeek, {
+    const ctx = await boot({
       baseURL: 'http://127.0.0.1:1',
       reasoningEffort: effort,
     })
-    await expect(ctx.llm.resolveModelInfo('deepseek-official', 'unlisted-pass-through'))
+    await expect(ctx.current.model.resolveModel?.('deepseek-official', 'unlisted-pass-through'))
       .resolves.toMatchObject({
         reasoning: {
           efforts: [
@@ -1775,14 +1728,12 @@ describe('plugin registration and config', () => {
   })
 
   it('accepts off as the default when thinking is deployment-disabled', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmDeepSeek, {
+    const ctx = await boot({
       baseURL: 'http://127.0.0.1:1',
       thinking: 'disabled',
       reasoningEffort: 'off',
     })
-    await expect(ctx.llm.resolveModelInfo('deepseek-official', 'unlisted-pass-through'))
+    await expect(ctx.current.model.resolveModel?.('deepseek-official', 'unlisted-pass-through'))
       .resolves.toMatchObject({
         reasoning: {
           efforts: [{
@@ -1798,14 +1749,11 @@ describe('plugin registration and config', () => {
   it.each(['low', 'high', 'max'] as const)(
     'rejects configured reasoning effort %s when thinking is disabled',
     async (reasoningEffort) => {
-      const ctx = new Context()
-      await ctx.plugin(LlmRuntime)
-      await expect(ctx.plugin(LlmDeepSeek, {
+      await expect(boot({
         baseURL: 'http://127.0.0.1:1',
         thinking: 'disabled',
         reasoningEffort,
       })).rejects.toThrow(/only reasoningEffort "off"/)
-      expect(ctx.llm.listProviders()).toEqual([])
     },
   )
 
@@ -1831,30 +1779,6 @@ describe('plugin registration and config', () => {
     })
   })
 
-  it('uses the default model catalog when apply is called directly', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    LlmDeepSeek.apply(ctx, { baseURL: 'http://127.0.0.1:1' })
-    await expect(ctx.llm.listModels('deepseek-official')).resolves.toEqual([
-      { provider: 'deepseek-official', id: 'deepseek-flash', name: 'DeepSeek-V41-Flash', inputModalities: ['text', 'image'] },
-      {
-        provider: 'deepseek-official',
-        id: 'deepseek-v4-flash',
-        name: 'DeepSeek-V4-Flash',
-        description: 'Fast, efficient, and economical; suited to focused, routine, or parallel tasks.',
-        inputModalities: ['text'],
-      },
-      {
-        provider: 'deepseek-official',
-        id: 'deepseek-v4-pro',
-        name: 'DeepSeek-V4-Pro',
-        description: 'Stronger agentic coding, knowledge, and difficult reasoning; suited to complex or quality-critical tasks at higher cost.',
-        inputModalities: ['text'],
-      },
-      { provider: 'deepseek-official', id: 'deepseek-v4-flash-vision-exp', name: 'DeepSeek-V4-Flash-Vision-Exp', inputModalities: ['text', 'image'] },
-    ])
-  })
-
   it('defaults an adapter-supplied catalog entry to text input', async () => {
     const connection = resolveAdapterOptions({ models: [] })
     const adapter = new DeepSeekAdapter({
@@ -1872,9 +1796,7 @@ describe('plugin registration and config', () => {
   })
 
   it('advertises configured models without restricting arbitrary request ids', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmDeepSeek, {
+    const ctx = await boot({
       baseURL: 'http://127.0.0.1:1',
       models: [
         { id: 'private-fast', contextWindow: 32_000 },
@@ -1887,19 +1809,19 @@ describe('plugin registration and config', () => {
         },
       ],
     })
-    await expect(ctx.llm.listModels('deepseek-official')).resolves.toEqual([
-      { provider: 'deepseek-official', id: 'private-fast', name: 'private-fast', inputModalities: ['text'] },
-      { provider: 'deepseek-official', id: 'private-reasoner', name: 'Private Reasoner', description: 'Higher reasoning budget', inputModalities: ['text', 'image'] },
+    await expect(catalogModels(ctx.current.directory)).resolves.toEqual([
+      { provider: 'deepseek-official', id: 'private-fast', name: 'private-fast' },
+      { provider: 'deepseek-official', id: 'private-reasoner', name: 'Private Reasoner', description: 'Higher reasoning budget' },
     ])
-    await expect(ctx.llm.resolveModelInfo('deepseek-official', 'private-fast'))
+    await expect(ctx.current.model.resolveModel?.('deepseek-official', 'private-fast'))
       .resolves.toMatchObject({ context: { contextWindow: 32_000 } })
-    await expect(ctx.llm.resolveModelInfo('deepseek-official', 'private-reasoner'))
+    await expect(ctx.current.model.resolveModel?.('deepseek-official', 'private-reasoner'))
       .resolves.toMatchObject({
         name: 'Private Reasoner',
         description: 'Higher reasoning budget',
         inputModalities: ['text', 'image'],
       })
-    await expect(ctx.llm.resolveModelInfo('deepseek-official', 'arbitrary-unlisted'))
+    await expect(ctx.current.model.resolveModel?.('deepseek-official', 'arbitrary-unlisted'))
       .resolves.toMatchObject({
         context: { contextWindow: 1_000_000 },
         defaultMaxTokens: 256_000,
@@ -1907,9 +1829,7 @@ describe('plugin registration and config', () => {
   })
 
   it('uses exact model capacity before the adapter-wide default', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmDeepSeek, {
+    const ctx = await boot({
       baseURL: 'http://127.0.0.1:1',
       defaultContextWindow: 256_000,
       models: [
@@ -1918,22 +1838,20 @@ describe('plugin registration and config', () => {
       ],
     })
 
-    await expect(ctx.llm.resolveModelInfo('deepseek-official', 'inherits-default'))
+    await expect(ctx.current.model.resolveModel?.('deepseek-official', 'inherits-default'))
       .resolves.toMatchObject({ context: { contextWindow: 256_000 } })
-    await expect(ctx.llm.resolveModelInfo('deepseek-official', 'exact-override'))
+    await expect(ctx.current.model.resolveModel?.('deepseek-official', 'exact-override'))
       .resolves.toMatchObject({ context: { contextWindow: 64_000 } })
-    await expect(ctx.llm.resolveModelInfo('deepseek-official', 'unlisted-pass-through'))
+    await expect(ctx.current.model.resolveModel?.('deepseek-official', 'unlisted-pass-through'))
       .resolves.toMatchObject({ context: { contextWindow: 256_000 } })
   })
 
   it('allows an explicit empty model catalog', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmDeepSeek, {
+    const ctx = await boot({
       baseURL: 'http://127.0.0.1:1',
       models: [],
     })
-    await expect(ctx.llm.listModels('deepseek-official')).resolves.toEqual([])
+    await expect(catalogModels(ctx.current.directory)).resolves.toEqual([])
   })
 
   const invalidModels: Array<[LlmDeepSeek.DeepSeekCatalogModel[], RegExp]> = [
@@ -1946,18 +1864,15 @@ describe('plugin registration and config', () => {
     [[{
       id: 'm',
       inputModalities: ['audio'] as unknown as NonNullable<LlmDeepSeek.DeepSeekCatalogModel['inputModalities']>,
-    }], /expected "text" \| "image"/],
+    }], /inputModalities/],
     [[{ id: 'm' }, { id: 'm' }], /duplicate catalog model/],
   ]
 
   it.each(invalidModels)('rejects invalid advisory model config', async (models, message) => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await expect(ctx.plugin(LlmDeepSeek, {
+    await expect(boot({
       baseURL: 'http://127.0.0.1:1',
       models: [...models],
     })).rejects.toThrow(message)
-    expect(ctx.llm.listProviders()).toEqual([])
   })
 
   const invalidProgrammaticModalities: Array<[LlmDeepSeek.DeepSeekCatalogModel[], RegExp]> = [
@@ -1977,13 +1892,10 @@ describe('plugin registration and config', () => {
       LlmDeepSeek.DeepSeekCatalogModel
     expect(() => resolveAdapterOptions({ models: [legacyModel] })).toThrow(/imageDetail is no longer supported/)
 
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await expect(ctx.plugin(LlmDeepSeek, {
+    await expect(boot({
       baseURL: 'http://127.0.0.1:1',
       models: [legacyModel],
-    })).rejects.toThrow(/imageDetail is no longer supported/)
-    expect(ctx.llm.listProviders()).toEqual([])
+    })).rejects.toThrow(/imageDetail/)
   })
 
   it.each([0, 1.5])('rejects a per-model output cap of %s', (maxTokens) => {
@@ -2040,16 +1952,8 @@ describe('plugin registration and config', () => {
       .resolves.toMatchObject({ defaultMaxTokens: 4096 })
   })
 
-  it('rejects invalid context capacity when apply is called directly', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    expect(() => {
-      LlmDeepSeek.apply(ctx, {
-        baseURL: 'http://127.0.0.1:1',
-        models: [{ id: 'invalid-context', contextWindow: 0 }],
-      })
-    }).toThrow(/contextWindow must be a positive integer/)
-    expect(ctx.llm.listProviders()).toEqual([])
+  it('rejects invalid context capacity through the Native Provider', async () => {
+    await expect(boot({ models: [{ id: 'invalid-context', contextWindow: 0 }] })).rejects.toThrow(/contextWindow/)
   })
 
   it.each([0, 1.5])(
@@ -2058,13 +1962,10 @@ describe('plugin registration and config', () => {
       expect(() => resolveAdapterOptions({ defaultContextWindow }))
         .toThrow(/defaultContextWindow must be a positive integer/)
 
-      const ctx = new Context()
-      await ctx.plugin(LlmRuntime)
-      await expect(ctx.plugin(LlmDeepSeek, {
+      await expect(boot({
         baseURL: 'http://127.0.0.1:1',
         defaultContextWindow,
       })).rejects.toThrow(/defaultContextWindow/)
-      expect(ctx.llm.listProviders()).toEqual([])
     },
   )
 
@@ -2074,13 +1975,10 @@ describe('plugin registration and config', () => {
       expect(() => resolveAdapterOptions({ maxTokens }))
         .toThrow(/maxTokens must be a positive safe integer/)
 
-      const ctx = new Context()
-      await ctx.plugin(LlmRuntime)
-      await expect(ctx.plugin(LlmDeepSeek, {
+      await expect(boot({
         baseURL: 'http://127.0.0.1:1',
         maxTokens,
       })).rejects.toThrow(/maxTokens/)
-      expect(ctx.llm.listProviders()).toEqual([])
     },
   )
 
@@ -2124,13 +2022,10 @@ describe('plugin registration and config', () => {
       expect(() => resolveAdapterOptions({ maxRequestFilesBytes }))
         .toThrow(/maxRequestFilesBytes must be a positive safe integer/)
 
-      const ctx = new Context()
-      await ctx.plugin(LlmRuntime)
-      await expect(ctx.plugin(LlmDeepSeek, {
+      await expect(boot({
         baseURL: 'http://127.0.0.1:1',
         maxRequestFilesBytes,
       })).rejects.toThrow(/maxRequestFilesBytes/)
-      expect(ctx.llm.listProviders()).toEqual([])
     },
   )
 
@@ -2140,73 +2035,47 @@ describe('plugin registration and config', () => {
       expect(() => resolveAdapterOptions({ maxInlineRequestImageBytes }))
         .toThrow(/maxInlineRequestImageBytes must be a positive safe integer/)
 
-      const ctx = new Context()
-      await ctx.plugin(LlmRuntime)
-      await expect(ctx.plugin(LlmDeepSeek, {
+      await expect(boot({
         baseURL: 'http://127.0.0.1:1',
         maxInlineRequestImageBytes,
       })).rejects.toThrow(/maxInlineRequestImageBytes/)
-      expect(ctx.llm.listProviders()).toEqual([])
     },
   )
 
-  it('falls back to DEEPSEEK_API_KEY and DEEPSEEK_BASE_URL env vars', async () => {
-    vi.stubEnv('DEEPSEEK_API_KEY', 'env-key')
-    vi.stubEnv('DEEPSEEK_BASE_URL', 'http://127.0.0.1:1')
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmDeepSeek, {})
-    expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek' }])
-  })
-
   it('loads keyless, keeps the catalog browsable, and fails the request actionably', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', '')
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmDeepSeek, { baseURL: 'http://127.0.0.1:1' })
+    const ctx = await boot({ baseURL: 'http://127.0.0.1:1' })
     // First-boot onboarding: the route registers so models stay discoverable;
     // only the request itself needs a key.
-    expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek' }])
-    await expect(ctx.llm.listModels('deepseek-official')).resolves.toHaveLength(4)
-    const first = await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
-    expect(first.finish).toMatchObject({ kind: 'error', failure: { code: 'MISSING_CREDENTIAL' } })
-    // The guidance leads with the managed credential store.
-    const second = await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
-    expect(second.finish.kind).toBe('error')
-    if (second.finish.kind !== 'error') throw new Error('expected an error finish')
-    // The guidance names both places a credential can come from, and nothing
-    // else: configuration carries the reference, never a literal key.
-    expect(second.finish.failure.message)
-      .toMatch(/store DEEPSEEK_API_KEY through the credentials service.*export DEEPSEEK_API_KEY/s)
+    expect(ctx.current.directory.providers()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek' }])
+    await expect(catalogModels(ctx.current.directory)).resolves.toHaveLength(4)
+    await expect(assemble(ctx.current.model, { model: 'deepseek-v4-flash', messages: [] })).rejects.toMatchObject({
+      code: 'MISSING_CREDENTIAL',
+      message: expect.stringMatching(/set DEEPSEEK_API_KEY in the credential store or launch environment/) as unknown,
+    })
   })
 
-  it('reads the ambient variable when no credentials seam is mounted', async () => {
-    // The plain cordis.yml composition: no credential provider, the key in
-    // the launching environment.
+  it('reads the launch credential through the Native store', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'ambient-key')
     const server = await mockServer([{ kind: 'sse', events: textEvents }])
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmDeepSeek, { baseURL: server.url })
-    await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
+    const ctx = await boot({ baseURL: server.url })
+    await assemble(ctx.current.model, { model: 'deepseek-v4-flash', messages: [] })
     expect(server.headers[0]?.authorization).toBe('Bearer ambient-key')
   })
 
-  it('treats an empty ambient variable as no key when no credentials seam is mounted', async () => {
+  it('treats an empty launch value as a missing credential', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', '')
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmDeepSeek, { baseURL: 'http://127.0.0.1:1' })
-    const result = await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
-    expect(result.finish).toMatchObject({ kind: 'error', failure: { code: 'MISSING_CREDENTIAL' } })
+    const ctx = await boot({ baseURL: 'http://127.0.0.1:1' })
+    await expect(assemble(ctx.current.model, { model: 'deepseek-v4-flash', messages: [] }))
+      .rejects.toMatchObject({ code: 'MISSING_CREDENTIAL' })
   })
 
-  it('prefers explicit config over env for key and base URL', async () => {
+  it('prefers the profile endpoint over the launch environment', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'env-key')
     vi.stubEnv('DEEPSEEK_BASE_URL', 'http://env-host:1')
     const server = await mockServer([{ kind: 'sse', events: textEvents }])
     const ctx = await harness(server.url) // harness passes explicit config
-    await assemble(ctx,{ model: 'deepseek-v4-flash', messages: [] })
+    await assemble(ctx.current.model, { model: 'deepseek-v4-flash', messages: [] })
     expect(server.requests).toHaveLength(1) // hit the explicit URL, not env
   })
 
@@ -2214,10 +2083,8 @@ describe('plugin registration and config', () => {
     const server = await mockServer([{ kind: 'sse', events: textEvents }])
     vi.stubEnv('DEEPSEEK_BASE_URL', server.url)
     vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmDeepSeek, {})
-    await assemble(ctx,{ model: 'deepseek-v4-flash', messages: [] })
+    const ctx = await boot({})
+    await assemble(ctx.current.model, { model: 'deepseek-v4-flash', messages: [] })
     expect(server.requests).toHaveLength(1)
   })
 
@@ -2243,11 +2110,9 @@ describe('plugin registration and config', () => {
   it('defaults to the public base URL without config or env', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'k')
     vi.stubEnv('DEEPSEEK_BASE_URL', undefined)
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
     // Registration succeeds; no call is made (would hit api.deepseek.com).
-    await ctx.plugin(LlmDeepSeek, {})
-    expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek' }])
+    const ctx = await boot({})
+    expect(ctx.current.directory.providers()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek' }])
   })
 
   it('adapter is constructible directly for embedding over the shared resolver', async () => {
@@ -2279,13 +2144,11 @@ describe('plugin registration and config', () => {
     expect(() => resolveAdapterOptions({ streamIdleTimeoutMs: MAX_TIMER_DELAY_MS + 1 }))
       .toThrow(/streamIdleTimeoutMs.*no greater/)
 
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await expect(ctx.plugin(LlmDeepSeek, {
+    await expect(boot({
       baseURL: 'http://127.0.0.1:1',
       streamIdleTimeoutMs: 0,
     })).rejects.toThrow(/streamIdleTimeoutMs/)
-    await expect(ctx.plugin(LlmDeepSeek, {
+    await expect(boot({
       baseURL: 'http://127.0.0.1:1',
       streamIdleTimeoutMs: MAX_TIMER_DELAY_MS + 1,
     })).rejects.toThrow(/streamIdleTimeoutMs/)
@@ -2297,13 +2160,11 @@ describe('plugin registration and config', () => {
     expect(() => resolveAdapterOptions({ filesApiTimeoutMs: MAX_TIMER_DELAY_MS + 1 }))
       .toThrow(/filesApiTimeoutMs.*no greater/)
 
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await expect(ctx.plugin(LlmDeepSeek, {
+    await expect(boot({
       baseURL: 'http://127.0.0.1:1',
       filesApiTimeoutMs: 0,
     })).rejects.toThrow(/filesApiTimeoutMs/)
-    await expect(ctx.plugin(LlmDeepSeek, {
+    await expect(boot({
       baseURL: 'http://127.0.0.1:1',
       filesApiTimeoutMs: MAX_TIMER_DELAY_MS + 1,
     })).rejects.toThrow(/filesApiTimeoutMs/)
@@ -2312,13 +2173,9 @@ describe('plugin registration and config', () => {
   })
 
   it('rejects invalid nested retryPolicy before registering the provider', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-
-    await expect(ctx.plugin(LlmDeepSeek, {
+    await expect(boot({
       baseURL: 'http://127.0.0.1:1',
       retryPolicy: { mode: 'normal', maxRetries: -1 },
     })).rejects.toThrow(/retryPolicy/)
-    expect(ctx.llm.listProviders()).toEqual([])
   })
 })

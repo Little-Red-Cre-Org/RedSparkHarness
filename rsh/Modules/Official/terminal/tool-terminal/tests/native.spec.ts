@@ -1,7 +1,7 @@
 /** Real native terminal Consumer over the existing local PTY implementation. */
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { expect, it } from 'vitest'
 import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
 import { NativeAgentId, type NativeAgentRegistry, plugin as agentsPlugin } from '@redspark/rsh-native-agent'
@@ -17,7 +17,7 @@ import { ToolCallId } from '@redspark/rsh-llm/native'
 import { plugin } from '../src/native.ts'
 
 it('preserves interactive state and cancels a native background send before awaited close', async () => {
-  const cwd = await mkdtemp(join(tmpdir(), 'rsh-native-terminal-'))
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), 'rsh-native-terminal-')))
   const scope = new NativeScope()
   let services: { agents: NativeAgentRegistry; tools: NativeToolRegistry; jobs: NativeJobRegistry } | undefined
   const capture: NativePlugin = {
@@ -51,11 +51,18 @@ it('preserves interactive state and cancels a native background send before awai
     const opened = await invoke('terminal_open', { type: 'shell' })
     expect(opened.isError).toBe(false)
     const terminalId = (opened.value as { sessionId: string }).sessionId
-    const sent = await invoke('terminal_send', { sessionId: terminalId, text: 'echo RSH_INTERACTIVE' })
+    const windows = process.platform === 'win32'
+    const changeState = windows ? '$env:RSH_PTY_KEEP = "state"; Set-Location ..' : 'export RSH_PTY_KEEP=state; cd ..'
+    expect((await invoke('terminal_send', { sessionId: terminalId, text: changeState })).isError).toBe(false)
+    const queryState = windows
+      ? 'Write-Output ("RSH_" + "INTERACTIVE=" + $env:RSH_PTY_KEEP + ":" + (Get-Location).Path)'
+      : 'printf "RSH_%s=%s:%s\\n" INTERACTIVE "$RSH_PTY_KEEP" "$PWD"'
+    const sent = await invoke('terminal_send', { sessionId: terminalId, text: queryState })
     expect(sent.isError).toBe(false)
-    expect(JSON.stringify(sent.content)).toContain('RSH_INTERACTIVE')
+    const state = `RSH_INTERACTIVE=state:${dirname(cwd)}`
+    expect(sent.content.find(block => block.type === 'text')?.text).toContain(state)
     const read = await invoke('terminal_read', { sessionId: terminalId, count: 10 })
-    expect(JSON.stringify(read.content)).toContain('RSH_INTERACTIVE')
+    expect(read.content.find(block => block.type === 'text')?.text).toContain(state)
     await expect(invoke('terminal_signal', { sessionId: terminalId, signal: 'SIGKILL' })).rejects.toThrow('refusing to SIGKILL')
     const sleeping = process.platform === 'win32' ? "Write-Output ('RSH_' + 'LIVE'); Start-Sleep -Seconds 30"
       : "printf 'RSH_%s\\n' LIVE; sleep 30"

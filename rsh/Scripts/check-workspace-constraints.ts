@@ -6,34 +6,21 @@
  */
 
 import { existsSync, globSync, readFileSync, readdirSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isPublicExperimentalPackageDirectory } from './experimental-package-policy.ts'
-import { hasTypertRemoteNavigation, isForbiddenPublicationFile } from './publication-payload.ts'
+import { isForbiddenPublicationFile } from './publication-payload.ts'
 import { collectProjectReferenceFaceViolations } from './project-reference-faces.ts'
-import {
-  applicationDistributionDirectories,
-  mixedNativeEntryDirectories,
-  mixedNativeLibraryDirectories,
-  nativeCompatibilityOnlyPeers,
-  nativePackageDirectories,
-  nativeSafeSourceSubpaths,
-} from './native-package-policy.ts'
+import { RETIRED_SESSION_FIXTURE_PACKAGES, WORKSPACE_MANIFEST_GLOBS } from './workspace-manifest-globs.ts'
+import { applicationDistributionDirectories } from './native-package-policy.ts'
 
 const root = resolve(import.meta.dirname, '..', '..')
 /** pnpm workspace manifests after the physical RSH migration. */
 const WORKSPACE_MANIFEST_GLOB = 'rsh/**/package.json'
 const NON_WORKSPACE_MANIFEST_PARTS = ['/tests/fixtures/', '/Programs/SDK/python/', '/Tests/benchmarks/']
 const vendoredPackages = new Set([
-  '@redspark/cordis',
   '@redspark/cosmokit',
   '@redspark/schemastery',
-  '@redspark/cordis-plugin-loader',
-  '@redspark/cordis-plugin-include',
-  '@redspark/cordis-plugin-group',
-  '@redspark/cordis-plugin-timer',
-  '@redspark/cordis-plugin-hmr',
-  '@redspark/cordis-plugin-logger-console',
 ])
 const publicNativePackages = new Set([
   '@redspark/node-addon-system',
@@ -68,7 +55,6 @@ const standardReleaseMemberDirectory = new RegExp('^(?:' + [
   'rsh/Engine/[^/]+/[^/]+',
   'rsh/Modules/Official/[^/]+/[^/]+',
   'rsh/Modules/Community/(?!experimental/)[^/]+/[^/]+',
-  'rsh/Compatibility/DSH/[^/]+/[^/]+',
   'rsh/Programs/(?:TUI|ACP/packages|SDK/packages|Web/(?:api|client|host))/[^/]+',
   'rsh/Programs/(?:CLI|Web/application)',
   'rsh/Tests/test-support/[^/]+',
@@ -168,7 +154,6 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@redspark/rsh-http-routes': ['lib/host.js', 'lib/shared-*.js'],
   '@redspark/rsh-webhook': ['lib/definition.js', 'lib/shared-*.js'],
   '@redspark/rsh-permission-presets': ['lib/native-definition.js', 'lib/shared-*.js'],
-  // The Native policy and the Cordis one share the preview and notice helpers.
   '@redspark/rsh-spill-policy': ['lib/shared-*.js'],
   '@redspark/rsh-commands': ['lib/shared-*.js'],
   '@redspark/rsh-goal': ['lib/projection.js', 'lib/shared-*.js'],
@@ -183,17 +168,19 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@redspark/rsh-plugin-package-inventory-deepseek': ['lib/shared-*.js'],
   '@redspark/rsh-session-log-deepseek': ['lib/shared-*.js'],
   '@redspark/rsh-session-telemetry': ['lib/records.js'],
-  '@redspark/rsh-cordis-bridge': ['lib/types-*.js'],
   '@redspark/rsh-native-persona': ['lib/native-*.js'],
   '@redspark/rsh-session-telemetry-otel': ['lib/shared-*.js'],
   '@redspark/rsh-skill': ['lib/shared.js'],
   '@redspark/rsh-skill-filesystem': ['lib/shared-*.js'],
+  '@redspark/rsh-lsp': ['lib/shared-*.js'],
+  '@redspark/rsh-lsp-stdio': ['lib/shared-*.js'],
+  '@redspark/rsh-tool-lsp': ['lib/shared-*.js'],
   '@redspark/rsh-message-feedback': ['lib/shared-*.js'],
   '@redspark/rsh-archify': ['lib/shared-*.js'],
   '@redspark/rsh-request-context': ['lib/shared-*.js'],
   '@redspark/rsh-hook-protocol': ['lib/shared-*.js'],
-  '@redspark/rsh-hooks-claude-code': ['lib/shared-*.js'],
-  '@redspark/rsh-hooks-codex': ['lib/shared-*.js'],
+  '@redspark/rsh-tool-present': ['lib/shared-*.js'],
+  '@redspark/rsh-tool-str-replace-editor': ['lib/shared-*.js'],
   // The Native leaf reuses the browser menu component, so it imports that
   // component's stylesheet: a file the entry/output derivation cannot see.
   '@redspark/rsh-client-ui-input-trigger': ['lib/client/MenuView.module.css'],
@@ -209,7 +196,6 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@redspark/rsh-client-ui-primitives': ['lib/**/*.css'],
   '@redspark/rsh-client-ui-dockkit': ['lib/**/*.css'],
   '@redspark/rsh-client-web': ['lib/boot-page.js', 'lib/**/*.css', 'lib/native-boot.js'],
-  '@redspark/rsh-web-compatibility': ['dist', '!dist/**/*.map'],
   '@redspark/rsh-client-ui-theme': ['lib/theme-contract.js', 'lib/styles'],
   '@redspark/rsh-client-ui-sidebar-right': [
     'lib/native-ui.module.css',
@@ -240,21 +226,14 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@redspark/rsh-credentials-local': ['lib/backend.js', 'lib/shared-*.js'],
   '@redspark/rsh-deepseek-account': ['lib/shared-*.js'],
   '@redspark/rsh-task-scheduler': ['lib/shared-*.js'],
-  '@redspark/rsh-agent-loop': ['lib/compat-settings.js', 'lib/settings-owner-*.js'],
-  '@redspark/rsh-agent-default-model': ['lib/compat-settings.js', 'lib/settings-owner-*.js'],
   '@redspark/rsh-agent-presets': [
-    'presets', 'lib/selection.js', 'lib/compat-settings.js',
-    'lib/settings-owner-*.js', 'lib/shared-*.js',
+    'presets', 'lib/selection.js',
+    'lib/shared-*.js',
   ],
   '@redspark/rsh-tool-subagent': [
-    'lib/model-selection-settings.js', 'lib/compat-settings.js', 'lib/shared-*.js',
-  ],
-  '@redspark/rsh-compat-settings-adapters': [
-    'lib/agent-loop.js', 'lib/agent-default-model.js', 'lib/agent-presets.js', 'lib/tool-subagent.js',
-    'lib/settings-entry-*.js',
+    'lib/shared-*.js',
   ],
   '@redspark/rsh-settings': ['lib/shared-*.js'],
-  '@redspark/rsh-compat-settings-definition': ['lib/events.js'],
   '@redspark/rsh-settings-file': ['lib/shared-*.js'],
   '@redspark/rsh-subprocess': ['lib/shared-*.js'],
   '@redspark/rsh-storage': ['lib/shared-*.js'],
@@ -269,18 +248,16 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@redspark/rsh-plan-mode': ['lib/shared-*.js'],
   '@redspark/rsh-session-title': ['lib/shared-*.js'],
   '@redspark/rsh-session-title-llm': ['lib/shared-*.js'],
-  '@redspark/rsh-session-title-first-prompt-llm': ['lib/shared-*.js'],
   '@redspark/rsh-session-title-all-prompts-llm': ['lib/shared-*.js'],
   '@redspark/rsh-tool-todo': ['lib/shared-*.js', 'lib/client-native.js'],
   '@redspark/rsh-workspace': ['lib/shared-*.js'],
   // The terminal bundle's entry and runtime export share a generated chunk.
   '@redspark/rsh-native-tui': ['lib/shared-*.js'],
   '@redspark/rsh-terminal-ui': ['lib/presentation.js', 'lib/utilities.js', 'lib/shared-*.js'],
-  '@redspark/rsh-rsh': ['lib/runtime.js', 'lib/runtime-*.js'],
   // Native filesystem entries share their storage and error implementations
-  // across the legacy root and direct native package exports.
+  // across the root and direct native package exports.
   '@redspark/rsh-fs': [
-    'lib/runtime.js', 'lib/operations.js', 'lib/types.js', 'lib/shared-*.js',
+    'lib/operations.js', 'lib/types.js', 'lib/shared-*.js',
   ],
   '@redspark/rsh-fs-local': [
     'lib/backend.js', 'lib/shared-*.js',
@@ -341,8 +318,8 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
     'lib/ordered-dispatch.js', 'lib/types.js', 'lib/presentation.js', 'lib/shared-*.js',
   ],
   '@redspark/rsh-client-connection': [
-    'lib/native-host.js', 'lib/http-bridge.js', 'lib/native-http-bridge.js',
-    'lib/host-core-*.js', 'lib/rpc-*.js', 'lib/recovery-config-*.js',
+    'lib/native-host.js', 'lib/native-http-bridge.js',
+    'lib/shared-*.js',
   ],
   '@redspark/rsh-agent-instructions': ['lib/shared-*.js'],
   '@redspark/rsh-native-headless': ['lib/lifecycle-events.js', 'lib/shared-*.js'],
@@ -353,6 +330,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@redspark/rsh-session-projection': ['lib/shared-*.js'],
   '@redspark/rsh-tool-session-query': ['lib/shared-*.js'],
   '@redspark/rsh-native-model-execution': ['lib/shared-*.js', 'lib/model-selection.js', 'lib/model-directory.js', 'lib/adapter-directory.js'],
+  '@redspark/rsh-llm-replay': ['lib/shared-*.js'],
   '@redspark/rsh-token-meter': ['lib/shared-*.js'],
   '@redspark/rsh-compaction-basic': ['lib/shared-*.js'],
   '@redspark/rsh-compaction-tool-result-pruner': ['lib/shared-*.js'],
@@ -392,7 +370,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // sandbox-local resolves it through the package's ./runner export. tsdown
   // also shares its generated FFI code through a hashed runtime chunk.
   '@redspark/rsh-sandbox-windows-acl': ['lib/runner.js', 'lib/types-*.js'],
-  '@redspark/rsh-skill-badge': ['assets'],
+  '@redspark/rsh-skill-badge': ['assets', 'lib/shared-*.js'],
   // Ordinary native containment ships a path-loaded runner and its shared
   // runner chunk beside the existing node-pty permission repair.
   '@redspark/rsh-subprocess-local': [
@@ -408,6 +386,11 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
 }
 /** Libraries exposing only named entry points. */
 const subpathOnlyLibraries = new Set([
+  '@redspark/rsh-client-connection',
+  '@redspark/rsh-client-modules',
+  '@redspark/rsh-client-resources',
+  '@redspark/rsh-client-ui-renderer',
+  '@redspark/rsh-session-title-first-prompt-llm',
   '@redspark/rsh-api-workspace-files',
   '@redspark/rsh-client-file-upload',
   '@redspark/rsh-client-locale',
@@ -520,30 +503,7 @@ export function expectedRshPackageFiles(manifest: PackageManifest): readonly str
     // declarations.
     ...usesEmittedTreeDefaults(manifest) ? ['lib/types/**/*.js'] : [],
     'lib/types/**/*.d.ts',
-    ...hasExportPair(manifest, './typert', './lib/typert.host.d.ts', './lib/typert.host.js')
-      ? ['lib/typert.host.js', 'lib/typert.host.d.ts']
-      : [],
-    ...hasExportPair(manifest, './client/typert', './lib/typert.client.d.ts', './lib/typert.client.js')
-      ? ['lib/typert.client.js', 'lib/typert.client.d.ts']
-      : [],
-    ...hasTypertRemoteNavigation(manifest)
-      ? ['lib/typert.remote-client.js', 'lib/typert.remote-client.d.ts']
-      : [],
   ]
-}
-
-/** Whether one conditional export exactly names the generated runtime and declaration pair. */
-function hasExportPair(
-  manifest: PackageManifest,
-  subpath: string,
-  types: string,
-  runtime: string,
-): boolean {
-  const entry = manifest.exports?.[subpath]
-  return typeof entry === 'object'
-    && entry !== null
-    && entry.types === types
-    && entry.default === runtime
 }
 
 /** Runtime target of an export entry: conditional `default`, or the bare-string shorthand. */
@@ -591,7 +551,6 @@ function isRshLibraryDirectory(dir: string): boolean {
     'rsh/Engine/',
     'rsh/Modules/Official/',
     'rsh/Modules/Community/',
-    'rsh/Compatibility/DSH/',
     'rsh/Programs/TUI/',
     'rsh/Programs/ACP/packages/',
     'rsh/Programs/SDK/packages/',
@@ -604,46 +563,37 @@ function isRshLibraryDirectory(dir: string): boolean {
     && !dir.startsWith('rsh/Core/native/')
 }
 
-/** Require Cordis according to whether a DSH library is native, mixed, or compatibility-only. */
-export function checkCordisPeerPolicy({ dir, manifest }: WorkspaceManifest): string[] {
-  if (!isRshLibraryDirectory(dir) || manifest.name?.startsWith('@redspark/rsh-') !== true) return []
-  const label = manifest.name
-  const peer = manifest.peerDependencies?.['@redspark/cordis']
-  const dev = manifest.devDependencies?.['@redspark/cordis']
-  const optionalPeer = manifest.peerDependenciesMeta?.['@redspark/cordis']?.optional
-  const direct = manifest.dependencies?.['@redspark/cordis']
-    ?? manifest.optionalDependencies?.['@redspark/cordis']
-  const native = nativePackageDirectories.has(dir)
-  const mixed = mixedNativeEntryDirectories.has(dir)
-    || mixedNativeLibraryDirectories.has(dir)
-    || nativeSafeSourceSubpaths.has(dir)
-  const compatibilityOnlyPeer = nativeCompatibilityOnlyPeers.get(dir)?.includes('@redspark/cordis') === true
+const RETIRED_FRAMEWORK = /(?:^|[\s'":/@-])(?:cordis(?:js)?|typert)(?=[\s'":/@-]|$)/iu
+
+/**
+ * Reject retired framework packages, including npm aliases and optional peer metadata.
+ * @param workspace - workspace manifest and its repository-relative directory.
+ * @returns every retired package reference in the dependency sections.
+ */
+export function checkRetiredFrameworkDependencies({ dir, manifest }: WorkspaceManifest): string[] {
   const errors: string[] = []
-
-  if (native) {
-    if (peer !== undefined || dev !== undefined || optionalPeer !== undefined || direct !== undefined) {
-      errors.push(`${label}: native runtime must not declare Cordis dependencies`)
-    }
-    return errors
-  }
-
-  if (mixed) {
-    if (peer === undefined) errors.push(`${label}: mixed native package must declare Cordis as a peerDependency`)
-    if (dev === undefined) errors.push(`${label}: mixed native package must also declare Cordis as a devDependency`)
-    if (optionalPeer !== true) errors.push(`${label}: mixed native package must mark the Cordis peer as optional`)
-  } else {
-    if (peer === undefined) errors.push(`${label}: @redspark/cordis must be a peerDependency`)
-    if (dev === undefined) errors.push(`${label}: @redspark/cordis must also be a devDependency`)
-    if (optionalPeer === true && !compatibilityOnlyPeer) {
-      errors.push(`${label}: compatibility package must keep the Cordis peer required`)
+  for (const section of ['dependencies', 'devDependencies', 'optionalDependencies',
+    'peerDependencies', 'peerDependenciesMeta'] as const) {
+    for (const [name, value] of Object.entries(manifest[section] ?? {})) {
+      if (RETIRED_FRAMEWORK.test(name) || (typeof value === 'string' && RETIRED_FRAMEWORK.test(value))) {
+        errors.push(`${dir}/package.json: retired framework in ${section}.${name}`)
+      }
     }
   }
-
-  if (direct !== undefined) errors.push(`${label}: @redspark/cordis must not be a direct dependency`)
-  if (peer !== undefined && dev !== undefined && peer !== dev) {
-    errors.push(`${label}: @redspark/cordis peer (${peer}) and dev (${dev}) ranges must match`)
+  if (manifest.name !== undefined && RETIRED_FRAMEWORK.test(manifest.name)) {
+    errors.push(`${dir}/package.json: retired framework package ${manifest.name}`)
   }
   return errors
+}
+
+/**
+ * Reject retired frameworks anywhere in the resolved install, including transitive packages.
+ * @param lockfile - pnpm lockfile text.
+ * @returns matching line numbers and their retired framework references.
+ */
+export function checkRetiredFrameworkLockfile(lockfile: string): string[] {
+  return lockfile.split('\n').flatMap((line, index) => RETIRED_FRAMEWORK.test(line)
+    ? [`pnpm-lock.yaml:${index + 1}: retired framework reference ${line.trim()}`] : [])
 }
 
 /**
@@ -673,8 +623,10 @@ export function checkRshFamilyVersion(manifest: PackageManifest, expected: strin
  * @param workspace - package directory and parsed manifest.
  * @returns path-qualified policy violations.
  */
-export function checkWorkspaceManifest({ dir, manifest }: WorkspaceManifest): string[] {
-  const errors = checkExperimentalManifest({ dir, manifest })
+export function checkWorkspaceManifest(workspace: WorkspaceManifest): string[] {
+  const { dir, manifest } = workspace
+  const errors = checkExperimentalManifest(workspace)
+  const retired = checkRetiredFrameworkDependencies(workspace)
   const label = manifest.name ?? dir
   const familyVersionError = checkRshFamilyVersion(manifest, repositoryVersion)
   if (familyVersionError !== undefined) errors.push(familyVersionError)
@@ -722,7 +674,7 @@ export function checkWorkspaceManifest({ dir, manifest }: WorkspaceManifest): st
   }
 
   if (manifest.name && vendoredPackages.has(manifest.name)) {
-    return errors
+    return [...errors, ...retired]
   }
 
   if (manifest.name?.startsWith('@redspark/')) {
@@ -753,7 +705,6 @@ export function checkWorkspaceManifest({ dir, manifest }: WorkspaceManifest): st
   }
 
   if (isRshLibraryDirectory(dir) && manifest.name?.startsWith('@redspark/rsh-')) {
-    errors.push(...checkCordisPeerPolicy({ dir, manifest }))
     if (manifest.type !== 'module') {
       errors.push(`${label}: package.json must set "type": "module"`)
     }
@@ -794,7 +745,7 @@ export function checkWorkspaceManifest({ dir, manifest }: WorkspaceManifest): st
     }
   }
 
-  return errors.map(error => `${relative(root, join(root, dir, 'package.json'))}: ${error}`)
+  return [...retired, ...errors.map(error => `${relative(root, join(root, dir, 'package.json'))}: ${error}`)]
 }
 
 /**
@@ -808,7 +759,6 @@ function checkHierarchyShape(): string[] {
     'rsh/Engine',
     'rsh/Modules/Official',
     'rsh/Modules/Community',
-    'rsh/Compatibility/DSH',
   ]
   for (const groupedRoot of groupedRoots) {
     for (const group of readdirSync(join(root, groupedRoot), { withFileTypes: true })) {
@@ -822,6 +772,14 @@ function checkHierarchyShape(): string[] {
         if (!pkg.isDirectory() || localArtifactDirs.has(pkg.name)) continue
         const pkgRel = `${groupRel}/${pkg.name}`
         if (!existsSync(join(root, pkgRel, 'package.json'))) {
+          if (RETIRED_SESSION_FIXTURE_PACKAGES.has(pkgRel)) {
+            const directory = join(root, pkgRel)
+            const entries = readdirSync(directory, { recursive: true, withFileTypes: true })
+            if (entries.every(entry => entry.isDirectory()
+              || (entry.isFile() && /^tests\/fixtures\/vfs-example\/.+\/session\.v\d+\.jsonl$/u.test(
+                relative(directory, join(entry.parentPath, entry.name)).split(sep).join('/'),
+              )))) continue
+          }
           errors.push(`${pkgRel}: expected a package here (no package.json found) — grouped packages must be exactly one level below ${groupRel}`)
         }
       }
@@ -1019,7 +977,14 @@ export function main(): void {
     ...manifests,
     { dir: 'rsh/Programs/SDK/python/sdk-runtime', manifest: readJson(join(root, 'rsh/Programs/SDK/python/sdk-runtime/package.json')) },
   ]
+  const checked = new Set(manifests.map(entry => entry.dir))
+  const additionalManifests = globSync([...WORKSPACE_MANIFEST_GLOBS], { cwd: root }).flatMap((file) => {
+    const dir = file.replaceAll('\\', '/').slice(0, -'/package.json'.length)
+    return checked.has(dir) ? [] : checkRetiredFrameworkDependencies({ dir, manifest: readJson(join(root, file)) })
+  })
   const errors = [
+    ...additionalManifests,
+    ...checkRetiredFrameworkLockfile(readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8')),
     ...checkRepositoryVersion(),
     ...manifests.flatMap(checkWorkspaceManifest),
     ...checkWorkspaceProtocol(manifests),

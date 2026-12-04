@@ -10,7 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@redspark/rsh-session/types'
-import { formatSessionReferenceMention } from '@redspark/rsh-session-reference'
+import { formatSessionReferenceMention } from '@redspark/rsh-session-reference/uri'
 import type { NativeSessionListItem } from '@redspark/rsh-client-native-session/native'
 import { en, NS, zh } from '../src/client/locales.ts'
 import {

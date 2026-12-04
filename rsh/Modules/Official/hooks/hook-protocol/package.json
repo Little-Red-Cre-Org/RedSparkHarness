@@ -1,57 +1,72 @@
 {
- "name": "@redspark/rsh-hook-protocol",
- "description": "Shared Claude Code / Codex hook wire protocol: matcher engine, stdin/exit-code/stdout codec, multi-hook merge, and hook/* session events",
- "version": "1.0.0",
- "publishConfig": {
-  "access": "public"
- },
- "repository": {
-  "type": "git",
-  "url": "git+https://github.com/Little-Red-Cre-Org/RedSparkHarness.git",
-  "directory": "rsh/Modules/Official/hooks/hook-protocol"
- },
- "type": "module",
- "main": "lib/index.js",
- "types": "lib/types/index.d.ts",
- "exports": {
-  ".": {
-   "types": "./lib/types/index.d.ts",
-   "default": "./lib/index.js"
+  "name": "@redspark/rsh-hook-protocol",
+  "description": "Shared Claude Code / Codex hook wire protocol: matcher engine, stdin/exit-code/stdout codec, multi-hook merge, and hook/* session events",
+  "version": "1.0.0",
+  "publishConfig": {
+    "access": "public"
   },
-  "./native": {
-   "types": "./lib/types/native.d.ts",
-   "default": "./lib/native.js"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Little-Red-Cre-Org/RedSparkHarness.git",
+    "directory": "rsh/Modules/Official/hooks/hook-protocol"
   },
-  "./invariant": {
-   "types": "./lib/types/invariant.d.ts",
-   "default": "./lib/invariant.js"
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./native": {
+      "types": "./lib/types/native.d.ts",
+      "default": "./lib/native.js"
+    },
+    "./invariant": {
+      "types": "./lib/types/invariant.d.ts",
+      "default": "./lib/invariant.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
   },
-  "./src/*": "./src/*",
-  "./package.json": "./package.json"
- },
- "files": [
-  "lib/index.js",
-  "lib/invariant.js",
-  "lib/native.js",
+  "files": [
+    "lib/index.js",
+    "lib/invariant.js",
+    "lib/native.js",
     "lib/shared-*.js",
-  "lib/types/**/*.d.ts"
- ],
- "license": "MIT",
- "peerDependencies": {
-  "@redspark/rsh-shell": "workspace:^",
-  "@redspark/rsh-invariants": "workspace:^",
-  "@redspark/rsh-session": "workspace:^",
-  "@redspark/cordis": "workspace:^"
- },
- "devDependencies": {
-  "@redspark/rsh-shell": "workspace:^",
-  "@redspark/rsh-invariants": "workspace:^",
-  "@redspark/rsh-session": "workspace:^",
-  "@redspark/cordis": "workspace:^"
- },
- "peerDependenciesMeta": {
-  "@redspark/cordis": {
-   "optional": true
+    "lib/types/**/*.d.ts"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "@redspark/rsh-invariants": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^",
+    "@redspark/rsh-native-headless": "workspace:^",
+    "@redspark/rsh-session": "workspace:^",
+    "@redspark/rsh-shell": "workspace:^"
+  },
+  "devDependencies": {
+    "@redspark/rsh-invariants": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^",
+    "@redspark/rsh-native-headless": "workspace:^",
+    "@redspark/rsh-session": "workspace:^",
+    "@redspark/rsh-shell": "workspace:^"
+  },
+  "dsh": {
+    "native": {
+      "apiVersion": 1,
+      "entry": "./native",
+      "targets": [
+        "host"
+      ],
+      "requires": [
+        "invariants",
+        "agents"
+      ],
+      "optional": [],
+      "provides": []
+    }
+  },
+  "dependencies": {
+    "@redspark/rsh-native-runtime": "workspace:^"
   }
- }
 }

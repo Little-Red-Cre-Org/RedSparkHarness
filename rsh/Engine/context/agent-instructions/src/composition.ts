@@ -1,4 +1,4 @@
-/** Shared durable workspace instruction composition for native and Cordis execution. */
+/** Durable workspace instruction composition for the selected Native filesystem. */
 import type { Session, UserMessage } from '@redspark/rsh-session/native'
 import { createUserMessage } from '@redspark/rsh-llm/native'
 import type { FileSystemOperations } from '@redspark/rsh-fs/native'
@@ -40,25 +40,20 @@ export class InstructionComposer {
    * @param session - exact writer-owned Session.
    * @param signal - cancellation for all discovery reads.
    * @param claimed - messages admitted for this request.
-   * @param pending - projected instruction messages awaiting admission.
    * @param touchedPaths - successfully accessed paths that enable nested discovery.
-   * @param fileSystem - current provider; defaults to the installation provider.
    * @returns one durable instruction message, or undefined when unchanged.
    */
   async compose(
     session: Session,
     signal: AbortSignal,
     claimed: readonly UserMessage[],
-    pending: readonly UserMessage[],
     touchedPaths: readonly string[] = [],
-    fileSystem: FileSystemOperations = this.fileSystem,
   ): Promise<UserMessage | undefined> {
-    const { resolved, instructionVersions, baselinePreparations } = this
+    const { resolved, fileSystem, instructionVersions, baselinePreparations } = this
     signal.throwIfAborted()
     if (resolved.maxBytes <= 0 || !Number.isFinite(resolved.maxBytes)) {
       return undefined
     }
-    if (touchedPaths.length === 0 && pending.length > 0) return pending[0]
     const content: UserMessage['content'][number][] = []
     const changes: AgentInstructionChange[] = []
     let desiredBaseline = false
@@ -134,7 +129,6 @@ export class InstructionComposer {
       fileSystem,
       {
         authorityMessages,
-        scopeMessages: pending,
         includeBaselineScopes: keepVisibleBaseline,
         ...keepVisibleBaseline ? { excludedBaselineScopes } : {},
         touchedPaths,

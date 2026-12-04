@@ -9,15 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../../../../Core/util/brand"
     },
     {
@@ -34,12 +25,6 @@
     },
     {
       "path": "../../../../Core/runtime-diagnostics/native-runtime"
-    },
-    {
-      "path": "../../settings/settings/tsconfig.json"
-    },
-    {
-      "path": "../../../../Compatibility/DSH/bridge/compat-settings-definition"
     }
   ]
 }

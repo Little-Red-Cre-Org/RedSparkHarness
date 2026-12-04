@@ -30,18 +30,6 @@
       "types": "./lib/types/client.d.ts",
       "default": "./lib/types/client.js"
     },
-    "./compatibility-events": {
-      "types": "./lib/types/compatibility-events.d.ts",
-      "default": "./lib/types/compatibility-events.js"
-    },
-    "./typert": {
-      "types": "./lib/typert.host.d.ts",
-      "default": "./lib/typert.host.js"
-    },
-    "./remote": {
-      "types": "./lib/typert.remote-client.d.ts",
-      "default": "./lib/typert.remote-client.js"
-    },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
     "./native": {
@@ -64,48 +52,29 @@
     "lib/projection.js",
     "lib/shared-*.js",
     "lib/types/**/*.js",
-    "lib/types/**/*.d.ts",
-    "lib/typert.host.js",
-    "lib/typert.host.d.ts",
-    "lib/typert.remote-client.js",
-    "lib/typert.remote-client.d.ts"
+    "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-brand": "workspace:^",
-    "@redspark/rsh-invariants": "workspace:^",
-    "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-scope": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
-    "@redspark/rsh-typert-protocol": "workspace:^"
+    "@redspark/rsh-llm": "workspace:^",
+    "@redspark/rsh-invariants": "workspace:^"
   },
   "dependencies": {
     "@redspark/rsh-native-agent": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
-    "@redspark/schemastery": "workspace:^",
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-agent-loop": "workspace:^",
-    "@redspark/rsh-agent-loop-testkit": "workspace:^",
     "@redspark/rsh-bash-local": "workspace:^",
     "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-invariants": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-loader-smoke": "workspace:^",
-    "@redspark/rsh-scope": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-session-checkpoint-policy": "workspace:^",
     "@redspark/rsh-session-persistence-jsonl": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
-    "@redspark/rsh-subprocess-local": "workspace:^",
-    "@redspark/rsh-typert-protocol": "workspace:^"
+    "@redspark/rsh-subprocess-local": "workspace:^"
   },
   "dsh": {
     "native": {
@@ -122,26 +91,6 @@
         "goals"
       ],
       "optional": []
-    }
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/rsh-agent": {
-      "optional": true
-    },
-    "@redspark/rsh-invariants": {
-      "optional": true
-    },
-    "@redspark/rsh-scope": {
-      "optional": true
-    },
-    "@redspark/rsh-session-projection": {
-      "optional": true
-    },
-    "@redspark/rsh-typert-protocol": {
-      "optional": true
     }
   }
 }

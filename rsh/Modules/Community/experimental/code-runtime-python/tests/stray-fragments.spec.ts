@@ -1,4 +1,3 @@
-import { Context } from '@redspark/cordis'
 import { expect, it, vi } from 'vitest'
 
 // Keep the interpreter and pipe lifecycle real; only OS-dependent read sizes
@@ -24,11 +23,10 @@ vi.mock('node:child_process', async (importOriginal) => {
   }
 })
 
-const { PythonCodeRuntime } = await import('../src/index.ts')
+const { installPythonRuntime } = await import('./native-fixture.ts')
 
 it('seals stray fragments without recopying the sealed prefix', async () => {
-  const ctx = new Context()
-  const fiber = await ctx.plugin(PythonCodeRuntime, { maxLogBytes: 200_000, maxWallMs: 30_000 })
+  const { runtime, close } = await installPythonRuntime({ maxLogBytes: 200_000, maxWallMs: 30_000 })
   const realConcat = Buffer.concat.bind(Buffer)
   let copied = 0
   let maxFragments = 0
@@ -38,7 +36,7 @@ it('seals stray fragments without recopying the sealed prefix', async () => {
     return realConcat(list, total)
   })
   try {
-    const result = await ctx.codeRuntime.run({
+    const result = await runtime.run({
       program: 'import os\nos.write(1, b"x" * 60000 + b"\\n")\nreturn "done"',
       bindings: [],
     })
@@ -51,6 +49,6 @@ it('seals stray fragments without recopying the sealed prefix', async () => {
     expect(copied).toBeLessThan(256 * 1024)
   } finally {
     concat.mockRestore()
-    await fiber.dispose()
+    await close()
   }
 }, 40_000)

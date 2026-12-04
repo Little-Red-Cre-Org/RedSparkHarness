@@ -16,7 +16,7 @@ import { createUserMessage } from '@redspark/rsh-llm/native'
 import { SessionId, type SessionEvent } from '@redspark/rsh-session/native'
 import { brandString } from '@redspark/rsh-brand'
 import type { NativeActiveSessionOperations, NativeRootExecutionOperations, NativeRootRouteId } from '@redspark/rsh-native-session-execution'
-import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse } from '../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import {
   plugin as titlePlugin, SessionTitleProviderId, type NativeSessionTitleProvider, type NativeSessionTitleRequest,
   type NativeSessionTitles,

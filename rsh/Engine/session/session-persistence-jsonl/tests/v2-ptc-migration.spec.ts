@@ -1,9 +1,8 @@
 /** Real JSONL publication and provider-neutral message preservation across the V2 PTC rename. */
 
-import { Context } from '@redspark/cordis'
-import { Session, SessionId } from '@redspark/rsh-session'
+import { Session, SessionId } from '@redspark/rsh-session/native'
 import type { SessionFormatEvent } from '@redspark/rsh-session-format'
-import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -101,17 +100,16 @@ function releasedV2Events(): SessionFormatEvent[] {
 
 describe('JSONL V2 PTC publication and restore', () => {
   let root: string | undefined
-  let ctx: Context | undefined
+  let ctx: JsonlSessionBackend | undefined
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'dsh-jsonl-v2-ptc-'))
-    ctx = new Context()
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    ctx = new JsonlSessionBackend({ root, compression: 'none' })
   })
 
   afterEach(async () => {
     try {
-      await ctx?.fiber.dispose()
+      await ctx?.close()
     } finally {
       if (root !== undefined) await rm(root, { recursive: true, force: true })
     }
@@ -129,7 +127,7 @@ describe('JSONL V2 PTC publication and restore', () => {
     await writeFile(predecessor, source)
     const sourceStat = await stat(predecessor)
 
-    const reader = await ctx.sessionPersistence.open(id, 'read')
+    const reader = await ctx.open(id, 'read')
     try {
       expect(reader.header).toEqual({ version: 3, id, createdAt: 1000, isSeeded: false, delegationDepth: 0 })
       expect((await reader.read()).events.map(event => event.type)).toEqual([
@@ -144,7 +142,7 @@ describe('JSONL V2 PTC publication and restore', () => {
     expect(await stat(predecessor)).toMatchObject({ dev: sourceStat.dev, ino: sourceStat.ino })
     await expect(readFile(successor)).rejects.toMatchObject({ code: 'ENOENT' })
 
-    const writer = await ctx.sessionPersistence.open(id, 'write')
+    const writer = await ctx.open(id, 'write')
     try {
       await writer.flush()
     } finally {
@@ -177,10 +175,9 @@ describe('JSONL V2 PTC publication and restore', () => {
     expect(await readFile(predecessor)).toEqual(source)
     expect(await stat(predecessor)).toMatchObject({ dev: sourceStat.dev, ino: sourceStat.ino })
 
-    await ctx.fiber.dispose()
-    ctx = new Context()
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
-    const reloaded = await ctx.sessionPersistence.open(id, 'read')
+    await ctx.close()
+    ctx = new JsonlSessionBackend({ root, compression: 'none' })
+    const reloaded = await ctx.open(id, 'read')
     try {
       const restored = await reloaded.read()
       expect(restored.events).toEqual(expectedEvents)

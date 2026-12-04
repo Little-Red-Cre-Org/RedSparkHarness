@@ -1,9 +1,8 @@
 import { defineConfig } from 'tsdown'
 
-/** Publish native and Cordis title-model provider entries. */
+/** Publish the Native first-prompt title provider. */
 export default defineConfig({
-  entry: ['lib/types/{index,native}.js'],
+  entry: ['lib/types/native.js'],
   outDir: 'lib', format: ['esm'], platform: 'node', target: 'es2024',
   fixedExtension: false, dts: false, clean: false,
-  outputOptions: { chunkFileNames: 'shared-[hash].js' },
 })

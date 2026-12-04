@@ -28,13 +28,13 @@ function createWorkspace(): string {
   writeManifest(root, 'package.json', {
     name: '@redspark/rsh-root',
     license: 'MIT',
-    workspaces: ['rsh/Programs/*', 'rsh/*/*', 'rsh/Core/vendor/*'],
+    workspaces: ['rsh/Programs/*', 'rsh/Engine/*/*', 'rsh/Modules/Official/*/*', 'rsh/Core/vendor/*'],
   })
   return root
 }
 
 describe('DSH package license gate', () => {
-  it('checks unhyphenated CLI and dsh-prefixed package names while ignoring private root and other families', () => {
+  it('checks unhyphenated CLI and rsh-prefixed package names while ignoring private root and other families', () => {
     const root = createWorkspace()
     writeManifest(root, 'rsh/Programs/CLI/package.json', { name: '@redspark/rsh', license: 'MIT' })
     writeManifest(root, 'rsh/Engine/core/agent/package.json', {

@@ -39,12 +39,12 @@ kind: "package-reference"
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `subagentProvider` | `spawn` | 每个 Round 使用的全新结构化输出提供方。 |
+| `workflowProvider` | — | 选定的工作流执行 Provider。 |
+| `subagentProvider` | — | 每个 Round 使用的全新结构化输出提供方。 |
 | `maxRounds` | `256` | 一次 Ralph 运行的默认值和部署上限。 |
 | `maxHandoffChars` | `16384` | 一份 Round 报告序列化后的最大字符数。 |
+| `promptOrder` | `700` | 提示词段顺序。 |
 | `maxResultChars` | `16384` | 返回给父级的完整成功结果最大字符数。 |
-
-生成的[配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-tool-ralph)是所有 Cordis 配置字段的穷尽式真源。在 Cordis 组合中，选定的提供方必须支持结构化输出并报告 `inheritsParentContext: false`；Native profile 则会显式选择 `workflowProvider` 与 `subagentProvider`，并要求 Native Tools registry 承载结构化报告调用。
 
 Native profile 会挂载 `@redspark/rsh-tool-ralph/native`；已发布组合选择 `worker-thread` workflow Provider 与 `spawn` NativeSubagent Provider。Ralph 仍是共享 Workflow Definition 与 Subagent 执行权威的前台 Consumer。
 
@@ -60,11 +60,11 @@ Native profile 会挂载 `@redspark/rsh-tool-ralph/native`；已发布组合选�
 
 ### 设计理念
 
-循环是部署方拥有的固定脚本：模型只提供数据，无法改变循环、提供方路由、schema 或交接校验。Cordis 与 Native Consumer 分别使用各自的 workflow 与 subagent Definition；两者都不会向 `agent-loop` 添加 Ralph 模式或全新 agent loop，同会话的 goal 领域也保持独立。[Harness 层目标式执行 Agent Note](../../../../.agents/notes/implemented/feature/2026-07-16-harness-level-loop.zh.md)拥有策略与暂缓事项。
+固定脚本、提供方、报告 schema 和校验规则由部署方确定。模型提供目标和可选的轮数上限。[Harness 级目标执行 Agent Note](../../../../.agents/notes/implemented/feature/2026-07-16-harness-level-loop.zh.md)记录了它与同会话目标的关系。
 
 ### 固定脚本与路由
 
-配置的提供方以 `WorkflowStartRequest.subagentProvider` 传递，因此固定脚本无法检查或更改路由，普通的模型编写 `workflow` 工具也不会因此获得提供方选择器。解析后的 Round 上限以 `WorkflowStartRequest.maxTotalAgents` 传递，使固定循环与引擎的子 agent 总数后备上限协同；上限超过引擎部署上限时，引擎会在发布运行前拒绝。
+配置的提供方以 `NativeWorkflowStartRequest.subagentProvider` 传递，因此固定脚本无法检查或更改路由，普通的模型编写 `workflow` 工具也不会因此获得提供方选择器。解析后的 Round 上限以 `NativeWorkflowStartRequest.maxTotalAgents` 传递，使固定循环与引擎的子 agent 总数后备上限协同；上限超过引擎部署上限时，引擎会在发布运行前拒绝。
 
 ### 报告校验
 
@@ -82,7 +82,7 @@ Native profile 会挂载 `@redspark/rsh-tool-ralph/native`；已发布组合选�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：固定脚本、提供方路由、报告校验、工具注册 |
+| [`src/runtime.ts`](src/runtime.ts) | 固定脚本、报告校验和结果呈现 |
 | [`src/native.ts`](src/native.ts) | Native 工具注册、显式 workflow 与 subagent 路由，以及子任务取消排空 |
 | — | 不发布运行时不变式伴生入口；该面向模型的编排适配器不拥有独立事件流；工作流与 subagent 归属方会校验该适配器启动的运行及其子 agent 生命周期。 |
 
@@ -98,7 +98,7 @@ Native profile 会挂载 `@redspark/rsh-tool-ralph/native`；已发布组合选�
 - [工作流子系统](../../../Docs/subsystems/workflow.zh.md)——固定循环背后的 seam 约定。
 - [工作流 seam](../workflow/README.zh.md)——运行与结果词汇。
 - [worker-thread 引擎](../workflow-worker-thread/README.zh.md)——执行固定脚本的引擎。
-- [subagent seam](../../subagent/subagent/README.zh.md)——全新子 agent 的提供方约定。
+- [subagent seam](../../subagent/native-subagent/README.zh.md)——全新子 agent 的提供方约定。
 - [goal 组](../../goal/goal/README.zh.md)——面向普通长期目标的同会话 goal 工具。
 - [Harness 层目标式执行 Agent Note](../../../../.agents/notes/implemented/feature/2026-07-16-harness-level-loop.zh.md)——策略、提供方要求与暂缓事项。
 

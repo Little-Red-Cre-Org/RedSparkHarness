@@ -41,7 +41,7 @@ export interface ClientTransportHooks {
    * Host such as a test mock plugs in here).
    */
   rpc?: ClientConnectionRpc
-  /** Transport for generic unary RPC channels (the Typert gateway); unused when `rpc` is present. */
+  /** Transport for generic unary RPC channels when a direct RPC implementation is absent. */
   fetch?: RpcFetch
   /** Worker-local Gateway stream carrier; absent when the page uses the Gateway WebSocket or `rpc` is present. */
   openStream?: RpcStreamOpen
@@ -140,7 +140,7 @@ function watchBrowserNetwork(controller: ConnectionController): () => void {
 
 /**
  * Create the browser connection state once for either Client installer.
- * @param fixtureRpc - optional test carrier selected by the compatibility installer.
+ * @param fixtureRpc - optional in-process test carrier.
  * @returns the shared handle and an awaited teardown for its owned generation.
  */
 export function createConnectionHandle(fixtureRpc?: ClientConnectionRpc): { handle: ConnectionHandle; dispose(): Promise<void> } {

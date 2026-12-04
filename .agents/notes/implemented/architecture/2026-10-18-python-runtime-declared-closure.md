@@ -10,13 +10,11 @@ The single-file Python SDK runtime deploys [`dsh-python-runtime-closure`](../../
 
 ## Decision
 
-The staged tree is pruned to the declared closure. After deploy and before asset packaging, [`rsh/Scripts/python-runtime-closure-prune.ts`](../../../../rsh/Scripts/python-runtime-closure-prune.ts) walks from the deploy root's declared dependencies, follows every neighbour the runtime can actually resolve — dependencies, non-optional peers, and the optional peers a retained package value-imports — deletes every unreachable package, removes the `.pnpm` store, and drops nested `node_modules` trees under retained packages.
+The [staging prune](../../../../rsh/Scripts/python-runtime-closure-prune.ts) follows dependencies, required peers, and optional installs below the CLI. A CLI addon must be named by a Native profile or reached through a retained package. The verifier requires the SDK profile's packages across all wheel targets and rejects direct declarations without a profile installation, an incoming dependency, or the CLI entry.
 
-The walk is what the runtime resolves, not what the manifest promises. A first version followed required peers alone and removed `@deepseek-ai/dsh-scope`, which `dsh-agent-presets` value-imports while declaring it only as an optional peer; the packaged executable then failed at import. Every peer now counts except the optional legacy Cordis assembly, and the post-prune check follows the same rule so the two cannot disagree.
+The prune drops unreachable packages and compares nested copies with the staging-root packages. It retains copies with different dependency resolutions. A workspace link supplies the package manifest, and materialization copies its files without its workspace `node_modules`.
 
-The deploy root declares the reachable closure instead of a superset: 36 declarations that no shipped profile or retained package requires are gone, and 22 reachable packages that were missing (the session-format family, storage, workspace, agent-presets, native-approval, and others) are added. `verify-runtime-closure.ts` gains the complementary equality check, so a declaration that reaches nothing fails the gate rather than silently widening the artifact.
-
-Three Cordis packages remain: `cordis`, `dsh-cordis-host-runner`, and `dsh-tool-cordis`. The shipped `cordis` agent preset mounts them on purpose, because it is the preset that edits the live composition. Every other Cordis package is gone, and the build fails when one survives outside that set.
+The [executable builder](../../../../rsh/Scripts/build-exe-for-python-sdk.ts) rejects Cordis and Typert packages throughout the materialized tree. [Desktop package selection](../../../../rsh/Programs/Desktop/scripts/prepare-package-set.ts) enforces the same exclusion while keeping Native optional integrations such as Claude Code and Codex Hooks.
 
 ## Alternatives considered
 
@@ -24,12 +22,6 @@ Three Cordis packages remain: `cordis`, `dsh-cordis-host-runner`, and `dsh-tool-
 
 **Delete known legacy packages by name.** Rejected because a name list encodes today's exclusions instead of the closure that keeps the runtime working; the next package added to the preset would silently vanish from the artifact.
 
-**Ship the compatibility distribution from the same deploy root.** Rejected because the two distributions make opposite promises. The Python runtime is the native-only carrier, and the compatibility distribution keeps its own packaging path through `@deepseek-ai/dsh`, whose 49 optional dependencies — including the Cordis packages and `dsh-app-boot` — are untouched, so explicitly enabling Cordis still packages.
-
 ## Consequences
 
-The pruned tree keeps 212 `@deepseek-ai` packages with no links, no `.pnpm`, and no nested `node_modules`. A pruned CLI leaf refuses the legacy profile with `dsh: compatibility mode requires optional packages`, because compatibility mode requires packages this distribution deliberately omits. The Python `legacy-sdk` boot cases therefore skip against the bundled carriers and state that reason instead of asserting a composition the artifact no longer carries.
-
-A patch row replaces an installation's complete `config` value, so a patch that sets only `systemPrompt` also drops the template's `maxSteps`. The `sdk` profile template configures `deepseek-v4-flash`, matching the Python SDK default. Both facts are pinned by the bundled-runtime tests that boot the `sdk` profile through the executable and through the development node closure.
-
-Remaining cleanup outside this decision: the prune removes `.pnpm` unconditionally, deletes nested `node_modules` without validating their contents, cannot pre-inspect in a dry run, and the build reports non-`ENOENT` errors as a silent skip in `coalesce-staged-dsh-tools.ts`.
+The bundled Python carriers run Native SDK profiles, including MCP. Requests for the retired `sdk-minimal` profile receive the migration diagnostic. The installed-wheel smoke covers these paths with the packaged executable.

@@ -1,18 +1,14 @@
 /** Package-owned goal-round prompt invariants. @module @redspark/rsh-goal-round-driver/invariant */
 
 import { isDeepStrictEqual } from 'node:util'
-import type { Context } from '@redspark/cordis'
-import { foldGoal, type FoldedGoal, type GoalMessageSource, type GoalView } from '@redspark/rsh-goal'
-import type { InvariantFailure, InvariantInstaller } from '@redspark/rsh-invariants'
-import type { Session, SessionEvent } from '@redspark/rsh-session'
+import { foldGoal } from '@redspark/rsh-goal/projection'
+import type { FoldedGoal, GoalMessageSource, GoalView } from '@redspark/rsh-goal/native'
+import type { InvariantFailure, NativeInvariantRegistry } from '@redspark/rsh-invariants/native'
+import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution/active-session-protocol'
+import type { SessionEvent } from '@redspark/rsh-session/native'
 import { renderGoalRoundPrompt } from './prompt.ts'
 
 const PACKAGE_NAME = '@redspark/rsh-goal-round-driver'
-
-/** Cordis companion plugin name. */
-export const name = 'goal-round-driver-invariant'
-/** Service required before the companion can reserve package ownership. */
-export const inject = ['invariants']
 
 /** Attribute strict goal-fold failures to this companion's reconstruction. */
 function foldChecked(events: readonly SessionEvent[], fail: InvariantFailure): FoldedGoal {
@@ -57,30 +53,37 @@ function validateEvent(
   }
 }
 
-/** Check existing sessions and every candidate event before Session publishes it. */
-const install: InvariantInstaller = Object.assign((ctx: Context, fail: InvariantFailure) => {
-  for (const session of ctx.sessions.list()) {
-    const prior: SessionEvent[] = []
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    for (const event of session.snapshotEvents()) {
-      validateEvent(prior, event, fail)
-      prior.push(event)
-    }
-  }
-  /* jscpd:ignore-start -- package companions share dispatch and registration plumbing */
-  ctx.on('internal/dispatch', (_mode, eventName, args) => {
-    if (eventName !== 'session/event') return
-    const [session, event] = args as [Session, SessionEvent]
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    validateEvent(session.snapshotEvents(), event, fail)
-  }, { global: true })
-}, { inject: ['sessions'] })
-
 /**
- * Register the goal-round-driver invariant companion.
- * @param ctx - Cordis context carrying the invariant service.
- * @returns the installed registration's disposer after setup succeeds.
+ * Check committed Goal prompts and guard new prompt events on the exact active Session.
+ * @param invariants - selected Native diagnostics registry.
+ * @param activeSessions - exact owner registry for the participating Sessions.
+ * @returns removal of owner observers and append guards.
  */
-export const apply = (ctx: Context): Promise<() => void> =>
-  Promise.resolve(ctx.invariants.register(PACKAGE_NAME, install))
-/* jscpd:ignore-end */
+export function registerInvariant(
+  invariants: NativeInvariantRegistry,
+  activeSessions: NativeActiveSessionOperations,
+): Promise<() => Promise<void>> {
+  return invariants.register(PACKAGE_NAME, (host, fail) => {
+    const watched = new Map<NativeActiveSessionOwner, () => void>()
+    const attach = (owner: NativeActiveSessionOwner): void => {
+      if (watched.has(owner)) return
+      const session = owner.session
+      // oxlint-disable-next-line typescript/no-deprecated -- The current in-memory prefix precedes any subsequent guarded append.
+      const history = session.snapshotEvents()
+      for (const [index, event] of history.entries()) {
+        if (event.type === 'user/message' && event.data.source.kind === 'goal') validateEvent(history.slice(0, index), event, fail)
+      }
+      watched.set(owner, session.onBeforeAppend((event, prior) => { validateEvent(prior, event, fail) }))
+    }
+    host.own(() => {
+      for (const release of watched.values()) release()
+      watched.clear()
+    })
+    host.own(activeSessions.onAttached((owner) => { attach(owner) }))
+    host.own(activeSessions.onDetached((owner) => {
+      watched.get(owner)?.()
+      watched.delete(owner)
+    }))
+    for (const owner of activeSessions.owners()) attach(owner)
+  })
+}

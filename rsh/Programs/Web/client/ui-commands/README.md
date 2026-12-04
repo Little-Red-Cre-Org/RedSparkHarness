@@ -68,6 +68,8 @@ Read these pages when the command surface is not enough. They move from the comm
 
 -----
 
+Web checks the Session ZIP after `/export` settles and hands the archive to the browser download manager.
+
 <a id="model-experience"></a>
 ## Model Experience
 

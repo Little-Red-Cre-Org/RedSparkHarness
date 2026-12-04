@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-tool-web",
-  "description": "Model-facing web tools (web_search, web_fetch) over the RedSpark Harness web capability seam (ctx.web)",
+  "description": "Native web search and fetch tools for RedSpark Harness",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -50,10 +50,7 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-system-prompt": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
     "@redspark/rsh-web": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
@@ -66,20 +63,15 @@
     "turndown": "^7.2.4"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-spill-local": "workspace:^",
     "@redspark/rsh-spill-policy": "workspace:^",
-    "@redspark/rsh-system-prompt": "workspace:^",
     "@redspark/rsh-tool-call-timeout-policy": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
     "@redspark/rsh-web": "workspace:^",
     "@redspark/rsh-web-fetch-http": "workspace:^",
     "@redspark/rsh-web-search-exa": "workspace:^",
     "@types/turndown": "^5.0.6",
-    "@redspark/rsh-scope": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
     "@redspark/rsh-native-prompt": "workspace:^",
@@ -87,18 +79,6 @@
     "@redspark/rsh-native-agent": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/rsh-system-prompt": {
-      "optional": true
-    },
-    "@redspark/rsh-tools": {
-      "optional": true
-    },
-    "@redspark/rsh-native-tools": {
-      "optional": true
-    },
     "@redspark/rsh-native-prompt": {
       "optional": true
     }

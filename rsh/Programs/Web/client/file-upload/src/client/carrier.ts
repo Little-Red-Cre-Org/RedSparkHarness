@@ -1,9 +1,5 @@
 /**
- * Cordis-free background upload carrier.
- *
- * The compatibility plugin and the Native entry both post raw bytes through this
- * carrier. The compatibility plugin still falls back to Cordis Remote for exact
- * bytes; the Native entry never does. Importing this module must not pull Cordis.
+ * Background upload over a dedicated Worker or the page's own Fetch carrier.
  */
 
 import type { ClientFileUploadHooks, FileUploadFetch } from '../types.ts'
@@ -171,7 +167,7 @@ export function selectFileUploadCarrier(hook = readFileUploadHook()): SelectedFi
 }
 
 /**
- * Read the page hook installed before either client entry boots.
+ * Read the page hook installed before the Client boots.
  * @returns the installed hook, or `undefined` when the page did not install one.
  */
 export function readFileUploadHook(): ClientFileUploadHooks | undefined {

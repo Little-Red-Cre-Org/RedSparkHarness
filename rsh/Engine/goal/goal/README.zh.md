@@ -35,12 +35,15 @@ goal 适合一个需要跨自动 Goal Round 持续的长期完成目标——例
 
 create 请求可携带 `expectedRef`：`null` 要求当前没有 Goal；id/revision 引用要求被替换的已完成 Goal 与该引用一致。原生创建在串行修改内检查已捕获的观察值，兼容创建在提交前检查。省略该字段保持普通创建行为。
 
+<a id="set-up-the-service"></a>
 ### 配置服务
 
 通过组合配置项加载本包；唯一的部署选择是默认 Round 上限，应用于未自行指定上限的 create。
 
 ```yaml
-- name: '@redspark/rsh-goal'
+- id: goals
+  scope: root
+  plugin: '@redspark/rsh-goal'
   config:
     defaultMaxGoalRounds: 256
 ```
@@ -49,11 +52,11 @@ create 请求可携带 `expectedRef`：`null` 要求当前没有 Goal；id/revis
 |---|---|---|
 | `defaultMaxGoalRounds` | `256` | 当 create 请求省略上限时应用的 Round 上限 |
 
-`defaultMaxGoalRounds` 必须是正的安全整数；指定了自身上限的 create 请求会覆盖它。生成的[配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-goal)是每个受支持字段的穷尽式真源。
+`defaultMaxGoalRounds` 必须是正的安全整数。请求可以显式指定轮次上限，覆盖默认值。
 
 ### 会话投影
 
-`GoalService` 要求组合提供 `ctx.sessionProjections`（[`@redspark/rsh-session-projection`](../../session/session-projection/README.zh.md)），并在启动时注册 `goal` 投影单元；未组合投影注册表的组合无法激活 `ctx.goals`。该单元版本为 6，其宿主状态保留最新的有效当前 goal、所有曾使用的 goal id，以及第一次严格回放失败。客户端视图提供当前 goal；首次 create 前与 clear tombstone 后为 `null`。该键同时合并到 `SessionProjectionStateMap` 与 `SessionProjectionMap`；载体通过历史尾页和 `session/projection` 推送帧提供客户端值。
+Native 服务从匹配的活跃所有者读取有序历史，并监听已持久化的事件，向界面提供当前目标。读取发现无效事件时会拒绝附加所有者。
 
 ### 驱动生命周期
 
@@ -77,10 +80,10 @@ pause、complete、block 和 clear 都会停用续行。block 是唯一保留策
 
 ### 观察 goal
 
-消费方用 `ctx.goals.get(agent)` 读取当前 goal，获得脱离内部状态的视图：目标、phase、已开始与上限 Round 数量、被阻塞时的 blocker reason，以及续行是否已启用。变更必须携带该视图中的精确 `{ id, revision }`，因此持有旧状态的消费方会收到清晰的陈旧 revision 错误，而不是静默覆盖更新的状态：
+消费方用 `goals.get(agent)` 读取当前 goal，获得脱离内部状态的视图：目标、phase、已开始与上限 Round 数量、被阻塞时的 blocker reason，以及续行是否已启用。变更必须携带该视图中的精确 `{ id, revision }`，因此持有旧状态的消费方会收到清晰的陈旧 revision 错误，而不是静默覆盖更新的状态：
 
 ```text
-const view = ctx.goals.get(agent)      // undefined when no goal is current
+const view = goals.get(agent)      // undefined when no goal is current
 view.phase                             // 'active' | 'paused' | 'blocked' | 'complete'
 view.roundsStarted, view.maxGoalRounds // continuation progress
 view.activation                        // 'armed' | 'disarmed' — not persisted
@@ -99,26 +102,23 @@ view.activation                        // 'armed' | 'disarmed' — not persisted
 ### 设计
 
 - **事件溯源状态。** 每次变更都追加持久的 `goal/change` 事件（版本 1），携带变更后的完整快照；clear 写入带 revision 的 tombstone。会话日志是唯一的持久权威。
-- **比较并设置的变更。** `ctx.goals` 只接受以对应 id 注册的完全相同的活跃 `Agent` 实例。`get()` 返回脱离状态的 `GoalView`；变更携带 `GoalRef { id, revision }` 并拒绝陈旧引用。创建在提交前于内部解析部署默认值。
-- **续行启用状态是进程本地的。** `armed` 与 `disarmed` 保存在每会话缓存中，绝不持久化。新缓存与每次 `agent/session-start` 边界都会停用续行，即使回放发现持久 phase 为 active；`disarm()` 移除续行权限，不写入 revision 也不发出变更事件。
+- **比较并设置的变更。** `goals` 只接受以对应 id 注册的完全相同的活跃 `Agent` 实例。`get()` 返回脱离状态的 `GoalView`；变更携带 `GoalRef { id, revision }` 并拒绝陈旧引用。创建在提交前于内部解析部署默认值。
+- **续行启用状态是进程本地的。** `armed` 与 `disarmed` 保存在每会话缓存中，绝不持久化。活跃所有者附加时默认停用继续，即使回放发现持久状态为 active；`disarm()` 移除续行权限，不写入 revision 也不发出变更事件。
 - **严格回放。** 折叠只从 `goal/change` 派生生命周期变更，并拒绝形状错误、不连续 revision、非法 phase 转换、每目标时间戳非单调，以及不连续的已准入 Round。只有已准入的来源为 goal 的 `user/message` 事件会推进正数 Round；挂钟时间倒退时，变更时间戳会限制在不早于上一次更新的值。
-- **投影单元。** 本包要求提供投影注册表，并注册一个严格的 `goal` 单元。其宿主状态保留回放校验数据与第一次失败，客户端视图提供最新有效的完整 goal 或 `null`；保留回放失败后，`GoalService` 会拒绝访问。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`GoalService`、配置 schema、变更、续行启用缓存、投影单元 |
-| [`src/domain.ts`](src/domain.ts) | 持久变更载荷、`goal/changed` 事件、goal 消息来源归属 |
-| [`src/compatibility-events.ts`](src/compatibility-events.ts) | 仅供 Cordis 使用的 activation 事件声明，由 `./compatibility-events` 导出 |
-| [`src/types.ts`](src/types.ts) | 纯客户端安全类型：`GoalView`、`GoalSnapshot`、`GoalActivationChanged`、投影键声明 |
+| [`src/native.ts`](src/native.ts) | Native 目标服务、配置、变更与继续状态 |
+| [`src/types.ts`](src/types.ts) | 可移植的 Goal 标识、状态与请求类型 |
 | [`src/fold.ts`](src/fold.ts) | 持久 goal 变更的严格回放折叠与解码器 |
 | [`src/runtime.ts`](src/runtime.ts) | `GoalId` 品牌、`GoalError` 代码、变更版本常量 |
 | [`src/invariant.ts`](src/invariant.ts) | 不变式配套模块：对每个已挂接会话的独立增量折叠 |
 
 ### 事件与归属
 
-`goal/changed` 在持久事件提交后触发，监听器失败会被隔离；载荷携带操作、精确 ref 与最新视图（clear tombstone 时省略）。`goal/activation-changed` 在不改变持久状态的情况下，转发携带精确当前 ref 的进程本地 `armed`／`disarmed` 边界；clear 后则不携带 goal。Cordis 消费方从 `@redspark/rsh-goal/compatibility-events` 导入此 activation 事件声明；`./types` 与 `./native` 保持不依赖 Cordis。已准入的续行 Round 通过 `user/message` 事件上的 `GoalMessageSource { goalId, revision, round }` 归属，严格折叠会将其验证为当前 goal 的下一个已准入 Round。
+已接纳的自动轮次通过 `user/message` 上的 `GoalMessageSource { goalId, revision, round }` 标注来源。服务读取来源并校验当前 Goal 的标识、版本和顺序。诊断 Native Host 通过 `./invariant` 调用 `registerInvariant(invariants, activeSessions)`，检查现有事件与追加候选。
 
 ### 原生 profile
 
@@ -133,9 +133,9 @@ view.activation                        // 'armed' | 'disarmed' — not persisted
 
 包级约定对大多数消费方已经足够；需要了解周边领域与设计理由时阅读以下页面。
 
-- [goal 子系统](../../../Docs/subsystems/goal.zh.md)——goal 类型、持久的变更载荷与生成的服务 API。
+- [goal 子系统](../../../Docs/subsystems/goal.zh.md)——goal 类型、持久的变更载荷与Native 服务 API。
 - [goal 组地图](../README.zh.md)——goal 各包及其组合方式。
-- [生成的配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-goal)——每个受支持配置字段及其源声明。
+
 - [goal 领域 Agent Note](../../../../.agents/notes/implemented/feature/2026-07-19-persisted-same-session-goal-domain.zh.md)——领域设计、备选方案与决策。
 
 -----
@@ -160,7 +160,6 @@ Goal 变更事件本身不增加模型 token。工具结果与续行调度提示
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 这些限制说明 goal 服务何时不合适或需要特别注意。它们是当前包约束，不是任务积压。
 

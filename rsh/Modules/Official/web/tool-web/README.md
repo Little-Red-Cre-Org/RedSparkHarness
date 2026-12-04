@@ -1,5 +1,5 @@
 ---
-description: "The model-facing web tools (web_search, web_fetch) over ctx.web: how deployments enable, configure, and observe the search and fetch tools the model sees."
+description: "The model-facing web tools (web_search, web_fetch) over web: how deployments enable, configure, and observe the search and fetch tools the model sees."
 kind: "package-reference"
 ---
 
@@ -31,14 +31,21 @@ Load the package in a composition that already mounts the web service and at lea
 
 Choose this package when the model should discover current information or read a specific page: `web_search` returns an optional answer plus source URLs, and `web_fetch` retrieves a page's content as text. A product that wants only one tool disables the other via config (`{ search: false }` or `{ fetch: false }`); search guidance mentions `web_fetch` only when fetch is also enabled, and a search-only composition instead tells the model to use returned snippets and cite their URLs.
 
+<a id="configuration"></a>
 ### Minimal configuration
 
 Load the web service, at least one backend, and this package; both tools register by default.
 
-```yaml
-- name: '@redspark/rsh-web'
-- name: '@redspark/rsh-web-search-exa'
-- name: '@redspark/rsh-tool-web'
+```json
+{
+  "formatVersion": 1,
+  "installations": [
+    { "id": "web", "plugin": "@redspark/rsh-web", "scope": "root" },
+    { "id": "web-search-exa", "plugin": "@redspark/rsh-web-search-exa", "scope": "root" },
+    { "id": "web-fetch-http", "plugin": "@redspark/rsh-web-fetch-http", "scope": "root" },
+    { "id": "tool-web", "plugin": "@redspark/rsh-tool-web", "scope": "root" }
+  ]
+}
 ```
 
 | Field | Default | Meaning |
@@ -51,7 +58,7 @@ Load the web service, at least one backend, and this package; both tools registe
 | `searchTimeoutMs` | `30000` | Cooperative tool-call timeout budget (ms) for `web_search` |
 | `fetchMaxOutputChars` | `200000` | Cap on source characters converted synchronously and on one complete `web_fetch` output |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-web) is the exhaustive source for every accepted field and its JSDoc. `searchMaxQueries` bounds the accepted array before exact-string deduplication and provider fan-out; validation rejects an oversized array before any search starts. The timeout budgets attach to each tool definition and are enforced by [`@redspark/rsh-tool-call-timeout-policy`](../../guard/timeout-policy/README.md); the model-facing schemas expose no timeout argument.
+`searchMaxQueries` bounds the accepted array before exact-string deduplication and provider fan-out; validation rejects an oversized array before any search starts. The timeout budgets attach to each tool definition and are enforced by [`@redspark/rsh-tool-call-timeout-policy`](../../guard/timeout-policy/README.md); the model-facing schemas expose no timeout argument.
 
 ### Using web_search
 
@@ -81,7 +88,7 @@ Schema validation rejects an absent or non-array `queries` field, non-string arr
 
 ### Native entry
 
-Native compositions import `./native`, which requires `tools` and `web` and optionally `promptSections`. It calls the same shared core as the Cordis entry, so the model-visible parameter schemas, argument errors, query merge, result text, presentation meta and prompt guidance are identical. It accepts the same configuration fields. Call-deadline enforcement belongs to the tool-call timeout guard on both paths, so the native tools honor the invocation signal and do not arm a timer of their own ([Agent Note](../../../../../.agents/notes/implemented/architecture/2026-10-08-native-web-tools.md)).
+The `./native` entry requires `tools` and `web`. If the profile provides `promptSections`, the tools register scope-aware usage guidance. The tool-call timeout policy enforces each configured deadline.
 
 -----
 
@@ -97,21 +104,21 @@ This section explains the design decisions behind the tools; the observable beha
 
 The package is built on one separation and one registration rule:
 
-- **The consumer owns the model-facing contract.** Tool names, schemas, snake_case argument names, prompt sections, result bounds, formatting, and presentation all live here; provider selection stays entirely inside `ctx.web`. The tools never call a provider's `available()` and never enumerate providers — their only execution path is `ctx.web.search()` / `ctx.web.fetch()`.
+- **The consumer owns the model-facing contract.** Tool names, schemas, snake_case argument names, prompt sections, result bounds, formatting, and presentation all live here; provider selection stays entirely inside `web`. The tools never call a provider's `available()` and never enumerate providers — their only execution path is `web.search()` / `web.fetch()`.
 - **Enablement drives registration.** A tool registers when enabled in config, independent of backend availability, so plugin load order, credential state, and HMR timing never enter the model-facing contract.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: config schema, enablement, timeout budgets, tool registration |
-| [`src/search.ts`](src/search.ts) | The `web_search` tool: argument validation, query fan-out, merge, formatting, presentation meta |
-| [`src/fetch.ts`](src/fetch.ts) | The `web_fetch` tool: HTML→markdown conversion, output caps, formatting, presentation meta |
+| [`src/native.ts`](src/native.ts) | Plugin entry: config schema, enablement, timeout budgets, tool registration |
+| [`src/search-core.ts`](src/search-core.ts) | The `web_search` tool: argument validation, query fan-out, merge, formatting, presentation meta |
+| [`src/fetch-core.ts`](src/fetch-core.ts) | The `web_fetch` tool: HTML→markdown conversion, output caps, formatting, presentation meta |
 | — | No runtime invariant companion is published; this model-facing adapter has no independent lifecycle stream; execution relations are owned by the capability seam it calls. |
 
 ### Search flow
 
-`web_search` validates the arguments (non-empty array, count bound, non-blank strings), collapses exact duplicates to first occurrence, then runs one to `searchMaxQueries` distinct searches concurrently through `ctx.web`. A failure aborts the batch via a fused signal; the call waits for every started search to settle before returning the first failure. Successful results merge round-robin by rank, deduplicate by URL, cap at `searchMaxResults`, and format into the model-facing text.
+`web_search` validates the arguments (non-empty array, count bound, non-blank strings), collapses exact duplicates to first occurrence, then runs one to `searchMaxQueries` distinct searches concurrently through `web`. A failure aborts the batch via a fused signal; the call waits for every started search to settle before returning the first failure. Successful results merge round-robin by rank, deduplicate by URL, cap at `searchMaxResults`, and format into the model-facing text.
 
 ### Fetch flow
 
@@ -135,7 +142,6 @@ Read these pages when the package-level contract is not enough. They move from t
 - [dsh-web](../web/README.md) — the web service the tools execute through.
 - [Generated tool catalog](../../../../Docs/tool-catalog.md#redsparkrsh-tool-web) — the exact `web_search` and `web_fetch` schemas.
 - [dsh-tool-call-timeout-policy](../../guard/timeout-policy/README.md) — the deployment policy that enforces each tool's timeout budget.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-web) — every accepted config field and its source declaration.
 - [Web capability seam decision](../../../../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.md) — why search and fetch share one provider-selection service.
 
 -----
@@ -147,7 +153,7 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-At assembly time, each section checks `ctx.tools.get(name, scope)` and renders only while its tool is visible. Search chooses the existing fetch-enabled or search-only text using fetch config and visibility in that scope. Fetch includes its search-result example only while search is visible. The original text is unchanged when both tools are available; this also applies to PTC capabilities behind `run_code`.
+At assembly time, each section checks `tools.schemas(scope)` and renders only while its tool is visible. Search chooses the existing fetch-enabled or search-only text using fetch config and visibility in that scope. Fetch includes its search-result example only while search is visible. The original text is unchanged when both tools are available; this also applies to PTC capabilities behind `run_code`.
 
 ##### Web search guidance with fetch enabled
 
@@ -249,11 +255,10 @@ Append-only; newly visible content follows the reusable request prefix and does 
 
 <a id="known-limitations-and-deferred-work"></a>
 
-
 These limits define when the tools are incomplete or need deployment cooperation. They are current package constraints.
 
 - **Native SDK and ACP compositions do not install the web rows.**
-- **There is no batch-wide native-search counter** — `searchMaxQueries` bounds `ctx.web.search` calls, but a provider may perform several native searches inside each call; for example a model-backed provider configured with `maxUses` can permit up to `searchMaxQueries × maxUses` native searches, and `searchMaxResults` limits only the combined sources returned to the caller. Deployments control cost through these independent consumer and provider settings because the service does not know provider-internal search units.
+- **There is no batch-wide native-search counter** — `searchMaxQueries` bounds `web.search` calls, but a provider may perform several native searches inside each call; for example a model-backed provider configured with `maxUses` can permit up to `searchMaxQueries × maxUses` native searches, and `searchMaxResults` limits only the combined sources returned to the caller. Deployments control cost through these independent consumer and provider settings because the service does not know provider-internal search units.
 - **HTML→markdown conversion omits inputs it cannot safely represent** — [turndown](https://github.com/mixmark-io/turndown) converts at most `fetchMaxOutputChars` source characters through a real DOM. A 512-level nesting guard and conversion exceptions produce a fixed omission marker instead of raw HTML; table `colspan` remains unsupported because GFM has no spanning-cell representation ([archived dependency decision](../../../../../.agents/notes/archived/simplification/2026-07-26-turndown-for-tool-web-html-markdown.md)).
 - **The model-facing API is minimal by design, with promotions deferred** — `max_results` stays a config bound (not a model argument), and `web_fetch` takes only `url` (no `format`/`prompt`/LLM-summarization mode); both are named later steps in [the seam Agent Note](../../../../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.md).
 - **Public fetches do not request approval** — the shipped `cordis`, `code`, and `standard` presets expose `web_fetch` in every sandbox and approval mode. The HTTP provider blocks non-public destinations, but a model can send data to a public URL. Deployments that need per-call confirmation must add a `tools/pre-execute` policy or disable fetch.

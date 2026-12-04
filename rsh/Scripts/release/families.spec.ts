@@ -107,7 +107,7 @@ describe('release families', () => {
     write(join(root, 'rsh/Modules/Community/experimental/prototype/package.json'), '{"version":"0.0.1","private":true}\n')
     write(join(root, 'rsh/Engine/core/unselected/package.json'), '{"version":"0.0.1"}\n')
     for (const path of [
-      'rsh/Core/typert/generator/tests/fixtures/remote-model/package.json',
+      'rsh/Engine/core/unselected/tests/fixtures/probe/package.json',
       'rsh/Core/vendor/cordis/package.json',
       'rsh/Core/native/system/package.json',
       'rsh/Programs/Desktop/.desktop-build/runtime/package.json',

@@ -1,83 +1,47 @@
-import { createUserMessage } from '@redspark/rsh-llm'
-import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
+/** Title events opened by a detached Native JSONL backend. */
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import SessionStore, { SessionId } from '@redspark/rsh-session'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
-import SessionTitleService, { foldSessionTitle } from '@redspark/rsh-session-title'
+import { expect, it } from 'vitest'
+import { createUserMessage } from '@redspark/rsh-llm/native'
+import { Session, SessionId, type SessionEvent } from '@redspark/rsh-session/native'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
+import { foldSessionTitle } from '../src/native.ts'
 
-const CONFIG = {
-  fallbackMaxWords: 5,
-  fallbackMaxBytes: 40,
-  maxTitleBytes: 80,
-} as const
-
-const roots: string[] = []
-
-afterEach(async () => {
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
-})
-
-async function appendPersistedTitle(ctx: Context, id: ReturnType<typeof SessionId>): Promise<void> {
-  const session = ctx.sessions.create(id)
-  const handle = await ctx.sessionPersistence.create(session.header)
-  try {
-    session.append('turn/start', {
-      turn: 1,
-    })
-    session.append('user/message', createUserMessage({
-      content: [{ type: 'text', text: 'Persist this session title' }],
-      source: { kind: 'user' },
-    }), { surfaceOp: 'append' })
-    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    await ctx.sessionTitle.refresh(session)
-  } finally {
-    await handle.close()
-  }
-}
-
-async function expectPersistedTitle(ctx: Context, id: ReturnType<typeof SessionId>): Promise<void> {
-  const handle = await ctx.sessionPersistence.open(id, 'read')
-  try {
-    const { events } = await handle.read()
-    expect(foldSessionTitle(events)).toMatchObject({
-      title: 'Persist this session title',
-      messageSeqs: [1],
-      source: { kind: 'fallback' },
-      eventSeq: 3,
-    })
-    expect(events.map(event => event.type)).toEqual([
-      'turn/start',
-      'user/message',
-      'turn/end',
-      'session/title',
-    ])
-  } finally {
-    await handle.close()
-  }
-}
-
-describe('session title persistence round trips', () => {
-  it('round-trips through a remounted JSONL backend', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-title-jsonl-'))
-    roots.push(root)
-    const id = SessionId('title-jsonl')
-    const writer = new Context()
-    await writer.plugin(SessionStore)
-    await writer.plugin(SessionProjectionRegistry)
-    await writer.plugin(JsonlSessionPersistence, { root, compression: 'none' })
-    await writer.plugin(SessionTitleService, CONFIG)
-    await appendPersistedTitle(writer, id)
-    await writer.fiber.dispose()
-
-    const reader = new Context()
-    await reader.plugin(SessionStore)
-    await reader.plugin(SessionProjectionRegistry)
-    await reader.plugin(JsonlSessionPersistence, { root, compression: 'none' })
-    await expectPersistedTitle(reader, id)
-    await reader.fiber.dispose()
+it('recovers the last title and its durable source through a reopened JSONL backend', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'rsh-native-title-jsonl-'))
+  const id = SessionId('title-jsonl')
+  const session = Session.create(id)
+  const events: SessionEvent[] = []
+  const remove = session.onAppend((event) => { events.push(event) })
+  session.append('turn/start', { turn: 1 })
+  const prompt = session.append('user/message', createUserMessage({
+    content: [{ type: 'text', text: 'Persist this session title' }], source: { kind: 'user' },
+  }), { surfaceOp: 'append' })
+  session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  session.append('session/title', {
+    title: 'Persist this session title', messageSeqs: [prompt.seq], source: { kind: 'fallback' },
   })
+  remove()
+  try {
+    const writer = new JsonlSessionBackend({ root, compression: 'none' })
+    try {
+      const handle = await writer.create(session.header)
+      try { await handle.append(events) } finally { await handle.close() }
+    } finally { await writer.close() }
+
+    const reader = new JsonlSessionBackend({ root, compression: 'none' })
+    try {
+      const handle = await reader.open(id, 'read')
+      try {
+        const persisted = (await handle.read()).events
+        expect(persisted.map(event => event.type)).toEqual(['turn/start', 'user/message', 'turn/end', 'session/title'])
+        expect(foldSessionTitle(persisted)).toMatchObject({
+          title: 'Persist this session title', messageSeqs: [prompt.seq], source: { kind: 'fallback' }, eventSeq: 3,
+        })
+      } finally { await handle.close() }
+    } finally { await reader.close() }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })

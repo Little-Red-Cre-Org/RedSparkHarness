@@ -1,15 +1,19 @@
-import { expect, it } from 'vitest'
-import { NativeHost, NativeScope, resolveInstallation, type NativePlugin, type NativeServices } from '@redspark/rsh-native-runtime'
+import { expect, it, vi } from 'vitest'
+import { NativeHost, NativeScope, resolveInstallation, type InstallationRequest, type NativePlugin, type NativeServices } from '@redspark/rsh-native-runtime'
 import {
   SessionId,
   SessionLogOffset,
   SessionSeq,
   SESSION_FORMAT_VERSION,
-  type Session,
+  Session,
   type SessionEvent,
   type SessionHeader,
 } from '@redspark/rsh-session/native'
-import { NativeAgentId } from '@redspark/rsh-native-agent'
+import { NativeAgentId, plugin as agentPlugin } from '@redspark/rsh-native-agent'
+import { ToolCallId } from '@redspark/rsh-llm/native'
+import { plugin as toolsPlugin, type NativeToolRegistry } from '@redspark/rsh-native-tools'
+import { plugin as timeoutPlugin, TOOL_TIMEOUT } from '@redspark/rsh-tool-call-timeout-policy/native'
+import { TimeoutReason } from '@redspark/rsh-timeout'
 import type { NativeToolExecution, NativeValueToolContribution } from '@redspark/rsh-native-tools'
 import type {
   SessionEventSearchRequest,
@@ -18,6 +22,7 @@ import type {
   SessionLineageTrace,
   SessionQueryOperations,
   SessionRecord,
+  SessionSearchHit,
 } from '@redspark/rsh-session-query/native'
 import { DEFAULT_SEARCH_TIMEOUT_MS, plugin, resolveNativeToolSessionQueryConfig } from '../src/native.ts'
 import type {} from '@redspark/rsh-native-agent/turn-boundary'
@@ -192,5 +197,89 @@ it.each([
     }
   } finally {
     await host.stop()
+  }
+})
+
+it('waits for workspace authorization cleanup after the Native search deadline', async () => {
+  vi.useFakeTimers()
+  const scope = new NativeScope()
+  const timeoutMs = 1_234
+  const id = SessionId('deadline-caller')
+  const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id, createdAt: 1, isSeeded: false, cwd: '/workspace' }
+  const session = Session.create(id, undefined, header)
+  const caller = new AbortController()
+  const started = Promise.withResolvers<AbortSignal>()
+  const aborted = Promise.withResolvers<undefined>()
+  const cleanup = Promise.withResolvers<undefined>()
+  const child = SessionId('authorized-child')
+  const match: SessionSearchHit = {
+    live: true, persisted: false,
+    header: { ...header, id: child, parentSession: SessionId('stalled-parent-authorization') },
+    bestMatch: { sessionId: child, seq: SessionSeq(4), type: 'assistant/message', time: 10, surface: 'current', snippet: 'needle excerpt' },
+  }
+  let searchSignal: AbortSignal | undefined
+  const query = {
+    searchSessions: async (_request, exec) => {
+      searchSignal = exec?.signal
+      return { items: [match] }
+    },
+    filterSessions: async (_filters, signal) => {
+      if (signal === undefined) throw new Error('workspace authorization requires a signal')
+      const observed = new Promise<void>((resolve) =>{  signal.addEventListener('abort', () => { resolve() }, { once: true }) })
+      started.resolve(signal)
+      await observed
+      aborted.resolve(undefined)
+      await cleanup.promise
+      signal.throwIfAborted()
+      return []
+    },
+  } satisfies Pick<SessionQueryOperations, 'searchSessions' | 'filterSessions'>
+  const agent = { id: NativeAgentId(id), scope }
+  let tools: NativeToolRegistry | undefined
+  const capture: NativePlugin = {
+    apiVersion: 1, name: 'capture-query-deadline', targets: ['host'], requires: ['tools', 'agents'], provides: [],
+    resolve: () => (context) => {
+      tools = context.require('tools')
+      context.effect(context.require('agents').register(agent))
+    },
+  }
+  const serviceRequests: InstallationRequest[] = [
+    serviceProvider('sessionQuery', query as unknown as SessionQueryOperations),
+    serviceProvider('sessionProjections', { stateOf: () => undefined } as unknown as NativeServices['sessionProjections']),
+    serviceProvider('promptSections', { register: () => () => {} } as unknown as NativeServices['promptSections']),
+    capture, agentPlugin, toolsPlugin, timeoutPlugin,
+  ].map(entry => ({ plugin: entry, scope, config: undefined }))
+  const host = new NativeHost(resolveInstallation([
+    ...serviceRequests, { plugin, scope, config: { searchTimeoutMs: timeoutMs } },
+  ], 'host'))
+  try {
+    await host.start()
+    if (tools === undefined) throw new Error('missing Native tool registry')
+    const pending = tools.execute({
+      agent, session, name: 'session_search', callId: ToolCallId('query-deadline'),
+      arguments: { query: 'needle' }, signal: caller.signal,
+      appendEvent: async (type, data, ...opts) => session.append(type, data, ...opts),
+    })
+    let settled = false
+    void pending.then(() => { settled = true }, () => { settled = true })
+    const signal = await Promise.race([started.promise, pending.then((result) => {
+      throw new Error(`search ended before authorization: ${JSON.stringify(result)}`)
+    })])
+    await vi.advanceTimersByTimeAsync(timeoutMs)
+    await aborted.promise
+    expect(settled).toBe(false)
+    expect(signal).toBe(searchSignal)
+    expect(signal).not.toBe(caller.signal)
+    expect(signal.reason).toBeInstanceOf(TimeoutReason)
+    expect(signal.reason).toMatchObject({ code: TOOL_TIMEOUT, timeoutMs })
+    cleanup.resolve(undefined)
+    expect(await pending).toEqual({
+      isError: true, error: { name: 'ToolTimeoutError', code: TOOL_TIMEOUT },
+      content: [{ type: 'text', text: `Error: tool call timed out after ${timeoutMs}ms` }],
+    })
+  } finally {
+    cleanup.resolve(undefined)
+    await host.stop()
+    vi.useRealTimers()
   }
 })

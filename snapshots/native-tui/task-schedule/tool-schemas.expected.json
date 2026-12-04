@@ -38,7 +38,7 @@
     },
     {
       "name": "task_schedule",
-      "description": "Manage explicitly requested persistent scheduled Agent work: create, list, pause, resume, delete or history. Each due occurrence executes in an independent root Session with this Program route and permissions. Plans survive restart; missed recurring periods coalesce. Pause/delete stops future starts, not running work. Interrupted receipts are not replayed. Completed records an Agent turn, not verified code correctness. Personal reminder delivery is unavailable. Scheduled runs cannot schedule tasks.",
+      "description": "Manage explicitly requested persistent scheduled work: create Agent work or a durable Goal, list, pause, resume, delete or inspect history. Agent and Goal occurrences use an independent root Session with this Program route and permissions. Personal reminders are appended to the creating Session without invoking a model. Plans survive restart; missed recurring periods coalesce. Pausing a Goal pauses its continuation; pause/delete on Agent work only stops future starts. Interrupted receipts are not replayed. A Goal is completed only after its durable phase is complete and its root settles. Resuming a stopped Goal requires a direct human turn. Scheduled runs cannot schedule tasks.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -52,6 +52,19 @@
               "delete",
               "history"
             ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "goal",
+              "scheduled"
+            ]
+          },
+          "completion_criteria": {
+            "type": "string"
+          },
+          "max_goal_rounds": {
+            "type": "integer"
           },
           "id": {
             "type": "string"
@@ -122,7 +135,7 @@
       },
       {
         "name": "task_schedule",
-        "description": "Manage explicitly requested persistent scheduled Agent work: create, list, pause, resume, delete or history. Each due occurrence executes in an independent root Session with this Program route and permissions. Plans survive restart; missed recurring periods coalesce. Pause/delete stops future starts, not running work. Interrupted receipts are not replayed. Completed records an Agent turn, not verified code correctness. Personal reminder delivery is unavailable. Scheduled runs cannot schedule tasks.",
+        "description": "Manage explicitly requested persistent scheduled work: create Agent work or a durable Goal, list, pause, resume, delete or inspect history. Agent and Goal occurrences use an independent root Session with this Program route and permissions. Personal reminders are appended to the creating Session without invoking a model. Plans survive restart; missed recurring periods coalesce. Pausing a Goal pauses its continuation; pause/delete on Agent work only stops future starts. Interrupted receipts are not replayed. A Goal is completed only after its durable phase is complete and its root settles. Resuming a stopped Goal requires a direct human turn. Scheduled runs cannot schedule tasks.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -136,6 +149,19 @@
                 "delete",
                 "history"
               ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "goal",
+                "scheduled"
+              ]
+            },
+            "completion_criteria": {
+              "type": "string"
+            },
+            "max_goal_rounds": {
+              "type": "integer"
             },
             "id": {
               "type": "string"
@@ -205,7 +231,7 @@
       },
       {
         "name": "task_schedule",
-        "description": "Manage explicitly requested persistent scheduled Agent work: create, list, pause, resume, delete or history. Each due occurrence executes in an independent root Session with this Program route and permissions. Plans survive restart; missed recurring periods coalesce. Pause/delete stops future starts, not running work. Interrupted receipts are not replayed. Completed records an Agent turn, not verified code correctness. Personal reminder delivery is unavailable. Scheduled runs cannot schedule tasks.",
+        "description": "Manage explicitly requested persistent scheduled work: create Agent work or a durable Goal, list, pause, resume, delete or inspect history. Agent and Goal occurrences use an independent root Session with this Program route and permissions. Personal reminders are appended to the creating Session without invoking a model. Plans survive restart; missed recurring periods coalesce. Pausing a Goal pauses its continuation; pause/delete on Agent work only stops future starts. Interrupted receipts are not replayed. A Goal is completed only after its durable phase is complete and its root settles. Resuming a stopped Goal requires a direct human turn. Scheduled runs cannot schedule tasks.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -219,6 +245,19 @@
                 "delete",
                 "history"
               ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "goal",
+                "scheduled"
+              ]
+            },
+            "completion_criteria": {
+              "type": "string"
+            },
+            "max_goal_rounds": {
+              "type": "integer"
             },
             "id": {
               "type": "string"

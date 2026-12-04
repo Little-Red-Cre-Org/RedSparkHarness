@@ -1,19 +1,14 @@
 /** Package-owned durable retry-event invariants. @module @redspark/rsh-llm-retry/invariant */
 
-import type { Context } from '@redspark/cordis'
-import type { Session, SessionEvent } from '@redspark/rsh-session'
-import type { LlmFailure } from '@redspark/rsh-llm'
+import type { SessionEvent } from '@redspark/rsh-session/native'
+import type { LlmFailure } from '@redspark/rsh-llm/native'
 import { MAX_TIMER_DELAY_MS } from '@redspark/rsh-timeout'
-import type { InvariantFailure, InvariantInstaller } from '@redspark/rsh-invariants'
+import type { InvariantFailure, NativeInvariantRegistry } from '@redspark/rsh-invariants/native'
+import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution/active-session-protocol'
 import { providerForOpenStep } from './history.ts'
-import type {} from './index.ts'
+import type {} from './types.ts'
 
 const PACKAGE_NAME = '@redspark/rsh-llm-retry'
-
-/** Cordis companion plugin name. */
-export const name = 'llm-retry-invariant'
-/** Service required before the companion can reserve package ownership. */
-export const inject = ['invariants']
 
 /** Validate the complete provider-neutral failure payload at the durable boundary. */
 function validateFailure(value: unknown, fail: InvariantFailure): asserts value is LlmFailure {
@@ -145,34 +140,41 @@ function validateStarted(
   }
 }
 
-/** Validate every retry record already present in one loaded session. */
-function validateSession(session: Session, fail: InvariantFailure): void {
-  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-  const events = session.snapshotEvents()
-  for (const [index, event] of events.entries()) {
-    if (event.type === 'llm/retry') validateRetry(events.slice(0, index), event, fail)
-    else if (event.type === 'llm/retry-started') validateStarted(events.slice(0, index), event, fail)
-  }
-}
-
-/** Install validation for loaded and newly appended retry records. */
-const install: InvariantInstaller = Object.assign((ctx: Context, fail: InvariantFailure) => {
-  for (const session of ctx.sessions.list()) validateSession(session, fail)
-  ctx.on('session/created', (session) => { validateSession(session, fail) }, { global: true })
-  ctx.on('internal/dispatch', (_mode, eventName, args) => {
-    if (eventName !== 'session/event') return
-    const [session, event] = args as [Session, SessionEvent]
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    if (event.type === 'llm/retry') validateRetry(session.snapshotEvents(), event, fail)
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    else if (event.type === 'llm/retry-started') validateStarted(session.snapshotEvents(), event, fail)
-  }, { global: true })
-}, { inject: ['sessions'] })
-
 /**
- * Register the LLM retry invariant companion.
- * @param ctx - Cordis context carrying the invariant service.
- * @returns the installed registration's disposer after setup succeeds.
+ * Validate loaded retry attempts and correlate new retry facts with their accepted prefix.
+ * @param invariants - selected Native diagnostics registry.
+ * @param activeSessions - exact active Session owners.
+ * @returns removal of owner observers and append guards.
  */
-export const apply = (ctx: Context): Promise<() => void> =>
-  Promise.resolve(ctx.invariants.register(PACKAGE_NAME, install))
+export function registerInvariant(
+  invariants: NativeInvariantRegistry,
+  activeSessions: NativeActiveSessionOperations,
+): Promise<() => Promise<void>> {
+  return invariants.register(PACKAGE_NAME, (host, fail) => {
+    const watched = new Map<NativeActiveSessionOwner, () => void>()
+    const attach = (owner: NativeActiveSessionOwner): void => {
+      const session = owner.session
+      if (watched.has(owner)) return
+      // oxlint-disable-next-line typescript/no-deprecated -- Replay the resident prefix before enabling the append guard.
+      const events = session.snapshotEvents()
+      for (const [index, event] of events.entries()) {
+        if (event.type === 'llm/retry') validateRetry(events.slice(0, index), event, fail)
+        else if (event.type === 'llm/retry-started') validateStarted(events.slice(0, index), event, fail)
+      }
+      watched.set(owner, session.onBeforeAppend((event, prior) => {
+        if (event.type === 'llm/retry') validateRetry(prior, event, fail)
+        else if (event.type === 'llm/retry-started') validateStarted(prior, event, fail)
+      }))
+    }
+    host.own(() => {
+      for (const release of watched.values()) release()
+      watched.clear()
+    })
+    host.own(activeSessions.onAttached((owner) => { attach(owner) }))
+    host.own(activeSessions.onDetached((owner) => {
+      watched.get(owner)?.()
+      watched.delete(owner)
+    }))
+    for (const owner of activeSessions.owners()) attach(owner)
+  })
+}

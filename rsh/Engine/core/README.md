@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use the core packages to build or extend an agent that records durable session history, assembles system prompts, exposes tools, selects a default model, and runs model turns. These packages define the shared APIs used by every composition, while executable product assemblies live under [`rsh/Compatibility/DSH/bundle`](../../Compatibility/DSH/bundle/README.md). Choose this group when developing agent behavior or replacing one of those capabilities; start with [Native Web composition](../../Programs/CLI/composition.md) when you need the default runnable composition.
+Use the core packages to build or extend an agent that records durable session history, assembles system prompts, exposes tools, selects a default model, and runs model turns. These packages define the shared APIs used by every composition, while executable product assemblies live under [Native CLI profiles](../../Programs/CLI/README.md#profiles). Choose this group when developing agent behavior or replacing one of those capabilities; start with [Native Web composition](../../Programs/CLI/composition.md) when you need the default runnable composition.
 
 ## Table of Contents
 
@@ -22,20 +22,15 @@ Use the core packages to build or extend an agent that records durable session h
 <a id="packages"></a>
 ## Packages
 
-| Package | Role | ctx key |
-|---|---|---|
-| [`scope/`](scope/README.md) | Scoped registration and event routing that isolate one agent's contributions | library — no ctx key |
-| [`session/`](session/README.md) | The append-only session event log every agent's history derives from | `ctx.sessions` |
-| [`system-prompt/`](system-prompt/README.md) | System-prompt assembly from ordered sections, tool schemas, and variables | `ctx.systemPrompt` |
-| [`tools/`](tools/README.md) | The tool registry and guarded execution pipeline the loop dispatches through | `ctx.tools` |
-| [`agent-tool-presentation/`](agent-tool-presentation/README.md) | Per-agent tool-presentation selector for presets | no ctx key |
-| [`agent/`](agent/README.md) | The `Agent` handle plugins program against, plus its live registry and events | `ctx.agents` |
-| [`agent-default-model/`](agent-default-model/README.md) | The deployment default model selection entry points apply to fresh agents | `ctx.agentDefaultModel` |
-| [`agent-loop/`](agent-loop/README.md) | The default agent driver: creates agents and runs the turn and step lifecycle | `ctx.agentLoop` |
-| [`native-headless/`](native-headless/README.md) | One-shot native profile application with file tools and durable Session history | native `application` service |
-| [`native-model-execution/`](native-model-execution/README.md) | Records native model streams as Session assistant events | native `modelExecution` service |
-
-`scope` supplies the shared scoping primitive; `agent` owns the public `Agent` contract, while `agent-loop` is its default implementation, so extension plugins depend on `agent` and the driver stays swappable. `agent-default-model` owns the deployment selection an entry point applies when a session has none of its own. Runnable compositions live under [`rsh/Compatibility/DSH/bundle`](../../Compatibility/DSH/bundle/README.md); this group owns only the swappable spine pieces.
+| Package | Responsibility |
+|---|---|
+| [`session`](session/README.md) | Append-only Session log and derived history |
+| [`native-agent`](native-agent/README.md) | Live Agent identity and contribution lifetime |
+| [`native-session-execution`](native-session-execution/README.md) | Exact active Session owners and root operations |
+| [`native-headless`](native-headless/README.md) | Root and delegated turn execution |
+| [`native-prompt`](native-prompt/README.md) | Model-facing prompt sections and variables |
+| [`native-tools`](native-tools/README.md) | Tool registration and scoped dispatch |
+| [`native-model-execution`](native-model-execution/README.md) | Model stream and attempt settlement |
 
 -----
 
@@ -49,7 +44,6 @@ Use the core packages to build or extend an agent that records durable session h
 - [Scoped registration subsystem](../../Docs/subsystems/scope.md) — the scoped-layer primitive these registries build on.
 - [Architecture](../../Docs/architecture.md) — the turn flow and where new behavior goes.
 - [Native Web composition](../../Programs/CLI/composition.md) — the default product composition.
-- [SDK minimal bundle](../../Compatibility/DSH/bundle/sdk-minimal/README.md) — a complete standalone composition with a deliberately smaller feature set.
 
 -----
 

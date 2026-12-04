@@ -1,5 +1,5 @@
-import { clientBundle } from '../tsdown.client.ts'
+import { clientLibrary } from '../tsdown.client.ts'
 
-export default clientBundle('@redspark/rsh-client-connection', [
-  'lib/types/index.js', 'lib/types/native.js', 'lib/types/native-host.js', 'lib/types/http-bridge.js', 'lib/types/native-http-bridge.js',
-])
+export default clientLibrary('@redspark/rsh-client-connection', [
+  'lib/types/native.js', 'lib/types/native-host.js', 'lib/types/native-http-bridge.js',
+], { outputOptions: { chunkFileNames: 'shared-[hash].js' } })

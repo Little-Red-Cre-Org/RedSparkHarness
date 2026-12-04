@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-session-title-first-prompt-llm` 作为可选的 `ctx.sessionTitle` 提供方，通过 `ctx.llm` 总结第一条符合条件的用户消息。它注册 `first-prompt` 节奏，只在全新非 fork 会话首次创建回退时自动运行，并把结果归因于该消息的确切 seq。自动失败会保留回退，之后只能通过 `ctx.sessionTitle.refresh()` 重试。它使用 `dsh-session-title-llm` 的完整必填共享 LLM 配置，因此路由、提示词、预算与取消行为不会漂移。自动行为与配置优先；实现仅在共享策略之上进行轻量注册。
+`@redspark/rsh-session-title-first-prompt-llm` 为原生 `sessionTitles` 服务总结第一条符合条件的用户消息。没有父会话的新会话会先获得回退标题，再运行提供方。模型生成的标题记录所总结消息的确切序号。自动请求失败时，会话会保留回退标题，直到显式刷新。
 
 ## 目录
 
@@ -29,15 +29,15 @@ kind: "package-reference"
 
 ### 标题生成时机
 
-自动生成只对无父会话、也无先前标题的全新会话运行：在其第一条符合条件用户消息之后，创建回退并发出一次辅助请求来总结该消息。后续提示词、显式用户重命名与继承的 fork 历史都不会触发再次自动调用。自动失败会保留回退；`ctx.sessionTitle.refresh()` 是显式重试。fork 会保留继承的标题，绝不会自动运行此提供方，即使其预置的首消息来自父会话。
+自动生成只对无父会话、也无先前标题的全新会话运行：在其第一条符合条件用户消息之后，创建回退并发出一次辅助请求来总结该消息。后续提示词、显式用户重命名与继承的 fork 历史都不会触发再次自动调用。自动失败会保留回退；`sessionTitles.refresh(owner)` 是显式重试。fork 会保留继承的标题，绝不会自动运行此提供方，即使其预置的首消息来自父会话。
 
 ### 原生运行时
 
-`./native` 入口是面向原生 profile 的同一提供方：依赖 `sessionTitles` 与 `model`，以 `first-prompt` 节奏注册为 `session-title-first-prompt-llm`，并接受相同配置。它由共享的 `nativeSessionTitleLlmPlugin` 与共享的首消息选择器构建，因此两个入口运行相同的生成逻辑。内置 `native-tui` 与 `native-web` profile 安装它。
+`./native` 入口需要 `sessionTitles` 和 `model`。它以 `first-prompt` 节奏注册 `session-title-first-prompt-llm`。内置的 `native-tui` 与 `native-web` profile 安装此提供方。
 
 ### 配置
 
-插件接受完整必填的[共享 LLM 配置](../session-title-llm/README.zh.md#configuration)：`targetWords`、`targetCjkCharacters`、`maxInputBytes`、`maxOutputTokens`、`timeoutMs`，以及可选成对的 `provider`/`model` 路由。同时省略二者，会继承当前已记录主请求的确切路由；同时设置二者，则让标题生成使用独立路由。生成的[配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-session-title-first-prompt-llm)是每个受支持字段的穷尽式真源。
+插件接受完整必填的[共享 LLM 配置](../session-title-llm/README.zh.md#configuration)：`targetWords`、`targetCjkCharacters`、`maxInputBytes`、`maxOutputTokens`、`timeoutMs`，以及可选成对的 `provider`/`model` 路由。同时省略二者，会继承当前已记录主请求的确切路由；同时设置二者，则让标题生成使用独立路由。
 
 ### 失败与恢复
 
@@ -61,8 +61,7 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis 插件入口：共享配置 schema、以共享的首消息选择器注册提供方 |
-| [`src/native.ts`](src/native.ts) | 由 `nativeSessionTitleLlmPlugin` 与同一选择器构建的原生插件入口 |
+| [`src/native.ts`](src/native.ts) | 插件注册与首消息选择 |
 
 ### 调度
 

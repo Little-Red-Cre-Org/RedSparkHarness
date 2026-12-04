@@ -54,7 +54,7 @@ it('replays the recorded packed-chunks session through a Native profile', async 
             name: '@redspark/rsh-hooks-claude-code', version: '1.0.0', type: 'module',
             exports: { './native': './native.mjs', './package.json': './package.json' },
             dsh: { native: { apiVersion: 1, entry: './native', targets: ['host'], requires: ['shell'],
-              optional: ['tools', 'requestContexts', 'activeSessions'], provides: [] } },
+              optional: ['tools', 'requestContexts', 'activeSessions', 'subagents'], provides: [] } },
           }),
           'native.mjs': "export { plugin } from '@redspark/rsh-hooks-claude-code/native'\n",
         },

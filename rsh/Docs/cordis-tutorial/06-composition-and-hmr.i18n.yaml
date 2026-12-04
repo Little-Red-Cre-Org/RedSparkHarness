@@ -1,6 +1,0 @@
-# Bilingual-pair consistency record (rsh/Docs/i18n/README.md): the git blob hash of each
-# side as of the last confirmed-consistent state. Both languages carry equal authority;
-# after editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write rsh/Docs/cordis-tutorial/06-composition-and-hmr.md
-06-composition-and-hmr.md: 9e272751e00e0ec821df408b2852bdfcc6ce9102
-06-composition-and-hmr.zh.md: eff452fd87c9ffa6dd9a61bfc8c4879d84e7c673

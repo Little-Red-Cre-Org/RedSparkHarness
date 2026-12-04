@@ -1,20 +1,4 @@
-/**
- * Register a DeepSeek-backed provider in `ctx.web`. It calls the Anthropic-compatible Messages API
- * with native `web_search_20250305`. The provider reuses `DEEPSEEK_API_KEY` but not
- * `DEEPSEEK_BASE_URL`, because search and chat-completions use different bases.
- * @module @redspark/rsh-web-search-deepseek
- */
-
-import type { Context } from '@redspark/cordis'
-import type {} from '@redspark/rsh-agent'
-import type {} from '@redspark/rsh-compat-settings-definition'
-import type {} from '@redspark/rsh-credentials'
-import { launchEnvironmentOf } from '@redspark/rsh-launch-environment'
-import type {} from '@redspark/rsh-session'
-import type {} from '@redspark/rsh-web'
-import { DeepSeekSearchProvider } from './provider.ts'
-import { Config, resolveDeepSeekOptions, WEB_SEARCH_DEEPSEEK_SETTINGS_NAMESPACE } from './config.ts'
-
+/** DeepSeek Messages search adapter, configuration, and provider constants. */
 export {
   DeepSeekSearchProvider,
   DEEPSEEK_DEFAULT_API_VERSION,
@@ -26,29 +10,3 @@ export {
 } from './provider.ts'
 export type { DeepSeekSearchLlmRequest, DeepSeekSearchProviderOptions } from './provider.ts'
 export { Config, SEARCH_BASE_URL_ENV, WEB_SEARCH_DEEPSEEK_SETTINGS_NAMESPACE } from './config.ts'
-
-/** Cordis plugin name used by loader diagnostics. */
-export const name = 'web-search-deepseek'
-
-/** The web seam this provider registers into. */
-export const inject = ['web']
-
-/** Register the DeepSeek search provider with `ctx.web`. */
-export function apply(ctx: Context, config: Config): void {
-  let current: () => Config = () => config
-  ctx.inject(['settings'], (settingsCtx) => {
-    settingsCtx.settings.installSection(ctx, WEB_SEARCH_DEEPSEEK_SETTINGS_NAMESPACE, Config, config, {
-      setSource: (source) => { current = source },
-      // The registration carries no resolved value: the provider projects the
-      // section per search, so a committed change needs no re-registration.
-      onChange: () => {},
-    })
-  })
-  ctx.web.registerSearchProvider(new DeepSeekSearchProvider(() => resolveDeepSeekOptions(current(), {
-    environment: launchEnvironmentOf(ctx),
-    credentials: ctx.get('credentials'),
-    recordRequest: (request) => {
-      ctx.get('agents')?.currentInitiator()?.session.append('web/deepseek-search-llm-request', request)
-    },
-  })))
-}

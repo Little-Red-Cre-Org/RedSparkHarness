@@ -3,13 +3,26 @@
 import { describe, expect, it } from 'vitest'
 import {
   checkRshFamilyVersion,
-  checkCordisPeerPolicy,
+  checkRetiredFrameworkDependencies,
+  checkRetiredFrameworkLockfile,
+  checkWorkspaceManifest,
   collectRuntimeLayerViolations,
   checkExperimentalDependencyIsolation,
   checkExperimentalManifest,
   expectedRshPackageFiles,
   type WorkspaceManifest,
 } from './check-workspace-constraints.ts'
+
+it.each(['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const)(
+  'rejects Typert packages in workspace %s',
+  (section) => {
+    const dependency = '@redspark/rsh-typert-protocol'
+    expect(checkWorkspaceManifest({
+      dir: 'rsh/Core/util/example',
+      manifest: { name: '@redspark/rsh-example', [section]: { [dependency]: 'workspace:^' } },
+    })).toContain(`rsh/Core/util/example/package.json: retired framework in ${section}.${dependency}`)
+  },
+)
 
 const experimental: WorkspaceManifest = {
   dir: 'rsh/Modules/Community/experimental/prototype',
@@ -216,127 +229,33 @@ describe('dsh family version coherence', () => {
   })
 })
 
-describe('Cordis peer classification', () => {
-  it.each([
-    {
-      name: 'application distribution and ordinary schema dependency',
-      manifests: [
-        { dir: 'rsh/Programs/CLI', manifest: { name: '@redspark/rsh' } },
-        {
-          dir: 'rsh/Programs/Web/api/native-web-session-controller',
-          manifest: {
-            name: '@redspark/rsh-native-web-session-controller',
-            dependencies: { '@redspark/schemastery': 'workspace:^' },
-          },
-        },
-      ],
-    },
-    {
-      name: 'registered compatibility-only optional Cordis peer',
-      manifests: [{
-        dir: 'rsh/Core/typert/protocol',
-        manifest: {
-          name: '@redspark/rsh-typert-protocol',
-          peerDependencies: { '@redspark/cordis': 'workspace:^' },
-          peerDependenciesMeta: { '@redspark/cordis': { optional: true } },
-          devDependencies: { '@redspark/cordis': 'workspace:^' },
-        },
-      }],
-    },
-  ] satisfies Array<{ name: string; manifests: WorkspaceManifest[] }>)('$name passes the library Cordis policy', ({ manifests }) => {
-    for (const manifest of manifests) expect(checkCordisPeerPolicy(manifest)).toEqual([])
+describe('retired framework dependencies', () => {
+  it('accepts a Native package with optional peers', () => {
+    expect(checkRetiredFrameworkDependencies({ dir: 'rsh/Engine/native', manifest: {
+      name: '@redspark/rsh-demo',
+      peerDependencies: { '@redspark/schemastery': 'workspace:^' },
+      peerDependenciesMeta: { '@redspark/schemastery': { optional: true } },
+    } })).toEqual([])
   })
 
-  it('requires Cordis for compatibility-only packages', () => {
-    expect(checkCordisPeerPolicy({
-      dir: 'rsh/Engine/core/agent-loop',
-      manifest: {
-        name: '@redspark/rsh-agent-loop',
-        peerDependencies: { '@redspark/cordis': 'workspace:^' },
-        devDependencies: { '@redspark/cordis': 'workspace:^' },
-      },
-    })).toEqual([])
-    expect(checkCordisPeerPolicy({
-      dir: 'rsh/Engine/core/agent-loop',
-      manifest: {
-        name: '@redspark/rsh-agent-loop',
-        peerDependencies: { '@redspark/cordis': 'workspace:^' },
-        peerDependenciesMeta: { '@redspark/cordis': { optional: true } },
-        devDependencies: { '@redspark/cordis': 'workspace:^' },
-      },
-    })).toContain('@redspark/rsh-agent-loop: compatibility package must keep the Cordis peer required')
+  it('rejects direct, aliased, optional, and peer references', () => {
+    expect(checkRetiredFrameworkDependencies({ dir: 'rsh/Engine/native', manifest: {
+      name: '@redspark/rsh-demo',
+      dependencies: { runtime: 'npm:@redspark/cordis@4' },
+      devDependencies: { '@redspark/rsh-typert': 'workspace:*' },
+      optionalDependencies: { 'cordis': '^4' },
+      peerDependencies: { '@cordisjs/core': '^4' },
+      peerDependenciesMeta: { '@redspark/cordis-plugin-loader': { optional: true } },
+    } })).toHaveLength(5)
   })
 
-  it('permits Cordis-free strict native packages', () => {
-    expect(checkCordisPeerPolicy({
-      dir: 'rsh/Engine/core/native-agent',
-      manifest: { name: '@redspark/rsh-native-agent' },
-    })).toEqual([])
-    expect(checkCordisPeerPolicy({
-      dir: 'rsh/Engine/core/native-agent',
-      manifest: {
-        name: '@redspark/rsh-native-agent',
-        peerDependencies: { '@redspark/cordis': 'workspace:^' },
-      },
-    })).toContain('@redspark/rsh-native-agent: native runtime must not declare Cordis dependencies')
+  it('rejects resolved transitive packages and workspace links', () => {
+    const lockfile = "packages:\n  '@cordisjs/core@4.0.0':\n    legacy: link:../typert\n    other: link:../native-tools\n"
+    expect(checkRetiredFrameworkLockfile(lockfile)).toEqual([
+      "pnpm-lock.yaml:2: retired framework reference '@cordisjs/core@4.0.0':",
+      'pnpm-lock.yaml:3: retired framework reference legacy: link:../typert',
+    ])
   })
-
-  it('classifies the TypeScript SDK client as a Cordis-free native package', () => {
-    expect(checkCordisPeerPolicy({
-      dir: 'rsh/Programs/SDK/packages/client',
-      manifest: {
-        name: '@redspark/rsh-sdk-client',
-        dependencies: { '@redspark/rsh': 'workspace:*' },
-        peerDependencies: {
-          '@redspark/rsh-llm': 'workspace:^',
-          '@redspark/rsh-sdk-protocol': 'workspace:^',
-          '@redspark/rsh-session': 'workspace:^',
-        },
-        devDependencies: {
-          '@redspark/rsh-llm': 'workspace:^',
-          '@redspark/rsh-sdk-protocol': 'workspace:^',
-          '@redspark/rsh-session': 'workspace:^',
-        },
-      },
-    })).toEqual([])
-    expect(checkCordisPeerPolicy({
-      dir: 'rsh/Programs/SDK/packages/client',
-      manifest: {
-        name: '@redspark/rsh-sdk-client',
-        peerDependencies: { '@redspark/cordis': 'workspace:^' },
-      },
-    })).toContain('@redspark/rsh-sdk-client: native runtime must not declare Cordis dependencies')
-  })
-
-  it('requires optional Cordis peers for mixed native packages', () => {
-    expect(checkCordisPeerPolicy({
-      dir: 'rsh/Modules/Official/fs/fs-local',
-      manifest: {
-        name: '@redspark/rsh-fs-local',
-        peerDependencies: { '@redspark/cordis': 'workspace:^' },
-        peerDependenciesMeta: { '@redspark/cordis': { optional: true } },
-        devDependencies: { '@redspark/cordis': 'workspace:^' },
-      },
-    })).toEqual([])
-    expect(checkCordisPeerPolicy({
-      dir: 'rsh/Modules/Official/webhook/webhook',
-      manifest: {
-        name: '@redspark/rsh-webhook',
-        peerDependencies: { '@redspark/cordis': 'workspace:^' },
-        peerDependenciesMeta: { '@redspark/cordis': { optional: true } },
-        devDependencies: { '@redspark/cordis': 'workspace:^' },
-      },
-    })).toEqual([])
-    expect(checkCordisPeerPolicy({
-      dir: 'rsh/Modules/Official/fs/fs-local',
-      manifest: {
-        name: '@redspark/rsh-fs-local',
-        peerDependencies: { '@redspark/cordis': 'workspace:^' },
-        devDependencies: { '@redspark/cordis': 'workspace:^' },
-      },
-    })).toContain('@redspark/rsh-fs-local: mixed native package must mark the Cordis peer as optional')
-  })
-
 })
 
 describe('package payload constraints', () => {
@@ -384,7 +303,7 @@ describe('package payload constraints', () => {
     ]],
     ['@redspark/rsh-settings', ['lib/shared-*.js']],
     ['@redspark/rsh-launch-environment', ['lib/layers.js', 'lib/shared-*.js']],
-    ['@redspark/rsh-tool-subagent', ['lib/model-selection-settings.js', 'lib/compat-settings.js', 'lib/shared-*.js']],
+    ['@redspark/rsh-tool-subagent', ['lib/shared-*.js']],
     ['@redspark/rsh-client-native-application', [
       'lib/controller.js', 'lib/controller-*.js', 'lib/native-*.js', 'lib/*.css', 'lib/client/*.css',
     ]],

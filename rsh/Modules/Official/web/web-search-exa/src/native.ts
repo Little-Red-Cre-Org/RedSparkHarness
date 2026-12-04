@@ -1,9 +1,4 @@
-/**
- * Native installation of the Exa search provider. It registers into the selected `web` service
- * with the same configuration, launch-environment key fallback, and provider id as the Cordis plugin.
- * @module @redspark/rsh-web-search-exa/native
- */
-
+/** Install the Exa search provider into the selected Native web service. */
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type {} from '@redspark/rsh-launch-environment/native'
 import type {} from '@redspark/rsh-web/native'
@@ -14,7 +9,7 @@ export { Config, resolveExaOptions } from './config.ts'
 export { ExaSearchProvider, EXA_PROVIDER_ID } from './provider.ts'
 
 /**
- * Validate native configuration with the Cordis schema and reject fields it does not declare.
+ * Validate native configuration against the provider schema and reject fields it does not declare.
  * @param input - untrusted profile configuration.
  * @returns the validated configuration.
  */

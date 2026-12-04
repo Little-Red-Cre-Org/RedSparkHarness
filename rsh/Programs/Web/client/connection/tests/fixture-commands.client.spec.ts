@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { SessionId } from '../src/client/api.ts'
-import { createFixtureFaces } from '../src/client/fixture.ts'
+import { createFixtureFaces } from './browser-fixture.ts'
 
 /** Drive one commands Remote endpoint against the fixture state graph. */
 async function callRemote<T>(

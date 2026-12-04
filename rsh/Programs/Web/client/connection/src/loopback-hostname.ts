@@ -1,6 +1,6 @@
 /**
  * Browser-safe, zero-dependency loopback classification shared by the `/api`
- * Host fence and the package's `ctx.connection` state. The predicate stays
+ * Host fence and the Client Connection state. The predicate stays
  * package-internal; Client plugins consume the derived connection state.
  */
 

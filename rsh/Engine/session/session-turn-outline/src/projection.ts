@@ -21,8 +21,8 @@
 
 import { z } from 'zod'
 import type { ZodType } from 'zod'
-import { SessionSeq, type SessionEvent } from '@redspark/rsh-session'
-import type { ProjectionDefinition } from '@redspark/rsh-session-projection'
+import { SessionSeq, type SessionEvent } from '@redspark/rsh-session/native'
+import type { ProjectionDefinition } from '@redspark/rsh-session-projection/definition'
 import type { TurnOutlineEntry, TurnOutlineState } from './types.ts'
 
 /** Prompt budget: one rail-card line (13px over ~276px), ASCII worst case included. */

@@ -74,7 +74,7 @@ export interface NativeSkills {
   /**
    * Register an in-memory skill in a Native scope.
    * @param scope - registration scope within this Provider realm.
-   * @param skill - skill definition; omitted invocation and provider values receive the legacy defaults.
+   * @param skill - skill definition; omitted invocation permits both callers and an omitted provider becomes runtime.
    * @returns exact idempotent removal of this skill.
    */
   register(scope: NativeScope, skill: SkillRegistration): () => Promise<void>
@@ -156,11 +156,13 @@ export class NativeSkillRegistry implements NativeSkills {
    * @param root - Provider scope containing every skill contribution and lookup scope.
    * @param cacheEntries - maximum completed catalogs retained.
    * @param events - Host event dispatcher used for scoped catalog invalidation.
+   * @param lifecycle - owner cancellation when the registry belongs to a running Host.
    */
   constructor(
     private readonly root: NativeScope,
     private readonly cacheEntries: number,
     private readonly events: NativeContext['events'],
+    private readonly lifecycle?: AbortSignal,
   ) {
     this.providers = new NativeContributions(root)
     this.runtime = new NativeContributions(root)
@@ -440,7 +442,7 @@ export class NativeSkillRegistry implements NativeSkills {
   private invalidate(scope: NativeScope): void {
     this.revision += 1
     this.cache.clear()
-    if (this.closed) return
+    if (this.closed || this.lifecycle?.aborted === true) return
     void this.events.parallel(scope, 'skills/change').catch((error: unknown) => {
       console.warn(`skills/change listener rejected: ${errorMessage(error)}`)
     })
@@ -474,7 +476,7 @@ export const plugin: NativePlugin = {
   resolve(input) {
     const cacheEntries = resolveCacheEntries(input)
     return (context: NativeContext) => {
-      const registry = new NativeSkillRegistry(context.scope, cacheEntries, context.events)
+      const registry = new NativeSkillRegistry(context.scope, cacheEntries, context.events, context.signal)
       context.own(() => registry.dispose())
       context.provide('skills', registry)
     }

@@ -1,5 +1,5 @@
 /**
- * Framework-free provider-routed retry decisions shared by the Cordis and native recovery installers.
+ * Provider-routed retry decisions for the Native model executor.
  * @module @redspark/rsh-llm-retry/core
  */
 import { randomUUID } from 'node:crypto'
@@ -9,7 +9,7 @@ import type { LlmRetryEventData, LlmRetryStartedEventData } from './types.ts'
 
 /**
  * Reject executor configuration; providers own `retryPolicy`, so any key is a misplaced setting.
- * @param config - installation configuration from either runtime.
+ * @param config - installation configuration.
  */
 export function assertEmptyRetryConfig(config: unknown): void {
   if (config !== undefined && (typeof config !== 'object' || config === null || Array.isArray(config))) {
@@ -27,7 +27,7 @@ export interface RetryInternals {
   random?: () => number
 }
 
-/** Retry decision shared by both runtimes; `undefined` keeps the failure. */
+/** Retry policy decision; `undefined` keeps the failure. */
 export type RetryAction = { readonly kind: 'retry' } | undefined
 
 /** Last scheduled retry of one provider and policy within the current step. */

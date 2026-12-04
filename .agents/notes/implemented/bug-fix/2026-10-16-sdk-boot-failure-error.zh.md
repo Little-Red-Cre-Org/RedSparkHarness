@@ -10,7 +10,7 @@ SDK JSON-RPC 服务器插件运行在 profile 的 Loader 插件树中。当另�
 
 ## 决策
 
-在 `initialize` 响应之前，[`dsh-sdk-jsonrpc-server`](../../../../rsh/Programs/SDK/packages/server/README.zh.md) 会自行等待待处理的 Loader 任务并保留第一个拒绝，因为失败的配置项会在回滚将其移除之前拒绝自己的任务；最后的 `loader.await()` 会报告在配置项任务完成之后才失败的 fiber，例如延迟注入之后的失败。Loader 把每个配置项失败包装为 `failed to <stage> loader entry <id> (<name>): ...`，并以内部错误作为 `cause`；服务器沿这条链（遇到聚合错误时取其第一个错误）找到最深的包装错误。失败之后，`initialize` 以及之后处理的任何请求都会以 `SDK runtime failed to start: loader entry "<id>" (<plugin>) failed: <ErrorType>[: service "<name>" is already provided by another plugin]; see the runtime stderr log for details` 拒绝。
+在 `initialize` 响应之前，`dsh-sdk-jsonrpc-server` 会自行等待待处理的 Loader 任务并保留第一个拒绝，因为失败的配置项会在回滚将其移除之前拒绝自己的任务；最后的 `loader.await()` 会报告在配置项任务完成之后才失败的 fiber，例如延迟注入之后的失败。Loader 把每个配置项失败包装为 `failed to <stage> loader entry <id> (<name>): ...`，并以内部错误作为 `cause`；服务器沿这条链（遇到聚合错误时取其第一个错误）找到最深的包装错误。失败之后，`initialize` 以及之后处理的任何请求都会以 `SDK runtime failed to start: loader entry "<id>" (<plugin>) failed: <ErrorType>[: service "<name>" is already provided by another plugin]; see the runtime stderr log for details` 拒绝。
 
 该消息只包含配置项 id、插件名、错误类型以及可识别的 Cordis 重复服务注册规则。它从不包含插件的错误消息、堆栈或 cause，因为这些内容可能带有配置值；app-boot 仍会把完整错误打印到 stderr。
 

@@ -23,6 +23,7 @@ it('replays the recorded todo-write session through a Native profile', async () 
     root,
     scene,
     modules: [
+      { name: 'rsh-invariants', path: 'rsh/Core/runtime-diagnostics/invariants' },
       { name: 'rsh-permission-presets', path: 'rsh/Modules/Official/interaction/permission-presets' },
       { name: 'rsh-session-title', path: 'rsh/Engine/session/session-title' },
       { name: 'rsh-native-approval', path: 'rsh/Modules/Official/interaction/native-approval' },
@@ -32,7 +33,30 @@ it('replays the recorded todo-write session through a Native profile', async () 
       { name: 'rsh-tool-todo', path: 'rsh/Modules/Official/todo/tool-todo' },
       { name: 'rsh-llm-replay', path: 'rsh/Tests/test-support/llm-replay' },
     ],
-    localPackages: [reexportPackage('rsh-llm-replay-native', '@redspark/rsh-llm-replay/native')],
+    localPackages: [
+      reexportPackage('rsh-llm-replay-native', '@redspark/rsh-llm-replay/native'),
+      {
+        name: 'todo-native-invariant',
+        files: {
+          'package.json': JSON.stringify({
+            name: 'todo-native-invariant', version: '0.0.0', type: 'module',
+            exports: { './native': './native.mjs', './package.json': './package.json' },
+            dsh: { native: { apiVersion: 1, entry: './native', targets: ['host'],
+              requires: ['invariants', 'activeSessions'], optional: [], provides: [] } },
+          }),
+          'native.mjs': [
+            "import { registerInvariant } from '@redspark/rsh-tool-todo/invariant'",
+            'export const plugin = {',
+            "  apiVersion: 1, name: 'todo-native-invariant', targets: ['host'],",
+            "  requires: ['invariants', 'activeSessions'], provides: [],",
+            "  resolve: () => async context => {",
+            "    context.effect(await registerInvariant(context.require('invariants'), context.require('activeSessions')))",
+            '  },',
+            '}',
+          ].join('\n'),
+        },
+      },
+    ],
     composeRow: (row, paths) => {
       if (row.id === 'app') {
         return { ...row, config: { cwd: paths.workspace, provider: 'deepseek-official', model: 'deepseek-v4-flash',
@@ -43,6 +67,8 @@ it('replays the recorded todo-write session through a Native profile', async () 
     },
     model: { plugin: 'rsh-llm-replay-native', config: { file: fixture, script: deriveReplayScript(recorded) } },
     extraRows: (paths) => [
+      { id: 'invariants', plugin: '@redspark/rsh-invariants', scope: 'root', config: { enabled: true } },
+      { id: 'todo-invariant', plugin: 'todo-native-invariant', scope: 'root' },
       { id: 'session-execution', plugin: '@redspark/rsh-native-session-execution', scope: 'root' },
       { id: 'permission-presets', plugin: '@redspark/rsh-permission-presets', scope: 'root' },
       { id: 'sandbox-policy', plugin: '@redspark/rsh-native-sandbox-policy', scope: 'root',

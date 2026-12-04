@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { repositoryConfigHost } from './ts-project.ts'
-import { PACKAGE_MANIFEST_GLOBS } from './workspace-manifest-globs.ts'
+import { PACKAGE_MANIFEST_GLOBS, RETIRED_SESSION_FIXTURE_PACKAGES } from './workspace-manifest-globs.ts'
 
 const knownOrphanEntries = new Set(['node_modules', 'lib', '.typecheck'])
 
@@ -84,8 +84,7 @@ export class RepositoryCleaner {
     )
 
     // The root project-reference graph is the source of truth for live build targets.
-    // Each emitting project declares lib/types as outDir; its parent lib also owns
-    // the sibling runtime bundles, so the complete build output root is removed.
+    // Compiler outputs and their sibling runtime bundles share the package's lib directory.
     for (const outputDirectory of this.buildOutputDirectories()) {
       await this.addIfPresent(targets, outputDirectory, canonicalRoot)
     }
@@ -101,9 +100,13 @@ export class RepositoryCleaner {
         // A manifest-less package directory is stale only when every remaining
         // entry is known generated residue; unknown files make the whole clean fail.
         const entries = await readdir(packageDirectory)
-        const unknown = entries.filter(entry => !knownOrphanEntries.has(entry) && !entry.endsWith('.tsbuildinfo'))
+        const historical = RETIRED_SESSION_FIXTURE_PACKAGES.has(repositoryPath(this.root, packageDirectory))
+        const residue = entries.filter(entry => knownOrphanEntries.has(entry) || entry.endsWith('.tsbuildinfo'))
+        const unknown = entries.filter(entry => !residue.includes(entry) && !(historical && entry === 'tests'))
         if (unknown.length > 0) {
           unsafeOrphans.push(...unknown.map(entry => repositoryPath(this.root, join(packageDirectory, entry))))
+        } else if (historical) {
+          for (const entry of residue) await this.addIfPresent(targets, join(packageDirectory, entry), canonicalRoot)
         } else {
           await this.addIfPresent(targets, packageDirectory, canonicalRoot)
         }
@@ -155,14 +158,16 @@ export class RepositoryCleaner {
 
       const parsed = parseConfig(configPath)
       if (parsed.options.outDir !== undefined) {
-        const typesDirectory = resolve(parsed.options.outDir)
-        const outputDirectory = basename(typesDirectory) === 'types'
-          ? dirname(typesDirectory)
-          : typesDirectory === nativeEntryOutput
-            ? typesDirectory
-            : undefined
+        const compilerOutput = resolve(parsed.options.outDir)
+        const projectLibrary = join(dirname(configPath), 'lib')
+        const relativeOutput = relative(projectLibrary, compilerOutput)
+        const insideProjectLibrary = relativeOutput !== '' && relativeOutput !== '..'
+          && !relativeOutput.startsWith(`..${sep}`) && !isAbsolute(relativeOutput)
+        const outputDirectory = insideProjectLibrary ? projectLibrary
+          : basename(compilerOutput) === 'types' ? dirname(compilerOutput)
+            : compilerOutput === nativeEntryOutput ? compilerOutput : undefined
         if (outputDirectory === undefined) {
-          throw new Error(`clean: expected TypeScript outDir to end in /types: ${repositoryPath(this.root, typesDirectory)}`)
+          throw new Error(`clean: expected TypeScript output under the project library: ${repositoryPath(this.root, compilerOutput)}`)
         }
         this.assertRepositoryTarget(outputDirectory)
         outputs.add(outputDirectory)

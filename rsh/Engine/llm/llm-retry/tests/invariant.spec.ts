@@ -1,26 +1,26 @@
-import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import SessionStore, { SessionId, type Session } from '@redspark/rsh-session'
-import { createUserMessage, ProviderRequestId } from '@redspark/rsh-llm'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createUserMessage, ProviderRequestId } from '@redspark/rsh-llm/native'
+import type { Session } from '@redspark/rsh-session/native'
 import { MAX_TIMER_DELAY_MS } from '@redspark/rsh-timeout'
-import InvariantRegistry from '@redspark/rsh-invariants'
-import SessionProjectionRegistry from '@redspark/rsh-session-projection'
-import AgentRegistry from '@redspark/rsh-agent'
-import * as RetryInvariant from '@redspark/rsh-llm-retry/invariant'
-import * as retry from '../src/index.ts'
-import { RetryId } from '@redspark/rsh-llm-retry'
+import { activeSessionInvariantFixture } from '../../../core/native-session-execution/tests/fixtures/active-session-invariants.ts'
+import { registerInvariant } from '../src/invariant.ts'
+import { RetryId } from '../src/brand.ts'
 import { providerForOpenStep } from '../src/history.ts'
 
-async function setup(): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(InvariantRegistry)
-  await ctx.plugin(RetryInvariant)
-  return ctx
+const cleanups: (() => Promise<void>)[] = []
+afterEach(async () => {
+  for (const close of cleanups.splice(0).reverse()) await close()
+})
+
+async function setup(install = true) {
+  const fixture = await activeSessionInvariantFixture(registerInvariant)
+  cleanups.push(fixture.close)
+  if (install) await fixture.install()
+  return fixture
 }
 
-function openStep(ctx: Context, id: string, turn = 1, step = 1) {
-  const session = ctx.sessions.create(SessionId(id))
+async function openStep(ctx: Awaited<ReturnType<typeof setup>>, id: string, turn = 1, step = 1) {
+  const session = await ctx.create(id)
   session.append('turn/start', { turn })
   session.append('step/start', { turn, step })
   session.append('request/header', {
@@ -61,28 +61,6 @@ const always = {
   failure,
 }
 
-describe('llm-retry projection fold', () => {
-  it('keeps one retry count per dispatch key across duplicate records', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(retry)
-    const session = ctx.sessions.create(SessionId('retry-dup'))
-    session.append('llm/retry', { turn: 1, step: 1, ...normal })
-    const first = ctx.sessionProjections.stateOf(session, 'llmRetry')
-    session.append('llm/retry', { turn: 1, step: 1, ...normal })
-    const second = ctx.sessionProjections.stateOf(session, 'llmRetry')
-    expect(second).toBe(first)
-    expect(second).toEqual({
-      '["mock","normal-policy"]': {
-        retry: 1,
-        retryId: 'normal-retry-chain',
-      },
-    })
-  })
-})
-
 describe('llm-retry invariants', () => {
   it('has no provider without the requested open step or a route marker', () => {
     expect(providerForOpenStep([], 1, 1)).toBeUndefined()
@@ -94,22 +72,21 @@ describe('llm-retry invariants', () => {
 
   it('accepts successive bounded and unbounded records inside their open steps', async () => {
     const ctx = await setup()
-    const session = openStep(ctx, 'retry-invariant-valid')
+    const session = await openStep(ctx, 'retry-invariant-valid')
+    const unbounded = await openStep(ctx, 'retry-invariant-always')
 
     expect(() => {
       session.append('llm/retry', { turn: 1, step: 1, ...normal })
       session.append('llm/retry', {
         turn: 1, step: 1, ...normal, retry: 2, delayMs: 0,
       })
-      const unbounded = openStep(ctx, 'retry-invariant-always')
       unbounded.append('llm/retry', { turn: 1, step: 1, ...always })
     }).not.toThrow()
-    expect(() => { ctx.emit('tools/change') }).not.toThrow()
   })
 
   it('validates the complete durable failure payload', async () => {
     const ctx = await setup()
-    const complete = openStep(ctx, 'retry-invariant-complete-failure')
+    const complete = await openStep(ctx, 'retry-invariant-complete-failure')
     expect(() => {
       complete.append('llm/retry', {
         turn: 1,
@@ -148,7 +125,7 @@ describe('llm-retry invariants', () => {
       ['request-id-empty', { message: 'failed', code: 'RATE_LIMIT', requestId: '' }, /failure\.requestId/],
     ]
     for (const [name, invalidFailure, message] of invalidFailures) {
-      const session = openStep(ctx, `retry-invariant-failure-${name}`)
+      const session = await openStep(ctx, `retry-invariant-failure-${name}`)
       expect(() => {
         session.append('llm/retry', {
           turn: 1, step: 1, ...always, failure: invalidFailure,
@@ -173,7 +150,7 @@ describe('llm-retry invariants', () => {
     ['delay-type', { ...normal, delayMs: '1' }, /delayMs/],
   ])('rejects invalid retry data: %s', async (name, data, message) => {
     const ctx = await setup()
-    const session = openStep(ctx, `retry-invariant-${name}`)
+    const session = await openStep(ctx, `retry-invariant-${name}`)
     expect(() => {
       session.append('llm/retry', { turn: 1, step: 1, ...data } as never)
     }).toThrow(message)
@@ -181,34 +158,34 @@ describe('llm-retry invariants', () => {
 
   it('rejects records outside the currently open turn and step', async () => {
     const ctx = await setup()
-    const absent = ctx.sessions.create(SessionId('retry-invariant-no-turn'))
+    const absent = await ctx.create('retry-invariant-no-turn')
     expect(() => {
       absent.append('llm/retry', { turn: 1, step: 1, ...normal })
     }).toThrow(/inside an open turn/)
 
-    const wrongTurn = openStep(ctx, 'retry-invariant-wrong-turn')
+    const wrongTurn = await openStep(ctx, 'retry-invariant-wrong-turn')
     expect(() => {
       wrongTurn.append('llm/retry', { turn: 2, step: 1, ...normal })
     }).toThrow(/open turn is 1/)
 
-    const closedStep = openStep(ctx, 'retry-invariant-closed-step')
+    const closedStep = await openStep(ctx, 'retry-invariant-closed-step')
     closedStep.append('step/end', { turn: 1, step: 1 })
     expect(() => {
       closedStep.append('llm/retry', { turn: 1, step: 1, ...normal })
     }).toThrow(/inside an open step/)
 
-    const noStep = ctx.sessions.create(SessionId('retry-invariant-no-step'))
+    const noStep = await ctx.create('retry-invariant-no-step')
     noStep.append('turn/start', { turn: 1 })
     expect(() => {
       noStep.append('llm/retry', { turn: 1, step: 1, ...normal })
     }).toThrow(/inside an open step/)
 
-    const wrongStep = openStep(ctx, 'retry-invariant-wrong-step')
+    const wrongStep = await openStep(ctx, 'retry-invariant-wrong-step')
     expect(() => {
       wrongStep.append('llm/retry', { turn: 1, step: 2, ...normal })
     }).toThrow(/open step is 1\/1/)
 
-    const closedTurn = openStep(ctx, 'retry-invariant-closed-turn')
+    const closedTurn = await openStep(ctx, 'retry-invariant-closed-turn')
     closedTurn.append('step/end', { turn: 1, step: 1 })
     closedTurn.append('turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } },
     })
@@ -219,7 +196,7 @@ describe('llm-retry invariants', () => {
 
   it('accepts successive retries in one step and rejects skipped numbering', async () => {
     const ctx = await setup()
-    const session = openStep(ctx, 'retry-invariant-number-sequence')
+    const session = await openStep(ctx, 'retry-invariant-number-sequence')
     session.append('llm/retry', { turn: 1, step: 1, ...normal })
     session.append('llm/retry', { turn: 1, step: 1, ...normal, retry: 2 })
 
@@ -230,13 +207,13 @@ describe('llm-retry invariants', () => {
 
   it('binds retry numbering to the provider policy and resets it for a new step', async () => {
     const ctx = await setup()
-    const mismatch = openStep(ctx, 'retry-invariant-numbering')
+    const mismatch = await openStep(ctx, 'retry-invariant-numbering')
     mismatch.append('llm/retry', { turn: 1, step: 1, ...normal })
     expect(() => {
       mismatch.append('llm/retry', { turn: 1, step: 1, ...normal, retry: 1 })
     }).toThrow(/must equal provider policy retry 2/)
 
-    const reset = openStep(ctx, 'retry-invariant-reset')
+    const reset = await openStep(ctx, 'retry-invariant-reset')
     reset.append('llm/retry', { turn: 1, step: 1, ...normal })
     reset.append('step/end', { turn: 1, step: 1 })
     reset.append('step/start', { turn: 1, step: 2 })
@@ -252,7 +229,7 @@ describe('llm-retry invariants', () => {
 
   it('keeps one retry identity per provider-policy chain', async () => {
     const ctx = await setup()
-    const changed = openStep(ctx, 'retry-invariant-changed-chain-id')
+    const changed = await openStep(ctx, 'retry-invariant-changed-chain-id')
     changed.append('llm/retry', { turn: 1, step: 1, ...normal })
     expect(() => changed.append('llm/retry', {
       turn: 1,
@@ -262,7 +239,7 @@ describe('llm-retry invariants', () => {
       retryId: RetryId('changed-retry-chain'),
     })).toThrow(/must preserve retryId/)
 
-    const reused = openStep(ctx, 'retry-invariant-reused-chain-id')
+    const reused = await openStep(ctx, 'retry-invariant-reused-chain-id')
     reused.append('llm/retry', { turn: 1, step: 1, ...normal })
     expect(() => reused.append('llm/retry', {
       turn: 1,
@@ -274,23 +251,23 @@ describe('llm-retry invariants', () => {
 
   it('validates retry-started correlation and uniqueness', async () => {
     const ctx = await setup()
-    const empty = openStep(ctx, 'retry-started-empty-id')
+    const empty = await openStep(ctx, 'retry-started-empty-id')
     expect(() => empty.append('llm/retry-started', {
       retryId: RetryId(''), turn: 1, step: 1, retry: 1,
     })).toThrow(/retryId must be a non-empty string/)
 
-    const missing = openStep(ctx, 'retry-started-missing-schedule')
+    const missing = await openStep(ctx, 'retry-started-missing-schedule')
     expect(() => missing.append('llm/retry-started', {
       retryId: RetryId('missing-retry-chain'), turn: 1, step: 1, retry: 1,
     })).toThrow(/pairs no prior scheduled attempt/)
 
-    const mismatch = openStep(ctx, 'retry-started-location-mismatch')
+    const mismatch = await openStep(ctx, 'retry-started-location-mismatch')
     mismatch.append('llm/retry', { turn: 1, step: 1, ...normal })
     expect(() => mismatch.append('llm/retry-started', {
       retryId: normal.retryId, turn: 2, step: 1, retry: 1,
     })).toThrow(/turn\/step must match/)
 
-    const repeated = openStep(ctx, 'retry-started-repeated')
+    const repeated = await openStep(ctx, 'retry-started-repeated')
     repeated.append('llm/retry', { turn: 1, step: 1, ...normal })
     repeated.append('llm/retry-started', {
       retryId: normal.retryId, turn: 1, step: 1, retry: 1,
@@ -301,17 +278,16 @@ describe('llm-retry invariants', () => {
   })
 
   it('starts a fresh retry chain after incomplete predecessor boundaries', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
+    const ctx = await setup(false)
 
-    const missingEnd = ctx.sessions.create(SessionId('retry-invariant-missing-end'))
+    const missingEnd = await ctx.create('retry-invariant-missing-end')
     missingEnd.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'idle context' }],
       source: { kind: 'user' },
     }), { surfaceOp: 'append' })
     appendRetryTurn(missingEnd, 2)
 
-    const nonFailureEnd = ctx.sessions.create(SessionId('retry-invariant-non-failure-end'))
+    const nonFailureEnd = await ctx.create('retry-invariant-non-failure-end')
     nonFailureEnd.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     nonFailureEnd.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'idle context' }],
@@ -319,42 +295,37 @@ describe('llm-retry invariants', () => {
     }), { surfaceOp: 'append' })
     appendRetryTurn(nonFailureEnd, 2)
 
-    const missingStart = ctx.sessions.create(SessionId('retry-invariant-missing-start'))
+    const missingStart = await ctx.create('retry-invariant-missing-start')
     missingStart.append('turn/end', { turn: 1, reason: { kind: 'error', error: failure },
     })
     appendRetryTurn(missingStart, 2)
 
-    await ctx.plugin(InvariantRegistry)
-    await expect(ctx.plugin(RetryInvariant)).resolves.toBeDefined()
+    await expect(ctx.install()).resolves.toBeDefined()
   })
 
   it('rejects a provider that does not match the failed request route', async () => {
     const ctx = await setup()
-    const session = openStep(ctx, 'retry-invariant-provider')
+    const session = await openStep(ctx, 'retry-invariant-provider')
     expect(() => {
       session.append('llm/retry', { turn: 1, step: 1, ...always, provider: 'other' })
     }).toThrow(/does not match the failed request provider mock/)
   })
 
   it('validates existing histories on late registration', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(SessionId('retry-invariant-late'))
+    const ctx = await setup(false)
+    const session = await ctx.create('retry-invariant-late')
     session.append('step/start', { turn: 1, step: 1 })
     session.append('llm/retry', { turn: 1, step: 1, ...normal })
-    await ctx.plugin(InvariantRegistry)
-    await expect(ctx.plugin(RetryInvariant)).rejects.toThrow(/inside an open turn/)
+    await expect(ctx.install()).rejects.toThrow(/inside an open turn/)
   })
 
   it('accepts a scheduled and started attempt on late registration', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const session = openStep(ctx, 'retry-invariant-late-started')
+    const ctx = await setup(false)
+    const session = await openStep(ctx, 'retry-invariant-late-started')
     session.append('llm/retry', { turn: 1, step: 1, ...normal })
     session.append('llm/retry-started', {
       retryId: normal.retryId, turn: 1, step: 1, retry: 1,
     })
-    await ctx.plugin(InvariantRegistry)
-    await expect(ctx.plugin(RetryInvariant)).resolves.toBeDefined()
+    await expect(ctx.install()).resolves.toBeDefined()
   })
 })

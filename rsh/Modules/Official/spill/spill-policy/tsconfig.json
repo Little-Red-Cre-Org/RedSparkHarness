@@ -4,17 +4,10 @@
     "rootDir": "src",
     "outDir": "lib/types"
   },
-  "include": ["src"],
+  "include": [
+    "src"
+  ],
   "references": [
-    {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
     {
       "path": "../../../../Core/util/output-retention"
     },
@@ -28,7 +21,10 @@
       "path": "../spill"
     },
     {
-      "path": "../../../../Engine/core/tools"
+      "path": "../../../../Core/runtime-diagnostics/native-runtime"
+    },
+    {
+      "path": "../../../../Engine/core/native-tools/tsconfig.host.json"
     }
   ]
 }

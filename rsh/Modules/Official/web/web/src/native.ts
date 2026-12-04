@@ -1,11 +1,7 @@
 /**
- * Native web access capability: one scoped search/fetch provider registry with the same
- * registration-order-independent selection, `maxResults` enforcement, and `WebError` codes as the
- * Cordis `ctx.web` service. A provider removal closes its admission, cancels its admitted
- * operations, and resolves after they settle.
- * @module @redspark/rsh-web/native
+ * Search and fetch provider selection, source caps, and operation lifetime.
+ * Removing a provider cancels and drains its admitted operations.
  */
-
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type { NativeToolExecution } from '@redspark/rsh-native-tools'
 import type { LaunchEnvironmentSnapshot } from '@redspark/rsh-launch-environment/native'

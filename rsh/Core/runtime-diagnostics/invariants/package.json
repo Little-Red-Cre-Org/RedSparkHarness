@@ -32,23 +32,13 @@
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
-  "peerDependencies": {
-    "@redspark/cordis": "workspace:^"
-  },
   "dependencies": {
-    "@redspark/schemastery": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "zod": "^4.4.3"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
   },
   "dsh": {
     "native": {

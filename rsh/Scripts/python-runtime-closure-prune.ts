@@ -1,12 +1,11 @@
 /**
  * Prune a deployed Python runtime closure to the packages its shipped profiles actually reach.
  *
- * `pnpm deploy` resolves the CLI package's own optional dependencies, so the staged tree carries
- * the whole legacy Cordis assembly even when the runtime manifest does not ask for it. This module
- * walks the staged tree from the declared closure and removes everything the closure cannot reach.
+ * `pnpm deploy` may install CLI addons outside the wheel's shipped profiles. This module
+ * walks the staged tree from the declared dependencies and removes unreachable packages.
  */
 
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 /** One package found in the deployed node_modules tree. */
@@ -23,7 +22,7 @@ export interface StagedPackage {
 }
 
 /**
- * Locate every installed package directory under a node_modules tree, including `.pnpm` entries.
+ * Read the installed packages at the root of a staged node_modules directory.
  * @param nodeModules - absolute path of the deployed node_modules directory.
  * @returns packages keyed by installed name.
  */
@@ -45,6 +44,7 @@ export function readStagedPackages(nodeModules: string): Map<string, StagedPacka
     if (!entry.isDirectory() && !entry.isSymbolicLink()) continue
     if (entry.name.startsWith('.')) continue
     if (entry.name.startsWith('@')) {
+      if (!entry.isDirectory()) continue
       for (const scoped of readdirSync(join(nodeModules, entry.name), { withFileTypes: true })) {
         if (!scoped.isDirectory() && !scoped.isSymbolicLink()) continue
         record(join(nodeModules, entry.name, scoped.name), `${entry.name}/${scoped.name}`)
@@ -57,31 +57,36 @@ export function readStagedPackages(nodeModules: string): Map<string, StagedPacka
 }
 
 /**
- * Packages whose `optionalDependencies` are legacy assembly rather than runtime needs.
+ * Packages whose optional installs are selected separately by the wheel manifest.
  *
- * The CLI declares the Cordis bundles and alternative hosts as optional dependencies so a published
- * install can skip them. A packaged runtime resolves `optionalDependencies` eagerly, which is what
- * drags the legacy assembly into the Python wheel.
+ * A Native profile or a retained dependency brings in any addon the wheel needs.
  */
 export const OPTIONAL_EDGES_EXCLUDED_FOR: readonly string[] = ['@redspark/rsh']
 
 /**
- * Optional neighbours that are legacy assembly rather than runtime needs.
- *
- * A package may list a plugin in `peerDependenciesMeta` as optional and still import it by value at
- * runtime, which is how `dsh-agent-presets` uses `dsh-scope`. Dropping such a package breaks the
- * packaged runtime, so only the legacy Cordis neighbours stay excluded.
+ * List the dependency names the Python staging tree follows for one package.
+ * @param manifest - runtime dependency and peer declarations.
+ * @param followOptionalDependencies - whether the package's optional installs belong to the runtime.
+ * @returns dependencies, eligible optional dependencies and required peers.
  */
-function isLegacyOptionalNeighbour(name: string): boolean {
-  return name.startsWith('@redspark/cordis')
+export function pythonRuntimePackageDependencies(
+  manifest: StagedPackage['manifest'],
+  followOptionalDependencies: boolean,
+): string[] {
+  const peers = Object.keys(manifest.peerDependencies ?? {}).filter(name =>
+    manifest.peerDependenciesMeta?.[name]?.optional !== true)
+  return [
+    ...Object.keys(manifest.dependencies ?? {}),
+    ...Object.keys(followOptionalDependencies ? manifest.optionalDependencies ?? {} : {}),
+    ...peers,
+  ]
 }
 
 /**
  * Compute the packages a staged closure can reach from its declared dependencies.
  *
- * Every neighbour the runtime can resolve counts: `dependencies`, `optionalDependencies` of a
- * non-leaf package, and peers whether or not the manifest marks them optional. Only the legacy
- * Cordis assembly stays out, because that is what this prune exists to remove.
+ * Native installations bring their own packages. The walk follows required
+ * peers and optional platform dependencies of non-leaf packages.
  * @param packages - installed packages keyed by name.
  * @param declared - names the runtime manifest declares.
  * @param leafPackages - names whose optional dependency edges must not be followed.
@@ -106,17 +111,7 @@ export function reachableStagedPackages(
       continue
     }
     reachable.add(name)
-    for (const dependency of Object.keys(staged.manifest.dependencies ?? {})) queue.push(dependency)
-    if (!leaves.has(name)) {
-      for (const dependency of Object.keys(staged.manifest.optionalDependencies ?? {})) queue.push(dependency)
-    }
-    // A peer, optional or not, is something the package imports at runtime and resolves from the
-    // staging root; the legacy Cordis assembly is the only optional neighbour kept out.
-    for (const peer of Object.keys(staged.manifest.peerDependencies ?? {})) {
-      const optional = staged.manifest.peerDependenciesMeta?.[peer]?.optional === true
-      if (optional && isLegacyOptionalNeighbour(peer)) continue
-      queue.push(peer)
-    }
+    queue.push(...pythonRuntimePackageDependencies(staged.manifest, !leaves.has(name)))
   }
   return { reachable, unresolved: unique(unresolved) }
 }
@@ -160,7 +155,7 @@ export function pruneStagedClosure(
   rmSync(join(nodeModules, '.pnpm'), { recursive: true, force: true })
   // Nested node_modules trees under retained packages are only weight when they duplicate the
   // staging root exactly; a divergent copy is what Node would actually resolve, so it stays.
-  const retainedNested = pruneNestedNodeModules(nodeModules, reachable, packages)
+  const retainedNested = pruneNestedNodeModules(reachable, packages)
   return { removed: pruned.sort(), unresolved, ...(retainedNested.length === 0 ? {} : { retainedNested }) }
 }
 
@@ -170,56 +165,40 @@ export function pruneStagedClosure(
  * Node resolves `<package>/node_modules/<dep>` before the staging root, so a nested copy decides
  * which module the runtime loads. A tree is removed only when every package it holds, at every
  * depth, is equivalent to its same-named root package: same version, same `dependencies`, and
- * same `peerDependencies`. Anything else stays, and is reported to the caller.
- * @param nodeModules - absolute path of the deployed node_modules directory.
+ * same `peerDependencies`. Linked packages contribute their own manifests.
+ * Their workspace dependencies stay outside the staged tree.
  * @param reachable - package names the closure keeps.
  * @param rootPackages - packages read from the staging root before any deletion.
  * @returns `owner -> nested package` entries whose divergence kept the nested tree.
  */
 function pruneNestedNodeModules(
-  nodeModules: string,
   reachable: ReadonlySet<string>,
   rootPackages: ReadonlyMap<string, StagedPackage>,
 ): string[] {
   const retained: string[] = []
-  const visitPackage = (owner: string, directory: string): void => {
-    const nested = join(directory, 'node_modules')
-    if (!existsSync(nested)) return
-    const divergent: string[] = []
-    // Judge the complete tree: a copy that nests further is not proven equivalent by its
-    // direct children alone, so descend instead of assuming the deeper levels match.
-    const inspect = (candidate: string, label: string): void => {
-      for (const [name, staged] of readStagedPackages(candidate)) {
-        if (!isEquivalentToRoot(staged, rootPackages.get(name))) {
-          divergent.push(label === '' ? name : `${label}/${name}`)
-          continue
-        }
-        const deeper = join(staged.directory, 'node_modules')
-        if (existsSync(deeper)) inspect(deeper, label === '' ? name : `${label}/${name}`)
+  const inspect = (candidate: string, label: string, divergent: string[]): void => {
+    if (!existsSync(candidate) || !lstatSync(candidate).isDirectory()) return
+    for (const [name, staged] of readStagedPackages(candidate)) {
+      const path = label === '' ? name : `${label}/${name}`
+      if (!isEquivalentToRoot(staged, rootPackages.get(name))) {
+        divergent.push(path)
+        continue
       }
+      // The materializer copies linked packages without their workspace node_modules.
+      if (!lstatSync(staged.directory).isDirectory()) continue
+      inspect(join(staged.directory, 'node_modules'), path, divergent)
     }
-    inspect(nested, '')
+  }
+  for (const [owner, staged] of rootPackages) {
+    if (!reachable.has(owner) || !lstatSync(staged.directory).isDirectory()) continue
+    const nested = join(staged.directory, 'node_modules')
+    if (!existsSync(nested) || !lstatSync(nested).isDirectory()) continue
+    const divergent: string[] = []
+    inspect(nested, '', divergent)
     if (divergent.length === 0) {
       rmSync(nested, { recursive: true, force: true })
-      return
-    }
-    for (const name of divergent.sort()) retained.push(`${owner} -> ${name}`)
-  }
-  for (const entry of readdirSync(nodeModules, { withFileTypes: true })) {
-    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue
-    if (entry.name.startsWith('.')) continue
-    if (entry.name.startsWith('@')) {
-      const scopeDir = join(nodeModules, entry.name)
-      if (!existsSync(scopeDir)) continue
-      for (const scoped of readdirSync(scopeDir, { withFileTypes: true })) {
-        if (!scoped.isDirectory() && !scoped.isSymbolicLink()) continue
-        const name = `${entry.name}/${scoped.name}`
-        if (!reachable.has(name)) continue
-        visitPackage(name, join(scopeDir, scoped.name))
-      }
     } else {
-      if (!reachable.has(entry.name)) continue
-      visitPackage(entry.name, join(nodeModules, entry.name))
+      for (const name of divergent) retained.push(`${owner} -> ${name}`)
     }
   }
   return retained.sort()
@@ -278,16 +257,7 @@ export function missingStagedNeighbours(
   const missing: string[] = []
   for (const [name, staged] of packages) {
     if (excluded.has(name)) continue
-    // The check mirrors the closure walk: an optional peer is a runtime import too, so a missing one
-    // is a launch failure. Only an optional legacy Cordis neighbour stays exempt, as in the walk.
-    const meta = staged.manifest.peerDependenciesMeta ?? {}
-    const neighbours = [
-      ...Object.keys(staged.manifest.dependencies ?? {}),
-      ...Object.keys(staged.manifest.optionalDependencies ?? {}),
-      ...Object.keys(staged.manifest.peerDependencies ?? {}).filter(peer => !(
-        meta[peer]?.optional === true && isLegacyOptionalNeighbour(peer))),
-    ]
-    for (const neighbour of neighbours) {
+    for (const neighbour of pythonRuntimePackageDependencies(staged.manifest, true)) {
       if (!neighbour.startsWith(scopePrefix)) continue
       if (packages.has(neighbour)) continue
       missing.push(`${name} -> ${neighbour}`)
@@ -297,12 +267,21 @@ export function missingStagedNeighbours(
 }
 
 /**
- * Report installed packages whose names match a forbidden pattern.
+ * Report packages matching a forbidden pattern anywhere in the staged tree.
  * @param nodeModules - absolute path of the deployed node_modules directory.
  * @param pattern - case-insensitive pattern matched against package names.
  * @returns offending package names.
  */
 export function installedMatching(nodeModules: string, pattern: RegExp): string[] {
-  const packages = readStagedPackages(nodeModules)
-  return [...packages.keys()].filter(name => pattern.test(name)).sort()
+  const matching = new Set<string>()
+  const directories = [nodeModules]
+  for (const directory of directories) {
+    for (const [name, staged] of readStagedPackages(directory)) {
+      if (pattern.test(name)) matching.add(name)
+      if (!lstatSync(staged.directory).isDirectory()) continue
+      const nested = join(staged.directory, 'node_modules')
+      if (existsSync(nested) && lstatSync(nested).isDirectory()) directories.push(nested)
+    }
+  }
+  return [...matching].sort()
 }

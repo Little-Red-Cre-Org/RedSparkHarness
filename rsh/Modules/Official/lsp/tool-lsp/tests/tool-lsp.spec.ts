@@ -1,12 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Context } from '@redspark/cordis'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import ToolRuntime from '@redspark/rsh-tools'
-import Lsp, { LspProviderId, type LspProvider, type LspProviderQuery, type LspQueryResult } from '@redspark/rsh-lsp'
-import * as ToolLsp from '@redspark/rsh-tool-lsp'
-import { DEFAULT_LSP_TOOL_TIMEOUT_MS, LSP_PROMPT_TEXT } from '@redspark/rsh-tool-lsp'
+import { LspProviderId, type LspProvider, type LspProviderQuery, type LspQueryResult } from '@redspark/rsh-lsp'
+import { DEFAULT_LSP_TOOL_TIMEOUT_MS, LSP_PROMPT_TEXT, presentLspCall, type Config } from '@redspark/rsh-tool-lsp'
+import { mountLspTool } from './harness.ts'
 import { MAX_TIMER_DELAY_MS } from '@redspark/rsh-timeout'
 
 /** A scripted provider recording queries; `respond` yields the result or throws. */
@@ -26,35 +23,21 @@ function stubProvider(
   }
 }
 
-/** Mount the real tool stack over a real seam plus one stub provider. */
-async function mount(
-  provider?: LspProvider,
-  config: ToolLsp.Config = {},
-): Promise<{ ctx: Context }> {
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(Lsp)
-  if (provider) (ctx.lsp as Lsp).registerProvider(provider)
-  await ctx.plugin(ToolLsp, config)
-  return { ctx }
+const mounted: Awaited<ReturnType<typeof mountLspTool>>[] = []
+afterEach(async () => { await Promise.all(mounted.splice(0).map(fixture => fixture.host.stop())) })
+
+async function mount(provider?: LspProvider, config: Config = {}) {
+  const fixture = await mountLspTool({ providers: provider === undefined ? [] : [provider], config })
+  mounted.push(fixture)
+  return fixture
 }
 
-let seq = 0
-const testToolSignal = new AbortController().signal
 const workspaceRoot = resolve('/virtual/workspace')
 const resolvedWorkspaceRoot = resolve('/virtual/real-workspace')
 const resolvedWorkspaceUri = pathToFileURL(resolvedWorkspaceRoot).href
 const workspaceAlias = resolve('/virtual/workspace-alias')
-/** `cwd: null` means "no agent" (tests LSP_WORKSPACE_REQUIRED); a string is the session cwd. */
-function call(ctx: Context, args: unknown, cwd: string | null = workspaceRoot) {
-  return ctx.tools.execute({
-    signal: testToolSignal,
-    callId: `c-${++seq}` as never,
-    name: 'lsp',
-    arguments: args,
-    ...cwd !== null ? { agent: { session: { header: { cwd } } } as never } : {},
-  })
+function call(fixture: Awaited<ReturnType<typeof mount>>, args: unknown, cwd: string | null = workspaceRoot) {
+  return fixture.call(args, cwd)
 }
 
 const okLocations: LspQueryResult = {
@@ -65,31 +48,27 @@ const okLocations: LspQueryResult = {
 
 describe('tool-lsp registration', () => {
   it('registers the lsp tool and its prompt section', async () => {
-    const { ctx } = await mount(stubProvider(() => okLocations))
-    expect(ctx.tools.get('lsp')).toBeDefined()
-    const prompt = await ctx.systemPrompt.assemble()
-    const text = prompt.sections.map(s => s.text).join('\n')
-    expect(text).toContain(LSP_PROMPT_TEXT)
+    const fixture = await mount(stubProvider(() => okLocations))
+    expect(fixture.tools.schemas().some(schema => schema.name === 'lsp')).toBe(true)
+    expect(await fixture.prompt.render()).toContain(LSP_PROMPT_TEXT)
   })
 
   it('attaches the default timeout budget to the tool definition', async () => {
-    const { ctx } = await mount(stubProvider(() => okLocations))
-    expect(ctx.tools.get('lsp')?.timeoutMs).toBe(DEFAULT_LSP_TOOL_TIMEOUT_MS)
+    const fixture = await mount(stubProvider(() => okLocations))
+    await call(fixture, { operation: 'hover', file_path: 'a.ts', line: 1, character: 1 })
+    expect(fixture.observedTimeout()).toBe(DEFAULT_LSP_TOOL_TIMEOUT_MS)
   })
 
   it('honors a configured timeout override', async () => {
-    const { ctx } = await mount(stubProvider(() => okLocations), { timeoutMs: 5000 })
-    expect(ctx.tools.get('lsp')?.timeoutMs).toBe(5000)
+    const fixture = await mount(stubProvider(() => okLocations), { timeoutMs: 5000 })
+    await call(fixture, { operation: 'hover', file_path: 'a.ts', line: 1, character: 1 })
+    expect(fixture.observedTimeout()).toBe(5000)
   })
 
   it('exposes exactly the four operations in the schema enum', async () => {
-    const { ctx } = await mount(stubProvider(() => okLocations))
-    const schema = ctx.tools.get('lsp')?.parameters as { properties: { operation: { enum: string[] } } }
+    const fixture = await mount(stubProvider(() => okLocations))
+    const schema = fixture.tools.schemas().find(schema => schema.name === 'lsp')?.parameters as { properties: { operation: { enum: string[] } } }
     expect(schema.properties.operation.enum).toEqual(['goToDefinition', 'findReferences', 'goToImplementation', 'hover'])
-  })
-
-  it('has no default export (namespace plugin shape)', () => {
-    expect((ToolLsp as { default?: unknown }).default).toBeUndefined()
   })
 
   it('rejects a non-positive config value at load', async () => {
@@ -99,21 +78,15 @@ describe('tool-lsp registration', () => {
   it('rejects a timeout above Node timer range at load', async () => {
     await expect(mount(stubProvider(() => okLocations), { timeoutMs: MAX_TIMER_DELAY_MS + 1 }))
       .rejects.toThrow(/timeoutMs/)
-    expect(() => {
-      ToolLsp.apply(new Context(), {
-        maxLocations: 100,
-        maxResultChars: 16_000,
-        timeoutMs: MAX_TIMER_DELAY_MS + 1,
-      })
-    }).toThrow(/timeoutMs/)
+
   })
 })
 
 describe('tool-lsp execution', () => {
   it('converts one-based coordinates and passes the session cwd as workspaceRoot', async () => {
     const provider = stubProvider(() => okLocations)
-    const { ctx } = await mount(provider)
-    const result = await call(ctx, { operation: 'goToDefinition', file_path: 'a.ts', line: 3, character: 5 }, workspaceRoot)
+    const fixture = await mount(provider)
+    const result = await call(fixture, { operation: 'goToDefinition', file_path: 'a.ts', line: 3, character: 5 }, workspaceRoot)
     expect(result.isError).toBe(false)
     expect(provider.seen[0]).toMatchObject({
       operation: 'goToDefinition',
@@ -124,8 +97,8 @@ describe('tool-lsp execution', () => {
   })
 
   it('renders locations relative to the workspace', async () => {
-    const { ctx } = await mount(stubProvider(() => okLocations))
-    const result = await call(ctx, { operation: 'findReferences', file_path: 'a.ts', line: 1, character: 1 }, workspaceRoot)
+    const fixture = await mount(stubProvider(() => okLocations))
+    const result = await call(fixture, { operation: 'findReferences', file_path: 'a.ts', line: 1, character: 1 }, workspaceRoot)
     expect(result.content[0]).toEqual({ type: 'text', text: 'a.ts:1:1' })
     expect(result).toMatchObject({ isError: false, value: okLocations })
   })
@@ -136,12 +109,12 @@ describe('tool-lsp execution', () => {
       { uri: pathToFileURL(join(cappedWorkspaceRoot, 'a.ts')).href, range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } },
       { uri: pathToFileURL(join(cappedWorkspaceRoot, 'b.ts')).href, range: { start: { line: 1, character: 2 }, end: { line: 1, character: 3 } } },
     ]
-    const { ctx } = await mount(stubProvider(() => ({
+    const fixture = await mount(stubProvider(() => ({
       kind: 'locations',
       locations,
       resolvedWorkspaceUri: pathToFileURL(cappedWorkspaceRoot).href,
     })), { maxLocations: 1 })
-    const result = await call(ctx, { operation: 'findReferences', file_path: 'a.ts', line: 1, character: 1 }, cappedWorkspaceRoot)
+    const result = await call(fixture, { operation: 'findReferences', file_path: 'a.ts', line: 1, character: 1 }, cappedWorkspaceRoot)
     expect(result.content[0]).toEqual({
       type: 'text',
       text: 'a.ts:1:1\n… 1 more location omitted (limit 1).',
@@ -160,52 +133,46 @@ describe('tool-lsp execution', () => {
       locations: [{ uri: pathToFileURL(join(resolvedWorkspaceRoot, 'a.ts')).href, range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } }],
       resolvedWorkspaceUri,
     }))
-    const { ctx } = await mount(provider)
-    const result = await call(ctx, { operation: 'goToDefinition', file_path: 'a.ts', line: 1, character: 1 }, workspaceAlias)
+    const fixture = await mount(provider)
+    const result = await call(fixture, { operation: 'goToDefinition', file_path: 'a.ts', line: 1, character: 1 }, workspaceAlias)
     expect(provider.seen[0]).toMatchObject({ workspaceRoot: workspaceAlias })
     expect(result.content[0]).toEqual({ type: 'text', text: 'a.ts:1:1' })
   })
 
   it('renders hover content', async () => {
-    const { ctx } = await mount(stubProvider(() => ({ kind: 'hover', hover: { contents: 'number' } })))
-    const result = await call(ctx, { operation: 'hover', file_path: 'a.ts', line: 1, character: 1 }, workspaceRoot)
+    const fixture = await mount(stubProvider(() => ({ kind: 'hover', hover: { contents: 'number' } })))
+    const result = await call(fixture, { operation: 'hover', file_path: 'a.ts', line: 1, character: 1 }, workspaceRoot)
     expect(result.content[0]).toEqual({ type: 'text', text: 'number' })
     expect(result).toMatchObject({ isError: false, value: { kind: 'hover', hover: { contents: 'number' } } })
   })
 
   it('preserves an optional hover range in the canonical value', async () => {
     const range = { start: { line: 2, character: 3 }, end: { line: 2, character: 7 } }
-    const { ctx } = await mount(stubProvider(() => ({ kind: 'hover', hover: { contents: 'number', range } })))
-    const result = await call(ctx, { operation: 'hover', file_path: 'a.ts', line: 3, character: 4 }, '/ws')
+    const fixture = await mount(stubProvider(() => ({ kind: 'hover', hover: { contents: 'number', range } })))
+    const result = await call(fixture, { operation: 'hover', file_path: 'a.ts', line: 3, character: 4 }, '/ws')
     expect(result).toMatchObject({ isError: false, value: { kind: 'hover', hover: { contents: 'number', range } } })
   })
 
   it('preserves a null hover result as an explicit value', async () => {
-    const { ctx } = await mount(stubProvider(() => ({ kind: 'hover', hover: null })))
-    const result = await call(ctx, { operation: 'hover', file_path: 'a.ts', line: 1, character: 1 }, '/ws')
+    const fixture = await mount(stubProvider(() => ({ kind: 'hover', hover: null })))
+    const result = await call(fixture, { operation: 'hover', file_path: 'a.ts', line: 1, character: 1 }, '/ws')
     expect(result.content[0]).toEqual({ type: 'text', text: 'No hover information.' })
     expect(result).toMatchObject({ isError: false, value: { kind: 'hover', hover: null } })
   })
 
   it('fails LSP_WORKSPACE_REQUIRED without a session cwd', async () => {
-    const { ctx } = await mount(stubProvider(() => okLocations))
-    const result = await call(ctx, { operation: 'goToDefinition', file_path: 'a.ts', line: 1, character: 1 }, null)
-    expect(result.isError).toBe(true)
-    expect(result.error?.info?.code).toBe('LSP_WORKSPACE_REQUIRED')
+    const fixture = await mount(stubProvider(() => okLocations))
+    await expect(call(fixture, { operation: 'goToDefinition', file_path: 'a.ts', line: 1, character: 1 }, null)).rejects.toMatchObject({ code: 'LSP_WORKSPACE_REQUIRED' })
   })
 
   it('surfaces a structured LSP_UNAVAILABLE when no provider handles the file', async () => {
-    const { ctx } = await mount(stubProvider(() => okLocations, { '.py': 'python' }))
-    const result = await call(ctx, { operation: 'goToDefinition', file_path: 'a.ts', line: 1, character: 1 }, workspaceRoot)
-    expect(result.isError).toBe(true)
-    expect(result.error?.info?.code).toBe('LSP_UNAVAILABLE')
+    const fixture = await mount(stubProvider(() => okLocations, { '.py': 'python' }))
+    await expect(call(fixture, { operation: 'goToDefinition', file_path: 'a.ts', line: 1, character: 1 }, workspaceRoot)).rejects.toMatchObject({ code: 'LSP_UNAVAILABLE' })
   })
 
   it('returns a structured INVALID_ARGS on a bad operation', async () => {
-    const { ctx } = await mount(stubProvider(() => okLocations))
-    const result = await call(ctx, { operation: 'rename', file_path: 'a.ts', line: 1, character: 1 }, workspaceRoot)
-    expect(result.isError).toBe(true)
-    expect(result.error?.info?.code).toBe('INVALID_ARGS')
+    const fixture = await mount(stubProvider(() => okLocations))
+    await expect(call(fixture, { operation: 'rename', file_path: 'a.ts', line: 1, character: 1 }, workspaceRoot)).rejects.toMatchObject({ code: 'INVALID_ARGS' })
   })
 
   it('forwards exec.signal to the seam query', async () => {
@@ -218,16 +185,13 @@ describe('tool-lsp execution', () => {
         return Promise.resolve(okLocations)
       },
     }
-    const { ctx } = await mount(provider)
-    await call(ctx, { operation: 'goToDefinition', file_path: 'a.ts', line: 1, character: 1 }, workspaceRoot)
-    // The timeout policy is not mounted here, so the signal is whatever the registry passes (may be
-    // undefined); the point is the tool threads it through without throwing.
-    expect(seen).toHaveLength(1)
+    const fixture = await mount(provider)
+    await call(fixture, { operation: 'goToDefinition', file_path: 'a.ts', line: 1, character: 1 }, workspaceRoot)
+    expect(seen).toEqual([expect.any(AbortSignal)])
   })
 
-  it('presentCall renders the pending card from args', async () => {
-    const { ctx } = await mount(stubProvider(() => okLocations))
-    const view = ctx.tools.get('lsp')?.presentCall?.({ operation: 'hover', file_path: 'a.ts', line: 2, character: 3 })
+  it('renders the pending card from call arguments', () => {
+    const view = presentLspCall({ operation: 'hover', file_path: 'a.ts', line: 2, character: 3 })
     expect(view).toEqual({
       card: 'generic',
       kind: 'search',

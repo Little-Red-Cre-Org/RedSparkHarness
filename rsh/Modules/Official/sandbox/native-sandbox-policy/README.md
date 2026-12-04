@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-sandbox-policy` supplies the mode and root used by a selected sandbox filesystem. Profiles must name `read-only`, `workspace-write`, or `danger-full-access` and an absolute fallback root. Session calls use the immutable Session workspace, so a bridge never silently falls back to an unrestricted local backend.
+The Native policy Provider resolves the current Session mode and workspace for filesystem writes and confined processes. Its configuration requires an explicit fallback mode and an absolute workspace root. A recorded `sandbox/mode` override takes effect on the next call.
 
 ## Table of Contents
 

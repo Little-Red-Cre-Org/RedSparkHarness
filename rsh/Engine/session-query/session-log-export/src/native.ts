@@ -1,7 +1,10 @@
 /** Native Host provider for the shared session-log archive stream. */
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type { NativeActiveSessionOperations } from '@redspark/rsh-native-session-execution/active-session-protocol'
-import type { SessionId } from '@redspark/rsh-session/native'
+import { SessionId } from '@redspark/rsh-session/native'
+import { CommandDefinitionId } from '@redspark/rsh-commands/brand'
+import type {} from '@redspark/rsh-commands/native'
+import type {} from '@redspark/rsh-client-connection/native-host'
 import {
   DEFAULT_SESSION_LOG_COMPRESSION_LEVEL,
   readSessionLogAfterFlush,
@@ -60,28 +63,35 @@ class NativeSessionLogExportService implements NativeSessionLogExportOperations 
     sessionId: SessionId,
     options: NativeSessionLogArchiveOptions,
   ): Promise<NativeSessionLogArchive | undefined> {
-    if (this.closing || this.hostSignal.aborted) {
-      return Promise.reject(new Error('session-log-export: provider is closing'))
-    }
-    const signal = options.signal === undefined
-      ? AbortSignal.any([this.abort.signal, this.hostSignal])
-      : AbortSignal.any([this.abort.signal, this.hostSignal, options.signal])
-    const operation = Promise.resolve().then(async () => {
-      signal.throwIfAborted()
-      const rootContent = await readSessionLogAfterFlush(this.ports, sessionId, signal)
-      if (rootContent === undefined) return undefined
-      signal.throwIfAborted()
+    return this.readRoot(sessionId, options.signal, (rootContent, signal) => {
       const producer = streamSessionLogZipManaged(
-        this.ports,
-        rootContent,
-        sessionId,
-        options.includeDescendants,
-        this.compressionLevel,
-        signal,
+        this.ports, rootContent, sessionId, options.includeDescendants, this.compressionLevel, signal,
       )
       this.producers.add(producer)
       void producer.done.then(() => this.producers.delete(producer))
       return { filename: sessionLogZipFilename(sessionId), stream: producer.stream }
+    })
+  }
+
+  /** Validate the root read and return its archive filename without starting a producer. */
+  prepareArchive(sessionId: SessionId, signal: AbortSignal): Promise<string | undefined> {
+    return this.readRoot(sessionId, signal, () => sessionLogZipFilename(sessionId))
+  }
+
+  private readRoot<T>(
+    sessionId: SessionId,
+    callerSignal: AbortSignal | undefined,
+    consume: (content: string, signal: AbortSignal) => T,
+  ): Promise<T | undefined> {
+    if (this.closing || this.hostSignal.aborted) {
+      return Promise.reject(new Error('session-log-export: provider is closing'))
+    }
+    const signal = AbortSignal.any([this.abort.signal, this.hostSignal, ...callerSignal === undefined ? [] : [callerSignal]])
+    const operation = Promise.resolve().then(async () => {
+      signal.throwIfAborted()
+      const rootContent = await readSessionLogAfterFlush(this.ports, sessionId, signal)
+      signal.throwIfAborted()
+      return rootContent === undefined ? undefined : consume(rootContent, signal)
     })
     this.operations.add(operation)
     const release = (): void => { this.operations.delete(operation) }
@@ -151,12 +161,42 @@ function createFlushPort(active: NativeActiveSessionOperations): SessionLogArchi
   }
 }
 
+const SESSION_LOG_EXPORT_PATH = '/api/session.export'
+
+async function archiveResponse(request: Request, service: NativeSessionLogExportService): Promise<Response> {
+  const query = new URL(request.url).searchParams
+  const id = query.get('sessionId')
+  const includeDescendants = query.get('includeDescendants')
+  const head = request.method === 'HEAD'
+  const failure = (message: string, status: number): Response => new Response(head ? null : message, { status })
+  if (id === null || id.length === 0 || (includeDescendants !== null && includeDescendants !== 'true' && includeDescendants !== 'false')) {
+    return failure('missing or invalid sessionId query parameter', 400)
+  }
+  const sessionId = SessionId(id)
+  try {
+    const archive = head ? undefined : await service.createArchive(sessionId, {
+      includeDescendants: includeDescendants === 'true', signal: request.signal,
+    })
+    const filename = head ? await service.prepareArchive(sessionId, request.signal) : archive?.filename
+    if (filename === undefined) return failure('session not found', 404)
+    return new Response(archive?.stream ?? null, { headers: {
+      'content-type': 'application/zip',
+      'content-disposition': `attachment; filename="${filename}"`,
+    } })
+  } catch {
+    request.signal.throwIfAborted()
+    // Storage errors may include host paths. The response exposes only the failure category.
+    return failure('session log export failed to read the stored log', 500)
+  }
+}
+
 /** Native Provider selected by a Host composition with the canonical query and storage providers. */
 export const plugin: NativePlugin = {
   apiVersion: 1,
   name: '@redspark/rsh-session-log-export',
   targets: ['host'],
   requires: ['sessionQuery', 'sessionPersistence', 'attachments', 'activeSessions'],
+  optional: ['hostConnection', 'commands'],
   provides: ['sessionLogExport'],
   resolve(input) {
     const compressionLevel = resolveCompressionLevel(input)
@@ -171,6 +211,23 @@ export const plugin: NativePlugin = {
       const service = new NativeSessionLogExportService(ports, compressionLevel, context.signal)
       context.own(() => service.close())
       context.provide('sessionLogExport', service)
+      const connection = context.optional('hostConnection')
+      if (connection === undefined) return
+      context.effect(connection.fetch.register({
+        path: SESSION_LOG_EXPORT_PATH,
+        methods: ['GET', 'HEAD'],
+        requestBody: 'buffered',
+        fetch: request => archiveResponse(request, service),
+      }))
+      const commands = context.optional('commands')
+      if (commands !== undefined) context.effect(commands.register({
+        definitionId: CommandDefinitionId('@redspark/rsh-session-log-export'),
+        name: 'export',
+        description: 'Download this Session log as a ZIP archive',
+        handler: invocation => Promise.resolve(invocation.rawInput.trim().length === 0
+          ? { kind: 'success', text: 'Session log download requested.' }
+          : { kind: 'error', text: 'The Web /export command does not accept a path.' }),
+      }))
     }
   },
 }

@@ -1,9 +1,8 @@
 /**
  * Native Provider for the LSP capability seam.
  *
- * The registry, extension routing, and conflict checks are the same {@link LspRegistry} the Cordis
- * service commits. This entry only publishes that registry as the `lsp` service and clears it when
- * the installation drains. Callers own each `registerProvider` disposer; there is no Cordis fiber.
+ * Publishes the extension registry as `lsp`. Providers own their route disposers and the
+ * installation clears the registry on release.
  * @module @redspark/rsh-lsp/native
  */
 

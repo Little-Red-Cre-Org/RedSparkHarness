@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-`@redspark/rsh-client-file-upload` 提供 `clientFileUpload`。Native 入口和兼容插件共用后台 Worker 与页面自有的 Fetch hook。Native 入口把 Blob、stream 和精确字节都发到 `POST /api/native-session/file-upload`，并返回 `NativeSessionFileReceipt`。传输失败和业务拒绝都用 `NativeFileUploadError` 拒绝，没有 `RemoteResult`。精确字节先包成 Blob，这样同一载体可以报告进度。没有 `__RSH_FILE_UPLOAD__` 的 `?fixture` 页面仍会拒绝上传。该入口不接受配置，并安装在随发行的 native-web 客户端组合里。
+`@redspark/rsh-client-file-upload` 提供 `clientFileUpload`。本包使用后台 Worker 或页面自有的 Fetch hook。Native 入口把 Blob、stream 和精确字节都发到 `POST /api/native-session/file-upload`，并返回 `NativeSessionFileReceipt`。传输失败和业务拒绝都用 `NativeFileUploadError` 拒绝，没有 `RemoteResult`。精确字节先包成 Blob，这样同一载体可以报告进度。没有 `__RSH_FILE_UPLOAD__` 的 `?fixture` 页面仍会拒绝上传。该入口不接受配置，并安装在随发行的 native-web 客户端组合里。
 
 ## Alternatives considered
 
@@ -24,4 +24,4 @@ Native host 不暴露 `remote.fileUploads`。在 Native 入口保留这条兜底
 
 ## Consequences
 
-Native 插件可以 require `clientFileUpload` 并观察进度。兼容插件仍使用 Cordis 路由，精确字节仍走 Remote 兜底，所以现有 Cordis 调用方不变。页面自有的 Fetch hook 仍然不会发出 XHR 进度，只有专用 Worker 会。上传仍然不能续传。
+Native 插件可以 require `clientFileUpload` 并观察进度。本包发布 Native 入口和页面自有的 Fetch hook 类型。发布清单列出浏览器运行时和类型声明所需的依赖，Native 依赖检查覆盖整个包。页面自有的 Fetch hook 仍然不会发出 XHR 进度，只有专用 Worker 会。上传仍然不能续传。

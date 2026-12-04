@@ -43,7 +43,7 @@ export function resolveConfig(input: unknown): ResolvedConfig {
   return { ...base, bashPath }
 }
 
-/** Local Bash executor for Cordis and native Providers. */
+/** Local Bash executor over managed subprocesses. */
 export class LocalBashController extends LocalShellController {
   /**
    * @param subprocess - managed process owner.

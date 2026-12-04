@@ -45,7 +45,7 @@ Stderr remains an in-band attribution channel. A confined child can deliberately
 - [`dsh-bash-sandbox`](../../Modules/Official/shell/bash-sandbox/) directly spawns the provider argv, so a pre-start rejection uses the spawn-error channel instead of localized shell diagnostics. Settled foreground and background execution share one evidence-returning classifier; fatal evidence outranks denial, and foreground errors report the matched fatal line without changing captured stderr.
 - [`dsh-tool-fs-search`](../../Modules/Official/fs/tool-fs-search/) uses packaged ripgrep through `ctx.subprocess` and remains outside the sandboxed bash seam.
 - The native-boundary regression cases live in [`partial-landlock.spec.ts`](../../Modules/Official/shell/bash-sandbox/tests/partial-landlock.spec.ts), including informational notices, fatal evidence, and foreground/background classification.
-- The assembled product path is pinned by the [`partial-landlock` snapshot composition](../../../snapshots/session/partial-landlock-child-failure/cordis.snapshot.yml), independently of filesystem-search implementation choices.
+- The assembled product path is pinned by the [`partial-landlock` snapshot composition](../../../snapshots/native-headless/partial-landlock-child-failure-native.snapshot.ts), independently of filesystem-search implementation choices.
 
 ## Lessons
 

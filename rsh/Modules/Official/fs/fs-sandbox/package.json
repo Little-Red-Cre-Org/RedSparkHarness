@@ -12,18 +12,19 @@
   },
   "type": "module",
   "dsh": {
-    "runtime": {
-      "apiVersion": 1,
-      "role": "provider",
-      "capability": "filesystem"
-    },
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
-      "requires": ["sandboxPolicy"],
+      "targets": [
+        "host"
+      ],
+      "requires": [
+        "sandboxPolicy"
+      ],
       "optional": [],
-      "provides": ["fs"]
+      "provides": [
+        "fs"
+      ]
     }
   },
   "main": "lib/index.js",
@@ -32,10 +33,6 @@
     ".": {
       "types": "./lib/types/index.d.ts",
       "default": "./lib/index.js"
-    },
-    "./runtime": {
-      "types": "./lib/types/runtime.d.ts",
-      "default": "./lib/runtime.js"
     },
     "./native": {
       "types": "./lib/types/native.d.ts",
@@ -47,7 +44,6 @@
   "files": [
     "lib/index.js",
     "lib/native.js",
-    "lib/runtime.js",
     "lib/shared-*.js",
     "lib/types-*.js",
     "lib/types/**/*.d.ts"
@@ -56,15 +52,7 @@
   "peerDependencies": {
     "@redspark/rsh-fs": "workspace:^",
     "@redspark/rsh-fs-local": "workspace:^",
-    "@redspark/rsh-plugin-host": "workspace:^",
-    "@redspark/rsh-sandbox": "workspace:^",
-    "@redspark/rsh-sandbox-policy": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/rsh-plugin-host": { "optional": true },
-    "@redspark/rsh-sandbox-policy": { "optional": true },
-    "@redspark/cordis": { "optional": true }
+    "@redspark/rsh-sandbox": "workspace:^"
   },
   "dependencies": {
     "@redspark/rsh-native-runtime": "workspace:^",
@@ -73,10 +61,6 @@
   "devDependencies": {
     "@redspark/rsh-fs": "workspace:^",
     "@redspark/rsh-fs-local": "workspace:^",
-    "@redspark/rsh-plugin-host": "workspace:^",
-    "@redspark/rsh-sandbox": "workspace:^",
-    "@redspark/rsh-sandbox-policy": "workspace:^",
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^"
+    "@redspark/rsh-sandbox": "workspace:^"
   }
 }

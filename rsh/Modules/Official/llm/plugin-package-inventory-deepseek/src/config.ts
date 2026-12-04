@@ -1,4 +1,4 @@
-/** Cordis-free request configuration shared by the Native and Cordis Consumers. */
+/** Configuration for the Native package inventory contribution. */
 import z from '@redspark/schemastery'
 
 /** Plugin-package request contribution configuration. */

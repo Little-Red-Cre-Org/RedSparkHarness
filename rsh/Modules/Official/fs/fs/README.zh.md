@@ -1,5 +1,5 @@
 ---
-description: "`ctx.fs` 文件系统服务约定：面向选择或挂载文件系统后端的部署方，以及实现后端的开发者。"
+description: "`fs` 文件系统服务约定：面向选择或挂载文件系统后端的部署方，以及实现后端的开发者。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-需要一致的宿主、受限或远程文件系统操作时选择 `dsh-fs`。Consumer 可解析稳定身份、在支持时映射共享宿主文件、执行有界读取、列出目录，并原子地变更文本。guard 是可选的；调用方可拒绝已变化的文件。选择 `fs-local`、`fs-sandbox` 或 `fs-e2b`；`dsh-tool-fs` 提供模型工具。`dsh.runtime` 声明 filesystem Definition，`runtime` 适配 Cordis service 入口而不改变 `ctx.fs`。
+文件系统 Definition 提供稳定目标标识、有上限的读取、目录列表，以及可附带版本守卫的原子修改。Native Host 为 `fs` 服务选择本地、受限或远程 Provider。
 
 `FsError` 继承 `dsh-errors` 的共享 Core `HarnessError`，与 LLM 重新导出的构造函数身份保持一致，而不依赖模型服务。
 
@@ -27,17 +27,17 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-你很少直接加载 `dsh-fs`：你挂载一个注册为 `ctx.fs` 的后端，然后从自己的插件调用该服务，或让 `dsh-tool-fs` 工具替你调用。本页服务于确实接触它的两类读者——选择后端的部署方，以及实现或消费该约定的开发者。
+你很少直接加载 `dsh-fs`：你挂载一个注册为 `fs` 的后端，然后从自己的插件调用该服务，或让 `dsh-tool-fs` 工具替你调用。本页服务于确实接触它的两类读者——选择后端的部署方，以及实现或消费该约定的开发者。
 
-`@redspark/rsh-fs/native` 声明原生 `fs` 服务及按作用域分发的决策与观察事件，不安装 Provider。原生 Consumer 使用 `FileSystemOperations`，根 Cordis 入口保留 `FileSystem` 注册。操作声明仍引用当前依赖兼容层的包中的 sandbox 策略类型。`dsh-invariants` 和 `dsh-plugin-host` 是可选 peer，选用对应兼容 invariant/runtime 入口时需要提供；`./native` 不加载二者。
+根入口与 `./native` 都导出 `FileSystemOperations`，并声明 `fs` 服务及作用域内的观测事件。Host 选中的后端负责提供该服务。
 
 ### 选择并挂载后端
 
-普通宿主文件选择 [`fs-local`](../fs-local/README.zh.md)，会话变更必须限制在工作区与临时根目录内时选择 [`fs-sandbox`](../fs-sandbox/README.zh.md)，文件状态必须位于远程执行世界时选择 [`fs-e2b`](../../e2b/fs-e2b/README.zh.md)。挂载任一后端都会填充 `ctx.fs`；更换后端不会改变策略插件、工具或工具 schema。未挂载任何后端的组合就没有 `ctx.fs`，工具会在注册时失败。
+普通宿主文件选择 [`fs-local`](../fs-local/README.zh.md)，会话变更必须限制在工作区与临时根目录内时选择 [`fs-sandbox`](../fs-sandbox/README.zh.md)，文件状态必须位于远程执行世界时选择 [`fs-e2b`](../../e2b/fs-e2b/README.zh.md)。挂载任一后端都会填充 `fs`；更换后端不会改变策略插件、工具或工具 schema。未挂载任何后端的组合就没有 `fs`，工具会在注册时失败。
 
 ### 服务能做什么
 
-通过 `ctx.fs`，你可以把任意路径解析为稳定的目标身份、完整读取或分片流式读取文本文件、按显式上限读取原始字节、列出一层目录、原子地创建或替换文件，并原子地应用字面量文本编辑。两个变更操作上的版本防护都是可选的：省略它即无条件创建或覆盖，提供它则在文件自上次观察以来发生变化时失败。每个操作要么返回数据，要么抛出携带稳定错误码（如 `FS_NOT_FOUND`、`FS_STALE_VERSION`、`FS_AMBIGUOUS_EDIT`）的类型化 `FsError`，调用方依据错误码分支，绝不解析消息文本。
+通过 `fs`，你可以把任意路径解析为稳定的目标身份、完整读取或分片流式读取文本文件、按显式上限读取原始字节、列出一层目录、原子地创建或替换文件，并原子地应用字面量文本编辑。两个变更操作上的版本防护都是可选的：省略它即无条件创建或覆盖，提供它则在文件自上次观察以来发生变化时失败。每个操作要么返回数据，要么抛出携带稳定错误码（如 `FS_NOT_FOUND`、`FS_STALE_VERSION`、`FS_AMBIGUOUS_EDIT`）的类型化 `FsError`，调用方依据错误码分支，绝不解析消息文本。
 
 -----
 
@@ -63,7 +63,7 @@ kind: "package-reference"
 | 文件 | 职责 |
 |---|---|
 | [`src/operations.ts`](src/operations.ts) | 不依赖运行时注册的操作声明与默认行为 |
-| [`src/index.ts`](src/index.ts) | Cordis 服务注册、`ctx.fs` 声明与 `fs/*` 事件词汇 |
+| [`src/native.ts`](src/native.ts) | Native `fs` 服务及作用域内的意图和观测事件 |
 | [`src/types.ts`](src/types.ts) | 词汇：`FsTarget`/`FsTargetKey`、`FsVersion`、`FsObservation`、`FsWriteIntent`、`FsError` 及其错误码 |
 
 ### 调用流程
@@ -92,7 +92,7 @@ kind: "package-reference"
 - [文件系统子系统](../../../../Docs/subsystems/filesystem.zh.md)——穷尽式提供方约定、策略事件与错误分类体系。
 - [fs-local](../fs-local/README.zh.md)——实现该约定的宿主文件系统后端。
 - [fs-sandbox](../fs-sandbox/README.zh.md)——实现该约定的沙箱强制后端。
-- [tool-fs](../tool-fs/README.zh.md)——消费 `ctx.fs` 的面向模型工具。
+- [tool-fs](../tool-fs/README.zh.md)——消费 `fs` 的面向模型工具。
 - [fs-observation-policy](../fs-observation-policy/README.zh.md)——通过 `fs/*` 事件防护变更的策略插件。
 - [能力 seam 笔记](../../../../../.agents/notes/implemented/architecture/2026-06-13-capability-seams.zh.md)——文件系统栈为何拆分为约定、提供方、策略与工具。
 
@@ -118,6 +118,8 @@ kind: "package-reference"
 - **只有十三个原语**：没有删除、重命名、复制或监视；`listDir` 只列出一层，递归、glob、分页与搜索不在范围内（见[目录列出笔记](../../../../../.agents/notes/archived/architecture/2026-07-03-filesystem-directory-listing-seam.md)）。
 - **没有 I/O deadline**：该 seam 不启动超时；取消只是每个原语上尽力而为的可选 `AbortSignal`（见[fs 能力族立场](../README.zh.md)）。
 - **先解析后操作使远程后端每次工具调用需要两次往返**：折叠或缓存解析由这种后端自行决定。
+
+本包省略运行时不变量伴随模块。文件系统定义描述操作，观察到的文件状态和存储状态由具体 Provider 持有。
 
 <a id="dev-note"></a>
 ### 开发备注

@@ -18,7 +18,7 @@ export class NativeLocalAttachmentStore implements AttachmentOperations {
   private closed = false
   private closing: Promise<void> | undefined
 
-  /** @param backend - durable storage shared with the legacy provider. */
+  /** @param backend - durable local attachment storage. */
   constructor(private readonly backend: LocalAttachmentBackend) {}
 
   get imageLimits(): AttachmentOperations['imageLimits'] { return this.backend.imageLimits }

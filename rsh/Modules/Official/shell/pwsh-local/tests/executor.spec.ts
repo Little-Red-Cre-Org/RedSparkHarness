@@ -14,13 +14,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { PwshLocalExecutor, ENCODING_PREAMBLE, candidatePwshPaths, resolvePwshPath } from '@redspark/rsh-pwsh-local'
-import LocalSubprocessRuntime from '@redspark/rsh-subprocess-local'
-import SubprocessRuntime from '@redspark/rsh-subprocess'
-import type { SubprocessHandle, SubprocessOutcome, SubprocessOutputReader, SubprocessSpawnSpec } from '@redspark/rsh-subprocess'
+import { NativeHost, NativeScope, resolveInstallation, type InstallationRequest, type NativePlugin } from '@redspark/rsh-native-runtime'
+import { LocalSubprocessController } from '@redspark/rsh-subprocess-local/src/controller.ts'
+import type { SubprocessHandle, SubprocessOperations, SubprocessOutcome, SubprocessOutputReader, SubprocessSpawnSpec } from '@redspark/rsh-subprocess/native'
+import { LocalPwshController, ENCODING_PREAMBLE, resolveConfig, type Config } from '../src/controller.ts'
+import { candidatePwshPaths, resolvePwshPath } from '../src/resolve.ts'
+import { plugin } from '../src/native.ts'
 import { MAX_TIMER_DELAY_MS } from '@redspark/rsh-timeout'
-import type { ShellProcess } from '@redspark/rsh-shell'
+import type { ShellProcess } from '@redspark/rsh-shell/native'
 
 const spillDir = mkdtempSync(join(tmpdir(), 'dsh-pwsh-exec-spec-'))
 
@@ -30,21 +31,15 @@ afterAll(() => {
 
 /** Per-test temp dirs, removed after each test. */
 const tempDirs: string[] = []
-const contexts: Context[] = []
+const hosts: NativeHost[] = []
 afterEach(async () => {
-  const ownedContexts = contexts.splice(0)
+  const ownedHosts = hosts.splice(0)
   const directories = tempDirs.splice(0)
-  const results = await Promise.allSettled(ownedContexts.map(ctx => ctx.fiber.dispose()))
+  const results = await Promise.allSettled(ownedHosts.map(host => host.stop()))
   for (const dir of directories) rmSync(dir, { recursive: true, force: true })
   const failures: unknown[] = results.flatMap((result): unknown[] => result.status === 'rejected' ? [result.reason] : [])
   if (failures.length > 0) throw new AggregateError(failures, 'PowerShell fixture cleanup failed')
 })
-
-function createContext(): Context {
-  const ctx = new Context()
-  contexts.push(ctx)
-  return ctx
-}
 
 /** A private file barrier keeps the command alive until the test releases it. */
 function commandBarrier() {
@@ -73,14 +68,34 @@ function samePath(actual: string, expected: string): boolean {
   return norm(actual) === norm(expected)
 }
 
-async function setup(config: ConstructorParameters<typeof PwshLocalExecutor>[1] = {}) {
-  const ctx = createContext()
-  await ctx.plugin(LocalSubprocessRuntime)
-  ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
-  // A short kill grace via the REAL config path, so escalation tests stay fast.
-  await ctx.plugin(PwshLocalExecutor, { graceMs: 200, ...config })
-  const bash = ctx.shell as PwshLocalExecutor
-  return { ctx, bash }
+async function setup(config: Config = {}) {
+  const scope = new NativeScope()
+  const controller = new LocalSubprocessController((message) => { process.emitWarning(message) })
+  controller.internals = { spillDir }
+  const subprocess: NativePlugin = {
+    apiVersion: 1, name: 'fixture-subprocess', targets: ['host'], requires: [], provides: ['subprocess'],
+    resolve: () => (context) => {
+      context.provide('subprocess', controller)
+      context.own(() => controller.dispose())
+    },
+  }
+  let bash: LocalPwshController | undefined
+  const selectShell: NativePlugin = {
+    apiVersion: 1, name: 'fixture-pwsh', targets: ['host'], requires: ['shell'], provides: [],
+    resolve: () => (context) => { bash = context.require('shell') as LocalPwshController },
+  }
+  const managed: InstallationRequest = { plugin: subprocess, scope, config: undefined }
+  const host = new NativeHost(resolveInstallation([
+    managed, { plugin, scope, config: { graceMs: 200, ...config } }, { plugin: selectShell, scope, config: undefined },
+  ], 'host'))
+  hosts.push(host)
+  await host.start()
+  if (bash === undefined) throw new Error('PowerShell fixture requires the shell Provider')
+  return {
+    bash,
+    closeShell: () => host.replace(resolveInstallation([managed], 'host')),
+    closeSubprocess: () => host.stop(),
+  }
 }
 
 /**
@@ -187,12 +202,12 @@ describe('resolvePwshPath and candidatePwshPaths (pure, every platform)', () => 
 
 describe('spawn construction (pure, every platform)', () => {
   /** A subprocess service that records spawn specs and settles instantly. */
-  class CapturingSubprocessRuntime extends SubprocessRuntime {
+  class CapturingSubprocess implements SubprocessOperations {
     specs: SubprocessSpawnSpec[] = []
     done: Promise<SubprocessOutcome> = Promise.resolve({ exitCode: 0, signal: null })
     stderrText = ''
-    override async resolveExecutable(command: string): Promise<string> { return command }
-    override spawnTerminal(): Promise<never> { throw new Error('pwsh spawns pipes, never terminals') }
+    async resolveExecutable(command: string): Promise<string> { return command }
+    spawnTerminal(): Promise<never> { throw new Error('pwsh spawns pipes, never terminals') }
     private readonly stdoutReader: SubprocessOutputReader = {
       readFrom: () => ({ text: '', lossy: false, nextOffset: 0 }),
     }
@@ -203,7 +218,7 @@ describe('spawn construction (pure, every platform)', () => {
         nextOffset: this.stderrText.length,
       }),
     }
-    override spawn(spec: SubprocessSpawnSpec): SubprocessHandle {
+    spawn(spec: SubprocessSpawnSpec): SubprocessHandle {
       this.specs.push(spec)
       return {
         stdin: undefined,
@@ -218,10 +233,9 @@ describe('spawn construction (pure, every platform)', () => {
   }
 
   it('runs every command as ONE argv element under the UTF-8 encoding preamble', async () => {
-    const ctx = createContext()
-    const subprocess = new CapturingSubprocessRuntime(ctx)
-    await ctx.plugin(PwshLocalExecutor)
-    await ctx.shell.run(ctx.shell.resolve({ command: 'Write-Output 你好' }))
+    const subprocess = new CapturingSubprocess()
+    const shell = new LocalPwshController(subprocess, () => resolveConfig(undefined))
+    await shell.run(shell.resolve({ command: 'Write-Output 你好' }))
     expect(subprocess.specs).toHaveLength(1)
     const { argv } = subprocess.specs[0]!
     expect(argv.slice(0, 5)).toEqual([expect.any(String), '-NoLogo', '-NoProfile', '-NonInteractive', '-Command'])
@@ -231,13 +245,12 @@ describe('spawn construction (pure, every platform)', () => {
   })
 
   it('reports both unread stderr and an asynchronous provider rejection exactly once', async () => {
-    const ctx = createContext()
-    const subprocess = new CapturingSubprocessRuntime(ctx)
-    await ctx.plugin(PwshLocalExecutor)
+    const subprocess = new CapturingSubprocess()
+    const shell = new LocalPwshController(subprocess, () => resolveConfig(undefined))
     subprocess.stderrText = 'target stderr'
     subprocess.done = Promise.reject(new Error('provider lost the direct outcome'))
 
-    const proc = ctx.shell.start(ctx.shell.resolve({ command: 'Write-Output maybe-ran' }))
+    const proc = shell.start(shell.resolve({ command: 'Write-Output maybe-ran' }))
     await expect(proc.done).resolves.toBeUndefined()
     expect(proc.status).toBe('killed')
     const output = proc.readOutput().delta
@@ -248,16 +261,15 @@ describe('spawn construction (pure, every platform)', () => {
   })
 
   it('settles an unprintable provider rejection instead of rejecting done', async () => {
-    const ctx = createContext()
-    const subprocess = new CapturingSubprocessRuntime(ctx)
-    await ctx.plugin(PwshLocalExecutor)
+    const subprocess = new CapturingSubprocess()
+    const shell = new LocalPwshController(subprocess, () => resolveConfig(undefined))
     const providerError = new Error('unprintable provider error')
     Object.defineProperty(providerError, Symbol.toPrimitive, {
       value: () => { throw new Error('provider formatting must not escape') },
     })
     subprocess.done = Promise.reject(providerError)
 
-    const proc = ctx.shell.start(ctx.shell.resolve({ command: 'Write-Output maybe-ran' }))
+    const proc = shell.start(shell.resolve({ command: 'Write-Output maybe-ran' }))
     await expect(proc.done).resolves.toBeUndefined()
     expect(proc.status).toBe('killed')
     expect(proc.readOutput().delta).toContain('unprintable provider failure')
@@ -265,13 +277,12 @@ describe('spawn construction (pure, every platform)', () => {
   })
 
   it('preserves an explicit kill stamp and maps an aborted direct outcome to killed', async () => {
-    const ctx = createContext()
-    const subprocess = new CapturingSubprocessRuntime(ctx)
-    await ctx.plugin(PwshLocalExecutor)
+    const subprocess = new CapturingSubprocess()
+    const shell = new LocalPwshController(subprocess, () => resolveConfig(undefined))
 
     const killedOutcome = Promise.withResolvers<SubprocessOutcome>()
     subprocess.done = killedOutcome.promise
-    const killed = ctx.shell.start(ctx.shell.resolve({ command: 'Write-Output maybe-ran' }))
+    const killed = shell.start(shell.resolve({ command: 'Write-Output maybe-ran' }))
     expect(killed.kill()).toBe(true)
     killedOutcome.resolve({ exitCode: 0, signal: null })
     await killed.done
@@ -281,7 +292,7 @@ describe('spawn construction (pure, every platform)', () => {
     const abortedOutcome = Promise.withResolvers<SubprocessOutcome>()
     subprocess.done = abortedOutcome.promise
     const controller = new AbortController()
-    const aborted = ctx.shell.start(ctx.shell.resolve({
+    const aborted = shell.start(shell.resolve({
       command: 'Write-Output maybe-ran',
       signal: controller.signal,
     }))
@@ -292,7 +303,7 @@ describe('spawn construction (pure, every platform)', () => {
   })
 })
 
-describe.skipIf(!hasPwsh)('PwshLocalExecutor.run', () => {
+describe.skipIf(!hasPwsh)('LocalPwshController.run', () => {
   it('resolves with output and the effective timeout', { timeout: 15_000 }, async () => {
     const { bash } = await setup({ timeoutMs: 10_000 })
     const result = await bash.run(bash.resolve({ command: 'Write-Output hi' }))
@@ -421,7 +432,7 @@ describe.skipIf(!hasPwsh)('PwshLocalExecutor.run', () => {
   })
 })
 
-describe.skipIf(!hasPwsh)('PwshLocalExecutor.start (background process handles)', () => {
+describe.skipIf(!hasPwsh)('LocalPwshController.start (background process handles)', () => {
   it('start returns immediately with a running handle that settles as completed', async ({ task }) => {
     const { bash } = await setup()
     const barrier = commandBarrier()
@@ -565,12 +576,8 @@ describe.skipIf(!hasPwsh)('PwshLocalExecutor.start (background process handles)'
 })
 
 describe.skipIf(!hasPwsh)('process lifecycle ownership (the subprocess service, not the executor)', () => {
-  it('a background process survives executor-fiber disposal and dies with the subprocess service', async ({ task }) => {
-    const ctx = createContext()
-    const managerFiber = await ctx.plugin(LocalSubprocessRuntime)
-    ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
-    const executorFiber = await ctx.plugin(PwshLocalExecutor, { graceMs: 200 })
-    const bash = ctx.shell as PwshLocalExecutor
+  it('a background process survives shell Provider removal and dies with the subprocess service', async ({ task }) => {
+    const { bash, closeShell, closeSubprocess } = await setup()
 
     // The child prints its own pid so the test can probe liveness through the
     // public read surface alone.
@@ -580,13 +587,13 @@ describe.skipIf(!hasPwsh)('process lifecycle ownership (the subprocess service, 
 
     // Executor reload/disposal leaves background work running — the
     // handle stays live and readable, mirroring the job runtime's
-    // registrations-outlive-producer-fibers contract.
-    await executorFiber.dispose()
+    // registrations-outlive-producer-installation contract.
+    await closeShell()
     expect(proc.status).toBe('running')
     expect(() => process.kill(pid, 0)).not.toThrow()
 
     // Service disposal kills the group and AWAITS its exit (no orphans).
-    await managerFiber.dispose()
+    await closeSubprocess()
     expect(() => process.kill(pid, 0)).toThrow()
     await proc.done
     // Service disposal confirmed the tree is gone (kill(pid,0) throws above).
@@ -598,18 +605,14 @@ describe.skipIf(!hasPwsh)('process lifecycle ownership (the subprocess service, 
   })
 
   it('service disposal settles running handles and leaves settled ones untouched', async () => {
-    const ctx = createContext()
-    const managerFiber = await ctx.plugin(LocalSubprocessRuntime)
-    ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
-    await ctx.plugin(PwshLocalExecutor, { graceMs: 200 })
-    const bash = ctx.shell as PwshLocalExecutor
+    const { bash, closeSubprocess } = await setup()
 
     const finished = bash.start(bash.resolve({ command: 'Write-Output done' }))
     await finished.done
     expect(finished.status).toBe('completed')
     const running = bash.start(bash.resolve({ command: 'Start-Sleep -Seconds 60' }))
 
-    await managerFiber.dispose()
+    await closeSubprocess()
     // A settled process was untouched; the live one was terminated and joined.
     expect(finished.status).toBe('completed')
     await running.done

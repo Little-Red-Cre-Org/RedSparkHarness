@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/subsystems/webhook.md
-webhook.md: fe088aa21d924821c1b4eef77da0fb85c2db7e2a
-webhook.zh.md: abbabf1290e0ddb5e35375f25ecfd806fd1c355c
+webhook.md: 4205964afb1522d63fc27d1f027fcc3a52ded3cd
+webhook.zh.md: a833781cb9c018a2a3dc6b457c5430cb18014fd3

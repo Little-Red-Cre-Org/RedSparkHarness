@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-webhook` 通过 Cordis `ctx.webhookRuntime` 或显式 Native `./native` Provider 提供受信任的程序化 webhook 规则。两者都公开 `register(rule)` 并分发已验证交付；提供方身份验证属于适配器包。规则可以用 `null` 放弃，也可以请求在准入 Workspace 中创建一个普通根 Session。
+`@redspark/rsh-webhook` 为 Native Web 提供受信任的程序化规则。适配器负责验证传入请求，规则可返回 `null` 或请求在已准入 Workspace 中创建一个普通根 Session。
 
 ## 目录
 
@@ -38,14 +38,12 @@ kind: "package-reference"
 
 Native 通过所选 Program 的 root maintenance 与 execution 操作创建 Session，再将其附加到 Workspace，并持久入队普通 user 消息。消息带有 `source.kind: "webhook"` 及提供方、来源、交付与规则来源信息。持久 inbox-spliced 事件是接纳提交点；Native 的 `202` 等待该事件，而不等待模型完成。之后 Program 会结算轮次、释放确切闲置 Agent 与临时 route，并保留持久 Session 历史和 Workspace 关联。inbox 接纳前失败时，会排空本次新建 execution 并可恢复地删除 Session；已成功创建的 Workspace 记录可以保留。
 
-Cordis compatibility Provider 保留现有 `Agent.followup()` 提交点和进程内 fire-and-forget 行为；它不会增加 Native Agent 或 Session authority。
-
 <a id="composition"></a>
 ## 组合
 
-Cordis Provider 在 Web Host plane 上加载于 Agents、模型默认值、agent presets、permission presets、标题与 Workspace 注册表之后。用户编写的规则插件注入 `webhookRuntime`，并通过自己的 effect 交出 `register()` 返回的 disposer。Native composition 使用 `@redspark/rsh-webhook/native`，要求所选 `rootExecution`、Workspace registry、Agent preset 与 permission preset Provider、可恢复 Session deletion，并在该 root 上启用动态 `workspaceRoutes`。显式模型请求还要求 model selection 和 model directory Provider。
+在 Native 配置档中安装 `@redspark/rsh-webhook`，同时提供 `rootExecution`、Workspace 注册表、Agent 预设和权限预设。所选根执行服务需要支持动态 Workspace 路由与可恢复的 Session 删除。显式请求模型的规则还需要模型选择和模型目录服务。
 
-包根入口是 Cordis compatibility Provider。只有 Cordis 和仅供旧 Agent 兼容入口使用的 helper peers 标记为 optional；Cordis profile 必须提供它们，仓库 CLI profile 已显式声明这些 peers。Native runtime 与公开声明所需 peers 在 package 层仍为必需，其中也包括仅用于类型的 peers。`dsh.native` 的 service `requires` 与 `optional` 分别描述 Provider 能力，不改变 package 安装依赖。Native consumer 可在不安装 Cordis 的情况下导入中立 `./definition` 契约；导入 `./native` 的 consumer 必须安装该入口声明的 peers。缺少必需 peer 时会在模块解析阶段失败。Native Web 在配置动态 Workspace 创建的 root 上支持完整规则到 Session 的路径。当前 SDK facade 未公开该创建能力，因此 Native Provider 会在安装时拒绝该组合；ACP facade 支持仍待其独立集成完成。
+规则插件通过 `context.require('webhookRules')` 获取服务，再用 `context.effect()` 管理注册。适配器可从 `./definition` 导入交付与规则类型。
 
 [GitHub 评审指南](../../../../Docs/user/guide/github-review.zh.md)说明 Native 评审规则和 Workspace 路由。
 
@@ -77,7 +75,6 @@ Cordis Provider 在 Web Host plane 上加载于 Agents、模型默认值、agent
 - **Workspace 元数据持久存在** — 规范路径和 policy 准入后，Workspace 创建就是持久提交；之后 Session 准备或接纳失败时记录仍可能保留。临时 route、Agent、observer、writer 与 Workspace attachment 仍会分别排空。
 - **profile capability 明确** — 当前 Native Web composition 支持完整 Session 请求。SDK 暂缺 root 动态 Workspace 创建能力，ACP 集成待完成；Native Provider 缺少所需 route 操作时会拒绝安装。
 
-
 <a id="dev-note"></a>
 ### 开发备注
 
@@ -87,3 +84,5 @@ Cordis Provider 在 Web Host plane 上加载于 Agents、模型默认值、agent
 无。
 
 </details>
+
+不发布不变量配套入口。规则运行时在提交提示词前核对 Session 的工作目录和 Workspace 归属，把检查失败的请求交给同一回滚路径。

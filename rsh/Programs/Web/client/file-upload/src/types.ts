@@ -1,25 +1,4 @@
-/** Browser-safe request and receipt types for staged file uploads. */
-
-import type { FileAttachmentRef } from '@redspark/rsh-attachment/types'
-import type { Branded } from '@redspark/rsh-brand'
-
-/** Canonical encoded upload accepted by the Remote fallback. */
-export interface EncodedFileUploadRequest {
-  /** Canonical base64 encoding of the exact file bytes. */
-  readonly data: string
-  /** Optional display name; the Host sanitizes it into the stored leaf name. */
-  readonly name?: string
-}
-
-/** Durable receipt for one staged file upload. */
-export interface FileUploadValue {
-  /** Per-upload authority accepted only inside the receiving Agent scope. */
-  readonly receiptId: FileUploadReceiptId
-  readonly file: FileAttachmentRef
-}
-
-/** Host-minted authority for one staged file upload in one Agent scope. */
-export type FileUploadReceiptId = Branded<'file-upload-receipt-id'>
+/** Browser contract for a page-owned file upload carrier. */
 
 /**
  * Fetch-shaped carrier installed by a page that owns its Host transport.
@@ -29,7 +8,7 @@ export type FileUploadReceiptId = Branded<'file-upload-receipt-id'>
  */
 export type FileUploadFetch = (input: URL, init: RequestInit) => Promise<Response>
 
-/** Pre-Cordis hook supplied by a page whose Host runs in another execution context. */
+/** Hook installed before the Client boots when the page owns the Host transport. */
 export interface ClientFileUploadHooks {
   readonly fetch: FileUploadFetch
 }

@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-10-07-settings-definition-ownership.md
-2026-10-07-settings-definition-ownership.md: ff7517c8e302f632ba44a5fc274279abe11d4814
-2026-10-07-settings-definition-ownership.zh.md: f1cd16eb09f2800d5a542d9ef669ea3ab0802327
+2026-10-07-settings-definition-ownership.md: da5b4874c8a1223df72c1bd125d4d27a4392120d
+2026-10-07-settings-definition-ownership.zh.md: c2b893e841c485b3712df1b95d323088a484a259

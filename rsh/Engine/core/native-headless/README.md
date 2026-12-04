@@ -26,7 +26,7 @@ Continuation observations expose immutable deployment defaults in the exact auth
 
 The optional `agentInstructions` Provider prepares workspace instructions before each admitted model request. The application records its returned context as `user/message` before dispatch; stored source facts govern resume reconciliation and accepted filesystem results govern nested discovery.
 
-The optional `requestContexts` service prepares model-facing messages for the exact active Session owner. Each step prepares agent instructions, time/tmux context, and request contexts before synchronous admission checks; accepted contributions are appended as `user/message` through the same writer before the request header and context. Headless persists the step once before committing providers or starting the model. Provider visibility uses the tool registrations captured for that turn's model catalog and PTC bindings. A visible provider without an exact active owner fails before inbox input is consumed; rejected or canceled preparation consumes no input and commits no context.
+The optional `requestContexts` service prepares model-facing messages for the exact active Session owner. Headless emits `session/starting` before preparing opening request context, so providers can include the announced Session’s startup guidance. Each step prepares agent instructions, time/tmux context, and request contexts before synchronous admission checks; accepted contributions are appended as `user/message` through the same writer before the request header and context. Headless persists the step once before committing providers or starting the model. Provider visibility uses the tool registrations captured for that turn's model catalog and PTC bindings. A visible provider without an exact active owner fails before inbox input is consumed; rejected or canceled preparation consumes no input and commits no context.
 
 The optional `tmuxContext` Provider prepares the agent's tmux location on the first step of a turn. After preparation, the application checks cancellation and appends any returned message through its sole Session writer before deriving the model request. Committed tmux messages seed the Provider from the loaded Session prefix and update it after each committed event, so an unchanged location remains suppressed after cold restore.
 
@@ -48,7 +48,7 @@ The application consumes `NativeSessionPersistenceOperations` from `dsh-session-
 
 Accepted-event observers run after the writer flushes; a throwing observer is reported and does not fail persistence or prevent later observers from receiving the event.
 
-Registered tools use the registry's model transport selection and exact Agent scope. Tool-owned events append through the same Session writer; concurrent append callbacks serialize persistence. The application accepts the final result, including presentation metadata, before notifying result observers, then appends sourced additional messages before another model request. After each recorded tool result, including fixed tools and failures, it asks the registry's settlement policies for contexts and appends them before the tool's own messages. A successful tool conclusion ends the turn only after every call in the current batch settles. Cancellation prevents a removed contribution's late successful result from being accepted. After a PTC sub-call starts, Headless persists its `tool/ptc-dispatch` settlement even when cancellation has begun; PTC starts, new work, and other event writes still require an active signal.
+Registered tools use the registry's model transport selection and exact Agent scope. Tool-owned events append through the same Session writer; concurrent append callbacks serialize persistence. The application accepts the final result, including presentation metadata, before awaiting result observers, then appends sourced additional messages before another model request. After each recorded tool result, including fixed tools and failures, it asks the registry's settlement policies for contexts and appends them before the tool's own messages. A successful tool conclusion ends the turn only after every call in the current batch settles. Cancellation prevents a removed contribution's late successful result from being accepted. After a PTC sub-call starts, Headless persists its `tool/ptc-dispatch` settlement even when cancellation has begun; PTC starts, new work, and other event writes still require an active signal.
 
 The validated `builtinTools` boolean defaults to `true`. A scope allow list hides a builtin whose name it does not include. Setting it to `false` removes both fixed file schemas and the built-in `{program}` code tool, and dispatches only registry contributions. An opt-in PTC profile selects this value explicitly so its registry-owned `run_code` is the sole transport. Prompt sections receive the exact requesting Agent scope before their rendered text enters the persisted system message.
 
@@ -75,6 +75,12 @@ For external Responses capture, Headless binds the current admitted model step t
 Root `prepareMessage` takes priority over `message`. Preparation runs under the existing execution owner after effective next-model selection and before inbox admission. It returns identified input without access to the Session writer; rejection or cancellation admits no user input.
 
 Root cancellation closes and drains an already retained epoch even when the initial turn fails or the settlement signal is already aborted. Execution and epoch-cleanup failures are reported together; the original execution failure remains observable.
+
+<a id="durability-checkpoints"></a>
+
+### Durability checkpoints
+
+The Native Program flushes the complete request before model dispatch, `tool/call` before top-level tool dispatch, and the final Session events before reporting turn settlement. A failed write blocks the affected model request or tool call. After interruption, recovery closes incomplete steps and turns and records a dispatched tool without a result as outcome unknown. A resident Session uses the exclusive writer’s accepted events to admit its next turn.
 
 ## Dev Note
 

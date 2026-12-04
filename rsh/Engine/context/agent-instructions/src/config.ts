@@ -5,7 +5,7 @@
  */
 
 import { relative } from 'node:path'
-import z from '@redspark/schemastery'
+import { z } from 'zod'
 import { resolveRshHome } from '@redspark/rsh-home-paths'
 
 const DEFAULT_PROJECT_ROOT_MARKERS = ['.git'] as const
@@ -17,33 +17,41 @@ const RESERVED_PATH_SEGMENTS = new Set(['', '.', '..'])
 /** User-facing workspace instruction loader configuration. */
 export interface Config {
   /** Harness home containing the fixed user-global `AGENTS.md`; defaults to `$RSH_HOME` or `~/.dsh`. */
-  rshHome?: string
+  rshHome?: string | undefined
   /** Directory entries that identify the project root while walking upward from the session cwd. */
-  projectRootMarkers?: string[]
+  projectRootMarkers?: string[] | undefined
   /** UTF-8 byte cap for one rendered baseline or dynamic batch; non-positive or non-finite disables loading. */
   maxBytes: number
   /** Maximum UTF-8 bytes read from one instruction file; larger files are ignored. */
-  maxSourceBytes?: number
+  maxSourceBytes?: number | undefined
   /**
    * Ordered same-directory project candidates; every existing file loads, with
    * per-directory trimmed-content duplicates collapsed to the earliest candidate.
    */
-  instructionFileCandidates?: string[]
+  instructionFileCandidates?: string[] | undefined
   /**
    * Ordered same-directory local-overlay candidates loaded after the base files
    * under the same per-directory trimmed-content dedup; empty disables the overlay.
    */
-  localInstructionFileCandidates?: string[]
+  localInstructionFileCandidates?: string[] | undefined
 }
 
-export const Config: z<Config> = z.object({
-  rshHome: z.string(),
-  projectRootMarkers: z.array(z.string()).default([...DEFAULT_PROJECT_ROOT_MARKERS]),
-  maxBytes: z.number().required(),
-  maxSourceBytes: z.number().step(1).min(1).default(DEFAULT_MAX_SOURCE_BYTES),
-  instructionFileCandidates: z.array(z.string()).default([...DEFAULT_INSTRUCTION_FILE_CANDIDATES]),
-  localInstructionFileCandidates: z.array(z.string()).default([...DEFAULT_LOCAL_INSTRUCTION_FILE_CANDIDATES]),
-})
+const schema = z.object({
+  rshHome: z.string().optional(),
+  projectRootMarkers: z.array(z.string()).optional(),
+  maxBytes: z.number(),
+  maxSourceBytes: z.number().int().min(1).optional(),
+  instructionFileCandidates: z.array(z.string()).optional(),
+  localInstructionFileCandidates: z.array(z.string()).optional(),
+}).strict()
+
+/** Validate profile input before opening a Session or reading files.
+ * @param input - raw profile installer settings.
+ * @returns normalized discovery settings and byte limits.
+ */
+export function parseInstructionConfig(input: unknown): ResolvedConfig {
+  return resolveConfig(schema.parse(input ?? {}))
+}
 
 /** Normalized instruction discovery configuration. */
 export interface ResolvedDiscoveryConfig {

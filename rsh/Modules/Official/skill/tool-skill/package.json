@@ -42,36 +42,23 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-skill": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/rsh-agent": { "optional": true },
-    "@redspark/rsh-tools": { "optional": true },
-    "@redspark/cordis": { "optional": true }
+    "@redspark/rsh-skill": "workspace:^"
   },
   "dependencies": {
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
-    "@redspark/rsh-request-context-definition": "workspace:^",
-    "@redspark/schemastery": "workspace:^"
+    "@redspark/rsh-request-context-definition": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-agent-loop-testkit": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
     "@redspark/rsh-request-context": "workspace:^",
     "@redspark/rsh-request-context-definition": "workspace:^",
-    "@redspark/rsh-scope": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-skill": "workspace:^",
-    "@redspark/rsh-skill-filesystem": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-skill-badge": "workspace:^"
   }
 }

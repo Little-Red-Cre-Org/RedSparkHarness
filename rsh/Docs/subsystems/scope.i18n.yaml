@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/subsystems/scope.md
-scope.md: 545f45531b5882e35d68ed6df518ff48131271e1
-scope.zh.md: ccf0fe23367a0912865628b0baff9ccc181ad5f9
+scope.md: 28ea7d4e08b6f824a09d1b47acbc1c021474b63e
+scope.zh.md: 07cb2531c50d9b8804ea1a6a22c1f5ebf4813f4f

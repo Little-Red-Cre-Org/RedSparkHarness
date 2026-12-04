@@ -4,6 +4,7 @@ import type { ShellOperations } from '@redspark/rsh-shell/native'
 import type {} from '@redspark/rsh-subprocess/native'
 import { LocalBashController, resolveConfig } from './controller.ts'
 
+export type { Config, ResolvedConfig } from './controller.ts'
 export { LocalBashController, resolveConfig } from './controller.ts'
 
 declare module '@redspark/rsh-native-runtime' {

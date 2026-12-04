@@ -25,20 +25,15 @@ Use this package to add ranked SQLite FTS5 search across session history, either
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this package when a composition needs ranked full-text search over session history — for example the Web content search or `/resume` prior-work retrieval. The common path is explicit: mount the plugin, give it a dedicated database path, and call `ctx.sessionQuery.searchSessions` or `searchEvents` from code.
+Mount this package when a composition needs ranked full-text search over session history — for example the Web content search or `/resume` prior-work retrieval. The common path is explicit: mount the plugin, give it a dedicated database path, and call `sessionQuery.searchSessions` or `searchEvents` from code.
 
 ### When to choose it
 
-Choose it when you want full-text recall over prior sessions with ranking and paging. Choose it together with `dsh-session-query` and the session service; a persistence backend is optional but recommended so persisted history is searchable after restarts. Avoid pointing `path` at the session-persistence database — this package owns a separate derived index.
+Choose it when you want full-text recall over prior sessions with ranking and paging. Select it with the Native active-session registry. Add session persistence to search stored history after restart. Avoid pointing `path` at the session-persistence database — this package owns a separate derived index.
 
 ### Minimal configuration
 
-```yaml
-- name: '@redspark/rsh-session'
-- name: '@redspark/rsh-session-query-sqlite'
-  config:
-    path: /absolute/path/to/session-search.db
-```
+Select `@redspark/rsh-session-query-sqlite` in the Native profile installations and set `config.path`.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -52,15 +47,13 @@ Choose it when you want full-text recall over prior sessions with ranking and pa
 | `persistedReadConcurrency` | `4` | Concurrent persisted-log reads for inherited batch reads |
 | `preparedSessionCacheSize` | `5` | Cold prepared-Session observations the inherited `observeSession` reader retains for reuse |
 
-The generated [configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-session-query-sqlite) is the exhaustive source for every accepted field and its JSDoc.
-
 ### Search behavior
 
 `searchSessions` searches the whole corpus and groups results by each session's strongest matching event; `searchEvents` searches one logical session. Queries are literal phrases: they are trimmed and whitespace-normalized, and FTS5 syntax such as quotes, `OR`, `NEAR`, and `*` is treated as data, never as executable query syntax. Metadata filters (session id, cwd, created-at, parent, availability, event seq/time/type/surface) narrow results before ranking. All `current`, `shadowed`, and `log-only` events are searchable by default; pass a surface filter to narrow.
 
 Ranking is deterministic: more actual FTS5 highlighted-match spans first, then shorter documents, with event time, session id, and seq breaking ties. Results carry plain-text snippets bounded by `snippetChars` Unicode code points, with no provider-specific numeric score. Pages continue through an opaque `SessionSearchCursor` bound to the exact normalized request; a cursor becomes stale when its relevant corpus changes (`SESSION_QUERY_STALE_CURSOR`), and a within-session cursor survives changes to unrelated sessions while a cross-session cursor does not.
 
-The `unicode61` tokenizer matches tokens and phrases, not arbitrary substrings: `AI` does not match the token `BRAID`. Use `ctx.sessionQuery.filterEvents()` with a `text` clause when a literal whitespace-flexible substring scan is required.
+The `unicode61` tokenizer matches tokens and phrases, not arbitrary substrings: `AI` does not match the token `BRAID`. Use `sessionQuery.filterEvents()` with a `text` clause when a literal whitespace-flexible substring scan is required.
 
 ### When to defer or disable search
 
@@ -95,8 +88,8 @@ The design history lives in the [SQLite FTS5 session search note](../../../../.a
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis service, configuration, source adapters, and `openAt` lifecycle |
-| [`src/core.ts`](src/core.ts) | Cordis-free source observation, serialized reconciliation, transactions, FTS queries, and cursors |
+| [`src/index.ts`](src/index.ts) | Public Native Provider and reusable index exports |
+| [`src/core.ts`](src/core.ts) | Source observation, serialized reconciliation, transactions, FTS queries, and cursors |
 | [`src/query.ts`](src/query.ts) | Request normalization, parameterized predicates, snippets, predicate and binding budgets |
 | [`src/schema.ts`](src/schema.ts) | Database schema, application-id ownership, in-place reset, owner-only file creation |
 | — | No runtime invariant companion is published; reconciliation, cursor generations, and derived-index ownership are validated at each serialized query boundary. |

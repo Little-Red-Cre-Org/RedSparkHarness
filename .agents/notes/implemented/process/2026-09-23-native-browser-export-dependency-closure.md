@@ -26,4 +26,4 @@ The `dsh-client-modules/native` bundle contains the browser module table and gra
 
 ## Consequences
 
-The two native browser entrypoints can be installed, imported, and typechecked without Cordis. The default Web application and root `dsh-client-web` API use the Native path; the retained `AppWebEntry` shell belongs to the separately published `dsh-web-compatibility` package. The [Native Web package decision](../architecture/2026-10-17-native-web-default-and-compatibility-browser-owner.md) owns the application and distribution split. Any later native export that requests another package at runtime needs its own declared install closure and isolated-consumer evidence; the presence of `./native` alone proves neither.
+The Web application and the `dsh-client-web` browser API can be installed, imported, and typechecked through their Native paths.

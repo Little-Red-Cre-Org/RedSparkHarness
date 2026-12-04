@@ -9,10 +9,12 @@ import type { Session } from '@redspark/rsh-session/native'
 import type {} from '@redspark/rsh-native-tools/native'
 import { compileRepeatToolReminder, repeatToolReminderSchema, repeatToolReminderSettings, type RepeatChain, type RepeatToolReminderSettings } from './core.ts'
 
+export type { RepeatToolReminderInput as Config } from './core.ts'
+
 const FIELDS = new Set(['thresholds', 'include', 'exclude', 'argumentsPreviewChars'])
 
 /**
- * Resolve native configuration with the Cordis schema and defaults; native profiles also reject unknown fields.
+ * Validate Native installation configuration and fill in omitted settings.
  * @param input - installation configuration.
  * @returns settings after defaults, before the detector's fail-loud checks.
  */

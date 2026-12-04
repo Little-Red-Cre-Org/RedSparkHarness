@@ -1,13 +1,4 @@
-/**
- * Native entrypoint for the client resource model.
- *
- * The browser half provides `ctx.resources` and contributes the `resource`
- * root keyed hook, so every slot component receives `useResource`. A Native
- * client has neither `ctx.reflect` nor a Cordis Context, so this half provides
- * the same registry as `clientNativeResources` and contributes the same root
- * keyed hook through `slots.provideRoot`. The registry is the browser half's
- * own code: both builds adapt their Context to one narrow effect port.
- */
+/** Native resource registry and the root keyed source that powers `useResource`. */
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type { RootStandardSourceContribution } from '@redspark/rsh-client-ui-slots'
 import type {} from '@redspark/rsh-client-ui-renderer/native'
@@ -15,6 +6,8 @@ import { ResourceRegistry, type ResourceEffectHost } from './client/resources.ts
 import type { Resources } from './client/contract.ts'
 
 export type {
+  ResourceFrame,
+  ResourceFrameFailure,
   ResourceOpenContext,
   ResourceProtocol,
   ResourceProvider,
@@ -49,7 +42,7 @@ export interface NativeResourceSlots {
 
 /** The Native resource model and the release that withdraws it. */
 export interface NativeResourcesInstallation {
-  /** The registry the browser half owns, served over Native slots. */
+  /** The registry that owns providers and live resource sources. */
   readonly resources: ResourceRegistry
   /**
    * Withdraw the root `useResource` contribution and the registry.
@@ -85,7 +78,7 @@ export function createNativeResources(
   }
 }
 
-/** Native resource model: the browser half's registry over the Native slot runtime. */
+/** Provider for the resource registry and its Native slot hook. */
 export const plugin: NativePlugin = {
   apiVersion: 1,
   name: '@redspark/rsh-client-resources',

@@ -36,20 +36,14 @@
   "peerDependencies": {
     "@redspark/rsh-attachment": "workspace:^",
     "@redspark/rsh-home-paths": "workspace:^",
-    "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": { "optional": true }
+    "@redspark/rsh-native-runtime": "workspace:^"
   },
   "dependencies": {
-    "@redspark/schemastery": "workspace:^",
     "sharp": "^0.35.5"
   },
   "devDependencies": {
     "@redspark/rsh-attachment": "workspace:^",
     "@redspark/rsh-home-paths": "workspace:^",
-    "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/cordis": "workspace:^"
+    "@redspark/rsh-native-runtime": "workspace:^"
   }
 }

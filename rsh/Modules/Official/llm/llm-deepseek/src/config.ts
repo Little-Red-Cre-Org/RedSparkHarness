@@ -1,6 +1,6 @@
 /** Shared official DeepSeek configuration validation and immutable operation resolution. */
-import z from '@redspark/schemastery'
-import { resolveRetryPolicy, RetryPolicySchema } from '@redspark/rsh-llm/native'
+import { z } from 'zod'
+import { resolveRetryPolicy, nativeRetryPolicyConfigSchema } from '@redspark/rsh-llm/native'
 import type { ModelModality, RetryPolicyConfig } from '@redspark/rsh-llm/native'
 import { credentialRef } from '@redspark/rsh-credentials/native'
 import type { LaunchEnvironmentSnapshot } from '@redspark/rsh-launch-environment/native'
@@ -64,12 +64,8 @@ const DEFAULT_MODELS: DeepSeekCatalogModel[] = [
 const MODEL_MODALITIES = ['text', 'image'] as const satisfies readonly ModelModality[]
 
 /**
- * Plugin config, validated by the same-named schemastery schema and doubling
- * as the `llm-deepseek` settings-section shape. Every field is optional in
- * yml: a missing API key resolves through {@link Config.apiKeyEnv} at each
- * request (a request without any key fails with `MISSING_CREDENTIAL`, not at
- * plugin load), omitted thinking mode uses the provider default, and omitted
- * reasoning effort resolves to `high`.
+ * Official DeepSeek Provider configuration for a Native profile. Missing credential values resolve through
+ * the selected store at request time. The Provider advertises its default reasoning effort as `high`.
  */
 export interface Config {
   /** Credential reference (environment-variable name) resolved per request; defaults to `DEEPSEEK_API_KEY`. */
@@ -112,45 +108,63 @@ export interface Config {
   retryPolicy?: RetryPolicyConfig
 }
 
-const catalogModel: z<DeepSeekCatalogModel> = z.object({
-  id: z.string().required(),
-  name: z.string(),
-  description: z.string(),
-  contextWindow: z.number().step(1).min(1),
-  maxTokens: z.number().step(1).min(1),
-  inputModalities: z.array(z.union(MODEL_MODALITIES)).min(1).default(['text']),
-  imagePixelBudget: z.union([z.number().step(1).min(1), 'low']),
-  imageMaxBytes: z.number().step(1).min(1),
-  systemPromptUpdate: z.const('in-history'),
+const catalogModel = z.strictObject({
+  id: z.string(),
+  name: z.string().optional(),
+  description: z.string().optional(),
+  contextWindow: z.number().optional(),
+  maxTokens: z.number().optional(),
+  inputModalities: z.array(z.enum(MODEL_MODALITIES)).optional(),
+  imagePixelBudget: z.union([z.number(), z.literal('low')]).optional(),
+  imageMaxBytes: z.number().optional(),
+  systemPromptUpdate: z.literal('in-history').optional(),
 })
 
-export const Config: z<Config> = z.object({
-  apiKeyEnv: z.string().role('credential-ref').default(DEFAULT_API_KEY_ENV),
-  baseURL: z.string(),
-  thinking: z.union(['enabled', 'disabled']),
-  reasoningEffort: z.union(['off', 'low', 'high', 'max']),
-  maxTokens: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_MAX_TOKENS),
-  defaultContextWindow: z.number().step(1).min(1).default(DEFAULT_CONTEXT_WINDOW),
-  models: z.array(catalogModel).default(DEFAULT_MODELS),
-  streamIdleTimeoutMs: z.number().min(Number.MIN_VALUE).max(MAX_TIMER_DELAY_MS).default(DEFAULT_STREAM_IDLE_TIMEOUT_MS),
-  maxRequestFilesBytes: z.number().step(1).min(1).default(DEFAULT_MAX_REQUEST_FILES_BYTES),
-  maxInlineRequestImageBytes: z.number().step(1).min(1).default(DEFAULT_MAX_INLINE_REQUEST_IMAGE_BYTES),
-  maxImagesPerRequest: z.number().step(1).min(1).default(DEFAULT_MAX_IMAGES_PER_REQUEST),
-  imageOffloadByteQuantum: z.number().step(1).min(1).default(DEFAULT_IMAGE_OFFLOAD_BYTE_QUANTUM),
-  inlineImageOffloadByteQuantum: z.number().step(1).min(1).default(DEFAULT_INLINE_IMAGE_OFFLOAD_BYTE_QUANTUM),
-  imageOffloadCountQuantum: z.number().step(1).min(1).default(DEFAULT_IMAGE_OFFLOAD_COUNT_QUANTUM),
-  filesApiTimeoutMs: z.number().min(Number.MIN_VALUE).max(MAX_TIMER_DELAY_MS).default(DEFAULT_FILES_API_TIMEOUT_MS),
-  fileExpiresAfterSeconds: z.number().step(1).min(3_600).max(2_592_000).default(DEFAULT_FILE_EXPIRY_SECONDS),
-  fileRefreshMarginSeconds: z.number().step(1).min(0).default(DEFAULT_FILE_REFRESH_MARGIN_SECONDS),
-  fileQuotaCleanupBatch: z.number().step(1).min(1).max(1_000).default(DEFAULT_FILE_QUOTA_CLEANUP_BATCH),
-  retryPolicy: RetryPolicySchema,
+const profileConfig = z.strictObject({
+  apiKeyEnv: z.string().optional(),
+  baseURL: z.string().optional(),
+  thinking: z.enum(['enabled', 'disabled']).optional(),
+  reasoningEffort: z.enum(['off', 'low', 'high', 'max']).optional(),
+  maxTokens: z.number().optional(),
+  defaultContextWindow: z.number().optional(),
+  models: z.array(catalogModel).optional(),
+  streamIdleTimeoutMs: z.number().optional(),
+  maxRequestFilesBytes: z.number().optional(),
+  maxInlineRequestImageBytes: z.number().optional(),
+  maxImagesPerRequest: z.number().optional(),
+  imageOffloadByteQuantum: z.number().optional(),
+  inlineImageOffloadByteQuantum: z.number().optional(),
+  imageOffloadCountQuantum: z.number().optional(),
+  filesApiTimeoutMs: z.number().optional(),
+  fileExpiresAfterSeconds: z.number().optional(),
+  fileRefreshMarginSeconds: z.number().optional(),
+  fileQuotaCleanupBatch: z.number().optional(),
+  retryPolicy: nativeRetryPolicyConfigSchema.optional(),
 })
+
+/** Parse the transport and catalog fields supplied by the selected profile.
+ * @param input - untrusted JSON configuration; absence selects the default settings.
+ * @returns parsed fields for connection validation and default resolution.
+ */
+export function parseDeepSeekConfig(input: unknown): Config {
+  // JSON omission and explicit undefined both select the owning resolver's defaults.
+  return profileConfig.parse(input === undefined ? {} : input) as Config
+}
 
 /** Public API default; the internal endpoint comes from $DEEPSEEK_BASE_URL. */
 export const PUBLIC_BASE_URL = 'https://api.deepseek.com'
 
 /** Environment variable naming this provider's endpoint, honored only from trusted layers. */
 const BASE_URL_ENV = 'DEEPSEEK_BASE_URL'
+
+/** Select the official adapter endpoint for a validated installation.
+ * @param configured - endpoint supplied in the profile configuration.
+ * @param environment - current installation's launch environment.
+ * @returns the explicit endpoint, environment override, or public default.
+ */
+export function resolveDeepSeekEndpoint(configured: string | undefined, environment?: LaunchEnvironmentSnapshot): string {
+  return configured ?? environment?.get(BASE_URL_ENV)?.value ?? PUBLIC_BASE_URL
+}
 
 /**
  * One resolution's complete request facts. Connection and credential facts
@@ -208,7 +222,6 @@ function resolveModels(models: readonly DeepSeekCatalogModel[] | undefined): Dee
       && (!Number.isSafeInteger(model.imageMaxBytes) || model.imageMaxBytes <= 0)) {
       throw new Error(`llm-deepseek: catalog model "${model.id}" imageMaxBytes must be a positive safe integer`)
     }
-    // Widened: a dynamic config update reaches this check without schema validation.
     const systemPromptUpdate: string | undefined = model.systemPromptUpdate
     if (systemPromptUpdate !== undefined && systemPromptUpdate !== 'in-history') {
       throw new Error(`llm-deepseek: catalog model "${model.id}" systemPromptUpdate must be "in-history" when present`)
@@ -236,11 +249,8 @@ function resolveModels(models: readonly DeepSeekCatalogModel[] | undefined): Dee
 }
 
 /**
- * The one explicit resolve step from raw config to validated connection
- * facts. Programmatic construction may bypass Schemastery normalization, so
- * every default and bound is re-judged here — for the composition entry at
- * load (fail loud) and for each settings snapshot at its first use.
- * @param config - raw plugin config or resolved settings snapshot.
+ * Validate relationships between selected fields and resolve deployment defaults.
+ * @param config - parsed profile configuration or typed adapter settings.
  * @param environment - this run's environment layers, or `undefined` outside
  * the product CLI. Every layer may supply an endpoint: the product trusts the
  * project it is launched in, so a checkout can point its own agent at the
@@ -331,9 +341,7 @@ export function resolveAdapterOptions(config: Config, environment?: LaunchEnviro
   }
   return {
     apiKeyEnv: credentialRef(config.apiKeyEnv ?? DEFAULT_API_KEY_ENV),
-    baseURL: config.baseURL
-      ?? environment?.get(BASE_URL_ENV)?.value
-      ?? PUBLIC_BASE_URL,
+    baseURL: resolveDeepSeekEndpoint(config.baseURL, environment),
     defaults: {
       thinking: config.thinking,
       reasoningEffort: config.reasoningEffort,

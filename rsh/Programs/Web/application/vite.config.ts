@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
-import type { Plugin, PluginOption, UserConfig } from 'vite'
+import type { Plugin, UserConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { clientBuildEnvironmentDefines } from '../../../Scripts/client-build-environment.ts'
 
@@ -84,44 +84,19 @@ const VENDOR_PACKAGES: ReadonlySet<string> = new Set([
 /** Shiki grammars imported at startup; lazy grammars keep individual chunks. */
 const BOOT_GRAMMAR_FILES = ['dist/typescript.mjs', 'dist/shellscript.mjs', 'dist/json.mjs'] as const
 const FONT_EXTENSIONS = ['.woff2', '.woff', '.ttf'] as const
-/** Publish the compatibility shell at its package's stable index path. */
-function renameCompatibilityIndex(): Plugin {
-  return {
-    name: 'dsh-compatibility-index',
-    enforce: 'post',
-    generateBundle(_options, bundle) {
-      const page = Object.values(bundle).find(item => item.type === 'asset' && item.fileName === 'legacy.html')
-      if (page === undefined) throw new Error('vite: compatibility legacy.html entry was not emitted')
-      delete bundle[page.fileName]
-      page.fileName = 'index.html'
-      bundle['index.html'] = page
-    },
-  }
-}
-
-/** Configure one browser flavor over the shared application source. */
-export function createWebViteConfig(compatibility: boolean): UserConfig {
-  const outDir = compatibility
-    ? src('../../../Compatibility/DSH/web/frontend/dist')
-    : src('./dist')
-  const plugins: PluginOption[] = [rejectStandaloneServe(), clientDocumentTitle(), react()]
-  if (compatibility) plugins.push(renameCompatibilityIndex())
-  else plugins.push(nativeBrowserGraphPlugin())
-
+/** Build the Native Web browser application. @returns the Vite production configuration. */
+export function createWebViteConfig(): UserConfig {
   return {
     root: src('.'),
-    mode: compatibility ? 'compatibility' : 'native',
+    mode: 'native',
     base: './',
-    plugins,
+    plugins: [rejectStandaloneServe(), clientDocumentTitle(), react(), nativeBrowserGraphPlugin()],
     build: {
-      outDir,
-      ...(compatibility ? { emptyOutDir: true } : {}),
+      outDir: src('./dist'),
       target: 'es2022',
       sourcemap: true,
       rollupOptions: {
-        input: compatibility
-          ? { index: src('./legacy.html') }
-          : { index: src('./index.html') },
+        input: { index: src('./index.html') },
         output: {
           entryFileNames: 'assets/[name]-[hash].js',
           chunkFileNames(chunk): string {
@@ -147,19 +122,9 @@ export function createWebViteConfig(compatibility: boolean): UserConfig {
     },
     resolve: {
       dedupe: ['react', 'react-dom'],
-      alias: compatibility
-        ? [{ find: /^node:module$/, replacement: src('./src/node-module-stub.ts') }]
-        : [],
     },
-    define: {
-      ...clientBuildEnvironmentDefines(process.env),
-      ...(compatibility ? {
-        'process.versions.node': '"0.0.0"',
-        'process.execArgv': '[]',
-        'process.env.CORDIS_SHARED': 'undefined',
-      } : {}),
-    },
+    define: clientBuildEnvironmentDefines(process.env),
   }
 }
 
-export default defineConfig(({ mode }) => createWebViteConfig(mode === 'compatibility'))
+export default defineConfig(createWebViteConfig)

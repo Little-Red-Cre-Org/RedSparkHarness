@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-tool-todo` gives the agent a structured task list to plan with: break multi-step work into concrete tasks, mark the task you are working on, and check tasks off as they finish. The finished list stays visible until the next turn starts and can be reconstructed when its session is reopened. One configuration flag decides whether several tasks may be in progress at once, for agents that run work in parallel. Use it wherever an agent should keep a visible task list; each update replaces the whole list, and only the owning agent session can change it.
+`@redspark/rsh-tool-todo` gives the agent a structured task list to plan with: break multi-step work into concrete tasks, mark the task you are working on, and check tasks off as they finish. The finished list stays visible until the next turn starts and can be reconstructed when its session is reopened. One configuration flag decides whether several tasks may be in progress at once, for agents that run work in parallel. Use it wherever an agent should keep a visible task list; each update replaces the whole list, and only the owning agent session can change it.
 
 ## Table of Contents
 
@@ -36,20 +36,22 @@ Choose it when one agent session should own the task list and whole-list updates
 `allowParallelInProgress` is required with no default: a composition that omits it fails at load, and a non-boolean value is rejected. Set `true` for agents that may run work concurrently (subagents, background commands, workflow fan-out) and `false` for the single-active discipline.
 
 ```yaml
-- name: '@redspark/rsh-tool-todo'
-  config:
-    allowParallelInProgress: true
+installations:
+  - id: todo
+    plugin: '@redspark/rsh-tool-todo'
+    scope: root
+    config:
+      allowParallelInProgress: true
 ```
 
 | Field | Default | Meaning |
 |---|---|---|
 | `allowParallelInProgress` | required | Whether several todos may be `in_progress` at once; also selects the active-status clause of the model description |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-todo) is the exhaustive source for the accepted field.
 
 The native `./native` entry selects `tools` and `activeSessions` from the profile and requires the same explicit parallelism setting. A successful call awaits durable `todo/write` acceptance before returning its counts. `readTodos(owner, signal)` reconstructs the standing list from the retained writer, including restored and fork-inherited events; the next `turn/start` clears it. The native registry owns Agent attribution, cancellation and registration disposal.
 
-The Cordis-free ./client-native entry exports foldTodos(events) and TodoItem for native Client presentation. It shares the native Host reader's durable validation and turn reset rules; it registers no services and accepts complete ordered history, including fork-inherited events.
+The `./client-native` entry exports `foldTodos(events)` and `TodoItem` for Native Client presentation. It shares the native Host reader's durable validation and turn reset rules; it registers no services and accepts complete ordered history, including fork-inherited events.
 
 ### What each call does
 
@@ -84,29 +86,16 @@ The [todo_write tool Agent Note](../../../../../.agents/notes/archived/feature/2
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `Config` schema, tool registration, `todos` projection unit |
-| [`src/types.ts`](src/types.ts) | Compatibility projection-key declarations and todo type re-export |
-| [`src/todo-types.ts`](src/todo-types.ts) | Shared todo payload and durable event declaration |
-| [`src/todo-core.ts`](src/todo-core.ts) | Shared instructions, normalization and durable validation |
-| [`src/native.ts`](src/native.ts) | Native tool consumer and asynchronous standing-plan read |
-| [`src/client.ts`](src/client.ts) | Client-namespace re-export of the types outlet |
-| [`src/invariant.ts`](src/invariant.ts) | Invariant companion: validates durable whole-list snapshots and open-turn ownership |
-
-### Export shape
-
-The plugin is a function/namespace plugin: it exports `name` / `inject` / `apply` and no default export. A stray `export default` would make the Loader's `unwrapExports` collapse the module and drop `inject` (see [postmortem 0001](../../../../Docs/postmortem/0001-acp-default-export-drops-inject.md)).
-
-### Session projection
-
-When the composition mounts `ctx.sessionProjections` ([`@redspark/rsh-session-projection`](../../../../Engine/session/session-projection/README.md)), this package registers the `todos` unit on an injected child: the projection is the standing plan — the latest whole `todo/write` list, `null` before the first write, cleared when the next turn starts while `turn/end` keeps the finished checklist visible. The key merges into `SessionProjectionMap` here; carriers serve the value on the history tail page and the `session/projection` push frame. Compositions without the registry are unaffected; see [src/index.ts](src/index.ts) for the unit registration.
+| [`src/index.ts`](src/index.ts) | Public Native tool and checklist types |
+| [`src/todo-types.ts`](src/todo-types.ts) | Durable todo event and list item |
+| [`src/todo-core.ts`](src/todo-core.ts) | Instructions, normalization and history fold |
+| [`src/native.ts`](src/native.ts) | Tool registration and standing-plan reader |
+| [`src/client-native.ts`](src/client-native.ts) | Client projection from the same Session history |
+| [`src/invariant.ts`](src/invariant.ts) | Native Session owner and whole-list validation |
 
 ### Durable-log invariant
 
-The invariant companion registers on `ctx.invariants`, validates existing and newly announced sessions once, and then advances a committed per-session turn trace for live appends. It rejects malformed entries, empty or duplicated content, unknown statuses, and any durable `todo/write` outside an open turn; core session treats declaration-merged events generically, while this producing package owns todo-specific rules. It deliberately says nothing about how many items are `in_progress`, because that is the tool's per-deployment policy, not a durable-data rule.
-
-### Call mechanics
-
-Each call validates the submitted list against the schema, rejects incoherent input, and on success appends the full snapshot as a `todo/write` session event and returns the new counts; the current list is always the most recent `todo/write` in the log (last-write-wins on replay). See [src/index.ts](src/index.ts) for the exact validation and append steps.
+A diagnostic profile calls `registerInvariant(invariants, activeSessions)` once for its Native Session owner registry. The companion checks existing and newly attached owners, then rejects malformed entries and todo writes outside an open turn. Historical parallel lists obey the same durable validation regardless of the current tool policy.
 
 </details>
 
@@ -120,7 +109,6 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Todo subsystem](../../../../Docs/subsystems/todo.md) — the `todo/write` event payload, ownership rules, and `TodoItem`.
 - [todo group map](../README.md) — the sibling group page and its package table.
 - [Generated tool catalog](../../../../Docs/tool-catalog.md#redsparkrsh-tool-todo) — the `todo_write` schema the model receives.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-todo) — every accepted config field and its source declaration.
 - [todo_write tool Agent Note](../../../../../.agents/notes/archived/feature/2026-06-29-todo-write-tool.md) — the original design, alternatives, and dropped fields.
 - [parallel in-progress Agent Note](../../../../../.agents/notes/archived/feature/2026-07-26-todo-parallel-in-progress.md) — why the active-count cap is a deployment policy.
 

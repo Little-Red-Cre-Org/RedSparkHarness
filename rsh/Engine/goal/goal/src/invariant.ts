@@ -1,29 +1,12 @@
 /** Package-owned durable goal-stream invariants. @module @redspark/rsh-goal/invariant */
 
-import type { Context } from '@redspark/cordis'
-import type { InvariantFailure, InvariantInstaller } from '@redspark/rsh-invariants'
-import type { Session, SessionEvent } from '@redspark/rsh-session'
+import type { InvariantFailure, NativeInvariantRegistry } from '@redspark/rsh-invariants/native'
+import type { NativeActiveSessionOperations, NativeActiveSessionOwner } from '@redspark/rsh-native-session-execution/active-session-protocol'
+import type { SessionEvent } from '@redspark/rsh-session/native'
 import { applyGoalEvent, emptyGoalFoldState } from './fold.ts'
 import type { GoalFoldState } from './fold.ts'
 
 const PACKAGE_NAME = '@redspark/rsh-goal'
-
-/** Cordis companion plugin name. */
-export const name = 'goal-invariant'
-/** Service required before the companion can reserve package ownership. */
-export const inject = ['invariants']
-
-/** Copy the independent fold before validating one candidate event. */
-function cloneState(state: GoalFoldState): GoalFoldState {
-  return {
-    goal: state.goal,
-    roundsStarted: state.roundsStarted,
-    createdAt: state.createdAt,
-    updatedAt: state.updatedAt,
-    lastRef: state.lastRef,
-    seenGoalIds: new Set(state.seenGoalIds),
-  }
-}
 
 /** Apply one event through the strict goal decoder and attribute failures. */
 function applyChecked(state: GoalFoldState, event: SessionEvent, fail: InvariantFailure): void {
@@ -36,45 +19,40 @@ function applyChecked(state: GoalFoldState, event: SessionEvent, fail: Invariant
   }
 }
 
-/** Install an independent incremental fold over every attached session. */
-const install: InvariantInstaller = Object.assign((ctx: Context, fail: InvariantFailure) => {
-  const states = new WeakMap<Session, GoalFoldState>()
-  const staged = new WeakMap<SessionEvent, { session: Session; state: GoalFoldState }>()
-
-  const seed = (session: Session): GoalFoldState => {
-    const state = emptyGoalFoldState()
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    for (const event of session.snapshotEvents()) applyChecked(state, event, fail)
-    states.set(session, state)
-    return state
-  }
-  /* v8 ignore next -- session/event always follows list() or session/created seeding */
-  const stateFor = (session: Session): GoalFoldState => states.get(session) ?? seed(session)
-
-  for (const session of ctx.sessions.list()) seed(session)
-  ctx.on('session/created', (session) => { seed(session) }, { global: true })
-  ctx.on('internal/dispatch', (_mode, eventName, args) => {
-    if (eventName !== 'session/event') return
-    const [session, event] = args as [Session, SessionEvent]
-    const state = cloneState(stateFor(session))
-    applyChecked(state, event, fail)
-    staged.set(event, { session, state })
-  }, { global: true })
-  ctx.on('session/event', (session, event) => {
-    const candidate = staged.get(event)
-    /* v8 ignore next 2 -- internal/dispatch stages the exact callback arguments */
-    if (candidate === undefined || candidate.session !== session) {
-      return fail('session/event reached publication without matching goal-fold validation')
-    }
-    staged.delete(event)
-    states.set(session, candidate.state)
-  }, { global: true })
-}, { inject: ['sessions'] })
-
 /**
- * Register the goal-stream invariant companion.
- * @param ctx - Cordis context carrying the invariant service.
- * @returns the installed registration's disposer after setup succeeds.
+ * Validate the sequence of durable Goal transitions and admitted Goal rounds.
+ * @param invariants - selected Native diagnostics registry.
+ * @param activeSessions - exact owner registry for the participating Sessions.
+ * @returns removal of owner observers and append guards.
  */
-export const apply = (ctx: Context): Promise<() => void> =>
-  Promise.resolve(ctx.invariants.register(PACKAGE_NAME, install))
+export function registerInvariant(
+  invariants: NativeInvariantRegistry,
+  activeSessions: NativeActiveSessionOperations,
+): Promise<() => Promise<void>> {
+  return invariants.register(PACKAGE_NAME, (host, fail) => {
+    const watched = new Map<NativeActiveSessionOwner, () => void>()
+    const attach = (owner: NativeActiveSessionOwner): void => {
+      if (watched.has(owner)) return
+      const session = owner.session
+      const initial = emptyGoalFoldState()
+      // oxlint-disable-next-line typescript/no-deprecated -- Read the resident prefix before installing its append guard.
+      for (const event of session.snapshotEvents()) applyChecked(initial, event, fail)
+      watched.set(owner, session.onBeforeAppend((event, prior) => {
+        if (event.type !== 'goal/change' && (event.type !== 'user/message' || event.data.source.kind !== 'goal')) return
+        const candidate = emptyGoalFoldState()
+        for (const previous of prior) applyChecked(candidate, previous, fail)
+        applyChecked(candidate, event, fail)
+      }))
+    }
+    host.own(() => {
+      for (const release of watched.values()) release()
+      watched.clear()
+    })
+    host.own(activeSessions.onAttached((owner) => { attach(owner) }))
+    host.own(activeSessions.onDetached((owner) => {
+      watched.get(owner)?.()
+      watched.delete(owner)
+    }))
+    for (const owner of activeSessions.owners()) attach(owner)
+  })
+}

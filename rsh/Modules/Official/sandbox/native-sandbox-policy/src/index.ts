@@ -9,12 +9,22 @@ export type { SandboxMode }
 
 const sessionModes = new WeakMap<Session, { nextSeq: number; mode: SandboxMode | undefined }>()
 
+function isSandboxMode(value: unknown): value is SandboxMode {
+  return value === 'read-only' || value === 'workspace-write' || value === 'danger-full-access'
+}
+
 function sessionMode(session: Session): SandboxMode | undefined {
   const state = sessionModes.get(session) ?? { nextSeq: 0, mode: undefined }
   for (; state.nextSeq < session.seq; state.nextSeq += 1) {
     // oxlint-disable-next-line typescript/no-deprecated -- Native policy reads the live Session log; a projection Provider is not required.
     const event = session.eventAt(SessionSeq(state.nextSeq))
-    if (event?.type === 'sandbox/mode') state.mode = event.data.mode
+    if (event?.type === 'sandbox/mode') {
+      const mode = (event.data as { mode?: unknown } | undefined)?.mode
+      if (!isSandboxMode(mode)) {
+        throw new Error(`sandbox/mode event ${event.seq} has an invalid mode`)
+      }
+      state.mode = mode
+    }
   }
   sessionModes.set(session, state)
   return state.mode
@@ -37,7 +47,7 @@ export function resolveConfig(input: unknown): Config {
   for (const key of Object.keys(fields)) {
     if (key !== 'mode' && key !== 'workspaceRoot') throw new Error(`native-sandbox-policy: unsupported configuration field ${key}`)
   }
-  if (fields.mode !== 'read-only' && fields.mode !== 'workspace-write' && fields.mode !== 'danger-full-access') {
+  if (!isSandboxMode(fields.mode)) {
     throw new Error('native-sandbox-policy: mode must be read-only, workspace-write or danger-full-access')
   }
   if (typeof fields.workspaceRoot !== 'string' || !isAbsolute(fields.workspaceRoot)) {
@@ -47,16 +57,16 @@ export function resolveConfig(input: unknown): Config {
 }
 
 /**
- * Latest `sandbox/mode` recorded on a Session.
- * This is not the deployment default.
+ * Latest explicit `sandbox/mode` recorded on a Session.
  * @param session - the Session whose logged mode is requested.
  * @returns that mode, or `undefined` when the Session never recorded one.
+ * @throws when recorded policy data has an invalid mode.
  */
 export function explicitSandboxMode(session: Session): SandboxMode | undefined {
   return sessionMode(session)
 }
 
-/** Per-session policy result used by native and adapted filesystem Providers. */
+/** Per-Session sandbox policy for filesystem and process Providers. */
 export class NativeSandboxPolicy {
   constructor(readonly config: Config) {}
 

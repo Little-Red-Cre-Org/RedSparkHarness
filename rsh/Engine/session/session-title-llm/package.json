@@ -33,7 +33,6 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-title": "workspace:^",
@@ -42,11 +41,9 @@
     "@redspark/rsh-native-model-execution": "workspace:^"
   },
   "dependencies": {
-    "@redspark/rsh-util-values": "workspace:^",
-    "@redspark/schemastery": "workspace:^"
+    "@redspark/rsh-util-values": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-session-title": "workspace:^",
@@ -55,9 +52,6 @@
     "@redspark/rsh-native-model-execution": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
     "@redspark/rsh-native-runtime": {
       "optional": true
     },

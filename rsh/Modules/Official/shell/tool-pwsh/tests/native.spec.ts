@@ -13,7 +13,8 @@ import type { ShellExecSpec, ShellOperations, ShellProcess } from '@redspark/rsh
 import { plugin } from '../src/native.ts'
 
 it('offers background execution only with job controls and reports a failed sandbox runner', async () => {
-  for (const controls of [false, true]) {
+  for (const [controls, enabled] of [[false, true], [true, true], [true, false]] as const) {
+    const background = controls && enabled
     let contribution: NativeValueToolContribution | undefined
     let runner: NativeJobStart['run'] | undefined
     const proc: ShellProcess = {
@@ -49,7 +50,7 @@ it('offers background execution only with job controls and reports a failed sand
     }
     const scope = new NativeScope()
     const host = new NativeHost(resolveInstallation([
-      { plugin, scope, config: undefined }, { plugin: provider, scope, config: undefined },
+      { plugin, scope, config: { enableRunInBackground: enabled } }, { plugin: provider, scope, config: undefined },
     ], 'host'))
     await host.start()
     try {
@@ -58,8 +59,8 @@ it('offers background execution only with job controls and reports a failed sand
         arguments: { command: 'echo test', description: 'test', run_in_background: true },
         session: { header: {} }, signal: new AbortController().signal,
       } as NativeToolExecution
-      expect(JSON.stringify(contribution.schema.parameters).includes('"run_in_background"')).toBe(controls)
-      if (!controls) {
+      expect(JSON.stringify(contribution.schema.parameters).includes('"run_in_background"')).toBe(background)
+      if (!background) {
         await expect(contribution.execute(call)).rejects.toThrow('background jobs are unavailable')
       } else {
         await expect(contribution.execute(call)).resolves.toEqual({ kind: 'background', jobId: 'pwsh-1' })

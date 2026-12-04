@@ -14,27 +14,10 @@ interface RenderedSessionStatusExited {
 
 type RenderedSessionStatus = RenderedSessionStatusRunning | RenderedSessionStatusExited
 
-interface RenderedSessionSnapshot {
-  sessionId: string
-  name?: string
-  type: string
-  pid?: number
-  status: RenderedSessionStatus
-}
-
-interface RenderedSpawnResult extends RenderedSessionSnapshot {
-  motd: string
-}
-
 interface RenderedSendResult {
   viewport: string
   waitReason: 'stdin_read' | 'inferred_idle' | 'timeout' | 'session_exit'
   sessionStatus: RenderedSessionStatus
-  truncated: boolean
-}
-
-interface RenderedSendRead {
-  delta: string
   truncated: boolean
 }
 
@@ -65,13 +48,6 @@ function fitWithSuffix(content: string, suffix: string, maxBytes: number): strin
   return `${retain(content, maxBytes - fixedBytes, 'tail')}${suffix}`
 }
 
-function fitWithPrefix(prefix: string, content: string, maxBytes: number): string {
-  const fixed = `${prefix}${TRUNCATED}`
-  const fixedBytes = byteLength(fixed)
-  if (fixedBytes >= maxBytes) return retain(fixed, maxBytes, 'head')
-  return `${prefix}${retain(content, maxBytes - fixedBytes, 'tail')}${TRUNCATED}`
-}
-
 function boundBodyWithSuffix(
   content: string,
   metadata: string,
@@ -98,20 +74,6 @@ export function boundTerminalText(text: string, maxBytes: number): string {
 }
 
 /**
- * Render one created session and its bounded MOTD.
- * @param result - published spawn result.
- * @param maxBytes - complete UTF-8 result cap.
- * @returns Model-facing session acknowledgement.
- */
-export function renderSpawn(result: RenderedSpawnResult, maxBytes: number): string {
-  const label = result.name === undefined ? result.sessionId : `${result.sessionId} (${result.name})`
-  const prefix = `started terminal session ${label} [type: ${result.type}]\n`
-  const motd = result.motd || '(no startup output)'
-  const complete = `${prefix}${motd}`
-  return byteLength(complete) <= maxBytes ? complete : fitWithPrefix(prefix, motd, maxBytes)
-}
-
-/**
  * Render one settled interactive send.
  * @param result - settled send outcome.
  * @param maxBytes - complete UTF-8 result cap.
@@ -131,17 +93,6 @@ export function renderSend(result: RenderedSendResult, maxBytes: number): string
 }
 
 /**
- * Render one incremental background operation read.
- * @param read - consuming operation delta.
- * @returns Delta plus its upstream truncation marker. The generic task control
- *   applies the producer's complete-result cap after adding job status.
- */
-export function renderSendRead(read: RenderedSendRead): string {
-  const separator = read.delta.endsWith('\n') || read.delta.length === 0 ? '' : '\n'
-  return `${read.delta}${read.truncated ? `${separator}[output truncated]` : ''}`
-}
-
-/**
  * Render one bounded historical page.
  * @param result - retained scrollback page.
  * @param maxBytes - complete UTF-8 result cap.
@@ -155,23 +106,4 @@ export function renderRead(result: RenderedReadResult, maxBytes: number): string
     result.truncated,
     maxBytes,
   )
-}
-
-/**
- * Render owner-visible live sessions.
- * @param sessions - fresh owner-scoped snapshots.
- * @param maxBytes - complete UTF-8 result cap.
- * @returns One line per session or the empty marker.
- */
-export function renderList(sessions: readonly RenderedSessionSnapshot[], maxBytes: number): string {
-  if (sessions.length === 0) return '(no terminal sessions)'
-  const text = sessions.map((session) => {
-    const name = session.name === undefined ? '' : ` (${session.name})`
-    const pid = session.pid === undefined ? '' : ` pid=${session.pid}`
-    const status = session.status.kind === 'running'
-      ? 'running'
-      : `exited code=${session.status.exitCode ?? 'null'} signal=${session.status.signal ?? 'null'}`
-    return `${session.sessionId}${name} [${session.type}] ${status}${pid}`
-  }).join('\n')
-  return boundBodyWithSuffix(text, '', false, maxBytes)
 }

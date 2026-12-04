@@ -1,7 +1,6 @@
-import { Context } from '@redspark/cordis'
-import { SessionId, SessionSeq } from '@redspark/rsh-session'
-import { SessionFormatUnsupportedError } from '@redspark/rsh-session-persistence'
-import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
+import { SessionId, SessionSeq } from '@redspark/rsh-session/native'
+import { SessionFormatUnsupportedError } from '@redspark/rsh-session-persistence/native'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -24,17 +23,16 @@ function obsoleteEvent(type: string, ignorable?: true) {
 
 describe('native V3 event admission at EOF', () => {
   let root: string
-  let ctx: Context
+  let ctx: JsonlSessionBackend
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'dsh-v3-admission-'))
-    ctx = new Context()
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    ctx = new JsonlSessionBackend({ root, compression: 'none' })
   })
 
   afterEach(async () => {
     try {
-      await ctx?.fiber.dispose()
+      await ctx?.close()
     } finally {
       if (root !== undefined) await rm(root, { recursive: true, force: true })
     }
@@ -55,7 +53,7 @@ describe('native V3 event admission at EOF', () => {
     const sourceStat = await stat(path)
     for (const access of ['read', 'write'] as const) {
       const operation = async () => {
-        const handle = await ctx.sessionPersistence.open(id, access)
+        const handle = await ctx.open(id, access)
         try {
           if (access === 'read') await handle.read()
           else await handle.append([{ type: 'turn/start', seq: SessionSeq(1), time: 2, data: { turn: 1 } }])
@@ -83,7 +81,7 @@ describe('native V3 event admission at EOF', () => {
       const path = await store(bytes)
       const sourceStat = await stat(path)
       for (const access of ['read', 'write'] as const) {
-        const opened = ctx.sessionPersistence.open(id, access).then(async (handle) => {
+        const opened = ctx.open(id, access).then(async (handle) => {
           await handle.close()
         })
         await expect(opened).rejects.toThrow(SessionFormatUnsupportedError)
@@ -100,7 +98,7 @@ describe('native V3 event admission at EOF', () => {
     const path = await store(bytes)
     const sourceStat = await stat(path)
     for (const access of ['read', 'write'] as const) {
-      const opened = ctx.sessionPersistence.open(id, access).then(async (handle) => {
+      const opened = ctx.open(id, access).then(async (handle) => {
         await handle.close()
       })
       await expect(opened).rejects.toThrow('system/message data must be an object')
@@ -114,7 +112,7 @@ describe('native V3 event admission at EOF', () => {
     const bytes = Buffer.from(prefix + JSON.stringify(event) + '\n')
     expect(scanLog(bytes)).toMatchObject({ events: [start, event], committedBytes: bytes.length })
     const path = await store(bytes)
-    const writer = await ctx.sessionPersistence.open(id, 'write')
+    const writer = await ctx.open(id, 'write')
     try {
       expect((await writer.read()).events).toEqual([start, event])
       await writer.append([{
@@ -136,7 +134,7 @@ describe('native V3 event admission at EOF', () => {
     const bytes = Buffer.from(prefix + tail + '\n')
     expect(scanLog(bytes)).toMatchObject({ events: [start], committedBytes: Buffer.byteLength(prefix) })
     const path = await store(bytes)
-    const writer = await ctx.sessionPersistence.open(id, 'write')
+    const writer = await ctx.open(id, 'write')
     const end = {
       type: 'turn/end' as const, seq: SessionSeq(1), time: 3, data: { turn: 1, reason: { kind: 'completed' as const } },
     }

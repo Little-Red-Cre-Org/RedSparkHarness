@@ -33,4 +33,17 @@ describe('native /compact', () => {
     expect(busy).toMatchObject({ kind: 'error', text: expect.stringContaining('not idle') as string })
     await expect(executeCompact(invocation(), () => Promise.reject(new Error('backend defect')))).rejects.toThrow('backend defect')
   })
+
+  it.each([
+    ['cancelled', 'Compaction cancelled.'],
+    ['changed', 'history selected for compaction changed'],
+    ['summary', 'could not produce a useful summary'],
+    ['commit', 'did not finish cleanly'],
+    ['persistence', 'session could not be saved'],
+  ] as const)('maps a %s error without passing backend diagnostics to the command UI', async (code, text) => {
+    const result = await executeCompact(invocation(), async () => { throw new ManualCompactionError(code, 'backend detail') })
+    expect(result).toMatchObject({ kind: 'error', text: expect.stringContaining(text) as string })
+    expect(result.text).not.toContain('backend detail')
+  })
+
 })

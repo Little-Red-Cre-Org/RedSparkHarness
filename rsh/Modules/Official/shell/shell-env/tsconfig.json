@@ -9,22 +9,10 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
-    {
       "path": "../shell"
     },
     {
       "path": "../../../../Core/util/home-paths"
-    },
-    {
-      "path": "../../../../Engine/core/tools"
     },
     {
       "path": "../../../../Core/runtime-diagnostics/native-runtime"

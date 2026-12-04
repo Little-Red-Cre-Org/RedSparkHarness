@@ -9,49 +9,16 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cosmokit"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/schemastery"
-    },
-    {
-      "path": "../../../../Engine/llm/llm"
-    },
-    {
-      "path": "../../../../Engine/core/tools"
-    },
-    {
-      "path": "../../../../Engine/core/agent"
-    },
-    {
       "path": "../shell"
-    },
-    {
-      "path": "../../../../Engine/jobs/jobs"
-    },
-    {
-      "path": "../../../../Engine/core/system-prompt"
     },
     {
       "path": "../shell-env"
     },
     {
-      "path": "../../../../Compatibility/DSH/bridge/compat-user-approval"
-    },
-    {
       "path": "../../sandbox/sandbox"
     },
     {
-      "path": "../../sandbox/sandbox-policy"
-    },
-    {
       "path": "../../sandbox/native-sandbox-policy/tsconfig.json"
-    },
-    {
-      "path": "../../interaction/native-approval"
     },
     {
       "path": "../../../../Core/runtime-diagnostics/native-runtime"
@@ -69,7 +36,7 @@
       "path": "../bash-local"
     },
     {
-      "path": "../shell-env"
+      "path": "../../../../Engine/core/approval-definition"
     }
   ]
 }

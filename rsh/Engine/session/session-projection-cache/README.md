@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package keeps durable per-session projection checkpoints so history lists, statistics, and goal snapshots can read cached values without loading each session log. Cordis and Native Host providers use the same records and identity checks. Cold projection folds can resume after the checkpointed prefix, reducing restart work. The session log remains authoritative: a crash can leave a checkpoint stale, but never ahead of committed events, and incompatible records are ignored or backed up. Choose it for restarted sessions with frequent projection reads; skip it when projections are live-only or extra storage writes and unbounded checkpoint retention outweigh the saved work.
+The Native cache persists projection checkpoints so an exact Session observation can resume folds from a matching prefix. The Session log supplies the authoritative events.
 
 ## Table of Contents
 
@@ -35,14 +35,16 @@ Choose it when a deployment restarts sessions and needs durable projection value
 
 Both throttle fields are required — flush cadence is a deployment choice with no universally correct value:
 
-The cache opens its domain through the storage stack, so base mounts `storage`, `storage-json` (root `rshHomePath('storages')`), and `storage-domain` (`backend: json`) before it:
+The selected storage stack must provide `storageDomain` for `session_projcache`.
 
 ```yaml
-- id: session-projection-cache
-  name: '@redspark/rsh-session-projection-cache'
-  config:
-    writeEveryEvents: 200
-    writeIntervalMs: 5000
+installations:
+  - id: session-projection-cache
+    plugin: '@redspark/rsh-session-projection-cache'
+    scope: root
+    config:
+      writeEveryEvents: 200
+      writeIntervalMs: 5000
 ```
 
 | Field | Default | Meaning |
@@ -50,9 +52,7 @@ The cache opens its domain through the storage stack, so base mounts `storage`, 
 | `writeEveryEvents` | required | Committed events per session that force a durable checkpoint write between mandatory points |
 | `writeIntervalMs` | required | Longest time a dirty checkpoint may stay unwritten between mandatory points |
 
-The plugin injects `storageDomain`, `sessionProjections`, and `sessions`. The generated [configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-session-projection-cache) is the exhaustive source for every accepted field and its JSDoc.
-
-The Cordis-free `./native` entry provides the Native Host `sessionProjectionCache` service. It requires `activeSessions`, `sessionProjections`, and `storageDomain`, and accepts the same two required throttle fields. Native owner detach marks the owner state detached before calling its listener remover. If removal throws, the cache still attempts the final checkpoint, evicts the owner state, and reports that same error; a callback left registered cannot schedule cache work. Provider close attempts both observer removers and every owner listener remover, drains final writes, and closes the domain before reporting cleanup failures.
+Install `./native` with `activeSessions`, `sessionProjections`, and `storageDomain`. Detach attempts the final checkpoint even if unregistering an owner listener fails. Provider close drains accepted writes and closes the domain before reporting cleanup failures.
 
 ### How checkpoints are written
 
@@ -62,13 +62,13 @@ For Native owners, a checkpoint captures projection rows at one Session cut, flu
 
 ### Reading cached values
 
-`cachedSnapshot(meta, inheritedEventCount)` synchronously serves client values from the storage domain's in-memory tables with zero I/O. It accepts only an identity-matching record and version- and schema-matching keys, then returns a `{ asOfSeq, values }` cut at the lowest served-row watermark. `cachedPredecessorTitle(meta, inheritedEventCount)` is the narrower listing-only exception: a structurally admitted predecessor record whose lifecycle matches may expose only a current-version-compatible `title` row. The title is a possibly stale fact from a durable prefix, not a fold seed; it carries the sentinel `asOfSeq: -1` because a cardinality-changing Session migration can invalidate the predecessor row's numeric sequence. All other predecessor rows remain unavailable. An unseeded listing knows that its cut is zero; a seeded header-only listing does not know the numeric cut and skips both fast paths until an authoritative body read supplies it. `coldSnapshot(meta, inheritedEventCount, events)` accepts the exact cut with a complete ordered log, skips the checkpointed prefix while folding, and refreshes the record without reading persistence itself.
+`cachedCheckpoint(header, inheritedEventCount)` returns detached rows for an exact Session lifecycle. The query reader validates row schema, version and event watermark before seeding a fold. It uses the authoritative log when there is no usable checkpoint.
 
 ### What the cache guarantees
 
 The log leads and the cache follows: a live checkpoint flushes the session's buffered events durably before the cache row lands, so a crash can leave the cache behind the log but never ahead of it. Reads and writes share the storage domain's coherent in-memory state; the per-unit write chain mutates memory only after durability. Each version-stamped record must match the live unit schema and complete lifecycle identity (`formatVersion`, `createdAt`, `cwd`, `isSeeded`, and `inheritedEventCount`), so a row folded from another Session format generation or fork cut cannot seed the caller. The JSON backend stores each record at `<root>/session_projcache/sessions/<id>.json` in an owner-only directory tree.
 
-Upgrades never block startup or expose an unproven fold. Records stamped with a version in the spec's `compatibleVersions` remain structurally readable for a current checkpoint rewrite, but a missing or older `formatVersion` never matches a current Session and therefore cannot seed hydration. A lifecycle-matching predecessor title remains available only through the listing hint above because title text is invariant across the adjacent Session-format edges and its row still passes the current projection `stateVersion` and schema. Once the format matches, absent lineage fields decode as the unseeded lineage — exact for unseeded sessions, while a seeded caller fails the identity match and refolds cold. A stored record that still fails schema validation is moved aside as `<id>.json.bak.<stamp>` under the domain's `invalidRecords: 'backup-and-skip'` policy, logged with its cause, and rebuilt by the next checkpoint.
+Compatible storage records open for future rewrite. The cached format must match the Session format before a row can seed hydration. Absent lineage fields describe an unseeded Session with a zero cut. Storage moves invalid records to `<id>.json.bak.<stamp>` and logs their validation failure. The next checkpoint can rebuild the missing row.
 
 -----
 
@@ -92,7 +92,7 @@ The cache stores one version-stamped document per session in the `session_projca
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `SessionProjectionCache` service, write-behind listeners, cache reads |
+| [`src/index.ts`](src/index.ts) | Record schemas and durable domain specification |
 | [`src/native.ts`](src/native.ts) | Native cache provider, exact-owner listeners, and write drain |
 | [`src/spec.ts`](src/spec.ts) | The `session_projcache` domain spec and record identity types |
 | — | No runtime invariant companion is published; the cache's correctness relation (a stored row equals the registry fold at its `seq` watermark) is only checkable by re-running the fold over the persisted log — duplicating the implementation rather than detecting drift — and its staleness is by design (fail-soft writes). The durable boundary is schema-validated by the cache's own zod parse on every read, and the read ladder's version/watermark guards are proven by the package spec. |

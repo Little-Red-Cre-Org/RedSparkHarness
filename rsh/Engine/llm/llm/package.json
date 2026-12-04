@@ -22,10 +22,6 @@
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
     },
-    "./invariant": {
-      "types": "./lib/types/invariant.d.ts",
-      "default": "./lib/invariant.js"
-    },
     "./types": {
       "types": "./lib/types/types.d.ts",
       "default": "./lib/types/types.js"
@@ -42,38 +38,19 @@
       "types": "./lib/types/assistant-stream.d.ts",
       "default": "./lib/types/assistant-stream.js"
     },
-    "./typert": {
-      "types": "./lib/typert.host.d.ts",
-      "default": "./lib/typert.host.js"
-    },
-    "./remote": {
-      "types": "./lib/typert.remote-client.d.ts",
-      "default": "./lib/typert.remote-client.js"
-    },
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
   "files": [
     "lib/index.js",
-    "lib/invariant.js",
     "lib/native.js",
     "lib/shared-*.js",
     "lib/types/**/*.js",
-    "lib/types/**/*.d.ts",
-    "lib/typert.host.js",
-    "lib/typert.host.d.ts",
-    "lib/typert.remote-client.js",
-    "lib/typert.remote-client.d.ts"
+    "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-typert-protocol": "workspace:^",
     "@redspark/rsh-errors": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/rsh-typert-protocol": { "optional": true },
-    "@redspark/cordis": { "optional": true }
   },
   "dependencies": {
     "@redspark/rsh-attachment": "workspace:^",
@@ -85,9 +62,6 @@
     "@redspark/rsh-util-values": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/rsh-typert-protocol": "workspace:^",
-    "@redspark/rsh-invariants": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-errors": "workspace:^"
   }
 }

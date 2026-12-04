@@ -16,16 +16,15 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@redspark/rsh-session'
-import type { SessionHeader } from '@redspark/rsh-session'
+import { SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@redspark/rsh-session/native'
+import type { SessionHeader } from '@redspark/rsh-session/native'
 import {
   SessionAlreadyExistsError,
   SessionAlreadyOwnedError,
   SessionPersistenceNotFoundError,
-} from '@redspark/rsh-session-persistence'
-import type { SessionPersistence } from '@redspark/rsh-session-persistence'
-import JsonlSessionPersistence from '../src/index.ts'
+} from '@redspark/rsh-session-persistence/native'
+import type { NativeSessionPersistenceOperations } from '@redspark/rsh-session-persistence/native'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 import { LEASE_FILENAME, SessionWriteLease } from '../src/lease.ts'
 import type { JsonlSessionHandle } from '../src/storage.ts'
 import { sessionDir } from '../src/format.ts'
@@ -102,7 +101,7 @@ vi.mock('@redspark/node-addon-system/flock', async (importOriginal) => {
 })
 
 const dirs: string[] = []
-const contexts: Context[] = []
+const contexts: JsonlSessionBackend[] = []
 
 afterEach(async () => {
   refuse.lockOpen = false
@@ -111,7 +110,7 @@ afterEach(async () => {
   refuse.lockStat = false
   refuse.swapLockOnStat = 0
   refuse.dropLockOnStat = false
-  for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
+  for (const ctx of contexts.splice(0)) await ctx.close()
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
 })
 
@@ -125,11 +124,10 @@ async function freshRoot(): Promise<string> {
   return root
 }
 
-async function mount(root: string): Promise<SessionPersistence> {
-  const ctx = new Context()
+async function mount(root: string): Promise<NativeSessionPersistenceOperations> {
+  const ctx = new JsonlSessionBackend({ root, compression: 'none' })
   contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
-  return ctx.sessionPersistence
+  return ctx
 }
 
 function lockPath(root: string, id: string, cwd = '/work'): string {
@@ -190,20 +188,19 @@ describe('cross-process write lock', () => {
     await reopened.close()
   })
 
-  it.skipIf(process.platform === 'win32')('removing the lock file forfeits a wedged holder: a fresh inode admits a successor', async () => {
+  it.skipIf(process.platform === 'win32')('keeps identity ownership when the artifact lock file is removed', async () => {
     const root = await freshRoot()
     const first = await mount(root)
     const second = await mount(root)
     const wedged = await first.create(meta('wedged'))
     await wedged.append([...EVENTS])
 
-    // The documented escape hatch for a live-but-stuck holder: deleting the
-    // lock file orphans the held inode, and a successor locks the fresh one.
     await rm(lockPath(root, 'wedged'))
+    await expect(second.open(SessionId('wedged'), 'write')).rejects.toBeInstanceOf(SessionAlreadyOwnedError)
+    await wedged.close()
     const successor = await second.open(SessionId('wedged'), 'write')
     await successor.append([{ type: 'turn/start', seq: SessionSeq(2), time: 3, data: { turn: 2 } }])
     await successor.close()
-    await wedged.close()
   })
 
   it('write-opening an absent session leaves no lock residue', async () => {
@@ -385,21 +382,19 @@ describe('cross-process write lock', () => {
     await expect(backend.open(SessionId('open-and-release-fail'), 'write')).rejects.toThrow(/corrupt/i)
   })
 
-  it('a drain failure and a release failure reject close as one AggregateError', async () => {
+  it('reports append and release failures and still releases ownership', async () => {
     const root = await freshRoot()
     const backend = await mount(root)
     const holder = await backend.create(meta('drain-and-release-fail')) as unknown as JsonlSessionHandle
     await holder.append([...EVENTS])
 
-    const storage = (backend as unknown as { backend: { persistBatch: () => Promise<void> } }).backend
+    const storage = backend as unknown as { persistBatch: () => Promise<void> }
     vi.spyOn(storage, 'persistBatch')
-      .mockRejectedValueOnce(new Error('injected drain refusal'))
-    holder.enqueueLive({ type: 'turn/start', seq: SessionSeq(2), time: 3, data: { turn: 2 } }, () => {})
+      .mockRejectedValueOnce(new Error('injected write refusal'))
+    await expect(holder.append([{ type: 'turn/start', seq: SessionSeq(2), time: 3, data: { turn: 2 } }]))
+      .rejects.toThrow('injected write refusal')
     failReleaseOnce()
-    const outcome = await holder.close().then(() => undefined, (error: unknown) => error)
-    expect(outcome).toBeInstanceOf(AggregateError)
-    expect((outcome as AggregateError).errors.map(String).join('\n')).toMatch(/drain refusal[\s\S]*release failure/)
-    // Both failures reported, and the id is still not wedged.
+    await expect(holder.close()).rejects.toThrow('injected release failure')
     const reopened = await backend.open(SessionId('drain-and-release-fail'), 'write')
     await reopened.close()
   })

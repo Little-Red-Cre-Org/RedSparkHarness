@@ -25,11 +25,11 @@ Use `dsh-fs-local` to read, list, atomically write, and edit files on the host f
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this backend when a composition needs `ctx.fs` backed by the real host filesystem and accepts a process-local implementation. The common path is explicit: load the backend, give it a base directory, and the model-facing tools (`dsh-tool-fs`) or your own plugins can read, write, and edit files.
+Mount this backend when a composition needs `fs` backed by the real host filesystem and accepts a process-local implementation. The common path is explicit: load the backend, give it a base directory, and the model-facing tools (`dsh-tool-fs`) or your own plugins can read, write, and edit files.
 
-`@redspark/rsh-fs-local/backend` exposes `LocalFileSystemBackend` for direct composition with explicit `cwd` and `diffBasisMaxBytes`. The Cordis service delegates to one instance of this same implementation. `resolveLocalFilesystemConfig(input)` validates configuration and captures defaults before construction. Direct callers use `close()` to stop I/O admission, cancel operations, close paused text streams and await cleanup. Completed writes remain committed. The package still declares compatibility dependencies; this subpath alone does not establish a Cordis-free installation.
+For direct use, `resolveLocalFilesystemConfig(input)` validates and resolves `cwd` and `diffBasisMaxBytes` before constructing a `LocalFileSystemBackend`. Call `close()` to cancel outstanding operations and close paused streams. Completed writes remain committed.
 
-`@redspark/rsh-fs-local/native` exports `localFilesystemPlugin` for `resolveInstallation`. It provides the explicitly selected `fs` service on Host, binds cancellation to its installation and awaits backend cleanup on removal or stop. Cordis registration uses the same backend and owns its shutdown through an effect. Current application profiles still use their existing composition.
+The Native installer provides `fs` and owns backend cancellation and cleanup when the Host removes it or stops.
 
 ### When to choose it
 
@@ -39,18 +39,19 @@ Choose `fs-local` for ordinary host-file access in a single process. Choose [`fs
 
 Load the backend with a base directory; relative paths resolve against it, and absolute paths ignore it.
 
-```yaml
-- name: '@redspark/rsh-fs-local'
-  config:
-    cwd: /absolute/path/to/workspace
+```json
+{
+  "id": "fs",
+  "plugin": "@redspark/rsh-fs-local",
+  "scope": "root",
+  "config": { "cwd": "/absolute/path/to/workspace" }
+}
 ```
 
 | Field | Default | Meaning |
 |---|---|---|
 | `cwd` | `process.cwd()` | Base directory for relative paths |
 | `diffBasisMaxBytes` | `10 MiB` | UTF-8 byte limit per overwrite-diff side; larger overwrites return `before: null` |
-
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-fs-local) is the exhaustive source for every accepted field and its JSDoc.
 
 ### What you can do
 
@@ -81,8 +82,8 @@ The backend builds on three ideas:
 | File | Role |
 |---|---|
 | [`src/backend.ts`](src/backend.ts) | Shared local operations, per-target mutation locks and resolved configuration |
-| [`src/index.ts`](src/index.ts) | Cordis registration and forwarding to the shared backend |
-| [`src/fsio.ts`](src/fsio.ts) | Cordis-free raw I/O: probe, reads, atomic write, literal edit, line-ending handling |
+| [`src/native.ts`](src/native.ts) | Host registration and owned shutdown |
+| [`src/fsio.ts`](src/fsio.ts) | Raw I/O: probe, reads, atomic write, literal edit, line-ending handling |
 | [`src/win32.ts`](src/win32.ts) | Windows-specific DACL preservation for atomic replacement |
 
 ### Write path
@@ -95,7 +96,7 @@ Each edit probes, verifies the version guard before literal matching (so stale e
 
 ### Ownership and invariants
 
-Raw I/O is Cordis-free and independently unit-tested in `src/fsio.ts`; `src/index.ts` stays thin wiring. `config.cwd` is a resolution default only — containment is the job of `fs-sandbox` or a `tools/execute` permission plugin. Cancellation is a best-effort `AbortSignal` checked before and after each asynchronous probe.
+Tests exercise raw I/O in `src/fsio.ts`. The `cwd` setting controls relative path resolution. Select `fs-sandbox` when write operations must enforce containment.
 
 </details>
 
@@ -107,9 +108,9 @@ Raw I/O is Cordis-free and independently unit-tested in `src/fsio.ts`; `src/inde
 Read these pages when the package-level contract is not enough. They move from the contract to the adjacent backends, tools, and policies.
 
 - [Filesystem subsystem](../../../../Docs/subsystems/filesystem.md) — exhaustive provider contract, policy events, and error taxonomy.
-- [dsh-fs](../fs/README.md) — the `ctx.fs` contract this backend implements.
+- [dsh-fs](../fs/README.md) — the `fs` contract this backend implements.
 - [fs-sandbox](../fs-sandbox/README.md) — the sandbox-enforcing backend that extends this one.
-- [tool-fs](../tool-fs/README.md) — the model-facing tools that consume `ctx.fs`.
+- [tool-fs](../tool-fs/README.md) — the model-facing tools that consume `fs`.
 - [fs-observation-policy](../fs-observation-policy/README.md) — the policy plugin that guards mutations through the `fs/*` events.
 - [Windows DACL preservation note](../../../../../.agents/notes/archived/bug-fix/2026-07-19-windows-atomic-write-dacl-preservation.md) — why atomic replacement copies the target's access policy.
 
@@ -131,7 +132,7 @@ No direct invalidation; the named consumer owns any request-prefix changes.
 
 These limits define when the local backend is a poor fit or needs special operational care. They are current package constraints, not a general filesystem comparison or a task backlog.
 
-- **`config.cwd` is not a sandbox** — it is a resolution default, not containment: absolute paths and `..` escape it. Enforce containment with a stricter `ctx.fs` backend or a permission plugin on the `tools/execute` waterfall.
+- **`config.cwd` is not a sandbox** — it is a resolution default, not containment: absolute paths and `..` escape it. Enforce containment with a stricter `fs` backend or a permission plugin on the `tools/execute` waterfall.
 - **Version tokens depend on filesystem metadata** — they combine device, inode, size, nanosecond mtime, and nanosecond ctime; a storage layer that cannot update any of those facts for a rewrite can still defeat the stale guard.
 - **`editText` holds the whole file (plus the edited copy) in memory** — streaming exists only on the read path.
 - **A sub-limit overwrite still buffers a contextual basis** — `writeText` may retain up to just below `config.diffBasisMaxBytes` of prior text in addition to the caller-owned replacement; the bound does not cap the returned `after` value or the whole-file presentation fallback.

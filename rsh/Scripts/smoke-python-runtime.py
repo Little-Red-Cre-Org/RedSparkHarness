@@ -54,6 +54,7 @@ NATIVE_SKILLS_BODY = (
 )
 NATIVE_SKILLS_TOOL_REPLY = "loaded review instructions"
 NATIVE_SKILLS_COLD_REPLY = "cold skill Session restored"
+RUNTIME_CONTEXT_PREFIX = "Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n"
 NATIVE_STAGED_FILES_GATE: tuple[threading.Event, threading.Event] | None = None
 NATIVE_SDK_REFERENCES = (
     Path(__file__).resolve().parent / "snapshots" / "python-sdk-single-exe" / "native-sdk" / "references.json"
@@ -143,7 +144,7 @@ def ensure_native_sdk_profile(executable: Path | None, rsh_home: Path, cwd: Path
     """Create the shipped Native SDK composition under an explicit custom profile name."""
     dsh = executable or Path(sysconfig.get_path("scripts")) / ("dsh.exe" if IS_WINDOWS else "dsh")
     result = subprocess.run(
-        [str(dsh), "--profile", "smoke-sdk", "--from-default-profile", "sdk", "--help"],
+        [str(dsh), "--profile", "smoke-sdk", "--from-default-profile", "sdk", "--dump-config"],
         cwd=cwd,
         env={**os.environ, "RSH_HOME": str(rsh_home)},
         text=True,
@@ -156,7 +157,17 @@ def ensure_native_sdk_profile(executable: Path | None, rsh_home: Path, cwd: Path
             f"stdout={result.stdout!r} stderr={result.stderr!r}"
         )
 
-def write_native_mcp_patch(root: Path, server_script: Path) -> Path:
+def smoke_model_installation(base_url: str) -> dict[str, object]:
+    """Route the Native SDK smoke model to the test's local server."""
+    return {"id": "pi-ai", "config": {"providers": {"deepseek-official": {
+        "apiKeyEnv": "DEEPSEEK_API_KEY",
+        "api": "openai-completions",
+        "baseURL": f"{base_url}/v1",
+        "models": [{"id": "smoke-model"}],
+    }}}}
+
+
+def write_native_mcp_patch(root: Path, server_script: Path, base_url: str) -> Path:
     """Write one Native overlay that mounts the packaged MCP client."""
     path = root / "mcp.patch.json"
     path.write_text(json.dumps({"formatVersion": 1, "installations": [{
@@ -168,11 +179,13 @@ def write_native_mcp_patch(root: Path, server_script: Path) -> Path:
             "transport": "stdio",
             "command": sys.executable,
             "args": [str(server_script)],
+            "cwd": str(root),
             "env": {"MCP_SMOKE_LOG": str(server_script.with_suffix(".log"))},
+            "toolCallTimeoutMs": 15_000,
             "failOnStartupError": True,
             "reconnect": {"enabled": False},
         },
-    }]}, indent=2))
+    }, smoke_model_installation(base_url)]}, indent=2), encoding="utf-8")
     return path
 
 class MockModelHandler(BaseHTTPRequestHandler):
@@ -186,9 +199,9 @@ class MockModelHandler(BaseHTTPRequestHandler):
         self.requests.append(body)
         gate = NATIVE_STAGED_FILES_GATE
         if gate is not None and any(
-            NATIVE_STAGED_FILES_FIRST_TASK in message_text(message.get("content"))
+            isinstance(message, dict) and message.get("role") == "tool"
+            and message.get("tool_call_id") == "installed-native-staged-first-read"
             for message in body.get("messages", [])
-            if isinstance(message, dict) and message.get("role") == "user"
         ):
             gate[0].set()
             if not gate[1].wait(timeout=60):
@@ -211,7 +224,11 @@ def completion_chunks(body: dict[str, object]) -> list[dict[str, object]]:
     if not isinstance(messages, list) or not messages:
         raise AssertionError(f"model request has no messages: {body}")
     # A system prompt update may follow the tool result without replacing it.
-    latest = next(message for message in reversed(messages) if message.get("role") != "system")
+    latest = next(
+        message for message in reversed(messages)
+        if message.get("role") != "system"
+        and not (message.get("role") == "user" and message_text(message.get("content")).startswith(RUNTIME_CONTEXT_PREFIX))
+    )
     if not isinstance(latest, dict):
         raise AssertionError(f"model request has an invalid latest message: {body}")
 
@@ -232,11 +249,7 @@ def completion_chunks(body: dict[str, object]) -> list[dict[str, object]]:
             return text_chunks(NATIVE_SKILLS_TOOL_REPLY)
         raise AssertionError(f"unexpected tool follow-up: {tool_name}")
 
-    user_prompts = [
-        message_text(message.get("content"))
-        for message in reversed(messages)
-        if isinstance(message, dict) and message.get("role") == "user"
-    ]
+    user_prompts = list(reversed(native_request_user_texts(body)))
     scenario_prompts = {
         MCP_PROMPT,
         NATIVE_EXTERNAL_OPERATION_PROMPT,
@@ -264,6 +277,9 @@ def completion_chunks(body: dict[str, object]) -> list[dict[str, object]]:
         (candidate for candidate in user_prompts if candidate in scenario_prompts),
         message_text(latest.get("content")),
     )
+    if prompt == MCP_PROMPT:
+        assert_advertised_tool(body, "mcp__fixture__add")
+        return tool_call_chunks("mcp-add", "mcp__fixture__add", {"a": 19, "b": 23})
     if prompt == NATIVE_EXTERNAL_OPERATION_PROMPT:
         assert_advertised_tool(body, "subagent")
         return tool_call_chunks("native-sdk-external-child", "subagent", {
@@ -572,7 +588,6 @@ def smoke_sdk_live() -> None:
             cwd=str(root),
             rsh_home=str(rsh_home),
             env={
-                "RSH_PERMISSION_MODE": "danger-full-access",
                 "RSH_TELEMETRY_DISABLED": "1",
             },
             api_key=api_key,
@@ -608,7 +623,7 @@ def smoke_sdk_live() -> None:
                     raise AssertionError(f"verify turn wrote unexpected bytes to receipt {receipt}")
                 if not marker.is_file() or marker.read_bytes() != challenge:
                     raise AssertionError(f"verify turn changed source file {marker}")
-        assert_zstd_session_log(sessions)
+        assert_session_log(sessions, root, LIVE_API_SENTINEL)
 
 def assert_live_turn(label: str, result: RunResult) -> None:
     """Require completed model tool use and the exact smoke answer for each live turn."""
@@ -661,17 +676,21 @@ def smoke_sdk_default(base_url: str) -> None:
         root = Path(temporary).resolve()
         rsh_home = root / "home"
         sessions = rsh_home / "sessions"
+        patch = root / "model.patch.json"
+        patch.write_text(json.dumps({
+            "formatVersion": 1,
+            "installations": [smoke_model_installation(base_url)],
+        }), encoding="utf-8")
         with RedSparkHarness(
             provider="deepseek-official",
             model="smoke-model",
             cwd=str(root),
             rsh_home=str(rsh_home),
+            patches=(str(patch),),
             env={
-                "RSH_PERMISSION_MODE": "danger-full-access",
                 "RSH_TELEMETRY_DISABLED": "1",
             },
             api_key="sk-keyless-smoke",
-            base_url=base_url,
             request_timeout_seconds=60,
         ) as harness:
             result = harness.run("reply with the smoke text", session_id="default-smoke")
@@ -680,7 +699,7 @@ def smoke_sdk_default(base_url: str) -> None:
             f"events={[event.get('type') for event in result.events]!r} "
             f"turn_end={safe_turn_end(next((event.get('data', event) for event in reversed(result.events) if event.get('type') == 'turn/end'), {}))!r}"
         )
-        assert_zstd_session_log(sessions)
+        assert_session_log(sessions, root, EXPECTED_TEXT)
 
 def read_native_sdk_reference(name: str) -> dict[str, object]:
     """Read one explicit, read-only canonical Session reference for installed-wheel replay."""
@@ -803,8 +822,7 @@ def run_installed_native_turn(home: Path, cwd: Path, patch: Path, session_id: st
         rsh_home=str(home),
         profile="native-sdk",
         patches=(str(patch),),
-        env={"NATIVE_SDK_FIXTURE_KEY": "fixture-key", "RSH_TELEMETRY_DISABLED": "1",
-             "RSH_PERMISSION_MODE": "danger-full-access"},
+        env={"NATIVE_SDK_FIXTURE_KEY": "fixture-key", "RSH_TELEMETRY_DISABLED": "1"},
         request_timeout_seconds=60,
     ) as harness:
         result = harness.start_session(session_id).run(task)
@@ -837,12 +855,14 @@ def native_session_events(records: list[dict[str, object]], event_types: set[str
     return [event for event in records[1:] if event.get("type") in event_types]
 
 def native_request_user_texts(request: dict[str, object]) -> list[str]:
-    """Read actual user-message order from one installed runtime wire request."""
+    """Read public user-message order without the runtime context appended to the wire request."""
     messages = request.get("messages")
     if not isinstance(messages, list):
         raise AssertionError("installed Native SDK model request omitted messages")
-    return [message_text(message.get("content")) for message in messages
-            if isinstance(message, dict) and message.get("role") == "user"]
+    texts = [message_text(message.get("content")) for message in messages
+             if isinstance(message, dict) and message.get("role") == "user"]
+    return [text for text in texts
+            if not text.startswith(RUNTIME_CONTEXT_PREFIX)]
 
 def native_staged_file_handle(request: dict[str, object], name: str) -> str:
     """Extract one file path from the installed runtime's actual model-visible input."""
@@ -967,7 +987,7 @@ def smoke_sdk_native_skills(base_url: str, executable: Path, reference: dict[str
             {"id": "request-context", "plugin": "@redspark/rsh-request-context", "scope": "root"},
             {"id": "skills", "plugin": "@redspark/rsh-skill", "scope": "root"},
             {"id": "skill-filesystem", "plugin": "@redspark/rsh-skill-filesystem", "scope": "root",
-             "config": {"agentsHome": str(home), "dshHome": str(home), "watch": False}},
+             "config": {"agentsHome": str(home), "rshHome": str(home), "watch": False}},
             {"id": "tool-skill", "plugin": "@redspark/rsh-tool-skill", "scope": "root"},
         ])
         patch = root / "native.patch.json"
@@ -1096,6 +1116,14 @@ def smoke_sdk_native_staged_files(base_url: str, executable: Path,
         patch = root / "native.patch.json"
         write_native_sdk_model_patch(patch, cwd, sessions, base_url,
                                      "Verify installed Native SDK staged-file access.",
+                                     extra=[
+                                         {"id": "sandbox-policy", "config": {
+                                             "mode": "workspace-write", "workspaceRoot": str(cwd),
+                                         }},
+                                         {"id": "terminal-bash", "disabled": True},
+                                         {"id": "persistent-pwsh" if IS_WINDOWS else "persistent-bash",
+                                          "disabled": True},
+                                     ],
                                      input_modalities=("text", "image"))
         request_offset = len(MockModelHandler.requests)
         started, release = threading.Event(), threading.Event()
@@ -1105,8 +1133,7 @@ def smoke_sdk_native_staged_files(base_url: str, executable: Path,
                 provider="fixture", model="fixture-model", cwd=str(cwd), rsh_home=str(home),
                 profile="native-sdk", patches=(str(patch),), allowed_tools=("read_file", "write_file"),
                 workspace_write_root=str(cwd),
-                env={"NATIVE_SDK_FIXTURE_KEY": "fixture-key", "RSH_TELEMETRY_DISABLED": "1",
-                     "RSH_PERMISSION_MODE": "workspace-write"},
+                env={"NATIVE_SDK_FIXTURE_KEY": "fixture-key", "RSH_TELEMETRY_DISABLED": "1"},
                 request_timeout_seconds=90,
             ) as harness:
                 try:
@@ -1119,7 +1146,7 @@ def smoke_sdk_native_staged_files(base_url: str, executable: Path,
                         {"type": "file", "receiptId": first_receipt.receipt_id},
                     ])
                     if not started.wait(timeout=60):
-                        raise AssertionError("installed Native SDK made no model request for the staged first file")
+                        raise AssertionError("installed Native SDK did not send the first staged-file tool result to the model")
                     second_receipt = session.upload_file(second_bytes, "second.txt")
                     if (first_receipt.name, first_receipt.bytes) != ("first.txt", len(first_bytes)) \
                             or (second_receipt.name, second_receipt.bytes) != ("second.txt", len(second_bytes)):
@@ -1265,6 +1292,7 @@ def smoke_sdk_native_external(base_url: str, executable: Path, reference: dict[s
                 {"id": "subagents", "config": {"providerName": "external-fixture"}},
                 {"id": "workflow-worker", "config": {"subagentProvider": "external-fixture"}},
                 {"id": "subagent-tool", "config": {"toolName": "subagent", "maxDepth": 1}},
+                {"id": "subagent-tool-fork", "disabled": True},
                 {"id": "ralph-tool", "disabled": True},
             ])
 
@@ -1463,7 +1491,7 @@ def smoke_sdk_mcp(base_url: str, executable: Path | None) -> None:
         server_script = root / "mcp_server.py"
         server_script.write_text(MCP_SERVER_SCRIPT)
         ensure_native_sdk_profile(executable, rsh_home, root)
-        patch = write_native_mcp_patch(root, server_script)
+        patch = write_native_mcp_patch(root, server_script, base_url)
         discovery_log = server_script.with_suffix(".log")
         with RedSparkHarness(
             provider="deepseek-official",
@@ -1474,22 +1502,17 @@ def smoke_sdk_mcp(base_url: str, executable: Path | None) -> None:
             profile="smoke-sdk",
             patches=(str(patch),),
             env={
-                "RSH_PERMISSION_MODE": "danger-full-access",
                 "RSH_TELEMETRY_DISABLED": "1",
             },
             api_key="sk-keyless-smoke",
-            base_url=base_url,
             request_timeout_seconds=60,
         ) as harness:
             result = harness.run(MCP_PROMPT, session_id="mcp-smoke")
 
         assert result.final_response == MCP_TEXT, result.final_response
-        assert discovery_log.read_text().splitlines() == [
-            "initialize",
-            "notifications/initialized",
-            "tools/list",
-            "tools/call",
-        ]
+        methods = discovery_log.read_text().splitlines()
+        assert methods[:4] == ["initialize", "notifications/initialized", "tools/list", "tools/call"], methods
+        assert methods[4:] in ([], ["notifications/cancelled"]), methods
         assert_session_log(sessions, root, MCP_TEXT, "mcp__fixture__add", "42")
 
 def smoke_packaged_runner(executable: Path) -> None:
@@ -1699,13 +1722,6 @@ def assert_session_log(sessions: Path, cwd: Path, *expected_texts: str) -> None:
     for expected in expected_texts:
         if expected not in rendered:
             raise AssertionError(f"session log has no {expected!r} response: {logs[0]}")
-
-def assert_zstd_session_log(sessions: Path) -> None:
-    logs = latest_persisted_session_paths(sessions, compressed=True)
-    if len(logs) != 1:
-        raise AssertionError(f"expected one Zstandard JSONL session log under {sessions}, found {logs}")
-    if not logs[0].read_bytes().startswith(bytes.fromhex("28b52ffd")):
-        raise AssertionError(f"session log has no Zstandard magic: {logs[0]}")
 
 def read_session_logs(sessions: Path) -> dict[str, list[dict[str, object]]]:
     """Parse every persisted JSONL session into a map keyed by header id."""

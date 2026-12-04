@@ -123,10 +123,8 @@ function resolveWorkerSpawn(init: WorkerInit): { entry: string | URL; options: W
  * One live worker-engine run — the seam's {@link WorkflowRun}, returned by
  * `start()` directly. Owns the Worker, the child registry, and the result
  * settlement; `result` never rejects. `meta` is trusted same-process data
- * borrowed as immutable by the handle and lifecycle events. The holder-bound
- * SubagentRuntime handle is captured before the
- * engine returns this run, so unloading the engine removes only the ability to
- * start another workflow; this run can still start and clean up its children.
+ * borrowed as immutable by the handle. The selected Provider owns the run
+ * and drains its children during shutdown.
  */
 export class WorkerRun<Parent> implements WorkflowRun {
   /** Settles exactly once with the run's outcome; never rejects. */
@@ -169,7 +167,6 @@ export class WorkerRun<Parent> implements WorkflowRun {
     private readonly disposeGraceMs: number,
     private readonly observer: NativeWorkflowObserver,
     signal: AbortSignal | undefined,
-    private readonly awaitChildCleanup = false,
   ) {
     this.result = new Promise<WorkflowResult>((resolve) => { this.settleResolve = resolve })
     // workerData rides the structured clone: args are plain JSON by the seam
@@ -243,10 +240,8 @@ export class WorkerRun<Parent> implements WorkflowRun {
    * shared per-child disposal). Waits (at most the grace) for the result and
    * child quiescence, then terminates the worker unconditionally — the
    * thread never outlives its run — and reaps whatever children remain. The
-   * native Provider then waits for its selected Session executions to finish
-   * cleanup; the legacy Provider keeps its bounded external-backend policy.
-   * Idempotent; safe on every path.
-   * @returns resolves after the selected cleanup policy completes; native cleanup failures reject.
+   * Provider waits for its selected Session executions to finish cleanup.
+   * @returns idempotent cleanup; failures reject after all child disposals settle.
    */
   dispose(): Promise<void> {
     if (this.disposed !== undefined) return this.disposed
@@ -273,14 +268,11 @@ export class WorkerRun<Parent> implements WorkflowRun {
       ])
       await this.worker.terminate()
       this.reapChildren('workflow disposed')
-      if (this.awaitChildCleanup) {
-        await this.childQuiescence()
-        const failures = [...this.children.values()].flatMap(record => record.disposalFailed === true ? [record.disposalFailure] : [])
-        if (failures.length > 0) throw new AggregateError(failures, 'workflow native child cleanup failed')
-      }
+      await this.childQuiescence()
+      const failures = [...this.children.values()].flatMap(record => record.disposalFailed === true ? [record.disposalFailure] : [])
+      if (failures.length > 0) throw new AggregateError(failures, 'workflow native child cleanup failed')
     })().then(
       () => { claimed.resolve(undefined) },
-      /* v8 ignore next -- result/quiescence never reject and Worker.terminate is the only external promise */
       (error: unknown) => { claimed.reject(error) },
     )
     return this.disposed
@@ -425,17 +417,9 @@ export class WorkerRun<Parent> implements WorkflowRun {
     const failure = this.childAdmissionFailure()
     if (failure !== undefined) {
       this.post(HostToWorkerType.ChildStartError, { callId, rendered: failure.rendered })
-      if (this.awaitChildCleanup) {
-        const record: ChildRecord = { run }
-        this.children.set(callId, record)
-        await this.disposeChild(callId, record)
-      } else {
-        try {
-          await run.dispose()
-        } catch (error: unknown) {
-          this.ctx.logger.warn(`workflow-worker-thread: refused child dispose failed: ${renderThrown(error)}`)
-        }
-      }
+      const record: ChildRecord = { run }
+      this.children.set(callId, record)
+      await this.disposeChild(callId, record)
       return
     }
 
@@ -477,7 +461,7 @@ export class WorkerRun<Parent> implements WorkflowRun {
       return
     }
     void this.disposeChild(callId, record).then(() => {
-      if (!this.awaitChildCleanup || record.disposalFailed !== true) this.post(HostToWorkerType.ChildDisposed, { callId })
+      if (record.disposalFailed !== true) this.post(HostToWorkerType.ChildDisposed, { callId })
       else this.post(HostToWorkerType.ChildDisposeFailed, { callId, rendered: renderThrown(record.disposalFailure) })
     })
   }
@@ -487,8 +471,7 @@ export class WorkerRun<Parent> implements WorkflowRun {
    * leaves when it settles. Memoized per callId: the worker's dispose RPC,
    * the dispose() host drive, and the reap can all land on the same child —
    * the child's `dispose()` runs once and every caller awaits that one
-   * settlement. A legacy external-backend rejection is logged and retired;
-   * a native cleanup rejection remains tracked and is reported by dispose().
+   * settlement. A failed cleanup remains tracked and is reported by dispose().
    * @param callId - the child's registry key.
    * @param record - the registered child (the caller looked it up).
    * @returns resolves when the disposal attempt settles; failures stay on the record.
@@ -505,8 +488,7 @@ export class WorkerRun<Parent> implements WorkflowRun {
         record.disposalFailure = error
         record.disposalSettled = true
         this.ctx.logger.warn(`workflow-worker-thread: child dispose failed: ${renderThrown(error)}`)
-        if (this.awaitChildCleanup) this.notifyChildQuiescence()
-        else this.finishChild(callId)
+        this.notifyChildQuiescence()
       })
     return record.disposal
   }
@@ -526,17 +508,13 @@ export class WorkerRun<Parent> implements WorkflowRun {
   /** Release waiters only after both pending starts and published children end. */
   private notifyChildQuiescence(): void {
     if (this.pendingStarts.size !== 0) return
-    if (this.awaitChildCleanup) {
-      if ([...this.children.values()].some(record => record.disposalSettled !== true)) return
-    } else if (this.children.size !== 0) return
+    if ([...this.children.values()].some(record => record.disposalSettled !== true)) return
     for (const waiter of this.quiescenceWaiters.splice(0)) waiter()
   }
 
   /** Resolves once every pending start and published child has reached quiescence. */
   private childQuiescence(): Promise<void> {
-    const childrenSettled = this.awaitChildCleanup
-      ? [...this.children.values()].every(record => record.disposalSettled === true)
-      : this.children.size === 0
+    const childrenSettled = [...this.children.values()].every(record => record.disposalSettled === true)
     if (childrenSettled && this.pendingStarts.size === 0) return Promise.resolve()
     return new Promise((resolve) => { this.quiescenceWaiters.push(resolve) })
   }

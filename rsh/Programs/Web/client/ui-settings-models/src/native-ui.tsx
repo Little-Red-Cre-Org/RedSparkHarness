@@ -132,7 +132,7 @@ export const plugin: NativePlugin = {
     context.own(locale.register(NS, { en, zh }))
     const page = createNativeModelsPage(client, schema, key => locale.bind(NS)(key), context.signal)
     context.own(async () => { await page.dispose() })
-    context.own(slots.inject('settings.section', () => slots.register({
+    context.effect(slots.inject('settings.section', () => slots.register({
       name: 'settings.section',
       id: 'models',
       order: 10,

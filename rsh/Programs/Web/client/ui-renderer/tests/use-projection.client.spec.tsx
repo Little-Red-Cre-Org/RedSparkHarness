@@ -10,11 +10,10 @@
  */
 import { describe, expect, it } from 'vitest'
 import { act, render } from '@testing-library/react'
-import { Context } from '@redspark/cordis'
 import type { StoredEntry } from '@redspark/rsh-client-ui-slots'
 import type {
   ScopedStandardSourceBinding, SlotRendererHost, SlotScopeAdapter, StandardSourceBinding,
-} from '@redspark/rsh-client-ui-renderer/client'
+} from '@redspark/rsh-client-ui-slots'
 import { createSlotRenderer } from '../src/client/scoped-slots.tsx'
 
 type SessionBinding = ScopedStandardSourceBinding
@@ -32,7 +31,7 @@ function observable<T>(initial: T) {
 type UseProjectionProp = (key: string, selector?: (v: unknown) => unknown) => unknown
 
 function makeHost() {
-  const scopeCtx = new Context()
+  const scopeCtx = {}
   const absentBinding: StandardSourceBinding = {
     key: undefined,
     hooks: { session: undefined },

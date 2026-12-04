@@ -1,26 +1,26 @@
-/** Cordis access to the launcher-owned environment snapshot. */
-import type { Context } from '@redspark/cordis'
+/** Read an optional launch snapshot through a host-owned service accessor. */
 import { createLaunchEnvironmentSnapshot, type LaunchEnvironmentSnapshot } from './native.ts'
 
 export * from './native.ts'
 
-/** Context slot the launcher fills with this run's snapshot before any config entry mounts. */
+/** Service key used to share the launch snapshot. */
 export const RSH_LAUNCH_ENVIRONMENT_KEY = 'launchEnvironment'
 
-/**
- * Return the launcher's snapshot, or the inherited environment as the sole
- * layer when the host provided none.
- * @param ctx - the consuming plugin's context.
- * @returns the snapshot to resolve user-facing values against.
- */
-export function launchEnvironmentOf(ctx: Context): LaunchEnvironmentSnapshot {
-  return ctx.get(RSH_LAUNCH_ENVIRONMENT_KEY)
-    ?? createLaunchEnvironmentSnapshot([{ source: 'process', values: process.env as Record<string, string> }])
+/** Read access to the optional launch snapshot furnished by the host. */
+export interface LaunchEnvironmentReader {
+  /**
+   * @param name - launch environment service key.
+   * @returns the supplied snapshot or undefined.
+   */
+  get(name: typeof RSH_LAUNCH_ENVIRONMENT_KEY): LaunchEnvironmentSnapshot | undefined
 }
 
-declare module '@redspark/cordis' {
-  interface Context {
-    /** Launcher-owned snapshot of this run's environment; absent in compositions the product CLI did not boot. */
-    launchEnvironment?: LaunchEnvironmentSnapshot
-  }
+/**
+ * Resolve the selected launch snapshot, falling back to the inherited process environment.
+ * @param reader - host accessor for the optional launch snapshot.
+ * @returns the snapshot used to resolve user-facing values.
+ */
+export function launchEnvironmentOf(reader: LaunchEnvironmentReader): LaunchEnvironmentSnapshot {
+  return reader.get(RSH_LAUNCH_ENVIRONMENT_KEY)
+    ?? createLaunchEnvironmentSnapshot([{ source: 'process', values: process.env as Record<string, string> }])
 }

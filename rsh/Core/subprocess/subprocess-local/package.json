@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-subprocess-local",
-  "description": "Local-subprocess implementation of the RedSpark Harness subprocess seam",
+  "description": "Local Native Provider for subprocesses, child connections and terminals",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -20,10 +20,15 @@
     "native": {
       "apiVersion": 1,
       "entry": "./native",
-      "targets": ["host"],
+      "targets": [
+        "host"
+      ],
       "requires": [],
       "optional": [],
-      "provides": ["subprocess", "childConnection"]
+      "provides": [
+        "subprocess",
+        "childConnection"
+      ]
     }
   },
   "main": "lib/index.js",
@@ -65,11 +70,7 @@
   "peerDependencies": {
     "@redspark/rsh-subprocess": "workspace:^",
     "@redspark/rsh-timeout": "workspace:^",
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": { "optional": true }
   },
   "dependencies": {
     "@redspark/rsh-win32-process": "workspace:^",
@@ -77,10 +78,9 @@
     "node-pty": "1.2.0-beta.15"
   },
   "devDependencies": {
-    "@redspark/rsh-loader-smoke": "workspace:^",
     "@redspark/rsh-subprocess": "workspace:^",
     "@redspark/rsh-timeout": "workspace:^",
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-native-runtime": "workspace:^"
+    "@redspark/rsh-native-runtime": "workspace:^",
+    "tsx": "^4.19.2"
   }
 }

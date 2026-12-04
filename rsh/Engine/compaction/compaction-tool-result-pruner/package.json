@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-compaction-tool-result-pruner",
-  "description": "Replay-safe model-free head/middle/tail pruning for tool-result surface nodes",
+  "description": "Native replay-safe model-free pruning for tool-result surface nodes",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -49,31 +49,19 @@
     }
   },
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-compaction": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
     "@redspark/rsh-token-meter": "workspace:^"
   },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
-  },
   "dependencies": {
     "@redspark/rsh-util-values": "workspace:^",
-    "@redspark/schemastery": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/cordis-plugin-include": "workspace:^",
-    "@redspark/cordis-plugin-loader": "workspace:^",
     "@redspark/rsh-compaction": "workspace:^",
-    "@redspark/rsh-invariants": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
     "@redspark/rsh-token-meter": "workspace:^"
   }
 }

@@ -7,7 +7,7 @@
 
 已发布插件向选定工具注册表提供的所有面向模型的工具：模型通过系统提示词组装获得的 `name`、`description` 和 JSON Schema `parameters`。本目录是[子系统页面](subsystems/core.zh.md)（类型及每页生成的 `cordis-surface` 接线区域）的补充；本页列出的是向 agent（智能体）提供的*工具*。
 
-英文源文件由系统**生成**，并通过 `pnpm run verify-tool-catalog`（`doc-sync`（文档同步门禁）的一部分）验证新鲜度；本中文文件作为经评审对侧通过双语配对维护。与 Cordis 目录（纯源码 AST 处理）不同，英文生成器会在对应的真实 Cordis Context 或 NativeHost 中**启动**每个工具插件并读取选定注册表的 schema，因为工具 schema 无法通过静态分析完全确定，例如运行时展开的枚举、拼接的描述、由配置决定的名称以及使用原始 JSON Schema 的 MCP 工具。完整性守卫会 glob 匹配 `rsh/*/tool-*`；如果生成器的启动 manifest（元数据清单）遗漏任何包，检查就会失败，因此新工具不会在无人察觉的情况下缺少文档。
+英文源文件由系统**生成**，并通过 `pnpm run verify-tool-catalog`（`doc-sync`（文档同步门禁）的一部分）验证新鲜度；本中文文件作为经评审对侧通过双语配对维护。与 Cordis 目录（纯源码 AST 处理）不同，英文生成器会在对应的Native Host 中**启动**每个工具插件并读取选定注册表的 schema，因为工具 schema 无法通过静态分析完全确定，例如运行时展开的枚举、拼接的描述、由配置决定的名称以及使用原始 JSON Schema 的 MCP 工具。完整性检查覆盖 `tool-*` 与 `native-tool-*` 包；如果生成器的启动 manifest（元数据清单）遗漏任何包，检查就会失败，因此新工具不会在无人察觉的情况下缺少文档。
 
 范围：`rsh/*/tool-*` 下已发布的产品工具，每个工具均使用其**默认**配置启动；但如果某个 Config 字段是**必填项**且没有默认值，生成器就必须作出选择，对应包的说明会记录本页展示的是哪个分支。注册的工具**名称**可以是加载时配置，例如 `tool-subagent` 的 `toolName`，因此部署可能以不同名称或额外名称提供某个包；如果存在随产品发布的别名，对应包的说明会予以记录。`examples/` 中的演示工具（例如 `echo`）不在范围内，这与 Cordis 目录仅涵盖包的范围一致。
 
@@ -19,33 +19,33 @@
 
 | 工具包 | 模型可见名称 | 依赖 | 写入／影响 | 随产品发布的别名 | 部署说明 |
 | --- | --- | --- | --- | --- | --- |
-| `@redspark/rsh-tool-ask-user` | `ask_user_question` | `ctx.tools`、`ctx.userQuestions` | `tool/call`、`tool/result after a UI/provider answers the question` | - | ask_user_question 会暂停工具调用，直到当前 UI 提供方返回人类答案。 |
-| `@redspark/rsh-tools` | `run_code` | `ctx.tools`、`ctx.codeRuntime (execution time)`、`ctx.systemPrompt` | `tool/call`、`one tool/ptc-dispatch-start + tool/ptc-dispatch pair per bridged sub-call`、`tool/result` | - | 在 `mode: ptc`／`mode: both` 下，它由工具注册表所有，作为可过滤能力层之外的保留传输机制（参见 PTC mode Agent Note）。在 `ptc` 下，它是注册表对协议格式（wire format）的唯一贡献；其他可见能力在使用已加载运行时语言生成的 SDK 章节中声明。程序通过 binding 调用这些能力，调用按照原生并发约定调度：启动顺序和策略遵循提交顺序，并发安全的函数体最多重叠执行 `maxParallelSubCalls` 个。调用会重新进入完整且受守卫保护的工具流水线，并将每个嵌套执行关联到此外层结果。 |
-| `@redspark/rsh-plan-mode` | `exit_plan_mode` | `ctx.tools`、`ctx.systemPrompt`、`ctx.userQuestions (execution time, opportunistic)` | `tool/call`、`plan/mode inactive on an approved review`、`tool/result` | - | 规划未激活时，exit_plan_mode 仍保留在面向模型的 schema 中，这样状态转换不会在规划策略变更之外额外造成工具目录变动。其执行路径会拒绝规划模式之外的调用；在规划模式下，它通过用户交互 seam 提交计划（批准／根据反馈继续规划），批准后会在步骤边界记录规划模式已停用。 |
-| `@redspark/rsh-tool-bash` | `bash` | `ctx.tools`、`ctx.shell`、`ctx.systemPrompt`、`ctx.shellEnv`、`ctx.jobs at call time for run_in_background` | `tool/call`、`tool/result` | - | bash 工具是 bash 执行器 seam 面向模型的消费方。使用 `run_in_background` 的运行会注册到通用 `ctx.jobs` 运行时，并通过 `job_*` 工具（来自 `@redspark/rsh-tool-jobs`）收集／停止；禁用 `enableRunInBackground` 配置（默认为 true）后，该参数会被完全移除。 |
-| `@redspark/rsh-tool-present` | `present` | `ctx.tools`, `ctx.fs`, `ctx.sessionProjections` | `tool/call`, `deliverables/presented 在成功的最终结果之后`, `tool/result` | - | 交付归调用方 Session 所有；Web ui-deliverables 提供源文件打开与卡片。 |
-| `@redspark/rsh-tool-pwsh` | `pwsh` | `ctx.tools`、`ctx.shell`、`ctx.systemPrompt`、`ctx.shellEnv`、`ctx.jobs at call time for run_in_background` | `tool/call`、`tool/result` | - | pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费方（由 `@redspark/rsh-pwsh-local` 等 PowerShell 执行器为 `ctx.shell` 提供后端）；除沙箱接口外，它逐项对应 bash 工具调用。使用 `run_in_background` 的运行会注册到通用 `ctx.jobs` 运行时，并通过 `job_*` 工具收集／停止；托管的 `RSH_*` 环境来自 `@redspark/rsh-shell-env`。每次调用都在新进程中运行，不使用持久 PTY 会话。路径采用原生 `C:\...` 形式，变量采用 `$env:NAME`。 |
+| `@redspark/rsh-tool-ask-user` | `ask_user_question` | `tools`、`userQuestions` | `tool/call`、`tool/result after a UI/provider answers the question` | - | ask_user_question 会暂停工具调用，直到当前 UI 提供方返回人类答案。 |
+| `@redspark/rsh-plan-mode` | `exit_plan_mode` | `tools`、`activeSessions`、`userQuestions (when reviewing a plan)` | `tool/call`、`plan/mode inactive on an approved review`、`tool/result` | - | 规划未激活时，exit_plan_mode 仍保留在面向模型的 schema 中，这样状态转换不会在规划策略变更之外额外造成工具目录变动。其执行路径会拒绝规划模式之外的调用；在规划模式下，它通过用户交互 seam 提交计划（批准／根据反馈继续规划），批准后会在步骤边界记录规划模式已停用。 |
+| `@redspark/rsh-tool-bash` | `bash` | `tools`, `shell`, `shellEnv`, `jobs and jobControls for run_in_background` | `tool/call`, `tool/result` | - | Bash 工具通过选定的 shell Provider 执行新命令。后台执行需要匹配的 Native Jobs 注册表和控制工具。设置 `enableRunInBackground: false` 可移除后台参数。 |
+| `@redspark/rsh-tool-present` | `present` | `tools`, `fs` | `tool/call`, `deliverables/presented after a successful final result`, `tool/result` | - | 交付归调用方 Session 所有；Web ui-deliverables 提供源文件打开与卡片。 |
+| `@redspark/rsh-tool-pwsh` | `pwsh` | `tools`, `shell`, `shellEnv`, `jobs and jobControls for run_in_background` | `tool/call`, `tool/result` | - | PowerShell 工具在新的 shell 中运行每条命令，使用 PowerShell 语法和选定的 shell Provider。后台执行需要匹配的 Native Jobs 注册表和控制工具。 |
 | `@redspark/rsh-tool-code-runtime` | `run_code` | `tools`, `codeRuntime`, `fs` | `tool/call`, `tool/ptc-dispatch-start`, `tool/ptc-dispatch`, `tool/result` | - | 原生 run_code 由选定的代码工具 Consumer 注册。本目录通过 TypeScript worker-thread Provider 采集；选用 Python Provider 时，code 参数描述和 SDK 语言会相应变化。 |
-| `@redspark/rsh-tool-bash-persistent` | `bash` | `ctx.tools`、`ctx.terminals`、`an owning Agent at execution time` | `tool/call`、`PTY shell state`、`tool/result` | - | 一个按所有者隔离的持久 bash 工具；部署组合提供 PTY 后端，并可覆盖面向模型的环境描述。 |
-| `@redspark/rsh-tool-pwsh-persistent` | `pwsh` | `ctx.tools`、`ctx.terminals`、`an owning Agent at execution time` | `tool/call`、`PTY shell state`、`tool/result` | - | 一个按所有者隔离的持久 pwsh 工具，持久 bash 工具的 Windows 对应物；部署组合提供 pwsh 方言的 PTY 后端，并可覆盖面向模型的环境描述。 |
-| `@redspark/rsh-tool-str-replace-editor` | `str_replace_editor` | `ctx.tools`、`ctx.fs` | `tool/call`、`fs/observed after view presence/absence, edit absence, or successful mutation`、`tool/result` | - | 基于文件系统 seam 的独立查看／创建／唯一字面量替换／按行插入工具；可与任何 shell 或终端接口组合。 |
-| `@redspark/rsh-tool-fs` | `edit`、`read`、`read_image`、`write` | `ctx.tools`、`ctx.fs`、`ctx.systemPrompt`、`ctx.attachments (image-tool registration)`、`ctx.llm + an image-capable route (image-tool execution)` | `tool/call`、`fs/write-intent or fs/edit-intent for mutations`、`fs/observed after read presence/absence or successful file operation`、`durable attachment (read_image)`、`tool/result` | - | 先读后写／编辑策略由 `@redspark/rsh-fs-observation-policy` 添加；它是一个 `fs/*` 事件门禁插件，不会改变 schema。加载这些工具的部署按预期也应加载该插件。没有 `ctx.attachments` 时图片工具不会注册；其 schema 与路由无关，执行时除非确切路由的模型声明图片输入，否则拒绝。 |
-| `@redspark/rsh-tool-fs-search` | `glob`、`grep` | `ctx.tools`、`ctx.subprocess`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn 随包提供的 ripgrep 二进制文件（`@vscode/ripgrep`），并作为普通前台调用运行，绝不作为后台任务；无需在宿主机安装 `rg`，也不经过 shell 层。本目录使用 `sampleOverCapGlobResults: true`；部署必须显式选择该行为。结果超过上限时，会通过可选的 ctx.spillStore 后端保存完整的格式化列表；在共置部署中，如果后端公开本地路径，返回的定位信息可供后续读取／搜索。 |
-| `@redspark/rsh-tool-terminal` | `terminal_close`、`terminal_list`、`terminal_open`、`terminal_read`、`terminal_send`、`terminal_signal` | `ctx.tools`、`ctx.terminals`、`ctx.systemPrompt`、`ctx.jobs at call time for run_in_background` | `tool/call`、`tool/result` | - | 这 6 个终端工具需要选择启用，用于补充一次性 bash／文件系统工具。`terminal_send(run_in_background: true)` 会注册到 `ctx.jobs`；schema 不包含 TUI、具名按键序列、BEL、调整尺寸、自动启动和跨 agent 共享。 |
-| `@redspark/rsh-tool-goal` | `create_goal`、`get_goal`、`update_goal` | `ctx.tools`、`ctx.agents`、`ctx.goals`、`ctx.systemPrompt`、`a calling Agent in an authorized open turn` | `tool/call`、`goal/change for mutations`、`tool/result` | - | create、edit、pause 和 resume 要求直接来自人类的根权限；complete 和 blocked 也接受确切的当前 Goal Round。blocked 的默认下限是 3 个获准的 Round。 |
+| `@redspark/rsh-tool-bash-persistent` | `bash` | `agents`, `tools`, `terminals` | `tool/call`, `PTY shell state`, `tool/result` | - | 每个 Agent 使用独立的持久 bash。部署选择提供终端的 PTY 后端。 |
+| `@redspark/rsh-tool-pwsh-persistent` | `pwsh` | `agents`, `tools`, `terminals` | `tool/call`, `PTY shell state`, `tool/result` | - | 每个 Agent 使用独立的持久 pwsh。部署选择提供终端的 PTY 后端。 |
+| `@redspark/rsh-tool-str-replace-editor` | `str_replace_editor` | `tools`, `fs`, `fsObservationPolicy` | `tool/call`, `fs/observed after view presence/absence, edit absence, or successful mutation`, `tool/result` | - | 基于文件系统 seam 的独立查看／创建／唯一字面量替换／按行插入工具；可与任何 shell 或终端接口组合。 |
+| `@redspark/rsh-tool-fs` | `edit`、`read`、`read_image`、`write` | `tools`、`fs`、`fsObservationPolicy`、`read_image` 需要 `attachments` 和支持图片输入的模型 | `tool/call`、文件观测与带守卫的修改、`read_image` 的持久附件、`tool/result` | - | 读取后才能编辑或覆盖现有文件。`read_image` 需要持久附件 Provider。 |
+| `@redspark/rsh-tool-fs-search` | `glob`、`grep` | `tools`、`subprocess` | `tool/call`、`tool/result` | - | glob 和 grep 通过所选的 subprocess Provider 启动随包提供的 ripgrep。结果超过上限时，可通过 spill 存储保存完整格式化列表。目录使用 `sampleOverCapGlobResults: true`。 |
+| `@redspark/rsh-tool-terminal` | `terminal_close`、`terminal_list`、`terminal_open`、`terminal_read`、`terminal_send`、`terminal_signal` | `tools`、`terminals`、启用后台发送时需要 `jobs` | `tool/call`、`tool/result` | - | 六个工具操作调用 Agent 所有的 PTY 会话。后台发送通过 Jobs Provider 发布输出和完成状态。 |
+| `@redspark/rsh-tool-goal` | `create_goal`、`get_goal`、`update_goal` | `tools`、`agents`、`activeSessions`、`goals`、`promptSections`、`a calling Agent in an authorized open turn` | `tool/call`、`goal/change for mutations`、`tool/result` | - | create、edit、pause 和 resume 要求直接来自人类的根权限；complete 和 blocked 也接受确切的当前 Goal Round。blocked 的默认下限是 3 个获准的 Round。 |
 | `@redspark/rsh-task-scheduler` | `task_schedule` | `ctx.tools`, `owning root Agent`, `task database`, `Agent presets and permission presets` | `tool/call`, `tool/result`, `task plans and run receipts in SQLite`, `independent execution session events` | - | 按需启用的持久化单次与固定周期 Agent 任务。管理限于创建会话，执行使用独立会话。完成表示 Agent 轮次结束，不代表代码验证通过。 |
 | `@redspark/rsh-schedule` | `schedule_create`、`schedule_delete`、`schedule_list` | `ctx.tools`、`ctx.sessions`（Cordis）或 `activeSessions`（Native）、Session 持久化、确切的 live 根 Session owner | `tool/call`、`schedule/change create or delete`、`tool/result` | - | Cordis 会在 overlay 加载后创建的根 Agent scope 中注册工具；Native Host 入口会在首个模型请求捕获工具快照前，附加到现有及未来的确切根 Session owner。若 tool allowlist 允许，Native 首轮会包含这些 schema。版本 1 接受 after_seconds、显式绝对 at 和有界固定速率 every_seconds，并披露 session-local 交付；管理读取与变更必须通过共享的 Session 持久化 barrier。 |
-| `@redspark/rsh-tool-lsp` | `lsp` | `ctx.tools`、`ctx.lsp`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，因此其模型可见 schema 在更换提供方时保持稳定。运行时要求已注册提供方，例如 `@redspark/rsh-lsp-stdio`；如果没有提供方，查询会返回结构化 `LSP_UNAVAILABLE` 错误，而不会改变 schema。 |
+| `@redspark/rsh-tool-lsp` | `lsp` | `tools`, `lsp`, `promptSections` | `tool/call`, `tool/result` | - | 四种导航操作共用一个 schema。没有提供方匹配时，查询返回 LSP_UNAVAILABLE。 |
 | `@redspark/rsh-tool-ralph` | `ralph` | `ctx.tools`、`ctx.workflowEngine`、`ctx.subagents`、`ctx.systemPrompt`、`a calling Agent (exec.agent parents every fresh round)` | `tool/call`、`tool/result`、`workflow and child session events during execution` | - | 固定的前台工作流会在每个 Round 启动一个全新的结构化子级；模型只能选择不可变目标和可选的 Round 上限。 |
-| `@redspark/rsh-tool-skill` | `skill` | `ctx.tools`、`ctx.agents`、`ctx.skills` | `tool/call`、`tool/result`、`user/message replacement catalogs via agent.inject()` | - | - |
-| `@redspark/rsh-tool-session-query` | `session_event_read`、`session_event_search`、`session_event_trace`、`session_search`、`session_trace` | `ctx.tools`、`ctx.systemPrompt`、`ctx.sessionQuery`、`a calling Agent for workspace authority` | `tool/call`、`tool/result` | - | 这 5 个只读工具会隐藏提供方游标，并根据不可变的调用 agent 会话为每个结果授权。该包需要选择启用；需要强制截止时间或限制行内输出的组合还会挂载通用超时或 spill 策略。 |
-| `@redspark/rsh-tool-subagent` | `list_subagent_models`、`subagent` | `ctx.tools`、`ctx.subagents`、`ctx.systemPrompt`、`用于模型发现和所选路由校验的 ctx.llm` | `tool/call`、`tool/result`、`child session events through the chosen provider` | `subagent`、`subagent_fork` | 注册的委派工具名称取决于加载时 `toolName` 配置（默认为 `subagent`）；上述默认 schema 关闭模型选择，而发现 schema 则展示为已启用 Session 中可用的固定配套工具。Web preset 会在每个新顶层 Session 创建时读取插件页偏好，并为其子 Session 保留该决定；`subagent_fork` 始终使用固定路由。每个实例通过 `modelSelectionSettings`、`backgroundMode` 与 `enableRunInBackground` 独立控制是否读取模型选择设置及其后台行为。 |
-| `@redspark/rsh-tool-subagent-control` | `interrupt_agent`、`list_agents`、`send_message` | `ctx.tools`、`ctx.subagents`、`ctx.agents and ctx.sessionProjections (list_agents only)` | `tool/call`、`tool/result`、`child session events through ctx.subagents` | - | 这些是控制可继续后台 subagent 的全局命名工具：绑定提供方的 `tool-subagent` 实例注册不同的委派工具；本包注册一次 `send_message` 和 `interrupt_agent`，另由 `list_agents` 通过单独加载的 `/list-agents` 插件提供，其目录行使用 sessionProjections 和实时 Agent 注册表。 |
-| `@redspark/rsh-tool-jobs` | `job_kill`、`job_list`、`job_output` | `ctx.tools`、`ctx.jobs`、`ctx.systemPrompt` | `tool/call`、`tool/result`、`user/message via agent.inject() for background completion notices` | - | 与任务种类无关的后台任务控制器：后台 bash 命令、PTY 发送和 subagent 都通过相同的 3 个工具读取、列出和终止。加载该插件会挂接控制器，从而启用生产方的 `ctx.jobs.start()`。 |
+| `@redspark/rsh-tool-skill` | `skill` | `tools`, `skills`, `requestContexts` | `tool/call`, `tool/result`, `user/message replacement catalogs` | - | - |
+| `@redspark/rsh-tool-session-query` | `session_event_read`、`session_event_search`、`session_event_trace`、`session_search`、`session_trace` | `tools`、`promptSections`、`sessionQuery`、`sessionProjections`、`a calling Agent for workspace authority` | `tool/call`、`tool/result` | - | 这 5 个只读工具会隐藏提供方游标，并根据不可变的调用 agent 会话为每个结果授权。该包需要选择启用；需要强制截止时间或限制行内输出的组合还会挂载通用超时或 spill 策略。 |
+| `@redspark/rsh-tool-subagent` | `subagent`, `subagent_fork` | `tools`, `subagents`, `subagentControls for continuable runs` | `tool/call`, `tool/result`, `child Session events through the selected Provider` | - | Set toolName for each delegation instance. The subagent_fork instance uses completed-turn inheritance and executes once. Only explicit allowedModels enables model-selected routes. | | 按部署选择委派名称。`subagent_fork` 用已完成轮次作为种子并执行一次。`allowedModels` 启用模型选择子任务路由。 |
+| `@redspark/rsh-tool-subagent-control` | `interrupt_agent`, `send_message` | `tools`, `subagents` | `tool/call`, `tool/result`, `child Session events through the selected Provider` | - | - | | - |
+| `@redspark/rsh-native-tool-subagent-list-agents` | `list_agents` | `tools`, `subagents` | `tool/call`, `tool/result` | - | - | | - |
+| `@redspark/rsh-native-tool-jobs` | `job_kill`、`job_list`、`job_output` | `tools`、`jobs` | `tool/call`、`tool/result` | - | 读取、列出并请求取消当前 Agent 所拥有的后台任务。控制工具与 Shell、终端和 Subagent 生产方使用同一 Native 任务注册表。 |
 | `@redspark/rsh-experimental-tool-agent-team` | `interrupt_agent`、`list_agents`、`send_message`、`spawn_teammate`、`team_task_create`、`team_task_get`、`team_task_list`、`team_task_update`、`wait_agent` | `tools`、`agentTeams`、`agents`、`activeSessions`、`promptSections`、`an exact live Team member Agent` | `tool/call`、`team/member`、`team/message/queued`、`team/message/delivered`、`team/task`、`tool/result` | - | 这 9 个工具限定于隐式 Team Lead 与持久 teammate 作用域。Native 安装器把它们挂到每个活跃成员作用域，因此只有选择 Agent Teams 作为协作面的 profile 才会选用该包。 |
-| `@redspark/rsh-tool-todo` | `todo_write` | `ctx.tools`、`owning Agent session` | `tool/call`、`todo/write`、`tool/result` | - | todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为检查清单。`allowParallelInProgress` 是没有默认值的必填项，因此本目录明确选择 `true`，对应描述允许同时存在多个 `in_progress` 项。选择 `false` 的部署会获得同一工具，但描述会要求只能有 1 个活动任务。 |
+| `@redspark/rsh-tool-todo` | `todo_write` | `tools`, `activeSessions` | `tool/call`, `todo/write`, `tool/result` | - | todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为检查清单。`allowParallelInProgress` 是没有默认值的必填项，因此本目录明确选择 `true`，对应描述允许同时存在多个 `in_progress` 项。选择 `false` 的部署会获得同一工具，但描述会要求只能有 1 个活动任务。 |
 | `@redspark/rsh-tool-workflow` | `workflow` | `ctx.tools`、`ctx.workflowEngine`、`ctx.systemPrompt`、`a calling Agent (exec.agent parents the script children)` | `tool/call`、`tool/result` | - | - |
-| `@redspark/rsh-tool-web` | `web_fetch`、`web_search` | `ctx.tools`、`ctx.web`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可见 schema 在更换后端时保持稳定。 |
+| `@redspark/rsh-tool-web` | `web_fetch`、`web_search` | `tools`、`web` | `tool/call`、`tool/result` | - | Web 服务选择搜索和抓取提供方。切换后端时，模型看到的工具 schema 一致。 |
 
 <a id="redsparkrsh-tool-ask-user"></a>
 
@@ -58,12 +58,20 @@
 ```json
 {
   "type": "object",
+  "required": [
+    "questions"
+  ],
+  "additionalProperties": false,
   "properties": {
     "questions": {
       "type": "array",
       "description": "Questions to ask the user before continuing.",
       "items": {
         "type": "object",
+        "required": [
+          "id",
+          "question"
+        ],
         "additionalProperties": true,
         "properties": {
           "id": {
@@ -83,6 +91,9 @@
             "description": "Optional choices to show the user. If you recommend one, put it first and append \"(Recommended)\" to that label.",
             "items": {
               "type": "object",
+              "required": [
+                "label"
+              ],
               "additionalProperties": true,
               "properties": {
                 "label": {
@@ -93,65 +104,23 @@
                   "type": "string",
                   "description": "One sentence explaining the tradeoff or impact."
                 }
-              },
-              "required": [
-                "label"
-              ]
+              }
             }
           },
           "multi_select": {
             "type": "boolean",
             "description": "Whether the user may select more than one option. Defaults to false."
           }
-        },
-        "required": [
-          "id",
-          "question"
-        ]
+        }
       }
     }
-  },
-  "required": [
-    "questions"
-  ]
+  }
 }
 ```
 
-来源：[`rsh/Modules/Official/interaction/tool-ask-user/src/index.ts`](../Modules/Official/interaction/tool-ask-user/src/index.ts)
+来源：[`rsh/Modules/Official/interaction/tool-ask-user/src/native.ts`](../Modules/Official/interaction/tool-ask-user/src/native.ts)
 
 ask_user_question 会暂停工具调用，直到当前 UI 提供方返回人类答案。
-
-<a id="redsparkrsh-tools"></a>
-
-## `@redspark/rsh-tools`
-
-### `run_code`
-
-针对可用工具执行 TypeScript 程序。接受两个必填参数：`code`，即异步函数的**函数体**（仅使用可擦除语法；支持顶层 `await` 和 `return`）；以及 `description`，简要说明该程序做什么。请根据系统提示词中的声明，以 `await tools.name(args)` 形式调用工具。只有打印或返回的内容属于程序输出，请谨慎筛选。含图片的子工具结果会在运行结束后附加。
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "code": {
-      "type": "string",
-      "description": "The program: the body of an async TypeScript function."
-    },
-    "description": {
-      "type": "string",
-      "description": "Clear, concise description of what this program does in active voice, 5-10 words (shown in the UI). Examples: \"Count TODO markers across packages\"; \"Read failing test and its fixture\"; \"Rename config key in every cordis.yml\"."
-    }
-  },
-  "required": [
-    "code",
-    "description"
-  ]
-}
-```
-
-来源：[`rsh/Engine/core/tools/src/ptc.ts`](../Engine/core/tools/src/ptc.ts)
-
-在 `mode: ptc`／`mode: both` 下，它由工具注册表所有，作为可过滤能力层之外的保留传输机制（参见 PTC mode Agent Note）。在 `ptc` 下，它是注册表对协议格式的唯一贡献；其他可见能力在使用已加载运行时语言生成的 SDK 章节中声明。程序通过 binding 调用这些能力，调用按照原生并发约定调度：启动顺序和策略遵循提交顺序，并发安全的函数体最多重叠执行 `maxParallelSubCalls` 个。调用会重新进入完整且受守卫保护的工具流水线，并将每个嵌套执行关联到此外层结果。
 
 <a id="redsparkrsh-plan-mode"></a>
 
@@ -164,6 +133,7 @@ ask_user_question 会暂停工具调用，直到当前 UI 提供方返回人类�
 ```json
 {
   "type": "object",
+  "additionalProperties": false,
   "properties": {
     "plan": {
       "type": "string",
@@ -176,7 +146,7 @@ ask_user_question 会暂停工具调用，直到当前 UI 提供方返回人类�
 }
 ```
 
-来源：[`rsh/Modules/Official/plan/plan-mode/src/index.ts`](../Modules/Official/plan/plan-mode/src/index.ts)
+来源：[`rsh/Modules/Official/plan/plan-mode/src/native.ts`](../Modules/Official/plan/plan-mode/src/native.ts)
 
 规划未激活时，exit_plan_mode 仍保留在面向模型的 schema 中，这样状态转换不会在规划策略变更之外额外造成工具目录变动。其执行路径会拒绝规划模式之外的调用；在规划模式下，它通过用户交互 seam 提交计划（批准／根据反馈继续规划），批准后会在步骤边界记录规划模式已停用。
 
@@ -194,35 +164,36 @@ ask_user_question 会暂停工具调用，直到当前 UI 提供方返回人类�
   "properties": {
     "command": {
       "type": "string",
-      "description": "The bash command to execute."
+      "description": "Bash source to run in a fresh shell."
     },
     "description": {
       "type": "string",
-      "description": "Clear, concise description of what this command does in active voice, 5-10 words (shown in the UI). Examples: \"ls\" → \"List files in current directory\"; \"git status\" → \"Show working tree status\"; \"npm install\" → \"Install package dependencies\"."
+      "description": "Brief description of the command for the user."
     },
     "timeoutMs": {
       "type": "number",
-      "description": "Timeout in milliseconds. The executor applies its configured default and cap, and kills the command on expiry."
+      "description": "Foreground timeout in milliseconds, capped by the executor."
     },
     "workdir": {
       "type": "string",
-      "description": "Working directory for this command. Defaults to the session workspace; a relative path is resolved against it."
+      "description": "Working directory; relative paths use the Session workspace."
     },
     "run_in_background": {
       "type": "boolean",
-      "description": "Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies."
+      "description": "Start a managed job without a command timeout."
     }
   },
   "required": [
     "command",
     "description"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Modules/Official/shell/tool-bash/src/index.ts`](../Modules/Official/shell/tool-bash/src/index.ts)
+来源：[`rsh/Modules/Official/shell/tool-bash/src/native.ts`](../Modules/Official/shell/tool-bash/src/native.ts)
 
-bash 工具是 bash 执行器 seam 面向模型的消费方。使用 `run_in_background` 的运行会注册到通用 `ctx.jobs` 运行时，并通过 `job_*` 工具（来自 `@redspark/rsh-tool-jobs`）收集／停止；禁用 `enableRunInBackground` 配置（默认为 true）后，该参数会被完全移除。
+Bash 工具通过选定的 shell Provider 执行新命令。后台执行需要匹配的 Native Jobs 注册表和控制工具。设置 `enableRunInBackground: false` 可移除后台参数。
 
 <a id="redsparkrsh-tool-present"></a>
 
@@ -240,7 +211,6 @@ bash 工具是 bash 执行器 seam 面向模型的消费方。使用 `run_in_bac
       "type": "array",
       "items": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "path": {
             "type": "string",
@@ -253,17 +223,19 @@ bash 工具是 bash 执行器 seam 面向模型的消费方。使用 `run_in_bac
         },
         "required": [
           "path"
-        ]
+        ],
+        "additionalProperties": false
       }
     }
   },
   "required": [
     "files"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源： [`rsh/Modules/Official/fs/tool-present/src/index.ts`](../Modules/Official/fs/tool-present/src/index.ts)
+来源： [`rsh/Modules/Official/fs/tool-present/src/native.ts`](../Modules/Official/fs/tool-present/src/native.ts)
 
 交付归调用方 Session 所有；Web ui-deliverables 提供源文件打开与卡片。
 
@@ -281,35 +253,36 @@ bash 工具是 bash 执行器 seam 面向模型的消费方。使用 `run_in_bac
   "properties": {
     "command": {
       "type": "string",
-      "description": "The PowerShell command to execute."
+      "description": "PowerShell source to run in a fresh shell."
     },
     "description": {
       "type": "string",
-      "description": "Clear, concise description of what this command does in active voice, 5-10 words (shown in the UI). Examples: \"ls\" → \"List files in current directory\"; \"git status\" → \"Show working tree status\"; \"Get-Process\" → \"List running processes\"."
+      "description": "Brief description of the command for the user."
     },
     "timeoutMs": {
       "type": "number",
-      "description": "Timeout in milliseconds. The executor applies its configured default and cap, and kills the command on expiry."
+      "description": "Foreground timeout in milliseconds, capped by the executor."
     },
     "workdir": {
       "type": "string",
-      "description": "Working directory for this command. Defaults to the session workspace; a relative path is resolved against it."
+      "description": "Working directory; relative paths use the Session workspace."
     },
     "run_in_background": {
       "type": "boolean",
-      "description": "Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies."
+      "description": "Start a managed job without a command timeout."
     }
   },
   "required": [
     "command",
     "description"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Modules/Official/shell/tool-pwsh/src/index.ts`](../Modules/Official/shell/tool-pwsh/src/index.ts)
+来源：[`rsh/Modules/Official/shell/tool-pwsh/src/native.ts`](../Modules/Official/shell/tool-pwsh/src/native.ts)
 
-pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费方（由 `@redspark/rsh-pwsh-local` 等 PowerShell 执行器为 `ctx.shell` 提供后端）；除沙箱接口外，它逐项对应 bash 工具调用。使用 `run_in_background` 的运行会注册到通用 `ctx.jobs` 运行时，并通过 `job_*` 工具收集／停止；托管的 `RSH_*` 环境来自 `@redspark/rsh-shell-env`。每次调用都在新进程中运行，不使用持久 PTY 会话。路径采用原生 `C:\...` 形式，变量采用 `$env:NAME`。
+PowerShell 工具在新的 shell 中运行每条命令，使用 PowerShell 语法和选定的 shell Provider。后台执行需要匹配的 Native Jobs 注册表和控制工具。
 
 <a id="redsparkrsh-tool-code-runtime"></a>
 
@@ -355,19 +328,20 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
 ```json
 {
   "type": "object",
+  "required": [
+    "command"
+  ],
+  "additionalProperties": false,
   "properties": {
     "command": {
       "type": "string",
       "description": "The bash command to run. Relative path is preferred in the command."
     }
-  },
-  "required": [
-    "command"
-  ]
+  }
 }
 ```
 
-来源：[`rsh/Modules/Official/shell/tool-bash-persistent/src/index.ts`](../Modules/Official/shell/tool-bash-persistent/src/index.ts)
+来源：[`rsh/Modules/Official/shell/tool-bash-persistent/src/native.ts`](../Modules/Official/shell/tool-bash-persistent/src/native.ts)
 
 一个按所有者隔离的持久 bash 工具；部署组合提供 PTY 后端，并可覆盖面向模型的环境描述。
 
@@ -382,19 +356,20 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
 ```json
 {
   "type": "object",
+  "required": [
+    "command"
+  ],
+  "additionalProperties": false,
   "properties": {
     "command": {
       "type": "string",
       "description": "The PowerShell command to run. Relative path is preferred in the command."
     }
-  },
-  "required": [
-    "command"
-  ]
+  }
 }
 ```
 
-来源：[`rsh/Modules/Official/shell/tool-pwsh-persistent/src/index.ts`](../Modules/Official/shell/tool-pwsh-persistent/src/index.ts)
+来源：[`rsh/Modules/Official/shell/tool-pwsh-persistent/src/native.ts`](../Modules/Official/shell/tool-pwsh-persistent/src/native.ts)
 
 一个按所有者隔离的持久 pwsh 工具，持久 bash 工具的 Windows 对应物；部署组合提供 pwsh 方言的 PTY 后端，并可覆盖面向模型的环境描述。
 
@@ -424,13 +399,13 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
   "properties": {
     "command": {
       "type": "string",
-      "description": "The commands to run. Allowed options are: `view`, `create`, `str_replace`, `insert`.",
       "enum": [
         "view",
         "create",
         "str_replace",
         "insert"
-      ]
+      ],
+      "description": "The commands to run. Allowed options are: `view`, `create`, `str_replace`, `insert`."
     },
     "path": {
       "type": "string",
@@ -502,7 +477,7 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
 }
 ```
 
-来源：[`rsh/Modules/Official/fs/tool-str-replace-editor/src/index.ts`](../Modules/Official/fs/tool-str-replace-editor/src/index.ts)
+来源：[`rsh/Modules/Official/fs/tool-str-replace-editor/src/native.ts`](../Modules/Official/fs/tool-str-replace-editor/src/native.ts)
 
 基于文件系统 seam 的独立查看／创建／唯一字面量替换／按行插入工具；可与任何 shell 或终端接口组合。
 
@@ -512,7 +487,7 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
 
 ### `edit`
 
-通过替换字面量文本来编辑现有 UTF-8 文本文件。
+将现有 UTF-8 文本文件中的文字按字面匹配替换。
 
 ```json
 {
@@ -539,15 +514,16 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
     "file_path",
     "old_string",
     "new_string"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Modules/Official/fs/tool-fs/src/index.ts`](../Modules/Official/fs/tool-fs/src/index.ts)
+来源： [`rsh/Modules/Official/fs/tool-fs/src/native.ts`](../Modules/Official/fs/tool-fs/src/native.ts)
 
 ### `read`
 
-读取 UTF-8 文本文件，并返回带行号的内容。
+读取 UTF-8 文本文件并返回带行号的内容。
 
 ```json
 {
@@ -568,15 +544,16 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
   },
   "required": [
     "file_path"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Modules/Official/fs/tool-fs/src/index.ts`](../Modules/Official/fs/tool-fs/src/index.ts)
+来源： [`rsh/Modules/Official/fs/tool-fs/src/native.ts`](../Modules/Official/fs/tool-fs/src/native.ts)
 
 ### `read_image`
 
-读取 PNG/JPEG/WebP/GIF 文件并返回图像本身。无扩展名的路径同样被接受；格式按文件内容检测，因此规范化附件路径可以直接传入，无需复制或重命名。Harness 会在下一次模型请求前校验并缩小受支持的大图，因此仅为查看图片时应直接使用此工具，无需安装图片库或创建缩略图。可以用小批次并发读取彼此独立的文件。要求当前模型接受图像输入。
+读取 PNG、JPEG、WebP 或 GIF 文件并返回图片。当前模型必须声明支持图片输入。
 
 ```json
 {
@@ -589,15 +566,16 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
   },
   "required": [
     "file_path"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Modules/Official/fs/tool-fs/src/index.ts`](../Modules/Official/fs/tool-fs/src/index.ts)
+来源： [`rsh/Modules/Official/fs/tool-fs/src/native.ts`](../Modules/Official/fs/tool-fs/src/native.ts)
 
 ### `write`
 
-创建或完全替换 UTF-8 文本文件。
+创建 UTF-8 文本文件或替换其全部内容。
 
 ```json
 {
@@ -615,13 +593,14 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
   "required": [
     "file_path",
     "content"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Modules/Official/fs/tool-fs/src/index.ts`](../Modules/Official/fs/tool-fs/src/index.ts)
+来源： [`rsh/Modules/Official/fs/tool-fs/src/native.ts`](../Modules/Official/fs/tool-fs/src/native.ts)
 
-先读后写／编辑策略由 `@redspark/rsh-fs-observation-policy` 添加；它是一个 `fs/*` 事件门禁插件，不会改变 schema。加载这些工具的部署按预期也应加载该插件。没有 `ctx.attachments` 时图片工具不会注册；其 schema 与路由无关，执行时除非确切路由的模型声明图片输入，否则拒绝。
+观测策略要求先成功读取文件，再编辑或覆盖。修改时会核对已观测的版本。Host 安装持久附件 Provider 后注册 `read_image`，调用时还会检查当前模型是否声明支持图片输入。
 
 <a id="redsparkrsh-tool-fs-search"></a>
 
@@ -646,11 +625,12 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
   },
   "required": [
     "pattern"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Modules/Official/fs/tool-fs-search/src/index.ts`](../Modules/Official/fs/tool-fs-search/src/index.ts)
+来源：[`rsh/Modules/Official/fs/tool-fs-search/src/native.ts`](../Modules/Official/fs/tool-fs-search/src/native.ts)
 
 ### `grep`
 
@@ -675,13 +655,14 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
   },
   "required": [
     "pattern"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Modules/Official/fs/tool-fs-search/src/index.ts`](../Modules/Official/fs/tool-fs-search/src/index.ts)
+来源：[`rsh/Modules/Official/fs/tool-fs-search/src/native.ts`](../Modules/Official/fs/tool-fs-search/src/native.ts)
 
-glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn 随包提供的 ripgrep 二进制文件（`@vscode/ripgrep`），并作为普通前台调用运行，绝不作为后台任务；无需在宿主机安装 `rg`，也不经过 shell 层。本目录使用 `sampleOverCapGlobResults: true`；部署必须显式选择该行为。结果超过上限时，会通过可选的 ctx.spillStore 后端保存完整的格式化列表；在共置部署中，如果后端公开本地路径，返回的定位信息可供后续读取／搜索。
+glob 和 grep 通过所选的 subprocess Provider 启动随包提供的 ripgrep。结果超过上限时，可通过 spill 存储保存完整格式化列表。目录使用 `sampleOverCapGlobResults: true`。
 
 <a id="redsparkrsh-tool-terminal"></a>
 
@@ -694,19 +675,19 @@ glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn �
 ```json
 {
   "type": "object",
-  "properties": {
-    "sessionId": {
-      "type": "string",
-      "description": "Terminal session id."
-    }
-  },
   "required": [
     "sessionId"
-  ]
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "sessionId": {
+      "type": "string"
+    }
+  }
 }
 ```
 
-来源：[`rsh/Modules/Official/terminal/tool-terminal/src/index.ts`](../Modules/Official/terminal/tool-terminal/src/index.ts)
+来源：[`rsh/Modules/Official/terminal/tool-terminal/src/native.ts`](../Modules/Official/terminal/tool-terminal/src/native.ts)
 
 ### `terminal_list`
 
@@ -715,11 +696,12 @@ glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn �
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {},
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Modules/Official/terminal/tool-terminal/src/index.ts`](../Modules/Official/terminal/tool-terminal/src/index.ts)
+来源：[`rsh/Modules/Official/terminal/tool-terminal/src/native.ts`](../Modules/Official/terminal/tool-terminal/src/native.ts)
 
 ### `terminal_open`
 
@@ -728,27 +710,31 @@ glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn �
 ```json
 {
   "type": "object",
+  "required": [
+    "type"
+  ],
+  "additionalProperties": false,
   "properties": {
     "type": {
       "type": "string",
-      "description": "Registered terminal backend type, usually \"shell\"."
-    },
-    "name": {
-      "type": "string",
-      "description": "Optional owner-local display name such as \"main\" or \"gdb\"."
+      "enum": [
+        "shell"
+      ],
+      "description": "Configured terminal backend type."
     },
     "cwd": {
       "type": "string",
-      "description": "Initial working directory. Defaults to the deployment workspace root."
+      "description": "Absolute initial working directory."
+    },
+    "name": {
+      "type": "string",
+      "description": "Optional owner-local unique name."
     }
-  },
-  "required": [
-    "type"
-  ]
+  }
 }
 ```
 
-来源：[`rsh/Modules/Official/terminal/tool-terminal/src/index.ts`](../Modules/Official/terminal/tool-terminal/src/index.ts)
+来源：[`rsh/Modules/Official/terminal/tool-terminal/src/native.ts`](../Modules/Official/terminal/tool-terminal/src/native.ts)
 
 ### `terminal_read`
 
@@ -757,27 +743,25 @@ glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn �
 ```json
 {
   "type": "object",
-  "properties": {
-    "sessionId": {
-      "type": "string",
-      "description": "Terminal session id."
-    },
-    "offset": {
-      "type": "number",
-      "description": "Newest-relative line offset (default 0)."
-    },
-    "count": {
-      "type": "number",
-      "description": "Requested line count (default 500; backend caps apply)."
-    }
-  },
   "required": [
     "sessionId"
-  ]
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "sessionId": {
+      "type": "string"
+    },
+    "offset": {
+      "type": "integer"
+    },
+    "count": {
+      "type": "integer"
+    }
+  }
 }
 ```
 
-来源：[`rsh/Modules/Official/terminal/tool-terminal/src/index.ts`](../Modules/Official/terminal/tool-terminal/src/index.ts)
+来源：[`rsh/Modules/Official/terminal/tool-terminal/src/native.ts`](../Modules/Official/terminal/tool-terminal/src/native.ts)
 
 ### `terminal_send`
 
@@ -786,32 +770,29 @@ glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn �
 ```json
 {
   "type": "object",
-  "properties": {
-    "sessionId": {
-      "type": "string",
-      "description": "Terminal session id returned by terminal_open or terminal_list."
-    },
-    "text": {
-      "type": "string",
-      "description": "UTF-8 text to write to the terminal."
-    },
-    "submit": {
-      "type": "boolean",
-      "description": "Submit Enter after text (default true). Set false for control characters or incomplete REPL input."
-    },
-    "run_in_background": {
-      "type": "boolean",
-      "description": "Return a job id immediately; collect with job_output or stop with job_kill."
-    }
-  },
   "required": [
     "sessionId",
     "text"
-  ]
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "sessionId": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    },
+    "submit": {
+      "type": "boolean"
+    },
+    "run_in_background": {
+      "type": "boolean"
+    }
+  }
 }
 ```
 
-来源：[`rsh/Modules/Official/terminal/tool-terminal/src/index.ts`](../Modules/Official/terminal/tool-terminal/src/index.ts)
+来源：[`rsh/Modules/Official/terminal/tool-terminal/src/native.ts`](../Modules/Official/terminal/tool-terminal/src/native.ts)
 
 ### `terminal_signal`
 
@@ -820,14 +801,17 @@ glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn �
 ```json
 {
   "type": "object",
+  "required": [
+    "sessionId",
+    "signal"
+  ],
+  "additionalProperties": false,
   "properties": {
     "sessionId": {
-      "type": "string",
-      "description": "Terminal session id."
+      "type": "string"
     },
     "signal": {
       "type": "string",
-      "description": "Signal to deliver. Shell-targeted SIGKILL is rejected; use terminal_close.",
       "enum": [
         "SIGINT",
         "SIGTERM",
@@ -836,15 +820,11 @@ glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn �
         "SIGHUP"
       ]
     }
-  },
-  "required": [
-    "sessionId",
-    "signal"
-  ]
+  }
 }
 ```
 
-来源：[`rsh/Modules/Official/terminal/tool-terminal/src/index.ts`](../Modules/Official/terminal/tool-terminal/src/index.ts)
+来源：[`rsh/Modules/Official/terminal/tool-terminal/src/native.ts`](../Modules/Official/terminal/tool-terminal/src/native.ts)
 
 这 6 个终端工具需要选择启用，用于补充一次性 bash／文件系统工具。`terminal_send(run_in_background: true)` 会注册到 `ctx.jobs`；schema 不包含 TUI、具名按键序列、BEL、调整尺寸、自动启动和跨 agent 共享。
 
@@ -862,20 +842,21 @@ glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn �
   "properties": {
     "objective": {
       "type": "string",
-      "description": "The concrete completion objective inferred from the direct human request."
+      "description": "The direct human completion objective."
     },
     "max_goal_rounds": {
       "type": "number",
-      "description": "Optional positive safe-integer limit on automatic continuation rounds."
+      "description": "Optional positive safe-integer automatic round cap."
     }
   },
   "required": [
     "objective"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/goal/tool-goal/src/index.ts`](../Engine/goal/tool-goal/src/index.ts)
+来源：[`rsh/Engine/goal/tool-goal/src/native.ts`](../Engine/goal/tool-goal/src/native.ts)
 
 ### `get_goal`
 
@@ -884,31 +865,29 @@ glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn �
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {},
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/goal/tool-goal/src/index.ts`](../Engine/goal/tool-goal/src/index.ts)
+来源：[`rsh/Engine/goal/tool-goal/src/native.ts`](../Engine/goal/tool-goal/src/native.ts)
 
 ### `update_goal`
 
-更新确切的当前目标 revision。edit、pause 和 resume 要求直接的顶层人类请求。在自动延续当前目标期间，也允许 complete 和 blocked。在达到配置的最小 Round 数之前会拒绝 blocked；模型仍须判断相同条件是否在这些 Round 中持续存在，并在 blocked_reason 中予以说明。
+更新精确的 Goal 版本。编辑、暂停和恢复要求人类直接发起的顶层轮次。完成和阻塞也接受当前的精确自主 Goal 轮次。阻塞要求先达到配置的最少轮数。
 
 ```json
 {
   "type": "object",
   "properties": {
     "goal_id": {
-      "type": "string",
-      "description": "Exact id returned by get_goal."
+      "type": "string"
     },
     "revision": {
-      "type": "number",
-      "description": "Exact positive revision returned by get_goal."
+      "type": "number"
     },
     "action": {
       "type": "string",
-      "description": "edit | pause | resume | complete | blocked",
       "enum": [
         "edit",
         "pause",
@@ -918,27 +897,25 @@ glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn �
       ]
     },
     "objective": {
-      "type": "string",
-      "description": "Replacement objective; valid only with action edit."
+      "type": "string"
     },
     "max_goal_rounds": {
-      "type": "number",
-      "description": "Replacement cap; valid only with action edit."
+      "type": "number"
     },
     "blocked_reason": {
-      "type": "string",
-      "description": "Concrete blocking condition; required only with action blocked."
+      "type": "string"
     }
   },
   "required": [
     "goal_id",
     "revision",
     "action"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/goal/tool-goal/src/index.ts`](../Engine/goal/tool-goal/src/index.ts)
+来源：[`rsh/Engine/goal/tool-goal/src/native.ts`](../Engine/goal/tool-goal/src/native.ts)
 
 create、edit、pause 和 resume 要求直接来自人类的根权限；complete 和 blocked 也接受确切的当前 Goal Round。blocked 的默认下限是 3 个获准的 Round。
 
@@ -948,7 +925,7 @@ create、edit、pause 和 resume 要求直接来自人类的根权限；complete
 
 ### `task_schedule`
 
-管理当前会话的持久化 Agent 任务：创建、列出、暂停、恢复、删除或查看历史。仅在用户要求定时工作时创建任务。每次执行创建独立会话，使用创建时保存的工作区、模型、Agent 预设和权限预设。应用运行时才能执行，计划在重启后保留。错过的重复周期合并为一次。暂停定时任务会持久保存剩余等待时间；恢复后等待剩余时长，并以恢复后的执行时间为周期基准。明确设置的结束时间不顺延；恢复后的执行时间达到或超过结束时间时拒绝恢复。暂停或删除不取消已开始的运行。完成表示轮次结束，不代表测试通过。中断运行可能已有副作用，不自动重放。时间必须包含 UTC 偏移量。定时执行会话不能创建更多定时任务。
+管理用户明确要求的持久定时工作。可创建 Agent 工作或持久 Goal，也可列出、暂停、恢复、删除或查看历史。Agent 与 Goal 使用独立的根 Session，沿用当前 Program 路由和权限。个人提醒直接追加到创建它的 Session，不调用模型。计划在重启后保留，错过的周期合并。暂停 Goal 会暂停续跑。暂停或删除 Agent 工作只阻止后续启动。中断的执行记录不会重放。Goal 只有在持久阶段完成且根 Session 结算后才算完成。恢复已停止的 Goal 需要直接的人类轮次。定时运行不能创建定时任务。
 
 ```json
 {
@@ -965,6 +942,19 @@ create、edit、pause 和 resume 要求直接来自人类的根权限；complete
         "history"
       ]
     },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "goal",
+        "scheduled"
+      ]
+    },
+    "completion_criteria": {
+      "type": "string"
+    },
+    "max_goal_rounds": {
+      "type": "integer"
+    },
     "id": {
       "type": "string"
     },
@@ -974,48 +964,29 @@ create、edit、pause 和 resume 要求直接来自人类的根权限；complete
     "prompt": {
       "type": "string"
     },
-    "kind": {
-      "type": "string",
-      "description": "Use goal for explicitly requested sustained work; scheduled for reminders or periodic checks.",
-      "enum": [
-        "goal",
-        "scheduled"
-      ]
-    },
-    "completion_criteria": {
-      "type": "string",
-      "description": "Required for goal tasks: observable acceptance criteria and verification required before completion."
-    },
-    "max_goal_rounds": {
-      "type": "integer",
-      "description": "Goal continuation rounds per attempt, 1–100; defaults to 10."
-    },
     "at": {
-      "type": "string",
-      "description": "Future RFC 3339 time with UTC offset; first occurrence for a recurring task."
+      "type": "string"
     },
     "after_seconds": {
-      "type": "integer",
-      "description": "For relative requests, use exact seconds instead of calculating at: two minutes = 120. Server computes from creation time without rounding. Absolute clock times use Beijing UTC+08:00."
+      "type": "integer"
     },
     "end_at": {
-      "type": "string",
-      "description": "Optional RFC 3339 admission deadline after at. No new runs start at or after this time; running work continues."
+      "type": "string"
     },
     "every_seconds": {
-      "type": "integer",
-      "description": "Optional fixed interval, at least 300 seconds."
+      "type": "integer"
     }
   },
   "required": [
     "action"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源： [`rsh/Modules/Official/automation/task-scheduler/src/tools.ts`](../Modules/Official/automation/task-scheduler/src/tools.ts)
+来源：[`rsh/Modules/Official/automation/task-scheduler/src/native.ts`](../Modules/Official/automation/task-scheduler/src/native.ts)
 
-按需启用的持久化单次与固定周期 Agent 任务。管理限于创建会话，执行使用独立会话。完成表示 Agent 轮次结束，不代表代码验证通过。
+按需启用单次或固定周期任务。创建任务的 Session 拥有管理权限。
 
 <a id="redsparkrsh-schedule"></a>
 
@@ -1023,23 +994,17 @@ create、edit、pause 和 resume 要求直接来自人类的根权限；complete
 
 ### `schedule_create`
 
-在当前会话中创建一条提醒。请提供非空 prompt 和恰好一个 selector：正的安全整数 after_seconds 延时；作为严格带偏移日期时间或本地日期／时间对象的 at；或不小于 300 的安全整数 every_seconds。固定速率提醒始终与创建时刻对齐，会跳过错过的发生时点，并把每条逾期规则的最新一个发生时点合并到一个批次中。交付模式是 session-local：只有此会话处于 live 状态时，提醒才会准时运行；否则提醒会进入 overdue 状态，直至会话恢复。
+在当前会话创建一条提醒。提供非空 `prompt`，并在以下选项中只选一个：正安全整数 `after_seconds`、带偏移量的严格日期时间或本地日期时间对象 `at`、至少为 300 的安全整数 `every_seconds`。固定间隔提醒始终与创建时点对齐，每条逾期规则只提交最新的一次。提醒只在当前会话交付。会话未运行时，逾期提醒等待会话恢复。
 
 ```json
 {
   "type": "object",
   "properties": {
     "prompt": {
-      "type": "string",
-      "description": "Reminder content to present when the target becomes due."
+      "type": "string"
     },
     "after_seconds": {
-      "type": "number",
-      "description": "Positive safe-integer delay in seconds."
-    },
-    "every_seconds": {
-      "type": "number",
-      "description": "Fixed-rate safe-integer interval in seconds, at least 300."
+      "type": "integer"
     },
     "at": {
       "oneOf": [
@@ -1048,7 +1013,6 @@ create、edit、pause 和 resume 要求直接来自人类的根权限；complete
         },
         {
           "type": "object",
-          "additionalProperties": false,
           "properties": {
             "date": {
               "type": "string"
@@ -1064,55 +1028,60 @@ create、edit、pause 和 resume 要求直接来自人类的根权限；complete
             "date",
             "time",
             "time_zone"
-          ]
+          ],
+          "additionalProperties": false
         }
-      ],
-      "description": "Absolute target as strict offset RFC 3339 or local date/time with an explicit IANA zone."
+      ]
+    },
+    "every_seconds": {
+      "type": "integer"
     }
   },
   "required": [
     "prompt"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/schedule/schedule/src/tools.ts`](../Engine/schedule/schedule/src/tools.ts)
+来源： [`rsh/Engine/schedule/schedule/src/native.ts`](../Engine/schedule/schedule/src/native.ts)
 
 ### `schedule_delete`
 
-使用 schedule_create 或 schedule_list 返回的确切 id，删除当前会话中的一条活动提醒。未知或已经结束的 id 会返回 deleted false。
+使用 `schedule_create` 或 `schedule_list` 返回的完整 ID 删除当前会话中的一条活动提醒。未知或已结束的 ID 返回 `deleted: false`。
 
 ```json
 {
   "type": "object",
   "properties": {
     "id": {
-      "type": "string",
-      "description": "Exact session-local schedule id."
+      "type": "string"
     }
   },
   "required": [
     "id"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/schedule/schedule/src/tools.ts`](../Engine/schedule/schedule/src/tools.ts)
+来源： [`rsh/Engine/schedule/schedule/src/native.ts`](../Engine/schedule/schedule/src/native.ts)
 
 ### `schedule_list`
 
-按创建顺序列出当前会话中的所有活动提醒，包括确切 id、UTC 目标、scheduled 或 overdue 状态，以及 session-local 交付模式。
+按创建顺序列出当前会话中的全部活动提醒，包括完整 ID、UTC 目标时间、等待中或逾期状态，以及会话内交付方式。
 
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {},
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/schedule/schedule/src/tools.ts`](../Engine/schedule/schedule/src/tools.ts)
+来源： [`rsh/Engine/schedule/schedule/src/native.ts`](../Engine/schedule/schedule/src/native.ts)
 
-Cordis 会在 overlay 加载后创建的根 Agent scope 中注册工具；Native Host 入口会在首个模型请求捕获工具快照前，附加到现有及未来的确切根 Session owner。若 tool allowlist 允许，Native 首轮会包含这些 schema。版本 1 接受 after_seconds、显式绝对 at 和有界固定速率 every_seconds，并披露 session-local 交付；管理读取与变更必须通过共享的 Session 持久化 barrier。
+Native Host 将三个提醒工具附加到每个实际运行的根会话。管理操作通过会话写入器确认持久化。会话内交付支持相对延迟、显式绝对时间和有下限的固定间隔。
 
 <a id="redsparkrsh-tool-lsp"></a>
 
@@ -1125,27 +1094,28 @@ Cordis 会在 overlay 加载后创建的根 Agent scope 中注册工具；Native
 ```json
 {
   "type": "object",
+  "additionalProperties": false,
   "properties": {
     "operation": {
       "type": "string",
-      "description": "goToDefinition, findReferences, goToImplementation, or hover.",
       "enum": [
         "goToDefinition",
         "findReferences",
         "goToImplementation",
         "hover"
-      ]
+      ],
+      "description": "goToDefinition, findReferences, goToImplementation, or hover."
     },
     "file_path": {
       "type": "string",
       "description": "The source file to query, relative to the workspace or absolute."
     },
     "line": {
-      "type": "number",
+      "type": "integer",
       "description": "One-based line of the cursor."
     },
     "character": {
-      "type": "number",
+      "type": "integer",
       "description": "One-based UTF-16 column of the cursor."
     }
   },
@@ -1158,9 +1128,9 @@ Cordis 会在 overlay 加载后创建的根 Agent scope 中注册工具；Native
 }
 ```
 
-来源：[`rsh/Modules/Official/lsp/tool-lsp/src/index.ts`](../Modules/Official/lsp/tool-lsp/src/index.ts)
+来源：[`rsh/Modules/Official/lsp/tool-lsp/src/native.ts`](../Modules/Official/lsp/tool-lsp/src/native.ts)
 
-lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，因此其模型可见 schema 在更换提供方时保持稳定。运行时要求已注册提供方，例如 `@redspark/rsh-lsp-stdio`；如果没有提供方，查询会返回结构化 `LSP_UNAVAILABLE` 错误，而不会改变 schema。
+四种导航操作共用同一套 schema。没有 Provider 匹配文件时，查询会报告 LSP_UNAVAILABLE。
 
 <a id="redsparkrsh-tool-ralph"></a>
 
@@ -1179,17 +1149,18 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
       "description": "The immutable completion objective for every fresh Ralph round."
     },
     "maxRounds": {
-      "type": "number",
+      "type": "integer",
       "description": "Optional positive safe-integer round cap, bounded by the deployment ceiling."
     }
   },
   "required": [
     "objective"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/workflow/tool-ralph/src/index.ts`](../Engine/workflow/tool-ralph/src/index.ts)
+来源：[`rsh/Engine/workflow/tool-ralph/src/native.ts`](../Engine/workflow/tool-ralph/src/native.ts)
 
 固定的前台工作流会在每个 Round 启动一个全新的结构化子级；模型只能选择不可变目标和可选的 Round 上限。
 
@@ -1204,19 +1175,20 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
 ```json
 {
   "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name"
+  ],
   "properties": {
     "name": {
       "type": "string",
       "description": "The exact skill name from the available skills list."
     }
-  },
-  "required": [
-    "name"
-  ]
+  }
 }
 ```
 
-来源：[`rsh/Modules/Official/skill/tool-skill/src/index.ts`](../Modules/Official/skill/tool-skill/src/index.ts)
+来源：[`rsh/Modules/Official/skill/tool-skill/src/native.ts`](../Modules/Official/skill/tool-skill/src/native.ts)
 
 <a id="redsparkrsh-tool-session-query"></a>
 
@@ -1249,11 +1221,12 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
   },
   "required": [
     "seq"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/session-query/tool-session-query/src/index.ts`](../Engine/session-query/tool-session-query/src/index.ts)
+来源：[`rsh/Engine/session-query/tool-session-query/src/native.ts`](../Engine/session-query/tool-session-query/src/native.ts)
 
 ### `session_event_search`
 
@@ -1289,14 +1262,13 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
     },
     "event_types": {
       "type": "array",
-      "description": "Event types to include.",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Event types to include."
     },
     "surfaces": {
       "type": "array",
-      "description": "Event surfaces to include.",
       "items": {
         "type": "string",
         "enum": [
@@ -1304,16 +1276,18 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
           "shadowed",
           "log-only"
         ]
-      }
+      },
+      "description": "Event surfaces to include."
     }
   },
   "required": [
     "query"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/session-query/tool-session-query/src/index.ts`](../Engine/session-query/tool-session-query/src/index.ts)
+来源：[`rsh/Engine/session-query/tool-session-query/src/native.ts`](../Engine/session-query/tool-session-query/src/native.ts)
 
 ### `session_event_trace`
 
@@ -1334,11 +1308,12 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
   },
   "required": [
     "seq"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/session-query/tool-session-query/src/index.ts`](../Engine/session-query/tool-session-query/src/index.ts)
+来源：[`rsh/Engine/session-query/tool-session-query/src/native.ts`](../Engine/session-query/tool-session-query/src/native.ts)
 
 ### `session_search`
 
@@ -1354,10 +1329,10 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
     },
     "session_ids": {
       "type": "array",
-      "description": "Optional session ids to include.",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Optional session ids to include."
     },
     "created_at_from": {
       "type": "string",
@@ -1369,10 +1344,10 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
     },
     "parent_session_ids": {
       "type": "array",
-      "description": "Optional direct parent session ids.",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Optional direct parent session ids."
     },
     "include_root_sessions": {
       "type": "boolean",
@@ -1380,14 +1355,14 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
     },
     "availability": {
       "type": "array",
-      "description": "Require at least one selected source availability.",
       "items": {
         "type": "string",
         "enum": [
           "live",
           "persisted"
         ]
-      }
+      },
+      "description": "Require at least one selected source availability."
     },
     "event_seq_from": {
       "type": "integer",
@@ -1407,14 +1382,13 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
     },
     "event_types": {
       "type": "array",
-      "description": "Event types to include.",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Event types to include."
     },
     "event_surfaces": {
       "type": "array",
-      "description": "Event surfaces to include.",
       "items": {
         "type": "string",
         "enum": [
@@ -1422,16 +1396,18 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
           "shadowed",
           "log-only"
         ]
-      }
+      },
+      "description": "Event surfaces to include."
     }
   },
   "required": [
     "query"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/session-query/tool-session-query/src/index.ts`](../Engine/session-query/tool-session-query/src/index.ts)
+来源：[`rsh/Engine/session-query/tool-session-query/src/native.ts`](../Engine/session-query/tool-session-query/src/native.ts)
 
 ### `session_trace`
 
@@ -1445,11 +1421,12 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
       "type": "string",
       "description": "Target session id. Omit for the current session."
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/session-query/tool-session-query/src/index.ts`](../Engine/session-query/tool-session-query/src/index.ts)
+来源：[`rsh/Engine/session-query/tool-session-query/src/native.ts`](../Engine/session-query/tool-session-query/src/native.ts)
 
 这 5 个只读工具会隐藏提供方游标，并根据不可变的调用 agent 会话为每个结果授权。该包需要选择启用；需要强制截止时间或限制行内输出的组合还会挂载通用超时或 spill 策略。
 
@@ -1457,59 +1434,61 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
 
 ## `@redspark/rsh-tool-subagent`
 
-### `list_subagent_models`
+### `subagent`
 
-发现 subagent 可用的 LLM 路由，不更改当前 Agent。无参数调用会列出已注册提供方；提供 `provider` 时会列出其公布的模型；同时提供 `provider` 和 `model` 时会检查该精确模型及其推理强度。目录条目只提供建议：adapter 可能接受未列出的模型 id。把返回的 id 用于委派工具的 `provider`、`model` 与 `reasoning_effort` 字段。
+把一项任务委派给不继承当前对话的全新子 agent。默认启动可继续对话的子 agent，初始输入接受后返回。通过 `send_message` 跟进，或通过 `interrupt_agent` 中断当前工作。设置 `run_in_background: false` 时等待一次性结果。
 
 ```json
 {
   "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "description",
+    "prompt"
+  ],
   "properties": {
-    "provider": {
-      "type": "string",
-      "description": "Registered LLM provider id. Omit to list providers."
+    "description": {
+      "type": "string"
     },
-    "model": {
-      "type": "string",
-      "description": "Exact model id to inspect. Requires provider; omit to list that provider's advertised models."
+    "prompt": {
+      "type": "string"
+    },
+    "run_in_background": {
+      "type": "boolean"
     }
   }
 }
 ```
 
-来源：[`rsh/Engine/subagent/tool-subagent/src/list-models.ts`](../Engine/subagent/tool-subagent/src/list-models.ts)
+来源：[`rsh/Engine/subagent/tool-subagent/src/native.ts`](../Engine/subagent/tool-subagent/src/native.ts)
 
-### `subagent`
+### `subagent_fork`
 
-将一项自包含任务委派给 subagent（在自身上下文中工作的独立 agent），用它卸载聚焦且独立的工作，例如研究、限定范围的实现或分析，以免消耗当前对话的上下文。subagent 会返回结果，但不会返回中间步骤。请提供完整、独立的提示词，因为它看不到当前对话。此调用默认等待结果。设置 `run_in_background: true` 可返回 job id；使用 `job_output` 收集结果，使用 `job_kill` 停止任务。
+将任务委派给继承本对话已完成轮次的子 agent。该调用等待最终结果与清理完成。
 
 ```json
 {
   "type": "object",
-  "properties": {
-    "description": {
-      "type": "string",
-      "description": "A short (3-5 word) description of the delegated task, for display."
-    },
-    "prompt": {
-      "type": "string",
-      "description": "The complete, self-contained task for the subagent. It does not share this conversation's context, so include everything it needs."
-    },
-    "run_in_background": {
-      "type": "boolean",
-      "description": "Whether to run as a background job and return its id. Defaults to false; collect with job_output or stop with job_kill."
-    }
-  },
+  "additionalProperties": false,
   "required": [
     "description",
     "prompt"
-  ]
+  ],
+  "properties": {
+    "description": {
+      "type": "string"
+    },
+    "prompt": {
+      "type": "string",
+      "description": "The task for the subagent. It already sees this conversation's completed turns, so build on them freely and state only what is new."
+    }
+  }
 }
 ```
 
-来源：[`rsh/Engine/subagent/tool-subagent/src/index.ts`](../Engine/subagent/tool-subagent/src/index.ts)
+来源：[`rsh/Engine/subagent/tool-subagent/src/native.ts`](../Engine/subagent/tool-subagent/src/native.ts)
 
-注册的委派工具名称取决于加载时 `toolName` 配置（默认为 `subagent`）；上述默认 schema 关闭模型选择，而发现 schema 则展示为已启用 Session 中可用的固定配套工具。Web preset 会在每个新顶层 Session 创建时读取插件页偏好，并为其子 Session 保留该决定；`subagent_fork` 始终使用固定路由。每个实例通过 `modelSelectionSettings`、`backgroundMode` 与 `enableRunInBackground` 独立控制是否读取模型选择设置及其后台行为。
+按部署选择委派名称。`subagent_fork` 用已完成轮次作为种子并执行一次。`allowedModels` 启用模型选择子任务路由。
 
 <a id="redsparkrsh-tool-subagent-control"></a>
 
@@ -1517,147 +1496,147 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
 
 ### `interrupt_agent`
 
-根据 agent id 请求取消后台 agent 的当前轮次。目标可以是你的直接子级，也可以是在你下方创建的更深层 agent。只有当前轮次会停止：已经排队发给该 agent 的消息会一直搁置到后续的 send_message；它启动的 agent 会继续运行；该 agent 本身仍可接受后续操作。停止请求被接受后，此调用立即返回，因此目标可能还会短暂运行；中断一个已经完成的 agent 是可接受的空操作。
+中断可控制子 agent 当前的工作。
 
 ```json
 {
   "type": "object",
-  "properties": {
-    "agent_id": {
-      "type": "string",
-      "description": "The agent id of the running agent to interrupt."
-    }
-  },
+  "additionalProperties": false,
   "required": [
     "agent_id"
-  ]
-}
-```
-
-来源：[`rsh/Engine/subagent/tool-subagent-control/src/index.ts`](../Engine/subagent/tool-subagent-control/src/index.ts)
-
-### `list_agents`
-
-按持久 id 和标签列出你的可继续后台 subagent。用它回忆你启动过哪些 subagent，而不是轮询完成情况——subagent 完成时你会被告知。状态来自实时注册表：running 表示 agent 此刻正在工作；idle 表示已加载但处于轮次之间，可能正在等待它启动的 agent；ready 表示它只存在于存储中——可恢复而非终态，也不表示有结果等待收集；`send_message` 会在运行中 child 的最近 step 边界 steer 消息，或为 idle、ready child 启动轮次，且无论处于哪种状态，直接子级都仍可作为 `send_message` 的目标。该快照并非投递承诺；`send_message` 会执行权威检查，仍可能失败。无法读取的子级会作为诊断信息报告，而不会被静默丢弃。`descendants` 作用域会按稳定的前序顺序遍历你下方的整棵树，并为每个条目标注其持久的直接父会话 id 和深度。只有深度为 1 的条目可以使用 `send_message`；更深的条目只能作为 `interrupt_agent` 的候选目标。
-
-```json
-{
-  "type": "object",
+  ],
   "properties": {
-    "scope": {
-      "type": "string",
-      "description": "children (default) lists direct children only; descendants walks the complete tree below you.",
-      "enum": [
-        "children",
-        "descendants"
-      ]
+    "agent_id": {
+      "type": "string"
     }
   }
 }
 ```
 
-来源：[`rsh/Engine/subagent/tool-subagent-control/src/list-agents.ts`](../Engine/subagent/tool-subagent-control/src/list-agents.ts)
+来源：[`rsh/Engine/subagent/tool-subagent-control/src/native.ts`](../Engine/subagent/tool-subagent-control/src/native.ts)
 
 ### `send_message`
 
-根据 agent id 向直接可继续 child 发送消息。如果你是驻留的可继续 child，也可以把自己的直接 parent 作为目标。如果目标仍在工作，消息会 steer 其最近的 step；如果目标处于 idle，消息会启动一个轮次。此调用不会返回该 agent 的答案，只会确认消息已投递。调用失败表示消息**未**投递。
+向获准控制的直接子 agent 发送一条后续消息。
 
 ```json
 {
   "type": "object",
-  "properties": {
-    "agent_id": {
-      "type": "string",
-      "description": "The agent id of your direct continuable child, or your direct parent when you are a resident continuable child."
-    },
-    "message": {
-      "type": "string",
-      "description": "The message to deliver to the agent."
-    }
-  },
+  "additionalProperties": false,
   "required": [
     "agent_id",
     "message"
-  ]
+  ],
+  "properties": {
+    "agent_id": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    }
+  }
 }
 ```
 
-来源：[`rsh/Engine/subagent/tool-subagent-control/src/index.ts`](../Engine/subagent/tool-subagent-control/src/index.ts)
+来源：[`rsh/Engine/subagent/tool-subagent-control/src/native.ts`](../Engine/subagent/tool-subagent-control/src/native.ts)
 
-这些是控制可继续后台 subagent 的全局命名工具：绑定提供方的 `tool-subagent` 实例注册不同的委派工具；本包注册一次 `send_message` 和 `interrupt_agent`，另由 `list_agents` 通过单独加载的 `/list-agents` 插件提供，其目录行使用 sessionProjections 和实时 Agent 注册表。
+<a id="redsparkrsh-native-tool-subagent-list-agents"></a>
 
-<a id="redsparkrsh-tool-jobs"></a>
+## `@redspark/rsh-native-tool-subagent-list-agents`
 
-## `@redspark/rsh-tool-jobs`
+### `list_agents`
+
+列出可继续对话的子 agent，包括持久 ID、标签和状态。可以只读查看直接子级或后代树。读取失败的条目附带诊断。
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "scope": {
+      "type": "string",
+      "enum": [
+        "children",
+        "descendants"
+      ],
+      "description": "children (default) or the complete descendant tree."
+    }
+  }
+}
+```
+
+来源：[`rsh/Engine/subagent/native-tool-subagent-list-agents/src/index.ts`](../Engine/subagent/native-tool-subagent-list-agents/src/index.ts)
+
+<a id="redsparkrsh-native-tool-jobs"></a>
+
+## `@redspark/rsh-native-tool-jobs`
 
 ### `job_kill`
 
-根据 job id 请求取消正在运行的后台任务。此调用立即返回；任务的工作真正停止后，会以 killed 状态结算。
+请求取消当前 Agent 拥有的一项后台任务。
 
 ```json
 {
   "type": "object",
   "properties": {
     "job_id": {
-      "type": "string",
-      "description": "Job id returned by the tool that started the background work."
+      "type": "string"
     },
     "reason": {
-      "type": "string",
-      "description": "Optional short reason, recorded in the log and forwarded to the job."
+      "type": "string"
     }
   },
   "required": [
     "job_id"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/jobs/tool-jobs/src/index.ts`](../Engine/jobs/tool-jobs/src/index.ts)
+来源：[`rsh/Engine/jobs/native-tool-jobs/src/index.ts`](../Engine/jobs/native-tool-jobs/src/index.ts)
 
 ### `job_list`
 
-列出你的后台任务（包括正在运行和已完成的任务）及其 id、种类和状态。
+列出当前 Agent 拥有的后台任务。
 
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {},
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/jobs/tool-jobs/src/index.ts`](../Engine/jobs/tool-jobs/src/index.ts)
+来源：[`rsh/Engine/jobs/native-tool-jobs/src/index.ts`](../Engine/jobs/native-tool-jobs/src/index.ts)
 
 ### `job_output`
 
-读取后台任务。流式任务只返回自上次读取以来的输出；最终输出任务会在结算后返回结果。每个响应都以 `[status: ...]` 结尾。读取默认不阻塞；设置 `wait: true` 后，最长等待到配置的上限。
+读取保留的实时或最终后台任务输出与状态，并可等待完成。
 
 ```json
 {
   "type": "object",
   "properties": {
     "job_id": {
-      "type": "string",
-      "description": "Job id returned by the tool that started the background work."
+      "type": "string"
     },
     "wait": {
-      "type": "boolean",
-      "description": "Block until the job reaches a terminal status or the timeout expires. A timed-out wait returns [status: running] and leaves the job alive."
+      "type": "boolean"
     },
     "timeout_ms": {
-      "type": "number",
-      "description": "Max wait in milliseconds (only meaningful with wait: true). Defaults to the configured wait timeout; capped by the configured maximum."
+      "type": "number"
     }
   },
   "required": [
     "job_id"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/jobs/tool-jobs/src/index.ts`](../Engine/jobs/tool-jobs/src/index.ts)
+来源：[`rsh/Engine/jobs/native-tool-jobs/src/index.ts`](../Engine/jobs/native-tool-jobs/src/index.ts)
 
-与任务种类无关的后台任务控制器：后台 bash 命令、PTY 发送和 subagent 都通过相同的 3 个工具读取、列出和终止。加载该插件会挂接控制器，从而启用生产方的 `ctx.jobs.start()`。
+读取、列出并请求取消当前 Agent 所拥有的后台任务。控制工具与 Shell、终端和 Subagent 生产方使用同一 Native 任务注册表。
 
 <a id="redsparkrsh-experimental-tool-agent-team"></a>
 
@@ -1970,6 +1949,10 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
 ```json
 {
   "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "todos"
+  ],
   "properties": {
     "todos": {
       "type": "array",
@@ -1977,6 +1960,10 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "content",
+          "status"
+        ],
         "properties": {
           "content": {
             "type": "string",
@@ -1984,28 +1971,21 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
           },
           "status": {
             "type": "string",
-            "description": "pending (not started) | in_progress (now) | completed (done).",
             "enum": [
               "pending",
               "in_progress",
               "completed"
-            ]
+            ],
+            "description": "pending (not started) | in_progress (now) | completed (done)."
           }
-        },
-        "required": [
-          "content",
-          "status"
-        ]
+        }
       }
     }
-  },
-  "required": [
-    "todos"
-  ]
+  }
 }
 ```
 
-来源：[`rsh/Modules/Official/todo/tool-todo/src/index.ts`](../Modules/Official/todo/tool-todo/src/index.ts)
+来源：[`rsh/Modules/Official/todo/tool-todo/src/native.ts`](../Modules/Official/todo/tool-todo/src/native.ts)
 
 todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为检查清单。`allowParallelInProgress` 是没有默认值的必填项，因此本目录明确选择 `true`，对应描述允许同时存在多个 `in_progress` 项。选择 `false` 的部署会获得同一工具，但描述会要求只能有 1 个活动任务。
 
@@ -2015,95 +1995,72 @@ todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为
 
 ### `workflow`
 
-运行用于大规模编排 subagent 的 JavaScript 工作流脚本。当工作会分散到许多相互独立的部分时，请使用此工具，例如审查大量文件、执行迁移、开展多角度研究或对发现进行对抗式验证；此时应将编排写成脚本，而不是逐轮委派。
-
-工作流的身份通过 `meta` 参数以 JSON 形式传入：必填的 `name`（简短 kebab-case）和 `description` 字符串，以及可选的 `whenToUse` 字符串和 `phases` 数组（`{title, detail?, provider?, model?}`）。`script` 参数只能是纯 JavaScript **函数体**，不能是 TypeScript，也不能包含 `export const meta` 语句；meta 是参数而非代码。脚本支持顶层 await；请以 `return <value>` 结尾，该值必须可以 JSON 序列化，并作为此工具的结果。
-
-脚本函数体提供以下钩子：
-
-- `agent(prompt, opts?): Promise<any>`：运行一个 subagent 直至完成。不提供 `opts.schema` 时，解析为子级最终文本；提供 `opts.schema` 时，它必须是以对象为根、且**只能**使用 type/properties/required/additionalProperties/items/enum/const/oneOf 的 JSON Schema，不支持 pattern/format/数值边界，此时解析为通过校验的对象。子级失败时解析为 `null`，可使用 `.filter(Boolean)` 过滤。其他选项包括 `label`（显示名称）、`phase`（进度组），以及相互独立的 `provider`／`model` LLM（大语言模型）目标覆盖项，两者可单独提供。其他任何选项（`effort`／`isolation`／`agentType`）都会明确报错。
-- `pipeline(items, ...stages): Promise<any[]>`：让每个条目分别经过各阶段，阶段之间**没有**屏障；多阶段工作优先使用它。每个阶段接收 `(prev, item, index)`。普通的阶段异常会将该**条目**变为 `null`，并跳过它的剩余阶段。
-- `parallel(thunks): Promise<any[]>`：并发运行零参数函数并等待**全部**完成。它会形成屏障，仅当某个阶段确实需要汇总全部先前结果时使用。抛出异常的 thunk 解析为 `null`。
-- `phase(title)`：开始一个进度阶段；`log(message)`：说明进度；`args`：工具调用的 `args` 输入，原样提供。
-
-如果误用钩子（参数错误、未知选项、不受支持的 schema、触发上限），抛出的错误**总会**终止脚本，绝不会退化为单个条目的 `null`。
-
-约束：并发上限和 agent 总数上限均会生效；不提供文件系统、网络、定时器或 Node.js API。具体工作由 agent 完成，脚本只负责编排。该运行在前台执行：整个脚本完成后，调用才会返回。
+运行支持顶层 `await` 的前台 JavaScript 工作流并返回 JSON。脚本可以调用 `agent(prompt, {schema?, label?, phase?, provider?, model?})`、`parallel(thunks)`、`pipeline(items, ...stages)`、`phase(title)` 和 `log(message)`，并可读取 `args`。子任务失败时返回 `null`。无效参数、未知选项、不受支持的 schema 或超出限制会终止运行。脚本环境不提供文件系统、网络、计时器或 Node API。worker 隔离用于控制执行，不能充当安全沙箱。
 
 ```json
 {
   "type": "object",
   "properties": {
     "script": {
-      "type": "string",
-      "description": "The plain-JS workflow script body (top-level await allowed; NO `export const meta` statement; end with `return <json-value>`)."
+      "type": "string"
     },
     "meta": {
       "type": "object",
-      "description": "The workflow identity block (plain JSON — never code).",
-      "additionalProperties": true,
       "properties": {
         "name": {
-          "type": "string",
-          "description": "Short kebab-case workflow name."
+          "type": "string"
         },
         "description": {
-          "type": "string",
-          "description": "One-line description of what the workflow does."
+          "type": "string"
         },
         "whenToUse": {
-          "type": "string",
-          "description": "Optional guidance on when this workflow applies."
+          "type": "string"
         },
         "phases": {
           "type": "array",
-          "description": "Optional phase declarations matched by phase() calls.",
           "items": {
             "type": "object",
-            "additionalProperties": true,
             "properties": {
               "title": {
-                "type": "string",
-                "description": "The phase title phase() calls match by exact string."
+                "type": "string"
               },
               "detail": {
-                "type": "string",
-                "description": "Optional one-line description of the phase."
+                "type": "string"
               },
               "provider": {
-                "type": "string",
-                "description": "Optional provider override this phase is expected to use."
+                "type": "string"
               },
               "model": {
-                "type": "string",
-                "description": "Optional model override this phase is expected to use."
+                "type": "string"
               }
             },
             "required": [
               "title"
-            ]
+            ],
+            "additionalProperties": false
           }
         }
       },
       "required": [
         "name",
         "description"
-      ]
+      ],
+      "additionalProperties": false
     },
     "args": {
       "type": "object",
-      "description": "Optional JSON input exposed to the script as the `args` global (wrap a bare list as a field, e.g. {\"files\": [...]}).",
       "additionalProperties": true
     }
   },
   "required": [
     "script",
     "meta"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
-来源：[`rsh/Engine/workflow/tool-workflow/src/index.ts`](../Engine/workflow/tool-workflow/src/index.ts)
+来源：[`rsh/Engine/workflow/tool-workflow/src/native.ts`](../Engine/workflow/tool-workflow/src/native.ts)
 
 <a id="redsparkrsh-tool-web"></a>
 
@@ -2128,7 +2085,7 @@ todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为
 }
 ```
 
-来源：[`rsh/Modules/Official/web/tool-web/src/index.ts`](../Modules/Official/web/tool-web/src/index.ts)
+来源：[`rsh/Modules/Official/web/tool-web/src/native.ts`](../Modules/Official/web/tool-web/src/native.ts)
 
 ### `web_search`
 
@@ -2152,6 +2109,6 @@ todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为
 }
 ```
 
-来源：[`rsh/Modules/Official/web/tool-web/src/index.ts`](../Modules/Official/web/tool-web/src/index.ts)
+来源：[`rsh/Modules/Official/web/tool-web/src/native.ts`](../Modules/Official/web/tool-web/src/native.ts)
 
-web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可见 schema 在更换后端时保持稳定。
+Web 服务选择搜索和抓取提供方。切换后端时，模型看到的工具 schema 一致。

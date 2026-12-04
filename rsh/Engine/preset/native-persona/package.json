@@ -48,7 +48,6 @@
   "dependencies": {
     "@redspark/rsh-native-prompt": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/rsh-persona": "workspace:^",
     "zod": "^4.4.3"
   }
 }

@@ -165,6 +165,8 @@ These limits define where this service stops and other packages or future work b
 
 `resolveCallConfigWithModel` resolves explicit request controls against the captured Provider metadata. Prepared dispatch uses this result for both the durable request header and the actual model call; advisory directory defaults cannot replace explicit controls.
 
+No invariant companion is published because this package defines messages, chunks, and assembly, while the model executor owns dispatch observations.
+
 <a id="dev-note"></a>
 ### Dev Note
 

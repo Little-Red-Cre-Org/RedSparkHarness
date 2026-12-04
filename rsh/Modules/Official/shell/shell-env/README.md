@@ -25,9 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Load this plugin in any composition that mounts a model shell tool (`dsh-tool-bash` or `dsh-tool-pwsh`): each foreground or background shell call then runs with a freshly collected managed environment instead of whatever `RSH_*` values the process inherited.
-
-In a native profile, install `dsh-shell-env/native` before `dsh-tool-bash/native`. Consumers use the `dsh-shell-env/definition` interface; the native Provider uses the same key validation and built-in facts. Contributors pass their `register()` disposer to `context.own()`. The Bash tool collects values for the current Session before either a foreground run or a background job starts.
+Mount `@redspark/rsh-shell-env` in a Native profile that installs the Bash or PowerShell tool. The tool collects a fresh `shellEnv` snapshot for the calling Session before foreground execution or background job submission. The subprocess Provider clears inherited `RSH_*` variables before injecting the snapshot.
 
 ### What every shell call receives
 
@@ -38,17 +36,22 @@ Every call receives `RSH_HOME` (the absolute Harness home), `RSH_SHELL=1`, and, 
 Other plugins contribute facts by registering a contributor with a stable name, the complete set of `RSH_*` keys it may return, a description per key, and a resolver that computes values for one execution:
 
 ```ts
-import type { Context } from '@redspark/cordis'
-import type {} from '@redspark/rsh-shell-env'
+import type { NativePlugin } from '@redspark/rsh-native-runtime'
+import type {} from '@redspark/rsh-shell-env/definition'
 
-export const inject = ['shellEnv']
-
-export function apply(ctx: Context): void {
-  ctx.shellEnv.register({
-    name: 'deployment-region',
-    variables: { RSH_DEPLOYMENT_REGION: { description: 'Current deployment region.' } },
-    resolve: execution => execution.agent === undefined ? {} : { RSH_DEPLOYMENT_REGION: 'cn-north' },
-  })
+export const plugin: NativePlugin = {
+  apiVersion: 1,
+  name: 'deployment-region',
+  targets: ['host'],
+  requires: ['shellEnv'],
+  provides: [],
+  resolve: () => context => {
+    context.effect(context.require('shellEnv').register({
+      name: 'deployment-region',
+      variables: { RSH_DEPLOYMENT_REGION: { description: 'Current deployment region.' } },
+      resolve: () => ({ RSH_DEPLOYMENT_REGION: 'cn-north' }),
+    }))
+  },
 }
 ```
 
@@ -56,13 +59,12 @@ Contributors must declare every key they return; returning an undeclared or non-
 
 ### Choosing the Harness home
 
-The single config field picks the home directory exposed as `RSH_HOME`; the default resolution order is the `rshHome` config, then ambient `$RSH_HOME`, then `~/.dsh`.
+The single config field picks the home directory exposed as `RSH_HOME`; the default resolution order is the `rshHome` config, then ambient `$RSH_HOME`, then `~/.redspark`.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `rshHome` | `$RSH_HOME`, then `~/.dsh` | Absolute Harness home exposed as `RSH_HOME` |
+| `rshHome` | `$RSH_HOME`, then `~/.redspark` | Absolute Harness home exposed as `RSH_HOME` |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-shell-env) is the exhaustive source for every accepted field and its JSDoc.
 
 ### What can go wrong
 
@@ -88,15 +90,14 @@ This section explains the design decisions behind the registry and points at the
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis service adapter and effect-scoped contributor disposal |
-| [`src/definition.ts`](src/definition.ts) | Cordis-free native registration and collection interface |
+| [`src/definition.ts`](src/definition.ts) | Native registration and collection interface |
 | [`src/native.ts`](src/native.ts) | Native Provider over the current tool execution |
 | [`src/controller.ts`](src/controller.ts) | Shared key ownership, built-in facts, and per-call collection |
 | — | No runtime invariant companion is published; the environment registry validates ownership and collected values at each registration/collection; it publishes no independent snapshot that a companion could cross-check. |
 
 ### Collection
 
-`collect(execution)` starts from the built-ins, adds the session id when the execution carries an agent, then merges each registered contributor's resolved values sorted by contributor name. The result is a frozen, key-sorted snapshot passed through `ShellExecRequest.rshEnv`. `list()` enumerates declarations without running resolvers, so it cannot reflect execution-dependent values.
+`collect(execution)` starts from the built-ins, adds the calling Session ID, then merges each registered contributor's resolved values sorted by contributor name. The result is a frozen, key-sorted snapshot passed through `ShellExecRequest.rshEnv`. `list()` enumerates declarations without running resolvers, so it cannot reflect execution-dependent values.
 
 </details>
 
@@ -112,7 +113,6 @@ Read these pages when the package-level contract is not enough. They move from t
 - [tool-bash](../tool-bash/README.md) — the bash tool that consumes this environment.
 - [tool-pwsh](../tool-pwsh/README.md) — the pwsh tool that consumes this environment.
 - [home paths package](../../../../Core/util/home-paths/README.md) — how `RSH_HOME` is resolved.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-shell-env) — every accepted config field and its source declaration.
 
 -----
 

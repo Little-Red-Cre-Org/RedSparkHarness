@@ -26,7 +26,7 @@ This package lets code-runtime Providers implement one request and result contra
 
 ### When to use it
 
-`dsh-tools` and native applications consume `CodeRuntimeDefinition`. `native-code-runtime` implements the native Host contract, while `compat-code-runtime` adapts the same operations to a Cordis Service. Consumers select a Provider separately and pass the request through its `run()` operation.
+Native consumers call the selected Provider through `CodeRuntimeDefinition.run()`. The Provider owns execution and teardown.
 
 ### Entry point
 
@@ -46,7 +46,6 @@ The package publishes no `./invariant` companion because its values and interfac
 
 - [Code runtime subsystem](../../../Docs/subsystems/code-runtime.md)
 - [Native worker-thread Provider](../../../Modules/Official/code-runtime/native-code-runtime/README.md)
-- [Cordis code-runtime bridge](../../../Compatibility/DSH/bridge/compat-code-runtime/README.md)
 - [Native code-runtime decision](../../../../.agents/notes/implemented/architecture/2026-09-23-native-code-runtime.md)
 
 No runtime invariant companion is published because this package contains only portable execution contracts; each selected Provider owns backend state and validates its own execution lifecycle.

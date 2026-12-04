@@ -12,13 +12,7 @@
       "path": "../locale"
     },
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../store"
-    },
-    {
-      "path": "../../../../Tests/test-support/client-runtime"
     },
     {
       "path": "../ui-primitives"

@@ -1,7 +1,7 @@
 /** Explicit policy selection and Session workspace resolution. */
 import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
-import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-session'
+import { Session, SessionId, SESSION_FORMAT_VERSION, type SessionEvent } from '@redspark/rsh-session/native'
 import { explicitSandboxMode, NativeSandboxPolicy, resolveConfig } from '../src/index.ts'
 
 it('rejects missing, relative and unsupported policy choices', () => {
@@ -33,4 +33,27 @@ it('returns only a logged sandbox mode', () => {
   session.append('sandbox/mode', { mode: 'read-only' })
   session.append('sandbox/mode', { mode: 'danger-full-access' })
   expect(explicitSandboxMode(session)).toBe('danger-full-access')
+})
+
+it('fails closed when a restored log contains an invalid mode', () => {
+  const valid = { type: 'sandbox/mode', seq: 0, time: 1, data: { mode: 'read-only' } }
+  const invalid = { type: 'sandbox/mode', seq: 1, time: 2, data: { mode: 'unknown-mode' } }
+  const events = [valid, invalid] as unknown as SessionEvent[]
+  const session = Session.create(SessionId('invalid-restored-policy'), events)
+  const policy = new NativeSandboxPolicy(resolveConfig({ mode: 'read-only', workspaceRoot: resolve('workspace') }))
+  expect(() => policy.resolve({ session })).toThrow('sandbox/mode event 1 has an invalid mode')
+  expect(() => explicitSandboxMode(session)).toThrow('sandbox/mode event 1 has an invalid mode')
+})
+
+it('keeps resolved Session policies isolated across later appends', () => {
+  const workspace = resolve('workspace')
+  const first = Session.create(SessionId('first-policy'))
+  const second = Session.create(SessionId('second-policy'))
+  const policy = new NativeSandboxPolicy(resolveConfig({ mode: 'read-only', workspaceRoot: workspace }))
+  expect(policy.resolve({ session: first })).toEqual({ mode: 'read-only', workspaceRoot: workspace })
+  first.append('sandbox/mode', { mode: 'workspace-write' })
+  expect(policy.resolve({ session: first })).toEqual({ mode: 'workspace-write', workspaceRoot: workspace })
+  expect(policy.resolve({ session: second })).toEqual({ mode: 'read-only', workspaceRoot: workspace })
+  first.append('sandbox/mode', { mode: 'danger-full-access' })
+  expect(policy.resolve({ session: first })).toEqual({ mode: 'danger-full-access', workspaceRoot: workspace })
 })

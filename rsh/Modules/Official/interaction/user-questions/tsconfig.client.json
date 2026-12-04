@@ -12,15 +12,6 @@
   "references": [
     {
       "path": "../../../../Core/util/brand"
-    },
-    {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Engine/core/agent"
-    },
-    {
-      "path": "../../../../Engine/core/scope"
     }
   ]
 }

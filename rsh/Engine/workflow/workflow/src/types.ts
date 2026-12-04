@@ -1,6 +1,6 @@
 /**
  * Workflow seam vocabulary: the request/run/result types a workflow engine
- * consumes and produces, plus the fields in the `workflow/*` event payloads.
+ * consumes and produces, plus the observe-only progress payloads.
  * Types only (plus the id-brand factory), per the package convention.
  *
  * @module @redspark/rsh-workflow/types
@@ -87,7 +87,7 @@ export interface WorkflowResult {
 }
 
 /**
- * Holder-owned live workflow shared by Cordis and native Consumers. `result`
+ * Holder-owned live workflow returned by the selected Provider. `result`
  * never rejects; Consumers may cancel and must call idempotent `dispose()` to
  * await the selected Provider's script and child cleanup policy.
  */
@@ -100,14 +100,6 @@ export interface WorkflowRun {
   cancel(reason?: string): void
   /** Cancel if needed and await script termination and the Provider's owned child cleanup. */
   dispose(): Promise<void>
-}
-
-/** Identifying detail for a run, carried by every `workflow/*` event as borrowed immutable data, never the live run. */
-export interface WorkflowRunInfo {
-  /** The run's id. */
-  id: WorkflowRunId
-  /** The run's validated meta block. */
-  meta: WorkflowMeta
 }
 
 /** One `agent()` call's identity within a run (the `workflow/agent-start` payload). */
@@ -129,19 +121,4 @@ export type WorkflowAgentOutcome = 'completed' | 'failed' | 'cancelled'
 export interface WorkflowAgentEndInfo extends WorkflowAgentInfo {
   /** How the call settled. */
   outcome: WorkflowAgentOutcome
-}
-
-/**
- * A settled run's outcome as event data (the `workflow/end` payload): the
- * {@link WorkflowResult} minus `value` (a listener observing outcomes must not
- * receive a mutable alias of the caller's result value; a consumer that needs
- * the value holds the run and awaits `result`).
- */
-export interface WorkflowResultInfo {
-  /** Why the run settled. */
-  stopReason: WorkflowStopReason
-  /** The failure message (present iff `stopReason` is not `completed`). */
-  error?: string
-  /** How many `agent()` calls the run accepted (see {@link WorkflowResult.agentsStarted}). */
-  agentsStarted: number
 }

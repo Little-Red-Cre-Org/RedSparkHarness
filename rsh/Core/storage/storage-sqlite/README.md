@@ -35,16 +35,15 @@ Choose it when writes are frequent and point-sized — each key maps to exactly 
 
 Two fields: the database path and the journal mode. `:memory:` opens an in-process database whose contents disappear with the process.
 
-The Host-only `./native` entry validates a required `path` and resolves an omitted `journalMode` to `wal`. It registers the same `SqliteStorageBackend` as `sqlite` on the selected native hub and publishes `storageBackendsReady`. Native activation does not import Cordis, and a missing path fails at profile resolution.
+The Host-only `./native` entry validates a required `path` and resolves an omitted `journalMode` to `wal`. It registers the backend as `sqlite` on the selected `storage` hub and publishes `storageBackendsReady`. Install the provider in a profile that supplies `storage`, then route each domain to `sqlite`.
 
-```yaml
-- name: '@redspark/rsh-storage'
-- name: '@redspark/rsh-storage-sqlite'
-  config:
-    path: /var/lib/dsh/data.db
-- name: '@redspark/rsh-storage-domain'
-  config:
-    backend: sqlite
+```json
+{
+  "formatVersion": 1,
+  "installations": [
+    { "id": "storage-sqlite", "plugin": "@redspark/rsh-storage-sqlite", "scope": "root", "config": { "path": "/var/lib/dsh/data.db" } }
+  ]
+}
 ```
 
 | Field | Default | Meaning |
@@ -52,7 +51,7 @@ The Host-only `./native` entry validates a required `path` and resolves an omitt
 | `path` | required | SQLite database file path, or `:memory:` |
 | `journalMode` | `wal` | Journal mode: `wal`, `delete`, `truncate`, or `persist` |
 
-`wal` suits local disks; a rollback-journal mode (`delete`/`truncate`/`persist`) fits filesystems where WAL's shared-memory files do not work, such as network mounts. The generated [configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-storage-sqlite) is the exhaustive source for every accepted field and its JSDoc.
+`wal` suits local disks; a rollback-journal mode (`delete`/`truncate`/`persist`) fits filesystems where WAL's shared-memory files do not work, such as network mounts.
 
 ### Observable behavior
 
@@ -111,7 +110,7 @@ Read these pages when this backend's view is not enough: the subsystem reference
 
 #### What the model sees
 
-Nothing. This backend contributes no prompt, tool, or schema; it persists non-session domain data behind `ctx.storage` for host-side consumers only.
+Nothing. This backend contributes no prompt, tool, or schema; it persists non-session domain data behind `storage` for host-side consumers only.
 
 #### Token effect
 

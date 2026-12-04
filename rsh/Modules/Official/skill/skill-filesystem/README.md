@@ -47,21 +47,25 @@ Default roots are scanned in this provider's rank order:
 
 | Rank | Source | Path |
 |---|---|---|
-| 100 | `project-dsh` | `<projectRoot>/.dsh/skills` |
+| 100 | `project-rsh` | `<projectRoot>/.rsh/skills` |
 | 200 | `project-agents` | `<projectRoot>/.agents/skills` |
 | 300 | `custom` | `Config.customSkillDirs` |
-| 400 | `user-dsh` | `<rshHome>/skills` |
+| 400 | `user-rsh` | `<rshHome>/skills` |
 | 500 | `user-agents` | `<agentsHome>/skills` |
 
 The project root is the nearest ancestor containing `.git`; without one, the current cwd is used. The user DSH root skips its `.system` child. `includeDefaultRoots: false` omits the project and user rows plus the `$RSH_BUNDLED_SKILL_DIR` default so an isolated provider sees only its own configured roots; `bundledSkillDir` adds a bundled root at rank 600.
 
 ### Mount and configure
 
-Load the plugin alongside the skill registry; it requires `ctx.skills`.
+Add the provider and registry to a Native profile with the selected filesystem mounted in the same scope or an ancestor.
 
 ```yaml
-- name: '@redspark/rsh-skill'
-- name: '@redspark/rsh-skill-filesystem'
+- id: skills
+  plugin: '@redspark/rsh-skill'
+  scope: root
+- id: skill-filesystem
+  plugin: '@redspark/rsh-skill-filesystem'
+  scope: root
 ```
 
 | Field | Default | Meaning |
@@ -74,11 +78,11 @@ Load the plugin alongside the skill registry; it requires `ctx.skills`.
 | `watch` | `true` | Watch local roots and invalidate the provider when the catalog may have changed |
 | `bundledSkillDir` | — | Bundled skill root scanned at rank 600 when configured |
 
-The remaining `watch*` fields tune Chokidar behavior — polling, stability window, interval, project cap, and symlink following. The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-skill-filesystem) is the exhaustive source for every field.
+The remaining `watch*` fields tune Chokidar behavior — polling, stability window, interval, project cap, and symlink following. See [provider configuration](src/config.ts) for the declaration and defaults.
 
 ### Native Host entry
 
-The package also publishes a named `./native` entry selected through its Native manifest; it requires the selected `fs` service and the `skills` registry. Native workspace roots are always scanned and read through that filesystem, with no Node fallback. A successful scan remains complete when `watch` is disabled even if the backend cannot map its paths to the host; with `watch` enabled, an unmappable root makes the snapshot incomplete while preserving discovered candidates. An explicitly configured `bundledSkillDir` is the only Native root read through Node, after each path is checked against its canonical bundle root.
+The package publishes a named `./native` entry selected through its Native manifest; it requires the selected `fs` service and the `skills` registry. Native workspace roots are always scanned and read through that filesystem, with no Node fallback. A successful scan remains complete when `watch` is disabled even if the backend cannot map its paths to the host; with `watch` enabled, an unmappable root makes the snapshot incomplete while preserving discovered candidates. An explicitly configured `bundledSkillDir` is the only Native root read through Node, after each path is checked against its canonical bundle root.
 
 ### Change detection
 
@@ -100,13 +104,12 @@ This section explains how discovery and watching are organized; the observable b
 
 ### Design concept
 
-The provider is built on two separations. First, catalog versus body: discovery parses frontmatter into summaries, while every load re-reads the file, so body edits need no hash, revision, or cache invalidation. Second, discovery versus watching: the Cordis adapter uses `ctx.fs` when present and otherwise falls back to abortable Node I/O; the Native entry requires `fs` and does not fall back for workspace roots. Both entries share root ordering, frontmatter parsing, and the watch manager.
+Discovery parses frontmatter into summaries and loads the body from the current file on demand. The selected filesystem owns workspace discovery and reads. The watch manager observes the corresponding local paths and requests catalog invalidation without storing file contents.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis plugin entry and provider |
 | [`src/native.ts`](src/native.ts) | Native Host provider that reads workspace roots through the selected filesystem |
 | [`src/config.ts`](src/config.ts) | Shared configuration validation and root defaults |
 | [`src/roots.ts`](src/roots.ts) | Shared root ordering and source ranks |
@@ -166,6 +169,6 @@ These limits define when the provider is a poor fit or needs special operational
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code. A TODO in `src/index.ts` proposes extracting the Chokidar and missing-root observation into a Cordis file-watch service, keeping skill filtering and invalidation here; the missing-root polling tradeoff documented above is part of that open design.
+None.
 
 </details>

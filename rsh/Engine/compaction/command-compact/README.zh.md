@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当对话已经很长、想立即压缩时，在聊天 UI 中输入 `/compact`。随附 `dsh` 基础配置把该命令挂载在默认后端旁，因此它通常已经可用。
+当对话已经很长、想立即压缩时，在聊天 UI 中输入 `/compact`。提供命令服务的 Native 配置文件会同时挂载默认压缩后端和此命令。
 
 ### 使用命令
 
@@ -54,15 +54,19 @@ kind: "package-reference"
 挂载命令注册表、一个压缩后端与本插件：
 
 ```yaml
-- id: commands
-  name: '@redspark/rsh-commands'
-- id: compaction-basic
-  name: '@redspark/rsh-compaction-basic'
-- id: command-compact
-  name: '@redspark/rsh-command-compact'
+installations:
+  - id: commands
+    plugin: '@redspark/rsh-commands'
+    scope: root
+  - id: compaction
+    plugin: '@redspark/rsh-compaction-basic'
+    scope: root
+  - id: command-compact
+    plugin: '@redspark/rsh-command-compact'
+    scope: root
 ```
 
-随附 `dsh` 基础配置把它挂载在默认后端旁，Web 客户端提供命令适配器。未组合命令适配器的自动化接口只保留自动压缩。
+Native 配置文件为命令提供 `agents` 和 `activeSessions`，为压缩提供 `model` 和 `tokenMeter`。
 
 ### 对话会发生什么
 
@@ -94,14 +98,12 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 兼容插件入口：`/compact` 注册与生命周期排空 |
+| [`src/index.ts`](src/index.ts) | 公开 Native 插件入口 |
 | [`src/common.ts`](src/common.ts) | 与运行时无关的定义、参数拒绝与错误码映射 |
 | [`src/native.ts`](src/native.ts) | 原生 `/compact` 注册（`./native`） |
 | — | 不发布运行时不变式伴随条目；该命令适配器不拥有任何状态或事件流；压缩 seam 拥有平衡且具持久性的事务，命令注册表拥有注册与分发生命周期。 |
 
-### 原生 profile
-
-原生 profile 在原生 `commands` 与 `compaction` 旁选择 `./native`；该入口不接受配置。两个入口共享 `src/common.ts`，因此语法、用法文本、错误码映射与渲染结果完全一致。Program 以会话操作运行该命令，不打开模型轮次；处理器将会话的 writer 视图与命令 id 传给 `compaction.compactNow()`。随附的 `native-tui` profile 挂载它；原生 Web 及其他没有命令界面的 profile 依赖自动压力压缩。取消时，原生命令注册表以中止原因作为结果文本。
+Program 在 Session 的空闲操作中执行命令。处理器将对应的写入器和命令标识传给 `compactNow()`。取消时，Native 命令注册表把取消原因写入 `command/done`。
 
 </details>
 
@@ -145,8 +147,8 @@ kind: "package-reference"
 这些限制说明该命令何时不合适；它们是当前包约束。
 
 - **仅限空闲状态**——当轮次或已获接纳的唤醒提示词拥有优先权时，`/compact` 会报告压缩暂不可用；命令本身不会排队。
-- **不接受范围或策略参数**——无参数形式使各命令适配器的行为保持稳定。显式范围仍由编程接口 `compactRegion()` 处理。
-- **仅限命令适配器**——没有 `ctx.commands` 的接口无法调用该命令，只能依赖自动压力压缩。
+- **不接受范围或策略参数**——无参数形式使各命令适配器的行为保持稳定。
+- **仅限命令适配器**——没有 `commands` 的接口无法调用该命令，只能依赖自动压力压缩。
 
 <a id="dev-note"></a>
 ### 开发备注

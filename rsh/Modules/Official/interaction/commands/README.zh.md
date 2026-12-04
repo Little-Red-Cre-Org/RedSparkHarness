@@ -27,43 +27,15 @@ kind: "package-reference"
 
 当交互式 UI 希望用户用斜杠命令而非模型提示词驱动 agent 侧行为时，组合此服务。无 UI 的演示主干和 ACP 自动化不提供命令适配器，也不需要它。
 
-### 注册命令
+### 注册与分派
 
-插件通过 `ctx.commands.register()` 注册命令，提供小写名称、发现界面中的说明、可选的 `input` 提示和处理器。可选的品牌类型字段 `definitionId` 为适配器提供带插件命名空间的稳定定义标识，它独立于显示文案和每次执行的 `commandId`。有效描述符只携带被选中定义的标识，作用域覆盖不会继承被遮蔽注册项的标识。
+Native 插件声明依赖 `commands`，通过 `context.require('commands').register(definition, context.scope)` 注册命令，并用 `context.effect` 持有注销函数。命令名称在一个作用域内唯一。嵌套作用域可以覆盖父级命令。调用 `list(scope)` 获取不含处理器的发现信息。
 
-```text
-ctx.commands.register({
-  name: 'plan',
-  description: 'Enter plan mode',
-  input: { hint: '<message>' },
-  handler: ({ agent, rawInput }) => {
-    // Runs directly against the agent; no model message is created.
-    return { kind: 'success', text: 'plan mode selected' }
-  },
-})
-```
+交互程序通过 `dispatch({ agent, session, line, attachments, signal })` 提交命令。程序负责在分派前接纳图片与文件引用，并保留选择顺序。声明 `input.attachments` 的处理器收到冻结的接纳数组。分派要求当前的根 Session 与确切 Agent。无效语法和未知名称返回 `undefined`。详细类型见[命令子系统](../../../../Docs/subsystems/commands.zh.md)。
 
-处理器返回 `success` 或 `error`，并可附带由适配器渲染的 UI 文本。`recordInput` 默认为 true；若载荷由命令自己的权威领域事件持有，命令会将 `recordInput` 设为 false，避免会话日志重复记录该输入。同一作用域内重复注册同名命令会抛出异常。
+### 取消与持久化
 
-### 命令语法
-
-命令行的第 0 字节必须是斜杠，随后是小写名称（可含字母、数字、`_` 或 `-`），再之后是输入末尾或空白。名称之后的每个字节——包括分隔空白——都是该命令的 `rawInput`，命令自己拥有其专属语法。不符合命令语法、或名称未知的行会被适配器拒绝，而不是变成模型提示词。
-
-### 限定到 agent 的命令
-
-普通注册全局生效。挂载在 agent 自身上下文之下的命令生产插件会声明 `commands` 注入，并注册精确限定到该 agent 的命令；该定义只对这个 agent 遮蔽同名的全局定义。
-
-### 附件
-
-命令可以声明 `input.attachments` 以接受 composer 图片与通用文件。执行器负责强制执行声明：把附件发给未声明的命令、附件存储缺失、会话范围内的文件上传凭证未知或图片批量超出限制，都会在处理器运行前以错误结果结算。图片以 base64 输入通过命令 wire，通用文件则引用后台上传完成后得到的凭证，因此命令提交不会再次读取文件字节。通过准入的 `ImageBlock` 与 `FileBlock` 按用户选择顺序组成冻结的 `invocation.attachments` 数组，其模型可见用途由处理器负责。
-
-### 从适配器分派
-
-交互式适配器调用 `execute(agent, line, attachments, signal)`，传入确切的接收 agent、完整命令行与本次提交的有序附件。它返回已结算的 `CommandExecution`——规范化结果加生命周期配对 `commandId`——语法无效或名称未知时返回 `undefined`。`list(agent)` 与 `find(agent, name)` 在应用 agent 作用域遮蔽后用于命令发现。
-
-### 取消
-
-调用方的中止信号会让注册表停止等待处理器；无视信号的处理器可能在调用方停止等待后继续产生自身的外部副作用。被取消或抛异常的处理器在日志中以 `command/done` 错误结算。
+注册或 Session 所有者卸载时，服务取消在途调用并等待处理器清理。服务在处理器启动前持久化 `command/run`，在处理器结算后持久化配对的 `command/done`。命令的结果供直接界面显示。处理器可以显式提交后续 Agent 工作。
 
 -----
 
@@ -71,36 +43,9 @@ ctx.commands.register({
 ## 理解实现
 
 <details>
-<summary>实现细节——点击展开</summary>
+<summary>展开实现细节</summary>
 
-可观察行为已在[使用本包](#use-this-package)中说明；本节解释注册表的构建方式与其约定的归属。
-
-`./brand` 入口公开命令身份而不加载 Cordis。此入口将仅用于 Host 的框架 peer 依赖声明为可选；导入根入口服务仍需要这些 peer 及其声明的注入服务。
-
-### 源码地图
-
-| 文件 | 职责 |
-|---|---|
-| [`src/index.ts`](src/index.ts) | `CommandRuntime` 服务：注册、作用域、分派、生命周期事件 |
-| [`src/types.ts`](src/types.ts) | 命令定义、描述符、执行与结果类型 |
-| [`src/brand.ts`](src/brand.ts) | 稳定命令定义标识和每次执行的生命周期 id |
-| [`src/invariant.ts`](src/invariant.ts) | 不变式伴生插件：按会话日志配对 `command/run` 与 `command/done` |
-
-### 生命周期事件
-
-`execute()` 会生成一个 `commandId`，在处理器运行前追加 `command/run`，并在结算时追加携带结果类型与原样文本的 `command/done`；确切载荷字段见 [`src/index.ts`](src/index.ts)。成功结果可以通过 `sourceEventSeq` 指向更早的一条非命令权威领域事件；处理器抛出或被中止时以 `kind: 'error'` 结算。两个事件都作为仅用于日志的事件直接独立追加：没有轮次包裹它们，持久化机制会在常规检查点和销毁期间排空这些事件。未通过准入的输入（语法无效或名称未知）不记录任何事件。
-
-### 作用域
-
-注册表通过 `ScopedLayers` 维护全局层与按 agent 的作用域层，并按 agent 合并视图。子级注入形态——挂载在 `agent.ctx` 之下的命令生产插件声明自身的 `commands` 注入——保留了 agent 作用域，同时不会让核心 agent loop（智能体循环）依赖 UI 服务。同一层内的名称重复会在注册时失败；注册或移除命令时，系统会通知每个 `commands/change` 观察者，使运行中的适配器能够刷新发现结果。观察者失败会写入日志，既不能否决注册表变更，也不能阻止后续观察者运行。
-
-### 附件准入
-
-附件强制执行发生在执行器中：图片经 `admitEncodedImages` 提交，文件通过唯一的会话感知凭证提供方解析，执行器在调用处理器前恢复原始混合顺序。验证拒绝不会开始写入附件。图片存储失败可能留下等待清理且无法引用的内容寻址对象，但不会发布模型可见消息。取消会在处理器运行前生效。命令返回错误时，分发方 composer 的草稿与附件卡保持原位。
-
-### 原生 profile
-
-原生 profile 选择 `./native`，通过精确的 `agents` 与 Program 所有的 `activeSessions` 提供 `commands`。Program 只从明确的人类入口调用 `dispatch`，并先接纳附件块。Provider 要求当前 root 调用，在 handler 前 flush `command/run`，并在领域效果与取消清理结束后 flush `command/done`。命令不会隐式接纳模型消息。移除 scoped registration 会取消已接纳的 handler，并等待清理。
+[`src/native.ts`](src/native.ts) 持有作用域注册与正在执行的调用。[`src/facts.ts`](src/facts.ts) 声明共享 Session 事件与客户端描述符。选择 `invariants` 的 Host 通过 [`src/invariant.ts`](src/invariant.ts) 检查命令事件的配对和上一领域事件引用。
 
 </details>
 
@@ -111,7 +56,7 @@ ctx.commands.register({
 
 当包级约定不够用时阅读以下页面。它们从共享命令词汇逐步进入设计证据与相邻表面。
 
-- [命令子系统参考](../../../../Docs/subsystems/commands.zh.md)——注册表语义、输入元数据与 `ctx.commands` 的 Cordis 接口面。
+- [命令子系统参考](../../../../Docs/subsystems/commands.zh.md)——注册表语义、输入元数据与 Native 服务 API。
 - [命令注册 Agent Note](../../../../../.agents/notes/implemented/feature/2026-07-19-plugin-command-registration.zh.md)——此服务背后的边界与分发约定。
 - [交互组映射](../README.zh.md)——相邻的审批、权限与问答包。
 - [Plan mode 包](../../plan/plan-mode/README.zh.md)——一个驱动模型可见工作的已交付命令生产方。

@@ -9,9 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../locale"
     },
     {
@@ -30,13 +27,7 @@
       "path": "../ui-slots"
     },
     {
-      "path": "../../../../Engine/core/agent"
-    },
-    {
       "path": "../../../../Engine/core/session"
-    },
-    {
-      "path": "../../../../Engine/core/tools"
     },
     {
       "path": "../../../../Engine/compaction/compaction"

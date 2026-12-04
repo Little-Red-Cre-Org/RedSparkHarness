@@ -1,6 +1,6 @@
 import { defineConfig } from 'tsdown'
 
-/** Build both Provider faces over their existing shared adapter. */
+/** Bundle the Native Provider and direct adapter exports. */
 export default defineConfig({
   entry: ['lib/types/{index,native}.js'],
   outDir: 'lib', format: ['esm'], platform: 'node', target: 'es2024',

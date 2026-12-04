@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-host-directory-picker",
-  "description": "Abstract workspace-directory picking seam (ctx.directoryPicker) for the RedSpark Harness web GUI host",
+  "description": "Directory picker capabilities, wire types, and errors for the Native Web Host",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -39,16 +39,7 @@
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
-  "peerDependencies": {
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
-  },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^"
   },
   "dependencies": {

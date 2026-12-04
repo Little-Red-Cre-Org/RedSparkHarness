@@ -10,17 +10,12 @@
   ],
   "references": [
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
       "path": "../connection/tsconfig.host.json"
     },
     {
       "path": "../../../../Engine/core/session"
     },
-    {
-      "path": "../../../../Engine/core/system-prompt"
-    },
+
     {
       "path": "../../../../Engine/session-query/session-query"
     },
@@ -35,12 +30,6 @@
     },
     {
       "path": "../../../../Modules/Official/fs/fs"
-    },
-    {
-      "path": "../../../../Core/typert/protocol"
-    },
-    {
-      "path": "../../../../Modules/Official/sandbox/sandbox-policy"
     }
   ]
 }

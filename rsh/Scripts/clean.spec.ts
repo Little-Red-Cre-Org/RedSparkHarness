@@ -34,7 +34,7 @@ afterEach(() => {
 describe('RepositoryCleaner', () => {
   it.each([
     'rsh/Core/util', 'rsh/Engine/core', 'rsh/Modules/Official/fs',
-    'rsh/Modules/Community/experimental', 'rsh/Compatibility/DSH/boot',
+    'rsh/Modules/Community/experimental', 'rsh/Core/storage',
     'rsh/Programs/Web/client', 'rsh/Programs/SDK/packages', 'rsh/Tests/test-support',
   ])('cleans residue and protects source in migrated group %s', async (group) => {
     const root = fixture()
@@ -53,10 +53,10 @@ describe('RepositoryCleaner', () => {
     expect(existsSync(join(root, group, 'ghost/src/index.ts'))).toBe(true)
   })
 
-  it('derives live build outputs from project references and removes safe stale package residue', async () => {
+  it.each(['lib/types', 'lib/definition-runtime', 'lib/types/host'])('cleans project output %s and safe stale package residue', async (outDir) => {
     const root = fixture()
-    addProject(root, 'products/shell')
-    write(join(root, 'products/shell/lib/types/index.js'))
+    addProject(root, 'products/shell', outDir)
+    write(join(root, 'products/shell', outDir, 'index.js'))
     write(join(root, 'products/shell/lib/index.js'))
     write(join(root, '.typecheck/legacy.tsbuildinfo'))
     write(join(root, '.dsh-build/client-build-environment.json'))
@@ -81,6 +81,22 @@ describe('RepositoryCleaner', () => {
 
     await expect(new RepositoryCleaner(root).clean()).rejects.toThrow('rsh/removed/ghost/notes.txt')
     expect(existsSync(join(root, 'products/shell/lib'))).toBe(true)
+  })
+
+  it('cleans generated files beside a retained Session generation without removing the fixture', async () => {
+    const root = fixture()
+    addProject(root, 'products/shell')
+    const retired = join(root, 'rsh/Modules/Community/experimental/webworker-runtime')
+    const generation = join(retired, 'tests/fixtures/vfs-example/home/sessions/recorded/session.v2.jsonl')
+    write(generation, '{"version":2}\n')
+    write(join(retired, 'lib/index.js'))
+    write(join(retired, 'node_modules/.bin/tool'))
+
+    await new RepositoryCleaner(root).clean()
+
+    expect(existsSync(generation)).toBe(true)
+    expect(existsSync(join(retired, 'lib'))).toBe(false)
+    expect(existsSync(join(retired, 'node_modules'))).toBe(false)
   })
 
   it('removes the native Landlock entry output and solution build info', async () => {

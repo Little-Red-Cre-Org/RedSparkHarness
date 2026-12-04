@@ -24,9 +24,9 @@ goal 组让一个 agent（智能体）会话在重启、恢复和 fork 后继续
 
 | 包 | 职责 | ctx 键 |
 |---|---|---|
-| [`goal`](goal/README.zh.md) | 每个会话一个持久目标：创建、编辑、暂停、恢复、完成、阻塞和清除 | `ctx.goals` |
-| [`tool-goal`](tool-goal/README.zh.md) | 模型工具 `get_goal`、`create_goal`、`update_goal` | 注册到 `ctx.tools` |
-| [`command-goal`](command-goal/README.zh.md) | UI 命令平面中的用户 `/goal` 命令 | 注册到 `ctx.commands` |
+| [`goal`](goal/README.zh.md) | 每个会话一个持久目标：创建、编辑、暂停、恢复、完成、阻塞和清除 | `goals` |
+| [`tool-goal`](tool-goal/README.zh.md) | 模型工具 `get_goal`、`create_goal`、`update_goal` | 注册到 `tools` |
+| [`command-goal`](command-goal/README.zh.md) | UI 命令平面中的用户 `/goal` 命令 | 注册到 `commands` |
 | [`goal-round-driver`](goal-round-driver/README.zh.md) | 自动续行：把进行中的目标变成连续的 Round | 无服务键 |
 
 -----
@@ -34,9 +34,9 @@ goal 组让一个 agent（智能体）会话在重启、恢复和 fork 后继续
 <a id="related-documentation"></a>
 ## 相关文档
 
-- [目标子系统](../../Docs/subsystems/goal.zh.md)——目标类型、持久的 `goal/change` 事件与生成的服务 API。
+- [目标子系统](../../Docs/subsystems/goal.zh.md)——目标类型、持久的 `goal/change` 事件与Native 服务 API。
 - [生成的工具目录](../../Docs/tool-catalog.zh.md#redsparkrsh-tool-goal)——模型接收的三个目标工具 schema。
-- [生成的配置目录](../../Docs/config-catalog.zh.md#redsparkrsh-goal)——目标服务的每个受支持配置字段。
+- [Goal 服务配置](goal/README.zh.md#set-up-the-service)。
 - [目标领域 Agent Note](../../../.agents/notes/implemented/feature/2026-07-19-persisted-same-session-goal-domain.zh.md)——领域设计及其决策。
 
 -----

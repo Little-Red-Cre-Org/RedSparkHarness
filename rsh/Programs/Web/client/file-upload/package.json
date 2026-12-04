@@ -48,28 +48,9 @@
     "lib/types/**/*.d.ts"
   ],
   "dependencies": {
-    "@redspark/rsh-typert-protocol": "workspace:^",
-    "@redspark/rsh-util-crypto": "workspace:^"
-  },
-  "peerDependencies": {
-    "@redspark/cordis": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    }
-  },
-  "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-client-connection": "workspace:^",
-    "@redspark/rsh-commands": "workspace:^",
-    "@redspark/rsh-scope": "workspace:^",
-    "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-attachment": "workspace:^",
-    "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/rsh-client-native-session": "workspace:^",
     "@redspark/rsh-brand": "workspace:^",
-    "zod": "^4.4.3"
+    "@redspark/rsh-client-native-session": "workspace:^",
+    "@redspark/rsh-native-runtime": "workspace:^",
+    "@redspark/rsh-session": "workspace:^"
   }
 }

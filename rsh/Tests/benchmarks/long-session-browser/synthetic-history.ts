@@ -1,8 +1,8 @@
 /** Synthetic current-generation history and paced reply for browser measurements. */
-import { createAssistantMessage, createSystemMessage, createUserMessage, createToolResultMessage, ToolCallId } from '@redspark/rsh-llm'
-import type { StreamChunk } from '@redspark/rsh-llm'
+import { createAssistantMessage, createSystemMessage, createUserMessage, createToolResultMessage, ToolCallId } from '@redspark/rsh-llm/native'
+import type { StreamChunk } from '@redspark/rsh-llm/native'
 import { AssistantStreamAccumulator } from '@redspark/rsh-llm/assistant-stream'
-import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-session'
+import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
 import type {} from '@redspark/rsh-session-title'
 
 /** Closed turns in the browser history workload. */

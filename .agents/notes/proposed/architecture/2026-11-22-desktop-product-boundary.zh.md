@@ -87,10 +87,6 @@ Desktop 是唯一的官方用户入口和正式发行（`pnpm run start:desktop`
 
 - `@redspark/rsh-base`（`rsh/Compatibility/DSH/bundle/base`）仍会发布，并且不属于浏览器测试路径的删除集合。它仍在 `rsh/Programs/Desktop/src/project-manager.ts` 的 Desktop starter bundle 列表上，与 `@redspark/rsh-web-app` 并列。[架构](../../../../rsh/Docs/architecture.zh.md) 仍把它写成 legacy `headless`、`sdk` 与 `acp` profile 的共享第一层。以后的动作：先核实非浏览器消费者。核实完成前不删除。
 - `@redspark/rsh-headless`（`rsh/Compatibility/DSH/bundle/headless`）仍会发布，并且不属于浏览器测试路径的删除集合。以后的动作：先核实非浏览器消费者。核实完成前不删除。
-- `@redspark/rsh-rsh`（`rsh/Compatibility/DSH/bundle/rsh`）仍会发布，并且不属于浏览器测试路径的删除集合。以后的动作：先核实非浏览器消费者。核实完成前不删除。
-- `@redspark/rsh-sdk-app`（`rsh/Compatibility/DSH/bundle/sdk-app`）仍会发布，并且不属于浏览器测试路径的删除集合。以后的动作：先核实非浏览器消费者。核实完成前不删除。
-- `@redspark/rsh-acp-app`（`rsh/Compatibility/DSH/bundle/acp-app`）仍会发布，并且不属于浏览器测试路径的删除集合。以后的动作：先核实非浏览器消费者。核实完成前不删除。
-- `@redspark/rsh-sdk-minimal`（`rsh/Compatibility/DSH/bundle/sdk-minimal`）仍会发布，并且不属于浏览器测试路径的删除集合。以后的动作：先核实非浏览器消费者。核实完成前不删除。
 
 ### TUI
 
@@ -111,7 +107,7 @@ Desktop 是唯一的官方用户入口和正式发行（`pnpm run start:desktop`
 | `acp`、`native-acp` | 独立启动；删除尚未核实 | `acp` 别名到 `native-acp`。 | 不删除。不是长期并列产品。 |
 | `native-acp-dsh-child` | CLI 私有的子进程启动器 | `rsh/Programs/CLI/src/native-acp-child-runtime-launcher.ts` 传入这个 profile。 | 在 ACP 子进程执行还在时保留。 |
 | `web` | 已退役的启动名 | 不在模板列表里。`args.ts` 拒绝它。 | 不恢复。 |
-| `sdk-minimal` | 已退役的启动名 | `args.ts` 拒绝它。`@redspark/rsh-sdk-minimal` 仍会发布。 | 先核实非浏览器消费者，核实完成前不删除。 |
+| `sdk-minimal` | 已退役的启动名 | `args.ts` 拒绝它。兼容组合包已退役。 | 保留启动拒绝。 |
 
 ### Remote 与 Typert
 

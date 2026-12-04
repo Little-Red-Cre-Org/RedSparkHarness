@@ -7,6 +7,9 @@ export type { NativeClientApplication, NativeClientRenderer } from '@redspark/rs
 import { createSlotRenderer } from './client/scoped-slots.tsx'
 import { SlotRuntime } from './slot-runtime.ts'
 
+export { bindSnapshotSelector } from './client/bind.ts'
+export { createSlotRenderer } from './client/scoped-slots.tsx'
+
 declare module '@redspark/rsh-native-runtime' {
   interface NativeServices {
     /** Shared React slot runtime used by native Client contributions. */

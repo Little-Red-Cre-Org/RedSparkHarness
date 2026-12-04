@@ -9,9 +9,9 @@ kind: "package-reference"
 
 ## 概述
 
-Archify 会把明确的直接用户架构与流程图请求路由到隐藏的固定版本 Skill 和 CLI。自动加载要求动作词与图表词在配置的完整观察上限内同时命中；超限输入不会自动路由。Cordis 用户和安装了手动 Skill Consumer 的 Native TUI profile 也可通过 `/archify` 调用。
+Archify 将明确的架构或流程图交付请求路由到隐藏 Skill 和固定版本的 CLI。自动加载要求动作词与图表词在配置的扫描上限内同时命中。安装手动 Skill 消费方的 profile 也支持 `/archify`。
 
-包根入口仍是 Cordis 兼容入口并导出 `Config`；Native Host composition 必须显式安装 `./native`，导出入口本身不改变默认配置。两个入口共用路由与资源指引；Native 需要 `skills`、`shellEnv` 和 `requestContexts`。
+在提供 `skills`、`shellEnv` 和 `requestContexts` 的 Host profile 中安装 `./native`。
 
 ## 目录
 
@@ -27,7 +27,7 @@ Archify 会把明确的直接用户架构与流程图请求路由到隐藏的固
 <a id="use-this-package"></a>
 ## 使用本包
 
-标准 `dsh-base` bundle 会在 `dsh-tool-skill` 之前挂载本包，因此受支持 profile 无需单独安装 profile 就能路由符合条件的需求。
+随附的 Native profile 已安装本插件，可路由符合条件的请求。
 
 ### 何时选择
 
@@ -35,11 +35,12 @@ Archify 会把明确的直接用户架构与流程图请求路由到隐藏的固
 
 ### 最小配置
 
-随附 Cordis base 行不需要配置。后续 profile patch 可以调整路由，而无需修改上游载荷；Native composition 将相同字段传给 `./native`。
+随附的 Native profile 使用默认路由设置。可在 profile 配置中调整触发短语和文本上限。
 
 ```yaml
 - id: archify
-  name: '@redspark/rsh-archify'
+  plugin: '@redspark/rsh-archify'
+  scope: root
   config:
     autoInvoke: true
 ```
@@ -51,13 +52,12 @@ Archify 会把明确的直接用户架构与流程图请求路由到隐藏的固
 | `requestPhrases` | 内置列表 | 让请求符合自动加载条件的动作短语。 |
 | `diagramPhrases` | 内置列表 | 必须与一个动作短语同时出现的图表领域短语。 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-archify)是所有可接受字段的完整来源。
 
 ### 可观察的成功与失败
 
 加载后的指令列出已安装的 JSON schema 与示例，并要求在创作前通过 shell 定位资源。`RSH_ARCHIFY_SKILL_DIR` 属于 shell 环境，而非 `run_code` 的 `process.env`。独立可执行的 Bash 与 PowerShell 示例读取包内资源并运行 CLI，同时将候选文件和输出路径保留在用户工作区。委派图表任务时必须携带相同的资源指引。PATH 中没有命令并不代表内置 CLI 不可用。
 
-匹配请求会贡献一条 `archify-auto-invocation` 指令消息，并在该步骤让上游正文对模型可见。两个入口的消息来源使用相同公开类型；详见 [Skills 子系统参考](../../../../Docs/subsystems/skills.zh.md#automatic-archify-invocation)。隐藏 Skill 因为禁止模型调用而不会出现在 `dsh-tool-skill` 目录中，Cordis `/archify` 仍允许用户调用。Native TUI composition 也可路由 `/archify`，前提是安装 Archify `./native` 入口和 Native `dsh-tool-skill` consumer；仅导出入口不会改变默认配置。本包不会自行运行 CLI：加载后的指令要求 agent 创建候选文件、校验它、交付 JSON 与 HTML，并对已接受产物调用 `present`。
+匹配请求产生一条 `archify-auto-invocation` 指令消息。用户也可主动调用隐藏 Skill。指令引导 Agent 创建、校验 JSON 和 HTML 产物，并使用 `present` 交付。
 
 -----
 
@@ -67,16 +67,15 @@ Archify 会把明确的直接用户架构与流程图请求路由到隐藏的固
 <details>
 <summary>实现细节——点击展开</summary>
 
-两个入口都会注册一个内置 `archify` provider，并仅在去除 frontmatter 后懒读取已安装 `@tt-a1i/archify-dsh@0.1.0` 的 `SKILL.md` 正文。provider 公布 `{ modelInvocable: false, userInvocable: true }`，因此既有直接调用可以加载它，而通用模型目录不能公布它。两个入口都会通过已有 shell 工具以受管理的 `RSH_ARCHIFY_SKILL_DIR` 提供已解析的上游目录；渲染后的指令使用该变量，不会暴露绝对安装路径。
+插件注册一个内置 `archify` provider，并仅在去除 frontmatter 后懒读取已安装 `@tt-a1i/archify-dsh@0.1.0` 的 `SKILL.md` 正文。provider 公布 `{ modelInvocable: false, userInvocable: true }`，因此既有直接调用可以加载它，而通用模型目录不能公布它。插件通过已有 shell 工具以受管理的 `RSH_ARCHIFY_SKILL_DIR` 提供已解析的上游目录；渲染后的指令使用该变量，不会暴露绝对安装路径。
 
-Cordis 入口注册在 `agent/pre-step`。它最多完整观察已领取的直接用户消息文本块中的 `maxUserTextChars` 个字符；只要有任何直接用户文本会被截断，即使已观察前缀包含两个短语族，也会放弃自动路由。只有动作短语与图表短语都命中的完整有界观察才会触发，并且直接 `/archify` 手势总会跳过自动加载。命中后会携带 agent scope 与 abort signal 解析胜出的 Skill，再追加带类型 `archify-auto-invocation` 来源的 `createUserMessage`。
+Native 请求上下文 Provider 扫描不超过 `maxUserTextChars` 的直接用户文本。只有完整输入同时包含动作词和图表词时才加载作用域内的 Skill。`/archify` 由手动 Skill 消费方处理。
 
-`./native` 入口是无 Cordis 的 Host 插件，会安装相同提供方与 shell 环境贡献者。启用 `autoInvoke` 时，其 `requestContexts` 提供方使用相同的完整观察规则，携带 request scope、owner Session cwd 与 abort signal 解析 skill，再返回带相同来源类型的 user message。未匹配请求不会加载上游 Skill 正文。
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis 入口、提供方注册与自动指令路由。 |
-| [`src/native.ts`](src/native.ts) | 无 Cordis 的 Native Host 插件与 request-context 路由。 |
+| [`src/index.ts`](src/index.ts) | 路由配置与持久化来源类型 |
+| [`src/native.ts`](src/native.ts) | Native 安装与请求上下文 Provider |
 | [`src/shared.ts`](src/shared.ts) | 共用配置 schema、隐藏提供方、资源指引与有上限的匹配器。 |
 | [`src/types.ts`](src/types.ts) | 自动调用消息的公开来源类型。 |
 | — | 未发布运行时不变量 companion，因为此插件只会在检查同一条已认领的直接用户消息后写入一条带来源的指令，不存在可独立观测且可能发生偏离的关系。 |
@@ -100,7 +99,7 @@ Cordis 入口注册在 `agent/pre-step`。它最多完整观察已领取的直�
 
 #### 模型看到什么
 
-以下 Session 日志与请求前缀说明针对 Cordis 入口；Native 入口会在请求准备期间通过 `requestContexts` 提供相同的有界匹配与消息来源。只有完整且未超限的匹配直接用户请求会把渲染后的上游 `<skill_content name="archify">` 块作为 `archify-auto-invocation` Session 消息加入上下文。隐藏 provider 不会添加通用目录条目或工具 schema。
+自动匹配会把已渲染的上游 `<skill_content name="archify">` 块作为 `archify-auto-invocation` 消息加入 Session。
 
 #### Token 影响
 

@@ -68,7 +68,7 @@ Program 使用确切的注册 Agent、匹配的活动 Session、已解析的工�
 
 委派可提供 `seed`，用该所有者历史中已有的父级事件启动子级。执行器以该前缀创建子 Session，把前缀长度记为继承历史，并在其后开始首个 turn。前缀契约由调用方负责：它必须自 seq 0 起连续，并止于 `turn/end`；执行器不会封闭被截断的 turn，而不合契约的前缀会以 Session 种子拒绝的形式暴露。
 
-`activeSessions` 服务在模型调用发起归属之外提供确切的 Program 所有 Agent 与 Session 访问。注册会等待未来 attach 观察者后才允许初始模型接纳。释放会关闭查询接纳、等待已接纳 attach 回调，并在 Program writer 清理前执行 detach 清理；移除观察者也会等待已接纳回调。Attach 失败通过 detach 清理回滚。复制的 Agent 与复制的 Session 不能选择所有者。
+`activeSessions` 服务在模型调用发起归属之外提供确切的 Program 所有 Agent 与 Session 访问。注册会等待未来 attach 观察者后才允许初始模型接纳。释放会关闭查询接纳、等待已接纳 attach 回调，并在 Program writer 清理前执行 detach 清理；移除观察者也会等待已接纳回调。Attach 失败通过 detach 清理回滚。复制的 Agent 与复制的 Session 不能选择所有者。观察者可同步执行或返回 Promise，注册表会等待两者完成。
 
 `promptToolPreparation` 与这些活动 Session 类型一同声明，本包不提供该服务。Native headless 在 `rootExecution` 上发布同一端口，并在其自身插件中提供该服务。已经要求 `rootExecution` 的调度器绑定该端口；反向的必需依赖会形成环。`prepare(agent, admission)` 可以在 owner 存在前安装提示词可见的工具，并且只有该次调用创建了注册时才返回 rollback。Native headless 在已知请求或已存储的根来源之后、恢复或分叉的系统提示词比较之前调用它。
 

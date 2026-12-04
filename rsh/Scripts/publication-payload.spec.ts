@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  hasTypertRemoteNavigation,
   isForbiddenPublicationFile,
   validateTarballPayload,
 } from './publication-payload.ts'
@@ -65,17 +64,5 @@ describe('publication payload policy', () => {
       'package/lib/types/index.d.ts',
       'package/lib/styles/base.css',
     ])).not.toThrow()
-  })
-
-  it('recognizes only the canonical Host-for-Client export pair', () => {
-    expect(hasTypertRemoteNavigation({
-      exports: {
-        './remote': {
-          types: './lib/typert.remote-client.d.ts',
-          default: './lib/typert.remote-client.js',
-        },
-      },
-    })).toBe(true)
-    expect(hasTypertRemoteNavigation({ exports: { './remote': './lib/remote.js' } })).toBe(false)
   })
 })

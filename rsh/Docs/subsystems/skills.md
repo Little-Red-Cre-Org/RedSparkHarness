@@ -2,15 +2,15 @@
 
 English | [中文](skills.zh.md)
 
-The [skill capability family](../../Modules/Official/skill) includes the Cordis Service Definition ([dsh-skill](../../Modules/Official/skill/skill), `ctx.skills`) and its Native Host service, the local Service Provider ([dsh-skill-filesystem](../../Modules/Official/skill/skill-filesystem)), the optional packaged badge provider ([dsh-skill-badge](../../Modules/Official/skill/skill-badge)), and the Consumer ([dsh-tool-skill](../../Modules/Official/skill/tool-skill)). The registries merge provider catalogs across their host and per-scope layers; providers contribute local or packaged skills; the Consumer owns the initial and replacement catalogs plus the model-facing `skill` tool. Skills are optional instructions, not session events, so their vocabulary lives here rather than in [core.md](core.md).
+The Native `skills` service merges local, bundled, and runtime Skill contributions. [dsh-skill](../../Modules/Official/skill/skill/README.md) owns the registry, [dsh-skill-filesystem](../../Modules/Official/skill/skill-filesystem/README.md) scans local roots, and [dsh-tool-skill](../../Modules/Official/skill/tool-skill/README.md) records the session catalog and registers the model-facing loader.
 
-Source: [`rsh/Modules/Official/skill/skill/src/index.ts`](../../Modules/Official/skill/skill/src/index.ts), [`rsh/Modules/Official/skill/skill/src/native.ts`](../../Modules/Official/skill/skill/src/native.ts), [`rsh/Modules/Official/skill/skill-filesystem/src/index.ts`](../../Modules/Official/skill/skill-filesystem/src/index.ts), [`rsh/Modules/Official/skill/skill-badge/src/index.ts`](../../Modules/Official/skill/skill-badge/src/index.ts), and [`rsh/Modules/Official/skill/tool-skill/src/index.ts`](../../Modules/Official/skill/tool-skill/src/index.ts).
+See the [Native registry](../../Modules/Official/skill/skill/src/native.ts), [filesystem provider](../../Modules/Official/skill/skill-filesystem/src/native.ts), and [Skill tool](../../Modules/Official/skill/tool-skill/src/native.ts).
 
 ## Provider registry
 
-`ctx.skills` combines local, embedded, remote, or other providers. Registration is synchronous; remote initialization and discovery belong in awaited `list()`. Provider objects, options, and candidates are borrowed readonly, while semantic fields are validated.
+`skills` combines local, embedded, remote, or other providers. Registration is synchronous; remote initialization and discovery belong in awaited `list()`. Provider objects, options, and candidates are borrowed readonly, while semantic fields are validated.
 
-The registry is host+per-scope layered, the shape the [tools registry](tools.md) established over [dsh-scope](../../Engine/core/scope): a registration files into the layer of its calling context's scope, so host rows and repository plugins land in the global layer while a plugin mounted by an agent preset's standing composition lands in that preset's layer, and provider names are unique per layer rather than process-wide. A read merges the global layer with the viewing scope's chain — the nearest layer's entry wins a duplicate skill name outright, and the rank order below decides duplicates only within one layer. Discovery caches are keyed by the resolved scope chain, so re-parenting a scope (a blank-session recompose) is visible to the next read without a registry mutation.
+Reads include registrations visible from the selected Agent scope and its ancestors. A nearer layer wins duplicate names. Rank and registration order resolve duplicates within a layer. Completed discovery caches are keyed by scope and working directory.
 
 Within one layer, duplicate names resolve by rank, provider order, then local order; summaries sort by name. A rejected `list()` is logged and omitted from an incomplete observation, while an explicit incomplete observation contributes usable candidates without making the result cacheable; malformed candidates fail fast. Each provider factory receives a registration-scoped control whose `invalidate()` clears completed catalogs only while that exact registration remains active and whose signal aborts on failed registration or disposal. An in-flight discovery retries once when its provider generation changes; a second change returns the latest candidates incomplete and uncached. Provider and runtime mutations emit the unfiltered `skills/change` invalidation event; it carries no diff, so consumers refetch `snapshot()` with their own lookup options.
 
@@ -66,7 +66,7 @@ interface SkillProviderControl {
 
 ## Native host service
 
-`dsh-skill` also provides a Native Host service under the `skills` key. Native providers and runtime contributions register against a `NativeScope`; reads select an Agent scope and include entries visible from its ancestry. `NativeSkillLookupOptions` adds that required scope to the shared cwd and cancellation options. Removing a provider aborts its registration signal and drains its outstanding calls.
+`dsh-skill` provides a Native Host service under the `skills` key. Native providers and runtime contributions register against a `NativeScope`; reads select an Agent scope and include entries visible from its ancestry. `NativeSkillLookupOptions` adds that required scope to the shared cwd and cancellation options. Removing a provider aborts its registration signal and drains its outstanding calls.
 
 ```ts type-equiv
 /** Lookup context for one dynamic Agent scope. */
@@ -89,7 +89,7 @@ interface NativeSkills {
   /**
    * Register an in-memory skill in a Native scope.
    * @param scope - registration scope within this Provider realm.
-   * @param skill - skill definition; omitted invocation and provider values receive the legacy defaults.
+   * @param skill - skill definition; omitted invocation permits both callers and an omitted provider becomes runtime.
    * @returns exact idempotent removal of this skill.
    */
   register(scope: NativeScope, skill: SkillRegistration): () => Promise<void>
@@ -152,16 +152,16 @@ The shipped local provider scans roots in rank order:
 
 | Rank | Source | Root |
 |---|---|---|
-| 100 | `project-dsh` | `<projectRoot>/.dsh/skills` |
+| 100 | `project-rsh` | `<projectRoot>/.rsh/skills` |
 | 200 | `project-agents` | `<projectRoot>/.agents/skills` |
 | 300 | `custom` | `Config.customSkillDirs` |
-| 400 | `user-dsh` | `<rshHome>/skills` |
+| 400 | `user-rsh` | `<rshHome>/skills` |
 | 500 | `user-agents` | `<agentsHome>/skills` |
 | 600 | `bundled` | `Config.bundledSkillDir` when configured |
 
-The project root is the nearest ancestor containing `.git`; without one, the current cwd is used. When `ctx.fs` is available, the git-root walk probes `.git` through the filesystem service so remote or sandboxed workspaces do not fall back to the host filesystem boundary. The user DSH root skips its `.system` child. The local provider does not synthesize built-in system skills; deployments supply packaged skills through configured bundled roots or dedicated providers.
+The project root is the nearest ancestor containing `.git`, or the current working directory when none exists. The selected filesystem handles workspace discovery and reads. The user RSH root skips its `.system` child. Deployments can expose packaged Skills through a configured bundle root or dedicated provider.
 
-`dsh-skill-badge` registers one immutable `bundled` candidate at `BUNDLED_SKILL_RANK` and exposes its packaged asset directory through `resourceBase`. The shipped CLI declares the plugin disabled, so enabling its composition row is an explicit opt-in.
+`dsh-skill-badge` registers one immutable bundled candidate at `BUNDLED_SKILL_RANK` and exposes its asset directory through `resourceBase`. A Native profile can disable or omit its installation row.
 
 Chokidar watches existing roots for direct bundle/flat-entry additions and removals plus direct skill-entry changes. A missing root is followed one absent path segment at a time from its nearest existing ancestor until Chokidar can attach. Resource files below a bundle are not catalog changes. Model-facing `write` and `edit` observations synchronously invalidate the provider when their target is catalog-relevant, while the host watcher covers IDE, Git, shell, and external-process mutations. Watcher failures make the current observation incomplete without hiding readable candidates from direct loads; project-scoped watchers use a configured bounded LRU.
 
@@ -210,7 +210,7 @@ interface SkillSummary {
 }
 ```
 
-`ctx.skills.list()` preserves all four policy combinations. `isModelInvocable(skill)` and `isUserInvocable(skill)` read the corresponding required field. A model-only skill sets `{ modelInvocable: true, userInvocable: false }`, a user-only skill sets `{ modelInvocable: false, userInvocable: true }`, and setting both fields to `false` keeps the skill available only through trusted `ctx.skills.get()` callers. The local provider reads the exact kebab-case frontmatter keys `disable-model-invocation` and `user-invocable`, defaults omitted fields to `true`, and projects every parsed skill into this normalized policy.
+`skills.list()` preserves all four policy combinations. `isModelInvocable(skill)` and `isUserInvocable(skill)` read the corresponding required field. A model-only skill sets `{ modelInvocable: true, userInvocable: false }`, a user-only skill sets `{ modelInvocable: false, userInvocable: true }`, and setting both fields to `false` keeps the skill available only through trusted `skills.get()` callers. The local provider reads the exact kebab-case frontmatter keys `disable-model-invocation` and `user-invocable`, defaults omitted fields to `true`, and projects every parsed skill into this normalized policy.
 
 `SkillCatalogSnapshot` distinguishes authoritative absence from transient provider failure or a catalog that kept changing during discovery. `skills` contains the sorted invocation-neutral summaries collected in that observation; `complete` is true only when every registered provider completed without a concurrent catalog revision. Incomplete snapshots are not cached, allowing each consumer to retain its last-good filtered catalog and retry.
 
@@ -238,7 +238,7 @@ interface SkillCandidate extends SkillSummary {
 }
 ```
 
-`SkillDefinition` is the complete parsed result returned by `ctx.skills.get()` and used by the `skill` tool. `resourceBase` tells the tool how to render relative-resource guidance for local, URL, or provider-managed skills.
+`SkillDefinition` is the complete parsed result returned by `skills.get()` and used by the `skill` tool. `resourceBase` tells the tool how to render relative-resource guidance for local, URL, or provider-managed skills.
 
 ```ts type-equiv
 /** Optional provider-specific base used by loaded skill bodies to resolve relative resources. */
@@ -272,7 +272,7 @@ type SkillRegistration = Omit<SkillDefinition, 'invocation' | 'provider'> & {
 
 ## Lookup and configuration
 
-Skill lookup is cwd-sensitive because providers may expose workspace-local skills, and its optional signal cancels provider work for the caller. Registry reads additionally take the viewing scope — consumers pass the calling agent, which is its own scope key — through `SkillViewOptions`; the registry consumes `scope` for layer selection, and providers read only their `SkillLookupOptions` contract from the same borrowed options object. Cancellation is checked before and after catalog selection, including cache hits, and races both discovery and full-definition loading. If no git root is found, the local provider treats the supplied cwd itself as the project root.
+Callers provide an Agent scope, working directory, and optional cancellation through `NativeSkillLookupOptions`. Discovery and loading use the same working directory and honor caller cancellation and provider removal. Cache hits still check cancellation.
 
 Full definitions are not cached by the registry. Each `get()` calls the winning provider with the selected candidate, so the local provider rereads the current body. A definition whose name no longer matches that candidate is rejected and invalidates the exact provider for rediscovery.
 
@@ -286,34 +286,13 @@ interface SkillLookupOptions {
 }
 ```
 
-```ts type-equiv
-/**
- * Registry read options: provider lookup context plus the viewing scope.
- * The registry consumes `scope` to select layers; providers receive the same
- * borrowed options object and read only their {@link SkillLookupOptions}
- * contract from it.
- */
-interface SkillViewOptions extends SkillLookupOptions {
-  /** Viewing scope (the calling agent); omitted reads the global layer alone. */
-  readonly scope?: ScopeKey | undefined
-}
-```
-
-The registry owns only its discovery-cache bound. The local provider owns filesystem roots (`rshHome`, `agentsHome`, `customSkillDirs`, and optional `bundledSkillDir`/`RSH_BUNDLED_SKILL_DIR`) plus watcher enablement, polling, stability, symlink, and project-capacity controls. The consumer owns its catalog description bound. Exact defaults and validation are in the generated [config catalog](../config-catalog.md).
-
-```ts type-equiv
-/** Skill registry configuration. */
-interface Config {
-  /** Maximum number of completed cwd/provider catalogs kept in memory. */
-  readonly collectCacheMaxEntries?: number
-}
-```
+The registry keeps up to 128 completed catalogs by default. Set `collectCacheMaxEntries` to a positive integer to change this bound. The [filesystem provider](../../Modules/Official/skill/skill-filesystem/README.md) owns root and watch settings, and the [tool package](../../Modules/Official/skill/tool-skill/README.md) configures the description length.
 
 ## Session catalog and tool contract
 
-`dsh-tool-skill` injects the initial durable user-role `<system-reminder>` at the first `agent/pre-step` of a live session that observes a non-empty complete view. The catalog contains sorted skill `name` and normalized, XML-escaped `description` only; it omits bodies, paths, sources, providers, and routing hints. Discovery forwards the step's abort signal through `SkillLookupOptions`. `catalogDescriptionMaxLength` is the consumer config for the description bound, with default `500` and integer minimum `3`.
+`dsh-tool-skill` writes a durable user-role `<system-reminder>` on the first complete non-empty observation where the `skill` tool is visible. The catalog contains sorted names and normalized, XML-escaped descriptions.
 
-Before each later model step, the consumer applies exact tool visibility and digests the exact rendered entries between the `<available_skills>` tags from a complete snapshot. It derives the comparison baseline from the same entries in the newest recognizable visible catalog message sourced by the plugin. A changed digest appends a durable full replacement through `agent.inject()`; deleting every skill appends an explicit empty replacement. Incomplete snapshots preserve the last-good model view. If compaction hides every historical catalog message, the next complete snapshot re-establishes the current catalog; an empty view with no prior catalog emits nothing. These catalog messages are session history, not World State.
+The request-context provider checks the exact captured tool registration and compares the entries with the latest applicable `skill-catalog` message. A change appends a complete replacement. An empty replacement retires exposed entries, and an incomplete observation preserves the previous view.
 
 The model-facing `skill({ name })` tool validates the kebab-case name, finds the summary in the invocation-neutral catalog, rejects it before loading unless `isModelInvocable` permits access, then rereads the complete definition for the calling agent cwd and rechecks the policy before returning content. It reports an unresolved skill as unknown or no longer available and returns a tool result containing `<skill_content name="...">`, `<skill_resources>`, and `<skill_instructions>`. `resourceBase` resolves explicitly referenced scripts, references, and assets only as needed; the loaded result does not enumerate a skill directory. Body-only edits therefore change later tool calls without producing catalog messages or rewriting earlier tool results.
 
@@ -321,7 +300,7 @@ The model-facing `skill({ name })` tool validates the kebab-case name, finds the
 
 ## Automatic Archify invocation
 
-The [`@redspark/rsh-archify` package](../../Modules/Official/skill/archify/README.md) exports this source from both its Cordis and Native entries. It identifies the message that carries Archify instructions selected from a direct-user diagram-delivery request.
+[`@redspark/rsh-archify`](../../Modules/Official/skill/archify/README.md) uses this message source for instructions selected from a direct user request to deliver a diagram.
 
 ```ts type-equiv
 /** Durable source for one host-selected Archify instruction injection. */
@@ -337,99 +316,3 @@ interface ArchifyAutoInvocationSource {
 ## Browser Session catalog
 
 `SkillListRequest` addresses one Session by `sessionId`; `SkillListValue` returns the user-invocable entries with name, description, optional usage guidance, and model-invocation availability. `SessionSkillCatalog` reads the Session cwd and recorded preset without activating an Agent. A live Agent may supply its scoped registry, while a cold Session uses the preset's standing scope.
-
-<!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
-
-<a id="cordis-surface"></a>
-
-## Cordis API
-
-Generated from source by `rsh/Scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
-
-<a id="ctxskills--skillregistry"></a>
-
-### `ctx.skills` — `SkillRegistry`
-
-Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context's scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset's standing composition lands in that preset's layer. A read merges the global layer with the viewing scope's chain — the nearest layer's entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand.
-
-```ts cordis-catalog
-/**
- * Register a borrowed same-process provider synchronously during plugin
- * apply, into the calling context's layer: a scoped context (an agent
- * preset's standing mount) registers for that scope alone, an unscoped
- * context registers globally. Duplicate names within one layer and reserved
- * names throw; remote initialization belongs in `list()`. Fiber disposal
- * unregisters the provider and invalidates catalog caches.
- * @param create - synchronous factory receiving this registration's lifecycle and invalidation control.
- * @returns the exact Cordis effect disposer that unregisters this provider;
- *   composite effects may yield it directly to preserve teardown ordering.
- */
-registerProvider(create: (control: SkillProviderControl) => SkillProvider): () => void
-
-/**
- * Register a borrowed readonly runtime skill into the calling context's
- * layer. Project entries outrank runtime entries, which outrank user
- * entries, within one layer. Same-name runtime entries in one layer are
- * first-wins; a duplicate logs a warning and receives a no-op disposer so
- * it cannot remove the winner.
- * @param skill - the skill definition input; omitted invocation and provider fields receive defaults.
- * @returns the exact Cordis effect disposer, preserving composite teardown order and invalidating caches.
- */
-register(skill: SkillRegistration): () => void
-
-/**
- * List invocation-neutral skill summaries for a workspace. Consumers apply
- * model or user invocation policy at their operational boundary. Lookup
- * options and provider candidates are readonly same-process values borrowed
- * throughout discovery.
- * @param options - view options; `scope` selects the viewing agent's layers, `cwd` selects project roots, and `signal` cancels discovery.
- * @returns all sorted winning summaries.
- */
-async list(options: SkillViewOptions = {}): Promise<SkillSummary[]>
-
-/**
- * Observe the current invocation-neutral catalog and whether discovery completed within a stable revision.
- * Incomplete observations are never cached, allowing consumers to retain last-good state and
- * retry on their next request boundary.
- * @param options - view options; `scope` selects the viewing agent's layers, `cwd` selects project roots, and `signal` cancels discovery.
- * @returns sorted summaries plus discovery-completeness state.
- */
-async snapshot(options: SkillViewOptions = {}): Promise<SkillCatalogSnapshot>
-
-/**
- * Load and validate the winning candidate, passing its opaque discovery locator back to the
- * provider. Cancellation is rechecked after selection, including cache hits, and raced against
- * loading so an uncooperative provider cannot hang the caller.
- * @param name - kebab-case skill name.
- * @param options - view options; `scope` selects the viewing agent's layers,
- *   `cwd` selects workspace-sensitive skills, and `signal` cancels work.
- * @returns the full skill, including body content, or `undefined`.
- */
-async get(name: string, options: SkillViewOptions = {}): Promise<SkillDefinition | undefined>
-```
-
-Source: [`rsh/Modules/Official/skill/skill/src/index.ts`](../../Modules/Official/skill/skill/src/index.ts)
-
-<a id="skills-events"></a>
-
-### `skills/*` events
-
-<a id="skillschange--emit"></a>
-
-#### `skills/change` — emit
-
-A skill provider, runtime contribution, or provider-backed catalog may have changed. This is an unfiltered invalidation notification; consumers refetch the catalog for their own lookup options. Listener failures are contained and cannot veto the registry mutation.
-
-```ts cordis-catalog
-/**
- * A skill provider, runtime contribution, or provider-backed catalog may
- * have changed. This is an unfiltered invalidation notification; consumers
- * refetch the catalog for their own lookup options. Listener failures are
- * contained and cannot veto the registry mutation.
- * @mode emit
- */
-'skills/change'(): void
-```
-
-Source: [`rsh/Modules/Official/skill/skill/src/index.ts`](../../Modules/Official/skill/skill/src/index.ts)
-<!-- END GENERATED cordis-surface -->

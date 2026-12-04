@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
 import type { MessageId } from '@redspark/rsh-llm/brand'
-import { Session, SessionId, SessionLogOffset, SessionSeq, type SessionEvent } from '@redspark/rsh-session'
-import { remoteMethods } from '@redspark/rsh-typert-protocol'
-import MessageFeedbackService from '../src/index.ts'
+import { Session, SessionId, SessionLogOffset, SessionSeq, type SessionEvent } from '@redspark/rsh-session/native'
+import { plugin } from '../src/native.ts'
 import type {
   MessageFeedbackItem,
   MessageFeedbackVersion,
@@ -41,18 +39,6 @@ function expectItem(
 }
 
 describe('MessageFeedbackService public contract', () => {
-  it('publishes the exact Gateway namespace and Remote method names', async () => {
-    const { ctx } = await harness()
-    const binding = ctx.messageFeedback.typertRemote
-    expect(binding.serviceKey).toBe('messageFeedback')
-    expect(binding.namespace).toBe('messageFeedback')
-    expect(remoteMethods(ctx.messageFeedback)).toEqual([
-      { method: 'list', invocation: { kind: 'direct' } },
-      { method: 'put', invocation: { kind: 'direct' } },
-      { method: 'delete', invocation: { kind: 'direct' } },
-    ])
-  })
-
   it('returns session-not-found only for a definite persistence miss', async () => {
     const { ctx, persistence } = await harness()
     const missing = SessionId('missing-session')
@@ -86,6 +72,19 @@ describe('MessageFeedbackService public contract', () => {
     await expect(pending).resolves.toEqual({ ok: true, value: { items: [] } })
     expect(persistence.statCalls).toBe(1)
     expect(persistence.readCalls).toBe(0)
+  })
+
+  it('uses an owner attached during stat even when the cold record already exists', async () => {
+    const { ctx, persistence } = await harness()
+    const cold = messageFixture('durable-live-race')
+    persistence.persist(cold.session)
+    persistence.onStat = () => {
+      ctx.sessions.create(cold.session.id)
+      persistence.onStat = undefined
+    }
+    await expect(ctx.messageFeedback.list({ sessionId: cold.session.id }))
+      .resolves.toEqual({ ok: true, value: { items: [] } })
+    expect(persistence.openCalls).toEqual([])
   })
 
   it('returns session-not-found from mutations and conflicts on an observed version for an absent item', async () => {
@@ -303,12 +302,9 @@ describe('MessageFeedbackService public contract', () => {
     }))
   })
 
-  it('rejects invalid configuration', async () => {
-    const ctx = new Context()
-    try {
-      expect(() => new MessageFeedbackService(ctx, { maxNoteBytes: 0 })).toThrow(/positive safe integer/u)
-    } finally {
-      await ctx.fiber.dispose()
+  it('rejects invalid configuration before activation', () => {
+    for (const maxNoteBytes of [0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => plugin.resolve({ maxNoteBytes })).toThrow()
     }
   })
 
@@ -499,7 +495,6 @@ describe('MessageFeedbackService item concurrency', () => {
     const fixture = messageFixture('dispose-quiescence')
     persistence.persist(fixture.session)
     const service = ctx.messageFeedback
-    const lifecycle = service as unknown as { readonly mutationAdmissionOpen: boolean }
     const started = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
     let physicalReads = 0
@@ -524,7 +519,6 @@ describe('MessageFeedbackService item concurrency', () => {
       ifVersion: null,
     })
     const disposal = current.disposeFeedback()
-    await vi.waitFor(() => { expect(lifecycle.mutationAdmissionOpen).toBe(false) })
 
     await expect(service.delete({
       sessionId: fixture.session.id,
@@ -536,7 +530,7 @@ describe('MessageFeedbackService item concurrency', () => {
     expectItem(await first)
     expectItem(await second)
     await disposal
-    expect(physicalReads).toBe(2)
+    expect(physicalReads).toBe(4)
     expect(persistence.appendCalls).toBe(2)
     expect(persistence.closeCalls).toBe(2)
   })
@@ -550,9 +544,6 @@ describe('canonical message feedback history', () => {
     const messageId = fixture.assistantMessageIds[0]
     persistence.persist(fixture.session)
     const prefix = fixture.session.snapshotEvents()
-    const lifecycle: string[] = []
-    ctx.on('session/created', () => { lifecycle.push('created') })
-    ctx.on('session/event', () => { lifecycle.push('event') })
     const created = expectItem(await ctx.messageFeedback.put({ sessionId, messageId, rating: 'positive', note: '  exact\ntext  ', ifVersion: null }))
     const edited = expectItem(await ctx.messageFeedback.put({ sessionId, messageId, rating: 'negative', ifVersion: created.version }))
     expectItem(await ctx.messageFeedback.put({ sessionId, messageId, rating: 'negative', ifVersion: edited.version }))
@@ -566,7 +557,10 @@ describe('canonical message feedback history', () => {
       { type: 'feedback/message-delete', data: { sessionId, messageId } },
     ])
     expect(events.map(event => event.seq)).toEqual(events.map((_, index) => index))
-    expect(lifecycle).toEqual([])
+    expect(ctx.commits.map(commit => commit.inspection.events.at(-1)?.type)).toEqual([
+      'feedback/message-put', 'feedback/message-put', 'feedback/message-delete',
+    ])
+    expect(ctx.commits.every(commit => commit.owner === undefined)).toBe(true)
     expect(ctx.sessions.get(sessionId)).toBeUndefined()
     expect(persistence.openCalls).toEqual(['write', 'write', 'write', 'write', 'write'])
     expect(persistence.closeCalls).toBe(5)
@@ -597,7 +591,7 @@ describe('canonical message feedback history', () => {
     const before = session.snapshotEvents().length
     const failure = new Error('disk unavailable')
     let fail = true
-    ctx.on('session/flush', (current) => {
+    ctx.onFlush((current) => {
       if (fail) throw failure
       persistence.persist(current)
     })
@@ -610,7 +604,7 @@ describe('canonical message feedback history', () => {
     expectItem(await ctx.messageFeedback.put({ ...request, ifVersion: item.version }))
     expect(session.snapshotEvents()).toHaveLength(before + 1)
     expect(persistence.durable.get(session.id)?.events).toEqual(session.snapshotEvents())
-    expect(persistence.openCalls).toEqual(['read'])
+    expect(persistence.openCalls).toEqual([])
   })
 
   it.each(['missing-tail', 'different-tail', 'different-lifecycle'] as const)(
@@ -618,7 +612,7 @@ describe('canonical message feedback history', () => {
       const { ctx, persistence } = await harness()
       const session = ctx.sessions.create(SessionId('mismatched-checkpoint'))
       const fixture = appendMessageFixture(session)
-      ctx.on('session/flush', () => {
+      ctx.onFlush(() => {
         const events = [...session.snapshotEvents()]
         if (kind === 'missing-tail') events.pop()
         if (kind === 'different-tail') events[events.length - 1] = { ...events.at(-1)!, time: 0 }
@@ -635,7 +629,7 @@ describe('canonical message feedback history', () => {
   it('verifies an empty live no-op and captures its checkpoint before concurrent appends', async () => {
     const { ctx, persistence } = await harness()
     const session = ctx.sessions.create(SessionId('checkpoint-prefix'))
-    ctx.on('session/flush', () => { persistence.persist(session) })
+    ctx.onFlush(() => { persistence.persist(session) })
     await expect(ctx.messageFeedback.delete({ sessionId: session.id, messageId: 'absent' as MessageId, ifVersion: staleVersion() }))
       .resolves.toEqual({ ok: true, value: { absent: true } })
     const fixture = appendMessageFixture(session)
@@ -651,7 +645,7 @@ describe('canonical message feedback history', () => {
     const live = ctx.sessions.create(SessionId('no-flush-owner'))
     const fixture = appendMessageFixture(live)
     await expect(ctx.messageFeedback.put({ sessionId: live.id, messageId: fixture.assistantMessageIds[0], rating: 'positive', ifVersion: null }))
-      .rejects.toThrow(/no durability listener participated/u)
+      .rejects.toThrow(/no durability callback/u)
     const cold = messageFixture('cold-failures')
     persistence.persist(cold.session)
     const request = { sessionId: cold.session.id, messageId: cold.assistantMessageIds[0], rating: 'positive' as const, ifVersion: null }

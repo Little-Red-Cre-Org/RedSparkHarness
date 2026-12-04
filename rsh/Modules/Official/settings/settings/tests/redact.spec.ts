@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
 import z from '@redspark/schemastery'
-import { redactSecrets } from '../src/index.ts'
-import { MemorySettings } from './memory.ts'
+import { NativeSettings, redactSecrets } from '../src/index.ts'
 
 const Profile = z.object({
   apiKey: z.string().role('secret'),
@@ -103,66 +101,30 @@ describe('redactSecrets', () => {
   })
 })
 
-describe('describe() layers and redaction', () => {
-  const NS = 'adapter'
-
-  async function boot(doc?: Record<string, unknown>) {
-    const ctx = new Context()
-    await ctx.plugin(MemorySettings, doc === undefined ? undefined : { doc })
-    return ctx
-  }
-
-  it('exposes detached base and user layers beside the resolved value', async () => {
-    const ctx = await boot({ adapter: { baseURL: 'https://user' } })
-    const base = { apiKey: 'entry-key', baseURL: 'https://base' }
-    ctx.settings.register(NS, Profile, { base })
-    const [descriptor] = ctx.settings.describe()
-    expect(descriptor?.base).toEqual(base)
-    expect(descriptor?.base).not.toBe(base)
-    expect(descriptor?.user).toEqual({ baseURL: 'https://user' })
-    expect(descriptor?.value).toEqual({ apiKey: 'entry-key', baseURL: 'https://user' })
-    ;(descriptor?.user as Record<string, unknown>).baseURL = 'mutated'
-    expect(ctx.settings.describe()[0]?.user).toEqual({ baseURL: 'https://user' })
-    expect(descriptor?.secrets).toBeUndefined()
-  })
-
-  it('omits the layers when neither a base nor a user section exists', async () => {
-    const ctx = await boot()
-    ctx.settings.register(NS, Profile)
-    const [descriptor] = ctx.settings.describe()
-    expect(descriptor).not.toHaveProperty('base')
-    expect(descriptor).not.toHaveProperty('user')
-  })
-
-  it('describes a section that became malformed after registration as having no user layer', async () => {
-    const ctx = await boot({ adapter: { baseURL: 'https://user' } })
-    const provider = ctx.get('settings') as MemorySettings
-    ctx.settings.register(NS, Profile, { base: { baseURL: 'https://base' } })
-    provider.pushExternal({ adapter: 5 })
-    const [descriptor] = ctx.settings.describe()
-    expect(descriptor).not.toHaveProperty('user')
-    // The malformed publish kept the last good resolved value.
-    expect(descriptor?.value).toEqual({ baseURL: 'https://user' })
-  })
-
-  it('redacts a descriptor that has neither base nor user layer', async () => {
-    const ctx = await boot()
-    ctx.settings.register(NS, Profile)
-    const [descriptor] = ctx.settings.describe({ redactSecrets: true })
-    expect(descriptor).not.toHaveProperty('base')
-    expect(descriptor).not.toHaveProperty('user')
-    expect(descriptor?.secrets).toEqual([{ path: ['apiKey'], set: false }])
-  })
-
-  it('redacts every layer and enumerates secret slots under redactSecrets', async () => {
-    const ctx = await boot({ adapter: { apiKey: 'user-key', baseURL: 'https://user' } })
-    ctx.settings.register(NS, Profile, { base: { apiKey: 'entry-key' } })
-    const [descriptor] = ctx.settings.describe({ redactSecrets: true })
-    expect(descriptor?.value).toEqual({ baseURL: 'https://user' })
-    expect(descriptor?.base).toEqual({})
-    expect(descriptor?.user).toEqual({ baseURL: 'https://user' })
-    expect(descriptor?.secrets).toEqual([{ path: ['apiKey'], set: true }])
-    const [verbatim] = ctx.settings.describe()
-    expect(verbatim?.value).toEqual({ apiKey: 'user-key', baseURL: 'https://user' })
+describe('Native settings descriptors', () => {
+  it('redacts detached base, stored and resolved values and keeps the last accepted view after a malformed edit', async () => {
+    let document: Record<string, unknown> = { adapter: { apiKey: 'user-key', baseURL: 'https://user' } }
+    const settings = new NativeSettings({
+      load: async () => structuredClone(document),
+      persist: async update => (document = update(document)),
+    })
+    try {
+      await settings.start()
+      const base = { apiKey: 'entry-key', baseURL: 'https://base' }
+      settings.register('adapter', base, value => Profile(value), undefined, { schema: Profile })
+      const [view] = settings.describe()
+      expect(view).toMatchObject({
+        base: { baseURL: 'https://base' }, user: { baseURL: 'https://user' }, value: { baseURL: 'https://user' },
+        secrets: [{ path: ['apiKey'], set: true }],
+      })
+      expect(JSON.stringify(view)).not.toMatch(/entry-key|user-key/)
+      ;(view?.user as Record<string, unknown>).baseURL = 'changed in caller'
+      expect(settings.describe()[0]?.user).toEqual({ baseURL: 'https://user' })
+      document = { adapter: 5 }
+      await settings.reload()
+      expect(settings.describe()[0]?.user).toEqual({ baseURL: 'https://user' })
+    } finally {
+      await settings.dispose()
+    }
   })
 })

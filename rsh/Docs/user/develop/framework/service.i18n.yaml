@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/user/develop/framework/service.md
-service.md: c3a1f6f814520d80aad25d3144e8dfe9c83f321f
-service.zh.md: 22fe8f20271f8d04bd7aa99d1c6419a754750da5
+service.md: ab40fdabb8b0109f925fff38cad232278ff9e7f2
+service.zh.md: 405cf8c48460dd4997e0a33fec315bae41ed0932

@@ -1,22 +1,8 @@
-import { Context } from '@redspark/cordis'
-import AgentRegistry, { agentEvents, type Agent, type PreStepDecision } from '@redspark/rsh-agent'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness, unsupportedInbox } from '@redspark/rsh-agent-loop-testkit'
-import {
-  createUserMessage,
-  LlmAdapter,
-  ReasoningEffortId,
-  type GenerateOptions,
-  type LlmResolvedModelInfo,
-  type StreamChunk,
-} from '@redspark/rsh-llm'
-import { SESSION_FORMAT_VERSION, Session, SessionId, type UserMessage } from '@redspark/rsh-session'
-import * as ShellEnv from '@redspark/rsh-shell-env'
-import SkillRegistry from '@redspark/rsh-skill'
-import SystemPrompt from '@redspark/rsh-system-prompt'
-import * as ToolSkill from '@redspark/rsh-tool-skill'
-import ToolRuntime from '@redspark/rsh-tools'
 import { describe, expect, it } from 'vitest'
-import * as Archify from '@redspark/rsh-archify'
+import { createUserMessage, type UserMessage } from '@redspark/rsh-llm/native'
+import { Session, SessionId } from '@redspark/rsh-session/native'
+import type { NativeRequestContextRequest } from '@redspark/rsh-request-context-definition'
+import { mountArchify } from './harness.ts'
 import { ARCHIFY_SKILL_DIRECTORY_ENV } from '../src/shared.ts'
 import { NativeHost, NativeScope, resolveInstallation } from '@redspark/rsh-native-runtime'
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
@@ -32,85 +18,6 @@ import type { NativeToolExecution } from '@redspark/rsh-native-tools'
 import { plugin as nativeRequestContextPlugin } from '@redspark/rsh-request-context/native'
 import { NativeRequestContextRegistry } from '@redspark/rsh-request-context'
 import { NativeRequestContextProviderId, type NativeRequestContextProvider, type NativeRequestContexts } from '@redspark/rsh-request-context-definition'
-
-const OFF = ReasoningEffortId('off')
-const HIGH = ReasoningEffortId('high')
-let agentNumber = 0
-
-function testAgent(cwd = '/workspace'): Agent {
-  const id = SessionId(`archify-routing-${++agentNumber}`)
-  return {
-    id,
-    options: {},
-    session: Session.create(id, [], { version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd, isSeeded: false }),
-    inbox: unsupportedInbox(),
-    status: 'idle',
-    ctx: new Context(),
-    send: () => {},
-    followup: () => {},
-    steer: () => ({ outcome: Promise.resolve({ status: 'rejected' as const }) }),
-    inject: () => {},
-    cancel() {},
-    runMaintenance: task => task(new AbortController().signal),
-    whenIdle: () => Promise.resolve(),
-  }
-}
-
-function user(text: string): UserMessage {
-  return createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
-}
-
-async function propose(ctx: Context, agent: Agent, messages: UserMessage[]): Promise<PreStepDecision> {
-  return await agentEvents(ctx, agent).waterfall(
-    'agent/pre-step',
-    { messages, turn: 1, step: 1, signal: new AbortController().signal },
-    () => Promise.resolve({ kind: 'enter' as const, messages }),
-  )
-}
-
-async function routingContext(config: Archify.Config = {}): Promise<Context> {
-  const ctx = new Context()
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SkillRegistry)
-  await ctx.plugin(ShellEnv)
-  await ctx.plugin(Archify, config)
-  return ctx
-}
-
-class CapturingAdapter extends LlmAdapter {
-  readonly requests: GenerateOptions[] = []
-
-  override async resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
-    return {
-      provider,
-      id: model,
-      name: model,
-      reasoning: {
-        efforts: [{ id: OFF, name: 'Off' }, { id: HIGH, name: 'High' }],
-        defaultEffort: HIGH,
-      },
-    }
-  }
-
-  async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    this.requests.push(options)
-    yield { type: 'block-start', index: 0, blockType: 'text' }
-    yield { type: 'text-delta', index: 0, text: 'done' }
-    yield { type: 'block-end', index: 0, block: { type: 'text', text: 'done' } }
-    yield { type: 'finish', reason: { kind: 'stop' } }
-  }
-}
-
-function waitForIdle(ctx: Context, agent: Agent): Promise<void> {
-  return new Promise((resolve) => {
-    const dispose = ctx.on('agent/status', ({ agent: subject, status }) => {
-      if (subject === agent && status === 'idle') {
-        dispose()
-        resolve()
-      }
-    })
-  })
-}
 
 describe('dsh-archify', () => {
   it('withdraws its Native Skill, shell environment, and request context with the installation', async () => {
@@ -221,135 +128,45 @@ describe('dsh-archify', () => {
     } finally { await consumerHost.stop() }
   })
 
-  it('provides one hidden, user-invocable upstream Skill body on demand', async () => {
-    const ctx = await routingContext()
+  it('adds instructions only for direct, complete diagram delivery requests', async () => {
+    const mounted = await mountArchify()
     try {
-      const skills = await ctx.skills.list({ cwd: '/workspace' })
-      expect(skills).toEqual([expect.objectContaining({
-        name: 'archify',
-        provider: 'archify',
-        invocation: { modelInvocable: false, userInvocable: true },
-      })])
-      const definition = await ctx.skills.get('archify', { cwd: '/workspace' })
-      expect(definition?.content).toContain('node bin/archify.mjs deliver')
-      expect(definition?.content).toContain('RSH_ARCHIFY_SKILL_DIR')
-      expect(ctx.shellEnv.collect({} as never)).toEqual(expect.objectContaining({
-        RSH_ARCHIFY_SKILL_DIR: expect.any(String) as unknown,
-      }))
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
-
-  it('leaves ordinary explanation requests untouched and only scans direct user text', async () => {
-    const ctx = await routingContext()
-    try {
-      const agent = testAgent()
-      await expect(propose(ctx, agent, [user('请解释 Godot 引擎架构，不需要图。')])).resolves.toMatchObject({
-        kind: 'enter',
-        messages: [expect.objectContaining({ source: { kind: 'user' } })],
-      })
+      const session = Session.create(SessionId('archify-request'))
+      async function prepare(inputs: readonly UserMessage[]) {
+        let accepted: readonly UserMessage[] = []
+        const result = await mounted.requestContexts.prepareAndAccept({
+          // Archify reads the exact owner's Session cwd. Preparation leaves persistence to the Program.
+          owner: { session } as NativeRequestContextRequest['owner'],
+          scope: mounted.scope, turn: 1, step: 1, inputs, durableEvents: [],
+          toolVisibility: { includes: () => false }, signal: new AbortController().signal,
+        }, async (messages) => { accepted = messages; return 'accepted' })
+        expect(result).toBe('accepted')
+        return accepted
+      }
+      const direct = (text: string) => createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
       const pluginText = createUserMessage({
         content: [{ type: 'text', text: '请输出 Godot 架构图。' }],
         source: { kind: 'plugin', plugin: 'untrusted-text' },
       })
-      const decision = await propose(ctx, agent, [pluginText])
-      expect(decision).toMatchObject({ kind: 'enter', messages: [pluginText] })
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
-
-  it('loads Archify once when a direct request combines delivery and diagram intent', async () => {
-    const ctx = await routingContext()
-    try {
-      const decision = await propose(ctx, testAgent(), [user('请输出 Godot 的架构图和引擎运行链路。')])
-      expect(decision).toMatchObject({
-        kind: 'enter',
-        messages: [
-          expect.objectContaining({ source: { kind: 'user' } }),
-          expect.objectContaining({
-            source: { kind: 'archify-auto-invocation', form: 'instructions', reason: 'diagram-delivery-request' },
-            content: [expect.objectContaining({ type: 'text', text: expect.stringContaining('<skill_content name="archify">') as unknown })],
-          }),
-        ],
-      })
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
-
-  it('keeps direct /archify invocation separate from automatic routing', async () => {
-    const ctx = new Context()
-    try {
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(SkillRegistry)
-      await ctx.plugin(ShellEnv)
-      await ctx.plugin(Archify, { maxUserTextChars: 32 })
-      await ctx.plugin(ToolSkill)
-      const decision = await propose(ctx, testAgent(), [
-        user(`Generate a Godot architecture diagram ${'x'.repeat(40)}`),
-        user('/archify 请输出 Godot 架构图。'),
+      await expect(prepare([direct('请解释 Godot 引擎架构，不需要图。'), pluginText])).resolves.toEqual([])
+      await expect(prepare([direct('/archify 请输出 Godot 架构图。')])).resolves.toEqual([])
+      await expect(prepare([direct('Generate a Godot diagram '+ 'x'.repeat(4096))])).resolves.toEqual([])
+      await expect(prepare([direct('请输出 Godot 的架构图和引擎运行链路。')])).resolves.toEqual([
+        expect.objectContaining({
+          source: { kind: 'archify-auto-invocation', form: 'instructions', reason: 'diagram-delivery-request' },
+          content: [{ type: 'text', text: expect.stringContaining('<skill_content name="archify">') as unknown }],
+        }) as unknown,
       ])
-      expect(decision).toMatchObject({
-        kind: 'enter',
-        messages: [
-          expect.objectContaining({ source: { kind: 'user' } }),
-          expect.objectContaining({ source: { kind: 'user' } }),
-          expect.objectContaining({ source: { kind: 'skill-invocation', name: 'archify', form: 'instructions' } }),
-        ],
-      })
-      expect(decision.kind === 'enter' && decision.messages.some(message => message.source.kind === 'archify-auto-invocation')).toBe(false)
-    } finally {
-      await ctx.fiber.dispose()
-    }
+    } finally { await mounted.host.stop() }
   })
 
-  it('records the automatic instructions in a production agent-loop request', async () => {
-    const ctx = new Context()
+  it('keeps the manual Skill available when automatic invocation is disabled', async () => {
+    const mounted = await mountArchify({ autoInvoke: false })
     try {
-      await mountAgentLoopTestDependencies(ctx)
-      await ctx.plugin(SkillRegistry)
-      await ctx.plugin(ShellEnv)
-      await ctx.plugin(Archify)
-      const adapter = new CapturingAdapter()
-      ctx.llm.registerAdapter(['mock'], adapter)
-      const loop = await mountAgentLoopTestHarness(ctx)
-      const agent = await loop.create(SessionId('archify-product-route'), { provider: 'mock', model: 'mock' }, { cwd: '/workspace' })
-      const idle = waitForIdle(ctx, agent)
-      agent.followup(user('Generate a Godot architecture diagram and runtime flow.'))
-      await idle
-
-      const requestText = adapter.requests.flatMap(request => request.messages)
-        .flatMap(message => message.content)
-        .filter(block => block.type === 'text')
-        .map(block => block.text)
-        .join('\n')
-      expect(requestText).toContain('<skill_content name="archify">')
-      const injection = agent.session.snapshotEvents().find(event => event.type === 'user/message'
-        && event.data.source.kind === 'archify-auto-invocation')
-      expect(injection?.type === 'user/message' && injection.data.content).toEqual([
-        expect.objectContaining({ type: 'text', text: expect.stringContaining('node bin/archify.mjs deliver') as unknown }),
-      ])
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
-
-  it('honors the deployment switch and bounded scan limit', async () => {
-    const disabled = await routingContext({ autoInvoke: false })
-    const limited = await routingContext({ maxUserTextChars: 4 })
-    try {
-      await expect(propose(disabled, testAgent(), [user('请输出 Godot 架构图。')])).resolves.toMatchObject({
-        kind: 'enter', messages: [expect.objectContaining({ source: { kind: 'user' } })],
-      })
-      await expect(propose(limited, testAgent(), [user('xxxx请输出 Godot 架构图。')])).resolves.toMatchObject({
-        kind: 'enter', messages: [expect.objectContaining({ source: { kind: 'user' } })],
-      })
-    } finally {
-      await Promise.all([disabled.fiber.dispose(), limited.fiber.dispose()])
-    }
+      expect(mounted.requestContexts.hasProviders(mounted.scope)).toBe(false)
+      const definition = await mounted.skills.get('archify', { scope: mounted.scope })
+      expect(definition?.invocation).toEqual({ modelInvocable: false, userInvocable: true })
+      expect(definition?.content).toContain('node bin/archify.mjs deliver')
+    } finally { await mounted.host.stop() }
   })
 })

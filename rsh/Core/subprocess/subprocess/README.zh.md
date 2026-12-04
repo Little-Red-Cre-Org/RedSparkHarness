@@ -1,5 +1,5 @@
 ---
-description: "面向组合作者与能力消费方的子进程服务（`ctx.subprocess`）说明：启动、观察并终止受管子进程与终端会话。"
+description: "面向组合作者与能力消费方的子进程服务（`subprocess`）说明：启动、观察并终止受管子进程与终端会话。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`ctx.subprocess` 可解析可执行文件、启动受管进程和终端会话、有界收集输出，并终止其拥有的进程范围。请求指定 argv、cwd、stdio、环境、宽限期与取消信号；调用方负责时限、拆卸策略和模型渲染。环境默认采用已清理的父环境叠加显式条目，也可选择完整替换。
+`subprocess` 可解析可执行文件、启动受管进程和终端会话、有界收集输出，并终止其拥有的进程范围。请求指定 argv、cwd、stdio、环境、宽限期与取消信号；调用方负责时限、拆卸策略和模型渲染。环境默认采用已清理的父环境叠加显式条目，也可选择完整替换。
 
 `./native` 提供不依赖 Cordis 的 `SubprocessOperations` 与 `ChildConnectionDefinition` 契约、释放器和环境辅助函数。`childConnection.connect()` 始终连接 stdin/stdout/stderr 管道，并返回退出事实及受管范围所有权。包根入口仍是 Cordis 服务。
 
@@ -27,13 +27,13 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在需要运行子进程的组合中挂载一个 subprocess 提供方，并从拥有该命令的能力调用 `ctx.subprocess`。常用路径是显式的：解析可执行文件、用完全明确的请求 spawn、读取你要的输出，并在工作完成时终止受管范围。
+在需要运行子进程的组合中挂载一个 subprocess 提供方，并从拥有该命令的能力调用 `subprocess`。常用路径是显式的：解析可执行文件、用完全明确的请求 spawn、读取你要的输出，并在工作完成时终止受管范围。
 
 不发布运行时不变式伴随包，因为本包只定义进程契约；提供方专属的校验与生命周期检查由各提供方负责。
 
 ### 挂载服务
 
-每个组合由唯一一个提供方注册 `ctx.subprocess`；把它与经由它 spawn 的消费方放在一起加载——bash 执行器、LSP 主机、PTY shell 后端或进程外 subagent 后端。加载第二个提供方会快速失败（每个上下文只有一个服务，这是 Cordis 的标准行为）。
+每个组合由唯一一个提供方注册 `subprocess`；把它与经由它 spawn 的消费方放在一起加载——bash 执行器、LSP 主机、PTY shell 后端或进程外 subagent 后端。加载第二个提供方会快速失败（每个上下文只有一个服务，这是 Cordis 的标准行为）。
 
 ```yaml
 - name: '@redspark/rsh-subprocess-local'
@@ -45,8 +45,9 @@ kind: "package-reference"
 请求完全明确：程序与参数、工作目录、每条流一种 stdio 处置方式、终止宽限期、可选的中止信号与可选的环境覆盖。目标与受管范围标识保留在提供方内部。`done` 以直接命令的退出事实（`exitCode` 与 `signal`）resolve，并在 spawn 或提供方失败时 reject；收集输出在退出后仍可读取。
 
 ```text
-const executable = await ctx.subprocess.resolveExecutable('bash')
-const handle = ctx.subprocess.spawn({
+const subprocess = context.require('subprocess')
+const executable = await subprocess.resolveExecutable('bash')
+const handle = subprocess.spawn({
   argv: [executable, '-c', 'echo hello'],
   cwd: '/workspace',
   stdio: { stdin: 'ignore', stdout: { maxBytes: 64 * 1024 }, stderr: 'inherit' },
@@ -98,7 +99,6 @@ const output = handle.collected.stdout?.readFrom(0)
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis 服务入口：抽象 `SubprocessRuntime`、`ctx.subprocess` 注册和共享的 `scrubbedParentEnv` 清除 |
 | [`src/native.ts`](src/native.ts) | 无框架依赖的 `SubprocessOperations` 与 `ChildConnectionDefinition` 服务契约 |
 | [`src/connection.ts`](src/connection.ts) | 子进程连接的 EOF、提供方终止及受管范围释放 |
 | [`src/types.ts`](src/types.ts) | 词汇：spawn/connection spec、环境模式、stdio 句柄、读取器、结果、`RSH_*` 命名空间 |

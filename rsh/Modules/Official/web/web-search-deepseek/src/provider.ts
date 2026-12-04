@@ -2,7 +2,7 @@
  * DeepSeek search through an Anthropic-compatible Messages model call with the native
  * `web_search_20250305` server tool. Each search costs a model turn, but returns structured
  * result blocks; absence of those blocks is an error rather than a prose-scraping fallback.
- * The wire format and native `fetch` client are provider-private and do not use `ctx.llm`.
+ * The provider sends its Messages request through the platform fetch client.
  * @module @redspark/rsh-web-search-deepseek/provider
  */
 

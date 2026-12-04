@@ -823,19 +823,17 @@ describe.skipIf(process.platform === 'win32')('tree-survivor escalation (termina
   })
 
   it('service teardown awaits tree survivors, not just handle settlement', async () => {
-    const { Context } = await import('@redspark/cordis')
-    const { default: LocalSubprocessRuntime } = await import('@redspark/rsh-subprocess-local')
-    const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
-    ;(ctx.subprocess as InstanceType<typeof LocalSubprocessRuntime>).internals = { spillDir }
+    const { LocalSubprocessController } = await import('../src/controller.ts')
+    const processes = new LocalSubprocessController(() => {})
+    processes.internals = { spillDir }
     const pidFile = join(spillDir, `survivor-svc-${Date.now()}.pid`)
-    const running = ctx.subprocess.spawn(spec(
+    const running = processes.spawn(spec(
       `bash -c 'trap "" TERM; echo $$ > ${pidFile}; sleep 60' >/dev/null 2>&1 & disown; exit 0`,
       { graceMs: 200 },
     ))
     const helper = await waitForPidFile(pidFile)
     await running.done
-    await fiber.dispose()
+    await processes.dispose()
     // Teardown itself waited for the survivor to become quiescent.
     await expect(waitGone(helper)).resolves.toBeUndefined()
   })

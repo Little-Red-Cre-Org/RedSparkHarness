@@ -3,13 +3,13 @@
 // edit, byte for byte, while everything the recognizer cannot prove flat
 // keeps the loud rejection local.spec exercises.
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { credentialRef } from '@redspark/rsh-credentials'
+import { credentialRef } from '@redspark/rsh-credentials/native'
 import { withFileLock, writeFileAtomic } from '@redspark/rsh-atomic-write'
-import { LocalCredentialProvider, renderFlatLayoutMigration } from '../src/index.ts'
+import { renderFlatLayoutMigration } from '../src/document.ts'
+import { startCredentials } from './native-fixture.ts'
 
 /** Credential documents are seeded owner-only, exactly as the provider creates them. */
 function writeCredentials(file: string, text: string): Promise<void> {
@@ -28,14 +28,11 @@ async function tempDir(): Promise<string> {
   return dir
 }
 
-async function boot(config: ConstructorParameters<typeof LocalCredentialProvider>[1]): Promise<Context> {
-  const ctx = new Context()
-  const fiber = ctx.plugin(LocalCredentialProvider, config)
-  cleanups.push(async () => { await fiber.dispose() })
-  await fiber
-  return ctx
+async function boot(config: Parameters<typeof startCredentials>[0]) {
+  const installed = await startCredentials(config)
+  cleanups.push(installed.close)
+  return installed
 }
-
 // Every spelling an earlier build accepted: plain, quoted, block-scalar, a
 // comment header, an interior blank line, and a key that happens to spell a
 // section name of the versioned layout.

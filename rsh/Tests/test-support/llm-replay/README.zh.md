@@ -29,28 +29,31 @@ kind: "package-reference"
 
 ### 挂载它
 
-配置 `providers` 后，插件会注册仅用于回放的适配器，其模型目录可供测试模型发现功能的场景使用；未配置 `providers` 时，它安装无需模型发现功能的测试所用的 catch-all `llm/stream` waterfall（瀑布式事件）：
+Native 安装提供 `model` 服务。可选的 `providers` 为快照中的模型路由提供能力和重试配置。
 
-```yaml
-- id: llm-replay
-  name: '@redspark/rsh-llm-replay'
-  config:
-    providers:
-      - id: deepseek-official
-        name: DeepSeek
-        retryPolicy:
-          mode: normal
-          backoff:
-            initialDelayMs: 1
-            maxDelayMs: 1
-            jitterRatio: 0
-        models:
-          - id: deepseek-v4-flash
-            contextWindow: 128000
-          - id: deepseek-v4-pro
-  # file/overrideFile/childFiles default to $RSH_SNAPSHOT_FILE /
-  # $RSH_SNAPSHOT_OVERRIDE / $RSH_SNAPSHOT_CHILD_FILES, set by the snapshot
-  # harness per scenario.
+```json
+{
+  "formatVersion": 1,
+  "installations": [
+    {
+      "id": "llm-replay",
+      "plugin": "@redspark/rsh-llm-replay",
+      "scope": "root",
+      "config": {
+        "providers": [
+          {
+            "id": "deepseek-official",
+            "retryPolicy": {
+              "mode": "normal",
+              "backoff": { "initialDelayMs": 1, "maxDelayMs": 1, "jitterRatio": 0 }
+            },
+            "models": [{ "id": "deepseek-v4-flash", "contextWindow": 128000 }]
+          }
+        ]
+      }
+    }
+  ]
+}
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -60,8 +63,6 @@ kind: "package-reference"
 | `childFiles` | `$RSH_SNAPSHOT_CHILD_FILES` | 嵌套场景中已记录的 subagent 子会话日志 |
 | `providers` | 无 | 可选的仅回放提供方与模型目录；模型可声明 `contextWindow`、文本／图片模态、图片模型使用的正整数 `imageRequestTokens`，以及让无密钥场景演练历史内系统提示词替换的 `systemPromptUpdate: in-history`；非法值会在加载时失败（`llm-replay: provider "…" model "…" systemPromptUpdate must be "in-history" when present`），路由绝不执行提供方 I/O |
 | `paceMs` | 无（突发） | 可选的每分片延迟（毫秒），用于真正的增量投递 |
-
-生成的[配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-llm-replay)是每个受支持字段及其 JSDoc 的穷尽式真源。
 
 ### fixture 的工作方式
 
@@ -73,9 +74,7 @@ parent agent 委托给进程内 subagent 的场景会为每个 Session 记录一
 
 ### 失败模式与覆盖
 
-当回放在带有 `ctx.deepseekLlmApiExtensions` 的组合中服务 `deepseek-official` 时，它会在选择有效脚本条目后、产生首个分片前准备并接受这些字段。这与实时适配器的 2xx 后提交点一致，因此持久接受水位与 SDK 事件通知在录制和回放中行为相同。回放提供合成 `{ messages: [] }` 基础 body：它证明接受副作用，而非准备后的字段字节。
-
-有两种失败模式无法仅根据持久 Assistant settlement 重建：任何 chunk 之前的纯 throw 没有携带异常的 stream member，而 cancel/hang 需要的是不终止语义，不能用有限前缀回放。需要这些行为的场景可提供可选伴随文件（`<scenario>/replay.override.json`）：它用裸 `ReplayEntry[]` 替换派生脚本，或用 `{ patches: [{ at, entry }] }` 增补——保留所有派生调用，只替换指定的从 0 开始计数的调用索引；当 `at` 等于派生长度时，则在注入瞬态异常后的重试位置追加。有前缀分片的 `throw` 条目会接受 DeepSeek 请求扩展；零分片 throw 默认表示 2xx 前未接受，也可设 `accepted: true` 表示 2xx 后无分片失败。`hang` 条目可以指定 `readyFile`，回放在等待取消前写入它，使外部 driver 可以确定性取消。
+有两种失败模式无法仅根据持久 Assistant settlement 重建：任何 chunk 之前的纯 throw 没有携带异常的 stream member，而 cancel/hang 需要的是不终止语义，不能用有限前缀回放。需要这些行为的场景可提供可选伴随文件（`<scenario>/replay.override.json`）：它用裸 `ReplayEntry[]` 替换派生脚本，或用 `{ patches: [{ at, entry }] }` 增补——保留所有派生调用，只替换指定的从 0 开始计数的调用索引；当 `at` 等于派生长度时，则在注入瞬态异常后的重试位置追加。有前缀分片的 `hang` 条目可以指定 `readyFile`，回放在等待取消前写入它，使外部 driver 可以确定性取消。
 
 ### 可能出什么问题
 
@@ -97,19 +96,20 @@ parent agent 委托给进程内 subagent 的场景会为每个 Session 记录一
 
 回放把选定的投影 Session generation 视为 fixture。一个 parser 补全投影 envelope，通过 `sessionFormatCatalog` 校验并迁移完整产物，再以一个结果返回当前 header、继承 cut 与事件列表。`deriveReplayScript` 按日志顺序展开每个 `assistant/message` 或 `assistant/attempt` 流，因此每个持久 settlement 都成为一条 `chunks` 条目；非空流缺少 `finish` 分片是 `stream()` 抛出异常的指纹，必须通过 override 伴随文件表达。携带 `llmStreamCall: true` 与完整 `rawOutput` 的 `compaction/summary` 会在该事件位置回放为一条规范成功流。脚本字符串可以内嵌 `{{fromRequest:<regex>}}`；流输出时每个 placeholder 针对 live request 的 string leaf 解析，取该 pattern 的最后一次 match，用其第一个 capture group（无 capture group 时用整个 match）原位替换。
 
-[已提交语料测试](tests/session-format-corpus.spec.ts) 通过真实 catalog 还原 `snapshots/`、`packages/` 与 `rsh/Scripts/snapshots/python-sdk-single-exe/` 下每个带版本的 `session*.jsonl`，且不改变源字节。其[清单](tests/session-format-corpus-inventory.ts) 按路径、源代际、错误类型与精确原因固定有意拒绝的历史转换；拒绝消失或变化都会使测试失败。当前代际产物不能获得例外。不含 header 的快照 harness 协议示例具有独立的显式豁免。其他所有还原错误都携带产物路径并使测试失败；历史文件保持不变，原生当前 fixture 则由 owner 修正。
+[已提交语料测试](tests/session-format-corpus.spec.ts) 通过真实 catalog 还原 `snapshots/`、`rsh/` 与 `rsh/Scripts/snapshots/python-sdk-single-exe/` 下每个带版本的 `session*.jsonl`，且不改变源字节。其[清单](tests/session-format-corpus-inventory.ts) 按路径、源代际、错误类型与精确原因固定有意拒绝的历史转换；拒绝消失或变化都会使测试失败。当前代际产物不能获得例外。不含 header 的快照 harness 协议示例具有独立的显式豁免。其他所有还原错误都携带产物路径并使测试失败；历史文件保持不变，原生当前 fixture 则由 owner 修正。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 类型、fixture 派生、override 校验、占位符解析、会话绑定、`installLlmReplay` 与插件导出 |
+| [`src/index.ts`](src/index.ts) | 夹具解析、脚本提取和占位符解析 |
+| [`src/native.ts`](src/native.ts) | Native 模型安装、Session 脚本绑定和流式回放 |
 | [`tests/session-format-corpus.spec.ts`](tests/session-format-corpus.spec.ts) | 已提交代际还原与精确历史拒绝检查 |
 | — | 不发布运行时不变式伴生入口；该仅测试适配器消费固定的回放脚本；其流语法由 LLM 伴生插件与 fixture 派生测试检验。 |
 
 ### 绑定与流式流程
 
-`installLlmReplay` 加载有序脚本，然后安装路由回放适配器（`providers` 非空时）或 catch-all `llm/stream` waterfall 监听器。每次实时 `stream()` 调用以其调用会话 id 为键：新会话认领下一个未认领脚本（父会话在前，因为它必须先开始流式输出才能委托），没有 `sessionId` 的调用共享一个绑定主脚本的匿名会话。返回的 `ReplayHandle` 携带用于 HMR（热模块替换）安全的 disposer，以及 `assertConsumed()`——除非每个已记录脚本都绑定到实时会话且每个已绑定游标都已耗尽，否则它会抛出异常。
+`ReplayModel` 加载有序脚本。新 Session 在首次模型调用时绑定下一个脚本，省略 `sessionId` 的调用使用匿名 Session。测试可调用 `assertConsumed()`，核对所有脚本都已绑定且所有记录的调用均已回放。
 
 </details>
 
@@ -139,7 +139,6 @@ parent agent 委托给进程内 subagent 的场景会为每个 Session 记录一
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 这些限制说明何时回放无法代替在线模型。它们是当前包约束，不是任务积压。
 

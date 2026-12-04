@@ -1,5 +1,5 @@
 /** Report the current Cordis/DSH usage and Loader/HMR compatibility baseline. */
-import { existsSync, globSync, readFileSync } from 'node:fs'
+import { globSync, readFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { collectSourceImportGraphViolations, type CordisSourceUse } from './verify-source-import-graph.ts'
@@ -36,21 +36,10 @@ export interface CompatibilityPackageRow {
   readonly nativeExports: readonly string[]
 }
 
-/** A compatibility behavior with source ownership, regression tests, and native limitations. */
-export interface LoaderBaselineRow {
-  readonly capability: string
-  readonly owner: string
-  readonly classification: InventoryClass
-  readonly evidence: readonly string[]
-  readonly tests: readonly string[]
-  readonly gap: string
-}
-
 /** Compiler observations and compatibility lifecycle evidence from one checkout. */
 export interface CompatibilityInventory {
   readonly packages: readonly CompatibilityPackageRow[]
   readonly sourceUses: readonly CordisSourceUse[]
-  readonly loaderBaseline: readonly LoaderBaselineRow[]
 }
 
 interface Manifest {
@@ -83,7 +72,7 @@ function packageClass(
   productionDependencies: readonly string[],
   manifest: Manifest,
 ): InventoryClass {
-  if (sourcePath.startsWith('rsh/Compatibility/DSH/') || sourcePath.startsWith('rsh/Core/vendor/')) {
+  if (sourcePath.startsWith('rsh/Core/vendor/')) {
     return 'compatibility-retained'
   }
   if (sourcePath.startsWith('rsh/Tests/') || sourcePath.startsWith('rsh/Docs/')) return 'test-tooling'
@@ -113,47 +102,6 @@ function dependencyNames(manifest: Manifest): string[] {
     ...manifest.peerDependencies,
     ...manifest.devDependencies,
   }).sort()
-}
-
-/**
- * Resolve the compatibility lifecycle baseline and reject missing evidence files.
- * @param rootPath - checkout containing the source and regression tests.
- * @returns compatibility-owned behaviors and the corresponding native limitations.
- */
-export function collectLoaderBaseline(rootPath: string): LoaderBaselineRow[] {
-  const rows: Array<Omit<LoaderBaselineRow, 'evidence' | 'tests'> & { evidence: string[]; tests: string[] }> = [
-    {
-      capability: 'Cordis Loader entry activation and Fiber disposal',
-      owner: 'rsh/Core/vendor/loader', classification: 'compatibility-retained',
-      evidence: ['rsh/Core/vendor/loader/src/index.ts', 'rsh/Core/vendor/loader/src/config/entry.ts'],
-      tests: ['rsh/Compatibility/DSH/bridge/compat-plugin-host/tests/plugin-host.spec.ts', 'rsh/Modules/Official/fs/tool-fs/tests/runtime-loader-composition.spec.ts'],
-      gap: 'No native Loader equivalent; native composition owns installation plans and NativeContext disposal.',
-    },
-    {
-      capability: 'Include YAML composition and patch layering',
-      owner: 'rsh/Core/vendor/include', classification: 'compatibility-retained',
-      evidence: ['rsh/Core/vendor/include/src/index.ts', 'rsh/Compatibility/DSH/boot/app-boot/src/profile.ts'],
-      tests: ['rsh/Compatibility/DSH/boot/app-boot/tests/user-patches.spec.ts', 'rsh/Compatibility/DSH/boot/app-boot/tests/config-reload.spec.ts'],
-      gap: 'Include remains a Cordis configuration dialect; native profiles do not parse cordis.yml.',
-    },
-    {
-      capability: 'File and config HMR refresh',
-      owner: 'rsh/Core/vendor/hmr', classification: 'compatibility-retained',
-      evidence: ['rsh/Core/vendor/hmr/src/index.ts', 'rsh/Compatibility/DSH/boot/app-boot/src/index.ts'],
-      tests: ['rsh/Compatibility/DSH/boot/app-boot/tests/hmr-config.spec.ts', 'rsh/Compatibility/DSH/boot/app-boot/tests/user-patches.spec.ts'],
-      gap: 'Native replacement is owned separately from Cordis HMR; automatic delivery of changed module code and Client compositions must be verified through their application launchers.',
-    },
-    {
-      capability: 'Compatibility plugin ownership and unload',
-      owner: 'rsh/Compatibility/DSH/bridge/compat-plugin-host', classification: 'compatibility-retained',
-      evidence: ['rsh/Compatibility/DSH/bridge/compat-plugin-host/src/index.ts'],
-      tests: ['rsh/Compatibility/DSH/bridge/compat-plugin-host/tests/plugin-host.spec.ts'],
-      gap: 'Adapter disposal is Cordis Fiber-scoped; it must not become a second Agent, Session, or Tools authority.',
-    },
-  ]
-  const missing = rows.flatMap(row => [...row.evidence, ...row.tests].filter(file => !existsSync(resolve(rootPath, file))))
-  if (missing.length > 0) throw new Error(`compatibility-inventory: missing evidence files: ${missing.join(', ')}`)
-  return rows
 }
 
 /**
@@ -215,7 +163,7 @@ export function collectCompatibilityPackageRows(rootPath: string, sourceUses: re
 export function collectCompatibilityInventory(rootPath = root): CompatibilityInventory {
   const sourceUses = collectSourceImportGraphViolations(rootPath).cordisUses
   const packages = collectCompatibilityPackageRows(rootPath, sourceUses)
-  return { packages, sourceUses, loaderBaseline: collectLoaderBaseline(rootPath) }
+  return { packages, sourceUses }
 }
 
 function render(inventory: CompatibilityInventory, includeUses: boolean): string {
@@ -232,9 +180,6 @@ function render(inventory: CompatibilityInventory, includeUses: boolean): string
     '--- | --- | ---: | --- | --- | --- | ---',
     ...inventory.packages.map(row => `\`${row.name}\` ${row.version ?? '—'} \`${row.path}\` | ${row.classification} | ${String(row.productionCordisUses)} / ${String(row.testCordisUses)} | ${row.cordisRequirements.map(dep => `${dep.name}: ${dep.section} ${dep.range}${dep.optional ? ' (optional)' : ''}`).join('<br>') || '—'} | ${row.dshDependencies.join(', ') || '—'} | ${row.role ?? '—'} / ${row.capability ?? '—'} | native: ${row.nativeEntry ?? '—'} (${row.nativeTargets.join(', ') || '—'}); main: ${row.legacyMain ?? '—'}; client: ${row.clientPlatform ?? '—'}; policy: ${row.nativeExports.join(', ') || '—'}`),
     '',
-    'Loader/HMR capability | Owner | Class | Evidence | Tests | Current gap',
-    '--- | --- | --- | --- | --- | ---',
-    ...inventory.loaderBaseline.map(row => `**${row.capability}** | \`${row.owner}\` | ${row.classification} | ${row.evidence.map(file => `\`${file}\``).join('<br>')} | ${row.tests.map(file => `\`${file}\``).join('<br>')} | ${row.gap}`),
   ]
   if (includeUses) {
     lines.push('', 'Direct Cordis source use | Face | Kind | Specifier | Symbols', '--- | --- | --- | --- | ---')

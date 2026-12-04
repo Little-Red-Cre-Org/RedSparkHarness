@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-agent-instructions` gives agents workspace guidance from user-global and project-level `AGENTS.md`-compatible files. It loads the applicable chain for the first request. It does not watch external edits continuously: successful filesystem operations discover newly relevant nested files and make later changes or removals visible, while session resume reconciles the baseline. `dsh-base` enables this behavior by default, while profiles can disable it. Shipped Native SDK, SDK-child and ACP profiles install it with a 65,536-byte budget through their selected filesystem Provider. The budget bounds injected context: broader files are omitted before the most specific file is truncated, and an empty chain adds nothing.
+`dsh-agent-instructions` gives agents workspace guidance from user-global and project-level `AGENTS.md`-compatible files. It loads the applicable chain for the first request. It does not watch external edits continuously: successful filesystem operations discover newly relevant nested files and make later changes or removals visible, while session resume reconciles the baseline. Shipped Native SDK, SDK-child and ACP profiles install it with a 65,536-byte budget through their selected filesystem Provider. The budget bounds injected context: broader files are omitted before the most specific file is truncated, and an empty chain adds nothing.
 
 ## Table of Contents
 
@@ -25,11 +25,11 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this plugin when agents should work from the workspace's own instruction files. `dsh-base` already includes it with a 65,536-byte budget, so base-backed profiles only need to replace the row when they want another `maxBytes`; providerless trees load nothing until a filesystem provider is present.
+Mount this plugin when agents need the workspace’s instruction files. Standard Native profiles select it with a 65,536-byte budget and a filesystem Provider.
 
 ### What the agent gets
 
-The native `./native` entry provides `agentInstructions` over the selected `fs` Provider. The Program awaits instruction preparation after input admission and appends the returned user message before deriving model history. Accepted native filesystem results enable nested discovery on the following request; reads remain request-owned and installation cancellation prevents late context. Native and Cordis entries share discovery, digest deduplication, byte budgeting and reconciliation. Cold restore also derives discovery paths from committed filesystem calls paired with successful results, so a final-step file access remains discoverable after a step limit; failed results do not add paths. PTC filesystem paths require matching dispatch-start and successful dispatch events inside an outer call with an accepted result; a failed enclosing program retains its already successful filesystem observations.
+The native `./native` entry provides `agentInstructions` over the selected `fs` Provider. The Program awaits instruction preparation after input admission and appends the returned user message before deriving model history. Accepted native filesystem results enable nested discovery on the following request; reads remain request-owned and installation cancellation prevents late context. Cold restore also derives discovery paths from committed filesystem calls paired with successful results, so a final-step file access remains discoverable after a step limit; failed results do not add paths. PTC filesystem paths require matching dispatch-start and successful dispatch events inside an outer call with an accepted result; a failed enclosing program retains its already successful filesystem observations.
 
 The first request includes one durable baseline message with the user-global `$RSH_HOME/AGENTS.md` followed by the project chain — every existing candidate file from the project root down to the session working directory, in broad-to-specific order. Sibling files whose content matches after trimming render once, so a `CLAUDE.md` that duplicates its `AGENTS.md` is not repeated. After a successful `read`, `write`, or `edit` call reaches a deeper directory, the next request includes the newly applicable instruction file; a changed file replaces its content, and a file that disappears or duplicates an earlier candidate produces a removal notice.
 
@@ -39,10 +39,13 @@ The defaults suit a typical checkout: `.git` marks the project root, `AGENTS.md`
 
 Root discovery climbs only when a marker probe confirms that the marker is absent. A permission or I/O failure stops discovery and surfaces the host or filesystem-provider error instead of selecting an ancestor project. The [root-marker metadata decision](../../../../.agents/notes/implemented/bug-fix/2026-09-03-root-marker-metadata-failures.md) records why discovery fails instead of substituting another root.
 
-```yaml
-- name: '@redspark/rsh-agent-instructions'
-  config:
-    maxBytes: 65536
+```json
+{
+  "id": "agent-instructions",
+  "plugin": "@redspark/rsh-agent-instructions",
+  "scope": "root",
+  "config": { "maxBytes": 65536 }
+}
 ```
 
 The accepted fields, at a glance:
@@ -65,9 +68,7 @@ export interface Config {
 | `projectRootMarkers` | `['.git']` | Directory names that mark the project root |
 | `instructionFileCandidates` | `['AGENTS.md', 'CLAUDE.md']` | Base file names loaded in each project directory |
 | `localInstructionFileCandidates` | `['AGENTS.local.md', 'CLAUDE.local.md']` | Local overlay file names loaded after the base files |
-| `rshHome` | `$RSH_HOME` or `~/.dsh` | Directory containing the user-global `AGENTS.md` |
-
-The generated [configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-agent-instructions) is the exhaustive source for every accepted field and its JSDoc.
+| `rshHome` | `$RSH_HOME` or `~/.redspark` | Directory containing the user-global `AGENTS.md` |
 
 ### Observing the budget
 
@@ -91,21 +92,21 @@ The plugin is built on one principle: workspace instructions are durable convers
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: pre-step listener, `tools/result` touch tracking, inbox composition |
+| [`src/native.ts`](src/native.ts) | Native installation, accepted tool observation and request preparation |
 | [`src/config.ts`](src/config.ts) | `Config` schema, budget resolution, baseline identity |
 | [`src/files.ts`](src/files.ts) | Candidate discovery, project-root search, bounded streaming reads |
 | [`src/render.ts`](src/render.ts) | Instruction rendering, budget truncation, change records |
 | [`src/state.ts`](src/state.ts) | Durable message sources, version/digest cache, reconciliation |
 | [`src/digest.ts`](src/digest.ts) | SHA-1 content identity and per-directory duplicate keys |
-| — | No runtime invariant companion is published; replay intentionally tolerates unknown or malformed workspace sources, while focused pipeline tests own its private pending/cache state transitions. |
+| — | No runtime invariant companion is published; replay intentionally tolerates unknown or malformed workspace sources, while focused pipeline tests own its private observation and version cache state transitions. |
 
 ### Main flow
 
-At the first eligible `agent/pre-step` of a session, the plugin composes the baseline and folds it into the entering batch right after the claimed messages. Successful first-party `read`, `write`, and `edit` calls contribute touches that bubble up through parent execution tokens; once the enclosing step is durable, a projection reconciles the visible session state against the inbox and queues additions, replacements, or removals. An unchanged path with an unchanged digest is never injected again. Discovery follows structured filesystem activity rather than shell navigation, because each local shell call starts a fresh process and parsing arbitrary shell syntax is not a reliable filesystem seam.
+The Program admits input, awaits the Provider, and appends its instruction message before building model history. The Provider reconciles successful file touches and already visible scopes with the selected filesystem. A successful nested call contributes after its enclosing program result settles. The Session can reconstruct discovery hints from persisted calls and results after restart.
 
 ### Invariants
 
-Every injected message carries a typed source with its change list; a complete baseline also carries an identity derived from normalized discovery, precedence, project-root, and budget configuration, and a matching durable message confirms a queued baseline. Model-visible text contains no hidden state markers, and literal `</system-reminder>` text anywhere in instruction content or model-visible metadata is escaped so repository-controlled text cannot close the plugin-owned frame.
+Every injected message carries a typed source with its change list; a complete baseline also carries an identity derived from normalized discovery, precedence, project-root, and budget configuration, and a matching durable message establishes the reusable baseline. Model-visible text contains no hidden state markers, and literal `</system-reminder>` text anywhere in instruction content or model-visible metadata is escaped so repository-controlled text cannot close the plugin-owned frame.
 
 </details>
 
@@ -119,7 +120,6 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Documentation standard](../../../Docs/AGENTS.md) — what `AGENTS.md` instruction files contain and how they are maintained.
 - [Workspace-context decision record](../../../../.agents/notes/archived/feature/2026-06-24-workspace-context.md) — per-agent/session isolation and lifecycle rationale.
 - [Context group map](../README.md) — sibling request-context packages.
-- [Generated configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-agent-instructions) — every accepted config field and its source declaration.
 
 -----
 
@@ -138,7 +138,7 @@ At the first request, derived history contains one durable user-role message wit
 <system-reminder>
 The following workspace instructions may be relevant to your work. Use them as guidance when applicable. More specific instructions take precedence over broader ones. They do not override system, developer, or direct user instructions.
 
-Instructions from: ~/.dsh/AGENTS.md
+Instructions from: ~/.redspark/AGENTS.md
 
 <user-global-instructions>
 
@@ -210,14 +210,13 @@ Append-only; newly visible content follows the reusable request prefix and does 
 
 <a id="known-limitations-and-deferred-work"></a>
 
-
 These limits define when instruction loading is a poor fit or needs operational awareness. They are current package constraints, not a task backlog.
 
 - **Discovery follows structured fs tools, not shell navigation** — a `bash` command that changes directories does not trigger nested instruction discovery because shell syntax and per-call shell state are not a reliable filesystem seam.
 - **Refresh is touch-driven** — there is no watcher; external edits become visible on the next successful first-party `read`, `write`, or `edit`, when resume reconciles a visible baseline, or when an entering pre-step restores a shadowed baseline.
 - **Candidate semantics stay intentionally small** — lowercase names, `.claude/rules/`, and `@path` imports are not interpreted; project scopes load `AGENTS.local.md`/`CLAUDE.local.md` overlays by default, but the user-global `$RSH_HOME` scope has no local overlay and other custom names require explicit candidate configuration.
 - **Per-directory dedup is content-based** — sibling candidates collapse only when byte-identical after trimming leading and trailing whitespace; a `CLAUDE.md` that symlinks its sibling `AGENTS.md` resolves to the same content and collapses like any duplicate, while a distinct real copy that has drifted from `AGENTS.md` loads in full alongside it.
-- **Symlinked instruction files are followed across the trust boundary** — a candidate whose final component is a symlink is resolved and its target loaded, so a cloned repository can surface off-tree file content as lower-authority workspace guidance (it never overrides system, developer, or direct user instructions). Confine `ctx.fs` with the filesystem policy gate or an OS sandbox when loading untrusted repositories.
+- **Symlinked instruction files are followed across the trust boundary** — a candidate whose final component is a symlink is resolved and its target loaded, so a cloned repository can surface off-tree file content as lower-authority workspace guidance (it never overrides system, developer, or direct user instructions). Confine `fs` with the filesystem policy gate or an OS sandbox when loading untrusted repositories.
 - **Instruction content is bounded, not summarized** — over-budget broad files are omitted and the most-specific file may be truncated; the plugin never asks a model to compress instruction prose.
 
 <a id="dev-note"></a>

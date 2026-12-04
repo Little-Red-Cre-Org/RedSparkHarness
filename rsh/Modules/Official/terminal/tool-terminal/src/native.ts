@@ -10,6 +10,7 @@ import type {} from '@redspark/rsh-native-jobs'
 import type {} from '@redspark/rsh-native-prompt/native'
 import type { TerminalReadResult, TerminalSendResult, TerminalSignal } from '@redspark/rsh-terminal/protocol'
 import { boundTerminalText, renderRead, renderSend } from './render.ts'
+import { DEFAULT_MAX_RESULT_BYTES, MIN_MAX_RESULT_BYTES } from './config.ts'
 
 function argumentsObject(call: NativeToolExecution, allowed: readonly string[]): Record<string, unknown> {
   if (typeof call.arguments !== 'object' || call.arguments === null || Array.isArray(call.arguments)) {
@@ -68,9 +69,9 @@ export const plugin: NativePlugin = {
     const type = fields.type
     const enableRunInBackground = fields.enableRunInBackground ?? true
     if (typeof enableRunInBackground !== 'boolean') throw new Error('tool-terminal: enableRunInBackground must be boolean')
-    const maxResultBytes = fields.maxResultBytes ?? 256 * 1024
-    if (typeof maxResultBytes !== 'number' || !Number.isSafeInteger(maxResultBytes) || maxResultBytes < 64) {
-      throw new Error('tool-terminal: maxResultBytes must be a safe integer of at least 64')
+    const maxResultBytes = fields.maxResultBytes ?? DEFAULT_MAX_RESULT_BYTES
+    if (typeof maxResultBytes !== 'number' || !Number.isSafeInteger(maxResultBytes) || maxResultBytes < MIN_MAX_RESULT_BYTES) {
+      throw new Error(`tool-terminal: maxResultBytes must be a safe integer of at least ${MIN_MAX_RESULT_BYTES}`)
     }
     if (typeof type !== 'string' || type.trim().length === 0) throw new Error('tool-terminal: type must be nonempty')
     return (context) => {

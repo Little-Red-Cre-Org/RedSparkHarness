@@ -97,13 +97,11 @@ function ports(
 ): PersistentTerminalPorts<NativeAgent, NativeTerminalId> {
   return {
     status(owner, id) {
-      const status = terminals.list(owner).find(session => session.sessionId === id)?.status
-      if (status === undefined) return undefined
-      if (status === 'running') return { kind: 'running', exitCode: null, signal: null }
-      return { kind: 'exited', exitCode: null, signal: null }
+      const status = terminals.status(owner, id)
+      return status?.kind === 'running' ? { ...status, exitCode: null, signal: null } : status
     },
     async close(owner, id, _reason) {
-      if (!terminals.list(owner).some(session => session.sessionId === id)) return
+      if (terminals.status(owner, id) === undefined) return
       await terminals.close(owner, id)
     },
     startSend: (owner, id, request) => terminals.startSend(owner, id, request),

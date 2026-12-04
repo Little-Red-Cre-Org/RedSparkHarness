@@ -53,6 +53,7 @@ export async function fixture(resolve: (provider: string, model: string, signal:
   const defaultModelSelection = options?.defaultModelSelection
   const application: NativePlugin = defaultModelSelection === undefined ? appPlugin : {
     ...appPlugin,
+    provides: ['application', 'rootExecution'],
     resolve: () => (context) => {
       const active = context.optional('activeSessions')
       if (active === undefined) throw new Error('selection fixture requires active Sessions')

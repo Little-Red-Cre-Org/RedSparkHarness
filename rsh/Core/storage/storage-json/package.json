@@ -32,18 +32,10 @@
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
-  "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/schemastery": "workspace:^"
-  },
   "dependencies": {
     "@redspark/rsh-native-runtime": "workspace:^",
     "zod": "^4.4.3",
     "@redspark/rsh-storage": "workspace:^"
-  },
-  "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/schemastery": "workspace:^"
   },
   "dsh": {
     "native": {
@@ -59,14 +51,6 @@
         "storageBackendsReady"
       ],
       "optional": []
-    }
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/schemastery": {
-      "optional": true
     }
   }
 }

@@ -1,24 +1,13 @@
-/**
- * The native settlement policy produces the same reminders as the Cordis guard for the same
- * sequence of recorded tool calls, and fails loud on the same invalid settings.
- */
+/** Native reminder thresholds, context provenance and Agent ownership. */
 import { describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { createUserMessage, ToolCallId, type UserMessage } from '@redspark/rsh-llm'
-import { SessionId, type SessionEvent } from '@redspark/rsh-session'
-import { defineContentToolFixture } from '@redspark/rsh-tools'
-import type { Agent } from '@redspark/rsh-agent'
-import AgentLoop from '@redspark/rsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@redspark/rsh-agent-loop-testkit'
+import { createUserMessage, ToolCallId, type UserMessage } from '@redspark/rsh-llm/native'
 import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
 import { NativeAgentId, type NativeAgent, type NativeAgentRegistry } from '@redspark/rsh-native-agent'
 import { plugin as agentPlugin } from '@redspark/rsh-native-agent/native'
 import { plugin as toolsPlugin } from '@redspark/rsh-native-tools/native'
 import type { NativeToolRegistry } from '@redspark/rsh-native-tools'
-import { Session, SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
-import * as RepeatToolGuard from '../src/index.ts'
+import { Session, SessionId, SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
 import { plugin, resolveNativeRepeatToolReminderConfig } from '../src/native.ts'
-import { MockAdapter, textResponse, toolCallResponse } from '../../../../../Engine/core/agent-loop/tests/mock-adapter.ts'
 
 type Call = readonly [name: string, args: Record<string, unknown>]
 type Turn = readonly Call[]
@@ -27,36 +16,6 @@ const flatten = (message: { content: readonly { type: string; text?: string }[];
   text: message.content.map(block => block.type === 'text' ? block.text : '').join('|'),
   source: message.source,
 })
-
-async function cordisReminders(config: Record<string, unknown>, turns: readonly Turn[]) {
-  const ctx = new Context()
-  try {
-    await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
-    await ctx.plugin(RepeatToolGuard, config)
-    for (const name of ['probe', 'other', 'pr.be']) {
-      ctx.tools.register(defineContentToolFixture({ name, description: name, parameters: {}, async execute() { return [{ type: 'text', text: 'ok' }] } }))
-    }
-    let index = 0
-    ctx.llm.registerAdapter(['mock'], new MockAdapter(turns.flatMap(turn => [
-      ...turn.map(([name, args]) => toolCallResponse(`c${index++}`, name, args)),
-      textResponse('done'),
-    ])))
-    const agent: Agent = await ctx.agentLoop.create(SessionId('parity'), { provider: 'mock', model: 'mock' })
-    for (const [turn, _calls] of turns.entries()) {
-      const idle = new Promise<void>((resolve) => {
-        const off = ctx.on('agent/status', ({ agent: subject, status }) => { if (subject === agent && status === 'idle') { off(); resolve() } })
-      })
-      agent.followup(createUserMessage({ content: [{ type: 'text', text: `turn ${turn}` }], source: { kind: 'user' } }))
-      await idle
-    }
-    return agent.session.snapshotEvents()
-      .filter((event): event is SessionEvent<'user/message'> => event.type === 'user/message' && event.data.source.kind !== 'user')
-      .map(event => flatten(event.data))
-  } finally {
-    await ctx.fiber.dispose()
-  }
-}
 
 async function nativeHost(config: unknown) {
   const scope = new NativeScope()
@@ -94,9 +53,9 @@ function settle(
 async function nativeReminders(config: Record<string, unknown>, turns: readonly Turn[]) {
   const state = await nativeHost(config)
   try {
-    const agent = { id: NativeAgentId('parity'), scope: state.scope }
+    const agent = { id: NativeAgentId('repeat-owner'), scope: state.scope }
     state.agents.register(agent)
-    const session = nativeSession('parity')
+    const session = nativeSession('repeat-session')
     const found: ReturnType<typeof flatten>[] = []
     let index = 0
     for (const [turn, calls] of turns.entries()) {
@@ -129,13 +88,22 @@ const scenarios: { name: string; config: Record<string, unknown>; turns: Turn[];
   { name: 'repetition continues within one input', config: { thresholds: [2, 3] }, turns: [repeat(3, ['probe', { q: 1 }]), repeat(2, ['probe', { q: 1 }])], count: 3 },
 ]
 
-describe('native repeat-tool reminder parity', () => {
+describe('native repeat-tool reminder thresholds', () => {
   it.each(scenarios)('$name', async ({ config, turns, count }) => {
-    const cordis = await cordisReminders(config, turns)
     const native = await nativeReminders(config, turns)
-    expect(native).toEqual(cordis)
     expect(native).toHaveLength(count)
   })
+})
+
+it('publishes gentle and detailed notices with the configured repeat count and preview cap', async () => {
+  const input = { body: 'x'.repeat(80) }
+  const notices = await nativeReminders({ thresholds: [4, 2], argumentsPreviewChars: 12 }, [repeat(4, ['probe', input])])
+  expect(notices).toHaveLength(2)
+  expect(notices[0]?.text).toContain('repeating the exact same tool call')
+  expect(notices[0]?.source).toEqual({ kind: 'plugin', plugin: 'repeat-tool-reminder', form: 'notice', summary: 'probe × 2' })
+  expect(notices[1]?.text).toContain('consecutive_calls: 4')
+  expect(notices[1]?.text).toContain('… (+79 more chars)')
+  expect(notices[1]?.source).toEqual({ kind: 'plugin', plugin: 'repeat-tool-reminder', form: 'notice', summary: 'probe × 4' })
 })
 
 describe('native repeat-tool reminder behavior', () => {
@@ -173,7 +141,7 @@ describe('native repeat-tool reminder behavior', () => {
 })
 
 describe('native repeat-tool reminder configuration', () => {
-  it('applies the Cordis defaults', () => {
+  it('uses the default thresholds and argument preview budget', () => {
     expect(resolveNativeRepeatToolReminderConfig(undefined))
       .toEqual({ thresholds: [3, 5, 8], include: [], exclude: [], argumentsPreviewChars: 500 })
   })
@@ -186,15 +154,7 @@ describe('native repeat-tool reminder configuration', () => {
   })
 
   it.each<Record<string, unknown>>([{ thresholds: 'three' }, { include: [1] }, { argumentsPreviewChars: '500' }, { thresholds: [] }, { thresholds: [1] }, { thresholds: [2.5] }, { thresholds: [3, 3] }, { argumentsPreviewChars: 0 }, { argumentsPreviewChars: 1.5 }])(
-    'rejects the same invalid settings as Cordis: %j', async (input) => {
+    'rejects invalid settings: %j', (input) => {
       expect(() => plugin.resolve(input)).toThrow()
-      const ctx = new Context()
-      try {
-        await mountAgentLoopTestDependencies(ctx)
-        // Malformed values reach the shared schema exactly as an untyped profile would supply them.
-        await expect(ctx.plugin(RepeatToolGuard, input as RepeatToolGuard.Config)).rejects.toThrow()
-      } finally {
-        await ctx.fiber.dispose()
-      }
     })
 })

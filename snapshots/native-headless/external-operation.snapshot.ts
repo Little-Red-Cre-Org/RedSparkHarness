@@ -22,7 +22,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 const scenario = join(root, 'snapshots/native-headless/external-operation')
 const fixtureOutput = join(scenario, sessionFixtureName(0, SESSION_FORMAT_VERSION))
 const bin = join(root, 'rsh/Programs/CLI/lib/bin.js')
-const contextProbe = pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href
+const contextProbe = pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href
 const task = 'Delegate one filesystem change to an external child and report completion.'
 
 function currentMode(): string | undefined { return process.env.RSH_SNAPSHOT }

@@ -1,11 +1,9 @@
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Context } from '@redspark/cordis'
 import sharp from 'sharp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CompressionLimiter } from '../src/compression-limiter.ts'
-import LocalAttachmentStore from '../src/index.ts'
 import { LocalImageRequestStore } from '../src/request-store.ts'
 import { LocalAttachmentBackend } from '../src/backend.ts'
 import { NativeLocalAttachmentStore } from '../src/native.ts'
@@ -18,8 +16,8 @@ async function home(): Promise<string> {
   return rshHome
 }
 
-async function store(): Promise<LocalAttachmentStore> {
-  return new LocalAttachmentStore(new Context(), { rshHome: await home() })
+async function store(): Promise<LocalAttachmentBackend> {
+  return new LocalAttachmentBackend({ rshHome: await home() })
 }
 
 async function image(width: number, height: number): Promise<Uint8Array> {
@@ -51,9 +49,9 @@ afterEach(async () => {
 })
 
 describe('local request-image cache', () => {
-  it('reads a legacy-persisted image through the independent request store', async () => {
+  it('reads a durable image through the independent request store', async () => {
     const rshHome = await home()
-    const attachments = new LocalAttachmentStore(new Context(), { rshHome })
+    const attachments = new LocalAttachmentBackend({ rshHome })
     const attachment = await attachments.saveImage({ data: await image(32, 16), mediaType: 'image/png' })
     const requests = new LocalImageRequestStore(rshHome, 2)
     const policy = { maxPixels: 16 * 16, maxBytes: 4_096 }
@@ -69,7 +67,7 @@ describe('local request-image cache', () => {
     vi.stubEnv('RSH_HOME', fallbackHome)
     try {
       const rshHome = await home()
-      const attachments = new LocalAttachmentStore(new Context(), { rshHome })
+      const attachments = new LocalAttachmentBackend({ rshHome })
       const attachment = await attachments.saveImage({ data: await image(64, 32), mediaType: 'image/png' })
       const stored = await attachments.readImage(attachment)
       const fileData = Uint8Array.of(0, 1, 2, 255)
@@ -86,7 +84,7 @@ describe('local request-image cache', () => {
         .rejects.toMatchObject({ code: 'ENOENT' })
       await rm(cacheRoot, { recursive: true })
 
-      const reopened = new LocalAttachmentStore(new Context(), { rshHome })
+      const reopened = new LocalAttachmentBackend({ rshHome })
       await expect(reopened.readImage(attachment)).resolves.toEqual(stored)
       await expect(readFile(reopened.fileHostPath(file))).resolves.toEqual(Buffer.from(fileData))
       await expect(reopened.readImageRequest(attachment, policy)).resolves.toEqual(initial)
@@ -136,7 +134,7 @@ describe('local request-image cache', () => {
 
   it('regenerates invalid, oversized, incompatible, or mismatched cached variants', async () => {
     const rshHome = await home()
-    const attachments = new LocalAttachmentStore(new Context(), { rshHome })
+    const attachments = new LocalAttachmentBackend({ rshHome })
     const attachment = await attachments.saveImage({ data: await image(64, 32), mediaType: 'image/png' })
     const policy = { maxPixels: 16 * 16, maxBytes: 4_096 }
     const initial = await attachments.readImageRequest(attachment, policy)

@@ -41,7 +41,7 @@ Host 提供模块清单、导入操作和选中的安装行。`bootNativeClient`
 
 ### 共享模块表
 
-Cordis 模块表属于 [`dsh-web-compatibility`](../../../../Compatibility/DSH/web/frontend/README.zh.md)，不属于此 Native 包。Native 浏览器 bundle 使用 Host 编写的模块清单和显式 Native plugin 导出。
+Native 浏览器 bundle 使用 Host 编写的模块清单与显式 Native 插件导出。
 
 ### 配置
 
@@ -90,7 +90,6 @@ Cordis 模块表属于 [`dsh-web-compatibility`](../../../../Compatibility/DSH/w
 
 - [Native runtime](../../../../Core/native/system/README.zh.md)——Native plugin 解析与生命周期。
 - [UI 渲染器](../ui-renderer/README.zh.md)——接收挂载点并把 slot 数据绑定到 React。
-- [兼容浏览器 owner](../../../../Compatibility/DSH/web/frontend/README.zh.md)——旧版 Cordis 启动和 worker preview。
 - [Client 组图](../README.zh.md)——此包所属的浏览器 Client 部分。
 
 -----

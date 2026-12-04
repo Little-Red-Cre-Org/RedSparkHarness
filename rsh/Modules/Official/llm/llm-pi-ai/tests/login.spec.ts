@@ -1,17 +1,12 @@
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@redspark/cordis'
 import type { NativeContext } from '@redspark/rsh-native-runtime'
 import { createLaunchEnvironmentSnapshot } from '@redspark/rsh-launch-environment/native'
 import type { AuthorizationFlow, NativeAuthorization } from '@redspark/rsh-authorization/native'
 import type { NativeCredentials } from '@redspark/rsh-credentials/native'
-import AuthorizationService from '@redspark/rsh-authorization'
-import type { AuthorizationInteraction, AuthorizationNotice, AuthorizationPrompt } from '@redspark/rsh-authorization'
-import LocalCredentialProvider from '@redspark/rsh-credentials-local'
-import type { CredentialKey } from '@redspark/rsh-credentials'
+import type { AuthorizationNotice, AuthorizationPromptView } from '@redspark/rsh-authorization/native'
+import type { CredentialKey } from '@redspark/rsh-credentials/native'
 import type { AuthEvent, AuthInteraction, AuthPrompt, AuthType, Credential } from '@earendil-works/pi-ai'
+import { startNativePiAi } from './native-fixture.ts'
 
 const login = vi.hoisted(() => vi.fn())
 const nativeModels = vi.hoisted(() => ({ auth: undefined as unknown, collections: 0, refreshes: 0 }))
@@ -50,9 +45,8 @@ vi.mock('../src/siwc.ts', async (importOriginal) => {
   }
 })
 
-const { credentialStoreFrom, authContextFrom, recordKeyFor, siwcRegistrationStoreFrom } = await import('../src/auth.ts')
+const { credentialStoreFrom, recordKeyFor } = await import('../src/auth-core.ts')
 const { catalogProvider } = await import('../src/catalog.ts')
-const { registerPiAiFlows } = await import('../src/login.ts')
 const { plugin: nativePlugin } = await import('../src/native.ts')
 const anthropicApiKey = catalogProvider('anthropic')?.auth.apiKey
 if (anthropicApiKey?.login !== undefined) {
@@ -61,60 +55,47 @@ if (anthropicApiKey?.login !== undefined) {
 }
 
 const CODEX = recordKeyFor('openai-codex')
-const dirs: string[] = []
+const hosts: Awaited<ReturnType<typeof startNativePiAi>>[] = []
 
-/** A context with the record store, the seam, and every pi-ai login flow. */
-async function harness(): Promise<Context> {
-  const dir = await mkdtemp(join(tmpdir(), 'dsh-pi-login-'))
-  dirs.push(dir)
-  const ctx = new Context()
-  await ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
-  await ctx.plugin(AuthorizationService)
-  registerPiAiFlows(ctx, {
-    credentials: credentialStoreFrom(ctx),
-    authContext: authContextFrom(ctx),
-    siwcRegistration: siwcRegistrationStoreFrom(ctx),
-  })
-  return ctx
+/** Install pi-ai login flows through their Native Provider. */
+async function harness() {
+  const host = await startNativePiAi({ authorization: true })
+  hosts.push(host)
+  const { authorization, credentials } = host.current
+  if (authorization === undefined) throw new Error('expected Native authorization')
+  return { authorization, credentials }
 }
 
-/** An interaction recording everything a flow says, answering every question. */
-function surface(answer = 'typed'): AuthorizationInteraction & {
-  notices: AuthorizationNotice[]
-  prompts: AuthorizationPrompt[]
-} {
-  const notices: AuthorizationNotice[] = []
-  const prompts: AuthorizationPrompt[] = []
-  return {
-    notices,
-    prompts,
-    notify: (notice) => { notices.push(notice) },
-    prompt: (prompt) => {
-      prompts.push(prompt)
-      return Promise.resolve(answer)
-    },
-  }
-}
-
-/** Drive one attempt, letting the mocked login talk back through `converse`. */
+/** Drive an attempt through the same notice and prompt frames as the Web Host. */
 async function attempt(
-  ctx: Context,
+  ctx: Awaited<ReturnType<typeof harness>>,
   converse: (interaction: AuthInteraction) => Promise<void>,
-  request: { key?: CredentialKey; method?: string } = {},
-): Promise<ReturnType<typeof surface>> {
-  const ui = surface()
+  request: { key?: CredentialKey; method?: string; withdraw?: AbortController } = {},
+) {
   login.mockImplementation(async (providerId: string, _type: AuthType, interaction: AuthInteraction) => {
     await converse(interaction)
     const granted: Credential = { type: 'oauth', access: 'at', refresh: 'rt', expires: 1 }
-    await credentialStoreFrom(ctx).modify(providerId, () => Promise.resolve(granted))
+    await credentialStoreFrom(ctx.credentials).modify(providerId, () => Promise.resolve(granted))
     return granted
   })
-  await expect(ctx.authorization.begin({
+  const run = ctx.authorization.begin({
     key: request.key ?? CODEX,
-    interaction: ui,
     ...request.method === undefined ? {} : { method: request.method },
-  })).resolves.toEqual({ status: 'authorized' })
-  return ui
+  })
+  const notices: AuthorizationNotice[] = []
+  const prompts: AuthorizationPromptView[] = []
+  for await (const frame of run.frames()) {
+    if (frame.type === 'notice') notices.push(frame.notice)
+    if (frame.type !== 'prompt') continue
+    prompts.push(frame.prompt)
+    if (request.withdraw !== undefined && frame.prompt.message === 'Paste the code') {
+      request.withdraw.abort()
+      continue
+    }
+    run.answer(frame.promptId, frame.prompt.kind === 'select' ? frame.prompt.options[0]!.id : 'typed')
+  }
+  await expect(run.outcome).resolves.toEqual({ status: 'authorized' })
+  return { notices, prompts }
 }
 
 afterEach(async () => {
@@ -122,7 +103,7 @@ afterEach(async () => {
   nativeModels.auth = undefined
   nativeModels.collections = 0
   nativeModels.refreshes = 0
-  await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
+  await Promise.all(hosts.splice(0).map(host => host.close()))
 })
 
 describe('pi-ai login flows', () => {
@@ -208,7 +189,7 @@ describe('pi-ai login flows', () => {
       kind: 'api-key',
       key: 'siwc-registration-v1:{"extAgentHostId":"login-host-fixture"}',
     }))
-    await credentialStoreFrom(ctx).list()
+    await credentialStoreFrom(ctx.credentials).list()
     expect((await ctx.credentials.listRecords()).some(record => record.key === registrationKey)).toBe(false)
     expect(ctx.authorization.describe(registrationKey)).toBeUndefined()
     const offered = ctx.authorization.list()
@@ -295,15 +276,17 @@ describe('pi-ai login flows', () => {
     ]
 
     const ui = await attempt(ctx, async (interaction) => {
-      for (const prompt of prompts) await interaction.prompt(prompt)
-    })
+      for (const prompt of prompts.slice(0, -1)) await interaction.prompt(prompt)
+      await expect(interaction.prompt(prompts.at(-1)!)).rejects.toBeDefined()
+      expect(withdraw.signal.aborted).toBe(true)
+    }, { withdraw })
 
     expect(ui.prompts).toEqual([
       { kind: 'text', message: 'Your workspace', placeholder: 'acme' },
       { kind: 'secret', message: 'Paste the key' },
       { kind: 'secret', message: 'Paste the token', placeholder: 'sk-…' },
       { kind: 'select', message: 'Which account?', options: [{ id: 'a', label: 'Work' }] },
-      { kind: 'text', message: 'Paste the code', signal: withdraw.signal },
+      { kind: 'text', message: 'Paste the code' },
     ])
   })
 
@@ -314,14 +297,15 @@ describe('pi-ai login flows', () => {
     login.mockImplementation((_id: string, _type: AuthType, interaction: AuthInteraction) => {
       seen = interaction.signal
       controller.abort()
-      return new Promise(() => {})
+      const reason: unknown = interaction.signal?.reason
+      if (!(reason instanceof Error)) throw new Error('expected an aborted login signal')
+      return Promise.reject(reason)
     })
 
     await expect(ctx.authorization.begin({
       key: CODEX,
-      interaction: surface(),
       signal: controller.signal,
-    })).resolves.toEqual({ status: 'cancelled' })
+    }).outcome).resolves.toEqual({ status: 'cancelled' })
     expect(seen?.aborted).toBe(true)
   })
 })

@@ -76,7 +76,7 @@ interface SessionReferenceCandidate {
 }
 ```
 
-`sessionReferenceResolver/candidates` Remote 方法向浏览器消费方提供同一发现能力，并为每个候选附上规范提示词 mention。
+[Web 引用客户端](../../Programs/Web/client/ui-reference/README.zh.md) 使用可见的 Session 列表生成规范提示词 mention。
 
 ```ts type-equiv
 /** One discovery candidate carrying its canonical prompt mention. */
@@ -163,84 +163,6 @@ type SessionReferenceErrorCode =
   | 'SESSION_REFERENCE_CANCELLED'
 ```
 
-<!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
+## 文件补全
 
-<a id="cordis-surface"></a>
-
-## Cordis API
-
-Generated from source by `rsh/Scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
-
-<a id="ctxfilereferences--filereferenceservice-abstract-seam"></a>
-
-### `ctx.fileReferences` — `FileReferenceService` (abstract seam)
-
-Host capability for cancellable file-reference discovery.
-
-```ts cordis-catalog
-/**
- * List file and directory candidates for one agent's working directory.
- * @param agent - target agent whose session cwd bounds discovery.
- * @param query - path text following `@` or `@"`.
- * @param signal - caller cancellation.
- * @returns deterministic path-only candidates.
- */
-abstract list( agent: Agent, query: string, signal: AbortSignal, ): Promise<FileReferenceCandidate[]>
-```
-
-Types: [Agent](core.zh.md)
-
-Source: [`rsh/Engine/context/file-reference/src/index.ts`](../../Engine/context/file-reference/src/index.ts)
-
-<a id="ctxsessionreferenceresolver--sessionreferenceresolver"></a>
-
-### `ctx.sessionReferenceResolver` — `SessionReferenceResolver`
-
-Exact-read consumer that prepares immutable cross-session message context.
-
-```ts cordis-catalog
-/**
- * List reference candidates, ranked by working-directory affinity.
- *
- * Discovery runs at keystroke rate, so a title only ever comes from a
- * projection read: see {@link SessionReferenceResolver.projectedTitle} for
- * which sessions can answer one and which fall back to their id.
- * @param agent - target agent; self is excluded and its cwd drives ranking.
- * @param query - optional case-insensitive session-id/cwd/title substring.
- * @param limit - optional positive result cap.
- * @param signal - optional cancellation boundary for host autocomplete teardown.
- * @returns candidates labeled by latest title or, when absent, session id.
- */
-async listCandidates( agent: Agent, query: string = '', limit: number = this.config.candidateLimit, signal?: AbortSignal, ): Promise<SessionReferenceCandidate[]>
-
-/**
- * Remote face of {@link listCandidates}: the configured candidate limit
- * applies, and every candidate carries the canonical mention a host inserts
- * into the prompt draft.
- * @param agent - target agent; self is excluded and its cwd drives ranking.
- * @param query - optional case-insensitive session-id/cwd/title substring.
- * @param signal - caller cancellation.
- * @returns mention-carrying candidates in rank order.
- */
-@Remote('candidates') async remoteExportCandidates( agent: Agent, query: string, signal: AbortSignal, ): Promise<SessionReferenceMentionCandidate[]>
-
-/**
- * Snapshot all references for one accepted direct message and return one aggregated durable context.
- * Automatic budgets use the last assembled route, or agent options before any assembly.
- * It snapshots direct content and validates references before asynchronous model-budget lookup.
- * Missing model capacity or adapter uses 64 KiB; other metadata lookup failures and cancellation reject preparation.
- * Truncated previews include omission facts and a full-snapshot spill locator, or an explicit unavailable notice.
- * Cancellation or failure waits for started reads and spill writes to settle before returning; cancellation prevents context publication.
- * @param agent - target agent; references to it are rejected.
- * @param content - already host-normalized readable message content.
- * @param references - structured source sessions in mention order.
- * @param signal - optional cancellation boundary for the active turn.
- * @returns detached content and optional referenced-session context.
- */
-async prepare( agent: Agent, content: ContentBlock[], references: SessionReferenceInput[], signal?: AbortSignal, ): Promise<PreparedReferencedMessage>
-```
-
-Types: [Agent](core.zh.md) · [ContentBlock](llm-streaming.zh.md)
-
-Source: [`rsh/Engine/context/session-reference/src/index.ts`](../../Engine/context/session-reference/src/index.ts)
-<!-- END GENERATED cordis-surface -->
+Native `fileReferences` 能力针对确切的活跃 Agent 和会话列出经排序的工作区相对路径候选。宿主驱动的客户端调用 `fileReferences/list`，可在输入变化时取消请求。所选提供方负责访问、排序和失效。参见[发现接口](../../Engine/context/file-reference/README.zh.md)。

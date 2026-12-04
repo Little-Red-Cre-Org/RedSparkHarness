@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-session-title-first-prompt-llm` summarizes the first eligible human message through `ctx.llm` as an optional `ctx.sessionTitle` provider. It registers the `first-prompt` cadence, runs automatically only when a fresh non-fork session first creates its fallback, and attributes the result to that message's exact seq. An automatic failure retains the fallback and is retried only through `ctx.sessionTitle.refresh()`. It uses the complete required shared LLM configuration from `dsh-session-title-llm`, so route, prompt, budget, and cancellation behavior cannot drift. Automatic behavior and configuration come first; the implementation is a thin registration over the shared policy.
+`@redspark/rsh-session-title-first-prompt-llm` summarizes the first eligible human message for the Native `sessionTitles` service. A fresh session without a parent receives a fallback title before the provider runs. The model title records the exact sequence number of the message it summarizes. A failed automatic request keeps the fallback until an explicit refresh.
 
 ## Table of Contents
 
@@ -29,15 +29,15 @@ Mount this plugin beside the title service when a session should be titled from 
 
 ### When titles are generated
 
-Automatic generation runs only for a fresh session with no parent and no prior title: after its first eligible human message, the fallback is created and one auxiliary request summarizes that message. Later prompts, explicit user renames, and inherited fork history do not trigger another automatic call. An automatic failure keeps the fallback; `ctx.sessionTitle.refresh()` is the explicit retry. Forks keep their inherited title and never run this provider automatically, even when their seeded first message came from the parent.
+Automatic generation runs only for a fresh session with no parent and no prior title: after its first eligible human message, the fallback is created and one auxiliary request summarizes that message. Later prompts, explicit user renames, and inherited fork history do not trigger another automatic call. An automatic failure keeps the fallback; `sessionTitles.refresh(owner)` is the explicit retry. Forks keep their inherited title and never run this provider automatically, even when their seeded first message came from the parent.
 
 ### Native runtime
 
-The `./native` entry is the same provider for native profiles: it requires `sessionTitles` and `model`, registers as `session-title-first-prompt-llm` with the `first-prompt` cadence, and accepts the same configuration. It is built with the shared `nativeSessionTitleLlmPlugin` and the shared first-message selector, so both entries run identical generation. The shipped `native-tui` and `native-web` profiles install it.
+The `./native` entry requires `sessionTitles` and `model`. It registers `session-title-first-prompt-llm` with the `first-prompt` cadence. The shipped `native-tui` and `native-web` profiles install it.
 
 ### Configuration
 
-The plugin accepts the complete required [shared LLM configuration](../session-title-llm/README.md#configuration): `targetWords`, `targetCjkCharacters`, `maxInputBytes`, `maxOutputTokens`, `timeoutMs`, and the optional paired `provider`/`model` route. Omit both to inherit the exact route from the current logged main request, or set both to route title generation independently. The generated [configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-session-title-first-prompt-llm) is the exhaustive source for every accepted field.
+The plugin accepts the complete required [shared LLM configuration](../session-title-llm/README.md#configuration): `targetWords`, `targetCjkCharacters`, `maxInputBytes`, `maxOutputTokens`, `timeoutMs`, and the optional paired `provider`/`model` route. Omit both to inherit the exact route from the current logged main request, or set both to route title generation independently.
 
 ### Failures and recovery
 
@@ -61,8 +61,7 @@ A thin provider plugin: it registers the `first-prompt` cadence with a selector 
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis plugin entry: shared config schema, provider registration with the shared first-message selector |
-| [`src/native.ts`](src/native.ts) | Native plugin entry built with `nativeSessionTitleLlmPlugin` and the same selector |
+| [`src/native.ts`](src/native.ts) | Plugin registration and first-message selection |
 
 ### Scheduling
 

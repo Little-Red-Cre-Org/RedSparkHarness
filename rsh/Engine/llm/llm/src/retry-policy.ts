@@ -8,6 +8,7 @@
  */
 
 import z from '@redspark/schemastery'
+import { z as zod } from 'zod'
 import { MAX_TIMER_DELAY_MS } from '@redspark/rsh-timeout'
 import { EMPTY_RESPONSE_CODE } from './error.ts'
 
@@ -100,6 +101,28 @@ const alwaysPolicySchema: z<AlwaysRetryPolicyConfig> = z.object({
 export const RetryPolicySchema: z<RetryPolicyConfig> = z.union([
   normalPolicySchema,
   alwaysPolicySchema,
+])
+
+const nativeBackoffConfig = zod.strictObject({
+  initialDelayMs: zod.number().optional(),
+  maxDelayMs: zod.number().optional(),
+  jitterRatio: zod.number().optional(),
+})
+
+/** Native parser for the input fields accepted by the shared retry resolver. */
+export const nativeRetryPolicyConfigSchema = zod.discriminatedUnion('mode', [
+  zod.strictObject({
+    mode: zod.literal('normal'),
+    maxRetries: zod.number().optional(),
+    retryableCodes: zod.array(zod.string()).optional(),
+    backoff: nativeBackoffConfig.optional(),
+  }),
+  zod.strictObject({
+    mode: zod.literal('always'),
+    maxRetries: zod.unknown().optional(),
+    retryableCodes: zod.unknown().optional(),
+    backoff: nativeBackoffConfig.optional(),
+  }),
 ])
 
 const NORMAL_POLICY_KEYS: ReadonlySet<string> = new Set([

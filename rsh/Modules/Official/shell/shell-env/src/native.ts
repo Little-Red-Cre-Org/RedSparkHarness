@@ -7,6 +7,12 @@ import type {} from './definition.ts'
 export { ShellEnvController } from './controller.ts'
 export type { ShellEnvContributor, ShellEnvironment, ShellEnvVariable, ShellEnvVariableInfo } from './definition.ts'
 
+/** Native shell environment installation settings. */
+export interface Config {
+  /** Harness home exposed as RSH_HOME. */
+  readonly rshHome?: string
+}
+
 function resolveConfig(input: unknown): string | undefined {
   if (input === undefined) return undefined
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {

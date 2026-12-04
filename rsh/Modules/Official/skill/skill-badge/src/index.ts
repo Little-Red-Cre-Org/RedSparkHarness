@@ -1,18 +1,8 @@
-/**
- * Bundled `dsh-badge` skill provider.
- *
- * @module @redspark/rsh-skill-badge
- */
-
+/** Bundled badge resources and skill provider. */
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import type { Context } from '@redspark/cordis'
-import {
-  BUNDLED_SKILL_RANK,
-  type SkillCandidate,
-  type SkillDefinition,
-  type SkillProvider,
-} from '@redspark/rsh-skill'
+import { BUNDLED_SKILL_RANK } from '@redspark/rsh-skill/shared'
+import type { SkillCandidate, SkillDefinition, SkillProvider } from '@redspark/rsh-skill/types'
 
 const PROVIDER_NAME = 'dsh-badge'
 const SKILL_BODY_URL = new URL('../assets/dsh-badge.md', import.meta.url)
@@ -21,7 +11,7 @@ const RESOURCE_BASE = {
   path: fileURLToPath(new URL('../assets/', import.meta.url)),
 } as const
 const INVOCATION = { modelInvocable: true, userInvocable: true } as const
-const DESCRIPTION = 'Add the official “powered by dsh” badge to documents, pull requests, merge requests, and other content produced with RedSpark Harness. Use whenever creating a pull request or merge request. Also use when the user asks for a dsh badge, powered-by-dsh attribution, or a reusable dsh badge asset or snippet.'
+const DESCRIPTION = 'Add the official "powered by dsh" badge to documents, pull requests, merge requests, and other content produced with Red Spark Harness. Use whenever creating a pull request or merge request. Also use when the user asks for a dsh badge, powered-by-dsh attribution, or a reusable dsh badge asset or snippet.'
 const CANDIDATE: SkillCandidate = {
   name: 'dsh-badge',
   description: DESCRIPTION,
@@ -33,10 +23,11 @@ const CANDIDATE: SkillCandidate = {
   locator: SKILL_BODY_URL,
 }
 
-const provider: SkillProvider = {
+/** The packaged badge skill and its directory resources. */
+export const badgeProvider: SkillProvider = {
   name: PROVIDER_NAME,
   list: () => Promise.resolve([CANDIDATE]),
-  async get(_candidate): Promise<SkillDefinition> {
+  async get(): Promise<SkillDefinition> {
     return {
       name: CANDIDATE.name,
       description: CANDIDATE.description,
@@ -47,14 +38,4 @@ const provider: SkillProvider = {
       content: await readFile(SKILL_BODY_URL, 'utf8'),
     }
   },
-}
-
-/** Cordis plugin name. */
-export const name = 'skill-badge'
-/** Service required by the bundled provider. */
-export const inject = ['skills']
-
-/** Register the bundled `dsh-badge` provider on `ctx.skills`. */
-export function apply(ctx: Context): void {
-  ctx.skills.registerProvider(() => provider)
 }

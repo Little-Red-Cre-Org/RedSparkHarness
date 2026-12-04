@@ -1,5 +1,5 @@
 ---
-description: "基于 waterfall 的问答服务，用于工具、权限插件、本地 answerer 与 Agent-scoped Web 交互。"
+description: "供工具和已认证的应用回答端使用的带作用域的人类提问。"
 kind: "package-reference"
 ---
 
@@ -9,68 +9,47 @@ kind: "package-reference"
 
 ## 概述
 
-用户交互 Service Definition。它定义 `ctx.userQuestions`，供面向模型的工具或权限插件在需要暂停工作并询问人类决定时使用。当消费方必须暂停操作并等待用户回答时，请使用它。
+`userQuestions.ask(request)` 暂停调用方，等待应用回答端接受问题并返回答案。请求须标明正在执行的 Agent 与 Session 实例。有委托历史的 Session 恢复为运行时根后可以提问。
 
 ## 目录
 
-- [服务：`UserQuestionService`（ctx 键：`userQuestions`）](#service-userquestionservice-ctx-key-userquestions)
-- [职责](#role)
+- [组合](#composition)
+- [协议](#protocol)
 - [模型体验](#model-experience)
 - [已知限制与暂缓事项](#known-limitations-and-deferred-work)
 - [开发备注](#dev-note)
 
 -----
 
-<a id="service-userquestionservice-ctx-key-userquestions"></a>
-## 服务：`UserQuestionService`（ctx 键：`userQuestions`）
+<a id="composition"></a>
+## 组合
 
-### 公开 API
+安装 Native 插件时需选定 `agents` 与 `activeSessions` 服务。注册表按顺序选择作用域内可见的回答端。回答端可以调用一次 `next()` 将问题交给下一方。调用方、Agent 与注册表的取消信号会传给接受问题的回答端。移除回答端时会取消其请求，并等待它释放待答资源。
 
-- `ctx.userQuestions.ask(request): Promise<AskUserQuestionAnswer>` 派发回答者 waterfall，并等待首个被接受的回答。
+安装 [`@redspark/rsh-user-question-broker`](../user-question-broker/README.zh.md) 即可向已认证的应用公开问题。其 `userQuestionBroker` 服务通过 Agent 实例与不透明请求 id 匹配回答，拒绝格式错误的回答和过期回答。最后一个接收端断开后，问题会被取消。
 
-### 关键类型
+<a id="protocol"></a>
+## 协议
 
-- `AskUserQuestionRequest`：`{ questions: [{ id, question, detail?, header?, options?, multiSelect?, intent? }], agent?, signal? }`；`detail` 提供辅助文本，提供方会将其随问题一起渲染，而不会将其变成选项标签。如提供 `agent`，它必须与注册表中的存活运行时根 agent（智能体）是同一对象。
-- `AskUserQuestionOption`：`{ label, description? }`。
-- `AskUserQuestionIntent`：`{ kind: 'plan-review', approve }`；即下文的带标签呈现意图。
-- `AskUserQuestionAnswer`：`{ answers: [{ id, selected, custom? }] }`。
-- `UserQuestionError`：`HarnessError` 的子类，包含 `EMPTY_QUESTIONS`、`BAD_INTENT`、`NO_PROVIDER`、`ASK_ABORTED`、`CALLER_NOT_LIVE` 和 `DELEGATED_CALLER` 等代码。
-
-对于单选题，`custom` 会覆盖选中的选项，且 `selected` 为空。对于多选题，`custom` 可以补充 `selected` 中的标签。UI 可以把跳过的条目保留为 `{ id, selected: [] }`，既维持现有回答形态，也保留该批次中的其他回答。
-
-请求包含 agent 时，`ask()` 会通过当前 `AgentRegistry` 验证该 agent 与注册表中的存活实例是同一对象，并且只允许运行时根调用。持久谱系不构成权限依据：带有历史委托深度的会话恢复为新的运行时根后可以提问；归属于另一个 agent 的存活子级即使持久化记录的委托深度为零也会被拒绝。Web 回答者只接收带 Agent scope 的请求；不含 agent 的程序化请求仍会交给本地未限定 scope 的 waterfall listener，若无人接受则以 `NO_PROVIDER` 失败。
-
-### 原生组合
-
-`./native` 入口通过选定的 `agents` 与 `activeSessions` 提供 `userQuestions`。每个请求必须携带当前执行的准确 Agent 与 Session；仅根调用可以提问，包括恢复为根的历史子 Session。回答者按 scope 选择，通过 `next()` 委托并保留上游取消信号。移除时取消下游呈现并等待其释放。纯 `./protocol` 入口拥有共享问题与回答值；`./types` 保留兼容事件。
-
-选择 `@redspark/rsh-user-question-broker` 作为待回答问题的 Provider。认证应用通过其 `userQuestionBroker` 服务订阅，使用原 Agent 与不透明请求 id 回答。格式错误或过期回答会被拒绝；移除最后一个接收者会取消待回答问题。原生应用必须提供传输；此能力组不装配 SDK、ACP 或 Web 回答端。
-
-### 呈现意图
-
-`intent` 声明某个问题本身就是一种已知决策，因此认识该标签的 UI 可以照此呈现——`plan-review` 表示 `detail` 是一份待审阅的计划，`dsh-plan-mode` 会在 `exit_plan_mode` 的问题上设置它。意图只改变呈现：遵循它的 UI 回答的仍是通用 UI 会发送的那些选项标签，不认识该标签的 UI 渲染通用选项列表，因此调用方两种情况下读到的回答字段相同。`approve` 指名表示批准的标签，而不依赖选项顺序。有两项断言无法通过类型表达，`ask()` 会以 `BAD_INTENT` 拒绝它们：`approve` 未命中该问题自身的任一选项，以及意图落在没有 `detail` 的问题上——而 `detail` 正是它自称在审阅的东西。
-
-<a id="role"></a>
-## 职责
-
-这是 Service Definition 包。`@redspark/rsh-tool-ask-user` 等 Consumer 依赖此服务；Web Client 通过 Remote Events 贡献带 Agent scope 的回答者。循环保持不变：工具调用等待 waterfall 结果，该结果随后恢复正常的 agent loop（智能体循环）。
+`./protocol` 与 `./types` 提供可移植的问答类型。[用户交互参考](../../../../Docs/subsystems/user-questions.zh.md)列出批量回答、自定义文本、计划评审与错误代码。`parseUserQuestionAnswer` 按实际呈现的整批问题验证应用返回的答案。
 
 <a id="model-experience"></a>
 ## 模型体验
 
-间接地，通过 `dsh-tool-ask-user`：它会将成功回答保留为紧凑 JSON，或返回以下失败之一：`Error: ask_user_question was aborted before the user answered`、`Error: ask_user_question requires at least one question`、`Error: human interaction requires the exact live calling agent when an agent is supplied`、`Error: human interaction is unavailable while the calling agent is owned by another live agent; include the unresolved question or decision in the child agent's final result`、`Error: no user-questions answerer accepted the request` 或 `Error: <message>`。等待人类回答不会增加 token。
+[`ask_user_question`](../tool-ask-user/README.zh.md) 以紧凑 JSON 返回所选标签和自定义答案，或将领域错误返回模型。等待人类回答不会增加 token。
 
 #### KV Cache 影响
 
-不会直接使 KV Cache 失效；请求前缀的任何变更均由上述消费方负责。
+没有直接失效。
 
 ## 已知限制与暂缓事项
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **带 Agent scope 的 Web 回答**：Remote Events 仅在请求带有存活 Agent scope 时路由随产品交付的 Web 回答者；agentless 调用方需要本地未限定 scope 的 waterfall listener。
-- **词汇仅包含问题表单形态**：可供选择的选项加可选的自定义文本；更丰富的交互形态（文件选择器、diff 预览确认）尚无 seam 词汇。
+- 应用必须提供回答传输。
+- 协议支持选项与可选的自定义文本。
 
+本包省略运行时不变量伴随模块。答案提供方持有每个问题的生命周期，Program 持久接纳其结果。
 
 <a id="dev-note"></a>
 ### 开发备注
@@ -78,10 +57,6 @@ kind: "package-reference"
 <details>
 <summary>维护者工作上下文——点击展开</summary>
 
-无。
+注册表直接返回选定的答案，未公开可独立观测的请求或答案历史。
 
 </details>
-
-**运行时不变式：** 不发布伴生入口。answerer waterfall 按请求解析并把结果直接返回调用方；该 seam 不发布独立的请求／回答审计流。
-
-parseUserQuestionAnswer 按精确展示的问题校验应用传输答案。待答问题 broker 与 Web 传输复用此解析器，检查选项归属、选择数量、重复标识与完整批次回答。

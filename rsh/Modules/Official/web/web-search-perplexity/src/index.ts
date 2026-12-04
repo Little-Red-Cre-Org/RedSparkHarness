@@ -1,16 +1,4 @@
-/**
- * Perplexity-backed `WebSearchProvider` plugin. It contributes to the
- * `ctx.web` registry without owning the service.
- *
- * @module @redspark/rsh-web-search-perplexity
- */
-
-import type { Context } from '@redspark/cordis'
-import { launchEnvironmentOf } from '@redspark/rsh-launch-environment'
-import type {} from '@redspark/rsh-web'
-import { PerplexitySearchProvider } from './provider.ts'
-import { resolvePerplexityOptions, type Config } from './config.ts'
-
+/** Perplexity search implementation and Native provider. */
 export {
   PERPLEXITY_DEFAULT_BASE_URL,
   PERPLEXITY_DEFAULT_MAX_TOKENS,
@@ -20,14 +8,4 @@ export {
 } from './provider.ts'
 export type { PerplexityRecency, PerplexitySearchProviderOptions } from './provider.ts'
 export { Config } from './config.ts'
-
-/** Cordis plugin name used by loader diagnostics. */
-export const name = 'web-search-perplexity'
-
-/** The web seam this provider registers into. */
-export const inject = ['web']
-
-/** Register the Perplexity search provider with `ctx.web`. */
-export function apply(ctx: Context, config: Config): void {
-  ctx.web.registerSearchProvider(new PerplexitySearchProvider(resolvePerplexityOptions(config, launchEnvironmentOf(ctx))))
-}
+export { plugin } from './native.ts'

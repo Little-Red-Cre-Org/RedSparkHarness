@@ -45,11 +45,9 @@ Both primitives refuse a path that is not fully qualified — relative forms, an
 |---|---|---|
 | `maxEntries` | `1,000` | Complete-result bound of one listing level; hidden rows count toward it |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-host-directory-picker-browse) is the exhaustive source for every accepted field and its JSDoc.
-
 ### Native entry
 
-`./native` is a Host plugin that provides `directoryBrowse` and requires no other Native service. `list(path, signal)` and `createDirectory(path, name)` call the same filesystem functions as the Cordis service, including the refusal of a path that is not fully qualified. Config is a strict object whose only field is `maxEntries` (default 1,000). It has no working-directory field: an unknown field fails validation instead of resolving under the process working directory. The entry does not import Cordis.
+`./native` provides `directoryBrowse` and the browse variant of `directoryPicker`. It rejects non-absolute paths and accepts only the `maxEntries` field in profile configuration.
 
 -----
 
@@ -76,7 +74,7 @@ Every filesystem await races the caller's signal (`raceAbort`), so a stalled net
 | File | Role |
 |---|---|
 | [`src/browse.ts`](src/browse.ts) | Shared filesystem listing and creation: fully qualified paths, bounded window, abort racing |
-| [`src/index.ts`](src/index.ts) | Cordis `BrowseDirectoryPicker`; calls the shared listing and creation functions |
+| [`src/index.ts`](src/index.ts) | Native provider and directory traversal exports |
 | [`src/native.ts`](src/native.ts) | Native plugin: strict `maxEntries` config and the `directoryBrowse` service |
 | — | No runtime invariant companion is published; each list/create is one stateless filesystem round trip; the filesystem itself is the authoritative state. |
 
@@ -93,7 +91,6 @@ Read these when the backend contract is not enough: the seam definition first, t
 - [Directory-picker capability seam decision](../../../../../.agents/notes/archived/architecture/2026-07-28-directory-picker-capability-seam.md) — the policy decisions behind listing and creation.
 - [Native backend](../directory-picker-native/README.md) — the OS-chooser alternative for local operators.
 - [Adaptive chooser](../directory-picker-auto/README.md) — boot-time resolution between the two backends.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-host-directory-picker-browse) — every accepted config field and its source declaration.
 
 -----
 
@@ -109,7 +106,6 @@ None; this package neither assembles nor sends a provider request.
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-
 
 These limits define where the browse interaction is incomplete or intentionally unscoped. They are current package constraints, not a task backlog.
 

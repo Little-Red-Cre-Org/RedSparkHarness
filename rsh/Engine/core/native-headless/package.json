@@ -75,6 +75,7 @@
   ],
   "license": "MIT",
   "devDependencies": {
+    "@redspark/rsh-fs-sandbox": "workspace:^",
     "@redspark/rsh-task-scheduler": "workspace:^",
     "@redspark/rsh-tool-code-runtime": "workspace:^",
     "@redspark/rsh-session-projection": "workspace:^",

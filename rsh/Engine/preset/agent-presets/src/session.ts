@@ -14,8 +14,18 @@
  * @module @redspark/rsh-agent-presets/session
  */
 
-import type { ProjectionDefinition } from '@redspark/rsh-session-projection'
+import type { ProjectionDefinition } from '@redspark/rsh-session-projection/definition'
 import { z } from 'zod'
+declare module '@redspark/rsh-session-projection/types' {
+  interface SessionProjectionStateMap {
+    agentPreset: string | null
+  }
+  interface SessionProjectionMap {
+    /** Preset selected by the Session, or null when the deployment composes none. */
+    agentPreset: string | null
+  }
+}
+
 export type * from './selection-events.ts'
 
 const agentPresetSchema = z.union([z.string(), z.null()])

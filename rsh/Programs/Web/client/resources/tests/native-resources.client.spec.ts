@@ -10,10 +10,9 @@
  * over Native slots, and a provider still releases with its owner.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { RemoteError, type RemoteResult } from '@redspark/rsh-typert-protocol'
 import type { RootStandardSourceContribution } from '@redspark/rsh-client-ui-slots'
 import { createNativeResources, plugin } from '../src/native.ts'
-import type { ResourceOpenContext, ResourceProvider } from '../src/client/contract.ts'
+import type { ResourceFrame, ResourceOpenContext, ResourceProvider } from '../src/client/contract.ts'
 
 declare module '@redspark/rsh-client-ui-slots' {
   interface ResourceProtocolMap {
@@ -55,14 +54,14 @@ function effectPort() {
 const settle = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0) })
 
 /** A provider that yields the given frames and then ends. */
-function frames(...values: readonly RemoteResult<string>[]): ResourceProvider<'feed'> {
+function frames(...values: readonly ResourceFrame<string>[]): ResourceProvider<'feed'> {
   let at = 0
   return {
     protocol: 'feed',
     open: () => ({
       [Symbol.asyncIterator]: () => ({
         next: () => Promise.resolve(at < values.length
-          ? { done: false as const, value: values[at++] as RemoteResult<string> }
+          ? { done: false as const, value: values[at++] as ResourceFrame<string> }
           : { done: true as const, value: undefined }),
       }),
     }),
@@ -77,7 +76,7 @@ function held(open: (ctx: ResourceOpenContext) => void = () => {}): ResourceProv
       open(ctx)
       return {
         [Symbol.asyncIterator]: () => ({
-          next: () => new Promise<IteratorResult<RemoteResult<string>>>((resolve) => {
+          next: () => new Promise<IteratorResult<ResourceFrame<string>>>((resolve) => {
             ctx.signal.addEventListener('abort', () => { resolve({ done: true, value: undefined }) }, { once: true })
           }),
         }),
@@ -151,7 +150,7 @@ describe('native resources registry', () => {
     const dispose = (): Promise<void> => installed.dispose()
     resources.register(frames(
       { ok: true, value: 'v1' },
-      { ok: false, error: new RemoteError('gateway/internal', 'gone', {}) },
+      { ok: false, error: { code: 'gateway/internal', message: 'gone' } },
     ))
 
     const unsubscribe = resources.source(A).subscribe(() => {})

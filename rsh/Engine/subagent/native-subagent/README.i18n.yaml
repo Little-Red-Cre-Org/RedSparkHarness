@@ -3,4 +3,4 @@
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Engine/subagent/native-subagent/README.md
 README.md: fc99114a1bff99050783fb9d1fb81c5819344732
-README.zh.md: a82afd34d625238d38a34c4d559b02d0f5cb7501
+README.zh.md: eb61576e19aefc1bd2a35e50d02e148cca304ad0

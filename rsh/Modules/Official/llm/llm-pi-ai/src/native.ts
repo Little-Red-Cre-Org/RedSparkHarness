@@ -124,7 +124,8 @@ export const plugin: NativePlugin = {
       if (authorization !== undefined) {
         for (const flow of createPiAiFlows(auth)) context.effect(authorization.registerFlow(flow))
       }
-      let providers: NonNullable<Config['providers']> = base.providers ?? {}
+      let accepted = base
+      let providers: NonNullable<Config['providers']> = accepted.providers ?? {}
       let settingsSelection: NativeSettingsScope<Config> | undefined
       if (settings !== undefined) {
         const selection = settings.register<'llm-pi-ai', Config>('llm-pi-ai', { providers: base.providers ?? {} }, (value) => {
@@ -132,7 +133,8 @@ export const plugin: NativePlugin = {
           resolveProfiles(config.providers, 'deferred')
           return config
         }, assertServiceable, { schema: Config, applies: 'live' })
-        providers = selection.get().providers ?? {}
+        accepted = selection.get()
+        providers = accepted.providers ?? {}
         settingsSelection = selection
         context.own(() => { selection.dispose() })
       }
@@ -177,7 +179,10 @@ export const plugin: NativePlugin = {
         context.signal.throwIfAborted()
       } while (credentialSnapshotsAreDirty())
       // Settings watches do not replay; refresh the value before subscribing.
-      if (settingsSelection !== undefined) providers = settingsSelection.get().providers ?? {}
+      if (settingsSelection !== undefined) {
+        accepted = settingsSelection.get()
+        providers = accepted.providers ?? {}
+      }
       let profiles = profilesWithAccountRoutes(providers, codexAvailable, deepseekAccountAvailable)
       const codexUsage = new CodexUsageStore()
       const adapter = new PiAiAdapter({
@@ -250,7 +255,11 @@ export const plugin: NativePlugin = {
           return undefined
         },
         discover(settingsNs, request, callerSignal) {
-          const pending = discover(settingsNs, request, AbortSignal.any([callerSignal, context.signal]))
+          const signal = AbortSignal.any([callerSignal, context.signal])
+          const pending = discover(settingsNs, request, signal).catch((error: unknown) => {
+            if (!signal.aborted || error instanceof LlmError && error.code === 'ABORTED') throw error
+            throw new LlmError('model discovery aborted by caller', 'ABORTED', { cause: error })
+          })
           discoveries.add(pending)
           void pending.finally(() => discoveries.delete(pending)).catch(() => undefined)
           return pending
@@ -305,7 +314,9 @@ export const plugin: NativePlugin = {
       context.provide('modelSettings', modelSettings)
       if (settingsSelection !== undefined) {
         const unwatch = settingsSelection.watch(async (next) => {
-          providers = next.providers ?? {}
+          assertServiceable(next, accepted)
+          accepted = next
+          providers = accepted.providers ?? {}
           profiles = profilesWithAccountRoutes(providers, codexAvailable, deepseekAccountAvailable)
           adapter.invalidate()
           await context.events.parallel(context.scope, 'llm/adapters-updated')

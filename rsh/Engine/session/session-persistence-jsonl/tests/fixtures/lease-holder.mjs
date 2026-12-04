@@ -5,14 +5,12 @@
  * Runs the built package under plain Node.
  */
 
-import { Context } from '@redspark/cordis'
-import { SESSION_FORMAT_VERSION } from '@redspark/rsh-session'
-import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
+import { SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 
 const [root, sessionId] = process.argv.slice(2)
-const ctx = new Context()
-await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
-const handle = await ctx.sessionPersistence.create({
+const backend = new JsonlSessionBackend({ root, compression: 'none' })
+const handle = await backend.create({
   version: SESSION_FORMAT_VERSION,
   id: sessionId,
   createdAt: 1000,

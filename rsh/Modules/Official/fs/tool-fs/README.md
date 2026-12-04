@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh-tool-fs` to let a model read UTF-8 files with line numbers, read supported images, create or atomically replace files, and apply targeted literal edits. Results are capped, and failures provide stable error codes and recovery instructions. Add `dsh-fs-observation-policy` when writes and edits must follow a successful read; without it, mutations remain atomic but are unconditional. Image reads require durable attachment storage and an image-capable routed model. Choose the sibling discovery package for glob or grep searches.
+The Native file tools read bounded UTF-8 text and supported images, create files, and make guarded replacements and literal edits. The observation policy checks the file version before each mutation. Image reads use durable attachment storage and require an image-capable model.
 
 ## Table of Contents
 
@@ -25,19 +25,21 @@ Use `dsh-tool-fs` to let a model read UTF-8 files with line numbers, read suppor
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the tools after a `ctx.fs` backend and, for read-before-write/edit behavior, the policy plugin. The model then gets line-numbered reads, atomic writes and edits, and — with an attachment store mounted — image reads; every result is capped, and failures carry stable codes with recovery instructions.
+Install the tools in a Native Host profile with `fs`, `fsObservationPolicy`, and `tools`. The tools use the Session workspace and report stable error codes with recovery instructions.
 
 ### Minimal composition
 
-A backend, the policy plugin, then the tools; the attachment store is optional and enables `read_image`.
+Add these installations to a profile that already provides `tools`. Install a durable attachment Provider to enable `read_image`.
 
-```yaml
-- name: '@redspark/rsh-fs-local'
-- name: '@redspark/rsh-fs-observation-policy'
-- name: '@redspark/rsh-tool-fs'
+```json
+[
+  { "id": "fs", "plugin": "@redspark/rsh-fs-local", "scope": "root" },
+  { "id": "file-observations", "plugin": "@redspark/rsh-fs-observation-policy", "scope": "root" },
+  { "id": "file-tools", "plugin": "@redspark/rsh-tool-fs", "scope": "root" }
+]
 ```
 
-The policy plugin is optional: without it the tools run against the bare provider (unconditional write, overwrite, and edit with no observed-state). A deployment that loads these tools is expected to also load it, so the behavior is read-before-write/edit. `read_image` registers only while a durable `ctx.attachments` service is mounted; execution additionally refuses on a route whose exact model does not declare image input, so a text route's durable history stays free of image blocks.
+The observation policy is required for file tools. The image tool also checks that the exact Session model declares image input before reading bytes.
 
 ### The tools
 
@@ -45,8 +47,8 @@ The policy plugin is optional: without it the tools run against the bare provide
 |---|---|---|
 | `read` | `file_path`, `offset?`, `limit?` | Line-numbered UTF-8 content with a pagination footer; `offset` is 1-based and `limit` defaults to and caps at the configured `readLimit` |
 | `read_image` | `file_path` | Reads and persists a PNG/JPEG/WebP/GIF source; an extension-less path (normalized attachment object paths included) is identified from its file signature; normalization can downscale it before the next model request, so the model need not create a thumbnail first |
-| `write` | `file_path`, `content` | Creates or fully replaces a file; with the policy plugin, overwriting requires a prior `read` at the unchanged version, creating does not |
-| `edit` | `file_path`, `old_string`, `new_string`, `replace_all?` | Literal replacement requiring a unique match unless `replace_all` is true; with the policy plugin, requires a prior `read` and an unchanged file |
+| `write` | `file_path`, `content` | Creates or fully replaces a file; overwriting requires a prior `read` at the unchanged version, creating does not |
+| `edit` | `file_path`, `old_string`, `new_string`, `replace_all?` | Literal replacement requiring a unique match unless `replace_all` is true; requires a prior `read` and an unchanged file |
 
 Field names are snake_case to match Claude Code and existing harness tool schemas. Successes return compact envelopes — a read window, an image reference, or a `Created file`/`Updated file` confirmation — and `write`/`edit` derive replayable diff-card metadata for UI presentation.
 
@@ -61,13 +63,10 @@ All keys are optional; the defaults are the shipped read caps.
 | `readMaxBytes` | `51200` | Byte cap on one `read` call's selected lines; overflow ends the window with a capped footer |
 | `readStreamMinSize` | `10485760` | Files at or above this size (or of unknown size) stream instead of loading whole into memory |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-fs) is the exhaustive source for every accepted field and its JSDoc.
-
 ### Policy and sandbox behavior
 
-Path authorization for Cordis `read` and `read_image` and Native `read_image` belongs to `ctx.fs`. Native `read` additionally accepts only an execution-world path that resolves to an exact `FileBlock` in the current Session, then reads that reference through the attachment Provider; every other path outside the workspace remains denied.
 
-With the policy plugin mounted, `write` and `edit` obtain their guard from the `fs/*` intent slots, so an unread target or a stale observation fails with `FS_NOT_OBSERVED` or `FS_STALE_VERSION` and a recovery instruction. Under a confining backend (`fs-sandbox`), `write`/`edit` additionally advertise `sandbox_permissions` and `justification`; a denied mutation returns the `[sandbox: file access denied under <mode> mode]` marker with the same-turn escalation hint, and an approved retry may stamp a strictly wider mode for that one call.
+`write` and `edit` obtain their guard from the `fs/*` intent slots, so an unread target or a stale observation fails with `FS_NOT_OBSERVED` or `FS_STALE_VERSION` and a recovery instruction. Under a confining backend (`fs-sandbox`), `write`/`edit` additionally advertise `sandbox_permissions` and `justification`; a denied mutation returns the `[sandbox: file access denied under <mode> mode]` marker with the same-turn escalation hint, and an approved retry may stamp a strictly wider mode for that one call.
 
 ### Failures and recovery
 
@@ -77,7 +76,7 @@ Failures are normalized as `Error: <message>` with a structured code preserved f
 
 ### Native composition
 
-The `./native` entry publishes the same file operations as NativeTools value tools. It requires selected `fs`, `fsObservationPolicy` and `tools` services; writes and edits always use that observation authority. Optional attachment storage enables `read_image`, which resolves the exact Session model through its selected native Model Provider before admitting image bytes. Scoped prompt sections are visible only to the consuming agent scope. Tool results, image references and presentation metadata pass through the Headless sole Session writer before observer acceptance and later model input.
+The Host installer registers NativeTools value contributions and scope-visible prompt sections. The Program records tool results, image references, and presentation metadata through the Session writer before they reach later model requests.
 
 Native `read` also accepts the execution-world path of a `FileBlock` still present in the current Session. It resolves that path to the exact attachment reference, reads the provider's verified byte stream, and applies the same UTF-8 line window and output caps; other paths outside the workspace remain denied. `write` and `edit` never gain attachment-path access.
 
@@ -93,28 +92,23 @@ This section explains the design decisions behind the tool suite and points at t
 
 ### Design concept
 
-The tools are the executor; policy is an event gate. The tools inject no policy service and inspect no cache — each mutation asks the single intent slot for its guard through `ctx.waterfall`, and each operation emits `fs/observed` only after it succeeded. Reads do exactly one provider `stat` (type and size routing plus the observed version); mutations do none, because the guard comes from the intent slot and the provider re-checks under its lock.
+The tools resolve the Session workspace and target before use. Each mutation takes its write or edit guard from the `fs/*` intent waterfall, and the Provider checks the guard when publishing the change. Text and image reads stat the target to capture its type and version.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `Config`, tool composition, `read_image` attachments gate |
-| [`src/read.ts`](src/read.ts) | `read` executor: one stat, streaming decision, window build, observation |
-| [`src/read-image.ts`](src/read-image.ts) | `read_image` executor: route and media-type gates, bounded bytes, attachment save |
-| [`src/write.ts`](src/write.ts) | `write` executor: intent waterfall, atomic write, observation |
-| [`src/edit.ts`](src/edit.ts) | `edit` executor: intent waterfall, literal edit, observation |
-| [`src/read-render.ts`](src/read-render.ts) | Cordis-free windowing and envelope formatting |
-| [`src/sandbox.ts`](src/sandbox.ts) | Escalation API shared by `write`/`edit`: policy resolution and denial-marker mapping |
+| [`src/native.ts`](src/native.ts) | Tool registration, path and policy checks, and bounded file operations |
+| [`src/read-render.ts`](src/read-render.ts) | Bounded text windows and result formatting |
 | [`src/error.ts`](src/error.ts) | Stable model-facing diagnostics for guarded-mutation failures |
 
 ### Per-tool flow
 
-All four tools share one flow shape: resolve the path with the calling session's cwd, run the applicable gate, perform exactly one provider operation, and emit `fs/observed` only after success. `read` and `read_image` pay one `stat` for type and size routing; `write` and `edit` pay none because their guard comes from the intent slot, and provider failures surface as typed `FsError` results. The per-tool executors live in `src/read.ts`, `src/read-image.ts`, `src/write.ts`, and `src/edit.ts`.
+Text and image reads record confirmed absence before reporting `FS_NOT_FOUND`, and record presence after a successful read. Mutations record the version returned by the Provider after a successful commit.
 
 ### Observation and concurrency
 
-`fs/observed` fires after the operation succeeded via a plain `ctx.emit`; a listener is contractually a synchronous, side-effect-only recorder, so async or fallible observation does not belong on this event. `read` opts into concurrent scheduling because its only mutation is the synchronous version recorder; recorder races fail closed when a later `write` or `edit` re-checks the version under its target lock, and both mutation tools remain exclusive.
+`fs/observed` fires after the operation succeeded through the Native scope; a listener is contractually a synchronous, side-effect-only recorder, so async or fallible observation does not belong on this event. `read` opts into concurrent scheduling because its only mutation is the synchronous version recorder; recorder races fail closed when a later `write` or `edit` re-checks the version under its target lock, and both mutation tools remain exclusive.
 
 </details>
 

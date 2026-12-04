@@ -75,7 +75,7 @@ export const plugin: NativePlugin = {
     const controller = new OpenInAppController()
     void controller.load()
     context.own(locale.register(NS, { en, zh }))
-    context.own(slots.inject('native.conversation.actions', () => slots.register({
+    context.effect(slots.inject('native.conversation.actions', () => slots.register({
       name: 'native.conversation.actions',
       id: 'open-in-app',
       // The split button opens the action row, before the plan chip and catalog.

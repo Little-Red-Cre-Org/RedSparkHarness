@@ -1,8 +1,4 @@
-/**
- * Framework-free LSP provider registry. Cordis `ctx.lsp` and the native Provider
- * both commit through this table, so extension routing and conflict checks stay one implementation.
- * @module @redspark/rsh-lsp/registry
- */
+/** Extension registry for the Native language-server capability. */
 
 import { HarnessError } from '@redspark/rsh-errors'
 import type { LspProviderId } from './brand.ts'

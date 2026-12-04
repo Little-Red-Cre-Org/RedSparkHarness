@@ -1,6 +1,5 @@
 /**
- * Native invariant registry. Installers subscribe through this host; they do not
- * receive a Cordis context.
+ * Native invariant registry and the subscriptions and resources each installer owns.
  * @module @redspark/rsh-invariants/native
  */
 
@@ -13,6 +12,9 @@ import {
   invariantPackageSelected,
   type InvariantSelection,
 } from './selection.ts'
+
+export { InvariantError } from './error.ts'
+export type { InvariantFailure } from './error.ts'
 
 /** Subscriptions and resources owned by one native registration. */
 export interface NativeInvariantHost {

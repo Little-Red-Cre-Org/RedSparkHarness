@@ -53,7 +53,7 @@ export class NativeWorkflowWorkerProvider implements NativeWorkflowProvider {
    * @param host - logger.
    */
   constructor(private readonly config: NativeWorkflowWorkerConfig, private readonly agents: NativeAgentRegistry,
-    private readonly subagents: NativeSubagentOperations, private readonly host: WorkflowHostContext) {
+    private readonly subagents: Pick<NativeSubagentOperations, 'providerName' | 'resolve' | 'start'>, private readonly host: WorkflowHostContext) {
     this.name = config.name
   }
   /** @inheritdoc */
@@ -61,6 +61,9 @@ export class NativeWorkflowWorkerProvider implements NativeWorkflowProvider {
     if (this.closing !== undefined) throw new Error('native-workflow: worker Provider is disposed')
     request.signal.throwIfAborted()
     const meta = validateMeta(request.meta)
+    if (/^\s*export\s+const\s+meta\b/.test(request.script)) {
+      throw new WorkflowError('workflow meta belongs in the request field; remove the export const meta statement', 'SCRIPT_PARSE')
+    }
     try {
       void new vm.Script(`(async () => {\n${request.script}\n})()`, { filename: `workflow:${meta.name}`, lineOffset: -1 })
     } catch (error: unknown) {
@@ -130,7 +133,7 @@ export class NativeWorkflowWorkerProvider implements NativeWorkflowProvider {
         maxTotalAgents, maxItemsPerCall: this.config.maxItemsPerCall,
         syncTimeoutMs: this.config.syncTimeoutMs,
       } }, subagentProvider, this.config.disposeGraceMs,
-      request.observer ?? { phase: () => {}, log: () => {}, agentStart: () => {}, agentEnd: () => {} }, request.signal, true)
+      request.observer ?? { phase: () => {}, log: () => {}, agentStart: () => {}, agentEnd: () => {} }, request.signal)
     this.runs.add(run)
     const removeParent = this.agents.onDispose(request.parent.agent, () => run.dispose())
     const dispose = run.dispose.bind(run)

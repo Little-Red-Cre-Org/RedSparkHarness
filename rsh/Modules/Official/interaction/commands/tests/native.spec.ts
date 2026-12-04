@@ -139,3 +139,21 @@ it('refuses delegated invocation authority and rejects undeclared attachments be
       signal: new AbortController().signal })).rejects.toThrow('exact root Session owner')
   } finally { await release(); await state.close() }
 })
+
+it('records one durable failure when a handler throws an unrenderable value', async () => {
+  const state = await fixture()
+  const release = state.commands.register({ name: 'throw', description: 'Fail with an opaque value.', handler() {
+    throw { toString() { throw new Error('coercion failure') } }
+  } })
+  try {
+    await state.attach()
+    const result = await state.commands.dispatch({ agent: state.agent, session: state.session, line: '/throw',
+      attachments: [], signal: new AbortController().signal })
+    expect(result?.result).toEqual({ kind: 'error', text: '<unrenderable thrown value>' })
+    const events = (await state.writer.read()).events
+    expect(events).toMatchObject([
+      { type: 'command/run', data: { commandId: result?.commandId } },
+      { type: 'command/done', data: { commandId: result?.commandId, kind: 'error', text: '<unrenderable thrown value>' } },
+    ])
+  } finally { await release(); await state.close() }
+})

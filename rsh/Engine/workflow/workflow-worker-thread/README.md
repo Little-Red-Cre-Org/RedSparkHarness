@@ -27,26 +27,7 @@ Use `dsh-workflow-worker-thread` to run model-written workflow scripts away from
 
 Mount this engine when a composition needs the workflow capability: each orchestration script runs in its own worker thread, off the host event loop, and the `workflow` and `ralph` tools in the shipped composition execute on it. Do not use it as a sandbox for genuinely untrusted scripts — hostile code needs a separate-process or container engine.
 
-### Minimal configuration
-
-Loading the engine registers `ctx.workflowEngine`; adding `dsh-tool-workflow` on top gives the model the `workflow` tool. Every config field is optional:
-
-```yaml
-- name: '@redspark/rsh-workflow-worker-thread'
-- name: '@redspark/rsh-tool-workflow'
-```
-
-| Field | Default | Meaning |
-|---|---|---|
-| `provider` | `spawn` | Host-side subagent provider used by `agent()` calls. |
-| `maxConcurrentAgents` | `0` | Concurrent `agent()` ceiling; `0` resolves from available CPU parallelism. |
-| `maxTotalAgents` | `1000` | Total `agent()` calls one run may start — the runaway-loop backstop. |
-| `maxItemsPerCall` | `4096` | Items accepted by one `parallel()` or `pipeline()` call. |
-| `syncTimeoutMs` | `5000` | VM timeout for the script's initial synchronous slice, in milliseconds. |
-| `disposeGraceMs` | `5000` | Bound before the legacy run is force-settled and its worker terminated. |
-
-An owning consumer may set `WorkflowStartRequest.subagentProvider` and `WorkflowStartRequest.maxTotalAgents` for one run — engine-level policy, not script hooks; the ordinary `workflow` tool leaves both unset, and a per-run total-child cap may lower but never raise the configured ceiling. The generated [configuration catalog](../../../Docs/config-catalog.md#redsparkrsh-workflow-worker-thread) is the exhaustive source for every accepted field.
-
+<a id="native-profile-configuration"></a>
 ### Native profile configuration
 
 Native profiles install `@redspark/rsh-workflow-worker-thread/native` as the selected `workflow` Provider. The worker delegates through the NativeSubagent Definition and requires its configured provider name to match the installed provider. Native configuration is resolved before the Provider is installed:
@@ -96,7 +77,6 @@ One worker thread per run keeps a misbehaving script from stalling the host and 
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `Config` schema, up-front validation, `start()` wiring |
 | [`src/native.ts`](src/native.ts) | Native worker Provider registration and shared Subagent routing |
 | [`src/host.ts`](src/host.ts) | Host side of a run: worker spawn, child orchestration, settlement, disposal |
 | [`src/worker.ts`](src/worker.ts) | Worker entry: script execution, hook implementation, value materialization |
@@ -127,7 +107,7 @@ Values leaving the script pass through realm materialization, which accepts plai
 
 Terminal outcome is first-wins at host claim points: an accepted external cancellation overrides a later non-cancelled worker result, and a result or worker death that claims first cannot be rewritten by reentrant cleanup callbacks. Worker error, message failure, or premature exit closes message admission before cleanup, then resolves `error` unless cancellation already owns the run.
 
-The host keeps a ledger of forwarded child starts; a graceful worker supplies their ends, while death or force termination synthesizes any missing end as cancelled — every forwarded `workflow/agent-start` is paired exactly once.
+The host keeps a ledger of forwarded child starts; a graceful worker supplies their ends, while death or force termination synthesizes any missing end as cancelled — every forwarded `agentStart` is paired exactly once.
 
 </details>
 
@@ -139,7 +119,7 @@ The host keeps a ledger of forwarded child starts; a graceful worker supplies th
 Read these pages when the engine-level contract is not enough. They move from the seam contract to the model-facing consumers and the design decisions.
 
 - [Workflow subsystem](../../../Docs/subsystems/workflow.md) — the seam contract this engine implements.
-- [Workflow seam](../workflow/README.md) — the run and result vocabulary behind `ctx.workflowEngine`.
+- [Workflow seam](../workflow/README.md) — the run and result vocabulary behind `workflow`.
 - [workflow tool](../tool-workflow/README.md) — the model-facing consumer that runs scripts on this engine.
 - [Group map](../README.md) — the workflow capability family and its packages.
 - [Dynamic workflows Agent Note](../../../../.agents/notes/implemented/feature/2026-07-05-dynamic-workflows.md) — the seam design and its decisions.

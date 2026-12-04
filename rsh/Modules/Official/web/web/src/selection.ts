@@ -1,5 +1,5 @@
 /**
- * Framework-free provider selection and source capping shared by the Cordis and native web services.
+ * Provider selection and source capping applied by the web service.
  * @module @redspark/rsh-web/selection
  */
 

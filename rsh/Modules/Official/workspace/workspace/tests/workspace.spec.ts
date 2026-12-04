@@ -2,22 +2,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { Context } from '@redspark/cordis'
-import Storage from '@redspark/rsh-storage'
-import type { StorageBackend } from '@redspark/rsh-storage'
-import { DomainFacility } from '@redspark/rsh-storage-domain'
-import type { DomainChanged } from '@redspark/rsh-storage-domain'
-import SessionStore, { SESSION_FORMAT_VERSION, SessionId } from '@redspark/rsh-session'
-import type { SessionHeader } from '@redspark/rsh-session'
-import { SessionPersistenceRevision } from '@redspark/rsh-session-persistence'
-import type { SessionPersistenceSnapshot } from '@redspark/rsh-session-persistence'
+import { BackendRegistry, type StorageBackend } from '@redspark/rsh-storage/native'
+import { DomainFacilityCore, type DomainChanged } from '@redspark/rsh-storage-domain/native'
+import { SESSION_FORMAT_VERSION, SessionId, type SessionHeader } from '@redspark/rsh-session/native'
+import { SessionPersistenceRevision, type SessionPersistenceSnapshot } from '@redspark/rsh-session-persistence/native'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../../../Core/storage/storage-domain/tests/helpers/memory-backend.ts'
-import WorkspaceRegistry, {
+import {
+  WorkspaceRegistryRuntime,
   WorkspaceId,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
-} from '../src/index.ts'
-import type { WorkspaceDomainState, WorkspaceRecord } from '../src/index.ts'
+} from '../src/native.ts'
+import type { WorkspaceDomainState, WorkspaceRecord } from '../src/native.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath } from '../src/paths.ts'
 
 const DOMAIN_VERSION = 2
@@ -34,65 +30,42 @@ interface HarnessOptions {
   pool?: MemoryMediaPool
   sessions?: SessionHeader[]
   liveSessions?: SessionHeader[]
-  sessionStore?: boolean
   backend?: StorageBackend
 }
 
-/** Boot the real storage/domain/registry composition over controllable header-only peers. */
-async function harness(options: HarnessOptions = {}) {
+function registryFixture(options: HarnessOptions = {}) {
   const pool = options.pool ?? new MemoryMediaPool()
-  const ctx = new Context()
-  await ctx.plugin(Storage)
-  ctx.storage.backend.register('memory', options.backend ?? new MemoryStorageBackend(pool))
-  const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
-  ctx.storage.mount('domain', facility)
-  ctx.provide('storageDomain', facility)
+  const backend = options.backend ?? new MemoryStorageBackend(pool)
+  const backends = new BackendRegistry()
+  backends.register('memory', backend)
+  const changes: DomainChanged[] = []
+  const facility = new DomainFacilityCore(backends, {
+    changed: (change) => { changes.push(change) },
+    warning: () => {},
+    error: () => {},
+  }, { backend: 'memory' })
 
   let listed = options.sessions ?? []
   const list = vi.fn(async (): Promise<SessionPersistenceSnapshot[]> =>
     listed.map(header => ({ header, revision: SessionPersistenceRevision(`rev-${header.id}`) })))
-  const open = vi.fn(() => { throw new Error('event bodies must not be opened') })
-  const stat = vi.fn(() => { throw new Error('per-session stat must not be needed') })
-  ctx.provide('sessionPersistence', { list, open, stat } as never)
-
-  if (options.sessionStore === true) {
-    await ctx.plugin(SessionStore)
-  } else if (options.liveSessions !== undefined) {
-    const live = new Map(options.liveSessions.map(meta => [meta.id, { header: meta }]))
-    ctx.provide('sessions', {
-      get: (id: SessionId) => live.get(id),
-      list: () => [...live.values()],
-    } as never)
-  }
-
-  const changes: DomainChanged[] = []
-  ctx.on('domain/changed', (change) => { changes.push(change) })
-  const fiber = await ctx.plugin(WorkspaceRegistry)
-  const initChanges = [...changes]
-  changes.length = 0
-  return {
-    ctx,
-    fiber,
-    pool,
-    registry: ctx.workspaceRegistry,
-    changes,
-    initChanges,
-    list,
-    open,
-    stat,
-    setSessions: (headers: SessionHeader[]) => { listed = headers },
-  }
+  const active = new Map((options.liveSessions ?? []).map(meta => [meta.id, meta]))
+  const archiveHeader = vi.fn(async (id: SessionId, known: SessionHeader | undefined) =>
+    known ?? (await list()).find(snapshot => snapshot.header.id === id)?.header)
+  const registry = new WorkspaceRegistryRuntime({
+    domain: facility,
+    listStored: list,
+    liveHeader: id => active.get(id),
+    liveHeaders: () => [...active.values()],
+    archiveHeader,
+    warning: () => {},
+  })
+  return { pool, registry, changes, list, archiveHeader, setSessions: (headers: SessionHeader[]) => { listed = headers } }
 }
 
-/** Boot only the storage side, for dependency-pending and startup-failure cases. */
-async function storageContext(pool: MemoryMediaPool, backend: StorageBackend = new MemoryStorageBackend(pool)) {
-  const ctx = new Context()
-  await ctx.plugin(Storage)
-  ctx.storage.backend.register('memory', backend)
-  const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
-  ctx.storage.mount('domain', facility)
-  ctx.provide('storageDomain', facility)
-  return ctx
+async function harness(options: HarnessOptions = {}) {
+  const result = registryFixture(options)
+  await result.registry.initialize()
+  return { ...result, initChanges: result.changes.splice(0) }
 }
 
 /** Backend wrapper that injects one selected bootstrap write failure. */
@@ -189,19 +162,15 @@ afterEach(async () => {
 })
 
 describe('WorkspaceRegistry lifecycle and bootstrap', () => {
-  it('stays pending without sessionPersistence and never opens or marks the domain', async () => {
-    const pool = new MemoryMediaPool()
-    const ctx = await storageContext(pool)
-    const fiber = await ctx.plugin(WorkspaceRegistry)
-    expect(ctx.get('workspaceRegistry')).toBeUndefined()
+  it('opens and initializes the domain only when the registry starts', async () => {
+    const { registry, pool, list } = registryFixture()
     expect(pool.media.has('workspace')).toBe(false)
-
-    const list = vi.fn(async () => [] as SessionPersistenceSnapshot[])
-    ctx.provide('sessionPersistence', { list } as never)
-    await fiber.await()
-    expect(ctx.workspaceRegistry.list()).toEqual([])
+    expect(list).not.toHaveBeenCalled()
+    await registry.initialize()
+    expect(registry.list()).toEqual([])
     expect(list).toHaveBeenCalledTimes(1)
     expect(storedState(pool)).toEqual({ initialized: true, workspaceIds: [], archivedSessionIds: [] })
+    await registry.close()
   })
 
   it('bootstraps once from list headers only, in workspace/session createdAt order', async () => {
@@ -224,8 +193,7 @@ describe('WorkspaceRegistry lifecycle and bootstrap', () => {
     })
 
     expect(result.list).toHaveBeenCalledTimes(1)
-    expect(result.open).not.toHaveBeenCalled()
-    expect(result.stat).not.toHaveBeenCalled()
+    expect(result.archiveHeader).not.toHaveBeenCalled()
     expect(result.registry.list().map(workspace => workspace.path)).toEqual([newer, older])
     expect(result.registry.list().map(workspace => workspace.sessionIds)).toEqual([
       ['newer-only'],
@@ -258,7 +226,7 @@ describe('WorkspaceRegistry lifecycle and bootstrap', () => {
     const pool = new MemoryMediaPool()
     const first = await harness({ pool, sessions: [] })
     expect(first.list).toHaveBeenCalledTimes(1)
-    await first.fiber.dispose()
+    await first.registry.close()
 
     const second = await harness({ pool, sessions: [header('late', late, 100)] })
     expect(second.list).not.toHaveBeenCalled()
@@ -349,10 +317,10 @@ describe('WorkspaceRegistry lifecycle and bootstrap', () => {
     const dir = await makeDir('replug')
     const result = await harness()
     const first = await result.registry.create(dir)
-    await result.fiber.dispose()
-    const nextFiber = await result.ctx.plugin(WorkspaceRegistry)
-    expect(result.ctx.workspaceRegistry.list().map(workspace => workspace.id)).toEqual([first.id])
-    await nextFiber.dispose()
+    await result.registry.close()
+    const restarted = await harness({ pool: result.pool })
+    expect(restarted.registry.list().map(workspace => workspace.id)).toEqual([first.id])
+    await restarted.registry.close()
   })
 })
 
@@ -521,8 +489,7 @@ describe('WorkspaceRegistry create and lookup', () => {
     expect(result.pool.media.get('workspace')!.tables.get('workspaces')!.has(workspace.id)).toBe(false)
     await expect(realpath(dir)).resolves.toBe(dir)
     expect(result.list).toHaveBeenCalledTimes(1)
-    expect(result.open).not.toHaveBeenCalled()
-    expect(result.stat).not.toHaveBeenCalled()
+    expect(result.archiveHeader).not.toHaveBeenCalled()
 
     const reregistered = await result.registry.create(dir)
     expect(reregistered.id).not.toBe(workspace.id)
@@ -570,7 +537,7 @@ describe('WorkspaceRegistry create and lookup', () => {
       workspaceIds: [reregistered.id],
       archivedSessionIds: [],
     })
-    await first.fiber.dispose()
+    await first.registry.close()
 
     const restarted = await harness({ pool })
     expect(restarted.registry.list().map(item => item.id)).toEqual([reregistered.id])
@@ -595,11 +562,9 @@ describe('WorkspaceRegistry create and lookup', () => {
 
   it('rejects table access before the registry has started', async () => {
     const dir = await makeDir('unstarted')
-    const registry = new WorkspaceRegistry(new Context())
+    const { registry } = registryFixture()
     await expect(registry.create(dir)).rejects.toThrow(/not started/)
     expect(() => registry.list()).toThrow(/not started/)
-    const internals = registry as unknown as { requireTable(): unknown }
-    expect(() => internals.requireTable()).toThrow(/not started/)
   })
 })
 
@@ -957,11 +922,11 @@ describe('registry-global session archive', () => {
     const pool = new MemoryMediaPool()
     const first = await harness({ pool, sessions: [header('s1', dir, 100)] })
     await first.registry.archiveSession(SessionId('s1'))
-    await first.fiber.dispose()
+    await first.registry.close()
 
     const second = await harness({ pool, sessions: [header('s1', dir, 100)] })
     expect(second.registry.archivedSessionIds).toEqual(['s1'])
-    await second.fiber.dispose()
+    await second.registry.close()
 
     // A medium written before the field existed parses through the schema default.
     const legacyId = WorkspaceId('00000000-0000-4000-8000-00000000000a')

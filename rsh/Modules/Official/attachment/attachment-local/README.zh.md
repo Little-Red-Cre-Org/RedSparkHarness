@@ -48,7 +48,7 @@ kind: "package-reference"
 | `normalizedImageMaxBytes` | `4 MiB` | 编码字节目标；没有候选满足时保留质量阶梯中的最小输出 |
 | `imageCompressionConcurrency` | `2` | 并发规范化与请求变换的 FIFO 上限 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-attachment-local)完整列出了所有受支持的字段及其 JSDoc。
+生成的[配置目录](src/config.ts)完整列出了所有受支持的字段及其 JSDoc。
 
 ### 图片存储在哪里、会保留多久
 
@@ -88,7 +88,7 @@ kind: "package-reference"
 
 请求版本位于由 `rshCachePath` 解析的 `<RSH_HOME>/cache/attachments/request-images/`；显式 `rshHome` 设置同时适用于缓存与持久存储。在两次请求之间清空此缓存会保留持久附件，后续读取会重新生成请求版本。`readImageRequest` 在不放大的前提下缩放到路由像素预算，再通过相同的 alpha 路由与质量阶梯应用独立编码字节目标。缓存身份包含附件 id、变换版本、预算与固定编码参数；缓存字节会先通过文件头探测格式、8-bit sRGB/sRGBA、尺寸与 alpha 信息，不匹配时重新生成。并发调用方共享一次变换与缓存写入，且只在没有等待方时由取消停止共享工作。`imageHostPath` 派生规范化对象的宿主路径，挂载的文件系统可以把该路径映射进执行世界，而不会写入持久历史。
 
-已发布的 `./backend` 入口无需加载 Cordis，即可接收图片和原样文件、读取持久对象并派生请求版本。`./native` 入口把该后端安装为有作用域的 Host 附件 Provider，在卸载时等待已接收的操作完成；旧版 Cordis 服务也把存储委托给同一个后端。较小的 `./request-store` 入口只读取已有持久图片并派生请求版本，接收正整数并发数或共享队列。 后端通过 Attachment Definition 的纯 `./admission` 入口共享源批次限额与有序提示词提升。
+已发布的 `./backend` 入口无需加载 Cordis，即可接收图片和原样文件、读取持久对象并派生请求版本。`./native` 入口把该后端安装为有作用域的 Host 附件 Provider，在卸载时等待已接收的操作完成。较小的 `./request-store` 入口只读取已有持久图片并派生请求版本，接收正整数并发数或共享队列。 后端通过 Attachment Definition 的纯 `./admission` 入口共享源批次限额与有序提示词提升。
 
 原生 Provider 在卸载时拒绝新操作，等待已接纳的操作与已打开流的清理完成。取消的图片调用者及时结算，但 Provider 卸载仍等待后台转换和缓存写入，包括同一版本键下被替换的前序任务。图片批次等待全部已接收准备任务结束后，保留单一原错误或聚合多项失败；准备失败时不发布对象。操作失败仍由调用者接收；流清理失败会拒绝共享关闭 Promise，保留单个错误或聚合多个错误。
 
@@ -98,9 +98,9 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis 服务适配器与 schema |
+| [`src/index.ts`](src/index.ts) | Native Provider 和存储操作的公共入口 |
 | [`src/config.ts`](src/config.ts) | 共享本地配置默认值与原生校验 |
-| [`src/backend.ts`](src/backend.ts) | 不依赖 Cordis 的共享图片与文件存储操作 |
+| [`src/backend.ts`](src/backend.ts) | 图片和文件的持久存储操作 |
 | [`src/native.ts`](src/native.ts) | 原生 Host Provider 注册与操作排空 |
 | [`src/store.ts`](src/store.ts) | 内容寻址写入与校验读取：暂存、硬链接发布、fsync 链、摘要校验 |
 | [`src/file-store.ts`](src/file-store.ts) | 原样文件的流式写入、校验式流式读取与安全存储文件名 |
@@ -120,9 +120,9 @@ kind: "package-reference"
 
 完整的服务约定与载荷类型请看子系统参考；这份存储所支撑的能力请看 seam 包。
 
-- [附件子系统参考](../../../../Docs/subsystems/attachment.zh.md)——服务约定、载荷类型与 `ctx.attachments` 的 Cordis 接口面。
+- [附件子系统参考](../../../../Docs/subsystems/attachment.zh.md)——服务约定与载荷类型。
 - [附件 seam 包](../attachment/README.zh.md)——本存储支撑的图片附件能力。
-- [生成配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-attachment-local)——每个受支持配置字段及其源声明。
+- [生成配置目录](src/config.ts)——每个受支持配置字段及其源声明。
 - [Home 路径解析](../../../../Core/util/home-paths/README.zh.md)——`RSH_HOME` 如何从显式配置、环境变量与用户主目录解析。
 
 -----

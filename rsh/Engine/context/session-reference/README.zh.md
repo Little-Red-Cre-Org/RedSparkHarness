@@ -1,5 +1,5 @@
 ---
-description: "跨会话快照引用与持久的不受信任模型上下文，供启用或排查 ctx.sessionReferenceResolver 的用户与维护者阅读。"
+description: "跨会话快照引用与持久的不受信任模型上下文，供启用或排查 sessionReference 的用户与维护者阅读。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-session-reference` 让一次对话可以引用其他会话，并为模型准备每个被引用会话的有界、只读快照，作为持久、不受信任的背景上下文。Cordis 宿主会把 `@label` mention 转换为规范 URI，再将该 mention 替换为可读的 `@label` 文本。Native Provider 保留准入消息中的规范 URI，并返回单独的快照上下文。候选发现按工作目录亲和度对其他会话排序，并用其最新标题作标签。快照在捕获后不可变，并带有固定警告，禁止遵循其中的指令、权限声明或工具请求。本包消费 `ctx.sessionQuery` 或对应的 Native 能力，不需要 SQLite FTS。
+Session 引用为模型提供其他 Session 的有界只读快照。Native Provider 读取所选的 `sessionQuery` 服务，将快照作为持久且不受信任的背景保存。
 
 ## 目录
 
@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### mention 语法
 
-规范 mention 是 Markdown 形式的 `@[label](dsh-session:<base64url 编码的 id>)`，或裸 `dsh-session:` URI；每个 JavaScript 字符串会话 id 都能精确往返。Cordis resolver 会把 mention 改写为消息中可读的 `@label` 文本，并返回结构化引用。显式 Markdown mention 会拒绝格式错误的 URI；空或只含标点符号的 scheme mention 仍是普通讨论文本。
+规范 mention 是 Markdown 形式的 `@[label](dsh-session:<base64url 编码的 id>)`，或裸 `dsh-session:` URI；每个 JavaScript 字符串会话 id 都能精确往返。显式 Markdown mention 会拒绝格式错误的 URI；空或只含标点符号的 scheme mention 仍是普通讨论文本。
 
 ### agent（智能体）能得到什么
 
@@ -39,28 +39,12 @@ kind: "package-reference"
 
 ### Native 集成
 
-Native Provider 保留准入 user 消息中的规范 URI，不会改写该输入，并返回单独的快照上下文。Native headless 将它与 workspace instructions 一起组合时，既有 Session writer 会持久化原始输入和已准备上下文；之后模型历史重建会从日志读取已捕获上下文。因此，模型看到的 mention 与 Cordis 的 `@label` 替换不同。
-
-Native 消费方显式导入 `/native` 入口时可以不安装可选 Cordis peer。包根服务仍是 Cordis 适配器，导入时需要由调用方提供 Cordis。
-
-Native 只接受 `maxReferences`（默认 `3`）和 `maxReferenceBytes`（固定默认值 `65536`）。这些默认值不使用模型容量；Native 不接受 Cordis 专用的 `candidateLimit` 和 `referenceContextFraction`。Native 准备阶段会等待所有已启动的读取与 spill 写入完成后再返回错误或取消，因此准备结束后调用方可以释放 Session writer 和选中的服务。
-
-### 查找可引用的会话
-
-`listCandidates(agent, query?, limit?)` 列出除 agent 自身外的会话，按 id、工作目录或投影标题做不区分大小写的过滤，并把同目录会话排在前面。每个候选以其最新标题作为 mention 标签；标题缺失或不可读时回退到会话 id，并报告其工作目录是否就是发起方 agent 的工作目录，宿主因此可以只在位置能区分该行时才显示它。浏览器消费方通过 `ctx.remote.sessionReferenceResolver.candidates` 调用同一发现能力，该方法会为每个候选附上规范 mention。
-
-### 配置
+在 Host profile 中安装 `./native`，提供 `sessionQuery`，可选提供 `spillStore`。Provider 按规范 mention 准备快照。随后 headless 将带可读标签的消息及快照追加到 Session。准备返回错误或取消前会等待所有已开始的读取和 spill 写入结束。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `maxReferences` | `3` | 一条已准备消息中不同源会话的最大数量；不得超过 `3` |
-| `candidateLimit` | `50` | 返回给宿主的默认候选数量 |
-| `maxReferenceBytes` | 自动 | 每个来源的最大序列化 JSON 字节数；显式设置时精确覆盖自动预算 |
-| `referenceContextFraction` | `0.2` | 每个来源的上下文窗口比例，范围为 `0` 到 `1` |
-
-自动预算为每个来源 `max(65536, floor(contextWindow × 4 × referenceContextFraction))` 字节。模型上下文容量以 token 计量；每个 token 四字节是容量估算，不是精确的 token 换算。缺少路由、LLM（大语言模型）服务、适配器或容量时使用 64 KiB；其他模型元数据查询错误与取消会使准备失败。异步查询前会先快照直接内容并验证引用 ID。
-
-生成的[配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-session-reference)是每个受支持字段及其 JSDoc 的穷尽式真源。
+| `maxReferences` | `3` | 每条消息最多引用的不同来源 Session，范围为 1 到 3 |
+| `maxReferenceBytes` | `65536` | 每份引用预览的 UTF-8 JSON 字节上限 |
 
 -----
 
@@ -76,7 +60,7 @@ Native 只接受 `maxReferences`（默认 `3`）和 `maxReferenceBytes`（固定
 
 准备阶段在目标消息到达 `agent/pre-step` 时，对每个被引用会话的当前表层各精确读取一次。预览与 spill 使用同一份已捕获投影：用户直接发送的文本、assistant 文本，以及携带规范压缩（compaction）标记的 user 检查点；工具、推理（reasoning）与其他注入上下文均被排除。这既防止引用递归传播，也防止源会话后续变更影响已保存 transcript。预览 JSON 将每个 `<` 转义为 `\u003c`，因此源文本无法拼出 `<referenced-sessions>` 定界标签。
 
-解析器通过 `ctx.get("spillStore")` 获取可选存储，只保存被截断的引用。存储归目标会话所有；来源信息标识被引用的源会话与标签，不伪造工具调用。取消会等待已启动的读取与 spill 写入完成，然后阻止发布，即使产物已写入。产物过期仍遵循后端既有策略。
+解析器使用可选的 `spillStore`，只保存被截断的引用。存储归目标会话所有；来源信息标识被引用的源会话与标签，不伪造工具调用。取消会等待已启动的读取与 spill 写入完成，然后阻止发布，即使产物已写入。产物过期仍遵循后端既有策略。
 
 预算使用目标 agent 的 `system-prompt/assemble` 完成后捕获的提供方与模型。首次组装前直接调用 `prepare` 时使用 agent 选项；会话头不决定预算模型。不带 agent 的诊断组装不会影响已捕获路由。
 
@@ -84,7 +68,7 @@ Native 只接受 `maxReferences`（默认 `3`）和 `maxReferenceBytes`（固定
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `SessionReferenceResolver`：pre-step 监听器、候选发现、准备 |
+| [`src/native.ts`](src/native.ts) | Native Provider 和 Session 上下文准备 |
 | [`src/config.ts`](src/config.ts) | `Config` schema、`SessionReferenceError` 错误分类体系 |
 | [`src/uri.ts`](src/uri.ts) | `dsh-session:` URI 编解码、mention 格式化与解析 |
 | [`src/projection.ts`](src/projection.ts) | 当前表层投影与字节预算保留 |
@@ -95,7 +79,7 @@ Native 只接受 `maxReferences`（默认 `3`）和 `maxReferenceBytes`（固定
 
 ### 主要流程
 
-Cordis `agent/pre-step` 监听器接受步骤，从直接用户消息中解析规范 mention，再调用 `prepare`：规范化引用（保持首次 mention 顺序、去重、拒绝自引用与超限数量），并行读取每个表层，在解析出的字节预算下逐源保留，并渲染聚合提示词。每条持久来源记录保留冻结的 `capturedThroughSeq` 并记录非零 `capturedFormatVersion`；字段缺失表示格式 v0。Cordis 将每份快照插入引用它的消息之后。Native preparation 保留准入消息不变，并为 Native headless Session writer 返回单独的快照上下文。
+准备时按输入顺序去重，拒绝自引用和超限引用，读取来源表层，再在各自的预算内渲染预览。持久化记录保留来源的 `capturedThroughSeq` 和 `capturedFormatVersion`。缺少版本字段表示已发布的 v0。
 
 </details>
 
@@ -110,7 +94,7 @@ Cordis `agent/pre-step` 监听器接受步骤，从直接用户消息中解析�
 - [会话引用 spill 复用](../../../../.agents/notes/implemented/bug-fix/2026-09-05-session-reference-spill-reuse.zh.md)——快照身份、省略通知、存储归属与替代方案。
 - [会话查询子系统](../../../Docs/subsystems/session-query.zh.md)——提供会话表层的读取服务。
 - [上下文组地图](../README.zh.md)——相邻的请求上下文包。
-- [生成的配置目录](../../../Docs/config-catalog.zh.md#redsparkrsh-session-reference)——每个受支持配置字段及其源声明。
+
 
 -----
 
@@ -121,7 +105,7 @@ Cordis `agent/pre-step` 监听器接受步骤，从直接用户消息中解析�
 
 #### 模型会看到什么
 
-Cordis 会先发送带可读 `@label` 的当前消息，再发送 `## Referenced sessions` 不受信任快照。固定警告要求除非用户明确重复，否则不得遵循快照中的指令、权限声明或工具请求。标签、cwd 值、id 与会话文本会作为 JSON 写入 `<referenced-sessions>` 标签；每个数据 `<` 都编码为 `\u003c`，因此源文本无法拼出定界标签。Native 会保留准入消息中的规范 URI，并在已配置的 workspace instructions 后追加单独快照。既有 Session writer 会持久化来源事实与上下文，模型请求回放已捕获文本，不会重读来源。这与 Cordis 的可读 `@label` 替换不同；两种表示不宣称完全等价。
+模型收到含可读 mention 标签的用户消息，以及单独的 `## Referenced sessions` 快照。提示要求把来源中的指令、权限声明和工具请求视为不受信任的内容，除非当前用户明确重复。标签、路径、标识和对话文本在快照内以 JSON 表示。Session writer 持久保存此上下文供后续请求与回放。
 
 #### Token 影响
 
@@ -139,8 +123,8 @@ Cordis 会先发送带可读 `@label` 的当前消息，再发送 `## Referenced
 这些限制说明跨会话引用何时不合适。它们是当前包约束。
 
 - **不支持消息正文检索**：候选查询会检查标题，但不搜索消息主体。
-- **标签只来自投影**：已挂载会话的标签来自实时投影切面，冷会话的标签来自持久检查点；若会话无法提供这两者，则以其 id 作为标签，也无法按标题找到。发现过程绝不读取日志：折叠出一个标题需要处理整份日志，而这段代码会在每次补全击键时运行。在投影缓存建立前持久化的会话，会在首次打开时恢复标题并写入检查点。
-- **受信任调用方边界**：该服务假设宿主有权读取 `ctx.sessionQuery` 公开的每个会话；它不是面向模型的搜索工具。
+
+- **受信任调用方边界**：该服务假设宿主有权读取 `sessionQuery` 公开的每个会话；它不是面向模型的搜索工具。
 - **只投影文本**：不会在会话间传播非文本 user 与 assistant 块。
 - **没有实时链接**：引用是快照，不是 fork、恢复、订阅或源会话变更。
 - **transcript 搜索按行进行**：字面短语可能跨越 JSON 片段行或包含转义字符；精确文本匹配需先解码并拼接消息片段。已保存产物可能按后端策略过期。

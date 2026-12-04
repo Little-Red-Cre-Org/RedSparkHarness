@@ -9,19 +9,16 @@
   ],
   "references": [
     {
-      "path": "../../../Core/vendor/cosmokit"
+      "path": "../../../Core/vendor/schemastery"
     },
     {
-      "path": "../../../Core/vendor/cordis"
+      "path": "../../../Core/vendor/cosmokit"
     },
     {
       "path": "../../../Core/util/brand"
     },
     {
       "path": "../../../Modules/Official/attachment/attachment"
-    },
-    {
-      "path": "../../../Core/runtime-diagnostics/invariants"
     },
     {
       "path": "../../../Core/util/timeout"
@@ -31,9 +28,6 @@
     },
     {
       "path": "../../../Core/util/values"
-    },
-    {
-      "path": "../../../Core/typert/protocol"
     },
     {
       "path": "../../../Core/util/errors"

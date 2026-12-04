@@ -4,10 +4,15 @@
     "rootDir": "src",
     "outDir": "lib/types"
   },
-  "include": ["src"],
+  "include": [
+    "src"
+  ],
   "references": [
-    { "path": "../../../../Core/vendor/cosmokit" },
-    { "path": "../../../../Core/vendor/cordis" },
-    { "path": "../skill" }
+    {
+      "path": "../skill"
+    },
+    {
+      "path": "../../../../Core/runtime-diagnostics/native-runtime"
+    }
   ]
 }

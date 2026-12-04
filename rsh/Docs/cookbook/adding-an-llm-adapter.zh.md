@@ -4,23 +4,32 @@
 
 如何接入一个新的模型提供方。参考实现：`rsh/Modules/Official/llm/llm-deepseek`（直接 HTTP，SSE（Server-Sent Events）由 `eventsource-parser` 分帧）与 `rsh/Modules/Official/llm/llm-pi-ai`（封装 LLM 库）。请先阅读 `rsh/Engine/llm/llm/src/types.ts` 中的 `StreamChunk` 文档——它记录了两个适配器都经过验证的协议约定。
 
-## 基本形态
+## 安装模型 Provider
 
-```ts ignore-check
-class MyAdapter extends LlmAdapter {
-  async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> { … }
+```ts
+import { LlmAdapter, type GenerateOptions, type StreamChunk } from '@redspark/rsh-llm/native'
+import { NativeAdapterModel } from '@redspark/rsh-native-model-execution/native'
+import type { NativePlugin } from '@redspark/rsh-native-runtime'
+
+export function exampleModelPlugin(Adapter: new () => LlmAdapter) {
+  return {
+    apiVersion: 1,
+    name: 'example-model',
+    targets: ['host'],
+    requires: [],
+    provides: ['model'],
+    resolve: () => context => {
+      const model = new NativeAdapterModel(new Adapter(), context.signal)
+      context.own(() => model.close())
+      context.provide('model', model)
+    },
+  } satisfies NativePlugin
 }
 
-export const name = 'llm-myprovider'
-export const inject = ['llm']
-export const Config: z<Config> = z.object({ apiKey: z.string(), … })
-
-export function apply(ctx: Context, config: Config) {
-  ctx.llm.registerAdapter(['my-provider'], new MyAdapter(…))
-}
+export type Stream = (options: GenerateOptions) => AsyncIterable<StreamChunk>
 ```
 
-注册基于副作用，可安全支持 HMR（热模块替换）；每个提供方路由仅对应一个适配器，重复注册会抛出异常，多路由注册要么全部成功，要么全部失败。`options.provider` 用于选择适配器，`options.model` 是提供方模型 ID，因此动态模型目录适配器无需重新配置生命周期即可提供新模型。密钥采用 Cordis 原生方式管理：schemastery Config 带环境变量回退，通过 cordis.yml 的 `!!js process.env.MY_KEY` 注入。切勿在代码中读取自行约定的密钥文件。
+模型 Provider 在 profile 中提供 `model`。适配器接收选定的 provider 和 model；通过凭据服务在执行时取用密钥。
 
 ## 协议义务（两个实现共同验证的约定）
 

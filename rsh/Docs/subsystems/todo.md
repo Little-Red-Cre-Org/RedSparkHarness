@@ -4,7 +4,7 @@ English | [中文](todo.zh.md)
 
 The durable todo vocabulary owned by [`@redspark/rsh-tool-todo`](../../Modules/Official/todo/tool-todo/README.md). The model-facing tool replaces one agent session's whole list; the package also owns the event declaration, replay projection, and invariant companion. Tool behavior and configuration are on the [package README](../../Modules/Official/todo/tool-todo/README.md).
 
-Source: [`rsh/Modules/Official/todo/tool-todo/src/types.ts`](../../Modules/Official/todo/tool-todo/src/types.ts)
+Source: [`rsh/Modules/Official/todo/tool-todo/src/todo-types.ts`](../../Modules/Official/todo/tool-todo/src/todo-types.ts)
 
 ## `TodoItem` — one list entry
 
@@ -29,4 +29,4 @@ interface TodoItem {
 
 ## Durable event and invariant
 
-The package declaration-merges `todo/write: { todos: TodoItem[] }` into `SessionEventMap`. The event is log-only and carries the complete replacement list; the generated [persistence catalog](../persistence-catalog.md#todowrite--log-only) records its declaration site. The package's invariant companion validates existing and newly announced sessions in one pass, then tracks committed turn boundaries incrementally so every live `todo/write` is checked before append without rescanning the log.
+The package declaration-merges `todo/write: { todos: TodoItem[] }` into `SessionEventMap`. The event is log-only and carries the complete replacement list; the generated [persistence catalog](../persistence-catalog.md#todowrite--log-only) records its declaration site. The package's invariant companion validates existing and newly attached Native Session owners in one pass, then tracks committed turn boundaries incrementally so every live `todo/write` is checked before append without rescanning the log.

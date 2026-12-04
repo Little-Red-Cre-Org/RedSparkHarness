@@ -4,7 +4,7 @@
 
 本文定义逻辑会话语料库的查询词汇；当 live 数据存在时，该语料库优先使用 live 数据。[Service Definition 包](../../Engine/session-query/session-query)负责精确读取、来源优先级、关系追踪、语义提取，以及与提供方无关的过滤器；[SQLite 提供方](../../Engine/session-query/session-query-sqlite)负责具体全文索引的生命周期。
 
-Cordis-free Native 入口通过同一个 `sessionQuery` 服务键发布相同的 `SessionQueryOperations`。它从 `activeSessions` 读取活动历史，并从可选的 `sessionPersistence` 读取冷历史；驻留 Session 校验活动历史，脱离运行时的冷日志则在不取得 writer 的前提下通过回放校验。Native runtime 提供精确读取、观察租约、过滤器、事件窗口与关系追踪。选定 SQLite 提供方后，会在同一组已捕获来源上增加排序搜索；未选择搜索提供方时，搜索以 `SESSION_QUERY_SEARCH_DISABLED` 失败。
+Native Provider 通过 `sessionQuery` 服务键发布 `SessionQueryOperations`。它从 `activeSessions` 读取活动历史，并从可选的 `sessionPersistence` 读取冷历史；驻留 Session 校验活动历史，脱离运行时的冷日志则在不取得 writer 的前提下通过回放校验。Native runtime 提供精确读取、观察租约、过滤器、事件窗口与关系追踪。选定 SQLite 提供方后，会在同一组已捕获来源上增加排序搜索；未选择搜索提供方时，搜索以 `SESSION_QUERY_SEARCH_DISABLED` 失败。
 
 ```ts type-equiv
 /** Compatibility name for Native consumers of the shared service Definition. */
@@ -149,7 +149,7 @@ interface SessionEventSearchDocument extends SessionEventRecord {
 }
 ```
 
-`ctx.sessionQuery.filterSessions(filters)` 会对完整的逻辑会话语料库应用 `SessionResultFilter`；`ctx.sessionQuery.filterEvents(sessionId, filters)` 按 seq 升序返回匹配的文档。消息、工具调用和工具结果、待办事项，以及失败和状态详情会纳入语义文本；推理（reasoning）块、被阻止的提示词、结构事件和流分片则不会。
+`sessionQuery.filterSessions(filters)` 会对完整的逻辑会话语料库应用 `SessionResultFilter`；`sessionQuery.filterEvents(sessionId, filters)` 按 seq 升序返回匹配的文档。消息、工具调用和工具结果、待办事项，以及失败和状态详情会纳入语义文本；推理（reasoning）块、被阻止的提示词、结构事件和流分片则不会。
 
 ## 全文搜索结果页
 
@@ -370,141 +370,6 @@ type SessionQueryErrorCode =
   | 'SESSION_QUERY_SOURCE_CONFLICT'
 ```
 
-<!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
+## Native 服务
 
-<a id="cordis-surface"></a>
-
-## Cordis API
-
-Generated from source by `rsh/Scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
-
-<a id="ctxsessionquery--sessionqueryoperations"></a>
-
-### `ctx.sessionQuery` — `SessionQueryOperations`
-
-Full logical-corpus service implemented by exactly one selected Provider.
-
-```ts cordis-catalog
-/**
- * Observe one exact live or prepared Session without a persistence listing preflight.
- * @param sessionId - logical Session identity.
- * @param options - cancellation and projection selection.
- * @returns a caller-owned observation lease.
- */
-observeSession(sessionId: SessionId, options?: SessionObservationOptions): Promise<SessionObservation>
-
-/**
- * Search the live-preferred logical corpus and group by session.
- * @param request - query text, filters, page size, and cursor.
- * @param exec - optional cancellation control.
- * @returns session hits ranked by their strongest matching event.
- */
-searchSessions(request: SessionSearchRequest, exec?: SessionSearchExecContext): Promise<SessionSearchPage<SessionSearchHit>>
-
-/**
- * Search events within one live-preferred logical session.
- * @param request - target session, query text, filters, page size, and cursor.
- * @param exec - optional cancellation control.
- * @returns matching events and their target header from one index generation.
- */
-searchEvents(request: SessionEventSearchRequest, exec?: SessionSearchExecContext): Promise<SessionEventSearchPage>
-
-/**
- * List the complete logical corpus using live-preferred records.
- * @param signal - optional cancellation for persistence listing.
- * @returns deterministic newest-first cloned session records.
- */
-listSessions(signal?: AbortSignal): Promise<SessionRecord[]>
-
-/**
- * Read one complete logical session without making it live. Detached logs are replay-validated;
- * live history comes from the active owner's validated resident Session.
- * @param sessionId - live or persisted session id to read.
- * @param signal - optional cancellation for source resolution and reading.
- * @returns cloned header and complete raw event log from one observation.
- */
-readSession(sessionId: SessionId, signal?: AbortSignal): Promise<SessionLogSnapshot>
-
-/**
- * Filter the complete logical corpus with provider-independent predicates.
- * @param filters - ANDed session metadata and availability clauses.
- * @param signal - optional cancellation for persistence listing.
- * @returns matching cloned records in deterministic newest-first order.
- */
-filterSessions(filters: readonly SessionResultFilter[], signal?: AbortSignal): Promise<SessionRecord[]>
-
-/**
- * Read only the latest log-backed title.
- * @param sessionId - live or persisted session id to read.
- * @param signal - optional cancellation for source resolution.
- * @returns the latest title snapshot, or `undefined` when absent.
- */
-readTitle(sessionId: SessionId, signal?: AbortSignal): Promise<SessionTitleSnapshot | undefined>
-
-/**
- * Read the latest log-backed title together with its source header.
- * @param sessionId - live or persisted session id to read.
- * @param signal - optional cancellation for source resolution.
- * @returns the source header and optional title snapshot.
- */
-readTitleSnapshot(sessionId: SessionId, signal?: AbortSignal): Promise<SessionTitleObservation>
-
-/**
- * Read titles for unique sessions in first-occurrence order, isolating per-session failures.
- * @param sessionIds - logical session ids to observe.
- * @param signal - optional cancellation shared by all source reads.
- * @returns one fulfilled or rejected result per unique requested id.
- */
-readTitleSnapshots(sessionIds: readonly SessionId[], signal?: AbortSignal): Promise<SessionTitleObservationResult[]>
-
-/**
- * List lightweight event records in ascending sequence order.
- * @param sessionId - live-preferred session id to read.
- * @returns one record per raw event.
- */
-listEvents(sessionId: SessionId): Promise<SessionEventRecord[]>
-
-/**
- * Scan semantic event documents with provider-independent filters.
- * @param sessionId - live-preferred session id to scan.
- * @param filters - ANDed metadata and literal-text predicates.
- * @returns matching semantic documents in ascending sequence order.
- */
-filterEvents(sessionId: SessionId, filters: readonly SessionEventResultFilter[]): Promise<SessionEventSearchDocument[]>
-
-/**
- * Read the complete current model surface from one corpus observation.
- * @param sessionId - live-preferred session id to read.
- * @returns cloned header, surface, and captured raw-log watermark.
- */
-readSurface(sessionId: SessionId): Promise<SessionSurfaceSnapshot>
-
-/**
- * Trace known ancestry and descendants from one corpus observation.
- * @param sessionId - logical session id to trace.
- * @param signal - optional cancellation for persistence listing.
- * @returns complete lineage or the first unresolved parent.
- */
-traceSession(sessionId: SessionId, signal?: AbortSignal): Promise<SessionLineageTrace>
-
-/**
- * Trace one event's direct positional replacements and cited source events.
- * @param request - target session id and event sequence.
- * @param signal - optional cancellation for source resolution.
- * @returns source header, direct links, and positional replacement chain.
- */
-traceEvent(request: SessionEventTraceRequest, signal?: AbortSignal): Promise<SessionEventTraceObservation>
-
-/**
- * Read one full event and a bounded raw-log context window.
- * @param request - target session/sequence and context sizes.
- * @param signal - optional cancellation for source resolution.
- * @returns cloned target and neighboring raw events.
- */
-readEvent(request: SessionEventReadRequest, signal?: AbortSignal): Promise<SessionEventWindow>
-```
-
-Types: [SessionId](core.zh.md) · [SessionTitleSnapshot](session-title.zh.md)
-
-Source: [`rsh/Engine/session-query/session-query/src/definition.ts`](../../Engine/session-query/session-query/src/definition.ts)
-<!-- END GENERATED cordis-surface -->
+[`SessionQueryOperations` 接口](../../Engine/session-query/session-query/src/definition.ts)记录各操作的取消方式与返回字段。

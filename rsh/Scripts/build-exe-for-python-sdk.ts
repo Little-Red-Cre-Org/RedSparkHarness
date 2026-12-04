@@ -2,8 +2,7 @@
  * Build the dsh executables and development Node carrier for the Python runtime wheel. The fixed
  * `@yao-pkg/pkg --sea` route, deploy flags, and artifact layout are owned by
  * .agents/notes/implemented/architecture/2026-07-10-single-file-executable-sdk-runtime-distribution.md.
- * The staged closure is symlink-free, and whole-tree assets cover Cordis's
- * runtime imports that pkg cannot discover statically.
+ * The staged closure is symlink-free. Its assets include Native entries selected at profile load.
  */
 
 import { spawn } from 'node:child_process'
@@ -12,27 +11,24 @@ import { existsSync, statSync } from 'node:fs'
 import { chmod, copyFile, cp, lstat, mkdir, readFile, readdir, realpath, rm, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
-import { coalesceStagedRshToolsPeer } from './coalesce-staged-dsh-tools.ts'
 import { resolveLinuxNodePtyAddon, resolveWindowsNodePtyAddons } from './build-exe-for-python-sdk-native-pty.ts'
 import { preservePnpmWorkspaceState } from './preserve-pnpm-workspace-state.ts'
-import { installedMatching, missingStagedNeighbours, OPTIONAL_EDGES_EXCLUDED_FOR, pruneStagedClosure } from './python-runtime-closure-prune.ts'
+import { LEGACY_FRAMEWORK_PACKAGE_PATTERN } from './native-package-policy.ts'
+import {
+  installedMatching,
+  missingStagedNeighbours,
+  OPTIONAL_EDGES_EXCLUDED_FOR,
+  pruneStagedClosure,
+} from './python-runtime-closure-prune.ts'
 
 const root = resolve(import.meta.dirname, '..', '..')
 
 /** The closure manifest whose dependencies define the executable. */
 const DEPLOY_ROOT_PACKAGE = 'dsh-python-runtime-closure'
 /**
- * CLI package that owns the executable entry. It is a closure leaf: its own manifest declares the
- * legacy superset, so the prune keeps the package without following those edges.
+ * CLI package that owns the executable entry. The wheel manifest selects any CLI addons it ships.
  */
 const CLI_PACKAGE = '@redspark/rsh'
-/**
- * Cordis packages the executable still ships. The Cordis agent preset retired with the dynamic
- * package toolset, so only the framework itself remains reachable.
- */
-const PRESET_REQUIRED_CORDIS = new Set([
-  '@redspark/cordis',
-])
 /** The sole executable entry inside the deployed closure. */
 const ENTRY_BIN = 'runtime-bootstrap.mjs'
 /** Python-visible executable basename. */
@@ -50,9 +46,7 @@ const DEPLOY_SOURCE_NODE_MODULES = 'rsh/Programs/SDK/python/sdk-runtime/node_mod
 const DEPLOY_ONLY_DOCS = ['README.md', 'README.zh.md', 'README.i18n.yaml']
 
 /**
- * Whole-tree assets cover Cordis's runtime bare-package imports, which pkg's
- * static analysis cannot see. Package manifests are explicit because bare-name
- * resolution depends on them.
+ * The packaged loader resolves profile entries by name at runtime, using these package manifests.
  */
 const ASSET_GLOBS = [
   'package.json',
@@ -323,14 +317,10 @@ class SingleExeBuild {
     await this.restoreLegacyHoists()
     await this.pruneToDeclaredClosure()
     await this.materializeStagedLinks()
-    if (this.cli.dryRun) {
-      console.log('build-exe-for-python-sdk: [dry-run] coalesce identical nested @redspark/rsh-tools peer copies')
-    } else {
-      // Pruning already removed nested copies of anything outside the closure. Coalescing a tree that
-      // still holds them requires each peer to resolve, which the pruned tree no longer guarantees.
-      const coalescedToolsCopies = await coalesceStagedRshToolsPeer(this.staging)
-      if (coalescedToolsCopies > 0) {
-        console.log(`build-exe-for-python-sdk: coalesced ${coalescedToolsCopies} identical nested @redspark/rsh-tools peer copies.`)
+    if (!this.cli.dryRun) {
+      const legacy = installedMatching(join(this.staging, 'node_modules'), LEGACY_FRAMEWORK_PACKAGE_PATTERN)
+      if (legacy.length > 0) {
+        throw new Error(`build-exe-for-python-sdk: staged Native runtime contains legacy framework packages: ${legacy.join(', ')}.`)
       }
     }
     if (this.cli.dryRun) {
@@ -342,9 +332,8 @@ class SingleExeBuild {
 
   /**
    * Restore direct packages that pnpm's legacy hoister places beside the deploy
-   * source instead of in the target. The runtime manifest supplies every peer,
-   * so package-local node_modules trees are omitted to preserve one flat Cordis
-   * instance and a symlink-free packaged payload.
+   * source instead of in the target. The runtime manifest supplies required peers at the staging
+   * root, so these copies omit package-local node_modules.
    */
   private async restoreLegacyHoists(): Promise<void> {
     if (this.cli.dryRun) {
@@ -388,9 +377,7 @@ class SingleExeBuild {
   /**
    * Remove staged packages the runtime manifest's closure cannot reach.
    *
-   * `pnpm deploy` resolves the CLI package's own optional dependencies, so the staged tree carries
-   * the legacy Cordis assembly even when the closure manifest does not declare it. Pruning here keeps
-   * the packaged runtime equal to the declared closure instead of the CLI's superset.
+   * `pnpm deploy` resolves optional CLI addons before the wheel manifest determines which to ship.
    */
   private async pruneToDeclaredClosure(): Promise<void> {
     const nodeModules = join(this.staging, 'node_modules')
@@ -411,11 +398,6 @@ class SingleExeBuild {
     // divergence accumulate unseen.
     for (const entry of result.retainedNested ?? []) {
       console.log(`build-exe-for-python-sdk: kept nested package divergent from the staging root: ${entry}.`)
-    }
-    const cordis = installedMatching(nodeModules, /cordis/u)
-    const unexpected = cordis.filter(name => !PRESET_REQUIRED_CORDIS.has(name))
-    if (unexpected.length > 0) {
-      throw new Error(`build-exe-for-python-sdk: staged closure still carries Cordis packages: ${unexpected.join(', ')}.`)
     }
     const missing = missingStagedNeighbours(nodeModules, [CLI_PACKAGE])
     if (missing.length > 0) {

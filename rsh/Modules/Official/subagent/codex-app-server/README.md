@@ -85,7 +85,6 @@ The wire contract follows the stable upstream [`ThreadStartParams` schema](https
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Codex compatibility bridge](../../../../Compatibility/DSH/bridge/subagent-codex/README.md) — the legacy Cordis adapter over this product API.
 - [Subagent subsystem](../../../../Docs/subsystems/subagent.md) — shared delegation semantics and Native ownership.
 - [Native subagent driver contract](../../../../Engine/subagent/native-subagent/README.md) — request, capability, result, and lifecycle contract.
 

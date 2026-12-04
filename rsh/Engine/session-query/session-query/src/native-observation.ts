@@ -35,6 +35,17 @@ interface PreparedObservation {
   leases: number
 }
 
+interface SessionCut {
+  readonly header: SessionHeader
+  readonly inheritedEventCount: SessionLogOffsetValue
+  readonly events: readonly SessionEvent[]
+}
+
+type SelectedSessionCut =
+  | { readonly kind: 'live'; readonly owner: NativeSessionQueryLiveSource; readonly cut: SessionCut }
+  | { readonly kind: 'prepared'; readonly prepared: PreparedObservation }
+  | { readonly kind: 'cold'; readonly binding: object; readonly revision: SessionPersistenceRevision; readonly cut: SessionCut }
+
 /**
  * Capture live prefixes or stable cold revisions and retain cold preparations
  * while callers hold observation leases.
@@ -66,11 +77,53 @@ export class NativeSessionObservationReader {
    * @returns a caller-owned observation lease.
    */
   read(sessionId: SessionId, options: SessionObservationOptions = {}): Promise<SessionObservation> {
-    const captured = {
-      projectionMode: options.projectionMode ?? 'all',
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-    }
-    return this.own(() => this.readOwned(sessionId, captured))
+    const { signal, projectionMode = 'all' } = options
+    return this.own(async () => {
+      const selected = await this.selectCut(sessionId, signal)
+      this.assertAvailable(signal)
+      if (selected.kind === 'live') {
+        const { owner, cut } = selected
+        const projection = this.project(owner.session, cut.header, cut.inheritedEventCount, cut.events, projectionMode)
+        return this.liveLease(cut.header, cut.inheritedEventCount, cut.events, projection)
+      }
+      let prepared: PreparedObservation
+      if (selected.kind === 'prepared') {
+        prepared = selected.prepared
+      } else {
+        const { binding, revision, cut } = selected
+        prepared = this.cached(binding, sessionId, revision)
+          ?? this.prepare(binding, revision, cut.header, cut.inheritedEventCount, cut.events)
+        this.cache.delete(sessionId)
+        this.cache.set(sessionId, prepared)
+        this.evict(prepared)
+      }
+      let projection: ProjectionSnapshot | undefined
+      try {
+        projection = this.project(undefined, prepared.header, prepared.inheritedEventCount, prepared.events, projectionMode)
+      } catch (cause: unknown) {
+        throw corruptSession(sessionId, new Error(`failed to project: ${errorMessage(cause)}`, { cause }))
+      }
+      return this.lease(prepared, projection, prepared.revision)
+    })
+  }
+
+  /**
+   * Read a stable log cut for operations that validate the event relationships themselves.
+   * @param sessionId - logical Session identity.
+   * @param signal - caller cancellation.
+   * @returns detached header, fork boundary and raw events.
+   */
+  readLog(sessionId: SessionId, signal?: AbortSignal): Promise<SessionCut> {
+    return this.own(async () => {
+      const selected = await this.selectCut(sessionId, signal)
+      this.assertAvailable(signal)
+      const cut = selected.kind === 'prepared' ? selected.prepared : selected.cut
+      return {
+        header: structuredClone(cut.header),
+        inheritedEventCount: cut.inheritedEventCount,
+        events: structuredClone(cut.events),
+      }
+    })
   }
 
   /**
@@ -134,13 +187,12 @@ export class NativeSessionObservationReader {
     return task
   }
 
-  private async readOwned(sessionId: SessionId, options: SessionObservationOptions): Promise<SessionObservation> {
-    const { signal, projectionMode = 'all' } = options
+  private async selectCut(sessionId: SessionId, signal: AbortSignal | undefined): Promise<SelectedSessionCut> {
     for (let attempt = 0; attempt < 2; attempt++) {
       this.assertAvailable(signal)
       const owner = this.owner(sessionId)
       if (owner !== undefined) {
-        const live = await this.readLive(owner, projectionMode, signal)
+        const live = await this.readLive(owner, signal)
         if (live !== undefined) return live
         continue
       }
@@ -152,42 +204,39 @@ export class NativeSessionObservationReader {
       if (this.source.persistenceBinding().identity !== binding.identity) continue
       const attachedAfterStat = this.owner(sessionId)
       if (attachedAfterStat !== undefined) {
-        const live = await this.readLive(attachedAfterStat, projectionMode, signal)
+        const live = await this.readLive(attachedAfterStat, signal)
         if (live !== undefined) return live
         continue
       }
       if (record === undefined) throw notFound(sessionId)
-
-      let prepared = this.cached(binding.identity, sessionId, record.revision)
-      if (prepared === undefined) {
-        const loaded = await this.readCold(store, sessionId, signal)
-        if (this.source.persistenceBinding().identity !== binding.identity) continue
-        const afterRead = await this.stat(store, sessionId, signal)
-        if (this.source.persistenceBinding().identity !== binding.identity) continue
-        const attachedAfterRead = this.owner(sessionId)
-        if (attachedAfterRead !== undefined) {
-          const live = await this.readLive(attachedAfterRead, projectionMode, signal)
-          if (live !== undefined) return live
-          continue
-        }
-        if (afterRead === undefined || afterRead.revision !== record.revision) continue
-        assertHeaderMatches(record.header, loaded.header)
-        assertHeaderMatches(record.header, afterRead.header)
-        prepared = this.prepare(binding.identity, record.revision, loaded.header, loaded.inheritedEventCount, loaded.events)
-        this.cache.set(sessionId, prepared)
-        this.evict(prepared)
+      if (record.header.id !== sessionId) {
+        throw new SessionQueryError(`session "${sessionId}" was observed as "${record.header.id}"`, 'SESSION_QUERY_SOURCE_CONFLICT')
       }
-      const projection = this.project(undefined, prepared.header, prepared.inheritedEventCount, prepared.events, projectionMode)
-      return this.lease(prepared, projection, record.revision)
+
+      const prepared = this.cached(binding.identity, sessionId, record.revision)
+      if (prepared !== undefined) return { kind: 'prepared', prepared }
+      const loaded = await this.readCold(store, sessionId, signal)
+      if (this.source.persistenceBinding().identity !== binding.identity) continue
+      const afterRead = await this.stat(store, sessionId, signal)
+      if (this.source.persistenceBinding().identity !== binding.identity) continue
+      const attachedAfterRead = this.owner(sessionId)
+      if (attachedAfterRead !== undefined) {
+        const live = await this.readLive(attachedAfterRead, signal)
+        if (live !== undefined) return live
+        continue
+      }
+      if (afterRead === undefined || afterRead.revision !== record.revision) continue
+      assertHeaderMatches(record.header, loaded.header)
+      assertHeaderMatches(record.header, afterRead.header)
+      return { kind: 'cold', binding: binding.identity, revision: record.revision, cut: loaded }
     }
     throw sourceChanged()
   }
 
   private async readLive(
     owner: NativeSessionQueryLiveSource,
-    projectionMode: NonNullable<SessionObservationOptions['projectionMode']>,
     signal: AbortSignal | undefined,
-  ): Promise<SessionObservation | undefined> {
+  ): Promise<Extract<SelectedSessionCut, { kind: 'live' }> | undefined> {
     this.assertAvailable(signal)
     let events: readonly SessionEvent[]
     try {
@@ -199,9 +248,11 @@ export class NativeSessionObservationReader {
     }
     this.assertAvailable(signal)
     if (this.owner(owner.sessionId)?.ownerToken !== owner.ownerToken) return undefined
-    const detached = freezeEvents(events)
-    const projection = this.project(owner.session, owner.header, owner.inheritedEventCount, detached, projectionMode)
-    return this.liveLease(owner.header, owner.inheritedEventCount, detached, projection)
+    return {
+      kind: 'live',
+      owner,
+      cut: { header: owner.header, inheritedEventCount: owner.inheritedEventCount, events: freezeEvents(events) },
+    }
   }
 
   private async stat(
@@ -241,9 +292,10 @@ export class NativeSessionObservationReader {
     inheritedEventCount: SessionLogOffsetValue,
     sourceEvents: readonly SessionEvent[],
   ): PreparedObservation {
-    const events = freezeEvents(sourceEvents)
+    let events: readonly SessionEvent[]
     let session: Session
     try {
+      events = freezeEvents(sourceEvents)
       session = Session.fromRestore(
         header.id,
         events,

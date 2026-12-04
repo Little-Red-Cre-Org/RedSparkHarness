@@ -25,7 +25,7 @@ Agents can discover and load skills during a session. Before the first request, 
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the plugin alongside the skill registry to give agents a session skill catalog and the `skill` loader tool. It requires `ctx.agents`, `ctx.tools`, and `ctx.skills`.
+Add the plugin to a Native profile with `skills`, `tools`, and `requestContexts` to give agents a session catalog and the `skill` loader tool.
 
 ### When to choose it
 
@@ -36,16 +36,20 @@ Use it when agents should discover and load skills during a session. Skip it whe
 Load the plugin together with the skill registry and at least one provider. The only configuration caps the normalized description length rendered in the catalog.
 
 ```yaml
-- name: '@redspark/rsh-skill'
-- name: '@redspark/rsh-skill-filesystem'
-- name: '@redspark/rsh-tool-skill'
+- id: skills
+  plugin: '@redspark/rsh-skill'
+  scope: root
+- id: skill-filesystem
+  plugin: '@redspark/rsh-skill-filesystem'
+  scope: root
+- id: tool-skill
+  plugin: '@redspark/rsh-tool-skill'
+  scope: root
 ```
 
 | Field | Default | Meaning |
 |---|---|---|
 | `catalogDescriptionMaxLength` | `500` | Maximum normalized description length rendered in the session catalog; minimum 3 |
-
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-skill) is the exhaustive source for every accepted field.
 
 Native Host profiles select this package's `./native` entry alongside the Native `dsh-skill`, `dsh-native-tools`, and request-context providers. The Native consumer provides `skillInvocations` for manual Skill routing: it accepts only a user-invocable definition when the caller supplies the same `requestContexts` registry, its install scope contains the selected Agent scope, and its exact request-context registration remains the nearest winner before and after loading. Matching instructions are prepared through the shared request-context service, while catalog publication still checks the exact captured `skill` tool registration.
 
@@ -78,17 +82,16 @@ The package is built on two ideas. First, the catalog is a durable projection, d
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis plugin entry: tool registration, catalog and gesture pre-step listeners, rendering and digest |
 | [`src/native.ts`](src/native.ts) | Native Host consumer using captured tool visibility and the request-context writer |
 | — | No runtime invariant companion is published; this model-facing adapter has no independent lifecycle stream; execution relations are owned by the capability seam it calls. |
 
 ### Catalog lifecycle
 
-At each eligible `agent/pre-step`, the plugin snapshots the calling session's skill catalog, applies exact `skill` tool visibility, filters to model-invocable skills, and compares a digest of the entries against the newest visible `skill-catalog` message in the session log. When the digest changed, it hands the `enter` decision a durable user-role message containing the complete replacement catalog; an empty replacement explicitly retires earlier names. An incomplete provider snapshot emits nothing and preserves the last-good view for the next pre-step. The visibility check compares against the exact tool definition this plugin registered, so a scoped same-name shadow removes both the schema and its guidance; the plugin works mounted globally or inside one agent's composition.
+For each eligible model request, the request-context provider snapshots the calling session’s catalog and compares the digest of visible, model-invocable skills with the latest applicable `skill-catalog` message. A changed digest appends a durable replacement, including an empty catalog that retires earlier names. Incomplete observations preserve the previous view. Visibility is checked against the exact tool registration captured for the request, so a same-name scoped tool removes this catalog’s guidance.
 
 ### Invocation boundary
 
-The `/name` gesture listener scans only claimed user messages: a whitespace-bounded token naming a user-invocable skill in the workspace catalog injects the same `<skill_content>` rendering as a `user`-role instructions context appended after every other injection. Unknown names and user-disabled skills stay ordinary prose. This is the only entry point for `disable-model-invocation` skills, which the catalog and the `skill` tool never expose.
+The request-context provider scans only claimed user messages for the `/name` gesture: a whitespace-bounded token naming a user-invocable skill in the workspace catalog injects the same `<skill_content>` rendering as a `user`-role instructions context appended after every other injection. Unknown names and user-disabled skills stay ordinary prose. This is the only entry point for `disable-model-invocation` skills, which the catalog and the `skill` tool never expose.
 
 </details>
 
@@ -113,7 +116,7 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-If model-invocable skills exist and this exact `skill` tool is visible, the agent receives the catalog template below as a durable user-role message before the first request, with one data-dependent entry per sorted skill. Later membership, description, or visibility changes append a complete replacement using the same `<available_skills>` envelope; deleting every skill appends an empty envelope with an explicit instruction not to use older names. The template's closing sentence is the rule against double-loading: the user-explicit gesture boundary (the pre-step listener below) injects the same `renderSkillContent` output (shared from `@redspark/rsh-skill`) inline, and the catalog tells the model to follow that block instead of re-loading the skill through the tool; the replacement-catalog template carries the same anti-double-loading rule in both arms, including the emptied catalog.
+If model-invocable skills exist and this exact `skill` tool is visible, the agent receives the catalog template below as a durable user-role message before the first request, with one data-dependent entry per sorted skill. Later membership, description, or visibility changes append a complete replacement using the same `<available_skills>` envelope; deleting every skill appends an empty envelope with an explicit instruction not to use older names. The template's closing sentence is the rule against double-loading: the user-explicit gesture boundary (the request-context provider) injects the same `renderSkillContent` output (shared from `@redspark/rsh-skill`) inline, and the catalog tells the model to follow that block instead of re-loading the skill through the tool; the replacement-catalog template carries the same anti-double-loading rule in both arms, including the emptied catalog.
 
 ##### Skill catalog template
 

@@ -2,11 +2,12 @@
  * Verify that the Python runtime or native CLI manifest supplies its shipped
  * compositions and every required workspace peer in its dependency graph.
  */
-import { globSync, readFileSync } from 'node:fs'
+import { globSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { basename, dirname, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { isCordisGroupEntry, loadCordisYaml } from './cordis-yaml.ts'
+import { LEGACY_FRAMEWORK_PACKAGE_PATTERN } from './native-package-policy.ts'
+import { OPTIONAL_EDGES_EXCLUDED_FOR, pythonRuntimePackageDependencies } from './python-runtime-closure-prune.ts'
 import { PACKAGE_MANIFEST_GLOBS } from './workspace-manifest-globs.ts'
 import {
   SHIPPED_NATIVE_PROFILES,
@@ -34,13 +35,12 @@ interface RuntimePlatform {
 
 type RuntimePlatformManifest = Record<string, RuntimePlatform>
 
-const AGENT_PRESET_GLOB = 'rsh/Engine/preset/agent-presets/presets/*/agent.cordis.yml'
 const PYTHON_RUNTIME_MANIFEST = 'rsh/Programs/SDK/python/sdk-runtime/package.json'
 /**
  * CLI package that owns the executable entry inside the Python runtime.
  *
- * Its own manifest declares the full legacy superset, so it is retained as a leaf rather than
- * walked; the runtime closure supplies every peer it needs.
+ * The SDK checks its own required peers. The CLI manifest supplies dependency
+ * edges for packages the executable keeps during staging.
  */
 const CLI_MANIFEST_PACKAGE = '@redspark/rsh'
 const CLI_MANIFEST = 'rsh/Programs/CLI/package.json'
@@ -48,16 +48,15 @@ type RuntimeClosureTarget = 'python-runtime' | 'native-cli'
 
 export interface RuntimeClosureResult {
   failures: string[]
-  presetCount: number
   workspacePackageCount: number
 }
 
 /**
  * Check a runtime manifest against its shipped profile compositions and required workspace peers.
- * @param root repository root containing the runtime manifest and shipped presets.
+ * @param root repository root containing the runtime manifest and workspace packages.
  * @param manifestPath runtime manifest path relative to {@link root}.
- * @param target selects the Python compatibility runtime or the native CLI dependency closure.
- * @returns the discovered preset count, reachable workspace package count, and violations.
+ * @param target selects the Python SDK runtime or the Native CLI dependency closure.
+ * @returns the reachable package count and violations.
  */
 export async function verifyRuntimeClosure(
   root: string,
@@ -69,7 +68,6 @@ export async function verifyRuntimeClosure(
   const workspace = await loadWorkspacePackages(root)
   const runtimeDependencies = runtimeManifest.dependencies ?? {}
   const platforms = await loadJson<RuntimePlatformManifest>(resolve(root, 'rsh/Programs/SDK/python/sdk-runtime/platforms.json'))
-  const presetPaths = target === 'python-runtime' ? globSync(AGENT_PRESET_GLOB, { cwd: root }).sort() : []
   const targets = Object.keys(platforms).sort()
   const parents = new Map<string, string | undefined>()
   const queue: string[] = []
@@ -84,8 +82,8 @@ export async function verifyRuntimeClosure(
   }
 
   for (const dependency of Object.keys(runtimeDependencies).sort()) {
-    if (target === 'native-cli' && isCordisPackage(dependency)) {
-      failures.push(`${runtimeName} -> required Cordis dependency ${dependency}`)
+    if (LEGACY_FRAMEWORK_PACKAGE_PATTERN.test(dependency)) {
+      failures.push(`${runtimeName} -> required legacy framework dependency ${dependency}`)
       continue
     }
     if (!workspace.has(dependency)) continue
@@ -95,15 +93,13 @@ export async function verifyRuntimeClosure(
 
   if (targets.length === 0) failures.push('rsh/Programs/SDK/python/sdk-runtime/platforms.json defines no runtime targets')
   if (target === 'python-runtime') {
-    if (presetPaths.length === 0) failures.push(`no agent presets matched ${AGENT_PRESET_GLOB}`)
-    failures.push(...await missingPresetPlugins(root, runtimeDependencies, presetPaths, targets))
     failures.push(...missingNativeSdkPlugins(root, runtimeDependencies, targets))
   } else {
     failures.push(...missingNativeCliPlugins(root, runtimeDependencies, targets, workspace))
   }
   for (let index = 0; index < queue.length; index += 1) {
     const packageName = queue[index]
-    if (packageName === undefined) continue
+    if (packageName === undefined || (target === 'python-runtime' && packageName === CLI_MANIFEST_PACKAGE)) continue
     const current = workspace.get(packageName)
     if (current === undefined) continue
     const peers = current.manifest.peerDependencies ?? {}
@@ -118,11 +114,9 @@ export async function verifyRuntimeClosure(
     }
     for (const peer of Object.keys(peers).sort()) {
       if (peerMeta[peer]?.optional === true) continue
-      if (target === 'native-cli') {
-        if (isCordisPackage(peer)) {
-          failures.push(`${formatChain(runtimeName, packageName, parents)} -> required Cordis peer ${peer}`)
-          continue
-        }
+      if (LEGACY_FRAMEWORK_PACKAGE_PATTERN.test(peer)) {
+        failures.push(`${formatChain(runtimeName, packageName, parents)} -> required legacy framework peer ${peer}`)
+        continue
       }
       if (!workspace.has(peer)) continue
       if (runtimeDependencies[peer]?.startsWith('workspace:') === true) continue
@@ -132,8 +126,8 @@ export async function verifyRuntimeClosure(
       ? dependencies
       : { ...dependencies, ...current.manifest.optionalDependencies }
     for (const dependency of Object.keys(packageDependencies).sort()) {
-      if (target === 'native-cli' && isCordisPackage(dependency)) {
-        failures.push(`${formatChain(runtimeName, packageName, parents)} -> required Cordis dependency ${dependency}`)
+      if (LEGACY_FRAMEWORK_PACKAGE_PATTERN.test(dependency)) {
+        failures.push(`${formatChain(runtimeName, packageName, parents)} -> legacy framework dependency ${dependency}`)
         continue
       }
       if (parents.has(dependency)) continue
@@ -147,18 +141,17 @@ export async function verifyRuntimeClosure(
 
   if (target === 'python-runtime') {
     failures.push(...uncoveredRuntimeDependencies(
-      runtimeName, runtimeDependencies, queue, workspace, parents, shippedProfilePlugins(root, targets),
+      runtimeName, runtimeDependencies, queue, workspace, shippedProfilePlugins(root, targets),
     ))
   }
   return {
     failures,
-    presetCount: presetPaths.length,
     workspacePackageCount: queue.length,
   }
 }
 
 /**
- * Collect every plugin a shipped profile or agent preset mounts directly.
+ * Collect every plugin installed directly by a shipped Native profile.
  * @param root - repository root.
  * @param targets - runtime platform targets from the platform manifest.
  * @returns bare package names used as closure roots.
@@ -175,28 +168,19 @@ function shippedProfilePlugins(root: string, targets: readonly string[]): Set<st
       }
     }
   }
-  for (const presetPath of globSync(AGENT_PRESET_GLOB, { cwd: root }).sort()) {
-    const document = loadCordisYaml(readFileSync(resolve(root, presetPath), 'utf8'))
-    if (!Array.isArray(document)) continue
-    // A plugin is a root when any packaged target activates it; the wheel serves every target.
-    const processPlatforms = new Set(targets.map(target => processPlatformForTarget(target)))
-    for (const processPlatform of processPlatforms) {
-      for (const plugin of activeBarePluginPackages(document, processPlatform)) plugins.add(plugin)
-    }
-  }
   return plugins
 }
 
 /**
  * Report manifest dependencies the shipped closure never reaches.
  *
- * A superset passes the missing-plugin checks while still shipping the legacy assembly, so the
- * manifest must equal the reachable closure rather than merely contain it.
+ * Every direct dependency needs a shipped Native profile row or an incoming
+ * edge followed during staging.
  * @param runtimeName - manifest name used in diagnostics.
  * @param runtimeDependencies - the manifest's declared dependencies.
- * @param reachable - packages the closure walked from the shipped profiles and presets.
+ * @param reachable - packages considered by the manifest walk.
  * @param workspace - workspace package index.
- * @param parents - discovery parent per package, used for the chain in diagnostics.
+ * @param profileRoots - workspace packages named directly by Native profiles.
  * @returns one failure per dependency outside the closure.
  */
 function uncoveredRuntimeDependencies(
@@ -204,7 +188,6 @@ function uncoveredRuntimeDependencies(
   runtimeDependencies: Readonly<Record<string, string>>,
   reachable: readonly string[],
   workspace: ReadonlyMap<string, WorkspacePackage>,
-  parents: ReadonlyMap<string, string | undefined>,
   profileRoots: ReadonlySet<string>,
 ): string[] {
   const visited = new Set(reachable)
@@ -214,21 +197,14 @@ function uncoveredRuntimeDependencies(
   const edgeTargets = new Set<string>()
   for (const [name, current] of workspace) {
     if (!visited.has(name)) continue
-    for (const target of Object.keys(current.manifest.dependencies ?? {})) edgeTargets.add(target)
-    for (const target of Object.keys(current.manifest.optionalDependencies ?? {})) edgeTargets.add(target)
-    const meta = current.manifest.peerDependenciesMeta ?? {}
-    for (const target of Object.keys(current.manifest.peerDependencies ?? {})) {
-      if (meta[target]?.optional === true) continue
-      edgeTargets.add(target)
-    }
+    const followOptional = !OPTIONAL_EDGES_EXCLUDED_FOR.includes(name)
+    for (const target of pythonRuntimePackageDependencies(current.manifest, followOptional)) edgeTargets.add(target)
   }
   for (const dependency of Object.keys(runtimeDependencies).sort()) {
-    // The CLI package owns the executable entry the runtime ships; its own manifest is the legacy
-    // superset and is not part of the closed graph. Retained peers are edges of retained packages.
+    // The CLI entry owns the executable even though no plugin installation names it.
     if (dependency === CLI_MANIFEST_PACKAGE) continue
     if (profileRoots.has(dependency)) continue
     if (edgeTargets.has(dependency)) continue
-    if (parents.get(dependency) !== undefined) continue
     failures.push(`${runtimeName} -> ${dependency} is declared but no shipped profile or retained package requires it`)
   }
   return failures
@@ -251,7 +227,7 @@ if (import.meta.main) {
   const result = await verifyRuntimeClosure(root, manifestPath, target)
   if (result.failures.length > 0) {
     const description = target === 'native-cli'
-      ? 'native CLI profile packages, Cordis-free required edges, or required workspace peers are invalid'
+      ? 'native CLI profile packages, required dependency edges, or required workspace peers are invalid'
       : 'shipped profile plugins or required workspace peers are missing from rsh/Programs/SDK/python/sdk-runtime dependencies'
     console.error(`verify-runtime-closure: ${description}:`)
     for (const failure of result.failures) console.error(`  ${failure}`)
@@ -259,7 +235,7 @@ if (import.meta.main) {
   } else {
     const description = target === 'native-cli'
       ? `${SHIPPED_NATIVE_PROFILES().length} native CLI profile templates and ${result.workspacePackageCount} workspace packages form a closed runtime dependency graph.`
-      : `${result.presetCount} agent presets and ${result.workspacePackageCount} workspace packages form a closed runtime dependency graph.`
+      : `The native-sdk profile and ${result.workspacePackageCount} workspace packages form a closed runtime dependency graph.`
     console.log(`verify-runtime-closure: ${description}`)
   }
 }
@@ -299,45 +275,6 @@ function missingNativeCliPlugins(
     `${[...profiles].sort().join(', ')} -> ${plugin}`)
 }
 
-function isCordisPackage(packageName: string): boolean {
-  return packageName.startsWith('@redspark/cordis')
-}
-
-async function missingPresetPlugins(
-  root: string,
-  runtimeDependencies: Readonly<Record<string, string>>,
-  presetPaths: readonly string[],
-  targets: readonly string[],
-): Promise<string[]> {
-  const missing = new Map<string, Set<string>>()
-  const failures: string[] = []
-  for (const presetPath of presetPaths) {
-    const document = loadCordisYaml(await readFile(resolve(root, presetPath), 'utf8'))
-    if (!Array.isArray(document)) {
-      failures.push(`${presetPath}: preset root must be a Loader entry array`)
-      continue
-    }
-    for (const target of targets) {
-      const processPlatform = processPlatformForTarget(target)
-      for (const plugin of activeBarePluginPackages(document, processPlatform)) {
-        const version = runtimeDependencies[plugin]
-        if (version?.startsWith('workspace:') === true) continue
-        const preset = basename(dirname(presetPath))
-        const declaration = version === undefined
-          ? ''
-          : ` [runtime dependency is ${JSON.stringify(version)}; expected workspace:]`
-        const key = `${preset} preset -> ${plugin}${declaration}`
-        const targets = missing.get(key) ?? new Set<string>()
-        targets.add(target)
-        missing.set(key, targets)
-      }
-    }
-  }
-  failures.push(...[...missing.entries()].map(([chain, targets]) =>
-    `${chain} (${[...targets].sort().join(', ')})`))
-  return failures
-}
-
 function missingNativeSdkPlugins(
   root: string,
   runtimeDependencies: Readonly<Record<string, string>>,
@@ -363,33 +300,6 @@ function missingNativeSdkPlugins(
     `${plugin} (${[...affectedTargets].sort().join(', ')})`)
 }
 
-function activeBarePluginPackages(entries: unknown[], processPlatform: string): Set<string> {
-  const packages = new Set<string>()
-  const visit = (value: unknown, parentDisabled: boolean): void => {
-    if (!isRecord(value)) return
-    const disabled = parentDisabled || disabledOnPlatform(value.disabled, processPlatform)
-    if (disabled) return
-    if (typeof value.name === 'string') {
-      const packageName = barePackageName(value.name)
-      if (packageName !== undefined) packages.add(packageName)
-    }
-    if (isCordisGroupEntry(value)) {
-      for (const child of value.config) visit(child, disabled)
-    }
-  }
-  for (const entry of entries) visit(entry, false)
-  return packages
-}
-
-function disabledOnPlatform(value: unknown, processPlatform: string): boolean {
-  if (typeof value === 'boolean') return value
-  if (!isRecord(value) || typeof value.__jsExpr !== 'string') return false
-  const match = /^process\.platform\s*(===|!==)\s*(['"])(win32|linux|darwin)\2$/.exec(value.__jsExpr.trim())
-  if (match === null) return false
-  const [, operator, , expected] = match
-  return operator === '===' ? processPlatform === expected : processPlatform !== expected
-}
-
 function processPlatformForTarget(target: string): NodeJS.Platform {
   if (target.startsWith('linux-')) return 'linux'
   if (target.startsWith('macos-')) return 'darwin'
@@ -406,12 +316,8 @@ function barePackageName(specifier: string): string | undefined {
   return parts[0] || undefined
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 async function loadWorkspacePackages(root: string): Promise<Map<string, WorkspacePackage>> {
-  const paths = globSync([...PACKAGE_MANIFEST_GLOBS, 'rsh/Core/vendor/*/package.json'], { cwd: root })
+  const paths = globSync([...PACKAGE_MANIFEST_GLOBS, CLI_MANIFEST, 'rsh/Core/vendor/*/package.json'], { cwd: root })
     .sort()
     .map(relative => resolve(root, relative))
   const result = new Map<string, WorkspacePackage>()

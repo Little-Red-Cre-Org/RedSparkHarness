@@ -79,7 +79,7 @@ it('replays a human answer through the shipped native-headless profile and durab
       { id: 'fs', config: { cwd: workspace } },
       { id: 'tools', config: { mode: 'native' } },
     ] }))
-    const child = await execa(process.execPath, ['--import', pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-context-register.mjs')).href,
+    const child = await execa(process.execPath, ['--import', pathToFileURL(join(root, 'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href,
       join(root, 'rsh/Programs/CLI/lib/bin.js'), '--profile', 'native-headless', '--patch', patch, initial.data.content[0].text],
     { env: { ...process.env, RSH_HOME: home }, reject: false, timeout: 30_000 })
     expect(child.exitCode, child.stderr).toBe(0)

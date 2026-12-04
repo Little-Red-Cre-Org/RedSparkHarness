@@ -26,24 +26,16 @@ This package lets native and Compatibility consumers share approval identifiers,
 
 ### When to use it
 
-Native approval Providers and applications import the root service contract. `compat-user-approval` and `dsh-tools` import `/legacy`; their Cordis-facing type specializes `ApprovalServiceDefinition<Agent>` so the live Agent, its Session, and its scoped injection remain available to the implementation.
+Native approval Providers and applications use the root service Definition. The `/legacy` types preserve released approval audit records and the compatibility registry fixture.
 
 ### Entry point
 
 The root and legacy entries keep `native-approval/*` records separate from the compatibility `approval/*` records. A caller must use the contract for its selected Provider; this package does not convert one history into the other.
 
-```ts
-import type { Agent } from '@redspark/rsh-agent'
-import type { ApprovalServiceDefinition } from '@redspark/rsh-approval-definition/legacy'
-
-type CordisApproval = ApprovalServiceDefinition<Agent>
-```
-
-The compatibility bridge implements this specialized type with the original live Agent object.
 
 ## Implementation
 
-The root entry declares native request and answerer operations. The `/legacy` entry declares the compatibility request and outcome types, the generic Agent owner parameter, and helpers that fold or append policy events on the exact Cordis-free Session object. Cordis dispatch and model-context updates belong to `compat-user-approval`; native Session writes and tool-result projection belong to the selected native application.
+The root exports Native request and answerer operations and the durable Session policy fold. The selected Program records audit events and supplies the tool result.
 
 `NativeApprovalAnswererResult` adds `{ outcome: 'allowed-once', remember: 'session' }` for an admitted reusable scope. `NativeApprovalSessionGrant` carries its original `sessionId` and exact `scopeKey`; the consuming writer stores it as optional decision metadata. Answerers cannot define a new scope, and copied history does not transfer the original Session identity.
 
@@ -53,7 +45,6 @@ Both entries import Session declarations through `dsh-session/native` and `dsh-s
 
 - [Approval subsystem](../../../Docs/subsystems/approval.md)
 - [Native approval Provider](../../../Modules/Official/interaction/native-approval/README.md)
-- [Cordis approval bridge](../../../Compatibility/DSH/bridge/compat-user-approval/README.md)
 - [Approval ownership decision](../../../../.agents/notes/implemented/architecture/2026-09-23-native-tool-approval.md)
 
 No runtime invariant companion is published because this package stores no independent approval state; the selected Provider owns audit-pair validation and Session owns durable event ordering.

@@ -1,13 +1,11 @@
 /**
- * Vocabulary for the spill storage Service Definition. Types only — the abstract service
- * lives in `./index.ts`, implementations in sibling packages
- * (`@redspark/rsh-spill-local` first).
+ * Artifact vocabulary shared by the spill Provider and its Consumers.
  *
  * @module @redspark/rsh-spill/types
  */
 
 import type { Branded } from '@redspark/rsh-brand'
-import type { ToolCallId } from '@redspark/rsh-llm/native'
+import type { ToolCallId } from '@redspark/rsh-llm/brand'
 import type { SessionId } from '@redspark/rsh-session/types'
 
 /**

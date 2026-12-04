@@ -12,16 +12,7 @@
       "path": "../../../../Core/vendor/cosmokit"
     },
     {
-      "path": "../../../../Core/vendor/cordis"
-    },
-    {
-      "path": "../../../../Core/vendor/loader"
-    },
-    {
       "path": "../../../../Core/util/http-routes/tsconfig.host.json"
-    },
-    {
-      "path": "../../../../Compatibility/DSH/bridge/http-routes-cordis"
     },
     {
       "path": "../../../../Core/util/launch-environment"

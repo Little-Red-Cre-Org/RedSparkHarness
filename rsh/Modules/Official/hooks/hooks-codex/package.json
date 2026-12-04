@@ -22,52 +22,35 @@
       "types": "./lib/types/native.d.ts",
       "default": "./lib/native.js"
     },
-    "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
   "files": [
     "lib/index.js",
     "lib/native.js",
-    "lib/shared-*.js",
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
-  "dependencies": {
-    "@redspark/schemastery": "workspace:^"
-  },
   "peerDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-hook-protocol": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
-    "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/rsh-native-tools": "workspace:^",
-    "@redspark/rsh-native-session-execution": "workspace:^",
-    "@redspark/rsh-request-context-definition": "workspace:^",
-    "@redspark/rsh-native-headless": "workspace:^",
-    "@redspark/cordis": "workspace:^"
-  },
-  "devDependencies": {
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-agent-loop": "workspace:^",
-    "@redspark/rsh-agent-loop-testkit": "workspace:^",
-    "@redspark/rsh-shell": "workspace:^",
-    "@redspark/rsh-bash-local": "workspace:^",
-    "@redspark/rsh-subprocess-local": "workspace:^",
-    "@redspark/rsh-hook-protocol": "workspace:^",
-    "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-session-persistence-jsonl": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^",
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
     "@redspark/rsh-request-context-definition": "workspace:^",
     "@redspark/rsh-native-headless": "workspace:^"
+  },
+  "devDependencies": {
+    "@redspark/rsh-shell": "workspace:^",
+    "@redspark/rsh-hook-protocol": "workspace:^",
+    "@redspark/rsh-llm": "workspace:^",
+    "@redspark/rsh-session": "workspace:^",
+    "@redspark/rsh-native-runtime": "workspace:^",
+    "@redspark/rsh-native-tools": "workspace:^",
+    "@redspark/rsh-native-session-execution": "workspace:^",
+    "@redspark/rsh-request-context-definition": "workspace:^",
+    "@redspark/rsh-native-headless": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^"
   },
   "dsh": {
     "native": {
@@ -85,11 +68,6 @@
         "activeSessions"
       ],
       "provides": []
-    }
-  },
-  "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
     }
   }
 }

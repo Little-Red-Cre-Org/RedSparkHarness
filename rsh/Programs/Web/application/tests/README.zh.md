@@ -16,7 +16,7 @@ Native 浏览器测试使用临时 Harness 主目录来启动构建好的 CLI，
 
 ## 不要在此 import `@redspark/rsh-client-*`
 
-import 一个 Client 包——无论值还是类型——都会把它整个 TypeScript 工程、以及它引用的每个工程拉进 **Host 构建图**。这已经坑过本 lane 一次：四个 Client 消费方包引用了 `api/remotes` 的 Client face，而该 face 必须等 Host tsdown 生成 `@redspark/rsh-goal/remote` 之后才能编译，于是 Host 构建阶段变成在等一个由它自己产出的产物。
+导入 Client 包会把它的 TypeScript 项目及其引用带入 Host 构建。脚手架使用 Native 传输和 Host API，分别编译两个入口。
 
 Native 断言应基于公开的浏览器输出和协议数据。
 

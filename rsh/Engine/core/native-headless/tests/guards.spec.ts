@@ -18,7 +18,7 @@ import { plugin as timeoutPlugin } from '@redspark/rsh-tool-call-timeout-policy/
 import { plugin as repeatPlugin } from '@redspark/rsh-repeat-tool-reminder/native'
 import type { StreamChunk } from '@redspark/rsh-llm'
 import type { SessionEvent } from '@redspark/rsh-session'
-import { MockAdapter, textResponse, toolCallResponse } from '../../agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse, toolCallResponse } from '../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import { plugin as appPlugin } from '../src/native.ts'
 
 const retryPlugin = createNativeRetryPlugin({ random: () => 0.5 })

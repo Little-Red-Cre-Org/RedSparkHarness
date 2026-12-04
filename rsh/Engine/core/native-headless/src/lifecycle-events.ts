@@ -1,11 +1,6 @@
 /**
- * Native lifecycle announcement events this application emits at the boundaries a
- * bridge needs: a Session's first model request and its stopping boundary.
- *
- * A Native bridge cannot subscribe to the compatibility `agent/session-start` and
- * `agent/turn-stopping`, so the application announces the equivalent facts on the
- * Native event bus. Listeners are told what happened; the application still owns
- * the turn, the writer and the decision to continue.
+ * Notices for opening model requests and stopping turns. The Program owns the turn,
+ * writer and continuation decision.
  *
  * @module @redspark/rsh-native-headless/lifecycle-events
  */
@@ -48,10 +43,8 @@ export interface NativeTurnStoppingNotice {
 declare module '@redspark/rsh-native-runtime' {
   interface NativeEvents {
     /**
-     * One Session is about to make its first model request.
-     *
-     * Parallel so one slow bridge cannot delay the request; the application does
-     * not wait for a listener's injected context to reach the opening request.
+     * The first step's inputs are eligible and the Program is about to prepare request context.
+     * A listener may publish pending work for a request-context provider to consume.
      * @mode parallel
      * @param notice - exact Agent and Session, the start source and cancellation.
      */

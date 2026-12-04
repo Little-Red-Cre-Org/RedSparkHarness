@@ -25,80 +25,20 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-The native entry registers tools in its installation scope. Descendant Agents see these contributions; sibling Agents do not.
+A Native profile mounts `@redspark/rsh-tool-pwsh` with the selected `shell` Provider, `tools` registry and `shellEnv`. The tool runs a fresh PowerShell process for each call. Use `workdir` to choose a directory and `timeoutMs` to request a shorter foreground deadline.
 
-The native contribution declares the same canonical foreground/background result fields as Bash. Foreground values retain independent exit, timeout, abort, stream and sandbox facts; background starts retain the native `jobId`. Native background execution requires both the job registry and its control tools. The registry validates the value before the PowerShell renderer produces its existing text. Both native and Cordis consumers use `canonicalShellResult` from the shell definition. These declarations do not install PTC bindings or change background job ownership. Installed jobControls.jobs must identify the same selected jobs registry; mismatches fail loading.
+For background execution, mount `@redspark/rsh-native-jobs` with the matching controls from `@redspark/rsh-native-tool-jobs`. Set `enableRunInBackground: false` on the tool to omit the parameter. Read live or settled output through `job_output` and stop work through `job_kill`.
 
-Load this plugin in any composition where the agent should run PowerShell commands — typically a Windows composition whose `ctx.shell` is backed by a PowerShell executor. It registers the `pwsh` tool once the executor provider and the `dsh-shell-env` registry are mounted.
-
-The default Cordis entry imports `dsh-tools` and requires its optional peer; `./native` imports `dsh-native-tools`, so Native-only consumers can omit `dsh-tools`.
-
-### When to choose it
-
-Choose the pwsh tool when commands must be written in PowerShell — native paths and `$env:` variables — or when the deployment is Windows-native. Choose `dsh-tool-bash` when the command set is bash-dialect; there is no translation between the two. When work needs cross-call state (cwd, variables), the persistent counterpart [`dsh-tool-pwsh-persistent`](../tool-pwsh-persistent/README.md) keeps one owner-scoped shell alive.
-
-### Minimal configuration
-
-The common path is a PowerShell executor provider, the environment registry, and this tool.
-
-```yaml
-- name: '@redspark/rsh-pwsh-local'
-- name: '@redspark/rsh-shell-env'
-- name: '@redspark/rsh-tool-pwsh'
-```
-
-The single config field toggles background support.
-
-| Field | Default | Meaning |
-|---|---|---|
-| `enableRunInBackground` | `true` | Expose `run_in_background`; when `false`, forced background calls are rejected |
-
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-pwsh) is the exhaustive source for every accepted field and its JSDoc; the generated [tool catalog](../../../../Docs/tool-catalog.md#redsparkrsh-tool-pwsh) carries the full argument schema.
-
-### Running a command
-
-The tool executes `pwsh -Command <command>` and returns the combined output. Commands run in a fresh pwsh process every call, so state never persists — pass `workdir` instead of `cd`. Paths use native Windows form and environment variables are read with `$env:NAME`. A non-zero exit is reported as `[exit code: N]`; on Windows a force-killed command settles as `[exit code: 1]` without a signal marker, so the agent treats a bare exit 1 after an interruption as a termination, not a command failure. Background runs, output truncation, and the `description`/`timeoutMs`/`workdir` arguments behave exactly as in `dsh-tool-bash`.
-
-### Windows-specific sandbox behavior
-
-Under a sandboxing executor, denied commands report `[sandbox: file access denied under <mode> mode]`, and the same one-shot escalation path applies: retry the exact command once with `sandbox_permissions` plus a `justification` through user approval. The tool also teaches two Windows-restricted-token contracts in its description: read-only pwsh runs in ConstrainedLanguage (`.NET` static calls, `Add-Type`, COM, and reflection fail with "only core types" errors), and in both confined modes programs cannot open named pipes, so a command that captures another program's output through piped stdio fails with EPERM — escalate the exact command once or restructure it to avoid capturing output.
-
-### What can go wrong
-
-A composition with no PowerShell executor never activates the tool, and the injected services (`tools`, `shell`, `systemPrompt`, `shellEnv`) must all exist. Background calls without the job runtime fail with `background jobs unavailable: load @redspark/rsh-jobs and @redspark/rsh-tool-jobs`, and `sandbox_permissions` without a sandboxing executor fails with `sandbox_permissions is not available in this composition (no sandboxing executor to escalate)`.
+A confining shell requires `sandboxPolicy`. An installation with approval policy `ask` exposes `sandbox_permissions` and `justification`. The selected Program must grant access before a widened command starts.
 
 -----
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-<details>
-<summary>Implementation internals — click to expand</summary>
+The tool resolves relative working directories against the Session workspace and collects the managed environment through `shellEnv`. Foreground results carry bounded stdout and stderr, exit and timeout facts and any sandbox outcome. Nonzero command exits remain tool results. Background calls return the Native job ID, and the Jobs registry owns cancellation and cleanup. The selected Program persists the calls and their responses.
 
-This section explains the design decisions behind the tool and points at the code that realizes them; the observable behavior is fully covered in [Use this package](#use-this-package).
-
-### Design philosophy
-
-- **A deliberate twin of `dsh-tool-bash`.** Foreground and background execution, the managed environment, the sandbox escalation surface, and the marker/truncation rendering mirror the bash tool call-for-call, so consumers of one accept the other's wire shape ([pwsh tool bash parity Agent Note](../../../../../.agents/notes/implemented/feature/2026-08-02-pwsh-tool-bash-parity.md)).
-- **PowerShell-dialect contract.** The tool contract is PowerShell: native paths and `$env:` variables, executed via `pwsh -Command` with no intermediate shell.
-- **Windows sandbox facts taught in the description.** The ConstrainedLanguage and named-pipe contracts are Windows-restricted-token behavior; the gate for teaching them is "any confining executor is mounted", which is safe because every shipped pairing is win32-only.
-- **Non-zero exits are reported, not errored.** Only infrastructure failures (spawn errors, aborts) surface as tool errors, matching the bash story.
-
-### Source map
-
-| File | Role |
-|---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: tool registration, prompt section, arg validation, escalation, request assembly |
-| [`src/native.ts`](src/native.ts) | Native `pwsh` contribution over shell, environment, jobs, and approval |
-| [`src/background.ts`](src/background.ts) | Map a settled background process onto generic job outcome vocabulary |
-| [`src/render.ts`](src/render.ts) | Model-facing result text: streams, markers, truncation notices (bash twin) |
-| — | No runtime invariant companion is published; this package exposes no independent event sequence or mutable data relation beyond contracts enforced at its owning seam. |
-
-### Rendering and exit markers
-
-The renderer shares the bash tool's structure and the `parseExitStatus` marker contract from `dsh-shell`: a clean exit (0, no signal) produces no marker; the UI card consumes the exit marker as its exit-status pill. Windows forced termination settles as exit 1 without a signal, so `[killed by signal: …]` is POSIX-only there. The `tool:pwsh` prompt section (first-party order 1010) teaches the exit-marker convention and the Windows exit-1-after-interruption reading.
-
-</details>
+No runtime invariant companion is published because the Shell Provider and Jobs registry own the execution and settlement relationships.
 
 -----
 
@@ -110,11 +50,10 @@ Read these pages when the package-level contract is not enough. They move from t
 - [shell package map](../README.md) — the bash capability family and its roles.
 - [Bash executor subsystem](../../../../Docs/subsystems/shell.md) — request/spec vocabulary, results, and background processes.
 - [shell-env](../shell-env/README.md) — the managed `RSH_*` environment every call receives.
-- [tool-jobs](../../../../Engine/jobs/tool-jobs/README.md) — `job_output`, `job_list`, and `job_kill` controls for background runs.
+- [native-tool-jobs](../../../../Engine/jobs/native-tool-jobs/README.md) — `job_output`, `job_list`, and `job_kill` controls for background runs.
 - [pwsh tool bash parity Agent Note](../../../../../.agents/notes/implemented/feature/2026-08-02-pwsh-tool-bash-parity.md) — why the tool mirrors the bash tool.
 - [Windows ACL restricted-token sandbox Agent Note](../../../../../.agents/notes/implemented/feature/2026-08-08-windows-acl-restricted-token-sandbox.md) — the language-mode and named-pipe contracts.
 - [Generated tool catalog](../../../../Docs/tool-catalog.md#redsparkrsh-tool-pwsh) — the exact `pwsh` argument schema.
-- [Generated configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-tool-pwsh) — every accepted config field and its source declaration.
 
 -----
 
@@ -123,26 +62,6 @@ Read these pages when the package-level contract is not enough. They move from t
 Native background jobs publish live stdout and tagged stderr to `job_output`; settled output replaces the live tail with the existing loss, spill, and sandbox notices.
 
 ## Model Experience
-
-### System prompt
-
-#### What the model sees
-
-Every request in this plugin's registration scope contains the pwsh guidance below at first-party order 1010. Scoped tool restrictions can hide the schema without removing this independently registered section.
-
-##### Pwsh guidance
-
-```markdown
-Non-zero exits are reported as `[exit code: N]` markers; investigate failures before moving on. On Windows a killed process settles as `[exit code: 1]` without a signal marker; treat a bare exit 1 after an interruption as a termination, not a command failure.
-```
-
-#### Token effect
-
-Small fixed input cost per request while the plugin is active.
-
-#### KV Cache effect
-
-Prefix-stable while the registration scope and prompt text are unchanged. Plugin activation or disposal may invalidate reuse from this prompt section.
 
 ### Tool schemas
 
@@ -190,7 +109,7 @@ Append-only; newly visible content follows the reusable request prefix and does 
 
 #### What the model sees
 
-Validation and infrastructure failures are normalized as `Error: <message>`. This package's stable messages are `invalid command: expected a non-empty string`, `invalid description: expected a non-empty string`, `invalid timeoutMs: expected a positive number, got <value>`, the escalation pairing failures, `sandbox_permissions is not available in this composition (no sandboxing executor to escalate)`, the shared escalation failures (not strictly wider / no approval service / no agent to route / no approval channel / user rejected / was cancelled), `run_in_background is disabled for this deployment (enableRunInBackground: false)`, `background jobs unavailable: load @redspark/rsh-jobs and @redspark/rsh-tool-jobs`, and `tool call aborted`.
+Validation and infrastructure failures are normalized as `Error: <message>`. This package's stable messages are `invalid command: expected a non-empty string`, `invalid description: expected a non-empty string`, `invalid timeoutMs: expected a positive number, got <value>`, the escalation pairing failures, `sandbox_permissions is not available in this composition (no sandboxing executor to escalate)`, the shared escalation failures (not strictly wider / no approval service / no agent to route / no approval channel / user rejected / was cancelled), `run_in_background is disabled for this deployment (enableRunInBackground: false)`, and `tool call aborted`.
 
 #### Token effect
 

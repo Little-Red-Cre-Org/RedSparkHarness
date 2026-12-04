@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-使用 `@redspark/rsh-launch-environment` 解析启动时的环境值，无需信任压平的 `process.env`。它会冻结继承的进程值、调用目录的 `.env` 和 Harness 主目录的 `.env`，再按固定可信顺序返回胜出的值及其来源。调用方可以在敏感查找中排除某些层；无论之后顺序如何变化，被省略的层都不可达。快照不可变，但每一层仍会被复制到 `process.env`，因此它不隔离子进程。请把它作为库导入；不能从 `cordis.yml` 挂载它。
+使用 `@redspark/rsh-launch-environment` 解析启动时的环境值，无需信任压平的 `process.env`。它会冻结继承的进程值、调用目录的 `.env` 和 Harness 主目录的 `.env`，再按固定可信顺序返回胜出的值及其来源。调用方可以在敏感查找中排除某些层；无论之后顺序如何变化，被省略的层都不可达。快照不可变，但每一层仍会被复制到 `process.env`，因此它不隔离子进程。可将它作为库导入来读取启动快照。
 
 ## 目录
 
@@ -26,7 +26,7 @@ kind: "package-library"
 
 当各层并非同等可信时，通过快照而非 `process.env` 解析面向用户的值——例如调用方绝不能从项目目录取得的凭据覆盖值。
 
-原生 Host 和 Client 从 `./native` 导入快照类型、构造函数和 SSH 检测，不加载 Cordis。根入口另外为 Cordis 消费者提供 `launchEnvironmentOf(ctx)`。原生 Host 将启动快照直接传给 Provider。
+原生 Host 和 Client 从 `./native` 导入快照类型、构造函数和 SSH 检测。根入口另外为使用 Host 读取接口的消费方提供 `launchEnvironmentOf(reader)`。原生 Host 将启动快照直接传给 Provider。
 
 `./layers` 向 Node 启动器公开 `loadLayeredEnv(binName, cwd, warn, homeDirectory)`。它先验证两个发现的文件再应用任何一层，保留继承环境 > 项目 > 主目录的优先级及来源，并拒绝仅启动环境可设置的变量，主目录代理设置除外。拥有明确主目录路径的调用方会显式传入；其他调用方使用当前进程选定的主目录。原生 `dsh` 在导入插件前加载这些层，并在每个根作用域拥有一个快照 Provider；仅 Client 的配置不安装这个 Host Provider。
 
@@ -35,8 +35,8 @@ kind: "package-library"
 ```ts
 import { launchEnvironmentOf } from '@redspark/rsh-launch-environment'
 
-declare const ctx: import('@redspark/cordis').Context
-const endpoint = launchEnvironmentOf(ctx).get('DEEPSEEK_BASE_URL')?.value
+declare const reader: import('@redspark/rsh-launch-environment').LaunchEnvironmentReader
+const endpoint = launchEnvironmentOf(reader).get('DEEPSEEK_BASE_URL')?.value
 ```
 
 `get(name)` 按可信度从高到低搜索所有层。`getFrom(name, sources)` 只搜索指定的层，不改变这一可信顺序——绝不能接受某一层的调用方不把它列进去，因此后续任何重新排序都无法让它回来。
@@ -55,7 +55,7 @@ const endpoint = launchEnvironmentOf(ctx).get('DEEPSEEK_BASE_URL')?.value
 
 ### 没有启动器引导这棵树时
 
-当产品 CLI（命令行界面）引导了这棵树时，`launchEnvironmentOf(ctx)` 返回启动器的快照；否则返回只含继承环境的那一层。该回退并不削弱规则：SDK 宿主或裸 `cordis.yml` 从未发现过任何文件，因此它拥有的一切就是它被启动时的环境。
+当产品 CLI（命令行界面）引导了这棵树时，`launchEnvironmentOf(reader)` 返回启动器的快照；否则返回只含继承环境的那一层。未提供快照的宿主只读取继承的进程环境。
 
 -----
 
@@ -71,7 +71,7 @@ const endpoint = launchEnvironmentOf(ctx).get('DEEPSEEK_BASE_URL')?.value
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `createLaunchEnvironmentSnapshot`、`launchEnvironmentOf` 与 `ctx.launchEnvironment` 槽位 |
+| [`src/index.ts`](src/index.ts) | `createLaunchEnvironmentSnapshot`、`launchEnvironmentOf` 与 可选的启动快照读取接口 |
 | — | 不发布运行时不变式伴生入口；快照在任何 fiber 启动前即已冻结，并且本包不拥有任何事件流或可变运行时数据；单元测试会强制检查其查找与拒绝规则。 |
 
 ### 快照如何保持冻结
@@ -91,7 +91,7 @@ const endpoint = launchEnvironmentOf(ctx).get('DEEPSEEK_BASE_URL')?.value
 
 当你需要构建快照的启动器或通过快照解析的消费方时，阅读以下页面。
 
-- [boot 包](../../../Compatibility/DSH/boot/app-boot/README.zh.md)——在任何配置项挂载之前填充 `ctx.launchEnvironment` 的启动器。
+- [CLI](../../../Programs/CLI/README.zh.md)——向原生 profile 提供 `launchEnvironment` 的启动器。
 - [凭据存储](../../../Modules/Official/credentials/credentials-local/README.zh.md)——针对快照各层解析已存储的凭据。
 - [DeepSeek 提供方](../../../Modules/Official/llm/llm-deepseek/README.zh.md)——通过启动环境读取提供方配置。
 
@@ -104,7 +104,7 @@ const endpoint = launchEnvironmentOf(ctx).get('DEEPSEEK_BASE_URL')?.value
 
 这些限制说明快照何时不是安全边界。它们是当前包约束，不是任务积压。
 
-- **快照不是子进程边界**——每一层同样会被物化进 `process.env`，因此项目里的普通变量会按 [`dsh-subprocess`](../../subprocess/subprocess/README.zh.md) 的清洗规则抵达子进程；产品启动器的 [`.env` 约定](../../../Compatibility/DSH/boot/app-boot/README.zh.md) 会在物化之前拒绝 bootstrap 变量。
+- **快照不是子进程边界**——每一层同样会被物化进 `process.env`，因此项目里的普通变量会按 [`dsh-subprocess`](../../subprocess/subprocess/README.zh.md) 的清洗规则抵达子进程；产品启动器的 [`.env` 约定](../../../Programs/CLI/README.zh.md) 会在物化之前拒绝 bootstrap 变量。
 - **没有按工作区划分的层**——项目层是调用目录，在启动时固定；之后在 Web UI 中选择的工作区不贡献任何内容，这是刻意的，因为跟随它等于让模型自己的工作区在会话中途改变 harness 环境。
 
 <a id="dev-note"></a>

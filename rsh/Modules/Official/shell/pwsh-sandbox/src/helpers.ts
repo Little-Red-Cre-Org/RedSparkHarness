@@ -8,8 +8,8 @@
 
 /* jscpd:ignore-start */
 import { accessSync, constants, statSync } from 'node:fs'
-import type { ShellRunResult } from '@redspark/rsh-shell'
-import type { RunnerFailureRule } from '@redspark/rsh-sandbox'
+import type { ShellRunResult } from '@redspark/rsh-shell/native'
+import type { RunnerFailureRule } from '@redspark/rsh-sandbox/native'
 
 /** Node-local spawn codes proven to identify executable resolution or permission failure. */
 const EXECUTABLE_SPAWN_CODES = new Set(['EACCES', 'ENOENT'])

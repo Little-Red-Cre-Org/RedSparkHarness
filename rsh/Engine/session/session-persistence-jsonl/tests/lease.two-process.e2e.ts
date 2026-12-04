@@ -13,18 +13,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@redspark/cordis'
-import { SessionId, SessionSeq } from '@redspark/rsh-session'
-import { SessionAlreadyOwnedError } from '@redspark/rsh-session-persistence'
-import JsonlSessionPersistence from '@redspark/rsh-session-persistence-jsonl'
+import { SessionId, SessionSeq } from '@redspark/rsh-session/native'
+import { SessionAlreadyOwnedError } from '@redspark/rsh-session-persistence/native'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl/native'
 
 const SESSION = 'two-process-lease'
 
 const dirs: string[] = []
-const contexts: Context[] = []
+const contexts: JsonlSessionBackend[] = []
 
 afterEach(async () => {
-  for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
+  for (const ctx of contexts.splice(0)) await ctx.close()
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
 })
 
@@ -40,12 +39,14 @@ describe('two-process write lock (built lib)', () => {
     })
     const exited = new Promise<void>((resolve) => { holder.once('exit', () => { resolve() }) })
     try {
-      await once(holder.stdout, 'data') // 'holding'
+      await Promise.race([
+        once(holder.stdout, 'data'),
+        exited.then(() => { throw new Error('lease holder exited before acquiring the write lock') }),
+      ])
 
-      const ctx = new Context()
+      const ctx = new JsonlSessionBackend({ root, compression: 'none' })
       contexts.push(ctx)
-      await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
-      const mine = ctx.sessionPersistence
+      const mine = ctx
 
       // Excluded while the other process's descriptor holds the kernel lock.
       await expect(mine.open(SessionId(SESSION), 'write')).rejects.toBeInstanceOf(SessionAlreadyOwnedError)

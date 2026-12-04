@@ -1,7 +1,6 @@
-import { Context } from '@redspark/cordis'
-import { createMessage, createSystemMessage, createToolResultMessage, createUserMessage, ToolCallId } from '@redspark/rsh-llm'
+import { createMessage, createSystemMessage, createToolResultMessage, createUserMessage, ToolCallId } from '@redspark/rsh-llm/native'
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
-import SessionStore, {
+import {
   adoptSessionEvent,
   SESSION_FORMAT_VERSION,
   Session,
@@ -14,7 +13,7 @@ import SessionStore, {
   type SurfaceEventType,
   type SurfaceIntent,
   type SurfaceOp,
-} from '@redspark/rsh-session'
+} from '@redspark/rsh-session/native'
 
 const id = SessionId('canonical-envelopes')
 const header = { version: SESSION_FORMAT_VERSION, id, createdAt: 1, isSeeded: false } as const
@@ -178,60 +177,32 @@ describe('canonical event payload acceptance', () => {
     expect(first).toEqual({ config, tools: [{ name: 'tool', description: '', parameters: {} }] })
   })
 
-  it.each(['detached', 'shared-frozen'] as const)('prepares owned restored events without publication (%s)', async (eventState) => {
-    const ctx = new Context()
-    const fiber = ctx.plugin(SessionStore)
-    await fiber
-    try {
-      const event = requestEvent({ header: { config }, reason: 'initial' })
-      const created = vi.fn()
-      ctx.on('session/created', created)
-      const prepared = ctx.sessions.prepare(id, {
-        seed: [event], meta: { ...header }, inheritedEventCount: SessionLogOffset(0), eventState,
-      })
-      expect(prepared.eventAt(SessionSeq(0))).toBe(event)
-      expect(prepared.requestHeader()).toEqual({ config })
-      expect(ctx.sessions.get(id)).toBeUndefined()
-      expect(created).not.toHaveBeenCalled()
-      const invalid = requestEvent({ header: { config, tools: [] }, reason: 'initial' })
-      expect(() => ctx.sessions.prepare(id, {
-        seed: [invalid], meta: { ...header }, inheritedEventCount: SessionLogOffset(0), eventState,
-      })).toThrow(/must omit empty tools/)
-      expect(ctx.sessions.get(id)).toBeUndefined()
-      expect(created).not.toHaveBeenCalled()
-    } finally {
-      await fiber.dispose()
-    }
+  it.each(['detached', 'shared-frozen'] as const)('adopts owned restored events (%s)', (eventState) => {
+    const event = requestEvent({ header: { config }, reason: 'initial' })
+    const restored = Session.fromRestore(id, [event], { ...header }, SessionLogOffset(0), eventState)
+    expect(restored.eventAt(SessionSeq(0))).toBe(event)
+    expect(restored.requestHeader()).toEqual({ config })
+    const invalid = requestEvent({ header: { config, tools: [] }, reason: 'initial' })
+    expect(() => Session.fromRestore(id, [invalid], { ...header }, SessionLogOffset(0), eventState)).toThrow(/must omit empty tools/)
   })
 
-  it('does not publish rejected appends or seeds or change derived state', async () => {
-    const ctx = new Context()
-    const fiber = ctx.plugin(SessionStore)
-    await fiber
-    try {
-      const session = ctx.sessions.create(id)
-      const created = vi.fn()
-      const published = vi.fn()
-      ctx.on('session/created', created)
-      ctx.on('session/event', published)
-      const events = session.snapshotEvents()
-      const messages = session.deriveMessages()
-      for (const { event } of invalidData) {
-        expect(() => appendEvent(session, event)).toThrow()
-        expect(() => ctx.sessions.create(SessionId('invalid-seed'), { seed: [event] })).toThrow()
-        expect(ctx.sessions.get(SessionId('invalid-seed'))).toBeUndefined()
-        expect(session.seq).toBe(0)
-        expect(session.snapshotEvents()).toBe(events)
-        expect(session.surface.nodes).toEqual([])
-        expect(session.surface.replaceGeneration).toBe(0)
-        expect(session.deriveMessages()).toEqual(messages)
-        expect(session.requestHeader()).toBeUndefined()
-      }
-      expect(created).not.toHaveBeenCalled()
-      expect(published).not.toHaveBeenCalled()
-    } finally {
-      await fiber.dispose()
+  it('preserves accepted history and derived state when append or restore rejects', () => {
+    const session = Session.create(id)
+    const published = vi.fn()
+    session.onAppend(published)
+    const events = session.snapshotEvents()
+    const messages = session.deriveMessages()
+    for (const { event } of invalidData) {
+      expect(() => appendEvent(session, event)).toThrow()
+      expect(() => Session.create(SessionId('invalid-seed'), [event])).toThrow()
+      expect(session.seq).toBe(0)
+      expect(session.snapshotEvents()).toBe(events)
+      expect(session.surface.nodes).toEqual([])
+      expect(session.surface.replaceGeneration).toBe(0)
+      expect(session.deriveMessages()).toEqual(messages)
+      expect(session.requestHeader()).toBeUndefined()
     }
+    expect(published).not.toHaveBeenCalled()
   })
 
   it.each([null, [], 1, 'invalid'])('reports malformed restored event envelopes without TypeError (%j)', (value) => {

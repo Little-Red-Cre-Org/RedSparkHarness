@@ -87,7 +87,7 @@ export type LspQueryResult =
   | { readonly kind: 'hover'; readonly hover: LspHover | null }
 
 /**
- * A language-server backend registered on `ctx.lsp`. Each provider owns a stable {@link
+ * A language-server backend registered on `lsp`. Each provider owns a stable {@link
  * LspProviderId} and an extension-to-language-id map (lowercase, leading-dot keys).
  * `findReferences` always includes declarations — the provider enforces this internally; callers
  * get no flag.
@@ -107,7 +107,7 @@ export interface LspProvider {
 }
 
 /**
- * The LSP capability seam (`ctx.lsp`). Owns provider registration/selection and normalized query
+ * The LSP capability seam (`lsp`). Owns provider registration/selection and normalized query
  * execution; exposes exactly the four operations and no protocol escape hatch.
  */
 export interface LspService {

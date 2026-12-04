@@ -8,7 +8,7 @@ Native Web 和桌面端使用相同的 Host 路由处理对话、工作区、设
 
 [Native 会话客户端](../Programs/Web/client/native-session/README.zh.md) 通过共享的 [Connection](../Programs/Web/client/connection/README.zh.md) 发出调用。[Native Web 会话控制器](../Programs/Web/api/native-web-session-controller/README.zh.md) 管理会话与工作区路由，使用有界的会话历史读取，并通过单独接纳的事件流发送实时输出。
 
-[Web 客户端架构](subsystems/web-client.zh.md) 说明界面状态存在哪里，以及 Host 和客户端如何组装。[Typert 参考](subsystems/typert.zh.md) 描述兼容包使用的声明与生成工具。
+[Web 客户端架构](subsystems/web-client.zh.md) 说明界面状态存在哪里，以及 Host 和客户端如何组装。
 
 ## 兼容历史
 

@@ -48,7 +48,10 @@ export const plugin = {
       const stream = async function* (request) {
         if (input.rootScript !== undefined) {
           const entry = input.rootScript[generation - 1]
-          if (entry?.kind !== 'chunks') throw new Error('ptc-external-cancel: canonical root stream is incomplete')
+          if (entry?.kind !== 'chunks') {
+            const results = request.messages.flatMap(message => message.content.filter(block => block.type === 'tool-result'))
+            throw new Error(`ptc-external-cancel: canonical root stream is incomplete: ${JSON.stringify(results)}`)
+          }
           for (const chunk of entry.chunks) yield chunk
           return
         }

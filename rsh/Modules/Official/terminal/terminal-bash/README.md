@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-The native `./native` entry uses the selected subprocess and sandbox-policy services with the same `LocalPtySession`, sanitizer, shell environment and startup preparation as Cordis. `type` selects the backend; `shellDialect` chooses bash or pwsh defaults, and shell, sizing, retention and readiness fields use the shared validated configuration. Native `graceMs` supplies `disposeGraceMs`. A confined policy requires a sandbox Provider; no unconfined fallback is used. Native sandbox mode is installation-fixed and remains attached to the terminal until awaited close.
+The Native `./native` entry allocates PTYs through the selected `subprocess` and `sandboxPolicy` services. Confined PTYs pass the Session ID to the sandbox so the backend can reuse session-owned state.
 
 On Windows, the local ConPTY process is outside Job containment. The local subprocess Provider reports weaker descendant cleanup: processes that escape the directly observed tree may survive close. The native backend inherits that limit and does not claim complete cleanup of an unobservable process.
 
@@ -37,31 +37,31 @@ Choose this backend when work needs an interactive shell or REPL whose state per
 
 ### Composition
 
-Mount the terminal service, a subprocess provider, the sandbox and policy services, this backend, and a tool package:
+Add this row to a Native Host profile with `terminals`, `subprocess`, and `sandboxPolicy`. Select a terminal tool consumer to expose the backend to agents.
 
 ```yaml
-- name: '@redspark/rsh-terminal'
-- name: '@redspark/rsh-subprocess-local'
-- name: '@redspark/rsh-sandbox-local'
-- name: '@redspark/rsh-sandbox-policy'
-- name: '@redspark/rsh-terminal-bash'
-- name: '@redspark/rsh-tool-terminal'
+installations:
+  - id: terminal-backend
+    plugin: '@redspark/rsh-terminal-bash'
+    scope: root
+    config:
+      type: shell
 ```
 
-`danger-full-access` starts the shell directly. Confined modes require a same-world `ctx.sandbox` provider: without one, the spawn fails before the shell starts.
+`danger-full-access` starts the shell directly. Confined modes require a `sandbox` Provider for the same execution world.
 
 ### Configuration
 
 | Field | Default | Meaning |
 |---|---|---|
-| `backendType` | `shell` | Backend type registered on `ctx.terminals` |
+| `type` | Required | Backend type registered with `terminals` |
 | `shellDialect` | `bash` | Interactive shell stack: `bash` or `pwsh` |
 | `shellPath` / `shellArgs` | per dialect | Shell executable and arguments; empty selects the dialect defaults |
 | `maxReadBytes` | `262144` | Maximum UTF-8 bytes returned by one read or settled send |
 | `timeoutMs` | `30000` | Absolute bound on one send wait |
-| `disposeGraceMs` | `3000` | Grace before teardown escalates to `SIGKILL` |
+| `graceMs` | `3000` | Grace before teardown escalates to `SIGKILL` |
 
-The generated [configuration catalog](../../../../Docs/config-catalog.md#redsparkrsh-terminal-bash) is the exhaustive source for every field, including the readiness timings (`pollIntervalMs`, `exactProbeAfterMs`, `idleSilenceMs`, `handoffGraceMs`), terminal size (`rows`, `cols`), and scrollback bounds (`scrollbackLines`, `scrollbackMaxBytes`).
+See [configuration](src/config.ts) for shell, startup, retention, and readiness fields. The [Native entry](src/native.ts) resolves `type` and `graceMs`.
 
 ### Shell dialects and readiness
 
@@ -69,7 +69,7 @@ Both dialects expose the same readiness contract, so consumers are dialect-agnos
 
 ### Sandboxing and safe operation
 
-The shell runs under the effective sandbox boundary for its whole life. In a Cordis composition, changing the effective sandbox mode is rejected while the owner still has open sessions or a spawn in progress — wait for creation to settle and close the sessions first, so a terminal opened with wider access cannot survive a downgrade. The backend supplies only terminal-specific environment overrides; the subprocess provider applies its shared credential scrub.
+The terminal uses the sandbox mode chosen at allocation. Its Session rejects mode changes from allocation until confirmed closure and accepts records of the same mode. The subprocess Provider scrubs credentials from the child environment.
 
 ### Observable outcomes and failures
 
@@ -93,7 +93,7 @@ One backend serves both dialects: bash and pwsh share the same session machinery
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Backend registration, sandbox-mode fence, argv and environment assembly, startup sequence |
+| [`src/native.ts`](src/native.ts) | Backend registration, sandbox-mode guard, argument resolution, and startup |
 | [`src/config.ts`](src/config.ts) | Dialect resolution, defaults, and validation of every timing field |
 | [`src/session.ts`](src/session.ts) | `LocalPtySession`: send lifecycle, readiness polling, scrollback, signals, close |
 | [`src/sanitize.ts`](src/sanitize.ts) | Streaming control-sequence sanitizer and line normalization |
@@ -108,7 +108,7 @@ Cancellation marks queued input as canceled, then signals the current foreground
 
 ### Sandbox-mode fence
 
-A write that would change the effective sandbox mode is rejected before the `sandbox/mode` event commits while that owner has an open session or a spawn in progress. The fence is attached to the exact owner and outlives a provider reload that retains existing sessions.
+Failed startup releases the policy guard after confirmed cleanup. Backend removal awaits closure of its PTYs.
 
 </details>
 
@@ -119,7 +119,7 @@ A write that would change the effective sandbox mode is rejected before the `san
 
 Read these pages when the package-level contract is not enough. They move from the shared terminal model to the service, the tools, and the execution-world substrate.
 
-- [Terminal subsystem reference](../../../../Docs/subsystems/terminal.md) — the service contract this backend implements and the generated `ctx.terminals` surface.
+- [Terminal subsystem reference](../../../../Docs/subsystems/terminal.md) — the service contract this backend implements.
 - [terminal service](../terminal/README.md) — backend registration, owner fencing, and cleanup semantics.
 - [tool-terminal tools](../tool-terminal/README.md) — the model-facing tools that operate sessions.
 - [Subprocess seam](../../../../Docs/subsystems/subprocess.md) — the terminal primitive that owns PTY allocation and process-tree cleanup.

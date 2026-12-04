@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-挂载插件即可让组合拥有一个统一的 skill 注册表。skill 来源（提供方）和消费方（面向模型的目录与 loader，或你自己的代码）都通过 `ctx.skills` 交互；注册表合并任意提供方报告的一切内容，因此一次查找就能看到所有来源的 skill。
+挂载插件即可让组合拥有一个统一的 skill 注册表。skill 来源（提供方）和消费方（面向模型的目录与 loader，或你自己的代码）都通过 Native `skills` 服务 交互；注册表合并任意提供方报告的一切内容，因此一次查找就能看到所有来源的 skill。
 
 ### 何时选择
 
@@ -33,26 +33,27 @@ kind: "package-reference"
 
 ### 挂载与配置
 
-像任何 Cordis 插件一样加载即可。唯一配置项限制内存中保留的已完成提供方目录数量；其余都是提供方行为。
+将注册表加入 Native profile。唯一配置项限制内存中保留的已完成提供方目录数量；其余都是提供方行为。
 
 ```yaml
-- name: '@redspark/rsh-skill'
+installations:
+  - id: skills
+    plugin: '@redspark/rsh-skill'
+    scope: root
 ```
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `collectCacheMaxEntries` | `128` | 内存中保留的已完成 cwd/提供方目录数 |
 
-生成的[配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-skill)是每个受支持字段的穷尽式真源。
-
-Native Host profile 选择本包的 `./native` 入口，该入口提供按 scope 解析的 `skills` 服务。Native 提供方通过 `registerProvider(scope, create)` 注册，并取得仅属于该注册的中止信号与 `invalidate()` 回调；`list`、`snapshot` 和 `get` 使用调用方传入的动态 Agent scope。Native 提供方的异步释放函数会中止信号，并等待该注册的 `list` 和 `get` 工作结束。`NativeSkillRegistry.dispose()` 会关闭查找准入，并等待已接纳的 `list`、`snapshot`、`get` 调用及提供方工作结束。Native Definition 还声明 `skillInvocations`；该能力由 `dsh-tool-skill` 提供，用于通过选定 Program 的 `requestContexts` 注册表路由手动 Skill 调用，详见 [Skills 子系统参考](../../../../Docs/subsystems/skills.zh.md)。Cordis 组合仍可使用 Cordis 根入口。
+Native Host profile 选择本包的 `./native` 入口，该入口提供按 scope 解析的 `skills` 服务。Native 提供方通过 `registerProvider(scope, create)` 注册，并取得仅属于该注册的中止信号与 `invalidate()` 回调；`list`、`snapshot` 和 `get` 使用调用方传入的动态 Agent scope。Native 提供方的异步释放函数会中止信号，并等待该注册的 `list` 和 `get` 工作结束。`NativeSkillRegistry.dispose()` 会关闭查找准入，并等待已接纳的 `list`、`snapshot`、`get` 调用及提供方工作结束。Native Definition 还声明 `skillInvocations`；该能力由 `dsh-tool-skill` 提供，用于通过选定 Program 的 `requestContexts` 注册表路由手动 Skill 调用，详见 [Skills 子系统参考](../../../../Docs/subsystems/skills.zh.md)。
 
 ### 注册表提供什么
 
 - **合并后的单一目录。** 消费方查询工作区的当前目录，即可收到来自所有提供方的全部胜出 skill 摘要，并按名称排序——无需自行做提供方特有的排序或去重。
 - **按需加载。** 按名称查询某个 skill，会从拥有胜出候选项的提供方返回完整指令正文；注册表会重新验证加载的定义，并拒绝在发现与加载之间名称发生变化的陈旧选择。
-- **嵌入式 skill。** 插件可用 `ctx.skills.register(...)` 注册内存中的 skill；注册表会补入默认调用策略与 `runtime` 提供方标签。同层同名运行时注册采用先到先得，并记录警告。
-- **提供方注册。** 提供方用 `ctx.skills.registerProvider(...)` 贡献目录；注册是同步的，返回的 disposer（资源释放）会移除该提供方。`runtime` 是保留的提供方名称。
+- **嵌入式 skill。** 插件可用 `skills.register(scope, skill)` 注册内存中的 skill；注册表会补入默认调用策略与 `runtime` 提供方标签。同层同名运行时注册采用先到先得，并记录警告。
+- **提供方注册。** 提供方用 `skills.registerProvider(scope, create)` 贡献目录；注册是同步的，返回的 disposer（资源释放）会移除该提供方。`runtime` 是保留的提供方名称。
 
 每个 skill 上的调用策略决定哪些接口可以展示并加载它：`modelInvocable` 用于面向模型的工具与目录，`userInvocable` 用于面向用户的命令。注册表保留全部四种组合，因此一次发现结果可以同时服务两个接口，而不会混淆各自的目录。
 
@@ -89,7 +90,7 @@ Skill 摘要保留胜出提供方可选的指令文件 `path`，供提供文件�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Cordis 插件入口、`SkillRegistry` 服务、候选项与定义验证、共享的面向模型渲染 |
+| [`src/index.ts`](src/index.ts) | 共享类型与指令渲染 |
 | [`src/native.ts`](src/native.ts) | Native Host 入口与按 scope 解析的 `NativeSkillRegistry` 提供方 |
 | — | 不发布运行时不变式伴生入口；提供方／运行时 map 与带 revision 的 cache 在注册表内原子变更，且没有独立变更事件或快照可供交叉核对。 |
 
@@ -117,7 +118,6 @@ Skill 摘要保留胜出提供方可选的指令文件 `path`，供提供文件�
 - [skill 子系统参考](../../../../Docs/subsystems/skills.zh.md)——注册表、提供方约定与本地发现优先级。
 - [skill-filesystem 包](../skill-filesystem/README.zh.md)——从磁盘发现 skill 的随附本地提供方。
 - [tool-skill 包](../tool-skill/README.zh.md)——渲染会话目录与 `skill` 工具的消费方。
-- [生成配置目录](../../../../Docs/config-catalog.zh.md#redsparkrsh-skill)——每个配置字段及其源声明。
 - [skill 调用策略 Agent Note](../../../../../.agents/notes/implemented/feature/2026-07-28-skill-invocation-policy.zh.md)——模型与用户调用控制的依据。
 
 -----

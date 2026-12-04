@@ -1,5 +1,5 @@
 ---
-description: "Waterfall-based question and answer service for tools, permission plugins, local answerers, and Agent-scoped Web interactions."
+description: "Scoped human questions for tools and authenticated application answerers."
 kind: "package-reference"
 ---
 
@@ -9,68 +9,47 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-User-interaction Service Definition. It owns `ctx.userQuestions`, the service a model-facing tool or permission plugin uses when it needs to pause work and ask the human for a decision. Use it when a consumer must suspend an operation until the user answers.
+`userQuestions.ask(request)` suspends the caller until an application answerer accepts the question and returns an answer. The request identifies the exact executing Agent and Session. A Session with historical delegation can ask if it resumes as a runtime root.
 
 ## Table of Contents
 
-- [Service: `UserQuestionService` (ctx key: `userQuestions`)](#service-userquestionservice-ctx-key-userquestions)
-- [Role](#role)
+- [Composition](#composition)
+- [Protocol](#protocol)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
 
 -----
 
-<a id="service-userquestionservice-ctx-key-userquestions"></a>
-## Service: `UserQuestionService` (ctx key: `userQuestions`)
+<a id="composition"></a>
+## Composition
 
-### Public API
+Install the Native plugin with the selected `agents` and `activeSessions` services. The registry chooses visible scoped answerers in order. An answerer may delegate once through `next()`. Caller, Agent and registry cancellation propagate to the accepted answerer. Removing an answerer cancels its requests and waits for it to release pending resources.
 
-- `ctx.userQuestions.ask(request): Promise<AskUserQuestionAnswer>` Dispatch the answerer waterfall and wait for the first accepted answer.
+Install [`@redspark/rsh-user-question-broker`](../user-question-broker/README.md) to expose questions to an authenticated application. Its `userQuestionBroker` service matches answers by Agent identity and opaque request id. It rejects malformed and late answers. Disconnecting the last recipient cancels the question.
 
-### Key Types
+<a id="protocol"></a>
+## Protocol
 
-- `AskUserQuestionRequest` — `{ questions: [{ id, question, detail?, header?, options?, multiSelect?, intent? }], agent?, signal? }`; `detail` supplies supporting text that providers render with the question without turning it into an option label. When present, `agent` must be the registry's exact live runtime root.
-- `AskUserQuestionOption` — `{ label, description? }`.
-- `AskUserQuestionIntent` — `{ kind: 'plan-review', approve }`; the tagged presentation intent below.
-- `AskUserQuestionAnswer` — `{ answers: [{ id, selected, custom? }] }`.
-- `UserQuestionError` — `HarnessError` subclass with codes such as `EMPTY_QUESTIONS`, `BAD_INTENT`, `NO_PROVIDER`, `ASK_ABORTED`, `CALLER_NOT_LIVE`, and `DELEGATED_CALLER`.
-
-For a single-select question, `custom` overrides the selected choice and `selected` is empty. For a multi-select question, `custom` may supplement the labels in `selected`. A UI may preserve a skipped item as `{ id, selected: [] }`, keeping the existing answer shape while retaining other answers in the batch.
-
-When a request carries an agent, `ask()` authenticates its exact identity through the live `AgentRegistry` and admits only a runtime root. Durable lineage is not authority: a session with historical delegation depth may ask after it is resumed as a new runtime root, while a live child owned by another agent is rejected even if its durable depth is zero. The Web answerer receives only Agent-scoped requests; an agentless programmatic request remains available to unscoped local waterfall listeners and fails with `NO_PROVIDER` when none accepts it.
-
-### Native composition
-
-The `./native` entry provides `userQuestions` from the selected `agents` and `activeSessions`. Every request carries the exact executing Agent and Session; only root invocations may ask, including historical child Sessions resumed as roots. Answerers are scoped and delegate through `next()` with ancestor cancellation preserved. Removal cancels delegated presentations and waits for their release. The pure `./protocol` entry owns the shared question and answer values; `./types` retains compatibility events.
-
-Select `@redspark/rsh-user-question-broker` as the pending-question Provider. Its `userQuestionBroker` service lets an authenticated application subscribe and answer with the original Agent and an opaque request id. It rejects malformed or late answers; removing the last recipient cancels the pending question. Native applications must supply a transport; this capability group does not install SDK, ACP or Web answering.
-
-### Presentation intent
-
-`intent` declares that a question IS a known kind of decision, so a UI that recognises the tag may present it as such — `plan-review` says `detail` is a plan under review, and `dsh-plan-mode` sets it on the `exit_plan_mode` question. An intent changes presentation only: a UI honouring it answers with the same option labels a generic UI would send, and a UI that does not know the tag renders the generic option list, so callers read the same answer fields either way. `approve` names the label that approves rather than relying on option order. `ask()` rejects with `BAD_INTENT` the two assertions no type can carry: an `approve` naming none of that question's own options, and an intent on a question with no `detail` — the thing it declares itself a review of.
-
-<a id="role"></a>
-## Role
-
-This is the Service Definition package. Consumers such as `@redspark/rsh-tool-ask-user` depend on this service; the Web client contributes an Agent-scoped answerer through Remote Events. The loop stays unchanged: a tool call awaits the waterfall result, and that result resumes the normal agent loop.
+The `./protocol` and `./types` entries expose portable question and answer values. The [user interaction reference](../../../../Docs/subsystems/user-questions.md) covers batch answers, custom text, plan review, and error codes. `parseUserQuestionAnswer` validates an application response against the exact presented batch.
 
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through `dsh-tool-ask-user`, which retains a successful answer as compact JSON or one of these failures: `Error: ask_user_question was aborted before the user answered`, `Error: ask_user_question requires at least one question`, `Error: human interaction requires the exact live calling agent when an agent is supplied`, `Error: human interaction is unavailable while the calling agent is owned by another live agent; include the unresolved question or decision in the child agent's final result`, `Error: no user-questions answerer accepted the request`, or `Error: <message>`. Waiting for the human adds no tokens.
+Indirectly, through [`ask_user_question`](../tool-ask-user/README.md), which returns compact JSON with the chosen labels and custom answers or returns the domain failure to the model.
 
 #### KV Cache effect
 
-No direct invalidation; the named consumer owns any request-prefix changes.
+No direct invalidation.
 
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Agent-scoped Web answering** — Remote Events route the shipped Web answerer only when the request carries a live Agent scope; agentless callers need an unscoped local waterfall listener.
-- **The vocabulary is the question-form shape only** — selectable options plus optional custom text; richer interaction shapes (file pickers, diff-preview confirmations) have no seam vocabulary yet.
+- Applications must supply their answer transport.
+- The protocol supports choices and optional custom text.
 
+No invariant companion is published because the answerer owns the lifetime of each question and the Program durably accepts its results.
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -78,10 +57,6 @@ No direct invalidation; the named consumer owns any request-prefix changes.
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-None.
+The registry returns the selected answer directly and publishes no independently observable request or answer history.
 
 </details>
-
-**Runtime invariant:** No companion is published. The answerer waterfall is resolved per request and returns directly to its caller; the seam publishes no independent request/answer audit stream.
-
-parseUserQuestionAnswer validates application wire answers against the exact presented questions. The pending question broker and Web transport reuse this parser for choice membership, cardinality, duplicate ids and complete batch answers.

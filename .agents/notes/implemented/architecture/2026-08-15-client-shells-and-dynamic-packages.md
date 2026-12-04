@@ -23,13 +23,13 @@ Shared UI libraries still expose synchronous TypeScript and React values to many
 | Layer | Members | Responsibility | Build and load form |
 | --- | --- | --- | --- |
 | Native Web application | `rsh/Programs/Web/application` | Owns the Native `index.html`, Vite configuration, dist chunks, and static assets | Assembles the Native browser output from built package exports |
-| Cordis compatibility shell | `rsh/Compatibility/DSH/web/frontend` | Owns `AppWebEntry`, the legacy page, `PLATFORM_MODULES`, and the worker-preview page | Builds the legacy page and preview into its own `dist/` from shared application source |
+| Compatibility factory checks | `rsh/Scripts/browser-platform-modules.ts` | Declares external module identities used by the retained client factory build |
 | Native browser API | `rsh/Programs/Web/client/web` | Owns the framework-free boot page, Native module-system wiring, and renderer handoff | Cordis-free `staticLinked` `lib/index.js`; no `dsh.client` row |
 | Compatibility static assembly libraries | Cordis, `ui-primitives`, `ui-slots` | Supply shared module identities and direct value APIs to the compatibility shell | ESM `lib/index.js`, merged and chunked by Vite; not Loader entries |
 | Compatibility module bootstrap | `rsh/Programs/Web/client/modules` | Supplies the compatibility module table and its Cordis wrapper | Dynamic package with one ordinary `lib/client.js`; the host delivers its factory early |
 | Dynamic client packages | connection, `ui-renderer`, theme, and feature plugins | Participate in the compatibility application through Cordis services, slots, and effects | Declare `dsh.client`, emit self-registering `lib/client.js`, and remain host-graph entries |
 
-`rsh/Programs/Web/client/web` publishes the Cordis-free Native browser API. `rsh/Compatibility/DSH/web/frontend` owns the Cordis peer and the legacy startup kernel. Both Web applications consume built package exports rather than aliases into workspace source.
+`rsh/Programs/Web/client/web` publishes the Native browser API. The Host supplies the installed client module manifest.
 
 The `staticLinked` preset leaves every bare specifier as an external import in `lib/index.js` and emits relative CSS assets beside it. The Vite host resolves and deduplicates those imports and decides final chunk boundaries. A static library therefore does not copy the host's bundling policy into its own artifact.
 

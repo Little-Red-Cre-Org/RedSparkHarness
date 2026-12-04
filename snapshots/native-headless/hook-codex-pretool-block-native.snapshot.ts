@@ -27,6 +27,8 @@ it('replays the recorded hook-codex-pretool-block session through a Native profi
     // the tool body — produces the model-visible refusal.
     workspaceFiles: { 'workspace/codex-hooks.json': 'codex-hooks.json' },
     modules: [
+      { name: 'rsh-invariants', path: 'rsh/Core/runtime-diagnostics/invariants' },
+      { name: 'rsh-hook-protocol', path: 'rsh/Modules/Official/hooks/hook-protocol' },
       { name: 'rsh-permission-presets', path: 'rsh/Modules/Official/interaction/permission-presets' },
       { name: 'rsh-session-title', path: 'rsh/Engine/session/session-title' },
       { name: 'rsh-native-approval', path: 'rsh/Modules/Official/interaction/native-approval' },
@@ -70,6 +72,8 @@ it('replays the recorded hook-codex-pretool-block session through a Native profi
     },
     model: { plugin: 'rsh-llm-replay-native', config: { file: fixture, script: deriveReplayScript(recorded) } },
     extraRows: (paths) => [
+      { id: 'invariants', plugin: '@redspark/rsh-invariants', scope: 'root' },
+      { id: 'hook-record-checks', plugin: '@redspark/rsh-hook-protocol', scope: 'root' },
       { id: 'session-execution', plugin: '@redspark/rsh-native-session-execution', scope: 'root' },
       { id: 'permission-presets', plugin: '@redspark/rsh-permission-presets', scope: 'root' },
       { id: 'sandbox-policy', plugin: '@redspark/rsh-native-sandbox-policy', scope: 'root',

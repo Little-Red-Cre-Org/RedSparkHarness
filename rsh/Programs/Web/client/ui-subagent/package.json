@@ -24,20 +24,14 @@
     "watch": "tsdown --watch"
   },
   "license": "MIT",
-  "peerDependencies": {
-    "@redspark/cordis": "workspace:^"
-  },
   "devDependencies": {
-    "@redspark/rsh-client-test-runtime": "workspace:^",
     "@redspark/rsh-client-ui-conversation": "workspace:^",
     "@redspark/rsh-client-ui-input-trigger": "workspace:^",
     "@redspark/rsh-client-ui-primitives": "workspace:^",
     "@redspark/rsh-client-ui-slots": "workspace:^",
-    "@redspark/rsh-subagent": "workspace:^",
     "@redspark/rsh-token-meter": "workspace:^",
     "@types/react": "~18.3.1",
     "@types/react-dom": "~18.3.0",
-    "@redspark/cordis": "workspace:^",
     "react-dom": "^18.2.0",
     "@redspark/rsh-client-connection": "workspace:^",
     "@redspark/rsh-session": "workspace:^",

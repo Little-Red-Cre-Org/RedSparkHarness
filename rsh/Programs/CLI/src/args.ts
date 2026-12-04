@@ -3,9 +3,7 @@
  *
  * The launcher parses only what it owns — which profile to boot, which extra
  * patch overlays to apply, and the config dumps — and hands **everything after
- * its own flags** to the booted tree verbatim, where injected app plugins parse
- * their own flag families and print their own `--help` (see
- * `@redspark/rsh-cmdline`). Launcher flags therefore come first: the first
+ * its own flags** to the selected Native Program. Launcher flags come first: the first
  * token this parser does not recognize starts the inner arguments, so
  * `dsh --profile rsh --resume abc` boots the rsh profile with `--resume abc`,
  * and `dsh --profile native-web -h` prints the web app's help, not this one's.

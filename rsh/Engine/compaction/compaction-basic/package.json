@@ -1,6 +1,6 @@
 {
   "name": "@redspark/rsh-compaction-basic",
-  "description": "Token-meter-driven compaction policy and LLM summarization backend for the RedSpark Harness",
+  "description": "Native token-meter-driven compaction policy and LLM summarization for the RedSpark Harness",
   "version": "1.0.0",
   "publishConfig": {
     "access": "public"
@@ -54,8 +54,6 @@
     }
   },
   "peerDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
     "@redspark/rsh-commands": "workspace:^",
     "@redspark/rsh-compaction": "workspace:^",
     "@redspark/rsh-compaction-tool-result-pruner": "workspace:^",
@@ -64,39 +62,30 @@
     "@redspark/rsh-token-meter": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@redspark/cordis": {
-      "optional": true
-    },
-    "@redspark/rsh-agent": {
-      "optional": true
-    },
     "@redspark/rsh-compaction-tool-result-pruner": {
       "optional": true
     }
   },
   "dependencies": {
     "@redspark/rsh-util-values": "workspace:^",
-    "@redspark/schemastery": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "@redspark/rsh-native-model-execution": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^"
   },
   "devDependencies": {
-    "@redspark/cordis": "workspace:^",
-    "@redspark/cordis-plugin-include": "workspace:^",
-    "@redspark/cordis-plugin-loader": "workspace:^",
-    "@redspark/rsh-agent": "workspace:^",
-    "@redspark/rsh-agent-loop": "workspace:^",
-    "@redspark/rsh-agent-loop-testkit": "workspace:^",
     "@redspark/rsh-commands": "workspace:^",
     "@redspark/rsh-compaction": "workspace:^",
     "@redspark/rsh-compaction-tool-result-pruner": "workspace:^",
     "@redspark/rsh-invariants": "workspace:^",
     "@redspark/rsh-llm": "workspace:^",
-    "@redspark/rsh-llm-retry": "workspace:^",
     "@redspark/rsh-session": "workspace:^",
-    "@redspark/rsh-session-projection": "workspace:^",
     "@redspark/rsh-token-meter": "workspace:^",
-    "@redspark/rsh-tools": "workspace:^"
+    "@redspark/rsh-fs-local": "workspace:^",
+    "@redspark/rsh-session-persistence": "workspace:^",
+    "@redspark/rsh-session-persistence-jsonl": "workspace:^",
+    "@redspark/rsh-native-agent": "workspace:^",
+    "@redspark/rsh-native-tools": "workspace:^",
+    "@redspark/rsh-native-prompt": "workspace:^",
+    "@redspark/rsh-native-headless": "workspace:^"
   }
 }
