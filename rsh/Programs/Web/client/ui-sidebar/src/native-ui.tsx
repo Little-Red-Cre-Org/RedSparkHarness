@@ -78,7 +78,7 @@ type NativeWorkspacesInjected = {
   reorderWorkspace: NativeWorkspaceClient['reorder']
   reorderSession: NativeWorkspaceClient['reorderSession']
   deleteWorkspace: NativeWorkspaceClient['delete']
-  collapseNarrow: () => void
+  showConversation: () => void
   toggleSidebar: () => void
 }
 type NativeWorkspacesProps = PropsRuntime<'sidebar.workspaces'> & InjectFace<NativeWorkspacesInjected> & PropsLocale<'nativeSidebar'>
@@ -179,7 +179,7 @@ function NativeSessionBrowser({
   beginNavigation, isCurrentNavigation,
   renameTitle, refreshTitle,
   searchSessions, archiveSession, selectWorkspace, useHomeDirectory, listDirectory, createDirectory, createWorkspace,
-  renameWorkspace, deleteWorkspace, reorderWorkspace, reorderSession, collapseNarrow, toggleSidebar, t,
+  renameWorkspace, deleteWorkspace, reorderWorkspace, reorderSession, showConversation, toggleSidebar, t,
 }: {
   wide: boolean
   useConversation: SnapshotSelectorHook<NativeConversationSnapshot>
@@ -203,7 +203,7 @@ function NativeSessionBrowser({
   reorderWorkspace: NativeWorkspaceClient['reorder']
   reorderSession: NativeWorkspaceClient['reorderSession']
   deleteWorkspace: NativeWorkspaceClient['delete']
-  collapseNarrow: () => void
+  showConversation: () => void
   toggleSidebar: () => void
   t: NativeSidebarTranslate
 }) {
@@ -349,7 +349,7 @@ function NativeSessionBrowser({
   }
   const openSession = (id: NativeSessionId): void => {
     openRequest.current = undefined
-    collapseNarrow()
+    showConversation()
     if (snapshot.state === 'loading') {
       setPendingSessionId(id)
       return
@@ -994,13 +994,16 @@ export const plugin: NativePlugin = {
         reorderWorkspace: (id, before) => workspaceClient.reorder(id, before, context.signal),
         reorderSession: (id, session, before) => workspaceClient.reorderSession(id, session, before, context.signal),
         toggleSidebar: layout.toggleSidebar.bind(layout),
-        collapseNarrow: layout.collapseNarrow.bind(layout),
+        showConversation: () => {
+          if (layout.panelInfo.getSnapshot().activePanelId !== null) layout.selectPanel(null)
+          layout.collapseNarrow()
+        },
       }),
     }, ({ wide, useConversation, useWorkspaceRegistry, useHomeDirectory, displayTitle,
       admitSession, selectSession, deselectSession, renameTitle, refreshTitle,
       beginNavigation, isCurrentNavigation,
       searchSessions, archiveSession, selectWorkspace, listDirectory, createDirectory, createWorkspace,
-      renameWorkspace, deleteWorkspace, reorderWorkspace, reorderSession, collapseNarrow, toggleSidebar,
+      renameWorkspace, deleteWorkspace, reorderWorkspace, reorderSession, showConversation, toggleSidebar,
       t }: NativeWorkspacesProps) => (
       <NativeSessionBrowser wide={wide} useConversation={useConversation} useWorkspaceRegistry={useWorkspaceRegistry}
         useHomeDirectory={useHomeDirectory}
@@ -1011,7 +1014,7 @@ export const plugin: NativePlugin = {
         listDirectory={listDirectory} createDirectory={createDirectory} createWorkspace={createWorkspace}
         renameWorkspace={renameWorkspace} deleteWorkspace={deleteWorkspace}
         reorderWorkspace={reorderWorkspace} reorderSession={reorderSession}
-        collapseNarrow={collapseNarrow} toggleSidebar={toggleSidebar} t={t} />))))
+        showConversation={showConversation} toggleSidebar={toggleSidebar} t={t} />))))
     context.effect(slots.inject('sidebar.panellist', () => slots.register({
       name: 'sidebar.panellist', id: scheduledTasksPanelId, order: 10, label: () => locale.bind('nativeSidebar')('scheduleAction'),
     }, ({ size }) => <IconClockOutline16 size={size} />)))

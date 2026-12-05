@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, it, onTestFailed } from 'vitest'
+import type { Locator } from 'playwright'
 import { captureStableAria, compareOrRefreshGolden, webSnapshotMode } from './scaffold.ts'
 import { launchNativeWeb } from './native-scaffold.ts'
 import { connectNativeWorkspace, saveFailureShot } from './support.ts'
@@ -20,24 +21,43 @@ function titledWorkflow(fixture: string, title: string, messageSeq: number): str
   return `${log}\n${JSON.stringify(event)}\n`
 }
 
+async function expectTabIcons(tabs: Locator, labels: readonly string[]): Promise<void> {
+  for (const label of labels) {
+    const tab = tabs.getByRole('tab', { name: label, exact: true })
+    const icon = tab.locator('[aria-hidden="true"] > svg')
+    expect(await icon.isVisible()).toBe(true)
+    const metrics = await icon.evaluate((svg) => {
+      const rect = svg.getBoundingClientRect()
+      const tab = svg.closest('button')
+      const matchedColor = tab !== null && getComputedStyle(svg).color === getComputedStyle(tab).color
+      return { width: rect.width, height: rect.height, matchedColor }
+    })
+    expect(metrics).toEqual({ width: 14, height: 14, matchedColor: true })
+  }
+}
+
 it.skipIf(mode === 'record')('reads a recorded Session through Context, Fleet, Insights, and /context', async () => {
   const seedId = 'context-insights'
   const scaffold = await launchNativeWeb({
     drop: ['pi-ai'], silentModel: true,
     seed: { fixture, seedId, agentPreset: 'minimal', systemPrompt: 'You are a helpful software engineer assistant.' },
-    seeds: [{ fixture: child, seedId: 'context-insights-child', parentSessionId: seedId }],
+    seeds: [{ fixture: child, seedId: 'context-insights-child', parentSessionId: seedId,
+      agentPreset: 'minimal', systemPrompt: 'You are a helpful software engineer assistant.',
+    }],
   })
   try {
     const { page } = scaffold
     onTestFailed(() => saveFailureShot(page, 'web-e2e-context-insights'))
     await connectNativeWorkspace(page, scaffold.workspaceCwd)
-    await page.getByRole('treeitem', { name: /Use the bash tool to/u }).click()
+    const rootRow = page.getByRole('treeitem', { name: /Use the bash tool to/u })
+    await rootRow.click()
     await page.getByRole('tabpanel', { name: 'Conversation', exact: true }).getByText('DONE', { exact: true }).waitFor()
     const main = page.locator('[data-slot="main"]')
     const tabs = main.getByRole('tablist')
     const conversationTab = tabs.getByRole('tab', { name: 'Conversation', exact: true })
     const contextTab = tabs.getByRole('tab', { name: 'Context', exact: true })
     const fleetTab = tabs.getByRole('tab', { name: 'Fleet', exact: true })
+    await expectTabIcons(tabs, ['Conversation', 'Trajectory', 'Context', 'Fleet'])
     await conversationTab.press('End')
     expect(await fleetTab.getAttribute('aria-selected')).toBe('true')
     await fleetTab.press('ArrowLeft')
@@ -108,6 +128,8 @@ it.skipIf(mode === 'record')('reads a recorded Session through Context, Fleet, I
     const row = list.value.find(item => item.header.id === seedId)
     if (row === undefined) throw new Error('Seeded Session is missing from the list')
     await page.clock.setFixedTime(new Date(row.updatedAt))
+    await fleetTab.click()
+    expect(await fleetTab.getAttribute('aria-selected')).toBe('true')
     await page.getByRole('button', { name: 'Context Insights', exact: true }).click()
     await main.getByRole('heading', { name: 'Context Insights', exact: true }).waitFor()
     await main.getByRole('heading', { name: 'Cache hit rate' }).waitFor()
@@ -122,6 +144,32 @@ it.skipIf(mode === 'record')('reads a recorded Session through Context, Fleet, I
     await page.setViewportSize({ width: 560, height: 960 })
     const sessions = main.locator('section').filter({ has: page.getByRole('textbox', { name: 'Search sessions' }) })
     expect(await sessions.evaluate(section => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(1)
+    const overview = main.getByRole('main', { name: 'Context Insights' })
+    await overview.getByRole('heading', { name: 'Context Insights', exact: true }).hover()
+    const scrollPosition = () => overview.evaluate(element => element.scrollTop)
+    await page.mouse.wheel(0, 620)
+    await expect.poll(scrollPosition).toBeGreaterThan(0)
+    expect(await overview.getAttribute('tabindex')).toBe('0')
+    await overview.press('Home')
+    await expect.poll(scrollPosition).toBe(0)
+    await overview.press('PageDown')
+    await expect.poll(scrollPosition).toBeGreaterThan(0)
+
+    await page.setViewportSize({ width: 1365, height: 900 })
+    const readsBeforeReturn = historyReads
+    await rootRow.click()
+    await main.getByRole('tabpanel', { name: 'Conversation', exact: true }).getByText('DONE', { exact: true }).waitFor()
+    expect(await conversationTab.getAttribute('aria-selected')).toBe('true')
+    expect(historyReads).toBe(readsBeforeReturn)
+
+    await tabs.getByRole('tab', { name: 'Trajectory', exact: true }).click()
+    await page.getByRole('button', { name: 'Scheduled tasks', exact: true }).click()
+    await main.getByRole('heading', { name: 'Scheduled tasks', exact: true }).waitFor()
+    const childRow = page.getByRole('treeitem', { name: /Send exactly CHILD_MESSAGE_OK to your/u })
+    await childRow.click()
+    await expect.poll(() => childRow.getAttribute('aria-selected')).toBe('true')
+    expect(await conversationTab.getAttribute('aria-selected')).toBe('true')
+    expect(await main.getByRole('heading', { name: 'Scheduled tasks', exact: true }).count()).toBe(0)
     expect(scaffold.pageErrors).toEqual([])
   } finally {
     await scaffold.close()
@@ -184,6 +232,21 @@ it.skipIf(mode === 'record')('presents settled workflow tasks from a recorded pa
     })
     expect(bounds.lines).toBeGreaterThan(1)
     expect(bounds.fits).toBe(true)
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    await settings.getByRole('combobox', { name: 'Language', exact: true }).selectOption({ label: '中文' })
+    await page.getByRole('dialog', { name: '设置' }).getByRole('button', { name: '关闭设置', exact: true }).click()
+    const localizedTabs = main.getByRole('tablist', { name: '会话视图' })
+    await localizedTabs.getByRole('tab', { name: '对话', exact: true }).waitFor()
+    await expectTabIcons(localizedTabs, ['对话', '轨迹', '上下文', '编队'])
+    expect(await localizedTabs.evaluate((list) => {
+      const bounds = list.getBoundingClientRect()
+      return [...list.querySelectorAll('button')].every((button) => {
+        const rect = button.getBoundingClientRect()
+        return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1
+      })
+    })).toBe(true)
     expect(scaffold.pageErrors).toEqual([])
   } finally {
     await scaffold.close()

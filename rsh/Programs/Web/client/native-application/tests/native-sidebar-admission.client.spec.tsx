@@ -120,7 +120,7 @@ afterEach(() => {
 })
 
 /** Mount the native shell over three Sessions in one Workspace; the Workspace baseline waits for `baselineGate`. */
-async function harness(baselineGate: Promise<void> = Promise.resolve()) {
+async function harness(baselineGate: Promise<void> = Promise.resolve(), extensionTab?: NativePlugin) {
   localStorage.setItem('dsh.native.onboarding.welcome', '2026-08-13.1')
   vi.stubEnv('RSH_CLIENT_TITLE', 'Product')
   vi.stubGlobal('innerWidth', 1280)
@@ -390,6 +390,7 @@ async function harness(baselineGate: Promise<void> = Promise.resolve()) {
     { plugin: layout, scope, config: undefined },
     { plugin: sidebar, scope, config: undefined },
     { plugin: rightbar, scope, config: undefined },
+    ...(extensionTab === undefined ? [] : [{ plugin: extensionTab, scope, config: undefined }]),
     { plugin: mountApplication(container), scope, config: undefined },
   ], 'client'))
   await host.start()
@@ -399,6 +400,38 @@ async function harness(baselineGate: Promise<void> = Promise.resolve()) {
 const untrusted = (): Error => Object.assign(new Error('Workspace is not trusted'),
   { code: 'native/workspace-untrusted', details: { path: 'C:\\Work\\Shared' } })
 const row = (name: RegExp): HTMLElement => screen.getByRole('treeitem', { name })
+
+it('returns from a global panel to the selected conversation without reading its history again', async () => {
+  const extensionTab: NativePlugin = {
+    apiVersion: 1, name: 'test-native-text-tab', targets: ['client'], requires: ['clientApplication', 'clientSlots'], provides: [],
+    resolve: () => (context) => {
+      const slots = context.require('clientSlots')
+      context.effect(slots.inject('native.conversation.tab', () => slots.register({
+        name: 'native.conversation.tab', key: 'test-extension', label: 'Text-only extension',
+      }, () => null)))
+    },
+  }
+  const { host, createWorkspace, clientMock } = await harness(Promise.resolve(), extensionTab)
+  try {
+    fireEvent.click(await screen.findByRole('treeitem', { name: /Alpha/u }))
+    const conversation = await screen.findByRole('tab', { name: 'Conversation' })
+    expect(screen.getByRole('tab', { name: 'Text-only extension' }).querySelector('svg')).toBeNull()
+    await waitFor(() => { expect(clientMock.history).toHaveBeenCalledTimes(2) })
+    fireEvent.click(screen.getByRole('tab', { name: 'Trajectory' }))
+    expect(conversation.getAttribute('aria-selected')).toBe('false')
+    const historyReads = clientMock.history.mock.calls.length
+    const admissions = createWorkspace.mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: 'Scheduled tasks' }))
+    await screen.findByRole('heading', { name: 'Scheduled tasks' })
+
+    fireEvent.click(row(/Alpha/u))
+    const returned = await screen.findByRole('tab', { name: 'Conversation' })
+    expect(returned.getAttribute('aria-selected')).toBe('true')
+    expect(row(/Alpha/u).getAttribute('aria-selected')).toBe('true')
+    expect(clientMock.history).toHaveBeenCalledTimes(historyReads)
+    expect(createWorkspace).toHaveBeenCalledTimes(admissions)
+  } finally { await host.stop() }
+}, 20_000)
 
 it('falls back to the neighbouring row when the archived Session had a cancelled admission', async () => {
   const { host, createWorkspace, clientMock } = await harness()

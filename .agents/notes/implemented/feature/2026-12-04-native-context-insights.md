@@ -16,6 +16,8 @@ Context groups window occupancy and category totals at the start of the inspecti
 
 Overview dates use UTC and attribute model usage to the recorded start of the attempt. A selected day scopes totals, charts, and the Session list. The view identifies unreadable history alongside the reported totals. Summary requests finish their current page before reading newer revisions, so one active Session cannot cancel a pending read for another Session.
 
+The Context Insights overview owns its scroll area inside the shared Native center column, so the application frame stays fixed. Activating a sidebar Session row asks the layout to show the Conversation before the sidebar checks whether a different Session needs admission. Returning to the current Session reuses its loaded history. The shared Native tab strip pairs the shipped views with icons while extension registrations supply their labels.
+
 Prompt pages retain the selected log sequence. The Host formats and estimates the requested entries and uses the remaining entries to determine whether a next page exists. Cost uses the installed catalog's USD list price when the provider and model are known. DeepSeek's documented legacy Flash names use the official Flash estimate. [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/)
 
 Fleet associates a workflow member with its parent Session and the workflow’s run and member identifiers. The parent journal supplies dispatch order and settlement, while each child retains its own context. Workflow activity goes through the same bounded activity pages as other Session evidence. The Client shares member snapshots between the Fleet tree and the evidence views so switching focus does not require another history read.

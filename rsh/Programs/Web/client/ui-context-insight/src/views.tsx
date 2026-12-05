@@ -606,7 +606,7 @@ export function Insights({ sessions, title, openSession, close, preferences, rea
     for (const part of Object.keys(composition) as NativeContextCategory[]) composition[part] += day.composition[part]
   }
   const dayLabel = (day: number): string => new Date(day * dayMs).toLocaleDateString(undefined, { timeZone: 'UTC' })
-  return <main className={`${css.page} ${css.overview}`}>
+  return <main className={`${css.page} ${css.overview}`} tabIndex={0} aria-label={t('insights')}>
     <header className={css.header}><h1>{t('insights')}</h1><Button size="sm" onClick={close}>{t('close')}</Button></header>
     {overview.status === 'ready' ? null : <ReadStatus status={overview.status} retry={overview.retry} t={t} />}
     {overview.status === 'ready' && incompleteHistory ? <p className={css.muted}>{t('partialHistory')}</p> : null}

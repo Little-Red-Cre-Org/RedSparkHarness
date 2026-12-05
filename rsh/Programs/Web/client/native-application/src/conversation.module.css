@@ -115,21 +115,39 @@
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: stretch;
-  gap: 20px;
+  column-gap: clamp(8px, 2.2vw, 20px);
   min-width: 0;
-  height: 34px;
 }
 
 .tabs button {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
   padding: 0 0 2px;
   border: 0;
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   font: inherit;
   font-size: 13px;
+  text-align: start;
   cursor: pointer;
+}
+
+.tabIcon {
+  display: inline-flex;
+  flex: none;
+}
+
+.tabLabel {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .tabs button[data-active] {
