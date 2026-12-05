@@ -400,6 +400,60 @@ it('keeps older request pages stable during live revisions and previews known wo
   expect(screen.queryByRole('button', { name: 'Turn 1 · Step 1 · Attempt 1' })).toBeNull()
 })
 
+it('keeps pinned pricing intact and resumes paging only after the updated snapshot loads', async () => {
+  const usage = { input: 10, output: 1, total: 11, incomplete: 0, unpriced: 0, estimatedUsd: 0.3 }
+  const step = {
+    seq: 10, fromSeq: 9, throughSeq: 11, turn: 2, step: 1, attempt: 1, time: now, composition, usage,
+  }
+  const current: NativeContextSnapshot = {
+    summary: { days: [], composition, missingUsage: 0, totals: usage },
+    pending: false, olderSteps: 10, olderActivity: 8, steps: [step], activity: [],
+  }
+  const revisedUsage = { ...usage, estimatedUsd: 2.5 }
+  const revised = { ...current, summary: { ...current.summary, totals: revisedUsage }, steps: [{ ...step, usage: revisedUsage }] }
+  const earlierPage = { ...revised, olderSteps: undefined, steps: [
+    { ...step, seq: 5, fromSeq: 4, throughSeq: 6, turn: 1, usage: revisedUsage },
+  ] }
+  const pendingEarlier = Promise.withResolvers<NativeContextSnapshot>()
+  const pendingReprice = Promise.withResolvers<NativeContextSnapshot>()
+  const context = vi.fn<ContextReads['contextInsights']>().mockResolvedValueOnce(current)
+    .mockReturnValueOnce(pendingEarlier.promise).mockReturnValueOnce(pendingReprice.promise).mockResolvedValue(earlierPage)
+  const reads: ContextReads = { contextInsights: context, contextDetail: async () => ({ cut: 0, items: [] }),
+    contextOverview: async () => [], balance: async () => [],
+  }
+  const id = session('pinned-price', '/workspace').header.id
+  const view = render(<SessionContext sessionId={id} revision={1} reads={reads} preferences={preferences} t={t} />)
+  const earlierRequests = await screen.findByRole('button', { name: 'Load earlier requests' })
+  const earlierEvents = screen.getByRole('button', { name: 'Load earlier events' })
+  const selected = screen.getByRole('button', { name: 'Turn 2 · Step 1 · Attempt 1' })
+  fireEvent.click(selected)
+  fireEvent.click(earlierRequests)
+  view.rerender(<SessionContext sessionId={id} revision={1} pricingRevision={1} reads={reads} preferences={preferences} t={t} />)
+
+  expect(context.mock.calls[1]?.[1]?.aborted).toBe(true)
+  await settle(pendingEarlier, 'result', earlierPage)
+  expect(screen.queryByRole('button', { name: 'Turn 1 · Step 1 · Attempt 1' })).toBeNull()
+  expect(selected.getAttribute('aria-pressed')).toBe('true')
+  expect(earlierRequests).toHaveProperty('disabled', true)
+  expect(earlierEvents).toHaveProperty('disabled', true)
+  expect(screen.getByText('$0.30', { exact: true })).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh context' }))
+  expect(context).toHaveBeenCalledTimes(3)
+  expect(earlierRequests).toHaveProperty('disabled', true)
+  fireEvent.click(earlierRequests)
+  fireEvent.click(earlierEvents)
+  expect(context).toHaveBeenCalledTimes(3)
+  expect(screen.queryByRole('button', { name: 'Refresh context' })).toBeNull()
+
+  await settle(pendingReprice, 'result', revised)
+  expect(screen.getByText('$2.50', { exact: true })).toBeTruthy()
+  expect(earlierRequests).toHaveProperty('disabled', false)
+  fireEvent.click(earlierRequests)
+  expect(await screen.findByRole('button', { name: 'Turn 1 · Step 1 · Attempt 1' })).toBeTruthy()
+  expect(context).toHaveBeenCalledTimes(4)
+})
+
 it.each(['result', 'failure'] as const)('retains current evidence and cancels an older activity %s on refresh', async (outcome) => {
   const usage = { input: 10, output: 1, total: 15, cacheRead: 4, incomplete: 0, unpriced: 1, estimatedUsd: 0.001 }
   const earlier = Promise.withResolvers<NativeContextSnapshot>()
