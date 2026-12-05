@@ -165,6 +165,23 @@ function reuseCatalogProvider(base: Provider, spec: ProviderSpec): Provider {
   }
 }
 
+// Endpoint markers recognized by pi-ai 1.0's Chat Completions role detection.
+const SYSTEM_ROLE_ENDPOINT_MARKERS = [
+  'api.z.ai', 'open.bigmodel.cn', 'api.together.ai', 'api.together.xyz', 'api.moonshot.', 'openrouter.ai',
+  'api.cloudflare.com', 'gateway.ai.cloudflare.com', 'integrate.api.nvidia.com', 'api.ant-ling.com',
+  'cerebras.ai', 'deepseek.com', 'api.x.ai', 'chutes.ai', 'opencode.ai',
+]
+
+/** Preserve the instruction role for configured reasoning routes with a generic Chat Completions endpoint. */
+function customCompletionsInstructionRole(model: Model<Api>): Model<Api> {
+  if (model.api !== 'openai-completions' || !model.reasoning) return model
+  const { compat } = model as Model<'openai-completions'>
+  if (compat?.supportsDeveloperRole !== undefined) return model
+  const endpoint = model.baseUrl.toLowerCase()
+  if (SYSTEM_ROLE_ENDPOINT_MARKERS.some(marker => endpoint.includes(marker))) return model
+  return { ...model, compat: { ...compat, supportsDeveloperRole: true } }
+}
+
 /**
  * Build the pi-ai provider for one resolved route.
  * @param spec - the resolved route facts.
@@ -193,7 +210,7 @@ export function buildProvider(spec: ProviderSpec): Provider {
     name: spec.displayName,
     ...spec.baseURL === undefined ? {} : { baseUrl: spec.baseURL },
     auth: routeAuth(spec, catalog),
-    models: spec.models,
+    models: catalog === undefined ? spec.models.map(customCompletionsInstructionRole) : spec.models,
     api: factory(),
   })
 }

@@ -705,9 +705,9 @@ describe('provider profile lifecycle', () => {
     expect(server.requests[1]).not.toHaveProperty('reasoning_effort')
   })
 
-  it('keeps the system role on a declared route whose gateway rejects the developer one', async () => {
+  it('keeps generic Chat Completions instruction roles and honors explicit gateway settings', async () => {
     vi.stubEnv('PI_TEST_KEY', 'test-key')
-    const server = await mockServer([{ events: textEvents }, { events: textEvents }])
+    const server = await mockServer(Array.from({ length: 7 }, () => ({ events: textEvents })))
     const ctx = await configured({
       providers: {
         'acme-gateway': {
@@ -717,15 +717,33 @@ describe('provider profile lifecycle', () => {
           models: [
             { id: 'acme-think', reasoningEfforts: { off: null, high: 'high' }, compat: { supportsDeveloperRole: false } },
             { id: 'acme-developer', reasoningEfforts: { off: null, high: 'high' }, compat: { supportsDeveloperRole: true } },
+            { id: 'acme-default', reasoningEfforts: { off: null, high: 'high' } },
+            { id: 'acme-chat' },
           ],
+        },
+        'strict-gateway': {
+          apiKeyEnv: 'PI_TEST_KEY',
+          api: 'openai-completions',
+          baseURL: `${server.url}/v1`,
+          compat: { supportsDeveloperRole: false },
+          models: [
+            { id: 'acme-default', reasoningEfforts: { off: null, high: 'high' } },
+            { id: 'acme-developer', reasoningEfforts: { off: null, high: 'high' }, compat: { supportsDeveloperRole: true } },
+          ],
+        },
+        'deepseek-alias': {
+          apiKeyEnv: 'PI_TEST_KEY',
+          api: 'openai-completions',
+          baseURL: `${server.url}/deepseek.com/v1`,
+          models: [{ id: 'deepseek-reasoner', reasoningEfforts: { off: null, high: 'high' } }],
         },
       },
     })
-    const roles = async (model: string): Promise<string[]> => {
+    const roles = async (provider: string, model: string, reasoning = true): Promise<string[]> => {
       await assemble(ctx, {
-        provider: 'acme-gateway',
+        provider,
         model,
-        reasoningEffort: ReasoningEffortId('high'),
+        ...reasoning ? { reasoningEffort: ReasoningEffortId('high') } : {},
         system: 'you are a harness',
         messages: [],
       })
@@ -733,8 +751,13 @@ describe('provider profile lifecycle', () => {
       return request.messages.map(message => message.role)
     }
 
-    expect(await roles('acme-think')).toEqual(['system'])
-    expect(await roles('acme-developer')).toEqual(['developer'])
+    expect(await roles('acme-gateway', 'acme-think')).toEqual(['system'])
+    expect(await roles('acme-gateway', 'acme-developer')).toEqual(['developer'])
+    expect(await roles('acme-gateway', 'acme-default')).toEqual(['developer'])
+    expect(await roles('acme-gateway', 'acme-chat', false)).toEqual(['system'])
+    expect(await roles('strict-gateway', 'acme-default')).toEqual(['system'])
+    expect(await roles('strict-gateway', 'acme-developer')).toEqual(['developer'])
+    expect(await roles('deepseek-alias', 'deepseek-reasoner')).toEqual(['system'])
   })
 
   it('sends a declared off value as the effort parameter instead of omitting it', async () => {

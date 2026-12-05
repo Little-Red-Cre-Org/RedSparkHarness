@@ -14,6 +14,8 @@ pi-ai 适配器显式分类上游兼容字段，并且只持久化后续请求�
 
 可选的 `providerThinkingLevel` 保存在适配器 replay-v2 响应元数据中，让 Anthropic 历史保留提供方原生 effort。缺失仍然有效；回放版本与已发布 Session 格式均不改变。回放来源保留请求模型，`responseModel` 则保留 Anthropic 别名解析或回退后的模型。重建会恢复该原生模型，让 pi-ai 继续应用其跨模型签名规则。提供方无关的 LLM API 保持不变；[按提供方路由的回放归属规则](../architecture/2026-07-14-provider-routed-llm-adapters.zh.md) 仍然适用。0.84.2 Anthropic 适配器[从请求初始化 `model`](https://github.com/earendil-works/pi/blob/v0.84.2/packages/ai/src/api/anthropic-messages.ts#L510-L515)，并且[在消息开始时只记录响应 ID 和用量](https://github.com/earendil-works/pi/blob/v0.84.2/packages/ai/src/api/anthropic-messages.ts#L589-L605)。它从不写入 `responseModel`，因此其回放记录保留请求模型，不携带原生模型元数据。
 
+通用自定义 Chat Completions 推理模型默认使用 Harness 的 `developer` 角色发送系统提示词。显式设置的 `compat.supportsDeveloperRole` 优先，目录中的提供方和可识别的兼容端点采用 SDK 的默认值。这保留了 [Native ACP 回放](../../../../snapshots/native-acp/text-turn.snapshot.ts)记录的指令角色，同时由 pi-ai 1.8 为其已知提供方选择协议角色。
+
 ## Alternatives considered
 
 **保留所有新增字段为不可配置。** 这会把部署拥有的网关控制误分类为目录事实：上游明确不在生成目录中设置预算字段选择和 vLLM 优先级。

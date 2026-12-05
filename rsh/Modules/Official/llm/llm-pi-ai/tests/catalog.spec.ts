@@ -824,7 +824,7 @@ describe('compat switches', () => {
       },
     }, 'acme-gateway')
 
-    expect(models.get('dialect-default')?.compat).toEqual({ thinkingFormat: 'deepseek' })
+    expect(models.get('dialect-default')?.compat).toEqual({ thinkingFormat: 'deepseek', supportsDeveloperRole: true })
     expect(models.get('dialect-odd')?.compat).toEqual({ thinkingFormat: 'openai', supportsReasoningEffort: false })
   })
 
@@ -963,6 +963,7 @@ describe('compat switches', () => {
     expect(models.get('qwen-local')?.compat).toEqual({
       thinkingFormat: 'qwen-chat-template',
       chatTemplateKwargs: { enable_thinking: { $var: 'thinking.enabled' } },
+      supportsDeveloperRole: true,
     })
   })
 
