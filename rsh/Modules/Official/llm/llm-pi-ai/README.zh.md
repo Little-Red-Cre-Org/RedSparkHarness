@@ -142,7 +142,7 @@ profile 通过可选 settings seam 每次操作重新读取：base 与用户的 
 
 本版本安装 pi-ai 1.8.0。内置对话模型目录覆盖 43 个提供方和 1,666 条提供方／模型记录，其中 1,538 条有正数 Token 报价。模型列表为空时使用已安装目录。旧 Azure profile 可继续使用 `azure-openai-responses` 路由 ID，并读取当前 Azure 目录。SDK 发送请求时使用其标准 Azure 标识，以便一致地重放 Responses 工具调用 ID。
 
-上下文估算根据记录中的提示词 Token 总数选择价格档位，计数包含缓存读取和写入，且须超过对应阈值。已保存的模型报价优先。[历史价格数据](src/retired-token-prices.ts)保留了当前目录已移除的 298 条记录的最后一版内置报价，供已有会话估算使用。这些记录不会出现在模型选择器。数据来自采用 MIT 许可证的 pi-ai 1.0.0 软件包。[上游版本](https://github.com/earendil-works/pi/releases/tag/v1.8.0) · [许可证](LICENSE-PI-AI-CATALOG.txt)
+上下文估算根据记录中的提示词 Token 总数选择价格档位，计数包含缓存读取和写入，且须超过对应阈值。已保存的模型报价优先。[历史价格数据](src/retired-token-prices.ts)保留了当前目录已移除的 298 条记录的最后一版内置报价，供已有会话估算使用。这些记录不会出现在模型选择器。数据来自采用 MIT 许可证的 pi-ai 1.0.0 软件包。[上游版本](https://github.com/earendil-works/pi/releases/tag/v1.8.0) · [许可证](LICENSE.pi-ai-catalog.txt)
 
 升级时，如需重新生成历史价格，先取得新旧 npm 软件包，并用对应锁文件的完整性字段校验归档文件。1.0.0 来源的 SHA-512 完整性字段为 `sha512-3/W1vdDaVtpeMd23ElvJC12HLA5yS/BGqqcXF+0SK082dN7cbgNcCwguTBRBC258Ke8SzSvUW1B75iAf8w8IxA==`。使用 `tar -xzf <tarball> -C <directory>` 解压到不同目录，再从仓库根目录将两个 `models.generated.js` 路径传给生成器。新版目录中仍缺失的历史条目会继续保留。
 

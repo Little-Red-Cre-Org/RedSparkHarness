@@ -26,7 +26,6 @@
     }
   },
   "files": [
-    "LICENSE-PI-AI-CATALOG.txt",
     "lib/index.js",
     "lib/native.js",
     "lib/shared-*.js",
