@@ -82,7 +82,7 @@
 .costTrend[data-priced='false'] p {
   padding: 2px 8px;
   border-radius: 5px;
-  background: var(--dsw-alias-bg-module-platform);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, var(--dsw-alias-bg-base));
 }
 
 @container (width < 760px) {
@@ -325,7 +325,7 @@
   padding: 5px 8px;
   border: 0;
   border-radius: 5px;
-  background: var(--dsw-alias-bg-module-platform);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, var(--dsw-alias-bg-base));
   font-size: 12px;
   line-height: 1.35;
   overflow-wrap: anywhere;
