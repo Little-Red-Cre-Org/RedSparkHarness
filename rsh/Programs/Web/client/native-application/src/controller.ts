@@ -12,6 +12,10 @@ import type { NativeModeControls, NativePermissionControls } from '@redspark/rsh
 import { foldNativeModelSelectionState, type ModelSelection } from '@redspark/rsh-native-model-selection/types'
 import { SessionSeq, type SessionEvent, type SessionHeader, type SessionId } from '@redspark/rsh-session/types'
 
+function didSettle(previous: NativeSessionListItem | undefined, next: NativeSessionListItem): boolean {
+  return previous !== undefined && !next.running && (previous.running || !previous.completed && next.completed)
+}
+
 /** Settled durable history and the Client's outstanding operation. */
 export interface ConversationSnapshot {
   readonly header?: SessionHeader | undefined
@@ -27,6 +31,10 @@ export interface ConversationSnapshot {
   readonly answeringHuman?: boolean | undefined
   readonly sessions: readonly NativeSessionListItem[]
   readonly selected?: SessionId | undefined
+  /** Selection-preserving requests to reveal the Conversation tab. */
+  readonly conversationOpenRevision?: number | undefined
+  /** An addressed transcript from a one-shot subagent. */
+  readonly readOnly?: true | undefined
   /** Whether a pending navigation blocks composer submissions. */
   readonly navigationPending?: boolean | undefined
   readonly events: readonly SessionEvent[]
@@ -59,6 +67,7 @@ export class NativeConversationController {
   private readonly background = new Set<Promise<void>>()
   private readonly drafts = new Map<SessionId, NativeConversationDraft>()
   private readonly discardedDrafts = new Set<SessionId>()
+  private selectionAbort = new AbortController()
   private selectionEpoch = 0
   private navigation = 0
   private submissionRead = 0
@@ -190,19 +199,46 @@ export class NativeConversationController {
     return draft
   }
 
-  private async restore(id: SessionId, resumeTurn = true): Promise<void> {
+  private async restore(id: SessionId, resumeTurn = true, onSelected?: () => void): Promise<void> {
     // Controls can cold-open the Session and append its end-seed marker, so history is read last.
     const modeControls = await this.client.modeControls(id, this.lifetime.signal)
     const permissionControls = await this.client.permissionControls(id, this.lifetime.signal)
     const history = await this.client.history(id, this.lifetime.signal)
     this.publish({ selected: id, header: history.header, events: history.events,
-      inheritedEventCount: history.inheritedEventCount, modeControls, permissionControls,
+      inheritedEventCount: history.inheritedEventCount, modeControls, permissionControls, readOnly: undefined,
       ...this.snapshot.selected === id ? {} : { submissions: undefined } })
+    onSelected?.()
     await this.refreshSubmissions(id, this.selectionEpoch)
     // With no active turn this still re-reads history once: the turn may have settled before attach.
     if (resumeTurn) await this.followTurn(id, history.events.at(-1)?.seq ?? -1,
       (signal, admission, observe, onFollowError, detach) => this.client.attach(
         id, admission.lastSeq, observe, signal, onFollowError, detach))
+  }
+
+  private async restoreFromIndex(id: SessionId, onSelected?: () => void): Promise<void> {
+    const row = this.snapshot.sessions.find(item => item.header.id === id)
+    const header = row?.header ?? (this.snapshot.header?.id === id ? this.snapshot.header : undefined)
+    if (header?.origin !== 'subagent') {
+      await this.restore(id, true, onSelected)
+      return
+    }
+    if (header.parentSession === undefined) throw new Error('native conversation: subagent has no parent Session')
+    const history = await this.client.subagentHistory({
+      parentSessionId: header.parentSession, childSessionId: id,
+    }, this.lifetime.signal)
+    if (history.mode === 'continuable') {
+      await this.restore(id, true, onSelected)
+      return
+    }
+    this.publish({ selected: id, header: history.header, events: history.events,
+      inheritedEventCount: history.inheritedEventCount, readOnly: true,
+      modeControls: undefined, permissionControls: undefined, submissions: undefined })
+    onSelected?.()
+    // The roster can report settlement while the first addressed read is in flight.
+    const latest = this.snapshot.sessions.find(item => item.header.id === id)
+    if (latest !== undefined && didSettle(row, latest)) {
+      this.refreshReadOnlyTranscript(id, header.parentSession)
+    }
   }
 
   /**
@@ -214,7 +250,7 @@ export class NativeConversationController {
     const signal = this.lifetime.signal
     const epoch = this.selectionEpoch
     const isSelected = () => !signal.aborted && this.selectionEpoch === epoch && this.snapshot.selected === id
-      && this.snapshot.state !== 'loading'
+      && this.snapshot.state !== 'loading' && this.snapshot.readOnly !== true
     if (!isSelected()) return
     try {
       const status = await this.client.status(id, signal)
@@ -243,6 +279,8 @@ export class NativeConversationController {
   }
 
   private beginSelection(): void {
+    this.selectionAbort.abort()
+    this.selectionAbort = new AbortController()
     this.selectionEpoch++
     this.navigation++
     this.submissionFloor = -1
@@ -452,24 +490,49 @@ export class NativeConversationController {
       for (const id of this.drafts.keys()) {
         if (!sessionIds.has(id)) this.discardDraft(id)
       }
-      this.publish({ sessions: frame.items })
+      this.publishRoster(frame.items)
       return
     }
     const sessions = [...this.snapshot.sessions]
     if (frame.type === 'remove') {
       this.discardDraft(frame.sessionId)
-      this.publish({ sessions: sessions.filter(item => item.header.id !== frame.sessionId) })
+      this.publishRoster(sessions.filter(item => item.header.id !== frame.sessionId))
       return
     }
     const index = sessions.findIndex(item => item.header.id === frame.item.header.id)
     if (index === -1) sessions.push(frame.item)
     else sessions[index] = frame.item
     sessions.sort((left, right) => right.updatedAt - left.updatedAt)
+    this.publishRoster(sessions)
+  }
+
+  private publishRoster(sessions: readonly NativeSessionListItem[]): void {
+    const { readOnly, header, sessions: previous } = this.snapshot
     this.publish({ sessions })
+    if (readOnly !== true || header?.parentSession === undefined) return
+    const next = sessions.find(item => item.header.id === header.id)
+    if (next !== undefined && didSettle(previous.find(item => item.header.id === header.id), next)) {
+      this.refreshReadOnlyTranscript(header.id, header.parentSession)
+    }
+  }
+
+  private refreshReadOnlyTranscript(id: SessionId, parentSessionId: SessionId): void {
+    const signal = AbortSignal.any([this.lifetime.signal, this.selectionAbort.signal])
+    const isSelected = (): boolean => !signal.aborted && this.snapshot.selected === id
+    const work = this.client.subagentHistory({ parentSessionId, childSessionId: id, mode: 'one-shot' }, signal).then((history) => {
+      if (!isSelected() || (history.events.at(-1)?.seq ?? -1) < (this.snapshot.events.at(-1)?.seq ?? -1)) return
+      this.publish({ header: history.header, events: history.events, inheritedEventCount: history.inheritedEventCount })
+    }).catch((error: unknown) => {
+      if (isSelected()) this.reportError(error)
+    })
+    this.background.add(work)
+    void work.finally(() => { this.background.delete(work) })
   }
 
   private async restoreSelected(id: SessionId): Promise<void> {
-    if (this.snapshot.selected === id) await this.restore(id)
+    if (this.snapshot.selected !== id) return
+    if (this.snapshot.readOnly === true) await this.restoreFromIndex(id)
+    else await this.restore(id)
   }
 
   /** Read the persisted index without automatically resuming a Session.
@@ -502,12 +565,33 @@ export class NativeConversationController {
    * @param id - identity from the Host's index.
    * @returns history and any running-turn attachment completion.
    */
-  async select(id: SessionId): Promise<void> {
+  select(id: SessionId): Promise<void> {
+    return this.selectSession(id)
+  }
+
+  private async selectSession(id: SessionId, onSelected?: () => void): Promise<void> {
     await this.detachTurn()
     this.followErrorOwner = undefined
     this.beginSelection()
     this.publish({ state: 'loading', error: undefined })
-    await this.run(() => this.restore(id))
+    await this.run(() => this.restoreFromIndex(id, onSelected))
+  }
+
+  /** Show the Conversation tab, reading history only for a different Session.
+   * @param id - Session to show.
+   * @returns whether the requested transcript is selected.
+   */
+  async open(id: SessionId): Promise<boolean> {
+    this.lifetime.signal.throwIfAborted()
+    if (this.snapshot.selected === id && this.snapshot.state !== 'loading') {
+      this.navigation++
+      this.publish({ navigationPending: false, conversationOpenRevision: (this.snapshot.conversationOpenRevision ?? 0) + 1 })
+      return true
+    }
+    const opened = Promise.withResolvers<boolean>()
+    const onSelected = (): void => { opened.resolve(!this.lifetime.signal.aborted) }
+    void this.selectSession(id, onSelected).then(() => { opened.resolve(false) }, opened.reject)
+    return opened.promise
   }
 
   /** Clear the selected Session and its conversation projection, detaching a running turn without cancelling it.
@@ -518,7 +602,7 @@ export class NativeConversationController {
     await this.detachTurn()
     this.followErrorOwner = undefined
     this.beginSelection()
-    this.publish({ state: 'ready', selected: undefined, header: undefined, events: [], inheritedEventCount: undefined,
+    this.publish({ state: 'ready', selected: undefined, header: undefined, events: [], inheritedEventCount: undefined, readOnly: undefined,
       modeControls: undefined, permissionControls: undefined, submissions: undefined, error: undefined })
   }
 
@@ -542,7 +626,7 @@ export class NativeConversationController {
     this.assertReady()
     this.followErrorOwner = undefined
     this.beginSelection()
-    this.publish({ selected: undefined, header: undefined, modeControls: undefined, permissionControls: undefined,
+    this.publish({ selected: undefined, header: undefined, readOnly: undefined, modeControls: undefined, permissionControls: undefined,
       submissions: undefined, human: undefined, answeringHuman: undefined, submissionBusy: false, submissionError: undefined,
       events: [], inheritedEventCount: undefined, liveText: undefined, liveTruncated: undefined, error: undefined, state: 'ready' })
   }
@@ -684,6 +768,7 @@ export class NativeConversationController {
   send(text: string, files: readonly File[] = [], attachments: readonly File[] = []): Promise<boolean> {
     this.assertReady()
     if (this.snapshot.navigationPending === true) throw new Error('native conversation: navigation already pending')
+    if (this.snapshot.readOnly === true) throw new Error('native conversation: this subagent transcript is read-only')
     const id = this.snapshot.selected
     if (id === undefined || (text.trim().length === 0 && files.length === 0 && attachments.length === 0)) {
       throw new Error('native conversation: select a Session and enter text or attach a file')

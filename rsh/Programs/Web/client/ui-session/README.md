@@ -40,7 +40,7 @@ None; Session selectors and Slot scopes do not assemble model requests.
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-None.
+`clientNativeConversation.open(id)` selects the Conversation tab and resolves when the transcript is shown. Its snapshot marks one-shot subagent transcripts as `readOnly` so Session controls can limit themselves to writable selections.
 
 </details>
 

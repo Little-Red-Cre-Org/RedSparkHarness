@@ -103,7 +103,7 @@ import { NativeWebDirectoryService } from './directories.ts'
 import {
   NativeHostControlError, authorizeSubagentHistory, forkNativeWebSession, interruptNativeSubagent,
   listNativeSubagents, nativeHistoryCursorFits, parseNativeSubagentFollow, promptNativeSubagent,
-  readAddressedSubagentContextHistory, readAddressedSubagentHistory, type NativeWebSubagentHostDeps,
+  readAddressedSubagentHistory, type NativeWebSubagentHostDeps,
 } from './subagent-host.ts'
 
 type NativeSessionAdmissionId = Branded<'native-web-admission'>
@@ -1984,11 +1984,11 @@ export class NativeWebSessionService {
     if (endpoint === 'session/history') return readAddressedSubagentHistory(deps, payload, signal)
     if (endpoint === 'session/context') {
       const { address, ...page } = contextChildPage.parse(payload)
-      const history = await readAddressedSubagentContextHistory(deps, { address }, signal)
+      const history = await readAddressedSubagentHistory(deps, { address }, signal)
       return inspectNativeContext(history.events, history.inheritedEventCount, true, page)
     }
     const { address, ...detail } = contextChildDetail.parse(payload)
-    const history = await readAddressedSubagentContextHistory(deps, { address }, signal)
+    const history = await readAddressedSubagentHistory(deps, { address }, signal)
     return nativeContextDetail(history.events, detail)
   }
 

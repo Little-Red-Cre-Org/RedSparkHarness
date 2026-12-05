@@ -40,7 +40,7 @@ kind: "package-reference"
 <details>
 <summary>维护者工作上下文——点击展开</summary>
 
-无。
+`clientNativeConversation.open(id)` 选中「对话」标签，在显示转录时完成。快照以 `readOnly` 标记一次性子 Agent 的转录，以便会话控件只处理可写会话。
 
 </details>
 

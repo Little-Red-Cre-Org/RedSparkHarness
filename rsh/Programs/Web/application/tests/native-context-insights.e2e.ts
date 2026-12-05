@@ -98,8 +98,10 @@ it.skipIf(mode === 'record')('reads a recorded Session through Context, Fleet, I
     await finding.click()
     expect(await finding.getAttribute('aria-pressed')).toBe('true')
     let historyReads = 0
+    let controlReads = 0
     page.on('request', (request) => {
       if (request.url().endsWith('/api/session/history')) historyReads++
+      if (/\/api\/session\/(mode|permission)-controls$/u.test(request.url())) controlReads++
     })
     await main.getByRole('button', { name: 'Session details', exact: true }).click()
     const rightbar = page.locator('[data-slot="rightbar"]')
@@ -112,7 +114,19 @@ it.skipIf(mode === 'record')('reads a recorded Session through Context, Fleet, I
     ])
     expect(historyReads).toBe(1)
 
-    await conversationTab.click()
+    const recordedReply = main.getByRole('tabpanel', { name: 'Conversation', exact: true }).getByText('DONE', { exact: true })
+    await fleet.getByRole('button', { name: 'Open session for Use the bash tool to', exact: true }).click()
+    await recordedReply.waitFor()
+    expect(historyReads).toBe(1)
+
+    await fleetTab.click()
+    await rightbar.getByRole('button', { name: 'Fleet', exact: true }).click()
+    await rightbar.getByRole('button', { name: 'Open session for Use the bash tool to', exact: true }).click()
+    await recordedReply.waitFor()
+    await rightbar.getByRole('heading', { name: 'Session details', exact: true }).waitFor({ state: 'hidden' })
+    expect(historyReads).toBe(1)
+    expect(controlReads).toBe(0)
+
     const command = page.getByRole('textbox', { name: 'Message', exact: true })
     await command.fill('/context')
     await page.getByRole('menuitem', { name: /^\/context\b/u }).waitFor()
@@ -232,6 +246,29 @@ it.skipIf(mode === 'record')('presents settled workflow tasks from a recorded pa
     })
     expect(bounds.lines).toBeGreaterThan(1)
     expect(bounds.fits).toBe(true)
+
+    const openWorker = fleet.getByRole('button', { name: /^Open session for Review worker .* · #1$/u })
+    const transcript = main.getByRole('tabpanel', { name: 'Conversation', exact: true })
+    const restoreReads: string[] = []
+    page.on('request', (request) => {
+      if (request.url().endsWith('/api/session/history')) {
+        const { payload } = request.postDataJSON() as { payload: { address?: { kind: string } } }
+        restoreReads.push(payload.address?.kind ?? 'root')
+      }
+      if (/\/api\/session\/(mode|permission)-controls$/u.test(request.url())) restoreReads.push('controls')
+    })
+    await openWorker.click()
+    const reply = transcript.getByText(/^(first|second) item inspected$/u)
+    await reply.waitFor()
+    expect(await main.getByRole('textbox', { name: 'Message', exact: true }).count()).toBe(0)
+    expect(restoreReads).toEqual(['subagent'])
+    await main.getByRole('tab', { name: 'Fleet', exact: true }).click()
+    await openWorker.click()
+    await reply.waitFor()
+    expect(restoreReads).toEqual(['subagent'])
+    await main.getByRole('tab', { name: 'Fleet', exact: true }).click()
+    await fleet.getByRole('button', { name: 'Open session for Archived workflow review', exact: true }).click()
+    await transcript.getByText('Workflow and Ralph reports completed.', { exact: true }).waitFor()
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const settings = page.getByRole('dialog', { name: 'Settings' })

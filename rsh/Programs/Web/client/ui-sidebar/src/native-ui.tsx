@@ -254,7 +254,10 @@ function NativeSessionBrowser({
     const pending = pendingSessionId
     if (pending !== undefined) setPendingSessionId(undefined)
     if (snapshot.selected === undefined || !archived.has(snapshot.selected)) {
-      if (pending !== undefined && pending !== snapshot.selected) admitAndSelect(pending)
+      if (pending !== undefined) {
+        if (pending === snapshot.selected) void selectSession(pending).catch((error: unknown) => { setActionError(errorMessage(error)) })
+        else admitAndSelect(pending)
+      }
       return
     }
     // A generating or approval-waiting Session is detached, not awaited: its Host turn keeps running.
@@ -354,8 +357,8 @@ function NativeSessionBrowser({
       setPendingSessionId(id)
       return
     }
-    if (id === snapshot.selected) return
-    admitAndSelect(id)
+    if (id === snapshot.selected) runAction(() => selectSession(id))
+    else admitAndSelect(id)
   }
   const requestWorkspaceTrust = (error: unknown, retry: (path: string) => Promise<void>): boolean => {
     const details = rpcRefusal(error, 'native/workspace-untrusted')?.details
@@ -958,7 +961,7 @@ export const plugin: NativePlugin = {
             await workspaceClient.create({ path: workspace.path, ...trust === undefined ? {} : { trust } }, context.signal)
           }
         },
-        selectSession: async (id) => { layout.collapseNarrow(); await controller.select(id) },
+        selectSession: async (id) => { layout.collapseNarrow(); await controller.open(id) },
         deselectSession: controller.deselect.bind(controller),
         beginNavigation: controller.beginNavigation.bind(controller),
         isCurrentNavigation: controller.isCurrentNavigation.bind(controller),

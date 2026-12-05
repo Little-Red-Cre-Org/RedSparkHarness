@@ -87,10 +87,18 @@ export const plugin: NativePlugin = {
       preferences.set(value)
     }
     const close = (): void => { layout.selectPanel(null) }
-    const openSession = (sessionId: SessionId): void => {
-      void conversation.select(sessionId).then(close, (error: unknown) => {
-        if (!context.signal.aborted) console.error('context insights: Session navigation failed', error)
-      })
+    let openingSession = false
+    const openSession = (sessionId: SessionId, fromRightbar = false): void => {
+      if (openingSession) return
+      const navigation = layout.beginNavigation()
+      openingSession = true
+      void conversation.open(sessionId).then((opened) => {
+        if (!opened || navigation.aborted || context.signal.aborted) return
+        if (layout.panelInfo.getSnapshot().activePanelId !== null) close()
+        if (fromRightbar) layout.closeRightbar()
+      }, (error: unknown) => {
+        if (!navigation.aborted && !context.signal.aborted) console.error('context insights: Session navigation failed', error)
+      }).finally(() => { openingSession = false })
     }
     const subagentAddress = (sessionId: SessionId): NativeSubagentContextAddress | undefined => {
       const source = conversation.getSnapshot()
@@ -144,7 +152,8 @@ export const plugin: NativePlugin = {
       name: 'native.rightbar.section', key: 'context', label: () => t('context'), locale: namespace, inject,
     }, ContextRightbar))
     const bindFleetRight = () => slots.inject('native.rightbar.section', () => slots.register({
-      name: 'native.rightbar.section', key: 'fleet', label: () => t('fleet'), locale: namespace, inject,
+      name: 'native.rightbar.section', key: 'fleet', label: () => t('fleet'), locale: namespace,
+      inject: () => ({ ...inject(), openSession: (id: SessionId) => { openSession(id, true) } }),
     }, FleetTab))
     const active = new Map<() => () => void, () => void>()
     const setVisible = (bind: () => () => void, visible: boolean): void => {

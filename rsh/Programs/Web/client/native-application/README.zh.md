@@ -24,13 +24,13 @@ kind: "package-reference"
 
 页面列出已存储 Session、创建空白 Session、选择持久化历史，并通过显式 resume 发送用户文本。取消期间页面保持忙碌，直至 Host 回复确认执行结算且历史刷新完成。安装释放会取消未完成调用，并等待其结算后释放视图控制器。控制器只保留呈现状态，不建立第二个 Session writer、Agent registry 或连接循环。
 
-只需视图状态控制器的消费者可从 `@redspark/rsh-client-native-application/controller` 导入 `NativeConversationController`；此 ESM 入口不会加载 React 页面安装器。其声明使用 native profile 必须提供的 `client-native-session` Consumer 类型。控制器通过 `keepDraft` 和 `takeDraft` 提供按 Session 保存 composer 草稿的接口。`ConversationError` 会在转录末尾显示本地化警告，默认折叠原始详情，并为凭据失败提供模型设置入口。
+只需视图状态控制器的消费者可从 `@redspark/rsh-client-native-application/controller` 导入 `NativeConversationController`；此 ESM 入口不会加载 React 页面安装器。其声明使用 native profile 必须提供的 `client-native-session` Consumer 类型。控制器通过 `keepDraft` 和 `takeDraft` 提供按 Session 保存 composer 草稿的接口。`ConversationError` 会在当前视图显示本地化警告，默认折叠原始详情，并为凭据失败提供模型设置入口。
 
 模型与推理强度选项来自 Host 模型目录，包括 Provider 失败；目录只提供发现信息，不作为准入白名单。发现结果不含当前记录路由时仍显示该路由。首次模型控件请求在目录可用前失败时，即使尚未选择 Session，Picker 仍可打开，并会显示请求错误和重试操作。修改携带所呈现的持久化修订号，结算后刷新历史，并显示过期选择失败。已安装预设复用既有空白根锁与 epoch 切换；锁定的 Session 不能更换组合。
 
 转录复用共享 Session 的 append-origin 和消息投影规则。替换副本只用于模型；原始 Session 记录可通过折叠面板查看，包括工具结果、权限、中断及不透明 ignorable 事实。持久化用户文本使用共享右对齐气泡；除 `native-time-context` 提供的上下文外，非用户上下文使用折叠来源行，Native 转录不显示该上下文。助手文本使用共享 Markdown renderer，临时助手文本使用其流式模式。Native 视图按轮次分组可见消息和 Tool 调用卡片，包括嵌套调用，默认折叠助手推理，并为每条助手消息显示复制操作以及可用的 token 用量、耗时和事件时间。声明了最终文件的轮次会以共享交付卡片收尾；“打开”和显示操作调用 Session 控制器的认证原生路由。标题栏显示所选 Session 名称、模式和直属子 Session，并保留详情操作。标题下方的“对话”和“轨迹”标签页分别显示转录和内嵌账本；两者都保留输入框。输入框下方的弱化摘要行会在数据可用时显示已加载的轮次与助手步骤数、最近输出速率、token 总数和缓存命中率。读者位于末尾时，转录会跟随新事件和实时文本；向上滚动后暂停跟随，直至读者回到末尾。Tool 卡片复用共享 Native Tool、审批和问题展示；`skill` 调用渲染 `ui-skill` 的专用行，图片仍由 Native 渲染。传输和历史错误会显示；发送失败时保留草稿。 转录显示 Session 层的通知，包括轮次之间追加的提醒。
 
-「对话」「轨迹」「上下文」和「编队」视图可用时，标签会同时显示图标与本地化名称。可以使用左方向键、右方向键、Home 或 End 在标签间切换。
+「对话」「轨迹」「上下文」和「编队」视图可用时，标签会同时显示图标与本地化名称。可以使用左方向键、右方向键、Home 或 End 在标签间切换。主动打开一个会话时会选中「对话」标签。当前会话沿用已加载的历史，切换会话后会在 Host 继续进行活动轮次时显示刚加载的转录。一次性子 Agent 以只读转录打开。会话列表报告该 Agent 已结束运行时，当前转录会刷新。
 
 “轨迹”标签页使用 controller 已加载的事件历史显示共享记录表和时间线，其中包括持久化轮次与消息。它不增加 Host 操作，也不请求更早的历史页面。
 

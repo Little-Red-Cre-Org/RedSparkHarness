@@ -761,6 +761,7 @@ it('reads and follows an addressed subagent without changing ordinary history', 
     expect(fixture.opened).not.toContain(SessionId('foreign'))
     const addressed = await fixture.client.subagentHistory({ parentSessionId: SessionId('parent'), childSessionId: SessionId('child'), mode: 'continuable' })
     expect(addressed.header.id).toBe(SessionId('child'))
+    expect(addressed.mode).toBe('continuable')
     expect(addressed.events.map(event => event.type)).toEqual(['subagent/descriptor'])
     const failures: [() => Promise<unknown>, string][] = [
       [() => fixture.client.subagentHistory({ parentSessionId: SessionId('parent'), childSessionId: SessionId('missing-child'), mode: 'one-shot' }), 'subagent/not-found'],
@@ -954,27 +955,30 @@ it('checks the parent and mode before reading a child context or prompt', async 
   }
 })
 
-it('resolves the stored parent and child directly without enumerating unrelated histories', async () => {
+it('reads a stored one-shot transcript without resuming parent or enumerating unrelated histories', async () => {
   const parent = header('stored-context-parent', 1, { cwd })
   const child = header('stored-context-child', 2, { cwd, origin: 'subagent', parentSession: parent.id })
   const foreign = header('foreign-context-child', 3, { cwd: `${cwd}/foreign`, origin: 'subagent', parentSession: parent.id })
   const unrelated = header('unrelated-context-parent', 4, { cwd })
   const fixture = createHarness({ stored: [
     { header: parent, events: [] },
-    { header: child, events: continuableEvents('Stored child') },
+    { header: child, events: [descriptorEvent(0, snapshotSubagentDescriptor({ mode: 'one-shot', provider: 'spawn' }))] },
     { header: foreign, events: continuableEvents('Foreign child') },
     { header: unrelated, events: [] },
   ] })
   try {
     const address = { parentSessionId: parent.id, childSessionId: child.id }
-    await expect(fixture.client.subagentContextDetail(address, {})).resolves.toEqual({ cut: 1, items: [] })
+    await expect(fixture.client.subagentHistory(address)).resolves.toMatchObject({
+      header: child, mode: 'one-shot', events: [{ type: 'subagent/descriptor' }],
+    })
+    expect(fixture.resumed).toHaveLength(0)
     expect(fixture.stat.mock.calls.map(([id]) => id)).toEqual([child.id, parent.id])
     expect(fixture.opened).toEqual([child.id])
     expect((await rpcFailure(fixture.client.subagentContext({ ...address, childSessionId: foreign.id }))).code)
       .toBe('subagent/unauthorized')
     expect((await rpcFailure(fixture.client.subagentContext({ ...address, childSessionId: SessionId('missing') }))).code)
       .toBe('subagent/not-found')
-    expect((await rpcFailure(fixture.client.subagentContext({ ...address, parentSessionId: unrelated.id }))).code)
+    expect((await rpcFailure(fixture.client.subagentHistory({ ...address, parentSessionId: unrelated.id }))).code)
       .toBe('subagent/unauthorized')
     expect(fixture.opened).toEqual([child.id])
     expect(fixture.list).not.toHaveBeenCalled()
@@ -1010,7 +1014,7 @@ it('validates each context page before opening root or child history', async () 
   const child = header('validated-context-child', 2, { cwd, origin: 'subagent', parentSession: parent.id })
   const fixture = createHarness({ stored: [
     { header: parent, events: [endSeed(0)] },
-    { header: child, events: continuableEvents('Stored child') },
+    { header: child, events: [descriptorEvent(0, snapshotSubagentDescriptor({ mode: 'one-shot', provider: 'spawn' }))] },
   ] })
   const address = { kind: 'subagent', parentSessionId: parent.id, childSessionId: child.id }
   try {

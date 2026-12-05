@@ -15,7 +15,9 @@ import { plugin as application } from '../src/native.ts'
 import { plugin as locale } from '../../locale/src/native.ts'
 import { plugin as renderer } from '../../ui-renderer/src/native.ts'
 import { plugin as layout } from '../../ui-layout/src/native.ts'
-import { plugin as sessionPresentation, type NativeConversationService } from '../../ui-session/src/native.ts'
+import {
+  plugin as sessionPresentation, type NativeComposerService, type NativeConversationService,
+} from '../../ui-session/src/native.ts'
 import { plugin as sidebar } from '../../ui-sidebar/src/native.ts'
 import { plugin as rightbar } from '../../ui-sidebar-right/src/native.ts'
 import { plugin as theme } from '../../ui-theme/src/native.ts'
@@ -86,14 +88,15 @@ const sessionProvider = (
   },
 })
 
-const mountApplication = (container: HTMLElement, observeConversation: (service: NativeConversationService) => void): NativePlugin => ({
+const mountApplication = (container: HTMLElement,
+  observeServices: (conversation: NativeConversationService, composer: NativeComposerService) => void): NativePlugin => ({
   apiVersion: 1,
   name: 'test-native-application-mount',
   targets: ['client'],
-  requires: ['clientApplication', 'clientRenderer', 'clientNativeConversation'],
+  requires: ['clientApplication', 'clientRenderer', 'clientNativeConversation', 'clientNativeComposer'],
   provides: [],
   resolve: () => (context) => {
-    observeConversation(context.require('clientNativeConversation'))
+    observeServices(context.require('clientNativeConversation'), context.require('clientNativeComposer'))
     context.own(context.require('clientRenderer').mount(
       container, context.require('clientApplication'), context.signal,
     ))
@@ -408,6 +411,12 @@ it.each([
     selectPreset: vi.fn(async () => undefined),
     submissions: vi.fn(async () => pendingSnapshot()),
     prompt, attach, queue, steer, dequeue, promoteSubmission, editSubmission,
+    subagentHistory: vi.fn(async ({ childSessionId }: Parameters<NativeSessionClient['subagentHistory']>[0]) => {
+      const row = rows.find(candidate => candidate.header.id === childSessionId)
+      if (row === undefined) throw new Error(`unknown test subagent ${childSessionId}`)
+      return { header: row.header, events: [], inheritedEventCount: 0,
+        mode: childSessionId === 'running-child' ? 'one-shot' as const : 'continuable' as const }
+    }),
     history: vi.fn(async (id: SessionId) => {
       const row = rows.find(candidate => candidate.header.id === id)
       if (row === undefined) throw new Error(`unknown test Session ${id}`)
@@ -435,6 +444,7 @@ it.each([
   const container = document.createElement('div')
   document.body.append(container)
   let conversation: NativeConversationService | undefined
+  let composer: NativeComposerService | undefined
   const scope = new NativeScope()
   const host = new NativeHost(resolveInstallation([
     { plugin: sessionProvider(client, workspaceClient, directoryPicker), scope, config: undefined },
@@ -446,7 +456,8 @@ it.each([
     { plugin: layout, scope, config: undefined },
     { plugin: sidebar, scope, config: undefined },
     { plugin: rightbar, scope, config: undefined },
-    { plugin: mountApplication(container, (service) => { conversation = service }), scope, config: undefined },
+    { plugin: mountApplication(container, (service, draftSurface) => { conversation = service; composer = draftSurface }),
+      scope, config: undefined },
   ], 'client'))
 
   const originalLanguage = document.documentElement.lang
@@ -533,7 +544,21 @@ it.each([
     expect(subagentItems[0]).toHaveProperty('disabled', true)
     fireEvent.click(subagentItems[1]!)
     await waitFor(() => { expect(conversation?.getSnapshot().selected).toBe('idle-child') })
+    expect(clientMock.subagentHistory).toHaveBeenCalledWith(
+      { parentSessionId: beta.header.id, childSessionId: 'idle-child' }, expect.any(AbortSignal),
+    )
+    expect(clientMock.modeControls).toHaveBeenLastCalledWith('idle-child', expect.any(AbortSignal))
     expect(clientMock.history).toHaveBeenLastCalledWith('idle-child', expect.any(AbortSignal))
+    const draftSurface = composer
+    if (draftSurface === undefined) throw new Error('Composer service is unavailable')
+    const notifyDraft = vi.fn()
+    const stopObservingDraft = draftSurface.subscribe(notifyDraft)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Continue this session' } })
+    expect(notifyDraft).toHaveBeenCalled()
+    await act(async () => { await conversation?.open(children[0]!.header.id) })
+    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull()
+    expect(draftSurface.getSnapshot()).toMatchObject({ text: '', caret: 0 })
+    act(() => { draftSurface.replaceToken({ start: 0, end: 0 }, 'Not a writable draft') })
     rows = rows.filter(row => !children.some(child => child.header.id === row.header.id))
     const betaWithoutChildren = { ...beta, runningSubagentCount: 0 }
     rows = rows.map(row => row.header.id === beta.header.id ? betaWithoutChildren : row)
@@ -541,6 +566,13 @@ it.each([
     listFrames.publish({ type: 'upsert', item: betaWithoutChildren })
     fireEvent.click(screen.getByRole('treeitem', { name: /Beta/ }))
     await waitFor(() => { expect(conversation?.getSnapshot().selected).toBe('session-beta') })
+    notifyDraft.mockClear()
+    const restoredComposer = await screen.findByRole('textbox', { name: 'Message' })
+    expect(restoredComposer).toHaveProperty('value', '')
+    fireEvent.change(restoredComposer, { target: { value: 'After leaving the worker' } })
+    expect(notifyDraft).toHaveBeenCalled()
+    fireEvent.change(restoredComposer, { target: { value: '' } })
+    stopObservingDraft()
     const pendingStart = Promise.withResolvers<Awaited<ReturnType<NativeWorkspaceClient['connectWorkspace']>>>()
     pendingWorkspaceConnection = pendingStart
     const pendingMessageInput = screen.getByRole('textbox', { name: 'Message' })

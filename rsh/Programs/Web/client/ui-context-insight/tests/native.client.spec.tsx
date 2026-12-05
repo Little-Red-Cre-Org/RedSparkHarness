@@ -50,8 +50,16 @@ it.each([true, false])('installs real Native contributions with Workspace files 
   const childRow = row(child, true)
   const rows = [parentRow, childRow]
   const state = createSnapshotStore<NativeConversationSnapshot>({ sessions: rows, selected: parent, state: 'ready' })
-  const select = vi.fn<NativeConversationService['select']>().mockResolvedValue(undefined)
+  const open = vi.fn<NativeConversationService['open']>().mockResolvedValue(true)
   const selectPanel = vi.fn<NativeLayoutService['selectPanel']>()
+  const closeRightbar = vi.fn<NativeLayoutService['closeRightbar']>()
+  const panelInfo = createSnapshotStore<ReturnType<NativeLayoutService['panelInfo']['getSnapshot']>>({ activePanelId: overview })
+  let navigation = new AbortController()
+  const beginNavigation = (): AbortSignal => {
+    navigation.abort()
+    navigation = new AbortController()
+    return navigation.signal
+  }
   const mainContext = vi.fn<NativeSessionClient['contextInsights']>().mockResolvedValue({ summary, steps: [], pending: false,
     activity: [{ seq: 1, time: Date.now(), kind: 'file', label: 'read', state: 'ok', filePath: 'sample.md' }],
   })
@@ -78,8 +86,8 @@ it.each([true, false])('installs real Native contributions with Workspace files 
       ...(filesAvailable ? ['clientNativeWorkspaceFiles'] as const : [])],
     resolve: () => (context) => {
       context.provide('clientNativeSession', rpc as unknown as NativeSessionClient)
-      context.provide('clientNativeLayout', { selectPanel } as unknown as NativeLayoutService)
-      context.provide('clientNativeConversation', { ...state, select } as unknown as NativeConversationService)
+      context.provide('clientNativeLayout', { selectPanel, closeRightbar, panelInfo, beginNavigation } as unknown as NativeLayoutService)
+      context.provide('clientNativeConversation', { ...state, open } as unknown as NativeConversationService)
       if (filesAvailable) context.provide('clientNativeWorkspaceFiles', { read: fileRead } as unknown as NativeWorkspaceFilesClient)
     },
   }
@@ -173,6 +181,24 @@ it.each([true, false])('installs real Native contributions with Workspace files 
     }
     await act(async () => { state.set({ sessions: rows, selected: parent, state: 'ready' }) })
 
+    const mainFleet = within(screen.getByRole('region', { name: 'Fixture Fleet' }))
+    const railFleet = within(screen.getByRole('complementary', { name: 'Fixture Fleet details' }))
+    panelInfo.set({ activePanelId: null })
+    fireEvent.click(mainFleet.getByRole('button', { name: `Open session for ${parent}` }))
+    await waitFor(() => { expect(open).toHaveBeenCalledWith(parent) })
+    expect(selectPanel).not.toHaveBeenCalled()
+    expect(closeRightbar).not.toHaveBeenCalled()
+    const selectingChild = Promise.withResolvers<boolean>()
+    open.mockReturnValueOnce(selectingChild.promise)
+    const openChild = railFleet.getByRole('button', { name: `Open session for ${child}` })
+    fireEvent.click(openChild)
+    fireEvent.click(openChild)
+    expect(open).toHaveBeenCalledTimes(2)
+    expect(open).toHaveBeenLastCalledWith(child)
+    expect(closeRightbar).not.toHaveBeenCalled()
+    await act(async () => { selectingChild.resolve(true) })
+    expect(closeRightbar).toHaveBeenCalledOnce()
+
     fireEvent.change(screen.getByRole('combobox', { name: 'DeepSeek balance' }), { target: { value: 'api' } })
     expect(await screen.findByText('USD 1.50')).toBeTruthy()
     expect(account).toHaveBeenCalled()
@@ -192,18 +218,19 @@ it.each([true, false])('installs real Native contributions with Workspace files 
       expect(within(screen.getByRole('region', { name: 'Fixture Fleet' })).queryByRole('heading')).toBeNull()
     })
     const view = within(screen.getByRole('region', { name: 'Fixture overview' }))
+    panelInfo.set({ activePanelId: overview })
     fireEvent.click(view.getByRole('button', { name: 'Last 7 days' }))
     fireEvent.click(view.getByRole('button', { name: parent }))
-    await waitFor(() => { expect(select).toHaveBeenCalledWith(parent) })
-    expect(selectPanel).toHaveBeenCalledWith(null)
+    await waitFor(() => { expect(open).toHaveBeenLastCalledWith(parent) })
+    await waitFor(() => { expect(selectPanel).toHaveBeenCalledWith(null) })
     const failure = new Error('Selection unavailable')
     const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      select.mockRejectedValueOnce(failure)
+      open.mockRejectedValueOnce(failure)
       fireEvent.click(view.getByRole('button', { name: parent }))
       await waitFor(() => { expect(diagnostic).toHaveBeenCalledWith('context insights: Session navigation failed', failure) })
-      const late = Promise.withResolvers<undefined>()
-      select.mockReturnValueOnce(late.promise)
+      const late = Promise.withResolvers<boolean>()
+      open.mockReturnValueOnce(late.promise)
       fireEvent.click(view.getByRole('button', { name: parent }))
       fireEvent.click(screen.getByRole('checkbox', { name: 'Show Context Insights in the sidebar' }))
       await waitFor(() => { expect(view.queryByRole('heading')).toBeNull() })
