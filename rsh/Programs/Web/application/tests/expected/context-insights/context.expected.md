@@ -75,4 +75,4 @@
   - textbox "Filter content"
   - list:
     - listitem:
-      - group: Command bashCompletedExit {{duration}}
+      - group: Command bash Completed Exit 0 {{duration}}

@@ -6559,6 +6559,9 @@ importers:
       '@redspark/rsh-tool-present':
         specifier: workspace:^
         version: link:../../../../Modules/Official/fs/tool-present
+      '@redspark/rsh-tool-workflow':
+        specifier: workspace:^
+        version: link:../../../../Engine/workflow/tool-workflow
       '@redspark/rsh-webhook':
         specifier: workspace:^
         version: link:../../../../Modules/Official/webhook/webhook
@@ -6924,6 +6927,9 @@ importers:
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../../Core/runtime-diagnostics/native-runtime
+      '@redspark/rsh-workflow':
+        specifier: workspace:^
+        version: link:../../../../Engine/workflow/workflow
       eventsource-parser:
         specifier: ^3.1.0
         version: 3.1.0

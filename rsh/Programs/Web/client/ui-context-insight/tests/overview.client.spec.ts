@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { NativeContextSummary, NativeSessionListItem } from '@redspark/rsh-client-native-session/list-types'
 import type { NativeContextOverviewItem, NativeSessionClient } from '@redspark/rsh-client-native-session/native'
 import { SESSION_FORMAT_VERSION, SessionId } from '@redspark/rsh-session/types'
-import { dailySeries, useOverview } from '../src/overview.ts'
+import { dailySeries, overviewMeasurements, useOverview } from '../src/overview.ts'
 
 afterEach(cleanup)
 
@@ -80,4 +80,14 @@ it('retains blank days and distinguishes real zeroes from unsupplied measurement
     { day: 2, activity: 3, total: 10, cache: 4, cost: 0.5 }, { day: 3, activity: 0 },
   ])
   expect(dailySeries(rows, 1, 1)).toEqual([{ day: 1, activity: 1, total: 5 }])
+})
+
+it('weights cache hits across recorded agents and preserves missing-counter and recorded-time distinctions', () => {
+  const day: NativeContextSummary['days'][number] = { day: 1, composition, steps: 1, turns: 1, tools: 0, missingUsage: 0,
+    programs: [], skills: [], toolNames: [], activeMs: 2_000, cacheHit: { readTokens: 50, promptTokens: 100 },
+  }
+  const child = { ...day, activeMs: 1_000, cacheHit: { readTokens: 0, promptTokens: 25 } }
+  expect(overviewMeasurements([day, child], false)).toEqual({ activeMs: 3_000, cacheHit: 0.4 })
+  expect(overviewMeasurements([day, child], true)).toEqual({ activeMs: 3_000, cacheHit: undefined })
+  expect(overviewMeasurements([day, { ...child, missingCacheHit: 1 }], false)).toEqual({ activeMs: 3_000, cacheHit: undefined })
 })

@@ -15,6 +15,29 @@ type OverviewState = {
   readonly retry: () => void
 }
 type DailyPoint = { day: number; activity: number; total?: number; cost?: number; cache?: number }
+type OverviewMeasurements = { activeMs: number | undefined; cacheHit: number | undefined }
+
+/**
+ * Sum observed step duration and complete successful-prompt cache counters in the same day range.
+ * @param days - daily facts across the matching Sessions, after date filtering.
+ * @param unreadable - at least one matching Session's history is unavailable.
+ * @returns measured per-Agent duration and the weighted cache hit ratio when all successful counters are complete.
+ */
+export function overviewMeasurements(days: readonly Day[], unreadable: boolean): OverviewMeasurements {
+  let activeMs: number | undefined
+  let completeCache = !unreadable
+  let reads = 0
+  let prompt = 0
+  for (const day of days) {
+    if (day.activeMs !== undefined) activeMs = (activeMs ?? 0) + day.activeMs
+    if (day.missingCacheHit !== undefined) completeCache = false
+    if (day.cacheHit !== undefined) {
+      reads += day.cacheHit.readTokens
+      prompt += day.cacheHit.promptTokens
+    }
+  }
+  return { activeMs, cacheHit: completeCache && prompt > 0 ? reads / prompt : undefined }
+}
 
 /**
  * Read bounded overview pages in order and coalesce Session revisions while a read is pending.

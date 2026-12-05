@@ -18,6 +18,8 @@ Status: implemented
 
 提示词分页固定在选定的日志序号。Host 格式化并估算请求页中的条目，依据其余条目判断是否还有下一页。可识别提供方和模型时，成本采用安装目录中的美元标价估算。DeepSeek 官方文档列出的旧 Flash 模型名同样使用官方 Flash 标价。 [DeepSeek 定价](https://api-docs.deepseek.com/quick_start/pricing/)
 
+编队通过父 Session、工作流运行 ID 和成员序号关联委派。父会话日志提供派发顺序和结算，各子会话保留自己的上下文。工作流活动使用与其他会话记录相同的有大小上限的分页。客户端在编队关系树和记录视图之间复用成员快照，切换焦点无需重复读取历史。
+
 ## Alternatives considered
 
 - **加载上游插件。** [dsh-context](https://github.com/bowenliang123/dsh-context)使用 Cordis 安装方式、会话兼容适配和 Cordis 客户端服务。Native 应用有自己的请求授权和客户端安装方式。

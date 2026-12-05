@@ -67,6 +67,71 @@ describe('Native Context Insights', () => {
     expect(() => nativeContextDetail(session.snapshotEvents(), { seq: input.seq })).toThrow(RangeError)
   })
 
+  it('shows new input and completed reply against the previous provider request, ignoring a superseded partial outcome', () => {
+    const session = Session.create(SessionId('context-evidence-cuts'))
+    const source = { provider: 'mock', model: 'fixture' }
+    session.append('turn/start', { turn: 1 })
+    session.append('step/start', { turn: 1, step: 1 })
+    session.append('request/header', { reason: 'initial', header: { config: source } })
+    const input = session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [
+      { type: 'text', text: 'An initial user question' },
+    ] }), { surfaceOp: 'append' })
+    const partial = session.append('assistant/attempt', { turn: 1, step: 1, stream: [] })
+    const first = session.append('assistant/message', { turn: 1, step: 1, stream: [], message: createAssistantMessage({
+      source, content: [{ type: 'reasoning', text: 'Internal evidence' }, { type: 'text', text: 'First completed reply' }],
+    }) }, { surfaceOp: 'append' })
+    session.append('step/end', { turn: 1, step: 1 })
+    session.append('step/start', { turn: 1, step: 2 })
+    session.append('request/header', { reason: 'change', header: { config: source, tools: [
+      { name: 'read', description: 'Read a stored file', parameters: { type: 'object' } },
+    ] } })
+    session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [
+      { type: 'text', text: 'Hi' },
+      { type: 'file', attachment: { attachmentId: AttachmentId('1'.repeat(64)), bytes: 100, name: 'brief.txt' } },
+    ] }), { surfaceOp: { op: 'replace', startSeq: input.seq, endSeq: input.seq }, sourceEventSeqs: [input.seq] })
+    const second = session.append('assistant/message', { turn: 1, step: 2, stream: [], message: createAssistantMessage({
+      source, content: [{ type: 'tool-call', id: ToolCallId('read'), name: 'read', arguments: '{"file_path":"brief.txt"}' }],
+    }) }, { surfaceOp: 'append' })
+    const events = session.snapshotEvents()
+    const partialEvidence = nativeContextDetail(events, { seq: partial.seq }).evidence
+    expect(partialEvidence).toMatchObject({ reply: [], replyUnavailable: true })
+    const firstEvidence = nativeContextDetail(events, { seq: first.seq }).evidence
+    expect(firstEvidence).toMatchObject({ input: [{ category: 'user', text: 'An initial user question' }],
+      reply: [{ category: 'answers', text: 'First completed reply' }],
+    })
+    expect(firstEvidence).not.toHaveProperty('changes')
+    const next = nativeContextDetail(events, { seq: second.seq })
+    expect(next.evidence?.input).toContainEqual({ category: 'user', text: 'Hi', attachments: undefined })
+    expect(next.evidence?.input).toContainEqual({ category: 'user', text: '', attachments: [{ type: 'file', bytes: 100, name: 'brief.txt' }] })
+    expect(next.evidence?.reply).toMatchObject([{ category: 'toolCalls', name: 'read' }])
+    expect(next.evidence?.changes?.map(change => change.category)).toEqual(['tools', 'user', 'reasoning', 'answers'])
+    expect(nativeContextDetail(events, { seq: second.seq, cursor: 1, cut: next.cut }).evidence).toBeUndefined()
+  })
+
+  it('bounds selected request previews and preserves image metadata inside a tool result', () => {
+    const session = Session.create(SessionId('context-evidence-bounds'))
+    session.append('system/message', { turn: 1, step: 1, message: createSystemMessage('', 'test') }, { surfaceOp: 'append' })
+    session.append('system/message', { turn: 1, step: 1, message: createSystemMessage('Summarize the files', 'test') }, { surfaceOp: 'append' })
+    const attachment = { attachmentId: AttachmentId('4'.repeat(64)), mediaType: 'image/png', bytes: 100, height: 2, width: 3 } as const
+    session.append('tool/result', { turn: 1, step: 1, message: createToolResultMessage({ callId: ToolCallId('files'),
+      content: Array.from({ length: 10 }, () => ({ type: 'image', attachment })), isError: false,
+    }) }, { surfaceOp: 'append' })
+    const text = 'shown '.repeat(100)
+    session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [
+      { type: 'text', text }, ...Array.from({ length: 8 }, (_, index) => ({ type: 'text' as const, text: String(index) })),
+    ] }), { surfaceOp: 'append' })
+    const attempt = session.append('assistant/message', { turn: 1, step: 1, stream: [], message: createAssistantMessage({
+      source: { provider: 'mock', model: 'fixture' },
+      content: Array.from({ length: 8 }, (_, index) => ({ type: 'text', text: `Reply ${index}` })),
+    }) }, { surfaceOp: 'append' })
+    const detail = nativeContextDetail(session.snapshotEvents(), { seq: attempt.seq })
+    expect(detail.evidence).toMatchObject({ inputClipped: true, replyClipped: true })
+    expect(detail.evidence?.input).toHaveLength(6)
+    expect(detail.evidence?.input[0]).toMatchObject({ category: 'user', clipped: true, text: text.slice(0, 320) })
+    expect(detail.evidence?.reply).toHaveLength(6)
+    expect(detail.items.find(item => item.category === 'toolResults')?.attachments).toHaveLength(6)
+  })
+
   it('preserves item positions at multi-block and tool-schema page boundaries', () => {
     const session = Session.create(SessionId('context-item-boundaries'))
     const provider = 'mock'
@@ -108,9 +173,49 @@ describe('Native Context Insights', () => {
     session.append('step/end', { turn: 1, step: 1 })
     const events = session.snapshotEvents().map(event => ({ ...event, time: midnight + (event.seq < assistant.seq ? -1 : 1) }))
     const summary = inspectNativeContext(events, 0, true).summary
-    expect(summary.days).toHaveLength(1)
+    expect(summary.days).toHaveLength(2)
     expect(summary.days[0]).toMatchObject({ day: midnight / 86_400_000 - 1, steps: 1, turns: 1, usage: { total: 100 } })
     expect(summary.days[0]?.composition.user).toBeGreaterThan(0)
+    expect(summary.days[0]).toMatchObject({ activeMs: 1, cacheHit: { readTokens: 20, promptTokens: 90 } })
+    expect(summary.days[1]).toMatchObject({ activeMs: 1 })
+    expect(summary.days[1]?.cacheHit).toBeUndefined()
+  })
+
+  it('counts active time once per owned closed step and requires exact counters for a successful request', () => {
+    const { session } = sampleSession()
+    session.append('step/end', { turn: 1, step: 1 })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    const child = session.append('turn/start', { turn: 2 })
+    const start = session.append('step/start', { turn: 2, step: 1 })
+    session.append('assistant/attempt', { turn: 2, step: 1, stream: [
+      { type: 'chunk', time: 1, chunk: { type: 'usage', usage: { inputTokens: 1, outputTokens: 0, totalTokens: 1 } } },
+    ] })
+    session.append('llm/retry-started', { turn: 2, step: 1, retry: 1, retryId: RetryId('active-time-retry') })
+    session.append('assistant/message', { turn: 2, step: 1, stream: [], usage: { inputTokens: 2, outputTokens: 1 },
+      message: createAssistantMessage({ source: { provider: 'mock', model: 'fixture' }, content: [] }),
+    }, { surfaceOp: 'append' })
+    const end = session.append('step/end', { turn: 2, step: 1 })
+    session.append('step/start', { turn: 2, step: 2 })
+    const time = Date.UTC(2026, 11, 4)
+    const events = session.snapshotEvents().map(event => ({ ...event,
+      time: time + (event.seq < child.seq ? event.seq : 2_000 + (event.seq - start.seq) * (10 / (end.seq - start.seq))),
+    }))
+    const days = inspectNativeContext(events, child.seq, false).summary.days
+    expect(days).toEqual([expect.objectContaining({ activeMs: 10, missingCacheHit: 1 })])
+    expect(days[0]?.cacheHit).toBeUndefined()
+  })
+
+  it('keeps recorded step time unavailable after a backwards clock or a step left open at turn close', () => {
+    const records = [
+      { type: 'turn/start', time: 20, data: { turn: 1 } },
+      { type: 'step/start', time: 25, data: { turn: 1, step: 1 } },
+      { type: 'step/end', time: 21, data: { turn: 1, step: 1 } },
+      { type: 'step/start', time: 22, data: { turn: 1, step: 2 } },
+      { type: 'turn/end', time: 29, data: { turn: 1, reason: { kind: 'interrupted' } } },
+    ].map((record, seq) => parseSessionEvent({ ...record, seq }, seq))
+    const { days } = inspectNativeContext(records, 0, false).summary
+    expect(days[0]).toMatchObject({ day: 0, turns: 1, steps: 2 })
+    expect(days[0]?.activeMs).toBeUndefined()
   })
 
   it('retains inherited context and attributes chargeable usage only to this Session', () => {
@@ -180,6 +285,7 @@ describe('Native Context Insights', () => {
     expect(view.summary.days).toHaveLength(56)
     expect(view.summary.days[0]?.day).toBe(2)
     expect(view.summary.totals?.total).toBe(114)
+    expect(nativeContextDetail(events, { seq: 57 }).evidence?.changes).toEqual([])
   })
 
   it('records a compaction retry and shows the exact replacement in its next prompt', () => {
@@ -254,7 +360,10 @@ describe('Native Context Insights', () => {
     const page = nativeContextDetail(session.snapshotEvents(), {})
     expect(page.items).toHaveLength(1)
     expect(page.items[0]?.category).toBe('user')
-    expect(page.items[0]?.text).toBe(JSON.stringify({ type: 'image', attachment }))
+    expect(page.items[0]).toMatchObject({ text: '', attachments: [
+      { type: 'image', bytes: 100, name: 'example.png', mediaType: 'image/png', width: 4, height: 4 },
+    ] })
+    expect(page.items[0]?.attachments?.[0]).not.toHaveProperty('attachmentId')
     session.append('system/message', { turn: 1, step: 1, message: createSystemMessage('Use attachment metadata', 'test') }, {
       surfaceOp: { op: 'replace', startSeq: emptySystem.seq, endSeq: emptySystem.seq }, sourceEventSeqs: [emptySystem.seq],
     })
@@ -348,6 +457,56 @@ describe('Native Context Insights', () => {
     expect(view.activity.find(row => row.label === 'Unassigned task')?.participant).toBeUndefined()
     expect(view.activity.find(row => row.label === 'External review')?.text).toBeUndefined()
     expect(view.summary.days[0]?.skills).toEqual([])
+  })
+
+  it('joins recorded workflow members by run and member sequence across activity pages', () => {
+    const records = [
+      { type: 'turn/start', data: { turn: 1 } },
+      { type: 'step/start', data: { turn: 1, step: 1 } },
+      { type: 'tool-workflow/run-start', data: { runId: 'review', name: 'Review changes' } },
+      { type: 'tool-workflow/agent-start', data: { runId: 'review', seq: 1, label: 'Inspect parser', childId: 'child-a', phase: 'Scan' } },
+      { type: 'tool-workflow/run-start', data: { runId: 'docs', name: 'Review docs' } },
+      { type: 'tool-workflow/agent-start', data: { runId: 'docs', seq: 1, label: 'Inspect guide', childId: 'child-b' } },
+      { type: 'tool-workflow/agent-end', data: { runId: 'review', seq: 1, outcome: 'failed' } },
+      { type: 'tool-workflow/run-end', data: { runId: 'review', stopReason: 'error' } },
+      { type: 'step/end', data: { turn: 1, step: 1 } },
+    ].map((record, seq) => parseSessionEvent({ ...record, seq, time: seq }, seq))
+    const view = inspectNativeContext(records, 0, true)
+    expect(view.activity).toMatchObject([
+      { kind: 'agent', label: 'Review changes', workflow: { runId: 'review', status: 'started' } },
+      { kind: 'task', label: 'Inspect parser', target: 'child-a', workflow: { member: 1, phase: 'Scan', status: 'dispatched' } },
+      { kind: 'agent', label: 'Review docs', workflow: { runId: 'docs', status: 'interrupted' } },
+      { kind: 'task', label: 'Inspect guide', target: 'child-b', workflow: { member: 1, status: 'interrupted' } },
+      { kind: 'task', label: 'Inspect parser', target: 'child-a', workflow: { runId: 'review', member: 1, phase: 'Scan', status: 'failed' } },
+      { kind: 'agent', label: 'Review changes', workflow: { runId: 'review', status: 'failed' } },
+    ])
+    expect(inspectNativeContext(records, 0, true, { activityBefore: 6 }).activity).toEqual(view.activity.slice(0, 4))
+    expect(inspectNativeContext(records.slice(0, 6), 0, true).activity[3]?.workflow?.status).toBe('dispatched')
+    expect(inspectNativeContext(records, records.length, true).activity).toEqual([])
+  })
+
+  it('only interrupts workflow runs on the owning close and keeps independently stored settlements readable', () => {
+    const records = [
+      { type: 'turn/start', data: { turn: 3 } },
+      { type: 'tool-workflow/run-start', data: { runId: 'owner', name: 'Workflow' } },
+      { type: 'step/start', data: { turn: 3, step: 1 } },
+      { type: 'step/end', data: { turn: 3, step: 1 } },
+      { type: 'tool-workflow/agent-start', data: { runId: 'member-only', seq: 1, label: 'Archived task', childId: 'archived-child' } },
+      { type: 'tool-workflow/agent-start', data: { runId: 'owner', seq: 1, label: 'Wait for outcome', childId: 'main-child' } },
+      { type: 'tool-workflow/run-end', data: { runId: 'owner', stopReason: 'cancelled' } },
+      { type: 'turn/end', data: { turn: 3, reason: { kind: 'completed' } } },
+      { type: 'tool-workflow/agent-end', data: { runId: 'archived', seq: 2, outcome: 'completed' } },
+      { type: 'tool-workflow/run-end', data: { runId: 'archived', stopReason: 'completed' } },
+    ].map((record, seq) => parseSessionEvent({ ...record, seq, time: seq }, seq))
+    const view = inspectNativeContext(records, 0, true)
+    expect(view.activity).toMatchObject([
+      { kind: 'agent', label: 'Workflow', workflow: { status: 'started' } },
+      { kind: 'task', label: 'Archived task', target: 'archived-child', workflow: { status: 'interrupted' } },
+      { kind: 'task', label: 'Wait for outcome', target: 'main-child', workflow: { status: 'interrupted' } },
+      { kind: 'agent', label: 'Workflow', workflow: { status: 'cancelled' } },
+      { kind: 'task', label: 'tool-workflow/agent-end', workflow: { member: 2, status: 'completed' } },
+      { kind: 'agent', label: 'tool-workflow/run-end', workflow: { status: 'completed' } },
+    ])
   })
 
   it('retains model-free pruning and failed or unreported compaction as separate evidence', () => {

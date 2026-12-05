@@ -18,6 +18,8 @@ Overview dates use UTC and attribute model usage to the recorded start of the at
 
 Prompt pages retain the selected log sequence. The Host formats and estimates the requested entries and uses the remaining entries to determine whether a next page exists. Cost uses the installed catalog's USD list price when the provider and model are known. DeepSeek's documented legacy Flash names use the official Flash estimate. [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/)
 
+Fleet associates a workflow member with its parent Session and the workflow’s run and member identifiers. The parent journal supplies dispatch order and settlement, while each child retains its own context. Workflow activity goes through the same bounded activity pages as other Session evidence. The Client shares member snapshots between the Fleet tree and the evidence views so switching focus does not require another history read.
+
 ## Alternatives considered
 
 - **Load the upstream plugin bundle.** [dsh-context](https://github.com/bowenliang123/dsh-context) uses Cordis installation, Session compatibility adapters, and Cordis client service identities. The Native application has its own request authority and client installation model.

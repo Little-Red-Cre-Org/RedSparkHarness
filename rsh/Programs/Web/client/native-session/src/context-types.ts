@@ -1,10 +1,26 @@
 /** Wire values for Native Session context inspection. */
 import { z } from 'zod'
+import { brandString } from '@redspark/rsh-brand'
+import type { WorkflowRunId } from '@redspark/rsh-workflow/types'
 
 const count = z.number().int().nonnegative()
 const composition = z.strictObject({
   system: count, tools: count, user: count, injected: count, skills: count,
   reasoning: count, answers: count, toolCalls: count, toolResults: count,
+})
+
+const attachment = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('image'), name: z.string().optional(), bytes: count, mediaType: z.string(), width: count, height: count }),
+  z.strictObject({ type: z.literal('file'), name: z.string(), bytes: count }),
+])
+const evidenceItem = z.strictObject({
+  category: composition.keyof(), name: z.string().optional(), text: z.string(),
+  attachments: z.array(attachment).optional(), clipped: z.literal(true).optional(),
+})
+const requestEvidence = z.strictObject({
+  input: z.array(evidenceItem), reply: z.array(evidenceItem),
+  inputClipped: z.literal(true).optional(), replyClipped: z.literal(true).optional(), replyUnavailable: z.literal(true).optional(),
+  changes: z.array(z.strictObject({ category: composition.keyof(), tokens: z.number().int() })).optional(),
 })
 
 const namedCount = z.strictObject({ name: z.string(), count })
@@ -19,6 +35,8 @@ const usage = z.strictObject({
 export const nativeContextSummarySchema = z.strictObject({
   days: z.array(z.strictObject({ day: count, turns: count, steps: count, tools: count,
     usage: usage.optional(), missingUsage: count,
+    activeMs: count.optional(), cacheHit: z.strictObject({ readTokens: count, promptTokens: count }).optional(),
+    missingCacheHit: count.optional(),
     programs: z.array(namedCount), skills: z.array(namedCount), toolNames: z.array(namedCount), composition })),
   composition, totals: usage.optional(), missingUsage: count,
   pressure: count.optional(), capacity: count.optional(), ledgersTruncated: z.boolean().optional(),
@@ -36,6 +54,11 @@ const step = z.strictObject({
   usage: usage.optional(), modelMs: count.optional(), toolMs: count.optional(), durationMs: count.optional(),
 })
 const activityKind = z.enum(['compaction', 'pruning', 'injection', 'skill', 'model', 'command', 'file', 'agent', 'task', 'message'])
+const workflow = z.strictObject({
+  runId: z.string().transform(brandString<WorkflowRunId>), name: z.string().optional(),
+  member: count.optional(), phase: z.string().optional(),
+  status: z.enum(['started', 'dispatched', 'completed', 'failed', 'cancelled', 'interrupted']),
+})
 const activity = z.strictObject({
   seq: count, time: count, kind: activityKind,
   label: z.string(), text: z.string().optional(), durationMs: count.optional(),
@@ -44,6 +67,7 @@ const activity = z.strictObject({
   teamId: z.string().optional(), taskId: z.string().optional(), dependencies: z.array(z.string()).optional(),
   taskStatus: z.enum(['pending', 'in_progress', 'completed', 'deleted']).optional(),
   state: z.enum(['ok', 'failed', 'pending', 'background', 'timedOut']).optional(),
+  workflow: workflow.optional(),
 })
 
 /** Bounded Session inspection snapshot. Prompt text is fetched through a separate operation. */
@@ -65,9 +89,9 @@ export type NativeContextStep = z.infer<typeof step>
 export const nativeContextDetailSchema = z.strictObject({
   items: z.array(z.strictObject({
     category: composition.keyof(), name: z.string().optional(), sequence: count.optional(),
-    text: z.string(), tokens: count, entry: count, nextOffset: count.optional(),
+    text: z.string(), tokens: count, entry: count, nextOffset: count.optional(), attachments: z.array(attachment).optional(),
   })),
-  cursor: count.optional(), cut: count,
+  cursor: count.optional(), cut: count, evidence: requestEvidence.optional(),
 })
 
 /** A page of request composition items in model-facing order. */

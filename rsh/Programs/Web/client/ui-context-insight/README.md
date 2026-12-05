@@ -28,11 +28,11 @@ Open a conversation and choose **Context** to see its latest context and the his
 
 Provider-reported usage measures settled requests. Context composition estimates the size of individual inputs. A percentage requires a recorded model window, and a monetary estimate requires pricing for the request's model route.
 
-Fit or zoom the timeline to inspect its requests. Switch the request browser to **Prompt order** to inspect items in sequence. Load older requests or events from the corresponding section. Selecting a request also scopes the activity panels to that attempt. File activity shows recorded line changes and opens supported paths in the workspace preview.
+Fit or zoom the timeline to inspect its requests. Switch the request browser to **Prompt order** to inspect items in sequence. Load older requests or events from the corresponding section. Selecting a request also scopes the activity panels to that attempt. File activity shows recorded line changes and opens supported paths in the workspace preview. A selected request shows input changes and the recorded response. The prompt browser shows attachment metadata beside the text sent to the model.
 
 ## Compare Sessions
 
-Open **Context Insights** from the left sidebar. Choose a time range or select a day in the activity heatmap to inspect its token, cost, and cache trends, estimated composition, and Sessions. Overview dates use UTC. Open a Session from its row to inspect the events behind its totals. Choose **Context settings** in Settings to save the default range and timeline display, select where Context appears, and control the visibility of Fleet and the overview.
+Open **Context Insights** from the left sidebar. Choose a time range or select a day in the activity heatmap to inspect its token, cost, and cache trends, estimated composition, and Sessions. Overview dates use UTC. Open a Session from its row to inspect the events behind its totals. Choose **Context settings** in Settings to save the default range and timeline display, select where Context appears, and control the visibility of Fleet and the overview. The overview separates root and delegated Sessions, shows the share of reported prompt tokens served from the cache, and sums completed step durations across Sessions. Each step contributes its elapsed time to the UTC dates it overlaps.
 
 Prompt prefix and suffix belong to the [Native persona settings](../../../../Engine/preset/native-persona/README.md#configuration) of each Agent preset. Context Insights lets you inspect the resulting system messages in the request browser.
 
@@ -40,7 +40,7 @@ Context settings also select a DeepSeek Account or DeepSeek API balance. The bal
 
 ## Follow delegated Agents
 
-Open **Fleet** in the conversation or in **Session details** to inspect the Agent family. The relationship view shows delegation, and the collaboration swimlanes group recorded activity by Agent. Select a member to inspect its work and open its Session. Available messages and tasks depend on the capabilities selected by the Agent preset.
+Open **Fleet** in the conversation or in **Session details** to inspect the Agent family. The relationship view shows delegation, and the collaboration swimlanes group recorded activity by Agent. Select a member to inspect its work and open its Session. Available messages and tasks depend on the capabilities selected by the Agent preset. The swimlanes show recorded workflow dispatches and outcomes alongside Team activity. Members that share a title receive distinct labels. When a member’s latest activity is unavailable, Fleet keeps the last recorded view and lets you retry the failed reads.
 
 ## Enable on an existing profile
 

@@ -132,6 +132,7 @@
   },
   "devDependencies": {
     "@redspark/rsh-compaction": "workspace:^",
+    "@redspark/rsh-tool-workflow": "workspace:^",
     "@redspark/rsh-native-tools": "workspace:^",
     "@redspark/rsh-llm-retry": "workspace:^",
     "@redspark/rsh-settings-definition": "workspace:^",
