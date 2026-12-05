@@ -15,7 +15,7 @@ import type { NativeSessionClient } from '@redspark/rsh-client-native-session/na
 import type { SessionId } from '@redspark/rsh-session/types'
 import { createSnapshotStore, type SnapshotStore } from '@redspark/rsh-client-store'
 import type {} from '@redspark/rsh-client-ui-renderer/native'
-import type {} from '@redspark/rsh-client-ui-session/native'
+import type { NativeConversationSnapshot } from '@redspark/rsh-client-ui-session/native'
 import type {} from '@redspark/rsh-client-native-session/native'
 import type {} from '@redspark/rsh-client-locale/native'
 import { IconCloseFill14 } from '@redspark/rsh-client-ui-primitives'
@@ -108,12 +108,17 @@ export function NativePlanChip({ usePlan, exitPlanMode, t }: NativePlanChipProps
 
 /** The selected-Session facts this plugin follows. */
 interface SelectedSession {
-  getSnapshot(): { readonly selected?: SessionId | undefined }
+  getSnapshot(): Pick<NativeConversationSnapshot, 'selected' | 'readOnly'>
   subscribe(listener: () => void): () => void
 }
 
+function writableSession(conversation: SelectedSession): SessionId | undefined {
+  const { selected, readOnly } = conversation.getSnapshot()
+  return readOnly === true ? undefined : selected
+}
+
 /**
- * Follow the selected Session's plan state by reading the Host on each change.
+ * Read plan mode when a writable Session is selected.
  *
  * The Host pushes no plan-mode stream, so the source is refreshed at selection
  * and after each write this plugin makes. A plan-mode change made by another
@@ -129,11 +134,11 @@ function followPlan(
   signal: AbortSignal,
 ): SnapshotStore<NativePlanState | undefined> {
   const store = createSnapshotStore<NativePlanState | undefined>(undefined)
-  let current = conversation.getSnapshot().selected
+  let current = writableSession(conversation)
   const read = async (sessionId: SessionId): Promise<void> => {
     try {
       const controls = await client.modeControls(sessionId, signal)
-      if (signal.aborted || conversation.getSnapshot().selected !== sessionId) return
+      if (signal.aborted || writableSession(conversation) !== sessionId) return
       store.set(controls.planMode)
     } catch (error: unknown) {
       // A Host without plan mode answers normally; a rejection here is a
@@ -143,7 +148,7 @@ function followPlan(
   }
   if (current !== undefined) void read(current)
   conversation.subscribe(() => {
-    const next = conversation.getSnapshot().selected
+    const next = writableSession(conversation)
     if (next === current) return
     current = next
     store.set(undefined)
@@ -176,11 +181,11 @@ export const plugin: NativePlugin = {
       inject: () => ({
         hooks: { plan },
         exitPlanMode: async (): Promise<string | null> => {
-          const sessionId = conversation.getSnapshot().selected
+          const sessionId = writableSession(conversation)
           if (sessionId === undefined) return null
           try {
             const selection = await client.selectPlanMode(sessionId, false, context.signal)
-            if (!context.signal.aborted && conversation.getSnapshot().selected === sessionId) {
+            if (!context.signal.aborted && writableSession(conversation) === sessionId) {
               plan.set({
                 available: true,
                 active: selection.active,

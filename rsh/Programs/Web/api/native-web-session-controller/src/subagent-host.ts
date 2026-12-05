@@ -131,11 +131,8 @@ const historyRequest = z.strictObject({
     kind: z.literal('subagent'),
     parentSessionId: sessionText,
     childSessionId: sessionText,
-    mode: z.enum(['one-shot', 'continuable']),
+    mode: z.enum(['one-shot', 'continuable']).optional(),
   }),
-})
-const contextHistoryRequest = z.strictObject({
-  address: historyRequest.shape.address.partial({ mode: true }),
 })
 const followRequest = z.strictObject({
   parentSessionId: sessionText,
@@ -496,35 +493,16 @@ export async function interruptNativeSubagent(
 }
 
 /**
- * Read one subagent Session after its parent address is checked.
- * @param deps - Session readers.
- * @param payload - subagent address.
- * @param signal - caller cancellation.
- * @returns the same history fields as an ordinary Session read.
- */
-export async function readAddressedSubagentHistory(
-  deps: NativeWebSubagentHostDeps, payload: unknown, signal: AbortSignal,
-): Promise<HostHistory> {
-  const request = parsePayload(historyRequest, payload)
-  return authorizeSubagentHistory(deps, {
-    kind: 'subagent',
-    parentSessionId: SessionId(request.address.parentSessionId),
-    childSessionId: SessionId(request.address.childSessionId),
-    mode: request.address.mode,
-  }, signal)
-}
-
-/**
- * Inspect a child directly from durable history without activating its parent.
+ * Read a child directly from durable history without activating its parent.
  * @param deps - Session readers.
  * @param payload - direct parent and child address, with mode when already observed.
  * @param signal - caller cancellation.
- * @returns bounded authenticated child history.
+ * @returns bounded child history and its verified mode.
  */
-export async function readAddressedSubagentContextHistory(
+export async function readAddressedSubagentHistory(
   deps: NativeWebSubagentHostDeps, payload: unknown, signal: AbortSignal,
-): Promise<HostHistory> {
-  const { address: input } = parsePayload(contextHistoryRequest, payload)
+): Promise<HostHistory & { readonly mode: SubagentAddress['mode'] }> {
+  const { address: input } = parsePayload(historyRequest, payload)
   const address = {
     kind: 'subagent',
     parentSessionId: SessionId(input.parentSessionId),
@@ -581,7 +559,7 @@ export async function authorizeSubagentHistory(
 function authorizeHistoryObservation(
   observed: Awaited<ReturnType<typeof observeSession>>,
   address: Omit<SubagentAddress, 'mode'> & { mode?: SubagentAddress['mode'] | undefined },
-): HostHistory {
+): HostHistory & { readonly mode: SubagentAddress['mode'] } {
   if (observed.kind === 'missing') {
     throw new NativeHostControlError('subagent/not-found', 'Subagent was not found.', {
       parentSessionId: address.parentSessionId, childSessionId: address.childSessionId,
@@ -597,7 +575,7 @@ function authorizeHistoryObservation(
   if (address.mode !== undefined && folded.descriptor.mode !== address.mode) {
     throw new NativeHostControlError('subagent/unauthorized', 'Subagent parent does not own this child.', { childSessionId: address.childSessionId })
   }
-  return observed.history
+  return { ...observed.history, mode: folded.descriptor.mode }
 }
 
 /**

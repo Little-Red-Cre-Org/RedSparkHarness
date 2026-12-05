@@ -42,7 +42,7 @@ Context settings also select a DeepSeek Account or DeepSeek API balance. The bal
 
 ## Follow delegated Agents
 
-Open **Fleet** in the conversation or in **Session details** to inspect the Agent family. The relationship view shows delegation, and the collaboration swimlanes group recorded activity by Agent. Select a member to inspect its work and open its Session. Available messages and tasks depend on the capabilities selected by the Agent preset. The swimlanes show recorded workflow dispatches and outcomes alongside Team activity. Members that share a title receive distinct labels. When a member’s latest activity is unavailable, Fleet keeps the last recorded view and lets you retry the failed reads.
+Open **Fleet** in the conversation or in **Session details** to inspect the Agent family. The relationship view shows delegation, and the collaboration swimlanes group recorded activity by Agent. Select a member to inspect its work. **Open session** displays the member’s Conversation and closes **Session details** if you opened it from that panel. One-shot Agents open as read-only transcripts. Available messages and tasks depend on the capabilities selected by the Agent preset. The swimlanes show recorded workflow dispatches and outcomes alongside Team activity. Members that share a title receive distinct labels. When a member’s latest activity is unavailable, Fleet keeps the last recorded view and lets you retry the failed reads.
 
 ## Enable on an existing profile
 

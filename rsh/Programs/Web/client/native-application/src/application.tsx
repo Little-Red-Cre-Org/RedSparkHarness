@@ -190,11 +190,13 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
   const [tabSelection, setActiveTab] = useState('conversation')
   const tabs = [{ key: 'conversation', label: t('chatMode') }, { key: 'trajectory', label: t('trajectoryTab') }, ...extraTabs]
   const activeTab = tabs.some(tab => tab.key === tabSelection) ? tabSelection : 'conversation'
-  const [visitedSession, setVisitedSession] = useState(selected)
-  if (visitedSession !== selected) {
-    setVisitedSession(selected)
+  const openRevision = snapshot.conversationOpenRevision
+  const [visited, setVisited] = useState({ session: selected, openRevision })
+  if (visited.session !== selected || visited.openRevision !== openRevision) {
+    setVisited({ session: selected, openRevision })
     setActiveTab('conversation')
   }
+  const readOnly = snapshot.readOnly === true
   const [draft, setDraft] = useState('')
   const draftRef = useRef(draft)
   const draftVersion = useRef(0)
@@ -242,7 +244,7 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
     editorRef.current?.setSelectionRange(next.length, next.length)
     for (const listener of composerListeners.current) listener()
   }
-  const palette = useCommandPalette(commands, selected, completeCommand)
+  const palette = useCommandPalette(commands, readOnly ? undefined : selected, completeCommand)
   const [files, setFiles] = useState<readonly File[]>([])
   const filesRef = useRef(files)
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -300,7 +302,7 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
   const selectedSessionReady = snapshot.state !== 'loading' && snapshot.state !== 'closed'
     && snapshot.selected !== undefined && snapshot.navigationPending !== true
   const acceptsPending = snapshot.state === 'sending' && snapshot.navigationPending !== true
-  const inputReady = ready || acceptsPending
+  const inputReady = !readOnly && (ready || acceptsPending)
   const sending = snapshot.state === 'sending' || snapshot.state === 'cancelling'
   const hasConversation = snapshot.events.some(event => event.type === 'tool-workflow/run-start'
     || (isAppendSurfaceEvent(event) && deriveEventMessage(event)?.role !== 'system'))
@@ -648,8 +650,9 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
             </button>
           })}
         </div>}
+        {activeTab === 'conversation' ? null : errorCard}
       </header>
-      {selected === undefined || !hasConversation && activeTab === 'conversation'
+      {selected === undefined || !readOnly && !hasConversation && activeTab === 'conversation'
         ? <section className={css.empty} role={selected === undefined ? undefined : 'tabpanel'}
           id={selected === undefined ? undefined : 'native-conversation-panel'}
           aria-labelledby={selected === undefined ? undefined : 'native-conversation-tab'}>
@@ -693,7 +696,7 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
                 markdownLabels={markdownLabels} imageGroupClassName={css.images} truncatedClassName={css.extra}
                 activity={sending && snapshot.liveText === undefined ? t(snapshot.state) : undefined} t={t} renderSlot={renderSlot}
                 openSession={(id) => { void selectSession(id) }} />
-              {errorCard}
+              {activeTab === 'conversation' ? errorCard : null}
             </section>
           </div>
           <div role="tabpanel" id="native-trajectory-panel" aria-labelledby="native-trajectory-tab"
@@ -706,12 +709,12 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
               className={css.extensionTabPanel} hidden={activeTab !== tab.key}>
               {activeTab === tab.key ? renderSlot('native.conversation.tab', { sessionId: selected }, { entryKey: tab.key }) : null}
             </div>)}
-          <div className={css.composerArea} hidden={activeTab !== 'conversation' && activeTab !== 'trajectory'}>
+          {readOnly ? null : <div className={css.composerArea} hidden={activeTab !== 'conversation' && activeTab !== 'trajectory'}>
             {snapshot.human === undefined ? null : <div className={css.human}><HumanInteraction key={snapshot.human.id}
               answerHuman={answerHuman} prompt={snapshot.human}
               disabled={snapshot.answeringHuman === true || snapshot.state !== 'sending'} locale={activeLocale} /></div>}
             <NativeSessionGoal events={snapshot.events} locale={activeLocale} />{composer}
-          </div>
+          </div>}
         </>}
     </main>
   </>
@@ -766,10 +769,12 @@ export const plugin: NativePlugin = {
       // getter answers an empty draft rather than throwing at a caller that
       // only exists while the composer is on screen.
       let composerSurface: NativeComposerService | undefined
+      const writableComposer = (): NativeComposerService | undefined =>
+        controller.getSnapshot().readOnly === true ? undefined : composerSurface
       context.provide('clientNativeComposer', {
-        getSnapshot: () => composerSurface?.getSnapshot() ?? { text: '', caret: 0, revision: 0 },
+        getSnapshot: () => writableComposer()?.getSnapshot() ?? { text: '', caret: 0, revision: 0 },
         subscribe: (listener: () => void) => composerSurface?.subscribe(listener) ?? (() => {}),
-        replaceToken: (span, replacement) => { composerSurface?.replaceToken(span, replacement) },
+        replaceToken: (span, replacement) => { writableComposer()?.replaceToken(span, replacement) },
       } satisfies NativeComposerService)
       context.own(() => { composerSurface = undefined })
       context.effect(slots.inject('sidebar.settings', () => slots.register({
@@ -893,7 +898,7 @@ export const plugin: NativePlugin = {
           answerHuman: controller.answerHuman.bind(controller),
           selectModel: controller.selectModel.bind(controller),
           selectPreset: controller.selectPreset.bind(controller),
-          selectSession: controller.select.bind(controller),
+          selectSession: async (id: SessionId) => { await controller.open(id) },
           selectPlanMode: controller.selectPlanMode.bind(controller),
           selectPermissionPreset: controller.selectPermissionPreset.bind(controller),
           refreshModelControls,

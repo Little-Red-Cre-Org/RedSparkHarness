@@ -940,11 +940,12 @@ export interface NativeSessionClient {
   subagentInterrupt(parentSessionId: SessionId, childSessionId: SessionId, signal?: AbortSignal): Promise<{ readonly accepted: true }>
   /**
    * Read one subagent Session after the Host checks its parent address.
-   * @param address - parent, child, and descriptor mode.
+   * @param address - parent, child, and expected descriptor mode when known.
    * @param signal - caller cancellation.
-   * @returns the same history fields as an ordinary Session read.
+   * @returns bounded history and the mode verified by the Host.
    */
-  subagentHistory(address: NativeSubagentAddress, signal?: AbortSignal): Promise<{
+  subagentHistory(address: NativeSubagentContextAddress, signal?: AbortSignal): Promise<{
+    readonly mode: NativeSubagentAddress['mode']
     readonly header: SessionHeader
     readonly events: readonly SessionEvent[]
     readonly inheritedEventCount: number
@@ -1495,7 +1496,7 @@ async function nativeSubagentFollowError(response: Response): Promise<Error> {
   return new Error(`native subagent follow: invalid response HTTP ${response.status}`)
 }
 
-function decodeReply(endpoint: string, value: unknown): unknown {
+function decodeReply(endpoint: string, value: unknown, addressedHistory = false): unknown {
   if (endpoint === 'session/file-upload') {
     const receipt = z.strictObject({ receiptId: z.string().min(1), name: z.string(), bytes: z.number().int().nonnegative() }).parse(value)
     return { ...receipt, receiptId: brandString<NativeSessionFileReceiptId>(receipt.receiptId) }
@@ -1685,6 +1686,7 @@ function decodeReply(endpoint: string, value: unknown): unknown {
         || !Number.isSafeInteger(data.inheritedEventCount) || data.inheritedEventCount < 0
         || data.inheritedEventCount > data.events.length) throw new TypeError('invalid native Session history')
       return { header: header(data.header), inheritedEventCount: data.inheritedEventCount,
+        ...addressedHistory ? { mode: z.enum(['one-shot', 'continuable']).parse(data.mode) } : {},
         events: data.events.map((value: unknown, index: number) => parseSessionEvent(value, index)) }
     case 'session/start':
       if (typeof data.admissionId !== 'string' || data.admissionId.length === 0) throw new TypeError('invalid native Session admission')
@@ -1884,7 +1886,7 @@ export function createNativeSessionClient(
     const accepted = !useLifetime ? signal : signal === undefined ? lifetime : AbortSignal.any([lifetime, signal])
     const result = await rpc.call('/api', endpoint, payload, accepted)
     if (!result.ok) throw new NativeSessionRpcError(result.error.code, result.error.message, result.error.details)
-    return decodeReply(endpoint, result.value) as T
+    return decodeReply(endpoint, result.value, endpoint === 'session/history' && Object.hasOwn(payload, 'address')) as T
   }
   type TurnResult = { readonly exitCode: number; readonly answer?: string }
   function trackPrompt<T>(pending: Promise<T>): Promise<T> {
