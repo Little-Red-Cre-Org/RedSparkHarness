@@ -4,7 +4,7 @@ import type { KeyboardEvent, ReactNode } from 'react'
 import { foldTodos } from '@redspark/rsh-tool-todo/client-native'
 import {
   Button, ChatComposerButton, ChatComposerCard, ChatComposerToolbar, IconChevronDownOutline14, Menu,
-  ChatMascotHero, ChatWelcome, FishLogo,
+  ChatMascotHero, ChatWelcome, FishLogo, IconBranchOutline16, IconChatOutline16, IconClockOutline16, IconContextInjectionOutline16,
 } from '@redspark/rsh-client-ui-primitives'
 import type { DirectoryBrowserListing, MarkdownLabels } from '@redspark/rsh-client-ui-primitives'
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
@@ -61,6 +61,13 @@ import css from './conversation.module.css'
 type Translate = TranslateNS<'nativeApplication'>
 type ConversationTabEntry = { readonly key: string; readonly label: string }
 type WorkspaceStart = (trust?: boolean) => Promise<SessionId | undefined>
+
+const conversationTabIcons = new Map([
+  ['conversation', IconChatOutline16],
+  ['trajectory', IconClockOutline16],
+  ['context', IconContextInjectionOutline16],
+  ['fleet', IconBranchOutline16],
+])
 
 function SubagentMenu({ sessions, runningCount, ready, selectSession, t }: {
   sessions: ConversationSnapshot['sessions']
@@ -629,11 +636,17 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
           </nav>
         </div>
         {selected === undefined ? null : <div role="tablist" aria-label={t('conversationTabs')} className={css.tabs}>
-          {tabs.map(tab => <button key={tab.key} id={`native-${tab.key}-tab`} type="button" role="tab"
-            aria-controls={`native-${tab.key}-panel`} aria-selected={activeTab === tab.key}
-            tabIndex={activeTab === tab.key ? 0 : -1} onKeyDown={onTabKeyDown}
-            data-active={activeTab === tab.key || undefined}
-            onClick={() => { setActiveTab(tab.key) }}>{tab.label}</button>)}
+          {tabs.map((tab) => {
+            const Icon = conversationTabIcons.get(tab.key)
+            return <button key={tab.key} id={`native-${tab.key}-tab`} type="button" role="tab"
+              aria-controls={`native-${tab.key}-panel`} aria-selected={activeTab === tab.key}
+              tabIndex={activeTab === tab.key ? 0 : -1} onKeyDown={onTabKeyDown}
+              data-active={activeTab === tab.key || undefined}
+              onClick={() => { setActiveTab(tab.key) }}>
+              {Icon === undefined ? null : <span className={css.tabIcon} aria-hidden="true"><Icon size={14} /></span>}
+              <span className={css.tabLabel}>{tab.label}</span>
+            </button>
+          })}
         </div>}
       </header>
       {selected === undefined || !hasConversation && activeTab === 'conversation'

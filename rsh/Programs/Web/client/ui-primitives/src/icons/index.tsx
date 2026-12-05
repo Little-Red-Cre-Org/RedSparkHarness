@@ -773,6 +773,15 @@ export const IconDatabaseOutline16 = ({ size = 16, className }: IconProps) => (
   </svg>
 )
 
+/** Speech bubble with two text lines, for an existing Conversation. */
+export const IconChatOutline16 = ({ size = 16, className }: IconProps) => (
+  <svg width={size} height={size} className={className} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M4 2.75h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H6.5L3 14v-2.52a2 2 0 0 1-1-1.73v-5a2 2 0 0 1 2-2Z"
+      stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" />
+    <path d="M5 6.25h6M5 8.75h4" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+  </svg>
+)
+
 /** Thin-stroke clock: outlined dial with square-cut hour and minute hands. */
 export const IconClockOutline16 = ({ size = 16, className }: IconProps) => (
   <svg width={size} height={size} className={className} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">

@@ -34,6 +34,8 @@ Fit or zoom the timeline to inspect its requests. Switch the request browser to 
 
 Open **Context Insights** from the left sidebar. Choose a time range or select a day in the activity heatmap to inspect its token, cost, and cache trends, estimated composition, and Sessions. Overview dates use UTC. Open a Session from its row to inspect the events behind its totals. Choose **Context settings** in Settings to save the default range and timeline display, select where Context appears, and control the visibility of Fleet and the overview. The overview separates root and delegated Sessions, shows the share of reported prompt tokens served from the cache, and sums completed step durations across Sessions. Each step contributes its elapsed time to the UTC dates it overlaps.
 
+Scroll the overview with the pointer or focus it with Tab and use Page Up or Page Down.
+
 Prompt prefix and suffix belong to the [Native persona settings](../../../../Engine/preset/native-persona/README.md#configuration) of each Agent preset. Context Insights lets you inspect the resulting system messages in the request browser.
 
 Context settings also select a DeepSeek Account or DeepSeek API balance. The balance appears when the selected account or official API credential can supply it.
