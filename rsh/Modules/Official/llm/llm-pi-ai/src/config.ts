@@ -218,6 +218,8 @@ export interface ResolvedPiAiProviderProfile
    * own, so a catalog capability must not appear here.
    */
   configuredMaxTokens: ReadonlyMap<string, number>
+  /** Saved USD token prices by exact model id, independent of pi-ai request cost metadata. */
+  configuredTokenPrices: RouteCatalog['configuredTokenPrices']
 }
 
 /** Plugin configuration: the provider routes this instance owns. */
@@ -298,6 +300,14 @@ const reasoningEfforts = z.dict(
   z.union(THINKING_LEVELS),
 ) as unknown as z<PiAiReasoningEfforts>
 
+const tokenPrice = z.number().min(0).max(Number.MAX_SAFE_INTEGER)
+const tokenPrices = z.object({
+  input: tokenPrice.required(),
+  output: tokenPrice.required(),
+  cacheRead: tokenPrice,
+  cacheWrite: tokenPrice,
+})
+
 /** The fields a `models` entry and a `modelOverrides` value share; only the id's home differs. */
 const modelFields = {
   name: z.string(),
@@ -312,6 +322,8 @@ const modelFields = {
   // installed catalog's capability", while `false` disables reasoning.
   reasoningEfforts: z.union([z.const(false), reasoningEfforts]),
   compat: compatProfile,
+  // An absent plain object defaults to {}; a quote is optional as a unit.
+  tokenPrices: z.union([tokenPrices]),
 }
 
 const modelProfile: z<PiAiModelProfile> = z.object({
@@ -558,6 +570,7 @@ export function resolveProfiles(
       ...rest.headers === undefined ? {} : { headers: { ...rest.headers } },
       ...rest.thinkingBudgets === undefined ? {} : { thinkingBudgets: { ...rest.thinkingBudgets } },
       configuredMaxTokens: catalog?.configuredMaxTokens ?? new Map(),
+      configuredTokenPrices: catalog?.configuredTokenPrices ?? new Map(),
       modelErrors: catalog?.modelErrors ?? new Map(),
       ...piProvider === undefined ? {} : { piProvider },
       ...catalogError === undefined ? {} : { catalogError },

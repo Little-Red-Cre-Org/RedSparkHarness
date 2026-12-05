@@ -605,6 +605,32 @@ describe('Native Context Insights', () => {
     expect(view.summary).toMatchObject({ missingUsage: 1, totals: { total: 62, estimatedUsd, unpriced: 2 } })
   })
 
+  it('prices saved exact routes and leaves billed cache buckets without a quote unavailable', () => {
+    const session = Session.create(SessionId('context-saved-prices'))
+    const model = 'vendor/model'
+    const gateway = 'my-gateway'
+    const save = (step: number, provider: string, usage: TokenUsage): void => {
+      session.append('step/start', { turn: 1, step })
+      session.append('assistant/message', { turn: 1, step, stream: [], usage,
+        message: createAssistantMessage({ source: { provider, model }, content: [] }),
+      }, { surfaceOp: 'append' })
+      session.append('step/end', { turn: 1, step })
+    }
+    save(1, gateway, { inputTokens: 20, outputTokens: 10, cacheReadTokens: 12, totalTokens: 42 })
+    save(2, gateway, { inputTokens: 20, outputTokens: 10, cacheWriteTokens: 5, totalTokens: 35 })
+    save(3, gateway, { inputTokens: 0, outputTokens: 0, totalTokens: 0 })
+    save(4, 'other-gateway', { inputTokens: 20, outputTokens: 10, totalTokens: 30 })
+    const events = session.snapshotEvents()
+    const configured = (provider: string, id: string) =>
+      provider === gateway && id === model ? { input: 2, output: 10, cacheRead: 0 } : undefined
+    const view = inspectNativeContext(events, 0, true, {}, configured)
+    expect(view.steps.map(step => step.usage?.estimatedUsd)).toEqual([0.00014, undefined, 0, undefined])
+    expect(view.summary.totals).toMatchObject({ estimatedUsd: 0.00014, total: 107, unpriced: 2 })
+    expect(view.summary.days[0]?.usage?.estimatedUsd).toBe(0.00014)
+    expect(inspectNativeContext(events, 0, false, {}, configured).summary).toEqual(view.summary)
+    expect(inspectNativeContext(events, 0, false).summary.totals).not.toHaveProperty('estimatedUsd')
+  })
+
   it('infers missing cache splits only from exact totals and retains known prices beside unavailable ones', () => {
     const session = Session.create(SessionId('context-cache-rates'))
     const samples = [

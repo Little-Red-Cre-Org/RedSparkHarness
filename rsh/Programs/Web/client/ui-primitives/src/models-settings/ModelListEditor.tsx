@@ -14,7 +14,7 @@
  * rows the user can still fill in by hand.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button } from '../Button.tsx'
 import { Modal } from '../Modal.tsx'
@@ -153,6 +153,7 @@ function adopt(candidate: ModelDiscoveryEntry): ModelDraft {
     ...candidate.name === undefined ? {} : { name: candidate.name },
     ...candidate.contextWindow === undefined ? {} : { contextWindow: candidate.contextWindow },
     ...candidate.maxTokens === undefined ? {} : { maxTokens: candidate.maxTokens },
+    ...candidate.tokenPrices === undefined ? {} : { tokenPrices: candidate.tokenPrices },
   }
 }
 
@@ -225,6 +226,7 @@ export function ModelListEditor<TCopy extends string = ModelEditorCopyKey>(props
       const cleared = new Set(
         Object.entries(next).filter(([, value]) => value === undefined || value === '').map(([key]) => key),
       )
+      if (next['id'] !== undefined && next['id'] !== model['id']) cleared.add('tokenPrices')
       return Object.fromEntries(
         Object.entries({ ...model, ...next }).filter(([key]) => !cleared.has(key)),
       )
@@ -254,12 +256,14 @@ export function ModelListEditor<TCopy extends string = ModelEditorCopyKey>(props
         setFailure(t('fetchEmpty'))
         return
       }
-      // Everything already configured starts unchecked, so adopting a
-      // selection never silently rewrites a capacity the user corrected.
-      const known = new Set(models.map(model => textOf(model, 'id')))
+      const known = new Map(models.map(model => [textOf(model, 'id'), model]))
       setCandidateQuery('')
       setCandidates(found)
-      setPicked(new Set(found.filter(model => !known.has(model.id)).map(model => model.id)))
+      setPicked(new Set(found.filter((candidate) => {
+        const existing = known.get(candidate.id)
+        return existing === undefined || (candidate.tokenPrices !== undefined
+          && (existing['tokenPrices'] === undefined || existing['tokenPrices'] === null))
+      }).map(model => model.id)))
     } finally {
       setBusy(false)
     }
@@ -277,11 +281,11 @@ export function ModelListEditor<TCopy extends string = ModelEditorCopyKey>(props
     const byId = new Map(models.map(model => [textOf(model, 'id'), model]))
     for (const candidate of candidates) {
       if (!picked.has(candidate.id)) continue
-      // A row the user already tuned wins over the provider's own numbers.
-      // Keyed by id, so a half-typed row whose id is still empty is not a
-      // match and the candidate joins as its own row — correct, since a row
-      // without an id is not yet a model and the create/apply gates refuse it.
-      byId.set(candidate.id, byId.get(candidate.id) ?? adopt(candidate))
+      const existing = byId.get(candidate.id)
+      if (existing === undefined) byId.set(candidate.id, adopt(candidate))
+      else if (candidate.tokenPrices !== undefined) {
+        byId.set(candidate.id, { ...existing, tokenPrices: candidate.tokenPrices })
+      }
     }
     onChange([...byId.values()])
     closePicker()
@@ -295,7 +299,11 @@ export function ModelListEditor<TCopy extends string = ModelEditorCopyKey>(props
     })
   }
 
+  const candidatePriceId = useId()
   const activeCandidates = candidates ?? []
+  const configuredIds = new Set(models.map(model => textOf(model, 'id')))
+  const includesPriceUpdate = activeCandidates.some(candidate => picked.has(candidate.id)
+    && configuredIds.has(candidate.id) && candidate.tokenPrices !== undefined)
   const normalizedCandidateQuery = candidateQuery.trim().toLowerCase()
   const visibleCandidates = normalizedCandidateQuery.length === 0
     ? activeCandidates
@@ -466,7 +474,7 @@ export function ModelListEditor<TCopy extends string = ModelEditorCopyKey>(props
         footer={(
           <>
             <Button variant="outline" onClick={closePicker}>{t('modelsCancel')}</Button>
-            <Button variant="outline" onClick={adoptPicked}>{t('fetchAdopt')}</Button>
+            <Button variant="outline" onClick={adoptPicked}>{t(includesPriceUpdate ? 'fetchApply' : 'fetchAdopt')}</Button>
           </>
         )}
       >
@@ -492,18 +500,22 @@ export function ModelListEditor<TCopy extends string = ModelEditorCopyKey>(props
           ? <p className={styles['candidateEmpty']} role="status">{t('fetchNoMatches')}</p>
           : (
             <ul className={styles['candidateList']}>
-              {visibleCandidates.map(candidate => (
+              {visibleCandidates.map((candidate, index) => (
                 <li key={candidate.id} className={styles['candidate']}>
                   <label className={styles['candidateLabel']}>
                     <input
                       type="checkbox"
                       checked={picked.has(candidate.id)}
+                      aria-label={candidate.id}
+                      aria-describedby={candidate.tokenPrices === undefined ? undefined : `${candidatePriceId}-${String(index)}`}
                       onChange={() => { toggle(candidate.id) }}
                     />
                     {/* The id alone: it is the string adoption writes, and the
                         capacities the endpoint reported are adopted with it and
                         editable in the row that appears. */}
                     <span className={styles['candidateId']}>{candidate.id}</span>
+                    {candidate.tokenPrices === undefined ? null
+                      : <span className={styles['candidateTokenPrices']} id={`${candidatePriceId}-${String(index)}`}>{t('fetchHasPrices')}</span>}
                   </label>
                 </li>
               ))}

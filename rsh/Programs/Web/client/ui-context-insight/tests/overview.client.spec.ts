@@ -39,6 +39,29 @@ it('finishes each requested page before coalescing live changes for the same Ses
   expect(original?.aborted).toBe(true)
 })
 
+it('replaces prior-generation overview quotes together and ignores a superseded read', async () => {
+  const rows = [session(0)]
+  const id = rows[0]!.header.id
+  const summary = { composition, days: [], missingUsage: 0 }
+  const pending = Promise.withResolvers<readonly NativeContextOverviewItem[]>()
+  const current = { ...summary, totals: { input: 10, output: 1, total: 11, unpriced: 0, incomplete: 0, estimatedUsd: 2 } }
+  const read = vi.fn<NativeSessionClient['contextOverview']>().mockResolvedValueOnce([{ sessionId: id, summary }])
+    .mockReturnValueOnce(pending.promise).mockResolvedValueOnce([{ sessionId: id, summary: current }])
+  const rendered = renderHook(({ price }) => useOverview(rows, read, price), { initialProps: { price: 0 } })
+  await waitFor(() => { expect(rendered.result.current.values.get(id)?.summary).toEqual(summary) })
+  rendered.rerender({ price: 1 })
+  expect(rendered.result.current.values.get(id)?.summary).toEqual(summary)
+  rendered.rerender({ price: 2 })
+  expect(read.mock.calls[1]?.[1]?.aborted).toBe(true)
+  await waitFor(() => { expect(rendered.result.current.values.get(id)?.summary).toEqual(current) })
+  await act(async () => {
+    pending.resolve([{ sessionId: id, summary }])
+    await pending.promise
+  })
+  expect(rendered.result.current.values.get(id)?.summary).toEqual(current)
+  expect(read).toHaveBeenCalledTimes(3)
+})
+
 it('retains successful pages when an outstanding Session fails, and retries that page', async () => {
   const read = vi.fn<NativeSessionClient['contextOverview']>().mockResolvedValueOnce([])
     .mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue([])

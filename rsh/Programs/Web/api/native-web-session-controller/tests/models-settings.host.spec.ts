@@ -12,7 +12,8 @@ import { NativeWebSettingsEvents } from '../src/settings-events.ts'
 it('dispatches model directory and discovery RPCs with safe failure results', async () => {
   const providers = [{ id: 'openai', name: 'OpenAI', hidden: true }]
   const configurable = [{ provider: 'openai', displayName: 'OpenAI', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'openai'] }]
-  const discovered = [{ id: 'gpt-test', name: 'GPT Test', contextWindow: 128_000, maxTokens: 4_096 }]
+  const discovered = [{ id: 'gpt-test', name: 'GPT Test', contextWindow: 128_000, maxTokens: 4_096,
+    tokenPrices: { input: 1.25, output: 10, cacheRead: 0 } }]
   const discover = vi.fn(async () => discovered)
   const modelSettings: NativeModelSettings = {
     configurableProviders: () => configurable,

@@ -28,7 +28,11 @@ declare module '@redspark/rsh-client-ui-slots' {
 }
 
 type SharedInjection = {
-  hooks: { conversation: NativeConversationService; preferences: ReturnType<typeof createSnapshotStore<ContextPreferences>> }
+  hooks: {
+    conversation: NativeConversationService
+    preferences: ReturnType<typeof createSnapshotStore<ContextPreferences>>
+    pricingRevision: ReturnType<typeof createSnapshotStore<number>>
+  }
   reads: ContextReads
   displayTitle: NativeSessionPresentation['displayTitle']
   openSession: (sessionId: SessionId) => void
@@ -36,25 +40,29 @@ type SharedInjection = {
 type ViewProps<K extends 'native.conversation.tab' | 'native.rightbar.section' | 'main'> =
   PropsRuntime<K> & PropsLocale<'nativeContextInsight'> & InjectFace<SharedInjection>
 
-function ContextTab({ sessionId, reads, useConversation, usePreferences, t }: ViewProps<'native.conversation.tab'>) {
+function ContextTab({ sessionId, reads, useConversation, usePreferences, usePricingRevision, t }: ViewProps<'native.conversation.tab'>) {
   const revision = useConversation(value => value.events?.at(-1)?.seq ?? 0)
   const preferences = usePreferences(value => value)
-  return <SessionContext key={sessionId} sessionId={sessionId} reads={reads} revision={revision} preferences={preferences} t={t} />
+  const pricingRevision = usePricingRevision(value => value)
+  return <SessionContext key={sessionId} sessionId={sessionId} reads={reads} revision={revision}
+    pricingRevision={pricingRevision} preferences={preferences} t={t} />
 }
 
 function FleetTab({
-  sessionId, reads, useConversation, displayTitle, openSession, t,
+  sessionId, reads, useConversation, usePricingRevision, displayTitle, openSession, t,
 }: ViewProps<'native.conversation.tab' | 'native.rightbar.section'>) {
   const sessions = useConversation(value => value.sessions)
+  const pricingRevision = usePricingRevision(value => value)
   return <Fleet key={sessionId} sessionId={sessionId} sessions={sessions}
-    title={displayTitle} reads={reads} openSession={openSession} t={t} />
+    title={displayTitle} reads={reads} pricingRevision={pricingRevision} openSession={openSession} t={t} />
 }
 
-function ContextRightbar({ sessionId, reads, useConversation, usePreferences, t }: ViewProps<'native.rightbar.section'>) {
+function ContextRightbar({ sessionId, reads, useConversation, usePreferences, usePricingRevision, t }: ViewProps<'native.rightbar.section'>) {
   const revision = useConversation(value => value.events?.at(-1)?.seq ?? 0)
   const preferences = usePreferences(value => value)
+  const pricingRevision = usePricingRevision(value => value)
   return <SessionContext key={sessionId} sessionId={sessionId} reads={reads}
-    revision={revision} preferences={preferences} compact t={t} />
+    revision={revision} pricingRevision={pricingRevision} preferences={preferences} compact t={t} />
 }
 
 
@@ -81,6 +89,17 @@ export const plugin: NativePlugin = {
     const presentation = context.require('clientNativeSessionPresentation')
     const displayTitle: NativeSessionPresentation['displayTitle'] = row => presentation.displayTitle(row)
     const preferences = createSnapshotStore(readPreferences())
+    const pricingRevision = createSnapshotStore(0)
+    const refreshPricing = (async () => {
+      try {
+        for await (const event of client.settingsEvents(context.signal)) {
+          if (event.type === 'llm/adapters-updated') pricingRevision.set(pricingRevision.getSnapshot() + 1)
+        }
+      } catch (error: unknown) {
+        if (!context.signal.aborted) console.error('context insights: price refresh unavailable', error)
+      }
+    })()
+    context.own(async () => { await refreshPricing })
     const dialog = createSnapshotStore<SessionId | undefined>(undefined)
     const changePreferences = (value: ContextPreferences): void => {
       writePreferences(value)
@@ -126,17 +145,20 @@ export const plugin: NativePlugin = {
         return balance.status === 'ready' ? balance.wallets : []
       },
     }
-    const inject = (): SharedInjection => ({ hooks: { conversation, preferences }, reads, displayTitle, openSession })
+    const inject = (): SharedInjection => ({ hooks: { conversation, preferences, pricingRevision }, reads, displayTitle, openSession })
 
     context.own(locale.register(namespace, { en, zh }))
     const t = locale.bind(namespace)
     const bindMain = () => slots.inject('main', () => slots.register({
       name: 'main', key: overviewPanel, locale: namespace, inject,
-    }, ({ useConversation, usePreferences, displayTitle: title, openSession: navigate, reads: read, t: translate }: ViewProps<'main'>) => {
+    }, ({
+      useConversation, usePreferences, usePricingRevision, displayTitle: title, openSession: navigate, reads: read, t: translate,
+    }: ViewProps<'main'>) => {
       const sessions = useConversation(value => value.sessions)
       const current = usePreferences(value => value)
+      const priceRevision = usePricingRevision(value => value)
       return <Insights sessions={sessions} title={title} openSession={navigate} close={close}
-        preferences={current} read={read.contextOverview} balance={read.balance}
+        preferences={current} read={read.contextOverview} balance={read.balance} pricingRevision={priceRevision}
         setRangeDefault={(range) => { changePreferences({ ...current, range }) }} t={translate} />
     }))
     const bindShortcut = () => slots.inject('sidebar.panellist', () => slots.register({
@@ -187,17 +209,18 @@ export const plugin: NativePlugin = {
       ui: { kind: 'action', run: (sessionId) => { dialog.set(sessionId) } } }))
     context.effect(slots.inject('shell.overlay', () => slots.register({
       name: 'shell.overlay', id: 'context-command', locale: namespace,
-      inject: () => ({ hooks: { dialog, conversation, preferences }, reads,
+      inject: () => ({ hooks: { dialog, conversation, preferences, pricingRevision }, reads,
         close: () => { dialog.set(undefined) },
       }),
-    }, ({ useDialog, useConversation, usePreferences, close: dismiss, reads: read, t: translate }) => {
+    }, ({ useDialog, useConversation, usePreferences, usePricingRevision, close: dismiss, reads: read, t: translate }) => {
       const sessionId = useDialog(value => value)
       const revision = useConversation(value => value.sessions.find(row => row.header.id === sessionId)?.updatedAt ?? 0)
       const current = usePreferences(value => value)
+      const priceRevision = usePricingRevision(value => value)
       return <Modal open={sessionId !== undefined} onClose={dismiss} title={translate('context')} closeLabel={translate('close')}>
         {sessionId === undefined ? null : <div className={css.dialog}>
           <SessionContext key={sessionId} sessionId={sessionId} reads={read}
-            revision={revision} preferences={current} compact t={translate} />
+            revision={revision} pricingRevision={priceRevision} preferences={current} compact t={translate} />
         </div>}
       </Modal>
     })))

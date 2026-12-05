@@ -43,10 +43,11 @@ export function overviewMeasurements(days: readonly Day[], unreadable: boolean):
  * Read bounded overview pages in order and coalesce Session revisions while a read is pending.
  * @param sessions - visible Session identities and durable activity revisions.
  * @param read - authorized Host overview read.
+ * @param pricingRevision - provider settings generation used to invalidate saved estimates.
  * @returns the partial summary index, status and retry operation.
  */
 export function useOverview(
-  sessions: readonly OverviewSession[], read: NativeSessionClient['contextOverview'],
+  sessions: readonly OverviewSession[], read: NativeSessionClient['contextOverview'], pricingRevision = 0,
 ): OverviewState {
   const members = useRef(sessions)
   const revision = JSON.stringify(sessions.map(row => [row.header.id, row.updatedAt]).sort(([left], [right]) =>
@@ -54,11 +55,14 @@ export function useOverview(
   useEffect(() => { members.current = sessions }, [sessions])
   const update = useRef<(rows: readonly OverviewSession[]) => void>()
   const cache = useRef(new Map<SessionId, SummaryEntry>())
+  const appliedPricingRevision = useRef(pricingRevision)
   const [, publish] = useState(0)
   const [status, setStatus] = useState<Status>('loading')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
+    let refreshingPrices = appliedPricingRevision.current !== pricingRevision
+    const entries = refreshingPrices ? new Map<SessionId, SummaryEntry>() : cache.current
     let queued: readonly OverviewSession[] | undefined
     let pending = false
     const load = async (): Promise<void> => {
@@ -69,8 +73,8 @@ export function useOverview(
           const snapshot = queued
           queued = undefined
           const ids = new Set(snapshot.map(row => row.header.id))
-          for (const id of cache.current.keys()) if (!ids.has(id)) cache.current.delete(id)
-          const missing = snapshot.filter(row => cache.current.get(row.header.id)?.updatedAt !== row.updatedAt)
+          for (const id of entries.keys()) if (!ids.has(id)) entries.delete(id)
+          const missing = snapshot.filter(row => entries.get(row.header.id)?.updatedAt !== row.updatedAt)
           if (missing.length > 0) setStatus('loading')
           for (let offset = 0; offset < missing.length; offset += NATIVE_CONTEXT_OVERVIEW_PAGE) {
             const page = missing.slice(offset, offset + NATIVE_CONTEXT_OVERVIEW_PAGE)
@@ -79,10 +83,16 @@ export function useOverview(
             const byId = new Map(items.map(item => [item.sessionId, item.summary]))
             for (const row of page) {
               const summary = byId.get(row.header.id)
-              cache.current.set(row.header.id, { updatedAt: row.updatedAt, ...summary === undefined ? {} : { summary } })
+              entries.set(row.header.id, { updatedAt: row.updatedAt, ...summary === undefined ? {} : { summary } })
             }
-            publish(value => value + 1)
+            if (!refreshingPrices) publish(value => value + 1)
           }
+        }
+        if (refreshingPrices) {
+          cache.current = entries
+          appliedPricingRevision.current = pricingRevision
+          refreshingPrices = false
+          publish(value => value + 1)
         }
         setStatus('ready')
       } catch {
@@ -97,8 +107,8 @@ export function useOverview(
       void load()
     }
     return () => { controller.abort() }
-  }, [read])
-  useEffect(() => { update.current?.(members.current) }, [attempt, read, revision])
+  }, [read, pricingRevision])
+  useEffect(() => { update.current?.(members.current) }, [attempt, read, revision, pricingRevision])
   return { values: cache.current, status, retry: () => { setAttempt(value => value + 1) } }
 }
 

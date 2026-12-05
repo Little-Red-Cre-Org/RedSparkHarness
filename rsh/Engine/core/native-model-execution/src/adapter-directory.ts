@@ -1,6 +1,6 @@
 /** Advisory catalogs and cancellation for the profile-selected model adapter. */
 import type { LlmAdapter } from '@redspark/rsh-llm/native'
-import type { LlmProviderInfo, LlmResolvedModelInfo } from '@redspark/rsh-llm/native'
+import type { LlmProviderInfo, LlmResolvedModelInfo, LlmTokenPrices } from '@redspark/rsh-llm/native'
 import type { NativeModelDirectory } from './model-directory.ts'
 import type { ModelCatalog, ModelProviderGroup, ModelSelection } from './model-selection.ts'
 
@@ -14,8 +14,11 @@ export class NativeAdapterModelDirectory implements NativeModelDirectory {
    * @param routes - current configured provider route identities; no inferred or hardcoded routes.
    * @param lifetime - selected Provider installation lifetime.
    */
-  constructor(private readonly adapter: Pick<LlmAdapter, 'providerInfo' | 'listModels' | 'resolveModel'>,
-    private readonly routes: () => readonly string[], private readonly lifetime: AbortSignal) {}
+  constructor(
+    private readonly adapter: Pick<LlmAdapter, 'providerInfo' | 'listModels' | 'resolveModel' | 'tokenPrices'>,
+    private readonly routes: () => readonly string[],
+    private readonly lifetime: AbortSignal,
+  ) {}
 
   providers(): readonly LlmProviderInfo[] {
     this.lifetime.throwIfAborted()
@@ -72,6 +75,10 @@ export class NativeAdapterModelDirectory implements NativeModelDirectory {
       effective.throwIfAborted()
       return info
     })
+  }
+
+  tokenPrices(provider: string, model: string): LlmTokenPrices | undefined {
+    return this.adapter.tokenPrices(provider, model)
   }
 
   /** Close admission and drain accepted lookups before releasing the selected adapter.

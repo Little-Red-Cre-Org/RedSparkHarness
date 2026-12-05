@@ -23,7 +23,7 @@
  */
 
 import { INVALID_CREDENTIAL_CODE, LlmError, normalizeApiKey } from '@redspark/rsh-llm/native'
-import type { LlmDiscoveredModel, LlmModelDiscoveryOperation } from '@redspark/rsh-llm/native'
+import type { LlmDiscoveredModel, LlmModelDiscoveryOperation, LlmTokenPrices } from '@redspark/rsh-llm/native'
 import { attributionHeaders } from '@redspark/rsh-llm/native'
 import type { AuthResult } from '@earendil-works/pi-ai'
 import { catalogModels } from './catalog.ts'
@@ -115,6 +115,7 @@ interface ListingEntry {
   maxTokens?: unknown
   limit?: ListingLimit | null
   top_provider?: ListingTopProvider | null
+  pricing?: unknown
 }
 
 /** A positive integer field of a listing entry, or `undefined` when absent or unusable. */
@@ -123,6 +124,31 @@ function capacity(...candidates: readonly unknown[]): number | undefined {
     if (typeof candidate === 'number' && Number.isInteger(candidate) && candidate > 0) return candidate
   }
   return undefined
+}
+
+/** Read one OpenRouter-compatible USD-per-token amount as USD per million tokens. */
+function pricePerMillion(value: unknown): number | undefined {
+  const quote = typeof value === 'number' ? String(value) : value
+  if (typeof quote !== 'string') return undefined
+  const [, amount, exponent] = /^([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e([+-]?[0-9]+))?$/iu.exec(quote) ?? []
+  if (amount === undefined) return undefined
+  const price = Number(`${amount}e${Number(exponent ?? 0) + 6}`)
+  if (!Number.isFinite(price) || price > Number.MAX_SAFE_INTEGER || (price === 0 && /[1-9]/u.test(amount))) return undefined
+  return price
+}
+
+/** Prices disclosed in the OpenRouter-compatible listing extension. */
+function listingTokenPrices(value: unknown): LlmTokenPrices | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const pricing = value as Record<string, unknown>
+  if (pricing.currency !== undefined && pricing.currency !== 'USD') return undefined
+  const input = pricePerMillion(pricing.prompt)
+  const output = pricePerMillion(pricing.completion)
+  if (input === undefined || output === undefined) return undefined
+  const cacheRead = pricePerMillion(pricing.input_cache_read)
+  const cacheWrite = pricePerMillion(pricing.input_cache_write)
+  return { input, output,
+    ...cacheRead === undefined ? {} : { cacheRead }, ...cacheWrite === undefined ? {} : { cacheWrite } }
 }
 
 /** A non-empty string field of a listing entry, or `undefined`. */
@@ -249,11 +275,13 @@ function readListing(body: unknown): LlmDiscoveredModel[] {
       entry?.limit?.output,
       entry?.top_provider?.max_completion_tokens,
     )
+    const tokenPrices = listingTokenPrices(entry?.pricing)
     models.push({
       id,
       name,
       ...contextWindow === undefined ? {} : { contextWindow },
       ...maxTokens === undefined ? {} : { maxTokens },
+      ...tokenPrices === undefined ? {} : { tokenPrices },
     })
   }
   return models

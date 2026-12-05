@@ -1240,6 +1240,11 @@ const configurableModelProviderSchema = z.strictObject({
 })
 const discoveredModelSchema = z.strictObject({
   id: z.string().min(1), name: z.string().optional(), contextWindow: z.number().optional(), maxTokens: z.number().optional(),
+  tokenPrices: z.strictObject({
+    input: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER), output: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    cacheRead: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+    cacheWrite: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+  }).optional(),
 })
 const settingsEventSchema = z.discriminatedUnion('type', [
   z.strictObject({

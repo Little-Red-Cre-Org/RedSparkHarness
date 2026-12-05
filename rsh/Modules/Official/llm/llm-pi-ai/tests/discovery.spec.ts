@@ -147,6 +147,27 @@ describe('draft-provider model discovery', () => {
     expect(server.headers[0]?.['user-agent']).toBe(userAgent())
   })
 
+  it('preserves explicit free rates and optional cache quotes in USD per million tokens', async () => {
+    const server = await listingServer({ body: JSON.stringify({ data: [
+      { id: 'codex/gpt-6.2-sol', pricing: { prompt: '0.000002', completion: 0.00001,
+        input_cache_read: '1e-7', input_cache_write: '0.0000025' } },
+      { id: 'free', pricing: { prompt: '0', completion: 0, input_cache_read: '0', input_cache_write: '-1' } },
+      { id: 'unknown', pricing: { prompt: '0.001', completion: 'unknown' } },
+      { id: 'unsupported-currency', pricing: { prompt: '0.001', completion: '0.01', currency: 'EUR' } },
+      { id: 'too-high', pricing: { prompt: '0', completion: '1e309' } },
+      { id: 'underflow', pricing: { prompt: '0', completion: '1e-400' } },
+    ] }) })
+    const ctx = await harness()
+    expect(await ctx.discover('llm-pi-ai', { baseURL: server.url })).toEqual([
+      { id: 'codex/gpt-6.2-sol', name: 'codex/gpt-6.2-sol', tokenPrices: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 } },
+      { id: 'free', name: 'free', tokenPrices: { input: 0, output: 0, cacheRead: 0 } },
+      { id: 'unknown', name: 'unknown' },
+      { id: 'unsupported-currency', name: 'unsupported-currency' },
+      { id: 'too-high', name: 'too-high' },
+      { id: 'underflow', name: 'underflow' },
+    ])
+  })
+
   it('reads an enriched models map using route ids and nested capacities', async () => {
     const server = await listingServer({
       body: JSON.stringify({
@@ -503,10 +524,12 @@ const RECORDED_LISTINGS = [
     file: 'openrouter-2026-09-02.json',
     api: 'openai-completions',
     models: [
-      { id: 'anthropic/claude-fable-5.1', name: 'Anthropic: Claude Fable 5.1', contextWindow: 1_000_000, maxTokens: 128_000 },
+      { id: 'anthropic/claude-fable-5.1', name: 'Anthropic: Claude Fable 5.1', contextWindow: 1_000_000, maxTokens: 128_000,
+        tokenPrices: { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5 } },
       // The router's own aggregate route reports no completion cap.
       { id: 'openrouter/auto-beta', name: 'Auto Router (Beta)', contextWindow: 2_000_000 },
-      { id: 'deepseek/deepseek-v4-flash', name: 'DeepSeek: DeepSeek V4 Flash 0423', contextWindow: 1_048_576, maxTokens: 384_000 },
+      { id: 'deepseek/deepseek-v4-flash', name: 'DeepSeek: DeepSeek V4 Flash 0423', contextWindow: 1_048_576, maxTokens: 384_000,
+        tokenPrices: { input: 0.08708, output: 0.17416, cacheRead: 0.017416 } },
     ],
   },
   {

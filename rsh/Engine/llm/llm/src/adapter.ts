@@ -1,6 +1,6 @@
 /** Cordis-free adapter metadata and streaming protocol shared by native and compatibility Providers. */
 import type { ResolvedRetryPolicy } from './retry-policy.ts'
-import type { GenerateOptions, LlmImageRequestPricing, LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, StreamChunk } from './types.ts'
+import type { GenerateOptions, LlmImageRequestPricing, LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, LlmTokenPrices, StreamChunk } from './types.ts'
 import type { ReasoningEffortId } from './brand.ts'
 
 /** One adapter-owned model-resolution generation bound to its eventual stream call. */
@@ -53,6 +53,16 @@ export abstract class LlmAdapter {
    * @returns route-owned image pricing, or `undefined` when the route declares none.
    */
   imageRequestPricing(_provider: string, _model: string): LlmImageRequestPricing | undefined {
+    return undefined
+  }
+
+  /**
+   * Read the saved token prices for an exact provider/model pair without performing I/O.
+   * @param _provider - provider route owned by this adapter.
+   * @param _model - exact model id supplied by that provider.
+   * @returns saved prices in USD per million tokens, if configured.
+   */
+  tokenPrices(_provider: string, _model: string): LlmTokenPrices | undefined {
     return undefined
   }
 

@@ -40,7 +40,9 @@ const activityTones: Record<ActivityStatus, TagTone> = {
   pending: 'neutral', background: 'neutral', started: 'info', in_progress: 'info', dispatched: 'info',
 }
 
-function useContext(sessionId: SessionId, read: ContextReads['contextInsights'], revision: number, live = true) {
+function useContext(
+  sessionId: SessionId, read: ContextReads['contextInsights'], revision: number, pricingRevision: number, live: boolean,
+) {
   const [load, setLoad] = useState<Load<NativeContextSnapshot>>({ status: 'loading' })
   const [request, setRequest] = useState(0)
   useEffect(() => {
@@ -51,7 +53,7 @@ function useContext(sessionId: SessionId, read: ContextReads['contextInsights'],
       () => { if (!controller.signal.aborted) setLoad({ status: 'failed' }) },
     )
     return () => { controller.abort() }
-  }, [sessionId, read, request, revision, live])
+  }, [sessionId, read, request, revision, pricingRevision, live])
   return { load, retry: () => { setLoad({ status: 'loading' }); setRequest(value => value + 1) } }
 }
 
@@ -441,16 +443,17 @@ function useOlderContext(sessionId: SessionId, read: ContextReads['contextInsigh
  * @param props - selected identity, authorized reads and view preferences.
  * @returns context view.
  */
-export function SessionContext({ sessionId, reads, revision, preferences, compact = false, t }: {
+export function SessionContext({ sessionId, reads, revision, pricingRevision = 0, preferences, compact = false, t }: {
   sessionId: SessionId
   reads: ContextReads
   revision: number
+  pricingRevision?: number
   preferences: ContextPreferences
   compact?: boolean
   t: TranslateContext
 }) {
   const [pinned, setPinned] = useState<NativeContextSnapshot>()
-  const { load, retry } = useContext(sessionId, reads.contextInsights, revision, pinned === undefined)
+  const { load, retry } = useContext(sessionId, reads.contextInsights, revision, pricingRevision, pinned === undefined)
   const older = useOlderContext(sessionId, reads.contextInsights)
   const preview = useMemo(() => {
     const read = reads.fileText
@@ -542,13 +545,14 @@ function AccountBalance({ read, source, t }: {
  * @param props - Session index, display labels, navigation, settings and locale.
  * @returns overview page.
  */
-export function Insights({ sessions, title, openSession, close, preferences, read, balance, setRangeDefault, t }: {
+export function Insights({ sessions, title, openSession, close, preferences, read, balance, pricingRevision = 0, setRangeDefault, t }: {
   sessions: readonly NativeSessionListItem[]
   title: (row: NativeSessionListItem) => string
   openSession: (id: SessionId) => void
   close: () => void
   preferences: ContextPreferences
   read: ContextReads['contextOverview']
+  pricingRevision?: number
   balance: ContextReads['balance']
   setRangeDefault: (value: ContextPreferences['range']) => void
   t: TranslateContext
@@ -565,7 +569,7 @@ export function Insights({ sessions, title, openSession, close, preferences, rea
   const workspaces = [...new Set(sessions.flatMap(row => row.header.cwd === undefined ? [] : [row.header.cwd]))].sort()
   const heatStart = end - 55
   const recent = useMemo(() => sessions.filter(row => !row.blank && row.updatedAt >= heatStart * dayMs), [sessions, heatStart])
-  const overview = useOverview(recent, read)
+  const overview = useOverview(recent, read, pricingRevision)
   const candidates = recent.filter(row => (workspace === '' || row.header.cwd === workspace)
     && `${title(row)} ${row.header.cwd ?? ''}`.toLowerCase().includes(query.toLowerCase()))
     .map((row) => {
@@ -982,12 +986,13 @@ function FleetTree({ row, childrenOf, parentName, selected, focused, snapshots, 
  * @param props - selected identity, index and authorized reads.
  * @returns family view.
  */
-export function Fleet({ sessionId, sessions, title, openSession, reads, t }: {
+export function Fleet({ sessionId, sessions, title, openSession, reads, pricingRevision = 0, t }: {
   sessionId: SessionId
   sessions: readonly NativeSessionListItem[]
   title: (row: NativeSessionListItem) => string
   openSession: (id: SessionId) => void
   reads: ContextReads
+  pricingRevision?: number
   t: TranslateContext
 }) {
   const family = useMemo(() => familyOf(sessions, sessionId), [sessions, sessionId])
@@ -1053,7 +1058,7 @@ export function Fleet({ sessionId, sessions, title, openSession, reads, t }: {
   }).sort((left, right) => left.time - right.time)
   return <div className={css.page}>
     {members.filter(row => focused === undefined || visited.has(row.header.id)).map(row => <FamilyMemberEvidence key={row.header.id}
-      id={row.header.id} revision={`${row.updatedAt}:${snapshots.members.get(row.header.id)?.retry ?? 0}`}
+      id={row.header.id} revision={`${row.updatedAt}:${pricingRevision}:${snapshots.members.get(row.header.id)?.retry ?? 0}`}
       read={snapshots.read} publish={snapshots.publish} />)}
     <section className={css.card}>
       <h3>{t('agents')}</h3>

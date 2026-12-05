@@ -757,6 +757,12 @@ select.input {
   overflow-wrap: anywhere;
 }
 
+.candidateTokenPrices {
+  flex-shrink: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+
 .candidateEmpty {
   margin: 24px 0;
   color: var(--dsw-alias-label-secondary);

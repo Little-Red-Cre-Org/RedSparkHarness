@@ -472,6 +472,13 @@ declare abstract class LlmAdapter {
    */
   imageRequestPricing(_provider: string, _model: string): LlmImageRequestPricing | undefined;
   /**
+   * Read the saved token prices for an exact provider/model pair without performing I/O.
+   * @param _provider - provider route owned by this adapter.
+   * @param _model - exact model id supplied by that provider.
+   * @returns saved prices in USD per million tokens, if configured.
+   */
+  tokenPrices(_provider: string, _model: string): LlmTokenPrices | undefined;
+  /**
    * List models this adapter can currently advertise for one owned provider.
    * The result is advisory: an adapter may accept unlisted model ids, and
    * consumers must not turn absence into request rejection.
@@ -761,6 +768,8 @@ interface LlmDiscoveredModel {
   contextWindow?: number
   /** Maximum output tokens, when disclosed. */
   maxTokens?: number
+  /** Quoted USD token prices, when disclosed. */
+  tokenPrices?: LlmTokenPrices
 }
 ```
 

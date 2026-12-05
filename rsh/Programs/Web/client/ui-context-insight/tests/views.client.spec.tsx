@@ -150,7 +150,7 @@ it('applies workspace, tool and rank controls while preserving known and partial
     ]} balance={balance} setRangeDefault={vi.fn()} t={t} />)
   expect(await screen.findByText('37 tokens')).toBeTruthy()
   expect(screen.getByText('Some requests have incomplete usage.')).toBeTruthy()
-  expect(screen.getByText('Some usage has no catalog price.')).toBeTruthy()
+  expect(screen.getByText('Some usage has no matching token price.')).toBeTruthy()
   expect(screen.getByText('Some activity lists show only the most-used entries.')).toBeTruthy()
   expect(screen.getByText('Child sessions').nextElementSibling?.textContent).toBe('1')
   expect(screen.getByText('Root sessions').nextElementSibling?.textContent).toBe('3')

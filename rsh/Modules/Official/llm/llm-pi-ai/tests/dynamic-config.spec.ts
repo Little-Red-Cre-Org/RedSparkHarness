@@ -65,6 +65,21 @@ async function boot(
   return { authorization, credentials, directory, llm: model, modelSettings, settings }
 }
 
+it('publishes current saved model prices by exact provider and model without resolving a remote catalog', async () => {
+  const custom = { api: 'openai-completions', baseURL: 'http://127.0.0.1:1/v1', models: [{ id: 'project/model' }] }
+  const ctx = await boot(await home(), { providers: { 'workspace-gateway': custom, 'other-gateway': custom } })
+  expect(ctx.directory.tokenPrices?.('workspace-gateway', 'project/model')).toBeUndefined()
+  const tokenPrices = { input: 1.25, output: 10, cacheWrite: 0 }
+  await editPiAiSettings(ctx.settings, [{ op: 'set', path: ['providers', 'workspace-gateway', 'models'],
+    value: [{ id: 'project/model', tokenPrices }] }])
+  expect(ctx.directory.tokenPrices?.('workspace-gateway', 'project/model')).toEqual(tokenPrices)
+  expect(ctx.directory.tokenPrices?.('other-gateway', 'project/model')).toBeUndefined()
+  expect(ctx.directory.tokenPrices?.('workspace-gateway', 'model')).toBeUndefined()
+  await editPiAiSettings(ctx.settings, [{ op: 'set', path: ['providers', 'workspace-gateway', 'models'],
+    value: [{ id: 'project/model', tokenPrices: { ...tokenPrices, input: 2 } }] }])
+  expect(ctx.directory.tokenPrices?.('workspace-gateway', 'project/model')?.input).toBe(2)
+})
+
 describe('login flows in a real composition', () => {
   it('discovers visible Codex models from the server with provider OAuth auth', async () => {
     const ctx = await boot(await home(), {}, { authorization: true })
