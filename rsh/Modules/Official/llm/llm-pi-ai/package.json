@@ -47,7 +47,7 @@
     "@redspark/rsh-brand": "workspace:^",
     "@redspark/rsh-util-values": "workspace:^",
     "@redspark/schemastery": "workspace:^",
-    "@earendil-works/pi-ai": "^1.0.0",
+    "@earendil-works/pi-ai": "^1.8.0",
     "@redspark/rsh-native-model-execution": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
     "jose": "6.2.3"

@@ -20,9 +20,11 @@ import type {
   Api,
   BedrockCompat,
   ChatTemplateKwargValue,
+  GoogleCompat,
   KnownApi,
   Model,
   ModelCost,
+  ModelCostRates,
   ModelThinkingLevel,
   OpenAICompletionsCompat,
   OpenAIResponsesCompat,
@@ -31,10 +33,11 @@ import type {
   MistralConversationsCompat,
 } from '@earendil-works/pi-ai'
 
+import { retiredTokenPrices } from './retired-token-prices.ts'
+
 /**
- * Pricing for a model the installed catalog does not describe. The harness
- * never reads pi-ai's cost metadata — `replay.ts` zeroes it and no consumer
- * reports spend — so this is the absence of a fact, not a configurable rate.
+ * Placeholder required by pi-ai for models without an installed catalog entry.
+ * Context Insights resolves estimates independently from the recorded route.
  */
 const NO_COST: ModelCost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 
@@ -183,7 +186,7 @@ function catalogProviders(): Map<string, Provider> {
  * @returns the catalog provider, or `undefined` for a route pi-ai does not ship.
  */
 export function catalogProvider(provider: string): Provider | undefined {
-  return catalogProviders().get(provider)
+  return catalogProviders().get(provider === 'azure-openai-responses' ? 'azure' : provider)
 }
 
 /**
@@ -200,33 +203,48 @@ export function catalogProviderIds(): readonly string[] {
  * @returns catalog models by id; empty for a route pi-ai does not ship.
  */
 export function catalogModels(provider: string): Map<string, Model<Api>> {
-  if (!catalogProviders().has(provider)) return new Map()
-  const models = getBuiltinModels(provider as BuiltinProvider) as Model<Api>[]
+  const installed = catalogProvider(provider)
+  if (installed === undefined) return new Map()
+  const models = getBuiltinModels(installed.id as BuiltinProvider) as Model<Api>[]
   return new Map(models.map(model => [model.id, model]))
 }
 
 const catalogPriceCache = new Map<string, ReadonlyMap<string, Model<Api>>>()
 
 /**
- * Read the installed list price for a catalog provider and model id, including official route aliases.
+ * Estimate one exact catalog route using installed prices or the last installed prices for retired models.
  * @param provider - recorded provider route id.
  * @param model - recorded model id.
+ * @param promptTokens - uncached input, cache reads and cache writes combined.
  * @returns USD per million tokens for each billed bucket, or no catalog price.
  */
-export function catalogTokenRates(provider: string, model: string): Readonly<ModelCost> | undefined {
+export function catalogTokenRates(provider: string, model: string, promptTokens = 0): Readonly<ModelCostRates> | undefined {
   const catalogId = provider === 'deepseek-official' ? 'deepseek' : provider
-  if (!catalogProviders().has(catalogId)) return undefined
   let models = catalogPriceCache.get(catalogId)
-  if (models === undefined) {
+  if (models === undefined && catalogProvider(catalogId) !== undefined) {
     models = catalogModels(catalogId)
     catalogPriceCache.set(catalogId, models)
   }
   // DeepSeek serves these legacy names at the current Flash rate on its official API.
   const catalogModel = provider === 'deepseek-official' && (model === 'deepseek-v4-flash' || model === 'deepseek-v4-flash-vision-exp')
     ? 'deepseek-flash' : model
-  const cost = models.get(catalogModel)?.cost
-  if (cost === undefined || cost.input === 0 && cost.output === 0 && cost.cacheRead === 0 && cost.cacheWrite === 0) return undefined
-  return { ...cost }
+  const installed = selectTokenRates(models?.get(catalogModel)?.cost, promptTokens)
+  return installed ?? selectTokenRates(retiredTokenPrices.get(catalogId)?.get(catalogModel), promptTokens)
+}
+
+function selectTokenRates(cost: ModelCost | undefined, promptTokens: number): ModelCostRates | undefined {
+  if (cost === undefined) return undefined
+  let rates: ModelCostRates = cost
+  let threshold = -1
+  for (const tier of cost.tiers ?? []) {
+    if (promptTokens > tier.inputTokensAbove && tier.inputTokensAbove > threshold) {
+      rates = tier
+      threshold = tier.inputTokensAbove
+    }
+  }
+  const { input, output, cacheRead, cacheWrite } = rates
+  if (input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0) return undefined
+  return { input, output, cacheRead, cacheWrite }
 }
 
 /**
@@ -263,6 +281,8 @@ const COMPLETIONS_COMPAT_GATE = {
   maxTokensField: 'offer',
   requiresToolResultName: 'offer',
   requiresAssistantAfterToolResult: 'offer',
+  requiresNonNullAssistantContent: 'withhold',
+  requiresToolsWithToolHistory: 'withhold',
   requiresThinkingAsText: 'offer',
   requiresReasoningContentOnAssistantMessages: 'offer',
   thinkingFormat: 'offer',
@@ -274,6 +294,7 @@ const COMPLETIONS_COMPAT_GATE = {
   supportsStrictMode: 'offer',
   cacheControlFormat: 'offer',
   supportsLongCacheRetention: 'offer',
+  promptCacheKeyMode: 'withhold',
   openRouterRouting: 'withhold',
   vercelGatewayRouting: 'withhold',
   zaiToolStream: 'withhold',
@@ -290,12 +311,14 @@ const RESPONSES_COMPAT_GATE = {
   supportsMaxOutputTokens: 'offer',
   supportsStrictMode: 'offer',
   supportsLongCacheRetention: 'offer',
+  promptCacheKeyMode: 'withhold',
   sessionAffinityFormat: 'withhold',
   supportsOpenAIGrammarTools: 'withhold',
   supportsAdditionalTools: 'withhold',
   supportsToolSearch: 'withhold',
   supportsExplicitPromptCacheMode: 'withhold',
   supportsMidConvoSystemMessages: 'withhold',
+  supportsMidConvoEffort: 'withhold',
 } as const satisfies Record<keyof OpenAIResponsesCompat, CompatDisposition>
 
 /** Disposition of every `AnthropicMessagesCompat` field; a drift gate like the one above. */
@@ -313,17 +336,25 @@ const ANTHROPIC_COMPAT_GATE = {
   supportsMidConvoSystemMessages: 'withhold',
   supportsMidConvoToolChanges: 'withhold',
   allowedFallbackModels: 'withhold',
+  supportsMessageThreads: 'withhold',
 } as const satisfies Record<keyof AnthropicMessagesCompat, CompatDisposition>
 
 /** Disposition of every `BedrockCompat` field; a drift gate like the one above. */
 const BEDROCK_COMPAT_GATE = {
   supportsStrictMode: 'offer',
+  supportsReasoningReplay: 'withhold',
 } as const satisfies Record<keyof BedrockCompat, CompatDisposition>
 
 /** Disposition of every `MistralConversationsCompat` field. */
 const MISTRAL_COMPAT_GATE = {
   supportsMidConvoSystemMessages: 'withhold',
+  supportsStrictMode: 'withhold',
 } as const satisfies Record<keyof MistralConversationsCompat, CompatDisposition>
+
+/** Disposition of each field shared by the Google Generative AI and Vertex APIs. */
+const GOOGLE_COMPAT_GATE = {
+  supportsStrictMode: 'withhold',
+} as const satisfies Record<keyof GoogleCompat, CompatDisposition>
 
 /**
  * Every wire protocol pi-ai gives a compat type. Derived from `Model.compat`'s
@@ -351,6 +382,8 @@ const COMPAT_GATES: Readonly<Record<ApiWithCompat, Readonly<Record<string, Compa
   'anthropic-messages': ANTHROPIC_COMPAT_GATE,
   'bedrock-converse-stream': BEDROCK_COMPAT_GATE,
   'mistral-conversations': MISTRAL_COMPAT_GATE,
+  'google-generative-ai': GOOGLE_COMPAT_GATE,
+  'google-vertex': GOOGLE_COMPAT_GATE,
 }
 
 /**
@@ -482,26 +515,21 @@ export type EveryProfileFieldIsOffered = AssertNever<Exclude<keyof PiAiCompatPro
  */
 export type EveryOfferedFieldIsDocumented = AssertNever<Exclude<OfferedCompatField, keyof PiAiCompatProfile>>
 
-/** Compile-time constraint that `T` is `true`. */
-type AssertTrue<T extends true> = T
-
-/** Every compat type a gate classifies, merged so one `Pick` reaches all offered fields. */
+/** Every compat type a gate classifies, merged so one lookup reaches all offered fields. */
 type UpstreamCompat = OpenAICompletionsCompat & OpenAIResponsesCompat & AnthropicMessagesCompat & BedrockCompat & MistralConversationsCompat
 
 /**
- * Proof that each documented field carries its upstream type, not a hand-copied
- * restatement of it. The name gates above pin *which* fields exist; this pins
- * their types, in both directions because each catches a different drift. A
- * profile field wider than upstream accepts a value the provider rejects, and
- * `resolveModelCompat`'s cast to `ModelCompat` would hide it; a narrower one
- * refuses a value the provider accepts, which is how an upgrade that widens a
- * union would otherwise leave configuration silently behind.
+ * Classify the values of offered fields in both directions. pi-ai's schema types
+ * also accept explicit undefined on optional fields, while persisted Settings omit them.
  */
-export type EveryProfileFieldMatchesUpstream = AssertTrue<
-  PiAiCompatProfile extends Partial<Pick<UpstreamCompat, OfferedCompatField>>
-    ? Partial<Pick<UpstreamCompat, OfferedCompatField>> extends PiAiCompatProfile ? true : false
-    : false
->
+type DriftedCompat = {
+  [K in OfferedCompatField]: Exclude<PiAiCompatProfile[K], undefined> extends Exclude<UpstreamCompat[K], undefined>
+    ? Exclude<UpstreamCompat[K], undefined> extends Exclude<PiAiCompatProfile[K], undefined> ? never : K
+    : K
+}[OfferedCompatField]
+
+/** Proof that each documented compat field accepts the upstream wire values. */
+export type EveryProfileFieldMatchesUpstream = AssertNever<DriftedCompat>
 
 /**
  * The compat entries a profile actually set.

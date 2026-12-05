@@ -7,7 +7,10 @@ import type {
   RequestImageAttachment,
   StoredImageAttachment,
 } from '@redspark/rsh-attachment/native'
-import { createUserMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, ReasoningEffortId, userAgent } from '@redspark/rsh-llm/native'
+import {
+  createAssistantMessage, createToolResultMessage, createUserMessage,
+  CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, ReasoningEffortId, ToolCallId, userAgent,
+} from '@redspark/rsh-llm/native'
 import * as LlmPiAi from '@redspark/rsh-llm-pi-ai'
 import { PiAiAdapter } from '@redspark/rsh-llm-pi-ai'
 import { MAX_TIMER_DELAY_MS } from '@redspark/rsh-timeout'
@@ -99,6 +102,57 @@ describe('PiAiAdapter provider routing', () => {
     expect(result.finish).toEqual({ kind: 'stop' })
     expect(result.usage).toEqual({ inputTokens: 3, outputTokens: 1, totalTokens: 4 })
     expect(server.paths).toEqual(['/chat/completions'])
+  })
+
+  it('keeps Bedrock Haiku 5 adaptive reasoning within an explicit output cap', async () => {
+    const adapter = new PiAiAdapter({
+      profiles: () => resolveProfiles({ 'amazon-bedrock': {} }),
+      resolveApiKey: () => Promise.resolve(undefined), auth: memoryAuth(),
+    })
+    try {
+      const prepared = await adapter.prepareCall('amazon-bedrock', 'anthropic.claude-haiku-5-5')
+      await expect(prepared.supportsOutputTokenLimit(512, ReasoningEffortId('high'))).resolves.toBe(true)
+    } finally {
+      await adapter.dispose()
+    }
+  })
+
+  it('sends legacy Azure Responses tool ids separately and retains the recorded route', async () => {
+    const item = { type: 'message', id: 'msg', role: 'assistant', status: 'completed',
+      content: [{ type: 'output_text', text: 'ok', annotations: [] }] }
+    const events = [
+      { type: 'response.output_item.added', output_index: 0, item: { ...item, status: 'in_progress', content: [] } },
+      { type: 'response.content_part.added', output_index: 0, content_index: 0,
+        part: { type: 'output_text', text: '', annotations: [] } },
+      { type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: 'ok' },
+      { type: 'response.output_item.done', output_index: 0, item },
+      { type: 'response.completed', response: { id: 'resp', status: 'completed', output: [item],
+        usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
+    ]
+    const server = await mockServer([{ events: events.map(event => JSON.stringify(event)) }])
+    const provider = 'azure-openai-responses'
+    const model = 'gpt-6.2-sol'
+    const id = ToolCallId('call_abcd|fc_old')
+    const ctx = await configured({ providers: {
+      [provider]: { baseURL: server.url, apiKeyEnv: 'PI_TEST_KEY', models: [{ id: model }] },
+    } })
+    const result = await assemble(ctx, {
+      provider, model,
+      messages: [
+        createAssistantMessage({ content: [{ type: 'tool-call', id, name: 'check', arguments: '{}' }],
+          source: { provider, model, replayState: {
+            response: { kind: 'pi-ai', version: 2, provider, model, api: provider, stopReason: 'toolUse' },
+            blocks: [{ type: 'tool-call' }],
+          } } }),
+        createToolResultMessage({ callId: id, isError: false, content: [{ type: 'text', text: 'checked' }] }),
+      ],
+    })
+    expect(server.requests[0]).toMatchObject({ model, input: [
+      { type: 'function_call', id: 'fc_old', call_id: 'call_abcd', name: 'check' },
+      { type: 'function_call_output', call_id: 'call_abcd', output: 'checked' },
+    ] })
+    expect(result.finish).toEqual({ kind: 'stop' })
+    expect(result.message.source).toMatchObject({ provider, model, replayState: { response: { provider, model } } })
   })
 
   it('keeps prepared model metadata and dispatch on one profile snapshot', async () => {
@@ -651,9 +705,9 @@ describe('provider profile lifecycle', () => {
     expect(server.requests[1]).not.toHaveProperty('reasoning_effort')
   })
 
-  it('keeps the system role on a declared route whose gateway rejects the developer one', async () => {
+  it('keeps generic Chat Completions instruction roles and honors explicit gateway settings', async () => {
     vi.stubEnv('PI_TEST_KEY', 'test-key')
-    const server = await mockServer([{ events: textEvents }, { events: textEvents }])
+    const server = await mockServer(Array.from({ length: 7 }, () => ({ events: textEvents })))
     const ctx = await configured({
       providers: {
         'acme-gateway': {
@@ -661,21 +715,35 @@ describe('provider profile lifecycle', () => {
           api: 'openai-completions',
           baseURL: `${server.url}/v1`,
           models: [
-            // pi-ai sends the system prompt as `developer` to a reasoning
-            // model whenever its URL detection says the endpoint is OpenAI —
-            // which is what an unrecognized private URL resolves to. Most
-            // OpenAI-compatible gateways reject that role.
             { id: 'acme-think', reasoningEfforts: { off: null, high: 'high' }, compat: { supportsDeveloperRole: false } },
-            { id: 'acme-guess', reasoningEfforts: { off: null, high: 'high' } },
+            { id: 'acme-developer', reasoningEfforts: { off: null, high: 'high' }, compat: { supportsDeveloperRole: true } },
+            { id: 'acme-default', reasoningEfforts: { off: null, high: 'high' } },
+            { id: 'acme-chat' },
           ],
+        },
+        'strict-gateway': {
+          apiKeyEnv: 'PI_TEST_KEY',
+          api: 'openai-completions',
+          baseURL: `${server.url}/v1`,
+          compat: { supportsDeveloperRole: false },
+          models: [
+            { id: 'acme-default', reasoningEfforts: { off: null, high: 'high' } },
+            { id: 'acme-developer', reasoningEfforts: { off: null, high: 'high' }, compat: { supportsDeveloperRole: true } },
+          ],
+        },
+        'deepseek-alias': {
+          apiKeyEnv: 'PI_TEST_KEY',
+          api: 'openai-completions',
+          baseURL: `${server.url}/deepseek.com/v1`,
+          models: [{ id: 'deepseek-reasoner', reasoningEfforts: { off: null, high: 'high' } }],
         },
       },
     })
-    const roles = async (model: string): Promise<string[]> => {
+    const roles = async (provider: string, model: string, reasoning = true): Promise<string[]> => {
       await assemble(ctx, {
-        provider: 'acme-gateway',
+        provider,
         model,
-        reasoningEffort: ReasoningEffortId('high'),
+        ...reasoning ? { reasoningEffort: ReasoningEffortId('high') } : {},
         system: 'you are a harness',
         messages: [],
       })
@@ -683,10 +751,13 @@ describe('provider profile lifecycle', () => {
       return request.messages.map(message => message.role)
     }
 
-    expect(await roles('acme-think')).toEqual(['system'])
-    // The switch is the only thing that changes it: the same route, same
-    // endpoint, same reasoning declaration still gets pi-ai's guess.
-    expect(await roles('acme-guess')).toEqual(['developer'])
+    expect(await roles('acme-gateway', 'acme-think')).toEqual(['system'])
+    expect(await roles('acme-gateway', 'acme-developer')).toEqual(['developer'])
+    expect(await roles('acme-gateway', 'acme-default')).toEqual(['developer'])
+    expect(await roles('acme-gateway', 'acme-chat', false)).toEqual(['system'])
+    expect(await roles('strict-gateway', 'acme-default')).toEqual(['system'])
+    expect(await roles('strict-gateway', 'acme-developer')).toEqual(['developer'])
+    expect(await roles('deepseek-alias', 'deepseek-reasoner')).toEqual(['system'])
   })
 
   it('sends a declared off value as the effort parameter instead of omitting it', async () => {

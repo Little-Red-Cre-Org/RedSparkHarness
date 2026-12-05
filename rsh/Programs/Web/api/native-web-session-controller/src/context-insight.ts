@@ -219,7 +219,7 @@ function observedUsage(
   if (!Number.isSafeInteger(total) || total < reported) return undefined
   const exact = totalTokens !== undefined || cacheRead !== undefined && cacheWrite !== undefined
   const rates = !exact || route === undefined ? undefined
-    : configured?.(route.provider, route.model) ?? catalogTokenRates(route.provider, route.model)
+    : configured?.(route.provider, route.model) ?? catalogTokenRates(route.provider, route.model, total - output)
   const cached = total - input - output
   const read = cacheRead ?? (exact && cached === 0 ? 0 : exact && cacheWrite !== undefined ? cached - cacheWrite : undefined)
   const write = cacheWrite ?? (exact && cached === 0 ? 0 : exact && cacheRead !== undefined ? cached - cacheRead : undefined)

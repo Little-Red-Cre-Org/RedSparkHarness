@@ -126,6 +126,8 @@ profile 的 `models` 列表会替换而非扩展路由的已安装目录；每�
 
 `reasoningEfforts` 声明模型可选择的 thinking 等级：每个键都是选择器提供的等级，其值是分派时在协议中发送的拼写，因此 `max: ultra` 可以为拥有自有词汇的网关重命名等级。省略该字段时保留已安装目录条目的能力；`false` 声明非推理模型。对于 pi-ai 无法识别的端点，`compat` 开关重塑请求——哪个角色携带系统提示词、哪个字段限制输出、thinking 等级如何传递——可逐路由、逐模型配置。条目与已安装目录都没有尺寸的模型，会采用路由的 `defaultContextWindow` 与 `defaultMaxTokens` 回退值。
 
+通用自定义 Chat Completions 端点的推理模型默认使用 `developer` 角色发送系统提示词。网关须使用 `system` 时，将 `compat.supportsDeveloperRole` 设为 `false`。已知提供方及可识别的端点 URL 采用各自的默认值。
+
 对于自托管 Chat Completions 端点，`thinkingTokenBudgetField` 选择推理预算参数，`vllmPriority` 在服务端启用优先级调度时设置整数调度优先级。模板参数接受 `$var: thinking.budget`。`openai-responses` 网关可设置 `supportsMaxOutputTokens: false` 来省略 `max_output_tokens`。ChatGPT 计划的 `openai-codex` 路由会在派发前拒绝不受支持的控件，包括输出 token 上限、temperature、prompt cache retention 与 WebSocket 传输。
 
 预备调用会报告其解析后模型与推理强度能否执行每个请求的 `maxTokens` 上限。ChatGPT 计划路由不报告输出上限支持，因此共享 LLM 运行时会拒绝此路由上的带上限请求。
@@ -137,6 +139,19 @@ profile 通过可选 settings seam 每次操作重新读取：base 与用户的 
 ### 从端点发现模型
 
 插件会回答「该提供方可以提供哪些模型？」，供配置界面正在编辑或起草的路由使用。已安装目录提供的路由直接由目录回答，不发网络请求；`openai-codex` 是例外：其账户范围目录会在 `listModels` 时刷新，配置发现则使用与推理相同的 SIWC access token 请求 `GET https://api.openai.com/v1/models`；界面仅显示 `models[]` 中 `visibility: "list"` 的条目，以 `slug` 作为请求 id，以 `display_name` 作为名称，并在存在时将 `context_window` 作为上下文元数据。其他目录未描述的路由才会经网络询问。`openai-completions` 与 `openai-responses` 使用带 bearer 鉴权的 `GET {baseURL}/models`，`anthropic-messages` 则以 `x-api-key` 和 `anthropic-version` 使用原生 `GET /v1/models?limit=1000` 语义。模型列表网络请求设有 30 秒期限并响应取消。已配置且具名的路由会在 Host 内部提供已存凭据与 profile `headers`，因此通过 `settings.yaml` 或 Native profile 配置设置的部署标头可以到达模型发现请求，但不会成为发现请求或 Models 页面的字段；表单中新键入的密钥仍优先于已存凭据。通用解析器接受标准 `data` 数组或富信息 `models` 对象，并归一化每个候选的 id、显示名、上下文窗口与最大输出 token 数。回答是界面可以提供给用户采纳的候选元数据——不存储任何内容，`settings.yaml` 仍然是决定路由服务内容的唯一事实。采用 OpenRouter 格式的列表可提供每 Token 的美元报价，发现结果会换算为每百万 Token 的报价。
+
+### 目录更新与历史估算
+
+本版本安装 pi-ai 1.8.0。内置对话模型目录覆盖 43 个提供方和 1,666 条提供方／模型记录，其中 1,538 条有正数 Token 报价。模型列表为空时使用已安装目录。旧 Azure profile 可继续使用 `azure-openai-responses` 路由 ID，并读取当前 Azure 目录。SDK 发送请求时使用其标准 Azure 标识，以便一致地重放 Responses 工具调用 ID。
+
+上下文估算根据记录中的提示词 Token 总数选择价格档位，计数包含缓存读取和写入，且须超过对应阈值。已保存的模型报价优先。[历史价格数据](src/retired-token-prices.ts)保留了当前目录已移除的 298 条记录的最后一版内置报价，供已有会话估算使用。这些记录不会出现在模型选择器。数据来自采用 MIT 许可证的 pi-ai 1.0.0 软件包。[上游版本](https://github.com/earendil-works/pi/releases/tag/v1.8.0) · [许可证](LICENSE.pi-ai-catalog.txt)
+
+升级时，如需重新生成历史价格，先取得新旧 npm 软件包，并用对应锁文件的完整性字段校验归档文件。1.0.0 来源的 SHA-512 完整性字段为 `sha512-3/W1vdDaVtpeMd23ElvJC12HLA5yS/BGqqcXF+0SK082dN7cbgNcCwguTBRBC258Ke8SzSvUW1B75iAf8w8IxA==`。使用 `tar -xzf <tarball> -C <directory>` 解压到不同目录，再从仓库根目录将两个 `models.generated.js` 路径传给生成器。新版目录中仍缺失的历史条目会继续保留。
+
+```sh
+node --import tsx/esm rsh/Scripts/gen-pi-ai-retired-token-prices.ts \
+  old/package/dist/models.generated.js new/package/dist/models.generated.js
+```
 
 ### 失败与恢复
 

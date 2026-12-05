@@ -13,10 +13,21 @@ import { createModels, getSupportedThinkingLevels } from '@earendil-works/pi-ai'
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript'
 import type { Api, Model, OpenAICompletionsCompat, Provider } from '@earendil-works/pi-ai'
 import { resolveProfiles } from '../src/config.ts'
+import { catalogModels, catalogTokenRates } from '../src/catalog.ts'
 import { buildProvider, supportedProtocols } from '../src/provider.ts'
 import { assemble } from './assemble.ts'
 import { memoryAuth } from './auth-double.ts'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
+
+it('keeps historical prices without putting retired models back in the selectable catalog', () => {
+  expect(catalogModels('openai').has('gpt-4.1-nano')).toBe(false)
+  expect(catalogModels('anthropic').has('claude-sonnet-4-5')).toBe(false)
+  expect(catalogTokenRates('openai', 'gpt-4.1-nano')).toEqual({ input: 0.1, output: 0.4, cacheRead: 0.025, cacheWrite: 0 })
+  expect(catalogTokenRates('anthropic', 'claude-sonnet-4-5')).toEqual({ input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 })
+  expect(catalogTokenRates('nvidia', 'nvidia/nemotron-3-ultra-550b-a55b')).toBeUndefined()
+  expect(catalogTokenRates('my-gateway', 'claude-sonnet-4-5')).toBeUndefined()
+  expect(catalogTokenRates('openai', 'constructor')).toBeUndefined()
+})
 
 const signal = new AbortController().signal
 
@@ -813,7 +824,7 @@ describe('compat switches', () => {
       },
     }, 'acme-gateway')
 
-    expect(models.get('dialect-default')?.compat).toEqual({ thinkingFormat: 'deepseek' })
+    expect(models.get('dialect-default')?.compat).toEqual({ thinkingFormat: 'deepseek', supportsDeveloperRole: true })
     expect(models.get('dialect-odd')?.compat).toEqual({ thinkingFormat: 'openai', supportsReasoningEffort: false })
   })
 
@@ -952,6 +963,7 @@ describe('compat switches', () => {
     expect(models.get('qwen-local')?.compat).toEqual({
       thinkingFormat: 'qwen-chat-template',
       chatTemplateKwargs: { enable_thinking: { $var: 'thinking.enabled' } },
+      supportsDeveloperRole: true,
     })
   })
 
@@ -1072,12 +1084,10 @@ describe('compat switches', () => {
   })
 
   it('serves the Responses compat type on every protocol pi-ai gives it to', () => {
-    // pi-ai types azure-openai-responses and openai with the
-    // same OpenAIResponsesCompat, so a switch settable on one is settable on all.
-    for (const route of ['azure-openai-responses', 'openai']) {
+    const model = 'gpt-6.2-sol'
+    for (const route of ['azure-openai-responses', 'azure', 'openai']) {
       const models = modelsOf({ [route]: { compat: { supportsDeveloperRole: false } } }, route)
-      const [first] = [...models.values()]
-      expect((first?.compat as { supportsDeveloperRole?: boolean }).supportsDeveloperRole).toBe(false)
+      expect(models.get(model)).toMatchObject({ id: model, provider: route, compat: { supportsDeveloperRole: false } })
     }
   })
 

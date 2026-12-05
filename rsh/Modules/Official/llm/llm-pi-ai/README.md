@@ -126,6 +126,8 @@ A profile's `models` list replaces the route's installed catalog rather than ext
 
 `reasoningEfforts` declares a model's selectable thinking levels: each key is a level selectors offer, its value the spelling dispatch sends on the wire, so `max: ultra` renames a level for a gateway with its own vocabulary. Omitting the field keeps the installed catalog entry's capability; `false` declares a non-reasoning model. `compat` switches reshape the request for endpoints pi-ai cannot recognize — which role carries the system prompt, which field caps output, how a thinking level travels — configurable per route and per model. A model neither the entry nor the installed catalog sizes takes the route's `defaultContextWindow` and `defaultMaxTokens` fallbacks.
 
+Reasoning models on generic custom Chat Completions endpoints send the system prompt as `developer` by default. Set `compat.supportsDeveloperRole: false` for gateways that require `system`. Known providers and recognized endpoint URLs use their own defaults.
+
 For self-hosted Chat Completions endpoints, `thinkingTokenBudgetField` selects the reasoning-budget parameter, and `vllmPriority` sets an integer scheduler priority when the server enables priority scheduling. Template arguments accept `$var: thinking.budget`. `openai-responses` gateways can set `supportsMaxOutputTokens: false` to omit `max_output_tokens`. The ChatGPT-plan `openai-codex` route rejects unsupported controls such as output-token caps, temperature, prompt-cache retention, and WebSocket transport before dispatch.
 
 The prepared call reports whether each requested `maxTokens` ceiling can be enforced for its resolved model and reasoning effort. The ChatGPT-plan route reports no output-cap support, so the shared LLM runtime rejects capped requests for that route.
@@ -137,6 +139,19 @@ Profiles are re-read once per operation through the optional settings seam: the 
 ### Discover models from endpoints
 
 The plugin answers "which models can this provider serve?" for a route a configuration surface is editing or drafting. A route the installed catalog ships is answered from that catalog with no network call, except `openai-codex`, whose account-scoped catalog is refreshed for `listModels` and fetched from `GET https://api.openai.com/v1/models` for configuration discovery with the same SIWC access token used for inference; only `models[]` entries with `visibility: "list"` are shown, using `slug` as the request id, `display_name` as its label, and `context_window` as context metadata when present. Other unlisted routes are interrogated over the wire: `openai-completions` and `openai-responses` use `GET {baseURL}/models` with bearer auth, while `anthropic-messages` uses native `GET /v1/models?limit=1000` semantics with `x-api-key` and `anthropic-version`. Network model-list requests use a 30-second deadline and honor cancellation. A named configured route supplies its stored credential and profile `headers` inside the Host, so deployment headers configured through `settings.yaml` or Native profile configuration reach model discovery without becoming discovery-request or Models-page fields; a key typed into the form still wins over the stored credential. The generic parser accepts either the standard `data` array or an enriched `models` map, normalizing each candidate's id, display name, capacities, and OpenRouter-compatible USD-per-token prices when disclosed. The reply is candidate metadata a surface may offer for adoption — nothing is stored, and `settings.yaml` remains the only thing that decides what a route serves.
+
+### Catalog updates and historical estimates
+
+This release installs pi-ai 1.8.0. The built-in chat catalog has 1,666 provider/model entries across 43 providers, with positive token rates for 1,538 entries. An empty model list uses the installed catalog. Existing Azure profiles under `azure-openai-responses` keep their route id and use the current Azure catalog. The SDK uses its canonical Azure identity on the wire so Responses tool-call ids replay consistently.
+
+Context estimates use the installed price tier whose threshold is below the recorded prompt token count, including cache reads and writes. Saved per-model quotes take precedence. The [historical price data](src/retired-token-prices.ts) retains the last bundled rates for 298 entries absent from the current catalog. These entries support estimates for existing Sessions and stay out of the model picker. The data derives from the MIT-licensed pi-ai 1.0.0 package. [Upstream release](https://github.com/earendil-works/pi/releases/tag/v1.8.0) · [License](LICENSE.pi-ai-catalog.txt)
+
+To regenerate the archive during an upgrade, obtain the old and new npm packages and verify their tarballs against the corresponding lockfile integrity values. For the 1.0.0 source, the SHA-512 integrity is `sha512-3/W1vdDaVtpeMd23ElvJC12HLA5yS/BGqqcXF+0SK082dN7cbgNcCwguTBRBC258Ke8SzSvUW1B75iAf8w8IxA==`. Extract the packages to separate directories with `tar -xzf <tarball> -C <directory>`. From the repository root, pass both extracted `models.generated.js` paths to the generator. It keeps prior archive entries that are still absent from the new catalog.
+
+```sh
+node --import tsx/esm rsh/Scripts/gen-pi-ai-retired-token-prices.ts \
+  old/package/dist/models.generated.js new/package/dist/models.generated.js
+```
 
 ### Failures and recovery
 

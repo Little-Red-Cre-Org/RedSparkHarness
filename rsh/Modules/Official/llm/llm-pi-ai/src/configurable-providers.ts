@@ -1,6 +1,6 @@
 /** Provider configuration entries shared by the Cordis and Native adapters. */
 import type { LlmConfigurableProvider } from '@redspark/rsh-llm/native'
-import { catalogProviderIds } from './catalog.ts'
+import { catalogProvider, catalogProviderIds } from './catalog.ts'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 
 /**
@@ -11,7 +11,7 @@ import type { ResolvedPiAiProviderProfile } from './config.ts'
 export function configurableProviderEntries(
   profiles: ReadonlyMap<string, ResolvedPiAiProviderProfile>,
 ): LlmConfigurableProvider[] {
-  const catalog = new Set(catalogProviderIds())
+  const catalog = catalogProviderIds()
   const entries = new Map<string, LlmConfigurableProvider>()
   const declare = (provider: string, displayName: string, error?: string): void => {
     entries.set(provider, {
@@ -19,7 +19,7 @@ export function configurableProviderEntries(
       displayName,
       settingsNs: 'llm-pi-ai',
       settingsPath: ['providers', provider],
-      declared: !catalog.has(provider),
+      declared: catalogProvider(provider) === undefined,
       ...error === undefined ? {} : { error },
     })
   }

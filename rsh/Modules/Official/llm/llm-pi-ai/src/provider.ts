@@ -20,7 +20,7 @@
  */
 
 import { createProvider } from '@earendil-works/pi-ai'
-import type { Api, ApiKeyAuth, Model, Provider, ProviderStreams } from '@earendil-works/pi-ai'
+import type { Api, ApiKeyAuth, Model, Provider, ProviderStreams, TranscriptContext } from '@earendil-works/pi-ai'
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy'
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy'
 import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy'
@@ -145,6 +145,13 @@ function reuseCatalogProvider(base: Provider, spec: ProviderSpec): Provider {
   // Provider-level `baseUrl` is display metadata: pi-ai routes every request
   // through `Model.baseUrl`, which model resolution has already overridden.
   const baseUrl = spec.baseURL ?? base.baseUrl
+  const transportInput = (model: Model<Api>, context: TranscriptContext): [Model<Api>, TranscriptContext] => {
+    if (spec.provider !== 'azure-openai-responses' || model.api !== 'azure-openai-responses') return [model, context]
+    // Azure Responses uses the SDK provider id to recognize its two-part tool call ids.
+    return [{ ...model, provider: base.id }, { ...context, messages: context.messages.map(message =>
+      message.role === 'assistant' && message.provider === spec.provider ? { ...message, provider: base.id } : message),
+    }]
+  }
   return {
     id: spec.provider,
     name: spec.displayName,
@@ -153,9 +160,26 @@ function reuseCatalogProvider(base: Provider, spec: ProviderSpec): Provider {
     getModels: () => spec.models,
     // Delegated rather than copied: the catalog provider stays the receiver, so
     // an implementation holding state on itself keeps working.
-    stream: (model, context, options) => base.stream(model, context, options),
-    streamSimple: (model, context, options) => base.streamSimple(model, context, options),
+    stream: (model, context, options) => base.stream(...transportInput(model, context), options),
+    streamSimple: (model, context, options) => base.streamSimple(...transportInput(model, context), options),
   }
+}
+
+// Endpoint markers recognized by pi-ai 1.0's Chat Completions role detection.
+const SYSTEM_ROLE_ENDPOINT_MARKERS = [
+  'api.z.ai', 'open.bigmodel.cn', 'api.together.ai', 'api.together.xyz', 'api.moonshot.', 'openrouter.ai',
+  'api.cloudflare.com', 'gateway.ai.cloudflare.com', 'integrate.api.nvidia.com', 'api.ant-ling.com',
+  'cerebras.ai', 'deepseek.com', 'api.x.ai', 'chutes.ai', 'opencode.ai',
+]
+
+/** Preserve the instruction role for configured reasoning routes with a generic Chat Completions endpoint. */
+function customCompletionsInstructionRole(model: Model<Api>): Model<Api> {
+  if (model.api !== 'openai-completions' || !model.reasoning) return model
+  const { compat } = model as Model<'openai-completions'>
+  if (compat?.supportsDeveloperRole !== undefined) return model
+  const endpoint = model.baseUrl.toLowerCase()
+  if (SYSTEM_ROLE_ENDPOINT_MARKERS.some(marker => endpoint.includes(marker))) return model
+  return { ...model, compat: { ...compat, supportsDeveloperRole: true } }
 }
 
 /**
@@ -186,7 +210,7 @@ export function buildProvider(spec: ProviderSpec): Provider {
     name: spec.displayName,
     ...spec.baseURL === undefined ? {} : { baseUrl: spec.baseURL },
     auth: routeAuth(spec, catalog),
-    models: spec.models,
+    models: catalog === undefined ? spec.models.map(customCompletionsInstructionRole) : spec.models,
     api: factory(),
   })
 }

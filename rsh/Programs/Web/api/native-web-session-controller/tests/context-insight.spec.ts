@@ -605,6 +605,41 @@ describe('Native Context Insights', () => {
     expect(view.summary).toMatchObject({ missingUsage: 1, totals: { total: 62, estimatedUsd, unpriced: 2 } })
   })
 
+  it('prices newly cataloged requests without configured quotes and selects tiers from total prompt tokens', () => {
+    const session = Session.create(SessionId('context-installed-models'))
+    const samples = [
+      { provider: 'openai', model: 'gpt-6.2-sol', input: 271_996, price: 0.5440048 },
+      { provider: 'openai', model: 'gpt-6.2-sol', input: 271_997, price: 1.0880086 },
+      { provider: 'azure', model: 'gpt-6.1-terra', input: 10, price: 0.0000164 },
+      { provider: 'anthropic', model: 'claude-fable-5-2', input: 10, price: 0.0001306 },
+      { provider: 'openrouter', model: 'moonshotai/kimi-k3.1-pro', input: 10, price: 0.00001187 },
+      { provider: 'moonshotai', model: 'kimi-k3.1-pro', input: 10, price: 0.0000306 },
+      { provider: 'openai', model: 'gpt-4.1-nano', input: 10, price: 0.000001475 },
+      { provider: 'anthropic', model: 'claude-sonnet-4-5', input: 10, price: 0.00004965 },
+      { provider: 'magpie', model: 'gpt-6.2-sol', input: 10, price: undefined },
+    ]
+    for (const [index, sample] of samples.entries()) {
+      const step = index + 1
+      session.append('step/start', { turn: 1, step })
+      session.append('assistant/message', { turn: 1, step, stream: [],
+        usage: { inputTokens: sample.input, outputTokens: 1, cacheReadTokens: 3, cacheWriteTokens: 1 },
+        message: createAssistantMessage({ source: { provider: sample.provider, model: sample.model }, content: [] }),
+      }, { surfaceOp: 'append' })
+      session.append('step/end', { turn: 1, step })
+    }
+    const view = inspectNativeContext(session.snapshotEvents(), 0, true)
+    expect(view.steps).toHaveLength(samples.length)
+    for (const [index, sample] of samples.entries()) {
+      const price = view.steps[index]?.usage?.estimatedUsd
+      if (sample.price === undefined) expect(price).toBeUndefined()
+      else expect(price).toBeCloseTo(sample.price, 12)
+    }
+    expect(view.summary.totals?.unpriced).toBe(1)
+    const override = inspectNativeContext(session.snapshotEvents(), 0, true, {},
+      provider => provider === 'openai' ? { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } : undefined)
+    expect(override.steps[1]?.usage?.estimatedUsd).toBe(0.271998)
+  })
+
   it('prices saved exact routes and leaves billed cache buckets without a quote unavailable', () => {
     const session = Session.create(SessionId('context-saved-prices'))
     const model = 'vendor/model'
@@ -638,7 +673,7 @@ describe('Native Context Insights', () => {
       { provider: 'deepseek-official', model: 'deepseek-flash', usage: { totalTokens: 20, cacheWriteTokens: 2 } },
       { provider: 'deepseek-official', model: 'deepseek-flash', usage: { totalTokens: 20, cacheReadTokens: 5 } },
       { provider: 'deepseek-official', model: 'deepseek-flash', usage: { totalTokens: 20 } },
-      { provider: 'groq', model: 'llama-3.1-8b-instant', usage: { totalTokens: 20 } },
+      { provider: 'groq', model: 'qwen/qwen3.8-27b', usage: { totalTokens: 20 } },
     ]
     for (const [index, sample] of samples.entries()) {
       const step = index + 1

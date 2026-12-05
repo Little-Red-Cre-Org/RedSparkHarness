@@ -21,6 +21,20 @@ function titledWorkflow(fixture: string, title: string, messageSeq: number): str
   return `${log}\n${JSON.stringify(event)}\n`
 }
 
+function pricedWorkflow(title: string): string {
+  return titledWorkflow(workflow, title, 5).trimEnd().split('\n').map((line) => {
+    const event = JSON.parse(line) as {
+      type: string
+      data?: { usage?: { inputTokens: number; outputTokens: number } }
+    }
+    const usage = event.type === 'assistant/message' ? event.data?.usage : undefined
+    if (usage === undefined) return line
+    return JSON.stringify({ ...event, data: { ...event.data, usage: {
+      ...usage, cacheReadTokens: 20, cacheWriteTokens: 5, totalTokens: usage.inputTokens + usage.outputTokens + 25,
+    } } })
+  }).join('\n')
+}
+
 async function expectTabIcons(tabs: Locator, labels: readonly string[]): Promise<void> {
   for (const label of labels) {
     const tab = tabs.getByRole('tab', { name: label, exact: true })
@@ -293,17 +307,7 @@ it.skipIf(mode === 'record')('presents settled workflow tasks from a recorded pa
 it.skipIf(mode === 'record')('refreshes archived workflow prices while Insights remains open', async () => {
   const seedId = 'context-saved-token-prices'
   const title = 'Archived workflow with gateway prices'
-  const seed = titledWorkflow(workflow, title, 5).trimEnd().split('\n').map((line) => {
-    const event = JSON.parse(line) as {
-      type: string
-      data?: { usage?: { inputTokens: number; outputTokens: number } }
-    }
-    const usage = event.type === 'assistant/message' ? event.data?.usage : undefined
-    if (usage === undefined) return line
-    return JSON.stringify({ ...event, data: { ...event.data, usage: {
-      ...usage, cacheReadTokens: 20, cacheWriteTokens: 5, totalTokens: usage.inputTokens + usage.outputTokens + 25,
-    } } })
-  }).join('\n')
+  const seed = pricedWorkflow(title)
   const scaffold = await launchNativeWeb({
     silentModel: false,
     credentials: { RSH_TEST_PRICING_KEY: '{{SECRET_context_pricing}}' },
@@ -374,6 +378,47 @@ it.skipIf(mode === 'record')('refreshes archived workflow prices while Insights 
     await sidebarRow.click()
     await main.getByRole('tab', { name: 'Context', exact: true }).click()
     await contextCost.getByText('$0.0006', { exact: true }).waitFor()
+    expect(scaffold.pageErrors).toEqual([])
+  } finally {
+    await scaffold.close()
+  }
+}, 180_000)
+
+it.skipIf(mode === 'record')('uses installed OpenAI token prices without quote imports', async () => {
+  const seedId = 'context-builtin-token-prices'
+  const title = 'Archived workflow with installed OpenAI prices'
+  const selection = { provider: 'openai', model: 'gpt-6.2-sol' }
+  const seed = pricedWorkflow(title).replaceAll(
+    '"provider":"fixture","model":"native-workflow"', '"provider":"openai","model":"gpt-6.2-sol"',
+  )
+  const scaffold = await launchNativeWeb({
+    silentModel: false,
+    credentials: { RSH_TEST_PRICING_KEY: 'sk-fixture-price-key' },
+    configure: (row) => {
+      if (row.id === 'session-controller') return { ...row, config: { ...row.config as object, ...selection } }
+      if (row.id === 'pi-ai') return { ...row, config: { providers: { openai: { apiKeyEnv: 'RSH_TEST_PRICING_KEY' } } } }
+      return row
+    },
+    seed: { text: seed, seedId, agentPreset: 'minimal', systemPrompt: 'You are a helpful software engineer assistant.' },
+  })
+  try {
+    const { page } = scaffold
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-context-builtin-prices'))
+    const discovery = await scaffold.rpc<readonly { id: string }[]>('models/discover', {
+      settingsNs: 'llm-pi-ai', request: { provider: selection.provider },
+    })
+    if (!discovery.ok) throw new Error(discovery.error.message)
+    expect(discovery.value.some(model => model.id === selection.model)).toBe(true)
+
+    await connectNativeWorkspace(page, scaffold.workspaceCwd)
+    const sidebarRow = page.getByRole('treeitem').filter({ has: page.getByText(title, { exact: true }) })
+    await sidebarRow.click()
+    await expect.poll(() => sidebarRow.getAttribute('aria-selected')).toBe('true')
+    await page.getByRole('tab', { name: 'Context', exact: true }).click()
+    const context = page.getByRole('tabpanel', { name: 'Context', exact: true })
+    const cost = context.getByRole('heading', { name: 'Estimated cost', exact: true }).locator('..')
+    await cost.getByText('$0.0006', { exact: true }).waitFor()
+    expect(await cost.getByText('Some usage has no matching token price.').count()).toBe(0)
     expect(scaffold.pageErrors).toEqual([])
   } finally {
     await scaffold.close()
