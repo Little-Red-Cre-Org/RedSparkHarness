@@ -252,7 +252,7 @@ function supportsOutputTokenLimit(
   }
 }
 
-/** Match pi-ai 1.0.0's private Bedrock model routing predicates for max-token adjustment. */
+/** Match pi-ai’s Bedrock model routing predicates for max-token adjustment. */
 function isBedrockClaude(model: Model<Api>): boolean {
   const id = model.id.toLowerCase()
   const name = model.name.toLowerCase()
@@ -260,13 +260,14 @@ function isBedrockClaude(model: Model<Api>): boolean {
     || name.includes('anthropic.claude') || name.includes('anthropic/claude') || name.includes('claude')
 }
 
-/** Match pi-ai 1.0.0's private adaptive-thinking classifier used by Bedrock dispatch. */
+/** Match pi-ai’s adaptive-thinking classifier used by Bedrock dispatch. */
 function supportsBedrockAdaptiveThinking(model: Model<Api>): boolean {
   return [model.id, model.name].flatMap((value) => {
     const lower = value.toLowerCase()
     return [lower, lower.replace(/[\s_.:]+/g, '-')]
   }).some(value => value.includes('opus-4-6') || value.includes('opus-4-7') || value.includes('opus-4-8')
-    || value.includes('opus-5') || value.includes('sonnet-4-6') || value.includes('sonnet-5') || value.includes('fable-5'))
+    || value.includes('opus-5') || value.includes('sonnet-4-6') || value.includes('sonnet-5')
+    || value.includes('haiku-5') || value.includes('fable-5'))
 }
 
 /** Whether pi-ai omits max_output_tokens for its public OpenAI Responses route and effective auth. */
@@ -975,6 +976,7 @@ export class PiAiAdapter extends LlmAdapter {
         model.contextWindow > 0 ? model.contextWindow : undefined,
         options.signal,
         model.id,
+        options.provider === 'azure-openai-responses' ? options.provider : undefined,
       )[Symbol.asyncIterator]()
       let exhausted = false
       try {

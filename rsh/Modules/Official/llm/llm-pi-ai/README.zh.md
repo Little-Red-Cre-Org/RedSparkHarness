@@ -138,6 +138,19 @@ profile 通过可选 settings seam 每次操作重新读取：base 与用户的 
 
 插件会回答「该提供方可以提供哪些模型？」，供配置界面正在编辑或起草的路由使用。已安装目录提供的路由直接由目录回答，不发网络请求；`openai-codex` 是例外：其账户范围目录会在 `listModels` 时刷新，配置发现则使用与推理相同的 SIWC access token 请求 `GET https://api.openai.com/v1/models`；界面仅显示 `models[]` 中 `visibility: "list"` 的条目，以 `slug` 作为请求 id，以 `display_name` 作为名称，并在存在时将 `context_window` 作为上下文元数据。其他目录未描述的路由才会经网络询问。`openai-completions` 与 `openai-responses` 使用带 bearer 鉴权的 `GET {baseURL}/models`，`anthropic-messages` 则以 `x-api-key` 和 `anthropic-version` 使用原生 `GET /v1/models?limit=1000` 语义。模型列表网络请求设有 30 秒期限并响应取消。已配置且具名的路由会在 Host 内部提供已存凭据与 profile `headers`，因此通过 `settings.yaml` 或 Native profile 配置设置的部署标头可以到达模型发现请求，但不会成为发现请求或 Models 页面的字段；表单中新键入的密钥仍优先于已存凭据。通用解析器接受标准 `data` 数组或富信息 `models` 对象，并归一化每个候选的 id、显示名、上下文窗口与最大输出 token 数。回答是界面可以提供给用户采纳的候选元数据——不存储任何内容，`settings.yaml` 仍然是决定路由服务内容的唯一事实。采用 OpenRouter 格式的列表可提供每 Token 的美元报价，发现结果会换算为每百万 Token 的报价。
 
+### 目录更新与历史估算
+
+本版本安装 pi-ai 1.8.0。内置对话模型目录覆盖 43 个提供方和 1,666 条提供方／模型记录，其中 1,538 条有正数 Token 报价。模型列表为空时使用已安装目录。旧 Azure profile 可继续使用 `azure-openai-responses` 路由 ID，并读取当前 Azure 目录。SDK 发送请求时使用其标准 Azure 标识，以便一致地重放 Responses 工具调用 ID。
+
+上下文估算根据记录中的提示词 Token 总数选择价格档位，计数包含缓存读取和写入，且须超过对应阈值。已保存的模型报价优先。[历史价格数据](src/retired-token-prices.ts)保留了当前目录已移除的 298 条记录的最后一版内置报价，供已有会话估算使用。这些记录不会出现在模型选择器。数据来自采用 MIT 许可证的 pi-ai 1.0.0 软件包。[上游版本](https://github.com/earendil-works/pi/releases/tag/v1.8.0) · [许可证](LICENSE-PI-AI-CATALOG.txt)
+
+升级时，如需重新生成历史价格，先取得新旧 npm 软件包，并用对应锁文件的完整性字段校验归档文件。1.0.0 来源的 SHA-512 完整性字段为 `sha512-3/W1vdDaVtpeMd23ElvJC12HLA5yS/BGqqcXF+0SK082dN7cbgNcCwguTBRBC258Ke8SzSvUW1B75iAf8w8IxA==`。使用 `tar -xzf <tarball> -C <directory>` 解压到不同目录，再从仓库根目录将两个 `models.generated.js` 路径传给生成器。新版目录中仍缺失的历史条目会继续保留。
+
+```sh
+node --import tsx/esm rsh/Scripts/gen-pi-ai-retired-token-prices.ts \
+  old/package/dist/models.generated.js new/package/dist/models.generated.js
+```
+
 ### 失败与恢复
 
 pi-ai 不提供的路由需要 `api`、`baseURL` 与非空 `models` 列表；无法服务的 profile 会在写入处被拒绝，并点名路由与模型。失败携带稳定 code：无法使用的凭据以 `INVALID_CREDENTIAL` 失败并点名路由与引用，`apiKeyEnv` 引用解析为空的路由以 `MISSING_CREDENTIAL` 失败，未配置模型以 `UNKNOWN_MODEL` 失败，终止性提供方失败则区分 `QUOTA` 与暂时性 `RATE_LIMIT`。`GenerateOptions.stop` 以 `UNSUPPORTED_OPTION` 被拒绝，因为 pi-ai 的通用流式 UI 无法跨提供方保证它。

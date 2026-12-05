@@ -20,7 +20,7 @@
  */
 
 import { createProvider } from '@earendil-works/pi-ai'
-import type { Api, ApiKeyAuth, Model, Provider, ProviderStreams } from '@earendil-works/pi-ai'
+import type { Api, ApiKeyAuth, Model, Provider, ProviderStreams, TranscriptContext } from '@earendil-works/pi-ai'
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy'
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy'
 import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy'
@@ -145,6 +145,13 @@ function reuseCatalogProvider(base: Provider, spec: ProviderSpec): Provider {
   // Provider-level `baseUrl` is display metadata: pi-ai routes every request
   // through `Model.baseUrl`, which model resolution has already overridden.
   const baseUrl = spec.baseURL ?? base.baseUrl
+  const transportInput = (model: Model<Api>, context: TranscriptContext): [Model<Api>, TranscriptContext] => {
+    if (spec.provider !== 'azure-openai-responses' || model.api !== 'azure-openai-responses') return [model, context]
+    // Azure Responses uses the SDK provider id to recognize its two-part tool call ids.
+    return [{ ...model, provider: base.id }, { ...context, messages: context.messages.map(message =>
+      message.role === 'assistant' && message.provider === spec.provider ? { ...message, provider: base.id } : message),
+    }]
+  }
   return {
     id: spec.provider,
     name: spec.displayName,
@@ -153,8 +160,8 @@ function reuseCatalogProvider(base: Provider, spec: ProviderSpec): Provider {
     getModels: () => spec.models,
     // Delegated rather than copied: the catalog provider stays the receiver, so
     // an implementation holding state on itself keeps working.
-    stream: (model, context, options) => base.stream(model, context, options),
-    streamSimple: (model, context, options) => base.streamSimple(model, context, options),
+    stream: (model, context, options) => base.stream(...transportInput(model, context), options),
+    streamSimple: (model, context, options) => base.streamSimple(...transportInput(model, context), options),
   }
 }
 

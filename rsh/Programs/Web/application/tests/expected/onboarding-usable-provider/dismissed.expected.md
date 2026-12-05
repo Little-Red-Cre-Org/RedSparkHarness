@@ -13,6 +13,9 @@
     - button "Agent 预设":
       - img
       - text: Agent 预设
+    - button "上下文设置":
+      - img
+      - text: 上下文设置
   - button "打开配置文件"
   - button "关闭设置":
     - img
@@ -30,7 +33,7 @@
       - option "amazon-bedrock"
       - option "ant-ling"
       - option "anthropic"
-      - option "azure-openai-responses"
+      - option "azure"
       - option "baseten"
       - option "cerebras"
       - option "cloudflare-ai-gateway"
@@ -56,6 +59,7 @@
       - option "qwen-token-plan"
       - option "qwen-token-plan-cn"
       - option "qwen-token-plan-individual"
+      - option "qwen-token-plan-individual-cn"
       - option "radius"
       - option "together"
       - option "typesafe"

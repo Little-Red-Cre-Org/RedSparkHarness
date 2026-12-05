@@ -72,16 +72,19 @@ function emptyPiUsage(): PiUsage {
  * removes one.
  * @param message - completed native pi-ai assistant response.
  * @param requestedModel - request identity stored in the assistant source; defaults to the native model.
+ * @param requestedProvider - RSH route stored in the assistant source; defaults to the SDK provider id.
  * @returns the versioned lossless-JSON replay projection.
  */
-export function toPiReplayState(message: AssistantMessage, requestedModel = message.model): ReplayEnvelope {
+export function toPiReplayState(
+  message: AssistantMessage, requestedModel = message.model, requestedProvider = message.provider,
+): ReplayEnvelope {
   const responseModel = message.api === 'anthropic-messages' && message.model !== requestedModel
     ? message.model : message.responseModel
   const response: PiAiReplayResponse = {
     kind: 'pi-ai',
     version: 2,
     api: message.api,
-    provider: message.provider,
+    provider: requestedProvider,
     model: requestedModel,
     ...responseModel === undefined ? {} : { responseModel },
     ...message.responseId === undefined ? {} : { responseId: message.responseId },
