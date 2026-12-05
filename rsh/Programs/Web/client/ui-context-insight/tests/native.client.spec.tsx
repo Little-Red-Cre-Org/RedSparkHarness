@@ -73,11 +73,15 @@ it.each([true, false])('installs real Native contributions with Workspace files 
   const fileRead = vi.fn<NativeWorkspaceFilesClient['read']>().mockResolvedValue({
     absolutePath: '/workspace/sample.md', version: 'test', text: 'preview from the workspace', lines: 1, eof: true, offset: 1,
   })
+  const pricesChanged = Promise.withResolvers<boolean>()
+  const overviewRead = vi.fn(async (ids: readonly SessionId[]) => ids.map(sessionId => ({ sessionId, summary })))
   const rpc = {
     contextInsights: mainContext, contextDetail: mainDetail, subagentContext: childContext, subagentContextDetail: childDetail,
-    contextOverview: async (ids: readonly SessionId[]) => ids.map(sessionId => ({ sessionId, summary })),
+    contextOverview: overviewRead,
     commands: async () => [{ name: 'context', description: 'Inspect data' }],
-    settingsEvents: async function* () { yield* [] },
+    settingsEvents: async function* () {
+      if (await pricesChanged.promise) yield { type: 'llm/adapters-updated' } as const
+    },
     accountsBalance: account, deepseekApiBalance: balance,
   } satisfies Partial<NativeSessionClient>
   const services: NativePlugin = {
@@ -140,6 +144,12 @@ it.each([true, false])('installs real Native contributions with Workspace files 
     expect(childContext).toHaveBeenCalledWith({ parentSessionId: parent, childSessionId: child }, expect.any(AbortSignal), undefined)
     expect(mainDetail).toHaveBeenCalled()
     expect(childDetail).toHaveBeenCalledWith({ parentSessionId: parent, childSessionId: child }, expect.anything(), expect.any(AbortSignal))
+    const mountedReads = [mainContext, childContext, overviewRead] as const
+    const previousReads = mountedReads.map(read => read.mock.calls.length)
+    await act(async () => { pricesChanged.resolve(true) })
+    await waitFor(() => {
+      expect(mountedReads.every((read, index) => read.mock.calls.length > previousReads[index]!)).toBe(true)
+    })
     if (filesAvailable) {
       const evidence = parentTab.getByText('read').closest('details')
       if (evidence === null) throw new Error('File evidence should be a disclosure')
@@ -241,6 +251,7 @@ it.each([true, false])('installs real Native contributions with Workspace files 
       diagnostic.mockRestore()
     }
   } finally {
+    pricesChanged.resolve(false)
     await act(async () => { await host.stop() })
     container.remove()
     localStorage.clear()

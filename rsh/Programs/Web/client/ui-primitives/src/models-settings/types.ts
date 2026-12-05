@@ -4,7 +4,7 @@ export type ModelEditorCopyKey =
   | 'conflict' | 'contextWindow' | 'contextWindowPlaceholder' | 'modelsCreate' | 'modelsCreating' | 'customApi' | 'customApiUnset' | 'customBaseUrlInvalid'
   | 'customBaseUrlPlaceholder' | 'customDisplayName' | 'customNeedsBaseUrl' | 'customNeedsModels'
   | 'customRoute' | 'customRouteHint' | 'customTitle' | 'customized' | 'fetchAdopt' | 'fetchDescription'
-  | 'customRouteInvalid' | 'customRouteTaken' | 'fetchDeselectAll' | 'fetchEmpty' | 'fetchModels'
+  | 'fetchApply' | 'fetchHasPrices' | 'customRouteInvalid' | 'customRouteTaken' | 'fetchDeselectAll' | 'fetchEmpty' | 'fetchModels'
   | 'fetchNeedsBaseUrl' | 'fetchNoMatches' | 'fetchSearch' | 'fetchSelectAll' | 'fetchTitle'
   | 'fetching' | 'keyBlank' | 'keyBlankNew' | 'keyEnvLocked' | 'keyIllegalCharacters' | 'keyInput' | 'keyPlaceholder'
   | 'keyPlaceholderNative' | 'keyRequired' | 'keyStored' | 'maxTokens' | 'maxTokensPlaceholder' | 'model' | 'modelAdvanced' | 'modelContextInvalid'
@@ -54,6 +54,13 @@ export interface ModelDiscoveryEntry {
   readonly name?: string
   readonly contextWindow?: number
   readonly maxTokens?: number
+  /** USD per million tokens for each quoted bucket. */
+  readonly tokenPrices?: {
+    readonly input: number
+    readonly output: number
+    readonly cacheRead?: number
+    readonly cacheWrite?: number
+  }
 }
 
 /** Result of a provider discovery request. */

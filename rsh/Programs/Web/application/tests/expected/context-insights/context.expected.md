@@ -15,7 +15,7 @@
   - paragraph: Some requests have incomplete usage.
   - heading "Estimated cost" [level=3]
   - paragraph: Unavailable
-  - paragraph: Some usage has no catalog price.
+  - paragraph: Some usage has no matching token price.
   - region "Estimated composition":
     - heading "Estimated composition" [level=3]
     - text: "275"

@@ -68,11 +68,12 @@ export class NativeWebModels {
           ...draft.api === undefined ? {} : { api: draft.api },
           ...draft.apiKey === undefined ? {} : { apiKey: draft.apiKey },
         }, signal)
-        return { ok: true, value: models.map(({ id, name, contextWindow, maxTokens }) => ({
+        return { ok: true, value: models.map(({ id, name, contextWindow, maxTokens, tokenPrices }) => ({
           id,
           ...name === undefined ? {} : { name },
           ...contextWindow === undefined ? {} : { contextWindow },
           ...maxTokens === undefined ? {} : { maxTokens },
+          ...tokenPrices === undefined ? {} : { tokenPrices },
         })) }
       }
       throw new Error('unsupported endpoint')

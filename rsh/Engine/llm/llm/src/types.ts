@@ -256,6 +256,18 @@ export interface LlmModelDiscoveryOperation extends LlmModelDiscoveryRequest {
   signal?: AbortSignal
 }
 
+/** Provider-listed USD per million tokens, before any account-specific discounts or charges. */
+export interface LlmTokenPrices {
+  /** Uncached input tokens. */
+  readonly input: number
+  /** Output tokens. */
+  readonly output: number
+  /** Cache-hit input tokens. Absent when the provider does not quote this bucket. */
+  readonly cacheRead?: number
+  /** Cache-write input tokens. Absent when the provider does not quote this bucket. */
+  readonly cacheWrite?: number
+}
+
 /**
  * One model an endpoint reports about itself. Every field but the id is
  * optional because most provider listings disclose an id and nothing else;
@@ -270,6 +282,8 @@ export interface LlmDiscoveredModel {
   contextWindow?: number
   /** Maximum output tokens, when disclosed. */
   maxTokens?: number
+  /** Quoted USD token prices, when disclosed. */
+  tokenPrices?: LlmTokenPrices
 }
 
 /** One adapter-discovered model; catalog membership is advisory, not request validation. */

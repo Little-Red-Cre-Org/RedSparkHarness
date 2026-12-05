@@ -12,6 +12,7 @@ import schemastery from '@redspark/schemastery'
 import { z } from 'zod'
 import { NativeSessionFeed } from './follow.ts'
 import { inspectNativeContext, nativeContextDetail } from './context-insight.ts'
+import type { LlmTokenPrices } from '@redspark/rsh-llm/native'
 import { NATIVE_CONTEXT_OVERVIEW_PAGE, type NativeContextSummary } from '@redspark/rsh-client-native-session/list-types'
 import type { NativePendingSubmission, NativeSubmissionAcknowledgement, NativeSubmissionEditResult, NativeSubmissionPromotionResult,
   NativeSubmissionsSnapshot, NativeSubmissionRequestId } from '@redspark/rsh-client-native-session/follow-types'
@@ -1965,6 +1966,9 @@ export class NativeWebSessionService {
     }
   }
 
+  private readonly contextTokenPrices = (provider: string, model: string): LlmTokenPrices | undefined =>
+    this.selections.directory?.tokenPrices?.(provider, model)
+
   private payloadHasSubagentAddress(payload: unknown): boolean {
     return payload !== null && typeof payload === 'object' && !Array.isArray(payload) && Object.hasOwn(payload, 'address')
   }
@@ -1985,7 +1989,7 @@ export class NativeWebSessionService {
     if (endpoint === 'session/context') {
       const { address, ...page } = contextChildPage.parse(payload)
       const history = await readAddressedSubagentHistory(deps, { address }, signal)
-      return inspectNativeContext(history.events, history.inheritedEventCount, true, page)
+      return inspectNativeContext(history.events, history.inheritedEventCount, true, page, this.contextTokenPrices)
     }
     const { address, ...detail } = contextChildDetail.parse(payload)
     const history = await readAddressedSubagentHistory(deps, { address }, signal)
@@ -2297,7 +2301,9 @@ export class NativeWebSessionService {
             active: this.active, persistence: this.persistence, maxHistoryEvents: this.config.maxHistoryEvents,
             label: 'native web session', onCleanupFailure: (error) => { this.requests.recordCleanupFailure(error) },
           }, accepted)
-          if (page !== undefined) return inspectNativeContext(history.events, history.inheritedEventCount, true, page)
+          if (page !== undefined) {
+            return inspectNativeContext(history.events, history.inheritedEventCount, true, page, this.contextTokenPrices)
+          }
           if (detail !== undefined) return nativeContextDetail(history.events, detail)
           return history
         }
@@ -2609,7 +2615,9 @@ export class NativeWebSessionService {
             active: this.active, persistence: this.persistence, maxHistoryEvents: this.config.maxHistoryEvents,
             label: 'native web context overview', onCleanupFailure: (error) => { this.requests.recordCleanupFailure(error) },
           }, signal)
-          summary = boundedContextOverview(inspectNativeContext(history.events, history.inheritedEventCount, false).summary)
+          summary = boundedContextOverview(inspectNativeContext(
+            history.events, history.inheritedEventCount, false, {}, this.contextTokenPrices,
+          ).summary)
         } catch {
           // Unavailable history is local to this requested row.
           signal.throwIfAborted()

@@ -1,5 +1,5 @@
 /** Optional provider-owned model directory; streaming Providers need not advertise catalogs. */
-import type { LlmProviderInfo, LlmResolvedModelInfo } from '@redspark/rsh-llm/native'
+import type { LlmProviderInfo, LlmResolvedModelInfo, LlmTokenPrices } from '@redspark/rsh-llm/native'
 import type {} from '@redspark/rsh-native-runtime'
 import type { ModelCatalog, ModelSelection } from './model-selection.ts'
 
@@ -22,6 +22,13 @@ export interface NativeModelDirectory {
    * @returns actual provider-owned capabilities and reasoning metadata.
    */
   resolve(provider: string, model: string, signal: AbortSignal): Promise<LlmResolvedModelInfo>
+  /**
+   * Look up local saved pricing without resolving a model, checking credentials or using the network.
+   * @param provider - exact configured provider route.
+   * @param model - exact provider-owned model id.
+   * @returns USD per million tokens, when the configured route has prices.
+   */
+  tokenPrices?(provider: string, model: string): LlmTokenPrices | undefined
 }
 
 declare module '@redspark/rsh-native-runtime' {

@@ -89,6 +89,7 @@ export function terminalFixture(cancellation: boolean, script?: readonly ReplayE
         }
       }, ...(${String(modelControls)} ? { providerInfo: id => ({ id, name: 'Fixture Provider' }),
       listModels: async provider => ['fixture', 'fixture-alt'].map(id => ({ provider, id, name: id })),
+      tokenPrices: () => undefined,
       resolveModel: async (provider, id) => ({ provider, id, name: id, inputModalities: ['text'], context: { contextWindow: 4096 },
         reasoning: { efforts: [{ id: 'high', name: 'High' }], defaultEffort: 'high' } }) } : {}) };
       context.provide('model', adapter);

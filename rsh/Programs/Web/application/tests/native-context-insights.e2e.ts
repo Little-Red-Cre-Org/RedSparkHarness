@@ -289,3 +289,93 @@ it.skipIf(mode === 'record')('presents settled workflow tasks from a recorded pa
     await scaffold.close()
   }
 }, 180_000)
+
+it.skipIf(mode === 'record')('refreshes archived workflow prices while Insights remains open', async () => {
+  const seedId = 'context-saved-token-prices'
+  const title = 'Archived workflow with gateway prices'
+  const seed = titledWorkflow(workflow, title, 5).trimEnd().split('\n').map((line) => {
+    const event = JSON.parse(line) as {
+      type: string
+      data?: { usage?: { inputTokens: number; outputTokens: number } }
+    }
+    const usage = event.type === 'assistant/message' ? event.data?.usage : undefined
+    if (usage === undefined) return line
+    return JSON.stringify({ ...event, data: { ...event.data, usage: {
+      ...usage, cacheReadTokens: 20, cacheWriteTokens: 5, totalTokens: usage.inputTokens + usage.outputTokens + 25,
+    } } })
+  }).join('\n')
+  const scaffold = await launchNativeWeb({
+    silentModel: false,
+    credentials: { RSH_TEST_PRICING_KEY: '{{SECRET_context_pricing}}' },
+    configure: (row) => {
+      if (row.id === 'session-controller') {
+        return { ...row, config: { ...row.config as object, provider: 'fixture', model: 'native-workflow' } }
+      }
+      if (row.id === 'pi-ai') {
+        return { ...row, config: { providers: { fixture: {
+          api: 'openai-completions', baseURL: 'http://127.0.0.1:1/v1', apiKeyEnv: 'RSH_TEST_PRICING_KEY',
+          models: [{ id: 'native-workflow' }],
+        } } } }
+      }
+      return row
+    },
+    seed: { text: seed, seedId, agentPreset: 'minimal', systemPrompt: 'You are a helpful software engineer assistant.' },
+  })
+  try {
+    const { page } = scaffold
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-context-prices'))
+    await connectNativeWorkspace(page, scaffold.workspaceCwd)
+    const sidebarRow = page.getByRole('treeitem').filter({ has: page.getByText(title, { exact: true }) })
+    await sidebarRow.click()
+    await expect.poll(() => sidebarRow.getAttribute('aria-selected')).toBe('true')
+    const main = page.locator('[data-slot="main"]')
+    await main.getByRole('tab', { name: 'Context', exact: true }).click()
+    const context = main.getByRole('tabpanel', { name: 'Context', exact: true })
+    const contextCost = context.getByRole('heading', { name: 'Estimated cost', exact: true }).locator('..')
+    const missing = 'Some usage has no matching token price.'
+    await contextCost.getByText(missing, { exact: true }).waitFor()
+
+    type OverviewResult = { items: readonly { summary?: {
+      days: readonly { day: number; usage?: { estimatedUsd?: number } }[]
+    } }[] }
+    const before = await scaffold.rpc<OverviewResult>('session/context-overview', { sessionIds: [seedId] })
+    if (!before.ok) throw new Error(before.error.message)
+    const usageDay = before.value.items[0]?.summary?.days.filter(day => day.usage !== undefined).at(-1)?.day
+    if (usageDay === undefined) throw new Error('Seeded Session has no dated usage')
+    await page.clock.setFixedTime(new Date(usageDay * 86_400_000 + 43_200_000))
+    await page.getByRole('button', { name: 'Context Insights', exact: true }).click()
+    const overview = main.getByRole('main', { name: 'Context Insights' })
+    const overviewCost = overview.getByRole('heading', { name: 'Estimated cost', exact: true }).locator('..')
+    await overviewCost.getByText(missing, { exact: true }).waitFor()
+    const search = overview.getByRole('textbox', { name: 'Search sessions' })
+    await search.fill(title)
+
+    const settings = await scaffold.rpc<{ namespaces: readonly { namespace: string; revision: number }[] }>(
+      'settings/describe', {},
+    )
+    if (!settings.ok) throw new Error(settings.error.message)
+    const models = settings.value.namespaces.find(namespace => namespace.namespace === 'llm-pi-ai')
+    if (models === undefined) throw new Error('Provider settings unavailable')
+    const saved = await scaffold.rpc('settings/mutate', {
+      ns: models.namespace, expectedRevision: models.revision,
+      ops: [{ op: 'set', path: ['providers', 'fixture', 'models'], value: [
+        { id: 'native-workflow', tokenPrices: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 } },
+      ] }],
+    })
+    if (!saved.ok) throw new Error(saved.error.message)
+    await overviewCost.getByText('$0.0006', { exact: true }).waitFor()
+    expect(await search.inputValue()).toBe(title)
+    expect(await overviewCost.getByText(missing, { exact: true }).count()).toBe(0)
+
+    const result = await scaffold.rpc<OverviewResult>('session/context-overview', { sessionIds: [seedId] })
+    if (!result.ok) throw new Error(result.error.message)
+    const pricedDays = result.value.items[0]?.summary?.days ?? []
+    expect(pricedDays.reduce((sum, day) => sum + (day.usage?.estimatedUsd ?? 0), 0)).toBeCloseTo(0.0005735, 10)
+    await sidebarRow.click()
+    await main.getByRole('tab', { name: 'Context', exact: true }).click()
+    await contextCost.getByText('$0.0006', { exact: true }).waitFor()
+    expect(scaffold.pageErrors).toEqual([])
+  } finally {
+    await scaffold.close()
+  }
+}, 180_000)

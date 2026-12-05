@@ -18,6 +18,16 @@ const routeWith = (profile: Record<string, unknown>): (() => unknown) =>
 const configWith = (model: Record<string, unknown>): (() => unknown) =>
   routeWith({ models: [{ id: 'm', ...model }] })
 
+it('validates saved prices without requiring a quote for unused cache buckets', () => {
+  const valid = configWith({ tokenPrices: { input: 0, output: 12.5, cacheRead: 0 } })() as Config
+  expect(resolveProfiles(valid.providers).get('acme-gateway')?.configuredTokenPrices.get('m'))
+    .toEqual({ input: 0, output: 12.5, cacheRead: 0 })
+  const unset = configWith({ tokenPrices: null })() as Config
+  expect(resolveProfiles(unset.providers).get('acme-gateway')?.configuredTokenPrices.has('m')).toBe(false)
+  expect(configWith({ tokenPrices: { input: 0 } })).toThrow()
+  expect(configWith({ tokenPrices: { input: -1, output: 12.5 } })).toThrow()
+})
+
 describe('reasoning schema boundary', () => {
   it('accepts an empty provider section and propagates unexpected catalog failures', () => {
     expect(() => { assertServiceable({}) }).not.toThrow()

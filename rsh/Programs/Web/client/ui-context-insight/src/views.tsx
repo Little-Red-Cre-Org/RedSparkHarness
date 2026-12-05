@@ -40,18 +40,22 @@ const activityTones: Record<ActivityStatus, TagTone> = {
   pending: 'neutral', background: 'neutral', started: 'info', in_progress: 'info', dispatched: 'info',
 }
 
-function useContext(sessionId: SessionId, read: ContextReads['contextInsights'], revision: number, live = true) {
-  const [load, setLoad] = useState<Load<NativeContextSnapshot>>({ status: 'loading' })
+type ContextSnapshotRead = { readonly snapshot: NativeContextSnapshot; readonly pricingRevision: number }
+
+function useContext(
+  sessionId: SessionId, read: ContextReads['contextInsights'], revision: number, pricingRevision: number, live: boolean,
+) {
+  const [load, setLoad] = useState<Load<ContextSnapshotRead>>({ status: 'loading' })
   const [request, setRequest] = useState(0)
   useEffect(() => {
     if (!live) return undefined
     const controller = new AbortController()
     void read(sessionId, controller.signal).then(
-      (data) => { if (!controller.signal.aborted) setLoad({ status: 'ready', data }) },
+      (snapshot) => { if (!controller.signal.aborted) setLoad({ status: 'ready', data: { snapshot, pricingRevision } }) },
       () => { if (!controller.signal.aborted) setLoad({ status: 'failed' }) },
     )
     return () => { controller.abort() }
-  }, [sessionId, read, request, revision, live])
+  }, [sessionId, read, request, revision, pricingRevision, live])
   return { load, retry: () => { setLoad({ status: 'loading' }); setRequest(value => value + 1) } }
 }
 
@@ -393,19 +397,22 @@ function Timeline({ rows, events, selected, select, preferences, t }: {
 
 type OlderRequest = { kind: 'steps' | 'activity'; before: number }
 
-function useOlderContext(sessionId: SessionId, read: ContextReads['contextInsights']) {
-  const [request, setRequest] = useState<OlderRequest>()
+function useOlderContext(sessionId: SessionId, read: ContextReads['contextInsights'], pricingRevision: number) {
+  const [request, setRequest] = useState<OlderRequest & { readonly pricingRevision: number }>()
+  const currentPricing = useRef(pricingRevision)
+  currentPricing.current = pricingRevision
   const [steps, setSteps] = useState<readonly NativeContextStep[]>([])
   const [activity, setActivity] = useState<readonly NativeContextActivity[]>([])
   const [beforeSteps, setBeforeSteps] = useState<number | null>()
   const [beforeActivity, setBeforeActivity] = useState<number | null>()
   const [error, setError] = useState(false)
   useEffect(() => {
-    if (request === undefined) return undefined
+    if (request === undefined || request.pricingRevision !== pricingRevision) return undefined
     const controller = new AbortController()
+    const isCurrent = (): boolean => !controller.signal.aborted && request.pricingRevision === currentPricing.current
     const page = request.kind === 'steps' ? { stepsBefore: request.before } : { activityBefore: request.before }
     void read(sessionId, controller.signal, page).then((snapshot) => {
-      if (controller.signal.aborted) return
+      if (!isCurrent()) return
       if (request.kind === 'steps') {
         setSteps(current => [...snapshot.steps, ...current])
         setBeforeSteps(snapshot.olderSteps ?? null)
@@ -415,16 +422,16 @@ function useOlderContext(sessionId: SessionId, read: ContextReads['contextInsigh
       }
       setRequest(undefined)
     }, () => {
-      if (!controller.signal.aborted) {
+      if (isCurrent()) {
         setError(true)
         setRequest(undefined)
       }
     })
     return () => { controller.abort() }
-  }, [read, request, sessionId])
+  }, [read, request, sessionId, pricingRevision])
   return {
-    steps, activity, beforeSteps, beforeActivity, error, loading: request !== undefined,
-    load: (value: OlderRequest) => { setError(false); setRequest(value) },
+    steps, activity, beforeSteps, beforeActivity, error, loading: request?.pricingRevision === pricingRevision,
+    load: (value: OlderRequest) => { setError(false); setRequest({ ...value, pricingRevision }) },
     reset: () => {
       setRequest(undefined)
       setSteps([])
@@ -441,17 +448,18 @@ function useOlderContext(sessionId: SessionId, read: ContextReads['contextInsigh
  * @param props - selected identity, authorized reads and view preferences.
  * @returns context view.
  */
-export function SessionContext({ sessionId, reads, revision, preferences, compact = false, t }: {
+export function SessionContext({ sessionId, reads, revision, pricingRevision = 0, preferences, compact = false, t }: {
   sessionId: SessionId
   reads: ContextReads
   revision: number
+  pricingRevision?: number
   preferences: ContextPreferences
   compact?: boolean
   t: TranslateContext
 }) {
-  const [pinned, setPinned] = useState<NativeContextSnapshot>()
-  const { load, retry } = useContext(sessionId, reads.contextInsights, revision, pinned === undefined)
-  const older = useOlderContext(sessionId, reads.contextInsights)
+  const [pinned, setPinned] = useState<ContextSnapshotRead>()
+  const { load, retry } = useContext(sessionId, reads.contextInsights, revision, pricingRevision, pinned === undefined)
+  const older = useOlderContext(sessionId, reads.contextInsights, pricingRevision)
   const preview = useMemo(() => {
     const read = reads.fileText
     return read === undefined ? undefined : (path: string, signal: AbortSignal) => read(sessionId, path, signal)
@@ -459,9 +467,11 @@ export function SessionContext({ sessionId, reads, revision, preferences, compac
   const [selected, setSelected] = useState<number>()
   const [browser, setBrowser] = useState(false)
   if (load.status !== 'ready') return <ReadStatus status={load.status} retry={retry} t={t} />
-  const snapshot = pinned ?? load.data
+  const displayed = pinned ?? load.data
+  const { snapshot } = displayed
+  const canPage = displayed.pricingRevision === pricingRevision
   const loadEarlier = (request: OlderRequest): void => {
-    if (pinned === undefined) setPinned(snapshot)
+    if (pinned === undefined) setPinned(displayed)
     older.load(request)
   }
   const steps = [...new Map([...older.steps, ...snapshot.steps].map(row => [row.seq, row])).values()]
@@ -486,7 +496,7 @@ export function SessionContext({ sessionId, reads, revision, preferences, compac
       setSelected(seq)
       setBrowser(seq !== undefined)
     }} preferences={preferences} t={t} />
-    {stepsBefore === undefined || stepsBefore === null ? null : <Button size="sm" disabled={older.loading}
+    {stepsBefore === undefined || stepsBefore === null ? null : <Button size="sm" disabled={!canPage || older.loading}
       onClick={() => { loadEarlier({ kind: 'steps', before: stepsBefore }) }}>{t('olderSteps')}</Button>}
     {older.error ? <p role="alert">{t('failed')}</p> : null}
     {step === undefined ? <div className={css.requestActions}>{promptToggle}</div> : <section className={css.card}>
@@ -509,7 +519,7 @@ export function SessionContext({ sessionId, reads, revision, preferences, compac
       <Activity title={t('activity')} records={scoped.filter(row => row.kind !== 'file' && row.kind !== 'command')} t={t} />
       <Activity title={t('files')} records={scoped.filter(row => row.kind === 'file')} preview={preview} t={t} />
       <Activity title={t('commands')} records={scoped.filter(row => row.kind === 'command')} t={t} />
-      {activityBefore === undefined || activityBefore === null ? null : <Button size="sm" disabled={older.loading}
+      {activityBefore === undefined || activityBefore === null ? null : <Button size="sm" disabled={!canPage || older.loading}
         onClick={() => { loadEarlier({ kind: 'activity', before: activityBefore }) }}>{t('olderEvents')}</Button>}
     </>}
   </div>
@@ -542,13 +552,14 @@ function AccountBalance({ read, source, t }: {
  * @param props - Session index, display labels, navigation, settings and locale.
  * @returns overview page.
  */
-export function Insights({ sessions, title, openSession, close, preferences, read, balance, setRangeDefault, t }: {
+export function Insights({ sessions, title, openSession, close, preferences, read, balance, pricingRevision = 0, setRangeDefault, t }: {
   sessions: readonly NativeSessionListItem[]
   title: (row: NativeSessionListItem) => string
   openSession: (id: SessionId) => void
   close: () => void
   preferences: ContextPreferences
   read: ContextReads['contextOverview']
+  pricingRevision?: number
   balance: ContextReads['balance']
   setRangeDefault: (value: ContextPreferences['range']) => void
   t: TranslateContext
@@ -565,7 +576,7 @@ export function Insights({ sessions, title, openSession, close, preferences, rea
   const workspaces = [...new Set(sessions.flatMap(row => row.header.cwd === undefined ? [] : [row.header.cwd]))].sort()
   const heatStart = end - 55
   const recent = useMemo(() => sessions.filter(row => !row.blank && row.updatedAt >= heatStart * dayMs), [sessions, heatStart])
-  const overview = useOverview(recent, read)
+  const overview = useOverview(recent, read, pricingRevision)
   const candidates = recent.filter(row => (workspace === '' || row.header.cwd === workspace)
     && `${title(row)} ${row.header.cwd ?? ''}`.toLowerCase().includes(query.toLowerCase()))
     .map((row) => {
@@ -982,12 +993,13 @@ function FleetTree({ row, childrenOf, parentName, selected, focused, snapshots, 
  * @param props - selected identity, index and authorized reads.
  * @returns family view.
  */
-export function Fleet({ sessionId, sessions, title, openSession, reads, t }: {
+export function Fleet({ sessionId, sessions, title, openSession, reads, pricingRevision = 0, t }: {
   sessionId: SessionId
   sessions: readonly NativeSessionListItem[]
   title: (row: NativeSessionListItem) => string
   openSession: (id: SessionId) => void
   reads: ContextReads
+  pricingRevision?: number
   t: TranslateContext
 }) {
   const family = useMemo(() => familyOf(sessions, sessionId), [sessions, sessionId])
@@ -1053,7 +1065,7 @@ export function Fleet({ sessionId, sessions, title, openSession, reads, t }: {
   }).sort((left, right) => left.time - right.time)
   return <div className={css.page}>
     {members.filter(row => focused === undefined || visited.has(row.header.id)).map(row => <FamilyMemberEvidence key={row.header.id}
-      id={row.header.id} revision={`${row.updatedAt}:${snapshots.members.get(row.header.id)?.retry ?? 0}`}
+      id={row.header.id} revision={`${row.updatedAt}:${pricingRevision}:${snapshots.members.get(row.header.id)?.retry ?? 0}`}
       read={snapshots.read} publish={snapshots.publish} />)}
     <section className={css.card}>
       <h3>{t('agents')}</h3>

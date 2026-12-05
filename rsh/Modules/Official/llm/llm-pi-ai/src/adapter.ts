@@ -58,6 +58,7 @@ import type {
   LlmModelInfo,
   LlmProviderInfo,
   LlmResolvedModelInfo,
+  LlmTokenPrices,
   PreparedAdapterCall,
   ReasoningEffortId as ReasoningEffortIdType,
   ResolvedRetryPolicy,
@@ -631,6 +632,10 @@ export class PiAiAdapter extends LlmAdapter {
 
   override providerRetryPolicy(provider: string): ResolvedRetryPolicy | undefined {
     return this.current().profiles.get(provider)?.retryPolicy
+  }
+
+  override tokenPrices(provider: string, model: string): LlmTokenPrices | undefined {
+    return this.config.profiles().get(provider)?.configuredTokenPrices.get(model)
   }
 
   override async listModels(provider: string, signal?: AbortSignal): Promise<readonly LlmModelInfo[]> {

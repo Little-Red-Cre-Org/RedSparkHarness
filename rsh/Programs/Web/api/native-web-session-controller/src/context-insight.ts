@@ -2,6 +2,7 @@
 import { diffLines } from 'diff'
 import { z } from 'zod'
 import { lastAssistantStreamChunk } from '@redspark/rsh-llm/native'
+import type { LlmTokenPrices } from '@redspark/rsh-llm/native'
 import { catalogTokenRates } from '@redspark/rsh-llm-pi-ai/native'
 import type {} from '@redspark/rsh-compaction/native'
 import type {} from '@redspark/rsh-native-tools/types'
@@ -188,7 +189,28 @@ function toolItems(tools: NonNullable<EpochHeader['tools']>, total: number): Ite
   })
 }
 
-function observedUsage(sample: TokenUsage | undefined, route?: Pick<RequestContext, 'provider' | 'model'>): Usage | undefined {
+type ConfiguredTokenPrices = (provider: string, model: string) => LlmTokenPrices | undefined
+
+function cacheCharge(tokens: number, rate: number | undefined): number | undefined {
+  return tokens === 0 ? 0 : rate === undefined ? undefined : tokens * rate
+}
+
+function pricedCache(
+  rates: LlmTokenPrices, cached: number, read: number | undefined, write: number | undefined,
+): number | undefined {
+  if (cached === 0) return 0
+  if (read !== undefined && write !== undefined && read + write === cached) {
+    const readCharge = cacheCharge(read, rates.cacheRead)
+    const writeCharge = cacheCharge(write, rates.cacheWrite)
+    return readCharge === undefined || writeCharge === undefined ? undefined : readCharge + writeCharge
+  }
+  return rates.cacheRead === rates.cacheWrite ? cacheCharge(cached, rates.cacheRead) : undefined
+}
+
+function observedUsage(
+  sample: TokenUsage | undefined, route: Pick<RequestContext, 'provider' | 'model'> | undefined,
+  configured: ConfiguredTokenPrices | undefined,
+): Usage | undefined {
   if (sample === undefined) return undefined
   const { inputTokens: input, outputTokens: output, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite,
     reasoningTokens: reasoning, totalTokens } = sample
@@ -196,14 +218,12 @@ function observedUsage(sample: TokenUsage | undefined, route?: Pick<RequestConte
   const total = totalTokens ?? reported
   if (!Number.isSafeInteger(total) || total < reported) return undefined
   const exact = totalTokens !== undefined || cacheRead !== undefined && cacheWrite !== undefined
-  const rates = !exact || route === undefined ? undefined : catalogTokenRates(route.provider, route.model)
+  const rates = !exact || route === undefined ? undefined
+    : configured?.(route.provider, route.model) ?? catalogTokenRates(route.provider, route.model)
   const cached = total - input - output
   const read = cacheRead ?? (exact && cached === 0 ? 0 : exact && cacheWrite !== undefined ? cached - cacheWrite : undefined)
   const write = cacheWrite ?? (exact && cached === 0 ? 0 : exact && cacheRead !== undefined ? cached - cacheRead : undefined)
-  const cacheCost = rates === undefined ? undefined : cached === 0 ? 0
-    : read !== undefined && write !== undefined && read + write === cached
-      ? read * rates.cacheRead + write * rates.cacheWrite
-      : rates.cacheRead === rates.cacheWrite ? cached * rates.cacheRead : undefined
+  const cacheCost = rates === undefined ? undefined : pricedCache(rates, cached, read, write)
   const estimatedUsd = rates === undefined || cacheCost === undefined ? undefined
     : (input * rates.input + output * rates.output + cacheCost) / 1_000_000
   return { input, output, total, unpriced: estimatedUsd === undefined ? 1 : 0, incomplete: exact ? 0 : 1,
@@ -211,10 +231,13 @@ function observedUsage(sample: TokenUsage | undefined, route?: Pick<RequestConte
     ...write === undefined ? {} : { cacheWrite: write }, ...reasoning === undefined ? {} : { reasoning } }
 }
 
-function usageFrom(event: SessionEvent<'assistant/message' | 'assistant/attempt'>, route: RequestContext | undefined): Usage | undefined {
+function usageFrom(
+  event: SessionEvent<'assistant/message' | 'assistant/attempt'>, route: RequestContext | undefined,
+  configured: ConfiguredTokenPrices | undefined,
+): Usage | undefined {
   const sample = event.type === 'assistant/message' ? event.data.usage : undefined
   return observedUsage(sample ?? lastAssistantStreamChunk(event.data.stream, 'usage')?.usage,
-    event.type === 'assistant/message' ? event.data.message.source : route)
+    event.type === 'assistant/message' ? event.data.message.source : route, configured)
 }
 
 function combineUsage(left: Usage | undefined, right: Usage): Usage {
@@ -401,10 +424,12 @@ function diagnostic(event: SessionEvent): NativeContextActivity | undefined {
  * @param inheritedCount - first owned sequence.
  * @param inspection - also collect the attempt timeline and activity.
  * @param page - exclusive upper sequence bounds for older timeline and activity.
+ * @param configured - saved provider prices for the exact route, when available.
  * @returns summary and, when requested, the most recent attempt and activity evidence.
  */
 export function inspectNativeContext(
   events: readonly SessionEvent[], inheritedCount: number, inspection: boolean, page: NativeContextPage = {},
+  configured?: ConfiguredTokenPrices,
 ): NativeContextSnapshot {
   const { replacements } = foldSurface(events)
   const replacementBySeq = new Map(replacements.map(replacement => [replacement.seq, replacement.shadowedSeqs]))
@@ -548,7 +573,7 @@ export function inspectNativeContext(
         break
       case 'compaction/summary':
         if (owned && (event.data.usage !== undefined || event.data.llmStreamCall === true)) {
-          addUsage(dayOf(event.time), observedUsage(event.data.usage, event.data))
+          addUsage(dayOf(event.time), observedUsage(event.data.usage, event.data, configured))
         }
         break
       case 'assistant/message':
@@ -556,7 +581,7 @@ export function inspectNativeContext(
         const previous = attemptUsage?.event
         if (previous !== undefined && (!sameAttemptStep(previous, event)
           || previous.seq < inheritedCount && owned)) flushAttempt()
-        const observed = usageFrom(event, route)
+        const observed = usageFrom(event, route, configured)
         const usage = observed ?? attemptUsage?.usage
         const time = timing !== undefined && timing.seq >= inheritedCount ? timing.time : event.time
         attemptUsage = { event, time, composition: { ...composition }, ...usage === undefined ? {} : { usage },
