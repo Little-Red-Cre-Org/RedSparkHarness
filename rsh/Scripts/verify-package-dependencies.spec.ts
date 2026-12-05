@@ -289,6 +289,7 @@ describe('package dependency scope', () => {
         '@redspark/rsh-api-workspace-files',
         '@redspark/rsh-command-feedback',
         '@redspark/rsh-message-feedback',
+        '@redspark/rsh-workflow',
       ],
       '@redspark/rsh-session-telemetry-otel': ['@opentelemetry/otlp-exporter-base'],
       '@redspark/rsh-client-native-application': [

@@ -8,11 +8,11 @@ import type {
 } from '@redspark/rsh-client-native-session/list-types'
 import type { TranslateNS } from '@redspark/rsh-client-ui-slots'
 import type { SessionId } from '@redspark/rsh-session/types'
-import { Button, Pill, WorkspaceCodePreview } from '@redspark/rsh-client-ui-primitives'
+import { Button, Pill, Tag, WorkspaceCodePreview, type TagTone } from '@redspark/rsh-client-ui-primitives'
 import type { ContextKey } from './locales.ts'
 import type { ContextPreferences } from './preferences.ts'
 import { CompositionChart, DailyTrend, PromptBands, RequestChart } from './charts.tsx'
-import { dailySeries, useOverview } from './overview.ts'
+import { dailySeries, overviewMeasurements, useOverview } from './overview.ts'
 import css from './views.module.css'
 
 /** Locale binding for Context Insights. */
@@ -28,9 +28,17 @@ type ActivitySource = { readonly id: SessionId; readonly title: string }
 type ActivityEntry = NativeContextActivity & { source?: ActivitySource }
 type FleetEntry = NativeContextActivity & { source: ActivitySource }
 type Day = NativeContextSummary['days'][number]
+type RequestEvidenceData = NonNullable<NativeContextDetail['evidence']>
+type Attachment = NonNullable<NativeContextDetail['items'][number]['attachments']>[number]
+type ActivityStatus = NonNullable<NativeContextActivity['state'] | NativeContextActivity['taskStatus']
+  | NonNullable<NativeContextActivity['workflow']>['status']>
 type Load<T> = { readonly status: 'loading' | 'failed' } | { readonly status: 'ready'; readonly data: T }
 const dayMs = 86_400_000
 const ranges = { today: 1, week: 7, month: 30 } as const
+const activityTones: Record<ActivityStatus, TagTone> = {
+  ok: 'success', completed: 'success', failed: 'danger', deleted: 'danger', cancelled: 'warning', interrupted: 'warning', timedOut: 'warning',
+  pending: 'neutral', background: 'neutral', started: 'info', in_progress: 'info', dispatched: 'info',
+}
 
 function useContext(sessionId: SessionId, read: ContextReads['contextInsights'], revision: number, live = true) {
   const [load, setLoad] = useState<Load<NativeContextSnapshot>>({ status: 'loading' })
@@ -72,6 +80,9 @@ function format(value: number): string {
   return new Intl.NumberFormat().format(value)
 }
 
+function percent(ratio: number): string {
+  return new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 }).format(ratio)
+}
 
 function count(days: readonly Day[], field: 'turns' | 'steps' | 'tools' | 'missingUsage'): number {
   return days.reduce((total, row) => total + row[field], 0)
@@ -89,8 +100,7 @@ function dollars(value: number): string {
 function Usage({ summary, t }: { summary: NativeContextSummary; t: TranslateContext }) {
   const sample = summary.totals
   const prompt = sample === undefined ? 0 : sample.total - sample.output
-  const hit = sample?.cacheRead === undefined || prompt === 0 ? undefined
-    : new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 }).format(sample.cacheRead / prompt)
+  const hit = sample?.cacheRead === undefined || prompt === 0 ? undefined : percent(sample.cacheRead / prompt)
   return <div className={css.grid}>
     <section className={css.card}>
       <h3>{t('pressure')}</h3>
@@ -138,20 +148,35 @@ function Activity({ title, records, timeline = false, preview, t }: {
       <ul className={timeline ? css.collaborationTimeline : css.records}>
         {[...matching].reverse().map(record => <li key={`${record.source?.id ?? ''}:${record.seq}`}>
           <details>
-            <summary>
-              {timeline ? <time>{new Date(record.time).toLocaleTimeString(undefined, { timeStyle: 'short' })}</time> : null}
-              {t(`kind.${record.kind}`)} <span>{record.label}</span>
-              {record.source === undefined ? null : <span>{record.source.title}</span>}
-              {record.state === undefined ? null : <span>{t(`state.${record.state}`)}</span>}
-              {record.exitCode === undefined ? null : <span>{t('exit', { code: record.exitCode })}</span>}
+            <summary className={css.activitySummary}>
+              {timeline ? <time>{new Date(record.time).toLocaleTimeString(undefined, { timeStyle: 'short' })}</time> : null}{' '}
+              <span className={css.eventKind} data-kind={record.kind}>{t(`kind.${record.kind}`)}</span>{' '}
+              <span className={css.eventLabel}>{record.label}</span>{' '}
+              {record.source === undefined ? null : <span className={css.eventMeta}>{record.source.title}</span>}{' '}
+              {record.state === undefined ? null : <Tag className={css.statusTag} tone={activityTones[record.state]}>
+                {t(`state.${record.state}`)}
+              </Tag>}{' '}
+              {record.workflow?.member === undefined ? null : <span className={css.eventMeta}>
+                {t('memberNumber', { index: record.workflow.member })}
+              </span>}{' '}
+              {record.workflow === undefined ? null : <Tag className={css.statusTag} tone={activityTones[record.workflow.status]}>
+                {t(`workflow.${record.workflow.status}`)}
+              </Tag>}{' '}
+              {record.taskStatus === undefined ? null : <Tag className={css.statusTag} tone={activityTones[record.taskStatus]}>
+                {t(`task.${record.taskStatus}`)}
+              </Tag>}{' '}
+              {record.exitCode === undefined ? null : <span>{t('exit', { code: record.exitCode })}</span>}{' '}
               {record.addedLines === undefined || record.removedLines === undefined ? null
-                : <span>{t('changedLines', { added: record.addedLines, removed: record.removedLines })}</span>}
+                : <span>{t('changedLines', { added: record.addedLines, removed: record.removedLines })}</span>}{' '}
               {record.durationMs === undefined ? null : <span>{t('duration', { value: format(record.durationMs) })}</span>}
             </summary>
             <time>{new Date(record.time).toLocaleString()}</time>
             {record.participant === undefined ? null : <p>{t('sender', { name: record.participant })}</p>}
             {record.target === undefined ? null : <p>{t('recipient', { name: record.target })}</p>}
-            {record.taskStatus === undefined ? null : <p>{t(`task.${record.taskStatus}`)}</p>}
+            {record.workflow?.member === undefined ? null : <p>{t('workflowMember', { index: record.workflow.member })}</p>}
+            {record.workflow?.phase === undefined ? null : <p>{t('workflowPhase', { name: record.workflow.phase })}</p>}
+            {record.workflow?.member === undefined || record.workflow.name === undefined ? null
+              : <p>{t('workflowRun', { name: record.workflow.name })}</p>}
             {record.dependencies === undefined || record.dependencies.length === 0 ? null
               : <p>{t('blockedBy', { tasks: record.dependencies.join(', ') })}</p>}
             {record.text === undefined ? null : <pre>{record.text}</pre>}
@@ -189,6 +214,54 @@ function FilePreview({ path, read, t }: {
   </div>
 }
 
+function AttachmentMetadata({ attachments, t }: { attachments: readonly Attachment[]; t: TranslateContext }) {
+  return <ul className={css.attachments}>{attachments.map((asset, index) => <li key={index}>
+    <strong>{asset.name ?? t('imageAttachment')}</strong>
+    <span>{asset.type === 'image'
+      ? t('imageMetadata', { width: format(asset.width), height: format(asset.height), type: asset.mediaType, size: format(asset.bytes) })
+      : t('fileMetadata', { size: format(asset.bytes) })}</span>
+  </li>)}</ul>
+}
+
+function RequestPreview({ title, items, clipped, unavailable, t }: {
+  title: string
+  items: RequestEvidenceData['input']
+  clipped?: true | undefined
+  unavailable?: true | undefined
+  t: TranslateContext
+}) {
+  return <section className={css.requestPreview}>
+    <h4>{title}</h4>
+    {items.length === 0 ? <p className={css.muted}>{t(unavailable === true ? 'unavailable' : 'noItems')}</p> : <ul className={css.previewItems}>
+      {items.map((item, index) => <li key={index} data-category={item.category}>
+        <strong>{t(`category.${item.category}`)}{item.name === undefined ? null : ` · ${item.name}`}</strong>
+        {item.text === '' ? null : <pre>{item.text}{item.clipped === true ? '…' : null}</pre>}
+        {item.attachments === undefined ? null : <AttachmentMetadata attachments={item.attachments} t={t} />}
+      </li>)}
+    </ul>}
+    {clipped === true ? <p className={css.muted}>{t('requestPreviewLimited')}</p> : null}
+  </section>
+}
+
+function RequestEvidence({ data, t }: { data: RequestEvidenceData; t: TranslateContext }) {
+  const signed = new Intl.NumberFormat(undefined, { signDisplay: 'always' })
+  return <section className={css.card}>
+    <h3>{t('requestEvidence')}</h3>
+    <section className={css.requestChange}>
+      <h4>{t('estimatedCategoryChange')}</h4>
+      {data.changes === undefined ? <p className={css.muted}>{t('noPriorRequest')}</p>
+        : data.changes.length === 0 ? <p className={css.muted}>{t('noCategoryChange')}</p>
+          : <dl className={css.stats}>{data.changes.map(({ category, tokens }) => <div key={category} data-category={category}>
+            <dt>{t(`category.${category}`)}</dt><dd>{t('tokens', { count: signed.format(tokens) })}</dd>
+          </div>)}</dl>}
+    </section>
+    <div className={css.requestColumns}>
+      <RequestPreview title={t('newPromptItems')} items={data.input} clipped={data.inputClipped} t={t} />
+      <RequestPreview title={t('recordedReply')} items={data.reply} clipped={data.replyClipped} unavailable={data.replyUnavailable} t={t} />
+    </div>
+  </section>
+}
+
 function PromptItem({ item, sessionId, cut, read, seq, selected, t }: {
   item: NativeContextDetail['items'][number]
   sessionId: SessionId
@@ -222,7 +295,8 @@ function PromptItem({ item, sessionId, cut, read, seq, selected, t }: {
   }, [cut, item.entry, read, requested, seq, sessionId])
   return <li><details open={selected || undefined}>
     <summary>{t(`category.${item.category}`)} <span>{item.name}</span> <span>{t('tokens', { count: format(item.tokens) })}</span></summary>
-    <pre>{item.text + extra}</pre>
+    {item.text === '' ? null : <pre>{item.text + extra}</pre>}
+    {item.attachments === undefined ? null : <AttachmentMetadata attachments={item.attachments} t={t} />}
     {failed ? <p role="alert">{t('failed')}</p> : null}
     {next === undefined ? null : <Button size="sm" disabled={requested !== undefined} onClick={() => {
       setFailed(false); setRequested({ offset: next })
@@ -230,10 +304,11 @@ function PromptItem({ item, sessionId, cut, read, seq, selected, t }: {
   </details></li>
 }
 
-function PromptBrowser({ sessionId, seq, read, t }: {
+function PromptBrowser({ sessionId, seq, read, visible, t }: {
   sessionId: SessionId
   seq?: number | undefined
   read: ContextReads['contextDetail']
+  visible: boolean
   t: TranslateContext
 }) {
   type Page = { cursor?: number; cut?: number }
@@ -248,7 +323,8 @@ function PromptBrowser({ sessionId, seq, read, t }: {
     const controller = new AbortController()
     void read(sessionId, { seq, ...request }, controller.signal).then((page) => {
       if (controller.signal.aborted) return
-      setCurrent(previous => ({ ...page, items: previous === undefined ? page.items : [...previous.items, ...page.items] }))
+      setCurrent(previous => previous === undefined ? page
+        : { ...previous, ...page, cursor: page.cursor, items: [...previous.items, ...page.items] })
       setRequest(undefined)
     }, () => {
       if (controller.signal.aborted) return
@@ -265,23 +341,27 @@ function PromptBrowser({ sessionId, seq, read, t }: {
   const needle = query.toLowerCase()
   const nextCursor = current.cursor
   const matching = current.items.filter(item =>
-    `${item.name ?? ''} ${item.text} ${t(`category.${item.category}`)}`.toLowerCase().includes(needle))
-  return <section className={css.card}>
-    <h3>{t('detail')}</h3>
-    <div className={css.controls}>
-      <Pill active={ordered} aria-pressed={ordered} onClick={() => { setOrdered(value => !value) }}>{t('ordered')}</Pill>
-    </div>
-    {ordered ? <PromptBands items={matching} selected={selected} select={setSelected} t={t} /> : null}
-    <input aria-label={t('filter')} placeholder={t('filter')} value={query} onChange={(event) => { setQuery(event.target.value) }} />
-    {matching.length === 0 ? <p className={css.muted}>{t('noItems')}</p> : <ol className={css.records}>
-      {matching.map(item => <PromptItem key={item.entry} item={item} sessionId={sessionId}
-        cut={current.cut} read={read} seq={seq} selected={selected === item.entry} t={t} />)}
-    </ol>}
-    {failed === undefined ? null : <ReadStatus status="failed" retry={retry} t={t} />}
-    {nextCursor === undefined ? null : <Button size="sm" disabled={request !== undefined || failed !== undefined} onClick={() => {
-      setRequest(active => active ?? { cursor: nextCursor, cut: current.cut })
-    }}>{t('more')}</Button>}
-  </section>
+    `${item.name ?? ''} ${item.text} ${item.attachments?.map(asset => asset.name).join(' ') ?? ''} ${t(`category.${item.category}`)}`
+      .toLowerCase().includes(needle))
+  return <>
+    {current.evidence === undefined ? null : <RequestEvidence data={current.evidence} t={t} />}
+    {visible ? <section className={css.card}>
+      <h3>{t('detail')}</h3>
+      <div className={css.controls}>
+        <Pill active={ordered} aria-pressed={ordered} onClick={() => { setOrdered(value => !value) }}>{t('ordered')}</Pill>
+      </div>
+      {ordered ? <PromptBands items={matching} selected={selected} select={setSelected} t={t} /> : null}
+      <input aria-label={t('filter')} placeholder={t('filter')} value={query} onChange={(event) => { setQuery(event.target.value) }} />
+      {matching.length === 0 ? <p className={css.muted}>{t('noItems')}</p> : <ol className={css.records}>
+        {matching.map(item => <PromptItem key={item.entry} item={item} sessionId={sessionId}
+          cut={current.cut} read={read} seq={seq} selected={selected === item.entry} t={t} />)}
+      </ol>}
+      {failed === undefined ? null : <ReadStatus status="failed" retry={retry} t={t} />}
+      {nextCursor === undefined ? null : <Button size="sm" disabled={request !== undefined || failed !== undefined} onClick={() => {
+        setRequest(active => active ?? { cursor: nextCursor, cut: current.cut })
+      }}>{t('more')}</Button>}
+    </section> : null}
+  </>
 }
 
 function Timeline({ rows, events, selected, select, preferences, t }: {
@@ -390,6 +470,9 @@ export function SessionContext({ sessionId, reads, revision, preferences, compac
   const scoped = step === undefined ? activity : activity.filter(row => row.seq >= step.fromSeq && row.seq <= step.throughSeq)
   const stepsBefore = older.beforeSteps === undefined ? snapshot.olderSteps : older.beforeSteps
   const activityBefore = older.beforeActivity === undefined ? snapshot.olderActivity : older.beforeActivity
+  const promptToggle = <Button aria-expanded={browser} size="sm" onClick={() => { setBrowser(open => !open) }}>
+    {t(browser ? 'hideDetail' : 'openDetail')}
+  </Button>
   return <div className={css.page}>
     {pinned === undefined ? null : <Button size="sm" onClick={() => {
       older.reset()
@@ -406,10 +489,12 @@ export function SessionContext({ sessionId, reads, revision, preferences, compac
     {stepsBefore === undefined || stepsBefore === null ? null : <Button size="sm" disabled={older.loading}
       onClick={() => { loadEarlier({ kind: 'steps', before: stepsBefore }) }}>{t('olderSteps')}</Button>}
     {older.error ? <p role="alert">{t('failed')}</p> : null}
-    {step === undefined ? null : <section className={css.card}>
-      <h3>{t('request')}</h3>
-      <p>{[step.provider, step.model].filter(value => value !== undefined).join(' / ')}</p>
-      {step.usage === undefined ? null : <p>{t('measured')} · {t('tokens', { count: format(step.usage.total) })}</p>}
+    {step === undefined ? <div className={css.requestActions}>{promptToggle}</div> : <section className={css.card}>
+      <div className={css.requestHeader}><h3>{t('request')}</h3>{promptToggle}</div>
+      <p className={css.muted}>{[step.provider, step.model].filter(value => value !== undefined).join(' / ')}</p>
+      {step.usage === undefined ? null : <p className={css.requestUsage}>
+        {t('measured')} · {t('tokens', { count: format(step.usage.total) })}
+      </p>}
       {step.usage?.estimatedUsd === undefined ? null : <p>{t('cost')} · {dollars(step.usage.estimatedUsd)}</p>}
       <dl className={css.stats}>
         {([['modelTime', step.modelMs], ['toolTime', step.toolMs], ['elapsed', step.durationMs]] as const)
@@ -418,10 +503,8 @@ export function SessionContext({ sessionId, reads, revision, preferences, compac
           </div>)}
       </dl>
     </section>}
-    <Button aria-expanded={browser} size="sm" onClick={() => { setBrowser(open => !open) }}>
-      {t(browser ? 'hideDetail' : 'openDetail')}
-    </Button>
-    {browser ? <PromptBrowser key={step?.seq ?? 'current'} sessionId={sessionId} seq={step?.seq} read={reads.contextDetail} t={t} /> : null}
+    {browser || step !== undefined ? <PromptBrowser key={step?.seq ?? 'current'}
+      sessionId={sessionId} seq={step?.seq} read={reads.contextDetail} visible={browser} t={t} /> : null}
     {compact ? null : <>
       <Activity title={t('activity')} records={scoped.filter(row => row.kind !== 'file' && row.kind !== 'command')} t={t} />
       <Activity title={t('files')} records={scoped.filter(row => row.kind === 'file')} preview={preview} t={t} />
@@ -506,6 +589,8 @@ export function Insights({ sessions, title, openSession, close, preferences, rea
   })
   const usageDays = filtered.flatMap(item => item.days)
   const incompleteHistory = candidates.some(({ summary }) => summary === undefined)
+  const { activeMs, cacheHit } = overviewMeasurements(usageDays, incompleteHistory)
+  const children = filtered.filter(({ row }) => row.header.origin === 'subagent').length
   const samples = usageDays.flatMap(day => day.usage === undefined ? [] : [day.usage])
   const priced = samples.flatMap(sample => sample.estimatedUsd === undefined ? [] : [sample.estimatedUsd])
   const names = (kind: 'programs' | 'skills' | 'toolNames') => {
@@ -521,7 +606,7 @@ export function Insights({ sessions, title, openSession, close, preferences, rea
     for (const part of Object.keys(composition) as NativeContextCategory[]) composition[part] += day.composition[part]
   }
   const dayLabel = (day: number): string => new Date(day * dayMs).toLocaleDateString(undefined, { timeZone: 'UTC' })
-  return <main className={css.page}>
+  return <main className={`${css.page} ${css.overview}`}>
     <header className={css.header}><h1>{t('insights')}</h1><Button size="sm" onClick={close}>{t('close')}</Button></header>
     {overview.status === 'ready' ? null : <ReadStatus status={overview.status} retry={overview.retry} t={t} />}
     {overview.status === 'ready' && incompleteHistory ? <p className={css.muted}>{t('partialHistory')}</p> : null}
@@ -537,25 +622,45 @@ export function Insights({ sessions, title, openSession, close, preferences, rea
         {t('selectedDay', { day: dayLabel(dayFilter) })} · {t('allDays')}
       </Pill>}
     </div>
-    <div className={css.grid}>
+    <div className={css.overviewMetrics}>
       <section className={css.card}><h3>{t('measured')}</h3>
-        <p className={css.value}>{samples.length === 0 ? t('unavailable')
+        <p className={css.value} data-unavailable={samples.length === 0}>{samples.length === 0 ? t('unavailable')
           : t('tokens', { count: format(tokens(usageDays)) })}</p>
         {count(usageDays, 'missingUsage') === 0 && !samples.some(sample => sample.incomplete > 0)
           ? null : <p className={css.muted}>{t('partialUsage')}</p>}
       </section>
       <section className={css.card}><h3>{t('cost')}</h3>
-        <p className={css.value}>{priced.length === 0 ? t('unavailable') : dollars(priced.reduce((sum, value) => sum + value, 0))}</p>
+        <p className={css.value} data-unavailable={priced.length === 0}>{priced.length === 0 ? t('unavailable')
+          : dollars(priced.reduce((sum, value) => sum + value, 0))}</p>
         {priced.length === 0 ? null : <p className={css.muted}>{t('listPrice')}</p>}
         {samples.some(sample => sample.unpriced > 0) ? <p className={css.muted}>{t('partialCost')}</p> : null}
       </section>
-      <section className={css.card}><h3>{t('sessions')}</h3><p className={css.value}>{format(filtered.length)}</p></section>
+      <section className={css.card}><h3>{t('cacheRate')}</h3>
+        <p className={css.value} data-unavailable={cacheHit === undefined}>{cacheHit === undefined ? t('unavailable') : percent(cacheHit)}</p>
+      </section>
+      <section className={css.card}><h3>{t('activeStepTime')}</h3>
+        <p className={css.value} data-unavailable={activeMs === undefined}>{activeMs === undefined ? t('unavailable')
+          : new Intl.NumberFormat(undefined, { style: 'unit', unit: 'second', maximumFractionDigits: 1 }).format(activeMs / 1000)}</p>
+        {activeMs === undefined ? null : <p className={css.muted}>{t('agentTimeNote')}</p>}
+      </section>
+      <section className={css.card}><h3>{t('sessions')}</h3><p className={css.value}>{format(filtered.length)}</p>
+        <dl className={css.stats}>
+          <div><dt>{t('rootSessions')}</dt><dd>{format(filtered.length - children)}</dd></div>
+          <div><dt>{t('childSessions')}</dt><dd>{format(children)}</dd></div>
+        </dl>
+      </section>
       {preferences.balance === 'hidden' ? null : <AccountBalance read={balance} source={preferences.balance} t={t} />}
     </div>
-    <div className={css.grid}>
-      {([['usageByDay', 'total'], ['dailyCost', 'cost'], ['dailyCache', 'cache']] as const).map(([label, field]) =>
-        <DailyTrend key={label} label={t(label)} points={rows.map(row => ({ label: dayLabel(row.day), value: row[field] }))}
-          formatValue={field === 'cost' ? dollars : format} unavailable={t('unavailable')} />)}
+    <div className={css.overviewCharts}>
+      <div className={css.overviewTrends}>
+        {([['usageByDay', 'total'], ['dailyCache', 'cache']] as const).map(([label, field]) =>
+          <DailyTrend key={label} label={t(label)} points={rows.map(row => ({ label: dayLabel(row.day), value: row[field] }))}
+            formatValue={format} unavailable={t('unavailable')} />)}
+        <div className={css.costTrend} data-priced={rows.some(row => row.cost !== undefined)}>
+          <DailyTrend label={t('dailyCost')} points={rows.map(row => ({ label: dayLabel(row.day), value: row.cost }))}
+            formatValue={dollars} unavailable={t('unavailable')} />
+        </div>
+      </div>
       <section className={css.card}>
         <h3>{t('activityByDay')} · {t('eightWeeks')}</h3>
         <div className={css.controls} role="group" aria-label={t('intensity')}>
@@ -573,9 +678,9 @@ export function Insights({ sessions, title, openSession, close, preferences, rea
               onClick={() => { setDayFilter(dayFilter === row.day ? undefined : row.day) }} />
           })}
         </div>
+        <p className={css.muted}>{t('utcDays')}</p>
       </section>
     </div>
-    <p className={css.muted}>{t('utcDays')}</p>
     <div className={css.grid}>
       {(['programs', 'skills', 'toolNames'] as const).map((kind) => {
         const entries = names(kind)
@@ -595,7 +700,7 @@ export function Insights({ sessions, title, openSession, close, preferences, rea
     </section> : <CompositionChart composition={composition} t={t} />}
     <section className={css.card}>
       <h3>{t('sessions')}</h3>
-      <div className={css.controls}>
+      <div className={css.sessionFilters}>
         <input value={query} aria-label={t('searchSessions')} placeholder={t('searchSessions')}
           onChange={(event) => { setQuery(event.target.value) }} />
         <select aria-label={t('workspace')} value={workspace} onChange={(event) => { setWorkspace(event.target.value) }}>
@@ -606,8 +711,9 @@ export function Insights({ sessions, title, openSession, close, preferences, rea
       {filtered.length === 0 ? <p className={css.muted}>{t('noSessions')}</p> : <ul className={css.records}>
         {filtered.map(({ row, summary, days }) => <li className={css.sessionRow} key={row.header.id}>
           <Button variant="ghost" onClick={() => { openSession(row.header.id) }}>{title(row)}</Button>
-          <span>{days.some(day => day.usage !== undefined) ? t('tokens', { count: format(tokens(days)) }) : t('unavailable')}</span>
-          <span>{summary === undefined ? t('unavailable')
+          <span className={css.sessionToken}>{days.some(day => day.usage !== undefined)
+            ? t('tokens', { count: format(tokens(days)) }) : t('unavailable')}</span>
+          <span className={css.sessionCounts}>{summary === undefined ? t('unavailable')
             : t('counts', { turns: count(days, 'turns'), steps: count(days, 'steps'), tools: count(days, 'tools') })}</span>
         </li>)}
       </ul>}
@@ -647,21 +753,6 @@ function familyOf(sessions: readonly NativeSessionListItem[], selected: SessionI
   return family
 }
 
-function FleetEvidence({ member, title, reads, t }: {
-  member: NativeSessionListItem
-  title: string
-  reads: ContextReads
-  t: TranslateContext
-}) {
-  const { load, retry } = useContext(member.header.id, reads.contextInsights, member.updatedAt)
-  if (load.status !== 'ready') return <ReadStatus status={load.status} retry={retry} t={t} />
-  const source = { id: member.header.id, title }
-  return <>
-    <Usage summary={load.data.summary} t={t} />
-    <FleetRecords records={load.data.activity.map(row => ({ ...row, source }))} t={t} />
-  </>
-}
-
 function Swimlanes({ records, t }: { records: readonly FleetEntry[]; t: TranslateContext }) {
   const [selection, select] = useState<{ id: SessionId; seq: number }>()
   const selected = selection === undefined ? undefined
@@ -685,16 +776,20 @@ function Swimlanes({ records, t }: { records: readonly FleetEntry[]; t: Translat
   }
   return <section className={css.card}>
     <h3>{t('swimlanes')}</h3>
+    <ul className={css.chartLegend}>{(['agent', 'task', 'message'] as const).map(kind => <li key={kind}>
+      <span className={css.laneMarker} data-kind={kind} aria-hidden="true" />{t(`kind.${kind}`)}
+    </li>)}</ul>
     <div className={css.trendTicks}><span>{time(first)}</span><span>{time(last)}</span></div>
     <ul className={css.swimlanes}>{[...lanes.entries()].map(([id, lane]) => <li key={id}>
       <strong>{lane.title}</strong>
       <div className={css.lane} role="group" aria-label={lane.title}>
         {lane.records.map((row, index) => {
-          const state = row.taskStatus === undefined ? '' : ` · ${t(`task.${row.taskStatus}`)}`
+          const state = row.workflow !== undefined ? ` · ${t(`workflow.${row.workflow.status}`)}`
+            : row.taskStatus === undefined ? '' : ` · ${t(`task.${row.taskStatus}`)}`
           const label = `${time(row.time)} · ${t(`kind.${row.kind}`)} · ${row.label}${state}`
           return <button key={row.seq} type="button" aria-pressed={selected === row}
             data-kind={row.kind} aria-label={label} title={label}
-            style={{ left: `${2 + (row.time - first) / duration * 96}%`, top: `${(index % 3) * 10}px` }}
+            style={{ left: `${3 + (row.time - first) / duration * 94}%`, top: `${4 + (index % 3) * 10}px` }}
             onClick={() => { select({ id, seq: row.seq }) }} />
         })}
       </div>
@@ -704,45 +799,57 @@ function Swimlanes({ records, t }: { records: readonly FleetEntry[]; t: Translat
 }
 
 function FleetRecords({ records, t }: { records: readonly FleetEntry[]; t: TranslateContext }) {
-  const collaboration = records.filter(row => row.kind === 'message' || row.kind === 'agent')
+  const collaboration = records.filter(row => row.kind === 'message' || row.kind === 'agent' || row.workflow !== undefined)
   const evidence = records.filter(row => row.kind === 'agent' || row.kind === 'message' || row.kind === 'task')
   const tasks = new Map<string, ActivityEntry>()
   for (const row of records) {
-    if (row.kind === 'task' && row.taskId !== undefined) {
+    if (row.workflow?.member !== undefined) {
+      const key = JSON.stringify([row.source.id, row.workflow.runId, row.workflow.member])
+      const prior = tasks.get(key)
+      if (prior === undefined || prior.seq < row.seq) tasks.set(key, row)
+    } else if (row.kind === 'task' && row.taskId !== undefined) {
       tasks.set(`${row.teamId ?? row.source.id}:${row.taskId}`, row)
     }
   }
   return <>
     <Swimlanes records={evidence} t={t} />
-    <Activity title={t('cooperation')} records={collaboration} timeline t={t} />
-    <Activity title={t('tasks')} records={[...tasks.values()].filter(row => row.taskStatus !== 'deleted')} t={t} />
+    <div className={css.fleetActivityColumns}>
+      <Activity title={t('tasks')} records={[...tasks.values()].filter(row => row.taskStatus !== 'deleted')} t={t} />
+      <Activity title={t('cooperation')} records={collaboration} timeline t={t} />
+    </div>
     <Activity title={t('fleetEvents')} records={evidence} t={t} />
   </>
 }
 
+type FleetRead = (id: SessionId, signal: AbortSignal, start: () => void) => Promise<NativeContextSnapshot>
+type FleetMemberSnapshot = {
+  readonly snapshot: NativeContextSnapshot | undefined
+  readonly status: 'ready' | 'failed' | 'retrying'
+  readonly retry: number
+}
+
 function FamilyMemberEvidence({ id, revision, read, publish }: {
   id: SessionId
-  revision: number
-  read: ContextReads['contextInsights']
-  publish: (id: SessionId, rows: readonly NativeContextActivity[] | undefined) => void
+  revision: string
+  read: FleetRead
+  publish: (id: SessionId, snapshot: NativeContextSnapshot | null) => void
 }) {
-  const update = useRef<(revision: number) => void>()
+  const update = useRef<(revision: string) => void>()
   useEffect(() => {
     const controller = new AbortController()
-    let wanted: number | undefined
-    let settled: number | undefined
+    let wanted: string | undefined
+    let settled: string | undefined
     let pending = false
     const refresh = async (): Promise<void> => {
       if (pending) return
       pending = true
       while (!controller.signal.aborted && wanted !== settled) {
-        settled = wanted
         try {
-          const data = await read(id, controller.signal)
-          if (controller.signal.reason === undefined) publish(id, data.activity)
+          const data = await read(id, controller.signal, () => { settled = wanted })
+          if (controller.signal.reason === undefined) publish(id, data)
         } catch {
           // Retain previously read evidence if this member becomes inaccessible.
-          if (controller.signal.reason === undefined) publish(id, undefined)
+          if (controller.signal.reason === undefined) publish(id, null)
         }
       }
       pending = false
@@ -757,58 +864,114 @@ function FamilyMemberEvidence({ id, revision, read, publish }: {
   return null
 }
 
-function FamilyEvidence({ members, reads, title, t }: {
-  members: readonly NativeSessionListItem[]
-  reads: ContextReads
-  title: (row: NativeSessionListItem) => string
-  t: TranslateContext
-}) {
-  const [byId, setById] = useState<ReadonlyMap<SessionId, readonly NativeContextActivity[]>>(new Map())
-  const publish = useCallback((id: SessionId, rows: readonly NativeContextActivity[] | undefined) => {
-    setById(current => rows === undefined && current.has(id) ? current : new Map(current).set(id, rows ?? []))
+function useFleetMemberSnapshots(read: ContextReads['contextInsights']) {
+  const [members, setMembers] = useState<ReadonlyMap<SessionId, FleetMemberSnapshot>>(new Map())
+  const readMember = useMemo<FleetRead>(() => {
+    let queued = Promise.resolve()
+    return (id, signal, start) => {
+      const next = queued.then(() => {
+        signal.throwIfAborted()
+        start()
+        return read(id, signal)
+      })
+      queued = next.then(() => undefined, () => undefined)
+      return next
+    }
+  }, [read])
+  const publish = useCallback((id: SessionId, snapshot: NativeContextSnapshot | null) => {
+    setMembers((current) => {
+      const prior = current.get(id)
+      return new Map(current).set(id, { snapshot: snapshot ?? prior?.snapshot,
+        status: snapshot === null ? 'failed' : 'ready', retry: prior?.retry ?? 0,
+      })
+    })
   }, [])
-  const loading = members.some(member => !byId.has(member.header.id))
-  const records = members.flatMap((member) => {
-    const source = { id: member.header.id, title: title(member) }
-    return (byId.get(source.id) ?? []).map(row => ({ ...row, source }))
-  }).sort((left, right) => left.time - right.time)
-  return <>
-    {members.map(row => <FamilyMemberEvidence key={row.header.id} id={row.header.id}
-      revision={row.updatedAt} read={reads.contextInsights} publish={publish} />)}
-    {loading ? <p role="status">{t('loading')}</p> : null}
-    <FleetRecords records={records} t={t} />
-  </>
+  const retry = (ids: readonly SessionId[]): void => {
+    setMembers((current) => {
+      const next = new Map(current)
+      for (const id of ids) {
+        const prior = current.get(id)
+        if (prior?.status === 'failed') next.set(id, { ...prior, status: 'retrying', retry: prior.retry + 1 })
+      }
+      return next
+    })
+  }
+  return { members, read: readMember, publish, retry }
 }
 
-function FleetTree({ row, childrenOf, parentName, selected, focused, summaries, focus, title, openSession, t }: {
+type FleetArchive = {
+  readonly activity: readonly NativeContextActivity[]
+  readonly before: number | undefined
+}
+
+function useFleetArchive(read: ContextReads['contextInsights']) {
+  const [archives, setArchives] = useState<ReadonlyMap<SessionId, FleetArchive>>(new Map())
+  const [request, setRequest] = useState<{ id: SessionId; before: number; currentActivity: readonly NativeContextActivity[] }>()
+  const [failure, setFailure] = useState<SessionId>()
+  useEffect(() => {
+    if (request === undefined) return undefined
+    const controller = new AbortController()
+    const { id, before, currentActivity } = request
+    void read(id, controller.signal, { activityBefore: before }).then((page) => {
+      if (controller.signal.aborted) return
+      setArchives(current => new Map(current).set(id, { activity: [...page.activity, ...currentActivity], before: page.olderActivity }))
+      setRequest(undefined)
+    }, () => {
+      if (controller.signal.aborted) return
+      setFailure(id)
+      setRequest(undefined)
+    })
+    return () => { controller.abort() }
+  }, [read, request])
+  return { archives, loading: request !== undefined, failure,
+    load: (id: SessionId, snapshot: NativeContextSnapshot, before: number) => {
+      const currentActivity = archives.get(id)?.activity ?? snapshot.activity
+      setArchives(current => current.has(id) ? current : new Map(current).set(id, { activity: snapshot.activity, before }))
+      setFailure(undefined)
+      setRequest({ id, before, currentActivity })
+    },
+    reset: (id: SessionId) => {
+      setArchives((current) => { const updated = new Map(current); updated.delete(id); return updated })
+      setFailure(current => current === id ? undefined : current)
+      setRequest(current => current?.id === id ? undefined : current)
+    },
+  }
+}
+
+function FleetTree({ row, childrenOf, parentName, selected, focused, snapshots, focus, title, openSession, t }: {
   row: NativeSessionListItem
   childrenOf: ReadonlyMap<SessionId, readonly NativeSessionListItem[]>
   parentName?: string
   selected: SessionId
   focused: SessionId | undefined
-  summaries: ReadonlyMap<SessionId, { summary?: NativeContextSummary }>
+  snapshots: ReadonlyMap<SessionId, FleetMemberSnapshot>
   focus: (id: SessionId) => void
   title: (row: NativeSessionListItem) => string
   openSession: (id: SessionId) => void
   t: TranslateContext
 }) {
   const children = childrenOf.get(row.header.id) ?? []
-  const summary = summaries.get(row.header.id)?.summary
+  const member = snapshots.get(row.header.id)
+  const summary = member?.snapshot?.summary
   return <ul className={css.familyTree}>
     <li>
-      <div className={css.familyNode}>
-        <Pill active={focused === row.header.id} aria-pressed={focused === row.header.id}
-          onClick={() => { focus(row.header.id) }}>{title(row)}</Pill>
-        {parentName === undefined ? null : <span className={css.parentLabel}>
-          {t('parent', { name: parentName })}
-        </span>}
-        {row.header.id === selected ? <span>{t('currentAgent')}</span> : null}
-        <span>{t(row.running ? 'running' : 'inactive')}</span>
-        {summary?.pressure === undefined ? null : <span>{t('tokens', { count: format(summary.pressure) })}</span>}
-        <Button size="sm" onClick={() => { openSession(row.header.id) }}>{t('enterDetails', { name: title(row) })}</Button>
+      <div className={css.familyNode} data-selected={row.header.id === selected} data-focused={row.header.id === focused}>
+        <div className={css.familyIdentity}>
+          <Pill className={css.familyTitle} active={focused === row.header.id} aria-pressed={focused === row.header.id}
+            onClick={() => { focus(row.header.id) }}>{title(row)}</Pill>
+          {row.header.id === selected ? <Tag className={css.statusTag} tone="solid">{t('currentAgent')}</Tag> : null}
+        </div>
+        <div className={css.familyMeta}>
+          {parentName === undefined ? null : <span className={css.parentLabel}>{t('parent', { name: parentName })}</span>}
+          <Tag className={css.statusTag} tone={row.running ? 'success' : 'quiet'}>{t(row.running ? 'running' : 'inactive')}</Tag>
+          {member?.status === 'failed' ? <Tag className={css.statusTag} tone="danger">{t('fleetMemberUnavailable')}</Tag> : null}
+          {summary?.pressure === undefined ? null : <span>{t('tokens', { count: format(summary.pressure) })}</span>}
+        </div>
+        <Button size="sm" variant="ghost" aria-label={t('enterDetails', { name: title(row) })}
+          onClick={() => { openSession(row.header.id) }}>{t('openSession')}</Button>
       </div>
       {children.map(child => <FleetTree key={child.header.id} row={child} childrenOf={childrenOf}
-        parentName={title(row)} selected={selected} focused={focused} summaries={summaries}
+        parentName={title(row)} selected={selected} focused={focused} snapshots={snapshots}
         focus={focus} title={title} openSession={openSession} t={t} />)}
     </li>
   </ul>
@@ -829,7 +992,9 @@ export function Fleet({ sessionId, sessions, title, openSession, reads, t }: {
 }) {
   const family = useMemo(() => familyOf(sessions, sessionId), [sessions, sessionId])
   const [focused, setFocused] = useState<SessionId | undefined>(sessionId)
-  const current = family.find(member => member.row.header.id === focused)
+  const [visited, setVisited] = useState<ReadonlySet<SessionId>>(() => new Set([sessionId]))
+  const snapshots = useFleetMemberSnapshots(reads.contextInsights)
+  const archive = useFleetArchive(reads.contextInsights)
   const tree = useMemo(() => {
     const root = family[0]?.row
     const children = new Map<SessionId, NativeSessionListItem[]>()
@@ -843,21 +1008,75 @@ export function Fleet({ sessionId, sessions, title, openSession, reads, t }: {
     return { root, children }
   }, [family])
   const members = useMemo(() => family.map(member => member.row), [family])
-  const overview = useOverview(members, reads.contextOverview)
+  useEffect(() => {
+    if (focused !== undefined) return
+    setVisited(previous => members.every(row => previous.has(row.header.id))
+      ? previous : new Set([...previous, ...members.map(row => row.header.id)]))
+  }, [focused, members])
+  const duplicateLabels = useMemo(() => {
+    const groups = new Map<string, NativeSessionListItem[]>()
+    const labels = new Map<SessionId, string>()
+    for (const member of members) {
+      const name = title(member)
+      const group = groups.get(name) ?? []
+      group.push(member)
+      groups.set(name, group)
+    }
+    for (const [name, group] of groups) {
+      if (group.length === 1) continue
+      group.sort((left, right) => left.header.createdAt - right.header.createdAt || left.header.id.localeCompare(right.header.id))
+      for (const [index, row] of group.entries()) {
+        labels.set(row.header.id, t('memberTitle', { name, index: index + 1 }))
+      }
+    }
+    return labels
+  }, [members, title, t])
+  const memberTitle = (row: NativeSessionListItem): string => duplicateLabels.get(row.header.id) ?? title(row)
+  const focus = (id?: SessionId): void => {
+    setFocused(id)
+    setVisited(previous => new Set([...previous, ...id === undefined ? members.map(row => row.header.id) : [id]]))
+  }
+  const visible = focused === undefined ? members : members.filter(row => row.header.id === focused)
+  const visibleStates = visible.map(({ header }) => ({ id: header.id, state: snapshots.members.get(header.id) }))
+  const loading = visibleStates.some(({ state }) => state === undefined || state.status === 'retrying')
+  const failures = visibleStates.filter(({ state }) => state?.status === 'failed').map(({ id }) => id)
+  const current = focused === undefined ? undefined : snapshots.members.get(focused)?.snapshot
+  const earlier = focused === undefined ? undefined : archive.archives.get(focused)
+  const before = earlier === undefined ? current?.olderActivity : earlier.before
+  const records = visible.flatMap((member) => {
+    const source = { id: member.header.id, title: memberTitle(member) }
+    const latest = snapshots.members.get(source.id)?.snapshot?.activity ?? []
+    const archived = archive.archives.get(source.id)?.activity
+    const activity = archived === undefined ? latest : focused !== undefined ? archived
+      : [...new Map([...archived, ...latest].map(row => [row.seq, row])).values()]
+    return activity.map(row => ({ ...row, source }))
+  }).sort((left, right) => left.time - right.time)
   return <div className={css.page}>
+    {members.filter(row => focused === undefined || visited.has(row.header.id)).map(row => <FamilyMemberEvidence key={row.header.id}
+      id={row.header.id} revision={`${row.updatedAt}:${snapshots.members.get(row.header.id)?.retry ?? 0}`}
+      read={snapshots.read} publish={snapshots.publish} />)}
     <section className={css.card}>
       <h3>{t('agents')}</h3>
       <div className={css.controls}>
         <Pill active={focused === undefined} aria-pressed={focused === undefined}
-          onClick={() => { setFocused(undefined) }}>{t('allAgents')}</Pill>
+          onClick={() => { focus() }}>{t('allAgents')}</Pill>
       </div>
       {tree.root === undefined ? <p className={css.muted}>{t('noItems')}</p>
         : <FleetTree row={tree.root} childrenOf={tree.children} selected={sessionId} focused={focused}
-          summaries={overview.values} focus={setFocused} title={title} openSession={openSession} t={t} />}
+          snapshots={snapshots.members} focus={focus} title={memberTitle} openSession={openSession} t={t} />}
     </section>
-    {focused === undefined ? <FamilyEvidence members={members} reads={reads} title={title} t={t} />
-      : current === undefined ? null : <FleetEvidence key={focused} member={current.row} title={title(current.row)}
-        reads={reads} t={t} />}
+    {loading ? <p role="status">{t('loading')}</p> : null}
+    {failures.length === 0 ? null : <p role="alert" className={css.muted}>
+      {t(focused === undefined || current !== undefined ? 'fleetPartial' : 'failed')}{' '}
+      <Button size="sm" onClick={() => { snapshots.retry(failures) }}>{t('retry')}</Button>
+    </p>}
+    {current === undefined ? null : <Usage summary={current.summary} t={t} />}
+    {focused === undefined || current === undefined || before === undefined ? null : <Button size="sm" disabled={archive.loading}
+      onClick={() => { archive.load(focused, current, before) }}>{t('olderEvents')}</Button>}
+    {focused === undefined || earlier === undefined ? null : <Button size="sm"
+      onClick={() => { archive.reset(focused) }}>{t('refreshContext')}</Button>}
+    {archive.failure !== undefined && archive.failure === focused ? <p role="alert">{t('failed')}</p> : null}
+    {focused === undefined || current !== undefined ? <FleetRecords key={focused} records={records} t={t} /> : null}
   </div>
 }
 

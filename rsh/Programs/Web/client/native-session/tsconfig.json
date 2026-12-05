@@ -8,6 +8,7 @@
     "src"
   ],
   "references": [
+    { "path": "../../../../Engine/workflow/workflow/tsconfig.client.json" },
     {
       "path": "../../../../Core/runtime-diagnostics/native-runtime"
     },

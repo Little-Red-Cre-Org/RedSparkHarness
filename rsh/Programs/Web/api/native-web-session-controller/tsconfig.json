@@ -9,6 +9,7 @@
   ],
   "references": [
     { "path": "../../../../Engine/compaction/compaction" },
+    { "path": "../../../../Engine/workflow/tool-workflow" },
     { "path": "../../../../Engine/core/native-tools/tsconfig.host.json" },
     { "path": "../../../../Engine/llm/token-meter" },
     { "path": "../../../../Engine/llm/llm-retry" },

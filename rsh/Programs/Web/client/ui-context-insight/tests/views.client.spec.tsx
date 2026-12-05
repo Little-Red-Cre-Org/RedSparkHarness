@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { NativeContextDetail, NativeContextSnapshot, NativeContextSummary, NativeSessionListItem } from '@redspark/rsh-client-native-session/list-types'
+import { createNativeSessionClient } from '@redspark/rsh-client-native-session/native'
 import { SESSION_FORMAT_VERSION, SessionId } from '@redspark/rsh-session/types'
 import type {} from '../src/native.tsx'
 import { en } from '../src/locales.ts'
@@ -21,6 +22,13 @@ const earlier = today - 9
 const composition = { system: 2, tools: 3, user: 9, injected: 0, skills: 0, reasoning: 0, answers: 0, toolCalls: 0, toolResults: 0 }
 const preferences: ContextPreferences = {
   range: 'today', granularity: 'steps', mode: 'total', placement: 'both', fleet: true, overview: true, balance: 'hidden',
+}
+
+async function fixtureWorkflowSnapshot(activity: readonly unknown[]): Promise<NativeContextSnapshot> {
+  const client = createNativeSessionClient({ call: async () => ({ ok: true, value: {
+    summary: { days: [], composition, missingUsage: 0 }, steps: [], activity, pending: false,
+  } }) }, { maxFollowBufferChars: 1000 })
+  return client.contextInsights(SessionId('workflow-fixture'))
 }
 
 function session(id: string, cwd: string): NativeSessionListItem {
@@ -58,7 +66,9 @@ it('filters all daily charts to the selected heatmap day even outside the active
   const row = session('recorded', '/workspace')
   const read = vi.fn<ContextReads['contextOverview']>().mockResolvedValue([{
     sessionId: row.header.id, summary: { days: [
-      day(earlier, 40), { ...day(today - 3, 42), steps: 2 }, { ...day(today, 50), steps: 5 },
+      { ...day(earlier, 40), cacheHit: { readTokens: 5, promptTokens: 40 }, activeMs: 2_000 },
+      { ...day(today - 3, 42), steps: 2, missingCacheHit: 1 },
+      { ...day(today, 50), steps: 5, cacheHit: { readTokens: 5, promptTokens: 50 }, activeMs: 0 },
     ], composition, missingUsage: 0 },
   }])
   const balance = vi.fn<ContextReads['balance']>().mockResolvedValue([])
@@ -67,6 +77,8 @@ it('filters all daily charts to the selected heatmap day even outside the active
     close={vi.fn()} preferences={preferences} read={read} balance={balance} setRangeDefault={vi.fn()} t={t} />)
   const chart = await screen.findByRole('img', { name: /Reported tokens by day .*50/u })
   expect(chart.getAttribute('aria-label')).not.toContain('40')
+  expect(screen.getByText('10%', { exact: true })).toBeTruthy()
+  expect(screen.getByText('0 sec', { exact: true })).toBeTruthy()
   const skills = screen.getByRole('heading', { name: 'Skills loaded' }).parentElement
   if (skills === null) throw new Error('Skills ledger missing')
   expect(within(skills).getByText('No matching entries.')).toBeTruthy()
@@ -76,6 +88,8 @@ it('filters all daily charts to the selected heatmap day even outside the active
   expect(screen.getByRole('button', { name: `${middleDay} · 2` }).getAttribute('data-intensity')).toBe('medium')
   fireEvent.click(screen.getByRole('button', { name: `${label} · 1` }))
   expect(screen.getByRole('img', { name: `Reported tokens by day · ${label}: 40` })).toBeTruthy()
+  expect(screen.getByText('12.5%', { exact: true })).toBeTruthy()
+  expect(screen.getByText('2 sec', { exact: true })).toBeTruthy()
   const price = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(0.3)
   expect(screen.getByRole('img', { name: `Estimated cost by day · ${label}: ${price}` })).toBeTruthy()
   expect(screen.getByRole('img', { name: `Cache reads by day · ${label}: 5` })).toBeTruthy()
@@ -111,7 +125,8 @@ it('reports missing Session history without charting synthetic zero activity', a
 it('applies workspace, tool and rank controls while preserving known and partial usage', async () => {
   vi.spyOn(Date, 'now').mockReturnValue(now)
   const first = session('first', '/one')
-  const second = session('second', '/two')
+  const sibling = session('second', '/two')
+  const second = { ...sibling, header: { ...sibling.header, origin: 'subagent' as const, parentSession: first.header.id } }
   const { cwd: _cwd, ...header } = session('unfiled', '/one').header
   const unfiled = { ...session('unfiled', '/one'), header }
   const noPressure = session('no-pressure', '/one')
@@ -137,6 +152,8 @@ it('applies workspace, tool and rank controls while preserving known and partial
   expect(screen.getByText('Some requests have incomplete usage.')).toBeTruthy()
   expect(screen.getByText('Some usage has no catalog price.')).toBeTruthy()
   expect(screen.getByText('Some activity lists show only the most-used entries.')).toBeTruthy()
+  expect(screen.getByText('Child sessions').nextElementSibling?.textContent).toBe('1')
+  expect(screen.getByText('Root sessions').nextElementSibling?.textContent).toBe('3')
   expect(balance).toHaveBeenCalled()
   const sort = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Sort by' })
   fireEvent.change(sort, { target: { value: 'byTokens' } })
@@ -192,7 +209,13 @@ it('retries a failed Session read and opens the selected request text', async ()
       provider: 'mock', model: 'test', modelMs: 2, durationMs: 9, toolMs: 7 }], activity: [],
   })
   const detail = vi.fn<ContextReads['contextDetail']>().mockResolvedValue({ cut: 5,
-    items: [{ category: 'user', entry: 0, tokens: 9, text: 'Recorded request contents' }] })
+    items: [{ category: 'user', entry: 0, tokens: 9, text: 'Recorded request contents' }], evidence: {
+      input: [{ category: 'user', text: 'Short input excerpt', clipped: true, attachments: [
+        { type: 'image', bytes: 42, width: 192, height: 120, mediaType: 'image/png' }, { type: 'file', name: 'report.txt', bytes: 21 },
+      ] }],
+      reply: [{ category: 'toolCalls', name: 'lookup', text: '{}' }], inputClipped: true,
+      changes: [{ category: 'user', tokens: 5 }, { category: 'tools', tokens: -8 }],
+    } })
   const reads: ContextReads = { contextInsights: read, contextDetail: detail, contextOverview: async () => [], balance: async () => [] }
   const { header } = session('recorded', '/workspace')
   render(<SessionContext sessionId={header.id} reads={reads} revision={1} preferences={preferences} t={t} />)
@@ -204,9 +227,18 @@ it('retries a failed Session read and opens the selected request text', async ()
   expect(screen.queryByText('Cache hit rate')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Turn 1 · Step 1 · Attempt 1' }))
   expect(await screen.findByText('Recorded request contents')).toBeTruthy()
+  expect(screen.getByText('192 × 120 px · image/png · 42 bytes', { exact: false })).toBeTruthy()
+  expect(screen.getByText('File · 21 bytes', { exact: false })).toBeTruthy()
+  expect(screen.getByText('Short input excerpt…')).toBeTruthy()
+  expect(screen.getByText('Tool calls · lookup')).toBeTruthy()
+  expect(screen.getByText('-8 tokens', { exact: true })).toBeTruthy()
   expect(detail).toHaveBeenCalledWith(header.id, expect.objectContaining({ seq: 5 }), expect.any(AbortSignal))
   fireEvent.click(screen.getByRole('button', { name: 'Hide prompt' }))
   await waitFor(() => { expect(screen.queryByText('Recorded request contents')).toBeNull() })
+  expect(screen.getByRole('heading', { name: 'Request evidence' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Browse prompt' }))
+  expect(await screen.findByText('Recorded request contents')).toBeTruthy()
+  expect(detail).toHaveBeenCalledTimes(1)
 })
 
 it('retains visible prompt items and retries the same cut after a continuation fails', async () => {
@@ -238,6 +270,33 @@ it('retains visible prompt items and retries the same cut after a continuation f
     { seq: undefined }, { seq: undefined, cut: 17, cursor: 1 }, { seq: undefined, cut: 17, cursor: 1 },
   ])
   expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+})
+
+it('distinguishes missing replies and baselines from unchanged requests and filters typed attachments', async () => {
+  const detail = vi.fn<ContextReads['contextDetail']>().mockResolvedValueOnce({ cut: 5,
+    evidence: { input: [], reply: [{ category: 'answers', text: 'First reply' }] }, items: [],
+  }).mockResolvedValueOnce({ cut: 7, evidence: { input: [{ category: 'user', text: '' }], reply: [], replyUnavailable: true, changes: [] },
+    items: [{ category: 'user', entry: 0, tokens: 9, text: '', attachments: [{ type: 'file', name: 'quoted.md', bytes: 20 }] },
+      { category: 'tools', entry: 1, tokens: 3, text: 'Another tool' }],
+  })
+  const steps = [5, 7].map((seq, index) => ({
+    seq, fromSeq: seq - 1, throughSeq: seq, turn: 1, step: index + 1, attempt: 1, time: now + index, composition,
+  }))
+  const reads: ContextReads = { contextInsights: async () => ({ summary: { days: [], composition, missingUsage: 0 },
+    steps, activity: [], pending: false }), contextDetail: detail, contextOverview: async () => [], balance: async () => [],
+  }
+  render(<SessionContext sessionId={SessionId('evidence-assets')} reads={reads} revision={1} preferences={preferences} compact t={t} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Turn 1 · Step 1 · Attempt 1' }))
+  expect(await screen.findByText('No earlier recorded request for comparison.')).toBeTruthy()
+  expect(screen.getByText('First reply')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Turn 1 · Step 2 · Attempt 1' }))
+  expect(await screen.findByText('No estimated category changes.')).toBeTruthy()
+  const reply = screen.getByRole('heading', { name: 'Recorded reply and tool calls' }).parentElement
+  if (reply === null) throw new Error('Missing request reply panel')
+  expect(within(reply).getByText('Unavailable')).toBeTruthy()
+  fireEvent.change(screen.getByRole('textbox', { name: 'Filter content' }), { target: { value: 'quoted.md' } })
+  expect(screen.getByText('quoted.md')).toBeTruthy()
+  expect(screen.queryByText('Another tool')).toBeNull()
 })
 
 it('opens ordered prompt items, filters locally and retries an interrupted text expansion', async () => {
@@ -481,9 +540,49 @@ it('keeps Fleet sources and team-local tasks distinct across agents', async () =
   expect(within(tasks).getByText('parent task')).toBeTruthy()
   expect(within(tasks).getByText('child task')).toBeTruthy()
   expect(within(tasks).queryByText('obsolete task')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Explore child' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Open session for child' }))
   expect(open).toHaveBeenCalledWith(first.header.id)
   expect(context.mock.calls.every(([id]) => id !== foreign.header.id)).toBe(true)
+})
+
+it('shows distinct same-name workflow members and retains the durable settlement despite out-of-order event timestamps', async () => {
+  const owner = session('workflow-parent', '/workspace')
+  const child = (id: string, createdAt: number): NativeSessionListItem => {
+    const row = session(id, '/workspace')
+    return { ...row, header: { ...row.header, origin: 'subagent', parentSession: owner.header.id, createdAt } }
+  }
+  const dispatch = { kind: 'task', seq: 3, time: now + 3, label: 'Validate report', target: 'child-b',
+    workflow: { runId: 'review', member: 1, name: 'Review changes', phase: 'Verify', status: 'dispatched' },
+  }
+  const history = await fixtureWorkflowSnapshot([
+    { kind: 'agent', seq: 2, time: now, label: 'Review changes', workflow: { runId: 'review', name: 'Review changes', status: 'started' } },
+    dispatch,
+    { ...dispatch, seq: 4, time: now + 2, workflow: { ...dispatch.workflow, status: 'completed' } },
+    { ...dispatch, seq: 5, time: now + 5, label: 'Unfinished task', workflow: { runId: 'other', member: 1, status: 'interrupted' } },
+  ])
+  const sessions = [owner, child('child-b', now), child('child-a', now), child('child-c', now - 1)]
+  const reads: ContextReads = {
+    contextInsights: async () => history, contextDetail: async () => ({ cut: 0, items: [] }),
+    contextOverview: vi.fn().mockResolvedValue([]), balance: async () => [],
+  }
+  const open = vi.fn()
+  render(<Fleet sessionId={owner.header.id} sessions={sessions} title={row => row.header.id === owner.header.id ? 'Parent' : 'Worker'}
+    openSession={open} reads={reads} t={t} />)
+  const tasks = (await screen.findByRole('heading', { name: 'Tasks' })).parentElement
+  if (tasks === null) throw new Error('Task panel missing')
+  const task = within(tasks)
+  expect(task.getByText('Validate report')).toBeTruthy()
+  expect(task.getByText('Completed')).toBeTruthy()
+  expect(task.getByText('Interrupted')).toBeTruthy()
+  expect(task.getByText('Phase · Verify')).toBeTruthy()
+  expect(task.getByText('Workflow · Review changes')).toBeTruthy()
+  expect(task.queryByText('Dispatched')).toBeNull()
+  expect(screen.getByRole('button', { name: /Task · Validate report · Dispatched/u })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Open session for Worker · #1' }))
+  expect(open).toHaveBeenCalledWith(sessions[3]?.header.id)
+  fireEvent.click(screen.getByRole('button', { name: 'Open session for Worker · #2' }))
+  expect(open).toHaveBeenCalledWith(sessions[2]?.header.id)
+  expect(reads.contextOverview).not.toHaveBeenCalled()
 })
 
 it('increments a busy Fleet lane without hiding previously settled evidence', async () => {
@@ -556,7 +655,7 @@ it('does not revisit Session identities if an imported Fleet ancestry forms a cy
   await waitFor(() => { expect(read).toHaveBeenCalledTimes(1) })
 })
 
-it.each(['result', 'failure'] as const)('ignores a Fleet member %s after leaving All agents', async (outcome) => {
+it.each(['result', 'failure'] as const)('retains a Fleet member read through a switch from All agents (%s)', async (outcome) => {
   const owner = session('parent-live', '/workspace')
   const entry = session('child-detached', '/workspace')
   const child = { ...entry, header: { ...entry.header, origin: 'subagent' as const, parentSession: owner.header.id } }
@@ -567,12 +666,173 @@ it.each(['result', 'failure'] as const)('ignores a Fleet member %s after leaving
     contextInsights: async (id, signal) => id === owner.header.id ? snapshot : childRead(id, signal),
     contextDetail: async () => ({ cut: 0, items: [] }), contextOverview: async () => [], balance: async () => [],
   }
-  render(<Fleet sessionId={owner.header.id} sessions={[owner, child]} title={row => row.header.id}
+  const view = render(<Fleet sessionId={owner.header.id} sessions={[owner, child]} title={row => row.header.id}
     openSession={vi.fn()} reads={reads} t={t} />)
   fireEvent.click(screen.getByRole('button', { name: 'All agents' }))
   await waitFor(() => { expect(childRead).toHaveBeenCalledTimes(1) })
   fireEvent.click(screen.getByRole('button', { name: owner.header.id }))
-  expect(childRead.mock.calls[0]?.[1]?.aborted).toBe(true)
+  expect(childRead.mock.calls[0]?.[1]?.aborted).toBe(false)
   await settle(request, outcome, { ...snapshot, activity: [{ kind: 'message', seq: 1, time: now, label: 'Late child result' }] })
   expect(screen.queryByText('Late child result')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'All agents' }))
+  expect(screen.queryAllByText('Late child result').length).toBe(outcome === 'result' ? 2 : 0)
+  expect(childRead).toHaveBeenCalledTimes(1)
+  view.unmount()
+  expect(childRead.mock.calls[0]?.[1]?.aborted).toBe(true)
+})
+
+it.each(['result', 'failure'] as const)('preserves a paged Fleet while live entries arrive and cancels an obsolete page %s', async (outcome) => {
+  const owner = session('archived-parent', '/workspace')
+  const entry = session('new-fleet-child', '/workspace')
+  const child = { ...entry, header: { ...entry.header, origin: 'subagent' as const, parentSession: owner.header.id } }
+  const record = (seq: number, label: string) => ({ kind: 'message' as const, seq, time: now + seq, label })
+  const snapshot: NativeContextSnapshot = { summary: { days: [], composition, missingUsage: 0 }, steps: [], pending: false,
+    activity: [record(10, 'Pinned parent head')], olderActivity: 10,
+  }
+  const oldPage = { ...snapshot, activity: [record(5, 'Archived parent finding')], olderActivity: 5 }
+  const wait = Promise.withResolvers<NativeContextSnapshot>()
+  const older = vi.fn<ContextReads['contextInsights']>().mockRejectedValueOnce(new Error('Page unavailable'))
+    .mockResolvedValueOnce(oldPage).mockReturnValueOnce(wait.promise)
+  const childRead = vi.fn<ContextReads['contextInsights']>().mockRejectedValueOnce(new Error('Member unavailable')).mockResolvedValue({
+    ...snapshot, activity: [record(11, 'Child recovered')],
+  })
+  const rootRead = vi.fn<ContextReads['contextInsights']>().mockResolvedValueOnce(snapshot)
+    .mockResolvedValue({ ...snapshot, activity: [record(10, 'Pinned parent head'), record(12, 'Live parent finding')] })
+  const reads: ContextReads = {
+    contextInsights: async (id, signal, page) => page !== undefined ? older(id, signal, page)
+      : id === owner.header.id ? rootRead(id, signal) : childRead(id, signal),
+    contextDetail: async () => ({ cut: 0, items: [] }), contextOverview: async () => [], balance: async () => [],
+  }
+  const fleet = (sessions: readonly NativeSessionListItem[]) =>
+    <Fleet sessionId={owner.header.id} sessions={sessions} title={row => row.header.id} openSession={vi.fn()} reads={reads} t={t} />
+  const view = render(fleet([owner]))
+  fireEvent.click(await screen.findByRole('button', { name: 'Load earlier events' }))
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh context' }))
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Load earlier events' }))
+  await waitFor(() => { expect(screen.getAllByText('Archived parent finding')).toHaveLength(2) })
+  fireEvent.click(screen.getByRole('button', { name: 'All agents' }))
+  view.rerender(fleet([{ ...owner, updatedAt: now + 1 }, child]))
+  await waitFor(() => { expect(screen.getAllByText('Live parent finding')).toHaveLength(2) })
+  expect(screen.getAllByText('Archived parent finding')).toHaveLength(2)
+  await waitFor(() => { expect(childRead).toHaveBeenCalledTimes(1) })
+  fireEvent.click(screen.getByRole('button', { name: 'new-fleet-child' }))
+  fireEvent.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Retry' }))
+  await waitFor(() => { expect(screen.getAllByText('Child recovered')).toHaveLength(2) })
+  fireEvent.click(screen.getByRole('button', { name: 'archived-parent' }))
+  expect(screen.queryByText('Live parent finding')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Load earlier events' }))
+  await waitFor(() => { expect(older).toHaveBeenCalledTimes(3) })
+  expect(older.mock.calls[2]?.[2]).toEqual({ activityBefore: 5 })
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh context' }))
+  expect(older.mock.calls[2]?.[1]?.aborted).toBe(true)
+  await settle(wait, outcome, { ...oldPage, activity: [record(2, 'Abandoned old result')] })
+  expect(screen.queryByText('Abandoned old result')).toBeNull()
+  expect(screen.queryByText('Archived parent finding')).toBeNull()
+  expect(screen.getAllByText('Live parent finding')).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: 'All agents' }))
+  expect(childRead).toHaveBeenCalledTimes(2)
+})
+
+it('shows an empty Fleet for a Session absent from the roster', () => {
+  const read = vi.fn<ContextReads['contextInsights']>()
+  const reads: ContextReads = { contextInsights: read, contextDetail: async () => ({ cut: 0, items: [] }),
+    contextOverview: async () => [], balance: async () => [],
+  }
+  render(<Fleet sessionId={SessionId('missing')} sessions={[]} title={row => row.header.id} openSession={vi.fn()} t={t} reads={reads} />)
+  expect(screen.getByText('No matching entries.')).toBeTruthy()
+  expect(read).not.toHaveBeenCalled()
+})
+
+it('serializes Fleet reads and skips a queued member removed before its request starts', async () => {
+  const owner = session('queued-parent', '/workspace')
+  const child = (id: string): NativeSessionListItem => {
+    const row = session(id, '/workspace')
+    return { ...row, header: { ...row.header, origin: 'subagent', parentSession: owner.header.id } }
+  }
+  const removed = child('queued-removed')
+  const retained = child('queued-retained')
+  const gate = Promise.withResolvers<NativeContextSnapshot>()
+  const ready: NativeContextSnapshot = { summary: { days: [], composition, missingUsage: 0 }, steps: [], pending: false,
+    activity: [{ kind: 'message', seq: 1, time: now, label: 'Latest queued revision' }],
+  }
+  const memberRead = vi.fn<ContextReads['contextInsights']>().mockReturnValueOnce(gate.promise).mockResolvedValue(ready)
+  const readers: ContextReads = { contextInsights: memberRead, contextDetail: async () => ({ cut: 0, items: [] }),
+    contextOverview: async () => [], balance: async () => [],
+  }
+  const fleet = (sessions: readonly NativeSessionListItem[]) => <Fleet sessionId={owner.header.id} sessions={sessions}
+    title={row => row.header.id} openSession={vi.fn()} t={t} reads={readers} />
+  const view = render(fleet([owner, removed, retained]))
+  fireEvent.click(screen.getByRole('button', { name: 'All agents' }))
+  await waitFor(() => { expect(memberRead).toHaveBeenCalledTimes(1) })
+  view.rerender(fleet([owner, { ...retained, updatedAt: now + 1 }]))
+  view.rerender(fleet([owner, { ...retained, updatedAt: now + 2 }]))
+  await settle(gate, 'failure', ready)
+  await waitFor(() => { expect(screen.getAllByText('Latest queued revision')).toHaveLength(2) })
+  expect(memberRead.mock.calls.map(([id]) => id)).toEqual([owner.header.id, retained.header.id])
+  expect(screen.queryByRole('button', { name: 'queued-removed' })).toBeNull()
+})
+
+it('leaves last known Fleet evidence visible and retries failed agents without rereading a quiet sibling', async () => {
+  const owner = session('quiet-owner', '/workspace')
+  const child = (id: string): NativeSessionListItem => {
+    const row = session(id, '/workspace')
+    return { ...row, header: { ...row.header, origin: 'subagent', parentSession: owner.header.id } }
+  }
+  const missing = child('unreadable-initial')
+  const stale = child('unreadable-refresh')
+  const piece = (label: string): NativeContextSnapshot => ({ summary: { days: [], composition, missingUsage: 0 }, steps: [], pending: false,
+    activity: [{ kind: 'message', seq: 1, time: now, label }],
+  })
+  const recovery = Promise.withResolvers<NativeContextSnapshot>()
+  const rootRead = vi.fn<ContextReads['contextInsights']>().mockResolvedValue(piece('Quiet parent finding'))
+  const missingRead = vi.fn<ContextReads['contextInsights']>().mockRejectedValueOnce(new Error('Initial history unavailable'))
+    .mockReturnValueOnce(recovery.promise)
+  const staleRead = vi.fn<ContextReads['contextInsights']>().mockResolvedValueOnce(piece('Last known finding'))
+    .mockRejectedValueOnce(new Error('Latest history unavailable')).mockResolvedValueOnce(piece('Updated finding'))
+  const reads: ContextReads = { contextInsights: (id, signal) => id === owner.header.id ? rootRead(id, signal)
+    : id === missing.header.id ? missingRead(id, signal) : staleRead(id, signal),
+  contextDetail: async () => ({ cut: 0, items: [] }), contextOverview: async () => [], balance: async () => [],
+  }
+  const fleet = (revision: number) => <Fleet sessionId={owner.header.id} sessions={[owner, missing, { ...stale, updatedAt: revision }]}
+    title={row => row.header.id} openSession={vi.fn()} t={t} reads={reads} />
+  const view = render(fleet(now))
+  fireEvent.click(screen.getByRole('button', { name: 'All agents' }))
+  await waitFor(() => { expect(screen.getAllByText('Last known finding')).toHaveLength(2) })
+  expect(screen.getByRole('alert').textContent).toContain('Some agents’ latest activity is unavailable.')
+  view.rerender(fleet(now + 1))
+  await waitFor(() => { expect(screen.getAllByText('Latest activity unavailable')).toHaveLength(2) })
+  expect(screen.getAllByText('Last known finding')).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: stale.header.id }))
+  expect(screen.getByRole('alert').textContent).toContain('Some agents’ latest activity is unavailable.')
+  fireEvent.click(screen.getByRole('button', { name: 'All agents' }))
+  const retry = within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' })
+  act(() => { fireEvent.click(retry); fireEvent.click(retry) })
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByRole('status').textContent).toContain('Loading context')
+  expect(screen.getAllByText('Quiet parent finding')).toHaveLength(2)
+  await settle(recovery, 'result', piece('Recovered initial finding'))
+  await waitFor(() => { expect(screen.getAllByText('Updated finding')).toHaveLength(2) })
+  expect(screen.getAllByText('Recovered initial finding')).toHaveLength(2)
+  expect(screen.queryByText('Last known finding')).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(rootRead).toHaveBeenCalledTimes(1)
+  expect(missingRead).toHaveBeenCalledTimes(2)
+  expect(staleRead).toHaveBeenCalledTimes(3)
+})
+
+it('aborts a settled-late Fleet request when its whole panel is closed', async () => {
+  const owner = session('closing-fleet', '/workspace')
+  const pending = Promise.withResolvers<NativeContextSnapshot>()
+  const read = vi.fn<ContextReads['contextInsights']>().mockReturnValue(pending.promise)
+  const reads: ContextReads = { contextInsights: read, contextDetail: async () => ({ cut: 0, items: [] }),
+    contextOverview: async () => [], balance: async () => [],
+  }
+  const view = render(<Fleet sessionId={owner.header.id} sessions={[owner]} title={row => row.header.id}
+    openSession={vi.fn()} reads={reads} t={t} />)
+  await waitFor(() => { expect(read).toHaveBeenCalledTimes(1) })
+  view.unmount()
+  expect(read.mock.calls[0]?.[1]?.aborted).toBe(true)
+  await settle(pending, 'result', { summary: { days: [], composition, missingUsage: 0 }, steps: [], activity: [], pending: false })
 })

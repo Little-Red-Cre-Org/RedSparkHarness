@@ -296,7 +296,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@redspark/rsh-client-native-session': [
     'lib/list-types.js', 'lib/follow-types.js', 'lib/model-controls.js',
     'lib/human.js', 'lib/workspaces.js', 'lib/workspace-protocol.js', 'lib/schedule-types.js', 'lib/jobs-types.js', 'lib/native-*.js',
-    'lib/shared-*.js', 'lib/workspaces-*.js',
+    'lib/context-types-*.js', 'lib/shared-*.js', 'lib/workspaces-*.js',
   ],
   '@redspark/rsh-host-directory-picker-native': ['lib/native-picker.js', 'lib/native-picker-*.js'],
   // Browse is its own export. Each row bundles it, so no shared chunk is published.

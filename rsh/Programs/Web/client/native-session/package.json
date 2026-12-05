@@ -90,6 +90,7 @@
     "lib/schedule-types.js",
     "lib/jobs-types.js",
     "lib/native-*.js",
+    "lib/context-types-*.js",
     "lib/shared-*.js",
     "lib/workspaces-*.js",
     "lib/types/**/*.d.ts"
@@ -103,6 +104,7 @@
     "@redspark/rsh-native-model-selection": "workspace:^",
     "@redspark/rsh-agent-presets": "workspace:^",
     "@redspark/rsh-brand": "workspace:^",
+    "@redspark/rsh-workflow": "workspace:^",
     "@redspark/rsh-commands": "workspace:^",
     "@redspark/rsh-authorization": "workspace:^",
     "@redspark/rsh-api-workspace-files": "workspace:^",
