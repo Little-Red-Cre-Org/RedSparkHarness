@@ -905,7 +905,7 @@ it('polls Fleet quota and keeps the last counters when a later read fails', asyn
     .mockRejectedValueOnce(new Error('offline'))
   const update = vi.fn(async () => ({ ...state, active: 2 }))
   render(<Fleet sessionId={owner.header.id} sessions={[owner]} title={row => row.header.id} openSession={() => {}}
-    reads={reads} fleetSettings={{ read, update }} t={t} />)
+    reads={reads} fleetSettings={{ read, update: update as never }} t={t} />)
   expect(await screen.findByText('1 / 4 subagents')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Fleet settings' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Save' }))

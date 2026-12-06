@@ -15,7 +15,7 @@ import { plugin as sessionPresentation } from '../../ui-session/src/native.ts'
 import { plugin as rightbar } from '../src/native.ts'
 
 const id = 'workspace-session' as SessionId
-const header = { id, version: 1, createdAt: 1, isSeeded: false, cwd: '/workspace/app' } as SessionHeader
+const header = { id, version: 1, createdAt: 1, isSeeded: false, cwd: '/workspace/app' } as unknown as SessionHeader
 const row = { header, titleProjection: { status: 'resolved', title: 'Workspace' }, updatedAt: 1, blank: false,
   running: false, completed: true, runningSubagentCount: 0, hasActiveSchedule: false, workspaceId: 'ws' } as NativeSessionListItem
 
@@ -53,8 +53,8 @@ it('shows files, changes, activity, and fullscreen workspace tools', async () =>
         openRightbar: () => { layoutInfo.set({ ...layoutInfo.getSnapshot(), rightbarShown: true }) },
         closeRightbar: () => { layoutInfo.set({ ...layoutInfo.getSnapshot(), rightbarShown: false, rightbarFullscreen: false }) },
         selectPanel: () => {},
-      })
-      context.provide('clientNativeConversation', conversation)
+      } as never)
+      context.provide('clientNativeConversation', conversation as never)
       context.provide('clientNativeSession', {
         history: async () => ({ header, events: [], inheritedEventCount: 0 }),
         close: async () => {},

@@ -16,7 +16,7 @@ const sibling = SessionId('sibling')
 
 function header(id: SessionId, parent?: SessionId): SessionHeader {
   return { id, version: 1, createdAt: 1, isSeeded: false, cwd: '/workspace',
-    ...(parent === undefined ? {} : { origin: 'subagent', parentSession: parent }) } as SessionHeader
+    ...(parent === undefined ? {} : { origin: 'subagent', parentSession: parent }) } as unknown as SessionHeader
 }
 
 function row(id: SessionId, parent?: SessionId, running = false): ConversationSnapshot['sessions'][number] {
@@ -31,20 +31,20 @@ it('loads a grandchild from its direct parent and reports an unreadable history'
       id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'child answer' }],
       source: { kind: 'model', provider: 't', model: 'm' },
     }, stream: [], usage: { inputTokens: 1, outputTokens: 1 } },
-  } as SessionEvent
+  } as unknown as SessionEvent
   const subagentHistory = vi.fn()
     .mockResolvedValueOnce({ header: header(grandchild, child), events: [event], inheritedEventCount: 0, mode: 'continuable' })
     .mockRejectedValueOnce(new Error('missing'))
   const rows = [row(root), row(child, root, true), row(grandchild, child), row(sibling, child)]
   const { rerender } = render(<ChildTranscripts parentSessionId={child} preferredChildId={grandchild} rows={rows}
-    client={{ subagentHistory }} loadImage={vi.fn(async () => new Blob())} locale="en" t={t as never} />)
+    client={{ subagentHistory } as never} loadImage={vi.fn(async () => new Blob())} locale="en" t={t as never} />)
   await waitFor(() => {
     expect(subagentHistory).toHaveBeenCalledWith({ parentSessionId: child, childSessionId: grandchild }, expect.any(AbortSignal))
   })
   expect(screen.getByText('childTranscriptReadOnly')).toBeTruthy()
   fireEvent.change(document.querySelector('select')!, { target: { value: sibling } })
   await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('childTranscriptUnavailable') })
-  rerender(<ChildTranscripts parentSessionId={root} rows={[row(root)]} client={{ subagentHistory }}
+  rerender(<ChildTranscripts parentSessionId={root} rows={[row(root)]} client={{ subagentHistory } as never}
     loadImage={vi.fn(async () => new Blob())} locale="en" t={t as never} />)
   expect(screen.getByRole('status').textContent).toContain('childTranscriptsEmpty')
 })
@@ -57,7 +57,7 @@ it('ignores an aborted child history and a non-error failure', async () => {
     signal.addEventListener('abort', () => { reject(new DOMException('aborted', 'AbortError')) })
   }))
   const view = render(<ChildTranscripts parentSessionId={root} preferredChildId={child} rows={rows}
-    client={{ subagentHistory }} loadImage={vi.fn(async () => new Blob())} locale="en" t={t as never} />)
+    client={{ subagentHistory } as never} loadImage={vi.fn(async () => new Blob())} locale="en" t={t as never} />)
   view.unmount()
   rejectHistory(new DOMException('aborted', 'AbortError'))
   const failed = vi.fn().mockRejectedValueOnce('offline')

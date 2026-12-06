@@ -19,7 +19,7 @@ function useStore<T>(store: SnapshotStore<T>) {
 
 const parent = SessionId('parent-session')
 const side = SessionId('side-session')
-const t = ((key: string, values?: Record<string, unknown>) => values === undefined ? key : `${key}:${JSON.stringify(values)}`) as SideChat extends never ? never : (key: string, values?: Record<string, unknown>) => string
+const t = ((key: string, values?: Record<string, unknown>) => values === undefined ? key : `${key}:${JSON.stringify(values)}`) as never
 
 function snapshot(partial: Partial<ConversationSnapshot> = {}): ConversationSnapshot {
   return {
@@ -53,7 +53,7 @@ it('retains picker failures and ignores a second creation while busy', async () 
   const create = vi.fn(() => gate.promise)
   const picker = createSideChatPicker(actions({ create, claimSeed: () => true, setDraft: vi.fn(), finishSeed: vi.fn() }))
   picker.load(parent)
-  const seed = { text: 'from the main chat', revision: 1 }
+  const seed = { sessionId: parent, text: 'from the main chat', revision: 1 }
   const first = picker.create(parent, 'workspace' as never, seed, true)
   const second = picker.create(parent, 'workspace' as never, seed, true)
   await second
@@ -81,7 +81,8 @@ it('renders an empty workspace, sends a draft, and restores a rejected send', as
   const picker = createSideChatPicker(sideActions)
   picker.load(parent)
   picker.select(parent, side)
-  render(<SideChat sessionId={parent} workspaceId={'workspace' as never} useConversation={useStore(store)} useLocale={useStore(locale)}
+  render(<SideChat sessionId={parent} workspaceId={'workspace' as never} seed={undefined}
+    useConversation={useStore(store)} useLocale={useStore(locale) as never}
     usePickers={useStore(picker.store)} picker={picker} actions={sideActions} t={t as never} />)
   const prompt = await screen.findByLabelText('sideChatPrompt')
   expect((prompt as HTMLTextAreaElement).value).toBe('hello')
@@ -98,14 +99,16 @@ it('shows loading, failure, running, and human states', async () => {
   const sideActions = actions({ open: vi.fn(async () => false) })
   const picker = createSideChatPicker(sideActions)
   localStorage.setItem(`rsh.side-chats.${parent}`, JSON.stringify([side]))
-  render(<SideChat sessionId={parent} workspaceId={undefined} useConversation={useStore(store)} useLocale={useStore(locale)}
+  render(<SideChat sessionId={parent} workspaceId={undefined} seed={undefined}
+    useConversation={useStore(store)} useLocale={useStore(locale) as never}
     usePickers={useStore(picker.store)} picker={picker} actions={sideActions} t={t as never} />)
   expect((await screen.findByRole('alert')).textContent).toContain('sideChatUnavailable')
   expect(screen.getByRole('button', { name: 'sideChatNew' }).hasAttribute('disabled')).toBe(true)
 })
 
 it('creates from a seed, restores a rejected send, and follows the transcript end', async () => {
-  const store = createSnapshotStore(snapshot({ state: 'ready', events: [{ type: 'user/message', seq: 1, time: 1, data: { source: { kind: 'user' } } } as never] }))
+  const message = { type: 'user/message', seq: 1, time: 1, data: { source: { kind: 'user' } } } as never
+  const store = createSnapshotStore(snapshot({ state: 'ready', events: [message] }))
   const locale = createSnapshotStore({ locale: 'zh' as const })
   const sideActions = actions({
     create: vi.fn(async () => ({ sessionId: side })),
@@ -116,7 +119,7 @@ it('creates from a seed, restores a rejected send, and follows the transcript en
   const picker = createSideChatPicker(sideActions)
   const seed = { sessionId: parent, revision: 1, text: 'from main' }
   const { container } = render(<SideChat sessionId={parent} workspaceId={'workspace' as never} seed={seed}
-    useConversation={useStore(store)} useLocale={useStore(locale)} usePickers={useStore(picker.store)} picker={picker}
+    useConversation={useStore(store)} useLocale={useStore(locale) as never} usePickers={useStore(picker.store)} picker={picker}
     actions={sideActions} t={t as never} />)
   await waitFor(() => { expect(sideActions.create).toHaveBeenCalled() })
   const scroller = container.querySelector('[data-native-transcript-scroll]') as HTMLDivElement
@@ -149,7 +152,7 @@ it('numbers untitled side sessions and ignores a seed that was already claimed',
   picker.select(parent, side)
   picker.select(parent, other)
   render(<SideChat sessionId={parent} workspaceId={'workspace' as never}
-    seed={{ sessionId: parent, revision: 4, text: 'extra' }} useConversation={useStore(store)} useLocale={useStore(locale)}
+    seed={{ sessionId: parent, revision: 4, text: 'extra' }} useConversation={useStore(store)} useLocale={useStore(locale) as never}
     usePickers={useStore(picker.store)} picker={picker} actions={sideActions} t={t as never} />)
   expect(screen.getByRole('combobox').textContent).toContain('Named')
   expect(screen.getByRole('combobox').textContent).toContain('sideChatNumber')

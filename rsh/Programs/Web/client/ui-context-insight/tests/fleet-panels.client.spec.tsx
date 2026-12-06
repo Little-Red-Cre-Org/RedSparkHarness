@@ -17,10 +17,11 @@ function row(id: SessionId, parent?: SessionId): NativeSessionListItem {
   return { header: { id, version: 1, createdAt: 1, isSeeded: false, cwd: '/fleet',
     ...(parent === undefined ? {} : { origin: 'subagent', parentSession: parent }) },
   titleProjection: { status: 'resolved', title: id }, updatedAt: 1, blank: false, running: false, completed: true,
-  runningSubagentCount: 0, hasActiveSchedule: false } as NativeSessionListItem
+  runningSubagentCount: 0, hasActiveSchedule: false } as unknown as NativeSessionListItem
 }
 
-function record(partial: Partial<NativeContextActivity> & Pick<NativeContextActivity, 'label'>): NativeContextActivity & { source: { id: SessionId; title: string } } {
+type Recorded = NativeContextActivity & { source: { id: SessionId; title: string } }
+function record(partial: Partial<NativeContextActivity> & Pick<NativeContextActivity, 'label'>): Recorded {
   return { seq: partial.seq ?? 1, time: partial.time ?? 1, text: partial.text, target: partial.target, delegated: partial.delegated,
     senderSessionId: partial.senderSessionId, workflow: partial.workflow, label: partial.label,
     source: { id: partial.senderSessionId ?? root, title: 'Root' } } as never
@@ -29,13 +30,14 @@ function record(partial: Partial<NativeContextActivity> & Pick<NativeContextActi
 it('shows an assignment, a delivered reply and a filtered exchange', () => {
   const childRow = row(child, root)
   const parentSnapshot = { purpose: undefined, activity: [
-    record({ label: 'task', target: child, delegated: true, workflow: { runId: 'run', member: 1, status: 'completed' }, seq: 1, time: 1 }),
+    record({ label: 'task', target: child, delegated: true,
+      workflow: { runId: 'run' as never, member: 1, status: 'completed' as const }, seq: 1, time: 1 }),
     record({ label: 'agent-message', senderSessionId: child, text: 'done', seq: 2, time: 2 }),
     record({ label: 'subagent-output', senderSessionId: child, text: 'output', seq: 3, time: 3 }),
-  ] } as NativeContextSnapshot
+  ] } as unknown as NativeContextSnapshot
   const childSnapshot = { purpose: 'Review the patch', completedOutput: 'notes', activity: [
     record({ label: 'agent-message', senderSessionId: root, text: 'follow up', seq: 4, time: 4 }),
-  ] } as NativeContextSnapshot
+  ] } as unknown as NativeContextSnapshot
   expect(fleetMissionOf(childRow, parentSnapshot, undefined)).toBe('task')
   expect(fleetMissionOf(childRow, undefined, childSnapshot)).toBe('Review the patch')
   render(<FleetBranchWork row={childRow} parentName="Root" childName="Child" parent={parentSnapshot} child={childSnapshot} t={t} />)
@@ -74,7 +76,7 @@ it('loads global Fleet settings and reports a non-error failure', async () => {
     read: vi.fn()
       .mockResolvedValueOnce({ defaults: { maxLayers: 2, maxAgents: 3, allowManagement: false } })
       .mockRejectedValueOnce('offline'),
-    update: vi.fn(async () => ({ defaults: { maxLayers: 2, maxAgents: 3, allowManagement: false } })),
+    update: vi.fn(async () => ({ defaults: { maxLayers: 2, maxAgents: 3, allowManagement: false }, active: 0 })) as never,
   }
   const view = render(<FleetSettingsForm scope="global" settings={settings} t={t} />)
   expect(await screen.findByText(/fleetOff/u)).toBeTruthy()
@@ -91,8 +93,9 @@ it('shows a missing instruction and a distinct delivered outcome', () => {
   const parent = { purpose: 'task', activity: [
     record({ label: 'agent-message', senderSessionId: child, text: 'reply', seq: 2, time: 2 }),
     record({ label: 'subagent-output', senderSessionId: child, text: 'delivered', seq: 3, time: 3 }),
-  ] } as NativeContextSnapshot
-  const childSnapshot = { purpose: 'task', activity: [record({ label: 'agent-message', senderSessionId: root, text: 'follow', seq: 4, time: 4 })] } as NativeContextSnapshot
+  ] } as unknown as NativeContextSnapshot
+  const follow = record({ label: 'agent-message', senderSessionId: root, text: 'follow', seq: 4, time: 4 })
+  const childSnapshot = { purpose: 'task', activity: [follow] } as unknown as NativeContextSnapshot
   render(<FleetBranchWork row={childRow} parentName="Root" childName="Child" parent={parent} child={childSnapshot} t={t} />)
   expect(screen.getByText('delivered')).toBeTruthy()
   expect(screen.getByText('follow')).toBeTruthy()
