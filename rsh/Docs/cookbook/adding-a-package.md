@@ -2,73 +2,33 @@
 
 English | [中文](adding-a-package.zh.md)
 
-The file-by-file checklist for a new `@redspark/rsh-<name>` package. This checklist is validated against the bash and adapter packages as templates; if it drifts from them, fix it here.
+Use this checklist to add a workspace package. Start from an existing Native package with the same role and compiler target.
 
 ## 1. Create the package
 
-```
-<package-path>/
-  package.json     # copy from rsh/Engine/core/tools, adjust name/description/deps
-  tsconfig.json    # extends the repository's tsconfig.base.json, rootDir src,
-                   # outDir lib/types; resolve extends and dependency references
-                   # relative to this package directory, including Cordis under
-                   # rsh/Core/vendor and each required dsh package
-  src/index.ts     # service default export or plugin (name/inject/apply/Config)
-  README.md        # service API, events, extension points, design notes,
-                   # + gated Model Experience context blocks or short form
-                   # + the gated "Known Limitations and Deferred Work" section
-                   # (or a whitelist entry in rsh/Scripts/verify-package-readme-limitations.ts)
-```
+Choose the nearest group in the [package map](../../README.md). Use the [Native Tools manifest](../../Engine/core/native-tools/package.json) for a Host plugin or the [Web renderer manifest](../../Programs/Web/client/ui-renderer/package.json) for a Client plugin. Keep the package version aligned with the workspace, use ESM, and name the package `@redspark/rsh-<name>`. See the [package rules](../../AGENTS.md) for exports, dependencies, and invariant wiring.
 
-Choose an existing group from the [package map](../../README.md) when one matches the package's role. Here, `<group-path>` is that group's repository-relative directory and `<package-path>` is `<group-path>/<pkg>`; their depth varies across `rsh/`. A new group is allowed, but it is a pure container: no `package.json`, no source files, and packages sit exactly one level below it.
+For a Native plugin, export `plugin` from a published entry and declare the matching `dsh.native` metadata. Declare required, optional, and provided services in the Native entry. A library declares the exports consumers import. The [Native plugin guide](../user/develop/basic/index.md) shows an installation and reversible contribution.
 
-package.json invariants (enforced by `pnpm run constraints` / `rsh/Scripts/check-workspace-constraints.ts`): `private: true`, a `version` matching the root `package.json`, `type: module`, `main: "lib/index.js"`, `types: "lib/types/index.d.ts"`, `exports["."].types: "./lib/types/index.d.ts"`, `exports["."].default: "./lib/index.js"`, `@redspark/cordis` in BOTH peerDependencies and devDependencies (same range). Mirror every dsh peer dependency in devDependencies. `@redspark/schemastery` goes in `dependencies` (it is a runtime validator), matching agent-loop. The `files` list contains exactly `lib/index.js`, `lib/types/**/*.d.ts`, and package-specific runtime artifacts recognized by the gate; a package that publishes `./invariant` also includes `lib/invariant.js`. A package whose runtime export points into the emitted tree also includes `lib/types/**/*.js`. Do not publish `src`, declaration maps, JS maps, or stale root declaration files. CLI app packages with a package `bin` include `lib/bin.js` immediately after `lib/index.js` in `files`.
+Keep cross-package imports on published package specifiers. Use explicit `.ts` extensions for in-package source imports. Include runtime assets and declaration files used by the published exports.
 
-In-package relative imports use explicit `.ts` specifiers in source (for example, `export * from './types.ts'`). The compiler rewrites those to `.js` in emitted JS and leaves explicit `.ts` specifiers in declarations, which standard NodeNext/Node16 TypeScript consumers resolve to the sibling `.d.ts` files.
-
-## 2. Register it in the root configs
+## 2. Register the compiler projects
 
 | File | Change |
 |---|---|
-| `tsconfig.base.json` | add a `./<group-path>/*/src` candidate to `@redspark/rsh-*` when the group is not covered; packages whose names differ from their directory names need explicit aliases |
-| `tsconfig.host.json` (Host package) or `tsconfig.client.json` (Client package) | add `{ "path": "./<package-path>" }` to `references` — an ordinary package belongs to exactly one aggregate, never both. `api/remotes` uses a repository-specific split because the Host generates a contract that the Client consumes in a later phase; new packages must not copy it ([layout](../development.md#typescript-project-layout)) |
-| `package.json`, `pnpm-workspace.yaml`, and `rsh/Scripts/workspace-manifest-globs.ts` | ensure npm, pnpm, and source inventories cover the group; add matching patterns when existing rules do not cover it |
+| `tsconfig.base.json` | Add a source alias when the package or subpath does not resolve through an existing workspace pattern. |
+| `tsconfig.host.json` or `tsconfig.client.json` | Reference the leaf configuration for the package’s runtime. For a split package, register each leaf with its matching aggregate. See [TypeScript project layout](../development.md#typescript-project-layout). |
+| `package.json`, `pnpm-workspace.yaml`, and `rsh/Scripts/workspace-manifest-globs.ts` | Extend discovery patterns when adding a group outside the covered directories. |
 
-A `rsh/Programs/Web/client/*` package additionally extends `tsconfig.base.client.json` instead of `tsconfig.base.json`, and a client plugin package declares `dsh.client` in package.json, exports `./client`, and calls the shared tsdown preset (`rsh/Programs/Web/client/tsdown.client.ts`) — see [rsh/Programs/Web/client/AGENTS.md](../../Programs/Web/client/AGENTS.md) for the client-side contract.
+Client leaf projects use `tsconfig.base.client.json`. Select the Client target under `dsh.native` when the package supplies a Native Client plugin. See the [Client authoring rules](../../Programs/Web/client/AGENTS.md).
 
-Once the package inventories cover the group, package-manifest discovery includes it in `rsh/Scripts/publint-all.ts`, `tsdown.config.ts`, and `rsh/Scripts/check-workspace-constraints.ts` without package-specific entries.
+<a id="name-the-role-that-exists"></a>
 
-## 3. Decide the package topology
+## 3. Choose package and service names
 
-For a swappable capability, separate Service Definition / Service Provider / Consumer roles into packages when they evolve independently (see rsh/Docs/architecture.md § "Capability seams" — the shell trio is the template). A single-purpose plugin stays one package.
+Choose names that describe what callers use: a Registry owns dynamic registrations, a Store owns a data set, a Controller admits or orchestrates requests against a domain, and a Provider implements a capability. Use distinct names for distinct Host and Client services.
 
-### Name the role that exists
-
-Name the stable current responsibility. Do not name the first implementation, a possible future expansion, or the Cordis base class. An interface package names the capability. An implementation package adds the mechanism, protocol, environment, or vendor that distinguishes it. Use `local` only when same-host execution is part of the contract.
-
-Use a singular `ctx` key for one engine, runtime, policy, controller, resolver, store, or current configuration. Use a plural key for a registry or a service that owns multiple named members. The class role and key number must agree. Do not reuse one Cordis `Context` key for incompatible host and client declarations. TypeScript declaration merging sees both faces even when they use separate runtime contexts. Add the role suffix when the natural plural already belongs to another face.
-
-| Word | Use it when | Do not use it when |
-|---|---|---|
-| `Controller` | It accepts commands or user intent and changes one existing domain or presentation state. | It executes arbitrary work, owns a provider fleet, or only converts values for display. |
-| `Store` | It owns one data set and mainly offers CRUD, snapshot, or subscription operations for that data. | It validates a state machine, arbitrates authority, dispatches work, or owns provider precedence. A map does not make a class a store. |
-| `Directory` | It exposes entries and metadata for discovery or selection. | Producers register arbitrary implementations into it, or callers execute work through it. |
-| `Presenter` | It is a pure conversion from domain values or tool arguments to render intent. | It performs I/O, subscribes, mutates state, or owns lifecycle. |
-| `Registry` | It owns a dynamic set of named registrations, including lookup, duplicate or precedence rules, lifetime, and disposal. | Its main contract is dispatch, execution, cancellation, policy, or orchestration. |
-| `Runtime` | It runs live work and owns dispatch, cancellation, provider coordination, or operation lifecycle across calls. | It only stores records, returns a catalog, resolves one value, or holds configuration. |
-| `Resolver` | It computes or locates one answer from supplied inputs without owning that answer's lifecycle. | It owns a mutable collection or long-running execution. |
-| `Binder` | It attaches one declared interface to a caller context or lifecycle and returns the bound value. | It owns the value as a collection, controls its domain state, or only converts data. |
-| `Engine` | It implements a domain algorithm or stateful execution model. | It only selects a provider or forwards across a protocol boundary. |
-| `Policy` | It decides what is allowed, selected, limited, or observed. | It performs the mechanism that the decision permits. |
-| `Executor` | It runs one explicit request or resolved specification in one capability. | It owns a broad application lifecycle or provider catalog. |
-| `Gateway` | It adapts a process, network, RPC, or API boundary. | It only registers same-process services or stores metadata. |
-| `Provider` | It supplies one implementation of a capability definition. Add a mechanism or vendor qualifier when several can exist. | It is the capability definition, provider registry, or consumer runtime. |
-| `Backend` | It implements replaceable lower-level persistence, transport, or execution behind a defined interface. | It is a user-facing service or one returned live-resource reference. |
-| `Handle` | It refers to one live resource and controls or observes that resource. | It creates and manages the complete resource pool. |
-| `Config` | It owns one resolved configuration value or one tightly bounded record and its update contract. | It stores a general collection, executes work, or exposes unrelated settings. |
-| `Service` | It owns a cohesive domain service that no sharper role above states honestly. | The name exists only because the class extends Cordis `Service`. |
-
-Use `SDK` only for the JSON-RPC client/server protocol used by the supported Python and TypeScript SDKs. RedSpark Harness itself is an agent harness, not an SDK project. Use the canonical product spelling `Typert`, never `TypeRT` or `typeRT`.
+Separate Service Definition, Service Provider, and Consumer when those roles evolve independently. See [capability seams](../capability-seams.md).
 
 ## 4. Write the package README
 

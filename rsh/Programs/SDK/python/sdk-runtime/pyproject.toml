@@ -9,13 +9,13 @@ description = "Bundled dsh CLI runtime for the RedSpark Harness Python SDK"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
-authors = [{ name = "DeepSeek" }]
+authors = [{ name = "Little Red Cre" }]
 
 [project.urls]
-Homepage = "https://github.com/deepseek-ai/redspark-harness"
-Documentation = "https://github.com/deepseek-ai/redspark-harness/blob/master/python/sdk-runtime/README.md"
-Issues = "https://github.com/deepseek-ai/redspark-harness/issues"
-Source = "https://github.com/deepseek-ai/redspark-harness"
+Homepage = "https://github.com/Little-Red-Cre-Org/RedSparkHarness"
+Documentation = "https://github.com/Little-Red-Cre-Org/RedSparkHarness/blob/main/rsh/Programs/SDK/python/sdk-runtime/README.md"
+Issues = "https://github.com/Little-Red-Cre-Org/RedSparkHarness/issues"
+Source = "https://github.com/Little-Red-Cre-Org/RedSparkHarness/tree/main/rsh/Programs/SDK/python/sdk-runtime"
 
 [project.scripts]
 dsh = "redspark_harness_runtime:main"

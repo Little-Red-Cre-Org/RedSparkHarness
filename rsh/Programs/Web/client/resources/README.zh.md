@@ -65,7 +65,7 @@ export function registerNotes(context: NativeContext): void {
 <a id="hold-a-resource-open"></a>
 ### 钉住资源
 
-`resources.pin(address, signal)` 在不订阅的情况下让资源保持打开，直到 `signal` 中止。右侧 Sidebar 在 tab 记录的存续期内钉住每个已打开 tab 的地址，因此切换 tab 卸载正文不会关闭其流，切回时读到最新值。`resources.source(address)` 是钩子背后的裸 observable，供 React 之外的调用方使用。
+`resources.pin(address, signal)` 在没有订阅时保留资源，直到 `signal` 取消。`resources.source(address)` 为 React 之外的调用方提供底层 observable。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现
@@ -78,7 +78,7 @@ export function registerNotes(context: NativeContext): void {
 <a id="native-half"></a>
 ### Native 半边
 
-Native 入口（`exports["./native"]`）以 `clientNativeResources` 提供同一注册表，并通过 `slots.provideRoot` 贡献同一个 `resource` 根键钩子，因此 `useResource` 在 Native slot 组件上保持不变。注册表是本包自己的代码；两种构建都把各自的 Context 适配到同一个窄 effect 端口，所以两边不会漂移。除该注册表外，Native 半边不再提供自己的服务面。
+Native 入口提供 `clientNativeResources`，并通过 `slots.provideRoot` 为 slot 组件绑定 `useResource`。退出安装项时，先撤销 hook 再关闭注册表。
 
 <a id="failures"></a>
 ### 失败

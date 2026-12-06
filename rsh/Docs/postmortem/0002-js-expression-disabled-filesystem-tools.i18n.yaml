@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/postmortem/0002-js-expression-disabled-filesystem-tools.md
-0002-js-expression-disabled-filesystem-tools.md: ee085b29603f87fcff8426c8d36475fdc9d117d5
-0002-js-expression-disabled-filesystem-tools.zh.md: 2600d8f11cdee345eb8b41fac19102cddfa430f2
+0002-js-expression-disabled-filesystem-tools.md: 4f3854221506689bd59a2ecef7b3e54fd4dec096
+0002-js-expression-disabled-filesystem-tools.zh.md: cceaa42f7f7801b443b9f619ccb6b26ec496fc93

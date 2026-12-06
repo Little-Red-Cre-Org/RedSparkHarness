@@ -25,7 +25,7 @@ kind: "package-library"
 <a id="use-this-package"></a>
 ## 使用本包
 
-编写客户端插件时都通过本包组合 UI：把组件注册进父级已声明的 slot，或声明组件将要渲染的子 slot。四种 kind 覆盖组合形态——`single`（单个占位者）、`list`（有序条目）、`keyed`（按键分派）与 `chain`（条目自行提名）。
+在 Native Client 插件中，通过渲染器提供的 `clientSlots` 注册组件，或声明组件会渲染的子 slot。四种 slot 分别是 `single`（单条目）、`list`（有序条目）、`keyed`（按键选择）和 `chain`（按选择器匹配）。
 
 ### 四个 props share
 
@@ -51,7 +51,7 @@ register 调用可以用 `store: defineStore(...)` 声明 store 席位：`init` 
 
 ### 注册与路由
 
-`SlotCore` 在构造时预置 `'root'` slot，并强制执行加载时验证。`ChainSelect` selector 按升序 `priority` 运行（相同值按注册顺序）；第一个非 null 返回值选中其条目，并成为组件的 `matched` prop；全部返回 null 时使用 owner 的 `renderSlotChain` fallback（`ChainRenderOpts`）。每个 key 都携带一个 declaration epoch，它只在声明与移除时递增；`ui-renderer` 将其用于 `ctx.slots.inject`，且与普通条目版本相互独立。
+`SlotCore` 在构造时预置 `'root'` slot，并强制执行加载时验证。`ChainSelect` selector 按升序 `priority` 运行（相同值按注册顺序）；第一个非 null 返回值选中其条目，并成为组件的 `matched` prop；全部返回 null 时使用 owner 的 `renderSlotChain` fallback（`ChainRenderOpts`）。每个 key 都携带一个 declaration epoch，它只在声明与移除时递增；`ui-renderer` 将其用于 `clientSlots.inject`，且与普通条目版本相互独立。
 
 ### 渲染器约定
 
@@ -67,8 +67,8 @@ register 调用可以用 `store: defineStore(...)` 声明 store 席位：`init` 
 以下页面覆盖引擎、渲染器与组合模型。
 
 - [ui-renderer](../ui-renderer/README.zh.md)——实现本包安装约定的 React slot 渲染器。
-- [slot 系统标准](../../../../../.agents/notes/implemented/architecture/2026-07-22-slot-type-chain-implementation.zh.md)——权威组合模型。
-- [Web 客户端架构](../../../../../.agents/notes/implemented/architecture/2026-07-19-gui-web-client-architecture.zh.md)——本注册表接入的加载链与对象层。
+- [Client Slot](../../../../Docs/subsystems/slots.zh.md)介绍 Native 注册、作用域与状态绑定。
+- [Web Client 架构](../../../../Docs/subsystems/web-client.zh.md)说明从安装项到界面的运行路径。
 
 -----
 
@@ -101,4 +101,4 @@ register 调用可以用 `store: defineStore(...)` 声明 store 席位：`init` 
 
 </details>
 
-**运行时不变式：** 不发布伴生入口。这是无运行时依赖的纯注册表核心，本身不发出 Cordis 事件；`ui-renderer` SlotRegistry 负责事件桥及其不变式。本包的行为规范直接断言 define/register/dispose 的执行顺序。
+**运行时不变量。** 纯注册表负责声明、注册和清理。行为测试直接检查这些操作，因此本包没有伴生不变量入口。

@@ -1,5 +1,5 @@
 ---
-description: "Web GUI Host 侧的包映射：HTTP 与 SPA 服务器、工作区目录选择实现、open-in-app 启动路由和插件清单投影。"
+description: "Native Web 与 Desktop 的 Host 包目录：HTTP 监听、Client 资源、目录选择与 IDE 集成。"
 kind: "package-group"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概述
 
-`host/` 组提供 Web GUI 的普通 HTTP 服务器、服务已构建 Web 壳的 SPA dist 服务器、带原生／浏览／自适应组合包的工作区目录选择 seam、open-in-app 的应用探测与启动路由、只读插件清单投影，以及只读 Native 计划投影。这九个包都是产品包；浏览器传输位于 [`client/`](../client/README.zh.md)，组合应用是 [`rsh/Programs/CLI`](../../CLI/README.zh.md)，它启动 `dsh-base` 组合包 来提供 `rsh/Programs/Web/application/` 下的 Web 应用。选择器后端可在共享 seam 后互相替换。
+`host/` 组提供 Native Web 与桌面端使用的 HTTP 监听器、Native Client 资源与 Host 集成。会话和工作区路由见 [Web API 组](../api/README.zh.md)，展示层见 [Client 组](../client/README.zh.md)。
 
 ## 目录
 
@@ -22,16 +22,19 @@ kind: "package-group"
 <a id="packages"></a>
 ## 包
 
-九个包分别承担 Host 角色；各包的 README 拥有自己的约定与配置。
+各包 README 记录其配置与行为。
 
-| 包 | 职责 | ctx 键 |
-|---|---|---|
-| [`directory-picker/`](directory-picker/README.zh.md) | 工作区目录选择 seam：能力约定与错误词汇 | `directoryPicker` |
-| [`directory-picker-native/`](directory-picker-native/README.zh.md) | 面向宿主屏幕前操作者的原生 OS 选择器后端 | `directoryPicker` |
-| [`directory-picker-browse/`](directory-picker-browse/README.zh.md) | 应用内目录浏览器后端，也服务于远程客户端 | `directoryPicker` |
-| [`directory-picker-auto/`](directory-picker-auto/README.zh.md) | 在启动时挂载匹配后端的宿主自适应选择器 | 挂载一个后端 |
-| [`open-in-app/`](open-in-app/README.zh.md) | 在已安装应用中打开 workspace 目录的应用探测、图标与启动路由 | 消费 `ctx.webServer` |
-| [`native-schedule-controller/`](native-schedule-controller/README.zh.md) | 经过身份验证的 Native 计划只读清单与跟随端点 | 消费 `hostConnection` 与 `taskScheduler` |
+| 包 | 职责 |
+|---|---|
+| [`native-web-host/`](native-web-host/README.zh.md) | Native Web profile 的身份验证与 HTTP 监听器 |
+| [`native-web-assets/`](native-web-assets/README.zh.md) | 构建并提供选中的 Native Client 资源 |
+| [`native-ide/`](native-ide/README.zh.md) | 管理 Code OSS 工作区与服务进程生命周期 |
+| [`directory-picker/`](directory-picker/README.zh.md) | 工作区目录选择 seam：能力约定与错误词汇 |
+| [`directory-picker-native/`](directory-picker-native/README.zh.md) | 面向宿主屏幕前操作者的原生 OS 选择器后端 |
+| [`directory-picker-browse/`](directory-picker-browse/README.zh.md) | 应用内目录浏览器后端，也服务于远程客户端 |
+| [`directory-picker-auto/`](directory-picker-auto/README.zh.md) | 在启动时挂载匹配后端的宿主自适应选择器 |
+| [`open-in-app/`](open-in-app/README.zh.md) | 在已安装应用中打开 workspace 目录的应用探测、图标与启动路由 |
+| [`native-schedule-controller/`](native-schedule-controller/README.zh.md) | 经过身份验证的 Native 计划只读清单与跟随端点 |
 
 -----
 
@@ -42,7 +45,7 @@ kind: "package-group"
 
 - [HTTP 服务器子系统](../../../Docs/subsystems/web-server.zh.md)——webserver 的路由、匹配顺序与配置。
 - [工作区子系统](../../../Docs/subsystems/workspace.zh.md)——目录选择器所喂给的工作区记录。
-- [Web 配置树启动与传输分层](../../../../.agents/notes/implemented/architecture/2026-07-24-web-config-tree-boot-and-transport-layering.zh.md)——Web 传输各层的所有权。
+- [Web API 传输](../../../Docs/api-gateway.zh.md)说明请求与流的归属。
 
 <a id="dev-note"></a>
 ## 开发备注

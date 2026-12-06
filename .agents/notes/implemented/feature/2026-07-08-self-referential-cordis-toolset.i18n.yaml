@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-07-08-self-referential-cordis-toolset.md
-2026-07-08-self-referential-cordis-toolset.md: 1af829674b5e77b4b35987e1333a5196df341b32
-2026-07-08-self-referential-cordis-toolset.zh.md: bbfda50de3ea488f2e65ae4c512f93dfaa8e0754
+2026-07-08-self-referential-cordis-toolset.md: 2f8e0015d4e0e8c0688a32d3df2f10250c10e789
+2026-07-08-self-referential-cordis-toolset.zh.md: 42f240086780692327d9b0d7058a6914ce793a4b

@@ -1,38 +1,26 @@
-# RedSpark Harness · SPH
+# RedSpark Harness
 
 English | [中文](README.zh.md)
 
-RedSpark Harness (SPH) is RedSpark's agent platform, developed from [DeepSeek AI](https://deepseek.com)'s open-source project [RedSpark Harness](https://github.com/deepseek-ai/redspark-harness). RedSpark is our organization and the name reserved for our future model; no RedSpark model is available yet. Model providers retain their actual names.
+**Everything is a Module.**
 
-The Desktop application uses a crimson, warm-white and charcoal theme, a flame-and-star mark, and Kitsune (赤绯), its animated welcome-screen companion. Click her to wave; pause motion with the adjacent control. Reduced-motion preferences disable animation by default; Enable motion explicitly opts in for the current welcome screen. This is an in-app sprite companion, not a Live2D model or an operating-system overlay. The supplied RedSpark artwork belongs to the project identity; upstream copyright and license notices are retained. Internal `dsh` commands, `RSH_*` environment variables and package identifiers remain compatible with upstream.
+RedSpark Harness (RSH) is a modular agent runtime developed by Little Red Cre. Its desktop app connects a model provider to a local workspace so you can delegate tasks, review tool actions, and resume Sessions from their history.
 
-The official product is the Desktop application: the only official user entry and the official release (`pnpm run start:desktop` and `pnpm run package:desktop:*`). The repository still contains a [Cordis](https://github.com/cordiverse/cordis) plugin architecture, described in [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512), plus historical and independent entries that are not current official product entries: the TUI, some `dsh` profiles, the SDK and ACP packages, and leftover Web and Remote code.
+A Native profile selects the modules an application loads. Model providers, tool execution, approvals, and Session persistence have their own implementations that the desktop app assembles. See the [Native architecture](rsh/Docs/architecture.md).
 
-Upstream reference documentation (retained for development): [RedSpark Harness docs](https://redspark-harness.github.io/redspark-harness/). Fork-specific delivery: [local acceptance guide](ACCEPTANCE.md).
+RSH is in developer preview. Read the [safety notice](SAFETY.md) before running it.
 
-## Developer preview
-
-RedSpark CI checks builds, types and client tests on standard Linux/Windows runners, with Linux lint and documentation checks. Upstream release, deployment and provider automation is disabled in this repository pending integration setup; its definitions and attribution remain available. Ordinary Dependabot version-update PRs are paused; security alerts are retained. This baseline does not replace exhaustive upstream coverage, browser or real-API validation.
-
-RedSpark Harness is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
-
-Review the [safety notice](SAFETY.md) before running the project.
+<a id="run"></a>
 
 ## Run
 
-### Inspect the Host and desktop renderer
+Use a Desktop build for your platform, or run the application from a source checkout. The [Desktop package README](rsh/Programs/Desktop/README.md) covers the runtime and packaging.
 
-Install `Node.js`, then run:
-
-```sh
-npx @redspark/rsh --profile native-web
-```
-
-`native-web` starts the Host and serves the desktop renderer at `http://127.0.0.1:3080` for development and inspection. It is not an independent browser product. See [Web UI guide](rsh/Docs/user/guide/index.md).
+<a id="run-from-source"></a>
 
 ### Run from source
 
-To run from a repository checkout:
+Use Node.js `^22.19.0 || >=24.0.0`, the repository's pinned pnpm, and the native build tools listed in the [development guide](rsh/Docs/development.md#prerequisites).
 
 ```sh
 git clone https://github.com/Little-Red-Cre-Org/RedSparkHarness.git
@@ -42,91 +30,36 @@ pnpm run build
 pnpm run start:desktop
 ```
 
-`pnpm run build` prepares the repository artifacts. `pnpm run start:desktop` launches the Electron desktop client from those artifacts.
-
-`pnpm dsh --profile native-web` uses the same built artifacts, without rebuilding or packaging, to inspect the Host and desktop renderer. The development desktop keeps its own data under `rsh/Programs/Desktop/.desktop-build/development/home`. API keys are configured in the application, not in this repository.
-
-## Upstream community and support
-
-The following links belong to the upstream project and are retained as development resources. RedSpark changes are maintained in [our repository](https://github.com/Little-Red-Cre-Org/RedSparkHarness).
-
-- Submit feedback or bug reports through [GitHub Discussions](https://github.com/deepseek-ai/redspark-harness/discussions).
-- Add the [`dsh-plugin`](https://github.com/topics/dsh-plugin) topic to your plugin repository for discoverability.
-- Join <a href="https://discord.gg/Ycq5dCaS4">RedSpark Harness Discord community</a>.
-
-## Related projects
-
-RedSpark maintains two repositories; they are separate projects, not a parent and a fork.
-
-| | This repository | [RSI Harness](https://github.com/Little-Red-Cre-Org/RSI-Harness) |
-|---|---|---|
-| What it is | The Agent product: the Desktop application | The research effort that gives a harness a lifecycle |
-| Built on | [RedSpark Harness](https://github.com/deepseek-ai/redspark-harness) (TypeScript, Cordis plugins) | [Harness²](https://github.com/google-research/harness2) (Python) |
-| What it optimises | Delivery: interface, model access, Sessions, presets | Generations of a harness: lineage, pointer, atomic switch, rollback |
-| Language | TypeScript | Python |
-
-Harness² optimises what a harness contains; RSI Harness adds how one generation becomes the next; this repository is the layer that turns the result into a product.
-
-### The `rsi/` directory
-
-`rsi/` in this repository is an **embedded copy** of the RSI Harness engine (29 files, 28 shared by name), so the product can call it without a second checkout. The two copies have diverged: this one renames the engine's `golden` assertion to `smoke`.
-
-When changing the engine, change it in [RSI-Harness](https://github.com/Little-Red-Cre-Org/RSI-Harness) first and sync the result here; do not treat this copy as the source of truth.
+In the app, open **Settings → Models**, configure a provider, then choose a workspace. See the [quick start](rsh/Docs/user/guide/index.md) and [model configuration guide](rsh/Docs/user/guide/providers.md).
 
 ## Development
 
-Start with the [development guide](rsh/Docs/development.md) and [architecture documentation](rsh/Docs/architecture.md). For agents, follow [AGENTS.md](AGENTS.md).
+Start with the [development guide](rsh/Docs/development.md), [Native architecture](rsh/Docs/architecture.md), and [package map](rsh/README.md). Repository instructions are in [AGENTS.md](AGENTS.md).
 
-### Prerequisites
+After a source build, launch the Host and Client in a browser for development:
 
-Node.js `^22.19.0 || >=24.0.0` and pnpm. The repository pins its toolchain; `pnpm install` at the root installs every workspace package.
-
-### Build and run
-
-```bash
-pnpm install
-pnpm run build          # build:native-system, build:lib, then build:web (web-frontend and web-compatibility)
-pnpm run start:desktop  # Electron desktop client
+```sh
+pnpm dsh --profile native-web
 ```
 
-The desktop application packages through its own entry points. `pnpm run dev:web` remains in the repository as a development server and is not an official product entry.
+Open the local URL printed by the launcher. See the [CLI reference](rsh/Programs/CLI/reference/README.md) for profiles, overlays, and configuration inspection. See the [testing guide](rsh/Docs/testing.md) to select checks for your change.
 
-```bash
-pnpm run package:desktop:win:x64:unsigned
-```
-
-### Check your change
-
-```bash
-pnpm run typecheck      # tsc -b across the whole graph
-pnpm run lint           # oxlint, whole repository
-pnpm run test           # unit and client tests
-```
-
-Repository gates run as `tsx rsh/Scripts/run-gates.ts <mode>`; `hygiene` and `doc-sync` are the two that catch structural and documentation drift.
-
+The RSI engine and its design documentation live in this repository. See the [RSI documentation](docs/rsi/README.md).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+External pull requests are welcome. Report bugs, discuss ideas, or share modules in [GitHub Issues](https://github.com/Little-Red-Cre-Org/RedSparkHarness/issues). See the [contribution guide](CONTRIBUTING.md) for pull requests.
 
 ## Citation
 
 ```bibtex
-@misc{deepseek-harness2026,
-  title={RedSpark Harness: Everything is a Plugin},
-  author={DeepSeek-AI},
-  year={2026},
-  publisher={GitHub},
-  howpublished={\url{https://github.com/deepseek-ai/redspark-harness}},
+@misc{redspark-harness,
+  title = {RedSpark Harness},
+  author = {{Little Red Cre}},
+  url = {https://github.com/Little-Red-Cre-Org/RedSparkHarness},
 }
 ```
 
-## License
+## Attribution and licenses
 
-See [LICENSING.md](LICENSING.md) for the layered license. Upstream RedSpark Harness material remains MIT; original RedSpark material is under the RedSpark Restricted Evaluation License until an explicit post-publication MIT release. The RedSpark maintainers may publish papers and technical reports about RedSpark Harness; anyone else needs a separate written license to use RedSpark material for such publications.
-
-Third-party dependencies and their licenses are disclosed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-# RedSpark Harness
-
-This project is publicly viewable for software evaluation and attribution review. Licensing is intentionally layered: upstream RedSpark Harness material remains MIT, while original RedSpark material is under the RedSpark Restricted Evaluation License, which restricts licensees (not the RedSpark maintainers) from academic, publication, and commercial use until the related technical report or formal paper is published and a release is explicitly marked MIT. See [LICENSING.md](LICENSING.md).
+This repository includes material from [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) under its [MIT license and copyright notice](LICENSE-UPSTREAM-MIT.txt). Original RedSpark material by Little Red Cre uses the RedSpark Restricted Evaluation License. See [LICENSING.md](LICENSING.md) for scope and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for dependency notices.

@@ -49,6 +49,6 @@ interface HttpRouteListener {
 
 ## Consumer
 
-Cordis `dsh-host-webserver` Provider 拥有自己的 Node socket，并使用共享表分发 HTTP 与 upgrade 请求。Native Web Assets 拥有所选 Node listener 并向 Native 插件提供 `httpRoutes`，同时保护 `/api`、已挂载 channel 与 Client 页面路径。Native GitHub ingress 通过此 capability 注册已验证的 webhook 路由，并使用所选 root execution owner；详见 [Webhook 子系统](webhook.zh.md)。
+Native Web Host 管理监听器并对 Connection 请求验权。它提供由 Native Web Assets 准备的 Client 资源，并向选中的 Host 插件提供路由注册能力。[Webhook 子系统](webhook.zh.md)介绍如何在该路由表上注册经过验证的入口。
 
-[WebServer 子系统](web-server.zh.md)描述 Cordis service、绑定与压缩配置以及 index 渲染。[Core 库 README](../../Core/util/http-routes/README.zh.md)描述 package 入口。
+[HTTP 服务器参考](web-server.zh.md)说明监听器职责。[Core 库 README](../../Core/util/http-routes/README.zh.md)列出包入口。

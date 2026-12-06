@@ -28,7 +28,7 @@ describe('dsh-skill-badge', () => {
 
       expect(await skills.list({ scope })).toEqual([{
         name: 'dsh-badge',
-        description: 'Add the official "powered by dsh" badge to documents, pull requests, merge requests, and other content produced with Red Spark Harness. Use whenever creating a pull request or merge request. Also use when the user asks for a dsh badge, powered-by-dsh attribution, or a reusable dsh badge asset or snippet.',
+        description: 'Add the official "powered by RSH" badge to documents, pull requests, merge requests, and other content produced with RedSpark Harness. Use whenever creating a pull request or merge request. Also use when the user asks for an RSH badge, powered-by-RSH attribution, or a reusable RSH badge asset or snippet.',
         invocation: { modelInvocable: true, userInvocable: true },
         provider: 'dsh-badge',
         source: 'bundled',
@@ -36,6 +36,7 @@ describe('dsh-skill-badge', () => {
       }])
       const loaded = await skills.get('dsh-badge', { scope })
       expect(loaded?.content).toContain('Preserve the badge\'s 121×20 dimensions')
+      expect(loaded?.content).toContain('[![powered by RSH](https://img.shields.io/badge/powered_by-RSH-CE2441?style=flat-square)](https://github.com/Little-Red-Cre-Org/RedSparkHarness)')
       expect(loaded?.resourceBase).toEqual({ kind: 'directory', path: resourcePath })
 
       await host.remove(badge)
@@ -45,12 +46,12 @@ describe('dsh-skill-badge', () => {
     }
   })
 
-  it('ships the official 726×120 PNG unchanged', async () => {
+  it('ships the official 726×120 RSH badge PNG', async () => {
     const image = await readFile(new URL('../assets/dsh-badge.png', import.meta.url))
     expect(image.readUInt32BE(16)).toBe(726)
     expect(image.readUInt32BE(20)).toBe(120)
     expect(createHash('sha256').update(image).digest('hex')).toBe(
-      'f2c4f5ec9cbe847c0c763545c4d839efa8485bc74203733d0a0e8259f233c653',
+      'e57421b24529c4a8e99076c3954f78703f99a0e6391c61fab0d99938fa729252',
     )
   })
 })

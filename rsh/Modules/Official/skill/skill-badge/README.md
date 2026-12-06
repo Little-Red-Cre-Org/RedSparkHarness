@@ -1,5 +1,5 @@
 ---
-description: "The bundled 'powered by dsh' badge skill for users and maintainers enabling, using, or debugging the optional badge provider."
+description: "The bundled 'powered by RSH' badge skill for users and maintainers enabling, using, or debugging the optional badge provider."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Agents can load the official "powered by dsh" badge skill from this bundled provider and follow its instructions for adding attribution badges to documents, PRs, and other content produced with RedSpark Harness. The provider has no configuration, and the shipped CLI composition includes the plugin disabled, so deployments enable it explicitly. The skill ships both Markdown snippets and a packaged PNG for systems that cannot reliably import remote images.
+Agents can load the official "powered by RSH" badge skill to add attribution to documents, PRs, and other content produced with RedSpark Harness. The provider has no configuration. Shipped headless, Web, and TUI profiles include it, including `native-headless-query`. The skill ships Markdown snippets and a packaged PNG for systems that cannot reliably import remote images.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Agents can load the official "powered by dsh" badge skill from this bundled prov
 <a id="use-this-package"></a>
 ## Use this package
 
-Enable the plugin to make the `dsh-badge` skill available in the session skill catalog; the model can then load it like any other skill and follow its instructions for adding a "powered by dsh" badge.
+Load `dsh-badge` from the session skill catalog to get the "powered by RSH" badge instructions.
 
 ### When to choose it
 
@@ -33,13 +33,14 @@ Choose this provider when content produced with RedSpark Harness should carry of
 
 ### Enable the plugin
 
-The plugin has no configuration. Add the installation row to a Native profile to expose the badge. Set `disabled: true` on the row to hide it.
+For a custom Native composition, add this row to the profile's `installations` array in a scope with the `skills` registry. To disable an existing installation, set `"disabled": true` on its row. A custom composition can also omit the row.
 
-```yaml
-installations:
-  - id: skill-badge
-    plugin: '@redspark/rsh-skill-badge'
-    scope: root
+```json
+{
+  "id": "skill-badge",
+  "plugin": "@redspark/rsh-skill-badge",
+  "scope": "root"
+}
 ```
 
 After enabling, `dsh-badge` appears in the available skills of the session catalog. The skill covers remote Markdown badges (Shields.io-based) and a packaged PNG badge asset for targets that cannot fetch remote images reliably.
@@ -98,7 +99,7 @@ Indirectly, through `dsh-tool-skill`, which renders the provider's catalog entry
 
 #### KV Cache effect
 
-Disabled by default, the plugin changes no request. When enabled, its catalog entry and any loaded body change the provider KV prefix at their insertion points.
+The catalog entry and any loaded body change the provider KV prefix at their insertion points when the plugin is enabled.
 
 ## Known Limitations and Deferred Work
 

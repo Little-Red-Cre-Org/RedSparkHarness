@@ -6,7 +6,9 @@ import type { DefaultTheme, PageData, SiteConfig } from 'vitepress'
 import type { ViteDevServer } from 'vite'
 import { withMermaid } from 'vitepress-plugin-mermaid'
 import { landingLink, localeCollections, orderedPages, routeLink, sectionSpec, type DocsLocale, type DocsPage, type DocsSidebar } from '../docs.ts'
-import { docsSourceFiles, emitRawMarkdownPages, llmsTxt, projectDocs, rawMarkdownRoute } from '../../../Scripts/project-doc-site.ts'
+import {
+  DOCS_REPOSITORY_URL, docsSourceFiles, emitRawMarkdownPages, llmsTxt, projectDocs, rawMarkdownRoute,
+} from '../../../Scripts/project-doc-site.ts'
 
 projectDocs()
 
@@ -155,6 +157,14 @@ function escapeVueInterpolation(html: string): string {
   return html.replaceAll('{{', '&#123;&#123;').replaceAll('}}', '&#125;&#125;')
 }
 
+function editPageLink({ frontmatter }: PageData): string {
+  const data: unknown = frontmatter
+  const editSource: unknown = typeof data === 'object' && data !== null ? Reflect.get(data, 'editSource') : undefined
+  if (typeof editSource !== 'string') throw new Error('Projected documentation page has no editSource frontmatter.')
+  // VitePress serializes this callback without its surrounding module scope.
+  return `https://github.com/Little-Red-Cre-Org/RedSparkHarness/edit/main/${editSource}`
+}
+
 const sharedTheme: Pick<DefaultTheme.Config, 'search' | 'socialLinks' | 'editLink'> = {
   search: {
     provider: 'local',
@@ -187,15 +197,10 @@ const sharedTheme: Pick<DefaultTheme.Config, 'search' | 'socialLinks' | 'editLin
     },
   },
   socialLinks: [
-    { icon: 'github', link: 'https://github.com/deepseek-ai/redspark-harness' },
+    { icon: 'github', link: DOCS_REPOSITORY_URL },
   ],
   editLink: {
-    pattern: ({ frontmatter }: PageData) => {
-      const data: unknown = frontmatter
-      const editSource: unknown = typeof data === 'object' && data !== null ? Reflect.get(data, 'editSource') : undefined
-      if (typeof editSource !== 'string') throw new Error('Projected documentation page has no editSource frontmatter.')
-      return `https://github.com/deepseek-ai/redspark-harness/edit/master/${editSource}`
-    },
+    pattern: editPageLink,
     text: '在 GitHub 上编辑此页',
   },
 }
@@ -206,16 +211,13 @@ const base = process.env.DOCS_BASE ?? '/'
 /** Site identity shared by the VitePress configuration and the llms.txt index. */
 const siteIdentity = {
   title: 'RedSpark Harness',
-  description: '用于构建 Agent Harness 的插件化 SDK',
+  description: 'RedSpark Harness 文档，涵盖使用指南、开发指南和参考资料。',
 }
 
-/**
- * The DeepSeek wordmark, inlined so its `currentColor` fills follow the active
- * theme. An `<img>` would freeze the mark at the colors the file declares.
- */
-const wordmark = readFileSync(resolve(import.meta.dirname, '../public/wordmark.svg'), 'utf8')
+/** Decorative flame mark beside the visible site title. */
+const navMark = readFileSync(resolve(import.meta.dirname, '../public/favicon.svg'), 'utf8')
   .trim()
-  .replace('<svg ', '<svg class="dsh-wordmark" ')
+  .replace('<svg ', '<svg class="dsh-nav-mark" aria-hidden="true" ')
 
 /**
  * Styles the default theme does not provide, carried inline because the site
@@ -230,7 +232,7 @@ const wordmark = readFileSync(resolve(import.meta.dirname, '../public/wordmark.s
  */
 const siteStyle = `
 .dsh-lockup { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.dsh-wordmark { display: block; height: 22px; width: auto; color: var(--vp-c-text-1); }
+.dsh-nav-mark { display: block; flex: none; width: 22px; height: 22px; }
 .dsh-tag {
   display: inline-flex;
   align-items: center;
@@ -242,6 +244,11 @@ const siteStyle = `
   line-height: 18px;
   white-space: nowrap;
   color: var(--vp-c-brand-1);
+}
+
+@media (max-width: 420px) {
+  .dsh-lockup { white-space: nowrap; }
+  .dsh-tag { display: none; }
 }
 
 .VPSidebar::-webkit-scrollbar { width: 6px; }
@@ -282,14 +289,14 @@ const scrollbarScript = `
 `
 
 /**
- * Navigation-bar title: the DeepSeek wordmark and the release-stage tag.
+ * Navigation-bar title with the flame mark and localized release-stage tag.
  * VitePress renders `siteTitle` as HTML.
  *
  * @param previewTag - Localized release-stage label.
  * @returns Markup placed beside the navigation-bar home link.
  */
 function siteTitle(previewTag: string): string {
-  return `<span class="dsh-lockup">${wordmark}<span class="dsh-tag">${previewTag}</span></span>`
+  return `<span class="dsh-lockup">${navMark}<span>${siteIdentity.title}</span><span class="dsh-tag">${previewTag}</span></span>`
 }
 
 export default withMermaid({
@@ -353,12 +360,7 @@ export default withMermaid({
           '/en/reference/': sidebar('en', 'en-reference'),
         },
         editLink: {
-          pattern: ({ frontmatter }: PageData) => {
-            const data: unknown = frontmatter
-            const editSource: unknown = typeof data === 'object' && data !== null ? Reflect.get(data, 'editSource') : undefined
-            if (typeof editSource !== 'string') throw new Error('Projected documentation page has no editSource frontmatter.')
-            return `https://github.com/deepseek-ai/redspark-harness/edit/master/${editSource}`
-          },
+          pattern: editPageLink,
           text: 'Edit this page on GitHub',
         },
         outline: { label: 'On this page' },
