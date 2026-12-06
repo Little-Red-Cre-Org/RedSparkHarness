@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   desktopElectronBuilderArguments,
   desktopElectronBuilderEnvironment,
+  desktopTurnControlBuildEnvironment,
   parseDesktopPackageInvocation,
   resolveDesktopPackageTarget,
   withoutDesktopUploadCredentials,
@@ -22,7 +23,11 @@ describe('desktop package target', () => {
   })
 
   it('allows an Apple Silicon host to build the Intel target through Rosetta', () => {
-    expect(resolveDesktopPackageTarget('mac-x64', 'darwin', 'arm64').arch).toBe('x64')
+    const target = resolveDesktopPackageTarget('mac-x64', 'darwin', 'arm64')
+    expect(target.arch).toBe('x64')
+    expect(desktopTurnControlBuildEnvironment({ PATH: '/usr/bin' }, target)).toMatchObject({
+      PATH: '/usr/bin', RSH_TURN_CONTROL_PLATFORM: 'darwin', RSH_TURN_CONTROL_ARCH: 'x64',
+    })
   })
 
   it('rejects unsupported targets and hosts before building', () => {

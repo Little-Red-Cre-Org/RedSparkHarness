@@ -11,6 +11,7 @@ import {
   createNativePluginInventoryProvider, expandNativeProfilePresets, nativeProfileChildProviderRoutes, nativeProfileChildRuntimeProviders,
   nativeProfileChildSupportInstallations, profileDirectoryRuntime, profileDirectoryReloadMode, readNativeProfile,
   refuseLegacyPatch, shippedNativeProfileClientComposition, shippedNativeProfileComposition,
+  applyStockPromptSavings, withInstallationEnabled,
   migrateNativeLegacyConfig, validateNativeLegacyConfig,
   type NativeProfileChildRouteProvider, type NativeProfileConfig,
 } from '@redspark/rsh/native-profile'
@@ -797,9 +798,13 @@ function buildNativeCandidate(files: NativeProfileFiles, rows: readonly NativeSe
           throw new NativeDesktopOperationFailure('invalid-request')
         }
         if (intent.target === 'host') {
+          const draft: NativeProfileConfig['installations'][number] = {
+            id: intent.id, plugin: name, scope: intent.scope, config: intent.config,
+          }
+          const stored = withInstallationEnabled(draft, intent.enabled)
           hostInstallations.push({ id: intent.id, plugin: name, scope: intent.scope,
             ...intent.config === undefined ? {} : { config: intent.config },
-            ...intent.enabled ? {} : { disabled: true } })
+            ...stored.disabled === undefined ? {} : { disabled: stored.disabled } })
         } else {
           clientInstallations.push({ id: intent.id, plugin: name,
             ...intent.config === undefined ? {} : { config: intent.config },
@@ -854,7 +859,10 @@ function buildNativeCandidate(files: NativeProfileFiles, rows: readonly NativeSe
       const key = rowKey(target, id)
       const selected = rows.find(row => rowKey(row.target, row.id) === key)
       if (selected === undefined) throw new NativeDesktopOperationFailure('not-found')
-      if ((selected.disabled !== true) === mutation.request.enabled) return noPackageOperation(files, rows, false)
+      const shownDisabled = target === 'host'
+        ? applyStockPromptSavings(profile).installations.find(row => row.id === id)?.disabled
+        : selected.disabled
+      if ((shownDisabled !== true) === mutation.request.enabled) return noPackageOperation(files, rows, false)
       if (!mutation.request.enabled) {
         if (retained.has(key)) {
           throw new NativeDesktopOperationFailure('dependency-conflict', false, undefined, [{ target, id: brandString(id) }])
@@ -887,10 +895,14 @@ function buildNativeCandidate(files: NativeProfileFiles, rows: readonly NativeSe
   }
 }
 
-function toggleDisabled<Row extends { readonly disabled?: boolean }>(row: Row, enabled: boolean): Row {
-  if (!enabled) return { ...row, disabled: true }
-  const { disabled: _disabled, ...rest } = row
-  return rest as Row
+function toggleDisabled<Row extends {
+  readonly id: string
+  readonly plugin: string
+  readonly scope?: string
+  readonly config?: unknown
+  readonly disabled?: boolean
+}>(row: Row, enabled: boolean): Row {
+  return withInstallationEnabled(row, enabled)
 }
 
 
@@ -926,12 +938,16 @@ export class DesktopProjectManager {
         const dependencies = projectManifest(this.paths.profile).dependencies
         this.assertNativePackageState(plan.rows, dependencies, lock)
         const packages = new Map<string, NativeDesktopInstallationView[]>()
+        const effectiveHost = applyStockPromptSavings(files.host)
         for (const row of rows) {
           const key = rowKey(row.target, row.id)
           const reasons = retained.get(key) ?? []
+          const shownDisabled = row.target === 'host'
+            ? effectiveHost.installations.find(item => item.id === row.id)?.disabled
+            : row.disabled
           let canEnable = false
-          let canDisable = row.disabled !== true && reasons.length === 0
-          if (row.disabled) {
+          let canDisable = shownDisabled !== true && reasons.length === 0
+          if (shownDisabled === true) {
             const candidateFiles: NativeProfileFiles = row.target === 'host'
               ? { ...files, host: { ...files.host, installations: files.host.installations.map(value => value.id === row.id
                 ? toggleDisabled(value, true) : value) } }
@@ -959,14 +975,14 @@ export class DesktopProjectManager {
             ? {
               target: 'host', id: brandString<NativeDesktopInstallationId>(row.id),
               scope: brandString<NativeDesktopScopeId>(row.scope ?? ''), packageName: row.plugin,
-              enabled: row.disabled !== true, ...row.disabled === undefined ? {} : { disabled: row.disabled },
+              enabled: shownDisabled !== true, ...shownDisabled === undefined ? {} : { disabled: shownDisabled },
               hasConfig: row.hasConfig, availableTargets: row.metadata.entry.targets, nativeApiVersion: 1,
               canEnable, canDisable,
               ...reasons.length === 0 ? {} : { disableReasons: reasons },
             }
             : {
               target: 'client', id: brandString<NativeDesktopInstallationId>(row.id), packageName: row.plugin,
-              enabled: row.disabled !== true, ...row.disabled === undefined ? {} : { disabled: row.disabled },
+              enabled: shownDisabled !== true, ...shownDisabled === undefined ? {} : { disabled: shownDisabled },
               hasConfig: row.hasConfig, availableTargets: row.metadata.entry.targets, nativeApiVersion: 1,
               canEnable, canDisable,
               ...reasons.length === 0 ? {} : { disableReasons: reasons },

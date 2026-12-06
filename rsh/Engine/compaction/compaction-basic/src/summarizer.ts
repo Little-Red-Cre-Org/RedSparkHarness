@@ -114,6 +114,12 @@ export type SummaryResult = {
   }
 )
 
+/** Wrap a non-Error summarizer failure without dropping its cause. */
+function thrownCause(value: unknown): Error {
+  if (value instanceof Error) return value
+  return new Error(typeof value === 'string' ? value : 'compaction-basic: summarization failed', { cause: value })
+}
+
 /**
  * Run the default cache-reusing summarization call: replay the conversation
  * prefix, then append the compaction instruction as the final user message so
@@ -162,10 +168,60 @@ export async function summarizeWithLlm(
     purpose: 'compaction',
     ...signal === undefined ? {} : { signal },
   }
-  for await (const chunk of stream(options)) assembler.push(chunk)
-  const error = finishError(assembler.finish)
-  if (error !== undefined) throw error
-
+  const iterator = stream(options)[Symbol.asyncIterator]()
+  let primary: unknown
+  try {
+    for (;;) {
+      const next = iterator.next()
+      let item: IteratorResult<StreamChunk>
+      if (signal === undefined || signal.aborted) {
+        if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('compaction-basic: summarization aborted')
+        item = await next
+      } else {
+        item = await new Promise((resolve, reject) => {
+          let settled = false
+          const fail = (): void => {
+            if (settled) return
+            settled = true
+            signal.removeEventListener('abort', fail)
+            reject(signal.reason instanceof Error ? signal.reason : new Error('compaction-basic: summarization aborted'))
+          }
+          signal.addEventListener('abort', fail, { once: true })
+          next.then((value) => {
+            if (settled) return
+            settled = true
+            signal.removeEventListener('abort', fail)
+            resolve(value)
+          }, (error: unknown) => {
+            if (settled) return
+            settled = true
+            signal.removeEventListener('abort', fail)
+            reject(error instanceof Error ? error : new Error(String(error)))
+          })
+        })
+      }
+      if (item.done === true) break
+      assembler.push(item.value)
+    }
+    const terminal = finishError(assembler.finish)
+    if (terminal !== undefined) throw terminal
+  } catch (error: unknown) {
+    primary = error
+  } finally {
+    // Replacement waits on this promise, so the generator's own finally must finish first.
+    let cleanup: unknown
+    try {
+      const returned = iterator.return?.()
+      if (returned !== undefined) await returned
+    } catch (error: unknown) {
+      cleanup = error
+    }
+    if (primary !== undefined && cleanup !== undefined) {
+      throw new AggregateError([primary, cleanup], 'compaction-basic: summarization failed')
+    }
+    if (cleanup !== undefined) throw thrownCause(cleanup)
+    if (primary !== undefined) throw thrownCause(primary)
+  }
   const rawOutput = assembler.blocks()
   const summary = summaryText(rawOutput)
   if (!summary.some(block => block.text.trim().length > 0)) {

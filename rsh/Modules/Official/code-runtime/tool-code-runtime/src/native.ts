@@ -1,5 +1,6 @@
 /** Reversible native run_code Consumer; the application owns its Session result. */
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
+import type { NativePromptSection } from '@redspark/rsh-native-prompt'
 import { createNativePtcDispatch, type NativeProjectedToolContribution, type NativeToolMode } from '@redspark/rsh-native-tools'
 import type { CodeBindingNamespace, CodeRunResult } from '@redspark/rsh-code-runtime-definition'
 import { renderToolsSdkDeclarations } from '@redspark/rsh-native-tools/sdk-typescript'
@@ -171,7 +172,7 @@ export const plugin: NativePlugin = {
       }
       context.effect(tools.registerProjectedTool(tool, context.scope))
       if (sdkPrompt && prompts !== undefined) {
-        context.effect(prompts.register({
+        const section: NativePromptSection = {
           name: 'tools:sdk', order: 0,
           text(scope = context.scope, renderContext) {
             const mode = tools.modelModeFor(scope)
@@ -198,7 +199,9 @@ export const plugin: NativePlugin = {
               + 'Only separately supplied tool schemas are directly callable.\n\n'
               + (python ? renderToolsSdkPyDeclarations(schemas) : renderToolsSdkDeclarations(schemas))
           },
-        }))
+        }
+        context.effect(prompts.register(section, context.scope))
+        context.effect(prompts.retainLegacyRootSection(section))
       }
     }
   },

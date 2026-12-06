@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 前台命令
 
-`./native` 的 `canonicalShellResult(result)` 为工具消费者将声明的前台字段复制为独立 JSON 数据。它分别保留退出码、信号、超时、取消、有界输出流和可选沙箱事实，省略缺失的可选字段，并排除提供方自有的额外属性。Bash 和 PowerShell 消费者用此投影提供标准值；模型可见文本由各自的呈现器持有。
+`./native` 的 `canonicalShellResult(result)` 为工具消费者将声明的前台字段复制为独立 JSON 数据。它分别保留退出码、信号、超时、取消、有界输出流和可选沙箱事实，省略缺失的可选字段，并排除提供方自有的额外属性。Bash 和 PowerShell 消费者用此投影提供标准值；模型可见文本由各自的呈现器持有。当该结果带有收集器 spill 时，只有每个被截断的流都有 spill 且所选文本仍是工具渲染，`./native` 的 `attachForegroundSpill` 才把这些文件流式写入附件。预览保持在调用方字节上限内，并包含退出标记。
 
 用已解析的 spec 调用 `run` 即可在前台执行命令。promise 在命令结束时 resolve：非零退出、执行器超时终止或调用方中止终止都是结果，绝不是 rejection。`run` 只在基础设施失败时 reject，例如工作目录不可用或缺少 shell。结果携带退出码或信号、是超时还是中止截断了运行，以及收集到的 stdout/stderr；流超出预算时还附带 spill 文件路径。
 
@@ -79,6 +79,7 @@ console.log(result.exitCode, result.stdout.text)
 | [`src/native.ts`](src/native.ts) | `ShellOperations` 定义与共享导出 |
 | [`src/types.ts`](src/types.ts) | 请求/spec 词汇、`ShellRunResult`、`ShellProcess` 与沙箱事实 |
 | [`src/render.ts`](src/render.ts) | `parseExitStatus`：shell 工具共享的退出状态标记约定 |
+| [`src/collector-spill.ts`](src/collector-spill.ts) | `attachForegroundSpill`：把收集器持有的前台 spill 流式写入附件 |
 | — | 不发布运行时不变式伴生入口；该无状态 Service Definition 负责请求／结果类型，执行器与策略负责观察。 |
 
 ### 后台生命周期与归属

@@ -1,7 +1,13 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { ShellProcess, ShellProcessRead, ShellRunResult } from '@redspark/rsh-shell/native'
+import {
+  attachForegroundSpill, foregroundRenderRecord,
+  type ShellProcess, type ShellProcessRead, type ShellRunResult,
+} from '@redspark/rsh-shell/native'
 import { processOutcome } from '../src/background.ts'
-import { renderProcessRead, renderResult } from '../src/render.ts'
+import { presentForegroundResult, renderProcessRead, renderResult } from '../src/render.ts'
 
 describe('renderProcessRead', () => {
   const base: ShellProcessRead = { delta: 'out\n', lossy: false }
@@ -148,5 +154,37 @@ describe('renderResult', () => {
     expect(renderResult(result, ['workspace-write'])).toContain('[sandbox: escalation available')
     expect(renderResult({ ...result, sandbox: { mode: 'read-only', denied: false } }, ['workspace-write']))
       .not.toContain('[sandbox:')
+  })
+
+  it('records the renderer suffix, including escalation guidance, on the canonical object', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bash-suffix-'))
+    const spill = join(dir, 'stdout.log')
+    writeFileSync(spill, 'OPEN\nCLOSE\n')
+    const canonical = {
+      kind: 'foreground' as const,
+      exitCode: null,
+      signal: null,
+      timedOut: false,
+      aborted: false,
+      timeoutMs: 1000,
+      stdout: { text: 'tail', truncated: true, spillPath: spill },
+      stderr: { text: '', truncated: false },
+      sandbox: { mode: 'read-only' as const, denied: true },
+    }
+    const rendered = presentForegroundResult(canonical, ['workspace-write'])
+    const record = foregroundRenderRecord(canonical)
+    expect(record?.text).toBe(rendered)
+    expect(record?.suffix).toContain('[sandbox: escalation available')
+    expect(rendered.endsWith(record?.suffix ?? '')).toBe(true)
+    const chunks: Uint8Array[] = []
+    const output = await attachForegroundSpill(canonical, { isError: false, content: [{ type: 'text', text: rendered }] },
+      512, async (input) => {
+        for await (const chunk of input.data) chunks.push(chunk)
+        return { attachmentId: 'sha256:suffix' }
+      }, new AbortController().signal, 'bash.txt')
+    expect(Buffer.concat(chunks).toString('utf8').endsWith(record?.suffix ?? '')).toBe(true)
+    const preview = output.content[0]?.text ?? ''
+    expect(preview).toContain('escalation available')
+    expect(Buffer.byteLength(preview, 'utf8')).toBeLessThanOrEqual(512)
   })
 })

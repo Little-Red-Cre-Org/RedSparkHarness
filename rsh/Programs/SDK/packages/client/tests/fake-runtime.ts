@@ -121,6 +121,11 @@ function runTurn(sessionId: string): void {
     notify('session.event', { sessionId, event: 42 })
     return
   }
+  event(sessionId, 'native-turn/executor', {
+    executor: 'rust-turn',
+    generation: 1,
+    upstream: '58573da43ab697e8b79f152c53df4b42230395a8',
+  })
   event(sessionId, 'turn/start', { turn: 0 })
   if (env.FAKE_MALFORMED_MESSAGE !== undefined) {
     event(sessionId, 'assistant/attempt', {

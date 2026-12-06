@@ -55,6 +55,8 @@ A **step** is one model request and the tools it calls. The Program owns the inb
 
 Before dispatch, [Headless](../Engine/core/native-headless/README.md) resolves the selected model route, captures visible tool schemas, prepares instructions and context, and applies step admission. It persists the accepted request state before deriving and dispatching the model request. The [model executor](../Engine/core/native-model-execution/README.md) returns streamed responses and failure facts to the Program. Tool calls run through the [execution pipeline](tool-execution-pipeline.md). The writer flushes settlement before the Program reports completion.
 
+A new Session appends required-on-read `native-turn/executor` in the same batch as its first `turn/start` after the current platform addon loads. That fact selects the in-process Rust controller, which admits each step and yields sampling, exact tool settlement, compaction, and stop. Headless still streams the model, runs tools and approvals, and is the only Session writer. A Session whose own events already contain a turn without the fact stays on the TypeScript loop. A new Session or a recorded Rust fact refuses before the prompt is admitted when this platform's addon cannot load, and that new Session records no fact. Published Linux payloads link glibc 2.28. The release matrix supplies `linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`, and `win32-x64` under `native/<platform>-<arch>/turn-control.node`, with the Apache-2.0 `LICENSE` and upstream `NOTICE`. This checkout verified the Linux x64 payload.
+
 The [sequence diagram](agent-lifecycle.md) shows the ordering of durable writes and model and tool operations.
 
 ## Session log

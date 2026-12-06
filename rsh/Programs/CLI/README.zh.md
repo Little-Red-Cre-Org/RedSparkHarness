@@ -37,6 +37,7 @@ Native profile 可选择启用 `dsh-sdk` 或 `dsh-acp-child` 外部驱动。CLI 
 ```sh
 dsh --profile native-web                   # Native Web, default flags only
 dsh --profile headless "run the tests"
+dsh --profile headless --preset <id> "verify the candidate"
 dsh --profile rsh --resume <id>            # --resume belongs to the terminal app
 dsh --profile native-web --help            # the web app's flags, not the launcher's
 dsh --help                                 # the launcher's own help

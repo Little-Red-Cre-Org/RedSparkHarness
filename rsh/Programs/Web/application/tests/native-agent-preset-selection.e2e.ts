@@ -31,37 +31,35 @@ it.skipIf(MODE === 'record')('switches the blank Session preset and labels a res
     const { page } = scaffold
     await connectNativeWorkspace(page, scaffold.workspaceCwd, 'en')
 
-    const trigger = page.getByRole('button', { name: 'Mode: Standard', exact: true })
+    const trigger = page.getByRole('button', { name: 'Mode: 工作', exact: true })
     await trigger.waitFor({ timeout: 20_000 })
     await trigger.click()
     const menu = await captureStableAria(page, '[role="menu"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(MENU_EXPECTED, menu, MODE)
-    expect(await page.getByRole('menuitem').allTextContents()).toEqual(expect.arrayContaining([
-      'Standard', 'Minimal', 'PTC 模式', '创造模式',
-    ]))
-    await page.getByRole('menuitem', { name: 'Minimal', exact: true }).click()
+    expect(await page.getByRole('menuitem').allTextContents()).toEqual(['工作', '创造'])
+    await page.getByRole('menuitem', { name: '创造', exact: true }).click()
     // The chip reports what the Host accepted, not the click.
-    await page.getByRole('button', { name: 'Mode: Minimal', exact: true }).waitFor({ timeout: 15_000 })
+    await page.getByRole('button', { name: 'Mode: 创造', exact: true }).waitFor({ timeout: 15_000 })
     const selected = globSync(join(scaffold.sessionRoot, '**', '*.jsonl'))
       .map(path => readFileSync(path, 'utf8'))
       .filter(text => text.includes('"type":"agent-preset/selected"'))
     expect(selected).toHaveLength(1)
-    expect(selected[0]).toContain('"agentPreset":"minimal"')
+    expect(selected[0]).toContain('"agentPreset":"creation"')
 
     // The settings section owns the default for new Sessions; the chip's pick
     // is Session-local and does not move it.
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.getByRole('button', { name: 'Agent presets', exact: true }).click()
-    await dialog.getByRole('button', { name: 'Default for new tasks: Standard', exact: true })
+    await dialog.getByRole('button', { name: 'Default for new tasks: 工作', exact: true })
       .waitFor({ timeout: 15_000 })
     expect(await dialog.getByRole('switch', { name: 'Allow switching Agent modes' })
       .getAttribute('aria-checked')).toBe('true')
-    await dialog.getByRole('button', { name: 'Set as default: PTC 模式', exact: true }).click()
-    await dialog.getByRole('button', { name: 'Default for new tasks: PTC 模式', exact: true })
+    await dialog.getByRole('button', { name: 'Set as default: 创造', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Default for new tasks: 创造', exact: true })
       .waitFor({ timeout: 15_000 })
     await expect.poll(() => readFileSync(join(scaffold.home, 'settings.yaml'), 'utf8')
-      .includes('default: ptc'), { timeout: 10_000 }).toBe(true)
+      .includes('default: creation'), { timeout: 10_000 }).toBe(true)
     await dialog.getByRole('button', { name: 'Close settings', exact: true }).click()
     await dialog.waitFor({ state: 'detached' })
 

@@ -5,7 +5,7 @@
  */
 
 import type { CommandId } from '@redspark/rsh-commands/brand'
-import type { NativeScope } from '@redspark/rsh-native-runtime'
+import { NativeScope } from '@redspark/rsh-native-runtime'
 import type {} from '@redspark/rsh-native-runtime'
 import type { Session } from '@redspark/rsh-session/native'
 import type { CompactionTrigger } from './errors.ts'
@@ -69,6 +69,53 @@ export interface NativeCompactionOperations {
    * @returns removal of this exact exemption.
    */
   exempt(scope: NativeScope): () => void
+  /**
+   * Skip the pre-step pressure check while the caller owns that check for one Session.
+   * `compactIfNeeded`, overflow recovery, and manual compaction stay available.
+   * @param session - exact Session whose next admission checks are held.
+   * @returns removal of this hold. A second hold remains until its own removal.
+   */
+  holdAutomaticPressure(session: Session): () => void
+  /**
+   * Run the provider's existing step-boundary pressure policy.
+   * Automatic compaction that is off, a missing context window, or a non-abort
+   * pressure failure returns `null` and leaves the turn running. Overflow recovery
+   * stays on `compactIfNeeded`.
+   * Disposing the Provider aborts this call and waits until it settles. That shutdown
+   * does not commit the in-flight summary.
+   * @param owner - exact live Session owner with an open turn.
+   * @param signal - turn cancellation forwarded to summarization.
+   * @returns the committed result, or `null` when the turn should continue without a replacement.
+   */
+  stepPressure(owner: NativeCompactionOwner, signal: AbortSignal): Promise<CompactionResult | null>
+}
+
+const publishedCompaction = new WeakMap<NativeScope, NativeCompactionOperations>()
+
+/**
+ * Publish the compaction Provider visible to the current Host scope.
+ * Replacing the Provider releases the previous publication and installs its successor
+ * without replacing the Session owner.
+ * @param scope - Provider installation scope.
+ * @param provider - current compaction Provider.
+ * @returns removal of this exact publication.
+ */
+export function publishNativeCompactionProvider(scope: NativeScope, provider: NativeCompactionOperations): () => void {
+  publishedCompaction.set(scope, provider)
+  return () => { if (publishedCompaction.get(scope) === provider) publishedCompaction.delete(scope) }
+}
+
+/**
+ * Read the nearest published compaction Provider.
+ * @param scope - Agent or installation scope.
+ * @returns the current Provider, or `undefined` when this scope has none.
+ */
+export function nativeCompactionProvider(scope: NativeScope): NativeCompactionOperations | undefined {
+  for (let current: NativeScope | undefined = scope; current !== undefined; current = current.parent) {
+    const provider = publishedCompaction.get(current)
+    if (provider !== undefined) return provider
+  }
+  return undefined
 }
 
 declare module '@redspark/rsh-native-runtime' {

@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+
 /** Desktop-only omissions from already installed production npm packages. */
 
 /**
@@ -30,6 +33,10 @@ export function desktopRuntimeFileExclusion(
     return 'fs-ext build configuration'
   }
   if (name === '@mixmark-io/domino' && (entry === 'test' || entry.startsWith('test/'))) return 'Domino test fixtures'
+  if (name === '@redspark/rsh-native-headless') {
+    const payload = /^native\/(linux-x64|linux-arm64|darwin-arm64|darwin-x64|win32-x64)(?:\/|$)/u.exec(entry)
+    if (payload !== null && payload[1] !== `${target.platform}-${target.arch}`) return 'turn controller other architecture'
+  }
   if (name === 'node-pty' && entry.startsWith('prebuilds/')) {
     const platform = packageParts[nameParts + 1]
     if (platform !== undefined && platform !== `${target.platform}-${target.arch}`) return 'node-pty other platform'
@@ -37,4 +44,16 @@ export function desktopRuntimeFileExclusion(
   }
   if (name === '@koromix/koffi-win32-x64' && entry === 'win32_x64/koffi.lib') return 'Koffi import library'
   return undefined
+}
+
+/**
+ * Require the Desktop runtime to contain the addon for its bundled Node.
+ * @param runtimeRoot - Copied production runtime.
+ * @param target - Platform and architecture of that Node executable.
+ * @throws when that architecture's `turn-control.node` was not staged.
+ */
+export function assertDesktopTurnControlPayload(runtimeRoot: string, target: { platform: string; arch: string }): void {
+  const id = `${target.platform}-${target.arch}`
+  const payload = join(runtimeRoot, 'node_modules', '@redspark', 'rsh-native-headless', 'native', id, 'turn-control.node')
+  if (!existsSync(payload)) throw new Error(`desktop runtime: turn controller payload for ${id} is missing`)
 }

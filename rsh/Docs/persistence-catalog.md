@@ -589,6 +589,29 @@ Source: [`rsh/Engine/core/approval-definition/src/index.ts:127`](../Engine/core/
 
 Source: [`rsh/Engine/core/approval-definition/src/index.ts:134`](../Engine/core/approval-definition/src/index.ts)
 
+### `native-turn/*`
+
+<a id="native-turnexecutor--log-only"></a>
+
+#### `native-turn/executor` — log-only
+
+```ts persistence-catalog
+/**
+ * Names the turn controller for events this Session owns.
+ * A Session that already ran a turn without this fact keeps the TypeScript loop.
+ * @param executor - controller that admits each step of later turns.
+ * @param generation - accepted fact generation. Generation 1 is the Rust turn controller.
+ * @param upstream - Codex revision the controller decisions come from.
+ */
+'native-turn/executor': {
+  executor: 'rust-turn'
+  generation: 1
+  upstream: typeof RUST_TURN_UPSTREAM
+}
+```
+
+Source: [`rsh/Engine/core/native-headless/src/turn-executor.ts:21`](../Engine/core/native-headless/src/turn-executor.ts)
+
 ### `permission/*`
 
 <a id="permissionpreset--log-only"></a>

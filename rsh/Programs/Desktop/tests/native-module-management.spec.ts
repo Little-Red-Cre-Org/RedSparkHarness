@@ -9,7 +9,7 @@ import { resolveDesktopPaths } from '../src/paths.ts'
 import { DesktopProjectManager, type DesktopProjectHooks } from '../src/project-manager.ts'
 import type { NativeDesktopInstallationId, NativeDesktopScopeId } from '../src/native-module-management.ts'
 import { brandString } from '@redspark/rsh-brand'
-import { expandNativeProfilePresets, readNativeProfile } from '@redspark/rsh/native-profile'
+import { applyStockPromptSavings, expandNativeProfilePresets, readNativeProfile } from '@redspark/rsh/native-profile'
 import { parseNativeClientProfile, prepareNativeClientProfileBundle } from '@redspark/rsh-native-web-assets/native-client'
 import { readDesktopRuntime, writeDesktopRuntime } from '../src/runtime-tree.ts'
 import type { DesktopBackendState } from '../src/backend-controller.ts'
@@ -990,3 +990,63 @@ it('restores reserved Host peer links before validating package mutations', asyn
   } }, hooks({ stop: 0, start: 0 }), ready)
   expect(installed.status).toBe('applied')
 }, 15_000)
+
+it('lists an omitted stock model title as disabled and persists an explicit enable', async () => {
+  const stockConfig = { targetWords: 5, targetCjkCharacters: 10, maxInputBytes: 4096, maxOutputTokens: 64, timeoutMs: 60000 }
+  const root = fixtureRoot()
+  const { manager, profile } = prepareFixture(root)
+  await manager.applyRelease()
+  writeNativeProfile(profile, [
+    ...initialHostRows,
+    { id: 'session-title', plugin: '@redspark/rsh-session-title' },
+    { id: 'session-title-llm', plugin: '@redspark/rsh-session-title-first-prompt-llm', config: stockConfig },
+  ], initialClientRows)
+  prepareNativePackages(profile)
+  writeNativePackage(profile, '@redspark/rsh-session-title', ['host'], [], [])
+  writeNativePackage(profile, '@redspark/rsh-session-title-first-prompt-llm', ['host'], [], [])
+  const hostPath = join(profile, 'rsh.profile.json')
+  const before = readFileSync(hostPath, 'utf8')
+  const listed = await manager.listNativeModules(ready)
+  expect(listed.status).toBe('listed')
+  if (listed.status !== 'listed') return
+  expect(readFileSync(hostPath, 'utf8')).toBe(before)
+  expect(listed.inventory.packages.find(row => row.packageName === '@redspark/rsh-session-title-first-prompt-llm')?.installations[0])
+    .toMatchObject({ id: 'session-title-llm', enabled: false, disabled: true, canEnable: true })
+  const local = listed.inventory.packages.find(row => row.packageName === '@redspark/rsh-session-title')?.installations[0]
+  expect(local).toMatchObject({ id: 'session-title', enabled: true })
+  expect(local).not.toHaveProperty('disabled')
+  const enabled = await manager.mutateNativeModules({ type: 'toggle', request: {
+    expectedRevision: listed.inventory.revision,
+    key: { target: 'host', id: brandString<NativeDesktopInstallationId>('session-title-llm') }, enabled: true,
+  } }, hooks({ stop: 0, start: 0 }), ready)
+  expect(enabled.status).toBe('applied')
+  if (enabled.status !== 'applied') return
+  const saved = readNativeProfile({ profile: 'desktop', profileDir: profile, patchFiles: [] })
+  expect(saved.installations.find(row => row.id === 'session-title-llm')).toMatchObject({ disabled: false, config: stockConfig })
+  expect(saved.installations.find(row => row.id === 'session-title')?.disabled).toBeUndefined()
+  expect(applyStockPromptSavings(saved).installations.find(row => row.id === 'session-title-llm')?.disabled).toBe(false)
+  const after = await manager.listNativeModules(ready)
+  expect(after.status).toBe('listed')
+  if (after.status !== 'listed') return
+  expect(after.inventory.packages.find(row => row.packageName === '@redspark/rsh-session-title-first-prompt-llm')?.installations[0])
+    .toMatchObject({ enabled: true, disabled: false })
+
+  const custom = prepareFixture(fixtureRoot())
+  await custom.manager.applyRelease()
+  writeNativeProfile(custom.profile, [
+    ...initialHostRows,
+    { id: 'session-title-llm', plugin: '@redspark/rsh-session-title-first-prompt-llm', config: { ...stockConfig, timeoutMs: 1000 } },
+  ], initialClientRows)
+  prepareNativePackages(custom.profile)
+  writeNativePackage(custom.profile, '@redspark/rsh-session-title-first-prompt-llm', ['host'], [], [])
+  const customPath = join(custom.profile, 'rsh.profile.json')
+  const customBefore = readFileSync(customPath, 'utf8')
+  const customListed = await custom.manager.listNativeModules(ready)
+  expect(customListed.status).toBe('listed')
+  if (customListed.status !== 'listed') return
+  expect(readFileSync(customPath, 'utf8')).toBe(customBefore)
+  expect(customListed.inventory.packages.find(row => row.packageName === '@redspark/rsh-session-title-first-prompt-llm')?.installations[0])
+    .toMatchObject({ enabled: true })
+  expect(customListed.inventory.packages.find(row => row.packageName === '@redspark/rsh-session-title-first-prompt-llm')?.installations[0])
+    .not.toHaveProperty('disabled')
+})

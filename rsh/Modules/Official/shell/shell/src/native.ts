@@ -1,5 +1,5 @@
 /** Command execution definition shared by Native shell Providers. */
-import type { SandboxMode } from '@redspark/rsh-sandbox/native'
+import type { SandboxMode } from '@redspark/rsh-sandbox/native-types'
 import type { ShellExecRequest, ShellExecSpec, ShellProcess, ShellRunResult } from './types.ts'
 import type {} from '@redspark/rsh-native-runtime'
 
@@ -15,6 +15,15 @@ export type {
 } from './types.ts'
 export { parseExitStatus } from './render.ts'
 export { canonicalShellResult } from './result.ts'
+export {
+  attachForegroundSpill,
+  collectorLossNotice,
+  foregroundRenderRecord,
+  foregroundResult,
+  rememberForegroundRender,
+  streamTruncationNotice,
+} from './collector-spill.ts'
+export type { ForegroundRenderRecord } from './collector-spill.ts'
 export type { ParsedExitStatus } from './render.ts'
 
 /** Resolved foreground and background shell operations. */

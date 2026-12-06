@@ -7,7 +7,7 @@
  * @module dsh-shell/types
  */
 
-import type { SandboxEnforcement, SandboxExecutionPolicy, SandboxMode } from '@redspark/rsh-sandbox/native'
+import type { SandboxEnforcement, SandboxExecutionPolicy, SandboxMode } from '@redspark/rsh-sandbox/native-types'
 import type { CollectedOutput, RshEnvironment } from '@redspark/rsh-subprocess/native'
 
 export { RSH_ENV_PREFIX } from '@redspark/rsh-subprocess/native'

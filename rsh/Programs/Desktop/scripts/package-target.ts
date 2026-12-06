@@ -219,6 +219,26 @@ export function parseDesktopPackageInvocation(
 }
 
 /**
+ * Pass the Desktop target into the root build so the addon matches the bundled Node.
+ * The Node and TypeScript build still runs on the host. Only the turn-controller payload uses this pair.
+ * The root build passes that pair as Cargo `--target` even when it matches
+ * this Node process, so a Rosetta x64 Node cannot select an arm64 Cargo host.
+ * @param environment - Packaging environment without upload credentials.
+ * @param target - Selected Desktop platform and architecture.
+ * @returns the environment for `build:official`.
+ */
+export function desktopTurnControlBuildEnvironment(
+  environment: NodeJS.ProcessEnv,
+  target: Pick<DesktopPackageTarget, 'platform' | 'arch'>,
+): NodeJS.ProcessEnv {
+  return {
+    ...environment,
+    RSH_TURN_CONTROL_PLATFORM: target.platform,
+    RSH_TURN_CONTROL_ARCH: target.arch,
+  }
+}
+
+/**
  * Build the electron-builder command arguments for one validated target.
  * @param target - Supported release target.
  * @param directory - Whether to stop at an unpacked application directory.
@@ -294,7 +314,7 @@ async function main(): Promise<void> {
   for (const name of WINDOWS_SIGNING_ENV_NAMES) {
     if (!invocation.unsigned && process.env[name] !== undefined) electronBuilderEnv[name] = process.env[name]
   }
-  await runPnpm(['run', 'build:official'], buildEnv, REPOSITORY_ROOT)
+  await runPnpm(['run', 'build:official'], desktopTurnControlBuildEnvironment(buildEnv, target), REPOSITORY_ROOT)
   await runPnpm(['run', 'release:pack', '--family', 'dsh', '--out', buildPaths.packedDsh], buildEnv, REPOSITORY_ROOT)
   await runPnpm([
     '--dir',

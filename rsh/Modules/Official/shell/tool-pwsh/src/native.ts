@@ -2,6 +2,8 @@
 /* jscpd:ignore-start -- PowerShell mirrors the Bash tool lifecycle with a distinct command dialect. */
 import { isAbsolute, resolve as resolvePath } from 'node:path'
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
+import type { AttachmentOperations } from '@redspark/rsh-attachment/native'
+import type {} from '@redspark/rsh-attachment/native'
 import type { NativeValueToolContribution, NativeToolExecution } from '@redspark/rsh-native-tools'
 import type { NativeJobRegistry } from '@redspark/rsh-native-jobs'
 import type {} from '@redspark/rsh-native-tools/native'
@@ -12,8 +14,8 @@ import type {} from '@redspark/rsh-pwsh-local/native'
 import type {} from '@redspark/rsh-approval-definition'
 import { ESCALATION_TARGETS, approveEscalation, canonicalPath, validateEscalationArgs } from '@redspark/rsh-sandbox/native'
 import type { SandboxExecutionPolicy, SandboxMode } from '@redspark/rsh-sandbox/native'
-import { canonicalShellResult, type ShellOperations, type ShellRunResult } from '@redspark/rsh-shell/native'
-import { renderPwshProcessRead as renderProcessRead, renderPwshResult as renderResult } from './render.ts'
+import { attachForegroundSpill, canonicalShellResult, type ShellOperations, type ShellRunResult } from '@redspark/rsh-shell/native'
+import { presentForegroundResult, renderPwshProcessRead as renderProcessRead } from './render.ts'
 import { processOutcome } from './background.ts'
 
 interface PowerShellArgs {
@@ -109,6 +111,7 @@ function contribution(
   jobs: NativeJobRegistry | undefined,
   shellEnv: ShellEnvironment<NativeToolExecution>,
   canRequestApproval: boolean,
+  attachments: AttachmentOperations | undefined,
 ): NativeValueToolContribution {
   const escalationModes: readonly SandboxMode[] = shell.sandboxMode === undefined || !canRequestApproval ? [] : ESCALATION_TARGETS
   return {
@@ -148,10 +151,16 @@ function contribution(
       render(_call, canonical) {
         const value = canonical as unknown as { kind: 'background'; jobId: string } | ({ kind: 'foreground' } & ShellRunResult)
         return { content: [{ type: 'text', text: value.kind === 'background'
-          ? `started background job ${value.jobId}` : renderResult(value, escalationModes) }], isError: false }
+          ? `started background job ${value.jobId}` : presentForegroundResult(value, escalationModes) }], isError: false }
       },
     },
+    async finalizeResult(_call, original, selected) {
+      if (attachments === undefined) return selected
+      return attachForegroundSpill(original.value, selected, 8192,
+        input => attachments.saveFileStream(input), _call.signal, 'pwsh.txt')
+    },
     async execute(call) {
+
       const args = parseArgs(call.arguments)
       const standing = resolvePolicy(call)
       const policy = await policyFor(call, args, standing)
@@ -214,7 +223,7 @@ function resolveConfig(input: unknown): boolean {
 /** Register the PowerShell tool in its selected shell and policy scope. */
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-tool-pwsh', targets: ['host'],
-  requires: ['shell', 'tools', 'shellEnv'], optional: ['sandboxPolicy', 'approval', 'jobs', 'jobControls'], provides: [],
+  requires: ['shell', 'tools', 'shellEnv'], optional: ['sandboxPolicy', 'approval', 'jobs', 'jobControls', 'attachments'], provides: [],
   resolve(input) {
     const backgroundEnabled = resolveConfig(input)
     return (context) => {
@@ -231,7 +240,7 @@ export const plugin: NativePlugin = {
       context.effect(context.require('tools').registerValueTool(contribution(shell, call =>
         shell.sandboxMode === undefined ? undefined : policy?.resolve({ session: call.session }),
       backgroundEnabled ? jobs : undefined, shellEnv,
-      approval?.policy === 'ask'), context.scope))
+      approval?.policy === 'ask', context.optional('attachments')), context.scope))
     }
   },
 }

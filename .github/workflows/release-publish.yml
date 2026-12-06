@@ -16,8 +16,78 @@ env:
   RSH_TELEMETRY_DISABLED: '1'
 
 jobs:
+  turn-control:
+    name: Build turn controller (${{ matrix.id }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: linux-x64
+            runner: ubuntu-24.04
+            portable: x86_64-unknown-linux-gnu
+          - id: linux-arm64
+            runner: ubuntu-24.04-arm
+            portable: aarch64-unknown-linux-gnu
+          - id: darwin-arm64
+            runner: macos-15
+            portable: ''
+          - id: darwin-x64
+            runner: macos-15-intel
+            portable: ''
+          - id: win32-x64
+            runner: windows-2025
+            portable: ''
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Link portable Linux addon
+        if: matrix.portable != ''
+        shell: bash
+        run: bash rsh/Scripts/build-portable-turn-control.sh "${{ matrix.portable }}"
+
+      - name: Build host addon
+        if: matrix.portable == ''
+        shell: bash
+        run: cargo build --locked --release --manifest-path rsh/Engine/core/native-headless/rust-turn-control/Cargo.toml
+
+      - name: Stage addon
+        shell: bash
+        run: |
+          set -eu
+          id="${{ matrix.id }}"
+          crate="rsh/Engine/core/native-headless/rust-turn-control"
+          if [ -n "${{ matrix.portable }}" ]; then
+            src="$crate/target/${{ matrix.portable }}/release/librsh_native_turn_control.so"
+          else
+            src=""
+            for candidate in \
+              "$crate/target/release/librsh_native_turn_control.dylib" \
+              "$crate/target/release/librsh_native_turn_control.so" \
+              "$crate/target/release/rsh_native_turn_control.dll"
+            do
+              if [ -f "$candidate" ]; then src="$candidate"; break; fi
+            done
+          fi
+          test -n "$src"
+          test -f "$src"
+          mkdir -p "$RUNNER_TEMP/turn-payload/$id"
+          cp "$src" "$RUNNER_TEMP/turn-payload/$id/turn-control.node"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: turn-control-${{ matrix.id }}
+          path: ${{ runner.temp }}/turn-payload
+          if-no-files-found: error
+          retention-days: 1
+
   pack:
     name: Pack npm tarballs
+    needs: turn-control
     runs-on: ubuntu-24.04
     steps:
       # Complete history: the release scripts read tags.
@@ -57,8 +127,28 @@ jobs:
           RELEASE_PUBLISH: 'true'
         run: pnpm run release:verify --family dsh
 
+      - name: Download turn controller payloads
+        uses: actions/download-artifact@v4
+        with:
+          pattern: turn-control-*
+          path: rsh/Engine/core/native-headless/native
+          merge-multiple: true
+
       - name: Build
+        env:
+          RSH_TURN_CONTROL_NODE: ${{ github.workspace }}/rsh/Engine/core/native-headless/native/linux-x64/turn-control.node
         run: pnpm run build:official
+
+      - name: Verify turn controller payloads
+        shell: bash
+        run: |
+          set -eu
+          root="rsh/Engine/core/native-headless/native"
+          test -f "$root/LICENSE"
+          test -f "$root/NOTICE"
+          for id in linux-x64 linux-arm64 darwin-arm64 darwin-x64 win32-x64; do
+            test -f "$root/$id/turn-control.node"
+          done
 
       - name: Pack release tarballs
         run: pnpm run release:pack --family dsh --out dist/npm

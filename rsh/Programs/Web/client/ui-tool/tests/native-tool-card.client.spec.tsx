@@ -6,6 +6,9 @@ import type { ReactElement } from 'react'
 import type { GenericToolCardProps } from '../src/client/tool/toolviews/GenericToolCard.tsx'
 import { NativeToolCard } from '../src/tool-renderer.ts'
 import type { RunningToolCall, ToolResultNode } from '@redspark/rsh-client-ui-conversation/tool-records'
+import { AttachmentId } from '@redspark/rsh-attachment/brand'
+import { SpillLocator } from '@redspark/rsh-spill/types'
+import { formatSpillNotice } from '@redspark/rsh-spill-policy/notice'
 
 const block: RunningToolCall = {
   callId: 'read-1', name: 'read', argsRaw: '{"file_path":"tool-card.txt"}',
@@ -50,4 +53,52 @@ describe('NativeToolCard', () => {
     expect(container.querySelector('[data-terminal]')).not.toBeNull()
     expect(container.querySelector('[data-terminal]')?.textContent).toContain('CODE_ROUND_OK')
   })
+
+  it('keeps the exit row and file name when a shell preview includes a file block', () => {
+    const preview = 'head\n[exit code: 17]'
+    const file = { type: 'file' as const, attachment: { attachmentId: AttachmentId('sha256:abcdef0123456789'), name: 'bash.txt', bytes: 47076 } }
+    const bash: ToolResultNode = {
+      kind: 'tool-result', seq: 21, time: 2_100, callId: 'bash-1',
+      call: { name: 'bash', argsRaw: '{"command":"false","description":"Show the failure"}' },
+      callTime: 2_000, content: [{ type: 'text', text: preview }, file], isError: false, subCalls: [],
+    }
+    const { container } = render(<NativeToolCard block={bash} toolName="bash" locale="en" cwd="/work" />)
+    const row = container.querySelector('[data-sample="bash"]')
+    expect(row?.getAttribute('data-state')).toBe('error')
+    fireEvent.click(row!)
+    expect(container.querySelector('[data-terminal]')?.textContent).toContain('17')
+    expect(container.querySelector('[data-shell-file="bash.txt"]')?.textContent).toContain('bash.txt')
+  })
+
+  it('keeps spill disclosure when the preview text is paired with a file block', () => {
+    const notice = formatSpillNotice({ kind: 'exact', count: 12 }, { locator: SpillLocator('/tmp/dsh-spill/bash.txt'), retrievalHint: 'Use read.' })
+    const file = { type: 'file' as const, attachment: { attachmentId: AttachmentId('sha256:abcdef0123456789'), name: 'bash.txt', bytes: 20 } }
+    const bash: ToolResultNode = {
+      kind: 'tool-result', seq: 22, time: 2_200, callId: 'bash-2',
+      call: { name: 'bash', argsRaw: '{"command":"printf long","description":"Spill the output"}' },
+      callTime: 2_100, content: [{ type: 'text', text: `head\n\n${notice}` }, file], isError: false, subCalls: [],
+    }
+    const { container } = render(<NativeToolCard block={bash} toolName="bash" locale="en" cwd="/work" />)
+    const row = container.querySelector('[data-sample="bash"]')
+    expect(row?.getAttribute('data-state')).toBe('ok')
+    fireEvent.click(row!)
+    expect(container.querySelector('[data-terminal]')).toBeNull()
+    expect(container.textContent).toContain('/tmp/dsh-spill/bash.txt')
+    expect(container.textContent).toContain('bash.txt')
+  })
+
+  it('leaves a shell result with an unrelated non-text block off the terminal card', () => {
+    const bash: ToolResultNode = {
+      kind: 'tool-result', seq: 23, time: 2_300, callId: 'bash-3',
+      call: { name: 'bash', argsRaw: '{"command":"echo ok","description":"Echo"}' },
+      callTime: 2_200,
+      content: [{ type: 'text', text: 'ok\n[exit code: 0]' }, { type: 'image', attachment: { attachmentId: AttachmentId('sha256:bbbbbbbbbbbbbbbb'), mediaType: 'image/png', bytes: 4, width: 1, height: 1 } }],
+      isError: false, subCalls: [],
+    }
+    const { container } = render(<NativeToolCard block={bash} toolName="bash" locale="en" cwd="/work" />)
+    const row = container.querySelector('[data-sample="bash"]')
+    expect(row?.getAttribute('aria-expanded')).toBeNull()
+    expect(container.querySelector('[data-terminal]')).toBeNull()
+  })
+
 })

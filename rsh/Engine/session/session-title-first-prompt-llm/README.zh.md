@@ -33,7 +33,7 @@ kind: "package-reference"
 
 ### 原生运行时
 
-`./native` 入口需要 `sessionTitles` 和 `model`。它以 `first-prompt` 节奏注册 `session-title-first-prompt-llm`。内置的 `native-tui` 与 `native-web` profile 安装此提供方。
+`./native` 入口需要 `sessionTitles` 和 `model`。它以 `first-prompt` 节奏注册 `session-title-first-prompt-llm`。内置的 `native-tui` 与 `native-web` profile 以 `disabled: true` 安装此提供方。将 `disabled` 设为 false 即显式启用。省略 `disabled` 的已保存库存行会在加载时禁用；`disabled: false` 或其他配置保持原样。
 
 ### 配置
 

@@ -63,7 +63,7 @@ import type { NativeActiveSessionOwner, NativeRootExecutionOperations, NativeRoo
 import type { NativeToolDelegationContext, NativeToolExecution } from '@redspark/rsh-native-tools'
 import { ToolCallId } from '@redspark/rsh-llm/native'
 import { MockAdapter, maxTokensResponse, textResponse, toolCallResponse } from '../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
-import { plugin as appPlugin, type NativeHeadlessApplication } from '../src/native.ts'
+import { plugin as appPlugin, storedSystemPromptMatches, withFreshWorkIdentity, type NativeHeadlessApplication } from '../src/native.ts'
 import { plugin as taskSchedulerPlugin } from '@redspark/rsh-task-scheduler/native'
 
 function isNativeExternalJsonValue(value: unknown): value is NativeExternalJsonValue {
@@ -113,6 +113,8 @@ async function fixture(
     sandboxFiles?: boolean
     /** Render tools:sdk from the live registry in a non-native tool mode. */
     sdkPrompt?: boolean
+    /** Install that SDK section on a child scope, as the stock PTC preset does. */
+    sdkChild?: boolean
     /** Install the native task scheduler beside that SDK section. */
     taskScheduler?: boolean
     modelSelection?: NativeModelSelectionOperations
@@ -261,8 +263,11 @@ async function fixture(
           backgroundMode: 'one-shot', inheritCompletedTurns: true } },
       ] : []),
       codeRuntimeRequest,
-      ...(options.ptc || options.sdkPrompt ? [{ plugin: codeToolPlugin, scope,
-        config: options.sdkPrompt === true ? { sdkPrompt: true } : undefined }] : []),
+      ...(options.ptc || options.sdkPrompt ? [{ plugin: codeToolPlugin,
+        scope: options.sdkChild === true ? new NativeScope(scope) : scope,
+        config: options.sdkPrompt === true
+          ? { sdkPrompt: true, ...(options.sdkChild === true ? { presentation: 'ptc' as const } : {}) }
+          : undefined }] : []),
       ...(sandboxPolicyProvider === undefined ? [] : [{ plugin: sandboxPolicyProvider, scope, config: undefined }]),
       ...(shellProvider === undefined ? [] : [{ plugin: shellProvider, scope, config: undefined }]),
       ...(options.timeContext === undefined ? [] : [{ plugin: timeContextPlugin, scope, config: options.timeContext }]),
@@ -1295,6 +1300,127 @@ it('logs the model-visible request and tool result, then resumes the same stored
       } finally { await reader.close() }
     } finally { await storage.close() }
   } finally {
+    await state.host.stop()
+    await rm(state.directory, { recursive: true, force: true })
+  }
+})
+
+
+it('settles the same call id on a later step with that step\'s arguments', async () => {
+  const state = await fixture([
+    toolCallResponse('call_0', 'write_file', { path: 'first.txt', content: 'one' }),
+    toolCallResponse('call_0', 'write_file', { path: 'second.txt', content: 'two' }),
+    textResponse('both written'),
+  ])
+  try {
+    await state.host.run(state.scope, { kind: 'test' }, invocation => state.app.run(['write', 'both'], invocation.signal))
+    expect(await readFile(join(state.workspace, 'first.txt'), 'utf8')).toBe('one')
+    expect(await readFile(join(state.workspace, 'second.txt'), 'utf8')).toBe('two')
+    const storage = new (await import('@redspark/rsh-session-persistence-jsonl')).JsonlSessionBackend({ root: state.sessions, compression: 'none' })
+    try {
+      const snapshots = await storage.list()
+      const id = snapshots[0]?.header.id
+      if (id === undefined) throw new Error('missing Session id')
+      const reader = await storage.open(SessionId(id), 'read')
+      try {
+        const events = (await reader.read()).events
+        const calls = events.filter(event => event.type === 'tool/call')
+        expect(calls.map(event => event.data.callId)).toEqual(['call_0', 'call_0'])
+        expect(calls.map(event => event.data.arguments)).toEqual([
+          JSON.stringify({ path: 'first.txt', content: 'one' }),
+          JSON.stringify({ path: 'second.txt', content: 'two' }),
+        ])
+        expect(events.filter(event => event.type === 'tool/result')).toHaveLength(2)
+      } finally { await reader.close() }
+    } finally { await storage.close() }
+  } finally {
+    await state.host.stop()
+    await rm(state.directory, { recursive: true, force: true })
+  }
+})
+
+function parallelToolCalls(specs: readonly { id: string; name: string; args: object }[]): ReturnType<typeof toolCallResponse> {
+  const chunks: ReturnType<typeof toolCallResponse> = []
+  specs.forEach((spec, index) => {
+    const callId = ToolCallId(spec.id)
+    const argumentsJson = JSON.stringify(spec.args)
+    chunks.push(
+      { type: 'block-start', index, blockType: 'tool-call' },
+      { type: 'tool-call-delta', index, id: callId, name: spec.name, argumentsDelta: argumentsJson },
+      { type: 'block-end', index, block: { type: 'tool-call', id: callId, name: spec.name, arguments: argumentsJson } },
+    )
+  })
+  chunks.push(
+    { type: 'usage', usage: { inputTokens: 10, outputTokens: 5 } },
+    { type: 'finish', reason: { kind: 'tool-calls' } },
+  )
+  return chunks
+}
+
+it('persists later parallel tool results when the first settlement callback throws', async () => {
+  const state = await fixture([parallelToolCalls([
+    { id: 'alpha-1', name: 'alpha', args: { value: 'one' } },
+    { id: 'beta-1', name: 'beta', args: { value: 'two' } },
+  ])])
+  const output = {
+    schema: { type: 'string' as const },
+    render: (_call: NativeToolExecution, value: import('@redspark/rsh-util-values').JsonValue) => {
+      if (typeof value !== 'string') throw new Error('parallel probe output must be text')
+      return { content: [{ type: 'text' as const, text: value }], isError: false }
+    },
+  }
+  const schema = (name: string) => ({
+    name, description: 'Return the supplied value.', parameters: {
+      type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false,
+    },
+  })
+  const removeAlpha = state.tools.registerValueTool({
+    schema: schema('alpha'), output, isConcurrencySafe: () => true,
+    async execute(call) {
+      const value = (call.arguments as { value?: unknown }).value
+      if (typeof value !== 'string') throw new Error('alpha arguments must include value')
+      return value
+    },
+  })
+  const removeBeta = state.tools.registerValueTool({
+    schema: schema('beta'), output, isConcurrencySafe: () => true,
+    async execute(call) {
+      const value = (call.arguments as { value?: unknown }).value
+      if (typeof value !== 'string') throw new Error('beta arguments must include value')
+      return value
+    },
+  })
+  const removeSettlement = state.tools.onSettlement((settlement) => {
+    if (settlement.name === 'alpha') throw new Error('alpha settlement failed')
+    return []
+  })
+  try {
+    await expect(state.host.run(state.scope, { kind: 'parallel-settlement' }, invocation =>
+      state.app.run(['run both'], invocation.signal))).rejects.toThrow('alpha settlement failed')
+    const storage = new JsonlSessionBackend({ root: state.sessions, compression: 'none' })
+    try {
+      const id = (await storage.list())[0]?.header.id
+      if (id === undefined) throw new Error('parallel settlement Session was not stored')
+      const reader = await storage.open(SessionId(id), 'read')
+      try {
+        const events = (await reader.read()).events
+        const results = events.filter(event => event.type === 'tool/result')
+        expect(results.map(event => event.type === 'tool/result' ? event.data.message.source.callId : '')).toEqual(['alpha-1', 'beta-1'])
+        for (const event of results) {
+          if (event.type !== 'tool/result') continue
+          expect(event.data.error?.code).not.toBe('TOOL_OUTCOME_UNKNOWN')
+          const block = event.data.message.content[0]
+          if (block?.type !== 'tool-result') throw new Error('stored tool result has no result block')
+          const inner = block.content[0]
+          if (inner?.type !== 'text') throw new Error('stored tool result has no text')
+          expect(['one', 'two']).toContain(inner.text)
+        }
+      } finally { await reader.close() }
+    } finally { await storage.close() }
+  } finally {
+    removeSettlement()
+    await removeAlpha()
+    await removeBeta()
     await state.host.stop()
     await rm(state.directory, { recursive: true, force: true })
   }
@@ -3326,6 +3452,32 @@ it('keeps builtin tools when no tool Registry is installed', async () => {
   }
 })
 
+it('adds shared Work guidance only for a fresh standard or creation preset', () => {
+  const persona = 'You are a coding agent powered by the fixture model.'
+  const creation = `${persona}\n\nLoad editing-native-presets before changing a preset.`
+  const paragraphs = [
+    'You are RedSpark Harness.',
+    'Do the work in this order. Read the rules that govern the change and the real entry that runs it. Make the smallest change that is correct. Verify that path and fix what fails. After the check is green, remove duplication. Measure performance and keep a worthwhile improvement. Rerun the affected checks and report what they showed.',
+    'Validate data at external boundaries. Trust typed values already checked in this process. Use an existing task tool only when the work is complex.',
+  ]
+  const guided = `${persona}\n\n${paragraphs.join('\n\n')}`
+  expect(withFreshWorkIdentity(persona, undefined, 'standard')).toBe(guided)
+  expect(withFreshWorkIdentity(creation, undefined, 'creation')).toBe(`${creation}\n\n${paragraphs.join('\n\n')}`)
+  expect(withFreshWorkIdentity(persona, undefined, 'custom')).toBe(persona)
+  expect(withFreshWorkIdentity(persona, undefined, null)).toBe(persona)
+  expect(withFreshWorkIdentity(persona, undefined, 'minimal')).toBe(persona)
+  const historical = 'You are a helpful software engineer assistant.'
+  expect(withFreshWorkIdentity(historical, historical, 'standard')).toBe(historical)
+  const storedNewline = `${persona}\n\n${paragraphs.join('\n')}`
+  expect(withFreshWorkIdentity(persona, storedNewline, null)).toBe(storedNewline)
+  const asked = `${persona}\n\n${paragraphs.map(paragraph => paragraph.replace(
+    'Measure performance and keep a worthwhile improvement.',
+    'Measure performance only when the task asks for it.',
+  )).join('\n')}`
+  expect(withFreshWorkIdentity(persona, asked, null)).toBe(asked)
+  expect(withFreshWorkIdentity(persona, guided, 'custom')).toBe(guided)
+})
+
 it('uses a complete persona as the only system prompt and omits runtime context', async () => {
   const policy = new NativeSandboxPolicy({ mode: 'workspace-write', workspaceRoot: process.cwd() })
   const state = await fixture([textResponse('done')], {
@@ -3555,6 +3707,51 @@ it('a fork applies the current sandbox override and approval pin after its compl
     releaseApproval?.()
     await releaseTool?.()
     await state.host.stop()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+it('accepts only an exact stored prompt or its exact legacy candidate', () => {
+  expect(storedSystemPromptMatches('current', ['current'], {})).toBe(true)
+  expect(storedSystemPromptMatches('legacy', ['current', 'legacy'], {})).toBe(true)
+  expect(storedSystemPromptMatches('legacy ', ['current', 'legacy'], {})).toBe(false)
+  expect(storedSystemPromptMatches('current extra', ['current', 'legacy'], {})).toBe(false)
+  expect(storedSystemPromptMatches('Hello {{model}}', ['Hello fixture'], { model: 'fixture' })).toBe(true)
+})
+
+it('resumes a stored root SDK prompt after the section moves to its preset scope', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'rsh-native-headless-sdk-scope-'))
+  const id = SessionId('scoped-sdk-resume')
+  const route = brandString<NativeRootRouteId>('root')
+  const signal = new AbortController().signal
+  const message = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Reply briefly.' }] })
+  let active: Awaited<ReturnType<typeof fixture>>['host'] | undefined
+  try {
+    const first = await fixture([textResponse('Scoped SDK stored.')], { directory, sdkPrompt: true })
+    active = first.host
+    await first.rootExecution.execute({ route, id, resume: false, message }, signal)
+    const stored = systemMessageText(await readStoredEvents(first.sessions, id))
+    expect(stored).toContain('## Writing code for run_code')
+    await first.host.stop()
+    active = undefined
+
+    const resumed = await fixture([textResponse('Resume kept.'), textResponse('Fresh scope answer.')], { directory, sdkPrompt: true, sdkChild: true })
+    active = resumed.host
+    await resumed.rootExecution.execute({ route, id, resume: true, message }, signal)
+    expect(systemMessageText(await readStoredEvents(resumed.sessions, id))).toBe(stored)
+    const freshId = SessionId('scoped-sdk-fresh')
+    await resumed.rootExecution.execute({ route, id: freshId, resume: false, message }, signal)
+    const fresh = systemMessageText(await readStoredEvents(resumed.sessions, freshId))
+    expect(fresh).not.toContain('## Writing code for run_code')
+    expect(fresh.length).toBeLessThan(stored.length / 2)
+    const freshRequest = resumed.adapter.requests.at(-1)
+    const builtin = freshRequest?.tools?.find(tool => tool.name === 'run_code')
+    expect(builtin).toMatchObject({ parameters: { required: ['program'] } })
+    expect(builtin?.description).not.toContain('available tools')
+    await resumed.host.stop()
+    active = undefined
+  } finally {
+    await active?.stop()
     await rm(directory, { recursive: true, force: true })
   }
 })

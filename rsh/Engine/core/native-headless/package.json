@@ -71,7 +71,14 @@
     "lib/native.js",
     "lib/lifecycle-events.js",
     "lib/shared-*.js",
-    "lib/types/**/*.d.ts"
+    "lib/types/**/*.d.ts",
+    "native/LICENSE",
+    "native/NOTICE",
+    "native/linux-x64/turn-control.node",
+    "native/linux-arm64/turn-control.node",
+    "native/darwin-arm64/turn-control.node",
+    "native/darwin-x64/turn-control.node",
+    "native/win32-x64/turn-control.node"
   ],
   "license": "MIT",
   "devDependencies": {
@@ -81,7 +88,6 @@
     "@redspark/rsh-tool-code-runtime": "workspace:^",
     "@redspark/rsh-session-projection": "workspace:^",
     "@redspark/rsh-session-persistence-jsonl": "workspace:^",
-    "@redspark/rsh-token-meter": "workspace:^",
     "@redspark/rsh-native-approval": "workspace:^",
     "@redspark/rsh-native-code-runtime": "workspace:^",
     "@redspark/rsh-native-file-reference-local": "workspace:^",
@@ -116,6 +122,8 @@
     "@redspark/rsh-tmux-context-definition": "workspace:^",
     "@redspark/rsh-native-model-execution": "workspace:^",
     "@redspark/rsh-brand": "workspace:^",
+    "@redspark/rsh-compaction": "workspace:^",
+    "@redspark/rsh-token-meter": "workspace:^",
     "@redspark/rsh-native-session-execution": "workspace:^",
     "@redspark/rsh-agent-presets": "workspace:^",
     "@redspark/rsh-workspace-definition": "workspace:^",

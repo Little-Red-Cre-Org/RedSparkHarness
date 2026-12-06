@@ -89,6 +89,7 @@ export interface NativePromptSection {
 export class NativePromptRegistry {
   private readonly sections: NativeContributions<NativePromptSection>
   private readonly runtimeContextSuppressors: NativeContributions<true>
+  private readonly legacyRootSections = new Map<string, NativePromptSection>()
 
   /** @param scope - Provider scope containing its contributions and consuming Agents. */
   constructor(private readonly scope: NativeScope) {
@@ -105,6 +106,33 @@ export class NativePromptRegistry {
   register(section: NativePromptSection, scope?: NativeScope): () => void {
     if (!Number.isFinite(section.order)) throw new Error(`native-prompt: invalid order for ${section.name}`)
     return this.sections.register(section.name, section, scope)
+  }
+
+  /**
+   * Remember a section that older profiles rendered from the Provider root.
+   * Admission can render it for a scope that no longer sees the scoped registration.
+   * @param section - the same section object registered in its installing scope.
+   * @returns removal of this exact remembered section.
+   */
+  retainLegacyRootSection(section: NativePromptSection): () => void {
+    const current = this.legacyRootSections.get(section.name)
+    if (current !== undefined && current !== section) {
+      throw new Error(`native-prompt: duplicate legacy root section ${section.name}`)
+    }
+    this.legacyRootSections.set(section.name, section)
+    return () => {
+      if (this.legacyRootSections.get(section.name) === section) this.legacyRootSections.delete(section.name)
+    }
+  }
+
+  /**
+   * Legacy root sections that this scope does not already see.
+   * @param scope - consuming Agent scope.
+   * @returns sections to include in one exact historical render.
+   */
+  legacyRootAdditions(scope: NativeScope = this.scope): readonly NativePromptSection[] {
+    const visible = this.sections.visible(scope)
+    return [...this.legacyRootSections.values()].filter(section => !visible.has(section.name))
   }
 
   /**
@@ -140,11 +168,16 @@ export class NativePromptRegistry {
    * A single visible complete section is the entire result.
    * @param scope - consuming scope, defaulting to the Provider scope for diagnostics.
    * @param context - Session tool allowlist constraint, when available.
+   * @param additional - extra sections included when this scope does not already show the same name. Defaults to none.
    * @returns assembled system-prompt additions.
    * @throws when more than one visible section is complete.
    */
-  async render(scope = this.scope, context?: NativePromptRenderContext): Promise<string> {
-    const ordered = this.selected(scope)
+  async render(
+    scope = this.scope,
+    context?: NativePromptRenderContext,
+    additional: readonly NativePromptSection[] = [],
+  ): Promise<string> {
+    const ordered = this.selected(scope, additional)
     const text = await Promise.all(ordered.map(async section => section.text(scope, context)))
     const variables = context?.variables ?? {}
     return text
@@ -157,10 +190,15 @@ export class NativePromptRegistry {
   clear(): void {
     this.sections.clear()
     this.runtimeContextSuppressors.clear()
+    this.legacyRootSections.clear()
   }
 
-  private selected(scope: NativeScope): NativePromptSection[] {
-    const ordered = [...this.sections.visible(scope).values()].sort((left, right) => left.order - right.order
+  private selected(scope: NativeScope, additional: readonly NativePromptSection[] = []): NativePromptSection[] {
+    const visible = this.sections.visible(scope)
+    for (const section of additional) {
+      if (!visible.has(section.name)) visible.set(section.name, section)
+    }
+    const ordered = [...visible.values()].sort((left, right) => left.order - right.order
       || (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
     const complete = ordered.filter(section => section.complete === true)
     if (complete.length > 1) {

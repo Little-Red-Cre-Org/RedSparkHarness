@@ -77,6 +77,12 @@
     },
     {
       "path": "../../../Modules/Official/attachment/attachment"
+    },
+    {
+      "path": "../../compaction/compaction"
+    },
+    {
+      "path": "../../llm/token-meter"
     }
   ]
 }

@@ -19,6 +19,9 @@ import type { NativeStepAdmissionCommitCheck } from '@redspark/rsh-native-sessio
 import type { NativeSessionOwnerApproval } from '@redspark/rsh-native-session-execution'
 import type {} from '@redspark/rsh-native-session-execution/native'
 import { NativeContinuationSession } from './continuation-session.ts'
+import { RUST_TURN_UPSTREAM, nativeTurnExecutorRecord, openSelectedTurnController, readRustTurnCommand } from './turn-executor.ts'
+import { nativeCompactionProvider } from '@redspark/rsh-compaction/native'
+import { nativeTokenMeterProvider } from '@redspark/rsh-token-meter/native'
 import { NativeContinuationRuntime } from './continuation-runtime.ts'
 import { NativeContinuationActivation } from './continuation-activation.ts'
 import { NativeProgramActiveSession } from './continuation-active-session.ts'
@@ -45,7 +48,7 @@ import type { NativeExternalToolCall, NativeExternalToolInvocation, NativeExtern
   NativeToolApprovalRequest, NativeToolDelegationContext, NativeToolExecution, NativeToolExecutionSnapshot,
   NativeToolPreCallInput, NativeToolRegistry, NativeToolResult,
   ToolSdkSchema } from '@redspark/rsh-native-tools'
-import type { NativePromptRegistry } from '@redspark/rsh-native-prompt'
+import type { NativePromptRegistry, NativePromptSection } from '@redspark/rsh-native-prompt'
 import { interpolatePromptText } from '@redspark/rsh-native-prompt'
 import { NativeAgentId, type NativeAgent, type NativeAgentRegistry } from '@redspark/rsh-native-agent'
 import type { SessionSandboxPolicy } from '@redspark/rsh-sandbox/native'
@@ -68,6 +71,7 @@ import {
   type GenerateOptions, type Message, type ToolCallBlock, type ToolSchema, type UserMessage,
 } from '@redspark/rsh-llm/native'
 import { interruptedTurnClosers, SESSION_FORMAT_VERSION, Session, SessionId, SessionSeq,
+  TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN,
   type SessionEvent, type SessionHeader, type TurnEndCancelCause } from '@redspark/rsh-session/native'
 import { assertNever, deepFreeze, type JsonValue } from '@redspark/rsh-util-values'
 import type { NativeSessionPersistenceOperations } from '@redspark/rsh-session-persistence/native'
@@ -368,6 +372,41 @@ function storedScheduledOrigin(events: readonly SessionEvent[], inheritedEventCo
  * @param variables - values to interpolate into the stored text.
  * @returns whether both texts agree once the stored one is rendered.
  */
+const WORK_GUIDANCE_PARAGRAPHS = [
+  'You are RedSpark Harness.',
+  'Do the work in this order. Read the rules that govern the change and the real entry that runs it. Make the smallest change that is correct. Verify that path and fix what fails. After the check is green, remove duplication. Measure performance and keep a worthwhile improvement. Rerun the affected checks and report what they showed.',
+  'Validate data at external boundaries. Trust typed values already checked in this process. Use an existing task tool only when the work is complex.',
+]
+const SHARED_WORK_GUIDANCE = WORK_GUIDANCE_PARAGRAPHS.join('\n\n')
+/** The same guidance as first stored, with single newlines. Reopen keeps this exact block. */
+const STORED_NEWLINE_WORK_GUIDANCE = WORK_GUIDANCE_PARAGRAPHS.join('\n')
+
+/** Guidance written before the measured-improvement sentence. Reopen keeps this exact block. */
+const STORED_ASKED_PERFORMANCE_GUIDANCE = [
+  'You are RedSpark Harness.',
+  'Do the work in this order. Read the rules that govern the change and the real entry that runs it. Make the smallest change that is correct. Verify that path and fix what fails. After the check is green, remove duplication. Measure performance only when the task asks for it. Rerun the affected checks and report what they showed.',
+  'Validate data at external boundaries. Trust typed values already checked in this process. Use an existing task tool only when the work is complex.',
+].join('\n')
+
+const STORED_WORK_GUIDANCE = [SHARED_WORK_GUIDANCE, STORED_NEWLINE_WORK_GUIDANCE, STORED_ASKED_PERFORMANCE_GUIDANCE]
+
+/**
+ * Append shared Work guidance for a fresh built-in standard or creation Session.
+ * Other presets and Sessions without that built-in mode keep the composed prompt.
+ * A stored prompt that already contains one of these blocks keeps that same block.
+ * A stored prompt without the block stays unchanged, including an older standard or creation Session.
+ * @param prompt - prompt composed from the current profile.
+ * @param stored - system text already stored for this Session, when one exists.
+ * @param preset - accepted persisted preset, or the live lease id when no fact is stored yet.
+ * @returns the prompt to record and send.
+ */
+export function withFreshWorkIdentity(prompt: string, stored: string | undefined, preset: string | null): string {
+  const retained = stored === undefined ? undefined : STORED_WORK_GUIDANCE.find(block => stored.includes(block))
+  if (retained !== undefined) return prompt.includes(retained) ? prompt : `${prompt}\n\n${retained}`
+  if (stored !== undefined || (preset !== 'standard' && preset !== 'creation')) return prompt
+  return prompt.includes(SHARED_WORK_GUIDANCE) ? prompt : `${prompt}\n\n${SHARED_WORK_GUIDANCE}`
+}
+
 function sameRenderedPrompt(
   stored: string,
   current: string,
@@ -380,6 +419,22 @@ function sameRenderedPrompt(
   } catch {
     return false
   }
+}
+
+/**
+ * Accept a stored system prompt when it equals the current render or one exact legacy render.
+ * Any other difference still fails. Interpolation is the only rewriting applied to the stored text.
+ * @param stored - system message text read from the Session.
+ * @param candidates - current prompt, then the exact historical root-section prompt when it differs.
+ * @param variables - profile values interpolated into a stored template.
+ * @returns whether the stored text matches one candidate.
+ */
+export function storedSystemPromptMatches(
+  stored: string,
+  candidates: readonly string[],
+  variables: Readonly<Record<string, string>>,
+): boolean {
+  return candidates.some(candidate => sameRenderedPrompt(stored, candidate, variables))
 }
 
 /** Validate native Program turn settings.
@@ -492,12 +547,28 @@ function cancellationCause(value: unknown): TurnEndCancelCause {
   }
 }
 
-function parseArgs(args: readonly string[]): { prompt: string; resume?: ReturnType<typeof SessionId> } {
-  if (args[0] === '--resume') {
-    if (args[1] === undefined || args[1].length === 0) throw new Error('native-headless: --resume needs a Session id')
-    return { resume: SessionId(args[1]), prompt: args.slice(2).join(' ') }
+function parseArgs(args: readonly string[]): { prompt: string; resume?: ReturnType<typeof SessionId>; preset?: string } {
+  const rest = [...args]
+  let resume: ReturnType<typeof SessionId> | undefined
+  let preset: string | undefined
+  while (rest[0] === '--resume' || rest[0] === '--preset') {
+    const flag = rest[0]
+    const value = rest[1]
+    if (value === undefined || value.length === 0 || value.startsWith('--')) {
+      throw new Error(flag === '--resume'
+        ? 'native-headless: --resume needs a Session id'
+        : 'native-headless: --preset needs a preset id')
+    }
+    if (flag === '--resume') resume = SessionId(value)
+    else preset = value
+    rest.splice(0, 2)
   }
-  return { prompt: args.join(' ') }
+  if (resume !== undefined && preset !== undefined) throw new Error('native-headless: --preset is fresh-only')
+  return {
+    prompt: rest.join(' '),
+    ...resume === undefined ? {} : { resume },
+    ...preset === undefined ? {} : { preset },
+  }
 }
 
 function imageReferences(...contents: readonly (readonly ContentBlock[])[]): readonly ImageAttachmentRef[] {
@@ -541,6 +612,29 @@ class NativeApprovalRejection extends Error {
     super(`native-headless: tool ${toolName} approval ${outcome}`)
     this.name = 'NativeApprovalRejection'
   }
+}
+
+/** Read abort after an await. The flag can change while this turn is suspended. */
+function readAbortFlag(current: AbortSignal): boolean {
+  return current.aborted
+}
+
+/** Throw a recorded failure without dropping a non-Error cause. */
+function thrownError(value: unknown): Error {
+  if (value instanceof Error) return value
+  return new Error(typeof value === 'string' ? value : 'native-headless: turn failed', { cause: value })
+}
+
+/**
+ * Report whether `error` is the abort reason already owned by `signal`.
+ * The continuation driver treats that exact reason, and an AbortError wrapping it, as an expected interruption.
+ * @param signal - turn signal.
+ * @param error - failure recorded while the turn was aborting.
+ * @returns true when throwing the signal preserves the reason the driver already recognizes.
+ */
+function isActiveAbort(signal: AbortSignal, error: unknown): boolean {
+  return signal.aborted && (error === signal.reason
+    || (error instanceof Error && error.name === 'AbortError' && error.cause === signal.reason))
 }
 
 /** One profile-owned application; the host cancels admitted work before releasing its Providers. */
@@ -988,6 +1082,7 @@ export class NativeHeadlessApplication implements NativeApplication {
    * @param failure - exact resume or fork refusal.
    * @param config - profile prompt and render variables.
    * @param promptContext - section render variables and tool constraints.
+   * @param preset - accepted persisted preset, or the lease id when admission has no stored fact.
    */
   private async retainAdmissionPrompt(
     agent: NativeAgent,
@@ -997,6 +1092,7 @@ export class NativeHeadlessApplication implements NativeApplication {
     failure: string,
     config: Readonly<Config>,
     promptContext: Parameters<NativePromptRegistry['render']>[1],
+    preset: string | null,
   ): Promise<void> {
     const rollback = this.promptToolPreparation?.prepare(agent, rootOrigin === 'scheduled'
       ? { invocation, rootOrigin: 'scheduled' } : { invocation })
@@ -1008,15 +1104,17 @@ export class NativeHeadlessApplication implements NativeApplication {
       }
       throw error
     }
-    let systemPrompt: string
+    const priorSystem = messages.findLast(message => message.role === 'system')
+    const priorText = priorSystem?.content[0]?.type === 'text' ? priorSystem.content[0].text : undefined
+    let candidates: readonly string[]
     try {
-      systemPrompt = await this.composedSystemPrompt(agent.scope, config.systemPrompt, promptContext)
+      candidates = await this.admissionPromptCandidates(
+        agent.scope, config.systemPrompt, promptContext, priorText, preset, promptVariables(config))
     } catch (error: unknown) {
       return rollbackAfter(error)
     }
-    const priorSystem = messages.findLast(message => message.role === 'system')
     if (priorSystem !== undefined && (priorSystem.content[0]?.type !== 'text'
-      || !sameRenderedPrompt(priorSystem.content[0].text, systemPrompt, promptVariables(config)))) {
+      || !storedSystemPromptMatches(priorSystem.content[0].text, candidates, promptVariables(config)))) {
       await rollbackAfter(new Error(failure))
     }
   }
@@ -1029,14 +1127,32 @@ export class NativeHeadlessApplication implements NativeApplication {
    * @param context - render variables and tool constraints.
    * @returns the prompt recorded before the request.
    */
+  private async admissionPromptCandidates(
+    scope: NativeScope,
+    base: string,
+    context: Parameters<NativePromptRegistry['render']>[1],
+    stored: string | undefined,
+    preset: string | null,
+    variables: Readonly<Record<string, string>>,
+  ): Promise<readonly string[]> {
+    const current = withFreshWorkIdentity(await this.composedSystemPrompt(scope, base, context), stored, preset)
+    if (stored === undefined || storedSystemPromptMatches(stored, [current], variables)) return [current]
+    const extras = this.promptSections?.legacyRootAdditions(scope) ?? []
+    if (extras.length === 0) return [current]
+    const legacy = withFreshWorkIdentity(
+      await this.composedSystemPrompt(scope, base, context, extras), stored, preset)
+    return legacy === current ? [current] : [current, legacy]
+  }
+
   private async composedSystemPrompt(
     scope: NativeScope,
     base: string,
     context: Parameters<NativePromptRegistry['render']>[1],
+    additional: readonly NativePromptSection[] = [],
   ): Promise<string> {
     const sections = this.promptSections
     if (sections === undefined) return base
-    const additions = await sections.render(scope, context)
+    const additions = await sections.render(scope, context, additional)
     if (sections.hasCompleteSection(scope)) return additions
     return additions === '' ? base : `${base}\n\n${additions}`
   }
@@ -1063,7 +1179,7 @@ export class NativeHeadlessApplication implements NativeApplication {
       }
     }
     if (rootExecution !== undefined) {
-      if (signal.aborted) onRootAbort()
+      if (readAbortFlag(signal)) onRootAbort()
       else signal.addEventListener('abort', onRootAbort, { once: true })
     }
     try {
@@ -1088,7 +1204,7 @@ export class NativeHeadlessApplication implements NativeApplication {
         await this.retainAdmissionPrompt(agent, invocation,
           request.rootOrigin === 'scheduled' ? 'scheduled' : undefined,
           fresh.deriveMessages(), 'native-headless: fork source systemPrompt differs from profile configuration',
-          config, promptContext)
+          config, promptContext, foldNativeAgentPresetFacts(fresh.header, [...forkSeed.events, ...constructorEvents]).preset)
       }
       const writer = resident?.writer ?? (fresh !== undefined
         ? await this.storage.create(fresh.header, { signal, inheritedEventCount: fresh.inheritedEventCount })
@@ -1110,6 +1226,7 @@ export class NativeHeadlessApplication implements NativeApplication {
       let turn = 1
       let settledAnswer: string | undefined
       let concludedByTool = false
+      const turnConcludedByTool = (): boolean => concludedByTool
       let admissionInvalidated = false
       const isAdmissionInvalidated = (): boolean => admissionInvalidated
       let exitCode = 1
@@ -1187,7 +1304,7 @@ export class NativeHeadlessApplication implements NativeApplication {
             || (resident !== undefined ? resident.scheduledRoot : storedScheduledOrigin(policyEvents, writer.inheritedEventCount))
           await this.retainAdmissionPrompt(agent, invocation, scheduled ? 'scheduled' : undefined,
             session.deriveMessages(), 'native-headless: resumed Session systemPrompt differs from profile configuration',
-            config, promptContext)
+            config, promptContext, acceptedPreset)
         }
         this.activeSessions.set(id, session)
         const record = (event: SessionEvent): void => {
@@ -1226,6 +1343,7 @@ export class NativeHeadlessApplication implements NativeApplication {
           releaseObservation = undefined
         }
         turnOwnership = { preparingStep: false }
+        const turnControl = turnOwnership
         this.currentTurns.set(owner, turnOwnership)
         const rootEpoch = this.rootEpochs.get(id)
         if (rootEpoch !== undefined) turnOwnership.release = rootEpoch.activation.retainChild()
@@ -1624,7 +1742,7 @@ export class NativeHeadlessApplication implements NativeApplication {
           } catch (error: unknown) {
             await persist()
             await writer.flush()
-            await activeOwner.settled(signal.aborted
+            await activeOwner.settled(readAbortFlag(signal)
               ? { kind: 'aborted', reason: cancellationCause(signal.reason) }
               : { kind: 'error', error: { code: 'UNKNOWN', message: error instanceof Error ? error.message : String(error) } })
             throw error
@@ -1634,6 +1752,28 @@ export class NativeHeadlessApplication implements NativeApplication {
           await activeOwner.settled({ kind: 'completed' })
           return { exitCode: 0 }
         }
+        const turnExecutor = nativeTurnExecutorRecord(policyEvents, writer.inheritedEventCount)
+        const turnMeter = nativeTokenMeterProvider(agent.scope)
+        const turnCompaction = nativeCompactionProvider(agent.scope)
+        const measuredUsage = (): number | null => {
+          const total = nativeTokenMeterProvider(agent.scope)?.measure(session).totalTokens
+          if (total === undefined || !Number.isFinite(total) || total < 0) return null
+          return Math.trunc(total)
+        }
+        const openingUsage = measuredUsage()
+        const rustConfig = JSON.stringify({
+          maxSteps: config.maxSteps,
+          streamMaxRetries: 0,
+          autoCompactTokens: null,
+          usageTokens: openingUsage ?? 0,
+          usageObserved: openingUsage !== null,
+          contextWindow: session.requestContext()?.contextWindow ?? null,
+          previousContextWindow: null,
+          modelDownshift: false,
+          compactGeneration: session.surface.replaceGeneration,
+          pressureChecks: turnMeter !== undefined && turnCompaction !== undefined,
+        })
+        const rustController = openSelectedTurnController(turnExecutor, rustConfig)
         let message = request.message
         let stagedFileAdmission: NativeStagedFileAdmission | undefined
         if (request.prepareMessage !== undefined) {
@@ -1666,8 +1806,20 @@ export class NativeHeadlessApplication implements NativeApplication {
             throw error
           }
         }
-        track(session.append('turn/start', { turn }))
+        if (rustController !== undefined && !turnExecutor.recorded) {
+          for (const event of session.appendBatch([
+            { type: 'native-turn/executor', data: {
+              executor: 'rust-turn', generation: 1, upstream: RUST_TURN_UPSTREAM,
+            } },
+            { type: 'turn/start', data: { turn } },
+          ])) track(event)
+        } else {
+          track(session.append('turn/start', { turn }))
+        }
         let reason: import('@redspark/rsh-session/native').TurnEndReason = { kind: 'completed' }
+        let primaryFailure: unknown
+        const releasePressure = rustController !== undefined && turnCompaction !== undefined
+          ? turnCompaction.holdAutomaticPressure(session) : undefined
         try {
           const prepare = async () => {
             const defaults = invocation === 'root' ? this.rootDefaults(config) : config
@@ -1729,389 +1881,831 @@ export class NativeHeadlessApplication implements NativeApplication {
                 ...decision.context === undefined ? {} : { context: decision.context } }
             }
           }
-          const initialInputs = await (async () => {
-            turnOwnership.preparingStep = true
-            try {
-              const inputs = await admit(1)
-              request.initialize?.((type, data, ...options) => {
-                const event = session.append(type, data, ...options)
-                track(event as SessionEvent)
-                return event
-              })
-              await persist()
-              request.onReady?.(agent)
-              return inputs
-            } finally {
-              turnOwnership.preparingStep = false
-            }
-          })()
-          let firstAdmission = true
           // One announcement per Session, not per resumed turn: a restored Session whose
           // first turn already ran starts at a later turn number and never re-announces.
           let announcement: 'announced' | undefined = turn === 1 ? undefined : 'announced'
-          for (let step = 1; step <= config.maxSteps;) {
-            turnOwnership.preparingStep = true
-            try {
-              signal.throwIfAborted()
-              const admitted = firstAdmission ? initialInputs : await admit(step)
-              firstAdmission = false
-              if (admitted === undefined) break
-              const { inputs, selection, preparedStep, commitChecks } = admitted
-              const hookContexts = admitted.context ?? []
-              const hasCurrentCandidates = (): boolean => admitted.snapshot === undefined
-              || eligibleInboxMatches(owner, step, admitted.snapshot)
-              if (!hasCurrentCandidates()) continue
-              activePreparedStep = preparedStep
-              const stepConfig = preparedStep.config
-              const instructionContexts = await this.agentInstructions?.prepare(session, inputs, signal)
-              signal.throwIfAborted()
-              if (!hasCurrentCandidates()) continue
-              const timeContext = this.timeContext?.prepare({ session, turn, step })
-              const tmuxContext = await this.tmuxContext?.prepare({ session, turn, step, signal })
-              signal.throwIfAborted()
-              if (!hasCurrentCandidates()) continue
-              let candidateChanged = false
-              const hasCandidateChanged = (): boolean => candidateChanged
-              const acceptStep = async (requestContextMessages: readonly UserMessage[]): Promise<'accepted' | 'rejected'> => {
-                if (activeOwner !== undefined) {
-                  if (!hasCurrentCandidates()) {
-                    candidateChanged = true
-                    return 'rejected'
-                  }
-                  const admittedIds = new Set(inputs.map(input => input.id))
-                  const rejected = new Set<MessageId>()
-                  for (const check of commitChecks) {
-                    const rejectedByCheck: unknown = check()
-                    if (!Array.isArray(rejectedByCheck)) {
-                      if (typeof rejectedByCheck === 'object' && rejectedByCheck !== null && 'then' in rejectedByCheck) {
-                      // Observe a rejected async check after refusing its result synchronously.
-                        void Promise.resolve(rejectedByCheck).then(undefined, () => undefined)
-                      }
-                      throw new Error('native-headless: admission commit check must return message ids synchronously')
+          let heldAdmission: Exclude<Awaited<ReturnType<typeof admit>>, undefined> | undefined
+          let assistantText = ''
+          const openTurn = async (): Promise<void> => {
+            request.initialize?.((type, data, ...options) => {
+              const event = session.append(type, data, ...options)
+              track(event as SessionEvent)
+              return event
+            })
+            await persist()
+            request.onReady?.(agent)
+          }
+          const accept = async (step: number): Promise<'accepted' | 'retry' | 'rejected'> => {
+            const admitted = heldAdmission
+            if (admitted === undefined) throw new Error('native-headless: accept requires an admitted step')
+            const { inputs, selection, preparedStep, commitChecks } = admitted
+            const hookContexts = admitted.context ?? []
+            const hasCurrentCandidates = (): boolean => admitted.snapshot === undefined
+            || eligibleInboxMatches(owner, step, admitted.snapshot)
+            if (!hasCurrentCandidates()) return 'retry'
+            activePreparedStep = preparedStep
+            const stepConfig = preparedStep.config
+            const instructionContexts = await this.agentInstructions?.prepare(session, inputs, signal)
+            signal.throwIfAborted()
+            if (!hasCurrentCandidates()) return 'retry'
+            const timeContext = this.timeContext?.prepare({ session, turn, step })
+            const tmuxContext = await this.tmuxContext?.prepare({ session, turn, step, signal })
+            signal.throwIfAborted()
+            if (!hasCurrentCandidates()) return 'retry'
+            let candidateChanged = false
+            const hasCandidateChanged = (): boolean => candidateChanged
+            const acceptStep = async (requestContextMessages: readonly UserMessage[]): Promise<'accepted' | 'rejected'> => {
+              if (activeOwner !== undefined) {
+                if (!hasCurrentCandidates()) {
+                  candidateChanged = true
+                  return 'rejected'
+                }
+                const admittedIds = new Set(inputs.map(input => input.id))
+                const rejected = new Set<MessageId>()
+                for (const check of commitChecks) {
+                  const rejectedByCheck: unknown = check()
+                  if (!Array.isArray(rejectedByCheck)) {
+                    if (typeof rejectedByCheck === 'object' && rejectedByCheck !== null && 'then' in rejectedByCheck) {
+                    // Observe a rejected async check after refusing its result synchronously.
+                      void Promise.resolve(rejectedByCheck).then(undefined, () => undefined)
                     }
-                    for (const messageId of rejectedByCheck as MessageId[]) {
-                      if (!admittedIds.has(messageId)) throw new Error('native-headless: admission commit check rejected an unadmitted message')
-                      rejected.add(messageId)
-                    }
+                    throw new Error('native-headless: admission commit check must return message ids synchronously')
                   }
-                  if (!hasCurrentCandidates()) {
-                    candidateChanged = true
-                    return 'rejected'
+                  for (const messageId of rejectedByCheck as MessageId[]) {
+                    if (!admittedIds.has(messageId)) throw new Error('native-headless: admission commit check rejected an unadmitted message')
+                    rejected.add(messageId)
                   }
-                  if (rejected.size > 0) {
-                    if (turnOwnership !== undefined) turnOwnership.preparingStep = false
-                    await owner.remove([...rejected], 'canceled', signal)
-                    admissionInvalidated = true
-                    exitCode = 0
-                    return 'rejected'
-                  }
-                  signal.throwIfAborted()
-                  if (!hasCurrentCandidates()) {
-                    candidateChanged = true
-                    return 'rejected'
-                  }
-                  owner.removePending(inputs.map(input => input.id), undefined)
+                }
+                if (!hasCurrentCandidates()) {
+                  candidateChanged = true
+                  return 'rejected'
+                }
+                if (rejected.size > 0) {
                   if (turnOwnership !== undefined) turnOwnership.preparingStep = false
+                  await owner.remove([...rejected], 'canceled', signal)
+                  admissionInvalidated = true
+                  exitCode = 0
+                  return 'rejected'
                 }
-                track(session.append('step/start', { turn, step }))
-                // Address the system node by its seq. deriveMessages() drops nodes that project to
-                // null, so its indices cannot index surface.nodes.
-                // Re-render sections here: a section may change between steps, and the
-                // in-history route records the changed prompt after the cached one.
-                const stepPrompt = await this.composedSystemPrompt(agent.scope, config.systemPrompt, promptContext)
-                const systemSeq = firstSystemNodeSeq(session)
-                const storedText = systemSeq === undefined ? undefined : systemNodeText(session, systemSeq)
-                const promptChanged = storedText !== undefined
-                  && !sameRenderedPrompt(storedText, stepPrompt, promptVariables(config))
-                if (step === 1) {
-                  if (invocation === 'delegated' && forkSeed !== undefined && systemSeq !== undefined
-                    && (storedText === undefined || promptChanged)) {
-                    // The child prompt adds delegation text the copied parent system node does not have.
-                    track(session.append('system/message', { turn, step, message: createSystemMessage(stepPrompt, 'native-headless') },
-                      { surfaceOp: { op: 'replace', startSeq: systemSeq, endSeq: systemSeq }, sourceEventSeqs: [systemSeq] }))
-                  } else if (systemSeq === undefined) {
-                    track(session.append('system/message', { turn, step, message: createSystemMessage(stepPrompt, 'native-headless') }, { surfaceOp: 'append' }))
-                  }
-                } else if (promptChanged && preparedStep.modelInfo?.systemPromptUpdate === 'in-history') {
-                  // An in-history route keeps cached history intact and appends the changed prompt
-                  // after it, so the earlier request prefix stays valid for prompt caching.
+                signal.throwIfAborted()
+                if (!hasCurrentCandidates()) {
+                  candidateChanged = true
+                  return 'rejected'
+                }
+                owner.removePending(inputs.map(input => input.id), undefined)
+                if (turnOwnership !== undefined) turnOwnership.preparingStep = false
+              }
+              track(session.append('step/start', { turn, step }))
+              // Address the system node by its seq. deriveMessages() drops nodes that project to
+              // null, so its indices cannot index surface.nodes.
+              // Re-render sections here: a section may change between steps, and the
+              // in-history route records the changed prompt after the cached one.
+              const systemSeq = firstSystemNodeSeq(session)
+              const storedText = systemSeq === undefined ? undefined : systemNodeText(session, systemSeq)
+              const promptCandidates = await this.admissionPromptCandidates(
+                agent.scope, config.systemPrompt, promptContext, storedText, acceptedPreset, promptVariables(config))
+              const stepPrompt = promptCandidates[0] ?? ''
+              const promptChanged = storedText !== undefined
+                && !storedSystemPromptMatches(storedText, promptCandidates, promptVariables(config))
+              if (step === 1) {
+                if (invocation === 'delegated' && forkSeed !== undefined && systemSeq !== undefined
+                  && (storedText === undefined || promptChanged)) {
+                  // The child prompt adds delegation text the copied parent system node does not have.
                   track(session.append('system/message', { turn, step, message: createSystemMessage(stepPrompt, 'native-headless') },
-                    { surfaceOp: 'append' }))
+                    { surfaceOp: { op: 'replace', startSeq: systemSeq, endSeq: systemSeq }, sourceEventSeqs: [systemSeq] }))
+                } else if (systemSeq === undefined) {
+                  track(session.append('system/message', { turn, step, message: createSystemMessage(stepPrompt, 'native-headless') }, { surfaceOp: 'append' }))
                 }
-                // Prepare reads canonical mentions. Persist their display labels after preparation.
-                const persistedInputs = this.sessionReference?.rewrite(inputs) ?? inputs
-                for (const input of persistedInputs) {
-                  track(session.append('user/message', input, { surfaceOp: 'append' }))
-                }
-                // A prompt-admission hook's guidance joins the opened step as its own
-                // sourced message; it is not captured input, so it is appended rather
-                // than selected.
-                for (const context of hookContexts) {
-                  track(session.append('user/message', context, { surfaceOp: 'append' }))
-                }
-                // References and workspace instructions are part of the admitted input, so they
-                // precede the runtime-context snapshot. That is the order the compatibility
-                // pre-step projection persists.
-                for (const instructionContext of instructionContexts ?? []) {
-                  track(session.append('user/message', instructionContext, { surfaceOp: 'append' }))
-                }
-                // The standing policies reach the model as one runtime-context snapshot, which a
-                // later identical snapshot must not duplicate: only a superseded text is appended.
-                const standingPolicy = this.promptSections?.runtimeContextSuppressed(agent.scope) === true
-                  ? undefined
-                  : this.sandboxPolicy?.resolve({ session })
-                if (standingPolicy !== undefined) {
-                  const sessionApproval = sessionApprovalPolicy(session)
-                  const sections = policySections(standingPolicy.mode, standingPolicy.workspaceRoot,
-                    (sessionApproval ?? this.approval?.policy) === 'ask')
-                  const text = runtimeContextText(sections)
-                  if (retainedRuntimeContext(session) !== text) {
-                    track(session.append('user/message', createUserMessage({
-                      source: { kind: 'plugin', plugin: RUNTIME_CONTEXT_SOURCE, form: 'snapshot', sections },
-                      content: [{ type: 'text', text }],
-                    }), { surfaceOp: 'append' }))
-                  }
-                }
-                if (selection?.notice !== undefined) track(session.append('user/message', selection.notice, { surfaceOp: 'append' }))
-                if (timeContext !== undefined) track(session.append('user/message', timeContext, { surfaceOp: 'append' }))
-                if (tmuxContext !== undefined) track(session.append('user/message', tmuxContext, { surfaceOp: 'append' }))
-                for (const requestContextMessage of requestContextMessages) {
-                  track(session.append('user/message', requestContextMessage, { surfaceOp: 'append' }))
-                }
-                const priorHeader = session.requestHeader()
-                if (priorHeader === undefined || step === 1 && request.resume || !callConfigEquals(priorHeader.config, stepConfig)) {
-                  track(session.append('request/header', {
-                    header: { config: { ...stepConfig }, ...schemas.length === 0 ? {} : { tools: schemas } },
-                    reason: priorHeader === undefined ? 'initial' : 'resume',
-                  }))
-                }
-                const priorContext = session.requestContext()
-                const contextWindow = preparedStep.modelInfo?.context?.contextWindow
-                if (priorContext?.provider !== stepConfig.provider || priorContext.model !== stepConfig.model
-                || priorContext.contextWindow !== contextWindow) {
-                  track(session.append('request/context', { provider: stepConfig.provider, model: stepConfig.model,
-                    ...contextWindow === undefined ? {} : { contextWindow } }))
-                }
-                await persist()
-                return 'accepted'
+              } else if (promptChanged && preparedStep.modelInfo?.systemPromptUpdate === 'in-history') {
+                // An in-history route keeps cached history intact and appends the changed prompt
+                // after it, so the earlier request prefix stays valid for prompt caching.
+                track(session.append('system/message', { turn, step, message: createSystemMessage(stepPrompt, 'native-headless') },
+                  { surfaceOp: 'append' }))
               }
-              if (step === 1 && announcement !== 'announced') {
-                announcement = 'announced'
-                await this.context.events.parallel(this.context.scope, 'session/starting', {
-                  agent, session, source: request.resume ? 'resume' : 'startup', signal,
-                })
-                signal.throwIfAborted()
-                if (!hasCurrentCandidates()) continue
+              // Prepare reads canonical mentions. Persist their display labels after preparation.
+              const persistedInputs = this.sessionReference?.rewrite(inputs) ?? inputs
+              for (const input of persistedInputs) {
+                track(session.append('user/message', input, { surfaceOp: 'append' }))
               }
-              let acceptance: 'accepted' | 'rejected'
-              if (this.requestContexts !== undefined && activeOwner !== undefined) {
-                const durableEvents = await activeOwner.readEvents({ signal })
-                signal.throwIfAborted()
-                if (!hasCurrentCandidates()) continue
-                acceptance = await this.requestContexts.prepareAndAccept({
-                  owner: activeOwner, scope: agent.scope, turn, step, inputs, durableEvents,
-                  toolVisibility: { includes: registration => modelSnapshot?.includesRegistration(registration) === true
-                  || programSnapshot?.includesRegistration(registration) === true }, signal,
-                }, acceptStep)
-              } else {
-                acceptance = await acceptStep([])
+              // A prompt-admission hook's guidance joins the opened step as its own
+              // sourced message; it is not captured input, so it is appended rather
+              // than selected.
+              for (const context of hookContexts) {
+                track(session.append('user/message', context, { surfaceOp: 'append' }))
               }
-              if (acceptance === 'rejected' && !hasCandidateChanged() && !isAdmissionInvalidated()
-              && !hasCurrentCandidates()) candidateChanged = true
-              if (acceptance === 'rejected') {
-                if (candidateChanged) continue
-                if (!isAdmissionInvalidated()) reason = { kind: 'blocked' }
-                admissionInvalidated = true
-                exitCode = 0
-                break
+              // References and workspace instructions are part of the admitted input, so they
+              // precede the runtime-context snapshot. That is the order the compatibility
+              // pre-step projection persists.
+              for (const instructionContext of instructionContexts ?? []) {
+                track(session.append('user/message', instructionContext, { surfaceOp: 'append' }))
               }
-              const modelMessages = (): GenerateOptions['messages'] => [...projectFilesToText(session.deriveMessages(), (ref) => {
-                const hostPath = this.attachments?.fileHostPath(ref)
-                return hostPath === undefined ? undefined : this.fs.processPathFromHostPath(hostPath)
-              })]
-              const options: GenerateOptions = {
-                ...stepConfig, messages: modelMessages(), tools: schemas, sessionId: id, signal,
-              }
-              turnOwnership.preparingStep = false
-              const { message, finish } = await this.modelExecution.execute({
-                session, turn, step, options, prepared: preparedStep, append: track, persist,
-                rebuildOptions: () => ({ ...stepConfig, messages: modelMessages(), tools: schemas, sessionId: id, signal }),
-                onChunk: (chunk) => {
-                  request.onChunk?.(chunk)
-                  for (const observe of this.rootChunkObservers.get(owner) ?? []) {
-                    if (observe !== request.onChunk) observe(chunk)
-                  }
-                },
-              })
-              const calls = message.content.filter((block): block is ToolCallBlock => block.type === 'tool-call')
-              if (finish.kind === 'max-tokens') {
-                if (calls.length > 0) throw new Error('native-headless: truncated tool call')
-                reason = { kind: 'max-tokens' }
-              }
-              concludedByTool = false
-              const actor = agent
-              for (const call of calls) {
-                track(session.append('tool/call', { turn, step, callId: call.id, name: call.name, arguments: call.arguments }))
-                const toolCallSeq = SessionSeq(session.seq - 1)
-                await persist()
-                let content: ContentBlock[]
-                let isError = false
-                let error: { name: string; code: string } | undefined
-                let meta: JsonValue | undefined
-                let additionalContexts: readonly UserMessage[] = []
-                let execution: NativeToolExecution | undefined
-                try {
-                  if (!toolNames.includes(call.name)) {
-                    throw new HarnessError(`native-headless: tool ${call.name} is outside this Session's tool authority`, 'TOOL_DENIED')
-                  }
-                  const isBuiltin = builtinToolNames.includes(call.name)
-                  // An application builtin answers the same pre/post interception points a
-                  // Registry call reaches through its own preparation, so a policy states
-                  // one rule for a tool name whichever transport serves it.
-                  if (isBuiltin && this.tools !== undefined) {
-                    const facts: NativeToolPreCallInput = {
-                      agent, session, callId: call.id, name: call.name, signal,
-                      arguments: settlementArguments(call.arguments), turn,
-                    }
-                    const admit = await this.admitBuiltin(facts, requestApproval, signal)
-                    const outcome = admit.denial ?? await this.runBuiltin(call, admit.admitted, {
-                      agent, session, signal, root, cwd: config.cwd, workspaceWriteRoot: config.workspaceWriteRoot,
-                      approval: requestApproval, executionPolicy,
-                    })
-                    const recorded = await this.interceptBuiltinOutcome(facts, outcome)
-                    content = [...recorded.content]
-                    isError = recorded.isError
-                    meta = recorded.meta
-                    additionalContexts = structuredClone(recorded.additionalContexts ?? [])
-                    if (!recorded.isError && recorded.concludesTurn === true) concludedByTool = true
-                    error = recorded.error === undefined ? undefined : { ...recorded.error }
-                  } else if (builtinToolNames.includes(call.name) && (call.name === 'read_file' || call.name === 'write_file')) {
-                    const args = toolArguments(call.arguments, call.name)
-                    const attached = call.name === 'read_file' ? await this.attachedFile(session, args.path, config.cwd, signal) : undefined
-                    if (attached !== undefined) {
-                      content = [{ type: 'text', text: await this.readAttachedFile(attached, signal) }]
-                    } else {
-                      const target = await this.target(args.path, root, signal, config.cwd)
-                      if (call.name === 'write_file' && (this.approval !== undefined || executionPolicy !== undefined)) {
-                        const outcome = await requestApproval({ agent, session, callId: call.id, toolName: call.name, signal,
-                          sessionGrant: { parameters: Object.freeze({ path: args.path, content: args.content ?? '' }),
-                            context: { cwdKey: root.targetKey, targetKey: target.targetKey } },
-                          reason: 'Writing a file changes the selected workspace.' })
-                        if (outcome !== 'allowed-once') throw new NativeApprovalRejection(outcome, call.name)
-                      }
-                      content = [{ type: 'text', text: await this.execute(call, args, target, actor, session, signal, config.cwd,
-                        config.workspaceWriteRoot) }]
-                    }
-                  } else if (builtinToolNames.includes(call.name) && call.name === 'run_code' && this.codeRuntime !== undefined) {
-                    const outcome = await this.executeCode(call, session, signal)
-                    content = [{ type: 'text', text: outcome.text }]
-                    if (outcome.error !== undefined) {
-                      isError = true
-                      error = outcome.error
-                    }
-                  } else {
-                    if (this.tools === undefined) throw new Error(`unknown tool ${call.name}`)
-                    execution = {
-                      agent, callId: call.id, name: call.name, arguments: JSON.parse(call.arguments) as unknown, session, signal, turn,
-                      ...call.name === 'run_code' && programSnapshot !== undefined ? { programSnapshot } : {},
-                      ...(request.delegationContext === undefined ? {} : { delegationContext: request.delegationContext }),
-                      appendEvent: async (type, data, ...opts) => {
-                        if (type !== 'tool/ptc-dispatch') signal.throwIfAborted()
-                        const event = session.append(type, data, ...opts)
-                        track(event as SessionEvent)
-                        await persist()
-                        return event
-                      },
-                      ...(approvalAuthority === undefined ? {} : { approvalAuthority }),
-                    }
-                    if (modelSnapshot === undefined) throw new HarnessError(`native-headless: tool ${call.name} is outside the captured model catalog`, 'TOOL_DENIED')
-                    const captured = await modelSnapshot.execute(execution)
-                    execution = captured.call
-                    const result = captured.result
-                    content = [...result.content]
-                    isError = result.isError
-                    meta = result.meta
-                    additionalContexts = structuredClone(result.additionalContexts ?? [])
-                    if (!result.isError && result.concludesTurn === true) concludedByTool = true
-                    error = result.error === undefined ? undefined : { ...result.error }
-                  }
-                } catch (failure: unknown) {
-                  if (signal.aborted) throw failure
-                  content = [{ type: 'text', text: failure instanceof Error ? failure.message : String(failure) }]
-                  isError = true
-                  error = {
-                    name: failure instanceof Error ? failure.name : 'Error',
-                    code: failure instanceof FsError ? failure.code
-                      : failure instanceof NativeApprovalRejection ? `APPROVAL_${failure.outcome.toUpperCase()}`
-                        : failure instanceof HarnessError ? failure.code : 'UNKNOWN',
-                  }
-                }
-                track(session.append('tool/result', {
-                  turn, step, message: createToolResultMessage({ callId: call.id, content, isError }),
-                  ...error === undefined ? {} : { error },
-                  ...meta === undefined ? {} : { meta },
-                }, { surfaceOp: 'append', sourceEventSeqs: [toolCallSeq] }))
-                await persist()
-                const recorded = { content, isError, ...error === undefined ? {} : { error }, ...meta === undefined ? {} : { meta } }
-                if (execution !== undefined) await this.tools?.acceptResult(execution, recorded)
-                const settlementContexts = this.tools?.settlementContexts({
-                  agent, session, callId: call.id, name: call.name,
-                  arguments: execution === undefined ? settlementArguments(call.arguments) : execution.arguments, result: recorded,
-                }) ?? []
-                for (const context of [...settlementContexts, ...additionalContexts]) {
-                  track(session.append('user/message', context, { surfaceOp: 'append' }))
-                  await persist()
+              // The standing policies reach the model as one runtime-context snapshot, which a
+              // later identical snapshot must not duplicate: only a superseded text is appended.
+              const standingPolicy = this.promptSections?.runtimeContextSuppressed(agent.scope) === true
+                ? undefined
+                : this.sandboxPolicy?.resolve({ session })
+              if (standingPolicy !== undefined) {
+                const sessionApproval = sessionApprovalPolicy(session)
+                const sections = policySections(standingPolicy.mode, standingPolicy.workspaceRoot,
+                  (sessionApproval ?? this.approval?.policy) === 'ask')
+                const text = runtimeContextText(sections)
+                if (retainedRuntimeContext(session) !== text) {
+                  track(session.append('user/message', createUserMessage({
+                    source: { kind: 'plugin', plugin: RUNTIME_CONTEXT_SOURCE, form: 'snapshot', sections },
+                    content: [{ type: 'text', text }],
+                  }), { surfaceOp: 'append' }))
                 }
               }
-              track(session.append('step/end', { turn, step }))
+              if (selection?.notice !== undefined) track(session.append('user/message', selection.notice, { surfaceOp: 'append' }))
+              if (timeContext !== undefined) track(session.append('user/message', timeContext, { surfaceOp: 'append' }))
+              if (tmuxContext !== undefined) track(session.append('user/message', tmuxContext, { surfaceOp: 'append' }))
+              for (const requestContextMessage of requestContextMessages) {
+                track(session.append('user/message', requestContextMessage, { surfaceOp: 'append' }))
+              }
+              const priorHeader = session.requestHeader()
+              if (priorHeader === undefined || step === 1 && request.resume || !callConfigEquals(priorHeader.config, stepConfig)) {
+                track(session.append('request/header', {
+                  header: { config: { ...stepConfig }, ...schemas.length === 0 ? {} : { tools: schemas } },
+                  reason: priorHeader === undefined ? 'initial' : 'resume',
+                }))
+              }
+              const priorContext = session.requestContext()
+              const contextWindow = preparedStep.modelInfo?.context?.contextWindow
+              if (priorContext?.provider !== stepConfig.provider || priorContext.model !== stepConfig.model
+              || priorContext.contextWindow !== contextWindow) {
+                track(session.append('request/context', { provider: stepConfig.provider, model: stepConfig.model,
+                  ...contextWindow === undefined ? {} : { contextWindow } }))
+              }
               await persist()
-              if (calls.length === 0 || concludedByTool) {
-                // The turn has produced its last step. Awaited so a listener may still
-                // admit another step through the exact active owner; the batch settles
-                // before the next admission reads it.
-                if (activeOwner !== undefined) {
-                  const stoppingOwner = activeOwner
-                  await this.context.events.serial(this.context.scope, 'turn/stopping', { agent, session, turn, step, signal,
-                    appendEvent: (type, data, ...opts) => stoppingOwner.append(type, data, ...opts) })
-                  await persist()
-                  signal.throwIfAborted()
-                  if (activeOwner.messages('next-step').length > 0) {
-                    step += 1
+              return 'accepted'
+            }
+            if (step === 1 && announcement !== 'announced') {
+              announcement = 'announced'
+              await this.context.events.parallel(this.context.scope, 'session/starting', {
+                agent, session, source: request.resume ? 'resume' : 'startup', signal,
+              })
+              signal.throwIfAborted()
+              if (!hasCurrentCandidates()) return 'retry'
+            }
+            let acceptance: 'accepted' | 'rejected'
+            if (this.requestContexts !== undefined && activeOwner !== undefined) {
+              const durableEvents = await activeOwner.readEvents({ signal })
+              signal.throwIfAborted()
+              if (!hasCurrentCandidates()) return 'retry'
+              acceptance = await this.requestContexts.prepareAndAccept({
+                owner: activeOwner, scope: agent.scope, turn, step, inputs, durableEvents,
+                toolVisibility: { includes: registration => modelSnapshot?.includesRegistration(registration) === true
+                || programSnapshot?.includesRegistration(registration) === true }, signal,
+              }, acceptStep)
+            } else {
+              acceptance = await acceptStep([])
+            }
+            if (acceptance === 'rejected' && !hasCandidateChanged() && !isAdmissionInvalidated()
+            && !hasCurrentCandidates()) candidateChanged = true
+            if (acceptance === 'rejected') {
+              if (candidateChanged) return 'retry'
+              if (!isAdmissionInvalidated()) reason = { kind: 'blocked' }
+              admissionInvalidated = true
+              exitCode = 0
+              return 'rejected'
+            }
+            return 'accepted'
+          }
+          const sample = async (step: number) => {
+            const admitted = heldAdmission
+            if (admitted === undefined) throw new Error('native-headless: sample requires an admitted step')
+            const { preparedStep } = admitted
+            const stepConfig = preparedStep.config
+            const modelMessages = (): GenerateOptions['messages'] => [...projectFilesToText(session.deriveMessages(), (ref) => {
+              const hostPath = this.attachments?.fileHostPath(ref)
+              return hostPath === undefined ? undefined : this.fs.processPathFromHostPath(hostPath)
+            })]
+            const options: GenerateOptions = {
+              ...stepConfig, messages: modelMessages(), tools: schemas, sessionId: id, signal,
+            }
+            turnControl.preparingStep = false
+            const { message, finish } = await this.modelExecution.execute({
+              session, turn, step, options, prepared: preparedStep, append: track, persist,
+              rebuildOptions: () => ({ ...stepConfig, messages: modelMessages(), tools: schemas, sessionId: id, signal }),
+              onChunk: (chunk) => {
+                request.onChunk?.(chunk)
+                for (const observe of this.rootChunkObservers.get(owner) ?? []) {
+                  if (observe !== request.onChunk) observe(chunk)
+                }
+              },
+            })
+            const calls = message.content.filter((block): block is ToolCallBlock => block.type === 'tool-call')
+            if (finish.kind === 'max-tokens' && calls.length > 0) throw new Error('native-headless: truncated tool call')
+            concludedByTool = false
+            assistantText = message.content.filter(block => block.type === 'text').map(block => block.text).join('')
+            return { calls, finish }
+          }
+          type ToolBody = {
+            content: ContentBlock[]
+            isError: boolean
+            concludesTurn: boolean
+            error?: { name: string; code: string }
+            meta?: JsonValue
+            additionalContexts: readonly UserMessage[]
+            execution?: NativeToolExecution
+          }
+          const recordCall = async (step: number, call: ToolCallBlock): Promise<SessionSeq> => {
+            track(session.append('tool/call', { turn, step, callId: call.id, name: call.name, arguments: call.arguments }))
+            const toolCallSeq = SessionSeq(session.seq - 1)
+            await persist()
+            return toolCallSeq
+          }
+          const runBody = async (call: ToolCallBlock): Promise<ToolBody> => {
+            const actor = agent
+            let content: ContentBlock[]
+            let isError = false
+            let concludesTurn = false
+            let error: { name: string; code: string } | undefined
+            let meta: JsonValue | undefined
+            let additionalContexts: readonly UserMessage[] = []
+            let execution: NativeToolExecution | undefined
+            try {
+              if (!toolNames.includes(call.name)) {
+                throw new HarnessError(`native-headless: tool ${call.name} is outside this Session's tool authority`, 'TOOL_DENIED')
+              }
+              const isBuiltin = builtinToolNames.includes(call.name)
+              // An application builtin answers the same pre/post interception points a
+              // Registry call reaches through its own preparation, so a policy states
+              // one rule for a tool name whichever transport serves it.
+              if (isBuiltin && this.tools !== undefined) {
+                const facts: NativeToolPreCallInput = {
+                  agent, session, callId: call.id, name: call.name, signal,
+                  arguments: settlementArguments(call.arguments), turn,
+                }
+                const admit = await this.admitBuiltin(facts, requestApproval, signal)
+                const outcome = admit.denial ?? await this.runBuiltin(call, admit.admitted, {
+                  agent, session, signal, root, cwd: config.cwd, workspaceWriteRoot: config.workspaceWriteRoot,
+                  approval: requestApproval, executionPolicy,
+                })
+                const recorded = await this.interceptBuiltinOutcome(facts, outcome)
+                content = [...recorded.content]
+                isError = recorded.isError
+                meta = recorded.meta
+                additionalContexts = structuredClone(recorded.additionalContexts ?? [])
+                if (!recorded.isError && recorded.concludesTurn === true) {
+                  concludedByTool = true
+                  concludesTurn = true
+                }
+                error = recorded.error === undefined ? undefined : { ...recorded.error }
+              } else if (builtinToolNames.includes(call.name) && (call.name === 'read_file' || call.name === 'write_file')) {
+                const args = toolArguments(call.arguments, call.name)
+                const attached = call.name === 'read_file' ? await this.attachedFile(session, args.path, config.cwd, signal) : undefined
+                if (attached !== undefined) {
+                  content = [{ type: 'text', text: await this.readAttachedFile(attached, signal) }]
+                } else {
+                  const target = await this.target(args.path, root, signal, config.cwd)
+                  if (call.name === 'write_file' && (this.approval !== undefined || executionPolicy !== undefined)) {
+                    const outcome = await requestApproval({ agent, session, callId: call.id, toolName: call.name, signal,
+                      sessionGrant: { parameters: Object.freeze({ path: args.path, content: args.content ?? '' }),
+                        context: { cwdKey: root.targetKey, targetKey: target.targetKey } },
+                      reason: 'Writing a file changes the selected workspace.' })
+                    if (outcome !== 'allowed-once') throw new NativeApprovalRejection(outcome, call.name)
+                  }
+                  content = [{ type: 'text', text: await this.execute(call, args, target, actor, session, signal, config.cwd,
+                    config.workspaceWriteRoot) }]
+                }
+              } else if (builtinToolNames.includes(call.name) && call.name === 'run_code' && this.codeRuntime !== undefined) {
+                const outcome = await this.executeCode(call, session, signal)
+                content = [{ type: 'text', text: outcome.text }]
+                if (outcome.error !== undefined) {
+                  isError = true
+                  error = outcome.error
+                }
+              } else {
+                if (this.tools === undefined) throw new Error(`unknown tool ${call.name}`)
+                execution = {
+                  agent, callId: call.id, name: call.name, arguments: JSON.parse(call.arguments) as unknown, session, signal, turn,
+                  ...call.name === 'run_code' && programSnapshot !== undefined ? { programSnapshot } : {},
+                  ...(request.delegationContext === undefined ? {} : { delegationContext: request.delegationContext }),
+                  appendEvent: async (type, data, ...opts) => {
+                    if (type !== 'tool/ptc-dispatch') signal.throwIfAborted()
+                    const event = session.append(type, data, ...opts)
+                    track(event as SessionEvent)
+                    await persist()
+                    return event
+                  },
+                  ...(approvalAuthority === undefined ? {} : { approvalAuthority }),
+                }
+                if (modelSnapshot === undefined) throw new HarnessError(`native-headless: tool ${call.name} is outside the captured model catalog`, 'TOOL_DENIED')
+                const captured = await modelSnapshot.execute(execution)
+                execution = captured.call
+                const result = captured.result
+                content = [...result.content]
+                isError = result.isError
+                meta = result.meta
+                additionalContexts = structuredClone(result.additionalContexts ?? [])
+                if (!result.isError && result.concludesTurn === true) {
+                  concludedByTool = true
+                  concludesTurn = true
+                }
+                error = result.error === undefined ? undefined : { ...result.error }
+              }
+            } catch (failure: unknown) {
+              if (readAbortFlag(signal)) throw failure
+              content = [{ type: 'text', text: failure instanceof Error ? failure.message : String(failure) }]
+              isError = true
+              error = {
+                name: failure instanceof Error ? failure.name : 'Error',
+                code: failure instanceof FsError ? failure.code
+                  : failure instanceof NativeApprovalRejection ? `APPROVAL_${failure.outcome.toUpperCase()}`
+                    : failure instanceof HarnessError ? failure.code : 'UNKNOWN',
+              }
+            }
+            return {
+              content, isError, concludesTurn, additionalContexts,
+              ...error === undefined ? {} : { error },
+              ...meta === undefined ? {} : { meta },
+              ...execution === undefined ? {} : { execution },
+            }
+          }
+
+          const committedResults = new Map<string, { callId: string; isError: boolean; concludesTurn: boolean }>()
+          const committedKey = (step: number, callId: string): string => `${String(step)}\u0000${callId}`
+          let settlementFailure: unknown
+          const recordResult = async (
+            step: number, call: ToolCallBlock, toolCallSeq: SessionSeq, body: ToolBody,
+          ): Promise<{ callId: string; isError: boolean; concludesTurn: boolean }> => {
+            const prior = committedResults.get(committedKey(step, call.id))
+            if (prior !== undefined) return prior
+            const { content, isError, concludesTurn, error, meta, additionalContexts, execution } = body
+            track(session.append('tool/result', {
+              turn, step, message: createToolResultMessage({ callId: call.id, content, isError }),
+              ...error === undefined ? {} : { error },
+              ...meta === undefined ? {} : { meta },
+            }, { surfaceOp: 'append', sourceEventSeqs: [toolCallSeq] }))
+            await persist()
+            const report = { callId: call.id, isError, concludesTurn }
+            committedResults.set(committedKey(step, call.id), report)
+            const recorded = { content, isError, ...error === undefined ? {} : { error }, ...meta === undefined ? {} : { meta } }
+            try {
+              if (execution !== undefined) await this.tools?.acceptResult(execution, recorded)
+              const settlementContexts = this.tools?.settlementContexts({
+                agent, session, callId: call.id, name: call.name,
+                arguments: execution === undefined ? settlementArguments(call.arguments) : execution.arguments, result: recorded,
+              }) ?? []
+              for (const context of [...settlementContexts, ...additionalContexts]) {
+                track(session.append('user/message', context, { surfaceOp: 'append' }))
+                await persist()
+              }
+            } catch (failure: unknown) {
+              settlementFailure = settlementFailure ?? failure
+              throw failure
+            }
+            return report
+          }
+          const settleTool = async (
+            step: number, call: ToolCallBlock,
+          ): Promise<{ callId: string; isError: boolean; concludesTurn: boolean }> => {
+            const toolCallSeq = await recordCall(step, call)
+            return recordResult(step, call, toolCallSeq, await runBody(call))
+          }
+          const close = async (step: number): Promise<void> => {
+            track(session.append('step/end', { turn, step }))
+            await persist()
+          }
+          const stop = async (step: number): Promise<number> => {
+            // The turn has produced its last step. Awaited so a listener may still
+            // admit another step through the exact active owner; the batch settles
+            // before the next admission reads it.
+            if (activeOwner !== undefined) {
+              const stoppingOwner = activeOwner
+              await this.context.events.serial(this.context.scope, 'turn/stopping', { agent, session, turn, step, signal,
+                appendEvent: (type, data, ...opts) => stoppingOwner.append(type, data, ...opts) })
+              await persist()
+              signal.throwIfAborted()
+              if (activeOwner.messages('next-step').length > 0) return step + 1
+            }
+            settledAnswer = assistantText
+            exitCode = 0
+            return 0
+          }
+          if (turnExecutor.executor === 'typescript') {
+            const initialInputs = await (async () => {
+              turnOwnership.preparingStep = true
+              try {
+                const inputs = await admit(1)
+                await openTurn()
+                return inputs
+              } finally {
+                turnOwnership.preparingStep = false
+              }
+            })()
+            let firstAdmission = true
+            for (let step = 1; step <= config.maxSteps;) {
+              turnOwnership.preparingStep = true
+              try {
+                signal.throwIfAborted()
+                const admitted = firstAdmission ? initialInputs : await admit(step)
+                firstAdmission = false
+                if (admitted === undefined) break
+                heldAdmission = admitted
+                const decision = await accept(step)
+                if (decision === 'retry') continue
+                if (decision === 'rejected') break
+                const sampled = await sample(step)
+                if (sampled.finish.kind === 'max-tokens') reason = { kind: 'max-tokens' }
+                for (const call of sampled.calls) await settleTool(step, call)
+                await close(step)
+                if (sampled.calls.length === 0 || turnConcludedByTool()) {
+                  const next = await stop(step)
+                  if (next > 0) {
+                    step = next
                     continue
                   }
+                  break
                 }
-                settledAnswer = message.content.filter(block => block.type === 'text').map(block => block.text).join('')
-                exitCode = 0
-                break
+                step += 1
+              } finally {
+                turnOwnership.preparingStep = false
               }
-              step += 1
+            }
+          } else {
+            // The historical loop and this driver call the same step operations.
+            // Sampling and tool failures throw into the existing turn settlement.
+            // Cancellation reports cancelled and drains tools that already started.
+            const controller = rustController
+            if (controller === undefined) throw new Error('native-headless: Rust turn controller is not open')
+            const toolParallel = (call: ToolCallBlock): boolean => {
+              if (executionPolicy?.permission.mode === 'require-approval' || executionPolicy?.permission.mode === 'deny') return false
+              if ((sessionApprovalPolicy(session) ?? this.approval?.policy) === 'ask') return false
+              const facts = { agent, name: call.name, arguments: settlementArguments(call.arguments) }
+              const captured = modelSnapshot?.schemas.some(schema => schema.name === call.name) ? modelSnapshot
+                : programSnapshot?.programSchemas?.some(schema => schema.name === call.name) ? programSnapshot
+                  : undefined
+              return captured?.executionMode(facts) === 'parallel'
+            }
+            const cancelledOutcome = JSON.stringify({ kind: 'cancelled' })
+            type ToolReport = { callId: string; isError: boolean; concludesTurn: boolean }
+            type ToolDone =
+              | { readonly kind: 'durable'; readonly report: ToolReport }
+              | { readonly kind: 'body'; readonly call: ToolCallBlock; readonly toolCallSeq: SessionSeq; readonly body: ToolBody }
+              | { readonly kind: 'not-started' }
+              | { readonly kind: 'unknown' }
+            type StartedTool = {
+              readonly step: number
+              readonly index: number
+              readonly callId: string
+              readonly arguments: string
+              readonly done: Promise<ToolDone>
+            }
+            let startedTools: StartedTool[] = []
+            const settlementOutcome = (results: readonly ToolReport[]): string => {
+              const single = results.length === 1 ? results[0] : undefined
+              if (results.length === 1 && single === undefined) throw new Error('native-headless: tool settlement was empty')
+              return single === undefined
+                ? JSON.stringify({ kind: 'tools-settled', results })
+                : JSON.stringify({ kind: 'tool-settled', callId: single.callId, isError: single.isError, concludesTurn: single.concludesTurn })
+            }
+            const acceptedCall = (spec: { readonly index: number; readonly callId: string }): ToolCallBlock => {
+              const call = sampledCalls[spec.index]
+              if (call === undefined || call.id !== spec.callId) {
+                throw new Error('native-headless: tool command does not match the accepted sample')
+              }
+              return call
+            }
+            const trackTool = (started: StartedTool): void => {
+              void started.done.catch(() => undefined)
+              startedTools.push(started)
+            }
+            const startTool = (step: number, spec: { readonly index: number; readonly callId: string }): Promise<ToolReport> => {
+              const call = acceptedCall(spec)
+              const existing = startedTools.find(started =>
+                started.step === step && started.index === spec.index && started.callId === spec.callId)
+              if (existing !== undefined) {
+                if (existing.arguments !== call.arguments) {
+                  throw new Error('native-headless: tool dispatch does not match the accepted call')
+                }
+                return existing.done.then((item) => {
+                  if (item.kind === 'durable') return item.report
+                  throw new Error('native-headless: serial tool settlement is not durable')
+                })
+              }
+              const done = (async (): Promise<ToolDone> => {
+                const toolCallSeq = await recordCall(step, call)
+                if (readAbortFlag(signal)) return { kind: 'not-started' }
+                try {
+                  const body = await runBody(call)
+                  const settled = await recordResult(step, call, toolCallSeq, body)
+                  return { kind: 'durable', report: {
+                    callId: call.id, isError: settled.isError, concludesTurn: settled.concludesTurn,
+                  } }
+                } catch (error: unknown) {
+                  const committed = committedResults.get(committedKey(step, call.id))
+                  if (committed !== undefined) {
+                    settlementFailure = settlementFailure ?? error
+                    if (readAbortFlag(signal)) return { kind: 'durable', report: committed }
+                  }
+                  if (readAbortFlag(signal)) return { kind: 'unknown' }
+                  throw error
+                }
+              })()
+              trackTool({ step, index: spec.index, callId: spec.callId, arguments: call.arguments, done })
+              return done.then((item) => {
+                if (item.kind === 'durable') return item.report
+                if (item.kind === 'not-started') throw signal.reason instanceof Error ? signal.reason : new Error('aborted')
+                throw new Error('native-headless: serial tool settlement is not durable')
+              })
+            }
+            const repairPendingCall = async (callId: string, bodyLaunched: boolean): Promise<void> => {
+              const stored = await owner.read()
+              for (const event of interruptedTurnClosers(stored.events)) {
+                if (event.type !== 'tool/result' || event.data.message.source.callId !== callId) continue
+                const recordedUnknown = event.data.error?.code === TOOL_OUTCOME_UNKNOWN
+                const data = bodyLaunched || !recordedUnknown ? event.data : {
+                  turn: event.data.turn,
+                  step: event.data.step,
+                  message: createToolResultMessage({
+                    callId: event.data.message.source.callId,
+                    isError: true,
+                    content: [{ type: 'text', text: 'The tool call was interrupted before its body started. Retry it if it is still needed.' }],
+                  }),
+                  error: { name: 'ToolNotStartedError', code: TOOL_NOT_STARTED },
+                }
+                track(session.append('tool/result', data, {
+                  surfaceOp: 'append',
+                  ...event.sourceEventSeqs === undefined ? {} : { sourceEventSeqs: event.sourceEventSeqs },
+                }))
+                await persist()
+                return
+              }
+            }
+            const drainStarted = async (
+              step: number, calls: readonly { readonly index: number; readonly callId: string }[],
+            ): Promise<string> => {
+              const results: ToolReport[] = []
+              for (const spec of calls) {
+                const prior = committedResults.get(committedKey(step, spec.callId))
+                if (prior !== undefined) {
+                  results.push(prior)
+                  continue
+                }
+                const started = startedTools.find(item => item.step === step && item.index === spec.index && item.callId === spec.callId)
+                if (started === undefined) {
+                  await repairPendingCall(spec.callId, false)
+                  results.push({ callId: spec.callId, isError: true, concludesTurn: false })
+                  continue
+                }
+                let item: ToolDone
+                try { item = await started.done }
+                catch (error: unknown) {
+                  if (!readAbortFlag(signal)) throw error
+                  item = { kind: 'unknown' }
+                }
+                const committed = committedResults.get(committedKey(step, spec.callId))
+                if (committed !== undefined) {
+                  results.push(committed)
+                  continue
+                }
+                if (item.kind === 'not-started') {
+                  await repairPendingCall(spec.callId, false)
+                  results.push({ callId: spec.callId, isError: true, concludesTurn: false })
+                } else if (item.kind === 'durable') results.push(item.report)
+                else if (item.kind === 'body') {
+                  try { results.push(await recordResult(step, item.call, item.toolCallSeq, item.body)) }
+                  catch (error: unknown) {
+                    const recorded = committedResults.get(committedKey(step, spec.callId))
+                    if (recorded === undefined || !readAbortFlag(signal)) throw error
+                    results.push(recorded)
+                  }
+                } else {
+                  await repairPendingCall(spec.callId, true)
+                  results.push({ callId: spec.callId, isError: true, concludesTurn: false })
+                }
+              }
+              startedTools = []
+              return settlementOutcome(results)
+            }
+            const compactOutcome = async (reason: string): Promise<string> => {
+              // Context-window recovery stays inside this sample's model execution attempt.
+              const provider = nativeCompactionProvider(agent.scope)
+              if (reason === 'context-window' || provider === undefined || activeOwner === undefined) {
+                return JSON.stringify({ kind: 'compact-skipped' })
+              }
+              try {
+                const result = await provider.stepPressure(activeOwner, signal)
+                if (result === null) return JSON.stringify({ kind: 'compact-skipped' })
+                const usageNow = measuredUsage()
+                if (usageNow === null) {
+                  return JSON.stringify({ kind: 'compact-failed', message: 'native-headless: compaction finished without a token measurement' })
+                }
+                return JSON.stringify({ kind: 'compacted', usageTokens: usageNow, generation: session.surface.replaceGeneration })
+              } catch (error: unknown) {
+                if (readAbortFlag(signal)) throw error
+                return JSON.stringify({ kind: 'compact-failed', message: error instanceof Error ? error.message : String(error) })
+              }
+            }
+            let outcome: string | null = null
+            let deliverOutcome = false
+            let openedTurn = false
+            let sampledCalls: readonly ToolCallBlock[] = []
+            let cancellationError: unknown
+            try {
+              for (;;) {
+                if (readAbortFlag(signal) && !deliverOutcome) outcome = cancelledOutcome
+                deliverOutcome = false
+                const command = readRustTurnCommand(controller.next(outcome))
+                if (command.op === 'drain-dispatch') {
+                  outcome = await drainStarted(command.step, command.calls)
+                  deliverOutcome = true
+                  continue
+                }
+                if (command.op === 'done') {
+                  exitCode = command.exitCode
+                  if (command.captureAnswer) settledAnswer = assistantText
+                  if (command.reason === 'max-tokens') reason = { kind: 'max-tokens' }
+                  else if (command.reason === 'step-limit') {
+                    reason = { kind: 'error', error: {
+                      code: 'STEP_LIMIT', message: command.message ?? 'native-headless: model step limit reached',
+                    } }
+                  } else if (command.reason === 'blocked') {
+                    if (!isAdmissionInvalidated()) reason = { kind: 'blocked' }
+                  } else if (command.reason === 'usage-limit' || command.reason === 'fatal' || command.reason === 'truncated' || command.reason === 'error' || command.reason === 'aborted') {
+                    if (command.reason === 'aborted') {
+                      if (settlementFailure !== undefined) throw thrownError(settlementFailure)
+                      if (cancellationError !== undefined && !isActiveAbort(signal, cancellationError)) {
+                        throw thrownError(cancellationError)
+                      }
+                      signal.throwIfAborted()
+                    }
+                    const code = command.reason === 'usage-limit' ? 'USAGE_LIMIT'
+                      : command.reason === 'fatal' ? 'FATAL'
+                        : command.reason === 'truncated' ? 'TRUNCATED_TOOL_CALL'
+                          : 'UNKNOWN'
+                    throw new HarnessError(command.message ?? 'native-headless: turn failed', code)
+                  }
+                  break
+                }
+                if (readAbortFlag(signal)) {
+                  outcome = cancelledOutcome
+                  continue
+                }
+                try {
+                  if (command.op === 'admit') {
+                    turnOwnership.preparingStep = true
+                    try {
+                      const admitted = await admit(command.step)
+                      if (!openedTurn) {
+                        await openTurn()
+                        openedTurn = true
+                      }
+                      if (admitted === undefined) outcome = JSON.stringify({ kind: 'admission-rejected' })
+                      else {
+                        heldAdmission = admitted
+                        outcome = JSON.stringify({ kind: 'admitted' })
+                      }
+                    } finally {
+                      turnOwnership.preparingStep = false
+                    }
+                  } else if (command.op === 'accept') {
+                    turnOwnership.preparingStep = true
+                    const decision = await accept(command.step)
+                    if (decision === 'retry') {
+                      turnOwnership.preparingStep = false
+                      outcome = JSON.stringify({ kind: 'accept-rejected', candidateChanged: true, invalidated: false })
+                    } else if (decision === 'rejected') {
+                      turnOwnership.preparingStep = false
+                      outcome = JSON.stringify({ kind: 'accept-rejected', candidateChanged: false, invalidated: true })
+                    } else outcome = JSON.stringify({ kind: 'accepted' })
+                  } else if (command.op === 'sample') {
+                    const sampled = await sample(command.step)
+                    sampledCalls = sampled.calls
+                    const finish = sampled.finish.kind === 'max-tokens' ? 'max-tokens'
+                      : sampled.calls.length > 0 ? 'tool-calls' : 'stop'
+                    const usageNow = measuredUsage()
+                    outcome = JSON.stringify({
+                      kind: 'sampled', finish,
+                      toolCalls: sampled.calls.map(call => ({ callId: call.id, name: call.name, parallel: toolParallel(call) })),
+                      usageTokens: usageNow,
+                    })
+                  } else if (command.op === 'execute-tool' || command.op === 'execute-tools') {
+                    startedTools = []
+                    const specs = command.op === 'execute-tool'
+                      ? [{ index: command.index, callId: command.callId }]
+                      : command.calls.map(call => ({ index: call.index, callId: call.callId }))
+                    let cancelled = false
+                    if (command.op === 'execute-tool') {
+                      const results: ToolReport[] = []
+                      for (const spec of specs) {
+                        if (readAbortFlag(signal)) { cancelled = true; break }
+                        try { results.push(await startTool(command.step, spec)) }
+                        catch (error: unknown) {
+                          if (!readAbortFlag(signal)) throw error
+                          cancelled = true
+                          break
+                        }
+                      }
+                      outcome = cancelled || readAbortFlag(signal) ? cancelledOutcome : settlementOutcome(results)
+                      if (!cancelled && !readAbortFlag(signal)) startedTools = []
+                    } else {
+                      const recorded: { spec: { index: number; callId: string }; call: ToolCallBlock; toolCallSeq: SessionSeq }[] = []
+                      for (const spec of specs) {
+                        if (readAbortFlag(signal)) { cancelled = true; break }
+                        const call = acceptedCall(spec)
+                        recorded.push({ spec, call, toolCallSeq: await recordCall(command.step, call) })
+                      }
+                      if (cancelled || readAbortFlag(signal)) outcome = cancelledOutcome
+                      else {
+                        const runs = recorded.map(({ spec, call, toolCallSeq }) => {
+                          const done: Promise<ToolDone> = (async (): Promise<ToolDone> => {
+                            if (readAbortFlag(signal)) return { kind: 'not-started' }
+                            try {
+                              const body = await runBody(call)
+                              return { kind: 'body', call, toolCallSeq, body }
+                            } catch (error: unknown) {
+                              if (readAbortFlag(signal)) return { kind: 'unknown' }
+                              throw error
+                            }
+                          })()
+                          trackTool({
+                            step: command.step, index: spec.index, callId: spec.callId, arguments: call.arguments, done,
+                          })
+                          return done
+                        })
+                        const observed = Promise.allSettled(runs)
+                        const finished: ToolDone[] = []
+                        let failure: unknown
+                        for (const result of await observed) {
+                          if (result.status === 'fulfilled') finished.push(result.value)
+                          else if (readAbortFlag(signal)) cancelled = true
+                          else failure = failure ?? result.reason
+                        }
+                        if (failure !== undefined) throw thrownError(failure)
+                        if (cancelled || readAbortFlag(signal)) outcome = cancelledOutcome
+                        else {
+                          const results: ToolReport[] = []
+                          let settlementError: unknown
+                          for (const item of finished) {
+                            if (item.kind !== 'body') throw new Error('native-headless: parallel tool finished without a body')
+                            try {
+                              results.push(await recordResult(command.step, item.call, item.toolCallSeq, item.body))
+                            } catch (error: unknown) {
+                              const recorded = committedResults.get(committedKey(command.step, item.call.id))
+                              if (recorded === undefined) throw error
+                              results.push(recorded)
+                              settlementError = settlementError ?? error
+                            }
+                          }
+                          if (settlementError !== undefined) throw thrownError(settlementError)
+                          outcome = settlementOutcome(results)
+                          startedTools = []
+                        }
+                      }
+                    }
+                  } else if (command.op === 'close-step') {
+                    await close(command.step)
+                    outcome = JSON.stringify({ kind: 'step-closed' })
+                  } else if (command.op === 'stop-hook') {
+                    const next = await stop(command.step)
+                    outcome = JSON.stringify({ kind: 'stop-hook', nextStep: next })
+                  } else {
+                    outcome = await compactOutcome(command.reason)
+                  }
+                } catch (error: unknown) {
+                  if (!readAbortFlag(signal)) throw error
+                  if (cancellationError === undefined) cancellationError = error
+                  outcome = cancelledOutcome
+                }
+              }
             } finally {
               turnOwnership.preparingStep = false
             }
           }
-          if (reason.kind === 'completed' && settledAnswer === undefined && !concludedByTool && !isAdmissionInvalidated()) {
+
+          if (reason.kind === 'completed' && settledAnswer === undefined && !turnConcludedByTool() && !isAdmissionInvalidated()) {
             reason = { kind: 'error', error: { code: 'STEP_LIMIT', message: 'native-headless: model step limit reached' } }
           }
         } catch (error: unknown) {
           // A model failure arrives with the provider-neutral code its adapter classified.
           // Collapsing it to UNKNOWN would leave the durable turn/end unable to say whether
           // the run failed on credentials, rate limits or a server fault.
-          reason = signal.aborted
+          reason = readAbortFlag(signal)
             ? { kind: 'aborted', reason: cancellationCause(signal.reason) }
             : { kind: 'error', error: {
               code: error instanceof HarnessError ? error.code : 'UNKNOWN',
               message: error instanceof Error ? error.message : String(error),
             } }
+          primaryFailure = error
           throw error
         } finally {
-          if (reason.kind === 'completed' || reason.kind === 'max-tokens' || reason.kind === 'error' && reason.error.code === 'STEP_LIMIT') {
-            track(session.append('turn/end', { turn, reason }))
-            await persist()
-          } else {
-            await owner.repair(reason)
+          releasePressure?.()
+          try {
+            if (reason.kind === 'completed' || reason.kind === 'max-tokens' || reason.kind === 'error' && reason.error.code === 'STEP_LIMIT') {
+              track(session.append('turn/end', { turn, reason }))
+              await persist()
+            } else {
+              await owner.repair(reason)
+            }
+            await writer.flush()
+            await activeOwner?.settled(reason)
+          } catch (finalization: unknown) {
+            if (primaryFailure === undefined) throw finalization
+            throw new AggregateError([primaryFailure, finalization], 'native-headless: turn finalization failed')
           }
-          await writer.flush()
-          await activeOwner?.settled(reason)
         }
       } catch (error: unknown) {
         turnFailure = { error }
@@ -2157,6 +2751,7 @@ export class NativeHeadlessApplication implements NativeApplication {
     const request = parseArgs(args)
     const id = request.resume ?? SessionId(randomUUID())
     const result = await this.executeRootTurn({ id, resume: request.resume !== undefined,
+      ...request.preset === undefined ? {} : { preset: request.preset },
       ...request.prompt.length === 0 ? {} : {
         message: createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: request.prompt }] }),
       },
@@ -2468,11 +3063,11 @@ export class NativeHeadlessApplication implements NativeApplication {
     }
     signal.addEventListener('abort', onAbort, { once: true })
     try {
-      if (signal.aborted) onAbort()
+      if (readAbortFlag(signal)) onAbort()
       try {
-        if (foreground && !signal.aborted) {
+        if (foreground && !readAbortFlag(signal)) {
           await activation.waitForeground()
-          const stillCancelled = (): boolean => signal.aborted
+          const stillCancelled = (): boolean => readAbortFlag(signal)
           if (stillCancelled()) await activation.done
         } else await activation.done
       }
@@ -3131,7 +3726,7 @@ export class NativeHeadlessApplication implements NativeApplication {
           if (abort !== undefined) lease?.signal.removeEventListener('abort', abort)
           const failure = failures.length === 0 ? undefined : new AggregateError(failures, 'native-headless: preset Agent cleanup failed')
           await lease?.release(failure)
-          if (failure !== undefined) throw failure
+          if (failure !== undefined) throw thrownError(failure)
           if (this.executions.get(id)?.execution === execution) this.executions.delete(id)
         })()
         owned = { execution, unregister: release, route: route ?? parentExecution?.route ?? resolveRootRoute(this.config),

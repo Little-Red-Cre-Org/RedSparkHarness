@@ -46,7 +46,7 @@ import type { NativeModelDirectory } from '@redspark/rsh-native-model-execution/
 import type { ModelSelection } from '@redspark/rsh-native-model-execution/model-selection'
 import type { NativeModelSelectionOperations } from '@redspark/rsh-native-model-selection/native'
 import type { NativeAgentPresetOperations } from '@redspark/rsh-agent-presets/native'
-import { NativeAgentPresetError } from '@redspark/rsh-agent-presets/native'
+import { NativeAgentPresetError, retiredSystemBuiltInPreset } from '@redspark/rsh-agent-presets/native'
 import { foldNativeAgentPresetFacts } from '@redspark/rsh-agent-presets/selection'
 import type { NativePermissionPresetOperations } from '@redspark/rsh-permission-presets/native-definition'
 import type { NativePlanMode } from '@redspark/rsh-plan-mode/native'
@@ -2194,8 +2194,7 @@ export class NativeWebSessionService {
             const planState = planMode?.state(owner)
             return {
               current: facts.preset,
-              options: presets.map(({ id: presetId, name, description }) => ({ id: presetId, name,
-                ...description === undefined ? {} : { description } })),
+              options: this.modePresetOptions(facts.preset, facts.locked),
               revision: facts.revision,
               locked: facts.locked,
               canSelect: presets.length > 0 && !facts.locked,
@@ -2391,7 +2390,7 @@ export class NativeWebSessionService {
         source: folder?.status === 'ready' ? folder.trust : 'profile', status: 'ready' as const }
     })
     for (const folder of catalog.folders) {
-      if (registered.has(folder.id)) continue
+      if (registered.has(folder.id) || folder.trust === 'system' && retiredSystemBuiltInPreset(folder.id)) continue
       presets.push({ id: folder.id, name: folder.name,
         ...folder.description === undefined ? {} : { description: folder.description },
         source: folder.trust, status: folder.status,
@@ -2694,13 +2693,23 @@ export class NativeWebSessionService {
     return this.active.owners().find(candidate => candidate.session.id === id && candidate.invocation === 'delegated')
   }
 
+  private modePresetOptions(current: string | null, locked: boolean): readonly { id: string; name: string; description?: string }[] {
+    const service = this.selections.presets
+    const selectable = service?.list() ?? []
+    const rows = [...selectable]
+    if (locked && current !== null && service !== undefined && !rows.some(preset => preset.id === current)) {
+      const standing = service.resolvePreset({ fresh: false, facts: { preset: current, revision: null, locked: true } })
+      if (standing !== null) rows.push(standing)
+    }
+    return rows.map(({ id, name, description }) => ({ id, name, ...description === undefined ? {} : { description } }))
+  }
+
   /** A running child is not a root owner. Do not admit it or read its writer while its turn is live. */
   private delegatedModeControls(owner: NativeActiveSessionOwner) {
-    const presets = this.selections.presets?.list() ?? []
+    const current = owner.session.header.agentPreset ?? null
     return {
-      current: owner.session.header.agentPreset ?? null,
-      options: presets.map(({ id: presetId, name, description }) => ({ id: presetId, name,
-        ...description === undefined ? {} : { description } })),
+      current,
+      options: this.modePresetOptions(current, true),
       revision: null,
       locked: true,
       canSelect: false,

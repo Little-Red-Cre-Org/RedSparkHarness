@@ -25,7 +25,7 @@ import {
   signMacOSRuntime,
 } from './macos-runtime.ts'
 import { resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
-import { desktopRuntimeFileExclusion } from './runtime-file-policy.ts'
+import { assertDesktopTurnControlPayload, desktopRuntimeFileExclusion } from './runtime-file-policy.ts'
 import { prepareRuntimePatches } from './prepare-runtime-patches.ts'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
@@ -126,6 +126,7 @@ async function main(): Promise<void> {
       recursive: true, dereference: true,
       filter: source => desktopRuntimeFileExclusion(relative(modules, source), target) === undefined,
     })
+    assertDesktopTurnControlPayload(RSH_OUTPUT_ROOT, target)
     cpSync(join(BUILD_ROOT, DESKTOP_PACKAGES_DIR), join(RSH_OUTPUT_ROOT, DESKTOP_PACKAGES_DIR), { recursive: true })
     copyFileSync(join(BUILD_ROOT, DESKTOP_PACKAGE_SET_FILE), join(RSH_OUTPUT_ROOT, DESKTOP_PACKAGE_SET_FILE))
     writeFileSync(join(RSH_OUTPUT_ROOT, 'package.json'), `${JSON.stringify({

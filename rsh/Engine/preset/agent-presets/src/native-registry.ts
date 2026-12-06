@@ -13,6 +13,25 @@ import type { PresetRoot } from './preset.ts'
 import { PRESET_ID } from './preset.ts'
 import type { NativeAgentPresetDocument } from './native-definition.ts'
 
+
+/** Built-in presets that remain resolvable for saved Sessions but are not offered for a new one. */
+const RETIRED_BUILT_IN_PRESETS = new Set(['minimal', 'ptc'])
+
+/**
+ * Report whether a shipped built-in stays off new-session and management rosters.
+ * A saved Session still resolves the same id.
+ * @param id - preset id from a standing composition or system folder.
+ * @returns true for `minimal` and `ptc`.
+ */
+export function retiredSystemBuiltInPreset(id: string): boolean {
+  return RETIRED_BUILT_IN_PRESETS.has(id)
+}
+
+/** Saved minimal and ptc defaults select standard. */
+function publishedBuiltInDefault(id: string): string {
+  return retiredSystemBuiltInPreset(id) ? 'standard' : id
+}
+
 interface Standing {
   readonly preset: NativeResolvedAgentPreset
   readonly controller: AbortController
@@ -50,10 +69,10 @@ export class NativeAgentPresetRegistry implements NativeAgentPresetOperations {
    */
   private policy(): { readonly enabled: boolean; readonly defaultId: string } {
     const settings = this.settings?.get()
-    if (settings === undefined) return { enabled: true, defaultId: this.defaultPreset }
+    if (settings === undefined) return { enabled: true, defaultId: publishedBuiltInDefault(this.defaultPreset) }
     return {
       enabled: settings.modeSelectionEnabled,
-      defaultId: settings.modeSelectionEnabled ? settings.default : this.defaultPreset,
+      defaultId: settings.modeSelectionEnabled ? publishedBuiltInDefault(settings.default) : publishedBuiltInDefault(this.defaultPreset),
     }
   }
 
@@ -93,6 +112,7 @@ export class NativeAgentPresetRegistry implements NativeAgentPresetOperations {
     return [...this.standings.values()]
       .filter(({ preset }) => !managedIds.has(preset.id) || presentIds.has(preset.id))
       .map(standing => standing.preset)
+      .filter(preset => !retiredSystemBuiltInPreset(preset.id))
   }
 
   /** @inheritdoc */

@@ -8,7 +8,7 @@
 
 import type { CompactionResult, CompactionTrigger } from '@redspark/rsh-compaction/native'
 import type { CommandId } from '@redspark/rsh-commands/brand'
-import type { LlmCallConfig } from '@redspark/rsh-llm/native'
+import { errorChain, type LlmCallConfig } from '@redspark/rsh-llm/native'
 import type { Session, SessionSeq } from '@redspark/rsh-session/native'
 import { assertNever } from '@redspark/rsh-util-values'
 import { resolveCompactSpec, resolveTargetPolicy, TargetPressureConfigError } from './config.ts'
@@ -169,7 +169,7 @@ export async function compactForStepPressure(
       if (warnedTargets.has(error.targetKey)) return null
       warnedTargets.add(error.targetKey)
     }
-    const message = error instanceof Error ? error.message : String(error)
+    const message = errorChain(error)
     warn(`step compaction failed: ${message}; continuing the turn`)
     return null
   }

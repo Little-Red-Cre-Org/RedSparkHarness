@@ -178,7 +178,7 @@ describe('RedSparkHarness', () => {
     const first = await harness.run('say hi')
     expect(first.finalResponse).toBe('turn answer')
     expect(first.events.map(event => event.type)).toEqual([
-      'agent/inbox/spliced', 'turn/start', 'assistant/message', 'turn/end',
+      'agent/inbox/spliced', 'native-turn/executor', 'turn/start', 'assistant/message', 'turn/end',
     ])
     const message = first.events.find(event => event.type === 'assistant/message')
     expect(message?.data.stream).toEqual([

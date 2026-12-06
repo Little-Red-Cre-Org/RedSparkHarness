@@ -152,6 +152,7 @@ const processBoundTests = [
 export default defineConfig({
   plugins: [pathsPlugin(), standardDecoratorPlugin()],
   test: {
+    globalSetup: ['./rsh/Scripts/ensure-host-turn-control.ts'],
     setupFiles: ['./rsh/Scripts/test-proxy-environment.ts'],
     // .tsx: client component specs (jsdom via per-file @vitest-environment pragma).
     include: testIncludes,
@@ -168,6 +169,7 @@ export default defineConfig({
           // MaybeLocal in cjs_lexer::Parse) from worker threads on macOS,
           // Linux, and Windows. Forked workers avoid that shared thread path.
           pool: 'forks',
+          globalSetup: ['./rsh/Scripts/ensure-host-turn-control.ts'],
           setupFiles: ['./rsh/Scripts/test-proxy-environment.ts'],
           include: testIncludes,
           exclude: [
@@ -183,6 +185,7 @@ export default defineConfig({
           name: 'process-bound',
           execArgv: vitestExecArgv,
           pool: 'forks',
+          globalSetup: ['./rsh/Scripts/ensure-host-turn-control.ts'],
           setupFiles: ['./rsh/Scripts/test-proxy-environment.ts'],
           include: processBoundTests,
           exclude: [

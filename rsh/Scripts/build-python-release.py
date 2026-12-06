@@ -173,13 +173,41 @@ def rewrite_version(pyproject: Path, version: str) -> None:
     pyproject.write_text(text)
 
 
-def stage_license_files(destination: Path, *, include_notices: bool) -> None:
+CODEX_LEGAL_DIRECTORY = Path("rsh/Engine/core/native-headless/rust-turn-control")
+RUNTIME_CODEX_LICENSE_FILES = (
+    "third-party/codex/LICENSE",
+    "third-party/codex/NOTICE",
+)
+
+
+def codex_legal_files(root: Path) -> tuple[Path, Path]:
+    directory = root / CODEX_LEGAL_DIRECTORY
+    return directory / "LICENSE", directory / "NOTICE"
+
+
+def stage_codex_legal_files(destination: Path, root: Path = ROOT) -> None:
+    """Copy the turn-controller Apache LICENSE and NOTICE into the wheel project."""
+    license_path, notice_path = codex_legal_files(root)
+    missing = [path for path in (license_path, notice_path) if not path.is_file()]
+    if missing:
+        formatted = ", ".join(str(path) for path in missing)
+        raise RuntimeError(f"runtime release is missing the Codex turn-controller legal files: {formatted}")
+    legal = destination / "third-party" / "codex"
+    legal.mkdir(parents=True)
+    shutil.copy2(license_path, legal / "LICENSE")
+    shutil.copy2(notice_path, legal / "NOTICE")
+
+
+def stage_license_files(destination: Path, *, include_notices: bool, root: Path = ROOT) -> None:
     """Copy legal files and declare them as wheel license payloads."""
-    shutil.copy2(ROOT / "LICENSE", destination / "LICENSE")
-    license_files = '["LICENSE"]'
     if include_notices:
-        shutil.copy2(ROOT / "THIRD_PARTY_NOTICES.md", destination / "THIRD_PARTY_NOTICES.md")
-        license_files = '["LICENSE", "THIRD_PARTY_NOTICES.md"]'
+        stage_codex_legal_files(destination, root)
+    shutil.copy2(root / "LICENSE", destination / "LICENSE")
+    license_files = ["LICENSE"]
+    if include_notices:
+        shutil.copy2(root / "THIRD_PARTY_NOTICES.md", destination / "THIRD_PARTY_NOTICES.md")
+        license_files.extend(["THIRD_PARTY_NOTICES.md", *RUNTIME_CODEX_LICENSE_FILES])
+    license_files = "[" + ", ".join(f'"{name}"' for name in license_files) + "]"
     pyproject = destination / "pyproject.toml"
     text, count = re.subn(
         r'^(license = "[^"]+")$',
@@ -254,12 +282,29 @@ def verify_wheel(
             raise RuntimeError(
                 f"{wheel} has license expression {metadata.get('License-Expression')}, expected MIT"
             )
-        expected_license_files = ["LICENSE"] if package == "sdk" else ["LICENSE", "THIRD_PARTY_NOTICES.md"]
-        license_files = [Path(name).name for name in metadata.get_all("License-File") or []]
+        expected_license_files = (
+            ["LICENSE"] if package == "sdk"
+            else ["LICENSE", "THIRD_PARTY_NOTICES.md", *RUNTIME_CODEX_LICENSE_FILES]
+        )
+        license_files = list(metadata.get_all("License-File") or [])
         if license_files != expected_license_files:
             raise RuntimeError(
                 f"{wheel} has license files {license_files}, expected {expected_license_files}"
             )
+        if package == "runtime":
+            payloads = {
+                name.split(".dist-info/licenses/", 1)[1]: archive.read(name)
+                for name in archive.namelist()
+                if ".dist-info/licenses/" in name and not name.endswith("/")
+            }
+            codex_license = payloads.get(RUNTIME_CODEX_LICENSE_FILES[0])
+            codex_notice = payloads.get(RUNTIME_CODEX_LICENSE_FILES[1])
+            crate_license = (ROOT / CODEX_LEGAL_DIRECTORY / "LICENSE").read_bytes()
+            crate_notice = (ROOT / CODEX_LEGAL_DIRECTORY / "NOTICE").read_bytes()
+            if codex_license is None or codex_notice is None:
+                raise RuntimeError(f"{wheel} is missing the Codex LICENSE or NOTICE")
+            if codex_license != crate_license or codex_notice != crate_notice:
+                raise RuntimeError(f"{wheel} Codex legal files do not match the turn-controller crate")
         runtime_files = [
             name for name in archive.namelist() if "/runtime/redspark-harness-sdk-runtime-" in name
         ]

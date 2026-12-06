@@ -185,6 +185,50 @@ describe('native compaction hook lifecycle', () => {
     }
   })
 
+  it('holds the pre-step pressure check without closing compactIfNeeded', async () => {
+    const agents = new NativeAgentRegistry({ emit: () => {} })
+    const session = {
+      id: SessionId('native-compaction-pressure-hold'),
+      requestHeader: () => undefined,
+    } as unknown as Session
+    const agent = { id: NativeAgentId(session.id), scope: new NativeScope() }
+    const unregisterAgent = agents.register(agent)
+    const activeSessions = new NativeActiveSessionRegistry(agents)
+    const admission = new NativeStepAdmission()
+    const owner = {
+      agent, session, invocation: 'root', inheritedEventCount: 0, writerAvailable: true,
+      beforeStep: (hook: NativeStepAdmissionHook, order: number) => admission.register(hook, order),
+    } as unknown as NativeActiveSessionOwner
+    const engine = new NativeBasicCompaction({ model: {} as never, tokenMeter: {
+      measure: () => { throw new Error('measured') },
+      estimateMessage: () => { throw new Error('estimated') },
+    }, activeSessions },
+    resolveNativeBasicCompactionConfig(undefined))
+    const compact = vi.spyOn(engine, 'compactIfNeeded')
+    const dispose = engine.attach()
+    let unregisterOwner: (() => Promise<void>) | undefined
+    const release = engine.holdAutomaticPressure(session)
+    try {
+      unregisterOwner = await activeSessions.register(owner)
+      await admission.decide({ owner, turn: 1, step: 1, candidates: [], signal: new AbortController().signal,
+        registerCommitCheck: () => {} })
+      expect(compact).not.toHaveBeenCalled()
+      release()
+      await admission.decide({ owner, turn: 1, step: 2, candidates: [], signal: new AbortController().signal,
+        registerCommitCheck: () => {} })
+      expect(compact).toHaveBeenCalledTimes(1)
+      compact.mockRestore()
+      const held = engine.holdAutomaticPressure(session)
+      await expect(engine.compactIfNeeded(owner, 'pressure', new AbortController().signal)).resolves.toBeNull()
+      held()
+    } finally {
+      release()
+      await unregisterOwner?.()
+      await dispose()
+      await unregisterAgent()
+    }
+  })
+
   it('attaches the replacement policy to an existing live owner', async () => {
     const state = await fixture([
       textResponse('First answer.'),

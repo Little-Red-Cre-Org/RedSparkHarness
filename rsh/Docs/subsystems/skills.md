@@ -161,6 +161,8 @@ The shipped local provider scans roots in rank order:
 
 The project root is the nearest ancestor containing `.git`, or the current working directory when none exists. The selected filesystem handles workspace discovery and reads. The user RSH root skips its `.system` child. Deployments can expose packaged Skills through a configured bundle root or dedicated provider.
 
+The shipped creation preset adds a second filesystem provider on the `creation` scope with `includeDefaultRoots: false`. Profile expansion sets its `bundledSkillDir` to `presets/creation/skills` inside the installed `@redspark/rsh-agent-presets` package. The standard scope does not include that provider.
+
 `dsh-skill-badge` registers one immutable bundled candidate at `BUNDLED_SKILL_RANK` and exposes its asset directory through `resourceBase`. A Native profile can disable or omit its installation row.
 
 Chokidar watches existing roots for direct bundle/flat-entry additions and removals plus direct skill-entry changes. A missing root is followed one absent path segment at a time from its nearest existing ancestor until Chokidar can attach. Resource files below a bundle are not catalog changes. Model-facing `write` and `edit` observations synchronously invalidate the provider when their target is catalog-relevant, while the host watcher covers IDE, Git, shell, and external-process mutations. Watcher failures make the current observation incomplete without hiding readable candidates from direct loads; project-scoped watchers use a configured bounded LRU.

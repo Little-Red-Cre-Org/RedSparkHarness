@@ -13,7 +13,7 @@ import { seedReferenceSource } from '../session/session-reference-spill/native-s
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const scene = join(root, 'snapshots/session/session-reference-spill')
 const fixture = join(scene, 'session.v3.jsonl')
-const quiet = new Set(['time-context', 'skills', 'skill-filesystem', 'tool-skill', 'skill-badge', 'archify'])
+const quiet = new Set(['time-context', 'skills', 'skill-filesystem', 'tool-skill', 'skill-badge', 'creation-skills', 'archify'])
 
 it('replays the recorded session-reference-spill session through a Native profile', async () => {
   const recorded = parseSessionLog(readFileSync(fixture, 'utf8'))

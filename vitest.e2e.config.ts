@@ -1,5 +1,6 @@
 import tsconfigPaths from 'vite-tsconfig-paths'
 import { defineConfig } from 'vitest/config'
+import { SOURCE_E2E_TURNS, sourceTurnGlobalSetup } from './rsh/Scripts/source-turn-setup.ts'
 import { standardDecoratorPlugin, vitestExecArgv } from './vitest.shared.ts'
 import { PACKAGE_MANIFEST_GLOBS } from './rsh/Scripts/workspace-manifest-globs.ts'
 
@@ -39,6 +40,11 @@ export default defineConfig({
   // entirely.
   plugins: [tsconfigPaths({ projects: ['./tsconfig.base.json'] }), standardDecoratorPlugin()],
   test: {
+    ...sourceTurnGlobalSetup({
+      exampleMode: process.env.RSH_EXAMPLE_MODE,
+      argv: process.argv,
+      turns: SOURCE_E2E_TURNS,
+    }),
     execArgv: vitestExecArgv,
     setupFiles: ['./rsh/Scripts/test-proxy-environment.ts'],
     // rsh/Programs/CLI only, not rsh/Programs/*: rsh/Programs/Web/application/tests/*.e2e.ts needs the built

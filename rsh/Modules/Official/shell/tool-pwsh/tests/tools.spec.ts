@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { ShellProcess, ShellProcessRead } from '@redspark/rsh-shell/native'
+import { foregroundRenderRecord, type ShellProcess, type ShellProcessRead } from '@redspark/rsh-shell/native'
 import { processOutcome } from '../src/background.ts'
-import { renderPwshProcessRead, renderPwshResult } from '../src/render.ts'
+import { presentForegroundResult, renderPwshProcessRead, renderPwshResult } from '../src/render.ts'
 
 describe('renderPwshResult sandbox markers', () => {
   const base = {
@@ -29,6 +29,15 @@ describe('renderPwshResult sandbox markers', () => {
 
   it('a confined run without a denial adds no sandbox marker', () => {
     expect(renderPwshResult({ ...base, sandbox: { mode: 'read-only', denied: false } })).toBe('out\n')
+  })
+
+  it('records escalation guidance on the canonical object', () => {
+    const canonical = { ...base, sandbox: { mode: 'read-only' as const, denied: true } }
+    const rendered = presentForegroundResult(canonical, ['workspace-write'])
+    const record = foregroundRenderRecord(canonical)
+    expect(record?.text).toBe(rendered)
+    expect(record?.suffix).toContain('[sandbox: escalation available')
+    expect(rendered.endsWith(record?.suffix ?? '')).toBe(true)
   })
 })
 

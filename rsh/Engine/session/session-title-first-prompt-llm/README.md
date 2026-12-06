@@ -33,7 +33,7 @@ Automatic generation runs only for a fresh session with no parent and no prior t
 
 ### Native runtime
 
-The `./native` entry requires `sessionTitles` and `model`. It registers `session-title-first-prompt-llm` with the `first-prompt` cadence. The shipped `native-tui` and `native-web` profiles install it.
+The `./native` entry requires `sessionTitles` and `model`. It registers `session-title-first-prompt-llm` with the `first-prompt` cadence. The shipped `native-tui` and `native-web` profiles install it with `disabled: true`. Set `disabled` to false to opt in. A saved stock row that omits `disabled` is disabled on load; `disabled: false` or a different config stays as saved.
 
 ### Configuration
 

@@ -29,7 +29,7 @@ Use `ShellOperations` when an agent or an in-process plugin needs to run a shell
 
 ### Foreground commands
 
-`canonicalShellResult(result)` from `./native` copies declared foreground fields into detached JSON data for tool consumers. It retains exit code, signal, timeout, abort, bounded streams and optional sandbox facts independently, omits absent optional fields and excludes provider-owned extra properties. Bash and PowerShell consumers use this projection for their canonical values; their renderers own model-visible text.
+`canonicalShellResult(result)` from `./native` copies declared foreground fields into detached JSON data for tool consumers. It retains exit code, signal, timeout, abort, bounded streams and optional sandbox facts independently, omits absent optional fields and excludes provider-owned extra properties. Bash and PowerShell consumers use this projection for their canonical values; their renderers own model-visible text. When that result names a collector spill, `attachForegroundSpill` from `./native` streams those files into an attachment only if every truncated stream has a spill and the selected text is still the tool render. The preview stays inside the caller byte cap and includes the exit markers.
 
 Call `run` with a resolved spec to execute a command in the foreground. The promise resolves when the command finishes: a nonzero exit, an executor timeout kill, or a caller abort kill is a result, never a rejection. `run` rejects only for infrastructure failures such as an unusable working directory or a missing shell. The result carries the exit code or signal, whether a timeout or an abort cut the run short, and the collected stdout/stderr with spill-file paths when a stream overflowed its budget.
 
@@ -79,6 +79,7 @@ The package is one role of a standard capability seam: the Service Definition th
 | [`src/native.ts`](src/native.ts) | `ShellOperations` definition and shared exports |
 | [`src/types.ts`](src/types.ts) | Request/spec vocabulary, `ShellRunResult`, `ShellProcess`, and sandbox facts |
 | [`src/render.ts`](src/render.ts) | `parseExitStatus`: the exit-status marker contract the shell tools share |
+| [`src/collector-spill.ts`](src/collector-spill.ts) | `attachForegroundSpill`: stream a collector-owned foreground spill into an attachment |
 | — | No runtime invariant companion is published; this stateless Service Definition owns request/result types, while executors and policy own observations. |
 
 ### Background lifecycle and ownership

@@ -10,7 +10,10 @@
  * @module @redspark/rsh-tool-pwsh/render
  */
 
-import type { ShellProcessRead, ShellSandboxInfo, CollectedOutput } from '@redspark/rsh-shell/native'
+import {
+  collectorLossNotice, rememberForegroundRender, streamTruncationNotice,
+  type CollectedOutput, type ShellProcessRead, type ShellSandboxInfo,
+} from '@redspark/rsh-shell/native'
 import type { SandboxMode } from '@redspark/rsh-sandbox/native'
 import { escalationHintMarker, sandboxDenialMarker } from '@redspark/rsh-sandbox/native'
 
@@ -19,7 +22,7 @@ import { escalationHintMarker, sandboxDenialMarker } from '@redspark/rsh-sandbox
 /** Append the truncation notice (with the full-output spill path) to a stream's text. */
 function streamText(output: CollectedOutput): string {
   if (!output.truncated) return output.text
-  return `${output.text}\n[output truncated; full output: ${output.spillPath ?? '(unavailable)'}]`
+  return `${output.text}\n${streamTruncationNotice(output.spillPath)}`
 }
 
 /** The renderable foreground result shape (the schema-derived value, no `kind`). */
@@ -34,6 +37,27 @@ export interface RenderablePwshResult {
 }
 
 /**
+ * Format the exit, signal, timeout, and sandbox markers for one finished run.
+ * @param result - completed command status. Output text is ignored.
+ * @param escalationModes - escalation targets advertised by this composition.
+ * @returns the marker lines without a leading newline, or an empty string.
+ */
+export function renderPwshExitSuffix(
+  result: Pick<RenderablePwshResult, 'exitCode' | 'signal' | 'timedOut' | 'timeoutMs' | 'sandbox'>,
+  escalationModes: readonly SandboxMode[] = [],
+): string {
+  const markers: string[] = []
+  if (result.sandbox?.denied) {
+    markers.push(sandboxDenialMarker(result.sandbox.mode))
+    if (escalationModes.length > 0) markers.push(escalationHintMarker('command'))
+  }
+  if (result.timedOut) markers.push(`[timed out after ${result.timeoutMs}ms]`)
+  if (result.signal !== null) markers.push(`[killed by signal: ${result.signal}]`)
+  else if (result.exitCode !== 0) markers.push(`[exit code: ${result.exitCode}]`)
+  return markers.join('\n')
+}
+
+/**
  * Shape one finished run into the text the model sees: stdout, then a marked
  * stderr section, then exit-status markers, matching the bash tool's story —
  * a clean exit (0, no signal) produces no marker.
@@ -43,6 +67,7 @@ export interface RenderablePwshResult {
  *   (default `[]`: no hint).
  * @returns the model-facing text: output body (or `(no output)`), then any timeout/signal/exit markers, each on its own line.
  */
+
 export function renderPwshResult(
   result: RenderablePwshResult,
   escalationModes: readonly SandboxMode[] = [],
@@ -58,26 +83,10 @@ export function renderPwshResult(
   }
   if (body.length === 0) body = '(no output)'
 
-  const markers: string[] = []
-  // Keep the exit marker last because parseExitStatus anchors there.
-  if (result.sandbox?.denied) {
-    markers.push(sandboxDenialMarker(result.sandbox.mode))
-    // Hint only when the composition exposes escalation, before the final exit marker.
-    if (escalationModes.length > 0) {
-      markers.push(escalationHintMarker('command'))
-    }
-  }
-  // A command may trap the termination and exit 0 after timeout; still report interruption.
-  if (result.timedOut) markers.push(`[timed out after ${result.timeoutMs}ms]`)
-  if (result.signal !== null) {
-    markers.push(`[killed by signal: ${result.signal}]`)
-  } else if (result.exitCode !== 0) {
-    markers.push(`[exit code: ${result.exitCode}]`)
-  }
-  if (markers.length === 0) return body
-
+  const suffix = renderPwshExitSuffix(result, escalationModes)
+  if (suffix.length === 0) return body
   if (!body.endsWith('\n')) body += '\n'
-  return body + markers.join('\n')
+  return body + suffix
 }
 
 /**
@@ -110,4 +119,23 @@ export function renderPwshProcessRead(
   if (notices.length === 0) return read.delta
   return `${read.delta}${read.delta.length > 0 && !read.delta.endsWith('\n') ? '\n' : ''}${notices.join('\n')}`
 }
+/**
+ * Render one foreground result and record it on that canonical object.
+ * @param canonical - detached canonical result retained as the tool value.
+ * @param escalationModes - escalation targets advertised by this composition.
+ * @returns the model-facing text.
+ */
+export function presentForegroundResult(
+  canonical: object & RenderablePwshResult,
+  escalationModes: readonly SandboxMode[] = [],
+): string {
+  const text = renderPwshResult(canonical, escalationModes)
+  rememberForegroundRender(canonical, {
+    text,
+    suffix: renderPwshExitSuffix(canonical, escalationModes),
+    lossNotice: collectorLossNotice(canonical),
+  })
+  return text
+}
+
 /* jscpd:ignore-end */

@@ -44,8 +44,10 @@
     "@redspark/rsh-spill": "workspace:^"
   },
   "dependencies": {
+    "@redspark/rsh-attachment": "workspace:^",
     "@redspark/rsh-native-runtime": "workspace:^",
-    "@redspark/rsh-native-tools": "workspace:^"
+    "@redspark/rsh-native-tools": "workspace:^",
+    "@redspark/rsh-shell": "workspace:^"
   },
   "devDependencies": {
     "@redspark/rsh-native-agent": "workspace:^",
@@ -66,7 +68,8 @@
         "tools"
       ],
       "optional": [
-        "spillStore"
+        "spillStore",
+        "attachments"
       ]
     }
   }

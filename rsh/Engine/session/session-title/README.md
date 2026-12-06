@@ -64,7 +64,7 @@ Automatic failures warn and retain the latest title; explicit `refresh()` reject
 
 ### Native runtime
 
-The service folds each attached owner’s log and appends `session/title` through that owner. `drainOwner(owner)` waits for accepted work. Providers receive `appendEvent` for their own log-only records. Automatic work begins after the main route is known and retains the owner until the title is persisted. Native TUI and Web select the first-prompt provider.
+The service folds each attached owner’s log and appends `session/title` through that owner. `drainOwner(owner)` waits for accepted work. Providers receive `appendEvent` for their own log-only records. Automatic work begins after the main route is known and retains the owner until the title is persisted. Native TUI and Web install the first-prompt provider with `disabled: true`. Set that row to `disabled: false` to opt in. The deterministic fallback stays active.
 
 -----
 

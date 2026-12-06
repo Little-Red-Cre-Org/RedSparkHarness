@@ -44,6 +44,9 @@ Load the policy with a `maxInlineBytes` budget, in UTF-8 bytes, and a spill back
 | Field | Default | Meaning |
 |---|---|---|
 | `maxInlineBytes` | omitted | Model-facing context cap for a plain-text result, in UTF-8 bytes; omitted disables the policy entirely |
+| `toolInlineBytes` | omitted | Optional lower UTF-8 byte caps by tool name. Each cap is an integer from 0 through `maxInlineBytes`. A named tool uses its cap when its full text is saved as an admitted file. Without that file it keeps `maxInlineBytes`. |
+
+A named tool whose formatted text exceeds its own cap saves that complete text with `attachments.saveFile` and records a `file` block beside the head/tail preview in the same tool result. Request assembly projects the block to a readable path, and `read` admits that exact attachment. A missing attachment store or a failed save keeps `maxInlineBytes`: text at or below that cap stays inline, and only text above it uses the spill notice below. That spill path does not use the lower cap. Tools without a named cap keep the spill path. The canonical tool value stays complete. A foreground `bash` or `pwsh` result streams every truncated collector file when the selected text is still that tool render and every truncated stream names a spill. The preview uses the named cap and includes the exit markers. A missing spill or a changed presentation keeps the rendered tail. Nested `run_code` log copies use `maxInlineBytes` and the spill store.
 
 ### What the model sees
 
@@ -67,7 +70,7 @@ An absent store or failed save leaves the original result inline.
 
 ### The durable log copy
 
-The same cap also bounds the session-log copy of each `run_code` sub-call result: the program still receives the complete value, only the log's copy is replaced with the preview and locator. Oversized `read` sub-call results are bounded here too, since a log copy is not model context.
+Nested `run_code` log copies use `maxInlineBytes`, not a named lower cap. The program still receives the complete value. Only a log copy above that cap is replaced with the preview and locator. Oversized `read` sub-call results are bounded here too, since a log copy is not model context.
 
 -----
 
@@ -127,11 +130,11 @@ Read these pages when the package-level contract is not enough.
 
 #### What the model sees
 
-Results at or below `maxInlineBytes`, nested results, `read` results, blocked decisions, and results containing non-text blocks are unchanged. An oversized plain-text model-facing result becomes a bounded head/tail preview followed by `(Omitted <bytes> bytes. Full formatted result stored at: <locator>. <retrievalHint>)`; a storage or ownership failure leaves the original result visible.
+Results at or below `maxInlineBytes` stay inline, as do nested results, `read` results, blocked decisions, and results containing non-text blocks. A named tool above `toolInlineBytes` is the exception when `attachments.saveFile` succeeds: the model sees a head/tail preview within that lower cap and the admitted file. If that save is missing or fails, text at or below `maxInlineBytes` stays inline. Text above `maxInlineBytes` becomes a bounded head/tail preview followed by `(Omitted <bytes> bytes. Full formatted result stored at: <locator>. <retrievalHint>)`. A spill storage or ownership failure leaves the original result visible. A complete `bash` or `pwsh` collector spill whose selected text is still the tool render streams those files and previews them inside the named cap. Otherwise the rendered tail stays on the path above.
 
 #### Token effect
 
-A successful replacement is at most `maxInlineBytes` UTF-8 bytes and remains in history until compaction; the full spill text is not resent to the model.
+A spill replacement is at most `maxInlineBytes` UTF-8 bytes. A named-tool preview is at most its own cap, and the projected file reference is separate. Either replacement remains in history until compaction; the full stored text is not resent to the model.
 
 #### KV Cache effect
 
@@ -155,9 +158,9 @@ These limits define when the policy cannot help. They are current package constr
 
 This Dev Note is working context for maintainers: open directions. It is explicitly non-authoritative.
 
-#### Future: per-tool configuration
+#### Future: per-tool opt-out
 
-Per-tool opt-out or per-tool policy declarations remain deferred; the built-in `read` skip covers the known loop, and a second real tool need would justify configuration.
+Named lower caps are `toolInlineBytes`. Opting a tool out of spill, or giving one tool its own policy, remains deferred. The built-in `read` skip covers the known loop.
 
 #### Future: earlier spill
 

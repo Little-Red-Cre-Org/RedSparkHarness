@@ -49,6 +49,9 @@ worktrees/
 .typert-*/
 rsh/Core/native/system/test/bin/
 
+# Staged Node-API turn controller payloads. Release and local builds copy them here.
+rsh/Engine/core/native-headless/native/
+
 # ── RSI engine (RedSpark's self-improvement runtime) ──────────────────────
 # Local virtualenv and generation store for the RSI engine; both are
 # machine-local state, not source.

@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { expect, it } from 'vitest'
-import { desktopRuntimeFileExclusion } from '../scripts/runtime-file-policy.ts'
+import { assertDesktopTurnControlPayload, desktopRuntimeFileExclusion } from '../scripts/runtime-file-policy.ts'
 import { verifyDesktopRuntime, writeDesktopRuntime } from '../src/runtime-tree.ts'
 import { runtimeFixture } from './runtime-fixture.ts'
 
@@ -25,6 +25,8 @@ it('omits development artifacts while preserving executable modules, assets and 
     'node-pty/prebuilds/win32-arm64/conpty.node',
     'node-pty/prebuilds/linux-x64/pty.node', 'node-pty/prebuilds/darwin-x64/pty.node',
     'node-pty/prebuilds/win32-x64/conpty.pdb',
+    '@redspark/rsh-native-headless/native/darwin-arm64/turn-control.node',
+    '@redspark/rsh-native-headless/native/darwin-x64/turn-control.node',
     '@koromix/koffi-win32-x64/win32_x64/koffi.lib',
     '@mixmark-io/domino/test/entities.html',
     '.modules.yaml', '.pnpm-workspace-state-v1.json', '.bin/tool', '.pnpm/cache',
@@ -37,6 +39,8 @@ it('omits development artifacts while preserving executable modules, assets and 
     'example/native.lib', 'example/native.obj', 'example/symbols.pdb',
     'fs-ext/build/Release/fs_ext.node', 'fs-ext/build/Release/runtime.dll',
     'node-pty/prebuilds/win32-x64/conpty.node',
+    '@redspark/rsh-native-headless/native/win32-x64/turn-control.node',
+    '@redspark/rsh-native-headless/native/LICENSE',
     'node-pty/prebuilds/win32-x64/conpty_console_list.node',
     'node-pty/prebuilds/win32-x64/conpty/conpty.dll',
     'node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe',
@@ -78,4 +82,17 @@ it('retains native prebuilds for the selected macOS architecture', () => {
   expect(desktopRuntimeFileExclusion('node-pty/prebuilds/darwin-arm64/pty.node', mac)).toBeUndefined()
   expect(desktopRuntimeFileExclusion('node-pty/prebuilds/darwin-x64/pty.node', mac)).toBeDefined()
   expect(desktopRuntimeFileExclusion('node-pty/prebuilds/win32-x64/conpty.node', mac)).toBeDefined()
+})
+
+it('keeps only the bundled Node architecture of the turn controller', () => {
+  const mac = { platform: 'darwin' as const, arch: 'x64' }
+  expect(desktopRuntimeFileExclusion('node_modules/@redspark/rsh-native-headless/native/darwin-x64/turn-control.node', mac)).toBeUndefined()
+  expect(desktopRuntimeFileExclusion('node_modules/@redspark/rsh-native-headless/native/darwin-arm64/turn-control.node', mac)).toBe('turn controller other architecture')
+  expect(desktopRuntimeFileExclusion('node_modules/@redspark/rsh-native-headless/native/LICENSE', mac)).toBeUndefined()
+  const root = mkdtempSync(join(tmpdir(), 'desktop-turn-payload-'))
+  expect(() => { assertDesktopTurnControlPayload(root, mac) }).toThrow(/darwin-x64 is missing/u)
+  const payload = join(root, 'node_modules', '@redspark', 'rsh-native-headless', 'native', 'darwin-x64', 'turn-control.node')
+  mkdirSync(join(payload, '..'), { recursive: true })
+  writeFileSync(payload, 'darwin-x64')
+  expect(() => { assertDesktopTurnControlPayload(root, mac) }).not.toThrow()
 })

@@ -6,7 +6,7 @@
  * @module @redspark/rsh-compaction-basic/native
  */
 
-import { ManualCompactionError } from '@redspark/rsh-compaction/native'
+import { ManualCompactionError, publishNativeCompactionProvider } from '@redspark/rsh-compaction/native'
 import type {
   CompactionResult, CompactionTrigger, NativeCompactionOperations, NativeCompactionOwner,
 } from '@redspark/rsh-compaction/native'
@@ -91,6 +91,9 @@ export class NativeBasicCompaction implements NativeCompactionOperations {
   private readonly hooks = new Map<NativeActiveSessionOwner, () => Promise<void>>()
   private readonly exemptions = new Set<NativeScope>()
   private readonly overflowRetries = new WeakMap<Session, { turn: number; step: number; retries: number }>()
+  private readonly pressureHolds = new WeakMap<Session, number>()
+  private readonly pressureShutdown = new AbortController()
+  private readonly pressureInflight = new Set<Promise<unknown>>()
 
   /**
    * @param services - selected model, token meter, active owners and optional pruner.
@@ -147,12 +150,15 @@ export class NativeBasicCompaction implements NativeCompactionOperations {
     return async () => {
       closing = true
       recoveryLifetime.abort(new Error('compaction-basic: native Provider disposed'))
+      this.pressureShutdown.abort(new Error('compaction-basic: native Provider disposed'))
+      const pressure = [...this.pressureInflight]
       removeRecovery?.()
       const observers = await Promise.allSettled(releases.map(async (release) => { await release() }))
       const hooks = await Promise.allSettled([...this.hooks.values()].map(async (release) => { await release() }))
       const recoveryResults = await Promise.allSettled([...recoveries])
+      const pressureResults = await Promise.allSettled(pressure)
       this.hooks.clear()
-      const failures = [...observers, ...hooks, ...recoveryResults]
+      const failures = [...observers, ...hooks, ...recoveryResults, ...pressureResults]
         .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
       if (failures.length > 0) {
         throw new AggregateError(failures.map(failure => failure.reason as unknown), 'compaction-basic: hook cleanup failed')
@@ -198,6 +204,41 @@ export class NativeBasicCompaction implements NativeCompactionOperations {
   }
 
   /** @inheritdoc */
+  holdAutomaticPressure(session: Session): () => void {
+    this.pressureHolds.set(session, (this.pressureHolds.get(session) ?? 0) + 1)
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      const remaining = (this.pressureHolds.get(session) ?? 0) - 1
+      if (remaining <= 0) this.pressureHolds.delete(session)
+      else this.pressureHolds.set(session, remaining)
+    }
+  }
+
+  /** @inheritdoc */
+  async stepPressure(owner: NativeCompactionOwner, signal: AbortSignal): Promise<CompactionResult | null> {
+    const effective = AbortSignal.any([signal, this.pressureShutdown.signal])
+    const operation = this.runStepPressure(owner, effective)
+    this.pressureInflight.add(operation)
+    try { return await operation }
+    finally { this.pressureInflight.delete(operation) }
+  }
+
+  private runStepPressure(owner: NativeCompactionOwner, signal: AbortSignal): Promise<CompactionResult | null> {
+    if (!this.config.compaction.auto || this.exempted(owner) || signal.aborted) return Promise.resolve(null)
+    return compactForStepPressure(
+      () => this.compactIfNeeded(owner, 'pressure', signal),
+      signal,
+      this.warnedPressureConfigTargets,
+      (message) => {
+        if (this.pressureShutdown.signal.aborted) return
+        console.warn(`compaction-basic: ${message}`)
+      },
+    )
+  }
+
+  /** @inheritdoc */
   async compactIfNeeded(owner: NativeCompactionOwner, trigger: CompactionTrigger, signal: AbortSignal): Promise<CompactionResult | null> {
     if (this.exempted(owner)) return null
     const { model, tokenMeter, toolResultPruner } = this.services
@@ -236,10 +277,11 @@ export class NativeBasicCompaction implements NativeCompactionOperations {
 
   private admission(owner: NativeActiveSessionOwner): NativeStepAdmissionHook {
     return async (context, next) => {
-      if (this.exempted(owner)) return await next()
+      if (this.exempted(owner) || this.pressureHolds.has(owner.session)) return await next()
+      const effective = AbortSignal.any([context.signal, this.pressureShutdown.signal])
       await compactForStepPressure(
-        () => this.compactIfNeeded(owner, 'pressure', context.signal),
-        context.signal,
+        () => this.compactIfNeeded(owner, 'pressure', effective),
+        effective,
         this.warnedPressureConfigTargets,
         (message) => { console.warn(`compaction-basic: ${message}`) },
       )
@@ -273,6 +315,7 @@ export const plugin: NativePlugin = {
         toolResultPruner: context.optional('toolResultPruner'),
       }, config)
       if (config.compaction.auto) context.effect(engine.attach())
+      context.effect(publishNativeCompactionProvider(context.scope, engine))
       context.provide('compaction', engine)
     }
   },

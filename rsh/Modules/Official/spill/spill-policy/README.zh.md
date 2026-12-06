@@ -44,6 +44,9 @@ kind: "package-reference"
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `maxInlineBytes` | 省略 | 纯文本结果面向模型的上下文上限（UTF-8 字节）；省略时完全禁用该策略 |
+| `toolInlineBytes` | 省略 | 按工具名设置的更低 UTF-8 字节上限。每个上限是 0 到 `maxInlineBytes` 的整数。被点名的工具在全文保存为已接纳文件时使用该上限。没有该文件时仍用 `maxInlineBytes`。 |
+
+被点名的工具在格式化文本超过自己的上限时，用 `attachments.saveFile` 保存完整文本，并在同一次工具结果里把 `file` 块放在首尾预览旁边。请求组装会把该块投影成可读路径，`read` 只接纳这个附件。附件存储缺失或保存失败时保持 `maxInlineBytes`：不超过该上限的文本仍内联，只有超过它的文本才使用下面的 spill 通知。该 spill 路径不使用更低上限。没有单独上限的工具仍走 spill 路径。工具的规范值保持完整。前台 `bash` 或 `pwsh` 在所选文本仍是该工具渲染、且每个被截断的流都有 spill 时，流式写入全部收集器文件。预览使用该工具上限并包含退出标记。缺少 spill 或呈现已被改写时，保留渲染出的尾部。嵌套 `run_code` 日志副本使用 `maxInlineBytes` 和 spill 存储。
 
 ### 模型看到什么
 
@@ -67,7 +70,7 @@ kind: "package-reference"
 
 ### 持久日志副本
 
-同样的上限也约束每个 `run_code` 子调用结果的会话日志副本：程序仍会收到完整值，只有日志副本被替换为预览与定位信息。过大的 `read` 子调用结果在此同样设界，因为日志副本不是模型上下文。
+嵌套 `run_code` 日志副本使用 `maxInlineBytes`，而不是按工具名设置的更低上限。程序仍会收到完整值。只有超过该上限的日志副本被替换为预览与定位信息。过大的 `read` 子调用结果在此同样设界，因为日志副本不是模型上下文。
 
 -----
 
@@ -127,11 +130,11 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-不超过 `maxInlineBytes` 的结果、嵌套结果、`read` 结果、被阻止的决策与包含非文本块的结果保持不变。过大的纯文本面向模型结果会变成有界的首尾预览，后面附加 `(Omitted <bytes> bytes. Full formatted result stored at: <locator>. <retrievalHint>)`；存储或归属失败时原始结果仍然可见。
+不超过 `maxInlineBytes` 的结果保持内联，嵌套结果、`read` 结果、被阻止的决策与包含非文本块的结果也是如此。被点名的工具超过 `toolInlineBytes` 且 `attachments.saveFile` 成功时是例外：模型看到该更低上限内的首尾预览和已接纳的文件。该保存缺失或失败时，不超过 `maxInlineBytes` 的文本保持内联。超过 `maxInlineBytes` 的文本会变成有界的首尾预览，后面附加 `(Omitted <bytes> bytes. Full formatted result stored at: <locator>. <retrievalHint>)`。Spill 存储或归属失败时原始结果仍然可见。所选文本仍是工具渲染的完整 `bash` 或 `pwsh` 收集器 spill 会流式写入这些文件，并在该工具上限内预览。否则渲染出的尾部仍走上面的路径。
 
 #### Token 影响
 
-成功的替换最多为 `maxInlineBytes` 个 UTF-8 字节，并保留在历史中直到压缩（compaction）；完整 spill 文本不会重新发送给模型。
+Spill 替换最多为 `maxInlineBytes` 个 UTF-8 字节。被点名工具的预览最多为其自身上限，投影出的文件引用另计。两种替换都保留在历史中直到压缩（compaction）；已存储的全文不会重新发送给模型。
 
 #### KV Cache 影响
 
@@ -155,9 +158,9 @@ kind: "package-reference"
 
 本开发备注是维护者的工作上下文：开放方向。它明确不具权威性。
 
-#### 未来：逐工具配置
+#### 未来：逐工具选择退出
 
-逐工具选择退出或逐工具策略声明仍然延期；内置的 `read` 跳过已覆盖已知循环，第二个真实工具需求才能证明配置的合理性。
+按工具名设置的更低上限是 `toolInlineBytes`。让某个工具退出 spill，或让一个工具使用自己的策略，仍然延期。内置的 `read` 跳过已覆盖已知循环。
 
 #### 未来：更早的 spill
 
