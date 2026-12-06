@@ -141,7 +141,7 @@ export function ChildTranscripts({
         </span>
       </label>
       <div className={css.meta}>
-        {selected.running !== true ? null : <p className={css.running} role="status">
+        {!selected.running ? null : <p className={css.running} role="status">
           <StateDot state="ongoing" size={10} />
           <span>{t('rowRunning')}</span>
         </p>}

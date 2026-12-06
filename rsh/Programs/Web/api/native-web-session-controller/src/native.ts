@@ -900,8 +900,8 @@ export class NativeWebSessionService {
     const stored = owner === undefined && typeof this.persistence.stat === 'function'
       ? await this.persistence.stat(id, { signal }) : undefined
     const header = owner?.session.header ?? stored?.header
-    const archived = this.selections.workspaceRegistry?.archivedSessionIds
-    if (archived?.includes(id) === true) throw new Error('native web session: archived Fleet child cannot resume')
+    signal.throwIfAborted()
+    if (this.selections.fleet?.isClosed(id) === true) throw new Error('native web session: archived Fleet child cannot resume')
     if (header?.origin === 'subagent') throw new Error('native web session: subagent transcripts are read-only')
   }
 
@@ -915,6 +915,7 @@ export class NativeWebSessionService {
     signal.throwIfAborted()
     const { id } = request
     await this.rejectDelegatedWebWrite(id, signal)
+    signal.throwIfAborted()
     this.releaseFinishedTurn(id)
     if (this.turns.has(id)) throw new Error('native web session: Session already has a pending turn')
     if (this.turns.size >= this.config.maxPendingRequests) throw new Error('native web session: turn settlement capacity reached')

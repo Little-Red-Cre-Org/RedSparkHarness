@@ -335,3 +335,14 @@ it('does not create a side chat without a workspace or after a failed attempt', 
   expect(emptyActions.create).not.toHaveBeenCalled()
   expect(failedActions.create).not.toHaveBeenCalled()
 })
+
+it('keeps a declined side Session creation on the picker', async () => {
+  const store = createSnapshotStore(snapshot({ selected: undefined, sessions: [] }))
+  const sideActions = actions({ create: vi.fn(async () => { throw new Error('create failed') }) })
+  const picker = createSideChatPicker(sideActions)
+  render(<SideChat sessionId={parent} workspaceId={'workspace' as never} seed={undefined}
+    useConversation={useStore(store)} useLocale={useEn} usePickers={useStore(picker.store)} picker={picker}
+    actions={sideActions} t={t} />)
+  await waitFor(() => { expect(sideActions.create).toHaveBeenCalled() })
+  await waitFor(() => { expect(picker.store.getSnapshot().get(parent)?.failed).toBe(true) })
+})

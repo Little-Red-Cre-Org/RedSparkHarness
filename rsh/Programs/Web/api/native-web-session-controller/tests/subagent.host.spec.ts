@@ -14,6 +14,9 @@ import { snapshotSubagentDescriptor } from '@redspark/rsh-subagent-protocol/desc
 import { createNativeSessionClient, NativeSessionRpcError } from '@redspark/rsh-client-native-session/native'
 import type { ClientConnectionRpc } from '@redspark/rsh-client-connection/native'
 import { NativeHostControlError } from '../src/subagent-host.ts'
+import { NativeSettings } from '@redspark/rsh-settings/native'
+import type { NativeSettingsSection } from '@redspark/rsh-settings-definition/native'
+import { NativeWebFleetSettings } from '../src/fleet-settings.ts'
 import { NativeWebSessionService, resolveNativeWebSessionConfig, type NativeWebSelectionProviders } from '../src/native.ts'
 
 const cwd = '/work'
@@ -101,6 +104,7 @@ interface HarnessOptions {
   readonly maxPromptChars?: number
   readonly maxHistoryEvents?: number
   readonly archivedSessionIds?: readonly SessionId[]
+  readonly fleet?: NativeWebFleetSettings
   readonly forkImpl?: (request: NativeRootForkRequest) => Promise<SessionId>
   readonly executeRootTurn?: NativeHeadlessApplication['executeRootTurn']
   readonly executeSessionOperation?: NativeHeadlessApplication['executeSessionOperation']
@@ -151,8 +155,11 @@ function createHarness(options: HarnessOptions = {}) {
   const lifetime = new AbortController()
   const selections = {
     subagents: options.subagents, attachments: options.attachments, executionFor: options.executionFor,
-    ...options.archivedSessionIds === undefined ? {} : { workspaceRegistry: { archivedSessionIds: options.archivedSessionIds } },
-  } as NativeWebSelectionProviders
+    ...options.archivedSessionIds === undefined ? {} : {
+      workspaceRegistry: { archivedSessionIds: options.archivedSessionIds, list: () => [] },
+    },
+    ...options.fleet === undefined ? {} : { fleet: options.fleet },
+  } as unknown as NativeWebSelectionProviders
   const service = new NativeWebSessionService(executor,
     {
       stat, list,
@@ -1111,18 +1118,34 @@ it.each([
   }
 })
 
+async function fleetArchive(child: SessionId, root: SessionId): Promise<NativeWebFleetSettings> {
+  let document: NativeSettingsSection = { 'agent-fleet': { archived: { [child]: root } } }
+  const settings = new NativeSettings({
+    load: async () => document,
+    persist: async (update) => { document = update(document); return document },
+  })
+  await settings.start()
+  return new NativeWebFleetSettings(settings, { owners: () => [] }, {
+    stat: async () => undefined, list: async () => [], open: async () => { throw new Error('unread') },
+  })
+}
+
 it('rejects a Web root write for a subagent child and an archived Fleet child', async () => {
   const child = header('delegated-child', 2, { origin: 'subagent', parentSession: 'parent', cwd })
   const archived = header('archived-child', 3, { origin: 'subagent', parentSession: 'parent', cwd })
   const fork = header('forked-root', 4, { parentSession: 'source', cwd })
+  const workspaceArchived = header('workspace-archived', 5, { cwd })
   const executeRootTurn = vi.fn(async () => ({ exitCode: 0, answer: '' }))
+  const fleet = await fleetArchive(archived.id, SessionId('parent'))
   const fixture = createHarness({
     stored: [
       { header: child, events: [] },
       { header: archived, events: [] },
       { header: fork, events: [] },
+      { header: workspaceArchived, events: [] },
     ],
-    archivedSessionIds: [archived.id],
+    archivedSessionIds: [workspaceArchived.id],
+    fleet,
     executeRootTurn,
   })
   try {
@@ -1132,11 +1155,45 @@ it('rejects a Web root write for a subagent child and an archived Fleet child', 
     const archivedReply = await fixture.service.handle('session/start', {
       sessionId: archived.id, text: 'write', resume: true, follow: false,
     }, signal)
+    const workspaceReply = await fixture.service.handle('session/start', {
+      sessionId: workspaceArchived.id, text: 'write', resume: true, follow: false,
+    }, signal)
     expect(childReply).toMatchObject({ ok: false })
     expect(archivedReply).toMatchObject({ ok: false })
     if (childReply.ok || archivedReply.ok) throw new Error('expected refusal')
     expect(`${childReply.error.message}\n${archivedReply.error.message}`).toContain('read-only')
     expect(archivedReply.error.message).toContain('archived')
+    expect(workspaceReply).toMatchObject({ ok: true })
+    await vi.waitFor(() => { expect(executeRootTurn).toHaveBeenCalledOnce() })
+  } finally {
+    await fleet.dispose()
+    await fixture.close()
+  }
+})
+
+it('does not start a root turn when session/start is cancelled during the header read', async () => {
+  const executeRootTurn = vi.fn(async () => ({ exitCode: 0, answer: '' }))
+  const fixture = createHarness({
+    stored: [{ header: header('parent', 1, { cwd }), events: [] }],
+    executeRootTurn,
+  })
+  const started = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  fixture.stat.mockImplementation(async () => {
+    started.resolve(undefined)
+    await release.promise
+    return { header: header('parent', 1, { cwd }), revision: 'rev' }
+  })
+  const caller = new AbortController()
+  const pending = fixture.service.handle('session/start', {
+    sessionId: 'parent', text: 'go', resume: true, follow: false,
+  }, caller.signal)
+  try {
+    await started.promise
+    caller.abort()
+    release.resolve(undefined)
+    const reply = await pending
+    expect(reply.ok).toBe(false)
     expect(executeRootTurn).not.toHaveBeenCalled()
   } finally {
     await fixture.close()

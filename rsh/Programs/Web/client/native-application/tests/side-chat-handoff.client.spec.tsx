@@ -58,12 +58,17 @@ it('hands a side Session to the main conversation and keeps its draft', async ()
   let acceptPrompt = true
   let holdHistory = false
   let historyWaiting: (() => void) | undefined
+  let holdSubmissions = false
+  const releaseSubmissions: (() => void)[] = []
   const client = {
     modelControls: vi.fn(async () => ({ catalog: null, canSelectModel: false, presets: [] })),
     modeControls: vi.fn(async () => ({ current: 'standard', options: [{ id: 'standard', name: 'Standard' }],
       revision: null, locked: false, canSelect: true, planMode: { available: false, active: false } })),
     permissionControls: vi.fn(async () => ({ available: false, currentValue: null, options: [] })),
-    submissions: vi.fn(async () => ({ throughSeq: -1, submissions: [] })),
+    submissions: vi.fn(async () => {
+      if (holdSubmissions) await new Promise<void>((resolve) => { releaseSubmissions.push(resolve) })
+      return { throughSeq: -1, submissions: [] }
+    }),
     history: vi.fn(async (id: SessionId) => {
       if (holdHistory) await new Promise<void>((resolve) => { historyWaiting = resolve })
       const item = rows.find(candidate => candidate.header.id === id)
@@ -227,6 +232,16 @@ it('hands a side Session to the main conversation and keeps its draft', async ()
     const main = conversation
     if (main === undefined) throw new Error('missing conversation')
     await main.load()
+    holdSubmissions = true
+    const pendingOpen = actions.open(created, new AbortController().signal)
+    await pendingOpen
+    const handed = main.select(created)
+    await new Promise((resolve) => { setTimeout(resolve, 30) })
+    expect(main.getSnapshot().error ?? '').not.toContain('already pending')
+    holdSubmissions = false
+    for (const release of releaseSubmissions.splice(0)) release()
+    await handed
+    expect(main.getSnapshot().error ?? '').not.toContain('already pending')
     await main.select(parent)
     const childSelect = await screen.findByRole('combobox', { name: 'Child conversations' })
     fireEvent.change(childSelect, { target: { value: childB } })

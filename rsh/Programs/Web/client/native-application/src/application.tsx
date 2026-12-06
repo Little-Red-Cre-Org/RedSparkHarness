@@ -747,13 +747,33 @@ export const plugin: NativePlugin = {
       let sideLoaded: Promise<void> | undefined
       let sideNavigation: Promise<unknown> = Promise.resolve()
       let mainHandoff: { readonly id: SessionId } | undefined
+      const waitUntilSideReady = (): Promise<void> => {
+        context.signal.throwIfAborted()
+        if (side.getSnapshot().state !== 'loading') return Promise.resolve()
+        return new Promise((resolve, reject) => {
+          const unsubscribe = side.subscribe(() => {
+            if (side.getSnapshot().state === 'loading') return
+            context.signal.removeEventListener('abort', abort)
+            unsubscribe()
+            resolve()
+          })
+          const abort = (): void => {
+            unsubscribe()
+            reject(new Error('Native side conversation disposed', { cause: context.signal.reason }))
+          }
+          context.signal.addEventListener('abort', abort, { once: true })
+        })
+      }
       const controller = new NativeConversationController(client, { maxLiveTextChars, maxLiveEvents }, async (id) => {
         mainHandoff = { id }
         const release = (): void => { mainHandoff = undefined }
         try {
           await sideNavigation
           context.signal.throwIfAborted()
-          if (side.getSnapshot().selected === id) await side.deselect()
+          if (side.getSnapshot().selected === id) {
+            await waitUntilSideReady()
+            await side.deselect()
+          }
           return release
         } catch (error) {
           release()

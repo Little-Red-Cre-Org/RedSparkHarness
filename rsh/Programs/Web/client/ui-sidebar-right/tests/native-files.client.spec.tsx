@@ -519,3 +519,20 @@ it('resumes a preview that is still loading more and focuses only while files ar
     }
   }
 })
+
+it('reloads each expanded directory from the files toolbar', async () => {
+  const state = fixture()
+  const view = render(<state.Panel />)
+  try {
+    fireEvent.click(await screen.findByRole('button', { name: 'folder' }))
+    await screen.findByRole('button', { name: 'old-entry' })
+    const before = state.list.mock.calls.filter(call => call[1] === './folder').length
+    state.replaceFolder()
+    fireEvent.click(screen.getByRole('button', { name: 'reloadFiles' }))
+    await screen.findByRole('button', { name: 'fresh-entry' })
+    expect(state.list.mock.calls.filter(call => call[1] === './folder').length).toBeGreaterThan(before)
+  } finally {
+    await act(async () => { view.unmount() })
+    await state.closed()
+  }
+})
