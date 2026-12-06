@@ -669,3 +669,35 @@ it('skips preview failure bookkeeping after the read is cancelled', async () => 
     await state.closed()
   }
 })
+
+it('does not append a page from the previous document version after a reread', async () => {
+  const state = fixture()
+  const reread = Promise.withResolvers<Page>()
+  const pageTwo = Promise.withResolvers<Page>()
+  let firstReads = 0
+  state.read.mockImplementation(async (_id, _path, range) => {
+    if ((range?.offset ?? 1) > 1) return pageTwo.promise
+    firstReads += 1
+    return firstReads === 1 ? page('v1 first page', 1, false, 'v1') : reread.promise
+  })
+  const panel = (section: 'files' | 'overview') => <NativeFilesPanel sessionId={'session' as SessionId}
+    workspaceRoot="/fixture" section={section} service={state.service} t={t} />
+  const view = render(panel('files'))
+  try {
+    fireEvent.click(await screen.findByRole('button', { name: 'preview-data' }))
+    await waitFor(() => { expect(view.container.querySelector('pre')?.textContent).toBe('v1 first page') })
+    view.rerender(panel('overview'))
+    await act(async () => { view.rerender(panel('files')) })
+    await waitFor(() => { expect(firstReads).toBe(2) })
+    fireEvent.click(screen.getByRole('button', { name: 'loadMore' }))
+    reread.resolve(page('v2 first page', 1, false, 'v2'))
+    await waitFor(() => { expect(view.container.querySelector('pre')?.textContent).toBe('v2 first page') })
+    await act(async () => { pageTwo.resolve(page('v2 second page', 1, true, 'v2', 2)) })
+    expect(view.container.querySelector('pre')?.textContent).toBe('v2 first page')
+  } finally {
+    reread.resolve(page('v2 first page', 1, false, 'v2'))
+    pageTwo.resolve(page('v2 second page', 1, true, 'v2', 2))
+    await act(async () => { view.unmount() })
+    await state.closed()
+  }
+})

@@ -1,50 +1,43 @@
 /** Keyless replay of the Web Fleet tools that create and archive a child Session. */
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ToolCallId } from '@redspark/rsh-llm'
-import type { ReplayEntry } from '@redspark/rsh-llm-replay'
+import { normalizeSessionSnapshots } from '@redspark/rsh-session-snapshot'
 import { expect, it } from 'vitest'
 import { launchNativeWeb } from './native-scaffold.ts'
 import { connectNativeWorkspace } from './support.ts'
 
+const scenario = fileURLToPath(new URL('../../../../../snapshots/web/native-fleet-tools', import.meta.url))
 const childScript = fileURLToPath(new URL('../../../../../snapshots/native-acp/text-turn/session.v3.jsonl', import.meta.url))
 const prompt = '请把检查任务交给一个子 Agent，然后归档它'
 const reply = 'Fleet archive is recorded.'
-const createId = ToolCallId('native-fleet-create')
-const archiveId = ToolCallId('native-fleet-archive')
-const createArgs = JSON.stringify({ description: 'Reviewer', prompt: 'Inspect the diff' })
-const archiveArgs = JSON.stringify({ agent_id: '{{fromRequest:Created child Agent ([0-9a-f-]{36})}}' })
-const replay: ReplayEntry[] = [
-  { kind: 'chunks', chunks: [
-    { type: 'block-start', index: 0, blockType: 'tool-call' },
-    { type: 'tool-call-delta', index: 0, id: createId, name: 'create_subagent', argumentsDelta: createArgs },
-    { type: 'block-end', index: 0, block: { type: 'tool-call', id: createId, name: 'create_subagent', arguments: createArgs } },
-    { type: 'finish', reason: { kind: 'tool-calls' } },
-  ] },
-  { kind: 'chunks', chunks: [
-    { type: 'block-start', index: 0, blockType: 'tool-call' },
-    { type: 'tool-call-delta', index: 0, id: archiveId, name: 'archive_subagent', argumentsDelta: archiveArgs },
-    { type: 'block-end', index: 0, block: { type: 'tool-call', id: archiveId, name: 'archive_subagent', arguments: archiveArgs } },
-    { type: 'finish', reason: { kind: 'tool-calls' } },
-  ] },
-  { kind: 'chunks', chunks: [
-    { type: 'block-start', index: 0, blockType: 'text' },
-    { type: 'text-delta', index: 0, text: reply },
-    { type: 'block-end', index: 0, block: { type: 'text', text: reply } },
-    { type: 'finish', reason: { kind: 'stop' } },
-  ] },
-]
+
+/** The child can finish or be stopped before archive; both notices are one settlement. */
+function stabilizeFleetLog(log: string, child: boolean): string {
+  const settled = log
+    .replaceAll('Background subagent {{session:2}} finished and will do no further work unless you send it more.',
+      'Background subagent {{session:2}} settled.')
+    .replaceAll('Background subagent {{session:2}} was stopped before it finished.',
+      'Background subagent {{session:2}} settled.')
+  return child
+    ? settled.replaceAll('"kind":"aborted","reason":{"kind":"parent"}', '"kind":"settled"')
+      .replaceAll('"kind":"completed"', '"kind":"settled"')
+    : settled
+}
 
 it('creates and archives a Fleet child through the Web tools without a live model', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'rsh-native-fleet-tools-'))
+  const requestLog = join(directory, 'requests.jsonl')
   try {
-    const script = join(directory, 'replay.json')
-    await writeFile(script, JSON.stringify(replay))
     const scaffold = await launchNativeWeb({
-      drop: ['pi-ai', 'session-title-llm'],
-      replay: { file: script, overrideFile: script, childFiles: [childScript] },
+      drop: ['pi-ai', 'session-title-llm', 'time-context', 'skill-filesystem', 'creation-skills'],
+      replay: {
+        file: join(scenario, 'replay.override.json'),
+        overrideFile: join(scenario, 'replay.override.json'),
+        childFiles: [childScript],
+        requestLog,
+      },
     })
     try {
       const { page } = scaffold
@@ -66,32 +59,40 @@ it('creates and archives a Fleet child through the Web tools without a live mode
       const fleet = await scaffold.rpc<{ readonly archived: readonly string[] }>('fleet/settings', { sessionId: parent.header.id })
       if (!fleet.ok) throw new Error(fleet.error.message)
       expect(fleet.value.archived).toContain(child.header.id)
-      const history = await scaffold.rpc<{ readonly events: readonly {
-        readonly type: string
-        readonly data: {
-          readonly name?: string
-          readonly text?: string
-          readonly content?: readonly { readonly type: string; readonly text?: string }[]
-          readonly message?: { readonly content?: readonly { readonly type: string; readonly text?: string }[] }
+      const calls = (await readFile(requestLog, 'utf8')).trim().split('\n').map(line =>
+        JSON.parse(line) as { sessionId: string; texts: string[] })
+      const parentCalls = calls.filter(entry => entry.sessionId === parent.header.id)
+      expect(parentCalls[2]?.texts.join('\n')).toContain('Child Agent archived')
+      const files: string[] = []
+      const walk = async (dir: string): Promise<void> => {
+        for (const entry of await readdir(dir, { withFileTypes: true })) {
+          const path = join(dir, entry.name)
+          if (entry.isDirectory()) await walk(path)
+          else if (entry.name.endsWith('.jsonl')) files.push(path)
         }
-      }[] }>('session/history', { sessionId: parent.header.id })
-      if (!history.ok) throw new Error(history.error.message)
-      const names = history.value.events.filter(event => event.type === 'tool/call').map(event => event.data.name)
-      expect(names).toEqual(['create_subagent', 'archive_subagent'])
-      const textOf = (value: unknown): string => {
-        if (typeof value === 'string') return value
-        if (Array.isArray(value)) return value.map(textOf).join('')
-        if (value !== null && typeof value === 'object') return Object.values(value).map(textOf).join('')
-        return ''
       }
-      const results = history.value.events.filter(event => event.type === 'tool/result').map(event => textOf(event.data))
-      expect(results.some(text => text.includes(`Created child Agent ${child.header.id}`))).toBe(true)
-      expect(results.some(text => text.includes('Child Agent archived'))).toBe(true)
-      const archivedAt = history.value.events.findIndex(event => event.type === 'tool/result'
-        && textOf(event.data).includes('Child Agent archived'))
-      const followed = history.value.events.slice(archivedAt + 1).some(event => event.type === 'assistant/message'
-        && textOf(event.data).includes(reply))
-      expect(followed).toBe(true)
+      await walk(scaffold.sessionRoot)
+      const raw = await Promise.all(files.map(async path => ({ path, text: await readFile(path, 'utf8') })))
+      const headerId = (log: string): string | undefined => {
+        const line = log.split('\n').find(item => item.includes('"type":"session"'))
+        if (line === undefined) return undefined
+        const record = JSON.parse(line) as { id?: string }
+        return record.id
+      }
+      const parentLog = raw.find(item => headerId(item.text) === parent.header.id)
+      const childLog = raw.find(item => headerId(item.text) === child.header.id)
+      if (parentLog === undefined || childLog === undefined) throw new Error('missing persisted Fleet sessions')
+      const [parentNormalized, childNormalized] = normalizeSessionSnapshots(
+        [parentLog.text, childLog.text], { cwd: scaffold.workspaceCwd, sessionIds: [] })
+      const withVersion = (log: string): string => {
+        const lines = log.split('\n')
+        const header = JSON.parse(lines[0] ?? '{}') as Record<string, unknown>
+        const { type: _type, version: _version, ...rest } = header
+        lines[0] = JSON.stringify({ type: 'session', version: 3, ...rest })
+        return lines.join('\n')
+      }
+      expect(withVersion(stabilizeFleetLog(parentNormalized ?? '', false))).toBe(await readFile(join(scenario, 'session.v3.jsonl'), 'utf8'))
+      expect(withVersion(stabilizeFleetLog(childNormalized ?? '', true))).toBe(await readFile(join(scenario, 'session.1.v3.jsonl'), 'utf8'))
       expect(scaffold.pageErrors).toEqual([])
     } finally {
       await scaffold.close()

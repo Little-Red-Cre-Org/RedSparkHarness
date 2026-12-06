@@ -347,24 +347,29 @@ export function NativeFilesPanel({
   const loadMore = (): (void) => {
     const current = preview as Extract<FilePreviewState, { kind: 'text' }>
     const activeSession = sessionId as SessionId
-    const signal = (previewRead.current as PreviewRead).controller.signal
+    const read = previewRead.current as PreviewRead
+    const signal = read.controller.signal
+    const version = current.version
+    const path = current.path
+    const revision = read.revision
     setPreview({ ...current, loadingMore: true, failure: false })
-    void service.read(activeSession, current.path, { offset: current.lines + 1 }, signal).then(
+    const stillCurrent = (value: FilePreviewState | undefined): value is Extract<FilePreviewState, { kind: 'text' }> =>
+      value?.kind === 'text' && value.path === path && value.version === version
+      && previewRead.current?.revision === revision && !signal.aborted
+    void service.read(activeSession, path, { offset: current.lines + 1 }, signal).then(
       (result) => {
-        if (signal.aborted) return
-        setPreview({
-          ...current,
-          text: current.lines > 0 && result.lines > 0 ? `${current.text}\n${result.text}` : current.text + result.text,
-          lines: current.lines + result.lines,
+        setPreview(value => stillCurrent(value) ? {
+          ...value,
+          text: value.lines > 0 && result.lines > 0 ? `${value.text}\n${result.text}` : value.text + result.text,
+          lines: value.lines + result.lines,
           eof: result.eof,
           absolutePath: result.absolutePath,
           loadingMore: false,
           failure: false,
-        })
+        } : value)
       },
       () => {
-        if (signal.aborted) return
-        setPreview({ ...current, loadingMore: false, failure: true })
+        setPreview(value => stillCurrent(value) ? { ...value, loadingMore: false, failure: true } : value)
       },
     )
   }
