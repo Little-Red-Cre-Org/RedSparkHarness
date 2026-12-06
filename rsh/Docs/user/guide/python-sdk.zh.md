@@ -17,8 +17,8 @@
 ### Linux 与 macOS
 
 ```sh
-git clone https://github.com/deepseek-ai/redspark-harness.git
-cd redspark-harness
+git clone https://github.com/Little-Red-Cre-Org/RedSparkHarness.git
+cd RedSparkHarness
 python -m venv .venv
 . .venv/bin/activate
 python -m pip install redspark-harness-sdk
@@ -27,8 +27,8 @@ python -m pip install redspark-harness-sdk
 ### Windows PowerShell
 
 ```powershell
-git clone https://github.com/deepseek-ai/redspark-harness.git
-Set-Location redspark-harness
+git clone https://github.com/Little-Red-Cre-Org/RedSparkHarness.git
+Set-Location RedSparkHarness
 py -3.10 -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install redspark-harness-sdk

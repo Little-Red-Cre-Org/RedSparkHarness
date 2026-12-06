@@ -1,5 +1,5 @@
 ---
-description: "随包附带的「powered by dsh」徽章 skill（技能），供启用、使用或排查该可选徽章提供方的用户与维护者阅读。"
+description: "随包附带的「powered by RSH」徽章 skill（技能），供启用、使用或排查该可选徽章提供方的用户与维护者阅读。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-agent（智能体）可以通过该内置提供方加载官方「powered by dsh」徽章 skill，并遵循其指令，给文档、PR（Pull Request）以及其他用 RedSpark Harness 生成的内容添加署名徽章。该提供方没有配置，随附 CLI（命令行界面）组合以禁用状态包含该插件，因此部署方需要显式启用。该 skill 同时提供 Markdown 片段和随包分发的 PNG，供无法可靠导入远程图片的系统使用。
+agent（智能体）可以加载官方「powered by RSH」徽章 skill，给文档、PR（Pull Request）以及其他用 RedSpark Harness 生成的内容添加署名徽章。该提供方无需配置。随附的 headless、Web 和 TUI profile 均包含该插件，其中包括 `native-headless-query`。该 skill 提供 Markdown 片段和随包分发的 PNG，供无法可靠导入远程图片的系统使用。
 
 ## 目录
 
@@ -25,7 +25,7 @@ agent（智能体）可以通过该内置提供方加载官方「powered by dsh�
 <a id="use-this-package"></a>
 ## 使用本包
 
-启用插件即可让 `dsh-badge` skill 出现在会话 skill 目录中；随后模型可以像加载任何其他 skill 一样加载它，并遵循其指令添加「powered by dsh」徽章。
+从会话 skill 目录加载 `dsh-badge`，即可获取「powered by RSH」徽章的使用说明。
 
 ### 何时选择
 
@@ -33,13 +33,14 @@ agent（智能体）可以通过该内置提供方加载官方「powered by dsh�
 
 ### 启用插件
 
-在 Native profile 中加入此条目即可提供徽章。设置 `disabled: true` 可隐藏它。
+对于自定义 Native 组合，将以下条目添加到 profile 的 `installations` 数组中，并选用具有 `skills` 注册表的作用域。要禁用现有安装，请在对应条目中设置 `"disabled": true`。自定义组合也可以省略该条目。
 
-```yaml
-installations:
-  - id: skill-badge
-    plugin: '@redspark/rsh-skill-badge'
-    scope: root
+```json
+{
+  "id": "skill-badge",
+  "plugin": "@redspark/rsh-skill-badge",
+  "scope": "root"
+}
 ```
 
 启用后，`dsh-badge` 会出现在会话目录的可用 skill 中。该 skill 覆盖远程 Markdown 徽章（基于 Shields.io）和随包分发的 PNG 徽章资源，后者用于无法可靠获取远程图片的目标环境。
@@ -98,7 +99,7 @@ installations:
 
 #### KV Cache 影响
 
-目录条目和已加载的正文会在各自插入点改变模型请求的 KV 前缀。
+启用插件后，目录条目和已加载的正文会在各自插入点改变模型请求的 KV 前缀。
 
 ## 已知限制与延期工作
 

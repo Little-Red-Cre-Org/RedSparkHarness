@@ -8,10 +8,10 @@ The setup tutorial takes a new contributor from prerequisites to a checked check
 
 ### Prerequisites
 
-- Node.js supports 22.19+ and 24+. CI covers 22.19, 24, and 26; see the [Node engine floor Agent Note](../../.agents/notes/implemented/process/2026-07-06-node-engine-floor.md).
-- Corepack-enabled pnpm. The repo pins `pnpm@11.28.5` in `package.json`; run `corepack enable` if `pnpm --version` does not resolve through Corepack.
-- Git 2.26 or newer; hook setup enables Git's worktree-specific configuration extension.
-- Optional: a DeepSeek API key for the Web, headless, and ACP automation demos and real-API e2e tests.
+- Node.js `^22.19.0 || >=24.0.0` and a development toolchain with Node-API headers.
+- The pnpm version specified by `packageManager` in [`package.json`](../../package.json).
+- Git 2.26 or newer for checkout-local Git hooks.
+- Cargo, Rust, and the target platform’s native compiler. A full build compiles the turn controller and system addon.
 
 ### Windows and WSL 2
 
@@ -55,47 +55,19 @@ The repository uses isolated Host and Client aggregates. Register a package in t
 
 | File | Role | Forms a program? |
 |---|---|---|
-| `tsconfig.json` | Solution root: `extends` base, `files: []`, and references to the two aggregates. It is the tsserver discovery entry and the entry for explicitly running the complete Project Reference graph; through the inherited `paths`, it is also the resolution config for tsx running `scripts/`. | No |
-| `tsconfig.host.json` | Host aggregate: Host packages, examples, tests, scripts, website, and the exceptional Host project of `api/remotes`. | Yes |
-| `tsconfig.client.json` | Client aggregate: `rsh/Programs/Web/client/*` packages and their tests, `rsh/Programs/Web/application`, and the exceptional Client project of `api/remotes`. | Yes |
-| `tsconfig.base.json` | Shared compilerOptions and the source `paths` map. Also the resolution facade the vitest configs point vite-tsconfig-paths at: it has no `include`, so its `paths` apply to every importer. | No |
-| `tsconfig.base.client.json` | Browser compiler settings (`jsx`, DOM libs, `types: []`) extended by the Client aggregate and every `rsh/Programs/Web/client/*` package. | No |
+| `tsconfig.json` | Solution root referencing the Host and Client aggregates. | No |
+| `tsconfig.host.json` | Node Host packages, associated tests, and repository scripts. | Yes |
+| `tsconfig.client.json` | Web Client packages, the browser application, and associated tests. | Yes |
+| `tsconfig.base.json` | Shared compiler options and source paths for static checks, tests, and tsx. | No |
+| `tsconfig.base.client.json` | Browser compiler environment with JSX and DOM types. | No |
 
-Host and Client stay two aggregate programs because both sides declaration-merge the cordis `Context` interface under the same keys with different services; one program seeing both merges reports a collision. The collision exists only inside a `ts.Program` — module resolution never triggers it — which is why the solution may reference both aggregates and one paths facade may span both sides. Three disciplines follow:
+Select the Host or Client configuration when creating a repository-wide `ts.Program`. Keep `tsconfig.base.json` free of `include` or `files` so the source path map applies to every importer. A split package uses a root solution that references its Host and Client leaf configs. Aggregates and direct consumers select the matching leaf. [Session archive export](../Programs/Web/api/session-log-export/README.md) shows this split.
 
-- `tsconfig.base.json` never gains `include` or `files`: they would leak into every extending package project and narrow the facade's match-all scope.
-- A script that builds a repo-wide `ts.Program` seeds `tsconfig.host.json` or `tsconfig.client.json` explicitly — never the root solution, because flattening both aggregates into one program collides the `Context` merges.
-- A new package is registered in exactly one aggregate; split packages carry Host and Client leaf configs, and shared leaves are registered in both aggregates because each side must type-check the same source. Having both a Node loader entry and a browser entry is not a reason to split a package; an ordinary Client plugin produces both runtime artifacts during the Client build phase.
+`pnpm run typecheck` checks the two TypeScript project graphs in order. [`pnpm run build`](../Scripts/build.ts) stages the native addons, compiles and bundles Host and Client, then generates Web assets. Release packaging and built Web tests check the Client artifacts against the build record. [Desktop launch and packaging](../Programs/Desktop/README.md) and the [Web development profile](../../README.md#development) use these build outputs.
 
-Each split package-root `tsconfig.json` is a solution file. Aggregates and direct consumers reference the matching leaf. The `constraints` gate checks the inherited compiler face and effective options across the project reference graph. [Session archive export](../Programs/Web/api/session-log-export/README.md) keeps Node archive production out of its browser controller.
+Static checks and source tests resolve imports to `src` through `paths`. Checks that read `lib/` declare a build dependency. For example, `pnpm run hygiene` checks published entry points and NodeNext declarations.
 
-The root build follows the generated dependency order:
-
-```sh
-tsc -b tsconfig.host.json
-tsdown --env.RSH_BUILD_FACE host
-tsc -b tsconfig.client.json
-tsdown --env.RSH_BUILD_FACE client
-pnpm run build:web
-```
-
-Both tsdown passes use the same workspace package list. Package-local tsdown configurations select entries for `RSH_BUILD_FACE` and consume JavaScript emitted to `lib/types` by the preceding tsc phase.
-
-`pnpm run typecheck` runs the Host and Client TypeScript projects in order. Bundling and Web asset generation run during `pnpm run build`.
-
-`pnpm run build` embeds the root package version, the seven-character source commit, and a dirty marker when Git reports local changes; it also inherits other caller-supplied `RSH_CLIENT_*` values. `pnpm run build:official` is the cross-platform local equivalent of the CI and release artifact build and omits the local dirty marker. Each successful complete build writes a gitignored record that binds the exact public values to the Vite output and dynamic client bundles; release packing and built Web tests reject a missing record or artifacts changed by a later partial build. `pnpm run dev:web` still requires the artifact tree from a prior complete build, but it samples the current version and Git state once at startup and shares that environment across every watcher stage for the session; it does not validate the complete-build record because the watcher stages rewrite its recorded artifacts.
-
-Static analysis and tests resolve workspace imports through the base `paths` map to `src`. Gates that read built `lib/` output declare that dependency explicitly. The clean command removes each project’s `lib/` outputs, including named compiler outputs within that directory.
-
-Business services declare callable methods on the Host with `@Remote` or `@RemoteScope`; the Host build generates Host-for-Client types and runtime contributions, and the Client's `api-remotes` composition loads those contributions under `ctx.remote` and scoped `agentCtx.remote` namespaces. See [API Gateway](api-gateway.md) for the generated artifacts on both sides, their assembly relationships, the SRC development fallback, and the Web build order.
-
-If a relevant local check consumes built package output, build once first:
-
-```sh
-pnpm run build
-```
-
-`pnpm run hygiene` includes `publint`, which validates package entrypoints against the built `lib/*.js` files, and `verify-node-next-types`, which validates built declarations against a temporary NodeNext consumer. A fresh worktree has no bundled JS or declarations until `pnpm run build` runs; ordinary commits and pushes do not require that build unless their selected checks consume it.
+The owning Host module validates and admits Web requests. The Client calls the same Host through Connection. The [Web API transport reference](api-gateway.md) identifies request and stream owners.
 
 ### Environment variables
 
@@ -128,33 +100,11 @@ Contributors can opt into the comprehensive local gate set with `pnpm run check:
 
 ### CI gates
 
-The keyless [CI workflow](../../.github/workflows/ci.yml) groups independent gates into broad lanes and runs a smaller compatibility signal across supported Node versions. Artifact consumers wait for one build within their lane. Required benchmarks run separately on standard GitHub-hosted Linux; the [benchmark runner decision](../../.agents/notes/implemented/testing/2026-09-06-standard-hosted-benchmark-runner.md) owns routing and the job timeout. The separate real-API workflow runs `pnpm run test:e2e` with its configured worker bound. See [rsh/Scripts/run-gates.ts](../Scripts/run-gates.ts) and the workflow files for the current gate and job inventory.
-
-The credential-free dsh dependency-layout and dsh/vendor pack rehearsals use the existing Linux self-hosted pool only when `RSH_CI_FAILOVER_LINUX=selfhosted` and the event is a trusted master push or same-repository, non-fork, non-Dependabot pull request. All other cases, including manual dispatch, use `ubuntu-24.04`; manual publication stays hosted. See the [release rehearsal runner decision](../../.agents/notes/implemented/process/2026-09-06-release-rehearsal-selfhosted.md) for persistent-store isolation and fallback limits.
+The [GitHub workflows](../../.github/workflows/) define platform, trigger, and check coverage. CI jobs build the artifacts they consume. [`rsh/Scripts/run-gates.ts`](../Scripts/run-gates.ts) defines the check groups. Use the [testing policy](testing.md) to select local checks.
 
 ### Daily commands
 
 The root [contributor instructions](../../AGENTS.md#commands) summarize common commands, while [`package.json`](../../package.json) and [rsh/Scripts/run-gates.ts](../Scripts/run-gates.ts) own the current script and gate inventories. Select the smallest checks that cover the changed surface. Documentation changes use `pnpm run doc-sync`; package-public behavior changes also update the owning README or JSDoc, and built-artifact checks require `pnpm run build` first.
-
-### Profile runs
-
-Run the repository build separately before using these source-checkout demos:
-
-```sh
-pnpm run build
-```
-
-The one-shot Headless coding agent needs `DEEPSEEK_API_KEY` in the environment or repo-root `.env`:
-
-```sh
-pnpm dsh --profile headless "summarize this workspace"
-```
-
-The PTC mode demo runs the same headless profile with code presentation enabled:
-
-```sh
-pnpm run demo:ptc -- "summarize this workspace"
-```
 
 ### TODO markers
 

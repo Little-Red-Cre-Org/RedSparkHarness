@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-07-08-agent-scope-contexts.md
-2026-07-08-agent-scope-contexts.md: d1a4734b778e64e1e5ecfdc31943b2aee364f56c
-2026-07-08-agent-scope-contexts.zh.md: 1a4db0e785a1d8407d14aabcccca9cffd9ad534f
+2026-07-08-agent-scope-contexts.md: 00ecff63e4a43431bc488c919e44d81e85294276
+2026-07-08-agent-scope-contexts.zh.md: f6d49d0c39ccb61202f3deb2b92f11ba44829c14

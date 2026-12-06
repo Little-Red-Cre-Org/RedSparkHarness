@@ -1,6 +1,7 @@
 # Agent Note: 编译器无关的 Typert 类型模型
 
 Status: implemented
+Archived: 2026-12-06
 
 [English](2026-07-27-compiler-independent-typert-model.md) | 中文
 

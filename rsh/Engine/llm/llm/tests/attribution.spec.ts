@@ -21,7 +21,7 @@ describe('APP_IDENTITY', () => {
     expect(APP_IDENTITY).toEqual({
       product: 'redspark-harness',
       version: manifest.version,
-      url: 'https://github.com/deepseek-ai/redspark-harness',
+      url: 'https://github.com/Little-Red-Cre-Org/RedSparkHarness',
     })
   })
 })
@@ -29,7 +29,7 @@ describe('APP_IDENTITY', () => {
 describe('userAgent', () => {
   it('renders product/version with the +url comment', () => {
     expect(userAgent()).toBe(
-      `redspark-harness/${manifest.version} (+https://github.com/deepseek-ai/redspark-harness)`,
+      `redspark-harness/${manifest.version} (+https://github.com/Little-Red-Cre-Org/RedSparkHarness)`,
     )
   })
 

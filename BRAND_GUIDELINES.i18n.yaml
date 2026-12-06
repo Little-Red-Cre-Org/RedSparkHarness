@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write BRAND_GUIDELINES.md
-BRAND_GUIDELINES.md: a5148b4ca8f281a6ad10f4d73cb847f656b69ad3
-BRAND_GUIDELINES.zh.md: 17398226b4521bb0fc78b0d05da8771efcf44529
+BRAND_GUIDELINES.md: 57a739f169aae21447ff4c0000c5fbd5b28b0de9
+BRAND_GUIDELINES.zh.md: ff8c6f409c00834831d0adf13350d0f461eaef72

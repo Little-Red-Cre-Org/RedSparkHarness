@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/subsystems/sidebar-right.md
-sidebar-right.md: 261b3a5e5cab2e1c03aed350c021c375eb882658
-sidebar-right.zh.md: 1d88c0fb4f16464d4bc07e60e0d06ca17880a684
+sidebar-right.md: ce70dfc35c262dad27cdb5f75e3c31dcbd410664
+sidebar-right.zh.md: b21776a64dd5d49fbba90fd134455031ce1d9dd8

@@ -23,7 +23,10 @@ import {
   splitMarkdownUrlTarget,
 } from './markdown.ts'
 
-const REPOSITORY_URL = 'https://github.com/deepseek-ai/redspark-harness'
+const repositoryPath = 'Little-Red-Cre-Org/RedSparkHarness'
+/** Canonical GitHub repository for the documentation site. */
+export const DOCS_REPOSITORY_URL = `https://github.com/${repositoryPath}`
+const repositoryBranch = 'main'
 const root = resolve(import.meta.dirname, '..', '..')
 const generatedRoot = resolve(root, 'rsh/Docs/website/.generated')
 
@@ -31,10 +34,10 @@ const generatedRoot = resolve(root, 'rsh/Docs/website/.generated')
  * Resolve the public repository ref used by projected source links.
  *
  * @param environment Build environment containing an optional explicit public ref.
- * @returns The configured public ref, or `master`.
+ * @returns The configured public ref, or `main`.
  */
 export function resolveRepositoryRef(environment: NodeJS.ProcessEnv): string {
-  return environment.DOCS_REPOSITORY_REF ?? 'master'
+  return environment.DOCS_REPOSITORY_REF ?? repositoryBranch
 }
 
 interface Replacement {
@@ -55,11 +58,8 @@ export interface RewriteMarkdownOptions {
   repositoryRef: string
   /**
    * Place one referenced image beside the projected page and return the URL to
-   * reach it from that page. A GitHub raw URL cannot serve this repository —
-   * `raw.githubusercontent.com` answers 404 for a private one, and no reader of
-   * the site is authenticated to it — so an image travels into the generated
-   * tree and Vite bundles it like any other site asset. Omitted by callers that
-   * only rewrite text, which then leave images pointing at the repository.
+   * reach it from that page. Vite bundles the placed image as a site asset.
+   * Without a placer, images point to raw files in the repository.
    */
   placeImage?: (absPath: string) => string
 }
@@ -140,10 +140,10 @@ function githubTarget(
   image: boolean,
 ): string {
   const path = repoPath(absPath, repoRoot)
-  if (image) return `https://raw.githubusercontent.com/deepseek-ai/redspark-harness/${repositoryRef}/${path}${suffix}`
+  if (image) return `https://raw.githubusercontent.com/${repositoryPath}/${repositoryRef}/${path}${suffix}`
   const kind = lstatSync(absPath).isDirectory() ? 'tree' : 'blob'
   const lineSuffix = line === undefined ? suffix : `#L${line}`
-  return `${REPOSITORY_URL}/${kind}/${repositoryRef}/${path}${lineSuffix}`
+  return `${DOCS_REPOSITORY_URL}/${kind}/${repositoryRef}/${path}${lineSuffix}`
 }
 
 /**
@@ -299,7 +299,7 @@ function referencedImages(): string[] {
       route: page.route,
       pages: docsPages,
       repoRoot: root,
-      repositoryRef: 'master',
+      repositoryRef: repositoryBranch,
       placeImage: (absPath) => {
         const real = publishableImage(absPath, root)
         if (real !== undefined) found.add(real)

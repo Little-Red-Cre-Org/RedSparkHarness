@@ -8,12 +8,14 @@
 
 ## 搭建教程
 
+<a id="prerequisites"></a>
+
 ### 前置条件
 
-- Node.js 支持 22.19+ 与 24+。CI 覆盖 22.19、24 和 26；见 [Node 引擎下限 Agent Note](../../.agents/notes/implemented/process/2026-07-06-node-engine-floor.zh.md)。
-- 启用了 Corepack 的 pnpm。仓库在 `package.json` 中固定使用 `pnpm@11.28.5`；如果 `pnpm --version` 无法通过 Corepack 解析，请先运行 `corepack enable`。
-- Git 2.26 或更高版本；钩子设置会启用 Git 的 worktree 专属配置扩展。
-- 可选：一个 DeepSeek API key，用于 Web、headless 和 ACP（Agent Client Protocol）自动化 agent（智能体）演示以及真实 API 的 e2e 测试。
+- Node.js `^22.19.0 || >=24.0.0`，以及含 Node-API 头文件的开发工具链。
+- 使用 [`package.json`](../../package.json) 中 `packageManager` 指定的 pnpm 版本。
+- Git 2.26 或更新版本，用于安装检出目录本地的 Git 钩子。
+- Cargo、Rust 和目标平台的原生编译器。完整构建会编译回合控制器与系统插件。
 
 ### Windows 与 WSL 2
 
@@ -59,47 +61,19 @@ pnpm run typecheck
 
 | 文件 | 角色 | 是否构成 program？ |
 |---|---|---|
-| `tsconfig.json` | solution 根：`extends` base、`files: []`、引用两个 aggregate。它是 tsserver 发现入口，也是显式执行整张 Project Reference 图时的入口；经继承的 `paths` 充当 tsx 运行 `scripts/` 时的解析配置。 | 否 |
-| `tsconfig.host.json` | Host aggregate：Host 包、示例、测试、脚本和 website，以及 `api/remotes` 的 Host 特例 project。 | 是 |
-| `tsconfig.client.json` | Client aggregate：`rsh/Programs/Web/client/*` 包及其测试、`rsh/Programs/Web/application`，以及 `api/remotes` 的 Client 特例 project。 | 是 |
-| `tsconfig.base.json` | 共享 compilerOptions 与源码 `paths` 映射。同时是各 vitest 配置让 vite-tsconfig-paths 指向的解析门面：它没有 `include`，因此其 `paths` 适用于任何 importer。 | 否 |
-| `tsconfig.base.client.json` | 浏览器编译设置（`jsx`、DOM lib、`types: []`），由 Client aggregate 和每个 `rsh/Programs/Web/client/*` 包 extends。 | 否 |
+| `tsconfig.json` | solution 根配置，引用 Host 与 Client 集合项目。 | 否 |
+| `tsconfig.host.json` | Node Host 包、相关测试与仓库脚本。 | 是 |
+| `tsconfig.client.json` | Web Client 包、浏览器应用及相关测试。 | 是 |
+| `tsconfig.base.json` | 公用编译选项和供静态检查、测试与 tsx 使用的源码路径映射。 | 否 |
+| `tsconfig.base.client.json` | 含 JSX 和 DOM 类型的浏览器编译环境。 | 否 |
 
-Host 与 Client 保持两个 aggregate program，是因为两侧在相同键下以不同服务对 cordis `Context` 接口做声明合并；单一 program 同时看到两份合并会报冲突。这种冲突只存在于 `ts.Program` 内部——模块解析永远不会触发它——所以 solution 可以同时引用两个 aggregate，一个 paths 门面也可以横跨两侧。由此推出三条纪律：
+创建仓库范围 `ts.Program` 时，按运行端选择 Host 或 Client 配置。保持 `tsconfig.base.json` 无 `include` 或 `files`，以便源码路径映射适用于各处的导入。双端包用根 solution 引用各端的 leaf 配置。聚合项目与直接消费方均引用对应端的 leaf。[会话归档导出](../Programs/Web/api/session-log-export/README.zh.md)展示这种拆分。
 
-- `tsconfig.base.json` 永不添加 `include` 或 `files`：它们会泄漏进每个 extends 它的包项目，并收窄门面的全匹配范围。
-- 构造全仓 `ts.Program` 的脚本显式以 `tsconfig.host.json` 或 `tsconfig.client.json` 为种子——根 solution 永不作为种子，因为把两个 aggregate 展平进一个 program 会撞上 `Context` 合并冲突。
-- 新包只登记进一个 aggregate；拆分包携带 Host 与 Client leaf 配置，共享 leaf 因两侧需要对同一份源码做类型检查而登记进两个 aggregate。包同时具有 Node loader 入口和 browser 入口并不构成拆分理由；普通 Client 插件的两份运行时产物都在 Client 构建阶段生成。
+`pnpm run typecheck` 依次运行两端的 TypeScript 检查。[`pnpm run build`](../Scripts/build.ts) 准备原生插件、编译并打包 Host 和 Client，然后生成 Web 资源。发布打包与基于产物的 Web 测试用构建记录校验 Client 产物。[桌面启动与打包](../Programs/Desktop/README.zh.md)和 [Web 开发入口](../../README.zh.md#development)各自使用这些构建产物。
 
-拆分包根目录的 `tsconfig.json` 作为 solution 文件。aggregate 与直接消费方引用对应的 leaf。`constraints` 检查项目引用图中各项目继承的编译端和生效的编译选项。[Session 归档导出](../Programs/Web/api/session-log-export/README.zh.md) 将 Node 归档生成与浏览器控制器分开。
+静态检查与源码测试通过 `paths` 解析到 `src`。消费 `lib/` 的检查显式声明构建依赖，例如校验已发布入口及 NodeNext 声明的 `pnpm run hygiene`。
 
-根构建按生成依赖排序：
-
-```sh
-tsc -b tsconfig.host.json
-tsdown --env.RSH_BUILD_FACE host
-tsc -b tsconfig.client.json
-tsdown --env.RSH_BUILD_FACE client
-pnpm run build:web
-```
-
-两次 tsdown 使用同一份 workspace 包列表。包内 tsdown 配置根据 `RSH_BUILD_FACE` 选择入口，并消费上一阶段 tsc 输出到 `lib/types` 的 JavaScript。
-
-`pnpm run typecheck` 依次运行 Host 和 Client TypeScript 项目。`pnpm run build` 执行打包和 Web 资源生成。
-
-`pnpm run build` 会内联根包版本、七位源码 commit，并在 Git 报告本地变化时内联 dirty 标记；调用方提供的其他 `RSH_CLIENT_*` 值也会被继承。`pnpm run build:official` 是与 CI 和 release 产物构建等价的跨平台本地命令，并省略本地 dirty 标记。每次完整构建成功后都会写入一份被 gitignore 的记录，把精确公开值与 Vite 输出及动态 client bundle 绑定；release 打包和 built Web 测试会拒绝缺少记录或被后续局部构建改动的产物。`pnpm run dev:web` 仍需要先执行完整构建来准备产物树，但会在启动时读取一次当前版本和 Git 状态，并在本次会话的所有 watcher stage 之间共享该环境；它不会校验完整构建记录，因为 watcher stage 会重写记录覆盖的产物。
-
-静态分析和测试通过 base 的 `paths` 映射将工作区 import 解析到 `src`。读取 `lib/` 产物的门禁显式声明构建依赖。清理命令移除每个项目的 `lib/` 产物，包括目录下独立命名的编译输出。
-
-业务服务在 Host 使用 `@Remote` 或 `@RemoteScope` 声明可调用方法；Host 构建生成 Host-for-Client 类型与运行时贡献，Client 的 `api-remotes` 组合加载这些贡献并挂到 `ctx.remote` 与作用域 `agentCtx.remote` namespace。两侧的生成产物、装配关系、SRC 开发回退和 Web 构建顺序见 [API Gateway](api-gateway.zh.md)。
-
-如果相关的本地检查需要使用构建后的包产物，请先构建一次：
-
-```sh
-pnpm run build
-```
-
-`pnpm run hygiene` 包含 `publint`（用构建出的 `lib/*.js` 文件校验包入口点）和 `verify-node-next-types`（用一个临时的 NodeNext 消费方校验构建出的声明文件）。新 worktree 在 `pnpm run build` 运行之前没有打包的 JS 和声明文件；普通提交和推送无需构建，除非所选检查会使用这些产物。
+Web 功能由对应的 Host 模块负责请求解析和权限校验。Client 通过 Connection 调用同一 Host。[Web API 传输](api-gateway.zh.md)列出路由和流的归属。
 
 ### 环境变量
 
@@ -132,33 +106,11 @@ vendor manifest 守卫检查 `rsh/Core/vendor/*/src` 下的改动是否连同对
 
 ### CI 门禁
 
-keyless [CI 工作流](../../.github/workflows/ci.yml) 将独立门禁分组到若干宽粒度 lane，并在受支持的 Node 版本上运行一组较小的兼容性检查。产物消费方在各自 lane 内等待一次 build。必需 benchmark 在标准 GitHub 托管 Linux 上独立运行；[benchmark 运行器决策](../../.agents/notes/implemented/testing/2026-09-06-standard-hosted-benchmark-runner.zh.md)拥有路由及 job 超时。单独的真实 API 工作流按其配置的 worker 上限运行 `pnpm run test:e2e`。当前门禁和 job 清单以 [rsh/Scripts/run-gates.ts](../Scripts/run-gates.ts) 和工作流文件为准。
-
-不带凭据的 dsh 依赖布局检查与 dsh/vendor 打包演练仅在 `RSH_CI_FAILOVER_LINUX=selfhosted`，且事件为受信任的 master 推送或同仓库、非 fork、非 Dependabot 拉取请求时使用现有 Linux 自托管池。其余情况（包括手动触发）均使用 `ubuntu-24.04`；手动发布仍使用托管运行器。持久化存储隔离与回退限制见[发布演练运行器决策](../../.agents/notes/implemented/process/2026-09-06-release-rehearsal-selfhosted.zh.md)。
+[GitHub 工作流](../../.github/workflows/)定义平台、触发条件和检查项。构建产物由对应的 CI 任务准备，门禁命令由 [`rsh/Scripts/run-gates.ts`](../Scripts/run-gates.ts) 汇总。按[测试策略](testing.zh.md)选择本地检查。
 
 ### 日常命令
 
 根目录的[贡献者说明](../../AGENTS.md#commands)概述常用命令，[`package.json`](../../package.json) 与 [rsh/Scripts/run-gates.ts](../Scripts/run-gates.ts) 则负责当前脚本和门禁清单。请选择覆盖变更表面的最小检查集。文档变更使用 `pnpm run doc-sync`；包公开行为变更还需更新所属 README 或 JSDoc，而基于构建产物的检查需要先运行 `pnpm run build`。
-
-### Profile 运行
-
-从源码 checkout 运行这些演示前，请单独执行仓库构建：
-
-```sh
-pnpm run build
-```
-
-单次运行的 Headless coding agent 需要环境变量或仓库根目录 `.env` 中的 `DEEPSEEK_API_KEY`：
-
-```sh
-pnpm dsh --profile headless "summarize this workspace"
-```
-
-PTC mode 演示启用代码式工具展示，并运行同一个 headless profile：
-
-```sh
-pnpm run demo:ptc -- "summarize this workspace"
-```
 
 ### TODO 标记
 

@@ -2,7 +2,7 @@
 
 [English](providers.md) | 中文
 
-本指南假定你已按照[根 README](../../../../README.zh.md#run)启动 Web UI。模型变更会在下一次请求时生效，不需要重启服务器。
+请先[启动桌面端](../../../../README.zh.md#run)。模型变更会在下一次请求时生效。
 
 ## 配置 DeepSeek
 

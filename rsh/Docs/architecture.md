@@ -20,11 +20,11 @@ A named profile selects the installations under the Harness home. Its `rsh.profi
 
 ## Application launch
 
-Every supported Node application starts at the `dsh` CLI with a named profile. The shipped applications are `dsh --profile native-web`, `dsh --profile headless`, `dsh --profile sdk`, and `dsh --profile acp`; the browser-only `web` name and `dsh web` alias fail with a migration pointer. The TypeScript SDK resolves its same-version `dsh` dependency and selects `sdk`; custom plugin composition remains a profile plus ordered patch files, not another executable or inline application tree. The launcher refuses the name `sdk-minimal`; use `--profile sdk`. Existing directories are not rewritten.
+Every supported Node application starts at `dsh` with a named profile. The [CLI profile reference](../Programs/CLI/reference/README.md) lists applications and aliases. The TypeScript SDK starts `sdk` through its same-version `dsh` dependency. Configure plugin composition through the profile and ordered patch files.
 
 Vendored CLIs, build-only and test-only executables, and direct in-process plugin mounting are not Harness application launchers. [`verify-application-entrypoints`](../Scripts/verify-application-entrypoints.ts) keeps every package bin, executable source, and root demo in an explicit class and rejects a Node application path that bypasses `dsh`.
 
-The Python SDK follows the same application architecture. Its runtime wheel packages the normal `dsh` CLI as `redspark-harness-sdk-runtime-<platform>-<arch>`, and the client launches `dsh --profile sdk` with an explicit Harness home by default. The minimal example also selects `sdk`. Python exposes profile selection and ordered patch files rather than a complete Cordis tree; persistent external plugins are installed into the profile with the package manager. The removed private direct-config carrier has no compatibility bin or fallback parser.
+The Python SDK ships the same `dsh` in its platform runtime wheel. The client starts `dsh --profile sdk` with an explicit Harness home by default and supports profile selection and ordered patch files. The profile package manager owns persistent plugin installation. See the [Python SDK](../Programs/SDK/python/README.md).
 
 ## Desktop application
 
