@@ -49,8 +49,10 @@ const makeHeader = (id: string): SessionHeader => ({
 
 it('refreshes durable history when restore finds no active turn', async () => {
   const id = 'session-finished-before-attach' as SessionId
-  const finalEvent: SessionEvent = { type: 'session/end-seed', seq: SessionSeq(0), time: 1, data: {} }
-  let historyReads = 0
+  const initialEvent: SessionEvent = { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } }
+  const finalEvent: SessionEvent = { type: 'turn/end', seq: SessionSeq(1), time: 2, data: { turn: 1, reason: { kind: 'completed' } } }
+  const other = 'session-other' as SessionId
+  const historyCursors: (number | undefined)[] = []
   const client = {
     async modelControls() { return { catalog: null, canSelectModel: false, presets: [] } },
     async *follow(signal: AbortSignal) {
@@ -60,9 +62,12 @@ it('refreshes durable history when restore finds no active turn', async () => {
     async modeControls() { return { current: null, options: [], revision: null, locked: false, canSelect: false,
       planMode: { available: false, active: false } } },
     async permissionControls() { return { available: false, currentValue: null, options: [] } },
-    async history(sessionId: SessionId) {
-      historyReads++
-      return { header: makeHeader(sessionId), events: historyReads === 1 ? [] : [finalEvent], inheritedEventCount: 0 }
+    async history(sessionId: SessionId, _signal: AbortSignal, afterSeq?: number) {
+      if (sessionId === other) return { header: makeHeader(other), events: [], inheritedEventCount: 0 }
+      historyCursors.push(afterSeq)
+      const events = afterSeq === undefined ? [initialEvent] : afterSeq === initialEvent.seq ? [finalEvent] : []
+      return { header: makeHeader(sessionId), events,
+        afterSeq, inheritedEventCount: 0 }
     },
     async submissions() { return { throughSeq: -1, submissions: [] } },
     async attach() { return undefined },
@@ -71,8 +76,14 @@ it('refreshes durable history when restore finds no active turn', async () => {
   try {
     await controller.load()
     await controller.select(id)
-    expect(historyReads).toBe(2)
-    expect(controller.getSnapshot().events).toEqual([finalEvent])
+    expect(historyCursors).toEqual([undefined, initialEvent.seq])
+    expect(controller.getSnapshot().events).toEqual([initialEvent, finalEvent])
+    expect(controller.getSnapshot().events[0]).toBe(initialEvent)
+    const settled = controller.getSnapshot().events
+    await controller.select(other)
+    await controller.select(id)
+    expect(historyCursors).toEqual([undefined, initialEvent.seq, finalEvent.seq, finalEvent.seq])
+    expect(controller.getSnapshot().events).toBe(settled)
   } finally {
     await controller.close()
   }

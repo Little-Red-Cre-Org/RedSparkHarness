@@ -8,6 +8,8 @@
 
 `pnpm run test:bench` 先构建工作区库、worker 和 Web 资源，再串行执行基准清单。已有构建产物并安装 Chromium 后，运行 `pnpm exec vitest run --config vitest.bench.config.ts rsh/Tests/benchmarks/long-session-browser`。
 
+设定 `RSH_LONG_CHAT_STRESS=1` 后运行 `pnpm exec vitest run --config vitest.bench.config.ts rsh/Tests/benchmarks/long-session-browser/long-session-switch.bench.ts`，可测量 1,800 轮会话的首次打开和三次切回。同一次测试还会试开另一条包含 8,640 轮、日志大小为 1.14 GB 的 JSONL 会话，并报告首个可见结果或失败。测试结束时，脚手架会删除临时日志。
+
 ## 测量
 
 基准输出三次原始样本与中位数。打开会话时等待最新历史轮次出现且输入框就绪。滚动由 Chromium 滚轮事件驱动，等待最早轮次进入视口。切换 Trajectory 时等待虚拟列表出现记录行。这三个测量均额外等待两个动画帧，给浏览器一次渲染机会。

@@ -26,12 +26,16 @@ const history = [
 ] as unknown as SessionEvent[]
 
 describe('Native trajectory panel', () => {
-  it('renders the current event history with its turn and messages inline', () => {
-    render(<NativeTrajectoryPanel events={history} locale="en" />)
+  it('mounts the history on first activation and keeps the same ledger afterwards', () => {
+    const { rerender } = render(<NativeTrajectoryPanel events={history} locale="en" active={false} />)
+    expect(screen.queryByText('Turn 1')).toBeNull()
 
-    expect(screen.getByText('Turn 1')).toBeTruthy()
+    rerender(<NativeTrajectoryPanel events={history} locale="en" active />)
     expect(screen.getByText('Turn 1')).toBeTruthy()
     expect(screen.getByText('hello from history')).toBeTruthy()
-    expect(screen.getByText('reply from history')).toBeTruthy()
+    const assistant = screen.getByText('reply from history')
+
+    rerender(<NativeTrajectoryPanel events={history} locale="en" active={false} />)
+    expect(screen.getByText('reply from history')).toBe(assistant)
   })
 })

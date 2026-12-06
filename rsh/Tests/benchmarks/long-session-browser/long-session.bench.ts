@@ -60,15 +60,13 @@ async function takeSample(history: string, script: string) {
     const records = conversation.getByLabel('Session records')
     const composer = page.getByRole('textbox', { name: 'Message', exact: true })
     const oldTurn = records.locator('[data-chat-turn="1"]')
-    const lastTurn = records.locator(`[data-chat-turn="${HISTORY_TURNS}"]`)
+    const lastAnswer = records.getByText(`Synthetic answer ${HISTORY_TURNS}.`, { exact: false })
     const open = await measure(page, async () => {
       await entry.click()
-      await lastTurn.waitFor()
+      await lastAnswer.waitFor()
       await waitForNativeComposerReady(page)
     })
-    expect(await records.locator('[data-chat-turn]:not([data-chat-turn="0"])').evaluateAll(
-      rows => new Set(rows.map(row => row.getAttribute('data-chat-turn'))).size,
-    )).toBe(HISTORY_TURNS)
+    expect(await records.locator('[data-chat-turn]').count()).toBeLessThan(HISTORY_TURNS)
     const scroll = await measure(page, async () => {
       await conversation.hover()
       await page.mouse.wheel(0, -1_000_000)

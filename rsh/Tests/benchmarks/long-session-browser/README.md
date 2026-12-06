@@ -8,6 +8,8 @@ English | [中文](README.zh.md)
 
 `pnpm run test:bench` builds the workspace libraries, workers, and Web assets before running the serial benchmark inventory. With artifacts and Chromium already installed, run `pnpm exec vitest run --config vitest.bench.config.ts rsh/Tests/benchmarks/long-session-browser`.
 
+Set `RSH_LONG_CHAT_STRESS=1` and run `pnpm exec vitest run --config vitest.bench.config.ts rsh/Tests/benchmarks/long-session-browser/long-session-switch.bench.ts` to measure one cold opening and three returns to a 1,800-turn Session. The same run probes a distinct 8,640-turn Session with a 1.14 GB JSONL log. It reports the first visible result or failure for that log. The scaffold removes the temporary logs when the tests finish.
+
 ## Measurements
 
 The benchmark reports all three samples and the median. Open waits for the latest historical turn and a ready composer. Scroll uses a Chromium wheel event and waits for the oldest turn in the viewport. Trajectory waits for a virtualized row. Open, scroll, and Trajectory include two animation frames for a rendering opportunity.

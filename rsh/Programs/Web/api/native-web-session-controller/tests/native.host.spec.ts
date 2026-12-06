@@ -1303,6 +1303,12 @@ it('creates, resumes and cancels one durable Session through the real browser RP
     await imageTurn
     await conversation.select(sessionId)
     const history = await client.history(sessionId)
+    const afterSeq = history.events.at(-2)?.seq
+    if (afterSeq === undefined) throw new Error('missing stored image turn')
+    await expect(client.history(sessionId, undefined, afterSeq)).resolves.toEqual({
+      ...history, afterSeq, events: history.events.slice(-1),
+    })
+    await expect(client.history(sessionId, undefined, history.events.length)).rejects.toThrow('history cursor')
     const image = history.events.flatMap(event => event.type === 'user/message' ? event.data.content : []).find(block => block.type === 'image')
     if (image?.type !== 'image') throw new Error('image input was not durable')
     expect(requests[1]?.messages.some(message => message.content.some(block => block.type === 'image'
