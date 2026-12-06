@@ -12,7 +12,7 @@ import { ensureShippedNativeProfile } from '../../rsh/Programs/CLI/src/native-pr
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const scene = join(root, 'snapshots/session/session-query-spill')
 const fixture = join(scene, 'session.v3.jsonl')
-const quiet = new Set(['time-context', 'skills', 'skill-filesystem', 'tool-skill', 'skill-badge', 'archify'])
+const quiet = new Set(['time-context', 'skills', 'skill-filesystem', 'tool-skill', 'skill-badge', 'creation-skills', 'archify'])
 
 it('replays the recorded session-query-spill session through a Native profile', async () => {
   const recorded = parseSessionLog(readFileSync(fixture, 'utf8'))
@@ -33,12 +33,13 @@ it('replays the recorded session-query-spill session through a Native profile', 
 
   // Cordis logged permission/preset, sandbox/mode, and approval/policy before
   // the request, so the recorded read targets seq 10. Native headless does not
-  // log those three, and the same request/header is seq 7. Keep the shared
-  // override for the Cordis scenario; this file only retargets the first call.
+  // log those three. The required executor fact is appended with turn/start,
+  // so the same request/header is seq 8. Keep the shared override for the
+  // Cordis scenario; this file only retargets the first call.
   const override = JSON.parse(readFileSync(join(scene, 'replay.override.json'), 'utf8')) as {
     chunks: { argumentsDelta?: string, block?: { arguments?: string } }[]
   }[]
-  const nativeSeq = '{"seq":7}'
+  const nativeSeq = '{"seq":8}'
   for (const chunk of override[0]?.chunks ?? []) {
     if (typeof chunk.argumentsDelta === 'string') chunk.argumentsDelta = chunk.argumentsDelta.replace('{"seq":10}', nativeSeq)
     if (typeof chunk.block?.arguments === 'string') chunk.block.arguments = chunk.block.arguments.replace('{"seq":10}', nativeSeq)

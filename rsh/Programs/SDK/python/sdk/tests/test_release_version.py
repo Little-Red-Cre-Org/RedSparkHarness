@@ -135,7 +135,6 @@ def test_stage_runtime_copies_platform_payload(
     } == expected
     pyproject = (destination / "pyproject.toml").read_text()
     assert 'license = "MIT"' in pyproject
-    assert 'license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]' in pyproject
     assert 'dsh = "redspark_harness_runtime:main"' in pyproject
     assert (destination / "platforms.json").read_bytes() == (
         ROOT / "rsh" / "Programs" / "SDK" / "python" / "sdk-runtime" / "platforms.json"
@@ -144,6 +143,16 @@ def test_stage_runtime_copies_platform_payload(
     assert (destination / "THIRD_PARTY_NOTICES.md").read_bytes() == (
         ROOT / "THIRD_PARTY_NOTICES.md"
     ).read_bytes()
+    codex = ROOT / "rsh" / "Engine" / "core" / "native-headless" / "rust-turn-control"
+    staged_codex = destination / "third-party" / "codex"
+    assert (staged_codex / "LICENSE").read_bytes() == (codex / "LICENSE").read_bytes()
+    assert (staged_codex / "NOTICE").read_bytes() == (codex / "NOTICE").read_bytes()
+    assert 'license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "third-party/codex/LICENSE", "third-party/codex/NOTICE"]' in pyproject
+
+
+def test_stage_runtime_refuses_missing_codex_legal_files(tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError, match="missing the Codex turn-controller legal files"):
+        build_python_release.stage_codex_legal_files(tmp_path / "staging", tmp_path)
 
 
 def test_stage_runtime_rejects_a_noncanonical_executable_name(tmp_path: Path) -> None:

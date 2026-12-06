@@ -1,5 +1,6 @@
 {"type":"session","version":3,"id":"{{session:1}}","createdAt":0,"cwd":"{{cwd}}","parentSession":"sdk-recorded-fork","isSeeded":false,"origin":"subagent","delegationDepth":1}
 {"type":"agent/inbox/spliced","data":{"target":"next-turn","start":0,"inserted":[{"source":{"kind":"user"},"content":[{"type":"text","text":"fail production child"}],"role":"user","id":"{{message:1}}"}]}}
+{"type":"native-turn/executor","data":{"executor":"rust-turn","generation":1,"upstream":"58573da43ab697e8b79f152c53df4b42230395a8"}}
 {"type":"turn/start","data":{"turn":1}}
 {"type":"subagent/descriptor","data":{"version":4,"mode":"one-shot","provider":"spawn","label":"production child"}}
 {"type":"approval/policy","data":{"policy":"never","source":"delegation"}}

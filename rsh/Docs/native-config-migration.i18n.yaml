@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/native-config-migration.md
-native-config-migration.md: 25a42578a5c089c0ed887362e4dee06877a33a3e
-native-config-migration.zh.md: d62dc56613faba24e606adbf7851d7ba9d43e22a
+native-config-migration.md: f9239127e70852233625adb177f80ce723aed91f
+native-config-migration.zh.md: 4a035c595c89484349dc1445de1a64fb056435a6

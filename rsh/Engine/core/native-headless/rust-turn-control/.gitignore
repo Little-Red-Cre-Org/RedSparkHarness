@@ -1,0 +1,6 @@
+# Cargo outputs stay out of git. Packed Node-API payloads are copied by the
+# release build; this file does not live inside an npm package, so it does not
+# steer pnpm pack.
+/target/
+/prebuilds/
+packages/*/turn-control.node

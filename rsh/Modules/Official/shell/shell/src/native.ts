@@ -15,6 +15,7 @@ export type {
 } from './types.ts'
 export { parseExitStatus } from './render.ts'
 export { canonicalShellResult } from './result.ts'
+export { attachForegroundSpill, foregroundResult } from './collector-spill.ts'
 export type { ParsedExitStatus } from './render.ts'
 
 /** Resolved foreground and background shell operations. */

@@ -52,6 +52,8 @@ flowchart LR
   cfg --> plugin_native_web_persona_ptc
   plugin_native_web_persona_creation["persona-creation<br/>@redspark/rsh-native-persona"]
   cfg --> plugin_native_web_persona_creation
+  plugin_native_web_creation_skills["creation-skills<br/>@redspark/rsh-skill-filesystem"]
+  cfg --> plugin_native_web_creation_skills
   plugin_native_web_code_tool_ptc["code-tool-ptc<br/>@redspark/rsh-tool-code-runtime"]
   cfg --> plugin_native_web_code_tool_ptc
   plugin_native_web_minimal_terminals["minimal-terminals<br/>@redspark/rsh-terminal"]
@@ -232,6 +234,7 @@ flowchart LR
 | `persona-minimal` | `@redspark/rsh-native-persona` |
 | `persona-ptc` | `@redspark/rsh-native-persona` |
 | `persona-creation` | `@redspark/rsh-native-persona` |
+| `creation-skills` | `@redspark/rsh-skill-filesystem` |
 | `code-tool-ptc` | `@redspark/rsh-tool-code-runtime` |
 | `minimal-terminals` | `@redspark/rsh-terminal` |
 | `minimal-terminal-bash` | `@redspark/rsh-terminal-bash` |

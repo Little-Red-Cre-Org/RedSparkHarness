@@ -1,0 +1,19 @@
+[package]
+name = "rsh-native-turn-control"
+version = "1.0.0"
+edition = "2021"
+license = "MIT AND Apache-2.0"
+publish = false
+description = "In-process turn controller derived from OpenAI Codex rust-v0.130.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+napi = { version = "3.8.3", default-features = false, features = ["napi8"] }
+napi-derive = "3.5.3"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+
+[build-dependencies]
+napi-build = "2.3.2"

@@ -12,6 +12,7 @@ import { chmod, copyFile, cp, lstat, mkdir, readFile, readdir, realpath, rm, unl
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { resolveLinuxNodePtyAddon, resolveWindowsNodePtyAddons } from './build-exe-for-python-sdk-native-pty.ts'
+import { CODEX_SEA_LICENSE, CODEX_SEA_NOTICE, stageCodexLegalAssets } from './build-exe-for-python-sdk-codex-legal.ts'
 import { preservePnpmWorkspaceState } from './preserve-pnpm-workspace-state.ts'
 import { LEGACY_FRAMEWORK_PACKAGE_PATTERN } from './native-package-policy.ts'
 import {
@@ -57,6 +58,9 @@ const ASSET_GLOBS = [
   'node_modules/**/*.json',
   // Package-owned Markdown includes runtime skill instructions and badge content.
   'node_modules/**/*.md',
+  // These two files have no extension. A broad no-extension glob would pack unrelated payloads.
+  CODEX_SEA_LICENSE,
+  CODEX_SEA_NOTICE,
   'node_modules/**/*.dylib',
   'node_modules/**/*.dll',
   'node_modules/**/*.node',
@@ -685,6 +689,11 @@ async function main(): Promise<void> {
   await pipeline.verifyClosure()
   await pipeline.build()
   await pipeline.deployStaging()
+  if (cli.dryRun) {
+    console.log(`build-exe-for-python-sdk: [dry-run] verify ${CODEX_SEA_LICENSE} and ${CODEX_SEA_NOTICE} against the crate legal files`)
+  } else {
+    await stageCodexLegalAssets(pipeline.staging, root)
+  }
   await pipeline.injectPkgConfig()
   const products: string[] = []
   for (const target of cli.targets) products.push(...await pipeline.pack(target))

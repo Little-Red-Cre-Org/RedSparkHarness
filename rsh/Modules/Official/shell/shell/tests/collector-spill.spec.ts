@@ -1,0 +1,80 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { attachForegroundSpill } from '../src/collector-spill.ts'
+import type { ShellRunResult } from '../src/types.ts'
+
+function result(spill: string, full: string): ShellRunResult & { kind: 'foreground' } {
+  return {
+    kind: 'foreground', exitCode: 17, signal: null, timedOut: false, aborted: false, timeoutMs: 1000,
+    stdout: { text: full.slice(-64_000), truncated: true, spillPath: spill },
+    stderr: { text: '', truncated: false },
+  }
+}
+
+describe('foreground collector attachment', () => {
+  it('streams the collector file and keeps a bounded preview after a wrapped call', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-subprocess-'))
+    const spill = join(dir, `dsh-subprocess-${process.pid}-1-abcdefabcdef-stdout.log`)
+    const full = `OPEN\n${'x'.repeat(90_030)}\nCLOSE\n`
+    writeFileSync(spill, full)
+    const canonical = result(spill, full)
+    const rendered = `${canonical.stdout.text}\n[output truncated; full output: ${spill}]\n[exit code: 17]`
+    const chunks: Uint8Array[] = []
+    const selected = { isError: false, content: [{ type: 'text', text: rendered }], value: { replaced: true } }
+    const wrappedCall = { signal: new AbortController().signal }
+    const output = await attachForegroundSpill(canonical, selected, rendered, 'exit code: 17', (input) => {
+      expect(wrappedCall.signal.aborted).toBe(false)
+      return (async () => {
+        for await (const chunk of input.data) chunks.push(chunk)
+        return { attachmentId: 'sha256:full' }
+      })()
+    }, wrappedCall.signal, 'bash.txt')
+    const saved = Buffer.concat(chunks).toString('utf8')
+    expect(saved.startsWith('OPEN\n')).toBe(true)
+    expect(saved).toContain('\nCLOSE\n')
+    expect(saved.endsWith('exit code: 17')).toBe(true)
+    expect(saved).not.toContain(spill)
+    const preview = output.content[0]?.text ?? ''
+    expect(preview.startsWith('OPEN')).toBe(true)
+    expect(preview.endsWith('exit code: 17')).toBe(true)
+    expect(Buffer.byteLength(preview, 'utf8')).toBeLessThanOrEqual(8192)
+    expect(preview).not.toContain(spill)
+    expect(output.content[1]).toEqual({ type: 'file', attachment: { attachmentId: 'sha256:full' } })
+    expect(output.value).toEqual({ replaced: true })
+  })
+
+  it('keeps a policy correction that merely mentions the truncation marker', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-subprocess-'))
+    const spill = join(dir, `dsh-subprocess-${process.pid}-2-abcdefabcdef-stdout.log`)
+    writeFileSync(spill, 'OPEN\nCLOSE\n')
+    const canonical = result(spill, 'OPEN\nCLOSE\n')
+    const selected = { isError: false, content: [{ type: 'text', text: 'corrected [output truncated; full output: hidden]' }] }
+    let saved = false
+    const output = await attachForegroundSpill(canonical, selected, 'different render', 'exit code: 17', () => {
+      saved = true
+      return Promise.resolve({ attachmentId: 'sha256:no' })
+    }, new AbortController().signal, 'bash.txt')
+    expect(saved).toBe(false)
+    expect(output).toBe(selected)
+  })
+
+  it('streams the canonical spill path even when its name is not a fixed pattern', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shell-owned-'))
+    const spill = join(dir, 'stdout.log')
+    const full = 'OPEN\nCLOSE\n'
+    writeFileSync(spill, full)
+    const canonical = result(spill, full)
+    const rendered = `${canonical.stdout.text}\n[output truncated; full output: ${spill}]\n[exit code: 17]`
+    let saved = ''
+    await attachForegroundSpill(canonical, { isError: false, content: [{ type: 'text', text: rendered }] }, rendered,
+      'exit code: 17', async (input) => {
+        const chunks: Uint8Array[] = []
+        for await (const chunk of input.data) chunks.push(chunk)
+        saved = Buffer.concat(chunks).toString('utf8')
+        return { attachmentId: 'sha256:owned' }
+      }, new AbortController().signal, 'bash.txt')
+    expect(saved.startsWith('OPEN\n')).toBe(true)
+  })
+})

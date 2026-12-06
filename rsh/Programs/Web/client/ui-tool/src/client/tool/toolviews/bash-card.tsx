@@ -5,6 +5,7 @@ import {
   IconApiOutline14, IconChevronDownOutline14, IconInspectOutline12, StateDot, TerminalBlock,
 } from '@redspark/rsh-client-ui-primitives'
 import type { TranslateNS } from '@redspark/rsh-client-ui-slots'
+import type { ToolCallBlock } from '@redspark/rsh-client-ui-conversation/tool-records'
 import type { ToolCallOwnerProps } from '../../../tool-renderer-types.ts'
 import {
   isSettledPersistentShellCall,
@@ -23,6 +24,16 @@ export type BashCardProps = Pick<ToolCallOwnerProps, 'toolName' | 'block' | 'ins
   readonly cwd?: string | undefined
   /** Conversation locale seat shared by every card render site. */
   readonly t: TranslateNS<'conversation'>
+}
+
+function shellFileNames(block: ToolCallBlock): readonly { readonly id: string; readonly name: string }[] {
+  if (!('content' in block)) return []
+  const names: { id: string; name: string }[] = []
+  for (const part of block.content) {
+    if (part.type !== 'file') continue
+    names.push({ id: part.attachment.attachmentId, name: part.attachment.name })
+  }
+  return names
 }
 
 function leadingFor(state: ToolRowState) {
@@ -54,6 +65,7 @@ export function BashCard({ toolName, block, cwd, inspect, t }: BashCardProps) {
   // An omitted shell workdir is the session workspace; relative values resolve against it before reaching the terminal primitive.
   const terminalModel = terminalCardModel(block, cwd)
   const terminal = terminalModel === null ? null : localizeTerminalCardModel(terminalModel, t)
+  const files = shellFileNames(block)
   // A failing exit status is the terminal card's own error signal (the call
   // itself settles isError:false), surfaced as the row's red state dot.
   const state = model.state === 'ok' && terminalModel !== null && terminalFailed(terminalModel)
@@ -120,12 +132,19 @@ export function BashCard({ toolName, block, cwd, inspect, t }: BashCardProps) {
         <div className={css.bodyWrap}>
           {terminal !== null
             ? (
-              <TerminalBlock
-                {...terminal.card}
-                maxLines={Infinity}
-                labels={terminalBlockLabels(t)}
-                className={css.terminal}
-              />
+              <>
+                <TerminalBlock
+                  {...terminal.card}
+                  maxLines={Infinity}
+                  labels={terminalBlockLabels(t)}
+                  className={css.terminal}
+                />
+                {files.map(file => (
+                  <div key={file.id} className={css.ioText} data-shell-file={file.name}>
+                    {t('file.label')} {file.name}
+                  </div>
+                ))}
+              </>
             )
             : (
               <div className={css.ioCard}>

@@ -1,4 +1,4 @@
-/** Shipped Native Web runs Minimal through the recorded replay and one persistent shell. */
+/** Shipped Native Web resumes a locked historical Minimal Session and keeps one persistent shell. */
 import { globSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
@@ -11,8 +11,10 @@ import { ensureShippedNativeProfile, shippedNativeProfileComposition } from '../
 import { WORKSPACE_MANIFEST_GLOBS } from '../../../../../rsh/Scripts/workspace-manifest-globs.ts'
 import { loadReplayScript, type ReplayEntry } from '@redspark/rsh-llm-replay'
 import { sessionFixtureName } from '@redspark/rsh-session-snapshot'
-import { SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
+import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl'
+import { SESSION_FORMAT_VERSION, SessionId, type SessionHeader } from '@redspark/rsh-session/native'
 import { ToolCallId } from '@redspark/rsh-llm/native'
+import { parseSeedFixture, realizeSeedText } from './scaffold.ts'
 
 const root = fileURLToPath(new URL('../../../../../', import.meta.url))
 const fixture = join(root, 'snapshots/web/minimal-preset/session.v3.jsonl')
@@ -51,11 +53,67 @@ function textCall(text: string): ReplayEntry {
   }
 }
 
+
+const HISTORICAL_TITLE = 'Historical minimal prelude'
+
+/** Completed Minimal prelude written before boot. The live replay starts after this turn. */
+function historicalPrelude(): string {
+  const stream = [
+    { type: 'chunk', time: 1, chunk: { type: 'block-start', index: 0, blockType: 'text' } },
+    { type: 'text-chunks', time0: 2, index: 0, dt: [], texts: ['HISTORICAL_MINIMAL_READY'] },
+    { type: 'chunk', time: 3, chunk: { type: 'block-end', index: 0, block: { type: 'text', text: 'HISTORICAL_MINIMAL_READY' } } },
+    { type: 'chunk', time: 4, chunk: { type: 'usage', usage: { inputTokens: 10, outputTokens: 4 } } },
+    { type: 'chunk', time: 5, chunk: { type: 'finish', reason: { kind: 'stop' } } },
+  ]
+  const rows = [
+    { type: 'session', version: 3, id: '{{session:1}}', createdAt: 0, cwd: '{{cwd}}', isSeeded: false, delegationDepth: 0, agentPreset: 'minimal' },
+    { type: 'turn/start', data: { turn: 1 } },
+    { type: 'step/start', data: { turn: 1, step: 1 } },
+    { type: 'system/message', data: { turn: 1, step: 1, message: { role: 'system', content: [{ type: 'text', text: '{{system}}' }], source: { kind: 'plugin', plugin: '@redspark/rsh-system-prompt' }, id: '{{message:1}}' } }, surfaceOp: 'append' },
+    { type: 'user/message', data: { content: [{ type: 'text', text: HISTORICAL_TITLE }], source: { kind: 'user' }, role: 'user', id: '{{message:2}}' }, surfaceOp: 'append' },
+    { type: 'session/title', data: { title: HISTORICAL_TITLE, messageSeqs: [3], source: { kind: 'fallback' } } },
+    { type: 'assistant/message', data: { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: 'HISTORICAL_MINIMAL_READY' }], source: { kind: 'model', provider: 'deepseek-official', model: 'deepseek-v4-flash' }, id: '{{message:3}}' }, usage: { inputTokens: 10, outputTokens: 4 }, stream }, surfaceOp: 'append' },
+    { type: 'step/end', data: { turn: 1, step: 1 } },
+    { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+  ]
+  return rows.map(row => JSON.stringify(row)).join('\n') + '\n'
+}
+
+/** Store one locked Minimal Session through the JSONL backend the Host opens. */
+async function seedHistoricalMinimal(sessionRoot: string, workspace: string, home: string): Promise<void> {
+  const seedId = 'historical-minimal'
+  const source = realizeSeedText(historicalPrelude(), seedId, workspace, home).split('{{system}}').join(fixedPrompt)
+  const events = parseSeedFixture(source).events
+  const header: SessionHeader = {
+    version: SESSION_FORMAT_VERSION,
+    id: SessionId(seedId),
+    createdAt: Date.UTC(2025, 0, 1),
+    isSeeded: false,
+    cwd: workspace,
+    delegationDepth: 0,
+    agentPreset: 'minimal',
+  }
+  const backend = new JsonlSessionBackend({ root: sessionRoot, compression: 'none' })
+  try {
+    const handle = await backend.create(header)
+    await handle.append(events)
+    await handle.close()
+  } finally {
+    await backend.close()
+  }
+}
+
 function sessionFile(sessionRoot: string): string {
   const name = sessionFixtureName(0, SESSION_FORMAT_VERSION)
-  const stored = readdirSync(sessionRoot, { recursive: true }).find(path => typeof path === 'string' && path.endsWith(name))
-  if (typeof stored !== 'string') throw new Error('native Web omitted Session JSONL')
-  return join(sessionRoot, stored)
+  const stored = readdirSync(sessionRoot, { recursive: true })
+    .filter((path): path is string => typeof path === 'string' && path.endsWith(name))
+    .map(path => join(sessionRoot, path))
+  const historical = stored.find((path) => {
+    const header = JSON.parse(readFileSync(path, 'utf8').split('\n', 1)[0] ?? '{}') as { id?: string }
+    return header.id === 'historical-minimal'
+  })
+  if (historical === undefined) throw new Error('historical Minimal Session was not stored')
+  return historical
 }
 
 function sessionRows(sessionRoot: string): SessionRow[] {
@@ -102,6 +160,7 @@ it.skipIf(process.platform === 'win32')('replays Minimal on shipped native-web a
   ensureShippedNativeProfile('native-web', home)
   mkdirSync(workspace)
   mkdirSync(sessionRoot)
+  await seedHistoricalMinimal(sessionRoot, workspace, home)
   const derived = loadReplayScript({ file: fixture })
   writeFileSync(override, JSON.stringify([
     ...derived,
@@ -128,7 +187,6 @@ it.skipIf(process.platform === 'win32')('replays Minimal on shipped native-web a
         workspaceRoutes: { maxRoutes: 8, allowedRoots: [workspace] },
       },
     }
-    if (row.id === 'agent-presets') return { ...row, config: { ...row.config as object, default: 'minimal' } }
     if (row.id === 'sandbox-policy') return { ...row, config: { mode: 'workspace-write', workspaceRoot: workspace } }
     if (row.id === 'storage') return { ...row, config: { root: sessionRoot, compression: 'none' } }
     if (row.id === 'credentials') return { ...row, config: { path: join(home, 'credentials.json') } }
@@ -202,8 +260,9 @@ it.skipIf(process.platform === 'win32')('replays Minimal on shipped native-web a
     })
     browser = await chromium.launch()
     page = await browser.newPage({ locale: 'en-US', timezoneId: 'UTC', viewport: { width: 1365, height: 900 } })
+    const openPage = page
     const pageErrors: string[] = []
-    page.on('pageerror', (error) => { pageErrors.push(error.message) })
+    openPage.on('pageerror', (error) => { pageErrors.push(error.message) })
     onTestFailed(() => { if (page !== undefined) void saveFailureShot(page, 'native-minimal-preset') })
     await page.goto(address)
     await page.waitForFunction(() => ['ready', 'failed'].includes(document.querySelector('#root')?.getAttribute('data-native-boot-state') ?? ''))
@@ -211,13 +270,11 @@ it.skipIf(process.platform === 'win32')('replays Minimal on shipped native-web a
     await page.getByRole('button', { name: 'Continue', exact: true }).click()
     await page.locator('[class*="onboardingOverlay"]').waitFor({ state: 'detached' })
     await connectNativeWorkspace(page, workspace)
-    const mode = page.getByRole('button', { name: /^Mode:/ })
-    await mode.waitFor({ timeout: 15000 })
-    if (!((await mode.getAttribute('aria-label')) ?? '').includes('Minimal')) {
-      await mode.click()
-      await page.getByRole('menuitem', { name: 'Minimal', exact: true }).click()
-    }
-    await page.getByRole('button', { name: 'Mode: Minimal', exact: true }).waitFor()
+    const headerBar = page.locator('header')
+    await page.getByRole('treeitem', { name: new RegExp(HISTORICAL_TITLE, 'u') }).click()
+    await headerBar.getByText(HISTORICAL_TITLE, { exact: false }).waitFor({ timeout: 20_000 })
+    await expect.poll(async () => openPage.getByRole('button', { name: /^Mode: /u }).count(), { timeout: 15_000 }).toBe(0)
+    await expect.poll(async () => headerBar.getByText('Minimal', { exact: true }).count(), { timeout: 15_000 }).toBe(1)
     await sendPrompt(page, prompt)
     await settle(page, 'MINIMAL_PRESET_REQUEST_OK')
     const row = page.locator('[data-sample="bash"], [data-tool="bash"]').filter({ visible: true }).last()
@@ -227,13 +284,14 @@ it.skipIf(process.platform === 'win32')('replays Minimal on shipped native-web a
     await row.getByText('MINIMAL_BASH_CARD_OK', { exact: false }).waitFor()
     const first = sessionRows(sessionRoot)
     const header = JSON.parse(readFileSync(sessionFile(sessionRoot), 'utf8').split('\n', 1)[0] ?? '{}') as { agentPreset?: string }
-    const system = first.find(event => event.type === 'system/message')
-    const systemText = ((system?.data?.message as { content?: { text?: string }[] } | undefined)?.content ?? [])
-      .map(block => block.text ?? '').join('')
-    const request = first.find(event => event.type === 'request/header')
+    const systemTexts = first.filter(event => event.type === 'system/message').map(event =>
+      (((event.data?.message as { content?: { text?: string }[] } | undefined)?.content ?? [])
+        .map(block => block.text ?? '').join('')))
+    const request = first.findLast(event => event.type === 'request/header')
     const tools = ((request?.data?.header as { tools?: { name: string; description?: string }[] } | undefined)?.tools ?? [])
     expect(header.agentPreset).toBe('minimal')
-    expect(systemText).toBe(fixedPrompt)
+    expect(systemTexts.length).toBeGreaterThan(0)
+    expect(systemTexts.every(text => text === fixedPrompt)).toBe(true)
     expect(tools.map(tool => tool.name)).toEqual(['bash'])
     expect(tools[0]?.description).toContain('State is persistent')
     expect(first.some(event => event.type === 'user/message'

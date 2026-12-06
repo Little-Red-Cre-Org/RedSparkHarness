@@ -809,6 +809,9 @@ importers:
       '@redspark/rsh-code-runtime-definition':
         specifier: workspace:^
         version: link:../code-runtime-definition
+      '@redspark/rsh-compaction':
+        specifier: workspace:^
+        version: link:../../compaction/compaction
       '@redspark/rsh-fs':
         specifier: workspace:^
         version: link:../../../Modules/Official/fs/fs
@@ -857,6 +860,9 @@ importers:
       '@redspark/rsh-tmux-context-definition':
         specifier: workspace:^
         version: link:../../context/tmux-context-definition
+      '@redspark/rsh-token-meter':
+        specifier: workspace:^
+        version: link:../../llm/token-meter
       '@redspark/rsh-util-values':
         specifier: workspace:^
         version: link:../../../Core/util/values
@@ -909,9 +915,6 @@ importers:
       '@redspark/rsh-task-scheduler':
         specifier: workspace:^
         version: link:../../../Modules/Official/automation/task-scheduler
-      '@redspark/rsh-token-meter':
-        specifier: workspace:^
-        version: link:../../llm/token-meter
       '@redspark/rsh-tool-call-timeout-policy':
         specifier: workspace:^
         version: link:../../../Modules/Official/guard/timeout-policy
@@ -4048,6 +4051,9 @@ importers:
       '@redspark/rsh-approval-definition':
         specifier: workspace:^
         version: link:../../../../Engine/core/approval-definition
+      '@redspark/rsh-attachment':
+        specifier: workspace:^
+        version: link:../../attachment/attachment
       '@redspark/rsh-bash-local':
         specifier: workspace:^
         version: link:../bash-local
@@ -4125,6 +4131,9 @@ importers:
       '@redspark/rsh-approval-definition':
         specifier: workspace:^
         version: link:../../../../Engine/core/approval-definition
+      '@redspark/rsh-attachment':
+        specifier: workspace:^
+        version: link:../../attachment/attachment
       '@redspark/rsh-native-jobs':
         specifier: workspace:^
         version: link:../../../../Engine/core/native-jobs
@@ -4366,6 +4375,9 @@ importers:
 
   rsh/Modules/Official/spill/spill-policy:
     dependencies:
+      '@redspark/rsh-attachment':
+        specifier: workspace:^
+        version: link:../../attachment/attachment
       '@redspark/rsh-native-runtime':
         specifier: workspace:^
         version: link:../../../../Core/runtime-diagnostics/native-runtime

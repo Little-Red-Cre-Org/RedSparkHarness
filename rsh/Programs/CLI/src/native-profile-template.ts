@@ -146,13 +146,92 @@ const PLAN_MODE_SECTION = [
   'When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.\n',
 ].join('')
 
-/** Session titles: deterministic fallback plus the first-prompt model provider, as in the Cordis base bundle. */
+/** Session titles: deterministic fallback, with the model provider installed but disabled. */
 const NATIVE_SESSION_TITLE_INSTALLATIONS = [
   { id: 'session-title', plugin: '@redspark/rsh-session-title', scope: ROOT,
     config: { fallbackMaxWords: 5, fallbackMaxBytes: 40, maxTitleBytes: 80 } },
-  { id: 'session-title-llm', plugin: '@redspark/rsh-session-title-first-prompt-llm', scope: ROOT,
+  { id: 'session-title-llm', plugin: '@redspark/rsh-session-title-first-prompt-llm', scope: ROOT, disabled: true,
     config: { targetWords: 5, targetCjkCharacters: 10, maxInputBytes: 4096, maxOutputTokens: 64, timeoutMs: 60000 } },
 ] as const
+
+const STOCK_MODEL_TITLE_CONFIG = {
+  targetWords: 5, targetCjkCharacters: 10, maxInputBytes: 4096, maxOutputTokens: 64, timeoutMs: 60000,
+} as const
+
+const STOCK_SHELL_INLINE_BYTES = 8192
+
+function sameConfig(actual: unknown, expected: Record<string, unknown>): boolean {
+  if (typeof actual !== 'object' || actual === null || Array.isArray(actual)) return false
+  const fields = actual as Record<string, unknown>
+  const keys = Object.keys(fields)
+  const expectedKeys = Object.keys(expected)
+  return keys.length === expectedKeys.length && expectedKeys.every(key => fields[key] === expected[key])
+}
+
+/**
+ * Apply the stock prompt savings to a saved profile that still has the previous defaults.
+ * The exact model-title row becomes disabled. `disabled: false` keeps that provider.
+ * The exact 50000-byte spill row gains the bash and pwsh caps. Spill storage configuration is unchanged.
+ * @param profile - profile read from disk.
+ * @returns the profile the running host installs.
+ */
+/**
+ * Report whether one row is the exact stock model-title installation.
+ * @param row - installation id, plugin, scope, and config.
+ * @returns whether boot disables this row when `disabled` is omitted.
+ */
+export function isStockModelTitleInstallation(row: {
+  readonly id: string
+  readonly plugin: string
+  readonly scope?: string
+  readonly config?: unknown
+}): boolean {
+  return row.id === 'session-title-llm'
+    && row.plugin === '@redspark/rsh-session-title-first-prompt-llm'
+    && row.scope === ROOT
+    && sameConfig(row.config, STOCK_MODEL_TITLE_CONFIG)
+}
+
+/**
+ * Persist an enable or disable choice.
+ * The exact stock model-title row keeps `disabled: false` when enabled, because omitting the flag is disabled at boot.
+ * Every other enabled row omits the flag.
+ * @param row - installation to update.
+ * @param enabled - whether the row should run.
+ * @returns the row to store.
+ */
+export function withInstallationEnabled<Row extends {
+  readonly id: string
+  readonly plugin: string
+  readonly scope?: string
+  readonly config?: unknown
+  readonly disabled?: boolean
+}>(row: Row, enabled: boolean): Row {
+  if (!enabled) return { ...row, disabled: true }
+  if (isStockModelTitleInstallation(row)) return { ...row, disabled: false }
+  const { disabled: _disabled, ...rest } = row
+  return rest as Row
+}
+
+export function applyStockPromptSavings(profile: NativeProfileConfig): NativeProfileConfig {
+  let changed = false
+  const installations = profile.installations.map((row) => {
+    if (row.disabled === undefined && row.id === 'session-title-llm'
+      && row.plugin === '@redspark/rsh-session-title-first-prompt-llm' && row.scope === ROOT
+      && sameConfig(row.config, STOCK_MODEL_TITLE_CONFIG)) {
+      changed = true
+      return { ...row, disabled: true }
+    }
+    if (row.disabled !== true && row.id === 'spill-policy' && row.plugin === '@redspark/rsh-spill-policy'
+      && row.scope === ROOT && sameConfig(row.config, { maxInlineBytes: 50000 })) {
+      changed = true
+      return { ...row, config: { maxInlineBytes: 50000, toolInlineBytes: {
+        bash: STOCK_SHELL_INLINE_BYTES, pwsh: STOCK_SHELL_INLINE_BYTES } } }
+    }
+    return row
+  })
+  return changed ? { ...profile, installations } : profile
+}
 
 const STANDARD_PERSONA = {
   prefix: 'You are a coding agent powered by the {{model}} model.',
@@ -177,18 +256,22 @@ function nativeAgentPresetInstallations(platform: NodeJS.Platform) {
   return [
     { id: 'agent-presets', plugin: '@redspark/rsh-agent-presets', scope: ROOT, config: { default: 'standard' } },
     { id: 'preset-standard', plugin: '@redspark/rsh-agent-preset-standing', scope: 'standard',
-      config: { id: 'standard', name: 'Standard', description: 'Goal planning and task tracking tools.' } },
+      config: { id: 'standard', name: '工作', description: 'Goal planning and task tracking tools.' } },
     { id: 'preset-minimal', plugin: '@redspark/rsh-agent-preset-standing', scope: 'minimal',
       config: { id: 'minimal', name: 'Minimal', description: 'Fixed prompt and one persistent shell.',
         allowedTools: [shell], compaction: false } },
     { id: 'preset-ptc', plugin: '@redspark/rsh-agent-preset-standing', scope: 'ptc',
       config: { id: 'ptc', name: 'PTC 模式', description: '功能完整的编码 Agent，但默认不提供 workflow 工具；其他工具通过 PTC 模式 SDK 呈现，让模型用一个 TypeScript 程序组合多步操作。' } },
     { id: 'preset-creation', plugin: '@redspark/rsh-agent-preset-standing', scope: 'creation',
-      config: { id: 'creation', name: '创造模式', description: '用于创建自定义 Agent preset 和 Native 模块：具备标准模式的全部能力，并提供 Native 创作指导。' } },
+      config: { id: 'creation', name: '创造', description: '用于创建自定义 Agent preset 和 Native 模块：具备标准模式的全部能力，并提供 Native 创作指导。' } },
     { id: 'persona-standard', plugin: '@redspark/rsh-native-persona', scope: 'standard', config: STANDARD_PERSONA },
     { id: 'persona-minimal', plugin: '@redspark/rsh-native-persona', scope: 'minimal', config: MINIMAL_PERSONA },
     { id: 'persona-ptc', plugin: '@redspark/rsh-native-persona', scope: 'ptc', config: STANDARD_PERSONA },
     { id: 'persona-creation', plugin: '@redspark/rsh-native-persona', scope: 'creation', config: CREATION_PERSONA },
+    // Profile expansion fills bundledSkillDir from the installed agent-presets package.
+    // This provider is creation-scoped, so the standard scope does not list these skills.
+    { id: 'creation-skills', plugin: '@redspark/rsh-skill-filesystem', scope: 'creation',
+      config: { includeDefaultRoots: false, providerName: 'creation-skills', watch: false } },
     { id: 'code-tool-ptc', plugin: '@redspark/rsh-tool-code-runtime', scope: 'ptc',
       config: { sdkPrompt: true, presentation: 'ptc', denyTools: ['workflow'] } },
   ]
@@ -207,6 +290,84 @@ function nativeMinimalShellInstallations(platform: NodeJS.Platform) {
       : { id: 'minimal-persistent-bash', plugin: '@redspark/rsh-tool-bash-persistent', scope: 'minimal',
         config: { timeoutMs: 300_000, description: SDK_MINIMAL_BASH_DESCRIPTION } },
   ]
+}
+
+const SHIPPED_PRESET_SCOPES = [
+  { id: 'standard', parent: ROOT },
+  { id: 'minimal', parent: ROOT },
+  { id: 'ptc', parent: ROOT },
+  { id: 'creation', parent: ROOT },
+] as const
+
+/**
+ * Show the current built-in labels for a saved shipped name.
+ * A custom name on the same id is left unchanged.
+ * @param profile - profile read from disk or composed for first use.
+ * @returns the profile, with only the known shipped labels renamed.
+ */
+export function migrateBuiltInPresetNames(profile: NativeProfileConfig): NativeProfileConfig {
+  let changed = false
+  const installations = profile.installations.map((row) => {
+    if (typeof row.config !== 'object' || row.config === null || Array.isArray(row.config)) return row
+    const config = row.config as Record<string, unknown>
+    const name = config.name
+    const id = config.id
+    const next = row.id === 'preset-standard' && id === 'standard' && name === 'Standard' ? '工作'
+      : row.id === 'preset-creation' && id === 'creation' && name === '创造模式' ? '创造'
+        : undefined
+    if (next === undefined) return row
+    changed = true
+    return { ...row, config: { ...config, name: next } }
+  })
+  return changed ? { ...profile, installations } : profile
+}
+
+const STOCK_HEADLESS_PRESET_PLUGINS = [
+  '@redspark/rsh-native-agent',
+  '@redspark/rsh-native-tools',
+  '@redspark/rsh-native-prompt',
+  '@redspark/rsh-skill',
+  '@redspark/rsh-subprocess-local',
+  '@redspark/rsh-native-sandbox-policy',
+] as const
+
+function activePluginSet(profile: NativeProfileConfig): Set<string> {
+  return new Set(profile.installations.filter(row => row.disabled !== true).map(row => row.plugin))
+}
+
+/** Report whether this headless profile already installs the stock capability rows. */
+function stockHeadlessPresetProfile(profile: NativeProfileConfig): boolean {
+  const app = profile.installations.find(row => row.id === 'app' && row.disabled !== true)
+  if (app?.plugin !== '@redspark/rsh-native-headless') return false
+  const plugins = activePluginSet(profile)
+  if (!STOCK_HEADLESS_PRESET_PLUGINS.every(plugin => plugins.has(plugin))) return false
+  const filesystem = plugins.has('@redspark/rsh-fs-local') || plugins.has('@redspark/rsh-fs-sandbox')
+  const codeRuntime = plugins.has('@redspark/rsh-native-code-runtime') || plugins.has('@redspark/rsh-code-runtime-process-sandbox')
+  return filesystem && codeRuntime
+}
+
+/**
+ * Add the shipped headless preset roster when a saved stock profile predates it.
+ * A lean custom headless profile that omits the stock capability rows is unchanged.
+ * Existing installation ids and scope parents stay as saved, including a custom default.
+ * @param profile - profile after built-in label migration.
+ * @param platform - shell platform for the Minimal historical rows.
+ * @returns the profile a qualifying headless launch can select `creation` from.
+ */
+export function supplementShippedHeadlessPresets(profile: NativeProfileConfig,
+  platform: NodeJS.Platform = process.platform): NativeProfileConfig {
+  if (!stockHeadlessPresetProfile(profile)) return profile
+  const scopes = [...profile.scopes]
+  for (const scope of SHIPPED_PRESET_SCOPES) {
+    if (!scopes.some(existing => existing.id === scope.id)) scopes.push(scope)
+  }
+  const installations = [...profile.installations]
+  const ids = new Set(installations.map(row => row.id))
+  for (const row of [...nativeAgentPresetInstallations(platform), ...nativeMinimalShellInstallations(platform)]) {
+    if (!ids.has(row.id)) installations.push(row)
+  }
+  if (scopes.length === profile.scopes.length && installations.length === profile.installations.length) return profile
+  return { ...profile, scopes, installations }
 }
 
 /**
@@ -348,7 +509,7 @@ export function shippedNativeProfileComposition(
   const windows = platform === 'win32'
   return {
     formatVersion: 1,
-    scopes: profile === 'native-web' || profile === 'native-tui'
+    scopes: profile === 'native-web' || profile === 'native-tui' || isHeadlessProfile(profile)
       ? [{ id: ROOT }, { id: 'standard', parent: ROOT }, { id: 'minimal', parent: ROOT }, { id: 'ptc', parent: ROOT }, { id: 'creation', parent: ROOT }]
       : [{ id: ROOT }],
     installations: [
@@ -399,6 +560,10 @@ export function shippedNativeProfileComposition(
       ] : []),
       ...(profile === 'native-web' || profile === 'native-tui' ? [
         { id: 'plan-mode', plugin: '@redspark/rsh-plan-mode', scope: ROOT, config: { section: PLAN_MODE_SECTION } },
+        ...nativeAgentPresetInstallations(platform),
+        ...nativeMinimalShellInstallations(platform),
+      ] : []),
+      ...(isHeadlessProfile(profile) ? [
         ...nativeAgentPresetInstallations(platform),
         ...nativeMinimalShellInstallations(platform),
       ] : []),
@@ -493,11 +658,10 @@ export function shippedNativeProfileComposition(
       { id: 'shell-env', plugin: '@redspark/rsh-shell-env', scope: ROOT },
       { id: 'bash', plugin: windows ? '@redspark/rsh-pwsh-sandbox' : '@redspark/rsh-bash-sandbox', scope: ROOT },
       { id: 'spill-store', plugin: '@redspark/rsh-spill-local', scope: ROOT },
-      // Bounds an oversized plain-text tool result to a preview plus a spill
-      // locator. The store above has no consumer without this row, and the cap
-      // matches the Cordis base bundle so both runtimes truncate alike.
+      // The global cap matches the Cordis base bundle. bash and pwsh use a
+      // lower cap so a long foreground result keeps its tail diagnostics.
       { id: 'spill-policy', plugin: '@redspark/rsh-spill-policy', scope: ROOT,
-        config: { maxInlineBytes: 50000 } },
+        config: { maxInlineBytes: 50000, toolInlineBytes: { bash: STOCK_SHELL_INLINE_BYTES, pwsh: STOCK_SHELL_INLINE_BYTES } } },
       { id: 'search-tools', plugin: '@redspark/rsh-tool-fs-search', scope: ROOT,
         config: { sampleOverCapGlobResults: false } },
       { id: 'web', plugin: '@redspark/rsh-web', scope: ROOT,

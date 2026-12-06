@@ -453,6 +453,13 @@ const packageFileOverrides: Readonly<Record<string, readonly string[]>> = {
   '@redspark/rsh-session-log-export': [
     'lib/index.js', 'lib/native.js', 'lib/shared-*.js', 'lib/types/**/*.d.ts',
   ],
+  '@redspark/rsh-native-headless': [
+    'lib/index.js', 'lib/native.js', 'lib/lifecycle-events.js', 'lib/shared-*.js', 'lib/types/**/*.d.ts',
+    'native/LICENSE', 'native/NOTICE',
+    'native/linux-x64/turn-control.node', 'native/linux-arm64/turn-control.node',
+    'native/darwin-arm64/turn-control.node', 'native/darwin-x64/turn-control.node',
+    'native/win32-x64/turn-control.node',
+  ],
 }
 
 function sameStringList(actual: readonly string[] | undefined, expected: readonly string[]): boolean {

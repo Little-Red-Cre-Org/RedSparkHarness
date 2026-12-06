@@ -4,7 +4,7 @@ import type { TranslateNS } from '@redspark/rsh-client-ui-slots'
 import { resolveWorkspacePath } from '@redspark/rsh-util-workspace-path'
 import { hasSpillNotice } from '@redspark/rsh-spill-policy/notice'
 import type { ToolCallBlock } from './tool-call-model.ts'
-import { parsedToolCall, singleResultText, validEscalationFields } from './raw-tool-call.ts'
+import { parsedToolCall, validEscalationFields } from './raw-tool-call.ts'
 
 /**
  * Build the TerminalBlock display copy from the conversation locale seat —
@@ -221,7 +221,27 @@ export function isSettledPersistentShellCall(block: ToolCallBlock): boolean {
 }
 
 /**
+ * Read shell text when the result is one text block, optionally beside file blocks.
+ * Any other non-text block, or more than one text block, declines.
+ * @param block - settled Tool result.
+ * @returns the shell text, or undefined when the result is not a shell preview.
+ */
+function shellPreviewText(block: { readonly content: readonly { readonly type: string; readonly text?: string }[] }): string | undefined {
+  let text: string | undefined
+  for (const part of block.content) {
+    if (part.type === 'text') {
+      if (text !== undefined || part.text === undefined) return undefined
+      text = part.text
+      continue
+    }
+    if (part.type !== 'file') return undefined
+  }
+  return text
+}
+
+/**
  * Identify a settled foreground shell preview whose spill footer can hide the exit marker.
+ * File blocks beside that text do not change the decision.
  * @param block - running or settled Tool block.
  * @returns whether the shell output must remain generic without an inferred exit status.
  */
@@ -231,7 +251,7 @@ export function isSpilledShellCall(block: ToolCallBlock): boolean {
   if (parsed === null) return false
   const call = shellCall(parsed.name, parsed.args)
   if (call === null || call.background) return false
-  const output = singleResultText(block)
+  const output = shellPreviewText(block)
   return output !== undefined && hasSpillNotice(output)
 }
 
@@ -273,8 +293,8 @@ function parseExitStatus(text: string): { output: string; exitCode?: number; sig
 /**
  * Derive terminal props for supported shell and terminal-send calls, including
  * nested Code Dispatch calls. Standard shell results parse their final status
- * marker; persistent shell results, spill previews, background calls, errors,
- * and malformed input use the generic path. {@link isSettledPersistentShellCall} lets that generic
+ * marker. A file block beside that text keeps this card. Persistent shell results, spill previews, background calls, errors,
+ * other non-text blocks, and malformed input use the generic path. {@link isSettledPersistentShellCall} lets that generic
  * persistent result remain expandable without inventing one process status.
  * @param block - running or settled Tool block.
  * @param sessionCwd - session workspace root used to resolve workdir.
@@ -306,7 +326,7 @@ export function terminalCardModel(
     }
   }
   if (block.isError || (call.kind === 'shell' && call.persistent) || isSpilledShellCall(block)) return null
-  const output = singleResultText(block)
+  const output = shellPreviewText(block)
   if (output === undefined) return null
   const status = call.kind === 'terminal-send' ? { output } : parseExitStatus(output)
   return {

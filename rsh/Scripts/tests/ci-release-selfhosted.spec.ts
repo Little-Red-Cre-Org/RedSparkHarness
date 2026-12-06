@@ -162,8 +162,16 @@ for (const [file, jobIds] of [['release.yml', ['dependencies', 'pack']], ['relea
 it.each(['release-publish.yml', 'release-vendor-publish.yml'])('keeps %s manual and entirely hosted', (file) => {
   const publish = workflow(file)
   expect(publish.on).toEqual({ workflow_dispatch: null })
-  for (const job of Object.values(publish.jobs)) expect(job['runs-on']).toBe(hosted)
+  for (const [id, job] of Object.entries(publish.jobs)) {
+    if (file === 'release-publish.yml' && id === 'turn-control') {
+      expect(job['runs-on']).toBe('${{ matrix.runner }}')
+      expect(JSON.stringify(job)).not.toContain('self-hosted')
+      continue
+    }
+    expect(job['runs-on']).toBe(hosted)
+  }
   if (file === 'release-publish.yml') {
+    expect(JSON.stringify(publish.jobs.pack)).toContain('"needs":"turn-control"')
     const steps = publish.jobs.pack!.steps
     const sandboxIndex = steps.findIndex(step => step.run === 'bash rsh/Scripts/prepare-ci-bubblewrap.sh')
     const verifyIndex = steps.findIndex(step => step.run === 'pnpm run release:verify-packed-install --family dsh --from dist/npm --from dist/npm-vendor --from dist/npm-landlock --packed-e2e')

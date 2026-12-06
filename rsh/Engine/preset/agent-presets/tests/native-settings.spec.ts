@@ -50,10 +50,10 @@ function settingsScope(initial: AgentPresetSettings): {
  * @param settings - optional settings scope; absent means no settings provider.
  * @returns the registry and its scope.
  */
-function registry(settings?: NativeSettingsScope<AgentPresetSettings>) {
+function registry(settings?: NativeSettingsScope<AgentPresetSettings>, ids: readonly string[] = ['standard', 'ptc', 'creation']) {
   const scope = new NativeScope()
   const registry = new NativeAgentPresetRegistry('standard', scope, [], [], settings)
-  for (const id of ['standard', 'ptc']) registry.register({ id, name: id, scope })
+  for (const id of ids) registry.register({ id, name: id, scope })
   return { registry, scope }
 }
 
@@ -66,11 +66,23 @@ describe('native preset selection policy', () => {
     expect(presets.resolvePreset({ fresh: true, facts })?.id).toBe('standard')
   })
 
-  it('uses the saved default while mode selection stays enabled', () => {
-    const settings = settingsScope({ default: 'ptc', modeSelectionEnabled: true })
-    const { registry: presets } = registry(settings.scope)
-    expect(presets.catalog()).toMatchObject({ default: 'ptc', modeSelectionEnabled: true })
-    expect(presets.resolvePreset({ fresh: true, facts })?.id).toBe('ptc')
+  it('uses a saved custom default while mode selection stays enabled', () => {
+    const settings = settingsScope({ default: 'research', modeSelectionEnabled: true })
+    const { registry: presets } = registry(settings.scope, ['standard', 'ptc', 'creation', 'research'])
+    expect(presets.catalog()).toMatchObject({ default: 'research', modeSelectionEnabled: true })
+    expect(presets.resolvePreset({ fresh: true, facts })?.id).toBe('research')
+    expect(presets.list().map(preset => preset.id)).toEqual(['standard', 'creation', 'research'])
+  })
+
+  it('migrates a saved minimal or ptc default to standard', () => {
+    for (const saved of ['minimal', 'ptc'] as const) {
+      const settings = settingsScope({ default: saved, modeSelectionEnabled: true })
+      const { registry: presets } = registry(settings.scope, ['standard', 'minimal', 'ptc', 'creation'])
+      expect(presets.catalog()).toMatchObject({ default: 'standard', modeSelectionEnabled: true })
+      expect(presets.resolvePreset({ fresh: true, facts })?.id).toBe('standard')
+      expect(presets.list().map(preset => preset.id)).not.toContain(saved)
+      expect(presets.resolvePreset({ fresh: false, facts: { locked: true, preset: saved, revision: null } })?.id).toBe(saved)
+    }
   })
 
   it('pins an unnamed new Session to the deployment default while the picker is hidden', () => {
@@ -81,16 +93,17 @@ describe('native preset selection policy', () => {
     expect(presets.resolvePreset({ fresh: true, facts })?.id).toBe('standard')
   })
 
-  it('still honours an explicit preset while the picker is hidden', () => {
+  it('still honours an explicit custom preset while the picker is hidden', () => {
     const settings = settingsScope({ default: 'ptc', modeSelectionEnabled: false })
-    const { registry: presets } = registry(settings.scope)
-    expect(presets.resolvePreset({ fresh: true, facts, preset: 'ptc' })?.id).toBe('ptc')
+    const { registry: presets } = registry(settings.scope, ['standard', 'ptc', 'creation', 'research'])
+    expect(presets.resolvePreset({ fresh: true, facts, preset: 'research' })?.id).toBe('research')
+    expect(() => presets.resolvePreset({ fresh: true, facts, preset: 'ptc' })).toThrow('unavailable')
   })
 
   it('follows a settings write without rebuilding the registry', () => {
-    const settings = settingsScope({ default: 'ptc', modeSelectionEnabled: true })
-    const { registry: presets } = registry(settings.scope)
-    expect(presets.resolvePreset({ fresh: true, facts })?.id).toBe('ptc')
+    const settings = settingsScope({ default: 'research', modeSelectionEnabled: true })
+    const { registry: presets } = registry(settings.scope, ['standard', 'creation', 'research'])
+    expect(presets.resolvePreset({ fresh: true, facts })?.id).toBe('research')
     settings.set({ modeSelectionEnabled: false })
     expect(presets.resolvePreset({ fresh: true, facts })?.id).toBe('standard')
   })

@@ -55,6 +55,8 @@ Electron 通过内置的上游 Node.js 进程启动私有 Desktop Host 包；该
 
 派发前，[Headless](../Engine/core/native-headless/README.zh.md) 解析选定的模型路由、捕获可见工具架构、准备指令和上下文，并应用 step 准入。Program 先持久化已接纳的请求状态，再派生和派发模型请求。[模型执行器](../Engine/core/native-model-execution/README.zh.md) 向 Program 返回流式响应及失败事实。工具调用通过[执行流程](tool-execution-pipeline.zh.md)运行。写入器在 Program 报告完成前持久化结算。
 
+新 Session 在当前平台插件加载之后，于首个 `turn/start` 的同一批中追加读取时必需的 `native-turn/executor`。该事实选择进程内 Rust 控制器，由它准入每个 step，并交出采样、精确工具结算、压缩和停止。Headless 仍负责模型流、工具和审批，并且是唯一的 Session 写入者。本 Session 自己的事件里已经有轮次、但没有该事实时，继续使用 TypeScript 循环。新 Session 或已记录的 Rust 事实在当前平台插件无法加载时，会在接纳提示词之前拒绝，该新 Session 不记录该事实。已发布的 Linux 载荷链接 glibc 2.28。发布矩阵提供 `linux-x64`、`linux-arm64`、`darwin-arm64`、`darwin-x64` 和 `win32-x64`，路径为 `native/<platform>-<arch>/turn-control.node`，并附带 Apache-2.0 `LICENSE` 与上游 `NOTICE`。本工作区只验证了 Linux x64 载荷。
+
 [时序图](agent-lifecycle.zh.md)展示持久化写入、模型操作和工具操作的顺序。
 
 ## 会话日志

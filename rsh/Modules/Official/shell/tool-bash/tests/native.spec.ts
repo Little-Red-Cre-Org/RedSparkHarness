@@ -3,6 +3,8 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
+import { AttachmentId } from '@redspark/rsh-attachment'
+import type { AttachmentOperations } from '@redspark/rsh-attachment/native'
 import { ToolCallId } from '@redspark/rsh-llm/native'
 import { NativeAgentId, plugin as agentsPlugin } from '@redspark/rsh-native-agent'
 import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
@@ -20,7 +22,7 @@ async function withShell(enableRunInBackground: boolean, check: (
   scope: NativeScope,
   call: (name: string, params: Record<string, unknown>) => ReturnType<NativeToolRegistry['execute']>,
   cwd: string,
-) => Promise<void>): Promise<void> {
+) => Promise<void>, attachments?: AttachmentOperations): Promise<void> {
   const cwd = await mkdtemp(join(tmpdir(), 'rsh-native-bash-'))
   const scope = new NativeScope()
   const id = SessionId('native-bash-caller')
@@ -35,9 +37,14 @@ async function withShell(enableRunInBackground: boolean, check: (
       context.effect(context.require('agents').register(agent))
     },
   }
+  const attachmentPlugin: NativePlugin | undefined = attachments === undefined ? undefined : {
+    apiVersion: 1, name: 'test-bash-attachments', targets: ['host'], requires: [], provides: ['attachments'],
+    resolve: () => (context) => { context.provide('attachments', attachments) },
+  }
   const host = new NativeHost(resolveInstallation([
     ...[capture, agentsPlugin, toolsPlugin, jobsPlugin, jobControlsPlugin, subprocessPlugin]
       .map(provider => ({ plugin: provider, scope, config: undefined })),
+    ...attachmentPlugin === undefined ? [] : [{ plugin: attachmentPlugin, scope, config: undefined }],
     { plugin: shellPlugin, scope, config: { cwd: tmpdir() } },
     { plugin: environmentPlugin, scope, config: { rshHome: cwd } },
     { plugin, scope, config: { enableRunInBackground } },
@@ -93,4 +100,37 @@ it('omits and rejects background execution when the tool config disables it', as
 
 it('rejects a non-boolean background setting at Native resolution', () => {
   expect(() => plugin.resolve({ enableRunInBackground: 'yes' })).toThrow('enableRunInBackground must be a boolean')
+})
+
+it.skipIf(process.platform === 'win32')('streams a collector spill past the retained tail into an attachment', async () => {
+  const chunks: Uint8Array[] = []
+  const attachments = {
+    async saveFileStream(input: { data: AsyncIterable<Uint8Array>; name?: string }) {
+      let bytes = 0
+      for await (const chunk of input.data) {
+        chunks.push(chunk)
+        bytes += chunk.byteLength
+      }
+      return { attachmentId: AttachmentId('sha256:collector'), name: input.name ?? 'bash.txt', bytes }
+    },
+  } as AttachmentOperations
+  await withShell(false, async (_tools, _scope, call) => {
+    const result = await call('bash', {
+      command: 'node -e \'process.stdout.write("OPEN\\n" + "x".repeat(90030) + "\\nCLOSE\\n")\'; exit 17',
+      description: 'Emit a spill larger than the retained tail',
+    })
+    expect(result.isError).toBe(false)
+    const saved = Buffer.concat(chunks).toString('utf8')
+    expect(saved.startsWith('OPEN\n')).toBe(true)
+    expect(saved).toContain('\nCLOSE\n')
+    expect(saved.endsWith('[exit code: 17]')).toBe(true)
+    const preview = result.content[0]
+    expect(preview?.type).toBe('text')
+    if (preview?.type !== 'text') throw new Error('Bash preview was not text')
+    expect(preview.text.startsWith('OPEN')).toBe(true)
+    expect(preview.text.endsWith('[exit code: 17]')).toBe(true)
+    expect(Buffer.byteLength(preview.text, 'utf8')).toBeLessThanOrEqual(8192)
+    expect(preview.text).not.toContain('[output truncated')
+    expect(result.content[1]).toMatchObject({ type: 'file', attachment: { name: 'bash.txt' } })
+  }, attachments)
 })

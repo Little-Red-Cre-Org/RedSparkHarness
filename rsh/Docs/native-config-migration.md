@@ -28,6 +28,8 @@ Move an existing profile to a valid Native manifest and `rsh.profile.json`. Rena
 
 The settings document path follows the active `@redspark/rsh-settings-file` installation config after ordered `--patch` overlays. Surface selection also uses that effective composition. Supported migrations write to the original persistent Native profile or Client JSON file only when the target is unset; patch files are never written. A target already equal to the migration value is skipped. Any other persisted target value stops startup with both values and the exact source and target file keys in the conflict diagnostic. The CLI validates all selected migrations before writing either file and prints one stderr line for each value it writes.
 
+A saved headless profile that already installs the stock capability rows and has no `agent-presets` row keeps that roster in memory. Its `settings.yaml` `agent-presets.default` stays with the Native settings provider, where `minimal` and `ptc` are read as `standard`. An effective `--patch` default of `minimal` or `ptc` matches the migrated `standard` value. A custom id that differs from the persisted target reports the existing migration conflict. A `--patch` that inserts the whole `@redspark/rsh-agent-presets` installation is not written back: a retired default in that overlay still runs as `standard`, and a custom overlay default keeps precedence over a stored retired id.
+
 | Legacy setting | Checked when this plugin is installed | Native handling |
 |---|---|---|
 | `llm-pi-ai` | `@redspark/rsh-llm-pi-ai` | Leave it in `settings.yaml`; Native pi-ai reads the same namespace and validates its fields. |

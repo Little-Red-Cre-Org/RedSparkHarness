@@ -1,7 +1,7 @@
 - main:
   - heading "RedSpark Harness" [level=1]
   - strong: Reply with the single word
-  - text: Standard
+  - text: 工作
   - navigation "Conversation actions":
     - button "Open workspace in VS Code"
     - button "Choose an app to open in":

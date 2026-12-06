@@ -111,7 +111,7 @@ export async function terminalScene(scenario: string, options: TerminalSceneOpti
       await terminal.waitFor('Enter a displayed number.')
       terminal.write('\x1b')
       await terminal.submit('/mode')
-      await terminal.waitFor(presetMode === 'legacy' ? '2. alternate (alternate)' : '2. Minimal')
+      await terminal.waitFor(presetMode === 'legacy' ? '2. alternate (alternate)' : '2. 创造模式 (creation)')
       await terminal.submit('2')
       await terminal.waitFor('Agent preset saved.')
       if (presetMode === 'shipped') {
@@ -268,7 +268,7 @@ export async function terminalScene(scenario: string, options: TerminalSceneOpti
         }
         if (presets) {
           expect(events.filter(event => event.type === 'agent-preset/selected')).toHaveLength(1)
-          expect(JSON.stringify(events)).toContain(presetMode === 'legacy' ? 'alternate' : 'minimal')
+          expect(JSON.stringify(events)).toContain(presetMode === 'legacy' ? 'alternate' : 'creation')
           expect(events.filter(event => event.type === 'command/run').map(event => event.data.name))
             .toEqual(presetMode === 'shipped' ? ['goal', 'goal'] : [])
           expect(events.filter(event => event.type === 'command/done').map(event => event.data.kind))
@@ -277,14 +277,14 @@ export async function terminalScene(scenario: string, options: TerminalSceneOpti
           expect(humanMessages).toHaveLength(3)
           expect(JSON.stringify(humanMessages)).not.toContain('/goal')
           if (presetMode === 'shipped') {
-            expect(JSON.stringify(events.filter(event => event.type === 'agent-preset/selected'))).toContain('minimal')
+            expect(JSON.stringify(events.filter(event => event.type === 'agent-preset/selected'))).toContain('creation')
             expect(JSON.stringify(events.filter(event => event.type === 'command/run'))).not.toContain('help')
             expect(JSON.stringify(events.filter(event => event.type === 'command/run'))).not.toContain('missing')
             const headers = events.filter(event => event.type === 'request/header')
             expect(headers.length).toBeGreaterThan(0)
             const first = headers[0]
-            expect(first?.type === 'request/header' ? first.data.header.tools?.map(tool => tool.name) : [])
-              .toEqual([process.platform === 'win32' ? 'pwsh' : 'bash'])
+            const toolNames = first?.type === 'request/header' ? first.data.header.tools?.map(tool => tool.name) ?? [] : []
+            expect(toolNames).toEqual(['read_file', 'write_file'])
           }
         }
       } finally { await reader.close() }

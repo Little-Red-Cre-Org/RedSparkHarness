@@ -40,11 +40,11 @@ kind: "package-reference"
 
 #### Token 影响
 
-schema 带来固定请求开销。启用 `sdkPrompt` 后，应用在进入模型前将使用说明及可见参数／结果声明记录到 system message。声明排除 `run_code`，遵循消费 Agent 的限制，并拒绝仅呈现工具。程序源码和有界结果文本保留在 Session 历史中，并可能进入后续请求。
+schema 带来固定请求开销。启用 `sdkPrompt` 后，应用在进入模型前将使用说明及可见参数／结果声明记录到 system message。该段只在安装作用域及其后代可见。声明排除 `run_code`，遵循消费 Agent 的限制，并拒绝仅呈现工具。程序源码和有界结果文本保留在 Session 历史中，并可能进入后续请求。
 
 #### KV Cache 影响
 
-安装或移除贡献会改变所选工具 schema 前缀。注册表的 `native` 模式隐藏该传输并省略其 SDK 段；`ptc` 仅公开传输，并在业务声明前加入只使用 run_code 的规则；`both` 保留直接业务 schema 和 SDK 段。子作用域的 `presentation` 为该作用域选择对应模式。
+安装或移除贡献会改变所选工具 schema 前缀。注册表的 `native` 模式隐藏该传输并省略其 SDK 段；`ptc` 仅公开传输，并在业务声明前加入只使用 run_code 的规则；`both` 在该安装作用域保留直接业务 schema 和 SDK 段。子作用域的 `presentation` 为该作用域选择对应模式。同级作用域不会收到该段。Headless 接受与此段旧根渲染完全一致的已存储提示词，并拒绝任何其他提示词差异。
 
 ## 已知限制与后续工作
 

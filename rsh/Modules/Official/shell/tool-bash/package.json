@@ -27,7 +27,8 @@
         "sandboxPolicy",
         "approval",
         "jobs",
-        "jobControls"
+        "jobControls",
+        "attachments"
       ],
       "provides": []
     }
@@ -64,7 +65,8 @@
     "@redspark/rsh-native-tool-jobs": "workspace:^",
     "@redspark/rsh-shell-env": "workspace:^",
     "@redspark/rsh-bash-local": "workspace:^",
-    "@redspark/rsh-approval-definition": "workspace:^"
+    "@redspark/rsh-approval-definition": "workspace:^",
+    "@redspark/rsh-attachment": "workspace:^"
   },
   "devDependencies": {
     "@redspark/rsh-shell": "workspace:^",

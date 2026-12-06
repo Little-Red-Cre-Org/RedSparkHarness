@@ -161,6 +161,8 @@ interface NativeSkillInvocations {
 
 项目根是包含 `.git` 的最近祖先目录，找不到时使用当前工作目录。所选文件系统负责发现工作区目录和读取文件。用户 RSH 根会跳过 `.system` 子目录。部署可通过配置的 bundle 根目录或专用提供方添加打包 Skill。
 
+随附的创造预设在 `creation` scope 上增加第二个文件系统提供方，且 `includeDefaultRoots` 为 false。Profile 展开时把它的 `bundledSkillDir` 设为已安装 `@redspark/rsh-agent-presets` 包内的 `presets/creation/skills`。standard scope 不包含该提供方。
+
 `dsh-skill-badge` 在 `BUNDLED_SKILL_RANK` 注册一个不可变的打包候选项，通过 `resourceBase` 提供资源目录。可从 Native profile 中禁用或省略该条目。
 
 Chokidar 会监视现有根目录中直属 bundle 和平铺条目的添加与移除，以及直属 skill 条目的变更。缺失的根目录会从最近的现有祖先开始，逐个跟踪缺失路径段，直至 Chokidar 可以附加。bundle 下的资源文件变更不属于目录变更。面向模型的 `write` 和 `edit` 观测会在目标路径与目录相关时同步使提供方目录失效，而宿主 watcher 覆盖 IDE、Git、shell 和外部进程产生的变更。watcher 失败会使当前观测不完整，但不会在直接加载时隐藏可读候选项；项目作用域 watcher 使用按配置设限的 LRU。

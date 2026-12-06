@@ -142,6 +142,25 @@ interface NativeCompactionOperations {
    * @returns removal of this exact exemption.
    */
   exempt(scope: NativeScope): () => void
+  /**
+   * Skip the pre-step pressure check while the caller owns that check for one Session.
+   * `compactIfNeeded`, overflow recovery, and manual compaction stay available.
+   * @param session - exact Session whose next admission checks are held.
+   * @returns removal of this hold. A second hold remains until its own removal.
+   */
+  holdAutomaticPressure(session: Session): () => void
+  /**
+   * Run the provider's existing step-boundary pressure policy.
+   * Automatic compaction that is off, a missing context window, or a non-abort
+   * pressure failure returns `null` and leaves the turn running. Overflow recovery
+   * stays on `compactIfNeeded`.
+   * Disposing the Provider aborts this call and waits until it settles. That shutdown
+   * does not commit the in-flight summary.
+   * @param owner - exact live Session owner with an open turn.
+   * @param signal - turn cancellation forwarded to summarization.
+   * @returns the committed result, or `null` when the turn should continue without a replacement.
+   */
+  stepPressure(owner: NativeCompactionOwner, signal: AbortSignal): Promise<CompactionResult | null>
 }
 ```
 

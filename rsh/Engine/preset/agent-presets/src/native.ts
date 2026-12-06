@@ -10,7 +10,7 @@ import type { NativePresetFolderSummary } from './native-storage.ts'
 import type { PresetRoot } from './preset.ts'
 export type * from './native-definition.ts'
 export type { AgentPresetSettings } from './settings-namespace.ts'
-export { NativeAgentPresetRegistry } from './native-registry.ts'
+export { NativeAgentPresetRegistry, retiredSystemBuiltInPreset } from './native-registry.ts'
 export { foldNativeAgentPresetFacts } from './selection.ts'
 export { NativeAgentPresetError, NATIVE_COMPOSITION_FILE, nativePresetRoots, scanNativePresetFolders } from './native-storage.ts'
 export type { NativePresetFolder, NativePresetFolderSummary, NativePresetInstallation } from './native-storage.ts'
@@ -83,7 +83,9 @@ const PRESET_SELECTION_SCHEMA = schemastery.object({
  * @returns the resolved policy.
  */
 function resolveSettings(value: Record<string, unknown>): AgentPresetSettings {
-  return settingsSectionSchema.parse(value)
+  const parsed = settingsSectionSchema.parse(value)
+  if (parsed.default !== 'minimal' && parsed.default !== 'ptc') return parsed
+  return { ...parsed, default: 'standard' }
 }
 
 /**
@@ -104,9 +106,22 @@ export const plugin: NativePlugin = {
     return (context) => {
       const settings = context.optional('settings')
       const base: AgentPresetSettings = { default: config.default, modeSelectionEnabled: true }
-      const scope = settings?.register(SETTINGS_NAMESPACE, { ...base }, resolveSettings,
+      let retiredDefault = false
+      const resolveSection = (value: Record<string, unknown>): AgentPresetSettings => {
+        const parsed = settingsSectionSchema.parse(value)
+        retiredDefault = parsed.default === 'minimal' || parsed.default === 'ptc'
+        return resolveSettings(value)
+      }
+      const scope = settings?.register(SETTINGS_NAMESPACE, { ...base }, resolveSection,
         undefined, { schema: PRESET_SELECTION_SCHEMA, applies: 'live' })
-      if (scope !== undefined) context.own(() => { scope.dispose() })
+      if (scope !== undefined) {
+        context.own(() => { scope.dispose() })
+        if (retiredDefault) {
+          void scope.update({ default: 'standard' }, scope.revision).catch((error: unknown) => {
+            console.warn('agent-presets: retired built-in default was not rewritten', error)
+          })
+        }
+      }
       const registry = new NativeAgentPresetRegistry(
         config.default, context.scope, config.folders, config.managementRoots, scope,
       )

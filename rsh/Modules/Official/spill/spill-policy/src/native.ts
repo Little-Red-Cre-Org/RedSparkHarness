@@ -7,6 +7,8 @@ import type { SessionId } from '@redspark/rsh-session/types'
 import type { Omitted } from '@redspark/rsh-output-retention'
 import { TextRetainer } from '@redspark/rsh-output-retention'
 import type { SaveTextSpill, SpillRef } from '@redspark/rsh-spill/native'
+import type { AttachmentOperations, FileAttachmentRef } from '@redspark/rsh-attachment/native'
+export type {} from '@redspark/rsh-attachment/native'
 import { formatSpillNotice } from './notice.ts'
 
 /** Provider configuration. */
@@ -16,6 +18,68 @@ export interface NativeSpillPolicyConfig {
    * Omitted disables the policy entirely.
    */
   readonly maxInlineBytes?: number
+  /**
+   * Lower per-tool caps. Each value is a UTF-8 byte count no greater than `maxInlineBytes`.
+   * A named tool uses its cap only after its full text is saved as an admitted file.
+   * Without that file, and for every other tool, the cap stays `maxInlineBytes`.
+   */
+  readonly toolInlineBytes?: Readonly<Record<string, number>>
+}
+
+interface ResolvedSpillPolicy {
+  readonly cap: number
+  readonly tools: ReadonlyMap<string, number>
+}
+
+function resolveSpillPolicy(input: unknown): ResolvedSpillPolicy | undefined {
+  if (input === undefined) return undefined
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new Error('spill-policy: configuration must be an object')
+  }
+  const fields = input as Record<string, unknown>
+  for (const key of Object.keys(fields)) {
+    if (key !== 'maxInlineBytes' && key !== 'toolInlineBytes') {
+      throw new Error(`spill-policy: unknown configuration field ${key}`)
+    }
+  }
+  const maxInlineBytes = fields.maxInlineBytes
+  if (maxInlineBytes === undefined) {
+    if (fields.toolInlineBytes !== undefined) throw new Error('spill-policy: toolInlineBytes requires maxInlineBytes')
+    return undefined
+  }
+  if (typeof maxInlineBytes !== 'number' || !Number.isInteger(maxInlineBytes) || maxInlineBytes < 0) {
+    throw new Error(`spill-policy: maxInlineBytes must be a non-negative integer (got ${String(maxInlineBytes)})`)
+  }
+  const overrides = fields.toolInlineBytes
+  const tools = new Map<string, number>()
+  if (overrides !== undefined) {
+    if (typeof overrides !== 'object' || overrides === null || Array.isArray(overrides)) {
+      throw new Error('spill-policy: toolInlineBytes must be an object')
+    }
+    for (const [name, cap] of Object.entries(overrides as Record<string, unknown>)) {
+      if (name.length === 0) throw new Error('spill-policy: toolInlineBytes names must be non-empty')
+      if (typeof cap !== 'number' || !Number.isInteger(cap) || cap < 0 || cap > maxInlineBytes) {
+        throw new Error(`spill-policy: toolInlineBytes.${name} must be an integer from 0 through maxInlineBytes`)
+      }
+      tools.set(name, cap)
+    }
+  }
+  return { cap: maxInlineBytes, tools }
+}
+
+
+/** Report whether bash or pwsh captured a collector spill for foreground settlement. */
+function collectorOwnedSpill(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false
+  const record = value as {
+    kind?: unknown
+    stdout?: { truncated?: unknown; spillPath?: unknown }
+    stderr?: { truncated?: unknown; spillPath?: unknown }
+  }
+  if (record.kind !== 'foreground') return false
+  const owned = (stream: { truncated?: unknown; spillPath?: unknown } | undefined): boolean =>
+    stream?.truncated === true && typeof stream.spillPath === 'string' && stream.spillPath.length > 0
+  return owned(record.stdout) || owned(record.stderr)
 }
 
 /** All-text content flattened to one UTF-8 string, or undefined if any block is non-text. */
@@ -38,23 +102,42 @@ function preview(text: string, budget: number): { text: string; omitted: Omitted
   return { text: kept.text, omitted: kept.omittedBytes }
 }
 
+
+/**
+ * Save one named-tool result for later read admission.
+ * A missing store or a failed save returns undefined so the caller keeps `maxInlineBytes`.
+ * @param attachments - session attachment store, when the profile installs one.
+ * @param text - complete formatted tool text.
+ * @param toolName - canonical tool name used as the file name.
+ * @returns the durable file reference, or undefined when it cannot be saved.
+ */
+async function saveNamedToolFile(
+  attachments: AttachmentOperations | undefined,
+  text: string,
+  toolName: string,
+): Promise<FileAttachmentRef | undefined> {
+  if (attachments === undefined) return undefined
+  try {
+    return await attachments.saveFile({ data: Buffer.from(text, 'utf8'), name: `${toolName}.txt` })
+  } catch {
+    // saveFile failed. The model-facing result keeps maxInlineBytes instead of a shorter spill preview.
+    return undefined
+  }
+}
+
 /** Native spill policy Provider. */
 export const plugin: NativePlugin = {
   apiVersion: 1,
   name: '@redspark/rsh-spill-policy',
   targets: ['host'],
   requires: ['tools'],
-  optional: ['spillStore'],
+  optional: ['spillStore', 'attachments'],
   provides: [],
   resolve(input) {
-    const config = (input ?? {}) as NativeSpillPolicyConfig
-    const maxInlineBytes = config.maxInlineBytes
+    const resolved = resolveSpillPolicy(input)
     // An omitted cap registers no policy at all, which is the documented no-op.
-    if (maxInlineBytes === undefined) return () => {}
-    if (!Number.isInteger(maxInlineBytes) || maxInlineBytes < 0) {
-      throw new Error(`spill-policy: maxInlineBytes must be a non-negative integer (got ${maxInlineBytes})`)
-    }
-    const cap: number = maxInlineBytes
+    if (resolved === undefined) return () => {}
+    const policy = resolved
     return (context) => {
       const tools = context.require('tools')
 
@@ -71,6 +154,7 @@ export const plugin: NativePlugin = {
         callId: ToolCallId,
         label: 'result' | 'dispatch',
         signal: AbortSignal,
+        cap: number,
       ): Promise<string | undefined> {
         const spillStore = context.optional('spillStore')
         if (spillStore === undefined) return undefined
@@ -106,9 +190,24 @@ export const plugin: NativePlugin = {
         const text = flattenPlainText(selected.content)
         if (text === undefined) return selected
         const totalBytes = Buffer.byteLength(text, 'utf8')
-        if (totalBytes <= cap) return selected
+        const namedCap = policy.tools.get(call.name)
+        const deferTail = context.optional('attachments') !== undefined
+          && (call.name === 'bash' || call.name === 'pwsh')
+          && collectorOwnedSpill(_original.value)
+        if (namedCap !== undefined && totalBytes > namedCap && !deferTail) {
+          const attachment = await saveNamedToolFile(context.optional('attachments'), text, call.name)
+          if (attachment !== undefined) {
+            const { text: previewText } = preview(text, namedCap)
+            const content: ContentBlock[] = [
+              ...previewText.length === 0 ? [] : [{ type: 'text' as const, text: previewText }],
+              { type: 'file', attachment },
+            ]
+            return { ...selected, content }
+          }
+        }
+        if (totalBytes <= policy.cap) return selected
         const replaced = await spillReplacement(
-          text, totalBytes, call.session.header.id, call.name, call.callId, 'result', call.signal)
+          text, totalBytes, call.session.header.id, call.name, call.callId, 'result', call.signal, policy.cap)
         if (replaced === undefined) return selected
         const content: ContentBlock[] = [{ type: 'text', text: replaced }]
         return { ...selected, content }
@@ -121,9 +220,10 @@ export const plugin: NativePlugin = {
         const text = flattenPlainText(log.content)
         if (text === undefined) return log
         const totalBytes = Buffer.byteLength(text, 'utf8')
-        if (totalBytes <= cap) return log
+        // A named cap needs the admitted file on the model-facing result. This copy has none.
+        if (totalBytes <= policy.cap) return log
         const replaced = await spillReplacement(
-          text, totalBytes, call.session.header.id, call.name, call.callId, 'dispatch', signal)
+          text, totalBytes, call.session.header.id, call.name, call.callId, 'dispatch', signal, policy.cap)
         if (replaced === undefined) return log
         return { ...log, content: [{ type: 'text', text: replaced }] }
       }))

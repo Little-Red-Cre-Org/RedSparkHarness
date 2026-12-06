@@ -21,46 +21,29 @@
     - img
     - text: Close settings
   - heading "Agent presets" [level=2]
-  - paragraph: A preset is the plugin composition one session's agent runs — its tools, prompt, and capabilities. Duplicate an existing one and make it yours, or let the agent draft one for you in Creator mode.
+  - paragraph: A preset is the plugin composition one session's agent runs — its tools, prompt, and capabilities. Duplicate an existing one and make it yours, or let the agent draft one for you in Creation.
   - text: Allow switching Agent modes Beta
-  - paragraph: When enabled, new tasks can choose Standard, PTC, Creator, Minimal, and custom modes. When disabled, all new tasks use the default mode (Standard by default; configurable). Only affects new tasks.
+  - paragraph: When enabled, new tasks can choose Work and Creation, plus custom modes. When disabled, all new tasks use the default mode (Work by default; configurable). Only affects new tasks.
   - switch "Allow switching Agent modes" [checked]
   - heading "Built-in" [level=3]
   - list:
     - listitem:
-      - 'button "Default for new tasks: Standard" [disabled] [pressed]':
-        - text: Standard Built-in Default for new tasks Goal planning and task tracking tools.
+      - 'button "Default for new tasks: 工作" [disabled] [pressed]':
+        - text: 工作 Built-in Default for new tasks Goal planning and task tracking tools.
         - code: standard
-      - 'button "View: Standard"':
+      - 'button "View: 工作"':
         - img
         - text: View
-      - 'button "Duplicate: Standard"':
+      - 'button "Duplicate: 工作"':
         - img
         - text: Duplicate
     - listitem:
-      - 'button "Set as default: Minimal"':
-        - text: Minimal Built-in Fixed prompt and one persistent shell.
-        - code: minimal
-      - 'button "View: Minimal"':
-        - img
-        - text: View
-    - listitem:
-      - 'button "Set as default: PTC 模式"':
-        - text: PTC 模式 Built-in 功能完整的编码 Agent，但默认不提供 workflow 工具；其他工具通过 PTC 模式 SDK 呈现，让模型用一个 TypeScript 程序组合多步操作。
-        - code: ptc
-      - 'button "View: PTC 模式"':
-        - img
-        - text: View
-      - 'button "Duplicate: PTC 模式"':
-        - img
-        - text: Duplicate
-    - listitem:
-      - 'button "Set as default: 创造模式"':
-        - text: 创造模式 Built-in 用于创建自定义 Agent preset 和 Native 模块：具备标准模式的全部能力，并提供 Native 创作指导。
+      - 'button "Set as default: 创造"':
+        - text: 创造 Built-in 用于创建自定义 Agent preset 和 Native 模块：具备标准模式的全部能力，并提供 Native 创作指导。
         - code: creation
-      - 'button "View: 创造模式"':
+      - 'button "View: 创造"':
         - img
         - text: View
-      - 'button "Duplicate: 创造模式"':
+      - 'button "Duplicate: 创造"':
         - img
         - text: Duplicate

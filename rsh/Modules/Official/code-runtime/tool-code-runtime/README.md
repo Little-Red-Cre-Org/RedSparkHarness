@@ -40,11 +40,11 @@ The tool executes an async TypeScript or Python function body supplied in requir
 
 #### Token effect
 
-The schema adds a fixed request cost. With `sdkPrompt`, the application records usage instructions and visible argument/result declarations in its system message before model entry. The declarations exclude `run_code`, follow the consuming Agent's restrictions, and reject presentation-only tools. Program source and bounded result text remain in Session history and can enter subsequent requests.
+The schema adds a fixed request cost. With `sdkPrompt`, the application records usage instructions and visible argument/result declarations in its system message before model entry. The section is visible only in the installing scope and its descendants. The declarations exclude `run_code`, follow the consuming Agent's restrictions, and reject presentation-only tools. Program source and bounded result text remain in Session history and can enter subsequent requests.
 
 #### KV Cache effect
 
-Installing or removing the contribution changes the selected tool-schema prefix. The registry's `native` mode hides this transport and omits its SDK section; `ptc` exposes only the transport and puts the run_code-only rule before business declarations; `both` keeps direct business schemas and the SDK section. A descendant `presentation` selects that mode for its scope.
+Installing or removing the contribution changes the selected tool-schema prefix. The registry's `native` mode hides this transport and omits its SDK section; `ptc` exposes only the transport and puts the run_code-only rule before business declarations; `both` keeps direct business schemas and the SDK section in that installing scope. A descendant `presentation` selects that mode for its scope. Sibling scopes do not receive the section. Headless accepts a stored prompt that equals the exact former root render of this section and rejects every other prompt difference.
 
 ## Known Limitations and Deferred Work
 

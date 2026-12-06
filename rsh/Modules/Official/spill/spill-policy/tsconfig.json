@@ -25,6 +25,9 @@
     },
     {
       "path": "../../../../Engine/core/native-tools/tsconfig.host.json"
+    },
+    {
+      "path": "../../attachment/attachment"
     }
   ]
 }

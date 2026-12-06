@@ -10,7 +10,7 @@ import { resolveProfiles } from '@redspark/rsh-llm-pi-ai/src/config.ts'
 import type { PiAiAuthInjection } from '@redspark/rsh-llm-pi-ai/src/adapter.ts'
 import type { PiAiProviderProfile } from '@redspark/rsh-llm-pi-ai/src/config.ts'
 import {
-  SHIPPED_NATIVE_PROFILES, createNativeProfileFromTemplate, ensureShippedNativeProfile,
+  SHIPPED_NATIVE_PROFILES, applyStockPromptSavings, createNativeProfileFromTemplate, ensureShippedNativeProfile,
   shippedNativeProfileComposition,
 } from '../src/native-profile-template.ts'
 import { nativeProfileReloadMode, profileRuntime } from '../src/native-profile-config.ts'
@@ -212,7 +212,8 @@ it('defines a native-web Host composition and Client profile without Cordis rows
       .toBe('@redspark/rsh-plugin-package-inventory-deepseek')
     expect(nativeWebRows.get('session-log-deepseek')?.plugin).toBe('@redspark/rsh-session-log-deepseek')
     expect(nativeWebRows.get('spill-policy')).toMatchObject({
-      plugin: '@redspark/rsh-spill-policy', config: { maxInlineBytes: 50000 },
+      plugin: '@redspark/rsh-spill-policy',
+      config: { maxInlineBytes: 50000, toolInlineBytes: { bash: 8192, pwsh: 8192 } },
     })
     expect(nativeWebRows.get('storage-hub')?.plugin).toBe('@redspark/rsh-storage')
     expect(nativeWebRows.get('storage-json')).toMatchObject({ config: { root: join(home, 'storages') } })
@@ -227,8 +228,9 @@ it('defines a native-web Host composition and Client profile without Cordis rows
       id: 'session-title', plugin: '@redspark/rsh-session-title', scope: 'root',
       config: { fallbackMaxWords: 5, fallbackMaxBytes: 40, maxTitleBytes: 80 },
     })
-    expect(profile.installations.find(row => row.id === 'session-title-llm')?.plugin)
-      .toBe('@redspark/rsh-session-title-first-prompt-llm')
+    expect(profile.installations.find(row => row.id === 'session-title-llm')).toMatchObject({
+      plugin: '@redspark/rsh-session-title-first-prompt-llm', disabled: true,
+    })
     expect(profile.installations.some(row => /cordis/.test(row.plugin))).toBe(false)
     expect(profile.installations.filter(row => row.id === 'session-execution')).toHaveLength(1)
     expect(profile.installations.filter(row => ['goal', 'goal-round-driver', 'tool-goal'].includes(row.id))).toEqual([
@@ -444,7 +446,7 @@ it('defines a native-tui composition over the shared headless Providers', () => 
       { id: 'command-goal', plugin: '@redspark/rsh-command-goal', scope: 'root' },
       { id: 'agent-presets', plugin: '@redspark/rsh-agent-presets', scope: 'root', config: { default: 'standard' } },
       { id: 'preset-standard', plugin: '@redspark/rsh-agent-preset-standing', scope: 'standard',
-        config: { id: 'standard', name: 'Standard', description: 'Goal planning and task tracking tools.' } },
+        config: { id: 'standard', name: '工作', description: 'Goal planning and task tracking tools.' } },
       { id: 'preset-minimal', plugin: '@redspark/rsh-agent-preset-standing', scope: 'minimal',
         config: { id: 'minimal', name: 'Minimal', description: 'Fixed prompt and one persistent shell.',
           allowedTools: ['pwsh'], compaction: false } },
@@ -535,7 +537,7 @@ it.each(['native-web', 'native-tui'] as const)('installs native session titles w
   expect(profile.installations.filter(row => row.id === 'session-title' || row.id === 'session-title-llm')).toEqual([
     { id: 'session-title', plugin: '@redspark/rsh-session-title', scope: 'root',
       config: { fallbackMaxWords: 5, fallbackMaxBytes: 40, maxTitleBytes: 80 } },
-    { id: 'session-title-llm', plugin: '@redspark/rsh-session-title-first-prompt-llm', scope: 'root',
+    { id: 'session-title-llm', plugin: '@redspark/rsh-session-title-first-prompt-llm', scope: 'root', disabled: true,
       config: { targetWords: 5, targetCjkCharacters: 10, maxInputBytes: 4096, maxOutputTokens: 64, timeoutMs: 60000 } },
   ])
   for (const name of ['@redspark/rsh-session-title', '@redspark/rsh-session-title-first-prompt-llm']) {
@@ -615,7 +617,7 @@ it.each(['native-tui', 'native-web'] as const)('installs plan mode and a preset 
   expect(profile.installations.filter(row => ['agent-presets', 'preset-standard', 'preset-minimal'].includes(row.id))).toEqual([
     { id: 'agent-presets', plugin: '@redspark/rsh-agent-presets', scope: 'root', config: { default: 'standard' } },
     { id: 'preset-standard', plugin: '@redspark/rsh-agent-preset-standing', scope: 'standard',
-      config: { id: 'standard', name: 'Standard', description: 'Goal planning and task tracking tools.' } },
+      config: { id: 'standard', name: '工作', description: 'Goal planning and task tracking tools.' } },
     { id: 'preset-minimal', plugin: '@redspark/rsh-agent-preset-standing', scope: 'minimal',
       config: { id: 'minimal', name: 'Minimal', description: 'Fixed prompt and one persistent shell.',
         allowedTools: ['bash'], compaction: false } },
@@ -648,8 +650,13 @@ it.each(['native-tui', 'native-web'] as const)('installs plan mode and a preset 
   })
   expect(profile.installations.find(row => row.id === 'preset-creation')).toMatchObject({
     plugin: '@redspark/rsh-agent-preset-standing', scope: 'creation',
-    config: { id: 'creation', name: '创造模式' },
+    config: { id: 'creation', name: '创造' },
   })
+  expect(profile.installations.find(row => row.id === 'creation-skills')).toEqual({
+    id: 'creation-skills', plugin: '@redspark/rsh-skill-filesystem', scope: 'creation',
+    config: { includeDefaultRoots: false, providerName: 'creation-skills', watch: false },
+  })
+  expect(profile.installations.find(row => row.id === 'skill-filesystem')?.scope).toBe('root')
   expect(profile.installations.find(row => row.id === 'code-tool-ptc')).toEqual({
     id: 'code-tool-ptc', plugin: '@redspark/rsh-tool-code-runtime', scope: 'ptc',
     config: { sdkPrompt: true, presentation: 'ptc', denyTools: ['workflow'] },
@@ -664,6 +671,21 @@ it.each(['native-tui', 'native-web'] as const)('installs plan mode and a preset 
       } },
     })
   }
+})
+
+it('installs the work and creation roster on headless without plan mode', () => {
+  const profile = shippedNativeProfileComposition('/tmp/rsh-headless-presets', 'native-headless', 'linux')
+  expect(profile.scopes.map(scope => scope.id)).toEqual(['root', 'standard', 'minimal', 'ptc', 'creation'])
+  expect(profile.installations.find(row => row.id === 'preset-standard')?.config).toMatchObject({ id: 'standard', name: '工作' })
+  expect(profile.installations.find(row => row.id === 'preset-creation')?.config).toMatchObject({ id: 'creation', name: '创造' })
+  expect(profile.installations.find(row => row.id === 'creation-skills')).toMatchObject({
+    plugin: '@redspark/rsh-skill-filesystem', scope: 'creation',
+  })
+  expect(profile.installations.some(row => row.plugin === '@redspark/rsh-plan-mode')).toBe(false)
+  expect(profile.installations.find(row => row.id === 'persona-standard')?.config).toEqual({
+    prefix: 'You are a coding agent powered by the {{model}} model.',
+    suffix: 'Your working directory is {{cwd}}.',
+  })
 })
 
 it('keeps shipped ptc and creation folders aligned with the native web template', async () => {
@@ -698,4 +720,36 @@ it('declares every shipped template plugin as a CLI runtime dependency', async (
       }
     }
   }
+})
+
+it('disables the stock model title and lowers only the stock shell spill caps', () => {
+  const stock = {
+    formatVersion: 1 as const,
+    scopes: [{ id: 'root' }],
+    installations: [
+      { id: 'session-title-llm', plugin: '@redspark/rsh-session-title-first-prompt-llm', scope: 'root',
+        config: { targetWords: 5, targetCjkCharacters: 10, maxInputBytes: 4096, maxOutputTokens: 64, timeoutMs: 60000 } },
+      { id: 'spill-policy', plugin: '@redspark/rsh-spill-policy', scope: 'root', config: { maxInlineBytes: 50000 } },
+      { id: 'spill-store', plugin: '@redspark/rsh-spill-local', scope: 'root', config: { root: '/keep/spills' } },
+      { id: 'custom-spill', plugin: '@redspark/rsh-spill-policy', scope: 'root', config: { maxInlineBytes: 1000 } },
+    ],
+  }
+  const saved = applyStockPromptSavings(stock)
+  expect(saved.installations.find(row => row.id === 'session-title-llm')?.disabled).toBe(true)
+  expect(saved.installations.find(row => row.id === 'spill-policy')?.config).toEqual({
+    maxInlineBytes: 50000, toolInlineBytes: { bash: 8192, pwsh: 8192 },
+  })
+  expect(saved.installations.find(row => row.id === 'spill-store')?.config).toEqual({ root: '/keep/spills' })
+  expect(saved.installations.find(row => row.id === 'custom-spill')?.config).toEqual({ maxInlineBytes: 1000 })
+  const opted = applyStockPromptSavings({
+    ...stock,
+    installations: stock.installations.map(row => row.id === 'session-title-llm' ? { ...row, disabled: false } : row),
+  })
+  expect(opted.installations.find(row => row.id === 'session-title-llm')?.disabled).toBe(false)
+  const custom = applyStockPromptSavings({
+    ...stock,
+    installations: stock.installations.map(row => row.id === 'session-title-llm'
+      ? { ...row, config: { ...(row.config as object), timeoutMs: 1000 } } : row),
+  })
+  expect(custom.installations.find(row => row.id === 'session-title-llm')?.disabled).toBeUndefined()
 })

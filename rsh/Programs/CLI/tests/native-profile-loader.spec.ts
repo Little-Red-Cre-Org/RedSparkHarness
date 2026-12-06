@@ -7,7 +7,8 @@ import { join } from 'node:path'
 import { once } from 'node:events'
 import { expect, it } from 'vitest'
 import { NativeScope, type NativePlugin, type NativePluginInventory } from '@redspark/rsh-native-runtime'
-import { loadNativeProfile, replaceNativeProfile } from '../src/native-profile-loader.ts'
+import { createRequire } from 'node:module'
+import { expandNativeProfilePresets, loadNativeProfile, replaceNativeProfile } from '../src/native-profile-loader.ts'
 import { runNativeProfile } from '../src/native-profile-boot.ts'
 
 async function fixture() {
@@ -567,4 +568,96 @@ it('projects exact ready package provenance through dynamic scope ancestry and e
     catch (error) { errors.push(error) }
     if (errors.length > 0) throw new AggregateError(errors, 'native inventory fixture cleanup failed')
   }
+})
+
+it('does not inject creation skills after a fixture removes the skills provider', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'rsh-creation-skills-'))
+  try {
+    const expanded = await expandNativeProfilePresets({
+      formatVersion: 1,
+      scopes: [{ id: 'root' }, { id: 'creation', parent: 'root' }],
+      installations: [{ id: 'preset-creation', plugin: '@redspark/rsh-agent-preset-standing', scope: 'creation',
+        config: { id: 'creation', name: '创造模式' } }],
+    }, [createRequire(import.meta.url)], home)
+    expect(expanded.installations.some(row => row.id === 'creation-skills')).toBe(false)
+  } finally { await rm(home, { recursive: true, force: true }) }
+})
+
+it('injects the deployed creation skill directory when skills is visible', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'rsh-creation-skills-'))
+  try {
+    const expanded = await expandNativeProfilePresets({
+      formatVersion: 1,
+      scopes: [{ id: 'root' }, { id: 'creation', parent: 'root' }],
+      installations: [
+        { id: 'skills', plugin: '@redspark/rsh-skill', scope: 'root' },
+        { id: 'preset-creation', plugin: '@redspark/rsh-agent-preset-standing', scope: 'creation',
+          config: { id: 'creation', name: '创造模式' } },
+      ],
+    }, [createRequire(import.meta.url)], home)
+    const row = expanded.installations.find(item => item.id === 'creation-skills')
+    expect(row).toMatchObject({ plugin: '@redspark/rsh-skill-filesystem', scope: 'creation' })
+    expect(row?.config).toMatchObject({ includeDefaultRoots: false, providerName: 'creation-skills', watch: false })
+    expect(String((row?.config as { bundledSkillDir?: string } | undefined)?.bundledSkillDir)).toContain('presets/creation/skills')
+  } finally { await rm(home, { recursive: true, force: true }) }
+})
+
+it('adds creation to a saved headless profile and keeps a custom default', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'rsh-headless-presets-'))
+  try {
+    const expanded = await expandNativeProfilePresets({
+      formatVersion: 1,
+      scopes: [{ id: 'root' }],
+      installations: [
+        { id: 'app', plugin: '@redspark/rsh-native-headless', scope: 'root' },
+        { id: 'agents', plugin: '@redspark/rsh-native-agent', scope: 'root' },
+        { id: 'tools', plugin: '@redspark/rsh-native-tools', scope: 'root' },
+        { id: 'prompt', plugin: '@redspark/rsh-native-prompt', scope: 'root' },
+        { id: 'skills', plugin: '@redspark/rsh-skill', scope: 'root' },
+        { id: 'fs', plugin: '@redspark/rsh-fs-sandbox', scope: 'root' },
+        { id: 'subprocess', plugin: '@redspark/rsh-subprocess-local', scope: 'root' },
+        { id: 'sandbox-policy', plugin: '@redspark/rsh-native-sandbox-policy', scope: 'root' },
+        { id: 'code-runtime', plugin: '@redspark/rsh-code-runtime-process-sandbox', scope: 'root' },
+        { id: 'agent-presets', plugin: '@redspark/rsh-agent-presets', scope: 'root', config: { default: 'research' } },
+        { id: 'preset-standard', plugin: '@redspark/rsh-agent-preset-standing', scope: 'standard',
+          config: { id: 'standard', name: 'Standard', description: 'Kept description.' } },
+      ],
+    }, [createRequire(import.meta.url)], home)
+    expect(expanded.scopes).toEqual([
+      { id: 'root' },
+      { id: 'standard', parent: 'root' },
+      { id: 'minimal', parent: 'root' },
+      { id: 'ptc', parent: 'root' },
+      { id: 'creation', parent: 'root' },
+    ])
+    expect(expanded.installations.find(row => row.id === 'agent-presets')?.config).toMatchObject({ default: 'research' })
+    expect(expanded.installations.find(row => row.id === 'preset-standard')?.config).toMatchObject({
+      id: 'standard', name: '工作', description: 'Kept description.',
+    })
+    expect(expanded.installations.find(row => row.id === 'preset-creation')).toMatchObject({ scope: 'creation' })
+    const skills = expanded.installations.find(row => row.id === 'creation-skills')
+    expect(skills).toMatchObject({ plugin: '@redspark/rsh-skill-filesystem', scope: 'creation' })
+    expect(String((skills?.config as { bundledSkillDir?: string } | undefined)?.bundledSkillDir)).toContain('presets/creation/skills')
+    expect(expanded.installations.some(row => row.plugin === '@redspark/rsh-plan-mode')).toBe(false)
+  } finally { await rm(home, { recursive: true, force: true }) }
+})
+
+it('leaves a lean custom headless profile without the stock preset roster', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'rsh-lean-headless-'))
+  try {
+    const profile = {
+      formatVersion: 1 as const,
+      scopes: [{ id: 'root' }],
+      installations: [
+        { id: 'app', plugin: '@redspark/rsh-native-headless', scope: 'root' },
+        { id: 'agents', plugin: '@redspark/rsh-native-agent', scope: 'root' },
+        { id: 'tools', plugin: '@redspark/rsh-native-tools', scope: 'root' },
+        { id: 'fs', plugin: '@redspark/rsh-fs-local', scope: 'root' },
+        { id: 'code-runtime', plugin: '@redspark/rsh-native-code-runtime', scope: 'root' },
+      ],
+    }
+    const expanded = await expandNativeProfilePresets(profile, [createRequire(import.meta.url)], home)
+    expect(expanded.scopes).toEqual(profile.scopes)
+    expect(expanded.installations.map(row => row.id)).toEqual(profile.installations.map(row => row.id))
+  } finally { await rm(home, { recursive: true, force: true }) }
 })

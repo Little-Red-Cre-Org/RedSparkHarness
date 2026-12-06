@@ -1,6 +1,7 @@
 import { availableParallelism } from 'node:os'
 import tsconfigPaths from 'vite-tsconfig-paths'
 import { defineConfig } from 'vitest/config'
+import { SOURCE_SNAPSHOT_TURNS, sourceTurnGlobalSetup } from './rsh/Scripts/source-turn-setup.ts'
 import { standardDecoratorPlugin, vitestExecArgv } from './vitest.shared.ts'
 
 const DEFAULT_SNAPSHOT_MAX_CONCURRENCY = 5
@@ -42,6 +43,11 @@ export default defineConfig({
   // this (the root tsconfig is a solution file with no paths).
   plugins: [tsconfigPaths({ projects: ['./tsconfig.base.json'] }), standardDecoratorPlugin()],
   test: {
+    ...sourceTurnGlobalSetup({
+      exampleMode: process.env.RSH_EXAMPLE_MODE,
+      argv: process.argv,
+      turns: SOURCE_SNAPSHOT_TURNS,
+    }),
     execArgv: vitestExecArgv,
     setupFiles: ['./rsh/Scripts/test-proxy-environment.ts'],
     include: [

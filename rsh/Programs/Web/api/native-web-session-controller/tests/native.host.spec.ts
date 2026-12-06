@@ -1684,6 +1684,9 @@ it('lists native preset folders with standing compositions and returns an empty 
       { id: 'shadowed', name: 'Shadowed folder', trust: 'user', status: 'needs-migration' },
       { id: 'legacy', name: 'Legacy', trust: 'user', status: 'needs-migration' },
       { id: 'broken', name: 'Broken', trust: 'system', status: 'invalid', problem: 'invalid file' },
+      { id: 'minimal', name: 'Minimal', trust: 'system', status: 'needs-migration' },
+      { id: 'ptc', name: 'PTC', trust: 'system', status: 'ready' },
+      { id: 'custom-broken', name: 'Custom broken', trust: 'user', status: 'invalid', problem: 'bad json' },
     ] }),
     list: () => [
       { id: 'standard', name: 'Standard', scope },
@@ -1717,6 +1720,7 @@ it('lists native preset folders with standing compositions and returns an empty 
         { id: 'user-ready', name: 'User ready', source: 'user', status: 'ready' },
         { id: 'legacy', name: 'Legacy', source: 'user', status: 'needs-migration' },
         { id: 'broken', name: 'Broken', source: 'system', status: 'invalid', problem: 'invalid file' },
+        { id: 'custom-broken', name: 'Custom broken', source: 'user', status: 'invalid', problem: 'bad json' },
       ],
     } })
     expect(await service.handle('agent-presets/list', { extra: true }, signal)).toMatchObject({

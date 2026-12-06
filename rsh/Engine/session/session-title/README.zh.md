@@ -64,7 +64,7 @@ kind: "package-reference"
 
 ### 原生运行时
 
-服务折叠每个已附着 owner 的日志，并通过该 owner 追加 `session/title`。`drainOwner(owner)` 等待已接纳的工作。提供方可用 `appendEvent` 写入自己的纯日志记录。自动工作在主路由确定后开始，并持有 owner 直到标题持久化。Native TUI 和 Web 选用首条提示词提供方。
+服务折叠每个已附着 owner 的日志，并通过该 owner 追加 `session/title`。`drainOwner(owner)` 等待已接纳的工作。提供方可用 `appendEvent` 写入自己的纯日志记录。自动工作在主路由确定后开始，并持有 owner 直到标题持久化。Native TUI 和 Web 以 `disabled: true` 安装首条提示词提供方。将该行设为 `disabled: false` 即显式启用。确定性回退仍然有效。
 
 -----
 

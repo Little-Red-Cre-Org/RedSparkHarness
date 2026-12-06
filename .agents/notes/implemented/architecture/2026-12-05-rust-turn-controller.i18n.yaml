@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (rsh/Docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-05-rust-turn-controller.md
+2026-12-05-rust-turn-controller.md: ca09e7ded871e42efad8bab9ce2690511c15427b
+2026-12-05-rust-turn-controller.zh.md: 98319d36b8ba18fc62f96b15a6ad051b1429ce4d

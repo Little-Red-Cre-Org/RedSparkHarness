@@ -18,6 +18,7 @@ import { nativeAcpChildRuntimeLauncher } from './native-acp-child-runtime-launch
 import {
   applyNativeProfilePatches, parseNativeProfileConfig, profileDirectoryRuntime, profileRuntime, type NativeProfileConfig,
 } from './native-profile-config.ts'
+import { applyStockPromptSavings, migrateBuiltInPresetNames, supplementShippedHeadlessPresets } from './native-profile-template.ts'
 
 interface SelectedPackage {
   row: NativeProfileConfig['installations'][number]
@@ -500,16 +501,96 @@ async function nativeAgentPresetFolders(profile: NativeProfileConfig, home: stri
   return { ...profile, scopes, installations }
 }
 
+const CREATION_SKILL_INSTALLATION = 'creation-skills'
+
+/**
+ * Whether this profile selects the shipped creation preset.
+ * @param profile - validated native profile composition.
+ * @returns true when the creation scope and its standing preset are both present.
+ */
+function creationPresetSelected(profile: NativeProfileConfig): boolean {
+  if (!profile.scopes.some(scope => scope.id === 'creation')) return false
+  return profile.installations.some((row) => {
+    if (row.disabled === true || row.plugin !== '@redspark/rsh-agent-preset-standing') return false
+    if (typeof row.config !== 'object' || row.config === null || Array.isArray(row.config)) return false
+    return (row.config as Record<string, unknown>).id === 'creation'
+  })
+}
+
+/**
+ * Resolve the creation skill directory from an installed agent-presets package.
+ * @param anchors - package resolvers for the running host and profile.
+ * @returns the real `presets/creation/skills` directory in that package.
+ */
+function bundledCreationSkillDirectory(anchors: readonly ReturnType<typeof createRequire>[]): string {
+  for (const anchor of anchors) {
+    let manifest: string
+    try {
+      manifest = anchor.resolve('@redspark/rsh-agent-presets/package.json')
+    } catch {
+      continue
+    }
+    try {
+      return realpathSync(join(manifest, '..', 'presets', 'creation', 'skills'))
+    } catch (error) {
+      throw new Error('dsh: installed @redspark/rsh-agent-presets does not contain presets/creation/skills', { cause: error })
+    }
+  }
+  throw new Error('dsh: creation skills require an installed @redspark/rsh-agent-presets package')
+}
+
+/**
+ * Point the creation-scoped filesystem provider at the deployed preset package.
+ * An explicit `bundledSkillDir` or a disabled row is left unchanged.
+ * @param profile - profile after preset-folder expansion.
+ * @param anchors - package resolvers for the running host and profile.
+ * @returns the profile whose creation skill row names the deployed skill directory.
+ */
+function applyCreationBundledSkills(profile: NativeProfileConfig,
+  anchors: readonly ReturnType<typeof createRequire>[]): NativeProfileConfig {
+  if (!creationPresetSelected(profile)) return profile
+  const installations = [...profile.installations]
+  const index = installations.findIndex(row => row.id === CREATION_SKILL_INSTALLATION)
+  const directory = (): string => bundledCreationSkillDirectory(anchors)
+  if (index === -1) {
+    // A fixture that removed the skills provider must not gain this consumer.
+    // An existing row still fails at resolution when skills is absent.
+    if (!servicesProvided(profile, new Set(scopeAncestry(profile, 'creation')), anchors).has('skills')) return profile
+    installations.push({
+      id: CREATION_SKILL_INSTALLATION,
+      plugin: '@redspark/rsh-skill-filesystem',
+      scope: 'creation',
+      config: {
+        includeDefaultRoots: false,
+        providerName: 'creation-skills',
+        watch: false,
+        bundledSkillDir: directory(),
+      },
+    })
+    return { ...profile, installations }
+  }
+  const row = installations[index]
+  if (row === undefined || row.disabled === true || row.scope !== 'creation') return profile
+  const config = typeof row.config === 'object' && row.config !== null && !Array.isArray(row.config)
+    ? { ...(row.config as Record<string, unknown>) }
+    : {}
+  if (typeof config.bundledSkillDir === 'string' && config.bundledSkillDir.length > 0) return profile
+  config.bundledSkillDir = directory()
+  installations[index] = { ...row, config }
+  return { ...profile, installations }
+}
+
 /**
  * Expand unregistered native preset folders before planning their installations.
  * @param profile - validated native profile composition.
- * @param anchors - package resolvers used to check preset installations.
+ * @param anchors - package resolvers used to check preset installations and the creation skill package.
  * @param home - Harness home containing user presets; defaults to the configured home.
- * @returns the profile with ready preset installations and folder summaries.
+ * @returns the profile with ready preset installations, folder summaries, and the creation skill directory.
  */
 export function expandNativeProfilePresets(profile: NativeProfileConfig,
   anchors: readonly ReturnType<typeof createRequire>[], home = resolveRshHome()): Promise<NativeProfileConfig> {
-  return nativeAgentPresetFolders(profile, home, anchors)
+  const prepared = supplementShippedHeadlessPresets(applyStockPromptSavings(migrateBuiltInPresetNames(profile)))
+  return nativeAgentPresetFolders(prepared, home, anchors).then(expanded => applyCreationBundledSkills(expanded, anchors))
 }
 /** Read the same strict composition used by native boot, without importing plugin code. */
 export function readNativeProfile(options: {

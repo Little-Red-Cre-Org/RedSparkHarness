@@ -37,25 +37,26 @@ it.skipIf(MODE === 'record')('authors user presets on the Host and reports damag
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.getByRole('button', { name: 'Agent presets', exact: true }).click()
-    await dialog.getByRole('button', { name: 'Duplicate: Standard', exact: true }).waitFor({ timeout: 20_000 })
+    await dialog.getByRole('button', { name: 'Duplicate: 工作', exact: true }).waitFor({ timeout: 20_000 })
 
     const section = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(SECTION_EXPECTED, section, MODE)
     expect(await dialog.getByRole('switch', { name: 'Allow switching Agent modes' })
       .getAttribute('aria-checked')).toBe('true')
-    // A shipped Native folder is copyable; a standing composition the folder
-    // cannot supply stays profile-owned and offers no copy or delete.
-    expect(section).toContain('button "Default for new tasks: Standard"')
-    expect(section).toContain('button "View: Standard"')
-    expect(section).toContain('button "Duplicate: Standard"')
-    expect(section).not.toContain('Delete: Standard')
-    expect(section).not.toContain('Open folder: Standard')
-    expect(section).toContain('button "Set as default: Minimal"')
-    expect(section).not.toContain('Duplicate: Minimal')
-    expect(section).not.toContain('Delete: Minimal')
+    // Both built-in folders are copyable. Neither offers delete or a folder reveal.
+    expect(section).toContain('button "Default for new tasks: 工作"')
+    expect(section).toContain('button "View: 工作"')
+    expect(section).toContain('button "Duplicate: 工作"')
+    expect(section).not.toContain('Delete: 工作')
+    expect(section).not.toContain('Open folder: 工作')
+    expect(section).toContain('button "Set as default: 创造"')
+    expect(section).toContain('button "View: 创造"')
+    expect(section).toContain('button "Duplicate: 创造"')
+    expect(section).not.toContain('Delete: 创造')
+    expect(section).not.toContain('Open folder: 创造')
 
     // A folder composition opens read-only, with its files rather than an editor.
-    await dialog.getByRole('button', { name: 'View: Standard', exact: true }).click()
+    await dialog.getByRole('button', { name: 'View: 工作', exact: true }).click()
     // The roster name comes from the profile standing; the document name comes
     // from the folder's own `preset.yml`.
     const viewer = page.getByRole('dialog', { name: 'View · 标准模式' })
@@ -69,7 +70,7 @@ it.skipIf(MODE === 'record')('authors user presets on the Host and reports damag
 
     // Duplicate collects the id and an optional display name, copies the whole
     // folder, and reveals the destination because it is the point of the action.
-    await dialog.getByRole('button', { name: 'Duplicate: Standard', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Duplicate: 工作', exact: true }).click()
     const copyDialog = page.getByRole('dialog', { name: 'Duplicate preset' })
     await copyDialog.waitFor({ timeout: 10_000 })
     const copy = await captureStableAria(page, '[role="dialog"][aria-label="Duplicate preset"]', scaffold.workspaceCwd)
@@ -102,10 +103,10 @@ it.skipIf(MODE === 'record')('authors user presets on the Host and reports damag
     expect(existsSync(join(presetRoot, 'my-agent'))).toBe(false)
     // Native renders the custom group only while it has a ready member.
     expect(await dialog.getByRole('heading', { name: 'Custom' }).count()).toBe(0)
-    expect(await dialog.getByText('Standard').count()).toBeGreaterThan(0)
+    expect(await dialog.getByText('工作').count()).toBeGreaterThan(0)
 
-    // Hand-edited damage surfaces in the unavailable group, and a ghost's own
-    // delete frees its id for a fresh copy.
+    // Retired system minimal and ptc stay off this roster. Hand-edited damage
+    // and a ghost still surface here, and the ghost's own delete frees its id.
     await mkdir(join(presetRoot, 'broken-yaml'), { recursive: true })
     await writeFile(join(presetRoot, 'broken-yaml', 'agent.native.json'), '{ not json\n')
     await mkdir(join(presetRoot, 'ghost'), { recursive: true })
@@ -133,7 +134,7 @@ it.skipIf(MODE === 'record')('authors user presets on the Host and reports damag
     await expect.poll(async () => dialog.getByText('Ghost preset').count(), { timeout: 10_000 }).toBe(0)
     expect(existsSync(join(presetRoot, 'ghost'))).toBe(false)
 
-    await dialog.getByRole('button', { name: 'Duplicate: Standard', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Duplicate: 工作', exact: true }).click()
     const reuseDialog = page.getByRole('dialog', { name: 'Duplicate preset' })
     await reuseDialog.getByPlaceholder('my-agent').fill('ghost')
     await reuseDialog.getByRole('button', { name: 'Create', exact: true }).click()

@@ -21,6 +21,7 @@ const SETTINGS_FILE = '@redspark/rsh-settings-file'
 const NATIVE_SANDBOX_POLICY = '@redspark/rsh-native-sandbox-policy'
 const NATIVE_APPROVAL = '@redspark/rsh-native-approval'
 const AGENT_PRESETS = '@redspark/rsh-agent-presets'
+const RETIRED_BUILT_IN_PRESET_DEFAULTS = new Set(['minimal', 'ptc'])
 const AGENT_PRESET_STANDING = '@redspark/rsh-agent-preset-standing'
 const CLIENT_LOCALE = '@redspark/rsh-client-locale'
 const CLIENT_THEME = '@redspark/rsh-client-ui-theme'
@@ -198,6 +199,14 @@ function activeInstallation(rows: readonly Installation[], plugin: string): Inst
   return rows.find(row => row.plugin === plugin && row.disabled !== true)
 }
 
+function retiredBuiltInPresetDefault(value: unknown): value is 'minimal' | 'ptc' {
+  return typeof value === 'string' && RETIRED_BUILT_IN_PRESET_DEFAULTS.has(value)
+}
+
+function publishedBuiltInPresetDefault(value: unknown): unknown {
+  return retiredBuiltInPresetDefault(value) ? 'standard' : value
+}
+
 function applySettingsRules(options: {
   settings: { filename: string; document: Record<string, unknown> } | undefined
   profile: NativeProfileConfig
@@ -224,9 +233,10 @@ function applySettingsRules(options: {
     const setting = `${settings.filename} ${rule.namespace}${rule.key === undefined ? '' : `.${rule.key}`}`
     if (rule.action === 'error') throw new Error(`dsh: ${setting}; ${rule.remedy}; see ${MIGRATION_DOC}`)
     if (rule.action === 'agent-default') {
+      const value = publishedBuiltInPresetDefault(old.value)
       const target = activeInstallation(profile.installations, AGENT_PRESETS)
-      if (target !== undefined) validateNativePreset(old.value, profile, target, setting)
-      migrate('profile', AGENT_PRESETS, 'default', old.value, old.value, setting)
+      if (target !== undefined) validateNativePreset(value, profile, target, setting)
+      migrate('profile', AGENT_PRESETS, 'default', value, old.value, setting)
       continue
     }
     if (rule.action === 'permission-default') {
@@ -285,7 +295,18 @@ function prepareMigrationDocument(path: string, target: MigrationIntent['target'
       throw new Error(`dsh: target installation ${intent.installationId} for ${intent.plugin} is not in ${path}; it exists only in a --patch or preset expansion. Set ${intent.plugin} config.${intent.key} manually in the file that declares the installation; see ${MIGRATION_DOC}`)
     }
     const current = targetValue(row, intent.key)
-    if (current.present && isDeepStrictEqual(current.value, intent.value)) continue
+    const comparable = intent.plugin === AGENT_PRESETS && intent.key === 'default'
+      ? { present: current.present, value: publishedBuiltInPresetDefault(current.value) }
+      : current
+    if (current.present && isDeepStrictEqual(comparable.value, intent.value)) {
+      if (retiredBuiltInPresetDefault(current.value) && intent.value === 'standard') {
+        const config = record(row.config) ?? {}
+        row.config = { ...config, [intent.key]: 'standard' }
+        report.push(`dsh: migrated ${intent.source}=${rendered(intent.sourceValue)} to ${path} installations[${row.id}].config.${intent.key}="standard"; see ${MIGRATION_DOC}`)
+        changed = true
+      }
+      continue
+    }
     if (!current.present) {
       const config = record(row.config) ?? {}
       row.config = { ...config, [intent.key]: intent.value }
@@ -293,7 +314,7 @@ function prepareMigrationDocument(path: string, target: MigrationIntent['target'
       changed = true
       continue
     }
-    throw migrationConflict(intent.source, intent.sourceValue, path, row.id, intent.key, current.value)
+    throw migrationConflict(intent.source, intent.sourceValue, path, row.id, intent.key, comparable.value)
   }
   return { path, document, mode, changed, report }
 }
@@ -314,7 +335,10 @@ async function verifyProfileMigration(prepared: PreparedMigration, intents: read
     const row = effective.installations.find(candidate => candidate.id === intent.installationId
       && candidate.plugin === intent.plugin)
     const value = row === undefined ? { present: false, value: undefined } : targetValue(row, intent.key)
-    if (!sameTargetValue(value, { present: true, value: intent.value })) {
+    const comparable = intent.plugin === AGENT_PRESETS && intent.key === 'default'
+      ? { present: value.present, value: publishedBuiltInPresetDefault(value.value) }
+      : value
+    if (!sameTargetValue(comparable, { present: true, value: intent.value })) {
       throw new Error(`dsh: ${intent.source} cannot migrate because the effective ${prepared.path} installations[${intent.installationId}].config.${intent.key}=${rendered(value.value)} does not match migrated value ${rendered(intent.value)} after --patch and preset expansion; handle that override manually; see ${MIGRATION_DOC}`)
     }
   }
@@ -391,8 +415,21 @@ type MigrationPlan = {
   home: string
 }
 
+/**
+ * Read the profile document that can receive a migration write.
+ * Validation supplies its staged candidate. Startup reads the on-disk file before `--patch`.
+ * @param profilePath - `rsh.profile.json` for the selected profile.
+ * @param staged - candidate document supplied by validation, when the caller has one.
+ * @returns the unpatched profile, or `undefined` when no file or candidate exists.
+ */
+function baseProfileDocument(profilePath: string, staged: unknown | undefined): NativeProfileConfig | undefined {
+  if (staged !== undefined) return parseNativeProfileConfig(staged)
+  if (!existsSync(profilePath)) return undefined
+  return parseNativeProfileConfig(JSON.parse(readFileSync(profilePath, 'utf8')) as unknown)
+}
+
 async function planNativeLegacyConfig(options: NativeLegacyConfigOptions,
-  clientDocument?: unknown): Promise<MigrationPlan> {
+  clientDocument?: unknown, stagedProfile?: unknown): Promise<MigrationPlan> {
   const profileDirectory = options.profileDirectory ?? join(options.home, 'profiles', options.profileName)
   const profilePath = join(profileDirectory, 'rsh.profile.json')
   const anchors = [
@@ -413,8 +450,31 @@ async function planNativeLegacyConfig(options: NativeLegacyConfigOptions,
   checkEnvironment({ environment: options.environment, profilePackages, clientPackages })
   const settings = settingsDocument(profile)
   const intents = applySettingsRules({ settings, profile, clientProfile, profilePackages, clientPackages })
+  const profileIntents = intents.filter(intent => intent.target === 'profile')
+  const baseInstallations = baseProfileDocument(profilePath, stagedProfile)?.installations ?? []
+  const storedPresets = activeInstallation(baseInstallations, AGENT_PRESETS)
+  const storedDefault = storedPresets === undefined ? undefined : targetValue(storedPresets, 'default')
+  const effectivePresets = activeInstallation(options.profile.installations, AGENT_PRESETS)
+  const effectiveDefault = effectivePresets === undefined ? undefined : targetValue(effectivePresets, 'default')
+  const overlayKeepsCustomDefault = effectiveDefault?.present === true
+    && !retiredBuiltInPresetDefault(effectiveDefault.value)
+    && effectiveDefault.value !== 'standard'
+  if (storedPresets !== undefined && storedDefault?.present === true && retiredBuiltInPresetDefault(storedDefault.value)
+    && !overlayKeepsCustomDefault
+    && !profileIntents.some(intent => intent.plugin === AGENT_PRESETS && intent.key === 'default')) {
+    const source = `${profilePath} installations[${storedPresets.id}].config.default`
+    const expanded = activeInstallation(profile.installations, AGENT_PRESETS)
+    if (expanded !== undefined) validateNativePreset('standard', profile, expanded, source)
+    profileIntents.push({
+      target: 'profile', installationId: storedPresets.id, plugin: AGENT_PRESETS, key: 'default',
+      value: 'standard', sourceValue: storedDefault.value, source,
+    })
+  }
+  const durablePresetIds = new Set(baseInstallations.filter(row => row.plugin === AGENT_PRESETS).map(row => row.id))
+  const retainedProfileIntents = profileIntents.filter(intent => intent.plugin !== AGENT_PRESETS || intent.key !== 'default'
+    || durablePresetIds.has(intent.installationId))
   return { profilePath, clientPath, profile, clientProfile,
-    clientDocument: source, profileIntents: intents.filter(intent => intent.target === 'profile'),
+    clientDocument: source, profileIntents: retainedProfileIntents,
     clientIntents: intents.filter(intent => intent.target === 'client'), patchFiles: options.patchFiles,
     anchors, home: options.home }
 }
@@ -428,7 +488,7 @@ export async function validateNativeLegacyConfig(options: NativeLegacyConfigOpti
   profileDocument: unknown
   clientDocument: unknown
 }): Promise<void> {
-  const plan = await planNativeLegacyConfig(options, options.clientDocument)
+  const plan = await planNativeLegacyConfig(options, options.clientDocument, options.profileDocument)
   const profileMigration = plan.profileIntents.length === 0 ? undefined
     : prepareMigrationDocument(plan.profilePath, 'profile', plan.profileIntents,
       options.profileDocument as Record<string, unknown>, 0o600)

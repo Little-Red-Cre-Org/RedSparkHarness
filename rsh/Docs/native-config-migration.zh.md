@@ -28,6 +28,8 @@ Native CLI 检查 `rsh.profile.json` 中已安装且启用的插件，以及由�
 
 settings 文档路径遵循应用有序 `--patch` 后生效的 `@redspark/rsh-settings-file` 安装项配置，surface 选择也使用该有效组合。仅当目标未设置时，支持的迁移才会写入原始持久 Native profile 或 Client JSON 文件；patch 文件不会写回。目标已等于迁移值时会跳过；任何其他已持久化的目标值都会停止启动，冲突诊断会列出两边的值，以及精确的来源和目标文件键。CLI 会先校验所有选定迁移，再写入任一文件，并为写入的每个值向 stderr 打一行说明。
 
+已保存且已具备随附能力行、但没有 `agent-presets` 行的 headless profile 把该名单保留在内存中。其 `settings.yaml` 的 `agent-presets.default` 仍由 Native settings provider 持有，`minimal` 与 `ptc` 按 `standard` 读取。生效的 `--patch` 默认值 `minimal` 或 `ptc` 与迁移后的 `standard` 一致。与已持久化目标不同的自定义 id 会报告既有迁移冲突。只存在于 `--patch` 中的整行 `@redspark/rsh-agent-presets` 安装项不会写回 profile：该覆盖里的退役默认值仍按 `standard` 运行，自定义覆盖默认值优先于已保存的退役 id。
+
 | 旧 setting | 安装此插件时检查 | Native 处理方式 |
 |---|---|---|
 | `llm-pi-ai` | `@redspark/rsh-llm-pi-ai` | 保留在 `settings.yaml`；Native pi-ai 使用相同 namespace 并校验字段。 |

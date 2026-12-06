@@ -1,7 +1,5 @@
 - menu:
-  - menuitem "Standard":
-    - text: Standard
+  - menuitem "工作":
+    - text: 工作
     - img
-  - menuitem "Minimal"
-  - menuitem "PTC 模式"
-  - menuitem "创造模式"
+  - menuitem "创造"

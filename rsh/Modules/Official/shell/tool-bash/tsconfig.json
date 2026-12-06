@@ -37,6 +37,9 @@
     },
     {
       "path": "../../../../Engine/core/approval-definition"
+    },
+    {
+      "path": "../../attachment/attachment"
     }
   ]
 }

@@ -16,7 +16,7 @@
 - **标题生成。** `dsh-session-title-llm/src/core.ts` 负责配置校验、路由解析、封装、`session/title-llm-request` 记录、分发、输出校验与消息选择器。Cordis 辅助函数经 `ctx.llm` 流式请求；`nativeSessionTitleLlmPlugin` 经原生 `model` 服务流式请求。两个提供方包的两个入口都使用共享选择器。
 - **计划模式。** `src/selection.ts` 负责选择状态机（`committed`、`queued`、`cancelled`、`noop`）、步骤边界应用、通知规则、`/plan` 解析与经评审的退出；`src/common.ts` 负责事件、配置、文本与评审问题。Cordis 控制器保留 pre-step 监听、提示词段落与投影。原生入口在下一个被接受的步骤应用待定选择，并以排队的计划模式通知送达指导（原生系统提示词不可变）。步骤准入只发生在内存中，因此需要通知的选择在其通知的 `user/message` 持久化时才提交，而不是在准入钩子中提交；准入后被撤回的通知会在 turn 结束时重新排队。上一个 `step/start` 时的模式，或某条已持久化通知所告知的模式，即为已告知模型的模式。
 
-`native-tui` 以 Cordis 基础 bundle 的配置安装计划模式、会话标题与首消息提供方；`native-web` 安装会话标题与首消息提供方。
+`native-tui` 以 Cordis 基础 bundle 的配置安装计划模式、会话标题与首消息提供方；`native-web` 安装会话标题与首消息提供方。库存 profile 现在以 `disabled: true` 安装该提供方；见[库存提示词节省](../simplification/2026-12-05-stock-prompt-savings.zh.md)。
 
 ## 考虑过的替代方案
 
