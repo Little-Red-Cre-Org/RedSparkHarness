@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, it, onTestFailed } from 'vitest'
 import type { Locator } from 'playwright'
-import { captureStableAria, compareOrRefreshGolden, webSnapshotMode } from './scaffold.ts'
+import { captureStableAria, compareOrRefreshGolden, parseSeedFixture, webSnapshotMode } from './scaffold.ts'
 import { launchNativeWeb } from './native-scaffold.ts'
 import { connectNativeWorkspace, saveFailureShot } from './support.ts'
 
@@ -15,14 +15,29 @@ const workflowChildren = [1, 2].map(index =>
 const expected = fileURLToPath(new URL('./expected/context-insights/context.expected.md', import.meta.url))
 const mode = webSnapshotMode()
 
-function titledWorkflow(fixture: string, title: string, messageSeq: number): string {
+/**
+ * Sequence of the first human `user/message` in a seed fixture.
+ * Explicit rows keep their stored seq. Projected rows use the same assigned seq as seed loading.
+ * @param fixtureText - session JSONL, including its header.
+ * @returns the event seq a fallback title may cite.
+ */
+function humanMessageSeq(fixtureText: string): number {
+  for (const event of parseSeedFixture(fixtureText).events) {
+    if (event.type === 'user/message' && event.data.source.kind === 'user') return event.seq
+  }
+  throw new Error('seed fixture has no human user/message')
+}
+
+function titledWorkflow(fixture: string, title: string): string {
   const log = readFileSync(fixture, 'utf8').trimEnd()
-  const event = { type: 'session/title', data: { title, messageSeqs: [messageSeq], source: { kind: 'fallback' } } }
+  const event = { type: 'session/title', data: {
+    title, messageSeqs: [humanMessageSeq(log)], source: { kind: 'fallback' },
+  } }
   return `${log}\n${JSON.stringify(event)}\n`
 }
 
 function pricedWorkflow(title: string): string {
-  return titledWorkflow(workflow, title, 5).trimEnd().split('\n').map((line) => {
+  return titledWorkflow(workflow, title).trimEnd().split('\n').map((line) => {
     const event = JSON.parse(line) as {
       type: string
       data?: { usage?: { inputTokens: number; outputTokens: number } }
@@ -208,10 +223,10 @@ it.skipIf(mode === 'record')('presents settled workflow tasks from a recorded pa
   const seedId = 'context-workflow'
   const scaffold = await launchNativeWeb({
     drop: ['pi-ai'], silentModel: true,
-    seed: { text: titledWorkflow(workflow, 'Archived workflow review', 5), seedId,
+    seed: { text: titledWorkflow(workflow, 'Archived workflow review'), seedId,
       agentPreset: 'minimal', systemPrompt: 'You are a helpful software engineer assistant.' },
     seeds: workflowChildren.map((fixture, index) => ({
-      text: titledWorkflow(fixture, 'Review worker assigned to verify the complete archive and summarize its recorded requests', 6),
+      text: titledWorkflow(fixture, 'Review worker assigned to verify the complete archive and summarize its recorded requests'),
       seedId: `${seedId}-child-${index + 2}`, parentSessionId: seedId,
     })),
   })
