@@ -5,10 +5,15 @@ import css from './SidebarPathBar.module.css'
 
 /**
  * Render an absolute path beside owner-provided controls.
- * @param props - the path and optional controls displayed at its trailing edge.
+ * @param props - the path, its optional leading icon, and trailing controls.
  * @returns the clipped path row.
  */
-export function SidebarPathBar({ path, children }: { path: string; children?: ReactNode }): ReactNode {
+export function SidebarPathBar({ path, icon, className, children }: {
+  path: string
+  icon?: ReactNode
+  className?: string | undefined
+  children?: ReactNode
+}): ReactNode {
   const box = useRef<HTMLDivElement | null>(null)
   const text = useRef<HTMLSpanElement | null>(null)
   const { directory, name } = pathPartsOf(path)
@@ -29,7 +34,8 @@ export function SidebarPathBar({ path, children }: { path: string; children?: Re
   }, [path])
 
   return (
-    <div className={css.header}>
+    <div className={className === undefined ? css.header : `${css.header} ${className}`}>
+      {icon === undefined ? null : <span className={css.icon} aria-hidden="true">{icon}</span>}
       <div ref={box} className={css.path} title={path} data-sidebar-path>
         <span ref={text} className={css.pathText}>
           {directory !== '' && <span className={css.directory}>{directory}</span>}

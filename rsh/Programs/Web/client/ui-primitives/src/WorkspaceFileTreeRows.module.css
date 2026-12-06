@@ -33,6 +33,11 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
+.fileActive {
+  color: var(--dsw-alias-brand-text);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
 .icon,
 .fileIcon {
   flex: 0 0 auto;

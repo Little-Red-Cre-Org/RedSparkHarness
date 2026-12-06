@@ -1,0 +1,9 @@
+version: 1
+scenario: native-fleet-tools
+profile: native-web
+composition: web-default
+recording: authored
+header:
+  class: web-default
+replay:
+  override: true

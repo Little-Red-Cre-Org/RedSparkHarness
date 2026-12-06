@@ -6,7 +6,7 @@
     - button "Open workspace in VS Code"
     - button "Choose an app to open in":
       - img
-    - button "Session details"
+    - button "Workspace"
   - tablist "Conversation views":
     - tab "Conversation" [selected]
     - tab "Trajectory"

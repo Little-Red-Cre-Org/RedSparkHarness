@@ -252,6 +252,7 @@ it.each([
     }),
     search: vi.fn(async () => []),
     connectWorkspace,
+    createWorkspaceSession: connectWorkspace,
     close: vi.fn(async () => undefined),
   }
   const directoryPicker: NativeDirectoryPickerClient = {
@@ -484,7 +485,7 @@ it.each([
       await waitFor(() => { expect(clientMock.modelControls).toHaveBeenCalledTimes(modelReads + 1) })
     }
     expect(screen.getByRole('textbox', { name: 'Message' })).toHaveProperty('placeholder', 'Choose a workspace to start')
-    expect(screen.queryByRole('button', { name: 'Session details' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Workspace$/u })).toBeNull()
     expect(screen.getByRole('button', { name: 'Choose workspace' })).toHaveProperty('disabled', false)
     fireEvent.click(await screen.findByRole('button', { name: 'Standard' }))
     expect(await screen.findByRole('menuitem', { name: 'Minimal' })).toBeTruthy()
@@ -538,27 +539,33 @@ it.each([
     listFrames.publish({ type: 'upsert', item: beta })
     for (const item of children) listFrames.publish({ type: 'upsert', item })
     fireEvent.click(await screen.findByRole('button', { name: '1 subagents running' }))
-    const subagentMenu = await screen.findByRole('menu')
-    const subagentItems = within(subagentMenu).getAllByRole('menuitem')
-    expect(subagentItems.map(item => item.textContent?.trim())).toEqual(['Running child · Running', 'Idle child'])
-    expect(subagentItems[0]).toHaveProperty('disabled', true)
-    fireEvent.click(subagentItems[1]!)
-    await waitFor(() => { expect(conversation?.getSnapshot().selected).toBe('idle-child') })
-    expect(clientMock.subagentHistory).toHaveBeenCalledWith(
+    const childView = await screen.findByRole('region', { name: 'Child conversations' })
+    const childPicker = within(childView).getByRole('combobox', { name: 'Child conversations' })
+    expect(within(childPicker).getAllByRole('option').map(option => option.textContent?.trim())).toEqual(['Running child', 'Idle child'])
+    expect(screen.queryByRole('treeitem', { name: /Running child|Idle child/ })).toBeNull()
+    expect(screen.getByRole('treeitem', { name: /Plain fork/ })).toBeTruthy()
+    expect(within(childView).queryByRole('textbox')).toBeNull()
+    fireEvent.change(childPicker, { target: { value: 'idle-child' } })
+    await waitFor(() => { expect(clientMock.subagentHistory).toHaveBeenLastCalledWith(
       { parentSessionId: beta.header.id, childSessionId: 'idle-child' }, expect.any(AbortSignal),
-    )
-    expect(clientMock.modeControls).toHaveBeenLastCalledWith('idle-child', expect.any(AbortSignal))
-    expect(clientMock.history).toHaveBeenLastCalledWith('idle-child', expect.any(AbortSignal))
+    ) })
+    expect(conversation?.getSnapshot().selected).toBe('session-beta')
+    expect(clientMock.modeControls).not.toHaveBeenCalledWith('idle-child', expect.any(AbortSignal))
+    expect(clientMock.history).not.toHaveBeenCalledWith('idle-child', expect.any(AbortSignal))
     const draftSurface = composer
     if (draftSurface === undefined) throw new Error('Composer service is unavailable')
     const notifyDraft = vi.fn()
     const stopObservingDraft = draftSurface.subscribe(notifyDraft)
-    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Continue this session' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Keep the parent draft' } })
     expect(notifyDraft).toHaveBeenCalled()
     await act(async () => { await conversation?.open(children[0]!.header.id) })
-    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull()
-    expect(draftSurface.getSnapshot()).toMatchObject({ text: '', caret: 0 })
-    act(() => { draftSurface.replaceToken({ start: 0, end: 0 }, 'Not a writable draft') })
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'Child conversations' })).toHaveProperty('value', 'running-child')
+    })
+    expect(conversation?.getSnapshot().selected).toBe('session-beta')
+    expect(draftSurface.getSnapshot().text).toBe('Keep the parent draft')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Close workspace panel' }))
     rows = rows.filter(row => !children.some(child => child.header.id === row.header.id))
     const betaWithoutChildren = { ...beta, runningSubagentCount: 0 }
     rows = rows.map(row => row.header.id === beta.header.id ? betaWithoutChildren : row)
@@ -844,12 +851,12 @@ it.each([
     await screen.findByRole('treeitem', { name: /Refreshed Alpha/ })
     expect(clientMock.refreshTitle).toHaveBeenCalledWith('session-alpha', expect.any(AbortSignal))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Session details' }))
-    expect(screen.getByRole('complementary', { name: 'Session details' })).toBeTruthy()
-    expect(screen.getByTitle('C:\\Work\\Shared')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Workspace$/u }))
+    const workspacePanel = screen.getByRole('complementary', { name: 'Workspace' })
+    expect(workspacePanel.querySelector('[data-sidebar-path]')?.getAttribute('title')).toBe('C:\\Work\\Shared')
     fireEvent.click(screen.getByRole('treeitem', { name: /Beta/ }))
-    await screen.findByTitle('C:\\Work\\Shared')
     await waitFor(() => { expect(document.title).toBe('Beta — Product') })
+    expect(workspacePanel.querySelector('[data-sidebar-path]')?.getAttribute('title')).toBe('C:\\Work\\Shared')
 
     fireEvent.click(workspaceRows.getByRole('treeitem', { name: /Alpha/ }))
     await waitFor(() => { expect(conversation?.getSnapshot().selected).toBe('session-alpha') })
@@ -974,7 +981,7 @@ it.each([
 
     fireEvent.click(screen.getByRole('button', { name: 'Switch language' }))
     expect(document.documentElement.lang).toBe('zh-CN')
-    expect(screen.getByRole('button', { name: '会话详情' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^工作区$/u })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '切换主题' }))
     expect(document.body.hasAttribute('data-ds-dark-theme')).toBe(true)
 

@@ -127,7 +127,7 @@ declare module '@redspark/rsh-native-runtime' {
 export function createNativePetService(): NativePetService {
   const definitions = new Map<string, NativePetDefinition>()
   const listeners = new Set<() => void>()
-  let enabled = true
+  let enabled = false
   let petId = DEFAULT_PET_ID
   let variant = DEFAULT_PET_VARIANT
   let revision = 0
@@ -219,6 +219,8 @@ export interface NativePetOverlayProps {
   readonly usePet: SnapshotSelectorHook<NativePetSnapshot>
   /** The one Native Conversation service. */
   readonly useConversation: SnapshotSelectorHook<NativePetConversation>
+  /** Workspace panel visibility from the shell layout. */
+  readonly useWorkspaceShown: SnapshotSelectorHook<boolean>
   /** Namespace translator supplied by the slot. */
   readonly t: TranslateNS<typeof NS>
 }
@@ -228,9 +230,10 @@ export interface NativePetOverlayProps {
  * @param props - registry hook, conversation hook, and the namespace translator.
  * @returns the mascot, or null while hidden or with no Session open.
  */
-export function NativePetOverlay({ usePet, useConversation, t }: NativePetOverlayProps) {
+export function NativePetOverlay({ usePet, useConversation, useWorkspaceShown, t }: NativePetOverlayProps) {
   const pet = usePet(value => value)
   const conversation = useConversation(value => value)
+  const workspaceShown = useWorkspaceShown(value => value)
   const [happy, setHappy] = useState(false)
   const [completed, setCompleted] = useState(false)
   const sending = conversation.state === 'sending' || conversation.state === 'cancelling'
@@ -253,7 +256,7 @@ export function NativePetOverlay({ usePet, useConversation, t }: NativePetOverla
   // The empty conversation already presents the mascot as its own hero; this
   // overlay covers the whole frame, so it stays out of the way without a
   // selected Session.
-  if (!pet.enabled || variant === undefined || conversation.selected === undefined) return null
+  if (!pet.enabled || workspaceShown || variant === undefined || conversation.selected === undefined) return null
 
   const base = derivePetActivity(conversation)
   const activity: PetActivity = base === 'idle' && completed ? 'complete' : base
@@ -281,6 +284,7 @@ export const plugin: NativePlugin = {
   name: '@redspark/rsh-client-ui-pet',
   targets: ['client'],
   requires: ['clientSlots', 'clientLocale', 'clientNativeConversation'],
+  optional: ['clientNativeLayout'],
   provides: ['clientNativePet'],
   resolve(input) {
     if (input !== undefined && (input === null || typeof input !== 'object' || Array.isArray(input)
@@ -289,6 +293,7 @@ export const plugin: NativePlugin = {
       const slots = context.require('clientSlots')
       const locale = context.require('clientLocale')
       const conversation = context.require('clientNativeConversation')
+      const layout = context.optional('clientNativeLayout')
       const pet = createNativePetService()
       context.own(locale.register(NS, { en, zh }))
       context.provide('clientNativePet', pet)
@@ -311,12 +316,16 @@ export const plugin: NativePlugin = {
         getSnapshot: () => conversation.getSnapshot(),
         subscribe: listener => conversation.subscribe(listener),
       }
+      const workspaceShown: HostObservable<boolean> = {
+        getSnapshot: () => layout?.layoutInfo.getSnapshot().rightbarShown === true,
+        subscribe: listener => layout?.layoutInfo.subscribe(listener) ?? (() => {}),
+      }
       context.effect(slots.inject('shell.overlay', () => slots.register({
         name: 'shell.overlay',
         id: 'pet',
         order: 30,
         locale: NS,
-        inject: () => ({ hooks: { pet: registry, conversation: conversationSource } }),
+        inject: () => ({ hooks: { pet: registry, conversation: conversationSource, workspaceShown } }),
       }, NativePetOverlay)))
     }
   },

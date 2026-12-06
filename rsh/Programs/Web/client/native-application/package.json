@@ -96,6 +96,7 @@
     "@redspark/schemastery": "workspace:^",
     "@redspark/rsh-authorization": "workspace:^",
     "@redspark/rsh-client-ui-renderer": "workspace:^",
+    "@redspark/rsh-client-store": "workspace:^",
     "@redspark/rsh-client-locale": "workspace:^",
     "@redspark/rsh-client-ui-slots": "workspace:^",
     "@redspark/rsh-client-ui-session": "workspace:^",

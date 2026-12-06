@@ -4,7 +4,7 @@ import type { NativeAgent } from '@redspark/rsh-native-agent'
 import { foldConsumedWork } from '@redspark/rsh-native-agent/consumed-work'
 import type { NativeContext } from '@redspark/rsh-native-runtime'
 import { createUserMessage, type ContentBlock, type MessageId } from '@redspark/rsh-llm/native'
-import { SessionId, type Session } from '@redspark/rsh-session/native'
+import { SessionId, type Session, type SessionHeader } from '@redspark/rsh-session/native'
 import type { NativeDelegationSetup, NativeSessionContinuation, NativeSessionContinuations, NativeContinuationObservation,
   NativeSessionConfiguration, NativeSessionDelegationAuthority, NativeSessionTurnResult } from '@redspark/rsh-native-session-execution'
 import type { NativeToolDelegationContext } from '@redspark/rsh-native-tools/types'
@@ -57,6 +57,8 @@ export class NativeSubagentContinuations {
   private readonly children = new Map<SessionId, OwnedChild>()
   private readonly failures: unknown[] = []
   private readonly deliveries = new Map<SessionId, Promise<void>>()
+  /** In-flight `start` calls, from id assignment until descriptor publication or failure. */
+  private readonly admissions = new Map<SessionId, Promise<void>>()
   private closing = false
 
   /**
@@ -64,22 +66,47 @@ export class NativeSubagentContinuations {
    * @param provider - durable backend name.
    * @param prepare - shared child permission setup.
    * @param onFinished - publishes the actual settled result to subscribed consumers.
+   * @param isArchived - Program archive state, including pending closures.
+   * @param retainExisting - Program admission for a previously stored continuation.
    */
   constructor(private readonly context: NativeContext, private readonly provider: string,
     private readonly prepare: (request: NativeSubagentRequest, setup: NativeDelegationSetup) => void,
-    private readonly onFinished: (finished: NativeSubagentFinished) => void) {}
+    private readonly onFinished: (finished: NativeSubagentFinished) => void,
+    private readonly isArchived: (id: SessionId) => boolean = () => false,
+    private readonly retainExisting: (parent: SessionHeader, child: SessionId, signal: AbortSignal) => Promise<void> = async () => {}) {}
 
   /** Admit initial input without waiting for a model turn.
    * @param request - resolved child creation.
    * @param signal - pre-admission cancellation.
+   * @param onMaterialized - callback once the resumable descriptor is durable.
    * @returns actual child and accepted message identities.
    */
-  async start(request: NativeSubagentRequest, signal: AbortSignal): Promise<{ id: SessionId; provider: string; messageId: MessageId }> {
+  async start(request: NativeSubagentRequest, signal: AbortSignal,
+    onMaterialized?: () => void): Promise<{ id: SessionId; provider: string; messageId: MessageId }> {
+    const id = request.id ?? SessionId(randomUUID())
+    const admission = Promise.withResolvers<void>()
+    this.admissions.set(id, admission.promise)
+    try {
+      return await this.admit(request, id, signal, onMaterialized)
+    } finally {
+      admission.resolve()
+      if (this.admissions.get(id) === admission.promise) this.admissions.delete(id)
+    }
+  }
+
+  /** Publish the child handle and its descriptor for one assigned id.
+   * @param request - resolved child creation.
+   * @param id - identity reserved before `open` persists the header.
+   * @param signal - pre-admission cancellation.
+   * @param onMaterialized - callback once the resumable descriptor is durable.
+   * @returns actual child and accepted message identities.
+   */
+  private async admit(request: NativeSubagentRequest, id: SessionId, signal: AbortSignal,
+    onMaterialized?: () => void): Promise<{ id: SessionId; provider: string; messageId: MessageId }> {
     const operations = this.operations(request.agent, request.session)
     signal.throwIfAborted()
     const authority = this.context.require('sessionExecution').delegationAuthority(request.agent, request.session)
     const delegatedPolicy = captureDelegatedPolicy(request.session, authority?.approvalRequired === true)
-    const id = request.id ?? SessionId(randomUUID())
     const descriptor = snapshotSubagentDescriptor({ mode: 'continuable', provider: this.provider, label: request.label,
       agentProvider: request.config.provider, agentModel: request.config.model,
       ...request.config.reasoningEffort === undefined ? {} : { agentReasoningEffort: request.config.reasoningEffort },
@@ -104,6 +131,7 @@ export class NativeSubagentContinuations {
         owner.append('subagent/descriptor', descriptor)
         appendDelegatedPolicy(owner.append.bind(owner), delegatedPolicy)
         await owner.flush()
+        onMaterialized?.()
       }, signal)
       const hasReturnTool = this.context.optional('tools')?.schemas(child.agent.scope).some(tool => tool.name === 'send_message') === true
       const content = hasReturnTool ? withContinuableReturnGuidance(request.session.id, [...request.prompt]) : [...request.prompt]
@@ -135,6 +163,7 @@ export class NativeSubagentContinuations {
   private async deliver(agent: NativeAgent, session: Session, target: SessionId, content: readonly ContentBlock[],
     signal: AbortSignal, delegationContext?: NativeToolDelegationContext): Promise<MessageId> {
     signal.throwIfAborted()
+    if (this.isArchived(target)) throw new Error('native-subagent: this child is archived')
     const operations = this.operations(agent, session)
     const sender = this.children.get(session.id)
     if (session.header.parentSession === target) {
@@ -147,6 +176,7 @@ export class NativeSubagentContinuations {
     let materialized = false
     if (child === undefined) {
       const observed = await operations.observe(target, signal)
+      if (this.isArchived(target)) throw new Error('native-subagent: this child is archived')
       if (typeof observed.header.cwd !== 'string' || observed.header.cwd !== session.header.cwd) throw new Error('native-subagent: stored child workspace differs from its parent')
       if (observed.header.parentSession !== session.id) throw new Error('native-subagent: stored child does not name this direct parent')
       const descriptor = foldSubagentDescriptor(observed.events.slice(observed.inheritedEventCount))
@@ -160,6 +190,8 @@ export class NativeSubagentContinuations {
       if (inherited !== undefined && (depth <= (session.header.delegationDepth ?? 0) || depth > inherited.maxDepth)) {
         throw new Error('native-subagent: stored child violates its inherited depth limits')
       }
+      await this.retainExisting(session.header, target, signal)
+      if (this.isArchived(target)) throw new Error('native-subagent: this child is archived')
       const request = this.resolveRestored(agent, session, observed, descriptor, depth, inherited)
       const handle = await operations.open({ id: target, resume: true, config: request.config, maxDepth: request.maxDepth,
         ...request.delegationContext === undefined ? {} : { delegationContext: request.delegationContext },
@@ -170,7 +202,10 @@ export class NativeSubagentContinuations {
       materialized = true
       try { signal.throwIfAborted(); this.assertOpen() } catch (error: unknown) { return this.closeAfterFailure(handle, error) }
     }
-    try { return await child.handle.enqueue(createAdjacentAgentMessage(session.id, [...content]), 'next-step', signal) }
+    try {
+      if (this.isArchived(target)) throw new Error('native-subagent: this child is archived')
+      return await child.handle.enqueue(createAdjacentAgentMessage(session.id, [...content]), 'next-step', signal)
+    }
     catch (error: unknown) {
       if (materialized) return this.closeAfterFailure(child.handle, error)
       throw error
@@ -237,6 +272,16 @@ export class NativeSubagentContinuations {
     if (child === undefined) return
     if (!agent.scope.contains(child.handle.agent.scope) || child.handle.agent === agent) throw new Error('native-subagent: interrupt requires a live ancestor')
     child.handle.interrupt({ kind: 'user' })
+  }
+
+  /** Drain prior admissions and close the selected resident child.
+   * @param target - child authorized by the Program's Fleet policy.
+   * @returns completion after the resident writer has released.
+   */
+  async close(target: SessionId): Promise<void> {
+    await this.deliveries.get(target)
+    await this.admissions.get(target)
+    await this.children.get(target)?.handle.dispose()
   }
 
   /** Close owned child admission and await Program cleanup.

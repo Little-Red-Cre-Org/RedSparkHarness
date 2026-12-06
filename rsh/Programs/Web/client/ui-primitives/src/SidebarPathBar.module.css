@@ -4,9 +4,17 @@
   gap: 4px;
   align-items: center;
   box-sizing: border-box;
-  height: 38px;
-  padding: 0 6px 0 16px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+  height: var(--sidebar-path-height, 38px);
+  padding-inline: var(--sidebar-path-inset-start, 16px) var(--sidebar-path-inset-end, 6px);
+  background: var(--sidebar-path-surface, transparent);
+  border-bottom: 0.5px solid var(--sidebar-path-border, var(--dsw-alias-border-l3));
+}
+
+.icon {
+  display: var(--sidebar-path-icon-display, inline-flex);
+  flex: none;
+  margin-inline-end: 2px;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .path {
@@ -14,14 +22,14 @@
   flex: 1 1 auto;
   justify-content: flex-end;
   min-width: 0;
-  margin-right: 12px;
+  margin-inline-end: var(--sidebar-path-control-gap, 12px);
   overflow: hidden;
   font-size: 12px;
   white-space: nowrap;
 }
 
 .path[data-sidebar-path-clipped] {
-  mask-image: linear-gradient(to right, transparent, black 28px);
+  mask-image: linear-gradient(to right, transparent, black var(--sidebar-path-fade, 28px));
 }
 
 .pathText {

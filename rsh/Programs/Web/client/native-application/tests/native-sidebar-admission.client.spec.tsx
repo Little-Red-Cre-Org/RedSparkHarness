@@ -237,6 +237,7 @@ async function harness(baselineGate: Promise<void> = Promise.resolve(), extensio
     }),
     search: vi.fn(async () => []),
     connectWorkspace,
+    createWorkspaceSession: connectWorkspace,
     close: vi.fn(async () => undefined),
   }
   const directoryPicker: NativeDirectoryPickerClient = {

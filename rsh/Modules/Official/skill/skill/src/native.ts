@@ -346,7 +346,7 @@ export class NativeSkillRegistry implements NativeSkills {
         try {
           output = await this.runProvider(entry, options.signal, signal => entry.provider.list({ ...options, signal }))
         } catch (error: unknown) {
-          if (options.signal?.aborted === true) throw toError(options.signal.reason)
+          if (options.signal?.aborted === true) throw abortError(options.signal.reason)
           if (!entry.controller.signal.aborted) console.warn(`skill provider "${entry.provider.name}" skipped: ${errorMessage(error)}`)
           complete = false
         }
@@ -527,10 +527,10 @@ function resolveCacheEntries(input: unknown): number {
 }
 
 function waitWithAbort<Result>(work: Promise<Result>, signal: AbortSignal): Promise<Result> {
-  if (signal.aborted) return Promise.reject(toError(signal.reason))
+  if (signal.aborted) return Promise.reject(abortError(signal.reason))
   return new Promise((resolve, reject) => {
     const cleanup = (): void => { signal.removeEventListener('abort', onAbort) }
-    const onAbort = (): void => { cleanup(); reject(toError(signal.reason)) }
+    const onAbort = (): void => { cleanup(); reject(abortError(signal.reason)) }
     signal.addEventListener('abort', onAbort, { once: true })
     void work.then((value) => { cleanup(); resolve(value) }, (error: unknown) => { cleanup(); reject(toError(error)) })
   })
@@ -538,6 +538,12 @@ function waitWithAbort<Result>(work: Promise<Result>, signal: AbortSignal): Prom
 
 function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(errorMessage(error))
+}
+
+function abortError(reason: unknown): Error {
+  const error = new Error(errorMessage(reason), { cause: reason })
+  error.name = 'AbortError'
+  return error
 }
 
 function errorMessage(error: unknown): string {

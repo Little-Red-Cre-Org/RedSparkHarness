@@ -4,7 +4,7 @@ import { hostname } from 'node:os'
 import { constants as fsConstants } from 'node:fs'
 import type { BigIntStats } from 'node:fs'
 import { open, opendir, readdir, readlink, realpath, stat } from 'node:fs/promises'
-import { posix, relative, sep, win32 } from 'node:path'
+import { isAbsolute, posix, relative, resolve, sep, win32 } from 'node:path'
 import type { FileHandle } from 'node:fs/promises'
 import { TextDecoder } from 'node:util'
 import { brandString } from '@redspark/rsh-brand'
@@ -27,6 +27,8 @@ import type {} from '@redspark/rsh-llm-pi-ai/native'
 import type {} from '@redspark/rsh-authorization/native'
 import { readNativeSessionHistory } from '@redspark/rsh-native-session-execution/read-history'
 import type { NativeSubagentOperations } from '@redspark/rsh-native-subagent/native'
+import { NativeWebFleetSettings } from './fleet-settings.ts'
+import { registerWebFleetTools } from './fleet-controls.ts'
 import { foldScheduleEvents, ScheduleLogError } from '@redspark/rsh-schedule/domain'
 import { foldSessionTitle } from '@redspark/rsh-session-title/native'
 import type { NativeSessionTitles } from '@redspark/rsh-session-title/native'
@@ -101,6 +103,8 @@ import { NativeSessionListFeed } from './session-list-follow.ts'
 import type { NativeSessionListItem, NativeSessionSearchItem, NativeSessionSearchPage } from '@redspark/rsh-client-native-session/list-types'
 import { NativeWebWorkspaceService, resolveNativeWorkspaceTrustSettings, type NativeWorkspaceTrustSettings } from './workspaces.ts'
 import { NativeWebDirectoryService } from './directories.ts'
+import { gitWorkspaceDiff, gitWorkspaceStatus, sourceControlDeadlineMs, sourceControlDiffRequest,
+  sourceControlStatusRequest } from './source-control.ts'
 import {
   NativeHostControlError, authorizeSubagentHistory, forkNativeWebSession, interruptNativeSubagent,
   listNativeSubagents, nativeHistoryCursorFits, parseNativeSubagentFollow, promptNativeSubagent,
@@ -521,6 +525,7 @@ const contextChildDetail = contextDetailSelect.extend(contextChildAddress).stric
 const endpoints = new Set(['session/list', 'session/history', 'session/context', 'session/context-detail', 'session/context-overview', 'session/create', 'session/prompt', 'session/cancel', 'session/status', 'session/start', 'session/await', 'session/attach', 'session/model-controls',
   'session/mode-controls', 'session/select-model', 'session/select-preset', 'session/select-plan-mode', 'session/permission-controls', 'session/select-permission',
   'session/answer-human', 'session/rename-title', 'session/refresh-title', 'session/search', 'session/archive', 'session/commands', 'session/command', 'settings/describe', 'settings/mutate', 'settings/open-document',
+  'fleet/settings', 'fleet/settings-update',
   'session/queue', 'session/steer', 'session/dequeue', 'session/submissions', 'session/submission/edit', 'session/submission/promote',
   'agent-presets/list',
   'agent-presets/read', 'agent-presets/copy', 'agent-presets/delete',
@@ -532,7 +537,7 @@ const endpoints = new Set(['session/list', 'session/history', 'session/context',
   'workspaces/archive-session', 'workspaces/search', 'workspaces/connect',
   'directories/pick', 'directories/list', 'directories/create-directory',
   'session/files/list', 'session/files/stat', 'session/files/read', 'session/files/read-all', 'session/files/read-related',
-  'session/files/search',
+  'session/files/search', 'session/scm/status', 'session/scm/diff',
   'feedback/session-record', 'feedback/message-list', 'feedback/message-put', 'feedback/message-delete', 'session/fork', 'subagents/list', 'subagents/prompt', 'subagents/interruptByParent'])
 const modelSelectionInput = z.strictObject({
   provider: z.string().min(1), model: z.string().min(1), reasoningEffort: z.string().min(1).optional(),
@@ -580,6 +585,7 @@ export interface NativeWebSelectionProviders {
   readonly presets?: NativeAgentPresetOperations | undefined
   readonly attachments?: AttachmentOperations | undefined
   readonly settings?: NativeSettingsService | undefined
+  readonly fleet?: NativeWebFleetSettings | undefined
   readonly credentials?: NativeCredentials | undefined
   readonly titles?: NativeSessionTitles | undefined
   readonly commands?: NativeCommandOperations | undefined
@@ -884,6 +890,22 @@ export class NativeWebSessionService {
   }
 
   /**
+   * Refuse a Web root write for a delegated or archived child.
+   * Addressed parent-child operations use their own admission.
+   * @param id - Session the Web client asked to start or resume.
+   * @param signal - cancellation for the stored header read.
+   */
+  private async rejectDelegatedWebWrite(id: SessionId, signal: AbortSignal): Promise<void> {
+    const owner = this.active.owners().find(candidate => candidate.session.id === id)
+    const stored = owner === undefined && typeof this.persistence.stat === 'function'
+      ? await this.persistence.stat(id, { signal }) : undefined
+    const header = owner?.session.header ?? stored?.header
+    signal.throwIfAborted()
+    if (this.selections.fleet?.isClosed(id) === true) throw new Error('native web session: archived Fleet child cannot resume')
+    if (header?.origin === 'subagent') throw new Error('native web session: subagent transcripts are read-only')
+  }
+
+  /**
    * Admit one root turn and expose it for attach and settlement.
    * @param request - Session identity, explicit or pending input, and the retained feed policy.
    * @param signal - caller cancellation before admission.
@@ -892,6 +914,8 @@ export class NativeWebSessionService {
   private async admitWebTurn(request: NativeWebTurnAdmission, signal: AbortSignal): Promise<{ admissionId: NativeSessionAdmissionId }> {
     signal.throwIfAborted()
     const { id } = request
+    await this.rejectDelegatedWebWrite(id, signal)
+    signal.throwIfAborted()
     this.releaseFinishedTurn(id)
     if (this.turns.has(id)) throw new Error('native web session: Session already has a pending turn')
     if (this.turns.size >= this.config.maxPendingRequests) throw new Error('native web session: turn settlement capacity reached')
@@ -1491,12 +1515,86 @@ export class NativeWebSessionService {
     return this.fileSystem
   }
 
-  private async workspaceFileRoot(id: SessionId, signal: AbortSignal): Promise<string> {
+  private async workspaceSessionHeader(id: SessionId, signal: AbortSignal): Promise<SessionHeader> {
     const owner = this.active.owners().find(candidate => candidate.session.id === id)
-    const snapshot = owner === undefined ? await this.persistence.stat(id, { signal }) : undefined
-    const header = owner?.session.header ?? snapshot?.header
+    const header = owner?.session.header ?? (await this.persistence.stat(id, { signal }))?.header
     if (header === undefined) throw new Error('native web session: unknown Session')
+    return header
+  }
+
+  private async workspaceFileRoot(id: SessionId, signal: AbortSignal): Promise<string> {
+    const header = await this.workspaceSessionHeader(id, signal)
     return header.cwd ?? this.workspaceForSession(id)?.path ?? this.config.cwd
+  }
+
+  private async sourceControlRoot(id: SessionId, signal: AbortSignal): Promise<{ cwd: string; target: FsTarget } | undefined> {
+    const header = await this.workspaceSessionHeader(id, signal)
+    const workspace = this.workspaceForSession(id)
+    const cwd = header.cwd ?? workspace?.path ?? this.config.cwd
+    if (header.origin === 'subagent' || (cwd !== this.config.cwd && cwd !== workspace?.path)) return undefined
+    const fs = this.fileSystem
+    const admitted = fs?.hostPathFor(cwd)
+    if (fs === undefined || admitted === undefined || !isAbsolute(admitted)) return undefined
+    const target = await fs.resolve(cwd, { signal })
+    const mapped = fs.hostPathFor(fs.processPath(target))
+    if (mapped === undefined || mapped !== fs.processPath(target)) return undefined
+    if (cwd !== this.config.cwd) {
+      if (resolve(admitted) !== mapped) return undefined
+      try {
+        const routeId = await this.routeForSession(id, signal, header)
+        const route = this.executor.rootExecution.resolve(routeId)
+        if (route.workspaceId !== workspace?.id || route.configuration.cwd !== mapped) return undefined
+      } catch {
+        signal.throwIfAborted()
+        return undefined
+      }
+    }
+    if (await realpath(admitted) !== mapped || !(await stat(mapped)).isDirectory()) return undefined
+    signal.throwIfAborted()
+    return { cwd: mapped, target }
+  }
+
+  private async readUntrackedSourceFile(root: FsTarget, path: string, limit: number, signal: AbortSignal,
+  ): Promise<{ bytes: Buffer; executable: boolean }> {
+    const fs = this.requireFileSystem()
+    const cwd = fs.processPath(root)
+    const target = await fs.resolve(path, { cwd, signal })
+    if (!fs.contains(root, target) || (await fs.lstat(path, { cwd }, signal))?.type !== 'file') {
+      throw new Error('Expected a regular file inside the Session workspace')
+    }
+    const absolute = fs.hostPathFor(fs.processPath(target))
+    if (absolute === undefined || absolute !== fs.processPath(target)) throw new Error('Expected a local file')
+    signal.throwIfAborted()
+    const file = await open(absolute, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK)
+    try {
+      const { info } = await this.verifyWorkspaceFileHandle(root, target, file, signal)
+      if (!info.isFile()) throw new Error('Expected a regular file')
+      const bytes = Buffer.allocUnsafe(limit)
+      let offset = 0
+      while (offset < limit) {
+        signal.throwIfAborted()
+        const { bytesRead } = await file.read(bytes, offset, limit - offset, offset)
+        if (bytesRead === 0) break
+        offset += bytesRead
+      }
+      signal.throwIfAborted()
+      return { bytes: bytes.subarray(0, offset), executable: (info.mode & 0o100n) !== 0n }
+    } finally {
+      await file.close()
+    }
+  }
+
+  private async sourceControlRequest(endpoint: string, payload: unknown, requestSignal: AbortSignal): Promise<unknown> {
+    const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(sourceControlDeadlineMs)])
+    if (endpoint === 'session/scm/status') {
+      const { sessionId: id } = sourceControlStatusRequest.parse(payload)
+      const root = await this.sourceControlRoot(sessionId(id), signal)
+      return root === undefined ? { kind: 'unavailable', reason: 'unsupported-workspace' } : gitWorkspaceStatus(root.cwd, signal)
+    }
+    const { sessionId: id, change } = sourceControlDiffRequest.parse(payload)
+    const root = await this.sourceControlRoot(sessionId(id), signal)
+    if (root === undefined) throw new Error('Session workspace does not support Git inspection')
+    return gitWorkspaceDiff(root.cwd, change, (path, limit) => this.readUntrackedSourceFile(root.target, path, limit, signal), signal)
   }
 
   private async inspectWorkspaceFilePath(rootPath: string, path: string, signal: AbortSignal, allowRoot = false): Promise<{
@@ -2115,11 +2213,24 @@ export class NativeWebSessionService {
       if (endpoint.startsWith('agent-presets/')) {
         return { ok: true, value: await this.controls.run(signal, accepted => this.agentPresets(endpoint, payload, accepted)) }
       }
+      if (endpoint.startsWith('fleet/')) {
+        const fleet = this.selections.fleet
+        if (fleet === undefined) throw new Error('Fleet settings are unavailable in this profile')
+        return { ok: true, value: await this.controls.run(signal, accepted => fleet.handle(endpoint, payload, async (id, admission) => {
+          if (this.workspaceForSession(id) === undefined && !this.active.owners().some(owner => owner.session.id === id && owner.invocation === 'root')) {
+            throw new Error('Fleet Session is outside the selected Workspace')
+          }
+          await this.routeForSession(id, admission)
+        }, accepted)) }
+      }
       if (endpoint.startsWith('settings/') || endpoint.startsWith('credentials/')) {
         return { ok: true, value: await this.controls.run(signal, accepted => this.configuration(endpoint, payload, accepted)) }
       }
       if (endpoint.startsWith('session/files/')) {
         return { ok: true, value: await this.requests.run(signal, accepted => this.workspaceFileRequest(endpoint, payload, accepted)) }
+      }
+      if (endpoint === 'session/scm/status' || endpoint === 'session/scm/diff') {
+        return { ok: true, value: await this.requests.run(signal, accepted => this.sourceControlRequest(endpoint, payload, accepted)) }
       }
       if (endpoint === 'session/start') return { ok: true, value: await this.start(payload, signal) }
       if (endpoint === 'session/await') return { ok: true, value: await this.settle(payload, signal) }
@@ -2367,6 +2478,9 @@ export class NativeWebSessionService {
       }
       if (endpoint.startsWith('session/files/')) {
         return { ok: false, error: { code: 'native/session-files', message: 'Session workspace file request failed.', details: {} } }
+      }
+      if (endpoint === 'session/scm/status' || endpoint === 'session/scm/diff') {
+        return { ok: false, error: { code: 'native/session-scm', message: 'Session source control request failed.', details: {} } }
       }
       if (endpoint === 'session/list' || endpoint === 'session/search' || endpoint === 'session/archive') {
         return { ok: false, error: { code: 'native/sessions', message: 'Session request failed.', details: {} } }
@@ -2646,7 +2760,7 @@ export class NativeWebSessionService {
     const context = this.listProjectionContext()
     const sessions = new Map(stored.map(snapshot => [snapshot.header.id, snapshot.header]))
     for (const owner of context.owners) sessions.set(owner.session.id, owner.session.header)
-    const headers = [...sessions.values()].filter(header => !context.archived.has(header.id))
+    const headers = [...sessions.values()].filter(header => header.origin !== 'subagent' && !context.archived.has(header.id))
     if (start > headers.length) throw new TypeError('native Session search cursor is outside the current list')
     const end = Math.min(headers.length, start + sessionSearchScanLimit)
     const normalized = request.query.toLowerCase()
@@ -2884,6 +2998,14 @@ export const plugin: NativePlugin = {
         authorizationKeys: _authorizationKeys, workspaceFiles: _workspaceFiles, nativeOpen: _nativeOpen, ...turn } = config
       const workspaceRegistry = context.require('workspaceRegistry')
       const settings = context.optional('settings')
+      const subagents = context.optional('subagents')
+      const fleet = settings === undefined || subagents?.providerName !== 'spawn' || subagents.registerFleetPolicy === undefined
+        ? undefined : new NativeWebFleetSettings(settings, context.require('activeSessions'), context.require('sessionPersistence'))
+      if (fleet !== undefined && subagents?.registerFleetPolicy !== undefined) {
+        context.own(() => fleet.dispose())
+        context.effect(subagents.registerFleetPolicy(fleet))
+        registerWebFleetTools(context, subagents)
+      }
       const defaultSettings = settings?.register<'agent-default-model', NativeDefaultModelSettings>(
         'agent-default-model', {}, resolveDefaultModelSettings,
       )
@@ -2941,11 +3063,11 @@ export const plugin: NativePlugin = {
         { directory: context.optional('modelDirectory'), defaultModel: readDefaultModel,
           presets: context.optional('agentPresets'), attachments: context.optional('attachments'),
           planMode: context.optional('planMode'), permissionPresets: context.optional('permissionPresets'),
-          settings: context.optional('settings'), credentials: context.optional('credentials'), titles: context.optional('sessionTitles'),
+          settings, fleet, credentials: context.optional('credentials'), titles: context.optional('sessionTitles'),
           commands: context.optional('commands'), commandScope: context.scope,
           sessionFeedback: context.optional('sessionFeedback'), messageFeedback: context.optional('messageFeedback'),
           fileReferences: context.optional('fileReferences'),
-          subagents: context.optional('subagents'),
+          subagents,
           workspaceRegistry, workspaceTrusted: path => workspaceService.trusted(path),
           executionFor: agent => context.require('agents').execution(agent),
           models: models === undefined ? undefined : { selection: models, executionFor: agent => context.require('agents').execution(agent) } },

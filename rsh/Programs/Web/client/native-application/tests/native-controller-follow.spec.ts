@@ -177,14 +177,14 @@ it('opens a running Session before settlement, reuses its transcript, and detach
   }
 })
 
-it('opens a verified one-shot transcript without admitting the child as an interactive Session', async () => {
+it.each(['one-shot', 'continuable'] as const)('reads a verified %s child without admitting it as an interactive Session', async (mode) => {
   const parent = makeHeader('parent-with-a-workflow')
   const child: SessionHeader = { ...makeHeader('workflow-worker'), origin: 'subagent', parentSession: parent.id }
   const event: SessionEvent = { type: 'session/end-seed', seq: SessionSeq(0), time: 1, data: {} }
   const childRow: NativeSessionListItem = { header: child, titleProjection: { status: 'absent' },
     updatedAt: 2, blank: false, running: false, completed: true, runningSubagentCount: 0, hasActiveSchedule: false }
   const subagentHistory = vi.fn<NativeSessionClient['subagentHistory']>().mockResolvedValue({
-    header: child, events: [event], inheritedEventCount: 0, mode: 'one-shot',
+    header: child, events: [event], inheritedEventCount: 0, mode,
   })
   const genericHistory = vi.fn(async () => ({ header: parent, events: [], inheritedEventCount: 0 }))
   const modeControls = vi.fn(async () => ({ current: null, options: [], revision: null, locked: false, canSelect: false,
@@ -200,12 +200,12 @@ it('opens a verified one-shot transcript without admitting the child as an inter
   const controller = new NativeConversationController(client, { maxLiveTextChars: 100, maxLiveEvents: 10 })
   try {
     await controller.load()
-    await expect(controller.open(child.id)).resolves.toBe(true)
+    await controller.select(child.id)
     await controller.idle()
     expect(controller.getSnapshot()).toMatchObject({ selected: child.id, header: child, events: [event], readOnly: true })
     expect(subagentHistory).toHaveBeenCalledWith({ parentSessionId: parent.id, childSessionId: child.id }, expect.any(AbortSignal))
     expect(() => controller.send('New instruction')).toThrow('this subagent transcript is read-only')
-    await expect(controller.open(child.id)).resolves.toBe(true)
+    await expect(controller.open(child.id)).resolves.toBe(false)
     expect(subagentHistory).toHaveBeenCalledOnce()
     expect(genericHistory).not.toHaveBeenCalled()
     expect(modeControls).not.toHaveBeenCalled()
@@ -215,9 +215,11 @@ it('opens a verified one-shot transcript without admitting the child as an inter
     await controller.idle()
     expect(controller.getSnapshot()).toMatchObject({ selected: parent.id, header: parent, events: [] })
     expect(controller.getSnapshot().readOnly).toBeUndefined()
-    subagentHistory.mockRejectedValueOnce(new Error('Child address refused'))
-    await expect(controller.open(child.id)).resolves.toBe(false)
-    expect(controller.getSnapshot()).toMatchObject({ selected: parent.id, error: 'Child address refused' })
+    await expect(controller.open(child.id)).resolves.toBe(true)
+    expect(controller.getSnapshot()).toMatchObject({
+      selected: parent.id, childInspection: { parentSessionId: parent.id, childSessionId: child.id },
+    })
+    expect(subagentHistory).toHaveBeenCalledOnce()
   } finally {
     await controller.close()
   }
@@ -256,25 +258,25 @@ it.each([
   const controller = new NativeConversationController(client, { maxLiveTextChars: 100, maxLiveEvents: 10 })
   try {
     await controller.load()
-    const opened = controller.open(child.id)
+    const opened = controller.select(child.id)
     await vi.waitFor(() => { expect(subagentHistory).toHaveBeenCalledOnce() })
     if (!duringOpen) {
       initial.resolve(history)
-      await expect(opened).resolves.toBe(true)
+      await opened
       expect(controller.getSnapshot().events).toEqual([starting])
     }
     frames.publish({ type: 'upsert', item: completed })
     await vi.waitFor(() => { expect(controller.getSnapshot().sessions).toEqual([completed]) })
     if (duringOpen) {
       initial.resolve(history)
-      await expect(opened).resolves.toBe(true)
+      await opened
     }
     await vi.waitFor(() => { expect(controller.getSnapshot().events).toEqual([starting, final]) })
     expect(subagentHistory).toHaveBeenLastCalledWith(
-      { parentSessionId: parent.id, childSessionId: child.id, mode: 'one-shot' }, expect.any(AbortSignal),
+      { parentSessionId: parent.id, childSessionId: child.id }, expect.any(AbortSignal),
     )
     await controller.idle()
-    await expect(controller.open(child.id)).resolves.toBe(true)
+    await expect(controller.open(child.id)).resolves.toBe(false)
     expect(subagentHistory).toHaveBeenCalledTimes(2)
   } finally {
     initial.resolve(history)
@@ -797,4 +799,102 @@ it('re-reads durable history when a slash command started no turn', async () => 
   } finally {
     await controller.close()
   }
+})
+
+it('opens a grandchild transcript with its direct parent and child ids', async () => {
+  const root = makeHeader('fleet-root')
+  const child: SessionHeader = { ...makeHeader('fleet-child'), origin: 'subagent', parentSession: root.id }
+  const grandchild: SessionHeader = { ...makeHeader('fleet-grandchild'), origin: 'subagent', parentSession: child.id }
+  const row = (header: SessionHeader): NativeSessionListItem => ({ header, titleProjection: { status: 'absent' },
+    updatedAt: 1, blank: false, running: false, completed: true, runningSubagentCount: 0, hasActiveSchedule: false })
+  const client = {
+    async modelControls() { return { catalog: null, canSelectModel: false, presets: [] } },
+    async *follow() { yield { type: 'baseline' as const, items: [row(root), row(child), row(grandchild)] } },
+    async submissions() { return { throughSeq: -1, submissions: [] } },
+    async history() { return { header: root, events: [], inheritedEventCount: 0 } },
+    async modeControls() { return { current: null, options: [], revision: null, locked: false, canSelect: false,
+      planMode: { available: false, active: false } } },
+    async permissionControls() { return { available: false, currentValue: null, options: [] } },
+    async attach() { return undefined },
+  } as unknown as NativeSessionClient
+  const controller = new NativeConversationController(client, { maxLiveTextChars: 100, maxLiveEvents: 10 })
+  try {
+    await controller.load()
+    await controller.select(root.id)
+    await controller.idle()
+    await expect(controller.open(grandchild.id)).resolves.toBe(true)
+    expect(controller.getSnapshot()).toMatchObject({
+      selected: root.id,
+      childInspection: { parentSessionId: child.id, childSessionId: grandchild.id },
+    })
+    expect(controller.getSnapshot().readOnly).toBeUndefined()
+  } finally {
+    await controller.close()
+  }
+})
+
+it('opens a child through its root and refuses a child outside the selected workspace', async () => {
+  const root = makeHeader('fleet-root')
+  const other = makeHeader('other-root')
+  const child: SessionHeader = { ...makeHeader('fleet-child'), origin: 'subagent', parentSession: root.id }
+  const orphan: SessionHeader = { ...makeHeader('orphan-child'), origin: 'subagent' }
+  const row = (header: SessionHeader): NativeSessionListItem => ({ header, titleProjection: { status: 'absent' },
+    updatedAt: 1, blank: false, running: false, completed: true, runningSubagentCount: 0, hasActiveSchedule: false })
+  const released: SessionId[] = []
+  const client = {
+    async modelControls() { return { catalog: null, canSelectModel: false, presets: [] } },
+    async *follow() { yield { type: 'baseline' as const, items: [row(root), row(other), row(child), row(orphan)] } },
+    async submissions() { return { throughSeq: -1, submissions: [] } },
+    async history(id: SessionId) {
+      if (id === other.id) return { header: { ...other, origin: 'subagent', parentSession: root.id }, events: [], inheritedEventCount: 0 }
+      return { header: root, events: [], inheritedEventCount: 0 }
+    },
+    async modeControls() { return { current: null, options: [], revision: null, locked: false, canSelect: false,
+      planMode: { available: false, active: false } } },
+    async permissionControls() { return { available: false, currentValue: null, options: [] } },
+    async attach() { return undefined },
+  } as unknown as NativeSessionClient
+  const controller = new NativeConversationController(client, { maxLiveTextChars: 100, maxLiveEvents: 10 }, async (id) => {
+    released.push(id)
+    return () => { released.push(id) }
+  })
+  try {
+    await controller.load()
+    await expect(controller.open(orphan.id)).resolves.toBe(false)
+    await expect(controller.open(child.id)).resolves.toBe(true)
+    expect(controller.getSnapshot()).toMatchObject({
+      selected: root.id, childInspection: { parentSessionId: root.id, childSessionId: child.id },
+    })
+    expect(released.filter(id => id === root.id).length).toBeGreaterThan(0)
+    await controller.select(other.id)
+    expect(controller.getSnapshot().error).toContain('open the subagent from its parent Workspace')
+  } finally { await controller.close() }
+})
+
+it('refuses a grandchild outside the selected workspace and an inspection with no child', async () => {
+  const root = makeHeader('fleet-root')
+  const other = makeHeader('other-root')
+  const child: SessionHeader = { ...makeHeader('fleet-child'), origin: 'subagent', parentSession: root.id }
+  const grandchild: SessionHeader = { ...makeHeader('fleet-grandchild'), origin: 'subagent', parentSession: child.id }
+  const row = (header: SessionHeader): NativeSessionListItem => ({ header, titleProjection: { status: 'absent' },
+    updatedAt: 1, blank: false, running: false, completed: true, runningSubagentCount: 0, hasActiveSchedule: false })
+  const client = {
+    async modelControls() { return { catalog: null, canSelectModel: false, presets: [] } },
+    async *follow() { yield { type: 'baseline' as const, items: [row(root), row(other), row(child), row(grandchild)] } },
+    async submissions() { return { throughSeq: -1, submissions: [] } },
+    async history() { return { header: other, events: [], inheritedEventCount: 0 } },
+    async modeControls() { return { current: null, options: [], revision: null, locked: false, canSelect: false,
+      planMode: { available: false, active: false } } },
+    async permissionControls() { return { available: false, currentValue: null, options: [] } },
+    async attach() { return undefined },
+  } as unknown as NativeSessionClient
+  const controller = new NativeConversationController(client, { maxLiveTextChars: 100, maxLiveEvents: 10 })
+  try {
+    await controller.load()
+    expect(controller.inspectChildren()).toBe(false)
+    await controller.select(other.id)
+    await controller.idle()
+    expect(controller.inspectChildren(grandchild.id)).toBe(false)
+    await expect(controller.open(grandchild.id)).resolves.toBe(false)
+  } finally { await controller.close() }
 })

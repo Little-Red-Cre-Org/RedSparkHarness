@@ -5,7 +5,7 @@
 import { defineStore, type EngineStoreHandle } from '@redspark/rsh-client-store'
 import type { MainPanelId } from './service.ts'
 import {
-  clampWidth, RIGHTBAR_DEFAULT_RATIO, RIGHTBAR_MAX_RATIO, RIGHTBAR_MIN,
+  clampWidth, defaultRightbarWidth, RIGHTBAR_MAX_RATIO, RIGHTBAR_MIN,
   SIDEBAR_AUTO_COLLAPSE, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN,
 } from './columns.ts'
 
@@ -17,6 +17,7 @@ type LayoutState = {
   panelInfo: {
     /** Null selects the Conversation; global panels keep the current Session intact. */
     activePanelId: MainPanelId | null
+    keepConversation?: true
   }
   layoutInfo: LayoutInfo
 }
@@ -57,7 +58,7 @@ export type LayoutInfo = {
  * return type); drift fails assignability at the defineStore call.
  */
 type LayoutActions = {
-  selectPanel: (draft: LayoutState, panelId: MainPanelId | null) => void
+  selectPanel: (draft: LayoutState, panelId: MainPanelId | null, keepConversation?: boolean) => void
   retainMainPanels: (draft: LayoutState, panelIds: readonly string[]) => void
   setSidebar: (draft: LayoutState, px: number) => void
   toggleSidebar: (draft: LayoutState) => void
@@ -71,7 +72,7 @@ type LayoutActions = {
 /**
  * Create the layout panel store handle. For the sidebar the preference IS the
  * width, so closing it forgets its drag width — reopening restores the contract
- * default. The right panel initializes at 45% of the frame on first opening
+ * default. The right panel initializes from the measured frame on first opening
  * and keeps that px preference across resizes and close. Drag writes clamp to
  * the current frame's range. Narrow sidebar toggles change only the expansion
  * override; opening the right panel clears that override.
@@ -93,12 +94,15 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
       },
     }),
     actions: {
-      selectPanel: (d, panelId: MainPanelId | null) => {
+      selectPanel: (d, panelId: MainPanelId | null, keepConversation?: boolean) => {
         d.panelInfo.activePanelId = panelId
+        if (panelId !== null && keepConversation === true) d.panelInfo.keepConversation = true
+        else delete d.panelInfo.keepConversation
       },
       retainMainPanels: (d, panelIds: readonly string[]) => {
         if (d.panelInfo.activePanelId !== null && !panelIds.includes(d.panelInfo.activePanelId)) {
           d.panelInfo.activePanelId = null
+          delete d.panelInfo.keepConversation
         }
       },
       setSidebar: (d, px: number) => {
@@ -133,8 +137,10 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
         if (!d.layoutInfo.rightbarShown || d.layoutInfo.rightbarTrack !== track || d.layoutInfo.rightbarFullscreen !== fullscreen) {
           d.layoutInfo.rightbarInstant = d.layoutInfo.rightbarFullscreen && !fullscreen
         }
-        if (!d.layoutInfo.rightbarShown && d.layoutInfo.viewportWidth < SIDEBAR_AUTO_COLLAPSE) d.layoutInfo.narrowExpanded = false
-        d.layoutInfo.rightbar ??= Math.max(RIGHTBAR_MIN, Math.round(d.layoutInfo.viewportWidth * RIGHTBAR_DEFAULT_RATIO))
+        if (fullscreen || !d.layoutInfo.rightbarShown && d.layoutInfo.viewportWidth < SIDEBAR_AUTO_COLLAPSE) {
+          d.layoutInfo.narrowExpanded = false
+        }
+        d.layoutInfo.rightbar ??= defaultRightbarWidth(d.layoutInfo.viewportWidth)
         d.layoutInfo.rightbarShown = true
         d.layoutInfo.rightbarTrack = track
         d.layoutInfo.rightbarFullscreen = fullscreen

@@ -75,8 +75,10 @@ export interface NativeConversationSnapshot {
   readonly sessions: readonly NativeSessionListItem[]
   /** Selected identity, if any. */
   readonly selected?: SessionId | undefined
-  /** The selected one-shot subagent is a read-only transcript. */
+  /** The selected subagent is a read-only transcript. */
   readonly readOnly?: true | undefined
+  /** Requested child transcript view, scoped to the selected parent. */
+  readonly childInspection?: NativeChildInspection | undefined
   /** Durable events already read for the selected Session, in log order. */
   readonly events?: readonly SessionEvent[] | undefined
   /** Fork prefix excluded from the selected Session's own events; absent means zero. */
@@ -87,6 +89,46 @@ export interface NativeConversationSnapshot {
   readonly navigationPending?: boolean | undefined
   /** Last rejected Native Session operation, when one is visible to the shell. */
   readonly error?: string | undefined
+}
+
+/** Keep a child transcript request independent of the main Session selection. */
+export interface NativeChildInspection {
+  readonly parentSessionId: SessionId
+  readonly childSessionId?: SessionId | undefined
+  readonly revision: number
+}
+
+/** Report whether `sessionId` is `workspaceId` or a descendant in the Session index.
+ * @param workspaceId - Workspace whose selected root owns the viewer.
+ * @param sessionId - candidate Session.
+ * @param sessions - Host-ordered Session index.
+ * @returns whether the candidate belongs to that Workspace.
+ */
+export function sessionUnderWorkspace(workspaceId: SessionId, sessionId: SessionId,
+  sessions: readonly { readonly header: { readonly id: SessionId; readonly parentSession?: SessionId | undefined } }[],
+): boolean {
+  const seen = new Set<SessionId>()
+  let current: SessionId | undefined = sessionId
+  while (current !== undefined && !seen.has(current)) {
+    if (current === workspaceId) return true
+    seen.add(current)
+    current = sessions.find(row => row.header.id === current)?.header.parentSession
+  }
+  return false
+}
+
+/** Keep an addressed child request when its parent belongs to the selected Workspace.
+ * @param workspaceId - selected root Session.
+ * @param sessions - Host-ordered Session index.
+ * @param inspection - pending child transcript request.
+ * @returns the request when the selected Workspace should show it.
+ */
+export function childInspectionForWorkspace(workspaceId: SessionId,
+  sessions: readonly { readonly header: { readonly id: SessionId; readonly parentSession?: SessionId | undefined } }[],
+  inspection: NativeChildInspection | undefined,
+): NativeChildInspection | undefined {
+  if (inspection === undefined || !sessionUnderWorkspace(workspaceId, inspection.parentSessionId, sessions)) return undefined
+  return inspection
 }
 
 /** Apply the legacy display-label order to the Host title projection and Session header facts. */
@@ -134,9 +176,9 @@ export interface NativeConversationService {
   failNavigation(token: number, error: unknown): void
   /** Select an identity from the Host-owned Session index. */
   select(id: SessionId): Promise<void>
-  /** Show the Conversation tab for a stored Session, reusing the current transcript when it is already selected.
+  /** Show a stored Session or inspect its addressed child transcript through the selected parent.
    * @param id - Session to show.
-   * @returns whether the requested Session was selected successfully.
+   * @returns whether the requested view opened successfully.
    */
   open(id: SessionId): Promise<boolean>
   /** Clear the selected Session and its conversation projection, detaching a running turn without cancelling it.

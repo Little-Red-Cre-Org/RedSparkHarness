@@ -73,6 +73,12 @@ export interface NativeWebOptions {
     readonly file: string
     /** Replay override document, for scripts that need hang sidecars or path tokens. */
     readonly overrideFile?: string
+    /** Recorded child logs bound after the primary script, in first-call order. */
+    readonly childFiles?: readonly string[]
+    /** Sidecars aligned by index with `childFiles`. */
+    readonly childOverrideFiles?: readonly string[]
+    /** Append one JSON line of message text for each model call. */
+    readonly requestLog?: string
     readonly paceMs?: number
     readonly providers?: readonly {
       readonly id: string
@@ -260,11 +266,13 @@ export async function launchNativeWeb(options: NativeWebOptions = {}): Promise<N
       config: {
         file: options.replay.file,
         ...options.replay.overrideFile === undefined ? {} : { overrideFile: options.replay.overrideFile },
+        ...options.replay.childFiles === undefined ? {} : { childFiles: [...options.replay.childFiles] },
+        ...options.replay.childOverrideFiles === undefined ? {} : { childOverrideFiles: [...options.replay.childOverrideFiles] },
         ...options.replay.paceMs === undefined ? {} : { paceMs: options.replay.paceMs },
         ...options.replay.providers === undefined ? {} : { providers: options.replay.providers },
       },
     })
-    writeReplayModel(profileDir)
+    writeReplayModel(profileDir, options.replay.requestLog)
   } else if (options.silentModel !== false && !rows.some(row => row.id === 'model')) {
     rows.push({ id: 'model', plugin: 'native-silent-model', scope: 'root' })
     writeSilentModel(profileDir, !rows.some(row => row.plugin === '@redspark/rsh-agent-preset-standing' && row.scope === 'standard'))
@@ -401,7 +409,7 @@ export async function waitForNativeComposerReady(page: Page, timeoutMs = 20_000)
  * composer reads, re-exporting the shared Native replay Provider.
  * @param profileDir - profile whose `node_modules` receives the package.
  */
-function writeReplayModel(profileDir: string): void {
+function writeReplayModel(profileDir: string, requestLog?: string): void {
   const dir = join(profileDir, 'node_modules/native-web-replay')
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'package.json'), JSON.stringify({
@@ -423,6 +431,7 @@ function writeReplayModel(profileDir: string): void {
   const replayEntry = pathToFileURL(join(REPO_ROOT, 'rsh/Tests/test-support/llm-replay/lib/native.js')).href
   writeFileSync(join(dir, 'native.mjs'), [
     `import { plugin as replay } from ${JSON.stringify(replayEntry)}`,
+    ...requestLog === undefined ? [] : ["import { appendFileSync } from 'node:fs'"],
     '',
     'export const plugin = {',
     '  ...replay,',
@@ -431,6 +440,26 @@ function writeReplayModel(profileDir: string): void {
     '  resolve(input) {',
     '    const install = replay.resolve(input)',
     '    return (context) => {',
+    ...requestLog === undefined ? [] : [
+      '      const provide = context.provide.bind(context)',
+      '      context.provide = (key, service) => {',
+      "        if (key === 'model' && typeof service?.stream === 'function') {",
+      '          const stream = service.stream.bind(service)',
+      '          service = { ...service, stream(options) {',
+      '            const texts = []',
+      '            const visit = (value) => {',
+      "              if (typeof value === 'string') texts.push(value)",
+      '              else if (Array.isArray(value)) for (const item of value) visit(item)',
+      "              else if (value !== null && typeof value === 'object') for (const item of Object.values(value)) visit(item)",
+      '            }',
+      '            visit(options.messages)',
+      `            appendFileSync(${JSON.stringify(requestLog)}, JSON.stringify({ sessionId: options.sessionId, texts }) + '\\n')`,
+      '            return stream(options)',
+      '          } }',
+      '        }',
+      '        provide(key, service)',
+      '      }',
+    ],
     '      install(context)',
     '      context.provide(\'modelDirectory\', {',
     '        providers: () => (input?.providers ?? []).map(entry => ({ id: entry.id, name: entry.id })),',

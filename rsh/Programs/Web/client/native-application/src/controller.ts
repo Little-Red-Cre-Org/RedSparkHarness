@@ -16,6 +16,18 @@ function didSettle(previous: NativeSessionListItem | undefined, next: NativeSess
   return previous !== undefined && !next.running && (previous.running || !previous.completed && next.completed)
 }
 
+function sessionUnderWorkspace(workspaceId: SessionId, sessionId: SessionId,
+  sessions: readonly NativeSessionListItem[]): boolean {
+  const seen = new Set<SessionId>()
+  let current: SessionId | undefined = sessionId
+  while (current !== undefined && !seen.has(current)) {
+    if (current === workspaceId) return true
+    seen.add(current)
+    current = sessions.find(row => row.header.id === current)?.header.parentSession
+  }
+  return false
+}
+
 /** Settled durable history and the Client's outstanding operation. */
 export interface ConversationSnapshot {
   readonly header?: SessionHeader | undefined
@@ -33,8 +45,13 @@ export interface ConversationSnapshot {
   readonly selected?: SessionId | undefined
   /** Selection-preserving requests to reveal the Conversation tab. */
   readonly conversationOpenRevision?: number | undefined
-  /** An addressed transcript from a one-shot subagent. */
+  /** An addressed transcript from a subagent. */
   readonly readOnly?: true | undefined
+  readonly childInspection?: {
+    readonly parentSessionId: SessionId
+    readonly childSessionId?: SessionId | undefined
+    readonly revision: number
+  } | undefined
   /** Whether a pending navigation blocks composer submissions. */
   readonly navigationPending?: boolean | undefined
   readonly events: readonly SessionEvent[]
@@ -91,8 +108,10 @@ export class NativeConversationController {
   /**
    * @param client - selected Host Session Consumer; this controller does not close the shared Provider.
    * @param limits - maximum retained live presentation.
+   * @param takeSelection - optional handoff that releases another view before this controller attaches.
    */
-  constructor(private readonly client: NativeSessionClient, private readonly limits: NativeConversationLimits) {}
+  constructor(private readonly client: NativeSessionClient, private readonly limits: NativeConversationLimits,
+    private readonly takeSelection?: (id: SessionId) => Promise<() => void>) {}
 
   /** Read the current conversation view.
    * @returns immutable view snapshot, stable until an operation publishes a change. */
@@ -215,6 +234,7 @@ export class NativeConversationController {
       : this.client.history(id, this.lifetime.signal, afterSeq))
     this.lifetime.signal.throwIfAborted()
     if (history.header.id !== id) throw new Error('native conversation: history belongs to another Session')
+    if (history.header.origin === 'subagent') throw new Error('native conversation: open the subagent from its parent Workspace')
     const events = history.afterSeq === undefined || retained === undefined ? history.events
       : history.events.length === 0 ? retained : [...retained, ...history.events]
     if (previous !== undefined && previous.id !== id) {
@@ -243,10 +263,6 @@ export class NativeConversationController {
     const history = await this.client.subagentHistory({
       parentSessionId: header.parentSession, childSessionId: id,
     }, this.lifetime.signal)
-    if (history.mode === 'continuable') {
-      await this.restore(id, true, onSelected)
-      return
-    }
     this.durableHistory = undefined
     this.previousHistory = undefined
     this.publish({ selected: id, header: history.header, events: history.events,
@@ -539,7 +555,7 @@ export class NativeConversationController {
   private refreshReadOnlyTranscript(id: SessionId, parentSessionId: SessionId): void {
     const signal = AbortSignal.any([this.lifetime.signal, this.selectionAbort.signal])
     const isSelected = (): boolean => !signal.aborted && this.snapshot.selected === id
-    const work = this.client.subagentHistory({ parentSessionId, childSessionId: id, mode: 'one-shot' }, signal).then((history) => {
+    const work = this.client.subagentHistory({ parentSessionId, childSessionId: id }, signal).then((history) => {
       if (!isSelected() || (history.events.at(-1)?.seq ?? -1) < (this.snapshot.events.at(-1)?.seq ?? -1)) return
       this.publish({ header: history.header, events: history.events, inheritedEventCount: history.inheritedEventCount })
     }).catch((error: unknown) => {
@@ -589,20 +605,60 @@ export class NativeConversationController {
     return this.selectSession(id)
   }
 
+  /** Request the Workspace child viewer for the current parent without attaching to a child turn.
+   * @param childSessionId - direct child to inspect, or undefined to show the child list.
+   * @returns whether the selected parent accepted the inspection request.
+   */
+  inspectChildren(childSessionId?: SessionId): boolean {
+    const { selected: parentSessionId, sessions, childInspection } = this.snapshot
+    if (parentSessionId === undefined) return false
+    if (!sessions.some(({ header }) => header.parentSession === parentSessionId && header.origin === 'subagent'
+      && (childSessionId === undefined || childSessionId === header.id))) return false
+    this.publish({ childInspection: { parentSessionId, childSessionId, revision: (childInspection?.revision ?? 0) + 1 } })
+    return true
+  }
+
+  /** Publish a read-only transcript for a child that is not a direct child of the selected root.
+   * @param parentSessionId - direct parent stored on the child header.
+   * @param childSessionId - subagent to read.
+   * @returns true after publishing the addressed inspection.
+   */
+  private inspectAddressedChild(parentSessionId: SessionId, childSessionId: SessionId): boolean {
+    const revision = (this.snapshot.childInspection?.revision ?? 0) + 1
+    this.publish({ childInspection: { parentSessionId, childSessionId, revision } })
+    return true
+  }
+
   private async selectSession(id: SessionId, onSelected?: () => void): Promise<void> {
     await this.detachTurn()
     this.followErrorOwner = undefined
     this.beginSelection()
     this.publish({ state: 'loading', error: undefined })
-    await this.run(() => this.restoreFromIndex(id, onSelected))
+    await this.run(async () => {
+      const release = await this.takeSelection?.(id)
+      try { await this.restoreFromIndex(id, onSelected) } finally { release?.() }
+    })
   }
 
-  /** Show the Conversation tab, reading history only for a different Session.
+  /** Show the Conversation tab or request the parent Workspace's read-only child viewer.
    * @param id - Session to show.
    * @returns whether the requested transcript is selected.
    */
   async open(id: SessionId): Promise<boolean> {
     this.lifetime.signal.throwIfAborted()
+    const child = this.snapshot.sessions.find(row => row.header.id === id)?.header
+    if (child?.origin === 'subagent') {
+      if (child.parentSession === undefined) return false
+      if (child.parentSession === this.snapshot.selected) return this.inspectChildren(id)
+      const parent = this.snapshot.sessions.find(row => row.header.id === child.parentSession)?.header
+      if (parent === undefined) return false
+      if (parent.origin === 'subagent') {
+        const selected = this.snapshot.selected
+        if (selected === undefined || !sessionUnderWorkspace(selected, parent.id, this.snapshot.sessions)) return false
+        return this.inspectAddressedChild(child.parentSession, id)
+      }
+      return await this.open(parent.id) && this.inspectChildren(id)
+    }
     if (this.snapshot.selected === id && this.snapshot.state !== 'loading') {
       this.navigation++
       this.publish({ navigationPending: false, conversationOpenRevision: (this.snapshot.conversationOpenRevision ?? 0) + 1 })

@@ -1,5 +1,5 @@
 ---
-description: "Shared file response types and bounded text paging for the Native Web Client and Host."
+description: "Shared workspace file and source control types with bounded text paging for the Native Web Client and Host."
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use the shared wire types for file previews and directory listings. Host code can cut a text page without retaining the rest of the file.
+Use the shared wire types for file previews, directory listings, and source control status and patches. Host code can cut a text page without retaining the rest of the file.
 
 ## Table of Contents
 

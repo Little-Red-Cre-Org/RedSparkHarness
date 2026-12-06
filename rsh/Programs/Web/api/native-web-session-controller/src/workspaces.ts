@@ -29,7 +29,7 @@ const reorderSessionRequest = z.strictObject({
 })
 const archiveRequest = z.strictObject({ sessionId: z.string().min(1) })
 const searchRequest = z.strictObject({ query: z.string() })
-const connectRequest = z.strictObject({ workspaceId: z.string().min(1), trust: z.boolean().optional() })
+const connectRequest = z.strictObject({ workspaceId: z.string().min(1), trust: z.boolean().optional(), fresh: z.boolean().optional() })
 const userVisibleErrors = new Set([
   'Workspace path must be absolute',
   'Workspace path must be an existing absolute directory',
@@ -258,7 +258,7 @@ export class NativeWebWorkspaceService {
         return { ok: true, value: await this.enqueue(signal, () => {
           const workspace = this.requireWorkspace(workspaceId(request.workspaceId))
           requestPath = workspace.path
-          return this.connectWorkspace(workspace, request.trust === true, signal)
+          return this.connectWorkspace(workspace, request.trust === true, request.fresh === true, signal)
         }) }
       }
       throw new Error('Unsupported Workspace request')
@@ -318,10 +318,12 @@ export class NativeWebWorkspaceService {
     await this.unsubscribe()
   }
 
-  private async connectWorkspace(workspace: Workspace, trust: boolean, signal: AbortSignal): Promise<{ sessionId: SessionId }> {
+  private async connectWorkspace(
+    workspace: Workspace, trust: boolean, fresh: boolean, signal: AbortSignal,
+  ): Promise<{ sessionId: SessionId }> {
     const routeId = await this.workspaceRouteId(workspace.id, trust || this.trusted(workspace.path), signal)
     if (trust) await this.rememberTrust(workspace.path)
-    for (const candidate of workspace.sessionIds) {
+    for (const candidate of fresh ? [] : workspace.sessionIds) {
       if (this.registry.archivedSessionIds.includes(candidate)) continue
       const history = await readNativeSessionHistory(candidate, {
         active: this.active, persistence: this.persistence, maxHistoryEvents: this.maxHistoryEvents,

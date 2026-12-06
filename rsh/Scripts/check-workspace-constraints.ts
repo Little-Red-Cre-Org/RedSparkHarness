@@ -199,10 +199,12 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@redspark/rsh-client-ui-dockkit': ['lib/**/*.css'],
   '@redspark/rsh-client-web': ['lib/boot-page.js', 'lib/**/*.css', 'lib/native-boot.js'],
   '@redspark/rsh-client-ui-theme': ['lib/theme-contract.js', 'lib/styles'],
-  '@redspark/rsh-client-ui-context-insight': ['lib/views.module.css'],
+  '@redspark/rsh-client-ui-context-insight': ['lib/views.module.css', 'lib/fleet-overview.module.css'],
   '@redspark/rsh-client-ui-sidebar-right': [
     'lib/native-ui.module.css',
     'lib/native-files.module.css',
+    'lib/native-changes.module.css',
+    'lib/native-split.module.css',
   ],
   '@redspark/rsh-client-ui-sidebar': ['lib/client/SidebarRoot.module.css', 'lib/schedule-manager.module.css'],
   '@redspark/rsh-client-ui-layout': ['lib/client/AppFrame.module.css'],

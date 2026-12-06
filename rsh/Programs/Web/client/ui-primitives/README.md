@@ -47,8 +47,8 @@ Check this table before writing a control in a feature package. A plugin cannot 
 | `ProjectRowItem`, `SessionNodeItem`, `SearchResultItem` | Props-only Workspace and Session rows shared by the legacy and native sidebar compositions. Project and Session tree rows accept an owner-supplied `tabIndex`; Enter and Space activate them. `SessionNodeItem.allowRemove` hides the legacy confirmation action when its owner supports archive only. |
 | `WorkspaceSectionHeader`, `WorkspaceSectionEmpty` | Props-only Workspace section header and localized empty state shared by sidebar compositions. |
 | `DirectoryBrowser` | Callback-driven Miller-column directory picker with path navigation, folder creation, hidden-entry display, and owner-supplied localized copy. |
-| `SidebarPathBar` | Responsive path header shared by file panes and Session details; callers supply the path and trailing controls. |
-| `WorkspaceFileTreeRows` | Props-only directory and file rows shared by the legacy file-tree tab and Native Session details. The owner supplies listing state, labels, and open/toggle callbacks. |
+| `SidebarPathBar` | Responsive path header shared by file panes and Session details; callers supply the path, an optional leading icon, and trailing controls. |
+| `WorkspaceFileTreeRows` | Props-only directory and file rows shared by the legacy file-tree tab and Native Session details. The owner supplies listing state, labels, and open or toggle callbacks. It may also supply the current file path and a loaded-file filter. |
 | `WorkspaceCodePreview`, `WorkspaceMarkdownPreview`, `WorkspaceHtmlPreview`, `WorkspaceImagePreview` | Cordis-free presentations shared by legacy document viewers and Native workspace previews; owners supply file contents, labels, and HTML related-file reads. |
 | `LoadingIndicator` | Localized loading status shared by file and document previews. |
 | `ConnectionIndicator` | Inline connection-recovery control across outage, retry, and recovered states. |

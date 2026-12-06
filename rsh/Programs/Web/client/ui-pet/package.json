@@ -28,9 +28,10 @@
       ],
       "requires": [
         "clientSlots",
-        "clientLocale"
+        "clientLocale",
+        "clientNativeConversation"
       ],
-      "optional": [],
+      "optional": ["clientNativeLayout"],
       "provides": [
         "clientNativePet"
       ]

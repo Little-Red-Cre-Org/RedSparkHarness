@@ -42,6 +42,7 @@ function Shell({ renderSlot }: PropsRenderSlots<Slots>) {
     <aside aria-label="Fixture Fleet details">{renderSlot('native.rightbar.section', { sessionId: parent }, { entryKey: 'fleet' })}</aside>
     {renderSlot('shell.overlay', {})}
     {renderSlot('settings.section', { close: () => {} }, { only: 'context-insight' })}
+    {renderSlot('settings.section', { close: () => {} }, { only: 'agent-fleet' })}
   </>
 }
 
@@ -83,6 +84,8 @@ it.each([true, false])('installs real Native contributions with Workspace files 
       if (await pricesChanged.promise) yield { type: 'llm/adapters-updated' } as const
     },
     accountsBalance: account, deepseekApiBalance: balance,
+    fleetSettings: async () => ({ defaults: { maxLayers: 4, maxAgents: 4, allowManagement: true }, active: 0 }),
+    fleetSettingsUpdate: async () => ({ defaults: { maxLayers: 4, maxAgents: 4, allowManagement: true }, active: 0 }),
   } satisfies Partial<NativeSessionClient>
   const services: NativePlugin = {
     name: 'context-test-services', apiVersion: 1, targets: ['client'], requires: [],
@@ -207,7 +210,11 @@ it.each([true, false])('installs real Native contributions with Workspace files 
     expect(open).toHaveBeenLastCalledWith(child)
     expect(closeRightbar).not.toHaveBeenCalled()
     await act(async () => { selectingChild.resolve(true) })
-    expect(closeRightbar).toHaveBeenCalledOnce()
+    expect(closeRightbar).not.toHaveBeenCalled()
+    fireEvent.click(railFleet.getByRole('button', { name: 'Open session for fixture-parent' }))
+    await waitFor(() => { expect(closeRightbar).toHaveBeenCalled() })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => { expect(screen.getByText('Saved.')).toBeTruthy() })
 
     fireEvent.change(screen.getByRole('combobox', { name: 'DeepSeek balance' }), { target: { value: 'api' } })
     expect(await screen.findByText('USD 1.50')).toBeTruthy()

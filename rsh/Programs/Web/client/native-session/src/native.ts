@@ -35,6 +35,11 @@ import type { AuthorizationFrame, AuthorizationMethod } from '@redspark/rsh-auth
 import { createNativeWorkspaceClients } from './workspaces.ts'
 import { NativeSessionRpcError } from './rpc-error.ts'
 export { NativeSessionRpcError } from './rpc-error.ts'
+import { createNativeSourceControlClient, type NativeSourceControlClient } from './source-control.ts'
+export type {
+  NativeSourceControlChange, NativeSourceControlDiff, NativeSourceControlStatus,
+} from '@redspark/rsh-api-workspace-files/native-types'
+export type { NativeSourceControlClient } from './source-control.ts'
 import { nativeSubmissionRequestId as brandSubmissionRequestId } from './follow-types.ts'
 import type { NativePendingSubmission, NativeSubmissionAcknowledgement, NativeSubmissionEditResult,
   NativeSubmissionPromotionResult, NativeSubmissionsSnapshot,
@@ -155,6 +160,8 @@ declare module '@redspark/rsh-native-runtime' {
     clientNativeDirectoryPicker: import('./workspaces.ts').NativeDirectoryPickerClient
     /** Session-root-scoped Native file listing, preview and observation client. */
     clientNativeWorkspaceFiles: NativeWorkspaceFilesClient
+    /** Read-only source control for the selected Session's workspace. */
+    clientNativeSourceControl: NativeSourceControlClient
     /** Session-root-scoped `@`-mention search client. */
     clientNativeFileReferences: NativeFileReferencesClient
   }
@@ -172,6 +179,21 @@ export type { NativeSessionJob, NativeSessionJobsFrame } from './jobs-types.ts'
 /** Browser parser capacity, resolved by the native Client profile. */
 export interface NativeSessionClientConfig {
   readonly maxFollowBufferChars: number
+}
+
+/** Deployment or Session Fleet limits. `maxLayers` counts the root. `maxAgents` excludes it. */
+export interface NativeFleetSettings {
+  readonly maxLayers: number
+  readonly maxAgents: number
+  readonly allowManagement: boolean
+}
+
+/** Fleet limits read from `fleet/settings` or `fleet/settings-update`. */
+export interface NativeFleetSettingsState {
+  readonly defaults: NativeFleetSettings
+  readonly override?: NativeFleetSettings
+  readonly active: number
+  readonly archived?: readonly SessionId[]
 }
 
 /** Browser access to persisted scheduled work. */
@@ -823,6 +845,24 @@ export interface NativeSessionClient {
    * @returns visible command descriptions and optional input hints and attachment support.
    */
   commands(sessionId: SessionId, signal?: AbortSignal): Promise<readonly CommandDescriptor[]>
+  /**
+   * Read deployment Fleet limits, or one root Session override.
+   * @param sessionId - root Session; omit for the deployment defaults.
+   * @param signal - caller cancellation.
+   * @returns defaults, any Session override, the live child count, and archived child ids.
+   */
+  fleetSettings(sessionId?: SessionId, signal?: AbortSignal): Promise<NativeFleetSettingsState>
+  /**
+   * Replace deployment Fleet limits, or one root Session override.
+   * `null` drops only a Session override. Deployment defaults cannot be cleared.
+   * @param sessionId - root Session; omit when writing deployment defaults.
+   * @param settings - replacement limits, or null to restore the Session to defaults.
+   * @param signal - caller cancellation.
+   * @returns the limits in effect after the write.
+   */
+  fleetSettingsUpdate(
+    sessionId: SessionId | undefined, settings: NativeFleetSettings | null, signal?: AbortSignal,
+  ): Promise<NativeFleetSettingsState>
   /** Cancel owned prompts, streams and uploads, then wait for their settlement.
    * @returns completion after all owned calls settle.
    */
@@ -1503,6 +1543,28 @@ async function nativeSubagentFollowError(response: Response): Promise<Error> {
   return new Error(`native subagent follow: invalid response HTTP ${response.status}`)
 }
 
+
+const nativeFleetSettingsSchema = z.strictObject({
+  maxLayers: z.number().int().min(1).max(4),
+  maxAgents: z.number().int().min(0),
+  allowManagement: z.boolean(),
+})
+
+function nativeFleetSettingsState(value: unknown): NativeFleetSettingsState {
+  const data = z.strictObject({
+    defaults: nativeFleetSettingsSchema,
+    override: nativeFleetSettingsSchema.optional(),
+    active: z.number().int().min(0),
+    archived: z.array(z.string().min(1)).optional(),
+  }).parse(value)
+  return {
+    defaults: data.defaults,
+    ...(data.override === undefined ? {} : { override: data.override }),
+    active: data.active,
+    ...(data.archived === undefined ? {} : { archived: data.archived.map(id => id as SessionId) }),
+  }
+}
+
 function decodeReply(endpoint: string, value: unknown, addressedHistory = false, historyAfterSeq?: number): unknown {
   if (endpoint === 'session/file-upload') {
     const receipt = z.strictObject({ receiptId: z.string().min(1), name: z.string(), bytes: z.number().int().nonnegative() }).parse(value)
@@ -1671,6 +1733,9 @@ function decodeReply(endpoint: string, value: unknown, addressedHistory = false,
       const parsed = z.strictObject({ sessionId: z.string().min(1).max(256) }).parse(data)
       return { sessionId: parsed.sessionId as SessionId }
     }
+    case 'fleet/settings':
+    case 'fleet/settings-update':
+      return nativeFleetSettingsState(data)
     case 'subagents/list':
       return decodeSubagentCatalog(data)
     case 'subagents/prompt': {
@@ -1808,7 +1873,7 @@ function objectConfig(input: unknown): Record<string, unknown> {
 export function createNativeSessionClient(
   rpc: ClientConnectionRpc, config: NativeSessionClientConfig, installationSignal?: AbortSignal,
 ): NativeSessionClient {
-  const admissions = new Map<SessionId, NativeSessionAdmissionId>()
+  const admissions = new Map<SessionId, { readonly admissionId: NativeSessionAdmissionId }>()
   const shutdown = new AbortController()
   const lifetime = installationSignal === undefined ? shutdown.signal : AbortSignal.any([installationSignal, shutdown.signal])
   const pendingPrompts = new Set<Promise<unknown>>()
@@ -1913,7 +1978,8 @@ export function createNativeSessionClient(
     onFollowError: ((error: unknown) => void) | undefined, lastSeq: number, detach: AbortSignal | undefined,
   ): Promise<TurnResult> {
     const detachSignal = detach === undefined ? lifetime : AbortSignal.any([lifetime, detach])
-    admissions.set(sessionId, admissionId)
+    const owner = { admissionId }
+    admissions.set(sessionId, owner)
     let cancellation: Promise<unknown> | undefined
     let turnSettled = false
     const wasTurnSettled = (): boolean => turnSettled
@@ -2011,7 +2077,7 @@ export function createNativeSessionClient(
       if (settlement.status === 'rejected') throw settlement.reason
       return settlement.value
     } finally {
-      if (admissions.get(sessionId) === admissionId) admissions.delete(sessionId)
+      if (admissions.get(sessionId) === owner) admissions.delete(sessionId)
       signal?.removeEventListener('abort', cancel)
       if (followWork === undefined || isFollowComplete()) detachSignal.removeEventListener('abort', detachFollow)
       else void followWork.then(() => { detachSignal.removeEventListener('abort', detachFollow) })
@@ -2181,7 +2247,7 @@ export function createNativeSessionClient(
       }
     },
     async answerHuman(sessionId, id, answer, signal) {
-      const admissionId = admissions.get(sessionId)
+      const admissionId = admissions.get(sessionId)?.admissionId
       if (admissionId === undefined) throw new Error('native Session Client: human answer has no owned turn')
       await call('session/answer-human', { sessionId, admissionId, id, answer }, signal)
     },
@@ -2235,6 +2301,16 @@ export function createNativeSessionClient(
     executeCommand: (sessionId, line, signal) => call('session/command', { sessionId, line }, signal),
     commands: async (sessionId, signal) => (await call<{ readonly commands: readonly CommandDescriptor[] }>(
       'session/commands', { sessionId }, signal)).commands,
+    fleetSettings: (sessionId, signal) => call('fleet/settings', sessionId === undefined ? {} : { sessionId }, signal),
+    fleetSettingsUpdate(sessionId, settings, signal) {
+      if (settings === null && sessionId === undefined) {
+        throw new TypeError('native Session Client: Fleet defaults cannot be cleared')
+      }
+      return call('fleet/settings-update', {
+        ...(sessionId === undefined ? {} : { sessionId }),
+        settings: settings === null ? null : nativeFleetSettingsSchema.parse(settings),
+      }, signal)
+    },
     create: signal => call('session/create', {}, signal),
     history: (sessionId, signal, afterSeq) => call('session/history', {
       sessionId, ...afterSeq === undefined ? {} : { afterSeq },
@@ -2491,7 +2567,7 @@ function createNativeFileReferencesClient(rpc: ClientConnectionRpc, lifetime: Ab
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-client-native-session', targets: ['client'],
   requires: ['clientConnection'], provides: ['clientNativeSession', 'clientNativeSchedule', 'clientNativeWorkspace', 'clientNativeDirectoryPicker',
-    'clientNativeWorkspaceFiles', 'clientNativeSessionJobs', 'clientNativeFileReferences'],
+    'clientNativeWorkspaceFiles', 'clientNativeSessionJobs', 'clientNativeFileReferences', 'clientNativeSourceControl'],
   resolve(input) {
     const fields = objectConfig(input)
     const config: NativeSessionClientConfig = { maxFollowBufferChars: fields.maxFollowBufferChars as number }
@@ -2509,6 +2585,7 @@ export const plugin: NativePlugin = {
       context.provide('clientNativeSchedule', schedules)
       context.provide('clientNativeSessionJobs', sessionJobs)
       context.provide('clientNativeWorkspaceFiles', workspaceFiles)
+      context.provide('clientNativeSourceControl', createNativeSourceControlClient(rpc, context.signal))
       context.provide('clientNativeFileReferences', fileReferences)
       context.provide('clientNativeWorkspace', clients.workspace)
       context.provide('clientNativeDirectoryPicker', clients.directoryPicker)

@@ -1,6 +1,7 @@
 /** Native browser Session lifecycle through the authenticated HTTP Connection carrier. */
+import { execFileSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
-import { mkdtemp, mkdir, rm, readFile, symlink } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, readFile, symlink, writeFile } from 'node:fs/promises'
 import { plugin as attachmentStorage } from '@redspark/rsh-attachment-local/native'
 import { plugin as githubWebhook } from '@redspark/rsh-webhook-github/src/native.ts'
 import { plugin as webhook } from '../../../../../Modules/Official/webhook/webhook/src/native.ts'
@@ -13,7 +14,7 @@ import { plugin as sandboxPolicy } from '../../../../../Modules/Official/sandbox
 import { plugin as storageHub } from '@redspark/rsh-storage/native'
 import { plugin as storageJson } from '@redspark/rsh-storage-json/native'
 import { plugin as storageDomain } from '@redspark/rsh-storage-domain/native'
-import { tmpdir } from 'node:os'
+import { devNull, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import z from '@redspark/schemastery'
@@ -57,6 +58,7 @@ import type { GenerateOptions, StreamChunk } from '@redspark/rsh-llm/native'
 import { NativeConversationController } from '@redspark/rsh-client-native-application/controller'
 import { plugin as sessionTitles, SessionTitleProviderId } from '@redspark/rsh-session-title/native'
 import { NativeWebSessionService, plugin, resolveNativeWebSessionConfig, type NativeWebSelectionProviders } from '../src/native.ts'
+import { gitSandboxAvailable } from './git-sandbox-fixture.ts'
 
 type DetachedTurnRequest = Parameters<NativeHeadlessApplication['executeRootTurn']>[0]
 type DetachedTurnResult = Awaited<ReturnType<NativeHeadlessApplication['executeRootTurn']>>
@@ -1621,10 +1623,31 @@ it('creates, resumes and cancels one durable Session through the real browser RP
         expect(await clients.workspace.search('NATIVE-WORKSPACE')).toEqual([createdWorkspace.workspace.workspaceId])
         const connected = await clients.workspace.connectWorkspace(createdWorkspace.workspace.workspaceId)
         expect((await clients.workspace.connectWorkspace(createdWorkspace.workspace.workspaceId)).sessionId).toBe(connected.sessionId)
+        if (await gitSandboxAvailable()) {
+          execFileSync('git', ['init', '--quiet', '-b', 'trial', '--template='], {
+            cwd: workspacePath, timeout: 15_000,
+            env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, WINDIR: process.env.WINDIR,
+              GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' },
+          })
+          await writeFile(join(workspacePath, '新增 notes.txt'), 'workspace update\n')
+          const change = { path: '新增 notes.txt', group: 'untracked', status: '?' }
+          const caller = new AbortController()
+          await expect(rpc.call('/api', 'session/scm/status', { sessionId: connected.sessionId }, caller.signal))
+            .resolves.toMatchObject({ ok: true, value: { kind: 'git', branch: 'trial', changes: [change] } })
+          const patch = await rpc.call('/api', 'session/scm/diff', { sessionId: connected.sessionId, change }, caller.signal)
+          expect(patch).toMatchObject({ ok: true, value: { truncated: false } })
+          if (!patch.ok) throw new Error(patch.error.message)
+          expect((patch.value as { text: string }).text).toContain('+workspace update\n')
+        }
         expect((await clients.workspace.list()).workspaces.find(
           row => row.workspaceId === createdWorkspace.workspace.workspaceId,
         )?.sessionIds)
           .toContain(connected.sessionId)
+        const fresh = await clients.workspace.createWorkspaceSession(createdWorkspace.workspace.workspaceId)
+        expect(fresh.sessionId).not.toBe(connected.sessionId)
+        expect((await clients.workspace.list()).workspaces.find(
+          row => row.workspaceId === createdWorkspace.workspace.workspaceId,
+        )?.sessionIds).toEqual(expect.arrayContaining([connected.sessionId, fresh.sessionId]))
         if (rootExecutionService === undefined) throw new Error('missing Native root execution authority')
         await clients.workspace.delete(createdWorkspace.workspace.workspaceId)
         expect(rootExecutionService.workspaceRoutes()).toEqual([])

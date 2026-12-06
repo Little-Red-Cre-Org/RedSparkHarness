@@ -10,8 +10,9 @@ import type {} from '@redspark/rsh-llm-retry/types'
 import { parseExitStatus } from '@redspark/rsh-shell/native'
 import type { ContentBlock, Message, TokenUsage } from '@redspark/rsh-llm/native'
 import { deriveContextPressure, estimateContent, estimateMessage, estimateToolsTokens, ROLE_OVERHEAD } from '@redspark/rsh-token-meter/native'
-import type { EpochHeader, RequestContext, SessionEvent, SurfaceEvent } from '@redspark/rsh-session/types'
+import { SessionId, type EpochHeader, type RequestContext, type SessionEvent, type SurfaceEvent } from '@redspark/rsh-session/types'
 import { deriveEventMessage, foldSurface, isReplacementSurfaceEvent, isSurfaceEvent } from '@redspark/rsh-session/surface'
+import type {} from '@redspark/rsh-subagent-protocol'
 import type {
   NativeContextActivity, NativeContextCategory, NativeContextDetail, NativeContextDetailRequest, NativeContextPage, NativeContextSnapshot,
   NativeContextStep, NativeContextSummary,
@@ -23,6 +24,7 @@ const overviewDays = 56
 const evidenceLimit = 256
 const pageSize = 24
 const textLimit = 2_048
+const purposeTextLimit = 320
 const requestPreviewItems = 6
 const requestPreviewText = 320
 
@@ -356,6 +358,7 @@ const delegation = z.object({
   childSessionId: z.string().optional(), childId: z.string().optional(), id: z.string().optional(),
   error: z.string().optional(), mode: z.string().optional(), report: z.string().optional(), stopReason: z.string().optional(),
 })
+const childResult = z.object({ kind: z.literal('subagent'), childSessionId: z.string().min(1), stopReason: z.literal('completed') })
 
 function teamText(content: readonly { type: string; text?: string | undefined }[]): { text?: string } {
   const text = content.flatMap(block => block.type === 'text' && typeof block.text === 'string' ? [block.text] : [])
@@ -389,6 +392,7 @@ function collaboration(event: SessionEvent): NativeContextActivity | undefined {
     const target = targetId ?? childSessionId ?? childId ?? id
     return { ...base, kind: 'agent', label: (label ?? name ?? base.label).slice(0, textLimit),
       ...detail === undefined ? {} : { text: detail.slice(0, textLimit) },
+      ...type === 'subagent/catalog' && label !== undefined && target !== undefined ? { delegated: true } : {},
       ...target === undefined ? {} : { target } }
   }
   return undefined
@@ -402,9 +406,20 @@ function diagnostic(event: SessionEvent): NativeContextActivity | undefined {
       state: event.data.error === undefined ? 'ok' : 'failed',
       ...event.data.error === undefined ? {} : { text: event.data.error.slice(0, textLimit) } }
     case 'compaction/prune': return { ...base, kind: 'pruning' }
+    case 'tool/result': {
+      const result = childResult.safeParse(event.data.meta)
+      if (!result.success || event.data.message.content[0].isError) return undefined
+      const preview = teamText(event.data.message.content[0].content)
+      return preview.text === undefined ? undefined : { ...base, kind: 'message', label: 'subagent-output',
+        senderSessionId: SessionId(result.data.childSessionId), ...preview }
+    }
     case 'user/message': {
       const source = event.data.source
       if (source.kind === 'user') return undefined
+      if (source.kind === 'agent-message' || source.kind === 'subagent-settled') {
+        const content = source.kind === 'agent-message' ? event.data.content.slice(1) : event.data.content
+        return { ...base, kind: 'message', label: source.kind, senderSessionId: source.senderSessionId, ...teamText(content) }
+      }
       if (source.kind.startsWith('team-message')) {
         return { ...base, kind: 'message', ...teamText(event.data.content),
           ...'senderName' in source && typeof source.senderName === 'string' ? { participant: source.senderName } : {} }
@@ -438,6 +453,9 @@ export function inspectNativeContext(
   const days = new Map<number, Day>()
   const steps: NativeContextStep[] = []
   const activity: NativeContextActivity[] = []
+  let purpose: string | undefined
+  let turnOutput: SessionEvent<'assistant/message'> | undefined
+  let completedOutput: readonly ContentBlock[] | undefined
   const workflow = inspection ? new ContextWorkflow() : undefined
   const pendingTools = new Map<string, { time: number; activity?: NativeContextActivity }>()
   const nestedTools = new Map<string, NativeContextActivity | undefined>()
@@ -530,6 +548,11 @@ export function inspectNativeContext(
   }
   for (const event of events) {
     const owned = event.seq >= inheritedCount
+    if (inspection && owned && purpose === undefined && event.type === 'user/message' && event.data.source.kind === 'user') {
+      // A delegated prompt can append a separate runtime instruction block after the task.
+      const first = event.data.content.find(block => block.type === 'text' && block.text.trim() !== '')
+      if (first?.type === 'text') purpose = first.text.trim().slice(0, purposeTextLimit)
+    }
     const showsStep = inspection && owned && (page.stepsBefore === undefined || event.seq < page.stepsBefore)
     const showsActivity = inspection && owned && (page.activityBefore === undefined || event.seq < page.activityBefore)
     if (retryBoundary(event, events[event.seq - 1], attemptUsage?.event)) {
@@ -540,10 +563,15 @@ export function inspectNativeContext(
     switch (event.type) {
       case 'turn/start':
         if (owned) dayOf(event.time).turns++
+        turnOutput = undefined
         activeStep = undefined
         break
       case 'turn/end':
         if (activeStep?.turn === event.data.turn) activeStep = undefined
+        if (owned && event.data.reason.kind === 'completed' && turnOutput?.data.turn === event.data.turn) {
+          completedOutput = turnOutput.data.message.content
+        }
+        turnOutput = undefined
         break
       case 'step/start':
         flushAttempt()
@@ -578,6 +606,7 @@ export function inspectNativeContext(
         break
       case 'assistant/message':
       case 'assistant/attempt': {
+        if (inspection && owned && event.type === 'assistant/message' && event.data.message.content.length !== 0) turnOutput = event
         const previous = attemptUsage?.event
         if (previous !== undefined && (!sameAttemptStep(previous, event)
           || previous.seq < inheritedCount && owned)) flushAttempt()
@@ -691,6 +720,8 @@ export function inspectNativeContext(
     },
     steps: stepPage,
     activity: activityPage,
+    ...purpose === undefined ? {} : { purpose },
+    ...completedOutput === undefined ? {} : { completedOutput: teamText(completedOutput).text },
     ...olderSteps === undefined ? {} : { olderSteps },
     ...olderActivity === undefined ? {} : { olderActivity },
     pending: timing !== undefined,

@@ -15,6 +15,7 @@ import type { SnapshotSelectorHook, TranslateNS } from '@redspark/rsh-client-ui-
 import type { SessionId } from '@redspark/rsh-session/types'
 import { bindSnapshotSelector, makeTranslate } from '@redspark/rsh-client-test-runtime'
 import { createNativePetService, derivePetActivity, NativePetOverlay } from '../src/native.ts'
+import { plugin } from '../src/native-ui.tsx'
 import type { NativePetConversation, NativePetSnapshot } from '../src/native.ts'
 import { en, zh } from '../src/client/locales.ts'
 
@@ -27,15 +28,23 @@ function conversation(changes: Partial<NativePetConversation> = {}): NativePetCo
   return { selected: SID, state: 'ready', ...changes }
 }
 
-function overlayProps(pet: NativePetSnapshot, view: NativePetConversation, t: TranslateNS<'pet'> = makeTranslate(en)) {
+function overlayProps(pet: NativePetSnapshot, view: NativePetConversation, t: TranslateNS<'pet'> = makeTranslate(en), workspaceShown = false) {
   return {
     usePet: bindSnapshotSelector(createSnapshotStore(pet)),
     useConversation: bindSnapshotSelector(createSnapshotStore(view)),
+    useWorkspaceShown: bindSnapshotSelector(createSnapshotStore(workspaceShown)),
     t,
   }
 }
 
 describe('native pet registry', () => {
+  it('is disabled by default and remains explicitly opt-in', () => {
+    const pet = createNativePetService()
+    expect(pet.getSnapshot().enabled).toBe(false)
+    pet.setEnabled(true)
+    expect(pet.getSnapshot().enabled).toBe(true)
+  })
+
   it('registers a character once and refuses a duplicate id', () => {
     const pet = createNativePetService()
     pet.register({ id: 'fox', name: 'Fox', variants: [{ id: 'normal', atlasUrl: '/fox.png' }] })
@@ -82,9 +91,9 @@ describe('native pet registry', () => {
     const listener = vi.fn()
     pet.subscribe(listener)
     const before = pet.getSnapshot()
-    pet.setEnabled(true)
-    expect(pet.getSnapshot()).toBe(before)
     pet.setEnabled(false)
+    expect(pet.getSnapshot()).toBe(before)
+    pet.setEnabled(true)
     expect(listener).toHaveBeenCalledOnce()
     expect(pet.getSnapshot()).not.toBe(before)
   })
@@ -104,6 +113,7 @@ describe('native pet overlay', () => {
   it('renders nothing without a selected Session', () => {
     const pet = createNativePetService()
     pet.register({ id: 'redspark-kitsune', name: 'Kitsune', variants: [{ id: 'normal', atlasUrl: '/k.png' }] })
+    pet.setEnabled(true)
     const view = render(<NativePetOverlay {...overlayProps(pet.getSnapshot(), conversation({ selected: undefined }))} />)
     expect(view.container.innerHTML).toBe('')
   })
@@ -116,9 +126,21 @@ describe('native pet overlay', () => {
     expect(view.container.innerHTML).toBe('')
   })
 
+  it('keeps the workspace panel clear of the floating companion while the main Session runs', () => {
+    const pet = createNativePetService()
+    pet.register({ id: 'redspark-kitsune', name: 'Kitsune', variants: [{ id: 'normal', atlasUrl: '/k.png' }] })
+    pet.setEnabled(true)
+    const running = conversation({ state: 'sending' })
+    const view = render(<NativePetOverlay {...overlayProps(pet.getSnapshot(), running, makeTranslate(en), true)} />)
+    expect(view.queryByRole('img')).toBeNull()
+    view.rerender(<NativePetOverlay {...overlayProps(pet.getSnapshot(), running)} />)
+    expect(view.getByRole('img')).toBeTruthy()
+  })
+
   it('presents the selected atlas and localized status', () => {
     const pet = createNativePetService()
     pet.register({ id: 'redspark-kitsune', name: 'Kitsune', variants: [{ id: 'normal', atlasUrl: '/k.png' }] })
+    pet.setEnabled(true)
     const view = render(<NativePetOverlay {...overlayProps(pet.getSnapshot(), conversation())} />)
     expect(view.getByRole('status').textContent).toBe(en['speech.idle'].replace('{name}', 'Kitsune'))
     expect(view.getByRole('img').getAttribute('style')).toContain('/k.png')
@@ -127,6 +149,7 @@ describe('native pet overlay', () => {
   it('speaks the thinking line while a turn runs', () => {
     const pet = createNativePetService()
     pet.register({ id: 'redspark-kitsune', name: 'Kitsune', variants: [{ id: 'normal', atlasUrl: '/k.png' }] })
+    pet.setEnabled(true)
     const view = render(<NativePetOverlay {...overlayProps(
       pet.getSnapshot(), conversation({ state: 'sending' }), makeTranslate(zh) as never,
     )} />)
@@ -142,3 +165,49 @@ describe('native pet dictionaries', () => {
 
 /** Reference the imported hook type so an unused-import warning cannot hide a real break. */
 void (null as unknown as SnapshotSelectorHook<NativePetSnapshot>)
+
+it('publishes workspace visibility from the optional layout service', () => {
+  const conversationStore = createSnapshotStore(conversation())
+  const layoutInfo = createSnapshotStore({ rightbarShown: true })
+  const listeners = new Set<() => void>()
+  const captured: { hooks?: { workspaceShown: { getSnapshot: () => boolean; subscribe: (listener: () => void) => () => void } } } = {}
+  const slots = {
+    inject: (_slot: string, bind: () => () => void) => bind(),
+    register: (options: { inject: () => { hooks: typeof captured.hooks } }) => {
+      const hooks = options.inject().hooks
+      if (hooks !== undefined) captured.hooks = hooks
+      return () => {}
+    },
+  }
+  const install = (layout: object | undefined) => {
+    const context = {
+      signal: new AbortController().signal,
+      require: (name: string) => {
+        if (name === 'clientSlots') return slots
+        if (name === 'clientLocale') return { register: () => () => {} }
+        if (name === 'clientNativeConversation') return conversationStore
+        throw new Error(name)
+      },
+      optional: (name: string) => name === 'clientNativeLayout' ? layout : undefined,
+      provide() {}, own() {}, effect(task: () => void) { task() },
+    }
+    void plugin.resolve(undefined)(context as never)
+  }
+  install(undefined)
+  const hidden = captured.hooks?.workspaceShown
+  if (hidden === undefined) throw new Error('missing workspace visibility')
+  expect(hidden.getSnapshot()).toBe(false)
+  const stopHidden = hidden.subscribe(() => {})
+  stopHidden()
+  install({ layoutInfo: { getSnapshot: () => layoutInfo.getSnapshot(), subscribe: (listener: () => void) => {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  } } })
+  const shown = captured.hooks?.workspaceShown
+  if (shown === undefined) throw new Error('missing workspace visibility')
+  expect(shown.getSnapshot()).toBe(true)
+  const stop = shown.subscribe(() => {})
+  expect(listeners.size).toBe(1)
+  stop()
+  expect(listeners.size).toBe(0)
+})

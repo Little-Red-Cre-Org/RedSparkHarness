@@ -158,6 +158,27 @@ export const IconBranchOutline16 = ({ size = 16, className }: IconProps) => (
   </svg>
 )
 
+/** A lead node connected to two members in the Fleet hierarchy. */
+export const IconFleetOutline16 = ({ size = 16, className }: IconProps) => (
+  <svg width={size} height={size} className={className} viewBox="0 0 16 16" aria-hidden="true" fill="none"
+    stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M8 5.9v2m-4.5 2.5V9.7A1.8 1.8 0 0 1 5.3 7.9h5.4a1.8 1.8 0 0 1 1.8 1.8v.7" />
+    <rect x="5.3" y="1.5" width="5.4" height="4.4" rx="1.15" fill="currentColor" fillOpacity="0.12" />
+    <rect x="1.2" y="10.4" width="4.6" height="4.1" rx="1.05" />
+    <rect x="10.2" y="10.4" width="4.6" height="4.1" rx="1.05" />
+  </svg>
+)
+
+/** A terminal on a processor for an executing Agent member. */
+export const IconAgentMemberOutline16 = ({ size = 16, className }: IconProps) => (
+  <svg width={size} height={size} className={className} viewBox="0 0 16 16" aria-hidden="true" fill="none"
+    stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M6 1.5v1.7m4-1.7v1.7M6 12.8v1.7m4-1.7v1.7M1.5 6h1.7m-1.7 4h1.7m9.6-4h1.7m-1.7 4h1.7" />
+    <rect x="3.2" y="3.2" width="9.6" height="9.6" rx="2" />
+    <path d="m5.9 6.55 1.45 1.45-1.45 1.45m3.1 0h1.45" />
+  </svg>
+)
+
 /** ic_ds_chevron_down_outline_14 */
 export const IconChevronDownOutline14 = ({ size = 14, className }: IconProps) => (
   <svg width={size} height={size} className={className} viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg">

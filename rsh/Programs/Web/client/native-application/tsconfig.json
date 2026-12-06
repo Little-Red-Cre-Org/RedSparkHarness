@@ -30,6 +30,9 @@
       "path": "../native-session"
     },
     {
+      "path": "../store"
+    },
+    {
       "path": "../ui-primitives"
     },
     {
@@ -43,6 +46,9 @@
     },
     {
       "path": "../ui-sidebar"
+    },
+    {
+      "path": "../ui-sidebar-right"
     },
     {
       "path": "../ui-session"

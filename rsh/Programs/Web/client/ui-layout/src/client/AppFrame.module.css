@@ -58,12 +58,11 @@
   overflow: hidden;
 }
 
-/* Drag handles are frame children (columns clip overflow): an 8px hit strip
-   centered on the column border via inline left, above column content. No
-   handle draws a visible pill: the details column was the only one that did,
-   and the right column never had one. The right handle sits above the right
-   panel (which states z-index 10) so it stays grabbable when the panel hangs
-   over the centre. */
+.conversationSeat:not([hidden]) {
+  display: contents;
+}
+
+/* Frame-level handles straddle the column borders above clipped content. */
 .handle {
   position: absolute;
   top: 0;
@@ -73,9 +72,31 @@
   cursor: col-resize;
   z-index: 11;
   touch-action: none;
-  /* Rides the same curve as the tracks so the pill stays on the moving
-     border during collapse/expand; paused while dragging (frame rule). */
+  /* Follow the column tracks until the pointer takes control. */
   transition: left var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+}
+
+.handle[data-side="rightbar"] {
+  width: 16px;
+  margin-left: -8px;
+}
+
+.handle[data-side="rightbar"]::after {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 4px;
+  height: 30px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 70%, var(--dsw-alias-bg-base));
+  content: '';
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.handle[data-side="rightbar"]:hover::after,
+.handle[data-side="rightbar"][data-dragging]::after {
+  background: var(--dsw-alias-brand-text);
 }
 
 .frame[data-dragging] .handle {

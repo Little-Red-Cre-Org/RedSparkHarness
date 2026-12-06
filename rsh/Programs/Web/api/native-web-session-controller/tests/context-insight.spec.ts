@@ -39,6 +39,7 @@ describe('Native Context Insights', () => {
       totals: { input: 70, output: 10, total: 100, cacheRead: 20, unpriced: 1 },
     })
     expect(view.steps).toHaveLength(1)
+    expect(view.purpose).toBe('inspect me')
     expect(view.steps[0]).toMatchObject({ seq: assistant.seq, composition: { answers: 0 } })
     expect(nativeContextDetail(events, { seq: assistant.seq }).items.map(item => item.text)).toEqual(['inspect me'])
     expect(nativeContextDetail(events, {}).items.map(item => item.text)).toEqual([
@@ -416,6 +417,71 @@ describe('Native Context Insights', () => {
     expect(view.summary.composition.skills).toBeGreaterThan(0)
   })
 
+  it('keeps the child task and its recorded relay separate from inherited and runtime instructions', () => {
+    const senderSessionId = SessionId('child')
+    const input = (text: string, extra?: string) => createUserMessage({ source: { kind: 'user' }, content: [
+      { type: 'text', text }, ...(extra === undefined ? [] : [{ type: 'text' as const, text: extra }]),
+    ] })
+    const records = [
+      { type: 'user/message', surfaceOp: 'append', data: input('Inherited parent task') },
+      { type: 'user/message', surfaceOp: 'append', data: input('Verify the left column', 'Runtime relay instructions') },
+      { type: 'user/message', surfaceOp: 'append', data: {
+        ...input('Agent child sent a message: ', 'The checks passed'), source: { kind: 'agent-message', form: 'relay', senderSessionId },
+      } },
+      { type: 'user/message', surfaceOp: 'append', data: {
+        ...input('Settled child result'), source: { kind: 'subagent-settled', form: 'result', senderSessionId },
+      } },
+    ].map((record, seq) => parseSessionEvent({ ...record, seq, time: 1 }, seq))
+    const view = inspectNativeContext(records, 1, true)
+    expect(view.purpose).toBe('Verify the left column')
+    expect(view.activity).toMatchObject([{ kind: 'message', senderSessionId, text: 'The checks passed' }, { kind: 'message', senderSessionId, text: 'Settled child result' }])
+    expect(inspectNativeContext(records, 1, false).purpose).toBeUndefined()
+  })
+
+  it('projects only visible text from completed child work', () => {
+    const session = Session.create(SessionId('fleet-child-output'))
+    const source = { provider: 'mock', model: 'fixture' }
+    const appendAnswer = (turn: number, text: string) => {
+      session.append('assistant/message', { turn, step: 1, stream: [], message: createAssistantMessage({
+        source, content: [{ type: 'reasoning', text: 'Private reasoning' }, { type: 'text', text }],
+      }) }, { surfaceOp: 'append' })
+    }
+    session.append('turn/start', { turn: 1 })
+    session.append('step/start', { turn: 1, step: 1 })
+    appendAnswer(1, 'Inherited parent result')
+    session.append('step/end', { turn: 1, step: 1 })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    const inheritedCount = session.snapshotEvents().length
+    expect(inspectNativeContext(session.snapshotEvents(), inheritedCount, true).completedOutput).toBeUndefined()
+
+    session.append('turn/start', { turn: 2 })
+    session.append('step/start', { turn: 2, step: 1 })
+    appendAnswer(2, 'Verified the changes')
+    expect(inspectNativeContext(session.snapshotEvents(), inheritedCount, true).completedOutput).toBeUndefined()
+    session.append('step/end', { turn: 2, step: 1 })
+    session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    expect(inspectNativeContext(session.snapshotEvents(), inheritedCount, true).completedOutput).toBe('Verified the changes')
+    expect(inspectNativeContext(session.snapshotEvents(), inheritedCount, false).completedOutput).toBeUndefined()
+  })
+
+  it('attributes a returned tool result only when durable metadata identifies the child and completion', () => {
+    const session = Session.create(SessionId('fleet-parent-tool-result'))
+    const senderSessionId = SessionId('fleet-one-shot-child')
+    for (const [call, meta] of [
+      ['unknown', { kind: 'subagent', externalChildId: 'external', stopReason: 'completed' }],
+      ['pending', { kind: 'subagent', childSessionId: senderSessionId, jobId: 'job' }],
+      ['empty', { kind: 'subagent', childSessionId: senderSessionId, stopReason: 'completed' }],
+      ['returned', { kind: 'subagent', childSessionId: senderSessionId, stopReason: 'completed' }],
+    ] as const) {
+      session.append('tool/result', { turn: 1, step: 1, meta, message: createToolResultMessage({
+        callId: ToolCallId(call), content: call === 'empty' ? [] : [{ type: 'text', text: call }], isError: false,
+      }) }, { surfaceOp: 'append' })
+    }
+    expect(inspectNativeContext(session.snapshotEvents(), 0, true).activity).toMatchObject([
+      { kind: 'message', label: 'subagent-output', senderSessionId, text: 'returned' },
+    ])
+  })
+
   it('keeps incomplete coordination evidence local to the affected record', () => {
     const received = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Received directly' }] })
     const records = [
@@ -474,9 +540,9 @@ describe('Native Context Insights', () => {
     const view = inspectNativeContext(records, 0, true)
     expect(view.activity).toMatchObject([
       { kind: 'agent', label: 'Review changes', workflow: { runId: 'review', status: 'started' } },
-      { kind: 'task', label: 'Inspect parser', target: 'child-a', workflow: { member: 1, phase: 'Scan', status: 'dispatched' } },
+      { kind: 'task', label: 'Inspect parser', target: 'child-a', delegated: true, workflow: { member: 1, phase: 'Scan', status: 'dispatched' } },
       { kind: 'agent', label: 'Review docs', workflow: { runId: 'docs', status: 'interrupted' } },
-      { kind: 'task', label: 'Inspect guide', target: 'child-b', workflow: { member: 1, status: 'interrupted' } },
+      { kind: 'task', label: 'Inspect guide', target: 'child-b', delegated: true, workflow: { member: 1, status: 'interrupted' } },
       { kind: 'task', label: 'Inspect parser', target: 'child-a', workflow: { runId: 'review', member: 1, phase: 'Scan', status: 'failed' } },
       { kind: 'agent', label: 'Review changes', workflow: { runId: 'review', status: 'failed' } },
     ])
@@ -802,4 +868,12 @@ describe('Native Context Insights', () => {
     const inherited = inspectNativeContext(session.snapshotEvents(), 3, true)
     expect(inherited.activity.some(row => row.label === 'pwsh' || row.label === 'bash')).toBe(false)
   })
+})
+
+it('ignores an errored child tool result', () => {
+  const session = Session.create(SessionId('fleet-parent-tool-error'))
+  session.append('tool/result', { turn: 1, step: 1, meta: { kind: 'subagent', childSessionId: SessionId('child'), stopReason: 'completed' },
+    message: createToolResultMessage({ callId: ToolCallId('bad'), content: [{ type: 'text', text: 'nope' }], isError: true }) },
+  { surfaceOp: 'append' })
+  expect(inspectNativeContext(session.snapshotEvents(), 0, true).activity).toEqual([])
 })
