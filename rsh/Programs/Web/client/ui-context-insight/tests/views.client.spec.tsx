@@ -920,3 +920,82 @@ it('polls Fleet quota and keeps the last counters when a later read fails', asyn
   await waitFor(() => { expect(read.mock.calls.length).toBeGreaterThan(1) })
   vi.restoreAllMocks()
 })
+
+it('shows an inactive archived worker, a lead objective, and a wide branch', async () => {
+  const owner = session('lead-agent', '/workspace')
+  const child = (id: string, completed = true): NativeSessionListItem => {
+    const row = session(id, '/workspace')
+    return { ...row, completed, running: false, header: { ...row.header, origin: 'subagent', parentSession: owner.header.id } }
+  }
+  const idle = child('idle-worker', false)
+  const sessions = [owner, child('worker-a'), child('worker-b'), child('worker-c'), idle]
+  const snapshot = (purpose?: string): NativeContextSnapshot => ({
+    summary: { days: [], composition, missingUsage: 0 }, pending: false, steps: [], activity: [], purpose,
+  })
+  const reads: ContextReads = {
+    contextInsights: async id => snapshot(id === owner.header.id ? 'Ship the fix' : undefined),
+    contextDetail: async () => ({ cut: 0, items: [] }), contextOverview: async () => [], balance: async () => [],
+  }
+  const state = { defaults: { maxLayers: 4, maxAgents: 4, allowManagement: true }, active: 1, archived: [idle.header.id] }
+  const view = render(<Fleet sessionId={owner.header.id} sessions={sessions} title={row => row.header.id}
+    openSession={() => {}} reads={reads} fleetSettings={{ read: async () => state, update: async () => state }} t={t} />)
+  expect(await screen.findByText('Ship the fix')).toBeTruthy()
+  expect(screen.getByText('Objective')).toBeTruthy()
+  expect(screen.getByText('Inactive')).toBeTruthy()
+  expect(screen.getByText('Archived')).toBeTruthy()
+  expect(view.container.querySelector('[data-parallel]')).toBeNull()
+})
+
+it('includes another member message addressed to the focused agent', async () => {
+  const owner = session('focus-lead', '/workspace')
+  const entry = session('focus-worker', '/workspace')
+  const child = { ...entry, header: { ...entry.header, origin: 'subagent' as const, parentSession: owner.header.id } }
+  const snapshot = (label: string, sender?: SessionId): NativeContextSnapshot => ({
+    summary: { days: [], composition, missingUsage: 0 }, pending: false, steps: [],
+    activity: [{ kind: 'message', seq: 1, time: now, label, text: label, senderSessionId: sender }],
+  })
+  const reads: ContextReads = {
+    contextInsights: async id => id === child.header.id
+      ? snapshot('agent-message', owner.header.id) : snapshot('lead note'),
+    contextDetail: async () => ({ cut: 0, items: [] }), contextOverview: async () => [], balance: async () => [],
+  }
+  render(<Fleet sessionId={owner.header.id} sessions={[owner, child]} title={row => row.header.id}
+    openSession={() => {}} reads={reads} t={t} />)
+  expect((await screen.findAllByText('agent-message')).length).toBeGreaterThan(0)
+})
+
+it('shows Fleet settings while quota is unread and ignores a read that settles after close', async () => {
+  const originalTimeout = window.setTimeout.bind(window)
+  vi.spyOn(window, 'setTimeout').mockImplementation(((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+    if (ms === 4000) return 1
+    return originalTimeout(fn, ms, ...args)
+  }) as typeof window.setTimeout)
+  const owner = session('quota-lead', '/workspace')
+  const reads: ContextReads = {
+    contextInsights: async () => ({ summary: { days: [], composition, missingUsage: 0 }, pending: false, steps: [], activity: [] }),
+    contextDetail: async () => ({ cut: 0, items: [] }), contextOverview: async () => [], balance: async () => [],
+  }
+  const loading = Promise.withResolvers<never>()
+  const lateOk = Promise.withResolvers<never>()
+  const lateFail = Promise.withResolvers<never>()
+  const read = vi.fn().mockReturnValueOnce(loading.promise).mockReturnValueOnce(lateOk.promise).mockReturnValueOnce(lateFail.promise)
+  const fleet = () => <Fleet sessionId={owner.header.id} sessions={[owner]} title={row => row.header.id}
+    openSession={() => {}} reads={reads} fleetSettings={{ read, update: vi.fn() }} t={t} />
+  const open = render(fleet())
+  fireEvent.click(screen.getByRole('button', { name: 'Fleet settings' }))
+  expect(screen.getAllByText('Loading context…').length).toBeGreaterThan(0)
+  loading.reject(new Error('quota unread'))
+  await loading.promise.catch(() => undefined)
+  expect(await screen.findByText('Fleet settings are unavailable.')).toBeTruthy()
+  open.unmount()
+  const closed = render(fleet())
+  await Promise.resolve()
+  closed.unmount()
+  lateOk.resolve(undefined as never)
+  await lateOk.promise
+  const failed = render(fleet())
+  await Promise.resolve()
+  failed.unmount()
+  lateFail.reject(new Error('quota closed'))
+  await lateFail.promise.catch(() => undefined)
+})
