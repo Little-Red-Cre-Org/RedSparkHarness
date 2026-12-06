@@ -13,8 +13,8 @@ import type {} from '@redspark/rsh-bash-local/native'
 import type {} from '@redspark/rsh-approval-definition'
 import { ESCALATION_TARGETS, approveEscalation, canonicalPath, validateEscalationArgs } from '@redspark/rsh-sandbox/native'
 import type { SandboxExecutionPolicy, SandboxMode } from '@redspark/rsh-sandbox/native'
-import { attachForegroundSpill, canonicalShellResult, foregroundResult, type ShellOperations, type ShellRunResult } from '@redspark/rsh-shell/native'
-import { renderProcessRead, renderResult } from './render.ts'
+import { attachForegroundSpill, canonicalShellResult, type ShellOperations, type ShellRunResult } from '@redspark/rsh-shell/native'
+import { presentForegroundResult, renderProcessRead } from './render.ts'
 import { processOutcome } from './background.ts'
 
 interface BashArgs {
@@ -148,13 +148,12 @@ function contribution(
       render(_call, canonical) {
         const value = canonical as unknown as { kind: 'background'; jobId: string } | ({ kind: 'foreground' } & ShellRunResult)
         return { content: [{ type: 'text', text: value.kind === 'background'
-          ? `started background job ${value.jobId}` : renderResult(value, escalationModes) }], isError: false }
+          ? `started background job ${value.jobId}` : presentForegroundResult(value, escalationModes) }], isError: false }
       },
     },
     async finalizeResult(_call, original, selected) {
-      const canonical = foregroundResult(original.value)
-      if (attachments === undefined || canonical === undefined) return selected
-      return attachForegroundSpill(canonical, selected, renderResult(canonical, escalationModes), 8192,
+      if (attachments === undefined) return selected
+      return attachForegroundSpill(original.value, selected, 8192,
         input => attachments.saveFileStream(input), _call.signal, 'bash.txt')
     },
     async execute(call) {

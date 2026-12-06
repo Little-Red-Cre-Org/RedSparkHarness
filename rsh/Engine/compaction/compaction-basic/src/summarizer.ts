@@ -114,6 +114,12 @@ export type SummaryResult = {
   }
 )
 
+/** Wrap a non-Error summarizer failure without dropping its cause. */
+function thrownCause(value: unknown): Error {
+  if (value instanceof Error) return value
+  return new Error(typeof value === 'string' ? value : 'compaction-basic: summarization failed', { cause: value })
+}
+
 /**
  * Run the default cache-reusing summarization call: replay the conversation
  * prefix, then append the compaction instruction as the final user message so
@@ -126,11 +132,6 @@ export type SummaryResult = {
  * @param signal - optional cancellation forwarded to the adapter.
  * @returns safe text-only summary blocks and the exact call envelope and output.
  */
-function thrownCause(value: unknown): Error {
-  if (value instanceof Error) return value
-  return new Error(typeof value === 'string' ? value : 'compaction-basic: summarization failed', { cause: value })
-}
-
 export async function summarizeWithLlm(
   stream: SummaryStream,
   config: SummaryConfig,

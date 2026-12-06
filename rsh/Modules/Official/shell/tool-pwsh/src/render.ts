@@ -10,7 +10,10 @@
  * @module @redspark/rsh-tool-pwsh/render
  */
 
-import type { ShellProcessRead, ShellSandboxInfo, CollectedOutput } from '@redspark/rsh-shell/native'
+import {
+  collectorLossNotice, rememberForegroundRender, streamTruncationNotice,
+  type CollectedOutput, type ShellProcessRead, type ShellSandboxInfo,
+} from '@redspark/rsh-shell/native'
 import type { SandboxMode } from '@redspark/rsh-sandbox/native'
 import { escalationHintMarker, sandboxDenialMarker } from '@redspark/rsh-sandbox/native'
 
@@ -19,7 +22,7 @@ import { escalationHintMarker, sandboxDenialMarker } from '@redspark/rsh-sandbox
 /** Append the truncation notice (with the full-output spill path) to a stream's text. */
 function streamText(output: CollectedOutput): string {
   if (!output.truncated) return output.text
-  return `${output.text}\n[output truncated; full output: ${output.spillPath ?? '(unavailable)'}]`
+  return `${output.text}\n${streamTruncationNotice(output.spillPath)}`
 }
 
 /** The renderable foreground result shape (the schema-derived value, no `kind`). */
@@ -116,4 +119,23 @@ export function renderPwshProcessRead(
   if (notices.length === 0) return read.delta
   return `${read.delta}${read.delta.length > 0 && !read.delta.endsWith('\n') ? '\n' : ''}${notices.join('\n')}`
 }
+/**
+ * Render one foreground result and record it on that canonical object.
+ * @param canonical - detached canonical result retained as the tool value.
+ * @param escalationModes - escalation targets advertised by this composition.
+ * @returns the model-facing text.
+ */
+export function presentForegroundResult(
+  canonical: object & RenderablePwshResult,
+  escalationModes: readonly SandboxMode[] = [],
+): string {
+  const text = renderPwshResult(canonical, escalationModes)
+  rememberForegroundRender(canonical, {
+    text,
+    suffix: renderPwshExitSuffix(canonical, escalationModes),
+    lossNotice: collectorLossNotice(canonical),
+  })
+  return text
+}
+
 /* jscpd:ignore-end */

@@ -4,14 +4,17 @@
  * @module @redspark/rsh-tool-bash/render
  */
 
-import type { ShellProcessRead, ShellRunResult, ShellSandboxInfo, CollectedOutput } from '@redspark/rsh-shell/native'
+import {
+  collectorLossNotice, rememberForegroundRender, streamTruncationNotice,
+  type CollectedOutput, type ShellProcessRead, type ShellRunResult, type ShellSandboxInfo,
+} from '@redspark/rsh-shell/native'
 import type { SandboxMode } from '@redspark/rsh-sandbox/native'
 import { escalationHintMarker, sandboxDenialMarker } from '@redspark/rsh-sandbox/native'
 
 /** Append the truncation notice (with the full-output spill path) to a stream's text. */
 function streamText(output: CollectedOutput): string {
   if (!output.truncated) return output.text
-  return `${output.text}\n[output truncated; full output: ${output.spillPath ?? '(unavailable)'}]`
+  return `${output.text}\n${streamTruncationNotice(output.spillPath)}`
 }
 
 /**
@@ -106,4 +109,23 @@ export function renderProcessRead(
  * it (its renderer emits the same markers). Re-exported here to keep
  * `render.ts` a single import root for bash-tool consumers.
  */
+/**
+ * Render one foreground result and record it on that canonical object.
+ * @param canonical - detached canonical result retained as the tool value.
+ * @param escalationModes - escalation targets advertised by this composition.
+ * @returns the model-facing text.
+ */
+export function presentForegroundResult(
+  canonical: object & ShellRunResult,
+  escalationModes: readonly SandboxMode[] = [],
+): string {
+  const text = renderResult(canonical, escalationModes)
+  rememberForegroundRender(canonical, {
+    text,
+    suffix: renderExitSuffix(canonical, escalationModes),
+    lossNotice: collectorLossNotice(canonical),
+  })
+  return text
+}
+
 export { parseExitStatus, type ParsedExitStatus } from '@redspark/rsh-shell/native'

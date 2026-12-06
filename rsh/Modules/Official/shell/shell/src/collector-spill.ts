@@ -10,11 +10,64 @@
 import { createReadStream } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { StringDecoder } from 'node:string_decoder'
-import { sandboxDenialMarker } from '@redspark/rsh-sandbox/native'
-import type { ShellRunResult } from './types.ts'
+import type { CollectedOutput, ShellRunResult } from './types.ts'
 
 /** Bytes retained for each end of the model-facing preview. */
 const PREVIEW_EDGE = 4096
+
+/** Pristine Bash or PowerShell render for one detached canonical result. */
+export interface ForegroundRenderRecord {
+  /** Exact model-facing text from that render. */
+  readonly text: string
+  /** Suffix emitted by that renderer, including sandbox guidance. */
+  readonly suffix: string
+  /** Truncation notices for streams with no collector spill. Empty when none apply. */
+  readonly lossNotice: string
+}
+
+const renders = new WeakMap<object, ForegroundRenderRecord>()
+
+/**
+ * Record the render against the detached canonical object the registry retains.
+ * @param canonical - object passed to the Bash or PowerShell renderer.
+ * @param record - pristine text, renderer suffix, and any collector-loss notice.
+ */
+export function rememberForegroundRender(canonical: object, record: ForegroundRenderRecord): void {
+  renders.set(canonical, record)
+}
+
+/**
+ * Read the render recorded for this exact canonical object.
+ * @param canonical - candidate tool value.
+ * @returns the recorded render, or undefined when this object was not rendered by Bash or PowerShell.
+ */
+export function foregroundRenderRecord(canonical: unknown): ForegroundRenderRecord | undefined {
+  if (typeof canonical !== 'object' || canonical === null) return undefined
+  return renders.get(canonical)
+}
+
+/**
+ * Format the truncation line the shell renderers append to one stream.
+ * @param spillPath - collector spill path, when this stream has one.
+ * @returns the model-facing truncation line.
+ */
+export function streamTruncationNotice(spillPath?: string): string {
+  return `[output truncated; full output: ${spillPath ?? '(unavailable)'}]`
+}
+
+/**
+ * Collect truncation lines for streams that have no readable spill.
+ * @param result - foreground stdout and stderr.
+ * @returns those lines in stream order, or an empty string when every truncated stream has a spill.
+ */
+export function collectorLossNotice(result: { readonly stdout: CollectedOutput; readonly stderr: CollectedOutput }): string {
+  const lines: string[] = []
+  for (const stream of [result.stdout, result.stderr]) {
+    if (!stream.truncated || (stream.spillPath !== undefined && stream.spillPath.length > 0)) continue
+    lines.push(streamTruncationNotice(stream.spillPath))
+  }
+  return lines.join('\n')
+}
 
 /** One validated foreground command result. */
 interface ForegroundResult extends ShellRunResult {
@@ -113,17 +166,6 @@ function clip(text: string, bytes: number, edge: 'start' | 'end'): string {
   return decodeEdge(slice, edge)
 }
 
-/** Exit, signal, timeout, and sandbox-denial markers taken from the canonical result. */
-function foregroundExitSuffix(result: ForegroundResult): string {
-  const markers: string[] = []
-  const sandbox = result.sandbox
-  if (sandbox?.denied === true) markers.push(sandboxDenialMarker(sandbox.mode))
-  if (result.timedOut) markers.push(`[timed out after ${result.timeoutMs}ms]`)
-  if (result.signal !== null) markers.push(`[killed by signal: ${result.signal}]`)
-  else if (result.exitCode !== 0 && result.exitCode !== null) markers.push(`[exit code: ${result.exitCode}]`)
-  return markers.join('\n')
-}
-
 /** Every truncated stream must name a collector file. A tail mixed with a missing spill is not complete. */
 function spillsAreComplete(result: ForegroundResult): boolean {
   let truncated = false
@@ -204,12 +246,11 @@ interface PresentedResult {
 }
 
 /**
- * Replace the tool's own rendered text with a capped preview and a streamed attachment.
- * Any other presentation is left alone. A truncated stream without a collector file keeps that presentation.
- * @param canonical - validated original tool output.
+ * Replace the recorded render with a capped preview and a streamed attachment.
+ * A missing record, a rewritten presentation, or a truncated stream without a spill keeps `selected`.
+ * @param canonical - detached canonical object recorded by the Bash or PowerShell renderer.
  * @param selected - result selected by the policy chain.
- * @param rendered - synchronous rendering of `canonical`. `selected` must still be exactly this text.
- * @param cap - maximum UTF-8 bytes of the preview, including the exit markers.
+ * @param cap - maximum UTF-8 bytes of the preview, including the recorded suffix.
  * @param save - attachment store stream writer.
  * @param signal - caller cancellation.
  * @param name - display name stored with the attachment.
@@ -218,19 +259,20 @@ interface PresentedResult {
 export async function attachForegroundSpill<Result extends PresentedResult>(
   canonical: unknown,
   selected: Result,
-  rendered: string,
   cap: number,
   save: (input: { data: AsyncIterable<Uint8Array>; signal: AbortSignal; name: string }) => Promise<{ readonly attachmentId: string }>,
   signal: AbortSignal,
   name: string,
 ): Promise<Result> {
-  const result = foregroundResult(canonical)
-  if (result === undefined || !spillsAreComplete(result)) return selected
+  const record = foregroundRenderRecord(canonical)
+  if (record === undefined) return selected
   const text = selected.isError || selected.content.some(block => block.type !== 'text')
     ? undefined
     : selected.content.map(block => block.text ?? '').join('')
-  if (text !== rendered) return selected
-  const exitSuffix = foregroundExitSuffix(result)
+  if (text !== record.text) return selected
+  const result = foregroundResult(canonical)
+  if (result === undefined || !spillsAreComplete(result)) return selected
+  const exitSuffix = record.suffix
   try {
     const preview = await boundedPreview(result, exitSuffix, signal, cap)
     if (Buffer.byteLength(preview, 'utf8') > cap) return selected

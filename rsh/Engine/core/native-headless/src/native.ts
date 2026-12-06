@@ -614,8 +614,6 @@ class NativeApprovalRejection extends Error {
   }
 }
 
-/** One profile-owned application; the host cancels admitted work before releasing its Providers. */
-
 /** Read abort after an await. The flag can change while this turn is suspended. */
 function readAbortFlag(current: AbortSignal): boolean {
   return current.aborted
@@ -627,6 +625,7 @@ function thrownError(value: unknown): Error {
   return new Error(typeof value === 'string' ? value : 'native-headless: turn failed', { cause: value })
 }
 
+/** One profile-owned application; the host cancels admitted work before releasing its Providers. */
 export class NativeHeadlessApplication implements NativeApplication {
   /** Exact Program operations over its own Agent and Session writers. */
   readonly rootExecution: NativeRootExecutionOperations

@@ -9,7 +9,7 @@ import { TextRetainer } from '@redspark/rsh-output-retention'
 import type { SaveTextSpill, SpillRef } from '@redspark/rsh-spill/native'
 import type { AttachmentOperations, FileAttachmentRef } from '@redspark/rsh-attachment/native'
 export type {} from '@redspark/rsh-attachment/native'
-import { attachForegroundSpill } from '@redspark/rsh-shell/native'
+import { attachForegroundSpill, foregroundRenderRecord } from '@redspark/rsh-shell/native'
 import { formatSpillNotice } from './notice.ts'
 
 /** Provider configuration. */
@@ -90,6 +90,32 @@ function preview(text: string, budget: number): { text: string; omitted: Omitted
   retainer.push(text)
   const kept = retainer.finish()
   return { text: kept.text, omitted: kept.omittedBytes }
+}
+
+/** Keep `hold` inside `cap` when a head/tail split would drop it. */
+function clipToBytes(text: string, cap: number): string {
+  let result = text
+  while (Buffer.byteLength(result, 'utf8') > cap) result = result.slice(0, -1)
+  return result
+}
+
+/**
+ * Preview `text` inside `cap` without dropping `hold`.
+ * @param text - pristine rendered text.
+ * @param cap - maximum UTF-8 bytes.
+ * @param hold - collector-loss notice that must remain visible.
+ * @returns the bounded preview.
+ */
+function previewRetaining(text: string, cap: number, hold: string): string {
+  if (hold.length === 0) return preview(text, cap).text
+  const generic = preview(text, cap).text
+  if (generic.includes(hold) && Buffer.byteLength(generic, 'utf8') <= cap) return generic
+  const trailerBytes = Buffer.byteLength(hold, 'utf8') + 1
+  if (trailerBytes > cap) return clipToBytes(hold, cap)
+  const body = preview(text, cap - trailerBytes).text
+  if (body.includes(hold)) return body
+  const combined = body.length > 0 ? `${body}\n${hold}` : hold
+  return Buffer.byteLength(combined, 'utf8') <= cap ? combined : clipToBytes(hold, cap)
 }
 
 
@@ -181,18 +207,20 @@ export const plugin: NativePlugin = {
         if (text === undefined) return selected
         const totalBytes = Buffer.byteLength(text, 'utf8')
         const namedCap = policy.tools.get(call.name)
-        const originalText = flattenPlainText(_original.content)
         const attachments = context.optional('attachments')
+        const record = foregroundRenderRecord(_original.value)
+        const pristine = record !== undefined && text === record.text
         if (namedCap !== undefined && totalBytes > namedCap && attachments !== undefined
-          && (call.name === 'bash' || call.name === 'pwsh') && originalText !== undefined && text === originalText) {
-          const streamed = await attachForegroundSpill(_original.value, selected, originalText, namedCap,
+          && (call.name === 'bash' || call.name === 'pwsh') && pristine) {
+          const streamed = await attachForegroundSpill(_original.value, selected, namedCap,
             input => attachments.saveFileStream(input), call.signal, `${call.name}.txt`)
           if (streamed !== selected) return streamed
         }
         if (namedCap !== undefined && totalBytes > namedCap) {
           const attachment = await saveNamedToolFile(context.optional('attachments'), text, call.name)
           if (attachment !== undefined) {
-            const { text: previewText } = preview(text, namedCap)
+            const hold = pristine && record !== undefined ? record.lossNotice : ''
+            const previewText = hold.length > 0 ? previewRetaining(text, namedCap, hold) : preview(text, namedCap).text
             const content: ContentBlock[] = [
               ...previewText.length === 0 ? [] : [{ type: 'text' as const, text: previewText }],
               { type: 'file', attachment },

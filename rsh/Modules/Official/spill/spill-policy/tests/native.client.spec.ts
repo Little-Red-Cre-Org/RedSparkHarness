@@ -9,6 +9,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { rememberForegroundRender } from '@redspark/rsh-shell/native'
 import { plugin } from '../src/native.ts'
 
 /** A Native scope stub: the policy only passes it through to the registry. */
@@ -159,9 +160,12 @@ describe('spill policy registration', () => {
       stdout: { text: retained, truncated: true, spillPath: spill },
       stderr: { text: '', truncated: false },
     }
+    rememberForegroundRender(value, { text: rendered, suffix: '[exit code: 17]', lossNotice: '' })
     const original = { kind: 'accept', content: [{ type: 'text', text: rendered }], value }
     const saved: Uint8Array[] = []
-    const saveFile = vi.fn(async () => ({ attachmentId: 'sha256:tail', name: 'bash.txt', bytes: 1 }))
+    const saveFile = vi.fn(async (input: { data: Uint8Array; name?: string }) => ({
+      attachmentId: 'sha256:tail', name: input.name ?? 'bash.txt', bytes: input.data.byteLength,
+    }))
     const saveFileStream = vi.fn(async (input: { data: AsyncIterable<Uint8Array> }) => {
       for await (const chunk of input.data) saved.push(chunk)
       return { attachmentId: 'sha256:full', name: 'bash.txt', bytes: 1 }
@@ -196,7 +200,7 @@ describe('spill policy registration', () => {
     }
     expect(saveFileStream).not.toHaveBeenCalled()
     expect(saveFile).toHaveBeenCalledTimes(1)
-    expect(Buffer.from(saveFile.mock.calls[0]?.[0].data).toString('utf8')).toBe(incompleteText)
+    expect(saveFile).toHaveBeenCalledWith({ data: Buffer.from(incompleteText, 'utf8'), name: 'bash.txt' })
     expect(fallback.content.some(block => block.type === 'file')).toBe(true)
     const fallbackText = fallback.content.find(block => block.type === 'text')?.text ?? ''
     expect(fallbackText.includes('OPEN')).toBe(false)
@@ -204,6 +208,68 @@ describe('spill policy registration', () => {
     expect(Buffer.byteLength(fallbackText, 'utf8')).toBeLessThanOrEqual(512)
   })
 
+})
+
+it('does not restore collector bytes when the presentation was already rewritten', async () => {
+  const call = (name: string) => ({
+    name, callId: 'call-1', session: { header: { id: 'session-1' } }, signal: new AbortController().signal,
+  })
+  const dir = mkdtempSync(join(tmpdir(), 'spill-wrapper-'))
+  const spill = join(dir, 'stdout.log')
+  writeFileSync(spill, 'OPEN\nSECRET\nCLOSE\n')
+  const pristine = `tail\n[output truncated; full output: ${spill}]\n[exit code: 17]`
+  const value = {
+    kind: 'foreground', exitCode: 17, signal: null, timedOut: false, aborted: false, timeoutMs: 1000,
+    stdout: { text: 'tail', truncated: true, spillPath: spill },
+    stderr: { text: '', truncated: false },
+  }
+  rememberForegroundRender(value, { text: pristine, suffix: '[exit code: 17]', lossNotice: '' })
+  const wrapper = `redacted\n Full formatted result stored at: /tmp/hidden\n${'z'.repeat(2000)}`
+  const original = { kind: 'accept', content: [{ type: 'text', text: wrapper }], value }
+  const saveFileStream = vi.fn(async () => ({ attachmentId: 'sha256:no', name: 'bash.txt', bytes: 1 }))
+  const saveFile = vi.fn(async (input: { data: Uint8Array; name?: string }) => ({
+    attachmentId: 'sha256:wrap', name: input.name ?? 'bash.txt', bytes: input.data.byteLength,
+  }))
+  const { registered } = install({ maxInlineBytes: 1000, toolInlineBytes: { bash: 512 } }, { saveText: vi.fn() },
+    { saveFile, saveFileStream })
+  const kept = await registered.result!(call('bash'), original, async () => original) as {
+    content: { type: string; text?: string }[]
+  }
+  expect(saveFileStream).not.toHaveBeenCalled()
+  expect(saveFile).toHaveBeenCalledWith({ data: Buffer.from(wrapper, 'utf8'), name: 'bash.txt' })
+  expect(JSON.stringify(kept)).not.toContain('SECRET')
+  expect(JSON.stringify(kept)).not.toContain('OPEN')
+})
+
+it('keeps a collector loss notice inside the named-cap preview', async () => {
+  const call = (name: string) => ({
+    name, callId: 'call-1', session: { header: { id: 'session-1' } }, signal: new AbortController().signal,
+  })
+  const stdout = 'S'.repeat(4000)
+  const stderr = 'E'.repeat(4000)
+  const loss = '[output truncated; full output: (unavailable)]'
+  const rendered = `${stdout}\n${loss}\n[stderr]\n${stderr}\n[exit code: 17]`
+  const value = {
+    kind: 'foreground', exitCode: 17, signal: null, timedOut: false, aborted: false, timeoutMs: 1000,
+    stdout: { text: stdout, truncated: true },
+    stderr: { text: stderr, truncated: false },
+  }
+  rememberForegroundRender(value, { text: rendered, suffix: '[exit code: 17]', lossNotice: loss })
+  const original = { kind: 'accept', content: [{ type: 'text', text: rendered }], value }
+  const saveFile = vi.fn(async (input: { data: Uint8Array; name?: string }) => ({
+    attachmentId: 'sha256:loss', name: input.name ?? 'bash.txt', bytes: input.data.byteLength,
+  }))
+  const saveFileStream = vi.fn()
+  const { registered } = install({ maxInlineBytes: 1000, toolInlineBytes: { bash: 512 } }, { saveText: vi.fn() },
+    { saveFile, saveFileStream })
+  const fallback = await registered.result!(call('bash'), original, async () => original) as {
+    content: { type: string; text?: string }[]
+  }
+  expect(saveFileStream).not.toHaveBeenCalled()
+  expect(saveFile).toHaveBeenCalledWith({ data: Buffer.from(rendered, 'utf8'), name: 'bash.txt' })
+  const preview = fallback.content.find(block => block.type === 'text')?.text ?? ''
+  expect(preview).toContain(loss)
+  expect(Buffer.byteLength(preview, 'utf8')).toBeLessThanOrEqual(512)
 })
 
 describe('the model-facing arm', () => {

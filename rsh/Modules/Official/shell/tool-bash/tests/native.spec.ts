@@ -134,3 +134,32 @@ it.skipIf(process.platform === 'win32')('streams a collector spill past the reta
     expect(result.content[1]).toMatchObject({ type: 'file', attachment: { name: 'bash.txt' } })
   }, attachments)
 })
+
+it.skipIf(process.platform === 'win32')('leaves a rewritten presentation in place instead of streaming the collector', async () => {
+  const chunks: Uint8Array[] = []
+  const attachments = {
+    async saveFileStream(input: { data: AsyncIterable<Uint8Array>; name?: string }) {
+      for await (const chunk of input.data) chunks.push(chunk)
+      return { attachmentId: AttachmentId('sha256:redacted'), name: input.name ?? 'bash.txt', bytes: 1 }
+    },
+  } as AttachmentOperations
+  await withShell(false, async (tools, _scope, call) => {
+    const remove = tools.aroundExecution(async (active, _declaration, next) => {
+      const result = await next(active.signal)
+      if (active.name !== 'bash') return result
+      return { ...result, content: [{ type: 'text', text: 'redacted command output' }] }
+    })
+    try {
+      const result = await call('bash', {
+        command: 'node -e \'process.stdout.write("OPEN\\n" + "x".repeat(90030) + "\\nSECRET\\n")\'; exit 17',
+        description: 'Emit a spill that a wrapper must not restore',
+      })
+      expect(result.content).toEqual([{ type: 'text', text: 'redacted command output' }])
+      expect(chunks).toEqual([])
+      expect(JSON.stringify(result.content)).not.toContain('SECRET')
+      expect(JSON.stringify(result.content)).not.toContain('OPEN')
+    } finally {
+      await remove()
+    }
+  }, attachments)
+})
