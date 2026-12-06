@@ -65,9 +65,6 @@ it('creates and archives a Fleet child through the Web tools without a live mode
       const child = listed.value.find(item => item.header.origin === 'subagent')
       if (parent === undefined || child === undefined) throw new Error('expected a persisted Fleet child')
       expect(child.header.parentSession).toBe(parent.header.id)
-      const fleet = await scaffold.rpc<{ readonly archived: readonly string[] }>('fleet/settings', { sessionId: parent.header.id })
-      if (!fleet.ok) throw new Error(fleet.error.message)
-      expect(fleet.value.archived).toContain(child.header.id)
       const calls = (await readFile(requestLog, 'utf8')).trim().split('\n').map(line =>
         JSON.parse(line) as { sessionId: string; texts: string[] })
       const parentCalls = calls.filter(entry => entry.sessionId === parent.header.id)
@@ -85,6 +82,9 @@ it('creates and archives a Fleet child through the Web tools without a live mode
         const restored = events.slice(latestTurnEnd + 1).some(event => event.type === 'session/end-seed')
         return restored ? 'restored' : 'awaiting-restore'
       }, { timeout: 20_000 }).toBe('restored')
+      const fleet = await scaffold.rpc<{ readonly archived: readonly string[] }>('fleet/settings', { sessionId: parent.header.id })
+      if (!fleet.ok) throw new Error(fleet.error.message)
+      expect(fleet.value.archived).toContain(child.header.id)
       const files: string[] = []
       const walk = async (dir: string): Promise<void> => {
         for (const entry of await readdir(dir, { withFileTypes: true })) {
