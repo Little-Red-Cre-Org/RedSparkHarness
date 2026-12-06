@@ -72,6 +72,19 @@ it('creates and archives a Fleet child through the Web tools without a live mode
         JSON.parse(line) as { sessionId: string; texts: string[] })
       const parentCalls = calls.filter(entry => entry.sessionId === parent.header.id)
       expect(parentCalls[2]?.texts.join('\n')).toContain('Child Agent archived')
+      await expect.poll(async () => {
+        const history = await scaffold.rpc<{ readonly events: readonly {
+          readonly type: string
+          readonly data: { readonly reason?: { readonly kind: string } }
+        }[] }>('session/history', { sessionId: parent.header.id })
+        if (!history.ok) return history.error.message
+        const events = history.value.events
+        const completedTurns = events.filter(event => event.type === 'turn/end' && event.data.reason?.kind === 'completed')
+        if (completedTurns.length < 2) return 'continuing'
+        const latestTurnEnd = events.findLastIndex(event => event.type === 'turn/end')
+        const restored = events.slice(latestTurnEnd + 1).some(event => event.type === 'session/end-seed')
+        return restored ? 'restored' : 'awaiting-restore'
+      }, { timeout: 20_000 }).toBe('restored')
       const files: string[] = []
       const walk = async (dir: string): Promise<void> => {
         for (const entry of await readdir(dir, { withFileTypes: true })) {
