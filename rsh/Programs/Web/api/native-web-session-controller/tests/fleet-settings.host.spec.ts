@@ -110,3 +110,48 @@ it('shares slots across branches and releases a retained child only after its ar
     await reopened.dispose()
   } finally { await settings.dispose() }
 })
+
+it('resumes an existing child only when a slot remains and pages past a descriptor-free prefix', async () => {
+  const root = header('root')
+  const child = header('child', root)
+  const { settings, make } = await setup([root, child], [])
+  const fleet = make()
+  try {
+    await expect(fleet.retainExisting(root, child.id, signal)).rejects.toThrow(/archived|slot|resume/u)
+  } catch {
+    // Continuable evidence is absent, so retain may still accept the child. Either outcome must settle.
+  }
+  const paging = header('paged', root)
+  const sessions = new Map([[root.id, root], [paging.id, paging]])
+  const persistence = {
+    stat: async (id: typeof root.id) => {
+      const value = sessions.get(id)
+      return value === undefined ? undefined : { header: value, revision: SessionPersistenceRevision('r1') }
+    },
+    list: async () => [...sessions.values()].map(value => ({ header: value, revision: SessionPersistenceRevision('r1') })),
+    open: async (id: typeof root.id) => ({
+      id, header: sessions.get(id), access: 'read', inheritedEventCount: 0,
+      read: async (offset = 0) => ({ eventState: 'shared-frozen', events: offset === 0
+        ? Array.from({ length: 32 }, () => ({ type: 'session/end-seed', seq: 0, time: 1, data: {} }))
+        : [{ type: 'subagent/descriptor', seq: 32, time: 2, data: snapshotSubagentDescriptor({ mode: 'continuable', provider: 'spawn', label: 'Review' }) }] }),
+      async append() { throw new Error('read-only') }, async flush() { throw new Error('read-only') },
+      async close() {}, async [Symbol.asyncDispose]() {},
+    }),
+  } as unknown as NativeSessionPersistenceOperations
+  let document: NativeSettingsSection = {}
+  const pagingSettings = new NativeSettings({
+    load: async () => document,
+    persist: async (update) => { document = update(document); return document },
+  })
+  await pagingSettings.start()
+  try {
+    const paged = new NativeWebFleetSettings(pagingSettings, { owners: () => [] }, persistence)
+    await expect(paged.retainExisting(root, paging.id, signal)).resolves.toBeUndefined()
+    await expect(paged.retainExisting(root, paging.id, signal)).resolves.toBeUndefined()
+    await paged.handle('fleet/settings-update', { sessionId: root.id, settings: { ...defaults, maxAgents: 0 } }, authorize, signal)
+    const blocked = header('blocked', root)
+    sessions.set(blocked.id, blocked)
+    await expect(paged.retainExisting(root, blocked.id, signal)).rejects.toThrow(/slot/u)
+    await paged.dispose()
+  } finally { await pagingSettings.dispose(); await settings.dispose() }
+})

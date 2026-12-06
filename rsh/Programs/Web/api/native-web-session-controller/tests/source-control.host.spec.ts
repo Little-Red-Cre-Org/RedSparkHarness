@@ -36,6 +36,7 @@ async function fixture(cleanup: (fn: () => Promise<void>) => void, options: {
   headerCwd?: string
   remote?: boolean
   parent?: boolean
+  origin?: 'subagent'
 } = {}) {
   const dir = await mkdtemp(join(await realpath(tmpdir()), 'dsh-scm-'))
   cleanup(() => rm(dir, { recursive: true, force: true }))
@@ -44,7 +45,8 @@ async function fixture(cleanup: (fn: () => Promise<void>) => void, options: {
   cleanup(() => fs.close())
   if (options.remote) vi.spyOn(fs, 'hostPathFor').mockReturnValue(undefined)
   const header = { id, version: SESSION_FORMAT_VERSION, createdAt: 1, isSeeded: false, cwd: options.headerCwd ?? cwd,
-    ...(options.parent ? { parentSession: SessionId('parent') } : {}) }
+    ...(options.parent || options.origin !== undefined ? { parentSession: SessionId('parent') } : {}),
+    ...(options.origin === undefined ? {} : { origin: options.origin }) }
   const persistence = {
     stat: async (key: typeof id) => key === id ? { header } : undefined,
   } as unknown as NativeSessionPersistenceOperations
@@ -179,7 +181,9 @@ it.skipIf(!sandboxAvailable)('keeps Git metadata, pathspecs and working file rea
   expect(resolve).not.toHaveBeenCalled()
   const unrelated = await fixture(onTestFinished, { headerCwd: outer.cwd })
   await expect(snapshot(unrelated.call)).resolves.toEqual(unavailable('unsupported-workspace'))
-  const delegated = await fixture(onTestFinished, { root: outer.cwd, parent: true })
+  const fork = await fixture(onTestFinished, { root: outer.cwd, parent: true })
+  await expect(snapshot(fork.call)).resolves.toMatchObject({ kind: 'git', branch: 'trial' })
+  const delegated = await fixture(onTestFinished, { root: outer.cwd, origin: 'subagent' })
   await expect(snapshot(delegated.call)).resolves.toEqual(unavailable('unsupported-workspace'))
 })
 
@@ -265,4 +269,22 @@ it.skipIf(!sandboxAvailable)('uses system Git with a workspace executable on PAT
   } finally {
     vi.unstubAllEnvs()
   }
+})
+
+it.skipIf(!sandboxAvailable)('rejects included config, non-regular git metadata and an oversized untracked file', async ({ onTestFinished }) => {
+  const { cwd, call } = await fixture(onTestFinished)
+  git(cwd, 'init', '-b', 'trial')
+  await writeFile(join(cwd, 'tracked.txt'), 'base\n')
+  git(cwd, 'add', 'tracked.txt')
+  git(cwd, 'commit', '-m', 'base')
+  git(cwd, 'config', '--local', 'include.path', '../outside')
+  await expect(snapshot(call)).resolves.toEqual(unavailable('unsupported-workspace'))
+  git(cwd, 'config', '--local', '--unset', 'include.path')
+  await writeFile(join(cwd, 'big.txt'), 'x'.repeat(300_000))
+  const status = await snapshot(call)
+  if (status.kind !== 'git') throw new Error('expected git')
+  const big = status.changes.find(change => change.path === 'big.txt')
+  if (big === undefined) throw new Error('missing untracked file')
+  const patch = await accepted<NativeSourceControlDiff>(call('diff', { sessionId: id, change: big }))
+  expect(patch.truncated).toBe(true)
 })

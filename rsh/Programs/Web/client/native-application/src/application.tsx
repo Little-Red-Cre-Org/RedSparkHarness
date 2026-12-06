@@ -19,6 +19,7 @@ import type { NativeMessageActionsOwnerProps } from '@redspark/rsh-client-ui-ses
 import type {} from '@redspark/rsh-client-ui-sidebar/native'
 import type { NativeSideChatOwnerProps } from '@redspark/rsh-client-ui-sidebar-right/native'
 import { ChildTranscripts } from './child-transcripts.tsx'
+import { childInspectionForWorkspace } from '@redspark/rsh-client-ui-session/native'
 import { deriveEventMessage, isAppendSurfaceEvent } from '@redspark/rsh-session/surface'
 import type { SessionId } from '@redspark/rsh-session/types'
 import type {
@@ -819,10 +820,10 @@ export const plugin: NativePlugin = {
         const rows = useConversation(value => value.sessions)
         const inspection = useConversation(value => value.childInspection)
         const locale = useLocale(value => value.locale)
-        const requested = inspection?.parentSessionId === sessionId ? inspection : undefined
+        const requested = childInspectionForWorkspace(sessionId, rows, inspection)
         const remembered = childSelections.get(sessionId)
         const preferred = requested?.revision === remembered?.revision ? remembered?.id : requested?.childSessionId ?? remembered?.id
-        return <ChildTranscripts key={`${sessionId}:${requested?.revision ?? 0}`} parentSessionId={sessionId} rows={rows} client={client}
+        return <ChildTranscripts key={`${sessionId}:${requested?.revision ?? 0}`} parentSessionId={requested?.parentSessionId ?? sessionId} rows={rows} client={client}
           preferredChildId={preferred} rememberChild={(id) => { childSelections.set(sessionId, { id, revision: requested?.revision }) }}
           locale={locale} loadImage={(id, image, signal) => controller.image(id, image, signal)} t={t} />
       })))

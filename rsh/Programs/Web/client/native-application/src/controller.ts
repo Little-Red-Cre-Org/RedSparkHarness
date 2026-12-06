@@ -16,6 +16,18 @@ function didSettle(previous: NativeSessionListItem | undefined, next: NativeSess
   return previous !== undefined && !next.running && (previous.running || !previous.completed && next.completed)
 }
 
+function sessionUnderWorkspace(workspaceId: SessionId, sessionId: SessionId,
+  sessions: readonly NativeSessionListItem[]): boolean {
+  const seen = new Set<SessionId>()
+  let current: SessionId | undefined = sessionId
+  while (current !== undefined && !seen.has(current)) {
+    if (current === workspaceId) return true
+    seen.add(current)
+    current = sessions.find(row => row.header.id === current)?.header.parentSession
+  }
+  return false
+}
+
 /** Settled durable history and the Client's outstanding operation. */
 export interface ConversationSnapshot {
   readonly header?: SessionHeader | undefined
@@ -606,6 +618,19 @@ export class NativeConversationController {
     return true
   }
 
+  /** Publish a read-only transcript for a child that is not a direct child of the selected root.
+   * @param parentSessionId - direct parent stored on the child header.
+   * @param childSessionId - subagent to read.
+   * @returns whether the index contains that exact parent and child pair.
+   */
+  private inspectAddressedChild(parentSessionId: SessionId, childSessionId: SessionId): boolean {
+    const child = this.snapshot.sessions.find(row => row.header.id === childSessionId)?.header
+    if (child?.origin !== 'subagent' || child.parentSession !== parentSessionId) return false
+    const revision = (this.snapshot.childInspection?.revision ?? 0) + 1
+    this.publish({ childInspection: { parentSessionId, childSessionId, revision } })
+    return true
+  }
+
   private async selectSession(id: SessionId, onSelected?: () => void): Promise<void> {
     await this.detachTurn()
     this.followErrorOwner = undefined
@@ -628,7 +653,13 @@ export class NativeConversationController {
       if (child.parentSession === undefined) return false
       if (child.parentSession === this.snapshot.selected) return this.inspectChildren(id)
       const parent = this.snapshot.sessions.find(row => row.header.id === child.parentSession)?.header
-      return parent !== undefined && parent.origin !== 'subagent' && await this.open(parent.id) && this.inspectChildren(id)
+      if (parent === undefined) return false
+      if (parent.origin === 'subagent') {
+        const selected = this.snapshot.selected
+        if (selected === undefined || !sessionUnderWorkspace(selected, parent.id, this.snapshot.sessions)) return false
+        return this.inspectAddressedChild(child.parentSession, id)
+      }
+      return await this.open(parent.id) && this.inspectChildren(id)
     }
     if (this.snapshot.selected === id && this.snapshot.state !== 'loading') {
       this.navigation++

@@ -40,7 +40,7 @@ None; Session selectors and Slot scopes do not assemble model requests.
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-`clientNativeConversation.open(id)` selects Conversation for a root Session. For a subagent with an indexed parent, it selects the parent and publishes a `childInspection` request for Workspace. The snapshot marks a directly selected subagent transcript as `readOnly`.
+`clientNativeConversation.open(id)` selects Conversation for a root Session. For a direct subagent whose parent is a root, it selects that parent and publishes `childInspection`. A deeper subagent keeps the current root selected and publishes the direct parent and child ids. The snapshot marks a directly selected subagent transcript as `readOnly`.
 
 </details>
 

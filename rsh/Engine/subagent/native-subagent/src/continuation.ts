@@ -57,6 +57,8 @@ export class NativeSubagentContinuations {
   private readonly children = new Map<SessionId, OwnedChild>()
   private readonly failures: unknown[] = []
   private readonly deliveries = new Map<SessionId, Promise<void>>()
+  /** In-flight `start` calls, from id assignment until descriptor publication or failure. */
+  private readonly admissions = new Map<SessionId, Promise<void>>()
   private closing = false
 
   /**
@@ -81,11 +83,31 @@ export class NativeSubagentContinuations {
    */
   async start(request: NativeSubagentRequest, signal: AbortSignal,
     onMaterialized?: () => void): Promise<{ id: SessionId; provider: string; messageId: MessageId }> {
+    const id = request.id ?? SessionId(randomUUID())
+    let releaseAdmission: () => void = () => {}
+    const admission = new Promise<void>((resolve) => { releaseAdmission = resolve })
+    this.admissions.set(id, admission)
+    try {
+      return await this.admit(request, id, signal, onMaterialized)
+    } finally {
+      releaseAdmission()
+      if (this.admissions.get(id) === admission) this.admissions.delete(id)
+    }
+  }
+
+  /** Publish the child handle and its descriptor for one assigned id.
+   * @param request - resolved child creation.
+   * @param id - identity reserved before `open` persists the header.
+   * @param signal - pre-admission cancellation.
+   * @param onMaterialized - callback once the resumable descriptor is durable.
+   * @returns actual child and accepted message identities.
+   */
+  private async admit(request: NativeSubagentRequest, id: SessionId, signal: AbortSignal,
+    onMaterialized?: () => void): Promise<{ id: SessionId; provider: string; messageId: MessageId }> {
     const operations = this.operations(request.agent, request.session)
     signal.throwIfAborted()
     const authority = this.context.require('sessionExecution').delegationAuthority(request.agent, request.session)
     const delegatedPolicy = captureDelegatedPolicy(request.session, authority?.approvalRequired === true)
-    const id = request.id ?? SessionId(randomUUID())
     const descriptor = snapshotSubagentDescriptor({ mode: 'continuable', provider: this.provider, label: request.label,
       agentProvider: request.config.provider, agentModel: request.config.model,
       ...request.config.reasoningEffort === undefined ? {} : { agentReasoningEffort: request.config.reasoningEffort },
@@ -259,6 +281,7 @@ export class NativeSubagentContinuations {
    */
   async close(target: SessionId): Promise<void> {
     await this.deliveries.get(target)
+    await this.admissions.get(target)
     await this.children.get(target)?.handle.dispose()
   }
 

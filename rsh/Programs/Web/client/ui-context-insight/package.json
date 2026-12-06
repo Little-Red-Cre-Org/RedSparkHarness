@@ -67,6 +67,7 @@
   "files": [
     "lib/native.js",
     "lib/views.module.css",
+    "lib/fleet-overview.module.css",
     "lib/types/**/*.d.ts"
   ]
 }

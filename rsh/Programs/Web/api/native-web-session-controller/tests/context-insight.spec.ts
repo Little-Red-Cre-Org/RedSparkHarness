@@ -866,3 +866,11 @@ describe('Native Context Insights', () => {
     expect(inherited.activity.some(row => row.label === 'pwsh' || row.label === 'bash')).toBe(false)
   })
 })
+
+it('ignores an errored child tool result', () => {
+  const session = Session.create(SessionId('fleet-parent-tool-error'))
+  session.append('tool/result', { turn: 1, step: 1, meta: { kind: 'subagent', childSessionId: SessionId('child'), stopReason: 'completed' },
+    message: createToolResultMessage({ callId: ToolCallId('bad'), content: [{ type: 'text', text: 'nope' }], isError: true }) },
+  { surfaceOp: 'append' })
+  expect(inspectNativeContext(session.snapshotEvents(), 0, true).activity).toEqual([])
+})

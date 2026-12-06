@@ -98,6 +98,39 @@ export interface NativeChildInspection {
   readonly revision: number
 }
 
+/** Report whether `sessionId` is `workspaceId` or a descendant in the Session index.
+ * @param workspaceId - Workspace whose selected root owns the viewer.
+ * @param sessionId - candidate Session.
+ * @param sessions - Host-ordered Session index.
+ * @returns whether the candidate belongs to that Workspace.
+ */
+export function sessionUnderWorkspace(workspaceId: SessionId, sessionId: SessionId,
+  sessions: readonly { readonly header: { readonly id: SessionId; readonly parentSession?: SessionId | undefined } }[],
+): boolean {
+  const seen = new Set<SessionId>()
+  let current: SessionId | undefined = sessionId
+  while (current !== undefined && !seen.has(current)) {
+    if (current === workspaceId) return true
+    seen.add(current)
+    current = sessions.find(row => row.header.id === current)?.header.parentSession
+  }
+  return false
+}
+
+/** Keep an addressed child request when its parent belongs to the selected Workspace.
+ * @param workspaceId - selected root Session.
+ * @param sessions - Host-ordered Session index.
+ * @param inspection - pending child transcript request.
+ * @returns the request when the selected Workspace should show it.
+ */
+export function childInspectionForWorkspace(workspaceId: SessionId,
+  sessions: readonly { readonly header: { readonly id: SessionId; readonly parentSession?: SessionId | undefined } }[],
+  inspection: NativeChildInspection | undefined,
+): NativeChildInspection | undefined {
+  if (inspection === undefined || !sessionUnderWorkspace(workspaceId, inspection.parentSessionId, sessions)) return undefined
+  return inspection
+}
+
 /** Apply the legacy display-label order to the Host title projection and Session header facts. */
 function nativeSessionDisplayTitle(session: NativeSessionListItem): string {
   if (session.titleProjection.status === 'resolved') return session.titleProjection.title

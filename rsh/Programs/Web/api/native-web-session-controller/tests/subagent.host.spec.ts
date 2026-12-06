@@ -1110,3 +1110,35 @@ it.each([
     await fixture.close()
   }
 })
+
+it('rejects a Web root write for a subagent child and an archived Fleet child', async () => {
+  const child = header('delegated-child', 2, { origin: 'subagent', parentSession: 'parent', cwd })
+  const archived = header('archived-child', 3, { origin: 'subagent', parentSession: 'parent', cwd })
+  const fork = header('forked-root', 4, { parentSession: 'source', cwd })
+  const executeRootTurn = vi.fn(async () => ({ exitCode: 0, answer: '' }))
+  const fixture = createHarness({
+    stored: [
+      { header: child, events: [] },
+      { header: archived, events: [] },
+      { header: fork, events: [] },
+    ],
+    archivedSessionIds: [archived.id],
+    executeRootTurn,
+  })
+  try {
+    const childReply = await fixture.service.handle('session/start', {
+      sessionId: child.id, text: 'write', resume: true, follow: false,
+    }, signal)
+    const archivedReply = await fixture.service.handle('session/start', {
+      sessionId: archived.id, text: 'write', resume: true, follow: false,
+    }, signal)
+    expect(childReply).toMatchObject({ ok: false })
+    expect(archivedReply).toMatchObject({ ok: false })
+    if (childReply.ok || archivedReply.ok) throw new Error('expected refusal')
+    expect(`${childReply.error.message}\n${archivedReply.error.message}`).toContain('read-only')
+    expect(archivedReply.error.message).toContain('archived')
+    expect(executeRootTurn).not.toHaveBeenCalled()
+  } finally {
+    await fixture.close()
+  }
+})

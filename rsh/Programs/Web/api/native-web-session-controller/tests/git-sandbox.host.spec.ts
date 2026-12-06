@@ -67,3 +67,21 @@ it.skipIf(!sandboxAvailable)('reaps Git after cancellation while it is blocked r
     await settlement
   }
 })
+
+it('reports an unsupported workspace without a Linux seccomp filter or CI runner', async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')
+  Object.defineProperty(process, 'platform', { value: 'darwin' })
+  try {
+    await expect(openGitSandbox('/tmp', AbortSignal.timeout(1_000))).resolves.toBe('unsupported-workspace')
+  } finally {
+    if (platform !== undefined) Object.defineProperty(process, 'platform', platform)
+  }
+  const previous = process.env.RSH_CI_GIT_BWRAP
+  process.env.RSH_CI_GIT_BWRAP = '1'
+  try {
+    await expect(openGitSandbox('/tmp', AbortSignal.timeout(1_000))).resolves.toBe('unsupported-workspace')
+  } finally {
+    if (previous === undefined) delete process.env.RSH_CI_GIT_BWRAP
+    else process.env.RSH_CI_GIT_BWRAP = previous
+  }
+})

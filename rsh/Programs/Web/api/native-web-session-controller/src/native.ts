@@ -890,6 +890,22 @@ export class NativeWebSessionService {
   }
 
   /**
+   * Refuse a Web root write for a delegated or archived child.
+   * Addressed parent-child operations use their own admission.
+   * @param id - Session the Web client asked to start or resume.
+   * @param signal - cancellation for the stored header read.
+   */
+  private async rejectDelegatedWebWrite(id: SessionId, signal: AbortSignal): Promise<void> {
+    const owner = this.active.owners().find(candidate => candidate.session.id === id)
+    const stored = owner === undefined && typeof this.persistence.stat === 'function'
+      ? await this.persistence.stat(id, { signal }) : undefined
+    const header = owner?.session.header ?? stored?.header
+    const archived = this.selections.workspaceRegistry?.archivedSessionIds
+    if (archived?.includes(id) === true) throw new Error('native web session: archived Fleet child cannot resume')
+    if (header?.origin === 'subagent') throw new Error('native web session: subagent transcripts are read-only')
+  }
+
+  /**
    * Admit one root turn and expose it for attach and settlement.
    * @param request - Session identity, explicit or pending input, and the retained feed policy.
    * @param signal - caller cancellation before admission.
@@ -898,6 +914,7 @@ export class NativeWebSessionService {
   private async admitWebTurn(request: NativeWebTurnAdmission, signal: AbortSignal): Promise<{ admissionId: NativeSessionAdmissionId }> {
     signal.throwIfAborted()
     const { id } = request
+    await this.rejectDelegatedWebWrite(id, signal)
     this.releaseFinishedTurn(id)
     if (this.turns.has(id)) throw new Error('native web session: Session already has a pending turn')
     if (this.turns.size >= this.config.maxPendingRequests) throw new Error('native web session: turn settlement capacity reached')
@@ -1513,7 +1530,7 @@ export class NativeWebSessionService {
     const header = await this.workspaceSessionHeader(id, signal)
     const workspace = this.workspaceForSession(id)
     const cwd = header.cwd ?? workspace?.path ?? this.config.cwd
-    if (header.parentSession !== undefined || (cwd !== this.config.cwd && cwd !== workspace?.path)) return undefined
+    if (header.origin === 'subagent' || (cwd !== this.config.cwd && cwd !== workspace?.path)) return undefined
     const fs = this.fileSystem
     const admitted = fs?.hostPathFor(cwd)
     if (fs === undefined || admitted === undefined || !isAbsolute(admitted)) return undefined

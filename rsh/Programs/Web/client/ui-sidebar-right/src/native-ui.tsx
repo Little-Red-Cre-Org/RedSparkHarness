@@ -11,7 +11,7 @@ import {
   IconAgentMemberOutline16, IconContextInjectionOutline16, IconFolderOpenOutline16, Pill, SidebarPathBar, workspaceLabel,
 } from '@redspark/rsh-client-ui-primitives'
 import type { SnapshotSelectorHook, TranslateNS } from '@redspark/rsh-client-ui-slots'
-import type { NativeConversationSnapshot } from '@redspark/rsh-client-ui-session/native'
+import { childInspectionForWorkspace, type NativeConversationSnapshot } from '@redspark/rsh-client-ui-session/native'
 import type {} from '@redspark/rsh-client-locale/native'
 import type { LayoutInfo, MainPanelId } from '@redspark/rsh-client-ui-layout/native'
 import type {} from '@redspark/rsh-client-ui-renderer/native'
@@ -265,14 +265,16 @@ function SessionDetails({ useConversation, useLayoutInfo, useExtraSections, useS
   const showChildren = sessionId !== undefined && childEntry !== undefined
     && snapshot.sessions.some(({ header }) => header.origin === 'subagent' && header.parentSession === sessionId)
   const childInspection = snapshot.childInspection
+  const addressedInspection = sessionId === undefined ? undefined
+    : childInspectionForWorkspace(sessionId, snapshot.sessions, childInspection)
   const inspectedRevision = useRef<number>()
   useEffect(() => {
-    if (!showChildren || childInspection === undefined || childInspection.parentSessionId !== sessionId
-      || inspectedRevision.current === childInspection.revision) return
-    inspectedRevision.current = childInspection.revision
+    if (!showChildren || addressedInspection === undefined
+      || inspectedRevision.current === addressedInspection.revision) return
+    inspectedRevision.current = addressedInspection.revision
     setSection('childSessions')
     present(canShow)
-  }, [canShow, childInspection, present, sessionId, showChildren])
+  }, [addressedInspection, canShow, present, showChildren])
   const extra = selected === 'childSessions' ? undefined : available.find(entry => entry.key === selected)
   const section = selected === 'overview' || selected === 'activity' || selected === 'files' || selected === 'preview'
     || selected === 'changes' && sourceControl !== undefined || selected === 'sideChat' && hasSideChat

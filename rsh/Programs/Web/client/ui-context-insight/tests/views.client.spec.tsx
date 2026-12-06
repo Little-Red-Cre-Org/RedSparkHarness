@@ -890,3 +890,25 @@ it('aborts a settled-late Fleet request when its whole panel is closed', async (
   expect(read.mock.calls[0]?.[1]?.aborted).toBe(true)
   await settle(pending, 'result', { summary: { days: [], composition, missingUsage: 0 }, steps: [], activity: [], pending: false })
 })
+
+it('polls Fleet quota and keeps the last counters when a later read fails', async () => {
+  const owner = session('parent', '/workspace')
+  const reads: ContextReads = {
+    contextInsights: async () => ({
+      summary: { days: [], composition, missingUsage: 0, pressure: 1 }, pending: false, steps: [], activity: [],
+    }),
+    contextDetail: async () => ({ cut: 0, items: [] }), contextOverview: async () => [], balance: async () => [],
+  }
+  const state = { defaults: { maxLayers: 4, maxAgents: 4, allowManagement: true }, active: 1, archived: [] as string[] }
+  const read = vi.fn()
+    .mockResolvedValueOnce(state)
+    .mockRejectedValueOnce(new Error('offline'))
+  const update = vi.fn(async () => ({ ...state, active: 2 }))
+  render(<Fleet sessionId={owner.header.id} sessions={[owner]} title={row => row.header.id} openSession={() => {}}
+    reads={reads} fleetSettings={{ read, update }} t={t} />)
+  expect(await screen.findByText('1 / 4 subagents')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Fleet settings' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+  await waitFor(() => { expect(update).toHaveBeenCalled() })
+  expect(screen.getAllByText('2 / 4 subagents').length).toBeGreaterThan(0)
+})
