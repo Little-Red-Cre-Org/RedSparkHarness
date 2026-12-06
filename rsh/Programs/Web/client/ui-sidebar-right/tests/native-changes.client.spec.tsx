@@ -107,7 +107,7 @@ it('defers a single pointer click and restores the selected diff', async () => {
     expect(code).not.toBeNull()
     const selected = document.createTextNode('context')
     code!.appendChild(selected)
-    vi.spyOn(window, 'getSelection').mockReturnValue({ anchorNode: selected, focusNode: selected, toString: () => 'context' } as Selection)
+    vi.spyOn(window, 'getSelection').mockReturnValue({ anchorNode: selected, focusNode: selected, toString: () => 'context' } as unknown as Selection)
     const askButton = screen.getByRole('button', { name: 'askSideChat' })
     fireEvent.mouseDown(askButton)
     fireEvent.click(askButton)

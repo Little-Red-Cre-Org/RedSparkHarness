@@ -223,7 +223,7 @@ it('opens a transcript, restores a cleared draft, and follows model and human co
   const closed = render(<SideChat sessionId={parent} workspaceId={undefined} seed={undefined}
     useConversation={useStore(createSnapshotStore(snapshot()))} useLocale={useEn}
     usePickers={useStore(openingPicker.store)} picker={openingPicker} actions={opening} t={t as never} />)
-  const newer = screen.getByRole('button', { name: 'sideChatNew' })
+  const newer = screen.getByRole('button', { name: 'sideChatNew' }) as HTMLButtonElement
   newer.disabled = false
   fireEvent.click(newer)
   closed.unmount()

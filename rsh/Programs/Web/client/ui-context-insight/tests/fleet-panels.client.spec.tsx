@@ -154,7 +154,7 @@ it('shows a settled outcome, child output, and an exchange with an unknown endpo
   expect(screen.getByText('file notes')).toBeTruthy()
   const delegated = record({ label: 'task', target: child, delegated: true, seq: 1, time: 1 })
   const message = record({ label: 'agent-message', senderSessionId: child, seq: 2, time: 2 })
-  const settledWorkflow = record({ label: 'status', delegated: false,
+  const settledWorkflow = record({ label: 'status',
     workflow: { runId: 'run' as never, member: 2, status: 'completed' as const }, seq: 6, time: 6 })
   const workflow = record({ label: 'status', delegated: true,
     workflow: { runId: 'run' as never, member: 1, status: 'completed' as const }, seq: 3, time: 3 })

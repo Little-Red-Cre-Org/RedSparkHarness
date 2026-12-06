@@ -415,7 +415,7 @@ it('previews every file format and asks about a selected excerpt', async () => {
     const pane = view.container.querySelector('[data-workspace-file-preview]')!
     const selected = document.createTextNode('excerpt')
     pane.appendChild(selected)
-    vi.spyOn(window, 'getSelection').mockReturnValue({ anchorNode: selected, focusNode: selected, toString: () => 'excerpt' } as Selection)
+    vi.spyOn(window, 'getSelection').mockReturnValue({ anchorNode: selected, focusNode: selected, toString: () => 'excerpt' } as unknown as Selection)
     const askButton = screen.getByRole('button', { name: 'askSideChat' })
     fireEvent.mouseDown(askButton)
     fireEvent.click(askButton)
