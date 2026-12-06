@@ -283,3 +283,55 @@ it('opens a transcript, restores a cleared draft, and follows model and human co
   store.set(snapshot({ state: 'cancelling', events: [user, assistant], modelControls } as never))
   await waitFor(() => { expect(screen.getByRole('button', { name: 'cancel' }).hasAttribute('disabled')).toBe(true) })
 })
+
+it('leaves a rejected send unrestored after unmount and ignores a missing draft', async () => {
+  const store = createSnapshotStore(snapshot())
+  const locale = createSnapshotStore({ locale: 'en' as const })
+  let phase: 'submit' | 'restore' = 'submit'
+  let finish: () => void = () => {}
+  const sideActions = actions({
+    draft: vi.fn(() => phase === 'submit' ? { text: 'hello' } : undefined),
+    clearDraft: vi.fn(() => true),
+    send: vi.fn(() => new Promise<boolean>((resolve) => { finish = () => { phase = 'restore'; resolve(false) } })),
+  })
+  const picker = createSideChatPicker(sideActions)
+  picker.load(parent)
+  picker.select(parent, side)
+  const view = render(<SideChat sessionId={parent} workspaceId={'workspace' as never} seed={undefined}
+    useConversation={useStore(store)} useLocale={useStore(locale) as never} usePickers={useStore(picker.store)} picker={picker}
+    actions={sideActions} t={t as never} />)
+  const prompt = await screen.findByLabelText('sideChatPrompt')
+  fireEvent.change(prompt, { target: { value: 'hello' } })
+  fireEvent.keyDown(prompt, { key: 'Enter' })
+  await waitFor(() => { expect(sideActions.send).toHaveBeenCalled() })
+  view.unmount()
+  finish()
+  await Promise.resolve()
+  const again = actions({ draft: vi.fn(() => undefined) })
+  const againPicker = createSideChatPicker(again)
+  againPicker.load(parent)
+  againPicker.select(parent, side)
+  render(<SideChat sessionId={parent} workspaceId={'workspace' as never} seed={undefined}
+    useConversation={useStore(store)} useLocale={useStore(locale) as never} usePickers={useStore(againPicker.store)} picker={againPicker}
+    actions={again} t={t as never} />)
+  fireEvent.change(screen.getByLabelText('sideChatPrompt'), { target: { value: 'kept' } })
+  fireEvent.keyDown(screen.getByLabelText('sideChatPrompt'), { key: 'Enter' })
+  expect(again.send).not.toHaveBeenCalled()
+})
+
+it('does not create a side chat without a workspace or after a failed attempt', () => {
+  const bare = SessionId('bare-parent')
+  const emptyActions = actions()
+  const empty = createSideChatPicker(emptyActions)
+  render(<SideChat sessionId={bare} workspaceId={undefined} seed={undefined}
+    useConversation={useStore(createSnapshotStore(snapshot({ selected: undefined, sessions: [] })))} useLocale={useEn}
+    usePickers={useStore(empty.store)} picker={empty} actions={emptyActions} t={t as never} />)
+  const failedActions = actions()
+  const failed = createSideChatPicker(failedActions)
+  failed.store.set(new Map([[parent, { ids: [], busy: false, failed: true }]]))
+  render(<SideChat sessionId={parent} workspaceId={'workspace' as never} seed={undefined}
+    useConversation={useStore(createSnapshotStore(snapshot({ selected: undefined, sessions: [] })))} useLocale={useEn}
+    usePickers={useStore(failed.store)} picker={failed} actions={failedActions} t={t as never} />)
+  expect(emptyActions.create).not.toHaveBeenCalled()
+  expect(failedActions.create).not.toHaveBeenCalled()
+})

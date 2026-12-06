@@ -181,22 +181,24 @@ export function SideChat({
     if (view !== null && followEnd.current) view.scrollTop = view.scrollHeight
   }, [current, snapshot.events, snapshot.liveText])
 
-  function create(request?: Seed, requiresContext = false): void {
-    if (workspaceId === undefined) return
-    void picker.create(parent, workspaceId, request, requiresContext).catch(() => { /* Picker reports the declined creation. */ })
+  function create(workspace: WorkspaceId, request?: Seed, requiresContext = false): void {
+    void picker.create(parent, workspace, request, requiresContext).catch(() => { /* Picker reports the declined creation. */ })
   }
 
   useEffect(() => {
-    if (row === undefined || busy || (target === undefined && workspaceId === undefined)) return
-    if (seed?.text === undefined || attemptedSeed.current === seed) {
-      if (target === undefined && !failed) create()
-      return
-    }
-    attemptedSeed.current = seed
+    if (row === undefined || busy) return
     if (target === undefined) {
-      create(seed, true)
+      if (workspaceId === undefined) return
+      if (seed?.text === undefined || attemptedSeed.current === seed) {
+        if (!failed) create(workspaceId)
+        return
+      }
+      attemptedSeed.current = seed
+      create(workspaceId, seed, true)
       return
     }
+    if (seed?.text === undefined || attemptedSeed.current === seed) return
+    attemptedSeed.current = seed
     if (!actions.claimSeed(seed)) return
     const previous = actions.draft(target)?.text
     const next = previous === undefined ? seed.text : `${previous}\n\n${seed.text}`
@@ -241,7 +243,8 @@ export function SideChat({
         </>}
       </div>
       <Button className={css.sideChatNew} icon={<IconPlusOutline16 size={14} />} variant="outline" size="sm"
-        disabled={workspaceId === undefined || busy} onClick={() => { create(seed) }}>
+        disabled={workspaceId === undefined || busy}
+        onClick={workspaceId === undefined ? undefined : () => { create(workspaceId, seed) }}>
         {t('sideChatNew')}
       </Button>
     </header>
