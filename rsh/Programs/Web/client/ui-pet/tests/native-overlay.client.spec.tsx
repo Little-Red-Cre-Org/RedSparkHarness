@@ -15,6 +15,7 @@ import type { SnapshotSelectorHook, TranslateNS } from '@redspark/rsh-client-ui-
 import type { SessionId } from '@redspark/rsh-session/types'
 import { bindSnapshotSelector, makeTranslate } from '@redspark/rsh-client-test-runtime'
 import { createNativePetService, derivePetActivity, NativePetOverlay } from '../src/native.ts'
+import { plugin } from '../src/native-ui.tsx'
 import type { NativePetConversation, NativePetSnapshot } from '../src/native.ts'
 import { en, zh } from '../src/client/locales.ts'
 
@@ -164,3 +165,47 @@ describe('native pet dictionaries', () => {
 
 /** Reference the imported hook type so an unused-import warning cannot hide a real break. */
 void (null as unknown as SnapshotSelectorHook<NativePetSnapshot>)
+
+it('publishes workspace visibility from the optional layout service', () => {
+  const conversationStore = createSnapshotStore(conversation())
+  const layoutInfo = createSnapshotStore({ rightbarShown: true })
+  const listeners = new Set<() => void>()
+  const captured: { hooks?: { workspaceShown: { getSnapshot: () => boolean; subscribe: (listener: () => void) => () => void } } } = {}
+  const slots = {
+    inject: (_slot: string, bind: () => () => void) => bind(),
+    register: (options: { inject: () => { hooks: typeof captured.hooks } }) => {
+      captured.hooks = options.inject().hooks
+      return () => {}
+    },
+  }
+  const install = (layout: object | undefined) => {
+    const context = {
+      signal: new AbortController().signal,
+      require: (name: string) => {
+        if (name === 'clientSlots') return slots
+        if (name === 'clientLocale') return { register: () => () => {} }
+        if (name === 'clientNativeConversation') return conversationStore
+        throw new Error(name)
+      },
+      optional: (name: string) => name === 'clientNativeLayout' ? layout : undefined,
+      provide() {}, own() {}, effect(task: () => void) { task() },
+    }
+    plugin.resolve(undefined)(context as never)
+  }
+  install(undefined)
+  const hidden = captured.hooks?.workspaceShown
+  if (hidden === undefined) throw new Error('missing workspace visibility')
+  expect(hidden.getSnapshot()).toBe(false)
+  expect(hidden.subscribe(() => {})()).toBeUndefined()
+  install({ layoutInfo: { getSnapshot: () => layoutInfo.getSnapshot(), subscribe: (listener: () => void) => {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  } } })
+  const shown = captured.hooks?.workspaceShown
+  if (shown === undefined) throw new Error('missing workspace visibility')
+  expect(shown.getSnapshot()).toBe(true)
+  const stop = shown.subscribe(() => {})
+  expect(listeners.size).toBe(1)
+  stop()
+  expect(listeners.size).toBe(0)
+})
