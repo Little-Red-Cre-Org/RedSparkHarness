@@ -892,6 +892,12 @@ it('aborts a settled-late Fleet request when its whole panel is closed', async (
 })
 
 it('polls Fleet quota and keeps the last counters when a later read fails', async () => {
+  const originalTimeout = window.setTimeout.bind(window)
+  let refreshed = false
+  vi.spyOn(window, 'setTimeout').mockImplementation(((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+    if (ms === 4000 && !refreshed) { refreshed = true; queueMicrotask(() => { if (typeof fn === 'function') fn(...args) }); return 1 }
+    return originalTimeout(fn, ms, ...args)
+  }) as typeof window.setTimeout)
   const owner = session('parent', '/workspace')
   const reads: ContextReads = {
     contextInsights: async () => ({
@@ -911,4 +917,6 @@ it('polls Fleet quota and keeps the last counters when a later read fails', asyn
   fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
   await waitFor(() => { expect(update).toHaveBeenCalled() })
   expect(screen.getAllByText('2 / 4 subagents').length).toBeGreaterThan(0)
+  await waitFor(() => { expect(read.mock.calls.length).toBeGreaterThan(1) })
+  vi.restoreAllMocks()
 })

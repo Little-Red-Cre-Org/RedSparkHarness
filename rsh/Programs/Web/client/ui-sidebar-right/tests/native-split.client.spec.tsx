@@ -64,3 +64,31 @@ it('rethrows a storage write that is not an access denial', () => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
+
+it('ignores a mismatched pointer and clears a lost capture', () => {
+  render(<Harness />)
+  const separator = screen.getByRole('separator', { name: 'Resize' })
+  Object.defineProperty(separator.parentElement!, 'clientWidth', { configurable: true, value: 400 })
+  separator.setPointerCapture = () => {}
+  fireEvent.pointerDown(separator, { button: 0, pointerId: 7, clientX: 20 })
+  fireEvent.pointerMove(separator, { pointerId: 8, clientX: 80 })
+  expect(separator.getAttribute('aria-valuenow')).toBe('50')
+  fireEvent.lostPointerCapture(separator, { pointerId: 7 })
+  fireEvent.pointerMove(separator, { pointerId: 7, clientX: 80 })
+  expect(separator.getAttribute('aria-valuenow')).toBe('50')
+})
+
+it('ignores a storage denial while saving and a separator without a measured width', () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('localStorage', { getItem: () => '0.5', setItem: () => { throw new DOMException('denied') } })
+  render(<Harness />)
+  expect(() => { vi.advanceTimersByTime(200) }).not.toThrow()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  render(<Harness />)
+  const separator = screen.getAllByRole('separator', { name: 'Resize' }).at(-1)!
+  Object.defineProperty(separator.parentElement!, 'clientWidth', { configurable: true, value: undefined })
+  fireEvent.pointerDown(separator, { button: 0, pointerId: 9, clientX: 10 })
+  fireEvent.pointerUp(separator, { pointerId: 9, clientX: 10 })
+  expect(separator.getAttribute('aria-valuenow')).toBe('50')
+})

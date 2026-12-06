@@ -84,14 +84,13 @@ export class NativeSubagentContinuations {
   async start(request: NativeSubagentRequest, signal: AbortSignal,
     onMaterialized?: () => void): Promise<{ id: SessionId; provider: string; messageId: MessageId }> {
     const id = request.id ?? SessionId(randomUUID())
-    let releaseAdmission: () => void = () => {}
-    const admission = new Promise<void>((resolve) => { releaseAdmission = resolve })
-    this.admissions.set(id, admission)
+    const admission = Promise.withResolvers<void>()
+    this.admissions.set(id, admission.promise)
     try {
       return await this.admit(request, id, signal, onMaterialized)
     } finally {
-      releaseAdmission()
-      if (this.admissions.get(id) === admission) this.admissions.delete(id)
+      admission.resolve()
+      if (this.admissions.get(id) === admission.promise) this.admissions.delete(id)
     }
   }
 

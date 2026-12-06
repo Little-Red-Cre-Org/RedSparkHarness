@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Source-control list, diff preview and side-chat handoff. */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionId } from '@redspark/rsh-session/types'
 import type { NativeSourceControlClient } from '@redspark/rsh-client-native-session/native'
@@ -75,4 +75,67 @@ it('reports an empty workspace, a failed status, and a stale open diff', async (
   render(<NativeChanges sessionId={id} service={{ status: vi.fn(async () => { throw new Error('down') }), diff: vi.fn() }}
     expand={() => {}} ask={() => {}} ratio={0.5} onRatioChange={() => {}} active={false} t={t as never} />)
   expect(screen.queryByText('changesUnavailable')).toBeNull()
+})
+
+it('defers a single pointer click and restores the selected diff', async () => {
+  vi.useFakeTimers()
+  const patch = '@@ -1,2 +1,2 @@\n context\n-old\n+new\n@@ -0,0 +1 @@\n-orphan\n'
+  const client = service({ kind: 'git', branch: 'main', truncated: false, changes: [change, staged] })
+  client.diff = vi.fn(async () => ({ text: patch, truncated: false }))
+  const ask = vi.fn()
+  const expand = vi.fn()
+  try {
+    const view = render(<NativeChanges sessionId={id} service={client} expand={expand} ask={ask} ratio={0.5}
+      onRatioChange={() => {}} active t={t as never} />)
+    await act(async () => { await vi.runAllTimersAsync() })
+    const rows = screen.getAllByRole('button', { name: 'src/app.ts' })
+    fireEvent.click(rows[0]!, { detail: 1 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(450) })
+    expect(screen.getByRole('tab', { name: /app\.ts/u })).toBeTruthy()
+    fireEvent.click(rows[0]!, { detail: 1 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(450) })
+    fireEvent.click(rows[1]!, { detail: 0 })
+    expect(screen.getAllByRole('tab')).toHaveLength(2)
+    fireEvent.click(screen.getAllByRole('button', { name: /closeDocument/u })[0]!)
+    expect(screen.getAllByRole('tab')).toHaveLength(1)
+    window.dispatchEvent(new Event('focus'))
+    fireEvent.click(screen.getByRole('button', { name: 'refreshChanges' }))
+    fireEvent.click(screen.getByRole('button', { name: 'openInCenter' }))
+    expect(expand).toHaveBeenCalled()
+    await act(async () => { await vi.runAllTimersAsync() })
+    const code = view.container.querySelector('code')
+    expect(code).not.toBeNull()
+    const selected = document.createTextNode('context')
+    code!.appendChild(selected)
+    vi.spyOn(window, 'getSelection').mockReturnValue({ anchorNode: selected, focusNode: selected, toString: () => 'context' } as Selection)
+    const askButton = screen.getByRole('button', { name: 'askSideChat' })
+    fireEvent.mouseDown(askButton)
+    fireEvent.click(askButton)
+    expect(ask).toHaveBeenCalledWith(expect.stringContaining('context'))
+    vi.mocked(window.getSelection).mockReturnValue(null)
+    fireEvent.click(askButton)
+    expect(ask).toHaveBeenLastCalledWith(expect.stringContaining(patch.trim().slice(0, 20)))
+    view.rerender(<NativeChanges sessionId={id} service={client} expand={expand} ask={ask} ratio={0.5}
+      onRatioChange={() => {}} active={false} t={t as never} />)
+    fireEvent.click(screen.getAllByRole('button', { hidden: true, name: /closeDocument/u })[0]!)
+  } finally { vi.useRealTimers(); vi.restoreAllMocks() }
+})
+
+it('reports a failed status and an aborted diff', async () => {
+  const pending = Promise.withResolvers<{ text: string; truncated: boolean }>()
+  render(<NativeChanges sessionId={id} service={{ status: vi.fn(async () => { throw new Error('down') }), diff: vi.fn() }}
+    expand={() => {}} ask={() => {}} ratio={0.5} onRatioChange={() => {}} active t={t as never} />)
+  expect(await screen.findByText('changesUnavailable')).toBeTruthy()
+  const diff = render(<NativeDiff sessionId={id} change={change} service={{ status: vi.fn(), diff: vi.fn(() => pending.promise) }}
+    ask={() => {}} active t={t as never} />)
+  diff.unmount()
+  await pending.resolve({ text: 'diff --git a b\n', truncated: false })
+  const rejected = Promise.withResolvers<{ text: string; truncated: boolean }>()
+  const late = rejected.promise
+  late.catch(() => undefined)
+  const failed = render(<NativeDiff sessionId={id} change={change} service={{ status: vi.fn(), diff: vi.fn(() => late) }}
+    ask={() => {}} active t={t as never} />)
+  failed.unmount()
+  rejected.reject(new Error('late'))
+  await Promise.resolve()
 })

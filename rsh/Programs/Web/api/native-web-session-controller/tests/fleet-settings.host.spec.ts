@@ -155,3 +155,114 @@ it('resumes an existing child only when a slot remains and pages past a descript
     await paged.dispose()
   } finally { await pagingSettings.dispose(); await settings.dispose() }
 })
+
+it('rejects a closed lineage, a replaced reservation, and an archived slot that is still reserved', async () => {
+  const root = header('root')
+  const other = header('other')
+  const child = header('child', root)
+  const branch = header('review', root)
+  const otherChild = header('other-child', other)
+  const { settings, make } = await setup([root, other, child, branch, otherChild])
+  const fleet = make()
+  try {
+    await expect(fleet.handle('fleet/settings', { sessionId: child.id }, authorize, signal)).rejects.toThrow(/root Session/u)
+    await expect(fleet.handle('fleet/settings', { sessionId: 'missing-root' }, authorize, signal)).rejects.toThrow(/root Session/u)
+    await expect(fleet.handle('fleet/settings-update', { settings: null }, authorize, signal)).rejects.toThrow(/defaults/u)
+    const kept = await fleet.reserve(root, SessionId('kept'), true, signal)
+    await expect(fleet.handle('fleet/settings', { sessionId: other.id }, authorize, signal)).resolves.toMatchObject({ active: 0 })
+    kept(true)
+    kept(true)
+    const reserved = await fleet.reserve(root, child.id, false, signal)
+    await expect(fleet.reserve(root, child.id, false, signal)).rejects.toThrow(/already in use/u)
+    await fleet.archive(root, child.id, async () => {}, signal)
+    await expect(fleet.handle('fleet/settings', { sessionId: root.id }, authorize, signal)).resolves.toMatchObject({ archived: [child.id] })
+    reserved(false)
+    await expect(fleet.archive(root, child.id, async () => {}, signal)).resolves.toBeUndefined()
+    await expect(fleet.retainExisting(root, child.id, signal)).rejects.toThrow(/archived/u)
+    await fleet.handle('fleet/settings-update', {
+      sessionId: root.id, settings: { ...defaults, allowManagement: false },
+    }, authorize, signal)
+    await expect(fleet.archive(root, branch.id, async () => {}, signal)).rejects.toThrow(/disabled/u)
+    const entered = Promise.withResolvers<undefined>()
+    const done = Promise.withResolvers<undefined>()
+    const closing = fleet.archive(other, otherChild.id, async () => {
+      entered.resolve(undefined)
+      await done.promise
+    }, signal)
+    await entered.promise
+    await expect(fleet.archive(other, otherChild.id, async () => {}, signal)).rejects.toThrow(/already closing/u)
+    done.resolve(undefined)
+    await closing
+  } finally { await fleet.dispose(); await settings.dispose() }
+
+  const owned = header('owned')
+  const active = { owners: () => [{ session: { id: owned.id, header: owned } }] }
+  let document: NativeSettingsSection = {}
+  const ownedSettings = new NativeSettings({
+    load: async () => document,
+    persist: async (update) => { document = update(document); return document },
+  })
+  await ownedSettings.start()
+  try {
+    const hosted = new NativeWebFleetSettings(ownedSettings, active, {
+      stat: async () => ({ header: owned, revision: SessionPersistenceRevision('r1') }),
+      list: async () => [],
+      open: async () => { throw new Error('unused') },
+    })
+    await expect(hosted.handle('fleet/settings', { sessionId: owned.id }, authorize, signal)).resolves.toMatchObject({ active: 0 })
+    await hosted.dispose()
+  } finally { await ownedSettings.dispose() }
+
+  const archivedRoot = header('archived-root')
+  const ancestor = header('ancestor', header('top'))
+  let seeded: NativeSettingsSection = { 'agent-fleet': { archived: { [archivedRoot.id]: 'elsewhere', [ancestor.id]: 'top' } } }
+  const seededSettings = new NativeSettings({
+    load: async () => seeded,
+    persist: async (update) => { seeded = update(seeded); return seeded },
+  })
+  await seededSettings.start()
+  try {
+    const top = header('top')
+    const drifted = { ...header('drifted', top), cwd: '/elsewhere' }
+    const known = new Map<string, ReturnType<typeof header>>([
+      [archivedRoot.id, archivedRoot], [ancestor.id, ancestor], [String(ancestor.parentSession), top],
+      [drifted.id, drifted],
+    ])
+    const closed = new NativeWebFleetSettings(seededSettings, { owners: () => [] }, {
+      stat: async (id) => {
+        const value = known.get(id)
+        return value === undefined ? undefined : { header: value, revision: SessionPersistenceRevision('r1') }
+      },
+      list: async () => [],
+      open: async () => { throw new Error('unused') },
+    })
+    await expect(closed.reserve(archivedRoot, SessionId('next'), false, signal)).rejects.toThrow(/archived/u)
+    await expect(closed.reserve(ancestor, SessionId('deeper'), false, signal)).rejects.toThrow(/ancestor/u)
+    const orphan = { ...header('orphan', archivedRoot), parentSession: SessionId('gone') }
+    await expect(closed.reserve(orphan, SessionId('lost'), false, signal)).rejects.toThrow(/unavailable/u)
+    const cyclic = { ...header('cyclic', archivedRoot), parentSession: SessionId('cyclic') }
+    known.set(cyclic.id, cyclic)
+    await expect(closed.reserve(cyclic, SessionId('loop'), false, signal)).rejects.toThrow(/lineage/u)
+    const loose = { ...header('loose', top), parentSession: undefined, origin: 'subagent' as const }
+    await expect(closed.reserve(loose, SessionId('loose-child'), false, signal)).rejects.toThrow(/lineage/u)
+    const nested = header('nested', drifted)
+    await expect(closed.reserve(nested, SessionId('moved'), false, signal)).rejects.toThrow(/unavailable/u)
+    const shallow = { id: SessionId('shallow'), cwd: '/fleet-project', version: SESSION_FORMAT_VERSION, createdAt: 1, isSeeded: false }
+    const release = await closed.reserve(shallow, SessionId('depth'), false, signal)
+    release(false)
+    await closed.dispose()
+  } finally { await seededSettings.dispose() }
+
+  const bare = header('bare')
+  const state = { defaults, sessions: { [bare.id]: undefined }, archived: {} }
+  const stub = new NativeWebFleetSettings({
+    register: () => ({ get: () => state, revision: 0, update: async () => {}, replace: async () => {}, dispose() {} }),
+  } as never, { owners: () => [] }, {
+    stat: async () => ({ header: bare, revision: SessionPersistenceRevision('r1') }),
+    list: async () => [],
+    open: async () => { throw new Error('unused') },
+  })
+  const release = await stub.reserve(bare, SessionId('plain'), false, signal)
+  release(false)
+  await stub.dispose()
+})

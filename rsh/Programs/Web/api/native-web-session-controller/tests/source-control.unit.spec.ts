@@ -119,6 +119,30 @@ it('skips undecodable and disallowed status rows and bounds a surrogate diff', a
     try {
       await expect(gitWorkspaceDiff(cwd, untracked, async () => ({ bytes: Buffer.from('x'), executable: false }), signal)).rejects.toThrow('decoder')
     } finally { TextDecoder.prototype.decode = originalDecode }
+    openGitSandbox.mockImplementation(async () => sandbox(() => result('# branch.head trial\u00002 R. N... 100644 100644 100644 abc def R100 only-one\u0000')))
+    const incomplete = await gitWorkspaceStatus(cwd, signal)
+    expect(incomplete).toMatchObject({ kind: 'git', changes: [] })
+    const decodeStatus = TextDecoder.prototype.decode
+    TextDecoder.prototype.decode = function () {
+      throw new Error('status-decoder')
+    }
+    try {
+      openGitSandbox.mockImplementation(async () => sandbox(() => result(config)))
+      await expect(gitWorkspaceStatus(cwd, signal)).rejects.toThrow('status-decoder')
+    } finally { TextDecoder.prototype.decode = decodeStatus }
+    openGitSandbox.mockImplementation(async () => sandbox(args => args.includes('status')
+      ? result('# branch.head trial\u0000? empty.sh\u0000') : result(config)))
+    const binary = await gitWorkspaceDiff(cwd, untracked, async () => ({ bytes: Buffer.from([0xff, 0xfe]), executable: false }), signal)
+    expect(binary.text).toContain('Binary files')
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    try {
+      openGitSandbox.mockImplementation(async () => sandbox(() => result('# branch.head trial\u0000? notes.txt\u0000')))
+      const windows = await gitWorkspaceStatus(cwd, signal)
+      expect(windows).toMatchObject({ kind: 'git', changes: [{ path: 'notes.txt' }] })
+    } finally {
+      if (platform !== undefined) Object.defineProperty(process, 'platform', platform)
+    }
     const file = join(cwd, 'not-a-directory')
     await writeFile(file, 'x')
     await expect(gitWorkspaceStatus(join(file, 'nested'), signal)).rejects.toThrow()

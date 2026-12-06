@@ -870,3 +870,31 @@ it('opens a child through its root and refuses a child outside the selected work
     expect(controller.getSnapshot().error).toContain('open the subagent from its parent Workspace')
   } finally { await controller.close() }
 })
+
+it('refuses a grandchild outside the selected workspace and an inspection with no child', async () => {
+  const root = makeHeader('fleet-root')
+  const other = makeHeader('other-root')
+  const child: SessionHeader = { ...makeHeader('fleet-child'), origin: 'subagent', parentSession: root.id }
+  const grandchild: SessionHeader = { ...makeHeader('fleet-grandchild'), origin: 'subagent', parentSession: child.id }
+  const row = (header: SessionHeader): NativeSessionListItem => ({ header, titleProjection: { status: 'absent' },
+    updatedAt: 1, blank: false, running: false, completed: true, runningSubagentCount: 0, hasActiveSchedule: false })
+  const client = {
+    async modelControls() { return { catalog: null, canSelectModel: false, presets: [] } },
+    async *follow() { yield { type: 'baseline' as const, items: [row(root), row(other), row(child), row(grandchild)] } },
+    async submissions() { return { throughSeq: -1, submissions: [] } },
+    async history() { return { header: other, events: [], inheritedEventCount: 0 } },
+    async modeControls() { return { current: null, options: [], revision: null, locked: false, canSelect: false,
+      planMode: { available: false, active: false } } },
+    async permissionControls() { return { available: false, currentValue: null, options: [] } },
+    async attach() { return undefined },
+  } as unknown as NativeSessionClient
+  const controller = new NativeConversationController(client, { maxLiveTextChars: 100, maxLiveEvents: 10 })
+  try {
+    await controller.load()
+    expect(controller.inspectChildren()).toBe(false)
+    await controller.select(other.id)
+    await controller.idle()
+    expect(controller.inspectChildren(grandchild.id)).toBe(false)
+    await expect(controller.open(grandchild.id)).resolves.toBe(false)
+  } finally { await controller.close() }
+})

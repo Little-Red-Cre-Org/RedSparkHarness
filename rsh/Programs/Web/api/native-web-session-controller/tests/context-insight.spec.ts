@@ -428,10 +428,13 @@ describe('Native Context Insights', () => {
       { type: 'user/message', surfaceOp: 'append', data: {
         ...input('Agent child sent a message: ', 'The checks passed'), source: { kind: 'agent-message', form: 'relay', senderSessionId },
       } },
+      { type: 'user/message', surfaceOp: 'append', data: {
+        ...input('Settled child result'), source: { kind: 'subagent-settled', form: 'result', senderSessionId },
+      } },
     ].map((record, seq) => parseSessionEvent({ ...record, seq, time: 1 }, seq))
     const view = inspectNativeContext(records, 1, true)
     expect(view.purpose).toBe('Verify the left column')
-    expect(view.activity).toMatchObject([{ kind: 'message', senderSessionId, text: 'The checks passed' }])
+    expect(view.activity).toMatchObject([{ kind: 'message', senderSessionId, text: 'The checks passed' }, { kind: 'message', senderSessionId, text: 'Settled child result' }])
     expect(inspectNativeContext(records, 1, false).purpose).toBeUndefined()
   })
 

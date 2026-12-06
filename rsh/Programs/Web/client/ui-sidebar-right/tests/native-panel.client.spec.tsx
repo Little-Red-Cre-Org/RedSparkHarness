@@ -68,7 +68,7 @@ it('shows files, changes, activity, and fullscreen workspace tools', async () =>
     resolve: () => (context) => {
       const slots = context.require('clientSlots')
       type Render = (props: { renderSlot: (slot: string, owner?: object) => ReactNode }) => ReactNode
-      const register = slots.register as (options: object, component: Render) => () => void
+      const register = slots.register.bind(slots) as (options: object, component: Render) => () => void
       context.own(register({
         name: 'root',
         children: { rightbar: { kind: 'single', scope: 'root' }, main: { kind: 'single', scope: 'root' } },

@@ -93,7 +93,7 @@ export function ChildTranscripts({
     return () => { controller.abort() }
   }, [client, parentSessionId, rosterStamp, selectedId])
 
-  if (children.length === 0) return <p className={css.empty} role="status">{t('childTranscriptsEmpty')}</p>
+  if (selected === undefined) return <p className={css.empty} role="status">{t('childTranscriptsEmpty')}</p>
 
   const transcript = view.status === 'ready' && view.loaded.childSessionId === selectedId
     ? <NativeTranscript
@@ -120,7 +120,7 @@ export function ChildTranscripts({
       {t(view.status === 'unavailable' ? 'childTranscriptUnavailable' : 'childTranscriptLoading')}
     </p>
 
-  const selectedTitle = selected === undefined ? '' : childTitle(selected, t)
+  const selectedTitle = childTitle(selected, t)
   return <section className={css.root} aria-label={t('childTranscripts')}>
     <div className={css.bar}>
       <label className={css.selector}>
@@ -141,7 +141,7 @@ export function ChildTranscripts({
         </span>
       </label>
       <div className={css.meta}>
-        {selected?.running !== true ? null : <p className={css.running} role="status">
+        {selected.running !== true ? null : <p className={css.running} role="status">
           <StateDot state="ongoing" size={10} />
           <span>{t('rowRunning')}</span>
         </p>}

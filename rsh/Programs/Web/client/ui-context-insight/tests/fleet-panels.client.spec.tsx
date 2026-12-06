@@ -111,3 +111,83 @@ it('edits the agent limit and management switch', async () => {
   fireEvent.submit(document.querySelector('form')!)
   await waitFor(() => { expect(settings.update).toHaveBeenCalled() })
 })
+
+it('ignores a second save while the first update is in flight and a load that aborts', async () => {
+  const state = { defaults: { maxLayers: 4, maxAgents: 4, allowManagement: true }, active: 0 }
+  const pending = Promise.withResolvers<typeof state>()
+  const settings = {
+    read: vi.fn(() => new Promise(() => {})),
+    update: vi.fn(() => pending.promise),
+  } as unknown as FleetSettingsApi
+  const view = render(<FleetSettingsForm scope="global" settings={settings} t={t} />)
+  view.unmount()
+  render(<FleetSettingsForm scope="session" sessionId={root} settings={settings} observed={state} t={t} />)
+  fireEvent.submit(document.querySelector('form')!)
+  fireEvent.submit(document.querySelector('form')!)
+  expect(settings.update).toHaveBeenCalledOnce()
+  pending.resolve(state)
+  await waitFor(() => { expect(screen.getByRole('status').textContent).toContain('fleetSaved') })
+})
+
+it('drops a delegated record that belongs to a workflow child but has no member key', () => {
+  const childRow = row(child, root)
+  const records = [
+    record({ label: 'task', target: child, delegated: true,
+      workflow: { runId: 'run' as never, member: 1, status: 'completed' as const }, seq: 1, time: 1 }),
+    record({ label: 'plain', target: child, delegated: true, seq: 2, time: 2 }),
+  ]
+  render(<FleetExchanges records={records as never} members={[row(root), childRow]}
+    title={item => item.header.id} focused={undefined} t={t} />)
+  expect(screen.queryByText('plain')).toBeNull()
+})
+
+it('shows a settled outcome, child output, and an exchange with an unknown endpoint', () => {
+  const childRow = row(child, root)
+  const stranger = SessionId('stranger')
+  const settled = record({ label: 'subagent-settled', senderSessionId: child, text: 'closed', seq: 5, time: 5 })
+  render(<FleetBranchWork row={childRow} parentName="Root" childName="Child" parent={{ activity: [settled] } as never}
+    child={{ completedOutput: 'file notes', activity: [] } as never} t={t} />)
+  expect(screen.getByText('fleetOutcome')).toBeTruthy()
+  expect(screen.getByText('closed')).toBeTruthy()
+  render(<FleetBranchWork row={childRow} parentName="Root" childName="Child" parent={undefined}
+    child={{ completedOutput: 'file notes', activity: [] } as never} t={t} />)
+  expect(screen.getByText('file notes')).toBeTruthy()
+  const delegated = record({ label: 'task', target: child, delegated: true, seq: 1, time: 1 })
+  const message = record({ label: 'agent-message', senderSessionId: child, seq: 2, time: 2 })
+  const settledWorkflow = record({ label: 'status', delegated: false,
+    workflow: { runId: 'run' as never, member: 2, status: 'completed' as const }, seq: 6, time: 6 })
+  const workflow = record({ label: 'status', delegated: true,
+    workflow: { runId: 'run' as never, member: 1, status: 'completed' as const }, seq: 3, time: 3 })
+  workflow.source = { id: stranger, title: 'Missing' }
+  render(<FleetExchanges records={[delegated, message, workflow, settledWorkflow] as never} members={[childRow]}
+    title={item => item.header.id} focused={undefined} t={t} />)
+  expect(screen.getByText('task')).toBeTruthy()
+  expect(screen.getAllByText(root).length).toBeGreaterThan(0)
+})
+
+it('ignores a Fleet settings load or save that finishes after its form closes', async () => {
+  const state = { defaults: { maxLayers: 4, maxAgents: 4, allowManagement: true }, active: 0 }
+  const read = Promise.withResolvers<typeof state>()
+  const settings = { read: vi.fn(() => read.promise), update: vi.fn(async () => state) } as unknown as FleetSettingsApi
+  const loading = render(<FleetSettingsForm scope="global" settings={settings} t={t} />)
+  loading.unmount()
+  await read.resolve(state)
+  const failed = Promise.withResolvers<typeof state>()
+  const failing = { read: vi.fn(() => failed.promise), update: vi.fn(async () => state) } as unknown as FleetSettingsApi
+  const rejected = render(<FleetSettingsForm scope="global" settings={failing} t={t} />)
+  rejected.unmount()
+  await failed.reject(new Error('late'))
+  const update = Promise.withResolvers<typeof state>()
+  const saving = { read: vi.fn(async () => state), update: vi.fn(() => update.promise) } as unknown as FleetSettingsApi
+  const form = render(<FleetSettingsForm scope="session" sessionId={root} settings={saving} observed={state} t={t} />)
+  fireEvent.submit(document.querySelector('form')!)
+  form.unmount()
+  await update.resolve(state)
+  const denied = Promise.withResolvers<typeof state>()
+  const denying = { read: vi.fn(async () => state), update: vi.fn(() => denied.promise) } as unknown as FleetSettingsApi
+  const again = render(<FleetSettingsForm scope="session" sessionId={root} settings={denying} observed={state} t={t} />)
+  fireEvent.submit(document.querySelector('form')!)
+  again.unmount()
+  await denied.reject(new Error('late save'))
+  await Promise.resolve()
+})

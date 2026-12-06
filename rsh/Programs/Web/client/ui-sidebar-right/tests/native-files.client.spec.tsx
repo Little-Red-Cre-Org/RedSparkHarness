@@ -57,6 +57,7 @@ function fixture() {
   return { Panel, service, read, list, readAll, readRelated,
     replaceFolder() { folderEntries = ['fresh-entry'] },
     emit(frame: WatchFrame) { for (const watch of watches) watch.enqueue(frame) },
+    fail() { for (const watch of watches) watch.error(new Error('watch')) },
     async closed() { await Promise.all(closed) },
   }
 }
@@ -384,4 +385,82 @@ it('rereads the adjacent document after closing the current tab', async () => {
     await act(async () => { view.unmount() })
     await state.closed()
   }
+})
+
+it('previews every file format and asks about a selected excerpt', async () => {
+  const state = fixture()
+  const descriptors = new Map(['createObjectURL', 'revokeObjectURL'].map(key => [key, Object.getOwnPropertyDescriptor(URL, key)]))
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: () => 'blob:preview' })
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => {} })
+  state.list.mockResolvedValue({ path: '.', truncated: false, entries: [
+    { name: 'notes.md', type: 'file' }, { name: 'app.ts', type: 'file' }, { name: 'picture.png', type: 'file' }, { name: 'spec.pdf', type: 'file' },
+  ] })
+  state.read.mockImplementation(async (_id, path) => page(path, 1, path !== './notes.md'))
+  state.readAll.mockImplementation(async (_id, path) => ({ absolutePath: `/fixture/${path}`, version: 'v1', offset: 0, eof: true, data: btoa('bytes') }))
+  const ask = vi.fn()
+  const expand = vi.fn()
+  const view = render(<NativeFilesPanel sessionId={'session' as SessionId} workspaceRoot="/fixture" section="files"
+    service={state.service} expand={expand} ask={ask} t={t} />)
+  try {
+    expect(await screen.findByRole('button', { name: 'notes.md' })).toBeTruthy()
+    await act(async () => { state.emit({ kind: 'change', change: { absolutePath: '/fixture/notes.md', version: 'v1' } }) })
+    fireEvent.change(screen.getByRole('searchbox', { name: 'filterFiles' }), { target: { value: 'notes' } })
+    fireEvent.click(screen.getByRole('button', { name: 'notes.md' }))
+    await screen.findByRole('button', { name: 'loadMore' })
+    state.read.mockRejectedValueOnce(new Error('page'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'loadMore' })) })
+    expect(screen.getByRole('alert').textContent).toContain('fileUnavailable')
+    fireEvent.click(screen.getByRole('button', { name: 'openInCenter' }))
+    expect(expand).toHaveBeenCalledWith('./notes.md')
+    const pane = view.container.querySelector('[data-workspace-file-preview]')!
+    const selected = document.createTextNode('excerpt')
+    pane.appendChild(selected)
+    vi.spyOn(window, 'getSelection').mockReturnValue({ anchorNode: selected, focusNode: selected, toString: () => 'excerpt' } as Selection)
+    const askButton = screen.getByRole('button', { name: 'askSideChat' })
+    fireEvent.mouseDown(askButton)
+    fireEvent.click(askButton)
+    expect(ask).toHaveBeenCalledWith('./notes.md\n\nexcerpt')
+    vi.mocked(window.getSelection).mockReturnValue(null)
+    fireEvent.click(askButton)
+    expect(ask).toHaveBeenLastCalledWith('./notes.md')
+    fireEvent.change(screen.getByRole('searchbox', { name: 'filterFiles' }), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'app.ts' }))
+    await waitFor(() => { expect(view.container.textContent).toContain('./app.ts') })
+    fireEvent.click(screen.getByRole('button', { name: 'picture.png' }))
+    await waitFor(() => {
+      const img = view.container.querySelector('img')
+      if (img === null) throw new Error((view.container.textContent ?? '').slice(-400))
+      expect(img.getAttribute('alt')).toBe('imagePreview')
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'spec.pdf' }))
+    expect(await screen.findByTitle('pdfPreview')).toBeTruthy()
+    const separator = screen.getByRole('separator')
+    fireEvent.keyDown(separator, { key: 'ArrowRight' })
+    await act(async () => { state.fail() })
+    expect((await screen.findAllByText('fileFollowUnavailable')).length).toBeGreaterThan(0)
+  } finally {
+    vi.restoreAllMocks()
+    await act(async () => { view.unmount() })
+    await state.closed()
+    for (const [key, descriptor] of descriptors) {
+      if (descriptor === undefined) Reflect.deleteProperty(URL, key)
+      else Object.defineProperty(URL, key, descriptor)
+    }
+  }
+})
+
+it('uses an initial path and shows an empty workspace', async () => {
+  const state = fixture()
+  state.read.mockResolvedValue(page('# Notes', 1, true))
+  const view = render(<NativeFilesPanel sessionId={'session' as SessionId} workspaceRoot="/fixture" section="preview"
+    initialPath="./notes.md" service={state.service} t={t} />)
+  try {
+    await waitFor(() => { expect(view.container.textContent).toContain('Notes') })
+    expect(view.container.querySelector('[role="tablist"]')).toBeNull()
+  } finally {
+    await act(async () => { view.unmount() })
+    await state.closed()
+  }
+  render(<NativeFilesPanel sessionId={'session' as SessionId} workspaceRoot={undefined} section="files" service={state.service} t={t} />)
+  expect(screen.getAllByText('noWorkspace').length).toBeGreaterThan(1)
 })

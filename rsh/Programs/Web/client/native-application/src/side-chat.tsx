@@ -186,11 +186,6 @@ export function SideChat({
     void picker.create(parent, workspaceId, request, requiresContext).catch(() => { /* Picker reports the declined creation. */ })
   }
 
-  function edit(text: string): void {
-    setDraft(text)
-    if (target !== undefined) actions.setDraft(target, text)
-  }
-
   useEffect(() => {
     if (row === undefined || busy || (target === undefined && workspaceId === undefined)) return
     if (seed?.text === undefined || attemptedSeed.current === seed) {
@@ -269,7 +264,11 @@ export function SideChat({
         answerHuman={actions.answerHuman} prompt={snapshot.human} disabled={snapshot.answeringHuman === true} locale={locale} />}
       <ChatComposerCard className={css.sideChatCard}>
         <textarea className={`${css.editor} ${css.sideChatEditor}`} aria-label={t('sideChatPrompt')}
-          placeholder={t('sideChatPrompt')} value={draft} onChange={(event) => { edit(event.currentTarget.value) }} rows={2}
+          placeholder={t('sideChatPrompt')} value={draft} onChange={(event) => {
+            const text = event.currentTarget.value
+            setDraft(text)
+            actions.setDraft(current, text)
+          }} rows={2}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
             event.preventDefault()

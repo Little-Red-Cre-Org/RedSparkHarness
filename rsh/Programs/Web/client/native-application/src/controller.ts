@@ -621,11 +621,9 @@ export class NativeConversationController {
   /** Publish a read-only transcript for a child that is not a direct child of the selected root.
    * @param parentSessionId - direct parent stored on the child header.
    * @param childSessionId - subagent to read.
-   * @returns whether the index contains that exact parent and child pair.
+   * @returns true after publishing the addressed inspection.
    */
   private inspectAddressedChild(parentSessionId: SessionId, childSessionId: SessionId): boolean {
-    const child = this.snapshot.sessions.find(row => row.header.id === childSessionId)?.header
-    if (child?.origin !== 'subagent' || child.parentSession !== parentSessionId) return false
     const revision = (this.snapshot.childInspection?.revision ?? 0) + 1
     this.publish({ childInspection: { parentSessionId, childSessionId, revision } })
     return true

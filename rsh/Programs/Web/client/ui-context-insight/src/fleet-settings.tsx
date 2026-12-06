@@ -87,7 +87,6 @@ export function FleetSettingsForm({ scope, sessionId, settings, observed, onStat
     }, (error: unknown) => {
       if (!controller.signal.aborted) setNotice({ kind: 'error', text: messageOf(error, t) })
     }).finally(() => {
-      if (write.current !== controller) return
       write.current = undefined
       if (!controller.signal.aborted) setBusy(false)
     })

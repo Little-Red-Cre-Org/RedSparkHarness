@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Side chat picker persistence and the compact transcript composer. */
 import { useSyncExternalStore } from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createSnapshotStore, type SnapshotStore } from '@redspark/rsh-client-store'
 import { SessionId, type SessionId as Id } from '@redspark/rsh-session/types'
@@ -20,6 +20,7 @@ function useStore<T>(store: SnapshotStore<T>) {
 const parent = SessionId('parent-session')
 const side = SessionId('side-session')
 const t = ((key: string, values?: Record<string, unknown>) => values === undefined ? key : `${key}:${JSON.stringify(values)}`) as never
+const useEn = useStore(createSnapshotStore({ locale: 'en' as const })) as never
 
 function snapshot(partial: Partial<ConversationSnapshot> = {}): ConversationSnapshot {
   return {
@@ -159,4 +160,126 @@ it('numbers untitled side sessions and ignores a seed that was already claimed',
   expect(sideActions.setDraft).not.toHaveBeenCalled()
   fireEvent.change(screen.getByRole('combobox'), { target: { value: side } })
   expect(picker.store.getSnapshot().get(parent)?.ids[0]).toBe(side)
+})
+
+it('rejects malformed side-session records and a seed that cannot be claimed', async () => {
+  const picker = createSideChatPicker(actions())
+  localStorage.setItem(`rsh.side-chats.${parent}`, 'null')
+  picker.load(parent)
+  expect(picker.store.getSnapshot().get(parent)?.ids).toEqual([])
+  localStorage.setItem(`rsh.side-chats.${SessionId('object-parent')}`, '{}')
+  picker.load(SessionId('object-parent'))
+  expect(picker.store.getSnapshot().get(SessionId('object-parent'))?.ids).toEqual([])
+  const denied = { getItem: () => { throw new Error('boom') }, setItem: () => { throw new Error('boom') } }
+  vi.stubGlobal('localStorage', denied)
+  expect(() => { picker.load(SessionId('throwing-parent')) }).toThrow('boom')
+  expect(() => { picker.select(SessionId('throwing-parent'), side) }).toThrow('boom')
+  vi.unstubAllGlobals()
+  const fresh = createSideChatPicker(actions())
+  fresh.select(parent, side)
+  expect(fresh.store.getSnapshot().get(parent)?.ids).toEqual([side])
+  const declined = actions({ claimSeed: () => false })
+  const strict = createSideChatPicker(declined)
+  await strict.create(parent, 'workspace' as never, { sessionId: parent, revision: 1, text: 'held' }, true)
+  expect(declined.create).not.toHaveBeenCalled()
+  await strict.create(parent, 'workspace' as never, undefined, false)
+  expect(declined.create).toHaveBeenCalledOnce()
+  const blankDraft = actions({ draft: () => undefined, claimSeed: () => true })
+  const blankPicker = createSideChatPicker(blankDraft)
+  blankPicker.load(parent)
+  blankPicker.select(parent, side)
+  render(<SideChat sessionId={parent} workspaceId={'workspace' as never}
+    seed={{ sessionId: parent, revision: 3, text: 'only seed' }}
+    useConversation={useStore(createSnapshotStore(snapshot()))} useLocale={useEn}
+    usePickers={useStore(blankPicker.store)} picker={blankPicker} actions={blankDraft} t={t as never} />)
+  await waitFor(() => { expect(blankDraft.setDraft).toHaveBeenCalledWith(side, 'only seed') })
+  cleanup()
+  const autoParent = SessionId('auto-parent')
+  const auto = actions()
+  const autoPicker = createSideChatPicker(auto)
+  render(<SideChat sessionId={autoParent} workspaceId={'workspace' as never} seed={undefined}
+    useConversation={useStore(createSnapshotStore(snapshot({ selected: undefined, sessions: [] })))}
+    useLocale={useEn}
+    usePickers={useStore(autoPicker.store)} picker={autoPicker} actions={auto} t={t as never} />)
+  await waitFor(() => { expect(auto.create).toHaveBeenCalled() })
+})
+
+it('opens a transcript, restores a cleared draft, and follows model and human controls', async () => {
+  const user = { type: 'user/message', seq: 1, time: 1, data: { source: { kind: 'user' } } } as never
+  const assistant = { type: 'assistant/message', seq: 2, time: 2, surfaceOp: 'append', data: {
+    turn: 1, step: 1, interrupted: false, message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'side answer' }],
+      source: { kind: 'model', provider: 't', model: 'm' } }, stream: [], usage: { inputTokens: 1, outputTokens: 1 } },
+  } as never
+  const modelControls = { canSelectModel: true, presets: [], catalog: {
+    default: { provider: 'fixture', model: 'one' }, routableProviders: ['fixture'], failures: [],
+    groups: [{ id: 'fixture', name: 'Fixture', models: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }] }],
+  } }
+  const rejected = Promise.withResolvers<boolean>()
+  rejected.promise.catch(() => undefined)
+  const opening = actions({ open: vi.fn(() => rejected.promise) })
+  const openingPicker = createSideChatPicker(opening)
+  openingPicker.load(parent)
+  openingPicker.select(parent, side)
+  const closed = render(<SideChat sessionId={parent} workspaceId={undefined} seed={undefined}
+    useConversation={useStore(createSnapshotStore(snapshot()))} useLocale={useEn}
+    usePickers={useStore(openingPicker.store)} picker={openingPicker} actions={opening} t={t as never} />)
+  const newer = screen.getByRole('button', { name: 'sideChatNew' })
+  newer.disabled = false
+  fireEvent.click(newer)
+  closed.unmount()
+  rejected.reject(new Error('closed'))
+  await Promise.resolve()
+  const failedOpen = actions({ open: vi.fn(async () => { throw new Error('closed') }) })
+  const failedPicker = createSideChatPicker(failedOpen)
+  failedPicker.load(parent)
+  failedPicker.select(parent, side)
+  render(<SideChat sessionId={parent} workspaceId={'workspace' as never} seed={undefined}
+    useConversation={useStore(createSnapshotStore(snapshot({ events: [] })))} useLocale={useEn}
+    usePickers={useStore(failedPicker.store)} picker={failedPicker} actions={failedOpen} t={t as never} />)
+  expect((await screen.findByText('sideChatUnavailable')).textContent).toContain('sideChatUnavailable')
+  cleanup()
+
+  const store = createSnapshotStore(snapshot({ events: [user, assistant], error: 'broken', modelControls } as never))
+  const locale = createSnapshotStore({ locale: 'en' as const })
+  let stage: 'attempt' | 'restore' = 'attempt'
+  let sent = 0
+  const sideActions = actions({
+    draft: vi.fn(() => stage === 'attempt' ? { text: 'hello' } : undefined),
+    clearDraft: vi.fn(() => true),
+    send: vi.fn(async () => { sent += 1; if (sent === 2) stage = 'restore'; return sent === 1 }),
+    open: vi.fn(async () => true),
+  })
+  const picker = createSideChatPicker(sideActions)
+  picker.load(parent)
+  picker.select(parent, side)
+  const view = render(<SideChat sessionId={parent} workspaceId={'workspace' as never}
+    seed={{ sessionId: parent, revision: 2, text: 'extra context' }} useConversation={useStore(store)} useLocale={useStore(locale) as never}
+    usePickers={useStore(picker.store)} picker={picker} actions={sideActions} t={t as never} />)
+  await waitFor(() => { expect(sideActions.setDraft).toHaveBeenCalledWith(side, expect.stringContaining('extra context')) })
+  store.set(snapshot({ events: [user, assistant], error: 'broken', state: 'ready', modelControls, human: {
+    kind: 'approval', id: 'ask', toolName: 'shell', reason: 'check',
+  } } as never))
+  view.rerender(<SideChat sessionId={parent} workspaceId={'workspace' as never} seed={undefined}
+    useConversation={useStore(store)} useLocale={useStore(locale) as never} usePickers={useStore(picker.store)} picker={picker}
+    actions={sideActions} t={t as never} />)
+  expect(await screen.findByText('side answer')).toBeTruthy()
+  expect(screen.getByText('broken')).toBeTruthy()
+  const prompt = screen.getByLabelText('sideChatPrompt')
+  fireEvent.change(prompt, { target: { value: '   ' } })
+  fireEvent.keyDown(prompt, { key: 'Enter' })
+  fireEvent.change(prompt, { target: { value: 'hello' } })
+  fireEvent.keyDown(prompt, { key: 'Enter' })
+  await waitFor(() => { expect(sideActions.send).toHaveBeenCalled() })
+  fireEvent.change(prompt, { target: { value: 'again' } })
+  fireEvent.keyDown(prompt, { key: 'Enter' })
+  await waitFor(() => { expect(sideActions.setDraft).toHaveBeenCalledWith(side, 'hello') })
+  fireEvent.click(screen.getByRole('button', { name: 'sideChatNew' }))
+  fireEvent.click(screen.getByRole('button', { name: /trigger\.aria/u }))
+  fireEvent.click(within(screen.getByRole('group', { name: 'Fixture' })).getByRole('menuitemradio', { name: 'Two' }))
+  await waitFor(() => { expect(sideActions.selectModel).toHaveBeenCalled() })
+  expect(sideActions.refreshModelControls).toHaveBeenCalled()
+  store.set(snapshot({ state: 'sending', events: [user, assistant], modelControls } as never))
+  expect(await screen.findByRole('button', { name: 'cancel' })).toBeTruthy()
+  store.set(snapshot({ state: 'cancelling', events: [user, assistant], modelControls } as never))
+  await waitFor(() => { expect(screen.getByRole('button', { name: 'cancel' }).hasAttribute('disabled')).toBe(true) })
 })
