@@ -115,3 +115,39 @@ describe('native.conversation.message.actions', () => {
     expect(renderSlot).not.toHaveBeenCalled()
   })
 })
+
+it('groups consecutive side-chat context and leaves one context row inline', () => {
+  const context = (seq: number, text: string): SessionEvent => ({
+    seq, time: seq, type: 'user/message', surfaceOp: 'append',
+    data: {
+      id: `ctx-${seq}`, role: 'user', source: { kind: 'plugin', plugin: 'notes' },
+      content: [{ type: 'text', text }],
+    },
+  }) as unknown as SessionEvent
+  const user = {
+    seq: 4, time: 4, type: 'user/message', surfaceOp: 'append',
+    data: { id: 'user', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] },
+  } as unknown as SessionEvent
+  const assistant = {
+    seq: 3, time: 3, type: 'assistant/message', surfaceOp: 'append',
+    data: {
+      turn: 1, step: 1, stream: [],
+      message: {
+        id: 'assistant', role: 'assistant',
+        source: { kind: 'model', provider: 'test', model: 'test' },
+        content: [{ type: 'text', text: 'reply' }],
+      },
+    },
+  } as unknown as SessionEvent
+  const events = [
+    { seq: 0, time: 0, type: 'turn/start', data: { turn: 1 } } as unknown as SessionEvent,
+    context(1, 'first context'), context(2, 'second context'), assistant, user,
+    { seq: 5, time: 5, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } as unknown as SessionEvent,
+    context(6, 'only context'),
+  ]
+  const view = render(<NativeTranscript {...transcriptProps(() => null, events)} compactContext />)
+  expect(screen.getByText('hello')).toBeTruthy()
+  expect(screen.getByText('Context · 2')).toBeTruthy()
+  expect(view.container.querySelectorAll('details')).toHaveLength(1)
+  expect(view.container.querySelectorAll('[data-context-source]')).toHaveLength(3)
+})
