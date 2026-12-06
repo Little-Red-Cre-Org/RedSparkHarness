@@ -47,8 +47,8 @@ kind: "package-library"
 | `ProjectRowItem`、`SessionNodeItem`、`SearchResultItem` | 通过 props 提供数据的 Workspace 与 Session 行，由 legacy 和 native 侧边栏组合共享。Project 和 Session 树行接受 owner 提供的 `tabIndex`；Enter 和 Space 会触发行操作。`SessionNodeItem.allowRemove` 可在 owner 仅支持归档时隐藏 legacy 确认操作。 |
 | `WorkspaceSectionHeader`、`WorkspaceSectionEmpty` | 通过 props 提供数据的 Workspace 分区标题和本地化空状态，由侧边栏组合共享。 |
 | `DirectoryBrowser` | 由回调驱动的 Miller 分栏目录选择器，支持路径导航、创建文件夹、显示隐藏条目，并由 owner 提供本地化文案。 |
-| `SidebarPathBar` | 文件面板与会话详情共用的自适应路径栏；调用方传入路径和尾部控件。 |
-| `WorkspaceFileTreeRows` | 通过 props 提供数据的目录与文件行，由 legacy 文件树 tab 和 Native 会话详情共享。列表状态、文案及打开/展开回调由 owner 提供。 |
+| `SidebarPathBar` | 文件面板与会话详情共用的自适应路径栏；调用方传入路径、可选的前导图标和尾部控件。 |
+| `WorkspaceFileTreeRows` | 通过 props 提供数据的目录与文件行，由 legacy 文件树 tab 和 Native 会话详情共享。调用方提供列表状态、文案及打开或展开回调，也可以传入当前文件路径和已加载文件的筛选条件。 |
 | `WorkspaceCodePreview`、`WorkspaceMarkdownPreview`、`WorkspaceHtmlPreview`、`WorkspaceImagePreview` | legacy 文档查看器与 Native 工作区预览共享的零 Cordis 展示组件；owner 提供文件内容、本地化文案和 HTML 关联文件读取器。 |
 | `LoadingIndicator` | 文件与文档预览共用的本地化加载状态。 |
 | `ConnectionIndicator` | 行内连接恢复控件，覆盖断线、重试与已恢复三种状态。 |

@@ -3,8 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { KeyboardEvent, ReactNode } from 'react'
 import { foldTodos } from '@redspark/rsh-tool-todo/client-native'
 import {
-  Button, ChatComposerButton, ChatComposerCard, ChatComposerToolbar, IconChevronDownOutline14, Menu,
-  ChatMascotHero, ChatWelcome, FishLogo, IconBranchOutline16, IconChatOutline16, IconClockOutline16, IconContextInjectionOutline16,
+  Button, ChatComposerButton, ChatComposerCard, ChatComposerToolbar,
+  ChatMascotHero, ChatWelcome, FishLogo, IconFleetOutline16, IconChatOutline16, IconClockOutline16, IconContextInjectionOutline16,
 } from '@redspark/rsh-client-ui-primitives'
 import type { DirectoryBrowserListing, MarkdownLabels } from '@redspark/rsh-client-ui-primitives'
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
@@ -17,6 +17,8 @@ import type {} from '@redspark/rsh-client-ui-session/native'
 import type { NativeComposerService } from '@redspark/rsh-client-ui-session/native'
 import type { NativeMessageActionsOwnerProps } from '@redspark/rsh-client-ui-session/native'
 import type {} from '@redspark/rsh-client-ui-sidebar/native'
+import type { NativeSideChatOwnerProps } from '@redspark/rsh-client-ui-sidebar-right/native'
+import { ChildTranscripts } from './child-transcripts.tsx'
 import { deriveEventMessage, isAppendSurfaceEvent } from '@redspark/rsh-session/surface'
 import type { SessionId } from '@redspark/rsh-session/types'
 import type {
@@ -30,6 +32,10 @@ import { NativePendingSubmissions } from './submissions.tsx'
 import { NativeSessionGoal } from './goal.tsx'
 import { HumanInteraction } from './human.tsx'
 import { NativeTranscript } from './native-transcript.tsx'
+import {
+  createSideChatModelActions, createSideChatPicker, SideChat,
+  type SideChatActions, type SideChatPickerActions, type SideChatPickers,
+} from './side-chat.tsx'
 import { NativeOnboarding } from './onboarding.tsx'
 import { NativeTrajectoryPanel } from './trajectory.tsx'
 import { ConversationModeLabel, ModelControls, ModelPickerControl } from './model-controls.tsx'
@@ -66,37 +72,24 @@ const conversationTabIcons = new Map([
   ['conversation', IconChatOutline16],
   ['trajectory', IconClockOutline16],
   ['context', IconContextInjectionOutline16],
-  ['fleet', IconBranchOutline16],
+  ['fleet', IconFleetOutline16],
 ])
 
-function SubagentMenu({ sessions, runningCount, ready, selectSession, t }: {
+function ChildTranscriptAction({ sessions, runningCount, ready, inspectChildren, t }: {
   sessions: ConversationSnapshot['sessions']
   runningCount: number
   ready: boolean
-  selectSession: NativeConversationController['select']
+  inspectChildren: () => void
   t: Translate
 }) {
-  const [open, setOpen] = useState(false)
-  useEffect(() => { if (!ready) setOpen(false) }, [ready])
   const label = runningCount > 0 ? t('subagentsRunning', { count: runningCount })
     : t('subagentsCount', { count: sessions.length })
   if (sessions.length === 0) return runningCount === 0 ? null
     : <span className={css.subagentStatic} title={label}>{label}</span>
-  const items = sessions.map(session => ({
-    id: session.header.id,
-    label: (session.titleProjection.status === 'resolved' ? session.titleProjection.title : t('untitledSession'))
-      + (session.running ? t('subagentRunningSuffix') : ''),
-    disabled: session.running,
-  }))
-  return <Menu className={css.subagentMenu} open={open && ready} autoFocus compact portal items={items} onSelect={(id) => {
-    setOpen(false)
-    void selectSession(id as SessionId)
-  }} onClose={() => { setOpen(false) }} anchor={
-    <button type="button" className={css.subagentTrigger} aria-label={label} aria-expanded={open && ready} disabled={!ready}
-      title={label} onClick={() => { setOpen(value => !value) }}>
-      <span className={css.chipLabel}>{label}</span><IconChevronDownOutline14 />
-    </button>
-  } />
+  return <button type="button" className={css.subagentTrigger} aria-label={label} disabled={!ready}
+    title={label} onClick={inspectChildren}>
+    <IconFleetOutline16 size={14} /><span className={css.chipLabel}>{label}</span>
+  </button>
 }
 
 /** Owner share of one Plugins settings tab. The section supplies nothing. */
@@ -139,7 +132,7 @@ function legacyKeyCode(event: { readonly keyCode?: number }): number | undefined
 }
 
 function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindComposer, listWorkspaces, chooseWorkspace, addWorkspace,
-  listDirectory, createDirectory, loadImage, send, cancel, answerHuman, selectModel, selectPreset, selectSession,
+  listDirectory, createDirectory, loadImage, send, cancel, answerHuman, selectModel, selectPreset, selectSession, inspectChildren,
   selectPlanMode, selectPermissionPreset, submitPending, changePending, editPending, refreshPendingSubmissions,
   refreshModelControls, keepDraft, takeDraft, followCommandTurn, reportError, commands, t, renderSlot }: {
   snapshot: ConversationSnapshot
@@ -159,6 +152,7 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
   selectModel: NativeConversationController['selectModel']
   selectPreset: NativeConversationController['selectPreset']
   selectSession: NativeConversationController['select']
+  inspectChildren: () => void
   selectPlanMode: NativeConversationController['selectPlanMode']
   submitPending: NativeConversationController['submitPending']
   changePending: NativeConversationController['changePending']
@@ -628,11 +622,11 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
         <div className={css.headerTop}>
           <div className={css.heading}>
             {selected === undefined ? null : <>
-              <strong className={css.sessionTitle}>{conversationTitle}</strong>
+              <strong className={css.sessionTitle} title={conversationTitle}>{conversationTitle}</strong>
               <ConversationModeLabel snapshot={snapshot} selectPreset={selectPreset} t={t} />
-              {selectedRow === undefined ? null : <SubagentMenu sessions={childSessions}
+              {selectedRow === undefined ? null : <ChildTranscriptAction sessions={childSessions}
                 runningCount={selectedRow.runningSubagentCount} ready={selectedSessionReady}
-                selectSession={selectSession} t={t} />}
+                inspectChildren={inspectChildren} t={t} />}
             </>}
           </div>
           <nav aria-label={t('conversationActions')} className={css.actions}>
@@ -746,7 +740,105 @@ export const plugin: NativePlugin = {
       const clientTheme = context.require('clientNativeTheme')
       context.own(clientLocale.register('nativeApplication', { en, zh }))
       if (locale !== undefined) clientLocale.setLocale(locale)
-      const controller = new NativeConversationController(client, { maxLiveTextChars, maxLiveEvents })
+      const side = new NativeConversationController(client, { maxLiveTextChars, maxLiveEvents })
+      const sideDrafts = new Map<SessionId, { readonly text: string }>()
+      const sideSeeds = new WeakMap<object, 'pending' | 'applied'>()
+      let sideLoaded: Promise<void> | undefined
+      let sideNavigation: Promise<unknown> = Promise.resolve()
+      let mainHandoff: { readonly id: SessionId } | undefined
+      const waitForSideSelection = (): Promise<void> => {
+        context.signal.throwIfAborted()
+        if (side.getSnapshot().state !== 'loading') return Promise.resolve()
+        return new Promise((resolve, reject) => {
+          const unsubscribe = side.subscribe(() => {
+            if (side.getSnapshot().state === 'loading') return
+            context.signal.removeEventListener('abort', abort)
+            unsubscribe()
+            resolve()
+          })
+          const abort = (): void => { unsubscribe(); reject(new Error('Native side conversation disposed', { cause: context.signal.reason })) }
+          context.signal.addEventListener('abort', abort, { once: true })
+        })
+      }
+      const controller = new NativeConversationController(client, { maxLiveTextChars, maxLiveEvents }, async (id) => {
+        const handoff = { id }
+        mainHandoff = handoff
+        const release = (): void => { if (mainHandoff === handoff) mainHandoff = undefined }
+        try {
+          await sideNavigation
+          if (side.getSnapshot().selected === id) {
+            await waitForSideSelection()
+            await side.deselect()
+          }
+          return release
+        } catch (error) {
+          release()
+          throw error
+        }
+      })
+      const sideActions: SideChatActions = {
+        ...createSideChatModelActions(side),
+        create: workspaceId => workspaceClient.createWorkspaceSession(workspaceId, context.signal),
+        open: (id, signal) => {
+          const selection = sideNavigation.then(async () => {
+            context.signal.throwIfAborted()
+            signal.throwIfAborted()
+            await (sideLoaded ??= side.load())
+            await waitForSideSelection()
+            signal.throwIfAborted()
+            if (mainHandoff?.id === id || controller.getSnapshot().selected === id) return false
+            return side.open(id)
+          })
+          sideNavigation = selection.catch(() => {})
+          return selection
+        },
+        draft: id => sideDrafts.get(id),
+        setDraft: (id, text) => { if (text === '') sideDrafts.delete(id); else sideDrafts.set(id, { text }) },
+        clearDraft: (id, expected) => sideDrafts.get(id) === expected && sideDrafts.delete(id),
+        send: async (id, text) => {
+          const snapshot = side.getSnapshot()
+          return snapshot.selected === id && snapshot.state === 'ready' && await side.send(text)
+        },
+        cancel: side.cancel.bind(side),
+        answerHuman: side.answerHuman.bind(side), loadImage: side.image.bind(side),
+        claimSeed: (seed) => {
+          if (sideSeeds.has(seed)) return false
+          sideSeeds.set(seed, 'pending')
+          return true
+        },
+        finishSeed: (seed, applied) => { if (applied) sideSeeds.set(seed, 'applied'); else sideSeeds.delete(seed) },
+      }
+      context.own(() => side.close())
+      const sidePicker = createSideChatPicker(sideActions)
+      const childSelections = new Map<SessionId, { id: SessionId; revision: number | undefined }>()
+      const childLabel = clientLocale.bind('nativeApplication')
+      context.effect(slots.inject('native.rightbar.section', () => slots.register({
+        name: 'native.rightbar.section', key: 'childSessions', label: () => childLabel('childTranscripts'), locale: 'nativeApplication',
+        inject: () => ({ hooks: { conversation: controller, locale: clientLocale } }),
+      }, ({ sessionId, useConversation, useLocale, t }) => {
+        const rows = useConversation(value => value.sessions)
+        const inspection = useConversation(value => value.childInspection)
+        const locale = useLocale(value => value.locale)
+        const requested = inspection?.parentSessionId === sessionId ? inspection : undefined
+        const remembered = childSelections.get(sessionId)
+        const preferred = requested?.revision === remembered?.revision ? remembered?.id : requested?.childSessionId ?? remembered?.id
+        return <ChildTranscripts key={`${sessionId}:${requested?.revision ?? 0}`} parentSessionId={sessionId} rows={rows} client={client}
+          preferredChildId={preferred} rememberChild={(id) => { childSelections.set(sessionId, { id, revision: requested?.revision }) }}
+          locale={locale} loadImage={(id, image, signal) => controller.image(id, image, signal)} t={t} />
+      })))
+      context.effect(slots.inject('native.rightbar.side-chat', () => slots.register({
+        name: 'native.rightbar.side-chat', locale: 'nativeApplication',
+        inject: () => ({
+          hooks: { conversation: side, locale: clientLocale, pickers: sidePicker.store }, actions: sideActions, picker: sidePicker,
+        }),
+      }, (props: NativeSideChatOwnerProps & {
+        useConversation: SnapshotSelectorHook<ConversationSnapshot>
+        useLocale: SnapshotSelectorHook<NativeLocaleSnapshot>
+        usePickers: SnapshotSelectorHook<SideChatPickers>
+        picker: SideChatPickerActions
+        actions: SideChatActions
+        t: Translate
+      }) => <SideChat key={props.sessionId} {...props} />)))
       const sendCancel = { requested: false }
       /** Read cancellation after the admitted send settles; `cancel` can flip it during the await. */
       const cancelRequested = (): boolean => sendCancel.requested
@@ -901,6 +993,7 @@ export const plugin: NativePlugin = {
           selectModel: controller.selectModel.bind(controller),
           selectPreset: controller.selectPreset.bind(controller),
           selectSession: async (id: SessionId) => { await controller.open(id) },
+          inspectChildren: () => { controller.inspectChildren() },
           selectPlanMode: controller.selectPlanMode.bind(controller),
           selectPermissionPreset: controller.selectPermissionPreset.bind(controller),
           refreshModelControls,
@@ -908,7 +1001,7 @@ export const plugin: NativePlugin = {
           reportError: controller.reportError.bind(controller),
         }),
       }, ({ useConversation, useLocale, useExtraTabs, settingsActions, bindComposer, listWorkspaces, chooseWorkspace, addWorkspace,
-        listDirectory, createDirectory, loadImage, send, cancel, answerHuman, selectModel, selectPreset, selectSession,
+        listDirectory, createDirectory, loadImage, send, cancel, answerHuman, selectModel, selectPreset, selectSession, inspectChildren,
         selectPlanMode, selectPermissionPreset, submitPending, changePending, editPending, refreshPendingSubmissions,
         refreshModelControls, keepDraft, takeDraft, followCommandTurn, reportError, t, renderSlot }: {
         useConversation: SnapshotSelectorHook<ConversationSnapshot>
@@ -928,6 +1021,7 @@ export const plugin: NativePlugin = {
         selectModel: NativeConversationController['selectModel']
         selectPreset: NativeConversationController['selectPreset']
         selectSession: NativeConversationController['select']
+        inspectChildren: () => void
         selectPlanMode: NativeConversationController['selectPlanMode']
         submitPending: NativeConversationController['submitPending']
         changePending: NativeConversationController['changePending']
@@ -948,6 +1042,7 @@ export const plugin: NativePlugin = {
         loadImage={loadImage} send={send}
         cancel={cancel} answerHuman={answerHuman} selectModel={selectModel} selectPreset={selectPreset}
         selectSession={selectSession}
+        inspectChildren={inspectChildren}
         selectPlanMode={selectPlanMode} selectPermissionPreset={selectPermissionPreset}
         submitPending={submitPending} changePending={changePending} editPending={editPending}
         refreshPendingSubmissions={refreshPendingSubmissions}

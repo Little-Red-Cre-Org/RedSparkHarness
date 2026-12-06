@@ -94,7 +94,7 @@ function groupNativeSessions(
   t: NativeSidebarTranslate,
 ): NativeSessionGroup[] {
   const archived = new Set(registry.archivedSessionIds)
-  const visible = sessions.filter(session => !archived.has(session.header.id)
+  const visible = sessions.filter(session => session.header.origin !== 'subagent' && !archived.has(session.header.id)
     && (!session.blank || session.header.id === selected))
   const workspaceIds = new Set(registry.workspaces.map(workspace => workspace.workspaceId))
   const rows = (items: readonly NativeSessionListItem[], workspace?: NativeWorkspace): NativeSessionGroup['sessions'] => {
@@ -293,7 +293,8 @@ function NativeSessionBrowser({
     const timer = window.setTimeout(() => {
       void searchSessions(searchQuery, undefined, request.signal).then((page) => {
         if (request.signal.aborted) return
-        const items = page.items.filter(item => !archived.has(item.sessionId)).map((item) => {
+        const items = page.items.filter(item => !archived.has(item.sessionId)
+          && sessionItems.get(item.sessionId)?.header.origin !== 'subagent').map((item) => {
           const session = sessionItems.get(item.sessionId)
           const workspace = item.workspaceId === undefined ? undefined : workspaceItems.get(item.workspaceId)
           return {

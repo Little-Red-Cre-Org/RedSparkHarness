@@ -75,8 +75,10 @@ export interface NativeConversationSnapshot {
   readonly sessions: readonly NativeSessionListItem[]
   /** Selected identity, if any. */
   readonly selected?: SessionId | undefined
-  /** The selected one-shot subagent is a read-only transcript. */
+  /** The selected subagent is a read-only transcript. */
   readonly readOnly?: true | undefined
+  /** Requested child transcript view, scoped to the selected parent. */
+  readonly childInspection?: NativeChildInspection | undefined
   /** Durable events already read for the selected Session, in log order. */
   readonly events?: readonly SessionEvent[] | undefined
   /** Fork prefix excluded from the selected Session's own events; absent means zero. */
@@ -87,6 +89,13 @@ export interface NativeConversationSnapshot {
   readonly navigationPending?: boolean | undefined
   /** Last rejected Native Session operation, when one is visible to the shell. */
   readonly error?: string | undefined
+}
+
+/** Keep a child transcript request independent of the main Session selection. */
+export interface NativeChildInspection {
+  readonly parentSessionId: SessionId
+  readonly childSessionId?: SessionId | undefined
+  readonly revision: number
 }
 
 /** Apply the legacy display-label order to the Host title projection and Session header facts. */
@@ -134,9 +143,9 @@ export interface NativeConversationService {
   failNavigation(token: number, error: unknown): void
   /** Select an identity from the Host-owned Session index. */
   select(id: SessionId): Promise<void>
-  /** Show the Conversation tab for a stored Session, reusing the current transcript when it is already selected.
+  /** Show a stored Session or inspect its addressed child transcript through the selected parent.
    * @param id - Session to show.
-   * @returns whether the requested Session was selected successfully.
+   * @returns whether the requested view opened successfully.
    */
   open(id: SessionId): Promise<boolean>
   /** Clear the selected Session and its conversation projection, detaching a running turn without cancelling it.

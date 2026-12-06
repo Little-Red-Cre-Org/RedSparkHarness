@@ -37,6 +37,8 @@ Continuable starts commit the descriptor and initial inbox acceptance through th
 
 After a continuable child releases its writer and Agent, the Provider observes that residency's durable Session history and reports its actual result to registered consumers. It then delivers one subagent-settled notice through the exact parent's inbox while the selected Program remains open. The ending and closing content come only from this residency's durable suffix; cleanup failure reports error without an earlier answer. An idle root starts a turn for the queued notice, and a busy root runs that turn after its current work; the child Session remains listed as ready. Resident continuable parents use the existing wake path. Provider shutdown suppresses new notices while still publishing results for accepted residency epochs.
 
+The local Provider may accept one Fleet policy from its Program. Every local start reserves capacity before acquiring a child writer and settles that reservation on completion or failed admission. Archival uses the Program’s direct-child authorization. It waits for prior message admission and releases the child writer before the Program commits the archive.
+
 <a id="model-experience"></a>
 ## Model Experience
 

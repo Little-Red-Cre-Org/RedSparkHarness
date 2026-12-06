@@ -73,7 +73,7 @@ export const plugin: NativePlugin = {
     }
     const nativeLayout: NativeLayoutService = {
       panelInfo,
-      selectPanel: (id) => { layout.selectPanel(id) },
+      selectPanel: (id, keepConversation) => { layout.selectPanel(id, keepConversation) },
       beginNavigation: () => layout.beginNavigation(),
       toggleSidebar: () => { layout.toggleSidebar() },
       collapseNarrow: () => { layout.collapseNarrow() },

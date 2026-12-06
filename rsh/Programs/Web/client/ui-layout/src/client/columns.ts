@@ -25,8 +25,6 @@ export const SIDEBAR_AUTO_COLLAPSE = 1024
 export const RIGHTBAR_MIN = 300
 /** Maximum normal right panel width as a fraction of the frame. */
 export const RIGHTBAR_MAX_RATIO = 0.7
-/** First-open right panel preference as a fraction of the frame. */
-export const RIGHTBAR_DEFAULT_RATIO = 0.45
 
 /**
  * Clamp a panel width into its contract range.
@@ -37,6 +35,14 @@ export const RIGHTBAR_DEFAULT_RATIO = 0.45
  */
 export function clampWidth(px: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(px)))
+}
+
+/** First-open width for the right panel before manual resizing.
+ * @param viewport - measured frame width in pixels.
+ * @returns 42% of the frame, clamped to 300–600 pixels.
+ */
+export function defaultRightbarWidth(viewport: number): number {
+  return clampWidth(viewport * 0.42, RIGHTBAR_MIN, 600)
 }
 
 /**

@@ -9,6 +9,7 @@ import { connectNativeWorkspace, saveFailureShot } from './support.ts'
 
 const fixture = fileURLToPath(new URL('../../../../../snapshots/web/fresh-round-trip/session.v3.jsonl', import.meta.url))
 const child = fileURLToPath(new URL('../../../../../snapshots/sdk/subagent-send-message/session.1.v3.jsonl', import.meta.url))
+const relay = fileURLToPath(new URL('../../../../../snapshots/sdk/subagent-send-message/session.v3.jsonl', import.meta.url))
 const workflow = fileURLToPath(new URL('../../../../../snapshots/native-headless/workflow-native/session.v3.jsonl', import.meta.url))
 const workflowChildren = [1, 2].map(index =>
   fileURLToPath(new URL(`../../../../../snapshots/native-headless/workflow-native/session.${index}.v3.jsonl`, import.meta.url)))
@@ -28,7 +29,7 @@ function humanMessageSeq(fixtureText: string): number {
   throw new Error('seed fixture has no human user/message')
 }
 
-function titledWorkflow(fixture: string, title: string): string {
+function titledSession(fixture: string, title: string): string {
   const log = readFileSync(fixture, 'utf8').trimEnd()
   const event = { type: 'session/title', data: {
     title, messageSeqs: [humanMessageSeq(log)], source: { kind: 'fallback' },
@@ -37,7 +38,7 @@ function titledWorkflow(fixture: string, title: string): string {
 }
 
 function pricedWorkflow(title: string): string {
-  return titledWorkflow(workflow, title).trimEnd().split('\n').map((line) => {
+  return titledSession(workflow, title).trimEnd().split('\n').map((line) => {
     const event = JSON.parse(line) as {
       type: string
       data?: { usage?: { inputTokens: number; outputTokens: number } }
@@ -120,7 +121,7 @@ it.skipIf(mode === 'record')('reads a recorded Session through Context, Fleet, I
     expect(await fleet.getByText('Selected agent').count()).toBe(1)
     await fleet.getByText('Parent · Use the bash tool to', { exact: true }).waitFor()
     await fleet.getByRole('button', { name: 'All agents', exact: true }).click()
-    await fleet.getByRole('heading', { name: 'Collaboration' }).waitFor()
+    await fleet.getByRole('heading', { name: 'Collaboration', exact: true }).waitFor()
     await fleet.getByText('Send a finding', { exact: true }).first().waitFor()
     await fleet.getByRole('heading', { name: 'Collaboration swimlanes' }).waitFor()
     const finding = fleet.getByRole('button', { name: /Delegation · Send a finding/u })
@@ -132,8 +133,9 @@ it.skipIf(mode === 'record')('reads a recorded Session through Context, Fleet, I
       if (request.url().endsWith('/api/session/history')) historyReads++
       if (/\/api\/session\/(mode|permission)-controls$/u.test(request.url())) controlReads++
     })
-    await main.getByRole('button', { name: 'Session details', exact: true }).click()
+    await main.getByRole('button', { name: 'Workspace', exact: true }).click()
     const rightbar = page.locator('[data-slot="rightbar"]')
+    await rightbar.getByRole('button', { name: 'Session details', exact: true }).click()
     await rightbar.getByText('Context', { exact: true }).click()
     await rightbar.getByRole('heading', { name: 'Estimated composition' }).waitFor()
     expect(historyReads).toBe(0)
@@ -152,7 +154,7 @@ it.skipIf(mode === 'record')('reads a recorded Session through Context, Fleet, I
     await rightbar.getByRole('button', { name: 'Fleet', exact: true }).click()
     await rightbar.getByRole('button', { name: 'Open session for Use the bash tool to', exact: true }).click()
     await recordedReply.waitFor()
-    await rightbar.getByRole('heading', { name: 'Session details', exact: true }).waitFor({ state: 'hidden' })
+    await rightbar.getByRole('heading', { name: 'Workspace', exact: true }).waitFor({ state: 'hidden' })
     expect(historyReads).toBe(1)
     expect(controlReads).toBe(0)
 
@@ -208,11 +210,46 @@ it.skipIf(mode === 'record')('reads a recorded Session through Context, Fleet, I
     await tabs.getByRole('tab', { name: 'Trajectory', exact: true }).click()
     await page.getByRole('button', { name: 'Scheduled tasks', exact: true }).click()
     await main.getByRole('heading', { name: 'Scheduled tasks', exact: true }).waitFor()
-    const childRow = page.getByRole('treeitem', { name: /Send exactly CHILD_MESSAGE_OK to your/u })
-    await childRow.click()
-    await expect.poll(() => childRow.getAttribute('aria-selected')).toBe('true')
+    await rootRow.click()
+    await expect.poll(() => rootRow.getAttribute('aria-selected')).toBe('true')
     expect(await conversationTab.getAttribute('aria-selected')).toBe('true')
     expect(await main.getByRole('heading', { name: 'Scheduled tasks', exact: true }).count()).toBe(0)
+    expect(await page.getByRole('treeitem', { name: /Send exactly CHILD_MESSAGE_OK to your/u }).count()).toBe(0)
+    const searchForChild = await scaffold.rpc<{ items: readonly unknown[] }>('session/search', { query: 'CHILD_MESSAGE_OK' })
+    expect(searchForChild).toMatchObject({ ok: true, value: { items: [] } })
+    await main.getByRole('button', { name: '1 subagents', exact: true }).click()
+    const childView = page.getByRole('region', { name: 'Child conversations', exact: true })
+    await childView.getByRole('combobox').getByRole('option', { name: /Send exactly CHILD_MESSAGE_OK to your/u }).waitFor({ state: 'attached' })
+    expect(await childView.getByRole('textbox').count()).toBe(0)
+    expect(await rootRow.getAttribute('aria-selected')).toBe('true')
+    expect(scaffold.pageErrors).toEqual([])
+  } finally {
+    await scaffold.close()
+  }
+}, 180_000)
+
+it.skipIf(mode === 'record')('pairs a delegated task with the recorded reply from that child', async () => {
+  const seedId = 'fleet-work-relationship'
+  const scaffold = await launchNativeWeb({
+    drop: ['pi-ai'], silentModel: true,
+    seed: { text: titledSession(relay, 'Coordinate verification'), seedId,
+      agentPreset: 'minimal', systemPrompt: 'You are a helpful software engineer assistant.' },
+    seeds: [{ text: titledSession(child, 'Return worker'), seedId: `${seedId}-child-2`, parentSessionId: seedId }],
+  })
+  try {
+    const { page } = scaffold
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-fleet-relationship'))
+    await connectNativeWorkspace(page, scaffold.workspaceCwd)
+    await page.getByRole('treeitem').filter({ hasText: 'Coordinate verification' }).click()
+    const main = page.locator('[data-slot="main"]')
+    await main.getByRole('tabpanel', { name: 'Conversation', exact: true }).getByText('CHILD_MESSAGE_OK', { exact: true }).last().waitFor()
+    await main.getByRole('tab', { name: 'Fleet', exact: true }).click()
+    const fleet = main.getByRole('tabpanel', { name: 'Fleet', exact: true })
+    const relation = fleet.getByRole('region', { name: 'Work relationship between Coordinate verification and Return worker', exact: true })
+    await relation.getByText('CHILD_MESSAGE_OK', { exact: true }).waitFor()
+    await fleet.getByRole('button', { name: 'All agents', exact: true }).click()
+    await relation.getByText('Send exactly CHILD_MESSAGE_OK to your parent with send_message, then stop.', { exact: true }).waitFor()
+    expect(await relation.getByText('CHILD_MESSAGE_OK', { exact: true }).count()).toBe(1)
     expect(scaffold.pageErrors).toEqual([])
   } finally {
     await scaffold.close()
@@ -223,10 +260,10 @@ it.skipIf(mode === 'record')('presents settled workflow tasks from a recorded pa
   const seedId = 'context-workflow'
   const scaffold = await launchNativeWeb({
     drop: ['pi-ai'], silentModel: true,
-    seed: { text: titledWorkflow(workflow, 'Archived workflow review'), seedId,
+    seed: { text: titledSession(workflow, 'Archived workflow review'), seedId,
       agentPreset: 'minimal', systemPrompt: 'You are a helpful software engineer assistant.' },
     seeds: workflowChildren.map((fixture, index) => ({
-      text: titledWorkflow(fixture, 'Review worker assigned to verify the complete archive and summarize its recorded requests'),
+      text: titledSession(fixture, 'Review worker assigned to verify the complete archive and summarize its recorded requests'),
       seedId: `${seedId}-child-${index + 2}`, parentSessionId: seedId,
     })),
   })
@@ -262,11 +299,32 @@ it.skipIf(mode === 'record')('presents settled workflow tasks from a recorded pa
     await fleet.getByRole('heading', { name: 'Reported usage' }).waitFor()
     await fleet.getByRole('button', { name: 'All agents', exact: true }).click()
     await tasks.getByText('inspect first item', { exact: true }).waitFor()
+    await fleet.getByText(/Inspect @README\.md, then run a two-child workflow/u).waitFor()
+    await fleet.getByText('Lead agent', { exact: true }).waitFor()
+    const exchanges = fleet.getByRole('region', { name: 'Recent exchanges', exact: true })
+    const delegation = exchanges.getByRole('group', { name: /^From Archived workflow review to Review worker .* · #1$/u })
+    await delegation.locator('..').getByText('Completed', { exact: true }).waitFor()
+    expect(await exchanges.getByRole('group', { name: /^From Review worker .* · #1 to Archived workflow review$/u }).count()).toBe(0)
+    for (const [index, item] of ['first', 'second'].entries()) {
+      const branch = fleet.getByRole('region', {
+        name: new RegExp(`^Work relationship between Archived workflow review and Review worker .* · #${index + 1}$`, 'u'),
+      })
+      await branch.getByText(`inspect ${item} item`, { exact: true }).waitFor()
+      await branch.getByText(`${item} item inspected`, { exact: true }).waitFor()
+      expect(await branch.getByText(`${index === 0 ? 'second' : 'first'} item inspected`, { exact: true }).count()).toBe(0)
+    }
+    const firstWorker = fleet.getByRole('button', { name: /^Review worker .* · #1$/u }).first()
+    const secondWorker = fleet.getByRole('button', { name: /^Review worker .* · #2$/u }).first()
+    const [firstWide, secondWide] = await Promise.all([firstWorker.boundingBox(), secondWorker.boundingBox()])
+    expect(firstWide!.y).toBeCloseTo(secondWide!.y)
+    expect(firstWide!.x).not.toBe(secondWide!.x)
     expect([...requests.values()]).toEqual([1, 1, 1])
     expect(summaries).toBe(0)
     await page.setViewportSize({ width: 390, height: 960 })
-    const member = fleet.getByRole('button', { name: /^Review worker .* · #1$/u }).first()
-    const bounds = await member.evaluate((button) => {
+    const [firstNarrow, secondNarrow] = await Promise.all([firstWorker.boundingBox(), secondWorker.boundingBox()])
+    expect(firstNarrow!.x).toBeCloseTo(secondNarrow!.x)
+    expect(firstNarrow!.y).not.toBe(secondNarrow!.y)
+    const bounds = await firstWorker.evaluate((button) => {
       const content = document.createRange()
       content.selectNodeContents(button)
       const lines = [...content.getClientRects()]
@@ -287,20 +345,56 @@ it.skipIf(mode === 'record')('presents settled workflow tasks from a recorded pa
       if (/\/api\/session\/(mode|permission)-controls$/u.test(request.url())) restoreReads.push('controls')
     })
     await openWorker.click()
-    const reply = transcript.getByText(/^(first|second) item inspected$/u)
+    const workspace = page.getByRole('dialog', { name: 'Workspace', exact: true })
+    const childView = workspace.getByRole('region', { name: 'Child conversations', exact: true })
+    const reply = childView.getByText(/^(first|second) item inspected$/u)
     await reply.waitFor()
-    expect(await main.getByRole('textbox', { name: 'Message', exact: true }).count()).toBe(0)
+    expect(await childView.getByRole('textbox').count()).toBe(0)
+    expect(await childView.getByRole('button', { name: /^(Send|Stop|Select model)/u }).count()).toBe(0)
+    expect(await main.locator('textarea[aria-label="Message"]').count()).toBe(1)
+    expect(await page.locator('[data-sidebar-col] [role="treeitem"]').filter({ hasText: 'Review worker assigned' }).count()).toBe(0)
     expect(restoreReads).toEqual(['subagent'])
-    await main.getByRole('tab', { name: 'Fleet', exact: true }).click()
+    await workspace.getByRole('button', { name: 'Close workspace panel', exact: true }).click()
     await openWorker.click()
     await reply.waitFor()
-    expect(restoreReads).toEqual(['subagent'])
-    await main.getByRole('tab', { name: 'Fleet', exact: true }).click()
+    expect(restoreReads).toEqual(['subagent', 'subagent'])
+    await workspace.getByRole('button', { name: 'Close workspace panel', exact: true }).click()
     await fleet.getByRole('button', { name: 'Open session for Archived workflow review', exact: true }).click()
     await transcript.getByText('Workflow and Ralph reports completed.', { exact: true }).waitFor()
 
+    await page.setViewportSize({ width: 1365, height: 900 })
+    await main.getByRole('tab', { name: 'Fleet', exact: true }).click()
+    await fleet.getByRole('button', { name: 'Fleet settings', exact: true }).click()
+    const fleetPreferences = fleet.locator('[data-fleet-settings="session"]')
+    const layers = fleetPreferences.getByRole('spinbutton', { name: /Maximum layers/u })
+    await layers.fill('1')
+    await fleetPreferences.getByRole('button', { name: 'Save', exact: true }).click()
+    await fleetPreferences.getByText('Saved.', { exact: true }).waitFor()
+    expect(await scaffold.rpc('fleet/settings', { sessionId: seedId })).toMatchObject({
+      ok: true, value: { override: { maxLayers: 1, maxAgents: 4, allowManagement: true } },
+    })
+    await fleetPreferences.getByRole('button', { name: 'Use global defaults', exact: true }).click()
+    await expect.poll(() => layers.inputValue()).toBe('4')
+    expect(await scaffold.rpc('fleet/settings', { sessionId: seedId })).toEqual({
+      ok: true, value: { defaults: { maxLayers: 4, maxAgents: 4, allowManagement: true }, active: 0, archived: [] },
+    })
+    await main.getByRole('tab', { name: 'Conversation', exact: true }).click()
+    await page.setViewportSize({ width: 390, height: 960 })
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const settings = page.getByRole('dialog', { name: 'Settings' })
+    const pages = await settings.getByRole('navigation').getByRole('button').allTextContents()
+    expect(pages.indexOf('Agent presets')).toBeGreaterThanOrEqual(0)
+    expect(pages[pages.indexOf('Agent presets') + 1]).toBe('Agent Fleet')
+    await settings.getByRole('navigation').getByRole('button', { name: 'Agent Fleet', exact: true }).click()
+    const globalFleet = settings.locator('[data-fleet-settings="global"]')
+    await globalFleet.getByRole('spinbutton', { name: /Maximum subagents/u }).fill('3')
+    await globalFleet.getByRole('switch', { name: /Allow the session/u }).click()
+    await globalFleet.getByRole('button', { name: 'Save', exact: true }).click()
+    await globalFleet.getByText('Saved.', { exact: true }).waitFor()
+    expect(await scaffold.rpc('fleet/settings')).toMatchObject({
+      ok: true, value: { defaults: { maxLayers: 4, maxAgents: 3, allowManagement: false } },
+    })
+    await settings.getByRole('navigation').getByRole('button', { name: 'General', exact: true }).click()
     await settings.getByRole('combobox', { name: 'Language', exact: true }).selectOption({ label: '中文' })
     await page.getByRole('dialog', { name: '设置' }).getByRole('button', { name: '关闭设置', exact: true }).click()
     const localizedTabs = main.getByRole('tablist', { name: '会话视图' })

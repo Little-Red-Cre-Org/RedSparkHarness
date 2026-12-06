@@ -27,15 +27,23 @@ function conversation(changes: Partial<NativePetConversation> = {}): NativePetCo
   return { selected: SID, state: 'ready', ...changes }
 }
 
-function overlayProps(pet: NativePetSnapshot, view: NativePetConversation, t: TranslateNS<'pet'> = makeTranslate(en)) {
+function overlayProps(pet: NativePetSnapshot, view: NativePetConversation, t: TranslateNS<'pet'> = makeTranslate(en), workspaceShown = false) {
   return {
     usePet: bindSnapshotSelector(createSnapshotStore(pet)),
     useConversation: bindSnapshotSelector(createSnapshotStore(view)),
+    useWorkspaceShown: bindSnapshotSelector(createSnapshotStore(workspaceShown)),
     t,
   }
 }
 
 describe('native pet registry', () => {
+  it('is disabled by default and remains explicitly opt-in', () => {
+    const pet = createNativePetService()
+    expect(pet.getSnapshot().enabled).toBe(false)
+    pet.setEnabled(true)
+    expect(pet.getSnapshot().enabled).toBe(true)
+  })
+
   it('registers a character once and refuses a duplicate id', () => {
     const pet = createNativePetService()
     pet.register({ id: 'fox', name: 'Fox', variants: [{ id: 'normal', atlasUrl: '/fox.png' }] })
@@ -82,9 +90,9 @@ describe('native pet registry', () => {
     const listener = vi.fn()
     pet.subscribe(listener)
     const before = pet.getSnapshot()
-    pet.setEnabled(true)
-    expect(pet.getSnapshot()).toBe(before)
     pet.setEnabled(false)
+    expect(pet.getSnapshot()).toBe(before)
+    pet.setEnabled(true)
     expect(listener).toHaveBeenCalledOnce()
     expect(pet.getSnapshot()).not.toBe(before)
   })
@@ -104,6 +112,7 @@ describe('native pet overlay', () => {
   it('renders nothing without a selected Session', () => {
     const pet = createNativePetService()
     pet.register({ id: 'redspark-kitsune', name: 'Kitsune', variants: [{ id: 'normal', atlasUrl: '/k.png' }] })
+    pet.setEnabled(true)
     const view = render(<NativePetOverlay {...overlayProps(pet.getSnapshot(), conversation({ selected: undefined }))} />)
     expect(view.container.innerHTML).toBe('')
   })
@@ -116,9 +125,21 @@ describe('native pet overlay', () => {
     expect(view.container.innerHTML).toBe('')
   })
 
+  it('keeps the workspace panel clear of the floating companion while the main Session runs', () => {
+    const pet = createNativePetService()
+    pet.register({ id: 'redspark-kitsune', name: 'Kitsune', variants: [{ id: 'normal', atlasUrl: '/k.png' }] })
+    pet.setEnabled(true)
+    const running = conversation({ state: 'sending' })
+    const view = render(<NativePetOverlay {...overlayProps(pet.getSnapshot(), running, makeTranslate(en), true)} />)
+    expect(view.queryByRole('img')).toBeNull()
+    view.rerender(<NativePetOverlay {...overlayProps(pet.getSnapshot(), running)} />)
+    expect(view.getByRole('img')).toBeTruthy()
+  })
+
   it('presents the selected atlas and localized status', () => {
     const pet = createNativePetService()
     pet.register({ id: 'redspark-kitsune', name: 'Kitsune', variants: [{ id: 'normal', atlasUrl: '/k.png' }] })
+    pet.setEnabled(true)
     const view = render(<NativePetOverlay {...overlayProps(pet.getSnapshot(), conversation())} />)
     expect(view.getByRole('status').textContent).toBe(en['speech.idle'].replace('{name}', 'Kitsune'))
     expect(view.getByRole('img').getAttribute('style')).toContain('/k.png')
@@ -127,6 +148,7 @@ describe('native pet overlay', () => {
   it('speaks the thinking line while a turn runs', () => {
     const pet = createNativePetService()
     pet.register({ id: 'redspark-kitsune', name: 'Kitsune', variants: [{ id: 'normal', atlasUrl: '/k.png' }] })
+    pet.setEnabled(true)
     const view = render(<NativePetOverlay {...overlayProps(
       pet.getSnapshot(), conversation({ state: 'sending' }), makeTranslate(zh) as never,
     )} />)

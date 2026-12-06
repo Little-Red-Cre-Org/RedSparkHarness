@@ -51,9 +51,8 @@ function fixture() {
     },
   }
   function Panel() {
-    const [section, setSection] = useState<'files' | 'preview'>('files')
-    return <NativeFilesPanel sessionId={'session' as SessionId} workspaceRoot="/fixture" section={section}
-      service={service} onOpenPreview={() => { setSection('preview') }} t={t} />
+    return <NativeFilesPanel sessionId={'session' as SessionId} workspaceRoot="/fixture" section="files"
+      service={service} t={t} />
   }
   return { Panel, service, read, list, readAll, readRelated,
     replaceFolder() { folderEntries = ['fresh-entry'] },
@@ -229,39 +228,101 @@ it.each([false, true, 'pending'] as const)('refreshes HTML dependencies (initial
   }
 })
 
+it('retains loaded pages when Files is shown again and refreshes a changed document', async () => {
+  const state = fixture()
+  let first = page('first page', 1)
+  state.read.mockImplementation(async (_id, _path, range) =>
+    range.offset === 1 ? first : page('second page', 1, true, 'v1', 2))
+  const panel = (section: 'files' | 'overview') => <NativeFilesPanel sessionId={'session' as SessionId}
+    workspaceRoot="/fixture" section={section} service={state.service} t={t} />
+  const view = render(panel('files'))
+  try {
+    fireEvent.click(await screen.findByRole('button', { name: 'preview-data' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'loadMore' }))
+    await waitFor(() => { expect(view.container.querySelector('pre')?.textContent).toBe('first page\nsecond page') })
+    view.rerender(panel('overview'))
+    await act(async () => { view.rerender(panel('files')) })
+    expect(state.read).toHaveBeenCalledTimes(3)
+    expect(view.container.querySelector('pre')?.textContent).toBe('first page\nsecond page')
+    view.rerender(panel('overview'))
+    first = page('updated file', 1, true, 'v2')
+    await act(async () => { view.rerender(panel('files')) })
+    expect(view.container.querySelector('pre')?.textContent).toBe('updated file')
+  } finally {
+    await act(async () => { view.unmount() })
+    await state.closed()
+  }
+})
+
 it('keeps a second opened file, switches documents, and closes one tab', async () => {
   const state = fixture()
   state.list.mockResolvedValue({ path: '.', truncated: false, entries: [
     { name: 'alpha.txt', type: 'file' }, { name: 'beta.txt', type: 'file' },
   ] })
   state.read.mockImplementation(async (_id, path) => page(path, 1, true))
-  function Panel() {
-    const [section, setSection] = useState<'files' | 'preview'>('files')
-    return <>
-      <button type="button" onClick={() => { setSection('files') }}>show-files</button>
-      <NativeFilesPanel sessionId={'session' as SessionId} workspaceRoot="/fixture" section={section}
-        service={state.service} onOpenPreview={() => { setSection('preview') }} t={t} />
-    </>
-  }
-  const view = render(<Panel />)
+  const view = render(<state.Panel />)
   try {
+    expect(view.container.querySelector('[data-workspace-file-preview]')?.className).toContain('hidden')
+    expect(screen.queryByRole('separator')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'showFileTree' })).toBeNull()
     fireEvent.click(await screen.findByRole('button', { name: 'alpha.txt' }))
     await waitFor(() => { expect(view.container.querySelector('pre')?.textContent).toBe('./alpha.txt') })
-    fireEvent.click(screen.getByRole('button', { name: 'show-files' }))
+    expect(screen.getByRole('separator')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'hideFileTree' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'beta.txt' }))
     await waitFor(() => { expect(view.container.querySelector('pre')?.textContent).toBe('./beta.txt') })
     expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['alpha.txt', 'beta.txt'])
+    fireEvent.click(screen.getByRole('button', { name: 'hideFileTree' }))
+    expect(screen.queryByRole('separator')).toBeNull()
+    expect(view.container.querySelector('[data-workspace-file-preview]')?.className).not.toContain('hidden')
+    expect(screen.getByRole('button', { name: 'showFileTree' })).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: 'alpha.txt' }))
     await waitFor(() => { expect(view.container.querySelector('pre')?.textContent).toBe('./alpha.txt') })
     fireEvent.click(screen.getAllByRole('button', { name: 'closeDocument' })[1]!)
     expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['alpha.txt'])
+    expect(screen.queryByRole('separator')).toBeNull()
+    expect(screen.getByRole('button', { name: 'showFileTree' })).toBeTruthy()
     expect(view.container.querySelector('pre')?.textContent).toBe('./alpha.txt')
     fireEvent.click(screen.getByRole('button', { name: 'closeDocument' }))
     expect(screen.queryByRole('tab')).toBeNull()
+    expect(view.container.querySelector('[data-workspace-file-preview]')?.className).toContain('hidden')
+    expect(screen.queryByRole('button', { name: 'showFileTree' })).toBeNull()
+    expect(screen.queryByRole('separator')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'filterFiles' }))
     expect(view.container.textContent).toContain('chooseFile')
   } finally {
     await act(async () => { view.unmount() })
     await state.closed()
+  }
+})
+
+it('defers only the first pointer open so a tree double-click opens in center', async () => {
+  const state = fixture()
+  state.list.mockResolvedValue({ path: '.', truncated: false, entries: [{ name: 'alpha.txt', type: 'file' }] })
+  const expand = vi.fn()
+  vi.useFakeTimers()
+  const view = render(<NativeFilesPanel sessionId={'session' as SessionId} workspaceRoot="/fixture" section="files"
+    service={state.service} expand={expand} t={t} />)
+  try {
+    await act(async () => { await vi.runOnlyPendingTimersAsync() })
+    const row = screen.getByRole('button', { name: 'alpha.txt' })
+    fireEvent.click(row, { detail: 1 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(350) })
+    expect(screen.queryByRole('tab')).toBeNull()
+    fireEvent.click(row, { detail: 2 })
+    fireEvent.doubleClick(row)
+    expect(expand).toHaveBeenCalledWith('./alpha.txt')
+    expect(screen.queryByRole('tab')).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    expect(state.read).not.toHaveBeenCalled()
+    expect(screen.queryByRole('tab')).toBeNull()
+
+    fireEvent.click(row, { detail: 0 })
+    expect(screen.getByRole('tab', { name: 'alpha.txt' })).toBeTruthy()
+  } finally {
+    await act(async () => { view.unmount() })
+    await state.closed()
+    vi.useRealTimers()
   }
 })
 
@@ -276,19 +337,16 @@ it.each([
   state.read.mockImplementation(async (id, path) => page(`${id}:${path}`, 1, true))
   function Panel() {
     const [scope, setScope] = useState({ sessionId: 'session' as SessionId, workspaceRoot: '/fixture' })
-    const [section, setSection] = useState<'files' | 'preview'>('files')
     return <>
       <button type="button" onClick={() => { setScope({ sessionId, workspaceRoot }) }}>switch-scope</button>
-      <button type="button" onClick={() => { setSection('files') }}>show-files</button>
-      <NativeFilesPanel sessionId={scope.sessionId} workspaceRoot={scope.workspaceRoot} section={section}
-        service={state.service} onOpenPreview={() => { setSection('preview') }} t={t} />
+      <NativeFilesPanel sessionId={scope.sessionId} workspaceRoot={scope.workspaceRoot} section="files"
+        service={state.service} t={t} />
     </>
   }
   const view = render(<Panel />)
   try {
     fireEvent.click(await screen.findByRole('button', { name: 'alpha.txt' }))
     await waitFor(() => { expect(view.container.querySelector('pre')?.textContent).toBe('session:./alpha.txt') })
-    fireEvent.click(screen.getByRole('button', { name: 'show-files' }))
     fireEvent.click(screen.getByRole('button', { name: 'beta.txt' }))
     await waitFor(() => { expect(screen.getAllByRole('tab')).toHaveLength(2) })
     const reads = state.read.mock.calls.length
@@ -309,20 +367,10 @@ it('rereads the adjacent document after closing the current tab', async () => {
     { name: 'alpha.txt', type: 'file' }, { name: 'beta.txt', type: 'file' }, { name: 'gamma.txt', type: 'file' },
   ] })
   state.read.mockImplementation(async (_id, path) => page(path, 1, true))
-  let section: 'files' | 'preview' = 'files'
-  const draw = (): void => {
-    view.rerender(<NativeFilesPanel sessionId={'session' as SessionId} workspaceRoot="/fixture" section={section}
-      service={state.service} onOpenPreview={() => { section = 'preview'; draw() }} t={t} />)
-  }
-  const view = render(<NativeFilesPanel sessionId={'session' as SessionId} workspaceRoot="/fixture" section={section}
-    service={state.service} onOpenPreview={() => { section = 'preview'; draw() }} t={t} />)
+  const view = render(<state.Panel />)
   try {
     fireEvent.click(await screen.findByRole('button', { name: 'alpha.txt' }))
-    section = 'files'
-    draw()
     fireEvent.click(screen.getByRole('button', { name: 'beta.txt' }))
-    section = 'files'
-    draw()
     fireEvent.click(screen.getByRole('button', { name: 'gamma.txt' }))
     await waitFor(() => { expect(view.container.querySelector('pre')?.textContent).toBe('./gamma.txt') })
     expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['alpha.txt', 'beta.txt', 'gamma.txt'])

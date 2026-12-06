@@ -34,7 +34,8 @@
         "clientLocale"
       ],
       "optional": [
-        "clientNativeWorkspaceFiles"
+        "clientNativeWorkspaceFiles",
+        "clientNativeSourceControl"
       ],
       "provides": []
     }
@@ -72,6 +73,8 @@
     "lib/native.js",
     "lib/native-ui.module.css",
     "lib/native-files.module.css",
+    "lib/native-changes.module.css",
+    "lib/native-split.module.css",
     "lib/types/**/*.d.ts"
   ]
 }

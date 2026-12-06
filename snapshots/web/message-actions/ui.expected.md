@@ -3,7 +3,7 @@
   - strong: Use the read tool twice
   - text: Conversation
   - navigation "Conversation actions":
-    - button "Session details"
+    - button "Workspace"
   - tablist "Conversation views":
     - tab "Conversation" [selected]
     - tab "Trajectory"

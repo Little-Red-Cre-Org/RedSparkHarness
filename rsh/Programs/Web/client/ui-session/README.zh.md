@@ -40,7 +40,7 @@ kind: "package-reference"
 <details>
 <summary>维护者工作上下文——点击展开</summary>
 
-`clientNativeConversation.open(id)` 选中「对话」标签，在显示转录时完成。快照以 `readOnly` 标记一次性子 Agent 的转录，以便会话控件只处理可写会话。
+`clientNativeConversation.open(id)` 为根会话选中「对话」标签。子智能体的父会话存在于索引中时，接口选中父会话并发布供工作区读取的 `childInspection` 请求。直接选中的子智能体记录在快照中标记为 `readOnly`。
 
 </details>
 

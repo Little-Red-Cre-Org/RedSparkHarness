@@ -274,6 +274,33 @@ function Message({ event, stepStartedAt, formats, t, sessionId, loadImage, markd
   </ChatAssistantMessage>
 }
 
+function compactContextRows(events: readonly SessionEvent[], rows: readonly ReactNode[], t: Translate): readonly ReactNode[] {
+  const displayed: ReactNode[] = []
+  let context: ReactNode[] = []
+  let first = 0
+  const flush = (): void => {
+    if (context.length === 0) return
+    if (context.length > 1) {
+      displayed.push(<details className={css.sideChatContext} key={`context-${first}`}>
+        <summary>{t('sideChatContext', { count: context.length })}</summary>
+        <div>{context}</div>
+      </details>)
+    } else displayed.push(...context)
+    context = []
+  }
+  events.forEach((event, index) => {
+    if (event.type === 'user/message' && event.data.source.kind !== 'user') {
+      if (context.length === 0) first = event.seq
+      context.push(rows[index])
+    } else {
+      flush()
+      displayed.push(rows[index])
+    }
+  })
+  flush()
+  return displayed
+}
+
 function navigableForRun(
   sessions: ConversationSnapshot['sessions'],
   phases: Parameters<typeof navigableWorkflowMembers>[0],
@@ -298,7 +325,7 @@ function navigableForRun(
  */
 export function NativeTranscript({
   snapshot, sessionId, locale, loadImage, t, markdownLabels, imageGroupClassName, truncatedClassName, activity, renderSlot,
-  openSession,
+  openSession, compactContext,
 }: {
   snapshot: ConversationSnapshot
   sessionId: SessionId
@@ -309,6 +336,8 @@ export function NativeTranscript({
   imageGroupClassName: string | undefined
   truncatedClassName: string | undefined
   activity?: string | undefined
+  /** Group consecutive context disclosures for the narrow transcript. */
+  compactContext?: boolean
   renderSlot: PropsRenderSlots<'native.conversation.message.actions'>['renderSlot']
   /** Selects a child Session. Omitted keeps workflow members non-interactive. */
   openSession?: (id: SessionId) => void
@@ -374,15 +403,16 @@ export function NativeTranscript({
           imageGroupClassName={imageGroupClassName} renderSlot={renderSlot} />
         : <ToolCard key={event.seq} block={card} locale={locale} cwd={cwd} />
     })
+    const displayed = compactContext ? compactContextRows(events, rows, t) : rows
     const itemKey = `${sessionId}:${key}`
     return turn === undefined
-      ? <Fragment key={itemKey}>{rows}</Fragment>
+      ? <Fragment key={itemKey}>{displayed}</Fragment>
       : <ChatTurnGroup key={itemKey} turn={turn}>
-        {rows}
+        {displayed}
         <NativePresentedFiles sessionId={sessionId} files={deliverables.get(turn) ?? []}
           cwd={cwd} controller={presentedOpen} locale={locale} />
       </ChatTurnGroup>
-  }, [cards, commands, cwd, deliverables, formats, imageGroupClassName, loadImage, locale, markdownLabels,
+  }, [cards, commands, compactContext, cwd, deliverables, formats, imageGroupClassName, loadImage, locale, markdownLabels,
     openSession, presentedOpen, renderSlot, sessionId, sessions, stepStarts, t, workflows])
   const historyRows = useMemo(() => blocks.map((block, index) => <DeferredTurns key={`${sessionId}:${block.key}`}
     eager={index >= blocks.length - 2} height={block.height} watch={watchTurn}

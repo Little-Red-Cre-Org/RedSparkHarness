@@ -1,6 +1,7 @@
 /** Wire values for Native Session context inspection. */
 import { z } from 'zod'
 import { brandString } from '@redspark/rsh-brand'
+import type { SessionId } from '@redspark/rsh-session/types'
 import type { WorkflowRunId } from '@redspark/rsh-workflow/types'
 
 const count = z.number().int().nonnegative()
@@ -64,15 +65,19 @@ const activity = z.strictObject({
   label: z.string(), text: z.string().optional(), durationMs: count.optional(),
   exitCode: z.number().int().optional(), filePath: z.string().optional(),
   addedLines: count.optional(), removedLines: count.optional(), participant: z.string().optional(), target: z.string().optional(),
+  senderSessionId: z.string().min(1).transform(brandString<SessionId>).optional(),
+  delegated: z.literal(true).optional(),
   teamId: z.string().optional(), taskId: z.string().optional(), dependencies: z.array(z.string()).optional(),
   taskStatus: z.enum(['pending', 'in_progress', 'completed', 'deleted']).optional(),
   state: z.enum(['ok', 'failed', 'pending', 'background', 'timedOut']).optional(),
   workflow: workflow.optional(),
 })
 
-/** Bounded Session inspection snapshot. Prompt text is fetched through a separate operation. */
+/** Bounded inspection with excerpts of the first owned request and the latest completed output. */
 export const nativeContextSchema = z.strictObject({
   summary: nativeContextSummarySchema, steps: z.array(step), activity: z.array(activity),
+  purpose: z.string().max(320).optional(),
+  completedOutput: z.string().max(2048).optional(),
   pending: z.boolean(), olderSteps: count.optional(), olderActivity: count.optional(),
 })
 

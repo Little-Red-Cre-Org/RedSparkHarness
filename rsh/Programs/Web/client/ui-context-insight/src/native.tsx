@@ -17,6 +17,7 @@ import type {} from '@redspark/rsh-client-ui-sidebar/native'
 import type {} from '@redspark/rsh-client-ui-sidebar-right/native'
 import { en, zh, type ContextKey } from './locales.ts'
 import { readPreferences, writePreferences, type ContextPreferences } from './preferences.ts'
+import { FleetSettingsForm, type FleetSettingsApi } from './fleet-settings.tsx'
 import { ContextSettings, Fleet, Insights, SessionContext, type ContextReads } from './views.tsx'
 import css from './views.module.css'
 
@@ -34,6 +35,7 @@ type SharedInjection = {
     pricingRevision: ReturnType<typeof createSnapshotStore<number>>
   }
   reads: ContextReads
+  fleetSettings: FleetSettingsApi
   displayTitle: NativeSessionPresentation['displayTitle']
   openSession: (sessionId: SessionId) => void
 }
@@ -49,12 +51,13 @@ function ContextTab({ sessionId, reads, useConversation, usePreferences, usePric
 }
 
 function FleetTab({
-  sessionId, reads, useConversation, usePricingRevision, displayTitle, openSession, t,
+  sessionId, reads, fleetSettings, useConversation, usePricingRevision, displayTitle, openSession, t,
 }: ViewProps<'native.conversation.tab' | 'native.rightbar.section'>) {
   const sessions = useConversation(value => value.sessions)
   const pricingRevision = usePricingRevision(value => value)
   return <Fleet key={sessionId} sessionId={sessionId} sessions={sessions}
-    title={displayTitle} reads={reads} pricingRevision={pricingRevision} openSession={openSession} t={t} />
+    title={displayTitle} reads={reads} fleetSettings={fleetSettings} pricingRevision={pricingRevision}
+    openSession={openSession} t={t} />
 }
 
 function ContextRightbar({ sessionId, reads, useConversation, usePreferences, usePricingRevision, t }: ViewProps<'native.rightbar.section'>) {
@@ -109,12 +112,13 @@ export const plugin: NativePlugin = {
     let openingSession = false
     const openSession = (sessionId: SessionId, fromRightbar = false): void => {
       if (openingSession) return
+      const openingChild = subagentAddress(sessionId) !== undefined
       const navigation = layout.beginNavigation()
       openingSession = true
       void conversation.open(sessionId).then((opened) => {
         if (!opened || navigation.aborted || context.signal.aborted) return
         if (layout.panelInfo.getSnapshot().activePanelId !== null) close()
-        if (fromRightbar) layout.closeRightbar()
+        if (fromRightbar && !openingChild) layout.closeRightbar()
       }, (error: unknown) => {
         if (!navigation.aborted && !context.signal.aborted) console.error('context insights: Session navigation failed', error)
       }).finally(() => { openingSession = false })
@@ -145,7 +149,13 @@ export const plugin: NativePlugin = {
         return balance.status === 'ready' ? balance.wallets : []
       },
     }
-    const inject = (): SharedInjection => ({ hooks: { conversation, preferences, pricingRevision }, reads, displayTitle, openSession })
+    const fleetSettings: FleetSettingsApi = {
+      read: (sessionId, signal) => client.fleetSettings(sessionId, signal),
+      update: (sessionId, settings, signal) => client.fleetSettingsUpdate(sessionId, settings, signal),
+    }
+    const inject = (): SharedInjection => ({
+      hooks: { conversation, preferences, pricingRevision }, reads, fleetSettings, displayTitle, openSession,
+    })
 
     context.own(locale.register(namespace, { en, zh }))
     const t = locale.bind(namespace)
@@ -205,6 +215,14 @@ export const plugin: NativePlugin = {
       inject: () => ({ hooks: { preferences }, change: changePreferences }),
     }, ({ usePreferences, change, t: translate }) =>
       <ContextSettings value={usePreferences(value => value)} change={change} t={translate} />)))
+    context.effect(slots.inject('settings.section', () => slots.register({
+      name: 'settings.section', id: 'agent-fleet', order: 31, label: () => t('fleetSettings'), locale: namespace,
+      inject: () => ({ fleetSettings }),
+    }, ({ fleetSettings: limits, t: translate }) =>
+      <section className={css.card} aria-labelledby="agent-fleet-settings">
+        <h3 id="agent-fleet-settings">{translate('fleetSettings')}</h3>
+        <FleetSettingsForm scope="global" settings={limits} t={translate} />
+      </section>)))
     context.own(commands.decorate({ name: 'context', available: () => true,
       ui: { kind: 'action', run: (sessionId) => { dialog.set(sessionId) } } }))
     context.effect(slots.inject('shell.overlay', () => slots.register({

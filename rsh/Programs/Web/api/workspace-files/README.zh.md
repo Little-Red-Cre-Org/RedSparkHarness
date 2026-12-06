@@ -1,5 +1,5 @@
 ---
-description: "供 Native Web 客户端与 Host 使用的文件响应类型和有界文本分页。"
+description: "供 Native Web 客户端与 Host 使用的工作区文件与版本控制类型和有界文本分页。"
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-使用共享传输类型描述文件预览和目录列表。Host 可切出一个文本分页，无需保留其余文件内容。
+使用共享传输类型描述文件预览、目录列表和版本控制的状态与补丁。Host 可切出一个文本分页，无需保留其余文件内容。
 
 ## 目录
 

@@ -177,14 +177,14 @@ it('opens a running Session before settlement, reuses its transcript, and detach
   }
 })
 
-it('opens a verified one-shot transcript without admitting the child as an interactive Session', async () => {
+it.each(['one-shot', 'continuable'] as const)('reads a verified %s child without admitting it as an interactive Session', async (mode) => {
   const parent = makeHeader('parent-with-a-workflow')
   const child: SessionHeader = { ...makeHeader('workflow-worker'), origin: 'subagent', parentSession: parent.id }
   const event: SessionEvent = { type: 'session/end-seed', seq: SessionSeq(0), time: 1, data: {} }
   const childRow: NativeSessionListItem = { header: child, titleProjection: { status: 'absent' },
     updatedAt: 2, blank: false, running: false, completed: true, runningSubagentCount: 0, hasActiveSchedule: false }
   const subagentHistory = vi.fn<NativeSessionClient['subagentHistory']>().mockResolvedValue({
-    header: child, events: [event], inheritedEventCount: 0, mode: 'one-shot',
+    header: child, events: [event], inheritedEventCount: 0, mode,
   })
   const genericHistory = vi.fn(async () => ({ header: parent, events: [], inheritedEventCount: 0 }))
   const modeControls = vi.fn(async () => ({ current: null, options: [], revision: null, locked: false, canSelect: false,
@@ -200,12 +200,12 @@ it('opens a verified one-shot transcript without admitting the child as an inter
   const controller = new NativeConversationController(client, { maxLiveTextChars: 100, maxLiveEvents: 10 })
   try {
     await controller.load()
-    await expect(controller.open(child.id)).resolves.toBe(true)
+    await controller.select(child.id)
     await controller.idle()
     expect(controller.getSnapshot()).toMatchObject({ selected: child.id, header: child, events: [event], readOnly: true })
     expect(subagentHistory).toHaveBeenCalledWith({ parentSessionId: parent.id, childSessionId: child.id }, expect.any(AbortSignal))
     expect(() => controller.send('New instruction')).toThrow('this subagent transcript is read-only')
-    await expect(controller.open(child.id)).resolves.toBe(true)
+    await expect(controller.open(child.id)).resolves.toBe(false)
     expect(subagentHistory).toHaveBeenCalledOnce()
     expect(genericHistory).not.toHaveBeenCalled()
     expect(modeControls).not.toHaveBeenCalled()
@@ -215,9 +215,11 @@ it('opens a verified one-shot transcript without admitting the child as an inter
     await controller.idle()
     expect(controller.getSnapshot()).toMatchObject({ selected: parent.id, header: parent, events: [] })
     expect(controller.getSnapshot().readOnly).toBeUndefined()
-    subagentHistory.mockRejectedValueOnce(new Error('Child address refused'))
-    await expect(controller.open(child.id)).resolves.toBe(false)
-    expect(controller.getSnapshot()).toMatchObject({ selected: parent.id, error: 'Child address refused' })
+    await expect(controller.open(child.id)).resolves.toBe(true)
+    expect(controller.getSnapshot()).toMatchObject({
+      selected: parent.id, childInspection: { parentSessionId: parent.id, childSessionId: child.id },
+    })
+    expect(subagentHistory).toHaveBeenCalledOnce()
   } finally {
     await controller.close()
   }
@@ -256,25 +258,25 @@ it.each([
   const controller = new NativeConversationController(client, { maxLiveTextChars: 100, maxLiveEvents: 10 })
   try {
     await controller.load()
-    const opened = controller.open(child.id)
+    const opened = controller.select(child.id)
     await vi.waitFor(() => { expect(subagentHistory).toHaveBeenCalledOnce() })
     if (!duringOpen) {
       initial.resolve(history)
-      await expect(opened).resolves.toBe(true)
+      await opened
       expect(controller.getSnapshot().events).toEqual([starting])
     }
     frames.publish({ type: 'upsert', item: completed })
     await vi.waitFor(() => { expect(controller.getSnapshot().sessions).toEqual([completed]) })
     if (duringOpen) {
       initial.resolve(history)
-      await expect(opened).resolves.toBe(true)
+      await opened
     }
     await vi.waitFor(() => { expect(controller.getSnapshot().events).toEqual([starting, final]) })
     expect(subagentHistory).toHaveBeenLastCalledWith(
-      { parentSessionId: parent.id, childSessionId: child.id, mode: 'one-shot' }, expect.any(AbortSignal),
+      { parentSessionId: parent.id, childSessionId: child.id }, expect.any(AbortSignal),
     )
     await controller.idle()
-    await expect(controller.open(child.id)).resolves.toBe(true)
+    await expect(controller.open(child.id)).resolves.toBe(false)
     expect(subagentHistory).toHaveBeenCalledTimes(2)
   } finally {
     initial.resolve(history)

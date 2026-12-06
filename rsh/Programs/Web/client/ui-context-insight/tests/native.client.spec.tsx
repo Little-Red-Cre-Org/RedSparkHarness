@@ -207,7 +207,7 @@ it.each([true, false])('installs real Native contributions with Workspace files 
     expect(open).toHaveBeenLastCalledWith(child)
     expect(closeRightbar).not.toHaveBeenCalled()
     await act(async () => { selectingChild.resolve(true) })
-    expect(closeRightbar).toHaveBeenCalledOnce()
+    expect(closeRightbar).not.toHaveBeenCalled()
 
     fireEvent.change(screen.getByRole('combobox', { name: 'DeepSeek balance' }), { target: { value: 'api' } })
     expect(await screen.findByText('USD 1.50')).toBeTruthy()

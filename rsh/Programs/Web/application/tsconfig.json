@@ -53,6 +53,7 @@
     "tests/native-onboarding-deepseek-config.e2e.ts",
     "tests/native-onboarding-usable-provider.e2e.ts",
     "tests/native-workspace-new-session-folding.e2e.ts",
+    "tests/native-workspace-tools.e2e.ts",
     "tests/native-home-path-tilde.e2e.ts",
     "tests/native-max-tokens-notice.e2e.ts",
     "tests/native-image-admission.e2e.ts",

@@ -21,7 +21,7 @@ import type {
 } from '@redspark/rsh-client-ui-slots'
 import type { PanelInfo } from './service.ts'
 import type { SessionTitleSource } from './DocumentTitle.tsx'
-import { computeColumns, RIGHTBAR_DEFAULT_RATIO, SIDEBAR_AUTO_COLLAPSE, SIDEBAR_DEFAULT } from './columns.ts'
+import { computeColumns, defaultRightbarWidth, SIDEBAR_AUTO_COLLAPSE, SIDEBAR_DEFAULT } from './columns.ts'
 import { DocumentTitle } from './DocumentTitle.tsx'
 import type { createLayoutStore } from './stores.ts'
 import css from './AppFrame.module.css'
@@ -46,8 +46,14 @@ function CenterColumn(props: { children?: ReactNode }) {
 
 /** Subscribe to the main key without subscribing the column frame to each panel id. */
 function MainPanel({ usePanelInfo, renderSlot }: Pick<FrameProps, 'usePanelInfo'> & PropsRenderSlots<'main'>) {
-  const panelId = usePanelInfo(info => info.activePanelId)
-  return renderSlot('main', {}, { entryKey: panelId ?? 'conversation' })
+  const { activePanelId, keepConversation } = usePanelInfo(info => info)
+  return <>
+    {activePanelId === null || keepConversation === true
+      ? <div className={css.conversationSeat} hidden={activePanelId !== null}>
+        {renderSlot('main', {}, { entryKey: 'conversation' })}
+      </div> : null}
+    {activePanelId === null ? null : renderSlot('main', {}, { entryKey: activePanelId })}
+  </>
 }
 
 /**
@@ -180,7 +186,7 @@ function AppFrameBody({ useStore, usePanelInfo, actions, renderSlot, t, document
     ? 0
     : layoutInfo.sidebar === 0 ? SIDEBAR_DEFAULT : layoutInfo.sidebar
   const sidebarOverlay = narrow && layoutInfo.narrowExpanded
-  const rightbarPreference = layoutInfo.rightbar ?? viewport * RIGHTBAR_DEFAULT_RATIO
+  const rightbarPreference = layoutInfo.rightbar ?? defaultRightbarWidth(viewport)
   // Opening on a narrow frame collapses the left sidebar. Eligibility must
   // include that space before the occupant's first shown report arrives.
   const normal = computeColumns(viewport,
@@ -269,7 +275,7 @@ function AppFrameBody({ useStore, usePanelInfo, actions, renderSlot, t, document
       data-dragging={dragging || undefined}
     >
       {documentTitle}
-      <div ref={drawerRef} className={css.sidebarCol} data-sidebar-overlay={sidebarOverlay || undefined}
+      <div ref={drawerRef} className={css.sidebarCol} data-sidebar-col data-sidebar-overlay={sidebarOverlay || undefined}
         style={sidebarOverlay ? { width: sidebarWidth } : undefined}
         {...sidebarOverlay && {
           role: 'dialog', 'aria-modal': true, 'aria-label': t('sidebar'), tabIndex: -1,

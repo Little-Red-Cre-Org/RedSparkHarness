@@ -6840,6 +6840,9 @@ importers:
       '@redspark/rsh-client-native-session':
         specifier: workspace:^
         version: link:../native-session
+      '@redspark/rsh-client-store':
+        specifier: workspace:^
+        version: link:../store
       '@redspark/rsh-client-ui-approval':
         specifier: workspace:^
         version: link:../ui-approval

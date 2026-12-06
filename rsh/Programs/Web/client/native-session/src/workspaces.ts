@@ -69,6 +69,11 @@ export interface NativeWorkspaceClient {
    * @returns a reusable blank Session or a newly created blank Session id.
    */
   connectWorkspace(workspaceId: WorkspaceId, signal?: AbortSignal, trust?: boolean): Promise<{ readonly sessionId: SessionId }>
+  /** @param workspaceId - registered Workspace that owns the new Session.
+   * @param signal - caller cancellation.
+   * @returns a newly created blank Session, even if another blank Session exists.
+   */
+  createWorkspaceSession(workspaceId: WorkspaceId, signal?: AbortSignal): Promise<{ readonly sessionId: SessionId }>
   /** @returns completion after active follow requests have been cancelled. */
   close(): Promise<void>
 }
@@ -229,6 +234,10 @@ export function createNativeWorkspaceClients(
       const result = await call<{ sessionId: string }>('workspaces/connect', {
         workspaceId, ...trust === undefined ? {} : { trust },
       }, signal)
+      return { sessionId: brandString<SessionId>(z.string().min(1).parse(result.sessionId)) }
+    },
+    async createWorkspaceSession(workspaceId, signal) {
+      const result = await call<{ sessionId: string }>('workspaces/connect', { workspaceId, fresh: true }, signal)
       return { sessionId: brandString<SessionId>(z.string().min(1).parse(result.sessionId)) }
     },
     async close() {

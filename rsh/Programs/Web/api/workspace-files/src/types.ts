@@ -1,6 +1,6 @@
 /**
- * Wire types of the `workspaceFiles` Remote namespace. Types only: generated
- * Remote clients consume this module without Host runtime code.
+ * Wire types for Native workspace files and source control. Host and Client
+ * share these declarations through this type-only entry.
  *
  * Two path vocabularies leave here, and each method uses exactly one:
  *
@@ -137,3 +137,27 @@ export type WorkspaceFileChange =
 export type WorkspaceFileWatchFrame =
   | { readonly kind: 'ready' }
   | { readonly kind: 'change'; readonly change: WorkspaceFileChange }
+
+/** One Git change relative to the Session workspace. A path can belong to two groups. */
+export interface NativeSourceControlChange {
+  readonly path: string
+  readonly originalPath?: string | undefined
+  readonly group: 'staged' | 'working' | 'untracked' | 'conflict'
+  readonly status: string
+}
+
+/** Current source control state for a Session workspace. Detached HEAD omits the branch. */
+export type NativeSourceControlStatus =
+  | {
+    readonly kind: 'git'
+    readonly branch?: string | undefined
+    readonly changes: readonly NativeSourceControlChange[]
+    readonly truncated: boolean
+  }
+  | { readonly kind: 'unavailable'; readonly reason: 'not-repository' | 'missing-client' | 'unsupported-workspace' }
+
+/** A bounded patch. Binary changes can appear as Git's binary-file notice. */
+export interface NativeSourceControlDiff {
+  readonly text: string
+  readonly truncated: boolean
+}

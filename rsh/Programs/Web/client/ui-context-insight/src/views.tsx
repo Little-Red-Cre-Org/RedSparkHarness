@@ -1,14 +1,16 @@
 /** Native Context Insights presentations backed by authorized Session read models. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
-  NativeAccountWallet, NativeSessionClient, NativeSessionListItem, NativeWorkspaceFilesClient,
+  NativeAccountWallet, NativeFleetSettingsState, NativeSessionClient, NativeSessionListItem, NativeWorkspaceFilesClient,
 } from '@redspark/rsh-client-native-session/native'
 import type {
   NativeContextActivity, NativeContextCategory, NativeContextDetail, NativeContextSnapshot, NativeContextStep, NativeContextSummary,
 } from '@redspark/rsh-client-native-session/list-types'
 import type { TranslateNS } from '@redspark/rsh-client-ui-slots'
 import type { SessionId } from '@redspark/rsh-session/types'
-import { Button, Pill, Tag, WorkspaceCodePreview, type TagTone } from '@redspark/rsh-client-ui-primitives'
+import { Button, IconAgentMemberOutline16, IconFleetOutline16, IconRightUpOutline16, IconSettingsOutline16, Pill, StateDot, Tag, WorkspaceCodePreview, type TagTone } from '@redspark/rsh-client-ui-primitives'
+import { FleetBranchWork, FleetExchanges } from './fleet-overview.tsx'
+import { FleetSettingsForm, type FleetSettingsApi } from './fleet-settings.tsx'
 import type { ContextKey } from './locales.ts'
 import type { ContextPreferences } from './preferences.ts'
 import { CompositionChart, DailyTrend, PromptBands, RequestChart } from './charts.tsx'
@@ -764,6 +766,24 @@ function familyOf(sessions: readonly NativeSessionListItem[], selected: SessionI
   return family
 }
 
+function LaneGlyph({ kind }: { kind: FleetEntry['kind'] }) {
+  if (kind === 'task') {
+    return <svg className={css.laneGlyph} viewBox="0 0 12 12" aria-hidden="true">
+      <rect x="1.4" y="1.4" width="9.2" height="9.2" rx="1.6" fill="none" stroke="currentColor" strokeWidth="1.2" />
+      <path d="M3.4 6.1 5.1 7.8 8.7 4.2" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  }
+  if (kind === 'message') {
+    return <svg className={css.laneGlyph} viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M1.8 2.6h8.4v5.1H6.3L4 9.6V7.7H1.8Z" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+    </svg>
+  }
+  return <svg className={css.laneGlyph} viewBox="0 0 12 12" aria-hidden="true">
+    <circle cx="6" cy="3.7" r="1.7" fill="none" stroke="currentColor" strokeWidth="1.2" />
+    <path d="M3 9.5c.45-1.7 1.55-2.5 3-2.5s2.55.8 3 2.5" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+  </svg>
+}
+
 function Swimlanes({ records, t }: { records: readonly FleetEntry[]; t: TranslateContext }) {
   const [selection, select] = useState<{ id: SessionId; seq: number }>()
   const selected = selection === undefined ? undefined
@@ -788,7 +808,7 @@ function Swimlanes({ records, t }: { records: readonly FleetEntry[]; t: Translat
   return <section className={css.card}>
     <h3>{t('swimlanes')}</h3>
     <ul className={css.chartLegend}>{(['agent', 'task', 'message'] as const).map(kind => <li key={kind}>
-      <span className={css.laneMarker} data-kind={kind} aria-hidden="true" />{t(`kind.${kind}`)}
+      <span className={css.laneMarker} data-kind={kind} aria-hidden="true"><LaneGlyph kind={kind} /></span>{t(`kind.${kind}`)}
     </li>)}</ul>
     <div className={css.trendTicks}><span>{time(first)}</span><span>{time(last)}</span></div>
     <ul className={css.swimlanes}>{[...lanes.entries()].map(([id, lane]) => <li key={id}>
@@ -800,8 +820,8 @@ function Swimlanes({ records, t }: { records: readonly FleetEntry[]; t: Translat
           const label = `${time(row.time)} · ${t(`kind.${row.kind}`)} · ${row.label}${state}`
           return <button key={row.seq} type="button" aria-pressed={selected === row}
             data-kind={row.kind} aria-label={label} title={label}
-            style={{ left: `${3 + (row.time - first) / duration * 94}%`, top: `${4 + (index % 3) * 10}px` }}
-            onClick={() => { select({ id, seq: row.seq }) }} />
+            style={{ left: `${3 + (row.time - first) / duration * 94}%`, top: `${4 + (index % 3) * 14}px` }}
+            onClick={() => { select({ id, seq: row.seq }) }}><LaneGlyph kind={row.kind} /></button>
         })}
       </div>
     </li>)}</ul>
@@ -949,13 +969,16 @@ function useFleetArchive(read: ContextReads['contextInsights']) {
   }
 }
 
-function FleetTree({ row, childrenOf, parentName, selected, focused, snapshots, focus, title, openSession, t }: {
+function FleetTree({ row, childrenOf, parentId, parentName, lead, selected, focused, snapshots, archived, focus, title, openSession, t }: {
   row: NativeSessionListItem
   childrenOf: ReadonlyMap<SessionId, readonly NativeSessionListItem[]>
+  parentId: SessionId | undefined
   parentName?: string
+  lead: boolean
   selected: SessionId
   focused: SessionId | undefined
   snapshots: ReadonlyMap<SessionId, FleetMemberSnapshot>
+  archived: ReadonlySet<SessionId>
   focus: (id: SessionId) => void
   title: (row: NativeSessionListItem) => string
   openSession: (id: SessionId) => void
@@ -964,28 +987,53 @@ function FleetTree({ row, childrenOf, parentName, selected, focused, snapshots, 
   const children = childrenOf.get(row.header.id) ?? []
   const member = snapshots.get(row.header.id)
   const summary = member?.snapshot?.summary
-  return <ul className={css.familyTree}>
-    <li>
-      <div className={css.familyNode} data-selected={row.header.id === selected} data-focused={row.header.id === focused}>
-        <div className={css.familyIdentity}>
+  const purpose = lead ? member?.snapshot?.purpose : undefined
+  const parent = parentId === undefined ? undefined : snapshots.get(parentId)?.snapshot
+  const Glyph = lead ? IconFleetOutline16 : IconAgentMemberOutline16
+  const status = row.running ? 'running' : row.completed ? 'task.completed' : 'inactive'
+  return <li className={css.topologyNode}>
+    {lead ? null : <span className={css.topologyArrow} aria-hidden="true" />}
+    <div className={css.familyNode} data-lead={lead} data-selected={row.header.id === selected} data-focused={row.header.id === focused}
+      data-archived={archived.has(row.header.id)} data-fleet-member={archived.has(row.header.id) ? 'archived' : undefined}>
+      <div className={css.familyIdentity}>
+        <span className={css.memberGlyph} aria-hidden="true"><Glyph size={16} /></span>
+        <div className={css.identityCopy}>
           <Pill className={css.familyTitle} active={focused === row.header.id} aria-pressed={focused === row.header.id}
             onClick={() => { focus(row.header.id) }}>{title(row)}</Pill>
-          {row.header.id === selected ? <Tag className={css.statusTag} tone="solid">{t('currentAgent')}</Tag> : null}
+          <span className={css.roleRow}>
+            <Tag className={css.statusTag} tone={lead ? 'info' : 'neutral'}>{t(lead ? 'fleetLead' : 'fleetWorker')}</Tag>
+            {row.header.id === selected ? <Tag className={css.statusTag} tone="solid">{t('currentAgent')}</Tag> : null}
+            {archived.has(row.header.id) ? <Tag className={css.statusTag} tone="quiet">{t('fleetArchived')}</Tag> : null}
+          </span>
         </div>
-        <div className={css.familyMeta}>
-          {parentName === undefined ? null : <span className={css.parentLabel}>{t('parent', { name: parentName })}</span>}
-          <Tag className={css.statusTag} tone={row.running ? 'success' : 'quiet'}>{t(row.running ? 'running' : 'inactive')}</Tag>
-          {member?.status === 'failed' ? <Tag className={css.statusTag} tone="danger">{t('fleetMemberUnavailable')}</Tag> : null}
-          {summary?.pressure === undefined ? null : <span>{t('tokens', { count: format(summary.pressure) })}</span>}
-        </div>
-        <Button size="sm" variant="ghost" aria-label={t('enterDetails', { name: title(row) })}
-          onClick={() => { openSession(row.header.id) }}>{t('openSession')}</Button>
       </div>
-      {children.map(child => <FleetTree key={child.header.id} row={child} childrenOf={childrenOf}
-        parentName={title(row)} selected={selected} focused={focused} snapshots={snapshots}
-        focus={focus} title={title} openSession={openSession} t={t} />)}
-    </li>
-  </ul>
+      <div className={css.familyMeta}>
+        {parentName === undefined ? null : <span className={css.parentLabel}>{t('parent', { name: parentName })}</span>}
+        <span className={css.memberStatus}>
+          <StateDot size={8} state={row.running ? 'ongoing' : row.completed ? 'done' : 'idle'} />
+          <Tag className={css.statusTag} tone={row.running || row.completed ? 'success' : 'quiet'}>{t(status)}</Tag>
+        </span>
+        {member?.status === 'failed' ? <Tag className={css.statusTag} tone="danger">{t('fleetMemberUnavailable')}</Tag> : null}
+        {summary?.pressure === undefined ? null : <span>{t('tokens', { count: format(summary.pressure) })}</span>}
+      </div>
+      {purpose === undefined || purpose.trim() === '' ? null : <p className={css.purpose} title={purpose}>
+        <span className={css.purposeLabel}>{t('fleetGoal')}</span>
+        <span>{purpose}</span>
+      </p>}
+      {parentName === undefined ? null : <FleetBranchWork row={row} parentName={parentName} childName={title(row)}
+        parent={parent} child={member?.snapshot} t={t} />}
+      <Button className={css.openSession} size="sm" variant="outline" icon={<IconRightUpOutline16 size={14} />}
+        aria-label={t('enterDetails', { name: title(row) })}
+        onClick={() => { openSession(row.header.id) }}>{t('openSession')}</Button>
+    </div>
+    {children.length === 0 ? null : <div className={css.branchFrame}>
+      <ul className={css.topologyChildren} data-parallel={children.length <= 3 ? '' : undefined}>
+        {children.map(child => <FleetTree key={child.header.id} row={child} childrenOf={childrenOf}
+          parentId={row.header.id} parentName={title(row)} lead={false} selected={selected} focused={focused}
+          snapshots={snapshots} archived={archived} focus={focus} title={title} openSession={openSession} t={t} />)}
+      </ul>
+    </div>}
+  </li>
 }
 
 /**
@@ -993,17 +1041,22 @@ function FleetTree({ row, childrenOf, parentName, selected, focused, snapshots, 
  * @param props - selected identity, index and authorized reads.
  * @returns family view.
  */
-export function Fleet({ sessionId, sessions, title, openSession, reads, pricingRevision = 0, t }: {
+export function Fleet({ sessionId, sessions, title, openSession, reads, fleetSettings, pricingRevision = 0, t }: {
   sessionId: SessionId
   sessions: readonly NativeSessionListItem[]
   title: (row: NativeSessionListItem) => string
   openSession: (id: SessionId) => void
   reads: ContextReads
+  fleetSettings?: FleetSettingsApi
   pricingRevision?: number
   t: TranslateContext
 }) {
   const family = useMemo(() => familyOf(sessions, sessionId), [sessions, sessionId])
   const [focused, setFocused] = useState<SessionId | undefined>(sessionId)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [fleetQuotaRecord, setFleetQuotaRecord] = useState<{ root: SessionId; state: NativeFleetSettingsState }>()
+  const fleetQuotaVersion = useRef(0)
+  const [fleetQuotaFailed, setFleetQuotaFailed] = useState(false)
   const [visited, setVisited] = useState<ReadonlySet<SessionId>>(() => new Set([sessionId]))
   const snapshots = useFleetMemberSnapshots(reads.contextInsights)
   const archive = useFleetArchive(reads.contextInsights)
@@ -1044,11 +1097,44 @@ export function Fleet({ sessionId, sessions, title, openSession, reads, pricingR
     return labels
   }, [members, title, t])
   const memberTitle = (row: NativeSessionListItem): string => duplicateLabels.get(row.header.id) ?? title(row)
+  const rootId = tree.root?.header.id
+  const fleetQuota = fleetQuotaRecord?.root === rootId ? fleetQuotaRecord?.state : undefined
+  const archived = useMemo(() => new Set(fleetQuota?.archived ?? []), [fleetQuota?.archived])
+  useEffect(() => {
+    if (fleetSettings === undefined || rootId === undefined) return undefined
+    const controller = new AbortController()
+    setFleetQuotaFailed(false)
+    let timer: number | undefined
+    const load = async (): Promise<void> => {
+      const version = fleetQuotaVersion.current
+      try {
+        const next = await fleetSettings.read(rootId, controller.signal)
+        if (!controller.signal.aborted && version === fleetQuotaVersion.current) {
+          setFleetQuotaRecord({ root: rootId, state: next })
+          setFleetQuotaFailed(false)
+        }
+      } catch {
+        // Keep the last retrieved Fleet counters during a transport failure.
+        if (!controller.signal.aborted && version === fleetQuotaVersion.current) setFleetQuotaFailed(true)
+      }
+      if (!controller.signal.aborted) timer = window.setTimeout(() => { void load() }, 4000)
+    }
+    void load()
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [fleetSettings, rootId])
   const focus = (id?: SessionId): void => {
     setFocused(id)
     setVisited(previous => new Set([...previous, ...id === undefined ? members.map(row => row.header.id) : [id]]))
   }
   const visible = focused === undefined ? members : members.filter(row => row.header.id === focused)
+  const parent = focused === tree.root?.header.id || visible.length !== 1 ? undefined : visible[0]?.header.parentSession
+  const directChildren = focused === undefined || tree.root?.header.origin === 'subagent' ? [] : tree.children.get(focused) ?? []
+  const requested = members.filter(row => focused === undefined || visited.has(row.header.id)
+    || snapshots.members.has(row.header.id) || row.header.id === tree.root?.header.id || row.header.id === parent
+    || (directChildren.length <= 3 && directChildren.includes(row)))
   const visibleStates = visible.map(({ header }) => ({ id: header.id, state: snapshots.members.get(header.id) }))
   const loading = visibleStates.some(({ state }) => state === undefined || state.status === 'retrying')
   const failures = visibleStates.filter(({ state }) => state?.status === 'failed').map(({ id }) => id)
@@ -1063,20 +1149,51 @@ export function Fleet({ sessionId, sessions, title, openSession, reads, pricingR
       : [...new Map([...archived, ...latest].map(row => [row.seq, row])).values()]
     return activity.map(row => ({ ...row, source }))
   }).sort((left, right) => left.time - right.time)
+  const exchanges = focused === undefined ? records : [...records, ...members.flatMap((member) => {
+    const id = member.header.id
+    if (id === focused) return []
+    const source = { id, title: memberTitle(member) }
+    return (snapshots.members.get(id)?.snapshot?.activity ?? []).flatMap(item =>
+      item.target === focused || item.senderSessionId === focused ? [{ ...item, source }] : [])
+  })]
   return <div className={css.page}>
-    {members.filter(row => focused === undefined || visited.has(row.header.id)).map(row => <FamilyMemberEvidence key={row.header.id}
+    {requested.map(row => <FamilyMemberEvidence key={row.header.id}
       id={row.header.id} revision={`${row.updatedAt}:${pricingRevision}:${snapshots.members.get(row.header.id)?.retry ?? 0}`}
       read={snapshots.read} publish={snapshots.publish} />)}
     <section className={css.card}>
-      <h3>{t('agents')}</h3>
-      <div className={css.controls}>
-        <Pill active={focused === undefined} aria-pressed={focused === undefined}
-          onClick={() => { focus() }}>{t('allAgents')}</Pill>
+      <div className={css.fleetLayout}>
+        <div className={css.fleetToolbar}>
+          <h3 className={css.fleetHeading}><IconFleetOutline16 size={16} />{t('agents')}</h3>
+          <span className={css.fleetSettingsActions}>
+            {fleetQuota === undefined ? null : <span className={css.muted}>
+              {t('fleetUsage', { used: fleetQuota.active, max: (fleetQuota.override ?? fleetQuota.defaults).maxAgents })}
+            </span>}
+            <Pill active={focused === undefined} aria-pressed={focused === undefined}
+              onClick={() => { focus() }}>{t('allAgents')}</Pill>
+            {fleetSettings === undefined ? null : <Button data-fleet-action="open" size="sm" aria-pressed={settingsOpen}
+              aria-label={t('fleetSettingsOpen')} icon={<IconSettingsOutline16 size={14} />}
+              onClick={() => { setSettingsOpen(open => !open) }}>{t('fleetSettings')}</Button>}
+          </span>
+        </div>
+        {tree.root === undefined ? <p className={css.muted}>{t('noItems')}</p>
+          : <div className={css.fleetBoard} data-settings={settingsOpen ? 'open' : 'closed'}>
+            <div className={css.topologyScroll}><ul className={css.topologyRoot}><FleetTree row={tree.root}
+              childrenOf={tree.children} parentId={undefined} lead selected={sessionId} focused={focused}
+              snapshots={snapshots.members} archived={archived} focus={focus} title={memberTitle}
+              openSession={openSession} t={t} /></ul></div>
+            {settingsOpen && fleetSettings !== undefined && rootId !== undefined
+              ? fleetQuota === undefined
+                ? <p role={fleetQuotaFailed ? 'alert' : 'status'}>{t(fleetQuotaFailed ? 'fleetSettingsError' : 'loading')}</p>
+                : <FleetSettingsForm key={rootId} scope="session" sessionId={rootId} settings={fleetSettings}
+                  observed={fleetQuota} onState={(state) => {
+                    fleetQuotaVersion.current++
+                    setFleetQuotaRecord({ root: rootId, state })
+                  }} t={t} />
+              : null}
+          </div>}
       </div>
-      {tree.root === undefined ? <p className={css.muted}>{t('noItems')}</p>
-        : <FleetTree row={tree.root} childrenOf={tree.children} selected={sessionId} focused={focused}
-          snapshots={snapshots.members} focus={focus} title={memberTitle} openSession={openSession} t={t} />}
     </section>
+    <FleetExchanges records={exchanges} members={members} title={memberTitle} focused={focused} t={t} />
     {loading ? <p role="status">{t('loading')}</p> : null}
     {failures.length === 0 ? null : <p role="alert" className={css.muted}>
       {t(focused === undefined || current !== undefined ? 'fleetPartial' : 'failed')}{' '}

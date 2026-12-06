@@ -4,7 +4,7 @@ import type { NativeAgent } from '@redspark/rsh-native-agent'
 import type { NativePlugin, NativeContext } from '@redspark/rsh-native-runtime'
 import { createUserMessage, type ContentBlock, type ReasoningEffortId, type StreamChunk, type MessageId,
   type ToolCallId } from '@redspark/rsh-llm/native'
-import { SessionId, type Session, type SessionEvent, type TurnEndReason } from '@redspark/rsh-session/native'
+import { SessionId, type Session, type SessionEvent, type SessionHeader, type TurnEndReason } from '@redspark/rsh-session/native'
 import { NativeSubagentContinuations } from './continuation.ts'
 import { appendDelegatedPolicy, captureDelegatedPolicy } from './delegated-policy.ts'
 import type { NativeActiveSessionOwner, NativeDelegationSetup,
@@ -176,6 +176,38 @@ export interface NativeSubagentControlTools {
   readonly tools: NativeToolRegistry
 }
 
+/** Program-owned Fleet quota and archive policy for Session-backed children. */
+export interface NativeSubagentFleetPolicy {
+  /** Reserve one child slot before its Session starts.
+   * @param parent - exact initiating Session header.
+   * @param id - reserved child identity.
+   * @param continuable - whether acceptance retains the slot between turns.
+   * @param signal - admission cancellation.
+   * @returns exact slot settlement, retained only after continuable input acceptance.
+   */
+  reserve(parent: SessionHeader, id: SessionId, continuable: boolean, signal: AbortSignal): Promise<(retained: boolean) => void>
+  /** Check whether a child no longer accepts messages.
+   * @param id - addressed child.
+   * @returns whether closing or durable archiving has begun.
+   */
+  isClosed(id: SessionId): boolean
+  /** Admit a durable continuation the Program has not yet accounted for.
+   * @param parent - exact initiating Session header.
+   * @param child - validated direct child persisted by the Program.
+   * @param signal - cancellation before slot admission.
+   * @returns when the existing child holds a slot.
+   */
+  retainExisting(parent: SessionHeader, child: SessionId, signal: AbortSignal): Promise<void>
+  /** Verify direct ownership, close admission, and persist the child's archival.
+   * @param parent - exact active requesting Session header.
+   * @param target - direct child identity.
+   * @param close - quiesce a resident child before committing the archive.
+   * @param signal - cancellation before archive admission.
+   * @returns when the closure and archival commit have settled.
+   */
+  archive(parent: SessionHeader, target: SessionId, close: () => Promise<void>, signal: AbortSignal): Promise<void>
+}
+
 /** Replaceable Subagent Provider; Programs retain Agent execution and Session writing. */
 export interface NativeSubagentOperations {
   /** Selected native child transport name. */
@@ -255,6 +287,17 @@ export interface NativeSubagentOperations {
    * @param request - exact active ancestor and addressed child; absent targets are a no-op.
    */
   interrupt(request: NativeSubagentControlRequest): void
+  /** Install the selected Program's Fleet controls for the local Session transport.
+   * @param policy - quota reservation and archive authority.
+   * @returns disposer for this registration.
+   */
+  registerFleetPolicy?(policy: NativeSubagentFleetPolicy): () => void
+  /** Close and archive one exact direct child under the installed policy.
+   * @param request - active parent and addressed child.
+   * @param signal - cancellation before admission.
+   * @returns completion after the archive is durable.
+   */
+  archive?(request: NativeSubagentControlRequest, signal: AbortSignal): Promise<void>
 }
 
 declare module '@redspark/rsh-native-runtime' {
@@ -348,6 +391,8 @@ export class NativeSpawnSubagents implements NativeSubagentOperations {
   private readonly externalAttemptOwners = new WeakMap<NativeExternalModelAttemptLease, ExternalOperation>()
   private readonly externalDriver: NativeExternalSubagentDriver | undefined
   private readonly continuations: NativeSubagentContinuations
+  private fleetPolicy: NativeSubagentFleetPolicy | undefined
+  private readonly fleetRuns = new Map<SessionId, () => Promise<void>>()
   private readonly cancellation = new AbortController()
   private readonly removeDetached: () => Promise<void>
   private closing = false
@@ -360,7 +405,8 @@ export class NativeSpawnSubagents implements NativeSubagentOperations {
     this.externalDriver = driver
     this.removeDetached = context.require('activeSessions').onDetached(owner => this.closeExternalForOwner(owner))
     this.continuations = new NativeSubagentContinuations(context, providerName, (request, setup) => { this.prepare(request, setup) },
-      (event) => { this.publishFinished(event) })
+      (event) => { this.publishFinished(event) }, id => this.fleetPolicy?.isClosed(id) === true,
+      (parent, child, signal) => this.fleetPolicy?.retainExisting(parent, child, signal) ?? Promise.resolve())
   }
 
   /** @inheritdoc */
@@ -632,7 +678,17 @@ export class NativeSpawnSubagents implements NativeSubagentOperations {
     }
     this.assertSessionBackedProvider()
     const effective = AbortSignal.any([signal, this.context.signal, this.cancellation.signal])
-    return this.track(this.continuations.start(request, effective), effective)
+    return this.track(this.createContinuable(request, effective), effective)
+  }
+
+  private async createContinuable(request: NativeSubagentRequest, signal: AbortSignal): Promise<NativeSubagentContinuation> {
+    if (this.fleetPolicy === undefined) return this.continuations.start(request, signal)
+    const id = request.id ?? SessionId(randomUUID())
+    const release = await this.fleetPolicy.reserve(request.session.header, id, true, signal)
+    let retained = false
+    try {
+      return await this.continuations.start({ ...request, id }, signal, () => { retained = true })
+    } finally { release(retained) }
   }
 
   /** @inheritdoc */
@@ -654,6 +710,27 @@ export class NativeSpawnSubagents implements NativeSubagentOperations {
   /** @inheritdoc */
   interrupt(request: NativeSubagentControlRequest): void {
     this.continuations.interrupt(request.agent, request.session, request.target)
+  }
+
+  /** @inheritdoc */
+  registerFleetPolicy(policy: NativeSubagentFleetPolicy): () => void {
+    this.assertSessionBackedProvider()
+    if (this.fleetPolicy !== undefined) throw new Error('native subagent: Fleet policy is already registered')
+    this.fleetPolicy = policy
+    return () => { if (this.fleetPolicy === policy) this.fleetPolicy = undefined }
+  }
+
+  /** @inheritdoc */
+  async archive(request: NativeSubagentControlRequest, signal: AbortSignal): Promise<void> {
+    this.context.require('sessionExecution').configuration(request.agent, request.session)
+    const policy = this.fleetPolicy
+    if (policy === undefined) throw new Error('native subagent: Fleet policy is unavailable')
+    const effective = AbortSignal.any([signal, this.context.signal, this.cancellation.signal])
+    await this.track(policy.archive(request.session.header, request.target, async () => {
+      const stop = this.fleetRuns.get(request.target)
+      if (stop !== undefined) await stop()
+      else await this.continuations.close(request.target)
+    }, effective), effective)
   }
 
   private assertSessionBackedProvider(): void {
@@ -1420,6 +1497,32 @@ export class NativeSpawnSubagents implements NativeSubagentOperations {
   }
 
   private async execute(request: NativeSubagentRequest, signal: AbortSignal, background?: {
+    readonly id: SessionId
+    readonly onReady?: () => void
+    readonly isPublished?: () => boolean
+    readonly publishOutput?: (text: string) => void
+    readonly agentLifetime?: boolean
+  }): Promise<NativeSubagentResult> {
+    const fleet = this.fleetPolicy
+    if (fleet === undefined) return this.executeLocal(request, signal, background)
+    const id = background?.id ?? request.id ?? SessionId(randomUUID())
+    const release = await fleet.reserve(request.session.header, id, false, signal)
+    const cancellation = new AbortController()
+    const effective = AbortSignal.any([signal, cancellation.signal])
+    const task = this.executeLocal({ ...request, id }, effective, background)
+    this.fleetRuns.set(id, async () => {
+      cancellation.abort({ kind: 'subagent-archived' })
+      try { await task } catch (error: unknown) {
+        if (!isCancellation(error, cancellation.signal.reason)) throw error
+      }
+    })
+    try { return await task } finally {
+      this.fleetRuns.delete(id)
+      release(false)
+    }
+  }
+
+  private async executeLocal(request: NativeSubagentRequest, signal: AbortSignal, background?: {
     readonly id: SessionId
     readonly onReady?: () => void
     readonly isPublished?: () => boolean

@@ -46,7 +46,7 @@ kind: "package-reference"
 
 可选提示观察者通过选定 Connection 的 Fetch 响应跟随已接受的持久化事件及临时助手文本。维护中的 eventsource-parser 处理 SSE 分帧。事件解码复用共享 Session 解析器；缺少结算终止帧、帧格式错误或观察者失败都会取消确切准入，并等待 Host 排空后拒绝。调用方取消会解除跟随，仍等待持久化结算。没有 response 支持的自定义 RPC 载体在准入前拒绝带观察者的提示。
 
-`answerHuman(sessionId, id, { kind: 'cancel-questions' })` 通过既有 `session/answer-human` RPC 只取消该待答问题。Host 在以 `ASK_CANCELLED` 拒绝 Provider 等待前，检查经过身份认证的 Session、当前准入、根所有者与展示。工具错误进入下一模型 step，而不取消整轮；其他待答问题仍可回答。重复或迟到答案会被拒绝。
+`answerHuman(sessionId, id, { kind: 'cancel-questions' })` 通过既有 `session/answer-human` RPC 只取消该待答问题。Host 在以 `ASK_CANCELLED` 拒绝 Provider 等待前，检查经过身份认证的 Session、当前准入、根所有者与展示。工具错误进入下一模型 step，而不取消整轮；其他待答问题仍可回答。重复或迟到答案会被拒绝。 Client 重新连接同一个 Host 轮次时，由最新连接提交人工回复。
 
 同一 Consumer 通过选定的 `/api` 载体提供 `settingsDescribe`、带 revision 检查的 `settingsMutate`、`credentialsDescribe`、`credentialsSet` 与 `credentialsUnset`。当 `settingsDescribe` 报告 `hasDocument` 时，`settingsOpenDocument` 会打开 Host 的本地设置文档。`pluginInventoryList` 为插件页读取 Host 安装列表，`modelCatalog` 经 `session/model-controls` 返回 Host 模型目录（或 null）。`settingsDescribe` 返回已发布的 namespace descriptor 和所选 Host 提供的请求预算。Settings 页面依照 `maxCredentialRefsPerRead` 分批读取并聚合凭据结果；超过 `maxSettingsOperations` 的修改会在发送前拒绝，因为一次 revision 检查写入必须保持原子性。Host 将这些经过校验的限制默认为 64 个凭据引用和 512 个操作。凭据读取只返回是否存在、来源与可写性事实，凭据写入返回确认且不回显值。`NativeSessionRpcError` 保留 Host 错误码与冲突详情以便处理过期写入。
 
@@ -86,13 +86,19 @@ type NativeSettingsEvent =
 
 账户方法会列出 Host 投影的安全身份、读取 Provider 用量，并按账户 key 退出登录。身份中的 email、name 和头像 URL 均可为空；用量状态区分 ready、signed-out、failed 和 unsupported。OpenAI Codex 在模型调用报告额度前返回 `USAGE_PENDING`，之后返回 grant 邮箱、可空套餐、额度窗口和可选额度余额；快照仅保存在 Host 内存中，并按已存 grant 的 issuer 与 subject 隔离。账户响应不包含凭据值。
 
-`contextInsights` 和 `contextDetail` 读取会话上下文和提示词分页。`subagentContext` 和 `subagentContextDetail` 通过父会话定位子会话。`contextOverview` 分页读取会话摘要，不可用的数据以缺少摘要表示。`deepseekApiBalance` 通过 Host 读取官方 API 钱包。
+`contextInsights` 和 `contextDetail` 读取会话上下文和提示词分页。`subagentContext` 和 `subagentContextDetail` 通过父会话定位子会话。检查快照可包含本会话首条请求的摘要以及已记录的消息发送方。`contextOverview` 分页读取会话摘要，不可用的数据以缺少摘要表示。`deepseekApiBalance` 通过 Host 读取官方 API 钱包。
+
+`fleetSettings` 读取 Host 默认值、可选的根会话覆盖值、已用子 Agent 名额与已归档标识。`fleetSettingsUpdate` 写入默认值或根会话覆盖。指定根会话 ID 并传入 `null` 可清除其覆盖值。
 
 同一 Cordis-free 安装还提供 `clientNativeWorkspace` 与 `clientNativeDirectoryPicker`。Workspace 方法以 `{ workspaces, archivedSessionIds }` 返回 `list()`，以完整基线及后续 upsert/remove/order/archive 帧返回 `follow(signal)`，并提供创建、重命名、仅删除注册、排序、会话排序、归档、按标题或路径大小写不敏感搜索及 `connectWorkspace`。创建与连接接受可选的 `trust` 标记；Host RPC 错误会保留 code 与 details，供信任确认流程使用。删除会释放该 Workspace 的空闲运行时路由，同时保留目录与 Session 日志。连接会复用未归档、属于该 Workspace、记录的 `cwd` 与 Workspace 路径一致且尚未开始 turn（或记录定时任务通知）的 Session，否则会创建并关联一个空白 Session。目录方法提供 Host OS 目录对话框、单层 `{ path, entries, crumbs }` 浏览以及创建一个子目录。Host 集成从 `workspace-protocol` 子路径导入可序列化的 Workspace 与目录类型。
+
+`clientNativeWorkspace.createWorkspaceSession(workspaceId, signal?)` 调用带有 `fresh: true` 的 `workspaces/connect`，返回新创建并关联到该 Workspace 的空白 Session 的 ID。
 
 `clientNativeSchedule` 服务通过 `list()` 和 `follow(signal)` 提供计划中、已暂停、已完成和失败的任务行。基线和后续 upsert/remove 帧包含计划元数据。`manage` 提供所属会话选项、任务设置、回执查询，以及新建和编辑计划。编辑请求携带已读取的修订号。`manage.openRun` 解析已保留回执对应的会话。Host 错误保留 `native/schedules` 错误码。
 
 `clientNativeWorkspaceFiles` 服务提供 `list(sessionId, path, signal?)`、`stat(sessionId, path, signal?)`、`follow(sessionId, signal)`、`read(sessionId, path, range, signal?)`、`readAll(sessionId, path, signal?)` 和 `readRelated(sessionId, path, relativePath, signal?)`。路径相对于该 Session 的工作区；`relativePath` 从基础文件所在目录解析。目录列表返回 `{ path, entries, truncated }`；stat 返回 `{ absolutePath, version, bytes? }`；文本页增加 `{ offset, text, lines, eof }`；完整读取增加 `{ offset: 0, data, eof: true }`，其中 `data` 是 base64 字节。`follow` 先产出 `ready` 帧，再产出 Host 仪表化文件系统观察生成的 `change` 帧；中止其 signal 会结束流。这些方法复用 `@redspark/rsh-api-workspace-files/native-types` 中的响应类型。
+
+`@redspark/rsh-client-native-session/native` 的 `clientNativeSourceControl` 服务提供 `status(sessionId, signal?)` 和 `diff(sessionId, change, signal?)`。Git 状态使用工作区相对路径，同一文件可同时有已暂存和工作区条目。调用 `diff` 时传入选中的条目。Client 重新导出 `@redspark/rsh-api-workspace-files/native-types` 中的变更、状态和补丁类型，并验证两种响应，将 Host 错误保留为 `NativeSessionRpcError`，并在调用方取消或 Client 安装停止时取消请求。准入条件、不可用原因和响应上限见 [Host 版本控制接口](../../api/native-web-session-controller/README.zh.md#reference)。
 
 ```ts type-equiv
 /** Settings views and the Host-validated request budgets used by the Client. */

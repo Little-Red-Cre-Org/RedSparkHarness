@@ -37,6 +37,8 @@ kind: "package-reference"
 
 可持续子任务释放写入器与 Agent 后，Provider 读取该驻留阶段的持久 Session 历史，并把真实结果报告给已注册消费者。随后仅在选定 Program 仍开放时，通过精确父级 inbox 投递一条 subagent-settled 通知。结束原因与结束内容只来自本驻留阶段的持久后缀；清理失败报告 error，不保留更早回答。空闲的根父任务会为这条已入队通知开始一轮，忙碌的根父任务则在当前工作结束后运行该轮；子 Session 仍以 ready 留在目录中。驻留的可持续父任务沿用已有唤醒路径。Provider 关闭时，排空已接受的阶段仍会发布结果，但不再投递新通知。
 
+本地 Provider 可以接受 Program 安装的一份编队策略。本地启动在获取子会话写入权前预留额度，并在完成或准入失败时结算。归档使用 Program 对直属子会话的授权。Program 在此前的消息准入排空、子会话写入权释放后提交归档。
+
 <a id="model-experience"></a>
 ## 模型体验
 

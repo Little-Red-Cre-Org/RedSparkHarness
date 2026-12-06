@@ -29,7 +29,7 @@ Native 侧边栏通过 `./native` 安装。侧边栏自身在 `sidebar.workspace
 
 工作区分区按已注册的 `workspaceId` 分组，并跟随 Session 活动和 Workspace 变化；支持按最近活动/手动顺序排序、按 Workspace 分组或平铺、Session 搜索和归档，以及创建、选择、重命名和删除 Workspace。Workspace 路径不在配置根目录内时，sidebar 会询问是否信任该路径，并在批准后重试同一操作。从列表或搜索结果打开已有 Session 时，会先为其 Workspace 完成准入，因此尚未启动且未受信任的 Workspace 会在加载 Session 前询问是否信任。sidebar 按 RPC 错误码而不是错误类识别信任与系统目录拒绝。受保护的系统目录仍会被拒绝，并显示本地化的原因。折叠侧栏时也能打开目录浏览器。按 Workspace 分组并选择手动排序时，上移/下移按钮通过 Host 持久化 Workspace 和组内会话顺序；写入期间控件禁用，失败时保留 follow 提供的顺序。创建 Workspace 时使用共享的应用内目录浏览器。定时任务入口会打开管理面板，可筛选计划、编辑任务并查看运行记录。紧凑的语言和主题控件仍位于侧边栏页脚。Native tree 只有一个可移动的 treeitem Tab 停靠点：方向上/下键与 Home/End 移动焦点，方向右键展开已折叠的 Workspace，方向左键折叠已展开的 Workspace，Enter/Space 激活行。
 
-从会话列表或搜索结果打开会话会关闭当前全局面板并选中「对话」标签。点击当前会话会沿用已加载的历史记录。
+从会话列表或搜索结果打开会话会关闭当前全局面板并选中「对话」标签。点击当前会话会沿用已加载的历史记录。子智能体会话归入父会话的工作区，侧栏列表和搜索均跳过这些会话。
 
 ### 品牌与 New Session
 

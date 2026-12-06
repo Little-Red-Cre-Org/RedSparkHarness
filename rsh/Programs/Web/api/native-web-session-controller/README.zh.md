@@ -30,7 +30,7 @@ Client Consumer 提供列表、空白创建、历史、显式新建／恢复提�
 
 `session/file-upload` 通过经过身份验证的 `application/octet-stream` 请求体流式传输字节，并交给选定的不可变附件 Provider 保存；响应返回绑定 Program route 与 Session 代际的进程内回执。初始 prompt、`session/queue` 与 `session/steer` 接受有序文本、图片和回执部分；queue 与 steer 要求此 Program 有活动的浏览器轮次。Queue 将消息追加到 `next-turn`；steer 将消息追加到 `next-step`；`session/dequeue` 会移除仍在待处理 inbox 中且身份匹配的消息。`requestId` 会复用为持久化用户消息 id。只有精确附着的 root owner 能消费回执；FileBlock 在持久化接纳后回执才退休。writer 交接结果不确定时会隔离回执并要求重新上传。`session/submission/edit` 会用文本块替换待处理消息的全部 content，同时保留其 id、source 和位置；它使用精确的 root owner，没有活动 owner 时可通过 idle maintenance 执行，并返回 `updated` 或 `stale`。`session/submission/promote` 要求活动浏览器轮次，并用一条 `agent/inbox/moved` 事件将 queued 消息移到 `next-step` 末尾；它返回 `promoted`、`stale` 或 `not-promotable`。`session/submissions` 会折叠持久 Session 前缀，并连同 `throughSeq` 返回完整待处理消息。该读取与 `session/mode-controls` 使用共享的空闲读取准入，因此不会仅因另一次读取仍在进行就返回 `native-agent: Agent is busy`。写入仍会返回该错误。由带观察者的提示创建的跟随流会发送 accepted、rejected、settled 请求的 `submission-update` 帧。准入失败详情会包含 request id。普通 prompt 仍只准入一个待处理轮次。
 
-`session/list` 投影持久历史与确切活跃 owner，添加已确认的工作区归属，并按最新事件时间排序。历史无法读取的行仍会显示，标题标记为不可用；`updatedAt` 回退为 `header.createdAt`，`blank` 和 `completed` 为 false，运行状态及 Host 管理的字段仍会投影。经过身份验证的 POST `/api/native-session/list-follow` 接受 `{}`，然后流式发送基线及合并后的 upsert／remove 帧。`maxFollowBufferBytes` 限制非空基线和每条 upsert 帧的编码字节数：基线超限时先发送空基线，再逐 Session 发送 upsert；单条 upsert 超限时跳过。`session/search` 接受 `{ query, cursor? }`，每页最多扫描 100 个 header，并返回最多 20 个标题或当前消息匹配结果。`session/archive` 委托 `workspaceRegistry.archiveSession` 并返回 `{ archived: true }`；缺少该注册表时以 `native/sessions` 失败。
+`session/list` 投影持久历史与确切活跃 owner，添加已确认的工作区归属，并按最新事件时间排序。历史无法读取的行仍会显示，标题标记为不可用；`updatedAt` 回退为 `header.createdAt`，`blank` 和 `completed` 为 false，运行状态及 Host 管理的字段仍会投影。经过身份验证的 POST `/api/native-session/list-follow` 接受 `{}`，然后流式发送基线及合并后的 upsert／remove 帧。`maxFollowBufferBytes` 限制非空基线和每条 upsert 帧的编码字节数：基线超限时先发送空基线，再逐 Session 发送 upsert；单条 upsert 超限时跳过。`session/search` 接受 `{ query, cursor? }`，每页最多扫描 100 个 header，并返回最多 20 个标题或当前消息匹配结果。搜索跳过归档会话和子智能体会话。`session/archive` 委托 `workspaceRegistry.archiveSession` 并返回 `{ archived: true }`；缺少该注册表时以 `native/sessions` 失败。
 
 经过身份认证的 `session/command` 端点接受 `{ sessionId, line }` 形式的一条完整已注册斜杠命令。它要求所选 Session 空闲，在确切 Program root owner 上重新校验命令，并在维护操作结算后返回共享的 `CommandExecution`。请求取消信号会传入命令；Host 会在结算前将其排空。
 
@@ -38,11 +38,19 @@ Client Consumer 提供列表、空白创建、历史、显式新建／恢复提�
 
 Session 文件 RPC 使用 `session/files/list`、`stat`、`read`、`read-all` 和 `read-related`，请求包含 `{ sessionId, path }`，必要时还包含 `range` 或 `relativePath`。Host 将每个路径（包括从基础文件目录解析的 `readRelated` 路径）限制在 Session 的 `cwd` 内；header 缺少 `cwd` 时使用所选 Workspace 或配置根目录。绝对路径以及解析到根目录外的路径或符号链接会以 `native/session-files` 失败。Host 会先解析根目录，因此 Session `cwd` 是目录符号链接时也可列出 `.`。Linux 文件包含检查使用已打开描述符的 `/proc/self/fd` 路径。没有 `/proc` 的系统会在真实路径上检查包含关系，将已打开描述符与重新打开的路径按设备号和 inode 核对，并确认路径仍解析到自身。文件读取和 stat 使用原始描述符。Linux 列表从已打开的目录描述符枚举；macOS 列表使用已验证的真实目录路径，并在读取后复核其设备号和 inode。`list` 返回 `{ path, entries, truncated }`；`stat` 返回文件身份与版本；`read` 接受从 1 开始的行范围；完整读取返回 base64 字节。经过身份验证的 POST `/api/native-session/files-follow` 会在入队前过滤观察，以 `maxFollowBufferBytes` 限制待发送 SSE 编码字节，并在超限时关闭；断开或取消也会关闭流并释放跟随者槽位。
 
+经过身份验证的 `session/scm/status` 接收 `{ sessionId }`。Host 只接受位于 Program 配置目录或其已登记 Workspace 的根 Session，并要求文件系统 Provider 将该目录映射到同一个 Host 规范路径。Git 在工作区自己的仓库根目录运行。没有仓库、Host 缺少 Git 或工作区不受支持时，返回 `kind: 'unavailable'` 及对应原因。
+
+经过身份验证的 `session/scm/diff` 接收来自当前状态的 `{ sessionId, change }`。它读取指定的已暂存、工作区、未跟踪或冲突条目的补丁，返回 `{ text, truncated }`。未跟踪预览通过工作区文件范围检查读取普通文件。条目过期或请求失败时返回 `native/session-scm`。每项请求的期限为 5 秒。状态最多返回 2,000 条，每个 JSON 响应最多 512 KiB。两项请求都保持 Git 索引和 Session 日志原样。
+
 控制器还提供经过身份验证的 GET `/api/present.host` 与 POST `/api/present.open?sessionId=&seq=&index=&action=`。host 读取返回服务 Host 名称、桌面可用性和文件管理器类型。open 路由从冷 Session 句柄重新读取指定 `deliverables/presented` 事件，不启动 Agent；随后要求声明路径在 Session `cwd`（header 缺少时使用配置根目录）内解析为普通文件，再映射到 Host 进程路径，并通过选定的 Native command Provider 打开或显示。坐标无效返回 400，桌面不可用返回 409，声明或文件不存在返回 404，目标越出根目录或无法映射返回 422。
 
-`session/context` 读取上下文摘要、近期请求和活动分页。`session/context-detail` 按选定请求或固定日志序号分页读取提示词条目。两个操作均接受 Session ID 或经过授权的父子会话地址。`session/context-overview` 为每个可读会话返回有大小限制的摘要，并标识不可用的会话，无需读取提示词正文。
+`session/context` 读取上下文摘要、近期请求和活动分页。编队所用的记录包含本会话首条请求和已完成产出的限长摘录，以及已投影的相邻 Agent 消息发送方。`session/context-detail` 按选定请求或固定日志序号分页读取提示词条目。两个操作均接受 Session ID 或经过授权的父子会话地址。`session/context-overview` 为每个可读会话返回有大小限制的摘要，并标识不可用的会话，无需读取提示词正文。
+
+本地 spawn Provider 与 Settings 服务启用 `fleet/settings` 和 `fleet/settings-update`。`agent-fleet` 命名空间持久化默认值、根会话覆盖值和已归档子 Agent 标识。Host 在启动前跨并发分支预留额度。一次性子 Agent 结算后释放名额。可续聊的子 Agent 在轮次之间和从历史恢复时仍占名额，直至直属父 Agent 将其关闭并归档。归档保留会话记录并关闭消息准入。
 
 控制器要求 `workspaceRegistry`，并提供 `workspaces/list`、`workspaces/create`、`workspaces/rename`、`workspaces/delete`、`workspaces/reorder`、`workspaces/reorder-session`、`workspaces/archive-session`、`workspaces/search` 与 `workspaces/connect`。经过身份验证的 POST `/api/workspaces/follow` 先发送完整基线，再发送 Workspace upsert/remove/order 与归档集合帧。移除 Workspace 注册前，`workspaces/delete` 会退休其空闲 Session owner 并释放已选运行时路由；目录与 Session 日志都会保留。native-web profile 将 Workspace 注册表安装到共享 JSON domain 存储，并配置 `workspaceRoutes`；路由准入会拒绝受保护的系统目录，并要求规范路径位于 `allowedRoots` 内或已经信任。`workspace-trust` 设置 namespace 会持久化获准的规范路径。创建和连接都会使用该信任列表；`trust: true` 会先保存请求路径，再重试准入。根目录外失败使用带 `{ path }` 的 `native/workspace-untrusted`；受保护目录使用 `native/workspace-forbidden` 和拒绝原因。其他失败保留 `native/workspaces` 代码与通用文案。所选 sandbox policy 会按 Session `cwd` 解析 workspace root，因此文件系统写入仍限制在各 Workspace 内。
+
+`workspaces/connect` 收到 `{ workspaceId, fresh: true }` 且准入成功时，始终创建新的空白 Session，将其关联到该 Workspace，并返回 `sessionId`。[Client Workspace 服务](../../client/native-session/README.zh.md#reference) 通过 `clientNativeWorkspace.createWorkspaceSession` 调用这一形式。
 
 控制器还提供 `directories/pick`、`directories/list` 与 `directories/create-directory`。picker 会打开现有 Host OS 目录对话框；list 返回 `{ path, home, entries, crumbs }`，未给出路径时从启动 `cwd` 开始，create-directory 创建一个子目录。其他 Workspace 失败使用 `native/workspaces`；目录失败使用通用错误消息和 `native/directories`。
 
@@ -114,5 +122,6 @@ CLI 直接携带原生 Web Host、Session 控制器与前端静态产物包。�
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- 版本控制要求 Linux x64 或 arm64、受信任的系统 Git，以及支持目录描述符挂载、网络隔离和 seccomp 的 Bubblewrap。Host 默认使用 `/usr/bin/bwrap`。CI 选择由 [CI 准备脚本](../../../../Scripts/prepare-ci-bubblewrap.sh) 安装且归 root 所有的 `/usr/local/libexec/redspark-ci/bwrap`。Git 只能读取以只读方式挂载的工作区及系统运行时文件。无法建立沙箱时会报告工作区不受支持。接口暂不支持 Gitfile 工作树、外部对象库、仓库配置包含、独立工作树配置、SVN 或 Perforce。
 - 产品 UI 与音频上传呈现不由该包提供；经过身份验证的 Session API 提供暂存文件上传，不承担页面策略或集成。
 - 控制器用已为标题和空白状态读取的同一份有界 Session 历史推导 `hasActiveSchedule`，并折叠分叉前缀之后的 `schedule/change`；历史缺失或解不出时为 `false`。控制器提供 `rootExecution`，而 `taskScheduler` 要求该服务，因此依赖 scheduler 会形成加载循环。

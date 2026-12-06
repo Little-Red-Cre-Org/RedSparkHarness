@@ -10,7 +10,7 @@ Opening a long conversation parsed and mounted Markdown and tools for every turn
 
 ## Decision
 
-Native transcripts retain ordered turn groups with estimated space for unseen bodies. The most recent turns render immediately. IntersectionObserver mounts older bodies as their placeholders come into view. A mounted body stays in the DOM for the current Session to retain its local disclosure state. The trajectory ledger initializes on first activation because folding a hidden ledger consumes work during conversation open. The transcript reuses its locale formatters and keeps historical rows separate from changing reply text.
+Native transcripts retain ordered turn groups with estimated space for unseen bodies. The most recent turns render immediately. IntersectionObserver mounts older bodies as their placeholders come into view. A mounted body stays in the DOM for the current Session to retain its local disclosure state. The shared transcript also supplies the side chat and read-only child viewer. The trajectory ledger initializes on first activation because folding a hidden ledger consumes work during conversation open. The transcript reuses its locale formatters and keeps historical rows separate from changing reply text.
 
 The controller's settlement read uses the last confirmed durable sequence. The Host validates the sequence against the complete accepted history and returns only its successors. The controller retains the existing event array when that suffix is empty. A weak reference to the last Session allows a direct return to reuse the prefix without keeping it alive.
 

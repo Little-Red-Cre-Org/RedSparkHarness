@@ -32,7 +32,7 @@ kind: "package-reference"
 
 `PetRuntime` 持有注册项、偏好与临时活动报告。Session 标准状态提供默认映射：待机、运行/思考、等待交互、错误，以及短暂的完成反馈。两个位置都从同一份不可变快照读取浏览器呈现。loopback 浏览器经共享 Host settings scope 持久化偏好；远程浏览器使用明确的进程内副本，因此控件保持可用但不声称已持久化。可选 Electron 载体只接收已验证的图集帧与本地化状态，并持有透明、可拖动、置顶窗口。Host 半部注册 `ui-pet` 设置 schema；通过的变更经共享 settings scope 写入。
 
-`./native` 入口在另一套组合中保留同一份呈现。它持有 `clientNativePet` 注册表，注册同一内置角色，并把一个悬浮吉祥物注册进 `ui-layout` 声明的 `shell.overlay`——因为 Native shell 既没有 `conversation.pet` seat，也没有 `uiConversation` 视图投影。它的状态只来自 `clientNativeConversation` 生命周期：`error`、回合运行中的 `thinking`、其余情况下的 `idle`，以及短暂的完成反馈。注册表与选择保存在浏览器进程内，因为 Native Host 不提供 `ui-pet` 设置命名空间。
+`./native` 入口在另一套组合中保留同一份呈现。它持有 `clientNativePet` 注册表，注册同一内置角色，并把一个悬浮吉祥物注册进 `ui-layout` 声明的 `shell.overlay`——因为 Native shell 既没有 `conversation.pet` seat，也没有 `uiConversation` 视图投影。它的状态只来自 `clientNativeConversation` 生命周期：`error`、回合运行中的 `thinking`、其余情况下的 `idle`，以及短暂的完成反馈。注册表与选择保存在浏览器进程内，因为 Native Host 不提供 `ui-pet` 设置命名空间。Native 悬浮角色默认关闭。客户端插件可以调用 `clientNativePet.setEnabled(true)` 启用。打开工作区面板时隐藏悬浮角色。
 
 <a id="further-exploration"></a>
 ## 进一步探索

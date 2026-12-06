@@ -142,18 +142,25 @@ describe('main panel selection', () => {
 })
 
 describe('right panel', () => {
-  it('initializes at 45% of the latest frame only on first opening', () => {
+  it('initializes at 42% of the latest frame only on first opening', () => {
     const { store, actions } = createLayoutStore().create()
     actions.setViewportWidth(1000)
     expect(store.getSnapshot().layoutInfo.rightbar).toBeNull()
     actions.openRightbar(true, false)
-    expect(store.getSnapshot().layoutInfo.rightbar).toBe(450)
+    expect(store.getSnapshot().layoutInfo.rightbar).toBe(420)
     actions.setViewportWidth(2000)
     actions.openRightbar(true, true)
-    expect(store.getSnapshot().layoutInfo.rightbar).toBe(450)
+    expect(store.getSnapshot().layoutInfo.rightbar).toBe(420)
     actions.closeRightbar()
     actions.openRightbar(true, false)
-    expect(store.getSnapshot().layoutInfo.rightbar).toBe(450)
+    expect(store.getSnapshot().layoutInfo.rightbar).toBe(420)
+  })
+
+  it('leaves room for the center when the right panel first opens on a wide frame', () => {
+    const { store, actions } = createLayoutStore().create()
+    actions.setViewportWidth(2000)
+    actions.openRightbar(true, false)
+    expect(store.getSnapshot().layoutInfo.rightbar).toBe(600)
   })
 
   it('keeps track and fullscreen reports independent and clears both on close', () => {
@@ -198,7 +205,7 @@ describe('right panel', () => {
     expect(store.getSnapshot().layoutInfo.rightbar).toBe(300)
   })
 
-  it('collapses a manually expanded narrow sidebar on opening, not presentation reports', () => {
+  it('collapses the narrow sidebar when the right panel opens or becomes fullscreen', () => {
     const { store, actions } = createLayoutStore().create()
     actions.setSidebar(400)
     actions.setViewportWidth(800)
@@ -206,8 +213,10 @@ describe('right panel', () => {
     actions.openRightbar(true, false)
     expect(store.getSnapshot().layoutInfo).toMatchObject({ sidebar: 400, narrowExpanded: false })
     actions.toggleSidebar()
-    actions.openRightbar(true, true)
+    actions.openRightbar(true, false)
     expect(store.getSnapshot().layoutInfo.narrowExpanded).toBe(true)
+    actions.openRightbar(false, true)
+    expect(store.getSnapshot().layoutInfo.narrowExpanded).toBe(false)
     actions.closeRightbar()
     actions.openRightbar(true, false)
     expect(store.getSnapshot().layoutInfo.narrowExpanded).toBe(false)

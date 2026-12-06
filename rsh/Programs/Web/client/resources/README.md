@@ -65,7 +65,7 @@ A protocol has exactly one provider; a second registration throws. Registering a
 <a id="hold-a-resource-open"></a>
 ### Hold a resource open
 
-`resources.pin(address, signal)` keeps a resource open without subscribing, until `signal` aborts. The right Sidebar pins every open tab's address for the tab record's lifetime, so switching tabs unmounts the body without closing its stream and switching back reads the latest value. `resources.source(address)` is the bare observable behind the hook, for callers outside React.
+`resources.pin(address, signal)` retains a resource without a subscription until the signal aborts. `resources.source(address)` exposes its observable to callers outside React.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -78,7 +78,7 @@ One record per address holds a snapshot store, a holder count (hook subscribers 
 <a id="native-half"></a>
 ### Native half
 
-The Native entry (`exports["./native"]`) provides the same registry as `clientNativeResources` and contributes the same `resource` root keyed hook through `slots.provideRoot`, so `useResource` reaches Native slot components unchanged. The registry is this package's own code; both builds adapt their Context to one narrow effect port, which is why the two halves cannot drift. The Native half contributes no service face of its own beyond that registry.
+The Native entry provides `clientNativeResources` and binds `useResource` for slot components through `slots.provideRoot`. Disposal withdraws the hook before closing the registry.
 
 <a id="failures"></a>
 ### Failures

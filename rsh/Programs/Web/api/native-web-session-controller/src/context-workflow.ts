@@ -58,7 +58,7 @@ export class ContextWorkflow {
         const workflow: Workflow = { runId, name: run.workflow?.name, member: seq, phase: phase?.slice(0, textLimit), status: 'dispatched' }
         run.members.set(seq, { data: event.data, workflow })
         this.#runs.set(runId, run)
-        return { seq: event.seq, time: event.time, kind: 'task', label: label.slice(0, textLimit), target: childId, workflow }
+        return { seq: event.seq, time: event.time, kind: 'task', label: label.slice(0, textLimit), target: childId, delegated: true, workflow }
       }
       case 'tool-workflow/agent-end': {
         const { runId, seq, outcome } = event.data
