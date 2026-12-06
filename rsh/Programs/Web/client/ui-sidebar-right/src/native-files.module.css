@@ -20,6 +20,8 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
 .treeBody {
@@ -59,7 +61,7 @@
   margin: 10px 10px 0;
   padding-inline: 9px;
   background: var(--workspace-surface-muted, var(--dsw-alias-bg-base));
-  border: 1px solid var(--workspace-line, var(--dsw-alias-border-l1));
+  border: 0.5px solid var(--workspace-line, var(--dsw-alias-border-l1));
   border-radius: 8px;
 }
 
@@ -94,7 +96,7 @@
   --sidebar-path-inset-start: 12px;
   --sidebar-path-inset-end: 8px;
   --sidebar-path-surface: var(--workspace-surface-muted, var(--dsw-alias-bg-module-platform));
-  --sidebar-path-border: 1px solid var(--workspace-line, var(--dsw-alias-border-l1));
+  --sidebar-path-border: var(--workspace-line, var(--dsw-alias-border-l1));
 }
 
 @container (max-width: 215px) {
@@ -205,7 +207,7 @@
   min-height: 44px;
   padding-inline: 10px;
   background: var(--workspace-surface-muted, var(--dsw-alias-bg-base));
-  border-top: 1px solid var(--workspace-line, var(--dsw-alias-border-l1));
+  border-top: 0.5px solid var(--workspace-line, var(--dsw-alias-border-l1));
 }
 
 .binaryFrame {
@@ -225,7 +227,7 @@
   min-height: 42px;
   padding-inline: 8px;
   background: var(--workspace-surface-muted, var(--dsw-alias-bg-base));
-  border-bottom: 1px solid var(--workspace-line, var(--dsw-alias-border-l1));
+  border-bottom: 0.5px solid var(--workspace-line, var(--dsw-alias-border-l1));
 }
 
 .previewNav:empty {

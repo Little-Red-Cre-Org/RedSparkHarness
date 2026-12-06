@@ -86,7 +86,7 @@ it('registers create_subagent and archive_subagent and runs them through the too
   expect(archived).toHaveLength(1)
 
   const withoutArchive = { ...subagents, archive: undefined } as unknown as NativeSubagentOperations
-  registerWebFleetTools({ ...context, optional: () => undefined } as unknown as NativeContext, withoutArchive)
+  registerWebFleetTools({ ...context, optional: () => undefined }, withoutArchive)
   const isolated = new NativeToolRegistry(agents, scope)
   registerWebFleetTools({
     ...context,

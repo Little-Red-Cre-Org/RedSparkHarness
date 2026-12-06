@@ -8,6 +8,17 @@ import { MessageId } from '@redspark/rsh-llm/native'
 import { snapshotSubagentDescriptor } from '@redspark/rsh-subagent-protocol'
 import { NativeSpawnSubagents, type NativeSubagentFleetPolicy, type NativeSubagentRequest } from '../src/index.ts'
 
+
+function withDelegate(value: unknown, delegate: (
+  agent: NativeAgent, session: Session, request: unknown, admitted: AbortSignal,
+) => Promise<never>): unknown {
+  if (typeof value !== 'object' || value === null) throw new Error('session execution missing')
+  const prototype: unknown = Object.getPrototypeOf(value)
+  if (typeof prototype !== 'object') throw new Error('session execution missing')
+  const copy: unknown = Object.assign(Object.create(prototype), value, { delegate })
+  return copy
+}
+
 it('reserves continuable and one-shot children and archives a running child', async () => {
   const parentId = SessionId('fleet-parent')
   const childId = SessionId('fleet-child')
@@ -51,7 +62,11 @@ it('reserves continuable and one-shot children and archives a running child', as
         delegate: async (_agent: NativeAgent, _session: Session, _request: unknown, admitted: AbortSignal) => {
           entered.resolve(undefined)
           await new Promise((_resolve, reject) => {
-            admitted.addEventListener('abort', () => { reject(admitted.reason) })
+            admitted.addEventListener('abort', () => {
+              const error = new Error('Delegated startup aborted', { cause: admitted.reason })
+              error.name = 'AbortError'
+              reject(error)
+            })
           })
         },
       }
@@ -89,22 +104,23 @@ it('reserves continuable and one-shot children and archives a running child', as
   const runningId = SessionId('running-child')
   const running = provider.run({ ...request, id: runningId, prompt: [] }, signal)
   await entered.promise
+  const stopped = expect(running).rejects.toBeTruthy()
   await provider.archive({ agent, session, target: runningId }, signal)
-  await expect(running).rejects.toBeTruthy()
+  await stopped
   const failingId = SessionId('failing-child')
   const failedEntered = Promise.withResolvers<undefined>()
   let failSignal: AbortSignal | undefined
-  const saved = context.require
+  const saved = context.require.bind(context)
   context.require = ((name: Parameters<NativeContext['require']>[0]) => {
-    const execution = saved(name)
-    if (name !== 'sessionExecution') return execution
-    return { ...execution, delegate: async (_agent: NativeAgent, _session: Session, _request: unknown, admitted: AbortSignal) => {
+    const execution: unknown = saved(name)
+    if (name !== 'sessionExecution') return execution as ReturnType<typeof saved>
+    return withDelegate(execution, async (_agent: NativeAgent, _session: Session, _request: unknown, admitted: AbortSignal) => {
       failSignal = admitted
       failedEntered.resolve(undefined)
       await new Promise((_resolve, reject) => {
         admitted.addEventListener('abort', () => { reject(new Error('delegate failed')) })
       })
-    } }
+    }) as ReturnType<typeof saved>
   }) as typeof context.require
   const failing = provider.run({ ...request, id: failingId, prompt: [] }, signal)
   await failedEntered.promise

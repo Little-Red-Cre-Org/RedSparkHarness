@@ -7,7 +7,7 @@
   height: var(--sidebar-path-height, 38px);
   padding-inline: var(--sidebar-path-inset-start, 16px) var(--sidebar-path-inset-end, 6px);
   background: var(--sidebar-path-surface, transparent);
-  border-bottom: var(--sidebar-path-border, 0.5px solid var(--dsw-alias-border-l3));
+  border-bottom: 0.5px solid var(--sidebar-path-border, var(--dsw-alias-border-l3));
 }
 
 .icon {

@@ -24,6 +24,8 @@ section.diff {
   min-height: 0;
   min-width: 0;
   overflow: auto;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   scrollbar-gutter: stable;
 }
 
@@ -32,7 +34,7 @@ section.diff {
 }
 
 .changeGroup + .changeGroup {
-  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
 }
 
 .changeGroup h3 {
@@ -255,5 +257,5 @@ section.diff {
   min-height: 44px;
   padding-inline: 10px;
   background: var(--workspace-surface-muted, var(--dsw-alias-bg-base));
-  border-top: 1px solid var(--workspace-line, var(--dsw-alias-border-l1));
+  border-top: 0.5px solid var(--workspace-line, var(--dsw-alias-border-l1));
 }

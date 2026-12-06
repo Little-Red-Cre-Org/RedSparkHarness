@@ -190,13 +190,14 @@ it('publishes workspace visibility from the optional layout service', () => {
       optional: (name: string) => name === 'clientNativeLayout' ? layout : undefined,
       provide() {}, own() {}, effect(task: () => void) { task() },
     }
-    plugin.resolve(undefined)(context as never)
+    void plugin.resolve(undefined)(context as never)
   }
   install(undefined)
   const hidden = captured.hooks?.workspaceShown
   if (hidden === undefined) throw new Error('missing workspace visibility')
   expect(hidden.getSnapshot()).toBe(false)
-  expect(hidden.subscribe(() => {})()).toBeUndefined()
+  const stopHidden = hidden.subscribe(() => {})
+  stopHidden()
   install({ layoutInfo: { getSnapshot: () => layoutInfo.getSnapshot(), subscribe: (listener: () => void) => {
     listeners.add(listener)
     return () => { listeners.delete(listener) }

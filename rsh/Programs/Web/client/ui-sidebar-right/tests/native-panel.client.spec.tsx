@@ -60,7 +60,7 @@ it('shows files, changes, activity, and fullscreen workspace tools', async () =>
         close: async () => {},
       } as never)
       context.provide('clientNativeWorkspaceFiles', files as never)
-      context.provide('clientNativeSourceControl', source as never)
+      context.provide('clientNativeSourceControl', source)
     },
   }
   const shell: NativePlugin = {

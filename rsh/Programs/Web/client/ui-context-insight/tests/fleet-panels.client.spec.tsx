@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionId } from '@redspark/rsh-session/types'
+import type { NativeFleetSettings } from '@redspark/rsh-client-native-session/native'
 import type { NativeContextActivity, NativeContextSnapshot, NativeSessionListItem } from '@redspark/rsh-client-native-session/list-types'
 import { FleetBranchWork, FleetExchanges, fleetMissionOf } from '../src/fleet-overview.tsx'
 import { FleetSettingsForm, type FleetSettingsApi } from '../src/fleet-settings.tsx'
@@ -53,20 +54,19 @@ it('shows an assignment, a delivered reply and a filtered exchange', () => {
 
 it('saves, rejects and clears a Fleet settings override', async () => {
   const state = { defaults: { maxLayers: 4, maxAgents: 4, allowManagement: true }, active: 1 }
-  const settings: FleetSettingsApi = {
-    read: vi.fn(async () => state),
-    update: vi.fn(async (_id, value) => value === null ? state : { ...state, override: value }),
-  }
+  const update = vi.fn(async (_id: SessionId | undefined, value: NativeFleetSettings | null) =>
+    value === null ? state : { ...state, override: value })
+  const settings: FleetSettingsApi = { read: vi.fn(async () => state), update }
   render(<FleetSettingsForm scope="session" sessionId={root} settings={settings} observed={state} t={t} />)
   fireEvent.change(document.querySelector('[data-fleet-field="maxLayers"]')!, { target: { value: '9' } })
   fireEvent.submit(document.querySelector('form')!)
   expect((await screen.findByRole('alert')).textContent).toContain('fleetInvalid')
   fireEvent.change(document.querySelector('[data-fleet-field="maxLayers"]')!, { target: { value: '2' } })
   fireEvent.submit(document.querySelector('form')!)
-  await waitFor(() => { expect(settings.update).toHaveBeenCalled() })
+  await waitFor(() => { expect(update).toHaveBeenCalled() })
   fireEvent.click(screen.getByRole('button', { name: 'fleetUseGlobal' }))
-  await waitFor(() => { expect(settings.update).toHaveBeenCalledWith(root, null, expect.any(AbortSignal)) })
-  settings.update = vi.fn(async () => { throw new Error('conflict') })
+  await waitFor(() => { expect(update).toHaveBeenCalledWith(root, null, expect.any(AbortSignal)) })
+  update.mockImplementation(async () => { throw new Error('conflict') })
   fireEvent.click(screen.getByRole('button', { name: 'fleetUseGlobal' }))
   expect((await screen.findByRole('alert')).textContent).toContain('conflict')
 })
@@ -76,7 +76,7 @@ it('loads global Fleet settings and reports a non-error failure', async () => {
     read: vi.fn()
       .mockResolvedValueOnce({ defaults: { maxLayers: 2, maxAgents: 3, allowManagement: false } })
       .mockRejectedValueOnce('offline'),
-    update: vi.fn(async () => ({ defaults: { maxLayers: 2, maxAgents: 3, allowManagement: false }, active: 0 })) as never,
+    update: vi.fn(async () => ({ defaults: { maxLayers: 2, maxAgents: 3, allowManagement: false }, active: 0 })),
   }
   const view = render(<FleetSettingsForm scope="global" settings={settings} t={t} />)
   expect(await screen.findByText(/fleetOff/u)).toBeTruthy()
@@ -103,28 +103,30 @@ it('shows a missing instruction and a distinct delivered outcome', () => {
 
 it('edits the agent limit and management switch', async () => {
   const state = { defaults: { maxLayers: 4, maxAgents: 4, allowManagement: true }, active: 0 }
-  const settings: FleetSettingsApi = { read: vi.fn(async () => state), update: vi.fn(async () => state) }
+  const update = vi.fn(async () => state)
+  const settings: FleetSettingsApi = { read: vi.fn(async () => state), update }
   render(<FleetSettingsForm scope="session" sessionId={root} settings={settings} observed={state} t={t} />)
   fireEvent.change(document.querySelector('[data-fleet-field="maxAgents"]')!, { target: { value: '3' } })
   const toggle = document.querySelector('[data-fleet-field="allowManagement"] button, [data-fleet-field="allowManagement"] [role="switch"]')
   if (toggle !== null) fireEvent.click(toggle)
   fireEvent.submit(document.querySelector('form')!)
-  await waitFor(() => { expect(settings.update).toHaveBeenCalled() })
+  await waitFor(() => { expect(update).toHaveBeenCalled() })
 })
 
 it('ignores a second save while the first update is in flight and a load that aborts', async () => {
   const state = { defaults: { maxLayers: 4, maxAgents: 4, allowManagement: true }, active: 0 }
   const pending = Promise.withResolvers<typeof state>()
+  const update = vi.fn(() => pending.promise)
   const settings = {
     read: vi.fn(() => new Promise(() => {})),
-    update: vi.fn(() => pending.promise),
+    update,
   } as unknown as FleetSettingsApi
   const view = render(<FleetSettingsForm scope="global" settings={settings} t={t} />)
   view.unmount()
   render(<FleetSettingsForm scope="session" sessionId={root} settings={settings} observed={state} t={t} />)
   fireEvent.submit(document.querySelector('form')!)
   fireEvent.submit(document.querySelector('form')!)
-  expect(settings.update).toHaveBeenCalledOnce()
+  expect(update).toHaveBeenCalledOnce()
   pending.resolve(state)
   await waitFor(() => { expect(screen.getByRole('status').textContent).toContain('fleetSaved') })
 })
@@ -171,23 +173,27 @@ it('ignores a Fleet settings load or save that finishes after its form closes', 
   const settings = { read: vi.fn(() => read.promise), update: vi.fn(async () => state) } as unknown as FleetSettingsApi
   const loading = render(<FleetSettingsForm scope="global" settings={settings} t={t} />)
   loading.unmount()
-  await read.resolve(state)
+  read.resolve(state)
+  await read.promise
   const failed = Promise.withResolvers<typeof state>()
   const failing = { read: vi.fn(() => failed.promise), update: vi.fn(async () => state) } as unknown as FleetSettingsApi
   const rejected = render(<FleetSettingsForm scope="global" settings={failing} t={t} />)
   rejected.unmount()
-  await failed.reject(new Error('late'))
+  failed.reject(new Error('late'))
+  await failed.promise.catch(() => undefined)
   const update = Promise.withResolvers<typeof state>()
   const saving = { read: vi.fn(async () => state), update: vi.fn(() => update.promise) } as unknown as FleetSettingsApi
   const form = render(<FleetSettingsForm scope="session" sessionId={root} settings={saving} observed={state} t={t} />)
   fireEvent.submit(document.querySelector('form')!)
   form.unmount()
-  await update.resolve(state)
+  update.resolve(state)
+  await update.promise
   const denied = Promise.withResolvers<typeof state>()
   const denying = { read: vi.fn(async () => state), update: vi.fn(() => denied.promise) } as unknown as FleetSettingsApi
   const again = render(<FleetSettingsForm scope="session" sessionId={root} settings={denying} observed={state} t={t} />)
   fireEvent.submit(document.querySelector('form')!)
   again.unmount()
-  await denied.reject(new Error('late save'))
+  denied.reject(new Error('late save'))
+  await denied.promise.catch(() => undefined)
   await Promise.resolve()
 })

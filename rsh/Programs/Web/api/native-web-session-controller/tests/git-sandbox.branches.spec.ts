@@ -198,7 +198,7 @@ it('bounds output, reaps failures, and accepts an arm64 filter', async () => {
     current?.child.emit('close', null)
     await expect(exposed).rejects.toThrow('policy descriptor')
     controlMode = 'pipe'
-    expect(() => { sandbox.run(['status'], 1, AbortSignal.abort(new Error('early'))) }).toThrow('early')
+    expect(() => { void sandbox.run(['status'], 1, AbortSignal.abort(new Error('early'))) }).toThrow('early')
   } finally {
     restore()
     await sandbox.close()

@@ -895,7 +895,12 @@ it('polls Fleet quota and keeps the last counters when a later read fails', asyn
   const originalTimeout = window.setTimeout.bind(window)
   let refreshed = false
   vi.spyOn(window, 'setTimeout').mockImplementation(((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
-    if (ms === 4000 && !refreshed) { refreshed = true; queueMicrotask(() => { if (typeof fn === 'function') fn(...args) }); return 1 }
+    if (ms === 4000 && !refreshed) {
+      refreshed = true
+      const callback = fn as (...parameters: unknown[]) => void
+      queueMicrotask(() => { if (typeof fn === 'function') callback(...args) })
+      return 1
+    }
     return originalTimeout(fn, ms, ...args)
   }) as typeof window.setTimeout)
   const owner = session('parent', '/workspace')

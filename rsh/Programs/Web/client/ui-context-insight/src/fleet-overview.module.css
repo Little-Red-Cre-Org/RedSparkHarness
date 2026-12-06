@@ -7,7 +7,7 @@
 .branchDirection {
   min-width: 0;
   padding: 8px 9px;
-  border: 1px solid var(--dsw-alias-border-l3);
+  border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: 7px;
   background: color-mix(in srgb, var(--dsw-alias-bg-module-platform) 52%, var(--dsw-alias-bg-base));
 }
@@ -67,7 +67,7 @@
 .branchOutput {
   margin-top: 7px;
   padding-top: 6px;
-  border-top: 1px solid var(--dsw-alias-border-l3);
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
 }
 
 .branchOutput p {
@@ -77,7 +77,7 @@
 .exchanges {
   min-width: 0;
   padding: 12px 14px;
-  border: 1px solid var(--dsw-alias-border-l3);
+  border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: 11px;
   background: color-mix(in srgb, var(--dsw-alias-bg-module-platform) 22%, var(--dsw-alias-bg-base));
 }

@@ -40,6 +40,7 @@
   width: 4px;
   height: 28px;
   border-radius: 999px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 70%, var(--dsw-alias-bg-base));
   content: '';
   pointer-events: none;

@@ -110,6 +110,7 @@ it('skips undecodable and disallowed status rows and bounds a surrogate diff', a
     expect(copied).toMatchObject({ kind: 'git', changes: [{ path: 'copied.txt', originalPath: 'original.txt', group: 'working', status: 'C' }] })
     openGitSandbox.mockImplementation(async () => sandbox(args => args.includes('status')
       ? result('# branch.head trial\u0000? empty.sh\u0000') : result(config)))
+    // oxlint-disable-next-line typescript/unbound-method -- restored onto TextDecoder.prototype
     const originalDecode = TextDecoder.prototype.decode
     TextDecoder.prototype.decode = function (input?: AllowSharedBufferSource, options?: TextDecodeOptions) {
       const size = input instanceof Uint8Array ? input.byteLength : 0
@@ -122,6 +123,7 @@ it('skips undecodable and disallowed status rows and bounds a surrogate diff', a
     openGitSandbox.mockImplementation(async () => sandbox(() => result('# branch.head trial\u00002 R. N... 100644 100644 100644 abc def R100 only-one\u0000')))
     const incomplete = await gitWorkspaceStatus(cwd, signal)
     expect(incomplete).toMatchObject({ kind: 'git', changes: [] })
+    // oxlint-disable-next-line typescript/unbound-method -- restored onto TextDecoder.prototype
     const decodeStatus = TextDecoder.prototype.decode
     TextDecoder.prototype.decode = function () {
       throw new Error('status-decoder')
