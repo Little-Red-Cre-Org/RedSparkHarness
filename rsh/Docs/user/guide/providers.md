@@ -2,7 +2,7 @@
 
 English | [中文](providers.zh.md)
 
-This guide assumes you started the Web UI through the [root README](../../../../README.md#run). Model changes take effect on the next request without restarting the server.
+[Start Desktop](../../../../README.md#run) first. Model changes take effect on the next request.
 
 ## Configure DeepSeek
 

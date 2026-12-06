@@ -2,73 +2,33 @@
 
 [English](adding-a-package.md) | 中文
 
-为新建 `@redspark/rsh-<name>` 包提供的逐文件清单。本清单以 bash 和适配器这两个包为模板进行验证；如果清单与模板有出入，请在此修正。
+使用此清单添加工作区包。选择职责和编译目标相同的现有 Native 包作为参考。
 
 ## 1. 创建包
 
-```
-<package-path>/
-  package.json     # copy from rsh/Engine/core/tools, adjust name/description/deps
-  tsconfig.json    # extends the repository's tsconfig.base.json, rootDir src,
-                   # outDir lib/types; resolve extends and dependency references
-                   # relative to this package directory, including Cordis under
-                   # rsh/Core/vendor and each required dsh package
-  src/index.ts     # service default export or plugin (name/inject/apply/Config)
-  README.md        # service API, events, extension points, design notes,
-                   # + gated Model Experience context blocks or short form
-                   # + the gated "Known Limitations and Deferred Work" section
-                   # (or a whitelist entry in rsh/Scripts/verify-package-readme-limitations.ts)
-```
+从[包目录](../../README.zh.md)中选择对应分组。Host 插件可参考 [Native Tools 清单](../../Engine/core/native-tools/package.json)，Client 插件可参考 [Web 渲染器清单](../../Programs/Web/client/ui-renderer/package.json)。包版本与工作区一致，使用 ESM，并按 `@redspark/rsh-<name>` 命名。导出、依赖与不变量接入见[包规则](../../AGENTS.md)。
 
-当包的角色匹配时，从[包映射](../../README.zh.md)中选择已有分组。本文的 `<group-path>` 表示该分组相对于仓库根目录的路径，`<package-path>` 表示 `<group-path>/<pkg>`；它们在 `rsh/` 下的深度并不固定。允许新建分组，但分组只是纯容器：没有 `package.json`，没有源文件，包恰好位于其下一层。
+Native 插件通过已发布入口导出 `plugin`，并声明与该入口一致的 `dsh.native` 元数据。Native 入口声明必需、可选和提供的服务。库声明供消费方导入的导出项。[Native 插件指南](../user/develop/basic/index.zh.md)演示安装与可撤销的注册。
 
-package.json 不变式（由 `pnpm run constraints` / `rsh/Scripts/check-workspace-constraints.ts` 强制执行）：`private: true`，`version` 与根 `package.json` 一致，`type: module`，`main: "lib/index.js"`，`types: "lib/types/index.d.ts"`，`exports["."].types: "./lib/types/index.d.ts"`，`exports["."].default: "./lib/index.js"`，`@redspark/cordis` 同时出现在 peerDependencies 和 devDependencies 中（相同范围）。每个 dsh 对等依赖（peer dependency）都要在 devDependencies 中镜像。`@redspark/schemastery` 放在 `dependencies` 中（它是运行时校验器），与 agent-loop 保持一致。`files` 列表精确包含 `lib/index.js`、`lib/types/**/*.d.ts` 以及门禁认可的包专用运行时产物；发布 `./invariant` 的包还要包含 `lib/invariant.js`。如果包的运行时 export 指向输出树，还要包含 `lib/types/**/*.js`。不要发布 `src`、声明映射、JS map 或陈旧的根声明文件。带有 `bin` 的 CLI 应用包在 `files` 中将 `lib/bin.js` 紧跟在 `lib/index.js` 之后。
+跨包导入使用已发布的包名和子路径。包内源码导入使用显式 `.ts` 扩展名。发布文件应包含导出项所需的运行资源与声明文件。
 
-包内的相对导入在源码中使用显式 `.ts` 后缀（例如 `export * from './types.ts'`）。编译器在输出的 JS 中将其重写为 `.js`，在声明文件中保留显式 `.ts` 后缀；标准的 NodeNext/Node16 TypeScript 消费方会将其解析到同目录的 `.d.ts` 文件。
+## 2. 登记编译项目
 
-## 2. 在根配置中注册
-
-| 文件 | 变更 |
+| 文件 | 改动 |
 |---|---|
-| `tsconfig.base.json` | 如果分组尚未被覆盖，则为 `@redspark/rsh-*` 添加 `./<group-path>/*/src` 候选路径；包名与目录名不同的包需要显式别名 |
-| `tsconfig.host.json`（Host 包）或 `tsconfig.client.json`（Client 包） | 在 `references` 中添加 `{ "path": "./<package-path>" }`——普通包恰好属于一个 aggregate，绝不两个都加。`api/remotes` 因 Host 生成约定与 Client 消费约定之间存在顺序依赖而使用仓库专属拆分，新增包不得仿照（[布局](../development.zh.md#typescript-project-layout)） |
-| `package.json`、`pnpm-workspace.yaml` 和 `rsh/Scripts/workspace-manifest-globs.ts` | 确认 npm、pnpm 和源码清单均覆盖该分组；如果现有规则未覆盖，则添加对应匹配规则 |
+| `tsconfig.base.json` | 如果现有工作区模式无法解析该包或子路径，添加源码别名。 |
+| `tsconfig.host.json` 或 `tsconfig.client.json` | 引用对应运行端的 leaf 配置。双端包的 leaf 分别登记到对应集合项目。见 [TypeScript 项目布局](../development.zh.md#typescript-project-layout)。 |
+| `package.json`、`pnpm-workspace.yaml` 与 `rsh/Scripts/workspace-manifest-globs.ts` | 新分组超出现有目录覆盖范围时，补充发现规则。 |
 
-`rsh/Programs/Web/client/*` 包改为 extends `tsconfig.base.client.json`（而非 `tsconfig.base.json`）；client 插件包还需在 package.json 声明 `dsh.client`、导出 `./client`、调用共享 tsdown preset（`rsh/Programs/Web/client/tsdown.client.ts`）——client 侧见 [rsh/Programs/Web/client/AGENTS.md](../../Programs/Web/client/AGENTS.md)。
+Client leaf 项目使用 `tsconfig.base.client.json`。提供 Native Client 插件时，在 `dsh.native` 中选择 Client 目标。详见 [Client 编写规则](../../Programs/Web/client/AGENTS.md)。
 
-包清单覆盖分组后，包 manifest（元数据清单）发现机制会将其纳入 `rsh/Scripts/publint-all.ts`、`tsdown.config.ts` 和 `rsh/Scripts/check-workspace-constraints.ts`，无需为单个包添加条目。
+<a id="name-the-role-that-exists"></a>
 
-## 3. 确定包拓扑
+## 3. 命名包与服务
 
-对于可替换的能力，当 Service Definition／Service Provider／Consumer 角色需要独立演进时，将它们拆分到不同包中（见 rsh/Docs/architecture.md § "Capability seams"——shell 三组件是模板）。单一用途的插件保持为一个包。
+按调用方使用的职责命名。Registry 管理动态注册，Store 管理数据集，Controller 受理或协调特定领域的请求，Provider 实现能力。不同的 Host 与 Client 服务使用各自的名称。
 
-### 使用符合实际的角色名称
-
-名称必须描述当前稳定职责。不要用首个实现、可能的未来扩展或 Cordis 基类命名。接口包使用能力名称。实现包加上能够区分实现的机制、协议、环境或厂商限定词。只有同主机执行属于约定时，才使用 `local`。
-
-一个 engine、runtime、policy、controller、resolver、store 或当前配置使用单数 `ctx` key。registry 或拥有多个具名成员的服务使用复数 key。类的角色与 key 的单复数必须一致。不得让不兼容的 host 与 client 声明复用同一个 Cordis `Context` key。即使二者使用独立的运行时 context，TypeScript 声明合并仍会同时看到两种类型。如果自然复数已经属于另一个端面，就增加职责后缀。
-
-| 词 | 适用条件 | 不适用条件 |
-|---|---|---|
-| `Controller` | 接受命令或用户意图，并改变一项既有领域状态或展示状态。 | 执行任意工作、拥有一组 provider，或只把值转换为展示形式。 |
-| `Store` | 拥有一组数据，主要提供该数据的 CRUD、snapshot 或 subscription 操作。 | 校验状态机、裁决权限、分派工作或拥有 provider 优先级。类中有 map 不等于 store。 |
-| `Directory` | 暴露供发现或选择的条目及其元数据。 | producer 向其中注册任意实现，或调用方通过它执行工作。 |
-| `Presenter` | 将领域值或工具参数纯转换为渲染意图。 | 执行 I/O、订阅、修改状态或拥有生命周期。 |
-| `Registry` | 拥有一组动态具名注册，以及查询、重复项或优先级规则、生命周期和释放。 | 主要约定是分派、执行、取消、策略或编排。 |
-| `Runtime` | 运行实时工作，并跨调用拥有分派、取消、provider 协调或操作生命周期。 | 只存储记录、返回目录、解析一个值或保存配置。 |
-| `Resolver` | 根据输入计算或定位一个答案，但不拥有该答案的生命周期。 | 拥有可变集合或长时间运行的执行过程。 |
-| `Binder` | 把一个已声明接口绑定到调用方的 context 或生命周期，并返回绑定值。 | 把该值作为集合持有、控制其领域状态，或只转换数据。 |
-| `Engine` | 实现领域算法或有状态执行模型。 | 只选择 provider 或跨协议边界转发请求。 |
-| `Policy` | 决定允许、选择、限制或观察什么。 | 执行该决定所允许的机制。 |
-| `Executor` | 在一项能力中运行一个明确请求或已解析 spec。 | 拥有广泛应用生命周期或 provider 目录。 |
-| `Gateway` | 适配进程、网络、RPC 或 API 边界。 | 只注册同进程服务或存储元数据。 |
-| `Provider` | 提供一项能力定义的一个实现。存在多个实现时，加上机制或厂商限定词。 | 表示能力定义、provider registry 或消费方 runtime。 |
-| `Backend` | 在已定义接口之后实现可替换的底层持久化、传输或执行。 | 表示面向用户的服务或一个已返回的实时资源引用。 |
-| `Handle` | 引用一个实时资源，并控制或观察该资源。 | 创建并管理完整资源池。 |
-| `Config` | 拥有一个已解析配置值，或一项边界严格的配置记录及其更新约定。 | 存储通用集合、执行工作或暴露无关设置。 |
-| `Service` | 拥有一项无法用以上更精确角色诚实描述的内聚领域服务。 | 只因为类继承 Cordis `Service` 而使用该名称。 |
-
-只对受支持的 Python 与 TypeScript SDK 所使用的 JSON-RPC 客户端／服务器协议使用 `SDK`。RedSpark Harness 本身是 agent harness，不是 SDK 项目。产品拼写统一使用 `Typert`，不得使用 `TypeRT` 或 `typeRT`。
+Service Definition、Service Provider 与 Consumer 需要独立演进时再拆分。详见[能力接口](../capability-seams.zh.md)。
 
 <a id="4-write-the-package-readme"></a>
 

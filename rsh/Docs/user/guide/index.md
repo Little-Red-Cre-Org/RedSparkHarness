@@ -1,8 +1,8 @@
-# Use the Web UI
+# Quick start
 
 English | [中文](index.zh.md)
 
-Start the Web UI through the [root README](../../../../README.md#run); the command prints its URL. This guide begins after that server is running. The `dsh` process uses its invoking directory as the default filesystem location, but a fresh Web UI has no selected workspace until you add one.
+[Start Desktop](../../../../README.md#run). The same steps apply to the [Native Web development profile](../../../../README.md#development).
 
 ## Configure a model
 
@@ -12,7 +12,7 @@ The [model configuration guide](./providers.md) covers other providers and custo
 
 ## Choose a workspace
 
-Click **Choose workspace**, add the project directory where you started `dsh`, and select it. The session composer remains unavailable until a workspace is selected.
+Click **Choose workspace**, add your project directory, and select it. The Session composer becomes available after you select a workspace.
 
 ## Run a task
 
@@ -20,7 +20,7 @@ Start a session and send:
 
 > Summarize this repository and identify its main packages.
 
-The agent can read and edit workspace files, run commands, delegate work, and maintain a plan. The Web UI asks before operations that require approval under the active permission policy.
+The agent can read and edit workspace files, run commands, delegate work, and maintain a plan. The app asks before operations that require approval under the current permission policy.
 
 ## Continue
 

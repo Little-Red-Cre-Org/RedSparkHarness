@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概述
 
-harness 由 `rsh/` 下的 npm 包组装而成，按能力系列分组：会话与 agent loop（智能体循环）、面向模型的工具、shell 与文件系统执行、Web 访问、subagent 等等。把本页当作顶层地图使用：先找到拥有某能力的组，再打开其 README 查看包列表。每个包都以 `@redspark/rsh-*` 为作用域；每个组的 README 都是它的权威包映射。
+从本页找到功能所属的目录。Core 提供运行时基础设施，Engine 执行 Agent 回合并记录会话，Modules 提供可选能力，Programs 组装桌面端、Web 渲染层和其他 profile。各组 README 列出所属包。
 
 ## 目录
 
@@ -74,8 +74,8 @@ harness 由 `rsh/` 下的 npm 包组装而成，按能力系列分组：会话�
 | [`cli/`](Programs/CLI/README.zh.md) | 仅通过 profile 启动的命令行应用入口 |
 | [`tui/`](Programs/TUI/README.zh.md) | 原生终端应用与共享展示 |
 | [`interaction/`](Modules/Official/interaction/README.zh.md) | 人机协作平面：批准／交互 seam、权限预设、命令、询问用户的工具 |
-| [`host/`](Programs/Web/host/README.zh.md) | web GUI 宿主半侧：API 网关 + HTTP 路由服务器 |
-| [`client/`](Programs/Web/client/README.zh.md) | web GUI 浏览器半侧：shell、协议层、对象服务、slot、`ui-*` 插件 |
+| [`host/`](Programs/Web/host/README.zh.md) | Native Web 的 HTTP 监听器、Client 资源与 Host 集成 |
+| [`client/`](Programs/Web/client/README.zh.md) | Desktop 与 Web 开发 profile 共用的 Native Client |
 | [`test-support/`](Tests/test-support/README.zh.md) | 支持基础设施（testkit、不变式、回放、Loader 冒烟测试） |
 | [`runtime-diagnostics/`](Core/runtime-diagnostics/README.zh.md) | 运行时诊断：按包归属的运行时不变式检查与报告 |
 | [`util/`](Core/util/README.zh.md) | 组间共享的低层零依赖工具（`Branded<B>`、home／路径辅助函数、超时、留存） |
@@ -85,7 +85,7 @@ harness 由 `rsh/` 下的 npm 包组装而成，按能力系列分组：会话�
 <a id="release-expectations"></a>
 ## 发布预期
 
-大多数组属于产品组，提供稳定 API。例外：`e2b/` 是 POC，`experimental/` 不发布，`test-support/`、`runtime-diagnostics/` 与 `util/` 是兼容性预期较低的支持组。
+公开 API 处于预稳定阶段。会话持久化的发布与迁移规则见[会话格式状态](Docs/session-format-status.zh.md)。桌面端运行时与打包见[桌面端 README](Programs/Desktop/README.zh.md)。
 
 -----
 

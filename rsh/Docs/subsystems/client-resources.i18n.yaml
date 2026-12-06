@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/subsystems/client-resources.md
-client-resources.md: 26e498509ee7c466a97c2e069af591c718086b0e
-client-resources.zh.md: a281a3c7ce9b6c1d1a210d5fc730a75e82b4041c
+client-resources.md: e2f5c6c9e47b7f268ce3df02e2fe2c89dcd69317
+client-resources.zh.md: 10fc2322cdd8af8c8765a4d0c4add65c51c78111

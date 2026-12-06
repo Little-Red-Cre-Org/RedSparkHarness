@@ -27,7 +27,7 @@ Published slot declarations depend on the pure Store definitions; `dsh-client-st
 <a id="use-this-package"></a>
 ## Use this package
 
-Compose UI through this package whenever you write a client plugin: register a component into a slot your parent declared, or declare child slots your component renders. The four kinds cover the composition shapes — `single` (one occupant), `list` (ordered entries), `keyed` (dispatch by a key), and `chain` (entries elect themselves).
+In a Native Client plugin, use the renderer’s `clientSlots` service to register components and declare the child slots they render. The four slot kinds are `single` (one entry), `list` (ordered entries), `keyed` (selection by key), and `chain` (matching by selector).
 
 ### The four props shares
 
@@ -53,7 +53,7 @@ The design is one table: declaration = render authorization = runtime spec. `Slo
 
 ### Registration and routing
 
-`SlotCore` seeds the a-priori `'root'` slot at construction and enforces load-time validation. `ChainSelect` selectors run in ascending `priority` order (ties in registration order); the first non-null return elects its entry and becomes the component's `matched` prop, and all-null falls to the owner's `renderSlotChain` fallback (`ChainRenderOpts`). Each key carries a declaration epoch that advances only on declaration and collapse; `ui-renderer` uses it for `ctx.slots.inject`, independently from ordinary entry versions.
+`SlotCore` seeds the a-priori `'root'` slot at construction and enforces load-time validation. `ChainSelect` selectors run in ascending `priority` order (ties in registration order); the first non-null return elects its entry and becomes the component's `matched` prop, and all-null falls to the owner's `renderSlotChain` fallback (`ChainRenderOpts`). Each key carries a declaration epoch that advances only on declaration and collapse; `ui-renderer` uses it for `clientSlots.inject`, independently from ordinary entry versions.
 
 ### The renderer contract
 
@@ -69,8 +69,8 @@ The design is one table: declaration = render authorization = runtime spec. `Slo
 These pages cover the engine, the renderer, and the composition model.
 
 - [ui-renderer](../ui-renderer/README.md) — the React slot renderer implementing this package's install contract.
-- [Slot system standard](../../../../../.agents/notes/implemented/architecture/2026-07-22-slot-type-chain-implementation.md) — the definitive composition model.
-- [Web client architecture](../../../../../.agents/notes/implemented/architecture/2026-07-19-gui-web-client-architecture.md) — the loading chain and object layer this registry plugs into.
+- [Client Slots](../../../../Docs/subsystems/slots.md) covers Native registration, scope, and state binding.
+- [Web Client architecture](../../../../Docs/subsystems/web-client.md) covers Native installation and rendering.
 
 -----
 
@@ -103,4 +103,4 @@ None.
 
 </details>
 
-**Runtime invariant:** No companion is published. This registry core has no runtime dependencies; it emits no Cordis events itself (the `ui-renderer` SlotRegistry owns the event bridge and its invariants); define/register/dispose sequencing is asserted directly by this package's behavior specs.
+No runtime invariant companion is published because the registry owns declaration, registration, and disposal in one state, and the behavior tests check those operations directly.

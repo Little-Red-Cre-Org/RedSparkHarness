@@ -18,7 +18,7 @@ Every live agent owns one flat registration layer exposed as `agent.ctx`. Code r
 
 `agent.ctx` carries registration ownership and the scope key; it does not expose a reverse `agent` property. Code that needs the domain subject receives it explicitly: `AgentSetup` receives `(agentCtx, agent)`, and scoped events carry their subject in the payload.
 
-Cordis is the plugin framework underneath the SDK. A Cordis **context** is the object plugins use to access services and register effects whose cleanup follows that context. The [Cordis primer](../../../../rsh/Docs/cordis-primer.md) explains the framework in more detail.
+Cordis is the plugin framework underneath the SDK. A Cordis **context** is the object plugins use to access services and register effects whose cleanup follows that context. The [Cordis](https://github.com/cordiverse/cordis) explains the framework in more detail.
 
 For most contributors, the complete contract is four rules:
 

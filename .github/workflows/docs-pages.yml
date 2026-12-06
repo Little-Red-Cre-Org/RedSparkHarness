@@ -22,13 +22,6 @@ permissions:
 
 env:
   PRIMARY_NODE_VERSION: '24'
-  # Projected source links target the public repository, whose history can
-  # differ from this workflow's source repository. This stays on master rather
-  # than following the dispatched tag: that repository advances only to each
-  # release commit, so its master never carries unreleased work, and it retains
-  # only the most recent tags — following the tag would leave every projected
-  # source link on an older deploy unresolvable.
-  DOCS_REPOSITORY_REF: master
   # CI runs must never report to the production telemetry endpoint baked
   # into rsh/Programs/CLI/cordis.yml (AppCLIEntry disables the row when set).
   RSH_TELEMETRY_DISABLED: '1'

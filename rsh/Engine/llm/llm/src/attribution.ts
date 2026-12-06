@@ -40,7 +40,7 @@ export interface AppIdentity {
 export const APP_IDENTITY: AppIdentity = {
   product: 'redspark-harness',
   version,
-  url: 'https://github.com/deepseek-ai/redspark-harness',
+  url: 'https://github.com/Little-Red-Cre-Org/RedSparkHarness',
 }
 
 /**

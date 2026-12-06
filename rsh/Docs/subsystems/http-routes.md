@@ -49,6 +49,6 @@ A registration disposer first removes that route from future matching, disconnec
 
 ## Consumers
 
-The Cordis `dsh-host-webserver` Provider owns its Node socket and consumes the shared table for HTTP and upgrade dispatch. Native Web Assets owns its selected Node listener and exposes `httpRoutes` to Native plugins, after protecting its `/api`, mounted channels, and Client page paths. A Native GitHub ingress registers its verified webhook route through that capability and uses the selected root execution owner; see the [Webhook subsystem](webhook.md).
+Native Web Host owns the listener and authenticates Connection requests. It serves the Client assets prepared by Native Web Assets and exposes the route registration capability to the selected Host plugins. The [Webhook subsystem](webhook.md) describes a feature that registers a verified ingress on that table.
 
-The [WebServer subsystem](web-server.md) documents the Cordis service, its bind/compression configuration, and index rendering. The [Core library README](../../Core/util/http-routes/README.md) documents the package entries.
+The [HTTP Server reference](web-server.md) covers listener ownership. The [Core library README](../../Core/util/http-routes/README.md) documents the package entries.

@@ -24,62 +24,65 @@ kind: "package-group"
 
 内核包负责启动与服务于页面，UI 功能包负责呈现页面。各包的 README 拥有自己的约定与配置。
 
-| 包 | 职责 | ctx 键 |
-|---|---|---|
-| [`web/`](web/README.zh.md) | 启动浏览器外壳 | — |
-| [`modules/`](modules/README.zh.md) | 加载浏览器侧客户端模块 | `ctx.clientModules` / `ctx.modules` |
-| [`connection/`](connection/README.zh.md) | 维护浏览器与宿主之间的 RPC 通信与事件投递 | `ctx.connection` |
-| [`file-upload/`](file-upload/README.zh.md) | 在页面线程之外发送原始 Blob 与字节流请求体 | `ctx.fileUpload` |
-| [`store/`](store/README.zh.md) | 提供不依赖 React 的 observable 与快照存储原语 | — |
-| [`locale/`](locale/README.zh.md) | 提供本地化偏好与消息词典 | `ctx.locale` |
-| [`test-runtime/`](../../../Tests/test-support/client-runtime/README.zh.md) | 为客户端功能包提供共享的仓库测试支持 | — |
-| [`ui-renderer/`](ui-renderer/README.zh.md) | 将 slot 数据绑定到 React，并挂载组装完成的应用 | `ctx.uiRenderer` |
-| [`ui-slots/`](ui-slots/README.zh.md) | 定义 UI 功能注册与组合扩展 slot 的方式 | — |
-| [`ui-session/`](ui-session/README.zh.md) | 把会话控制器状态适配为标准 Slot source 与钩子 | — |
-| [`ui-theme/`](ui-theme/README.zh.md) | 应用所选颜色主题 | — |
-| [`ui-primitives/`](ui-primitives/README.zh.md) | 提供共享 React 控件、图标与内容渲染器 | — |
-| [`ui-attachment/`](ui-attachment/README.zh.md) | 注册输入框与消息图片的附件呈现 | — |
-| [`ui-layout/`](ui-layout/README.zh.md) | 排列应用的主要区域 | — |
-| [`ui-sidebar/`](ui-sidebar/README.zh.md) | 展示工作区与会话导航 | — |
-| [`resources/`](resources/README.zh.md) | 统一资源模型：`useResource` 会话标准钩子背后的协议提供方 | `ctx.resources` |
-| [`ui-brand-official/`](ui-brand-official/README.zh.md) | 用官方名称与标记填充通用浏览器品牌 slot | — |
-| [`ui-conversation/`](ui-conversation/README.zh.md) | 展示当前对话及其输入界面 | — |
-| [`ui-approval/`](ui-approval/README.zh.md) | 展示批准请求并返回用户决策 | — |
-| [`ui-tool/`](ui-tool/README.zh.md) | 编排工具调用树与按工具键控的视图 | — |
-| [`ui-workflow-run/`](ui-workflow-run/README.zh.md) | 把持久工作流运行回放为嵌套对话折叠项 | — |
-| [`ui-goal/`](ui-goal/README.zh.md) | 展示与管理当前目标 | — |
-| [`ui-trajectory/`](ui-trajectory/README.zh.md) | 提供 agent（智能体）活动的其他视图 | — |
-| [`ui-context-insight/`](ui-context-insight/README.zh.md) | 展示会话上下文、跨会话用量和 Agent 编队活动 | — |
-| [`ui-commands/`](ui-commands/README.zh.md) | 提供会话感知的命令发现与分发 | — |
-| [`ui-input-trigger/`](ui-input-trigger/README.zh.md) | 协调内联命令与引用建议 | — |
-| [`ui-skill/`](ui-skill/README.zh.md) | 向内联建议添加 skill（技能）引用 | — |
-| [`ui-reference/`](ui-reference/README.zh.md) | 统一的 Web `@file` / `@session` 引用 source | — |
-| [`ui-subagent/`](ui-subagent/README.zh.md) | 提供 subagent 导航、子级 transcript（文本记录）状态与内联引用 | — |
-| [`ui-schedule/`](ui-schedule/README.zh.md) | 在只读标题栏目录中列出当前会话中生效的提醒 | — |
-| [`ui-jobs/`](ui-jobs/README.zh.md) | 在会话标题栏列出当前会话的后台任务 | — |
-| [`ui-model-selection/`](ui-model-selection/README.zh.md) | 在对话界面中提供模型选择 | — |
-| [`ui-permission-presets/`](ui-permission-presets/README.zh.md) | 配置默认权限并切换当前会话的访问模式 | — |
-| [`ui-plan/`](ui-plan/README.zh.md) | 展示生效中的 plan mode 状态及其退出控件 | — |
-| [`ui-settings-plugins/`](ui-settings-plugins/README.zh.md) | 负责「插件」设置分区、其标签页扩展点与可配置的宿主平面插件卡片 | — |
-| [`ui-user-questions/`](ui-user-questions/README.zh.md) | 展示 agent 请求的交互式问题 | — |
-| [`ui-settings/`](ui-settings/README.zh.md) | 承载设置界面及其扩展区域 | — |
-| [`ui-settings-general/`](ui-settings-general/README.zh.md) | 提供常规设置分区 | — |
-| [`ui-settings-models/`](ui-settings-models/README.zh.md) | 提供模型提供方配置与 DeepSeek 引导 | — |
-| [`ui-settings-plugin-inventory/`](ui-settings-plugin-inventory/README.zh.md) | 向「插件」设置贡献只读的 Host Loader 清单标签页 | — |
-| [`ui-deliverables/`](ui-deliverables/README.zh.md) | 生成已产出文件的轮次尾部与可点击的最终响应文件引用 | — |
-| [`ui-message-feedback/`](ui-message-feedback/README.zh.md) | 反馈界面：助手消息操作条中的逐消息赞踩，以及点赞、点踩与 `/feedback` 背后的反馈弹窗 | — |
-| [`ui-open-in-app/`](ui-open-in-app/README.zh.md) | 在已安装应用中打开工作区目录的会话标题栏拆分按钮 | — |
+| 包 | 职责 |
+|---|---|
+| [`web/`](web/README.zh.md) | 启动 Native Client 安装计划 |
+| [`modules/`](modules/README.zh.md) | 解析并加载选中的浏览器模块 |
+| [`connection/`](connection/README.zh.md) | 传输经过身份验证的请求与实时流 |
+| [`native-session/`](native-session/README.zh.md) | Native 会话与工作区操作 |
+| [`native-application/`](native-application/README.zh.md) | 会话视图、输入框与应用组装 |
+| [`ui-sidebar-right/`](ui-sidebar-right/README.zh.md) | 工作区与会话详情侧栏 |
+| [`file-upload/`](file-upload/README.zh.md) | 在页面线程之外发送原始 Blob 与字节流请求体 |
+| [`store/`](store/README.zh.md) | 提供不依赖 React 的 observable 与快照存储原语 |
+| [`locale/`](locale/README.zh.md) | 提供本地化偏好与消息词典 |
+| [`test-runtime/`](../../../Tests/test-support/client-runtime/README.zh.md) | 为客户端功能包提供共享的仓库测试支持 |
+| [`ui-renderer/`](ui-renderer/README.zh.md) | 将 slot 数据绑定到 React，并挂载组装完成的应用 |
+| [`ui-slots/`](ui-slots/README.zh.md) | 定义 UI 功能注册与组合扩展 slot 的方式 |
+| [`ui-session/`](ui-session/README.zh.md) | 把会话展示数据绑定到 Native slot |
+| [`ui-theme/`](ui-theme/README.zh.md) | 应用所选颜色主题 |
+| [`ui-primitives/`](ui-primitives/README.zh.md) | 提供共享 React 控件、图标与内容渲染器 |
+| [`ui-attachment/`](ui-attachment/README.zh.md) | 注册输入框与消息图片的附件呈现 |
+| [`ui-layout/`](ui-layout/README.zh.md) | 排列应用的主要区域 |
+| [`ui-sidebar/`](ui-sidebar/README.zh.md) | 展示工作区与会话导航 |
+| [`resources/`](resources/README.zh.md) | 通过已注册的 Provider 把资源地址解析为可观察快照 |
+| [`ui-brand-official/`](ui-brand-official/README.zh.md) | 用官方名称与标记填充通用浏览器品牌 slot |
+| [`ui-conversation/`](ui-conversation/README.zh.md) | 定义共享会话类型、工具记录及词典 |
+| [`ui-approval/`](ui-approval/README.zh.md) | 展示批准请求并返回用户决策 |
+| [`ui-tool/`](ui-tool/README.zh.md) | 编排工具调用树与按工具键控的视图 |
+| [`ui-workflow-run/`](ui-workflow-run/README.zh.md) | 把持久工作流运行回放为嵌套对话折叠项 |
+| [`ui-goal/`](ui-goal/README.zh.md) | 展示与管理当前目标 |
+| [`ui-trajectory/`](ui-trajectory/README.zh.md) | 提供 agent（智能体）活动的其他视图 |
+| [`ui-context-insight/`](ui-context-insight/README.zh.md) | 展示会话上下文、跨会话用量和 Agent 编队活动 |
+| [`ui-commands/`](ui-commands/README.zh.md) | 提供会话感知的命令发现与分发 |
+| [`ui-input-trigger/`](ui-input-trigger/README.zh.md) | 协调内联命令与引用建议 |
+| [`ui-skill/`](ui-skill/README.zh.md) | 向内联建议添加 skill（技能）引用 |
+| [`ui-reference/`](ui-reference/README.zh.md) | 统一的 Web `@file` / `@session` 引用 source |
+| [`ui-subagent/`](ui-subagent/README.zh.md) | 提供 subagent 导航、子级 transcript（文本记录）状态与内联引用 |
+| [`ui-schedule/`](ui-schedule/README.zh.md) | 在只读标题栏目录中列出当前会话中生效的提醒 |
+| [`ui-jobs/`](ui-jobs/README.zh.md) | 在会话标题栏列出当前会话的后台任务 |
+| [`ui-model-selection/`](ui-model-selection/README.zh.md) | 在对话界面中提供模型选择 |
+| [`ui-permission-presets/`](ui-permission-presets/README.zh.md) | 配置默认权限并切换当前会话的访问模式 |
+| [`ui-plan/`](ui-plan/README.zh.md) | 展示生效中的 plan mode 状态及其退出控件 |
+| [`ui-settings-plugins/`](ui-settings-plugins/README.zh.md) | 负责「插件」设置分区、其标签页扩展点与可配置的宿主平面插件卡片 |
+| [`ui-user-questions/`](ui-user-questions/README.zh.md) | 展示 agent 请求的交互式问题 |
+| [`ui-settings/`](ui-settings/README.zh.md) | 承载设置界面及其扩展区域 |
+| [`ui-settings-general/`](ui-settings-general/README.zh.md) | 提供常规设置分区 |
+| [`ui-settings-models/`](ui-settings-models/README.zh.md) | 提供模型提供方配置与 DeepSeek 引导 |
+| [`ui-settings-plugin-inventory/`](ui-settings-plugin-inventory/README.zh.md) | 向「插件」设置贡献只读的 Host Loader 清单标签页 |
+| [`ui-deliverables/`](ui-deliverables/README.zh.md) | 生成已产出文件的轮次尾部与可点击的最终响应文件引用 |
+| [`ui-message-feedback/`](ui-message-feedback/README.zh.md) | 反馈界面：助手消息操作条中的逐消息赞踩，以及点赞、点踩与 `/feedback` 背后的反馈弹窗 |
+| [`ui-open-in-app/`](ui-open-in-app/README.zh.md) | 在已安装应用中打开工作区目录的会话标题栏拆分按钮 |
 
 -----
 
 <a id="related-documentation"></a>
 ## 相关文档
 
-先从子系统参考与两份拥有跨包组合决策的 Agent Note 读起，再看服务于本页的宿主半侧。
+从模块加载、界面组装与 Host 通信的参考开始。
 
-- [客户端模块子系统](../../../Docs/subsystems/client-modules.zh.md)——web 插件表：`dsh.client` 声明、启动图协议与 bundle 路由。
-- [slot 系统标准](../../../../.agents/notes/implemented/architecture/2026-07-22-slot-type-chain-implementation.zh.md)——权威 slot 模型：注册、props 份额与存储。
-- [web 客户端架构 Agent Note](../../../../.agents/notes/implemented/architecture/2026-07-19-gui-web-client-architecture.zh.md)——加载链、对象层与客户端服务。
+- [Client 模块](../../../Docs/subsystems/client-modules.zh.md)介绍 Native Client 安装项与模块加载。
+- [Client Slot](../../../Docs/subsystems/slots.zh.md)介绍注册、作用域和组件状态。
+- [Web Client 架构](../../../Docs/subsystems/web-client.zh.md)说明 Host、Connection 与展示层的职责。
 - [宿主组地图](../host/README.zh.md)——服务于本浏览器半侧的宿主半侧。
 
 <a id="dev-note"></a>

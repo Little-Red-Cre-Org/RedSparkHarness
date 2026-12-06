@@ -32,7 +32,7 @@ import type { DshClientManifest, DshPackageManifest } from '@redspark/rsh-packag
 
 const client: DshClientManifest = { platform: 'web' }
 const manifest: DshPackageManifest = {
-  name: 'example-dsh-plugin',
+  name: 'example-rsh-module',
   version: '1.0.0',
   engines: { node: '>=24', dsh: '0.1.5-alpha.1' },
   dsh: {

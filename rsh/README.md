@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The harness is assembled from npm packages under `rsh/`, grouped by capability family: sessions and the agent loop, model-facing tools, shell and filesystem execution, web access, subagents, and more. Use this page as the top-level map: find the owning group, then open its README for the package list. Every package is scoped `@redspark/rsh-*`; each group README is its authoritative map.
+Use this map to find the group that owns a capability. Core supplies runtime infrastructure, Engine executes Agent turns and records Sessions, Modules provide selectable capabilities, and Programs assemble Desktop, the Web renderer, and other profile applications. Each group’s README maps its packages.
 
 ## Table of Contents
 
@@ -74,8 +74,8 @@ Every package lives in exactly one group; new packages join existing groups, and
 | [`cli/`](Programs/CLI/README.md) | Profile-only command-line application launcher |
 | [`tui/`](Programs/TUI/README.md) | Native terminal and presentation |
 | [`interaction/`](Modules/Official/interaction/README.md) | Human-collaboration plane: approval/interaction seams, permission preset, commands, ask-user tool |
-| [`host/`](Programs/Web/host/README.md) | Web-GUI host half: API gateway + HTTP route server |
-| [`client/`](Programs/Web/client/README.md) | Web-GUI browser half: shell, wire, object services, slots, `ui-*` plugins |
+| [`host/`](Programs/Web/host/README.md) | Native Web HTTP listener, Client assets, and Host integrations |
+| [`client/`](Programs/Web/client/README.md) | Native Client shared by Desktop and the Web development profile |
 | [`test-support/`](Tests/test-support/README.md) | Support infrastructure (testkits, invariants, replay, Loader smokes) |
 | [`runtime-diagnostics/`](Core/runtime-diagnostics/README.md) | Runtime diagnostics: package-owned invariant checks and reports |
 | [`util/`](Core/util/README.md) | Low-level zero-dependency utilities shared across groups (`Branded<B>`, home/path helpers, timeout, retention) |
@@ -85,7 +85,7 @@ Every package lives in exactly one group; new packages join existing groups, and
 <a id="release-expectations"></a>
 ## Release expectations
 
-Most groups are product — stable API. The exceptions: `e2b/` is a POC, `experimental/` is unreleased, and `test-support/`, `runtime-diagnostics/`, and `util/` are support with lower compatibility expectations.
+Public APIs are pre-stable. [Session format status](Docs/session-format-status.md) defines persistence release and migration rules. The [Desktop README](Programs/Desktop/README.md) covers the desktop runtime and packaging.
 
 -----
 

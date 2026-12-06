@@ -1,6 +1,7 @@
 # Agent Note: Compiler-independent Typert type model
 
 Status: implemented
+Archived: 2026-12-06
 
 English | [中文](2026-07-27-compiler-independent-typert-model.zh.md)
 

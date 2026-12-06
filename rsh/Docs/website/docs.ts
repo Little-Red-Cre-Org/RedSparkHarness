@@ -116,7 +116,7 @@ const homeAndGuide = pairedPages([
   {
     source: 'rsh/Docs/user/guide/index.md',
     route: 'guide/quickstart.md',
-    label: { root: '使用 Web UI', en: 'Use the Web UI' },
+    label: { root: '快速入门', en: 'Quick start' },
     sidebar: { root: 'zh-guide', en: 'en-guide' },
     section: { root: '入门', en: 'Guide' },
     order: 1,

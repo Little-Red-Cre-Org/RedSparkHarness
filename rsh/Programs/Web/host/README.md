@@ -1,5 +1,5 @@
 ---
-description: "Package map for the web GUI host half: the HTTP and SPA servers, workspace-directory picking implementations, the open-in-app launch routes, and the plugin inventory projection."
+description: "Host packages for Native Web and Desktop: HTTP listening, Client assets, directory selection, and IDE integration."
 kind: "package-group"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The `host/` group provides the web GUI's plain HTTP server, the SPA dist server that serves the built Web shell, the workspace-directory picking seam with its native, browse, and adaptive composition packages, the open-in-app application probe and launch routes, the read-only plugin inventory projection, and the read-only Native schedule projection. All nine packages are product packages; the browser transport lives in [`client/`](../client/README.md), and the composed application is [`rsh/Programs/CLI`](../../CLI/README.md) booting the `dsh-base` bundle that serves the web app under `rsh/Programs/Web/application/`. The picker backends replace one another behind the shared seam.
+The `host/` group supplies the HTTP listener, Native Client assets, and Host integrations used by Native Web and Desktop. Use the [Web API group](../api/README.md) for Session and Workspace routes and the [Client group](../client/README.md) for presentation.
 
 ## Table of Contents
 
@@ -22,16 +22,19 @@ The `host/` group provides the web GUI's plain HTTP server, the SPA dist server 
 <a id="packages"></a>
 ## Packages
 
-Nine packages play the host roles; each package README owns its contract and configuration.
+Each package README covers its configuration and behavior.
 
-| Package | Role | ctx key |
-|---|---|---|
-| [`directory-picker/`](directory-picker/README.md) | Workspace-directory picking seam: capability contract and error vocabulary | `directoryPicker` |
-| [`directory-picker-native/`](directory-picker-native/README.md) | Native-OS-chooser backend for operators at the host display | `directoryPicker` |
-| [`directory-picker-browse/`](directory-picker-browse/README.md) | In-app directory-browser backend, including for remote clients | `directoryPicker` |
-| [`directory-picker-auto/`](directory-picker-auto/README.md) | Host-adaptive chooser that mounts the matching backend at boot | mounts a backend |
-| [`open-in-app/`](open-in-app/README.md) | Application probe, icon, and launch routes opening the workspace directory in an installed application | consumes `ctx.webServer` |
-| [`native-schedule-controller/`](native-schedule-controller/README.md) | Read-only authenticated Native schedule list and follow endpoints | consumes `hostConnection` and `taskScheduler` |
+| Package | Role |
+|---|---|
+| [`native-web-host/`](native-web-host/README.md) | Authenticated HTTP listener for the Native Web profile |
+| [`native-web-assets/`](native-web-assets/README.md) | Builds and serves the selected Native Client assets |
+| [`native-ide/`](native-ide/README.md) | Manages Code OSS workspaces and server lifecycles |
+| [`directory-picker/`](directory-picker/README.md) | Workspace-directory picking seam: capability contract and error vocabulary |
+| [`directory-picker-native/`](directory-picker-native/README.md) | Native-OS-chooser backend for operators at the host display |
+| [`directory-picker-browse/`](directory-picker-browse/README.md) | In-app directory-browser backend, including for remote clients |
+| [`directory-picker-auto/`](directory-picker-auto/README.md) | Host-adaptive chooser that mounts the matching backend at boot |
+| [`open-in-app/`](open-in-app/README.md) | Application probe, icon, and launch routes opening the workspace directory in an installed application |
+| [`native-schedule-controller/`](native-schedule-controller/README.md) | Read-only authenticated Native schedule list and follow endpoints |
 
 -----
 
@@ -42,7 +45,7 @@ Start with the subsystem references for the transport and the workspace records,
 
 - [HTTP server subsystem](../../../Docs/subsystems/web-server.md) — the webserver's routes, matching order, and config.
 - [Workspace subsystem](../../../Docs/subsystems/workspace.md) — the workspace records the directory picker feeds.
-- [Web config-tree boot and transport layering](../../../../.agents/notes/implemented/architecture/2026-07-24-web-config-tree-boot-and-transport-layering.md) — ownership of the Web transport layers.
+- [Web API transport](../../../Docs/api-gateway.md) identifies the request and stream owners.
 
 <a id="dev-note"></a>
 ## Dev Note
