@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /** Right-bar workspace sections render through the slot the shell occupies. */
+import type { ReactNode } from 'react'
 import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
@@ -55,20 +56,18 @@ it('shows files, changes, activity, and fullscreen workspace tools', async () =>
       })
       context.provide('clientNativeConversation', conversation)
       context.provide('clientNativeSession', {
-        history: vi.fn(async () => ({
-          header, events: [{ type: 'turn/start', seq: 1, time: 2, data: { turn: 1 } }], inheritedEventCount: 0,
-        })),
-        close: () => {},
-      })
-      context.provide('clientNativeWorkspaceFiles', files)
-      context.provide('clientNativeSourceControl', source)
+        history: async () => ({ header, events: [], inheritedEventCount: 0 }),
+        close: async () => {},
+      } as never)
+      context.provide('clientNativeWorkspaceFiles', files as never)
+      context.provide('clientNativeSourceControl', source as never)
     },
   }
   const shell: NativePlugin = {
     apiVersion: 1, name: 'test-rightbar-shell', targets: ['client'], requires: ['clientSlots', 'clientRenderer'], provides: [],
     resolve: () => (context) => {
       const slots = context.require('clientSlots')
-      type Render = (props: { renderSlot: (slot: string, owner?: object) => unknown }) => unknown
+      type Render = (props: { renderSlot: (slot: string, owner?: object) => ReactNode }) => ReactNode
       const register = slots.register as (options: object, component: Render) => () => void
       context.own(register({
         name: 'root',
