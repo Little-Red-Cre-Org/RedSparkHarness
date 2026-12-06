@@ -33,15 +33,19 @@ it('shows files, changes, activity, and fullscreen workspace tools', async () =>
   const conversation = createSnapshotStore<NativeConversationSnapshot>({
     sessions: [row], selected: id, header, state: 'ready', events: [],
   })
-  const files = { list: vi.fn(async () => ({ path: '.', truncated: false, entries: [{ name: 'notes.txt', type: 'file' }] })),
+  const files = { list: vi.fn(async () => ({ path: '.', truncated: false, entries: [{ name: 'notes.txt', type: 'file' as const }] })),
     read: vi.fn(async () => ({ text: 'hello', lines: 1, eof: true, version: 'v1', offset: 1, absolutePath: '/workspace/app/notes.txt' })),
     stat: vi.fn(), readAll: vi.fn(async () => ({ data: btoa('hello'), version: 'v1', absolutePath: '/workspace/app/notes.txt' })),
     readRelated: vi.fn(), follow: async function* () { yield { kind: 'ready' } } }
-  const source = { status: vi.fn(async () => ({ kind: 'git', branch: 'main', truncated: false, changes: [{ path: 'notes.txt', group: 'working', status: 'M' }] })),
-    diff: vi.fn(async () => ({ text: '@@ -1 +1 @@\n-old\n+new\n', truncated: false })) }
+  const change = { path: 'notes.txt', group: 'working' as const, status: 'M' }
+  const source = {
+    status: vi.fn(async () => ({ kind: 'git' as const, branch: 'main', truncated: false, changes: [change] })),
+    diff: vi.fn(async () => ({ text: '@@ -1 +1 @@\n-old\n+new\n', truncated: false })),
+  }
   const services: NativePlugin = {
     apiVersion: 1, name: 'test-rightbar-services', targets: ['client'], requires: [],
-    provides: ['clientNativeLayout', 'clientNativeConversation', 'clientNativeSession', 'clientNativeWorkspaceFiles', 'clientNativeSourceControl'],
+    provides: ['clientNativeLayout', 'clientNativeConversation', 'clientNativeSession',
+      'clientNativeWorkspaceFiles', 'clientNativeSourceControl'],
     resolve: () => (context) => {
       context.provide('clientNativeLayout', {
         layoutInfo, isRightbarShown: () => layoutInfo.getSnapshot().rightbarShown, collapseNarrow: () => {},
@@ -50,7 +54,12 @@ it('shows files, changes, activity, and fullscreen workspace tools', async () =>
         selectPanel: () => {},
       })
       context.provide('clientNativeConversation', conversation)
-      context.provide('clientNativeSession', { history: vi.fn(async () => ({ header, events: [{ type: 'turn/start', seq: 1, time: 2, data: { turn: 1 } }], inheritedEventCount: 0 })), close: () => {} })
+      context.provide('clientNativeSession', {
+        history: vi.fn(async () => ({
+          header, events: [{ type: 'turn/start', seq: 1, time: 2, data: { turn: 1 } }], inheritedEventCount: 0,
+        })),
+        close: () => {},
+      })
       context.provide('clientNativeWorkspaceFiles', files)
       context.provide('clientNativeSourceControl', source)
     },
@@ -59,11 +68,16 @@ it('shows files, changes, activity, and fullscreen workspace tools', async () =>
     apiVersion: 1, name: 'test-rightbar-shell', targets: ['client'], requires: ['clientSlots', 'clientRenderer'], provides: [],
     resolve: () => (context) => {
       const slots = context.require('clientSlots')
-      context.own(slots.register({ name: 'root', children: { rightbar: { kind: 'single', scope: 'root' }, main: { kind: 'single', scope: 'root' } } },
-        ({ renderSlot }) => <div data-center-col data-sidebar-col>
-          {renderSlot('rightbar', { width: 360, viewportWidth: 1280, canShow: true })}
-          {renderSlot('main', {})}
-        </div>))
+      type Render = (props: { renderSlot: (slot: string, owner?: object) => unknown }) => unknown
+      const register = slots.register as (options: object, component: Render) => () => void
+      context.own(register({
+        name: 'root',
+        children: { rightbar: { kind: 'single', scope: 'root' }, main: { kind: 'single', scope: 'root' } },
+      },
+      ({ renderSlot }) => <div data-center-col data-sidebar-col>
+        {renderSlot('rightbar', { width: 360, viewportWidth: 1280, canShow: true })}
+        {renderSlot('main', {})}
+      </div>))
       const container = document.createElement('div')
       document.body.append(container)
       context.own(context.require('clientRenderer').mount(container, { render: () => slots.renderSlot('root', {}) }, context.signal))
