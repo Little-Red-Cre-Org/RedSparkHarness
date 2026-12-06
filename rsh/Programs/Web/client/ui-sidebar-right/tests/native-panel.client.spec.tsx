@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { NativeHost, NativeScope, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
 import { createSnapshotStore } from '@redspark/rsh-client-store'
 import { SessionId, type SessionHeader } from '@redspark/rsh-session/types'
-import type { NativeSessionListItem } from '@redspark/rsh-client-native-session/native'
+import type { NativeSessionListItem, NativeWorkspaceFilesClient } from '@redspark/rsh-client-native-session/native'
 import type { NativeConversationSnapshot } from '@redspark/rsh-client-ui-session/native'
 import type { LayoutInfo } from '@redspark/rsh-client-ui-layout/native'
 import { plugin as renderer } from '../../ui-renderer/src/native.ts'
@@ -141,7 +141,7 @@ it('opens side chat, child sessions, and center documents from the workspace pan
       } as never)
       context.provide('clientNativeConversation', conversation as never)
       context.provide('clientNativeSession', { history: async () => ({ header, events: [], inheritedEventCount: 0 }) } as never)
-      context.provide('clientNativeWorkspaceFiles', files)
+      context.provide('clientNativeWorkspaceFiles', files as unknown as NativeWorkspaceFilesClient)
       context.provide('clientNativeSourceControl', source)
     },
   }

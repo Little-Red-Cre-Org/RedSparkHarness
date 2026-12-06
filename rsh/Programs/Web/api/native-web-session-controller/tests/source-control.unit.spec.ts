@@ -112,7 +112,7 @@ it('skips undecodable and disallowed status rows and bounds a surrogate diff', a
       ? result('# branch.head trial\u0000? empty.sh\u0000') : result(config)))
     const decodeDescriptor = Object.getOwnPropertyDescriptor(TextDecoder.prototype, 'decode')
     TextDecoder.prototype.decode = function (input?: AllowSharedBufferSource) {
-      const bytes = input instanceof Uint8Array ? input : new Uint8Array(input ?? new ArrayBuffer(0))
+      const bytes = input instanceof Uint8Array ? input : new Uint8Array()
       if (bytes.byteLength === 1) throw new Error('decoder')
       return Buffer.from(bytes).toString('utf8')
     }

@@ -174,7 +174,8 @@ it('publishes workspace visibility from the optional layout service', () => {
   const slots = {
     inject: (_slot: string, bind: () => () => void) => bind(),
     register: (options: { inject: () => { hooks: typeof captured.hooks } }) => {
-      captured.hooks = options.inject().hooks
+      const hooks = options.inject().hooks
+      if (hooks !== undefined) captured.hooks = hooks
       return () => {}
     },
   }

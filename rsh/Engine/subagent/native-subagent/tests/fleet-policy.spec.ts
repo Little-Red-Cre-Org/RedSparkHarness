@@ -123,13 +123,16 @@ it('reserves continuable and one-shot children and archives a running child', as
   context.require = ((name: Parameters<NativeContext['require']>[0]) => {
     const execution: unknown = saved(name)
     if (name !== 'sessionExecution') return execution as ReturnType<typeof saved>
-    return withDelegate(execution, async (_agent: NativeAgent, _session: Session, _request: unknown, admitted: AbortSignal) => {
+    const failDelegate = async (
+      _agent: NativeAgent, _session: Session, _request: unknown, admitted: AbortSignal,
+    ): Promise<never> => {
       failSignal = admitted
       failedEntered.resolve(undefined)
-      await new Promise((_resolve, reject) => {
+      return await new Promise<never>((_resolve, reject) => {
         admitted.addEventListener('abort', () => { reject(new Error('delegate failed')) })
       })
-    }) as ReturnType<typeof saved>
+    }
+    return withDelegate(execution, failDelegate) as ReturnType<typeof saved>
   }) as typeof context.require
   const failing = provider.run({ ...request, id: failingId, prompt: [] }, signal)
   await failedEntered.promise

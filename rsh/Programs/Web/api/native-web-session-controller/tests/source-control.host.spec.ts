@@ -54,7 +54,7 @@ async function fixture(cleanup: (fn: () => Promise<void>) => void, options: {
   const workspacePath = options.workspacePath
   const selections = workspacePath === undefined ? {} : {
     workspaceRegistry: { archivedSessionIds: [], list: () => [{ id: 'ws-1', path: workspacePath, sessionIds: [id] }] },
-  } as NativeWebSelectionProviders
+  } as unknown as NativeWebSelectionProviders
   const persistence = {
     stat: async (key: typeof id) => key === id ? { header } : undefined,
   } as unknown as NativeSessionPersistenceOperations

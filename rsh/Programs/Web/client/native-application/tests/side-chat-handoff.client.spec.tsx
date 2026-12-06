@@ -68,7 +68,7 @@ it('hands a side Session to the main conversation and keeps its draft', async ()
       if (holdHistory) await new Promise<void>((resolve) => { historyWaiting = resolve })
       const item = rows.find(candidate => candidate.header.id === id)
       const fallback = rows[0]
-      if (item === undefined && fallback === undefined) throw new Error('missing Session')
+      if (fallback === undefined) throw new Error('missing Session')
       return { header: item?.header ?? fallback.header, events: [], inheritedEventCount: 0 }
     }),
     subagentHistory: vi.fn(async () => {
@@ -122,12 +122,16 @@ it('hands a side Session to the main conversation and keeps its draft', async ()
     resolve: () => (context) => {
       context.provide('clientNativeSession', client as unknown as NativeSessionClient)
       context.provide('clientNativeWorkspace', workspace)
-      context.provide('clientNativeDirectoryPicker', { list: async () => ({ path: '/work', home: '/work', entries: [], crumbs: [], roots: [] }) })
+      context.provide('clientNativeDirectoryPicker', {
+        pick: async () => null,
+        list: async () => ({ path: '/work', home: '/work', entries: [], crumbs: [], roots: [] }),
+        createDirectory: async () => '/work/new',
+      })
       context.provide('clientNativeTheme', {
         toggle: () => {}, setPreference: () => {}, setFontSize: () => {},
         getSnapshot: () => ({ preference: 'system', resolved: 'light', fontSize: 14 }),
         subscribe: () => () => {},
-      })
+      } as unknown as Parameters<typeof context.provide<'clientNativeTheme'>>[1])
     },
   }
   let conversation: NativeConversationController | undefined

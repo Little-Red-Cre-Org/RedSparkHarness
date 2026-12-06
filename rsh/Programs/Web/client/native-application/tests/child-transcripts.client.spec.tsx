@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionId, SessionSeq, type SessionEvent, type SessionHeader } from '@redspark/rsh-session/types'
+import type { NativeSessionClient } from '@redspark/rsh-client-native-session/native'
 import type { ConversationSnapshot } from '../src/controller.ts'
 import { ChildTranscripts } from '../src/child-transcripts.tsx'
 
@@ -57,23 +58,23 @@ it('loads a grandchild from its direct parent and reports an unreadable history'
 it('ignores an aborted child history and a non-error failure', async () => {
   const rows = [row(root), row(child, root)]
   let rejectHistory: (error: unknown) => void = () => {}
-  const subagentHistory = vi.fn((_request, signal: AbortSignal) => new Promise((_resolve, reject) => {
+  const subagentHistory = vi.fn<NativeSessionClient['subagentHistory']>((_request, signal) => new Promise((_resolve, reject) => {
     rejectHistory = reject
-    signal.addEventListener('abort', () => { reject(new DOMException('aborted', 'AbortError')) })
+    signal?.addEventListener('abort', () => { reject(new DOMException('aborted', 'AbortError')) })
   }))
   const view = render(<ChildTranscripts parentSessionId={root} preferredChildId={child} rows={rows}
     client={{ subagentHistory }} loadImage={vi.fn(async () => new Blob())} locale="en" t={t} />)
   view.unmount()
   rejectHistory(new DOMException('aborted', 'AbortError'))
-  const failed = vi.fn().mockRejectedValueOnce('offline')
+  const failed = vi.fn<NativeSessionClient['subagentHistory']>().mockRejectedValueOnce('offline')
   render(<ChildTranscripts parentSessionId={root} rows={rows} client={{ subagentHistory: failed }}
     loadImage={vi.fn(async () => new Blob())} locale="zh" t={t} />)
   await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('childTranscriptUnavailable') })
 })
 
 it('resolves after unmount without publishing a transcript', async () => {
-  let resolveHistory: (value: unknown) => void = () => {}
-  const subagentHistory = vi.fn(() => new Promise((resolve) => { resolveHistory = resolve }))
+  let resolveHistory: (value: Awaited<ReturnType<NativeSessionClient['subagentHistory']>>) => void = () => {}
+  const subagentHistory = vi.fn<NativeSessionClient['subagentHistory']>(() => new Promise((resolve) => { resolveHistory = resolve }))
   const view = render(<ChildTranscripts parentSessionId={root} preferredChildId={child} rows={[row(root), row(child, root)]}
     client={{ subagentHistory }} loadImage={vi.fn(async () => new Blob())} locale="en" t={t} />)
   view.unmount()
