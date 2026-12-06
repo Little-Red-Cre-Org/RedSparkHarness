@@ -625,6 +625,18 @@ function thrownError(value: unknown): Error {
   return new Error(typeof value === 'string' ? value : 'native-headless: turn failed', { cause: value })
 }
 
+/**
+ * Report whether `error` is the abort reason already owned by `signal`.
+ * The continuation driver treats that exact reason, and an AbortError wrapping it, as an expected interruption.
+ * @param signal - turn signal.
+ * @param error - failure recorded while the turn was aborting.
+ * @returns true when throwing the signal preserves the reason the driver already recognizes.
+ */
+function isActiveAbort(signal: AbortSignal, error: unknown): boolean {
+  return signal.aborted && (error === signal.reason
+    || (error instanceof Error && error.name === 'AbortError' && error.cause === signal.reason))
+}
+
 /** One profile-owned application; the host cancels admitted work before releasing its Providers. */
 export class NativeHeadlessApplication implements NativeApplication {
   /** Exact Program operations over its own Agent and Session writers. */
@@ -2515,7 +2527,9 @@ export class NativeHeadlessApplication implements NativeApplication {
                   } else if (command.reason === 'usage-limit' || command.reason === 'fatal' || command.reason === 'truncated' || command.reason === 'error' || command.reason === 'aborted') {
                     if (command.reason === 'aborted') {
                       if (settlementFailure !== undefined) throw thrownError(settlementFailure)
-                      if (cancellationError !== undefined) throw thrownError(cancellationError)
+                      if (cancellationError !== undefined && !isActiveAbort(signal, cancellationError)) {
+                        throw thrownError(cancellationError)
+                      }
                       signal.throwIfAborted()
                     }
                     const code = command.reason === 'usage-limit' ? 'USAGE_LIMIT'

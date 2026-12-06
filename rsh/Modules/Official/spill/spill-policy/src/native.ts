@@ -92,30 +92,37 @@ function preview(text: string, budget: number): { text: string; omitted: Omitted
   return { text: kept.text, omitted: kept.omittedBytes }
 }
 
-/** Keep `hold` inside `cap` when a head/tail split would drop it. */
-function clipToBytes(text: string, cap: number): string {
+/** Keep the end of `text` inside `cap` so a trailing status marker survives. */
+function clipTail(text: string, cap: number): string {
   let result = text
-  while (Buffer.byteLength(result, 'utf8') > cap) result = result.slice(0, -1)
+  while (Buffer.byteLength(result, 'utf8') > cap && result.length > 0) result = result.slice(1)
   return result
 }
 
 /**
- * Preview `text` inside `cap` without dropping `hold`.
+ * Preview `text` inside `cap` with the loss notice before the recorded suffix.
+ * A matching suffix is removed from the preview input so the status marker stays last and is not repeated.
  * @param text - pristine rendered text.
  * @param cap - maximum UTF-8 bytes.
- * @param hold - collector-loss notice that must remain visible.
+ * @param lossNotice - collector-loss notice. Empty when every truncated stream has a spill.
+ * @param suffix - renderer suffix, including the exit marker.
  * @returns the bounded preview.
  */
-function previewRetaining(text: string, cap: number, hold: string): string {
-  if (hold.length === 0) return preview(text, cap).text
+function previewRetaining(text: string, cap: number, lossNotice: string, suffix: string): string {
+  const reserved = [lossNotice, suffix].filter(part => part.length > 0).join('\n')
+  if (reserved.length === 0) return preview(text, cap).text
   const generic = preview(text, cap).text
-  if (generic.includes(hold) && Buffer.byteLength(generic, 'utf8') <= cap) return generic
-  const trailerBytes = Buffer.byteLength(hold, 'utf8') + 1
-  if (trailerBytes > cap) return clipToBytes(hold, cap)
-  const body = preview(text, cap - trailerBytes).text
-  if (body.includes(hold)) return body
-  const combined = body.length > 0 ? `${body}\n${hold}` : hold
-  return Buffer.byteLength(combined, 'utf8') <= cap ? combined : clipToBytes(hold, cap)
+  if ((lossNotice.length === 0 || generic.includes(lossNotice)) && (suffix.length === 0 || generic.endsWith(suffix))
+    && Buffer.byteLength(generic, 'utf8') <= cap) return generic
+  const source = suffix.length > 0 && text.endsWith(suffix)
+    ? text.slice(0, -suffix.length).replace(/\n$/, '')
+    : text
+  const trailerBytes = Buffer.byteLength(`\n${reserved}`, 'utf8')
+  if (trailerBytes > cap) return clipTail(reserved, cap)
+  let body = preview(source, cap - trailerBytes).text
+  if (lossNotice.length > 0 && body.endsWith(lossNotice)) body = body.slice(0, -lossNotice.length).replace(/\n$/, '')
+  const combined = body.length > 0 ? `${body}\n${reserved}` : reserved
+  return Buffer.byteLength(combined, 'utf8') <= cap ? combined : clipTail(reserved, cap)
 }
 
 
@@ -219,8 +226,9 @@ export const plugin: NativePlugin = {
         if (namedCap !== undefined && totalBytes > namedCap) {
           const attachment = await saveNamedToolFile(context.optional('attachments'), text, call.name)
           if (attachment !== undefined) {
-            const hold = pristine && record !== undefined ? record.lossNotice : ''
-            const previewText = hold.length > 0 ? previewRetaining(text, namedCap, hold) : preview(text, namedCap).text
+            const previewText = pristine
+              ? previewRetaining(text, namedCap, record.lossNotice, record.suffix)
+              : preview(text, namedCap).text
             const content: ContentBlock[] = [
               ...previewText.length === 0 ? [] : [{ type: 'text' as const, text: previewText }],
               { type: 'file', attachment },

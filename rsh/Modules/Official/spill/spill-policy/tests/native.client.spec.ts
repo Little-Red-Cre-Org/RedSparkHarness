@@ -241,35 +241,40 @@ it('does not restore collector bytes when the presentation was already rewritten
   expect(JSON.stringify(kept)).not.toContain('OPEN')
 })
 
-it('keeps a collector loss notice inside the named-cap preview', async () => {
+it('keeps the loss notice and the exit marker inside the named-cap preview', async () => {
   const call = (name: string) => ({
     name, callId: 'call-1', session: { header: { id: 'session-1' } }, signal: new AbortController().signal,
   })
-  const stdout = 'S'.repeat(4000)
-  const stderr = 'E'.repeat(4000)
+  const stdout = 'S'.repeat(20_000)
+  const stderr = 'E'.repeat(20_000)
   const loss = '[output truncated; full output: (unavailable)]'
-  const rendered = `${stdout}\n${loss}\n[stderr]\n${stderr}\n[exit code: 17]`
+  const suffix = '[exit code: 17]'
+  const rendered = `${stdout}\n${loss}\n[stderr]\n${stderr}\n${suffix}`
   const value = {
     kind: 'foreground', exitCode: 17, signal: null, timedOut: false, aborted: false, timeoutMs: 1000,
     stdout: { text: stdout, truncated: true },
     stderr: { text: stderr, truncated: false },
   }
-  rememberForegroundRender(value, { text: rendered, suffix: '[exit code: 17]', lossNotice: loss })
+  rememberForegroundRender(value, { text: rendered, suffix, lossNotice: loss })
   const original = { kind: 'accept', content: [{ type: 'text', text: rendered }], value }
-  const saveFile = vi.fn(async (input: { data: Uint8Array; name?: string }) => ({
-    attachmentId: 'sha256:loss', name: input.name ?? 'bash.txt', bytes: input.data.byteLength,
-  }))
-  const saveFileStream = vi.fn()
-  const { registered } = install({ maxInlineBytes: 1000, toolInlineBytes: { bash: 512 } }, { saveText: vi.fn() },
-    { saveFile, saveFileStream })
-  const fallback = await registered.result!(call('bash'), original, async () => original) as {
-    content: { type: string; text?: string }[]
+  for (const cap of [512, 8192]) {
+    const saveFile = vi.fn(async (input: { data: Uint8Array; name?: string }) => ({
+      attachmentId: 'sha256:loss', name: input.name ?? 'bash.txt', bytes: input.data.byteLength,
+    }))
+    const saveFileStream = vi.fn()
+    const { registered } = install({ maxInlineBytes: 20_000, toolInlineBytes: { bash: cap } }, { saveText: vi.fn() },
+      { saveFile, saveFileStream })
+    const fallback = await registered.result!(call('bash'), original, async () => original) as {
+      content: { type: string; text?: string }[]
+    }
+    expect(saveFileStream).not.toHaveBeenCalled()
+    expect(saveFile).toHaveBeenCalledWith({ data: Buffer.from(rendered, 'utf8'), name: 'bash.txt' })
+    const preview = fallback.content.find(block => block.type === 'text')?.text ?? ''
+    expect(preview).toContain(loss)
+    expect(preview.endsWith(suffix)).toBe(true)
+    expect(preview.lastIndexOf(loss)).toBeLessThan(preview.lastIndexOf(suffix))
+    expect(Buffer.byteLength(preview, 'utf8')).toBeLessThanOrEqual(cap)
   }
-  expect(saveFileStream).not.toHaveBeenCalled()
-  expect(saveFile).toHaveBeenCalledWith({ data: Buffer.from(rendered, 'utf8'), name: 'bash.txt' })
-  const preview = fallback.content.find(block => block.type === 'text')?.text ?? ''
-  expect(preview).toContain(loss)
-  expect(Buffer.byteLength(preview, 'utf8')).toBeLessThanOrEqual(512)
 })
 
 describe('the model-facing arm', () => {
