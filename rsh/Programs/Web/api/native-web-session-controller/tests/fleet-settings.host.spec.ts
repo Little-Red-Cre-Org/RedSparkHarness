@@ -196,7 +196,7 @@ it('rejects a closed lineage, a replaced reservation, and an archived slot that 
   } finally { await fleet.dispose(); await settings.dispose() }
 
   const owned = header('owned')
-  const active = { owners: () => [{ session: { id: owned.id, header: owned } }] }
+  const active = { owners: () => [{ session: { id: owned.id, header: owned } }] } as never
   let document: NativeSettingsSection = {}
   const ownedSettings = new NativeSettings({
     load: async () => document,
@@ -243,11 +243,13 @@ it('rejects a closed lineage, a replaced reservation, and an archived slot that 
     const cyclic = { ...header('cyclic', archivedRoot), parentSession: SessionId('cyclic') }
     known.set(cyclic.id, cyclic)
     await expect(closed.reserve(cyclic, SessionId('loop'), false, signal)).rejects.toThrow(/lineage/u)
-    const loose = { ...header('loose', top), parentSession: undefined, origin: 'subagent' as const }
+    const { parentSession: _parent, ...looseRest } = header('loose', top)
+    const loose = { ...looseRest, origin: 'subagent' as const }
     await expect(closed.reserve(loose, SessionId('loose-child'), false, signal)).rejects.toThrow(/lineage/u)
     const nested = header('nested', drifted)
     await expect(closed.reserve(nested, SessionId('moved'), false, signal)).rejects.toThrow(/unavailable/u)
-    const shallow = { id: SessionId('shallow'), cwd: '/fleet-project', version: SESSION_FORMAT_VERSION, createdAt: 1, isSeeded: false }
+    const shallow = { id: SessionId('shallow'), cwd: '/fleet-project', version: SESSION_FORMAT_VERSION,
+      createdAt: 1, isSeeded: false } as SessionHeader
     const release = await closed.reserve(shallow, SessionId('depth'), false, signal)
     release(false)
     await closed.dispose()

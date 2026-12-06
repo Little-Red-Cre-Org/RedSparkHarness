@@ -166,12 +166,12 @@ it('stops a delivery when the child is archived at each admission point', async 
 
   archived = false
   const afterObserve = new NativeSubagentContinuations(context, 'spawn', () => {}, () => {}, () => archived, async () => {})
-  operations.observe = async () => { archived = true; return observed }
+  operations.observe = (async () => { archived = true; return observed }) as unknown as typeof operations.observe
   await expect(afterObserve.send(agent, session, childId, [], signal)).rejects.toThrow(/archived/u)
 
   archived = false
   const afterRetain = new NativeSubagentContinuations(context, 'spawn', () => {}, () => {}, () => archived, async () => { archived = true })
-  operations.observe = async () => observed
+  operations.observe = (async () => observed) as unknown as typeof operations.observe
   await expect(afterRetain.send(agent, session, childId, [], signal)).rejects.toThrow(/archived/u)
 
   archived = false

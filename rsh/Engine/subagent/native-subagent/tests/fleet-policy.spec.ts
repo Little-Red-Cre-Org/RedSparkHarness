@@ -95,7 +95,7 @@ it('reserves continuable and one-shot children and archives a running child', as
   const failedEntered = Promise.withResolvers<undefined>()
   let failSignal: AbortSignal | undefined
   const saved = context.require
-  context.require = ((name: string) => {
+  context.require = ((name: Parameters<NativeContext['require']>[0]) => {
     const execution = saved(name)
     if (name !== 'sessionExecution') return execution
     return { ...execution, delegate: async (_agent: NativeAgent, _session: Session, _request: unknown, admitted: AbortSignal) => {
