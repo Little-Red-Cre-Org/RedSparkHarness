@@ -75,8 +75,9 @@ it('reserves continuable and one-shot children and archives a running child', as
   } as unknown as NativeContext
   const provider = new NativeSpawnSubagents(context, 'spawn')
   const releases: boolean[] = []
+  const reservedIds: SessionId[] = []
   const policy: NativeSubagentFleetPolicy = {
-    reserve: async () => (retained) => { releases.push(retained) },
+    reserve: async (_parent, id) => { reservedIds.push(id); return (retained) => { releases.push(retained) } },
     isClosed: () => false,
     retainExisting: async () => { throw new Error('slot retained') },
     archive: async (_parent, _target, close) => { await close() },
@@ -86,8 +87,16 @@ it('reserves continuable and one-shot children and archives a running child', as
     agent, session, label: 'child', prompt: [], maxDepth: 1, routeOverrides: {},
     config: { cwd: '/workspace', provider: 'model', model: 'test', systemPrompt: '', maxSteps: 1, builtinTools: false },
   } }
+  await provider.sendMessage({ agent, session, target: childId, content: [{ type: 'text', text: 'resume' }] }, signal)
   await expect(provider.startContinuable(bare, signal)).resolves.toMatchObject({ provider: 'spawn' })
   const unregister = provider.registerFleetPolicy(policy)
+  await expect(provider.startContinuable(bare, signal)).resolves.toMatchObject({ id: reservedIds.at(-1) })
+  const anonymous = provider.run(bare, signal)
+  await entered.promise
+  const anonymousId = reservedIds.at(-1)
+  if (anonymousId === undefined) throw new Error('anonymous child was not reserved')
+  await provider.archive({ agent, session, target: anonymousId }, signal)
+  await expect(anonymous).rejects.toBeTruthy()
   expect(() => { provider.registerFleetPolicy(policy) }).toThrow(/already registered/u)
   await provider.archive({ agent, session, target: SessionId('absent-child') }, signal)
   const request: NativeSubagentRequest = {
@@ -100,7 +109,7 @@ it('reserves continuable and one-shot children and archives a running child', as
   await expect(provider.sendMessage({ agent, session, target: cold, content: [] }, signal)).rejects.toThrow(/slot retained/u)
   observed.header.id = childId
   await expect(provider.startContinuable(request, signal)).resolves.toMatchObject({ id: childId })
-  expect(releases).toEqual([true])
+  expect(releases).toEqual([true, false, true])
   const runningId = SessionId('running-child')
   const running = provider.run({ ...request, id: runningId, prompt: [] }, signal)
   await entered.promise
