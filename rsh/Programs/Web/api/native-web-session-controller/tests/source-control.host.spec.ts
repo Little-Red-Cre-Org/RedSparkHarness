@@ -1,6 +1,6 @@
 /** Native Session source control reads exercise real repositories through the Host RPC handler. */
 import { execFileSync } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { devNull, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -12,7 +12,7 @@ import type { NativeHeadlessApplication } from '@redspark/rsh-native-headless/na
 import type { NativeActiveSessionOperations } from '@redspark/rsh-native-session-execution'
 import { SESSION_FORMAT_VERSION, SessionId } from '@redspark/rsh-session/native'
 import type { NativeSessionPersistenceOperations } from '@redspark/rsh-session-persistence/native'
-import { NativeWebSessionService, resolveNativeWebSessionConfig } from '../src/native.ts'
+import { NativeWebSessionService, resolveNativeWebSessionConfig, type NativeWebSelectionProviders } from '../src/native.ts'
 
 const sandboxAvailable = await gitSandboxAvailable()
 
@@ -37,6 +37,9 @@ async function fixture(cleanup: (fn: () => Promise<void>) => void, options: {
   remote?: boolean
   parent?: boolean
   origin?: 'subagent'
+  omitCwd?: boolean
+  workspacePath?: string
+  executor?: NativeHeadlessApplication
 } = {}) {
   const dir = await mkdtemp(join(await realpath(tmpdir()), 'dsh-scm-'))
   cleanup(() => rm(dir, { recursive: true, force: true }))
@@ -44,9 +47,14 @@ async function fixture(cleanup: (fn: () => Promise<void>) => void, options: {
   const fs = new LocalFileSystemBackend(resolveLocalFilesystemConfig({ cwd }))
   cleanup(() => fs.close())
   if (options.remote) vi.spyOn(fs, 'hostPathFor').mockReturnValue(undefined)
-  const header = { id, version: SESSION_FORMAT_VERSION, createdAt: 1, isSeeded: false, cwd: options.headerCwd ?? cwd,
+  const header = { id, version: SESSION_FORMAT_VERSION, createdAt: 1, isSeeded: false,
+    ...(options.omitCwd ? {} : { cwd: options.headerCwd ?? cwd }),
     ...(options.parent || options.origin !== undefined ? { parentSession: SessionId('parent') } : {}),
     ...(options.origin === undefined ? {} : { origin: options.origin }) }
+  const workspacePath = options.workspacePath
+  const selections = workspacePath === undefined ? {} : {
+    workspaceRegistry: { archivedSessionIds: [], list: () => [{ id: 'ws-1', path: workspacePath, sessionIds: [id] }] },
+  } as NativeWebSelectionProviders
   const persistence = {
     stat: async (key: typeof id) => key === id ? { header } : undefined,
   } as unknown as NativeSessionPersistenceOperations
@@ -54,11 +62,11 @@ async function fixture(cleanup: (fn: () => Promise<void>) => void, options: {
     owners: () => [], onAttached: () => async () => {}, onDetached: () => async () => {},
   } as unknown as NativeActiveSessionOperations
   const host = new NativeWebSessionService(
-    { dispose: async () => undefined } as unknown as NativeHeadlessApplication, persistence, active,
+    options.executor ?? ({ dispose: async () => undefined } as unknown as NativeHeadlessApplication), persistence, active,
     resolveNativeWebSessionConfig({ cwd, provider: 'fixture', model: 'fixture', systemPrompt: 'Answer.',
       maxSteps: 1, builtinTools: false, maxPendingRequests: 8, maxHistoryEvents: 10, maxPromptChars: 100,
       maxFollowBufferBytes: 1024, maxFollowers: 2, maxPendingHumanRequests: 1 }),
-    new AbortController().signal, {}, undefined, fs,
+    new AbortController().signal, selections, undefined, fs,
   )
   cleanup(() => host.close())
   const call = (endpoint: 'status' | 'diff', payload: object = { sessionId: id }, signal?: AbortSignal) =>
@@ -287,4 +295,104 @@ it.skipIf(!sandboxAvailable)('rejects included config, non-regular git metadata 
   if (big === undefined) throw new Error('missing untracked file')
   const patch = await accepted<NativeSourceControlDiff>(call('diff', { sessionId: id, change: big }))
   expect(patch.truncated).toBe(true)
+})
+
+const routeExecutor = (workspaceId: string, mapped: string): NativeHeadlessApplication => ({
+  dispose: async () => undefined,
+  rootExecution: {
+    capture: () => ({ id: 'route-1' }),
+    resolve: () => ({ id: 'route-1', workspaceId, configuration: { cwd: mapped } }),
+    workspaceRoutes: () => [],
+    selectWorkspace: async () => ({ id: 'route-1' }),
+  },
+}) as unknown as NativeHeadlessApplication
+
+it('uses the workspace path when the header has no cwd and the profile cwd otherwise', async ({ onTestFinished }) => {
+  const rooted = await fixture(onTestFinished)
+  const workspace = await fixture(onTestFinished, { root: rooted.cwd, omitCwd: true, workspacePath: rooted.cwd })
+  await expect(snapshot(workspace.call)).resolves.toMatchObject({ kind: 'unavailable' })
+  const profile = await fixture(onTestFinished, { omitCwd: true })
+  await expect(snapshot(profile.call)).resolves.toMatchObject({ kind: 'unavailable' })
+})
+
+it('rejects a workspace whose mapped route, symlink, or file path cannot be inspected', async ({ onTestFinished }) => {
+  const config = await fixture(onTestFinished)
+  const workspace = await mkdtemp(join(config.cwd, 'workspace-'))
+  const mismatched = await fixture(onTestFinished, {
+    root: config.cwd, headerCwd: workspace, workspacePath: workspace,
+    executor: routeExecutor('other-workspace', workspace),
+  })
+  await expect(snapshot(mismatched.call)).resolves.toEqual(unavailable('unsupported-workspace'))
+  const shiftedRoute = await fixture(onTestFinished, {
+    root: config.cwd, headerCwd: workspace, workspacePath: workspace,
+    executor: routeExecutor('ws-1', config.cwd),
+  })
+  await expect(snapshot(shiftedRoute.call)).resolves.toEqual(unavailable('unsupported-workspace'))
+  const matched = await fixture(onTestFinished, {
+    root: config.cwd, headerCwd: workspace, workspacePath: workspace,
+    executor: routeExecutor('ws-1', workspace),
+  })
+  await expect(snapshot(matched.call)).resolves.toMatchObject({ kind: 'unavailable' })
+  const broken = await fixture(onTestFinished, { root: config.cwd, headerCwd: workspace, workspacePath: workspace })
+  await expect(snapshot(broken.call)).resolves.toEqual(unavailable('unsupported-workspace'))
+  const link = join(config.cwd, 'link')
+  await symlink(workspace, link)
+  const linked = await fixture(onTestFinished, { root: config.cwd, headerCwd: link, workspacePath: link })
+  await expect(snapshot(linked.call)).resolves.toEqual(unavailable('unsupported-workspace'))
+  const file = join(config.cwd, 'not-a-directory')
+  await writeFile(file, 'x')
+  const flat = await fixture(onTestFinished, { root: file })
+  await expect(snapshot(flat.call)).resolves.toEqual(unavailable('unsupported-workspace'))
+  const hidden = await fixture(onTestFinished)
+  let hiddenCalls = 0
+  const hiddenPath = hidden.fs.hostPathFor.bind(hidden.fs)
+  vi.spyOn(hidden.fs, 'hostPathFor').mockImplementation((path: string) => {
+    hiddenCalls += 1
+    return hiddenCalls === 2 ? undefined : hiddenPath(path)
+  })
+  await expect(snapshot(hidden.call)).resolves.toEqual(unavailable('unsupported-workspace'))
+  const shifted = await fixture(onTestFinished)
+  let shiftedCalls = 0
+  const shiftedPath = shifted.fs.hostPathFor.bind(shifted.fs)
+  vi.spyOn(shifted.fs, 'hostPathFor').mockImplementation((path: string) => {
+    shiftedCalls += 1
+    return shiftedCalls === 2 ? '/tmp' : shiftedPath(path)
+  })
+  await expect(snapshot(shifted.call)).resolves.toEqual(unavailable('unsupported-workspace'))
+  const delegated = await fixture(onTestFinished, { origin: 'subagent' })
+  await expect(delegated.call('diff', {
+    sessionId: id, change: { path: 'a.txt', group: 'untracked', status: '?' },
+  })).resolves.toEqual(failed)
+})
+
+it.skipIf(!sandboxAvailable)('refuses an untracked symlink and a file whose opened descriptor is not regular', async ({ onTestFinished }) => {
+  const { cwd, fs, call } = await fixture(onTestFinished)
+  git(cwd, 'init', '-b', 'trial')
+  await symlink('missing', join(cwd, 'link'))
+  await writeFile(join(cwd, 'note.txt'), 'hello\n')
+  const linkChange = { path: 'link', group: 'untracked', status: '?' }
+  const noteChange = { path: 'note.txt', group: 'untracked', status: '?' }
+  await expect(call('diff', { sessionId: id, change: linkChange })).resolves.toEqual(failed)
+  const sample = await open(join(cwd, 'note.txt'), 'r')
+  const descriptor = Object.getPrototypeOf(sample) as {
+    stat: (options?: { bigint?: boolean }) => Promise<{ isFile: () => boolean }>
+  }
+  await sample.close()
+  const originalStat = descriptor.stat
+  const statSpy = vi.spyOn(descriptor, 'stat').mockImplementation(async function(this: unknown, options?: { bigint?: boolean }) {
+    const info: { isFile: () => boolean } = await originalStat.call(this, options)
+    return new Proxy(info, { get(target, key, receiver) {
+      if (key === 'isFile') return () => false
+      const value: unknown = Reflect.get(target, key, receiver)
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value
+    } })
+  })
+  try {
+    await expect(call('diff', { sessionId: id, change: noteChange })).resolves.toEqual(failed)
+  } finally {
+    statSpy.mockRestore()
+  }
+  const hostPath = fs.hostPathFor.bind(fs)
+  vi.spyOn(fs, 'hostPathFor').mockImplementation((path: string) => path.endsWith('note.txt') ? undefined : hostPath(path))
+  await expect(call('diff', { sessionId: id, change: noteChange })).resolves.toEqual(failed)
 })

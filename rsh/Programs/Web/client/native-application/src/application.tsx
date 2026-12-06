@@ -747,30 +747,13 @@ export const plugin: NativePlugin = {
       let sideLoaded: Promise<void> | undefined
       let sideNavigation: Promise<unknown> = Promise.resolve()
       let mainHandoff: { readonly id: SessionId } | undefined
-      const waitForSideSelection = (): Promise<void> => {
-        context.signal.throwIfAborted()
-        if (side.getSnapshot().state !== 'loading') return Promise.resolve()
-        return new Promise((resolve, reject) => {
-          const unsubscribe = side.subscribe(() => {
-            if (side.getSnapshot().state === 'loading') return
-            context.signal.removeEventListener('abort', abort)
-            unsubscribe()
-            resolve()
-          })
-          const abort = (): void => { unsubscribe(); reject(new Error('Native side conversation disposed', { cause: context.signal.reason })) }
-          context.signal.addEventListener('abort', abort, { once: true })
-        })
-      }
       const controller = new NativeConversationController(client, { maxLiveTextChars, maxLiveEvents }, async (id) => {
-        const handoff = { id }
-        mainHandoff = handoff
-        const release = (): void => { if (mainHandoff === handoff) mainHandoff = undefined }
+        mainHandoff = { id }
+        const release = (): void => { mainHandoff = undefined }
         try {
           await sideNavigation
-          if (side.getSnapshot().selected === id) {
-            await waitForSideSelection()
-            await side.deselect()
-          }
+          context.signal.throwIfAborted()
+          if (side.getSnapshot().selected === id) await side.deselect()
           return release
         } catch (error) {
           release()
@@ -785,7 +768,7 @@ export const plugin: NativePlugin = {
             context.signal.throwIfAborted()
             signal.throwIfAborted()
             await (sideLoaded ??= side.load())
-            await waitForSideSelection()
+            context.signal.throwIfAborted()
             signal.throwIfAborted()
             if (mainHandoff?.id === id || controller.getSnapshot().selected === id) return false
             return side.open(id)

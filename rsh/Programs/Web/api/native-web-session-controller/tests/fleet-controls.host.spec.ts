@@ -57,7 +57,7 @@ it('registers create_subagent and archive_subagent and runs them through the too
       if (name === 'sessionExecution') throw new Error('stop-after-fleet')
       throw new Error(`unexpected ${name}`)
     },
-    own: () => {},
+    own: (dispose: () => void) => { disposers.push(async () => { dispose() }) },
     effect: (dispose: () => Promise<void>) => { disposers.push(dispose) },
   } as unknown as NativeContext
   await expect(Promise.resolve().then(() => plugin.resolve({ cwd: '/fleet', provider: 'fixture', model: 'fixture', systemPrompt: 'Answer.',
