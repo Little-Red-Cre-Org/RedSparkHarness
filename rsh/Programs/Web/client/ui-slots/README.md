@@ -103,4 +103,4 @@ None.
 
 </details>
 
-**Runtime invariant.** The registry owns declaration, registration, and disposal. Its behavior tests check those operations directly, so the package publishes no invariant companion.
+No runtime invariant companion is published because the registry owns declaration, registration, and disposal in one state, and the behavior tests check those operations directly.
