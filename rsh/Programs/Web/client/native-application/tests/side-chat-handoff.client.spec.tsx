@@ -232,14 +232,29 @@ it('hands a side Session to the main conversation and keeps its draft', async ()
     const main = conversation
     if (main === undefined) throw new Error('missing conversation')
     await main.load()
+    const next = SessionId('side-next')
+    rows.push(row(next, 'Next'))
     holdSubmissions = true
-    const pendingOpen = actions.open(created, new AbortController().signal)
-    await pendingOpen
-    const handed = main.select(created)
-    await new Promise((resolve) => { setTimeout(resolve, 30) })
+    let firstResult: boolean | undefined
+    const firstOpen = actions.open(created, new AbortController().signal).then((opened) => {
+      firstResult = opened
+      return opened
+    })
+    await vi.waitFor(() => { expect(releaseSubmissions.length).toBeGreaterThan(0) })
+    let secondFailure: unknown
+    const secondOpen = actions.open(next, new AbortController().signal).then(opened => opened, (error: unknown) => {
+      secondFailure = error
+      throw error
+    })
+    await new Promise((resolve) => { queueMicrotask(() => { resolve(undefined) }) })
+    expect(secondFailure).toBeUndefined()
+    expect(firstResult).toBeUndefined()
     expect(main.getSnapshot().error ?? '').not.toContain('already pending')
+    const handed = main.select(created)
     holdSubmissions = false
     for (const release of releaseSubmissions.splice(0)) release()
+    await expect(firstOpen).resolves.toBe(true)
+    await expect(secondOpen).resolves.toBe(true)
     await handed
     expect(main.getSnapshot().error ?? '').not.toContain('already pending')
     await main.select(parent)

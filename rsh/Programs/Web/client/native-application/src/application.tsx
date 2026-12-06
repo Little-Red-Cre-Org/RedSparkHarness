@@ -788,10 +788,14 @@ export const plugin: NativePlugin = {
             context.signal.throwIfAborted()
             signal.throwIfAborted()
             await (sideLoaded ??= side.load())
+            await waitUntilSideReady()
             context.signal.throwIfAborted()
             signal.throwIfAborted()
             if (mainHandoff?.id === id || controller.getSnapshot().selected === id) return false
-            return side.open(id)
+            const opened = await side.open(id)
+            await waitUntilSideReady()
+            signal.throwIfAborted()
+            return opened
           })
           sideNavigation = selection.catch(() => {})
           return selection

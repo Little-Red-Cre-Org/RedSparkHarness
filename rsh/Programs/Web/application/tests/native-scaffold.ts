@@ -73,6 +73,8 @@ export interface NativeWebOptions {
     readonly file: string
     /** Replay override document, for scripts that need hang sidecars or path tokens. */
     readonly overrideFile?: string
+    /** Recorded child logs bound after the primary script, in first-call order. */
+    readonly childFiles?: readonly string[]
     readonly paceMs?: number
     readonly providers?: readonly {
       readonly id: string
@@ -260,6 +262,7 @@ export async function launchNativeWeb(options: NativeWebOptions = {}): Promise<N
       config: {
         file: options.replay.file,
         ...options.replay.overrideFile === undefined ? {} : { overrideFile: options.replay.overrideFile },
+        ...options.replay.childFiles === undefined ? {} : { childFiles: [...options.replay.childFiles] },
         ...options.replay.paceMs === undefined ? {} : { paceMs: options.replay.paceMs },
         ...options.replay.providers === undefined ? {} : { providers: options.replay.providers },
       },

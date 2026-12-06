@@ -17,6 +17,7 @@ const page = (text: string, lines: number, eof = false, version = 'v1', offset =
 
 function fixture() {
   let folderEntries = ['old-entry']
+  let errorOnAbort = false
   const watches = new Set<ReadableStreamDefaultController<WatchFrame>>()
   const closed: Promise<undefined>[] = []
   const read = vi.fn<NativeWorkspaceFilesClient['read']>()
@@ -34,7 +35,10 @@ function fixture() {
       const done = Promise.withResolvers<undefined>()
       closed.push(done.promise)
       let channel: ReadableStreamDefaultController<WatchFrame> | undefined
-      const abort = (): void => { channel?.close() }
+      const abort = (): void => {
+        if (errorOnAbort) channel?.error(new Error('watch'))
+        else channel?.close()
+      }
       const stream = new ReadableStream<WatchFrame>({ start(controller) {
         channel = controller
         watches.add(controller)
@@ -58,6 +62,7 @@ function fixture() {
     replaceFolder() { folderEntries = ['fresh-entry'] },
     emit(frame: WatchFrame) { for (const watch of watches) watch.enqueue(frame) },
     fail() { for (const watch of watches) watch.error(new Error('watch')) },
+    abortWithError() { errorOnAbort = true },
     async closed() { await Promise.all(closed) },
   }
 }
@@ -532,6 +537,134 @@ it('reloads each expanded directory from the files toolbar', async () => {
     await screen.findByRole('button', { name: 'fresh-entry' })
     expect(state.list.mock.calls.filter(call => call[1] === './folder').length).toBeGreaterThan(before)
   } finally {
+    await act(async () => { view.unmount() })
+    await state.closed()
+  }
+})
+
+it('keeps a stale or cancelled directory response from replacing the current read', async () => {
+  const state = fixture()
+  const stale = Promise.withResolvers<{ path: string; truncated: boolean; entries: { name: string; type: 'file' | 'directory' }[] }>()
+  const currentPage = Promise.withResolvers<{ path: string; truncated: boolean; entries: { name: string; type: 'file' }[] }>()
+  let rootReads = 0
+  state.list.mockImplementation(async (_id, path) => {
+    if (path !== '.') return { path, truncated: false, entries: [{ name: 'nested', type: 'file' as const }] }
+    rootReads += 1
+    if (rootReads === 1) return stale.promise
+    return currentPage.promise
+  })
+  const view = render(<state.Panel />)
+  try {
+    await waitFor(() => { expect(state.list).toHaveBeenCalled() })
+    fireEvent.click(screen.getByRole('button', { name: 'reloadFiles' }))
+    await waitFor(() => { expect(rootReads).toBe(2) })
+    currentPage.resolve({ path: '.', truncated: false, entries: [{ name: 'fresh.txt', type: 'file' }] })
+    await screen.findByRole('button', { name: 'fresh.txt' })
+    stale.resolve({ path: '.', truncated: false, entries: [{ name: 'stale.txt', type: 'file' }] })
+    await Promise.resolve()
+    expect(screen.queryByRole('button', { name: 'stale.txt' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'fresh.txt' })).toBeTruthy()
+  } finally {
+    stale.resolve({ path: '.', truncated: false, entries: [] })
+    currentPage.resolve({ path: '.', truncated: false, entries: [] })
+    await act(async () => { view.unmount() })
+    await state.closed()
+  }
+})
+
+it('shows a directory failure and ignores a rejection after the read is cancelled', async () => {
+  const state = fixture()
+  const hanging = Promise.withResolvers<{ path: string; truncated: boolean; entries: [] }>()
+  state.list.mockImplementation(async (_id, path) => {
+    if (path === '.') return hanging.promise
+    return { path, truncated: false, entries: [] }
+  })
+  const cancelled = render(<state.Panel />)
+  await waitFor(() => { expect(state.list).toHaveBeenCalled() })
+  await act(async () => { cancelled.unmount() })
+  hanging.reject(new Error('cancelled'))
+  await Promise.resolve()
+  const failed = fixture()
+  failed.list.mockRejectedValue(new Error('unavailable'))
+  const view = render(<failed.Panel />)
+  try {
+    expect(await screen.findByText('filesUnavailable')).toBeTruthy()
+  } finally {
+    await act(async () => { view.unmount() })
+    await failed.closed()
+    await state.closed()
+  }
+})
+
+it('ignores an aborted preview read and reloads only while the tree watch is mounted', async () => {
+  const state = fixture()
+  const held = Promise.withResolvers<Page>()
+  state.read.mockImplementationOnce(() => held.promise).mockResolvedValue(page('next', 1, true, 'v2'))
+  const panel = (section: 'files' | 'overview') => <NativeFilesPanel sessionId={'session' as SessionId}
+    workspaceRoot="/fixture" section={section} service={state.service} t={t} />
+  const view = render(panel('files'))
+  try {
+    fireEvent.click(await screen.findByRole('button', { name: 'preview-data' }))
+    await waitFor(() => { expect(state.read).toHaveBeenCalledTimes(1) })
+    await act(async () => { state.emit({ kind: 'change', change: { absolutePath: '/fixture/preview-data', version: 'v1' } }) })
+    fireEvent.click(screen.getByRole('button', { name: 'preview-data' }))
+    await act(async () => { held.resolve(page('stale', 1, true, 'v1')) })
+    await waitFor(() => { expect(state.read.mock.calls.length).toBeGreaterThan(1) })
+    view.rerender(panel('overview'))
+    fireEvent.click(screen.getByRole('button', { name: 'reloadFiles' }))
+  } finally {
+    held.resolve(page('stale', 1, true, 'v1'))
+    await act(async () => { view.unmount() })
+    await state.closed()
+  }
+})
+
+it('retries a failed preview when a new file observation arrives', async () => {
+  const state = fixture()
+  const first = Promise.withResolvers<Page>()
+  const more = Promise.withResolvers<Page>()
+  state.read.mockImplementationOnce(() => first.promise).mockImplementation(async (_id, _path, range) => {
+    if ((range?.offset ?? 1) > 1) return more.promise
+    return page('fresh', 1, false, 'v2')
+  })
+  const view = render(<state.Panel />)
+  try {
+    fireEvent.click(await screen.findByRole('button', { name: 'preview-data' }))
+    await waitFor(() => { expect(state.read).toHaveBeenCalledTimes(1) })
+    await act(async () => { state.emit({ kind: 'change', change: { absolutePath: '/fixture/new-file', version: 'present' } }) })
+    await act(async () => { first.reject(new Error('missing')) })
+    await waitFor(() => { expect(view.container.querySelector('pre')?.textContent).toBe('fresh') })
+    await act(async () => { state.emit({ kind: 'change', change: { absolutePath: '/fixture/idle', absent: true } }) })
+    fireEvent.click(screen.getByRole('button', { name: 'loadMore' }))
+    await screen.findByRole('button', { name: 'fileLoading' })
+    fireEvent.click(screen.getByRole('button', { name: 'fileLoading' }))
+    await act(async () => { more.resolve(page('', 0, true, 'v2', 2)) })
+    expect(view.container.querySelector('pre')?.textContent).toBe('fresh')
+  } finally {
+    first.resolve(page('fresh', 1, true))
+    more.resolve(page('', 0, true))
+    await act(async () => { view.unmount() })
+    await state.closed()
+  }
+})
+
+it('skips preview failure bookkeeping after the read is cancelled', async () => {
+  const state = fixture()
+  state.list.mockResolvedValue({ path: '.', truncated: false, entries: [
+    { name: 'preview-data', type: 'file' }, { name: 'notes.txt', type: 'file' },
+  ] })
+  const held = Promise.withResolvers<Page>()
+  state.read.mockImplementationOnce(() => held.promise).mockResolvedValue(page('notes', 1, true))
+  state.abortWithError()
+  const view = render(<state.Panel />)
+  try {
+    fireEvent.click(await screen.findByRole('button', { name: 'preview-data' }))
+    await waitFor(() => { expect(state.read).toHaveBeenCalledTimes(1) })
+    fireEvent.click(screen.getByRole('button', { name: 'notes.txt' }))
+    await act(async () => { held.reject(new Error('cancelled read')) })
+    await waitFor(() => { expect(view.container.textContent).toContain('notes') })
+  } finally {
+    void held.promise.catch(() => undefined)
     await act(async () => { view.unmount() })
     await state.closed()
   }

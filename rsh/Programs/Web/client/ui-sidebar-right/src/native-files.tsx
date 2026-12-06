@@ -90,7 +90,7 @@ async function readPreviewFile<T extends { readonly absolutePath: string; readon
     throw error
   } finally {
     read.pending -= 1
-    if (read.pending === 0) read.observations.clear()
+    read.observations.clear()
   }
 }
 
@@ -179,14 +179,14 @@ export function NativeFilesPanel({
   }, [active, openPaths.length])
 
   const loadDirectory = useCallback((path: string, signal: AbortSignal): (void) => {
-    if (sessionId === undefined) return
+    const activeSession = sessionId as SessionId
     const generation = (generations.current.get(path) ?? 0) + 1
     generations.current.set(path, generation)
     setTree(current => current.levels[path]?.kind === 'ready' ? current : ({
       ...current,
       levels: { ...current.levels, [path]: { kind: 'loading' } },
     }))
-    void service.list(sessionId, path, signal).then(
+    void service.list(activeSession, path, signal).then(
       (listing) => {
         if (signal.aborted || generations.current.get(path) !== generation) return
         setTree(current => ({
@@ -221,7 +221,7 @@ export function NativeFilesPanel({
     }
     return () => {
       lifetime.abort()
-      if (controller.current === lifetime) controller.current = undefined
+      controller.current = undefined
     }
   }, [active, initialPath, loadDirectory, sessionId, workspaceRoot])
 
@@ -272,7 +272,6 @@ export function NativeFilesPanel({
       files: new Map(sameFile ? previous.files : undefined), observations: new Map(), pending: 0, retryOnObservation: false,
       ...sameFile && previous.htmlVersion !== undefined ? { htmlVersion: previous.htmlVersion } : {},
       invalidate: () => {
-        if (controller.signal.aborted) return
         controller.abort()
         setPreviewRevision(value => value + 1)
       },
@@ -346,38 +345,38 @@ export function NativeFilesPanel({
   }
 
   const loadMore = (): (void) => {
-    if (preview?.kind !== 'text' || preview.loadingMore || preview.eof || sessionId === undefined) return
-    const signal = previewRead.current?.controller.signal
-    if (signal === undefined) return
-    const current = preview
+    const current = preview as Extract<FilePreviewState, { kind: 'text' }>
+    const activeSession = sessionId as SessionId
+    const signal = (previewRead.current as PreviewRead).controller.signal
     setPreview({ ...current, loadingMore: true, failure: false })
-    void service.read(sessionId, current.path, { offset: current.lines + 1 }, signal).then(
+    void service.read(activeSession, current.path, { offset: current.lines + 1 }, signal).then(
       (result) => {
         if (signal.aborted) return
-        setPreview(value => value?.kind !== 'text' || value.path !== current.path ? value : {
-          ...value,
-          text: value.lines > 0 && result.lines > 0 ? `${value.text}\n${result.text}` : value.text + result.text,
-          lines: value.lines + result.lines,
+        setPreview({
+          ...current,
+          text: current.lines > 0 && result.lines > 0 ? `${current.text}\n${result.text}` : current.text + result.text,
+          lines: current.lines + result.lines,
           eof: result.eof,
           absolutePath: result.absolutePath,
           loadingMore: false,
+          failure: false,
         })
       },
       () => {
-        if (!signal.aborted) setPreview(value => value?.kind !== 'text' || value.path !== current.path
-          ? value : { ...value, loadingMore: false, failure: true })
+        if (signal.aborted) return
+        setPreview({ ...current, loadingMore: false, failure: true })
       },
     )
   }
 
   const readRelated = useCallback<ReadHtmlRelative>(async (reference, signal) => {
-    if (sessionId === undefined || selectedPath === undefined) throw new Error('No file is selected')
     const path = htmlRelativePath(reference)
-    const read = previewRead.current
-    if (read === undefined || read.sessionId !== sessionId || read.path !== selectedPath) throw new Error('No preview read is active')
+    const read = previewRead.current as PreviewRead
+    const activeSession = sessionId as SessionId
+    const activePath = selectedPath as string
     const lifetime = AbortSignal.any([signal, read.controller.signal])
     lifetime.throwIfAborted()
-    const result = await readPreviewFile(read, lifetime, () => service.readRelated(sessionId, selectedPath, path, lifetime))
+    const result = await readPreviewFile(read, lifetime, () => service.readRelated(activeSession, activePath, path, lifetime))
     return bytesOf(result.data)
   }, [selectedPath, service, sessionId])
 
@@ -389,7 +388,6 @@ export function NativeFilesPanel({
 
   const closeDocument = (path: string): (void) => {
     const index = openPaths.indexOf(path)
-    if (index === -1) return
     const next = openPaths.filter(item => item !== path)
     setOpenPaths(next)
     if (next.length === 0) {
