@@ -168,6 +168,8 @@ export function NativeFilesPanel({
     setSelectedPath(undefined)
   }
   const [preview, setPreview] = useState<FilePreviewState>()
+  const previewVersion = useRef<string | undefined>(undefined)
+  previewVersion.current = preview?.kind === 'text' ? preview.version : undefined
   const previewRead = useRef<PreviewRead>()
   const [previewRevision, setPreviewRevision] = useState(0)
   const [followFailed, setFollowFailed] = useState(false)
@@ -358,6 +360,12 @@ export function NativeFilesPanel({
       && previewRead.current?.revision === revision && !signal.aborted
     void service.read(activeSession, path, { offset: current.lines + 1 }, signal).then(
       (result) => {
+        const displayed = previewVersion.current
+        if (displayed !== undefined && result.version !== displayed
+          && previewRead.current?.revision === revision && !signal.aborted) {
+          setPreviewRevision(revisionValue => revisionValue + 1)
+          return
+        }
         setPreview(value => stillCurrent(value) ? {
           ...value,
           text: value.lines > 0 && result.lines > 0 ? `${value.text}\n${result.text}` : value.text + result.text,

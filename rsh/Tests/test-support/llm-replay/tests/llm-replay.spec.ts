@@ -1232,6 +1232,8 @@ describe('loadReplayScript', () => {
       { doc: [42], message: /entry 0 must be an object/ },
       { doc: [{ kind: 'chunks', chunks: 'nope' }], message: /chunks must be an array/ },
       { doc: [{ kind: 'chunks', chunks: [], extra: true }], message: /invalid chunks-entry fields/ },
+      { doc: [{ kind: 'chunks', chunks: [], waitFile: '' }], message: /waitFile must be a non-empty string/ },
+      { doc: [{ kind: 'chunks', chunks: [], waitFile: 1 }], message: /waitFile must be a non-empty string/ },
       { doc: [{ kind: 'chunks', chunks: [{ type: 'bogus' }] }], message: /known StreamChunk type/ },
       { doc: [{ kind: 'throw', chunks: [], message: 'nope', code: 'AUTH', extra: true }], message: /invalid throw-entry fields/ },
       { doc: [{ kind: 'throw', chunks: [], message: '', code: 'AUTH' }], message: /message must be a non-empty string/ },
@@ -1732,6 +1734,38 @@ describe('loadSessionScripts', () => {
     expect(scripts[1]?.entries).toEqual([{ kind: 'chunks', chunks: childChunks }])
   })
 
+  it('patches a child script from the aligned override sidecar', () => {
+    const f = writeSession('session.jsonl', { id: 'parent', createdAt: 1 }, [TEXT_CHUNKS])
+    const child = writeSession('session.1.jsonl', { id: 'child', createdAt: 2 }, [TEXT_CHUNKS])
+    const childOverride = join(dir, 'child.override.json')
+    writeFileSync(childOverride, JSON.stringify({ patches: [{ at: 0, entry: { kind: 'hang' } }] }), 'utf8')
+    const scripts = loadSessionScripts({ file: f, childFiles: [child], childOverrideFiles: [childOverride] })
+    expect(scripts[1]?.entries).toEqual([{ kind: 'hang' }])
+  })
+
+  it('replaces a child script when its override is a bare entry list', () => {
+    const f = writeSession('session.jsonl', { id: 'parent', createdAt: 1 }, [TEXT_CHUNKS])
+    const child = writeSession('session.1.jsonl', { id: 'child', createdAt: 2 }, [TEXT_CHUNKS])
+    const childOverride = join(dir, 'child.override.json')
+    writeFileSync(childOverride, JSON.stringify([{ kind: 'hang' }]), 'utf8')
+    const scripts = loadSessionScripts({ file: f, childFiles: [child], childOverrideFiles: [childOverride] })
+    expect(scripts[1]?.entries).toEqual([{ kind: 'hang' }])
+  })
+
+  it('rejects a child override list that does not align with the child logs', () => {
+    const f = writeSession('session.jsonl', { id: 'p', createdAt: 1 }, [TEXT_CHUNKS])
+    expect(() => loadSessionScripts({ file: f, childOverrideFiles: [join(dir, 'missing.json')] }))
+      .toThrow(/childOverrideFiles length 1 must match childFiles length 0/)
+  })
+
+  it('rejects a missing child override sidecar', () => {
+    const f = writeSession('session.jsonl', { id: 'p', createdAt: 1 }, [TEXT_CHUNKS])
+    const child = writeSession('session.1.jsonl', { id: 'c', createdAt: 2 }, [TEXT_CHUNKS])
+    expect(() => loadSessionScripts({
+      file: f, childFiles: [child], childOverrideFiles: [join(dir, 'absent.override.json')],
+    })).toThrow(/child override not found/)
+  })
+
   it('uses the override for the primary and still derives children', () => {
     writeFileSync(file, sessionJsonl([], { id: 'p', createdAt: 1 }), 'utf8')
     const overrideFile = join(dir, 'replay.override.json')
@@ -2063,6 +2097,56 @@ describe('Native replay configuration', () => {
     delete process.env.RSH_SNAPSHOT_FILE
 
     expect(() => { resolveReplayConfig({ file: '' }) }).toThrow(/a fixture path is required/)
+  })
+
+  it('waits to yield a chunk entry until its wait file exists', async () => {
+    writeFileSync(file, sessionJsonl([]), 'utf8')
+    const overrideFile = join(dir, 'replay.override.json')
+    const waitFile = join(dir, 'chunks-ready')
+    writeFileSync(overrideFile, JSON.stringify([{ kind: 'chunks', chunks: TEXT_CHUNKS, waitFile }]), 'utf8')
+    const model = new ReplayModel({ file, overrideFile })
+    const iterator = model.stream({ provider: 'm', model: 'm', messages: [] })[Symbol.asyncIterator]()
+    let settled = false
+    const pending = iterator.next().then((value) => { settled = true; return value })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    expect(settled).toBe(false)
+    writeFileSync(waitFile, '')
+    expect((await pending).value).toEqual(TEXT_CHUNKS[0])
+  })
+
+  it('cancels a chunk entry while it is waiting for its wait file', async () => {
+    writeFileSync(file, sessionJsonl([]), 'utf8')
+    const overrideFile = join(dir, 'replay.override.json')
+    writeFileSync(overrideFile, JSON.stringify([{ kind: 'chunks', chunks: TEXT_CHUNKS, waitFile: join(dir, 'never') }]), 'utf8')
+    const model = new ReplayModel({ file, overrideFile })
+    const controller = new AbortController()
+    const pending = model.stream({ provider: 'm', model: 'm', messages: [], signal: controller.signal })[Symbol.asyncIterator]().next()
+    await new Promise(resolve => setTimeout(resolve, 15))
+    controller.abort()
+    await expect(pending).rejects.toThrow('aborted')
+  })
+
+  it('does not yield a waiting chunk entry when the signal is already aborted', async () => {
+    writeFileSync(file, sessionJsonl([]), 'utf8')
+    const overrideFile = join(dir, 'replay.override.json')
+    const waitFile = join(dir, 'already')
+    writeFileSync(waitFile, '')
+    writeFileSync(overrideFile, JSON.stringify([{ kind: 'chunks', chunks: TEXT_CHUNKS, waitFile }]), 'utf8')
+    const model = new ReplayModel({ file, overrideFile })
+    const controller = new AbortController()
+    controller.abort()
+    await expect(drain(model.stream({ provider: 'm', model: 'm', messages: [], signal: controller.signal })))
+      .rejects.toThrow('aborted')
+  })
+
+  it('yields immediately when the chunk wait file already exists', async () => {
+    writeFileSync(file, sessionJsonl([]), 'utf8')
+    const overrideFile = join(dir, 'replay.override.json')
+    const waitFile = join(dir, 'present')
+    writeFileSync(waitFile, '')
+    writeFileSync(overrideFile, JSON.stringify([{ kind: 'chunks', chunks: TEXT_CHUNKS, waitFile }]), 'utf8')
+    const model = new ReplayModel(resolveReplayConfig({ file, overrideFile, childOverrideFiles: [] }))
+    expect(await drain(model.stream({ provider: 'm', model: 'm', messages: [] }))).toEqual(TEXT_CHUNKS)
   })
 
   it('loads child fixtures from config.childFiles (per-session routing)', async () => {

@@ -1,8 +1,9 @@
 /** Keyless replay of the Web Fleet tools that create and archive a child Session. */
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { ReplayEntry } from '@redspark/rsh-llm-replay'
 import { normalizeSessionSnapshots } from '@redspark/rsh-session-snapshot'
 import { expect, it } from 'vitest'
 import { launchNativeWeb } from './native-scaffold.ts'
@@ -13,28 +14,22 @@ const childScript = fileURLToPath(new URL('../../../../../snapshots/native-acp/t
 const prompt = '请把检查任务交给一个子 Agent，然后归档它'
 const reply = 'Fleet archive is recorded.'
 
-/** The child can finish or be stopped before archive; both notices are one settlement. */
-function stabilizeFleetLog(log: string, child: boolean): string {
-  const settled = log
-    .replaceAll('Background subagent {{session:2}} finished and will do no further work unless you send it more.',
-      'Background subagent {{session:2}} settled.')
-    .replaceAll('Background subagent {{session:2}} was stopped before it finished.',
-      'Background subagent {{session:2}} settled.')
-  return child
-    ? settled.replaceAll('"kind":"aborted","reason":{"kind":"parent"}', '"kind":"settled"')
-      .replaceAll('"kind":"completed"', '"kind":"settled"')
-    : settled
-}
-
 it('creates and archives a Fleet child through the Web tools without a live model', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'rsh-native-fleet-tools-'))
   const requestLog = join(directory, 'requests.jsonl')
+  const archiveRelease = join(directory, 'archive-release')
+  const parentOverride = join(directory, 'replay.override.json')
+  const parentScript = JSON.parse(await readFile(join(scenario, 'replay.override.json'), 'utf8')) as ReplayEntry[]
+  const archiveCall = parentScript[1]
+  if (archiveCall?.kind !== 'chunks') throw new Error('missing archive replay call')
+  archiveCall.waitFile = archiveRelease
+  await writeFile(parentOverride, JSON.stringify(parentScript))
   try {
     const scaffold = await launchNativeWeb({
       drop: ['pi-ai', 'session-title-llm', 'time-context', 'skill-filesystem', 'creation-skills'],
       replay: {
-        file: join(scenario, 'replay.override.json'),
-        overrideFile: join(scenario, 'replay.override.json'),
+        file: parentOverride,
+        overrideFile: parentOverride,
         childFiles: [childScript],
         requestLog,
       },
@@ -44,6 +39,20 @@ it('creates and archives a Fleet child through the Web tools without a live mode
       await connectNativeWorkspace(page, scaffold.workspaceCwd)
       await page.getByRole('textbox', { name: 'Message', exact: true }).fill(prompt)
       await page.getByRole('button', { name: 'Send', exact: true }).click()
+      await expect.poll(async () => {
+        const listed = await scaffold.rpc<readonly { readonly header: { readonly id: string; readonly origin?: string } }[]>('session/list')
+        if (!listed.ok) return 'list-failed'
+        const child = listed.value.find(item => item.header.origin === 'subagent')
+        if (child === undefined) return 'absent'
+        const history = await scaffold.rpc<{ readonly events: readonly {
+          readonly type: string
+          readonly data: { readonly reason?: { readonly kind: string } }
+        }[] }>('session/history', { sessionId: child.header.id })
+        if (!history.ok) return history.error.message
+        const end = history.value.events.find(event => event.type === 'turn/end')
+        return end?.data.reason?.kind ?? 'running'
+      }, { timeout: 20_000 }).toBe('completed')
+      await writeFile(archiveRelease, '')
       const records = page.getByLabel('Session records')
       await records.getByText(reply, { exact: true }).waitFor({ timeout: 20_000 })
       const listed = await scaffold.rpc<readonly { readonly header: {
@@ -91,8 +100,8 @@ it('creates and archives a Fleet child through the Web tools without a live mode
         lines[0] = JSON.stringify({ type: 'session', version: 3, ...rest })
         return lines.join('\n')
       }
-      expect(withVersion(stabilizeFleetLog(parentNormalized ?? '', false))).toBe(await readFile(join(scenario, 'session.v3.jsonl'), 'utf8'))
-      expect(withVersion(stabilizeFleetLog(childNormalized ?? '', true))).toBe(await readFile(join(scenario, 'session.1.v3.jsonl'), 'utf8'))
+      expect(withVersion(parentNormalized ?? '')).toBe(await readFile(join(scenario, 'session.v3.jsonl'), 'utf8'))
+      expect(withVersion(childNormalized ?? '')).toBe(await readFile(join(scenario, 'session.1.v3.jsonl'), 'utf8'))
       expect(scaffold.pageErrors).toEqual([])
     } finally {
       await scaffold.close()

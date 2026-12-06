@@ -19,6 +19,8 @@ export interface Config {
   overrideFile?: string
   /** Override the child-log paths; defaults to `$RSH_SNAPSHOT_CHILD_FILES`. */
   childFiles?: string[]
+  /** Sidecars aligned by index with {@link childFiles}. */
+  childOverrideFiles?: string[]
   /** Optional provider metadata for resolving configured model routes. */
   providers?: ReplayProviderConfig[]
   /** Optional per-chunk pacing delay in ms. */
@@ -43,6 +45,7 @@ export function resolveReplayConfig(config: Config = {}): ReplayConfig {
     file,
     ...overrideFile !== undefined && overrideFile.length > 0 ? { overrideFile } : {},
     ...childFiles.length > 0 ? { childFiles } : {},
+    ...config.childOverrideFiles !== undefined ? { childOverrideFiles: config.childOverrideFiles } : {},
     ...config.providers !== undefined ? { providers: config.providers } : {},
     ...config.paceMs !== undefined ? { paceMs: config.paceMs } : {},
   }

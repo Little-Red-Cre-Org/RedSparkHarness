@@ -75,6 +75,8 @@ export interface NativeWebOptions {
     readonly overrideFile?: string
     /** Recorded child logs bound after the primary script, in first-call order. */
     readonly childFiles?: readonly string[]
+    /** Sidecars aligned by index with `childFiles`. */
+    readonly childOverrideFiles?: readonly string[]
     /** Append one JSON line of message text for each model call. */
     readonly requestLog?: string
     readonly paceMs?: number
@@ -265,6 +267,7 @@ export async function launchNativeWeb(options: NativeWebOptions = {}): Promise<N
         file: options.replay.file,
         ...options.replay.overrideFile === undefined ? {} : { overrideFile: options.replay.overrideFile },
         ...options.replay.childFiles === undefined ? {} : { childFiles: [...options.replay.childFiles] },
+        ...options.replay.childOverrideFiles === undefined ? {} : { childOverrideFiles: [...options.replay.childOverrideFiles] },
         ...options.replay.paceMs === undefined ? {} : { paceMs: options.replay.paceMs },
         ...options.replay.providers === undefined ? {} : { providers: options.replay.providers },
       },

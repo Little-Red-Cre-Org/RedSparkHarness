@@ -670,6 +670,28 @@ it('skips preview failure bookkeeping after the read is cancelled', async () => 
   }
 })
 
+it('discards a later page whose version differs and rereads the first page', async () => {
+  const state = fixture()
+  let firstReads = 0
+  state.read.mockImplementation(async (_id, _path, range) => {
+    if ((range?.offset ?? 1) > 1) return page('v2 second page', 1, true, 'v2', 2)
+    firstReads += 1
+    return page(firstReads === 1 ? 'v1 first page' : 'v2 first page', 1, false, firstReads === 1 ? 'v1' : 'v2')
+  })
+  const view = render(<state.Panel />)
+  try {
+    fireEvent.click(await screen.findByRole('button', { name: 'preview-data' }))
+    await waitFor(() => { expect(view.container.querySelector('pre')?.textContent).toBe('v1 first page') })
+    fireEvent.click(screen.getByRole('button', { name: 'loadMore' }))
+    await waitFor(() => { expect(view.container.querySelector('pre')?.textContent).toBe('v2 first page') })
+    expect(view.container.querySelector('pre')?.textContent).not.toContain('v2 second page')
+    expect(firstReads).toBe(2)
+  } finally {
+    await act(async () => { view.unmount() })
+    await state.closed()
+  }
+})
+
 it('does not append a page from the previous document version after a reread', async () => {
   const state = fixture()
   const reread = Promise.withResolvers<Page>()

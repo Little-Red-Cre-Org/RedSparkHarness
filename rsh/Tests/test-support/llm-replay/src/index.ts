@@ -52,7 +52,12 @@ interface ParsedSessionFixture {
  * an override sidecar can supply any variant.
  */
 export type ReplayEntry =
-  | { kind: 'chunks'; chunks: StreamChunk[] }
+  | {
+    kind: 'chunks'
+    chunks: StreamChunk[]
+    /** Wait until this file exists, or the caller cancels, before yielding {@link chunks}. */
+    waitFile?: string
+  }
   | { kind: 'throw'; chunks: StreamChunk[]; message: string; code: string; accepted?: boolean }
   | {
     kind: 'hang'
@@ -133,6 +138,12 @@ export interface ReplayConfig {
    * for a single-session scenario.
    */
   childFiles?: string[]
+  /**
+   * Optional sidecars aligned by index with {@link childFiles}. Each document
+   * replaces or patches that child's derived script the same way {@link overrideFile}
+   * does for the primary session.
+   */
+  childOverrideFiles?: string[]
   /**
    * Optional per-route model capabilities and retry policy.
    */
@@ -681,8 +692,16 @@ function readReplayEntry(value: unknown, file: string, location: string): Replay
   if (!isRecord(value)) invalidOverride(file, location, 'must be an object')
   switch (value['kind']) {
     case 'chunks': {
-      if (!hasExactKeys(value, ['kind', 'chunks'])) invalidOverride(file, location, 'has invalid chunks-entry fields')
-      return { kind: 'chunks', chunks: readChunks(value['chunks'], file, location) }
+      const waitFile = value['waitFile']
+      const keys = waitFile === undefined ? ['kind', 'chunks'] : ['kind', 'chunks', 'waitFile']
+      if (!hasExactKeys(value, keys)) invalidOverride(file, location, 'has invalid chunks-entry fields')
+      if (waitFile === undefined) {
+        return { kind: 'chunks', chunks: readChunks(value['chunks'], file, location) }
+      }
+      if (typeof waitFile !== 'string' || waitFile.length === 0) {
+        invalidOverride(file, location, 'waitFile must be a non-empty string')
+      }
+      return { kind: 'chunks', chunks: readChunks(value['chunks'], file, location), waitFile }
     }
     case 'throw': {
       const accepted = value['accepted']
@@ -763,6 +782,26 @@ function readPrimaryFixture(config: ReplayConfig): ParsedSessionFixture | undefi
 }
 
 /** Resolve an override or derive from one already validated and migrated fixture. */
+function applyOverrideDoc(script: ReplayEntry[], doc: ReplayOverrideDoc, file: string): ReplayEntry[] {
+  if (Array.isArray(doc)) return doc
+  const derivedLength = script.length
+  const seenIndexes = new Set<number>()
+  for (const patch of doc.patches) {
+    if (patch.at > derivedLength) {
+      throw new Error(
+        `llm-replay: override patch index ${String(patch.at)} out of range `
+        + `(derived script has ${derivedLength} call(s); == length appends): ${file}`,
+      )
+    }
+    if (seenIndexes.has(patch.at)) {
+      throw new Error(`llm-replay: duplicate override patch index ${patch.at}: ${file}`)
+    }
+    seenIndexes.add(patch.at)
+    script[patch.at] = patch.entry
+  }
+  return script
+}
+
 function resolveReplayScript(
   config: ReplayConfig,
   fixture: ParsedSessionFixture | undefined,
@@ -770,23 +809,7 @@ function resolveReplayScript(
   if (config.overrideFile !== undefined && existsSync(config.overrideFile)) {
     const doc = readOverrideDoc(JSON.parse(readFileSync(config.overrideFile, 'utf8')) as unknown, config.overrideFile)
     if (Array.isArray(doc)) return doc
-    const script = deriveScriptFromFixture(config.file, fixture)
-    const derivedLength = script.length
-    const seenIndexes = new Set<number>()
-    for (const patch of doc.patches) {
-      if (patch.at > derivedLength) {
-        throw new Error(
-          `llm-replay: override patch index ${String(patch.at)} out of range `
-          + `(derived script has ${derivedLength} call(s); == length appends): ${config.overrideFile}`,
-        )
-      }
-      if (seenIndexes.has(patch.at)) {
-        throw new Error(`llm-replay: duplicate override patch index ${patch.at}: ${config.overrideFile}`)
-      }
-      seenIndexes.add(patch.at)
-      script[patch.at] = patch.entry
-    }
-    return script
+    return applyOverrideDoc(deriveScriptFromFixture(config.file, fixture), doc, config.overrideFile)
   }
   return deriveScriptFromFixture(config.file, fixture)
 }
@@ -816,8 +839,16 @@ export function loadSessionScripts(config: ReplayConfig): SessionScript[] {
   const primary: SessionScript = {
     recordedId: primaryHeader.id, createdAt: primaryHeader.createdAt, entries: primaryEntries, primary: true,
   }
+  const childFiles = config.childFiles ?? []
+  const childOverrideFiles = config.childOverrideFiles
+  if (childOverrideFiles !== undefined && childOverrideFiles.length !== childFiles.length) {
+    throw new Error(
+      `llm-replay: childOverrideFiles length ${String(childOverrideFiles.length)} `
+      + `must match childFiles length ${String(childFiles.length)}`,
+    )
+  }
   const children: SessionScript[] = []
-  for (const childFile of config.childFiles ?? []) {
+  for (const [index, childFile] of childFiles.entries()) {
     if (!existsSync(childFile)) {
       throw new Error(`llm-replay: child fixture not found: ${childFile} — re-record the scenario`)
     }
@@ -826,10 +857,17 @@ export function loadSessionScripts(config: ReplayConfig): SessionScript[] {
     // Derive the child's script from its own events only — events AT OR after the seed
     // boundary.
     const ownEvents = fixture.events.slice(fixture.inheritedEventCount)
+    let entries = deriveReplayScript(ownEvents)
+    const overridePath = childOverrideFiles?.[index]
+    if (overridePath !== undefined) {
+      if (!existsSync(overridePath)) throw new Error(`llm-replay: child override not found: ${overridePath}`)
+      const doc = readOverrideDoc(JSON.parse(readFileSync(overridePath, 'utf8')) as unknown, overridePath)
+      entries = applyOverrideDoc(entries, doc, overridePath)
+    }
     children.push({
       recordedId: fixture.id,
       createdAt: fixture.createdAt,
-      entries: deriveReplayScript(ownEvents),
+      entries,
       primary: false,
     })
   }
@@ -844,6 +882,27 @@ export function loadSessionScripts(config: ReplayConfig): SessionScript[] {
  * moment the signal fires — a paced replay must cancel as promptly as a burst
  * one.
  */
+function waitForFile(file: string, signal: AbortSignal | undefined): Promise<void> {
+  if (signal?.aborted) return Promise.reject(new Error('aborted'))
+  if (existsSync(file)) return Promise.resolve()
+  return new Promise<void>((resolve, reject) => {
+    const timer = setInterval(() => {
+      if (!existsSync(file)) return
+      finish()
+      resolve()
+    }, 5)
+    const onAbort = (): void => {
+      finish()
+      reject(new Error('aborted'))
+    }
+    const finish = (): void => {
+      clearInterval(timer)
+      signal?.removeEventListener('abort', onAbort)
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 function paceDelay(paceMs: number, signal: AbortSignal | undefined): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -869,6 +928,7 @@ export async function* replayEntry(entry: ReplayEntry, signal: AbortSignal | und
   paceMs: number): AsyncIterable<StreamChunk> {
   switch (entry.kind) {
     case 'chunks':
+      if (entry.waitFile !== undefined) await waitForFile(entry.waitFile, signal)
       for (const chunk of entry.chunks) {
         if (signal?.aborted) throw new Error('aborted')
         if (paceMs > 0) await paceDelay(paceMs, signal)
