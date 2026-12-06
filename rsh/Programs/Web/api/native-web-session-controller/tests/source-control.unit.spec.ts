@@ -110,28 +110,30 @@ it('skips undecodable and disallowed status rows and bounds a surrogate diff', a
     expect(copied).toMatchObject({ kind: 'git', changes: [{ path: 'copied.txt', originalPath: 'original.txt', group: 'working', status: 'C' }] })
     openGitSandbox.mockImplementation(async () => sandbox(args => args.includes('status')
       ? result('# branch.head trial\u0000? empty.sh\u0000') : result(config)))
-    // oxlint-disable-next-line typescript/unbound-method -- restored onto TextDecoder.prototype
-    const originalDecode = TextDecoder.prototype.decode
-    TextDecoder.prototype.decode = function (input?: AllowSharedBufferSource, options?: TextDecodeOptions) {
-      const size = input instanceof Uint8Array ? input.byteLength : 0
-      if (size === 1) throw new Error('decoder')
-      return originalDecode.call(this, input, options)
+    const decodeDescriptor = Object.getOwnPropertyDescriptor(TextDecoder.prototype, 'decode')
+    TextDecoder.prototype.decode = function (input?: AllowSharedBufferSource) {
+      const bytes = input instanceof Uint8Array ? input : new Uint8Array(input ?? new ArrayBuffer(0))
+      if (bytes.byteLength === 1) throw new Error('decoder')
+      return Buffer.from(bytes).toString('utf8')
     }
     try {
       await expect(gitWorkspaceDiff(cwd, untracked, async () => ({ bytes: Buffer.from('x'), executable: false }), signal)).rejects.toThrow('decoder')
-    } finally { TextDecoder.prototype.decode = originalDecode }
+    } finally {
+      if (decodeDescriptor !== undefined) Object.defineProperty(TextDecoder.prototype, 'decode', decodeDescriptor)
+    }
     openGitSandbox.mockImplementation(async () => sandbox(() => result('# branch.head trial\u00002 R. N... 100644 100644 100644 abc def R100 only-one\u0000')))
     const incomplete = await gitWorkspaceStatus(cwd, signal)
     expect(incomplete).toMatchObject({ kind: 'git', changes: [] })
-    // oxlint-disable-next-line typescript/unbound-method -- restored onto TextDecoder.prototype
-    const decodeStatus = TextDecoder.prototype.decode
+    const statusDescriptor = Object.getOwnPropertyDescriptor(TextDecoder.prototype, 'decode')
     TextDecoder.prototype.decode = function () {
       throw new Error('status-decoder')
     }
     try {
       openGitSandbox.mockImplementation(async () => sandbox(() => result(config)))
       await expect(gitWorkspaceStatus(cwd, signal)).rejects.toThrow('status-decoder')
-    } finally { TextDecoder.prototype.decode = decodeStatus }
+    } finally {
+      if (statusDescriptor !== undefined) Object.defineProperty(TextDecoder.prototype, 'decode', statusDescriptor)
+    }
     openGitSandbox.mockImplementation(async () => sandbox(args => args.includes('status')
       ? result('# branch.head trial\u0000? empty.sh\u0000') : result(config)))
     const binary = await gitWorkspaceDiff(cwd, untracked, async () => ({ bytes: Buffer.from([0xff, 0xfe]), executable: false }), signal)
