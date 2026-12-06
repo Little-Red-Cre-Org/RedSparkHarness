@@ -865,12 +865,14 @@ export interface NativeSessionClient {
   /**
    * @param sessionId - stored identity.
    * @param signal - caller cancellation.
-   * @returns bounded durable history.
+   * @param afterSeq - last observed durable event, when requesting only its successors.
+   * @returns bounded durable history or the requested suffix.
    */
-  history(sessionId: SessionId, signal?: AbortSignal): Promise<{
+  history(sessionId: SessionId, signal?: AbortSignal, afterSeq?: number): Promise<{
     readonly header: SessionHeader
     readonly events: readonly SessionEvent[]
     readonly inheritedEventCount: number
+    readonly afterSeq?: number
   }>
   /** Read request timeline and activity without copying prompt content.
    * @param sessionId - stored identity.
@@ -1501,7 +1503,7 @@ async function nativeSubagentFollowError(response: Response): Promise<Error> {
   return new Error(`native subagent follow: invalid response HTTP ${response.status}`)
 }
 
-function decodeReply(endpoint: string, value: unknown, addressedHistory = false): unknown {
+function decodeReply(endpoint: string, value: unknown, addressedHistory = false, historyAfterSeq?: number): unknown {
   if (endpoint === 'session/file-upload') {
     const receipt = z.strictObject({ receiptId: z.string().min(1), name: z.string(), bytes: z.number().int().nonnegative() }).parse(value)
     return { ...receipt, receiptId: brandString<NativeSessionFileReceiptId>(receipt.receiptId) }
@@ -1686,13 +1688,17 @@ function decodeReply(endpoint: string, value: unknown, addressedHistory = false)
     }))
     case 'session/context': return nativeContextSchema.parse(data)
     case 'session/context-detail': return nativeContextDetailSchema.parse(data)
-    case 'session/history':
+    case 'session/history': {
+      const afterSeq = data.afterSeq === undefined ? undefined : historyAfterSeq
       if (!Array.isArray(data.events) || typeof data.inheritedEventCount !== 'number'
         || !Number.isSafeInteger(data.inheritedEventCount) || data.inheritedEventCount < 0
-        || data.inheritedEventCount > data.events.length) throw new TypeError('invalid native Session history')
+        || data.afterSeq !== afterSeq
+        || data.inheritedEventCount > (afterSeq ?? -1) + 1 + data.events.length) throw new TypeError('invalid native Session history')
       return { header: header(data.header), inheritedEventCount: data.inheritedEventCount,
+        ...afterSeq === undefined ? {} : { afterSeq },
         ...addressedHistory ? { mode: z.enum(['one-shot', 'continuable']).parse(data.mode) } : {},
-        events: data.events.map((value: unknown, index: number) => parseSessionEvent(value, index)) }
+        events: data.events.map((value: unknown, index: number) => parseSessionEvent(value, index + (afterSeq ?? -1) + 1)) }
+    }
     case 'session/start':
       if (typeof data.admissionId !== 'string' || data.admissionId.length === 0) throw new TypeError('invalid native Session admission')
       break
@@ -1891,7 +1897,8 @@ export function createNativeSessionClient(
     const accepted = !useLifetime ? signal : signal === undefined ? lifetime : AbortSignal.any([lifetime, signal])
     const result = await rpc.call('/api', endpoint, payload, accepted)
     if (!result.ok) throw new NativeSessionRpcError(result.error.code, result.error.message, result.error.details)
-    return decodeReply(endpoint, result.value, endpoint === 'session/history' && Object.hasOwn(payload, 'address')) as T
+    const history = endpoint === 'session/history' ? payload as { address?: unknown; afterSeq?: number } : undefined
+    return decodeReply(endpoint, result.value, history?.address !== undefined, history?.afterSeq) as T
   }
   type TurnResult = { readonly exitCode: number; readonly answer?: string }
   function trackPrompt<T>(pending: Promise<T>): Promise<T> {
@@ -2229,7 +2236,9 @@ export function createNativeSessionClient(
     commands: async (sessionId, signal) => (await call<{ readonly commands: readonly CommandDescriptor[] }>(
       'session/commands', { sessionId }, signal)).commands,
     create: signal => call('session/create', {}, signal),
-    history: (sessionId, signal) => call('session/history', { sessionId }, signal),
+    history: (sessionId, signal, afterSeq) => call('session/history', {
+      sessionId, ...afterSeq === undefined ? {} : { afterSeq },
+    }, signal),
     contextInsights: (sessionId, signal, page) => call('session/context', { sessionId, ...page }, signal),
     contextOverview: (sessionIds, signal) => call('session/context-overview', { sessionIds }, signal),
     subagentContext: (address, signal, page) => call('session/context', { address: { kind: 'subagent', ...address }, ...page }, signal),

@@ -67,6 +67,8 @@ export class NativeConversationController {
   private readonly background = new Set<Promise<void>>()
   private readonly drafts = new Map<SessionId, NativeConversationDraft>()
   private readonly discardedDrafts = new Set<SessionId>()
+  private durableHistory: { readonly id: SessionId; readonly events: readonly SessionEvent[] } | undefined
+  private previousHistory: { readonly id: SessionId; readonly events: WeakRef<readonly SessionEvent[]> } | undefined
   private selectionAbort = new AbortController()
   private selectionEpoch = 0
   private navigation = 0
@@ -187,6 +189,7 @@ export class NativeConversationController {
   discardDraft(id: SessionId): void {
     this.discardedDrafts.add(id)
     this.drafts.delete(id)
+    if (this.previousHistory?.id === id) this.previousHistory = undefined
   }
 
   /** Take and remove a Session's saved draft.
@@ -203,14 +206,28 @@ export class NativeConversationController {
     // Controls can cold-open the Session and append its end-seed marker, so history is read last.
     const modeControls = await this.client.modeControls(id, this.lifetime.signal)
     const permissionControls = await this.client.permissionControls(id, this.lifetime.signal)
-    const history = await this.client.history(id, this.lifetime.signal)
-    this.publish({ selected: id, header: history.header, events: history.events,
+    const previous = this.durableHistory
+    const retained = previous?.id === id ? previous.events
+      : this.previousHistory?.id === id ? this.previousHistory.events.deref() : undefined
+    const afterSeq = retained?.at(-1)?.seq
+    const history = await (afterSeq === undefined
+      ? this.client.history(id, this.lifetime.signal)
+      : this.client.history(id, this.lifetime.signal, afterSeq))
+    this.lifetime.signal.throwIfAborted()
+    if (history.header.id !== id) throw new Error('native conversation: history belongs to another Session')
+    const events = history.afterSeq === undefined || retained === undefined ? history.events
+      : history.events.length === 0 ? retained : [...retained, ...history.events]
+    if (previous !== undefined && previous.id !== id) {
+      this.previousHistory = { id: previous.id, events: new WeakRef(previous.events) }
+    }
+    this.durableHistory = { id, events }
+    this.publish({ selected: id, header: history.header, events,
       inheritedEventCount: history.inheritedEventCount, modeControls, permissionControls, readOnly: undefined,
       ...this.snapshot.selected === id ? {} : { submissions: undefined } })
     onSelected?.()
     await this.refreshSubmissions(id, this.selectionEpoch)
     // With no active turn this still re-reads history once: the turn may have settled before attach.
-    if (resumeTurn) await this.followTurn(id, history.events.at(-1)?.seq ?? -1,
+    if (resumeTurn) await this.followTurn(id, events.at(-1)?.seq ?? -1,
       (signal, admission, observe, onFollowError, detach) => this.client.attach(
         id, admission.lastSeq, observe, signal, onFollowError, detach))
   }
@@ -230,6 +247,8 @@ export class NativeConversationController {
       await this.restore(id, true, onSelected)
       return
     }
+    this.durableHistory = undefined
+    this.previousHistory = undefined
     this.publish({ selected: id, header: history.header, events: history.events,
       inheritedEventCount: history.inheritedEventCount, readOnly: true,
       modeControls: undefined, permissionControls: undefined, submissions: undefined })
@@ -263,6 +282,7 @@ export class NativeConversationController {
       }
       const history = await this.client.history(id, signal)
       if (!isSelected() || (history.events.at(-1)?.seq ?? -1) < (this.snapshot.events.at(-1)?.seq ?? -1)) return
+      this.durableHistory = { id, events: history.events }
       this.publish({ header: history.header, events: history.events, inheritedEventCount: history.inheritedEventCount })
     } catch (error: unknown) {
       if (isSelected()) this.reportError(error)
@@ -601,6 +621,8 @@ export class NativeConversationController {
   async deselect(): Promise<void> {
     await this.detachTurn()
     this.followErrorOwner = undefined
+    this.durableHistory = undefined
+    this.previousHistory = undefined
     this.beginSelection()
     this.publish({ state: 'ready', selected: undefined, header: undefined, events: [], inheritedEventCount: undefined, readOnly: undefined,
       modeControls: undefined, permissionControls: undefined, submissions: undefined, error: undefined })
@@ -625,6 +647,8 @@ export class NativeConversationController {
   clear(): void {
     this.assertReady()
     this.followErrorOwner = undefined
+    this.durableHistory = undefined
+    this.previousHistory = undefined
     this.beginSelection()
     this.publish({ selected: undefined, header: undefined, readOnly: undefined, modeControls: undefined, permissionControls: undefined,
       submissions: undefined, human: undefined, answeringHuman: undefined, submissionBusy: false, submissionError: undefined,
@@ -792,8 +816,10 @@ export class NativeConversationController {
           const matched = submissions.submissions.some(item => item.requestId === reconcileDraft.requestId)
             || history.events.some(event => event.type === 'user/message' && event.data.id === String(reconcileDraft.requestId))
           const selected = this.selectionEpoch === reconcileDraft.epoch && this.snapshot.selected === id
-          if (selected) this.publish({ header: history.header, events: history.events,
-            inheritedEventCount: history.inheritedEventCount })
+          if (selected) {
+            this.durableHistory = { id, events: history.events }
+            this.publish({ header: history.header, events: history.events, inheritedEventCount: history.inheritedEventCount })
+          }
           if (selected && read === this.submissionRead && submissions.throughSeq >= this.submissionFloor
             && submissions.throughSeq >= (this.snapshot.submissions?.throughSeq ?? -1)) {
             this.publish({ submissions, submissionError: undefined })
@@ -940,6 +966,8 @@ export class NativeConversationController {
     if (this.closing !== undefined) return this.closing
     this.lifetime.abort(new Error('native conversation: disposed'))
     this.followErrorOwner = undefined
+    this.durableHistory = undefined
+    this.previousHistory = undefined
     this.snapshot = Object.freeze({ ...this.snapshot, state: 'closed' })
     this.listeners.clear()
     return this.closing = (async () => {

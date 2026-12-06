@@ -183,6 +183,7 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
     footnotes: t('markdownFootnotes'),
   }), [activeLocale, t])
   const todos = useMemo(() => foldTodos(snapshot.events), [snapshot.events])
+  const openTranscriptSession = useCallback((id: SessionId) => { void selectSession(id) }, [selectSession])
   const selected = snapshot.selected
   const selectedRow = snapshot.sessions.find(session => session.header.id === selected)
   const childSessions = selected === undefined ? []
@@ -614,6 +615,7 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
   const errorCard = snapshot.error === undefined ? null : <ConversationError className={css.error} error={snapshot.error} t={t}
     onOpenModelSettings={requestNativeModelSettings} />
   const trajectory = selected === undefined ? null : <NativeTrajectoryPanel key={selected} events={snapshot.events}
+    active={activeTab === 'trajectory'}
     locale={activeLocale} renderImages={activeTab === 'trajectory' ? ({ images }) => images.map((image, index) =>
       'attachment' in image
         ? <NativeMessageImage key={`${image.attachment.attachmentId}:${index}`}
@@ -681,7 +683,7 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
         </section>
         : <>
           <div role="tabpanel" id="native-conversation-panel" aria-labelledby="native-conversation-tab"
-            className={css.scroll} hidden={activeTab !== 'conversation'} ref={scrollRef} onScroll={(event) => {
+            className={css.scroll} data-native-transcript-scroll hidden={activeTab !== 'conversation'} ref={scrollRef} onScroll={(event) => {
               const element = event.currentTarget
               followsTranscript.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48
             }}>
@@ -695,7 +697,7 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
               <NativeTranscript snapshot={snapshot} sessionId={selected} locale={activeLocale} loadImage={loadImage}
                 markdownLabels={markdownLabels} imageGroupClassName={css.images} truncatedClassName={css.extra}
                 activity={sending && snapshot.liveText === undefined ? t(snapshot.state) : undefined} t={t} renderSlot={renderSlot}
-                openSession={(id) => { void selectSession(id) }} />
+                openSession={openTranscriptSession} />
               {activeTab === 'conversation' ? errorCard : null}
             </section>
           </div>

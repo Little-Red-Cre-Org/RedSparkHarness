@@ -1,5 +1,6 @@
 /** Native adapter from durable Session events to shared chat presentation. */
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { NativeWorkflowRunPanel, navigableWorkflowMembers, workflowRunsFromSessionEvents } from '@redspark/rsh-client-ui-workflow-run/native'
 import { foldDeliverables, NativePresentedFiles, PresentedOpenController } from '@redspark/rsh-client-ui-deliverables/native'
 import {
@@ -24,6 +25,76 @@ interface NativeTurn {
   readonly key: string
   readonly turn: number | undefined
   readonly events: readonly SessionEvent[]
+}
+
+const TURNS_PER_BLOCK = 8
+const ESTIMATED_ROW_HEIGHT = 72
+const TURN_MARGIN = 24
+
+type WatchTurn = (target: HTMLElement, show: () => void) => () => void
+const TRANSCRIPT_SCROLL = '[data-native-transcript-scroll]'
+
+function useWatchTurn(): WatchTurn {
+  const observer = useRef<IntersectionObserver | undefined>(undefined)
+  const pending = useRef(new Map<Element, () => void>())
+
+  useEffect(() => () => {
+    observer.current?.disconnect()
+    observer.current = undefined
+  }, [])
+
+  return useCallback((target, show) => {
+    if (typeof IntersectionObserver === 'undefined') {
+      show()
+      return () => {}
+    }
+    observer.current ??= new IntersectionObserver((entries, active) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue
+        const load = pending.current.get(entry.target)
+        pending.current.delete(entry.target)
+        active.unobserve(entry.target)
+        load?.()
+      }
+    }, { root: target.closest(TRANSCRIPT_SCROLL), rootMargin: '320px 0px' })
+    pending.current.set(target, show)
+    observer.current.observe(target)
+    return () => {
+      pending.current.delete(target)
+      observer.current?.unobserve(target)
+    }
+  }, [])
+}
+
+function DeferredTurns({ eager, watch, height, render }: {
+  eager: boolean
+  watch: WatchTurn
+  height: number
+  render: () => ReactNode
+}) {
+  const [loaded, setLoaded] = useState(eager)
+  const placeholder = useRef<HTMLDivElement>(null)
+  const pinnedScroll = useRef<{ viewport: HTMLElement; top: number } | undefined>(undefined)
+  useEffect(() => {
+    const target = placeholder.current
+    if (target === null) return undefined
+    return watch(target, () => {
+      const viewport = target.closest<HTMLElement>(TRANSCRIPT_SCROLL)
+      if (viewport !== null && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 1) {
+        pinnedScroll.current = { viewport, top: viewport.scrollTop }
+      }
+      setLoaded(true)
+    })
+  }, [loaded, watch])
+  useLayoutEffect(() => {
+    const pin = pinnedScroll.current
+    pinnedScroll.current = undefined
+    if (pin !== undefined && Math.abs(pin.viewport.scrollTop - pin.top) < 1) {
+      pin.viewport.scrollTop = pin.viewport.scrollHeight
+    }
+  }, [loaded])
+
+  return loaded ? render() : <div aria-hidden ref={placeholder} style={{ height }} />
 }
 
 function eventTurn(event: SessionEvent): number | undefined {
@@ -103,10 +174,12 @@ export function groupNativeTranscriptEvents(
   return grouped
 }
 
-function formatCount(value: number, locale: 'en' | 'zh'): string {
-  return new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
-    notation: 'compact', maximumFractionDigits: 1,
-  }).format(value)
+function transcriptFormats(locale: 'en' | 'zh') {
+  const language = locale === 'zh' ? 'zh-CN' : 'en-US'
+  return {
+    count: new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }),
+    time: new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+  }
 }
 
 function formatDuration(ms: number, t: Translate): string {
@@ -116,16 +189,10 @@ function formatDuration(ms: number, t: Translate): string {
   return t('durationMinutes', { minutes: Math.floor(whole / 60), seconds: whole % 60 })
 }
 
-function formatTime(time: number, locale: 'en' | 'zh'): string {
-  return new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).format(time)
-}
-
-function Message({ event, stepStartedAt, locale, t, sessionId, loadImage, markdownLabels, imageGroupClassName, renderSlot }: {
+function Message({ event, stepStartedAt, formats, t, sessionId, loadImage, markdownLabels, imageGroupClassName, renderSlot }: {
   event: SessionEvent
   stepStartedAt: number | undefined
-  locale: 'en' | 'zh'
+  formats: ReturnType<typeof transcriptFormats>
   t: Translate
   sessionId: SessionId
   loadImage: (sessionId: SessionId, image: NativeSessionImage, signal: AbortSignal) => Promise<Blob>
@@ -164,16 +231,15 @@ function Message({ event, stepStartedAt, locale, t, sessionId, loadImage, markdo
   const usage = event.type === 'assistant/message' ? event.data.usage : undefined
   const totalTokens = usage === undefined ? undefined
     : usage.totalTokens ?? usage.inputTokens + usage.outputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
+  const tokenLabel = totalTokens === undefined ? undefined : t('tokenUsage', { count: formats.count.format(totalTokens) })
   const stats = [
-    totalTokens === undefined ? null : <ChatMessageActionMeta key="usage" label={t('tokenUsage', { count: formatCount(totalTokens, locale) })}>
-      {t('tokenUsage', { count: formatCount(totalTokens, locale) })}
-    </ChatMessageActionMeta>,
+    tokenLabel === undefined ? null : <ChatMessageActionMeta key="usage" label={tokenLabel}>{tokenLabel}</ChatMessageActionMeta>,
     event.type !== 'assistant/message' || stepStartedAt === undefined ? null
       : <ChatMessageActionMeta key="duration" label={t('durationLabel')}>
         {formatDuration(Math.max(0, event.time - stepStartedAt), t)}
       </ChatMessageActionMeta>,
     event.type !== 'assistant/message' ? null : <ChatMessageActionMeta key="time" label={t('timeLabel')}>
-      {formatTime(event.time, locale)}
+      {formats.time.format(event.time)}
     </ChatMessageActionMeta>,
   ]
   // A finalized assistant message may host contributed actions (message
@@ -261,44 +327,69 @@ export function NativeTranscript({
   const stepStarts = useMemo(() => new Map(snapshot.events.flatMap(event =>
     event.type === 'step/start' ? [[`${event.data.turn}:${event.data.step}`, event.time] as const] : [])), [snapshot.events])
   const liveTurn = turns.at(-1)?.turn
+  const watchTurn = useWatchTurn()
+  const formats = useMemo(() => transcriptFormats(locale), [locale])
+  const { sessions, header } = snapshot
+  const cwd = header?.cwd
+  const blocks = useMemo(() => {
+    const result: { key: string; turns: readonly NativeTurn[]; height: number }[] = []
+    for (let index = 0; index < turns.length; index += TURNS_PER_BLOCK) {
+      const first = turns[index]
+      if (first === undefined) break
+      const items = turns.slice(index, index + TURNS_PER_BLOCK)
+      result.push({
+        key: first.key,
+        turns: items,
+        height: items.reduce((height, item) => height + item.events.length * ESTIMATED_ROW_HEIGHT + TURN_MARGIN, 0),
+      })
+    }
+    return result
+  }, [turns])
+
+  const renderTurn = useCallback(({ key, turn, events }: NativeTurn) => {
+    const rows = events.map((event) => {
+      if (event.type === 'turn/end' && event.data.reason.kind === 'max-tokens') {
+        return <div key={event.seq} className={css.outputLimit} role="status">
+          <strong>{t('outputLimit')}</strong>
+          <span>{t('outputLimitHint')}</span>
+        </div>
+      }
+      const workflow = workflows.get(event.seq)
+      if (workflow !== undefined) {
+        const navigation = openSession === undefined ? {} : {
+          navigable: navigableForRun(sessions, workflow.phases, sessionId),
+          openSession,
+        }
+        return <NativeWorkflowRunPanel key={`${sessionId}:${event.seq}`} data={workflow} locale={locale} {...navigation} />
+      }
+      const card = cards.get(event.seq)
+      if (card === undefined) {
+        const command = commands.get(event.seq)
+        if (command !== undefined) return <NativeCommandRow key={event.seq} record={command} t={t} />
+      }
+      return card === undefined
+        ? <Message key={event.seq} event={event}
+          stepStartedAt={event.type === 'assistant/message' ? stepStarts.get(`${event.data.turn}:${event.data.step}`) : undefined}
+          formats={formats} t={t} sessionId={sessionId} loadImage={loadImage} markdownLabels={markdownLabels}
+          imageGroupClassName={imageGroupClassName} renderSlot={renderSlot} />
+        : <ToolCard key={event.seq} block={card} locale={locale} cwd={cwd} />
+    })
+    const itemKey = `${sessionId}:${key}`
+    return turn === undefined
+      ? <Fragment key={itemKey}>{rows}</Fragment>
+      : <ChatTurnGroup key={itemKey} turn={turn}>
+        {rows}
+        <NativePresentedFiles sessionId={sessionId} files={deliverables.get(turn) ?? []}
+          cwd={cwd} controller={presentedOpen} locale={locale} />
+      </ChatTurnGroup>
+  }, [cards, commands, cwd, deliverables, formats, imageGroupClassName, loadImage, locale, markdownLabels,
+    openSession, presentedOpen, renderSlot, sessionId, sessions, stepStarts, t, workflows])
+  const historyRows = useMemo(() => blocks.map((block, index) => <DeferredTurns key={`${sessionId}:${block.key}`}
+    eager={index >= blocks.length - 2} height={block.height} watch={watchTurn}
+    render={() => block.turns.map(renderTurn)} />), [blocks, renderTurn, sessionId, watchTurn])
 
   return <ChatTranscript>
-    {turns.map(({ key, turn, events }) => {
-      const rows = events.map((event) => {
-        if (event.type === 'turn/end' && event.data.reason.kind === 'max-tokens') {
-          return <div key={event.seq} className={css.outputLimit} role="status">
-            <strong>{t('outputLimit')}</strong>
-            <span>{t('outputLimitHint')}</span>
-          </div>
-        }
-        const workflow = workflows.get(event.seq)
-        if (workflow !== undefined) {
-          const navigation = openSession === undefined ? {} : {
-            navigable: navigableForRun(snapshot.sessions, workflow.phases, sessionId),
-            openSession,
-          }
-          return <NativeWorkflowRunPanel key={`${sessionId}:${event.seq}`} data={workflow} locale={locale} {...navigation} />
-        }
-        const card = cards.get(event.seq)
-        if (card === undefined) {
-          const command = commands.get(event.seq)
-          if (command !== undefined) return <NativeCommandRow key={event.seq} record={command} t={t} />
-        }
-        return card === undefined
-          ? <Message key={event.seq} event={event}
-            stepStartedAt={event.type === 'assistant/message' ? stepStarts.get(`${event.data.turn}:${event.data.step}`) : undefined}
-            locale={locale} t={t} sessionId={sessionId} loadImage={loadImage} markdownLabels={markdownLabels}
-            imageGroupClassName={imageGroupClassName} renderSlot={renderSlot} />
-          : <ToolCard key={event.seq} block={card} locale={locale} cwd={snapshot.header?.cwd} />
-      })
-      return turn === undefined
-        ? <Fragment key={key}>{rows}</Fragment>
-        : <ChatTurnGroup key={key} turn={turn}>
-          {rows}
-          <NativePresentedFiles sessionId={sessionId} files={deliverables.get(turn) ?? []}
-            cwd={snapshot.header?.cwd} controller={presentedOpen} locale={locale} />
-        </ChatTurnGroup>
-    })}
+    {historyRows}
     {snapshot.liveText === undefined && activity === undefined ? null : <ChatTurnGroup turn={liveTurn ?? 0}>
       <ChatAssistantMessage streaming>
         {snapshot.liveText === undefined || snapshot.liveText.length === 0 ? <ChatTurnActivity>{activity ?? t('sending')}</ChatTurnActivity>

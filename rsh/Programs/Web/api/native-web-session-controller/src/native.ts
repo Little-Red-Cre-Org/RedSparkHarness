@@ -2165,7 +2165,8 @@ export class NativeWebSessionService {
                         : endpoint === 'session/answer-human' ? ['sessionId', 'admissionId', 'id', 'answer']
                           : endpoint === 'session/cancel' ? ['sessionId', 'admissionId']
                             : endpoint === 'session/context-detail' ? ['sessionId', ...Object.keys(contextDetailSelect.shape)]
-                              : endpoint === 'session/context' ? ['sessionId', ...Object.keys(contextPage.shape)] : ['sessionId']
+                              : endpoint === 'session/context' ? ['sessionId', ...Object.keys(contextPage.shape)]
+                                : endpoint === 'session/history' ? ['sessionId', 'afterSeq'] : ['sessionId']
         for (const key of Object.keys(fields)) if (!allowed.includes(key)) throw new Error(`native web session: unexpected field ${key}`)
         if (endpoint === 'agent-presets/list') return this.agentPresetsList()
         if (endpoint === 'session/model-controls') {
@@ -2296,6 +2297,10 @@ export class NativeWebSessionService {
         if (endpoint === 'session/history' || endpoint === 'session/context' || endpoint === 'session/context-detail') {
           const page = endpoint === 'session/context' ? contextPage.parse(fields) : undefined
           const detail = endpoint === 'session/context-detail' ? contextDetailSelect.parse(fields) : undefined
+          const afterSeq = endpoint === 'session/history' ? fields.afterSeq : undefined
+          if (afterSeq !== undefined && (typeof afterSeq !== 'number' || !Number.isSafeInteger(afterSeq) || afterSeq < 0)) {
+            throw new TypeError('native web session: invalid history cursor')
+          }
           const history = await readNativeSessionHistory(id, {
             active: this.active, persistence: this.persistence, maxHistoryEvents: this.config.maxHistoryEvents,
             label: 'native web session', onCleanupFailure: (error) => { this.requests.recordCleanupFailure(error) },
@@ -2304,6 +2309,12 @@ export class NativeWebSessionService {
             return inspectNativeContext(history.events, history.inheritedEventCount, true, page, this.contextTokenPrices)
           }
           if (detail !== undefined) return nativeContextDetail(history.events, detail)
+          if (afterSeq !== undefined) {
+            if (history.events[afterSeq]?.seq !== afterSeq) {
+              throw new Error('native web session: history cursor is outside the exact Session history')
+            }
+            return { ...history, afterSeq, events: history.events.slice(afterSeq + 1) }
+          }
           return history
         }
         if (endpoint === 'session/commands') return this.commandCatalog(id, accepted)

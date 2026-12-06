@@ -22,10 +22,12 @@ it('keeps tool disclosures tied to their calls while scrolling and switching vie
     await entry.click()
     const conversation = page.getByRole('tabpanel', { name: 'Conversation', exact: true })
     const records = conversation.getByLabel('Session records')
+    const oldest = records.getByText(history.markers.user(1)).first()
     await records.getByText(history.markers.assistant(history.turns)).first().waitFor()
     expect(await conversation.evaluate(panel => panel.scrollHeight - panel.clientHeight)).toBeGreaterThan(1000)
     await expect.poll(() => conversation.evaluate(panel => panel.scrollHeight - panel.clientHeight - panel.scrollTop))
       .toBeLessThan(48)
+    expect(await oldest.count()).toBe(0)
     const tools = records.locator('[data-tool="bash"]')
     const first = tools.filter({ hasText: history.markers.tool(history.turns, 1) })
     const second = tools.filter({ hasText: history.markers.tool(history.turns, 2) })
@@ -36,6 +38,7 @@ it('keeps tool disclosures tied to their calls while scrolling and switching vie
 
     await conversation.evaluate((panel) => { panel.scrollTop = 0 })
     await expect.poll(() => conversation.evaluate(panel => panel.scrollTop)).toBe(0)
+    await oldest.waitFor()
     expect(await detail.getAttribute('aria-expanded')).toBe('true')
 
     await page.getByRole('tab', { name: 'Trajectory', exact: true }).click()
