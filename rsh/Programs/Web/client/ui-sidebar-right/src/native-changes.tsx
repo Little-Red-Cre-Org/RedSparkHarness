@@ -197,7 +197,7 @@ export function NativeChanges({ sessionId, service, expand, ask, ratio, onRatioC
     </>}
   </div>
   const listAction = t(listVisible ? 'hideChangesList' : 'showChangesList')
-  const preview = !hasOpenChanges ? null : <div className={css.diff}>
+  const preview = selectedTab === undefined ? null : <div className={css.diff}>
     <div className={documentCss.previewNav}>
       <button type="button" className={`${documentCss.tool} ${documentCss.listToggle}`}
         aria-expanded={listVisible} aria-label={listAction} title={listAction}
@@ -220,7 +220,7 @@ export function NativeChanges({ sessionId, service, expand, ask, ratio, onRatioC
       </div>
     </div>
     {current === undefined ? <>
-      <SidebarPathBar path={selectedTab?.path ?? t('changes')} className={documentCss.pathBar} />
+      <SidebarPathBar path={selectedTab.path} className={documentCss.pathBar} />
       <p className={css.empty}>{t('diffUnavailable')}</p>
     </> : <NativeDiff key={changeKey(current)} sessionId={sessionId} service={service} change={current} revision={revision} active={active}
       expand={() => { expand(current) }} ask={ask} t={t} />}

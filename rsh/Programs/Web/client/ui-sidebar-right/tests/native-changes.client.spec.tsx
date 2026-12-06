@@ -139,3 +139,49 @@ it('reports a failed status and an aborted diff', async () => {
   rejected.reject(new Error('late'))
   await Promise.resolve()
 })
+
+it('closes a deferred diff, keeps a fallback tab, and shows a stale path', async () => {
+  vi.useFakeTimers()
+  const client = service({ kind: 'git', branch: 'main', truncated: false, changes: [change, staged] })
+  const ask = vi.fn()
+  try {
+    const view = render(<NativeChanges sessionId={id} service={client} expand={() => {}} ask={ask} ratio={0.5}
+      onRatioChange={() => {}} active t={t as never} />)
+    await act(async () => { await vi.runAllTimersAsync() })
+    const row = screen.getAllByRole('button', { name: 'src/app.ts' })[0]!
+    fireEvent.click(row, { detail: 1 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(450) })
+    const code = view.container.querySelector('code')
+    expect(code).not.toBeNull()
+    const selected = document.createTextNode('context')
+    code!.appendChild(selected)
+    const selection = { anchorNode: selected, focusNode: undefined, toString: () => '' }
+    vi.spyOn(window, 'getSelection').mockReturnValue(selection as unknown as Selection)
+    fireEvent.click(screen.getByRole('button', { name: 'askSideChat' }))
+    expect(ask).toHaveBeenCalled()
+    fireEvent.doubleClick(row)
+    expect(screen.queryByRole('tab')).toBeNull()
+    fireEvent.click(row, { detail: 2 })
+    const rows = screen.getAllByRole('button', { name: 'src/app.ts' })
+    fireEvent.click(rows[0]!, { detail: 0 })
+    fireEvent.click(rows[1]!, { detail: 0 })
+    fireEvent.click(screen.getAllByRole('button', { name: /closeDocument/u })[1]!)
+    expect(screen.getAllByRole('tab')).toHaveLength(1)
+    view.rerender(<NativeChanges sessionId={id} service={service({ kind: 'git', changes: [], truncated: false })}
+      expand={() => {}} ask={ask} ratio={0.5} onRatioChange={() => {}} active t={t as never} />)
+    await act(async () => { await Promise.resolve() })
+    expect(screen.getByText('diffUnavailable')).toBeTruthy()
+  } finally { vi.useRealTimers(); vi.restoreAllMocks() }
+  const rejected = Promise.withResolvers<never>()
+  const failed = render(<NativeChanges sessionId={id} service={{ status: () => rejected.promise, diff: vi.fn() }}
+    expand={() => {}} ask={() => {}} ratio={0.5} onRatioChange={() => {}} active t={t as never} />)
+  failed.unmount()
+  rejected.reject(new Error('late status'))
+  await rejected.promise.catch(() => undefined)
+  const resolved = Promise.withResolvers<Awaited<ReturnType<NativeSourceControlClient['status']>>>()
+  const late = render(<NativeChanges sessionId={id} service={{ status: () => resolved.promise, diff: vi.fn() }}
+    expand={() => {}} ask={() => {}} ratio={0.5} onRatioChange={() => {}} active t={t as never} />)
+  late.unmount()
+  resolved.resolve({ kind: 'git', branch: 'main', truncated: false, changes: [] })
+  await resolved.promise
+})
