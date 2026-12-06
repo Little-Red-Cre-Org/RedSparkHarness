@@ -14,7 +14,7 @@ import type {} from '@redspark/rsh-approval-definition'
 import { ESCALATION_TARGETS, approveEscalation, canonicalPath, validateEscalationArgs } from '@redspark/rsh-sandbox/native'
 import type { SandboxExecutionPolicy, SandboxMode } from '@redspark/rsh-sandbox/native'
 import { attachForegroundSpill, canonicalShellResult, foregroundResult, type ShellOperations, type ShellRunResult } from '@redspark/rsh-shell/native'
-import { renderProcessRead, renderResult, renderExitSuffix } from './render.ts'
+import { renderProcessRead, renderResult } from './render.ts'
 import { processOutcome } from './background.ts'
 
 interface BashArgs {
@@ -154,8 +154,8 @@ function contribution(
     async finalizeResult(_call, original, selected) {
       const canonical = foregroundResult(original.value)
       if (attachments === undefined || canonical === undefined) return selected
-      return attachForegroundSpill(canonical, selected, renderResult(canonical, escalationModes),
-        renderExitSuffix(canonical, escalationModes), input => attachments.saveFileStream(input), _call.signal, 'bash.txt')
+      return attachForegroundSpill(canonical, selected, renderResult(canonical, escalationModes), 8192,
+        input => attachments.saveFileStream(input), _call.signal, 'bash.txt')
     },
     async execute(call) {
 

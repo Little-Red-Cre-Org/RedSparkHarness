@@ -79,11 +79,13 @@ it('publishes a matching override and refuses a different architecture before re
   const override = join(root, 'wrong.node')
   writeFileSync(override, macho)
   const before = readFileSync(destination)
-  expect(() => stageTurnControl(root, {
-    RSH_TURN_CONTROL_NODE: override,
-    RSH_TURN_CONTROL_PLATFORM: 'linux',
-    RSH_TURN_CONTROL_ARCH: 'x64',
-  })).toThrow(/darwin-arm64, expected linux-x64/u)
+  expect(() => {
+    stageTurnControl(root, {
+      RSH_TURN_CONTROL_NODE: override,
+      RSH_TURN_CONTROL_PLATFORM: 'linux',
+      RSH_TURN_CONTROL_ARCH: 'x64',
+    })
+  }).toThrow(/darwin-arm64, expected linux-x64/u)
   expect(readFileSync(destination)).toEqual(before)
   expect(existsSync(join(root, 'rsh/Engine/core/native-headless/native/linux-x64/turn-control.node'))).toBe(process.platform === 'linux' && process.arch === 'x64')
 })
@@ -117,7 +119,7 @@ it('identifies a single-architecture payload and rejects a fat or mismatched fil
   const root = mkdtempSync(join(tmpdir(), 'rsh-turn-payload-'))
   const file = join(root, 'turn-control.node')
   writeFileSync(file, macho)
-  expect(() => assertTurnControlPayload(file, 'darwin-arm64')).not.toThrow()
-  expect(() => assertTurnControlPayload(file, 'darwin-x64')).toThrow(/darwin-arm64, expected darwin-x64/u)
-  expect(() => assertTurnControlPayload(join(root, 'missing.node'), 'linux-x64')).toThrow(/linux-x64 is missing/u)
+  expect(() => { assertTurnControlPayload(file, 'darwin-arm64') }).not.toThrow()
+  expect(() => { assertTurnControlPayload(file, 'darwin-x64') }).toThrow(/darwin-arm64, expected darwin-x64/u)
+  expect(() => { assertTurnControlPayload(join(root, 'missing.node'), 'linux-x64') }).toThrow(/linux-x64 is missing/u)
 })

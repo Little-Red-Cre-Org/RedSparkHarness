@@ -34,17 +34,6 @@ export interface RenderablePwshResult {
 }
 
 /**
- * Shape one finished run into the text the model sees: stdout, then a marked
- * stderr section, then exit-status markers, matching the bash tool's story —
- * a clean exit (0, no signal) produces no marker.
- * @param result - the completed foreground run from the executor.
- * @param escalationModes - the escalation targets this composition advertises;
- *   non-empty adds the same-turn escalation hint after a denial marker
- *   (default `[]`: no hint).
- * @returns the model-facing text: output body (or `(no output)`), then any timeout/signal/exit markers, each on its own line.
- */
-
-/**
  * Format the exit, signal, timeout, and sandbox markers for one finished run.
  * @param result - completed command status. Output text is ignored.
  * @param escalationModes - escalation targets advertised by this composition.
@@ -64,6 +53,17 @@ export function renderPwshExitSuffix(
   else if (result.exitCode !== 0) markers.push(`[exit code: ${result.exitCode}]`)
   return markers.join('\n')
 }
+
+/**
+ * Shape one finished run into the text the model sees: stdout, then a marked
+ * stderr section, then exit-status markers, matching the bash tool's story —
+ * a clean exit (0, no signal) produces no marker.
+ * @param result - the completed foreground run from the executor.
+ * @param escalationModes - the escalation targets this composition advertises;
+ *   non-empty adds the same-turn escalation hint after a denial marker
+ *   (default `[]`: no hint).
+ * @returns the model-facing text: output body (or `(no output)`), then any timeout/signal/exit markers, each on its own line.
+ */
 
 export function renderPwshResult(
   result: RenderablePwshResult,

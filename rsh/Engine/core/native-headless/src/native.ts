@@ -615,6 +615,18 @@ class NativeApprovalRejection extends Error {
 }
 
 /** One profile-owned application; the host cancels admitted work before releasing its Providers. */
+
+/** Read abort after an await. The flag can change while this turn is suspended. */
+function readAbortFlag(current: AbortSignal): boolean {
+  return current.aborted
+}
+
+/** Throw a recorded failure without dropping a non-Error cause. */
+function thrownError(value: unknown): Error {
+  if (value instanceof Error) return value
+  return new Error(typeof value === 'string' ? value : 'native-headless: turn failed', { cause: value })
+}
+
 export class NativeHeadlessApplication implements NativeApplication {
   /** Exact Program operations over its own Agent and Session writers. */
   readonly rootExecution: NativeRootExecutionOperations
@@ -1156,7 +1168,7 @@ export class NativeHeadlessApplication implements NativeApplication {
       }
     }
     if (rootExecution !== undefined) {
-      if (signal.aborted) onRootAbort()
+      if (readAbortFlag(signal)) onRootAbort()
       else signal.addEventListener('abort', onRootAbort, { once: true })
     }
     try {
@@ -1203,6 +1215,7 @@ export class NativeHeadlessApplication implements NativeApplication {
       let turn = 1
       let settledAnswer: string | undefined
       let concludedByTool = false
+      const turnConcludedByTool = (): boolean => concludedByTool
       let admissionInvalidated = false
       const isAdmissionInvalidated = (): boolean => admissionInvalidated
       let exitCode = 1
@@ -1718,7 +1731,7 @@ export class NativeHeadlessApplication implements NativeApplication {
           } catch (error: unknown) {
             await persist()
             await writer.flush()
-            await activeOwner.settled(signal.aborted
+            await activeOwner.settled(readAbortFlag(signal)
               ? { kind: 'aborted', reason: cancellationCause(signal.reason) }
               : { kind: 'error', error: { code: 'UNKNOWN', message: error instanceof Error ? error.message : String(error) } })
             throw error
@@ -2182,7 +2195,7 @@ export class NativeHeadlessApplication implements NativeApplication {
                 error = result.error === undefined ? undefined : { ...result.error }
               }
             } catch (failure: unknown) {
-              if (signal.aborted) throw failure
+              if (readAbortFlag(signal)) throw failure
               content = [{ type: 'text', text: failure instanceof Error ? failure.message : String(failure) }]
               isError = true
               error = {
@@ -2287,7 +2300,7 @@ export class NativeHeadlessApplication implements NativeApplication {
                 if (sampled.finish.kind === 'max-tokens') reason = { kind: 'max-tokens' }
                 for (const call of sampled.calls) await settleTool(step, call)
                 await close(step)
-                if (sampled.calls.length === 0 || concludedByTool) {
+                if (sampled.calls.length === 0 || turnConcludedByTool()) {
                   const next = await stop(step)
                   if (next > 0) {
                     step = next
@@ -2363,7 +2376,7 @@ export class NativeHeadlessApplication implements NativeApplication {
               }
               const done = (async (): Promise<ToolDone> => {
                 const toolCallSeq = await recordCall(step, call)
-                if (signal.aborted) return { kind: 'not-started' }
+                if (readAbortFlag(signal)) return { kind: 'not-started' }
                 try {
                   const body = await runBody(call)
                   const settled = await recordResult(step, call, toolCallSeq, body)
@@ -2374,9 +2387,9 @@ export class NativeHeadlessApplication implements NativeApplication {
                   const committed = committedResults.get(committedKey(step, call.id))
                   if (committed !== undefined) {
                     settlementFailure = settlementFailure ?? error
-                    if (signal.aborted) return { kind: 'durable', report: committed }
+                    if (readAbortFlag(signal)) return { kind: 'durable', report: committed }
                   }
-                  if (signal.aborted) return { kind: 'unknown' }
+                  if (readAbortFlag(signal)) return { kind: 'unknown' }
                   throw error
                 }
               })()
@@ -2429,7 +2442,7 @@ export class NativeHeadlessApplication implements NativeApplication {
                 let item: ToolDone
                 try { item = await started.done }
                 catch (error: unknown) {
-                  if (!signal.aborted) throw error
+                  if (!readAbortFlag(signal)) throw error
                   item = { kind: 'unknown' }
                 }
                 const committed = committedResults.get(committedKey(step, spec.callId))
@@ -2445,7 +2458,7 @@ export class NativeHeadlessApplication implements NativeApplication {
                   try { results.push(await recordResult(step, item.call, item.toolCallSeq, item.body)) }
                   catch (error: unknown) {
                     const recorded = committedResults.get(committedKey(step, spec.callId))
-                    if (recorded === undefined || !signal.aborted) throw error
+                    if (recorded === undefined || !readAbortFlag(signal)) throw error
                     results.push(recorded)
                   }
                 } else {
@@ -2471,7 +2484,7 @@ export class NativeHeadlessApplication implements NativeApplication {
                 }
                 return JSON.stringify({ kind: 'compacted', usageTokens: usageNow, generation: session.surface.replaceGeneration })
               } catch (error: unknown) {
-                if (signal.aborted) throw error
+                if (readAbortFlag(signal)) throw error
                 return JSON.stringify({ kind: 'compact-failed', message: error instanceof Error ? error.message : String(error) })
               }
             }
@@ -2482,7 +2495,7 @@ export class NativeHeadlessApplication implements NativeApplication {
             let cancellationError: unknown
             try {
               for (;;) {
-                if (signal.aborted && !deliverOutcome) outcome = cancelledOutcome
+                if (readAbortFlag(signal) && !deliverOutcome) outcome = cancelledOutcome
                 deliverOutcome = false
                 const command = readRustTurnCommand(controller.next(outcome))
                 if (command.op === 'drain-dispatch') {
@@ -2499,11 +2512,11 @@ export class NativeHeadlessApplication implements NativeApplication {
                       code: 'STEP_LIMIT', message: command.message ?? 'native-headless: model step limit reached',
                     } }
                   } else if (command.reason === 'blocked') {
-                    if (!admissionInvalidated) reason = { kind: 'blocked' }
+                    if (!isAdmissionInvalidated()) reason = { kind: 'blocked' }
                   } else if (command.reason === 'usage-limit' || command.reason === 'fatal' || command.reason === 'truncated' || command.reason === 'error' || command.reason === 'aborted') {
                     if (command.reason === 'aborted') {
-                      if (settlementFailure !== undefined) throw settlementFailure
-                      if (cancellationError !== undefined) throw cancellationError
+                      if (settlementFailure !== undefined) throw thrownError(settlementFailure)
+                      if (cancellationError !== undefined) throw thrownError(cancellationError)
                       signal.throwIfAborted()
                     }
                     const code = command.reason === 'usage-limit' ? 'USAGE_LIMIT'
@@ -2514,7 +2527,7 @@ export class NativeHeadlessApplication implements NativeApplication {
                   }
                   break
                 }
-                if (signal.aborted) {
+                if (readAbortFlag(signal)) {
                   outcome = cancelledOutcome
                   continue
                 }
@@ -2565,33 +2578,33 @@ export class NativeHeadlessApplication implements NativeApplication {
                     if (command.op === 'execute-tool') {
                       const results: ToolReport[] = []
                       for (const spec of specs) {
-                        if (signal.aborted) { cancelled = true; break }
+                        if (readAbortFlag(signal)) { cancelled = true; break }
                         try { results.push(await startTool(command.step, spec)) }
                         catch (error: unknown) {
-                          if (!signal.aborted) throw error
+                          if (!readAbortFlag(signal)) throw error
                           cancelled = true
                           break
                         }
                       }
-                      outcome = cancelled || signal.aborted ? cancelledOutcome : settlementOutcome(results)
-                      if (!cancelled && !signal.aborted) startedTools = []
+                      outcome = cancelled || readAbortFlag(signal) ? cancelledOutcome : settlementOutcome(results)
+                      if (!cancelled && !readAbortFlag(signal)) startedTools = []
                     } else {
                       const recorded: { spec: { index: number; callId: string }; call: ToolCallBlock; toolCallSeq: SessionSeq }[] = []
                       for (const spec of specs) {
-                        if (signal.aborted) { cancelled = true; break }
+                        if (readAbortFlag(signal)) { cancelled = true; break }
                         const call = acceptedCall(spec)
                         recorded.push({ spec, call, toolCallSeq: await recordCall(command.step, call) })
                       }
-                      if (cancelled || signal.aborted) outcome = cancelledOutcome
+                      if (cancelled || readAbortFlag(signal)) outcome = cancelledOutcome
                       else {
                         const runs = recorded.map(({ spec, call, toolCallSeq }) => {
                           const done: Promise<ToolDone> = (async (): Promise<ToolDone> => {
-                            if (signal.aborted) return { kind: 'not-started' }
+                            if (readAbortFlag(signal)) return { kind: 'not-started' }
                             try {
                               const body = await runBody(call)
                               return { kind: 'body', call, toolCallSeq, body }
                             } catch (error: unknown) {
-                              if (signal.aborted) return { kind: 'unknown' }
+                              if (readAbortFlag(signal)) return { kind: 'unknown' }
                               throw error
                             }
                           })()
@@ -2605,11 +2618,11 @@ export class NativeHeadlessApplication implements NativeApplication {
                         let failure: unknown
                         for (const result of await observed) {
                           if (result.status === 'fulfilled') finished.push(result.value)
-                          else if (signal.aborted) cancelled = true
+                          else if (readAbortFlag(signal)) cancelled = true
                           else failure = failure ?? result.reason
                         }
-                        if (failure !== undefined) throw failure
-                        if (cancelled || signal.aborted) outcome = cancelledOutcome
+                        if (failure !== undefined) throw thrownError(failure)
+                        if (cancelled || readAbortFlag(signal)) outcome = cancelledOutcome
                         else {
                           const results: ToolReport[] = []
                           let settlementError: unknown
@@ -2624,7 +2637,7 @@ export class NativeHeadlessApplication implements NativeApplication {
                               settlementError = settlementError ?? error
                             }
                           }
-                          if (settlementError !== undefined) throw settlementError
+                          if (settlementError !== undefined) throw thrownError(settlementError)
                           outcome = settlementOutcome(results)
                           startedTools = []
                         }
@@ -2636,11 +2649,11 @@ export class NativeHeadlessApplication implements NativeApplication {
                   } else if (command.op === 'stop-hook') {
                     const next = await stop(command.step)
                     outcome = JSON.stringify({ kind: 'stop-hook', nextStep: next })
-                  } else if (command.op === 'pre-compact' || command.op === 'mid-compact') {
+                  } else {
                     outcome = await compactOutcome(command.reason)
-                  } else assertNever(command)
+                  }
                 } catch (error: unknown) {
-                  if (!signal.aborted) throw error
+                  if (!readAbortFlag(signal)) throw error
                   if (cancellationError === undefined) cancellationError = error
                   outcome = cancelledOutcome
                 }
@@ -2650,14 +2663,14 @@ export class NativeHeadlessApplication implements NativeApplication {
             }
           }
 
-          if (reason.kind === 'completed' && settledAnswer === undefined && !concludedByTool && !isAdmissionInvalidated()) {
+          if (reason.kind === 'completed' && settledAnswer === undefined && !turnConcludedByTool() && !isAdmissionInvalidated()) {
             reason = { kind: 'error', error: { code: 'STEP_LIMIT', message: 'native-headless: model step limit reached' } }
           }
         } catch (error: unknown) {
           // A model failure arrives with the provider-neutral code its adapter classified.
           // Collapsing it to UNKNOWN would leave the durable turn/end unable to say whether
           // the run failed on credentials, rate limits or a server fault.
-          reason = signal.aborted
+          reason = readAbortFlag(signal)
             ? { kind: 'aborted', reason: cancellationCause(signal.reason) }
             : { kind: 'error', error: {
               code: error instanceof HarnessError ? error.code : 'UNKNOWN',
@@ -3037,11 +3050,11 @@ export class NativeHeadlessApplication implements NativeApplication {
     }
     signal.addEventListener('abort', onAbort, { once: true })
     try {
-      if (signal.aborted) onAbort()
+      if (readAbortFlag(signal)) onAbort()
       try {
-        if (foreground && !signal.aborted) {
+        if (foreground && !readAbortFlag(signal)) {
           await activation.waitForeground()
-          const stillCancelled = (): boolean => signal.aborted
+          const stillCancelled = (): boolean => readAbortFlag(signal)
           if (stillCancelled()) await activation.done
         } else await activation.done
       }
@@ -3700,7 +3713,7 @@ export class NativeHeadlessApplication implements NativeApplication {
           if (abort !== undefined) lease?.signal.removeEventListener('abort', abort)
           const failure = failures.length === 0 ? undefined : new AggregateError(failures, 'native-headless: preset Agent cleanup failed')
           await lease?.release(failure)
-          if (failure !== undefined) throw failure
+          if (failure !== undefined) throw thrownError(failure)
           if (this.executions.get(id)?.execution === execution) this.executions.delete(id)
         })()
         owned = { execution, unregister: release, route: route ?? parentExecution?.route ?? resolveRootRoute(this.config),

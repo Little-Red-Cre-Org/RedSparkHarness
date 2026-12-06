@@ -26,6 +26,17 @@ declare module '@redspark/rsh-session/types' {
   }
 }
 
+/**
+ * Reject a durable executor fact that is not generation 1 of this controller.
+ * The Session type names that generation. This reads the stored fields as plain values so a forged log still fails.
+ * @param data - owned `native-turn/executor` payload.
+ */
+function assertSupportedExecutorFact(data: { readonly executor: string; readonly generation: number; readonly upstream: string }): void {
+  if (data.executor !== 'rust-turn' || data.generation !== 1 || data.upstream !== RUST_TURN_UPSTREAM) {
+    throw new Error('native-headless: Session turn executor fact is not a supported generation')
+  }
+}
+
 /** Which loop admits the next turn, and whether this Session already recorded that choice. */
 export interface NativeTurnExecutorRecord {
   readonly executor: 'rust-turn' | 'typescript'
@@ -46,10 +57,7 @@ export function nativeTurnExecutorRecord(events: readonly SessionEvent[], inheri
   for (const event of events) {
     if (event.seq < inheritedEventCount) continue
     if (event.type === 'native-turn/executor') {
-      const data = event.data
-      if (data.executor !== 'rust-turn' || data.generation !== 1 || data.upstream !== RUST_TURN_UPSTREAM) {
-        throw new Error('native-headless: Session turn executor fact is not a supported generation')
-      }
+      assertSupportedExecutorFact(event.data)
       recorded = true
     } else if (event.type === 'turn/start' || event.type === 'step/start' || event.type === 'assistant/message') {
       historical = true

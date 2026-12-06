@@ -422,10 +422,10 @@ type MigrationPlan = {
  * @param staged - candidate document supplied by validation, when the caller has one.
  * @returns the unpatched profile, or `undefined` when no file or candidate exists.
  */
-function baseProfileDocument(profilePath: string, staged: unknown | undefined): NativeProfileConfig | undefined {
+function baseProfileDocument(profilePath: string, staged: unknown): NativeProfileConfig | undefined {
   if (staged !== undefined) return parseNativeProfileConfig(staged)
   if (!existsSync(profilePath)) return undefined
-  return parseNativeProfileConfig(JSON.parse(readFileSync(profilePath, 'utf8')) as unknown)
+  return parseNativeProfileConfig(JSON.parse(readFileSync(profilePath, 'utf8')))
 }
 
 async function planNativeLegacyConfig(options: NativeLegacyConfigOptions,

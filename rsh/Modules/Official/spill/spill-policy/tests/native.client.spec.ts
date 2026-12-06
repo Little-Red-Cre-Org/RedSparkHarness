@@ -5,6 +5,9 @@
  * makes, because a policy that registers and never spills is indistinguishable
  * from one that truncates until a result is actually oversized.
  */
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { plugin } from '../src/native.ts'
 
@@ -28,7 +31,14 @@ type LogPolicy = (call: unknown, original: unknown, next: () => Promise<unknown>
 function install(
   config: { maxInlineBytes?: number; toolInlineBytes?: Record<string, number> },
   store: SpillStoreStub | undefined,
-  attachments?: { saveFile(input: { data: Uint8Array; name?: string }): Promise<{ attachmentId: string; name: string; bytes: number }> },
+  attachments?: {
+    saveFile(input: { data: Uint8Array; name?: string }): Promise<{ attachmentId: string; name: string; bytes: number }>
+    saveFileStream?(input: {
+      data: AsyncIterable<Uint8Array>
+      signal: AbortSignal
+      name: string
+    }): Promise<{ attachmentId: string; name: string; bytes: number }>
+  },
 ) {
   const registered: { result?: ResultPolicy; log?: LogPolicy } = {}
   const owned: (() => Promise<void>)[] = []
@@ -134,44 +144,66 @@ describe('spill policy registration', () => {
     expect(overSave).toHaveBeenCalledTimes(1)
   })
 
-  it('skips a collector tail file and still applies the general cap', async () => {
+  it('streams a complete collector spill inside the named cap and leaves a changed presentation alone', async () => {
     const call = (name: string) => ({
       name, callId: 'call-1', session: { header: { id: 'session-1' } }, signal: new AbortController().signal,
     })
+    const dir = mkdtempSync(join(tmpdir(), 'spill-collector-'))
+    const spill = join(dir, 'stdout.log')
+    const full = `OPEN\n${'y'.repeat(90_030)}\nCLOSE\n`
+    writeFileSync(spill, full)
+    const retained = full.slice(-64_000)
+    const rendered = `${retained}\n[output truncated; full output: ${spill}]\n[exit code: 17]`
+    const value = {
+      kind: 'foreground', exitCode: 17, signal: null, timedOut: false, aborted: false, timeoutMs: 1000,
+      stdout: { text: retained, truncated: true, spillPath: spill },
+      stderr: { text: '', truncated: false },
+    }
+    const original = { kind: 'accept', content: [{ type: 'text', text: rendered }], value }
+    const saved: Uint8Array[] = []
     const saveFile = vi.fn(async () => ({ attachmentId: 'sha256:tail', name: 'bash.txt', bytes: 1 }))
+    const saveFileStream = vi.fn(async (input: { data: AsyncIterable<Uint8Array> }) => {
+      for await (const chunk of input.data) saved.push(chunk)
+      return { attachmentId: 'sha256:full', name: 'bash.txt', bytes: 1 }
+    })
     const saveText = vi.fn(async () => ({ locator: '/tmp/dsh-spill/bash.txt', retrievalHint: 'Use read with offset/limit.' }))
-    const { registered } = install({ maxInlineBytes: 2000, toolInlineBytes: { bash: 400, pwsh: 400 } }, { saveText }, { saveFile })
-    const within = oversized(800)
-    const withinOriginal = {
-      kind: 'accept', content: [{ type: 'text', text: within }],
-      value: {
-        kind: 'foreground', exitCode: 17,
-        stdout: { text: within.slice(-64_000), truncated: true, spillPath: '/owned/stdout.log' },
-        stderr: { text: '', truncated: false },
-      },
-    }
-    for (const name of ['bash', 'pwsh']) {
-      const kept = await registered.result!(call(name), withinOriginal, async () => withinOriginal)
-      expect(kept).toBe(withinOriginal)
-    }
-    const huge = oversized(5000)
-    const hugeOriginal = {
-      kind: 'accept', content: [{ type: 'text', text: huge }],
-      value: {
-        kind: 'foreground', exitCode: 17,
-        stdout: { text: huge.slice(-64_000), truncated: true, spillPath: '/owned/stdout.log' },
-        stderr: { text: '', truncated: false },
-      },
-    }
-    const spilled = await registered.result!(call('bash'), hugeOriginal, async () => hugeOriginal) as {
+    const { registered } = install({ maxInlineBytes: 1000, toolInlineBytes: { bash: 512 } }, { saveText }, { saveFile, saveFileStream })
+    const streamed = await registered.result!(call('bash'), original, async () => original) as {
       content: { type: string; text?: string }[]
     }
     expect(saveFile).not.toHaveBeenCalled()
-    expect(saveText).toHaveBeenCalledTimes(1)
-    const spilledText = spilled.content[0]?.text ?? ''
-    expect(Buffer.byteLength(spilledText, 'utf8')).toBeLessThanOrEqual(2000)
-    expect(spilledText).toContain('Full formatted result stored at:')
+    expect(saveText).not.toHaveBeenCalled()
+    expect(saveFileStream).toHaveBeenCalledTimes(1)
+    const preview = streamed.content.find(block => block.type === 'text')?.text ?? ''
+    expect(Buffer.byteLength(preview, 'utf8')).toBeLessThanOrEqual(512)
+    expect(preview.endsWith('[exit code: 17]')).toBe(true)
+    expect(Buffer.concat(saved).toString('utf8').startsWith('OPEN\n')).toBe(true)
+
+    const redacted = { ...original, content: [{ type: 'text', text: 'redacted\n Full formatted result stored at: /tmp/hidden' }] }
+    saveFileStream.mockClear()
+    const kept = await registered.result!(call('bash'), original, async () => redacted)
+    expect(saveFileStream).not.toHaveBeenCalled()
+    expect(kept).toBe(redacted)
+
+    const incomplete = {
+      ...original,
+      value: { ...value, stderr: { text: 'partial', truncated: true } },
+    }
+    const incompleteText = incomplete.content[0]?.text ?? ''
+    saveFile.mockClear()
+    const fallback = await registered.result!(call('bash'), incomplete, async () => incomplete) as {
+      content: { type: string; text?: string }[]
+    }
+    expect(saveFileStream).not.toHaveBeenCalled()
+    expect(saveFile).toHaveBeenCalledTimes(1)
+    expect(Buffer.from(saveFile.mock.calls[0]?.[0].data).toString('utf8')).toBe(incompleteText)
+    expect(fallback.content.some(block => block.type === 'file')).toBe(true)
+    const fallbackText = fallback.content.find(block => block.type === 'text')?.text ?? ''
+    expect(fallbackText.includes('OPEN')).toBe(false)
+    expect(fallbackText).toContain('[output truncated; full output:')
+    expect(Buffer.byteLength(fallbackText, 'utf8')).toBeLessThanOrEqual(512)
   })
+
 })
 
 describe('the model-facing arm', () => {

@@ -24,7 +24,7 @@ describe('foreground collector attachment', () => {
     const chunks: Uint8Array[] = []
     const selected = { isError: false, content: [{ type: 'text', text: rendered }], value: { replaced: true } }
     const wrappedCall = { signal: new AbortController().signal }
-    const output = await attachForegroundSpill(canonical, selected, rendered, 'exit code: 17', (input) => {
+    const output = await attachForegroundSpill(canonical, selected, rendered, 8192, (input) => {
       expect(wrappedCall.signal.aborted).toBe(false)
       return (async () => {
         for await (const chunk of input.data) chunks.push(chunk)
@@ -34,11 +34,11 @@ describe('foreground collector attachment', () => {
     const saved = Buffer.concat(chunks).toString('utf8')
     expect(saved.startsWith('OPEN\n')).toBe(true)
     expect(saved).toContain('\nCLOSE\n')
-    expect(saved.endsWith('exit code: 17')).toBe(true)
+    expect(saved.endsWith('[exit code: 17]')).toBe(true)
     expect(saved).not.toContain(spill)
     const preview = output.content[0]?.text ?? ''
     expect(preview.startsWith('OPEN')).toBe(true)
-    expect(preview.endsWith('exit code: 17')).toBe(true)
+    expect(preview.endsWith('[exit code: 17]')).toBe(true)
     expect(Buffer.byteLength(preview, 'utf8')).toBeLessThanOrEqual(8192)
     expect(preview).not.toContain(spill)
     expect(output.content[1]).toEqual({ type: 'file', attachment: { attachmentId: 'sha256:full' } })
@@ -52,7 +52,7 @@ describe('foreground collector attachment', () => {
     const canonical = result(spill, 'OPEN\nCLOSE\n')
     const selected = { isError: false, content: [{ type: 'text', text: 'corrected [output truncated; full output: hidden]' }] }
     let saved = false
-    const output = await attachForegroundSpill(canonical, selected, 'different render', 'exit code: 17', () => {
+    const output = await attachForegroundSpill(canonical, selected, 'different render', 8192, () => {
       saved = true
       return Promise.resolve({ attachmentId: 'sha256:no' })
     }, new AbortController().signal, 'bash.txt')
@@ -69,12 +69,65 @@ describe('foreground collector attachment', () => {
     const rendered = `${canonical.stdout.text}\n[output truncated; full output: ${spill}]\n[exit code: 17]`
     let saved = ''
     await attachForegroundSpill(canonical, { isError: false, content: [{ type: 'text', text: rendered }] }, rendered,
-      'exit code: 17', async (input) => {
+      8192, async (input) => {
         const chunks: Uint8Array[] = []
         for await (const chunk of input.data) chunks.push(chunk)
         saved = Buffer.concat(chunks).toString('utf8')
         return { attachmentId: 'sha256:owned' }
       }, new AbortController().signal, 'bash.txt')
     expect(saved.startsWith('OPEN\n')).toBe(true)
+  })
+
+  it('does not treat a spill notice as permission to restore removed text', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-subprocess-'))
+    const spill = join(dir, 'stdout.log')
+    writeFileSync(spill, 'OPEN\nSECRET\nCLOSE\n')
+    const canonical = result(spill, 'OPEN\nSECRET\nCLOSE\n')
+    const rendered = `${canonical.stdout.text}\n[output truncated; full output: ${spill}]\n[exit code: 17]`
+    const selected = { isError: false, content: [{ type: 'text', text: 'redacted\n Full formatted result stored at: /tmp/hidden' }] }
+    let saved = false
+    const output = await attachForegroundSpill(canonical, selected, rendered, 8192, () => {
+      saved = true
+      return Promise.resolve({ attachmentId: 'sha256:no' })
+    }, new AbortController().signal, 'bash.txt')
+    expect(saved).toBe(false)
+    expect(output).toBe(selected)
+  })
+
+  it('keeps the previous presentation when a truncated stream has no spill', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-subprocess-'))
+    const spill = join(dir, 'stdout.log')
+    const full = 'OPEN\nCLOSE\n'
+    writeFileSync(spill, full)
+    const canonical = result(spill, full)
+    canonical.stderr = { text: 'partial', truncated: true }
+    const rendered = 'truncated render'
+    let saved = false
+    const selected = { isError: false, content: [{ type: 'text', text: rendered }] }
+    const output = await attachForegroundSpill(canonical, selected, rendered, 512, () => {
+      saved = true
+      return Promise.resolve({ attachmentId: 'sha256:no' })
+    }, new AbortController().signal, 'bash.txt')
+    expect(saved).toBe(false)
+    expect(output).toBe(selected)
+  })
+
+  it('fits the preview, including the exit marker, inside the caller cap', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-subprocess-'))
+    const spill = join(dir, 'stdout.log')
+    const full = `OPEN\n${'x'.repeat(90030)}\nCLOSE\n`
+    writeFileSync(spill, full)
+    const canonical = result(spill, full)
+    const rendered = 'rendered tail'
+    const chunks: Uint8Array[] = []
+    const output = await attachForegroundSpill(canonical, { isError: false, content: [{ type: 'text', text: rendered }] }, rendered,
+      512, async (input) => {
+        for await (const chunk of input.data) chunks.push(chunk)
+        return { attachmentId: 'sha256:capped' }
+      }, new AbortController().signal, 'bash.txt')
+    const preview = output.content[0]?.text ?? ''
+    expect(Buffer.byteLength(preview, 'utf8')).toBeLessThanOrEqual(512)
+    expect(preview.endsWith('[exit code: 17]')).toBe(true)
+    expect(Buffer.concat(chunks).toString('utf8').startsWith('OPEN\n')).toBe(true)
   })
 })

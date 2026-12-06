@@ -9,6 +9,7 @@ import { TextRetainer } from '@redspark/rsh-output-retention'
 import type { SaveTextSpill, SpillRef } from '@redspark/rsh-spill/native'
 import type { AttachmentOperations, FileAttachmentRef } from '@redspark/rsh-attachment/native'
 export type {} from '@redspark/rsh-attachment/native'
+import { attachForegroundSpill } from '@redspark/rsh-shell/native'
 import { formatSpillNotice } from './notice.ts'
 
 /** Provider configuration. */
@@ -48,7 +49,10 @@ function resolveSpillPolicy(input: unknown): ResolvedSpillPolicy | undefined {
     return undefined
   }
   if (typeof maxInlineBytes !== 'number' || !Number.isInteger(maxInlineBytes) || maxInlineBytes < 0) {
-    throw new Error(`spill-policy: maxInlineBytes must be a non-negative integer (got ${String(maxInlineBytes)})`)
+    const detail = typeof maxInlineBytes === 'number' || typeof maxInlineBytes === 'string' || typeof maxInlineBytes === 'boolean'
+      ? JSON.stringify(maxInlineBytes)
+      : typeof maxInlineBytes
+    throw new Error(`spill-policy: maxInlineBytes must be a non-negative integer (got ${detail})`)
   }
   const overrides = fields.toolInlineBytes
   const tools = new Map<string, number>()
@@ -67,20 +71,6 @@ function resolveSpillPolicy(input: unknown): ResolvedSpillPolicy | undefined {
   return { cap: maxInlineBytes, tools }
 }
 
-
-/** Report whether bash or pwsh captured a collector spill for foreground settlement. */
-function collectorOwnedSpill(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null) return false
-  const record = value as {
-    kind?: unknown
-    stdout?: { truncated?: unknown; spillPath?: unknown }
-    stderr?: { truncated?: unknown; spillPath?: unknown }
-  }
-  if (record.kind !== 'foreground') return false
-  const owned = (stream: { truncated?: unknown; spillPath?: unknown } | undefined): boolean =>
-    stream?.truncated === true && typeof stream.spillPath === 'string' && stream.spillPath.length > 0
-  return owned(record.stdout) || owned(record.stderr)
-}
 
 /** All-text content flattened to one UTF-8 string, or undefined if any block is non-text. */
 function flattenPlainText(content: readonly ContentBlock[]): string | undefined {
@@ -191,10 +181,15 @@ export const plugin: NativePlugin = {
         if (text === undefined) return selected
         const totalBytes = Buffer.byteLength(text, 'utf8')
         const namedCap = policy.tools.get(call.name)
-        const deferTail = context.optional('attachments') !== undefined
-          && (call.name === 'bash' || call.name === 'pwsh')
-          && collectorOwnedSpill(_original.value)
-        if (namedCap !== undefined && totalBytes > namedCap && !deferTail) {
+        const originalText = flattenPlainText(_original.content)
+        const attachments = context.optional('attachments')
+        if (namedCap !== undefined && totalBytes > namedCap && attachments !== undefined
+          && (call.name === 'bash' || call.name === 'pwsh') && originalText !== undefined && text === originalText) {
+          const streamed = await attachForegroundSpill(_original.value, selected, originalText, namedCap,
+            input => attachments.saveFileStream(input), call.signal, `${call.name}.txt`)
+          if (streamed !== selected) return streamed
+        }
+        if (namedCap !== undefined && totalBytes > namedCap) {
           const attachment = await saveNamedToolFile(context.optional('attachments'), text, call.name)
           if (attachment !== undefined) {
             const { text: previewText } = preview(text, namedCap)

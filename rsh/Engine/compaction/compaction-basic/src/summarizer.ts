@@ -126,6 +126,11 @@ export type SummaryResult = {
  * @param signal - optional cancellation forwarded to the adapter.
  * @returns safe text-only summary blocks and the exact call envelope and output.
  */
+function thrownCause(value: unknown): Error {
+  if (value instanceof Error) return value
+  return new Error(typeof value === 'string' ? value : 'compaction-basic: summarization failed', { cause: value })
+}
+
 export async function summarizeWithLlm(
   stream: SummaryStream,
   config: SummaryConfig,
@@ -213,8 +218,8 @@ export async function summarizeWithLlm(
     if (primary !== undefined && cleanup !== undefined) {
       throw new AggregateError([primary, cleanup], 'compaction-basic: summarization failed')
     }
-    if (cleanup !== undefined) throw cleanup
-    if (primary !== undefined) throw primary
+    if (cleanup !== undefined) throw thrownCause(cleanup)
+    if (primary !== undefined) throw thrownCause(primary)
   }
   const rawOutput = assembler.blocks()
   const summary = summaryText(rawOutput)

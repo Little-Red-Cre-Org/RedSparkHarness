@@ -209,7 +209,7 @@ export function stageTurnControl(
       cwd: root, env: environment, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['inherit', 'pipe', 'inherit'],
     })
     if (result.error !== undefined) throw result.error
-    const cargoJson = result.stdout ?? ''
+    const cargoJson = result.stdout
     if (result.status !== 0) {
       const rendered = cargoRenderedErrors(cargoJson)
       throw new Error(`build: cargo exited with ${String(result.status ?? result.signal)}${rendered === '' ? '' : `\n${rendered}`}`)

@@ -106,17 +106,17 @@ export const plugin: NativePlugin = {
     return (context) => {
       const settings = context.optional('settings')
       const base: AgentPresetSettings = { default: config.default, modeSelectionEnabled: true }
-      let retiredDefault = false
+      const loaded: { retiredDefault: boolean } = { retiredDefault: false }
       const resolveSection = (value: Record<string, unknown>): AgentPresetSettings => {
         const parsed = settingsSectionSchema.parse(value)
-        retiredDefault = parsed.default === 'minimal' || parsed.default === 'ptc'
+        loaded.retiredDefault = parsed.default === 'minimal' || parsed.default === 'ptc'
         return resolveSettings(value)
       }
       const scope = settings?.register(SETTINGS_NAMESPACE, { ...base }, resolveSection,
         undefined, { schema: PRESET_SELECTION_SCHEMA, applies: 'live' })
       if (scope !== undefined) {
         context.own(() => { scope.dispose() })
-        if (retiredDefault) {
+        if (loaded.retiredDefault) {
           void scope.update({ default: 'standard' }, scope.revision).catch((error: unknown) => {
             console.warn('agent-presets: retired built-in default was not rewritten', error)
           })

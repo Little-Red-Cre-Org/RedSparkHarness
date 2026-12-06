@@ -10,6 +10,7 @@
 import { createReadStream } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { StringDecoder } from 'node:string_decoder'
+import { sandboxDenialMarker } from '@redspark/rsh-sandbox/native'
 import type { ShellRunResult } from './types.ts'
 
 /** Bytes retained for each end of the model-facing preview. */
@@ -112,22 +113,45 @@ function clip(text: string, bytes: number, edge: 'start' | 'end'): string {
   return decodeEdge(slice, edge)
 }
 
+/** Exit, signal, timeout, and sandbox-denial markers taken from the canonical result. */
+function foregroundExitSuffix(result: ForegroundResult): string {
+  const markers: string[] = []
+  const sandbox = result.sandbox
+  if (sandbox?.denied === true) markers.push(sandboxDenialMarker(sandbox.mode))
+  if (result.timedOut) markers.push(`[timed out after ${result.timeoutMs}ms]`)
+  if (result.signal !== null) markers.push(`[killed by signal: ${result.signal}]`)
+  else if (result.exitCode !== 0 && result.exitCode !== null) markers.push(`[exit code: ${result.exitCode}]`)
+  return markers.join('\n')
+}
+
+/** Every truncated stream must name a collector file. A tail mixed with a missing spill is not complete. */
+function spillsAreComplete(result: ForegroundResult): boolean {
+  let truncated = false
+  for (const stream of [result.stdout, result.stderr]) {
+    if (!stream.truncated) continue
+    truncated = true
+    if (spillPath(stream) === undefined) return false
+  }
+  return truncated
+}
+
 /**
- * Build a preview no larger than 8192 bytes from the spill head and retained tail.
+ * Build a preview no larger than `cap` bytes from the spill head and retained tail.
  * @param result - canonical foreground result.
  * @param exitSuffix - exit markers without a leading newline.
  * @param signal - caller cancellation.
+ * @param cap - maximum UTF-8 bytes, including the exit markers.
  * @returns the bounded preview.
  */
-async function boundedPreview(result: ForegroundResult, exitSuffix: string, signal: AbortSignal): Promise<string> {
+async function boundedPreview(result: ForegroundResult, exitSuffix: string, signal: AbortSignal, cap: number): Promise<string> {
   const stdoutPath = spillPath(result.stdout)
   const stdoutHead = stdoutPath === undefined
     ? result.stdout.text
-    : decodeEdge(await readHead(stdoutPath, PREVIEW_EDGE, signal), 'start')
+    : decodeEdge(await readHead(stdoutPath, Math.min(PREVIEW_EDGE, cap), signal), 'start')
   const ending = result.stderr.text.length > 0 ? result.stderr.text : result.stdout.text
   const suffix = exitSuffix.length === 0 ? '' : `\n${exitSuffix}`
   const markerBytes = Buffer.byteLength(suffix, 'utf8') + Buffer.byteLength('\n…\n', 'utf8')
-  const room = Math.max(0, 8192 - markerBytes)
+  const room = Math.max(0, cap - markerBytes)
   return `${clip(stdoutHead, Math.ceil(room / 2), 'start')}\n…\n${clip(ending, Math.floor(room / 2), 'end')}${suffix}`
 }
 
@@ -180,12 +204,12 @@ interface PresentedResult {
 }
 
 /**
- * Replace an unchanged truncated presentation with a bounded preview and a streamed attachment.
- * A policy that already changed the presentation is left in place, even when its text mentions a spill.
+ * Replace the tool's own rendered text with a capped preview and a streamed attachment.
+ * Any other presentation is left alone. A truncated stream without a collector file keeps that presentation.
  * @param canonical - validated original tool output.
  * @param selected - result selected by the policy chain.
- * @param rendered - synchronous rendering of `canonical`.
- * @param exitSuffix - exit markers without a leading newline.
+ * @param rendered - synchronous rendering of `canonical`. `selected` must still be exactly this text.
+ * @param cap - maximum UTF-8 bytes of the preview, including the exit markers.
  * @param save - attachment store stream writer.
  * @param signal - caller cancellation.
  * @param name - display name stored with the attachment.
@@ -195,22 +219,21 @@ export async function attachForegroundSpill<Result extends PresentedResult>(
   canonical: unknown,
   selected: Result,
   rendered: string,
-  exitSuffix: string,
+  cap: number,
   save: (input: { data: AsyncIterable<Uint8Array>; signal: AbortSignal; name: string }) => Promise<{ readonly attachmentId: string }>,
   signal: AbortSignal,
   name: string,
 ): Promise<Result> {
   const result = foregroundResult(canonical)
-  if (result === undefined || !hasCollectorSpill(result)) return selected
+  if (result === undefined || !spillsAreComplete(result)) return selected
   const text = selected.isError || selected.content.some(block => block.type !== 'text')
     ? undefined
     : selected.content.map(block => block.text ?? '').join('')
-  // Only the untouched renderer text, or spill policy's own global notice for that text, may be replaced.
-  const spillNotice = text !== undefined && text.includes(' Full formatted result stored at: ')
-  if (text === undefined || (text !== rendered && !spillNotice)) return selected
+  if (text !== rendered) return selected
+  const exitSuffix = foregroundExitSuffix(result)
   try {
-    const preview = await boundedPreview(result, exitSuffix, signal)
-    if (Buffer.byteLength(preview, 'utf8') > 8192) return selected
+    const preview = await boundedPreview(result, exitSuffix, signal, cap)
+    if (Buffer.byteLength(preview, 'utf8') > cap) return selected
     const attachment = await save({ data: formattedChunks(result, exitSuffix, signal), signal, name })
     return { ...selected, content: [
       { type: 'text', text: preview },

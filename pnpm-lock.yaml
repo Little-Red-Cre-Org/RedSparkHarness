@@ -4384,6 +4384,9 @@ importers:
       '@redspark/rsh-native-tools':
         specifier: workspace:^
         version: link:../../../../Engine/core/native-tools
+      '@redspark/rsh-shell':
+        specifier: workspace:^
+        version: link:../../shell/shell
     devDependencies:
       '@redspark/rsh-llm':
         specifier: workspace:^

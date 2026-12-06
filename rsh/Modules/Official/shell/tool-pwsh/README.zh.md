@@ -81,7 +81,7 @@ Native 配置将 `@redspark/rsh-tool-pwsh` 与选定的 `shell` Provider、`tool
 
 #### 模型看到什么
 
-渲染器输出依数据而定的 stdout 尾部，再输出可选的 `[stderr]` 和 stderr 尾部。条件行精确为 `[output truncated; full output: <path-or-(unavailable)>]`、`[sandbox: file access denied under <mode> mode]` 加升权提示 `[sandbox: escalation available — …]`（仅在组合声明升权时）、`[timed out after <timeoutMs>ms]`、`[killed by signal: <signal>]` 与 `[exit code: <exitCode>]`（仅非零退出）；空正文渲染为 `(no output)`。安装了附件存储且前台规范结果带有收集器 spill 时，结算会用最多 8192 字节的预览和收集器输出的流式文件替换这段尾部，并保留退出标记。
+渲染器输出依数据而定的 stdout 尾部，再输出可选的 `[stderr]` 和 stderr 尾部。条件行精确为 `[output truncated; full output: <path-or-(unavailable)>]`、`[sandbox: file access denied under <mode> mode]` 加升权提示 `[sandbox: escalation available — …]`（仅在组合声明升权时）、`[timed out after <timeoutMs>ms]`、`[killed by signal: <signal>]` 与 `[exit code: <exitCode>]`（仅非零退出）；空正文渲染为 `(no output)`。安装了附件存储、前台规范结果带有收集器 spill、且所选文本仍是这次渲染时，结算会流式写入该输出。预览包含退出标记，并使用 spill-policy 的工具上限；没有该策略时为 8192 字节。被截断但没有 spill 的流保留这次渲染。
 
 #### Token 影响
 

@@ -82,7 +82,7 @@ Native 配置将 `@redspark/rsh-tool-bash` 与选定的 `shell` Provider、`tool
 
 #### 模型看到什么
 
-renderer 输出依数据而定的 stdout 尾部，再输出可选的 `[stderr]` 和 stderr 尾部。没有输出时，它精确输出 `(no output)`。条件行精确为 `[output truncated; full output: <path-or-(unavailable)>]`、`[sandbox: file access denied under <mode> mode]`、`[timed out after <timeoutMs>ms]`、`[killed by signal: <signal>]` 与 `[exit code: <exitCode>]`；沙箱升权与 runner 故障行原文列于 [`dsh-bash-sandbox`](../bash-sandbox/README.zh.md)。安装了附件存储且前台规范结果带有收集器 spill 时，结算会用最多 8192 字节的预览和收集器输出的流式文件替换这段尾部，并保留退出标记。
+renderer 输出依数据而定的 stdout 尾部，再输出可选的 `[stderr]` 和 stderr 尾部。没有输出时，它精确输出 `(no output)`。条件行精确为 `[output truncated; full output: <path-or-(unavailable)>]`、`[sandbox: file access denied under <mode> mode]`、`[timed out after <timeoutMs>ms]`、`[killed by signal: <signal>]` 与 `[exit code: <exitCode>]`；沙箱升权与 runner 故障行原文列于 [`dsh-bash-sandbox`](../bash-sandbox/README.zh.md)。安装了附件存储、前台规范结果带有收集器 spill、且所选文本仍是这次渲染时，结算会流式写入该输出。预览包含退出标记，并使用 spill-policy 的工具上限；没有该策略时为 8192 字节。被截断但没有 spill 的流保留这次渲染。
 
 #### Token 影响
 

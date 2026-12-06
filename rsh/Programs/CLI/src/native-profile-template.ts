@@ -214,23 +214,23 @@ export function withInstallationEnabled<Row extends {
 }
 
 export function applyStockPromptSavings(profile: NativeProfileConfig): NativeProfileConfig {
-  let changed = false
+  const edited: { changed: boolean } = { changed: false }
   const installations = profile.installations.map((row) => {
     if (row.disabled === undefined && row.id === 'session-title-llm'
       && row.plugin === '@redspark/rsh-session-title-first-prompt-llm' && row.scope === ROOT
       && sameConfig(row.config, STOCK_MODEL_TITLE_CONFIG)) {
-      changed = true
+      edited.changed = true
       return { ...row, disabled: true }
     }
     if (row.disabled !== true && row.id === 'spill-policy' && row.plugin === '@redspark/rsh-spill-policy'
       && row.scope === ROOT && sameConfig(row.config, { maxInlineBytes: 50000 })) {
-      changed = true
+      edited.changed = true
       return { ...row, config: { maxInlineBytes: 50000, toolInlineBytes: {
         bash: STOCK_SHELL_INLINE_BYTES, pwsh: STOCK_SHELL_INLINE_BYTES } } }
     }
     return row
   })
-  return changed ? { ...profile, installations } : profile
+  return edited.changed ? { ...profile, installations } : profile
 }
 
 const STANDARD_PERSONA = {
@@ -306,7 +306,7 @@ const SHIPPED_PRESET_SCOPES = [
  * @returns the profile, with only the known shipped labels renamed.
  */
 export function migrateBuiltInPresetNames(profile: NativeProfileConfig): NativeProfileConfig {
-  let changed = false
+  const edited: { changed: boolean } = { changed: false }
   const installations = profile.installations.map((row) => {
     if (typeof row.config !== 'object' || row.config === null || Array.isArray(row.config)) return row
     const config = row.config as Record<string, unknown>
@@ -316,10 +316,10 @@ export function migrateBuiltInPresetNames(profile: NativeProfileConfig): NativeP
       : row.id === 'preset-creation' && id === 'creation' && name === '创造模式' ? '创造'
         : undefined
     if (next === undefined) return row
-    changed = true
+    edited.changed = true
     return { ...row, config: { ...config, name: next } }
   })
-  return changed ? { ...profile, installations } : profile
+  return edited.changed ? { ...profile, installations } : profile
 }
 
 const STOCK_HEADLESS_PRESET_PLUGINS = [
