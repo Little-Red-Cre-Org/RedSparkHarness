@@ -14,7 +14,7 @@ it('disposes a child archived after header persistence and before handle publica
   const session = Session.create(parentId, undefined, {
     version: SESSION_FORMAT_VERSION, id: parentId, createdAt: 0, cwd: '/workspace', isSeeded: false,
   })
-  const agent = { scope: { contains: () => true } } as NativeAgent
+  const agent = { scope: { contains: () => true } } as unknown as NativeAgent
   const signal = new AbortController().signal
   const persisted = Promise.withResolvers<undefined>()
   const releaseOpen = Promise.withResolvers<undefined>()
@@ -73,7 +73,7 @@ it('disposes a child archived after header persistence and before handle publica
   await Promise.resolve()
   expect(closed).toBe(false)
   expect(disposed).toBe(false)
-  releaseOpen.resolve()
+  releaseOpen.resolve(undefined)
   await expect(starting).resolves.toMatchObject({ id: childId })
   await closing
   expect(order).toEqual(['persisted', 'opened', 'descriptor', 'enqueue', 'dispose'])
