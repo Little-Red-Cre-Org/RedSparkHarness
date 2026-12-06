@@ -464,3 +464,58 @@ it('uses an initial path and shows an empty workspace', async () => {
   render(<NativeFilesPanel sessionId={'session' as SessionId} workspaceRoot={undefined} section="files" service={state.service} t={t} />)
   expect(screen.getAllByText('noWorkspace').length).toBeGreaterThan(1)
 })
+
+it('resumes a preview that is still loading more and focuses only while files are active', async () => {
+  const state = fixture()
+  const descriptors = new Map(['createObjectURL', 'revokeObjectURL'].map(key => [key, Object.getOwnPropertyDescriptor(URL, key)]))
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: () => 'blob:resume' })
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => {} })
+  const more = Promise.withResolvers<Page>()
+  state.list.mockResolvedValue({ path: '.', truncated: false, entries: [
+    { name: 'notes.txt', type: 'file' }, { name: 'picture.png', type: 'file' }, { name: 'index.html', type: 'file' },
+  ] })
+  state.read.mockImplementation(async (_id, path, range) => {
+    if ((range?.offset ?? 1) > 1) return more.promise
+    return page(path, 1, false)
+  })
+  state.readAll.mockImplementation(async (_id, path) => ({
+    absolutePath: `/fixture/${path}`, version: 'v1', offset: 0, eof: true, data: btoa(path.endsWith('html') ? '<p>Hi</p>' : 'img'),
+  }))
+  const panel = (section: 'files' | 'overview') => <NativeFilesPanel sessionId={'session' as SessionId}
+    workspaceRoot="/fixture" section={section} service={state.service} ask={() => {}} t={t} />
+  const view = render(panel('files'))
+  try {
+    fireEvent.click(await screen.findByRole('button', { name: 'notes.txt' }))
+    await screen.findByRole('button', { name: 'loadMore' })
+    fireEvent.click(screen.getByRole('button', { name: 'loadMore' }))
+    view.rerender(panel('overview'))
+    await act(async () => { view.rerender(panel('files')) })
+    await waitFor(() => { expect(view.container.querySelector('pre')?.textContent).toContain('notes.txt') })
+    fireEvent.click(screen.getByRole('button', { name: 'picture.png' }))
+    await waitFor(() => { expect(view.container.querySelector('img')).not.toBeNull() })
+    view.rerender(panel('overview'))
+    await act(async () => { view.rerender(panel('files')) })
+    fireEvent.click(screen.getByRole('button', { name: 'index.html' }))
+    await waitFor(() => { expect(view.container.querySelector('iframe')).not.toBeNull() })
+    view.rerender(panel('overview'))
+    await act(async () => { view.rerender(panel('files')) })
+    const pane = view.container.querySelector('[data-workspace-file-preview]')!
+    const selected = document.createTextNode('excerpt')
+    pane.appendChild(selected)
+    vi.spyOn(window, 'getSelection').mockReturnValue({ anchorNode: selected, focusNode: undefined, toString: () => '' } as unknown as Selection)
+    fireEvent.click(screen.getByRole('button', { name: 'askSideChat' }))
+    view.rerender(panel('overview'))
+    fireEvent.click(screen.getAllByRole('button', { name: /closeDocument/u })[0]!)
+    fireEvent.click(screen.getAllByRole('button', { name: /closeDocument/u })[0]!)
+    fireEvent.click(screen.getAllByRole('button', { name: /closeDocument/u })[0]!)
+  } finally {
+    more.resolve(page('more', 1, true))
+    vi.restoreAllMocks()
+    await act(async () => { view.unmount() })
+    await state.closed()
+    for (const [key, descriptor] of descriptors) {
+      if (descriptor === undefined) Reflect.deleteProperty(URL, key)
+      else Object.defineProperty(URL, key, descriptor)
+    }
+  }
+})
