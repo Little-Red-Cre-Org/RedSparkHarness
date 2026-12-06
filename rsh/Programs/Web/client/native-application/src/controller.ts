@@ -209,7 +209,10 @@ export class NativeConversationController {
     const previous = this.durableHistory
     const retained = previous?.id === id ? previous.events
       : this.previousHistory?.id === id ? this.previousHistory.events.deref() : undefined
-    const history = await this.client.history(id, this.lifetime.signal, retained?.at(-1)?.seq)
+    const afterSeq = retained?.at(-1)?.seq
+    const history = await (afterSeq === undefined
+      ? this.client.history(id, this.lifetime.signal)
+      : this.client.history(id, this.lifetime.signal, afterSeq))
     this.lifetime.signal.throwIfAborted()
     if (history.header.id !== id) throw new Error('native conversation: history belongs to another Session')
     const events = history.afterSeq === undefined || retained === undefined ? history.events

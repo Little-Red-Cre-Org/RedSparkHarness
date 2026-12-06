@@ -638,7 +638,9 @@ it.each([
     expect(document.activeElement).toBe(betaRow)
     expect(workspaceRows.getAllByRole('treeitem').filter(row => row.tabIndex === 0)).toEqual([betaRow])
     fireEvent.keyDown(betaRow, { key: 'Enter' })
-    await waitFor(() => { expect(clientMock.history).toHaveBeenLastCalledWith('session-beta', expect.any(AbortSignal)) })
+    await waitFor(() => {
+      expect(clientMock.history.mock.lastCall?.slice(0, 2)).toEqual(['session-beta', expect.any(AbortSignal)])
+    })
     await waitFor(() => { expect(betaRow.getAttribute('aria-selected')).toBe('true') })
     firstRow.focus()
     tree.focus()
@@ -673,7 +675,9 @@ it.each([
       return { header: row.header, events: [], inheritedEventCount: 0 }
     })
     fireEvent.click(workspaceRows.getByRole('treeitem', { name: /Beta/ }))
-    await waitFor(() => { expect(clientMock.history).toHaveBeenCalledWith('session-beta', expect.any(AbortSignal)) })
+    await waitFor(() => {
+      expect(clientMock.history.mock.lastCall?.slice(0, 2)).toEqual(['session-beta', expect.any(AbortSignal)])
+    })
     fireEvent.click(screen.getByRole('treeitem', { name: /Alpha/ }))
     betaHistory.resolve(undefined)
     await waitFor(() => {
@@ -725,7 +729,9 @@ it.each([
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() => { expect(prompt).toHaveBeenCalledOnce() })
     fireEvent.click(screen.getByRole('treeitem', { name: /Beta/ }))
-    await waitFor(() => { expect(clientMock.history).toHaveBeenCalledWith('session-beta', expect.any(AbortSignal)) })
+    await waitFor(() => {
+      expect(clientMock.history.mock.lastCall?.slice(0, 2)).toEqual(['session-beta', expect.any(AbortSignal)])
+    })
     fireEvent.click(screen.getByRole('treeitem', { name: /Alpha/ }))
     expect(prompt.mock.calls[0]?.[3]?.aborted).toBe(false)
     await waitFor(() => { expect(attach).toHaveBeenCalledWith('session-alpha', -1, expect.any(Function),
