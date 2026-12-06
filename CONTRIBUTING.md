@@ -10,6 +10,8 @@ Use [GitHub Issues](https://github.com/Little-Red-Cre-Org/RedSparkHarness/issues
 
 ## Submit a pull request
 
+The [project licenses](LICENSING.md) apply according to the material you change. If a proposed change needs permission under those terms, use the repository’s Issues to discuss it with the maintainers.
+
 Open a [pull request](https://github.com/Little-Red-Cre-Org/RedSparkHarness/pulls) against `main`. Explain what changes and include the checks you ran. Link any related issue.
 
 The [development guide](rsh/Docs/development.md) covers setup, and the [testing guide](rsh/Docs/testing.md) helps you choose checks for the change.
