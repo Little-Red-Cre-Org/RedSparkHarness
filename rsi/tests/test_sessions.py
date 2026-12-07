@@ -28,8 +28,8 @@ import unittest
 from pathlib import Path
 
 from harness2.substrate.opencode import OPENCODE_SURFACE
-
-from rsi.sessions import RunRecord, Runner, SessionError, SessionStore
+from rsi.sessions import RunRecord, SessionError, SessionStore
+from subprocess_support import source_environment
 
 
 class FakeResult:
@@ -140,11 +140,15 @@ class SessionStoreTests(unittest.TestCase):
 
         code = (
             "import sys;"
-            "sys.path.insert(0, r'" + str(Path(__file__).resolve().parents[1]) + "');"
             "import rsi.sessions;"
             "print('rsi.agent' in sys.modules)"
         )
-        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        out = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            env=source_environment(),
+        )
         self.assertEqual(out.stdout.strip(), "False", out.stderr)
 
     # -- run state ------------------------------------------------------

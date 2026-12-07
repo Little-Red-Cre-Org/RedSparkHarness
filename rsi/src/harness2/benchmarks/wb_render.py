@@ -318,8 +318,7 @@ def _bridge(payload: dict) -> dict:
     if not bridge_py or not Path(bridge_py).is_file():
         raise RenderBackendError(
             f"openpyxl/python-pptx are missing from {sys.executable} and the bridge interpreter "
-            f"{bridge_py!r} does not exist. Run uv pip install -e '.[render]' "
-            f"in your Harness² environment. "
+            f"{bridge_py!r} does not exist. Install the harness2 render extra in this environment. "
             f"Refusing to degrade a workbook to '(binary, not rendered)': that is "
             f"indistinguishable from a rollout that produced nothing, and it would silently "
             f"blank the evidence for the whole office subset."

@@ -51,9 +51,7 @@ review model pricing before launching a full run.
 - `--max-tasks` caps tasks **per domain**, not across the whole run.
 - `--dry-run` previews selected tasks and available domains without model calls.
 
-Each benchmark also has a script that runs checks, refinement, judging, and
-reporting in sequence. Set `SUBSTRATE`, `K`, `MODE`, and, for WorkBuddy,
-`SUBSET`; additional arguments are passed to the refinement command:
+The standalone RSI Harness checkout includes scripts that run checks, refinement, judging, and reporting in sequence. These examples require that separate checkout. Set `SUBSTRATE`, `K`, `MODE`, and, for WorkBuddy, `SUBSET`; the scripts pass additional arguments to refinement:
 
 ```bash
 bash scripts/run_lab.sh --only-domains antitrust-competition --max-tasks 1
@@ -74,7 +72,7 @@ revision alongside JobBench results.
 
 ### Task partitions
 
-To create a reproducible, domain-stratified partition of the installed tasks:
+To create a reproducible, domain-stratified partition of the installed tasks, use the task partitioner from the standalone checkout:
 
 ```bash
 python scripts/split_tasks.py --bench lab --seed 42 --output splits/lab.json

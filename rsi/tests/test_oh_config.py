@@ -30,14 +30,15 @@ constructor has to accept, and only OpenHands can say whether it does.
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import pytest
 
 from rsi import oh_config
+from subprocess_support import source_environment
 
-REAL_HOME = Path(__file__).resolve().parent.parent / ".rsi" / "engine-home"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+REAL_HOME = REPO_ROOT / ".rsi" / "engine-home"
 
 CONFIG = """\
 model_provider = "magpie"
@@ -337,7 +338,7 @@ def test_describe_reads_this_repositorys_config():
 
 # ---- the one place the real constructor is required -------------------------
 
-VENV = Path(__file__).resolve().parent.parent / ".venv-oh"
+VENV = REPO_ROOT / ".venv-oh"
 VENV_PYTHON = VENV / ("Scripts/python.exe" if (VENV / "Scripts/python.exe").exists() else "bin/python")
 
 
@@ -362,8 +363,7 @@ def test_config_reaches_the_proxy():
     if not proxy_is_up():
         pytest.skip("magpie proxy is not listening on 127.0.0.1:3425")
     script = (
-        "import json, sys\n"
-        f"sys.path.insert(0, {str(Path(__file__).resolve().parent.parent)!r})\n"
+        "import json\n"
         "from rsi import oh_config\n"
         "from openhands.sdk.llm import Message\n"
         f"llm = oh_config.to_llm({str(REAL_HOME)!r}, usage_id='rsi-oh-config-test', timeout=60)\n"
@@ -380,7 +380,7 @@ def test_config_reaches_the_proxy():
         capture_output=True,
         text=True,
         timeout=180,
-        env={**os.environ, "OPENHANDS_SUPPRESS_BANNER": "1"},
+        env={**source_environment(), "OPENHANDS_SUPPRESS_BANNER": "1"},
     )
     assert done.returncode == 0, done.stderr[-2000:]
     answer = json.loads(done.stdout.strip().splitlines()[-1])

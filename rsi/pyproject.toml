@@ -6,8 +6,9 @@ build-backend = "setuptools.build_meta"
 name = "harness2"
 version = "0.1.0"
 description = "Harness²: Recursive Agent Harnessing for an Open World"
-readme = "README.md"
+readme = "README.rst"
 license = "Apache-2.0"
+license-files = ["LICENSE", "docs/NOTICE"]
 requires-python = ">=3.12,<3.14"
 classifiers = [
     "Programming Language :: Python :: 3.12",
@@ -20,6 +21,8 @@ authors = [
 dependencies = []
 
 [project.optional-dependencies]
+acp = ["uvicorn[standard]"]
+desktop = ["PySide6-Fluent-Widgets>=1,<2"]
 render = ["openpyxl>=3.1,<4", "python-pptx>=1,<2"]
 bridge = ["litellm[proxy]==1.95.0", "fastapi==0.139.2", "google-auth==2.56.3"]
 
@@ -34,7 +37,12 @@ harness2-bridge = "harness2.cli.bridge:main"
 rsi = "rsi.cli:main"
 
 [tool.setuptools.packages.find]
+where = ["src"]
 include = ["harness2*", "rsi*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
 
 [tool.ruff]
 target-version = "py312"

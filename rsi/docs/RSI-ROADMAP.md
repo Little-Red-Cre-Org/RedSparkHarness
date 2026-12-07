@@ -32,11 +32,10 @@
 
 ### 0.2 跑通上游 demo（验证继承来的东西真的能用）
 
+按 [RSI 快速入门](README.zh.md#rsi-install)安装环境、运行演示并验证入口。
+
 ```bash
-uv venv --python 3.12 .venv && source .venv/bin/activate
-uv pip install -e '.[render]'
 harness2-demo --output runs/demo --k 2
-python -m pytest tests -x -q
 ```
 
 demo 不需要任何模型凭据（`DemoProposer` 是脚本化的），**必须跑出结果**。
@@ -48,7 +47,7 @@ demo 不需要任何模型凭据（`DemoProposer` 是脚本化的），**必须�
 影子工作区、证据树、泄漏防护、幂等续跑 **上游都已有**。
 
 `✅ 完成判据`：`harness2-demo` 成功产出 `runs/demo/`，
-`pytest tests` 全绿，环境方案 A/B 已书面确定。
+快速入门的验证用例通过，环境方案 A/B 已书面确定。
 
 ---
 

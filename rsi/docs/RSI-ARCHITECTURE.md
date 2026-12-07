@@ -1,7 +1,8 @@
 # RSI Harness 架构
 
-> 本文描述**当前代码真实的样子**，不是设想。每个模块、每条依赖都对应仓库里实际存在的文件。
-> 设计动机见 RSI-DESIGN.md，实施过程见 RSI-ROADMAP.md。
+本文记录 RSI 的初期分层设计。文中的文件名对应当时的实现；当前引擎位于 [src/rsi/](../src/rsi/)，Harness² 库位于 [src/harness2/](../src/harness2/)。
+
+设计取舍见 [RSI 设计](RSI-DESIGN.md)，实施记录见 [实施路线](RSI-ROADMAP.md)。
 
 ---
 

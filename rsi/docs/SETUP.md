@@ -22,13 +22,11 @@ Pandoc and Poppler are needed by LAB. Also install:
 - [Docker Engine](https://docs.docker.com/engine/install/) for WorkBuddy-Bench,
   with permission to run `docker info`.
 
-Benchmark setup installs its own pinned Bun runtime under `dependencies/`.
-Keep the main Harness² environment active when running the commands below.
+Benchmark setup installs its own pinned Bun runtime under `dependencies/`. Keep the environment from the [RSI quick start](README.md#rsi-install) active and run the benchmark commands from the directory that holds your benchmark data.
 
 ## Models and credentials
 
-Copy `.env.example` to `.env` if you have not already done so. Set your Vertex AI
-project and model IDs, then authenticate:
+Set your Vertex AI project and model IDs in `.env` or the shell, then authenticate:
 
 ```bash
 gcloud auth application-default login
@@ -77,10 +75,7 @@ harness2-check --bench lab
 Use `jb` for JobBench or `wb` for WorkBuddy-Bench. See the
 [benchmark guides](BENCHMARKS.md) for subset selection and licensing.
 
-The runner overlays and compatibility patches live under `third_party/` in the
-former RSI Harness checkout; they are not part of this repository. Setup clones
-supported upstream revisions under `dependencies/`, applies the patches, creates
-the benchmark environments, and downloads task data.
+Real benchmark setup requires a separate copy of the runner overlays and compatibility patches. Place its `third_party/` directory in the working directory; neither this checkout nor the wheel includes those files. Setup clones supported revisions under `dependencies/`, applies the patches, creates benchmark environments, and downloads task data.
 
 Each benchmark environment lives inside its upstream checkout:
 
@@ -109,10 +104,15 @@ AI, the included `harness2-bridge` provides this interface through a local
 LiteLLM server, using the same Application Default Credentials and
 `GOOGLE_CLOUD_PROJECT`.
 
-Install the optional dependencies and start the bridge in a separate session:
+From the RedSpark Harness repository root, install the optional dependencies in the active environment:
 
 ```bash
-uv pip install -e '.[render,bridge]'
+uv pip install -e './rsi[render,bridge]'
+```
+
+From your benchmark working directory, start the bridge in a separate terminal:
+
+```bash
 harness2-bridge                 # for WorkBuddy: harness2-bridge --host 0.0.0.0
 ```
 
@@ -159,7 +159,4 @@ see [web access during evaluation](EXPERIMENTS.md#web-access).
 
 ## Wheel installations
 
-A wheel ships the `harness2` package only. The task partitioner,
-`python scripts/split_tasks.py`, requires this source tree. For a wheel
-installation, work from a dedicated directory: `.env`, `dependencies/`, and
-`runs/` are resolved there.
+The wheel includes both `harness2` and `rsi`. For either a wheel or an editable install, Harness² resolves `.env`, `dependencies/`, `third_party/`, and the default `runs/` from the directory where you launch it. The standalone benchmark wrappers and task partitioner are not included.

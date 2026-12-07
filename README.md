@@ -44,7 +44,7 @@ pnpm dsh --profile native-web
 
 Open the local URL printed by the launcher. See the [CLI reference](rsh/Programs/CLI/reference/README.md) for profiles, overlays, and configuration inspection. See the [testing guide](rsh/Docs/testing.md) to select checks for your change.
 
-The RSI engine and its design documentation live in this repository. See the [RSI documentation](docs/rsi/README.md).
+The RSI engine and its design documentation live in this repository. See the [RSI documentation](rsi/docs/README.md).
 
 ## Contributing
 

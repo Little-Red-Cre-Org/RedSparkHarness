@@ -20,8 +20,8 @@ import os
 import sys
 from pathlib import Path
 
-PKG = Path(__file__).resolve().parent
-ROOT = PKG.parent if (PKG.parent / "pyproject.toml").is_file() else Path.cwd()
+# Benchmark data and credentials belong to the caller's working directory.
+ROOT = Path.cwd()
 THIRD_PARTY = ROOT / "third_party"
 METHOD_VERSION = 2
 
@@ -83,7 +83,7 @@ def require(name: str, *, needed_by: str) -> str:
     v = env(name)
     if not v:
         raise ConfigError(
-            f"{name} is required for {needed_by}; set it in .env or the shell (see .env.example)"
+            f"{name} is required for {needed_by}; set it in .env or the shell"
         )
     return str(v)
 

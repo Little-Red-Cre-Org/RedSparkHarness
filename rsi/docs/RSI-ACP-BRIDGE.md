@@ -384,12 +384,15 @@ ACP 的 `usage_update` 我们不发，`prompt` 的 `usage` 字段填。两处都
 
 ## 八、怎么自己验
 
+从 RedSpark Harness 仓库根目录运行以下命令。先按 [RSI 快速入门](README.zh.md#rsi-install)安装测试依赖并激活环境，再安装 WebSocket 所需的 `acp` 可选依赖。在 PowerShell 中，用 `.venv-rsi\Scripts\Activate.ps1` 激活环境。
+
 ```powershell
 # 1. 纯协议层，不烧 API
-python -m pytest tests/test_acp_server.py tests/test_goose_rpc.py -q
+python -m pytest -c rsi/pyproject.toml rsi/tests/test_acp_server.py rsi/tests/test_goose_rpc.py -q
 
 # 2. 起服务
-python -m rsi.cli acp --port 57800 --secret probe-secret
+uv pip install -e './rsi[acp]'
+rsi acp --port 57800 --secret probe-secret
 
 # 3. 接到 goose 桌面端
 $env:GOOSE_EXTERNAL_BACKEND="1"

@@ -74,7 +74,7 @@ def main(argv=None):
 
     litellm = Path(sys.executable).with_name("litellm")
     if not litellm.is_file():
-        p.exit(1, "LiteLLM is not installed; run: uv pip install -e '.[render,bridge]'\n")
+        p.exit(1, "LiteLLM is not installed; install the harness2 bridge extra\n")
     if not config.VERTEX_PROJECT:
         p.exit(1, "Set GOOGLE_CLOUD_PROJECT in .env\n")
 
