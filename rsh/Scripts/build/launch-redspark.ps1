@@ -1,6 +1,6 @@
 param([ValidateSet('desktop', 'acceptance')][string]$Mode = 'acceptance')
 $ErrorActionPreference = 'Stop'
-$projectRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 Set-Location -LiteralPath $projectRoot
 $nodeBinary = (Get-Command node.exe -ErrorAction Stop).Source
 $env:Path = (Split-Path $nodeBinary) + ';' + (Join-Path $projectRoot 'node_modules\.bin') + ';' + $env:Path
@@ -9,7 +9,7 @@ $logRoot = Join-Path $projectRoot '.git\redspark-local'
 New-Item -ItemType Directory -Force -Path $logRoot | Out-Null
 
 if ($Mode -eq 'acceptance') {
-    Start-Process (Join-Path $projectRoot 'ACCEPTANCE.html')
+    Start-Process (Join-Path $projectRoot 'rsh/Programs/Desktop/acceptance.html')
     & $PSCommandPath -Mode desktop
     exit
 }
