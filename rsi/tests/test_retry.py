@@ -24,13 +24,9 @@ so the rule is enforced without a model endpoint.
 from __future__ import annotations
 
 import json
-import sys
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rsi.agent import Agent, _Transient
 

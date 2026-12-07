@@ -130,7 +130,7 @@ The package-level contract is enough for most consumers; read these when you nee
 - [Session subsystem](../../../Docs/subsystems/session.md) — the full event vocabulary, surface types, and generated service API.
 - [Persistence subsystem](../../../Docs/subsystems/persistence.md) — how backends make this log durable.
 - [Core subsystem](../../../Docs/subsystems/core.md) — the loop that writes and derives from sessions.
-- [Generated persistence catalog](../../../Docs/persistence-catalog.md) — every session event with its payload and declaration site.
+- [Generated persistence catalog](../../../Docs/generated/persistence-catalog.md) — every session event with its payload and declaration site.
 - [Core group map](../README.md) — how the core packages compose.
 
 -----

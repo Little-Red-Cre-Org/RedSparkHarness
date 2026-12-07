@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-08-08-native-windows-pull-request-ci.md
-2026-08-08-native-windows-pull-request-ci.md: 0a2c7fe378c39b227dd83bf3fe9ceebe8dfe3b41
-2026-08-08-native-windows-pull-request-ci.zh.md: 253ecf094b131f833d673879fe0cce9abbca7565
+2026-08-08-native-windows-pull-request-ci.md: b7c787bee609c6c394cfe7356e79a41710551bf2
+2026-08-08-native-windows-pull-request-ci.zh.md: 41c3825714bbe8e9068bc0bf0af8a8b1dec61b6b

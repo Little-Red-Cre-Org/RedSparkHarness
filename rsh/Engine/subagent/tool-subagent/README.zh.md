@@ -49,7 +49,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-[工具 schema](../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-subagent)说明任务描述、提示词和可用参数。前台调用返回子 Agent 的可见结果。后台调用返回任务或子会话的标识。
+[工具 schema](../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-subagent)说明任务描述、提示词和可用参数。前台调用返回子 Agent 的可见结果。后台调用返回任务或子会话的标识。
 
 #### Token 影响
 

@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-11-04-native-entry-face-and-package-files.md
-2026-11-04-native-entry-face-and-package-files.md: b8a00537802e9efecb61125d112964da8df950f6
-2026-11-04-native-entry-face-and-package-files.zh.md: 034c16379edb5b384bef967978422fc2b1c2bf7c
+2026-11-04-native-entry-face-and-package-files.md: bad47b9b409021337d166ff84020c1e7b43dd565
+2026-11-04-native-entry-face-and-package-files.zh.md: 09616305c3b4cf1e6065886d624341cefa4afc32

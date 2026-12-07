@@ -93,7 +93,7 @@ pnpm exec vitest run \
   rsh/Compatibility/DSH/bridge/compat-dsh-runtime/tests/native.spec.ts \
   rsh/Modules/Official/fs/tool-fs/tests/runtime-loader-composition.spec.ts \
   rsh/Compatibility/DSH/bundle/base/tests/base.spec.ts \
-  rsh/Scripts/verify-source-import-graph.spec.ts
+  rsh/Scripts/verify/verify-source-import-graph.spec.ts
 ```
 
 观察边界：Loader smoke、app-boot/profile、旧 filesystem Loader 组合和 base bundle 套件覆盖旧配置与 Cordis 组合；compat-plugin-host 覆盖 owner 约束、等待 dispose 和 replacement 的局部语义；四个 filesystem bridge 套件覆盖该切片的 Native Host 行为。该集合不是手册中所有历史 DSH 插件测试的全集，也没有验证 Client HMR 与 Native plugin replacement 等价。

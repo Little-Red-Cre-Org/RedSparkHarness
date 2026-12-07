@@ -45,7 +45,7 @@ Native browser bundles use the module manifest written by the Host and explicit 
 
 ### Configuration
 
-The package accepts no plugin config of its own; the generated [configuration catalog](../../../../Docs/config-catalog.md) lists every plugin config in the repo for comparison.
+The package accepts no plugin config of its own; the generated [configuration catalog](../../../../Docs/generated/config-catalog.md) lists every plugin config in the repo for comparison.
 
 -----
 

@@ -48,7 +48,7 @@ jobs:
       - name: Link portable Linux addon
         if: matrix.portable != ''
         shell: bash
-        run: bash rsh/Scripts/build-portable-turn-control.sh "${{ matrix.portable }}"
+        run: bash rsh/Scripts/build/build-portable-turn-control.sh "${{ matrix.portable }}"
 
       - name: Build host addon
         if: matrix.portable == ''
@@ -172,7 +172,7 @@ jobs:
       - name: Prepare Linux workspace-write sandbox
         if: runner.os == 'Linux'
         shell: bash
-        run: bash rsh/Scripts/prepare-ci-bubblewrap.sh
+        run: bash rsh/Scripts/ci/prepare-ci-bubblewrap.sh
 
       - name: Verify packed install
         run: pnpm run release:verify-packed-install --family dsh --from dist/npm --from dist/npm-vendor --from dist/npm-landlock --packed-e2e

@@ -54,5 +54,5 @@ jobs:
           RSH_E2E_MAX_WORKERS: '1'
           RSH_EXAMPLE_MODE: lib
         run: >-
-          pnpm exec vitest run --config vitest.e2e.config.ts
+          pnpm exec vitest run --config config/vitest/e2e.config.ts
           rsh/Modules/Official/e2b/e2b/tests/composition.e2e.ts

@@ -35,7 +35,7 @@ The goal group lets one agent session pursue a durable completion objective acro
 ## Related documentation
 
 - [Goal subsystem](../../Docs/subsystems/goal.md) — goal types, durable `goal/change` events, and the Native service API.
-- [Generated tool catalog](../../Docs/tool-catalog.md#redsparkrsh-tool-goal) — the three goal-tool schemas the model receives.
+- [Generated tool catalog](../../Docs/generated/tool-catalog.md#redsparkrsh-tool-goal) — the three goal-tool schemas the model receives.
 - [Goal service configuration](goal/README.md#set-up-the-service).
 - [Goal domain Agent Note](../../../.agents/notes/implemented/feature/2026-07-19-persisted-same-session-goal-domain.md) — the domain design and its decisions.
 

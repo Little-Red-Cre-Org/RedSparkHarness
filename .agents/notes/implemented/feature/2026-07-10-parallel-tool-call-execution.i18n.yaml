@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-07-10-parallel-tool-call-execution.md
-2026-07-10-parallel-tool-call-execution.md: c724959254d367b661ff9e786d2e4698eeae59c1
-2026-07-10-parallel-tool-call-execution.zh.md: fda211820e80174000cf3cd73efa121fef7249e4
+2026-07-10-parallel-tool-call-execution.md: 1337decd205792a7cbbd649c0293014d2f6ebe82
+2026-07-10-parallel-tool-call-execution.zh.md: 1cb13fb23595c03ad4f2e9941ce50ee3d8281afa

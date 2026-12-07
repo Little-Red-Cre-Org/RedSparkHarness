@@ -57,4 +57,4 @@ prune 可能保留它过去会删除的嵌套树，因此打包后的 Python run
 
 `rsh/Programs/Desktop/tests/host-process.spec.ts` 新增两个用例：一个启动就绪的 Host 并停止它，断言 `onFailure` 从未被调用、也没有记录任何含 `EBADF` 的行；另一个让子进程在收尾期间以非零码退出，断言该退出仍被上报。该文件中的 Host 夹具不再在 `destroy()` 之后调用 `closeSync`，因此夹具现在模拟的是真实的 Host 而不是缺陷。
 
-`rsh/Scripts/python-runtime-closure-prune.spec.ts` 覆盖规则区分的各种结果 —— 等价树被删除；不一致副本（版本不同、依赖映射不同、无同名根包、或两侧都不声明版本）被保留并上报；直接子项之下的不一致也会保留整棵树 —— 以及依赖比较的键序无关性。
+`rsh/Scripts/build/python-runtime-closure-prune.spec.ts` 覆盖规则区分的各种结果 —— 等价树被删除；不一致副本（版本不同、依赖映射不同、无同名根包、或两侧都不声明版本）被保留并上报；直接子项之下的不一致也会保留整棵树 —— 以及依赖比较的键序无关性。

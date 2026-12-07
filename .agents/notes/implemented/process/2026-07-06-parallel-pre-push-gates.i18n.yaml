@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-07-06-parallel-pre-push-gates.md
-2026-07-06-parallel-pre-push-gates.md: a168fbcb7f26a322eb1d856be4f3be0267c21acd
-2026-07-06-parallel-pre-push-gates.zh.md: c67c8ed0a9585b101b63689fb0d0a6b4dcadebe0
+2026-07-06-parallel-pre-push-gates.md: fa218f79673d59fedd6e13cb51eef018a8a8274b
+2026-07-06-parallel-pre-push-gates.zh.md: b06bf6ba245dfdd2bc70e652c342d61a42b106ab

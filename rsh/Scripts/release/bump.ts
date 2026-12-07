@@ -20,7 +20,7 @@ import { join, matchesGlob } from 'node:path'
 import { parseArgs } from 'node:util'
 import { releaseFamily, type ReleaseFamily, type ReleaseMember } from './families.ts'
 import { capture, isEntry } from './process.ts'
-import { PACKAGE_MANIFEST_GLOBS } from '../workspace-manifest-globs.ts'
+import { PACKAGE_MANIFEST_GLOBS } from '../shared/workspace-manifest-globs.ts'
 
 /** Files npm publishes whether or not `files` lists them. */
 const ALWAYS_PUBLISHED = ['package.json', 'README*', 'LICENSE*', 'LICENCE*'] as const

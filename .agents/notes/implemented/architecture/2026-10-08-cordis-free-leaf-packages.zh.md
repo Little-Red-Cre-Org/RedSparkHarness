@@ -6,7 +6,7 @@ English | [中文](2026-10-08-cordis-free-leaf-packages.md)
 
 ## 问题
 
-[兼容性清单](2026-10-01-cordis-compatibility-inventory.zh.md)将十一个包归类为 `migration-required`，但它们的生产源码没有从 Cordis 导入任何内容。工作区依赖策略仍要求严格原生名册之外的每个包声明匹配的 Cordis peer 与开发依赖，因此这些包声明了从不加载的框架 peer。这些库的原生消费者因此继承了未使用的 Cordis 要求，清单也无法把它们与仍实现 Cordis 插件的包区分开。
+[兼容性清单](../../archived/architecture/2026-10-01-cordis-compatibility-inventory.md)将十一个包归类为 `migration-required`，但它们的生产源码没有从 Cordis 导入任何内容。工作区依赖策略仍要求严格原生名册之外的每个包声明匹配的 Cordis peer 与开发依赖，因此这些包声明了从不加载的框架 peer。这些库的原生消费者因此继承了未使用的 Cordis 要求，清单也无法把它们与仍实现 Cordis 插件的包区分开。
 
 ## 决策
 

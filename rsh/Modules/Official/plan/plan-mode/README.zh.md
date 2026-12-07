@@ -37,7 +37,7 @@ kind: "package-reference"
 
 #### 模型看到的内容
 
-[稳定的退出工具 schema](../../../../Docs/tool-catalog.zh.md#redsparkrsh-plan-mode) 接受含一级标题的完整 Markdown 计划。计划模式启用时，工具将计划送审。批准时返回 `{ approved: true }` 并安排静默退出。拒绝时将人类反馈返回模型。用户关闭审核时，工具报告对方收回了该轮。审核渠道不可用时，工具提示用户手动退出。
+[稳定的退出工具 schema](../../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-plan-mode) 接受含一级标题的完整 Markdown 计划。计划模式启用时，工具将计划送审。批准时返回 `{ approved: true }` 并安排静默退出。拒绝时将人类反馈返回模型。用户关闭审核时，工具报告对方收回了该轮。审核渠道不可用时，工具提示用户手动退出。
 
 #### Token 影响
 

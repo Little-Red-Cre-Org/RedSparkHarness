@@ -8,9 +8,9 @@ English | [中文](2026-11-04-native-entry-face-and-package-files.zh.md)
 
 Two independent gaps made the `./native` subpath an exception rather than a first-class entry.
 
-The [workspace constraint gate](../../../../rsh/Scripts/check-workspace-constraints.ts) derived each published package's `files` array from eight entry subpaths and not from `./native`, so every package that shipped a native bundle needed a hand-written `packageFileExtras` row. 153 rows carried `lib/native.js`; 22 of them carried nothing else.
+The [workspace constraint gate](../../../../rsh/Scripts/verify/check-workspace-constraints.ts) derived each published package's `files` array from eight entry subpaths and not from `./native`, so every package that shipped a native bundle needed a hand-written `packageFileExtras` row. 153 rows carried `lib/native.js`; 22 of them carried nothing else.
 
-The [Typert analyzer](../../../../rsh/Scripts/verify-native-dependencies.ts) filtered `./client`, `./client/*`, and `./remote` out of the Host face and collected every other export. `dsh.native.targets` did not appear anywhere in the file. A package with a real Host program — `rsh-client-file-upload` owns `src/http-route.ts` and a Host service — and a Client-only native entry therefore had its `./native` resolved by the Host pass, which failed on a file the Host project never lists.
+The [Typert analyzer](../../../../rsh/Scripts/verify/verify-native-dependencies.ts) filtered `./client`, `./client/*`, and `./remote` out of the Host face and collected every other export. `dsh.native.targets` did not appear anywhere in the file. A package with a real Host program — `rsh-client-file-upload` owns `src/http-route.ts` and a Host service — and a Client-only native entry therefore had its `./native` resolved by the Host pass, which failed on a file the Host project never lists.
 
 ## Decision
 

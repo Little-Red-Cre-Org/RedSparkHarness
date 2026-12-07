@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-11-19-gate-baseline-repair.md
-2026-11-19-gate-baseline-repair.md: 93fcaa313d44771e1de00057d5daafb42b514754
-2026-11-19-gate-baseline-repair.zh.md: 8f8c8bfe481899ff68d1beb7fd56ee458fc326bc
+2026-11-19-gate-baseline-repair.md: 4e3c4807fc8f557639922e2bf965ac1e30055387
+2026-11-19-gate-baseline-repair.zh.md: c6eefdd4408551e1d68fb9be4271b3804665c67f

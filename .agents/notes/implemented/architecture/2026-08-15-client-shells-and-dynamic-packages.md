@@ -23,7 +23,7 @@ Shared UI libraries still expose synchronous TypeScript and React values to many
 | Layer | Members | Responsibility | Build and load form |
 | --- | --- | --- | --- |
 | Native Web application | `rsh/Programs/Web/application` | Owns the Native `index.html`, Vite configuration, dist chunks, and static assets | Assembles the Native browser output from built package exports |
-| Compatibility factory checks | `rsh/Scripts/browser-platform-modules.ts` | Declares external module identities used by the retained client factory build |
+| Compatibility factory checks | `rsh/Scripts/build/browser-platform-modules.ts` | Declares external module identities used by the retained client factory build |
 | Native browser API | `rsh/Programs/Web/client/web` | Owns the framework-free boot page, Native module-system wiring, and renderer handoff | Cordis-free `staticLinked` `lib/index.js`; no `dsh.client` row |
 | Compatibility static assembly libraries | Cordis, `ui-primitives`, `ui-slots` | Supply shared module identities and direct value APIs to the compatibility shell | ESM `lib/index.js`, merged and chunked by Vite; not Loader entries |
 | Compatibility module bootstrap | `rsh/Programs/Web/client/modules` | Supplies the compatibility module table and its Cordis wrapper | Dynamic package with one ordinary `lib/client.js`; the host delivers its factory early |

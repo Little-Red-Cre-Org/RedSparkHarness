@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-11-21-cordis-only-gates-follow-the-native-boot.md
-2026-11-21-cordis-only-gates-follow-the-native-boot.md: 362b08d73c90045cb71f742a2b6abd733ab9cfad
-2026-11-21-cordis-only-gates-follow-the-native-boot.zh.md: 7ab7d5dcd5b8d20adef6ac6dbf722aa93611c2fb
+2026-11-21-cordis-only-gates-follow-the-native-boot.md: d1c310d4f2345a87540bdc7ed530e4ec6a2d4ac9
+2026-11-21-cordis-only-gates-follow-the-native-boot.zh.md: 1f5a25d9f025a6aaf5769e437aae82fa043346ff

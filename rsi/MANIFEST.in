@@ -1,0 +1,2 @@
+recursive-include docs *.md *.i18n.yaml *.png
+recursive-include tests *.py

@@ -47,7 +47,7 @@ Status: proposed
 
 `@redspark/rsh-native-jobs-controller` 在 Native 名单上，并且不声明 `@redspark/cordis`。五个包仍然只在 `package.json` 里提到 `@redspark/cordis`。它们不是一次安全修改。
 
-- `@redspark/rsh-compat-fs-local`、`@redspark/rsh-compat-fs-policy`、`@redspark/rsh-compat-fs-sandbox` 和 `@redspark/rsh-llm-mock-server` 是 `nativePackageDirectories` 之外的 `@redspark/rsh-*` 库。`rsh/Scripts/check-workspace-constraints.ts` 里的 `checkCordisPeerPolicy` 要求 `@redspark/cordis` 同时是 peer dependency 和 dev dependency。删掉这条声明会让那项检查失败。`@redspark/rsh-native-jobs-controller` 已在 `nativePackageDirectories` 里，所以这条规则改为禁止它声明 Cordis。
+- `@redspark/rsh-compat-fs-local`、`@redspark/rsh-compat-fs-policy`、`@redspark/rsh-compat-fs-sandbox` 和 `@redspark/rsh-llm-mock-server` 是 `nativePackageDirectories` 之外的 `@redspark/rsh-*` 库。`rsh/Scripts/verify/check-workspace-constraints.ts` 里的 `checkCordisPeerPolicy` 要求 `@redspark/cordis` 同时是 peer dependency 和 dev dependency。删掉这条声明会让那项检查失败。`@redspark/rsh-native-jobs-controller` 已在 `nativePackageDirectories` 里，所以这条规则改为禁止它声明 Cordis。
 - `dsh-python-runtime-closure`（`rsh/Programs/SDK/python/sdk-runtime`）是 Python wheel 的部署根。它还依赖 `@redspark/rsh-cordis-host-runner` 和 `@redspark/rsh-tool-cordis`。去掉 `@redspark/cordis` 会改变这个 wheel。[按实测基线的五个阶段退休 Cordis](2026-11-12-cordis-retirement-five-phases.zh.md) 把这个 closure 留作反向检查表。
 - `rsh/Core/vendor` 留下。Core 和 Engine 的 23 个 `Service` 类留下。`rsh/Programs/Desktop/src/project-manager.ts` 留下，并写出 Native profile。`@redspark/rsh-storage-sqlite` 和 `@redspark/rsh-experimental-inspector` 留下。`--from-default-profile` 复制已发布的 Native 模板。它不创建 `legacy-headless`、`legacy-sdk` 或 `legacy-acp`。
 

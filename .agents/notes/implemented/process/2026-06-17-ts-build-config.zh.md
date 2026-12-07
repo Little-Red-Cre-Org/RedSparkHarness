@@ -53,7 +53,7 @@ tsdown --env.DSH_BUILD_FACE client
 pnpm run build:web
 
 pnpm run verify-node-next-types:
-tsx rsh/Scripts/verify-node-next-types.ts
+tsx rsh/Scripts/verify/verify-node-next-types.ts
 
 pnpm run typecheck:
 pnpm run build:lib:host

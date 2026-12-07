@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/tool-execution-pipeline.md
-tool-execution-pipeline.md: ee71665dcabc462ee6a664bf4cc50438c942893b
-tool-execution-pipeline.zh.md: 9cbfdeb918ffe888270222d4323f50361f0a90bd
+tool-execution-pipeline.md: 7c77c67766c24e9e438fb16e3af5a5805c472bfe
+tool-execution-pipeline.zh.md: 7929db98630798e67dfc8eb2ea1b2559a90ea29c

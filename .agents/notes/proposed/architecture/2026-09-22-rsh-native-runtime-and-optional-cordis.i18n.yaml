@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2026-09-22-rsh-native-runtime-and-optional-cordis.md
-2026-09-22-rsh-native-runtime-and-optional-cordis.md: 7b15d1ba376bc3d13cc5de8310f5650dfb531bd9
-2026-09-22-rsh-native-runtime-and-optional-cordis.zh.md: 3c7c9da09b9a66d9f7377ec2776759507268ca01
+2026-09-22-rsh-native-runtime-and-optional-cordis.md: e068241cb80579f4bedb5f5675c44dab1f1e2825
+2026-09-22-rsh-native-runtime-and-optional-cordis.zh.md: 9a7c8be5a05f24fde2f71c9c53f4a5ee660c86c5

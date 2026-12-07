@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2026-09-28-cordis-dsh-compatibility-inventory.md
-2026-09-28-cordis-dsh-compatibility-inventory.md: 73cbc37a50889cf23f5d3ee4984ffb4dcd24c222
-2026-09-28-cordis-dsh-compatibility-inventory.zh.md: 3594f866b6468ccac8b9febb662cc4348bf0eb3d
+2026-09-28-cordis-dsh-compatibility-inventory.md: 864ca22ebfdbad5ea79f6c80921c30745da34a89
+2026-09-28-cordis-dsh-compatibility-inventory.zh.md: a3e0d4dbf07fb91e5f48c077ce1c5864c94daf71

@@ -79,7 +79,7 @@ jobs:
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import runpy
 
-          release = runpy.run_path("rsh/Scripts/build-python-release.py")
+          release = runpy.run_path("rsh/Scripts/build/build-python-release.py")
           repository_version = release["repository_version"]()
           wheel_version = release["pep440_version"](repository_version)
           print(f"repository-version={repository_version}")
@@ -137,7 +137,7 @@ jobs:
 
       - name: Build release-shaped SDK wheel
         run: >-
-          python rsh/Scripts/build-python-release.py
+          python rsh/Scripts/build/build-python-release.py
           --package sdk
           --output-dir dist-python
 
@@ -257,7 +257,7 @@ jobs:
             ARM64) target=aarch64-unknown-linux-gnu ;;
             *) echo "::error::Unsupported Linux runner architecture $RUNNER_ARCH"; exit 1 ;;
           esac
-          bash rsh/Scripts/build-portable-turn-control.sh "$target"
+          bash rsh/Scripts/build/build-portable-turn-control.sh "$target"
           addon="$PWD/rsh/Engine/core/native-headless/rust-turn-control/target/$target/release/turn-control.node"
           test -f "$addon"
           echo "RSH_TURN_CONTROL_NODE=$addon" >> "$GITHUB_ENV"
@@ -265,7 +265,7 @@ jobs:
       - name: Build single-exe
         env:
           RSH_BUILD_CLIENT_PROFILE: official
-        run: pnpm exec tsx rsh/Scripts/build-exe-for-python-sdk.ts --targets=${{ matrix.target }}
+        run: pnpm exec tsx rsh/Scripts/build/build-exe-for-python-sdk.ts --targets=${{ matrix.target }}
 
       - name: Resolve platform outputs (POSIX)
         id: runtime-posix
@@ -308,7 +308,7 @@ jobs:
 
       - name: Build release-shaped runtime wheel
         run: >-
-          python rsh/Scripts/build-python-release.py
+          python rsh/Scripts/build/build-python-release.py
           --package runtime
           --platform "${{ steps.runtime-posix.outputs.platform || steps.runtime-windows.outputs.platform }}"
           --runtime-exe "${{ steps.runtime-posix.outputs.exe || steps.runtime-windows.outputs.exe }}"
@@ -358,7 +358,7 @@ jobs:
           cd "$blackbox_root"
           env -u PYTHONPATH -u RSH_RUNTIME_MODE \
             "${{ steps.smoke-venv-posix.outputs.python }}" \
-            "$GITHUB_WORKSPACE/rsh/Scripts/smoke-python-runtime.py" \
+            "$GITHUB_WORKSPACE/rsh/Scripts/build/smoke-python-runtime.py" \
             --scenario all \
             --installed-wheel
 
@@ -371,7 +371,7 @@ jobs:
           Remove-Item Env:RSH_RUNTIME_MODE -ErrorAction SilentlyContinue
           Push-Location $blackboxRoot
           try {
-            & "${{ steps.smoke-venv-windows.outputs.python }}" "$env:GITHUB_WORKSPACE\rsh\Scripts\smoke-python-runtime.py" --scenario all --installed-wheel
+            & "${{ steps.smoke-venv-windows.outputs.python }}" "$env:GITHUB_WORKSPACE\rsh\Scripts\build\smoke-python-runtime.py" --scenario all --installed-wheel
             if ($LASTEXITCODE -ne 0) { throw "Installed-wheel black-box failed with exit code $LASTEXITCODE" }
           } finally {
             Pop-Location
@@ -424,7 +424,7 @@ jobs:
           cd "$blackbox_root"
           env -u PYTHONPATH -u RSH_RUNTIME_MODE \
             "${{ steps.smoke-venv-posix.outputs.python }}" \
-            "$GITHUB_WORKSPACE/rsh/Scripts/smoke-python-runtime.py" \
+            "$GITHUB_WORKSPACE/rsh/Scripts/build/smoke-python-runtime.py" \
             --scenario sdk-live \
             --installed-wheel
 
@@ -445,7 +445,7 @@ jobs:
           Remove-Item Env:RSH_RUNTIME_MODE -ErrorAction SilentlyContinue
           Push-Location $blackboxRoot
           try {
-            & "${{ steps.smoke-venv-windows.outputs.python }}" "$env:GITHUB_WORKSPACE\rsh\Scripts\smoke-python-runtime.py" --scenario sdk-live --installed-wheel
+            & "${{ steps.smoke-venv-windows.outputs.python }}" "$env:GITHUB_WORKSPACE\rsh\Scripts\build\smoke-python-runtime.py" --scenario sdk-live --installed-wheel
             if ($LASTEXITCODE -ne 0) { throw "Installed-wheel live API smoke failed with exit code $LASTEXITCODE" }
           } finally {
             Pop-Location
@@ -478,7 +478,7 @@ jobs:
           for payload in "$EXE" "$EXE-rg" "$EXE-spawn-helper"; do
             lipo "$payload" -verify_arch "$macho_arch"
           done
-          python3 rsh/Scripts/check-macos-deployment-target.py \
+          python3 rsh/Scripts/verify/check-macos-deployment-target.py \
             --platform "$PLATFORM" "$EXE" "$EXE-rg" "$EXE-spawn-helper"
 
       - name: Run wheel in a manylinux 2.28 container
@@ -499,9 +499,9 @@ jobs:
             /tmp/dsh-sdk/bin/python -m pip install "/work/dist-python/$SDK_WHEEL" "/work/dist-python/$RUNTIME_WHEEL"
             mkdir -p /tmp/dsh-sdk-manylinux-smoke
             cd /tmp/dsh-sdk-manylinux-smoke
-            env -u PYTHONPATH -u RSH_RUNTIME_MODE /tmp/dsh-sdk/bin/python /work/rsh/Scripts/smoke-python-runtime.py --scenario sdk-default --installed-wheel
-            env -u PYTHONPATH -u RSH_RUNTIME_MODE /tmp/dsh-sdk/bin/python /work/rsh/Scripts/smoke-python-runtime.py --scenario sdk-mcp --installed-wheel
-            env -u PYTHONPATH -u RSH_RUNTIME_MODE /tmp/dsh-sdk/bin/python /work/rsh/Scripts/smoke-python-runtime.py --scenario sdk-native --installed-wheel
+            env -u PYTHONPATH -u RSH_RUNTIME_MODE /tmp/dsh-sdk/bin/python /work/rsh/Scripts/build/smoke-python-runtime.py --scenario sdk-default --installed-wheel
+            env -u PYTHONPATH -u RSH_RUNTIME_MODE /tmp/dsh-sdk/bin/python /work/rsh/Scripts/build/smoke-python-runtime.py --scenario sdk-mcp --installed-wheel
+            env -u PYTHONPATH -u RSH_RUNTIME_MODE /tmp/dsh-sdk/bin/python /work/rsh/Scripts/build/smoke-python-runtime.py --scenario sdk-native --installed-wheel
           '
 
       - uses: actions/upload-artifact@v7

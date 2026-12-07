@@ -6,7 +6,7 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
-    "typeRoots": ["./rsh/Scripts/types", "./node_modules/@types"],
+    "typeRoots": ["./rsh/Scripts/build/types", "./node_modules/@types"],
     "types": ["client-build-environment"]
   }
 }

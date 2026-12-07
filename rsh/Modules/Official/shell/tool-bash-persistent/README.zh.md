@@ -114,7 +114,7 @@ installations:
 - [tool-terminal](../../terminal/tool-terminal/README.zh.md)——面向交互工作的六个模型侧 terminal 工具。
 - [持久 PTY 会话 Agent Note](../../../../../.agents/notes/implemented/feature/2026-07-16-persistent-pty-sessions.zh.md)——按所有者会话的设计及其理由。
 - [Native 持久 Bash](../../../../../.agents/notes/implemented/architecture/2026-11-13-native-persistent-bash.zh.md)——运行时中立的 core，以及 Native 适配器。
-- [生成的工具目录](../../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-bash-persistent)——`bash` 参数 schema 的确切内容。
+- [生成的工具目录](../../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-bash-persistent)——`bash` 参数 schema 的确切内容。
 
 -----
 
@@ -125,7 +125,7 @@ installations:
 
 #### 模型看到什么
 
-生成的 [`bash` schema](../../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-bash-persistent)，包括配置的 `description`。本插件不贡献独立的系统提示词区段；人设与环境指引由部署方负责。
+生成的 [`bash` schema](../../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-bash-persistent)，包括配置的 `description`。本插件不贡献独立的系统提示词区段；人设与环境指引由部署方负责。
 
 #### Token 影响
 

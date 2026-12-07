@@ -30,11 +30,8 @@ must answer by being honest about what it enforces.
 
 from __future__ import annotations
 
-import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rsi.boundary import path_is_within, targets_in_command
 

@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-11-05-publish-payload-gate.md
-2026-11-05-publish-payload-gate.md: cec26d8e22dcaea5be20e66b7712f1de3ad31bb0
-2026-11-05-publish-payload-gate.zh.md: 4fe252a479013fb816c877692cdc746bb9db3085
+2026-11-05-publish-payload-gate.md: ad6c2a1588e35acdc70a837a7c84171cc3a3decd
+2026-11-05-publish-payload-gate.zh.md: e54a701f803ced3747791add88ab715974aa8698

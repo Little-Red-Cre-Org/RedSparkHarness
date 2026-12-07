@@ -8,7 +8,7 @@ import { withMermaid } from 'vitepress-plugin-mermaid'
 import { landingLink, localeCollections, orderedPages, routeLink, sectionSpec, type DocsLocale, type DocsPage, type DocsSidebar } from '../docs.ts'
 import {
   DOCS_REPOSITORY_URL, docsSourceFiles, emitRawMarkdownPages, llmsTxt, projectDocs, rawMarkdownRoute,
-} from '../../../Scripts/project-doc-site.ts'
+} from '../../../Scripts/docs/project-doc-site.ts'
 
 projectDocs()
 

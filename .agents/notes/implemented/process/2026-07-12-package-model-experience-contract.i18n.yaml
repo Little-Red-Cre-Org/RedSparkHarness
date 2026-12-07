@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-07-12-package-model-experience-contract.md
-2026-07-12-package-model-experience-contract.md: 96d44ddf4b562b503d51b3fe52548af2d51cb9bd
-2026-07-12-package-model-experience-contract.zh.md: 1b92ee9832c58548744b0d851876fc6a0cc34036
+2026-07-12-package-model-experience-contract.md: ead1ceef96491f8cb3a561badb75e14eff3a13c2
+2026-07-12-package-model-experience-contract.zh.md: 6dcc80274b3218654e34918724516d6936180691

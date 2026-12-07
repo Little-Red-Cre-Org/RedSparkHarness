@@ -17,7 +17,7 @@ import { FsError, FsTargetKey, type FsTarget } from '@redspark/rsh-fs/types'
 import type { NativeHost } from '@redspark/rsh-native-runtime'
 import type { FileSystemOperations } from '@redspark/rsh-fs/native'
 import type { SandboxMode } from '@redspark/rsh-sandbox/native-types'
-import { assertWorkspaceOutsideTemp } from '../../../../../Scripts/snapshot-workspace-parent.ts'
+import { assertWorkspaceOutsideTemp } from '../../../../../Scripts/snapshots/snapshot-workspace-parent.ts'
 import { mountSandboxedFs } from './fixture.ts'
 
 let base: string

@@ -10,7 +10,7 @@ The Cordis ACP, SDK, and terminal bundles retained startup code after the CLI pr
 
 ## Decision
 
-The CLI launches ACP, SDK, and terminal sessions through the [Native profile composition](../../../../rsh/Programs/CLI/README.md). The `sdk-minimal` launch name is rejected. The [Native file-reference provider](../../../../rsh/Modules/Official/fs/native-file-reference-local/README.md) serves local file completion. The [Native dependency check](../../../../rsh/Scripts/verify-native-dependencies.ts) rejects Cordis imports in every Native entry.
+The CLI launches ACP, SDK, and terminal sessions through the [Native profile composition](../../../../rsh/Programs/CLI/README.md). The `sdk-minimal` launch name is rejected. The [Native file-reference provider](../../../../rsh/Modules/Official/fs/native-file-reference-local/README.md) serves local file completion. The [Native dependency check](../../../../rsh/Scripts/verify/verify-native-dependencies.ts) rejects Cordis imports in every Native entry.
 
 The Web settings domain, Models page, right-sidebar registry, and theme package declare no Cordis dependencies. Schema tests exercise the shared operations directly. The sidebar registry returns its own disposer, and the theme style test starts and stops a Native host.
 

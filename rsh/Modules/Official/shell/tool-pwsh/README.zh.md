@@ -53,7 +53,7 @@ Native 配置将 `@redspark/rsh-tool-pwsh` 与选定的 `shell` Provider、`tool
 - [native-tool-jobs](../../../../Engine/jobs/native-tool-jobs/README.zh.md)——后台运行的 `job_output`、`job_list` 与 `job_kill` 控制。
 - [pwsh 工具与 bash 对齐 Agent Note](../../../../../.agents/notes/implemented/feature/2026-08-02-pwsh-tool-bash-parity.zh.md)——为什么工具镜像 bash 工具。
 - [Windows ACL 受限令牌沙箱 Agent Note](../../../../../.agents/notes/implemented/feature/2026-08-08-windows-acl-restricted-token-sandbox.zh.md)——语言模式与命名管道约定。
-- [生成的工具目录](../../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-pwsh)——`pwsh` 参数 schema 的确切内容。
+- [生成的工具目录](../../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-pwsh)——`pwsh` 参数 schema 的确切内容。
 
 -----
 
@@ -67,7 +67,7 @@ Native 配置将 `@redspark/rsh-tool-pwsh` 与选定的 `shell` Provider、`tool
 
 #### 模型看到什么
 
-模型会看到生成的 [`pwsh` schema](../../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-pwsh)。按 agent 作用域实施的工具限制可以移除该 agent 的定义。
+模型会看到生成的 [`pwsh` schema](../../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-pwsh)。按 agent 作用域实施的工具限制可以移除该 agent 的定义。
 
 #### Token 影响
 

@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-08-18-in-job-partitioned-coverage.md
-2026-08-18-in-job-partitioned-coverage.md: 32693d10f2a8719b8325e809fea71648f0492613
-2026-08-18-in-job-partitioned-coverage.zh.md: 1ca6ca347e54549359fa550b70e7e6201209a0d3
+2026-08-18-in-job-partitioned-coverage.md: e6fb0ae3c26bc4c8349c51673ea5ec8f475ebc0f
+2026-08-18-in-job-partitioned-coverage.zh.md: 99c5e9cab88f8d938205b014330f08cf053e1f57

@@ -30,8 +30,7 @@ import unittest
 from pathlib import Path
 
 from rsi import acp_stdio
-
-REPO_ROOT = Path(__file__).resolve().parent.parent
+from subprocess_support import source_environment
 
 
 class _FakeServer:
@@ -418,7 +417,8 @@ class SpawnedProcessTests(unittest.TestCase):
             command = [sys.executable, "-m", "rsi.acp_stdio", "--home", str(home)]
         return subprocess.Popen(
             command,
-            cwd=str(REPO_ROOT),
+            cwd=home.parent,
+            env=source_environment(),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

@@ -40,7 +40,7 @@ context 组定义 Native request-context 服务并提供可选贡献器：工作
 
 - [会话引用子系统](../../Docs/subsystems/session-reference.zh.md)——规范的提及 URI、快照语义与稳定的错误分类体系。
 - [工作区上下文决策记录](../../../.agents/notes/archived/feature/2026-06-24-workspace-context.md)——指令上下文为何按 agent 和会话两个维度隔离并持久记录。
-- [生成的配置目录](../../Docs/config-catalog.zh.md)——本组各包接受的全部配置字段。
+- [生成的配置目录](../../Docs/generated/config-catalog.zh.md)——本组各包接受的全部配置字段。
 
 -----
 

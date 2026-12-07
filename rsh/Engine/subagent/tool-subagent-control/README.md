@@ -47,7 +47,7 @@ The installation owns both registrations. The Subagent Provider checks lineage, 
 
 #### What the model sees
 
-The [tool schemas](../../../Docs/tool-catalog.md#redsparkrsh-tool-subagent-control) expose both operations. Sending returns delivery confirmation and interruption returns acceptance.
+The [tool schemas](../../../Docs/generated/tool-catalog.md#redsparkrsh-tool-subagent-control) expose both operations. Sending returns delivery confirmation and interruption returns acceptance.
 
 #### Token effect
 

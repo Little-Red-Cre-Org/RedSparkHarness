@@ -36,7 +36,7 @@ Native 应用也会为自己的内建工具（`read_file`、`write_file`、`run_
 
 拦截权威保持分离：前置点可以拒绝、询问或改写参数；后置点可以接受或阻断并添加上下文；guard 仍是前置点之后单调、同步、只拒绝的不变量；结果策略仍然变换后置点所接受的结果。任何点都无法强制放行被后续不变量禁止的操作。
 
-注册表把新点作为既有类的方法发布，因此 [native 包策略](../../../../rsh/Scripts/native-package-policy.ts) 不需要新增条目或子路径。`pnpm run typecheck`、`pnpm run lint:contracts-ready`、native-tools 单元套件、native-headless 单元套件与 native-headless 录制会话套件覆盖该行为。
+注册表把新点作为既有类的方法发布，因此 [native 包策略](../../../../rsh/Scripts/shared/native-package-policy.ts) 不需要新增条目或子路径。`pnpm run typecheck`、`pnpm run lint:contracts-ready`、native-tools 单元套件、native-headless 单元套件与 native-headless 录制会话套件覆盖该行为。
 
 ## 备选方案
 

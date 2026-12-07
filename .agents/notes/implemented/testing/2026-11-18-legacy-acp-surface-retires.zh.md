@@ -40,4 +40,4 @@ Status: implemented
 
 ## 后果
 
-`snapshots/acp/` 不再存在，`rsh/Scripts/session-snapshot-corpus.corpus.ts` 列出 `native-acp` 与 `fs-escalation`。快照 manifest 只接受 `headless`、`sdk`、`native-headless`、`native-sdk`、`native-acp`、`native-web` 与 `web`。legacy ACP profile 目录已删除，因此 `dsh --profile legacy-acp --from-default-profile acp` 是组合该 Cordis 树的最后入口；CLI 收尾会删除这条路径。
+`snapshots/acp/` 不再存在，`rsh/Scripts/snapshots/session-snapshot-corpus.corpus.ts` 列出 `native-acp` 与 `fs-escalation`。快照 manifest 只接受 `headless`、`sdk`、`native-headless`、`native-sdk`、`native-acp`、`native-web` 与 `web`。legacy ACP profile 目录已删除，因此 `dsh --profile legacy-acp --from-default-profile acp` 是组合该 Cordis 树的最后入口；CLI 收尾会删除这条路径。

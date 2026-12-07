@@ -71,7 +71,7 @@ Add these rows to a Host profile with Native `agents`, `tools`, `subprocess`, an
 | `enableRunInBackground` | `true` | Expose and accept `run_in_background`; `false` removes the schema field and rejects the argument |
 | `maxResultBytes` | `262144` | UTF-8 cap (minimum `64`) for each complete terminal result after wait, session, pagination, truncation, and job-status metadata |
 
-The [tool catalog](../../../../Docs/tool-catalog.md#redsparkrsh-tool-terminal) lists the actual model-facing schemas.
+The [tool catalog](../../../../Docs/generated/tool-catalog.md#redsparkrsh-tool-terminal) lists the actual model-facing schemas.
 
 ### Background sends
 
@@ -116,7 +116,7 @@ The tools truncate their text at UTF-8 boundaries and retain wait, session, or p
 
 Read these pages when the package-level contract is not enough. They move from the generated schemas to the service contract, the backend, and the background-job surface.
 
-- [Tool catalog](../../../../Docs/tool-catalog.md#redsparkrsh-tool-terminal) — the six generated schemas and result shapes.
+- [Tool catalog](../../../../Docs/generated/tool-catalog.md#redsparkrsh-tool-terminal) — the six generated schemas and result shapes.
 - [Terminal subsystem reference](../../../../Docs/subsystems/terminal.md) — the service contract and shared types behind the tools.
 - [terminal service](../terminal/README.md) — session operations, owner fencing, and cleanup semantics.
 - [terminal-bash backend](../terminal-bash/README.md) — the shipped shell backend that provides sessions.
@@ -152,7 +152,7 @@ Prefix-stable while the registration scope and guidance text are unchanged.
 
 #### What the model sees
 
-The six generated schemas are listed in the [`dsh-tool-terminal` catalog section](../../../../Docs/tool-catalog.md#redsparkrsh-tool-terminal). Their fixed schema tokens are present whenever this plugin is active; agent-scoped tool filtering may hide them.
+The six generated schemas are listed in the [`dsh-tool-terminal` catalog section](../../../../Docs/generated/tool-catalog.md#redsparkrsh-tool-terminal). Their fixed schema tokens are present whenever this plugin is active; agent-scoped tool filtering may hide them.
 
 #### Token effect
 

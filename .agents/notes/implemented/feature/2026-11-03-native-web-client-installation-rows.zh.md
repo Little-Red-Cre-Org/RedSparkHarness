@@ -24,7 +24,7 @@ Status: implemented
 
 `ui-input-trigger` 提供 `clientNativeInputTrigger` 且不注册任何 slot，也没有任何 Native 包 require 该服务：`native-application/src/command-completion.ts` 自己识别 `/` token。该行因此加载了一条没有随附 Native 包消费的触发管线。它保留的理由是包的 Native 半边已完成移植并注册，服务在随附应用里已经存在，消费方接入时不必同时改编排表。打包与发布由 `files` 与 CLI 依赖列表决定，不由该行决定：删掉该行仍会保留产物，只是去掉一个加载座位。
 
-`ui-brand-official` 以 `RSH_CLIENT_BUILD_PROFILE === 'official'` 作为注册条件，而 Native bundle 只从 Host 进程继承 `RSH_CLIENT_*` 值，而该进程不导出任何这类值。[native-client.ts](../../../../rsh/Programs/Web/host/native-web-assets/src/native-client.ts) 因此把 `RSH_CLIENT_BUILD_PROFILE=official` 作为 define 默认值提供，被继承的 `RSH_CLIENT_*` 值仍可覆盖它。该值是第二份字面量，而不是共享 [client-build-environment.ts](../../../../rsh/Scripts/client-build-environment.ts) 中的 `OFFICIAL_CLIENT_BUILD_ENVIRONMENT`：后者属于构建脚本，Host 包不依赖它们，所以两侧按值一致，修改时须同步。
+`ui-brand-official` 以 `RSH_CLIENT_BUILD_PROFILE === 'official'` 作为注册条件，而 Native bundle 只从 Host 进程继承 `RSH_CLIENT_*` 值，而该进程不导出任何这类值。[native-client.ts](../../../../rsh/Programs/Web/host/native-web-assets/src/native-client.ts) 因此把 `RSH_CLIENT_BUILD_PROFILE=official` 作为 define 默认值提供，被继承的 `RSH_CLIENT_*` 值仍可覆盖它。该值是第二份字面量，而不是共享 [client-build-environment.ts](../../../../rsh/Scripts/build/client-build-environment.ts) 中的 `OFFICIAL_CLIENT_BUILD_ENVIRONMENT`：后者属于构建脚本，Host 包不依赖它们，所以两侧按值一致，修改时须同步。
 
 这些包中只有 `ui-jobs` 被分类进 `mixedNativeEntryDirectories`。该分类携带混合包规则所要求的可选 Cordis peer，且仅当 native 入口的源码闭包从不触及该包的 Cordis 半边时成立。其余三个保留必需的 Cordis peer：它们的 native 入口会触到导入 `@redspark/cordis` 或兄弟包 `./client` 子路径的文件，把它们分类为混合包会让 `verify-native-dependencies` 失败。
 
@@ -50,7 +50,7 @@ Status: implemented
 
 ## Verification
 
-[verify-native-build-output.spec.ts](../../../../rsh/Scripts/verify-native-build-output.spec.ts) 固定了每一种被接纳与被排除的形态：跨零段、一段与多段的 `**` 段；包不存在、清单不可读、无 exports 映射、子路径无 default、产物已构建但未发布、构建未产出的相对导入、`files` 漏掉的相对导入、完整载荷，以及每个诊断中的组合类型。
+[verify-native-build-output.spec.ts](../../../../rsh/Scripts/verify/verify-native-build-output.spec.ts) 固定了每一种被接纳与被排除的形态：跨零段、一段与多段的 `**` 段；包不存在、清单不可读、无 exports 映射、子路径无 default、产物已构建但未发布、构建未产出的相对导入、`files` 漏掉的相对导入、完整载荷，以及每个诊断中的组合类型。
 
 针对本笔记描述的这些包，门禁报告三处缺失的 `lib/native.js` 产物与一处被裁掉的载荷，并在每个包发布它声明的产物后报告为空。从 `ui-jobs` 中删掉 `lib/**/*.css` 可按需复现相对导入那一类。
 

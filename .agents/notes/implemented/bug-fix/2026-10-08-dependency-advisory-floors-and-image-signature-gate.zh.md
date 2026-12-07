@@ -42,4 +42,4 @@ Status: implemented
 
 `tests/signature.spec.ts` 用记录调用的包装函数替换 Sharp。有效的 PNG、JPEG、WebP 与 GIF 会到达 Sharp；SVG 文本、带 XML 前缀的 SVG、HEIF 与 AVIF `ftyp` box、TIFF、非 WebP 的 RIFF、截断签名、空输入与随机字节都会以 `INVALID_IMAGE` 失败，且 Sharp 没有记录任何调用。
 
-在渲染器版本拆分的状态下，`pnpm run docs:build` 记录了 1,500 条 `vitepress data not properly injected in app` 与 188 条 `Cannot read properties of null (reading 'ce')` 错误，现在会以 1 退出；`verify-doc-site-render` 报告全部 190 个服务端渲染页面，其中包括 `index.html` 与 `en/index.html`，而片段检查仍然通过。使用对齐后的 3.5.43 家族时，构建不再记录这两种错误，两个首页都渲染出 VitePress 的内容容器，SPA 与 MPA 构建都通过两项检查。`rsh/Scripts/verify-doc-site-render.spec.ts` 覆盖正常与损坏的页面形态以及构建日志守卫。
+在渲染器版本拆分的状态下，`pnpm run docs:build` 记录了 1,500 条 `vitepress data not properly injected in app` 与 188 条 `Cannot read properties of null (reading 'ce')` 错误，现在会以 1 退出；`verify-doc-site-render` 报告全部 190 个服务端渲染页面，其中包括 `index.html` 与 `en/index.html`，而片段检查仍然通过。使用对齐后的 3.5.43 家族时，构建不再记录这两种错误，两个首页都渲染出 VitePress 的内容容器，SPA 与 MPA 构建都通过两项检查。`rsh/Scripts/verify/verify-doc-site-render.spec.ts` 覆盖正常与损坏的页面形态以及构建日志守卫。

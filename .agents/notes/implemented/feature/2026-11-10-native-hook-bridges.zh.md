@@ -33,7 +33,7 @@ Native 运行时新增了桥接所需的两个接缝，每个都是能表达对�
 
 `turn/stopping` 采用串行同样刻意：应用必须在关闭回合前知道批次是否增长，因此监听器按注册顺序运行，应用会等待全部完成。
 
-这三个包现在是 `rsh/Scripts/native-package-policy.ts` 中的 mixed 入口，两个桥接包把 `./native` 发布为安全源子路径，使其无 Cordis 的那一半在退役过程中仍可用。
+这三个包现在是 `rsh/Scripts/shared/native-package-policy.ts` 中的 mixed 入口，两个桥接包把 `./native` 发布为安全源子路径，使其无 Cordis 的那一半在退役过程中仍可用。
 
 `rsh/Modules/Official/hooks/*/tests/native.spec.ts` 用真实钩子命令脚本与替身 shell 服务覆盖两个入口；钩子套件在 Linux 上运行，因为 Windows 通道因其中的 POSIX 钩子命令而排除它们，这与本次改动前一致。
 

@@ -14,10 +14,10 @@ import { resolve } from 'node:path'
 import {
   officialClientBuildEnvironment,
   readClientBuildRecord,
-} from '../client-build-environment.ts'
-import { PUBLIC_EXPERIMENTAL_PACKAGE_DIRECTORIES } from '../experimental-package-policy.ts'
-import { validateTarballPayload } from '../publication-payload.ts'
-import { RELEASE_MANIFEST_GLOBS } from '../workspace-manifest-globs.ts'
+} from '../build/client-build-environment.ts'
+import { PUBLIC_EXPERIMENTAL_PACKAGE_DIRECTORIES } from '../shared/experimental-package-policy.ts'
+import { validateTarballPayload } from './publication-payload.ts'
+import { RELEASE_MANIFEST_GLOBS } from '../shared/workspace-manifest-globs.ts'
 
 /**
  * Dependency sections a consumer must publish after, because npm resolves them

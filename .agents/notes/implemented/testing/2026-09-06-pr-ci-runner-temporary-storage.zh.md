@@ -48,4 +48,4 @@ Queue 快照在捕获前将指针移离 Stop/Send 控件，并等待其 Send too
 
 Linux workspace-write 沙箱策略授权工作区和字面路径 `/tmp`。Native 回放夹具在已授权位置分配实际存储，并比较稳定的逻辑 spill 地址。[Native 场景组合](../../../../rsh/Tests/test-support/session-snapshot/src/native-scenario.ts)
 
-[ci-workflow.spec.ts](../../../../rsh/Scripts/ci-workflow.spec.ts) 的 YAML 解析用例要求三个 worker 都包含该赋值，并拒绝步骤级别的覆盖。它们在未修改的工作流上失败。独立进程 smoke 检查和重复 PR 运行验证实际工具链；仅有 YAML 断言不能证明主机容量充足。
+[ci-workflow.spec.ts](../../../../rsh/Scripts/ci/ci-workflow.spec.ts) 的 YAML 解析用例要求三个 worker 都包含该赋值，并拒绝步骤级别的覆盖。它们在未修改的工作流上失败。独立进程 smoke 检查和重复 PR 运行验证实际工具链；仅有 YAML 断言不能证明主机容量充足。

@@ -36,7 +36,7 @@ A bridge that maps an external hook protocol onto these points records `hook/*` 
 
 The interception authorities stay separated: the pre point may deny, ask or rewrite arguments; the post point may accept or block and add context; guards remain a monotonic, synchronous, deny-only invariant after the pre point; result policies still transform what the post point accepted. No point can force-allow an operation a later invariant forbids.
 
-The registry published the new points as methods on its existing class, so the [native package policy](../../../../rsh/Scripts/native-package-policy.ts) needs no new entry or subpath. `pnpm run typecheck`, `pnpm run lint:contracts-ready`, the native-tools unit suite, the native-headless unit suite, and the native-headless recorded-session suite cover the behaviour.
+The registry published the new points as methods on its existing class, so the [native package policy](../../../../rsh/Scripts/shared/native-package-policy.ts) needs no new entry or subpath. `pnpm run typecheck`, `pnpm run lint:contracts-ready`, the native-tools unit suite, the native-headless unit suite, and the native-headless recorded-session suite cover the behaviour.
 
 ## Alternatives considered
 

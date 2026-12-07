@@ -35,8 +35,8 @@ workflow 组让 agent（智能体）可以运行一段由模型编写的编排�
 ## 相关文档
 
 - [工作流子系统](../../Docs/subsystems/workflow.zh.md)——seam 的类型、启动请求与 `workflow/*` 事件。
-- [生成的工具目录](../../Docs/tool-catalog.zh.md#redsparkrsh-tool-workflow)——模型接收的 `workflow` 工具 schema。
-- [生成的工具目录](../../Docs/tool-catalog.zh.md#redsparkrsh-tool-ralph)——模型接收的 `ralph` 工具 schema。
+- [生成的工具目录](../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-workflow)——模型接收的 `workflow` 工具 schema。
+- [生成的工具目录](../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-ralph)——模型接收的 `ralph` 工具 schema。
 - [worker 配置](workflow-worker-thread/README.zh.md#native-profile-configuration)——引擎支持的配置字段。
 - [动态工作流 Agent Note](../../../.agents/notes/implemented/feature/2026-07-05-dynamic-workflows.zh.md)——seam 设计及其决策。
 - [Harness 层目标式执行 Agent Note](../../../.agents/notes/implemented/feature/2026-07-16-harness-level-loop.zh.md)——固定全新 agent 循环的设计与暂缓事项。

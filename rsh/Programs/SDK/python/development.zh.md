@@ -10,7 +10,7 @@
 
 ```sh
 pnpm install
-pnpm exec tsx rsh/Scripts/build-exe-for-python-sdk.ts
+pnpm exec tsx rsh/Scripts/build/build-exe-for-python-sdk.ts
 ```
 
 所需 `lib/` 产物已存在时使用 `--skip-build`；如需选择平台，请使用 `--targets=node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64,node24-win-x64`。每个目标都应在其原生架构上构建。产物写入 `dist-exe/`，脚本会将所选载体同步到 `rsh/Programs/SDK/python/sdk-runtime/`。Windows 会生成 `.exe` 与 `-rg.exe`；macOS 构建还会同步 `node-pty` 所需的配套 spawn 辅助程序。
@@ -27,10 +27,10 @@ uv run --project rsh/Programs/SDK/python/sdk pytest
 
 `rsh/Programs/SDK/python/sdk/tests/test_bundled_runtime.py` 会运行可用的内置载体；某个载体的产物尚未构建时，会跳过该载体。仓库级测试政策见 [测试](../../../Docs/testing.zh.md)。
 
-该套件面向的是伪造的运行时对端。`rsh/Scripts/smoke-python-runtime.py` 面向打包运行时。`python-runtime` CI 任务在拉取请求上构建 Linux x64 与 Windows x64，在 master 推送上构建 Linux arm64 与两种 macOS 架构。每个选定目标把匹配的 SDK wheel 包与运行时 wheel 包安装进新的 Python 3.10 虚拟环境，在 checkout 外清除 `PYTHONPATH` 与 `RSH_RUNTIME_MODE` 后运行，证明两个模块及可执行文件都来自这些 distribution，然后运行全部 keyless 场景。聚焦的本地源码 SDK 运行可以选择一个已构建可执行文件与场景：
+该套件面向的是伪造的运行时对端。`rsh/Scripts/build/smoke-python-runtime.py` 面向打包运行时。`python-runtime` CI 任务在拉取请求上构建 Linux x64 与 Windows x64，在 master 推送上构建 Linux arm64 与两种 macOS 架构。每个选定目标把匹配的 SDK wheel 包与运行时 wheel 包安装进新的 Python 3.10 虚拟环境，在 checkout 外清除 `PYTHONPATH` 与 `RSH_RUNTIME_MODE` 后运行，证明两个模块及可执行文件都来自这些 distribution，然后运行全部 keyless 场景。聚焦的本地源码 SDK 运行可以选择一个已构建可执行文件与场景：
 
 ```sh
-uv run --project rsh/Programs/SDK/python/sdk python rsh/Scripts/smoke-python-runtime.py \
+uv run --project rsh/Programs/SDK/python/sdk python rsh/Scripts/build/smoke-python-runtime.py \
   --scenario sdk-snapshot --exe dist-exe/redspark-harness-sdk-runtime-macos-arm64
 ```
 
@@ -70,12 +70,12 @@ with RedSparkHarness(rsh_home="/absolute/path/to/test-dsh-home") as harness:
 version="$(python - <<'PY'
 import runpy
 
-release = runpy.run_path("rsh/Scripts/build-python-release.py")
+release = runpy.run_path("rsh/Scripts/build/build-python-release.py")
 print(release["pep440_version"](release["repository_version"]()))
 PY
 )"
-python rsh/Scripts/build-python-release.py --package sdk --output-dir dist-python
-python rsh/Scripts/build-python-release.py --package runtime --platform macos-arm64 --runtime-exe dist-exe/redspark-harness-sdk-runtime-macos-arm64 --output-dir dist-python
+python rsh/Scripts/build/build-python-release.py --package sdk --output-dir dist-python
+python rsh/Scripts/build/build-python-release.py --package runtime --platform macos-arm64 --runtime-exe dist-exe/redspark-harness-sdk-runtime-macos-arm64 --output-dir dist-python
 pip install \
   "dist-python/redspark_harness_sdk-$version-py3-none-any.whl" \
   "dist-python/redspark_harness_runtime_bin-$version-py3-none-macosx_14_0_arm64.whl"

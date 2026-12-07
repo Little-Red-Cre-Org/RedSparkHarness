@@ -46,7 +46,7 @@ pnpm dsh --profile native-web
 
 打开启动器打印的本地地址。Profile、配置覆盖和查看有效配置的方式见 [CLI 参考](rsh/Programs/CLI/reference/README.zh.md)。按修改范围选择[测试指南](rsh/Docs/testing.zh.md)中的检查项。
 
-RSI 引擎及相关设计位于本仓库。参见 [RSI 文档](docs/rsi/README.zh.md)。
+RSI 引擎及相关设计位于本仓库。参见 [RSI 文档](rsi/docs/README.zh.md)。
 
 ## 参与贡献
 

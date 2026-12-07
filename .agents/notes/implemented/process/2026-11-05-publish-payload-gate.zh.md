@@ -18,7 +18,7 @@ Status: implemented
 
 ## Decision
 
-`rsh/Scripts/verify-publish-payload.ts` 对每个声明了 `exports["./native"]` 的非私有 workspace 包（本提交为 176 个）执行真实的 `npm pack`，解开 tarball，并断言产物中的每个模块说明符都能解析：
+`rsh/Scripts/verify/verify-publish-payload.ts` 对每个声明了 `exports["./native"]` 的非私有 workspace 包（本提交为 176 个）执行真实的 `npm pack`，解开 tarball，并断言产物中的每个模块说明符都能解析：
 
 - **相对说明符**必须解析到同一个 tarball 中的成员。因为产物是一个扁平的成员清单而不是文件树，解析采用候选匹配：字面目标、补上 `.js`/`.mjs`/`.cjs`/`.d.ts`/`.json`，以及目录 index。
 - **裸说明符**必须指名一个消费者会安装的包：`dependencies`、`peerDependencies` 或 `optionalDependencies`。只在 `devDependencies` 里找到的说明符会在原因里点明这一事实，因为这正是已经发布出去的那个具体错误。
@@ -29,7 +29,7 @@ Status: implemented
 
 当既有政策已经说明某张模块表会提供某个裸说明符时，该说明符不需要任何安装段落。两个来源是读取的，而非重述的：
 
-- 直接从 `rsh/Scripts/browser-platform-modules.ts` 导入的 `PLATFORM_MODULES` 与 `PRELOADED_CLIENT_EXTERNALS`。仓库刻意不把这些写进包 manifest：基线外部模块对每个动态 bundle 都是隐式的，不得在 manifest 中重复（`rsh/Programs/Web/client/AGENTS.md`，"Shared modules and the module graph"）。直接导入该常量，意味着这条门禁既不会偏离它描述的模块表，也不会在该模块表变化时腐化。
+- 直接从 `rsh/Scripts/build/browser-platform-modules.ts` 导入的 `PLATFORM_MODULES` 与 `PRELOADED_CLIENT_EXTERNALS`。仓库刻意不把这些写进包 manifest：基线外部模块对每个动态 bundle 都是隐式的，不得在 manifest 中重复（`rsh/Programs/Web/client/AGENTS.md`，"Shared modules and the module graph"）。直接导入该常量，意味着这条门禁既不会偏离它描述的模块表，也不会在该模块表变化时腐化。
 - 包自身的 `dsh.client.external` 条目（`tsdown.client.ts` 把它们读进同一个外部模块集合）。这样的精确请求由动态 row 或某个静态表键来应答，因此同样不自行安装任何东西。
 
 豁免所保留的区分，正是第三种缺陷所依赖的那条区分：client 包 `devDependencies` 里的 `react` 和 `@redspark/rsh-client-store` 合法，因为模块表提供它们；而 `@redspark/rsh-host-open-in-app/shared` 不合法，因为既没有表条目也没有安装段落应答它。
@@ -69,6 +69,6 @@ Status: implemented
 
 ## Testing
 
-`rsh/Scripts/verify-publish-payload.spec.ts` 钉住了检测边界：相对目标缺失会报出，存在则通过，目录 index 能解析，`new URL(relative, import.meta.url)` 算作相对说明符，目录 URL 在其下有成员时视为存在，`.ts` URL 由已产出的 `.js`/`.cjs`/`.mjs` 同名文件满足，条件 URL 的两个分支都会检查，`devDependencies` 中的裸说明符带着具体原因报出，每个安装段落中的裸说明符通过，无人引用的产物成员不报出，两条模块表豁免成立而平台模块名的子路径不成立。tarball 缺少 `./native` 成员时，不会因此藏起同一包里另一处坏掉的相对导入。语料选择谓词单独钉住，使没有 Native 入口的包留在范围之外，而不是被隐含。
+`rsh/Scripts/verify/verify-publish-payload.spec.ts` 钉住了检测边界：相对目标缺失会报出，存在则通过，目录 index 能解析，`new URL(relative, import.meta.url)` 算作相对说明符，目录 URL 在其下有成员时视为存在，`.ts` URL 由已产出的 `.js`/`.cjs`/`.mjs` 同名文件满足，条件 URL 的两个分支都会检查，`devDependencies` 中的裸说明符带着具体原因报出，每个安装段落中的裸说明符通过，无人引用的产物成员不报出，两条模块表豁免成立而平台模块名的子路径不成立。tarball 缺少 `./native` 成员时，不会因此藏起同一包里另一处坏掉的相对导入。语料选择谓词单独钉住，使没有 Native 入口的包留在范围之外，而不是被隐含。
 
 这条门禁是拿真实缺陷而非仅夹具验证的：从 `ui-sidebar` 的 `files` 中删掉 `lib/client/SidebarRoot.module.css`，违规计数从 2 升到 3 并点名了精确说明符；把 `@redspark/rsh-util-values` 移出 `dependencies`，计数升到 13，覆盖 `@redspark/rsh-session` 的九个已产出文件。逐一还原后计数回落到原值。

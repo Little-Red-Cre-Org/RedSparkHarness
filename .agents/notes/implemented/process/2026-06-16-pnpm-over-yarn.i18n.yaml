@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-06-16-pnpm-over-yarn.md
-2026-06-16-pnpm-over-yarn.md: c45af80a0c8af32d679845062f97d0cb9a7ade2e
-2026-06-16-pnpm-over-yarn.zh.md: 10a4e536333d146eb754e28106740677e759d77b
+2026-06-16-pnpm-over-yarn.md: 9ff3e68b18a0e18d435d7f3fe7eed4ca9f7839ed
+2026-06-16-pnpm-over-yarn.zh.md: 833b040ae8843c2cc4fbbf32adfad2b8712fa9f8

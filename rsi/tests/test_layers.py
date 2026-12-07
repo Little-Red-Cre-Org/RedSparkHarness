@@ -29,9 +29,8 @@ from __future__ import annotations
 import subprocess
 import sys
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from subprocess_support import source_environment
 
 # module to import -> what it must not pull in, and why.
 CASES = {
@@ -59,7 +58,7 @@ def imported_after(module: str) -> set[str]:
     )
     out = subprocess.run(
         [sys.executable, "-c", code],
-        cwd=str(ROOT),
+        env=source_environment(),
         capture_output=True,
         text=True,
         timeout=120,

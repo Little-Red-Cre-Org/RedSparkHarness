@@ -12,7 +12,7 @@ from redspark_harness import RunResult
 
 
 ROOT = Path(__file__).resolve().parents[6]
-SMOKE = runpy.run_path(ROOT / "rsh" / "Scripts" / "smoke-python-runtime.py")
+SMOKE = runpy.run_path(ROOT / "rsh" / "Scripts" / "build" / "smoke-python-runtime.py")
 
 
 def live_result(**overrides: object) -> RunResult:

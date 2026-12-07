@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-08-09-committed-artifact-citations.md
-2026-08-09-committed-artifact-citations.md: 4d9bd8c94c0de2d35d3a4a95f78f6db0bb0d1351
-2026-08-09-committed-artifact-citations.zh.md: 85ef8d692f9bb41faa54a0dbe580cdf4acaba60e
+2026-08-09-committed-artifact-citations.md: cd20113a877205a76dbadd4e02258a1223272ef4
+2026-08-09-committed-artifact-citations.zh.md: 52a139de39709e58328ecfcb2733f7a6c27cfaf9

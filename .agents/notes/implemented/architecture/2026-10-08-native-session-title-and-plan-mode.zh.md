@@ -6,7 +6,7 @@
 
 ## 问题
 
-[兼容性清单](2026-10-01-cordis-compatibility-inventory.zh.md)把 `dsh-session-title`、其 LLM 提供方与 `dsh-plan-mode` 列为没有原生入口的 Cordis 基础 bundle 功能，因此原生 profile 没有会话标题、`/plan` 命令和 `exit_plan_mode` 评审。标题服务与计划控制器把行为写在 Cordis `Service` 类内部，原生入口若直接实现，就必须重写调度、取代、回退、选择与评审规则。
+[兼容性清单](../../archived/architecture/2026-10-01-cordis-compatibility-inventory.md)把 `dsh-session-title`、其 LLM 提供方与 `dsh-plan-mode` 列为没有原生入口的 Cordis 基础 bundle 功能，因此原生 profile 没有会话标题、`/plan` 命令和 `exit_plan_mode` 评审。标题服务与计划控制器把行为写在 Cordis `Service` 类内部，原生入口若直接实现，就必须重写调度、取代、回退、选择与评审规则。
 
 ## 决策
 

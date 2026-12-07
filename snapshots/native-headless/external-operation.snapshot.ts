@@ -11,7 +11,7 @@ import { SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
 import { deriveReplayScript, parseSessionLog } from '@redspark/rsh-llm-replay'
 import type { NativeExternalJsonValue } from '@redspark/rsh-native-subagent'
 import { shippedNativeProfileComposition } from '../../rsh/Programs/CLI/src/native-profile-template.ts'
-import { assertWorkspaceOutsideTemp } from '../../rsh/Scripts/snapshot-workspace-parent.ts'
+import { assertWorkspaceOutsideTemp } from '../../rsh/Scripts/snapshots/snapshot-workspace-parent.ts'
 import { captureExpectedWorkspaceSnapshot, captureWorkspaceSnapshot, formatSystemPromptSnapshot,
   formatToolSchemasSnapshot, normalizedSystemPrompts, normalizedToolSchemas, normalizeSessionSnapshot,
   redactSessionSnapshotIds, sessionFixtureName, sessionFixtureNames } from '../../rsh/Tests/test-support/session-snapshot/src/index.ts'

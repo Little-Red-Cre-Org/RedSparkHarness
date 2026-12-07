@@ -178,7 +178,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile &
           install_pid=$!
-          bash rsh/Scripts/prepare-ci-bubblewrap.sh &
+          bash rsh/Scripts/ci/prepare-ci-bubblewrap.sh &
           sandbox_pid=$!
           install_status=0
           wait "$install_pid" || install_status=$?
@@ -316,7 +316,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile &
           install_pid=$!
-          bash rsh/Scripts/prepare-ci-bubblewrap.sh &
+          bash rsh/Scripts/ci/prepare-ci-bubblewrap.sh &
           sandbox_pid=$!
           install_status=0
           wait "$install_pid" || install_status=$?
@@ -398,7 +398,7 @@ jobs:
       - uses: actions/setup-node@v6
         env:
           # The runner overwrites RUNNER_* step env before starting JavaScript actions.
-          NODE_OPTIONS: ${{ runner.environment == 'self-hosted' && '--import=./rsh/Scripts/ci-compatible-toolcache.mjs' || '' }}
+          NODE_OPTIONS: ${{ runner.environment == 'self-hosted' && '--import=./rsh/Scripts/ci/ci-compatible-toolcache.mjs' || '' }}
         with:
           node-version: ${{ matrix.node }}
           cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}

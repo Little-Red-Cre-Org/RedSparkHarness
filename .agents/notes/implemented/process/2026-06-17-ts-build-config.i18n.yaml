@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-06-17-ts-build-config.md
-2026-06-17-ts-build-config.md: e385f041e8063cbdfd1ab2fccbb53ab5d74542ff
-2026-06-17-ts-build-config.zh.md: be033cfc03b10e6fde05abbeeacf741029ad5400
+2026-06-17-ts-build-config.md: 59b42dc5102e728f1f53d402b472fb8ccfdfff69
+2026-06-17-ts-build-config.zh.md: fdb2a911445c34c22fb59cc35a53c830f69f8210

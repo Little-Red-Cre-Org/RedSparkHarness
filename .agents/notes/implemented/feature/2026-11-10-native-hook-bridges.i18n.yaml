@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-11-10-native-hook-bridges.md
-2026-11-10-native-hook-bridges.md: c61f9a9385f31d4e179ec7d95736634aea3192fc
-2026-11-10-native-hook-bridges.zh.md: 4fa1aef5e9a7b35354a2fa7cfc14367ab6049c35
+2026-11-10-native-hook-bridges.md: aefb45000fdbf2dc44012e163cd0b22723bbe7fa
+2026-11-10-native-hook-bridges.zh.md: 890d5b585e4c37a65a5a765984c1f07f5aa223fc

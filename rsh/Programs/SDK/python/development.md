@@ -10,7 +10,7 @@ Platform executables are build artifacts and are not checked into git. Run the b
 
 ```sh
 pnpm install
-pnpm exec tsx rsh/Scripts/build-exe-for-python-sdk.ts
+pnpm exec tsx rsh/Scripts/build/build-exe-for-python-sdk.ts
 ```
 
 Use `--skip-build` when the required `lib/` artifacts already exist, or `--targets=node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64,node24-win-x64` to select platforms. Build each target on its native architecture. Products land in `dist-exe/` and the script syncs the selected carriers into `rsh/Programs/SDK/python/sdk-runtime/`. Windows emits `.exe` and `-rg.exe`; macOS also syncs the matching spawn helper required by `node-pty`.
@@ -27,10 +27,10 @@ uv run --project rsh/Programs/SDK/python/sdk pytest
 
 `rsh/Programs/SDK/python/sdk/tests/test_bundled_runtime.py` exercises available bundled carriers and skips a carrier when its artifact has not been built. For repository-wide test policy, see [Testing](../../../Docs/testing.md).
 
-That suite drives fake runtime peers. `rsh/Scripts/smoke-python-runtime.py` drives the packaged runtime instead. The `python-runtime` CI jobs build Linux x64 and Windows x64 on pull requests, and Linux arm64 plus both macOS architectures on master pushes. Each selected target installs the matching SDK and runtime wheels into a new Python 3.10 virtual environment, runs outside the checkout with `PYTHONPATH` and `RSH_RUNTIME_MODE` unset, proves that both modules and the executable came from those distributions, and then runs every keyless scenario. A focused local source-SDK run can select one built executable and scenario:
+That suite drives fake runtime peers. `rsh/Scripts/build/smoke-python-runtime.py` drives the packaged runtime instead. The `python-runtime` CI jobs build Linux x64 and Windows x64 on pull requests, and Linux arm64 plus both macOS architectures on master pushes. Each selected target installs the matching SDK and runtime wheels into a new Python 3.10 virtual environment, runs outside the checkout with `PYTHONPATH` and `RSH_RUNTIME_MODE` unset, proves that both modules and the executable came from those distributions, and then runs every keyless scenario. A focused local source-SDK run can select one built executable and scenario:
 
 ```sh
-uv run --project rsh/Programs/SDK/python/sdk python rsh/Scripts/smoke-python-runtime.py \
+uv run --project rsh/Programs/SDK/python/sdk python rsh/Scripts/build/smoke-python-runtime.py \
   --scenario sdk-snapshot --exe dist-exe/redspark-harness-sdk-runtime-macos-arm64
 ```
 
@@ -70,12 +70,12 @@ Build the pure SDK wheel once and one runtime wheel on each native platform:
 version="$(python - <<'PY'
 import runpy
 
-release = runpy.run_path("rsh/Scripts/build-python-release.py")
+release = runpy.run_path("rsh/Scripts/build/build-python-release.py")
 print(release["pep440_version"](release["repository_version"]()))
 PY
 )"
-python rsh/Scripts/build-python-release.py --package sdk --output-dir dist-python
-python rsh/Scripts/build-python-release.py --package runtime --platform macos-arm64 --runtime-exe dist-exe/redspark-harness-sdk-runtime-macos-arm64 --output-dir dist-python
+python rsh/Scripts/build/build-python-release.py --package sdk --output-dir dist-python
+python rsh/Scripts/build/build-python-release.py --package runtime --platform macos-arm64 --runtime-exe dist-exe/redspark-harness-sdk-runtime-macos-arm64 --output-dir dist-python
 pip install \
   "dist-python/redspark_harness_sdk-$version-py3-none-any.whl" \
   "dist-python/redspark_harness_runtime_bin-$version-py3-none-macosx_14_0_arm64.whl"

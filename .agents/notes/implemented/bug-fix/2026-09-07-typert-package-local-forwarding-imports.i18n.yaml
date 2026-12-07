@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-09-07-typert-package-local-forwarding-imports.md
-2026-09-07-typert-package-local-forwarding-imports.md: 81b616ee35938d6ac0d336fcf0b046f0a7c14e28
-2026-09-07-typert-package-local-forwarding-imports.zh.md: 9330fa9b9f2779806507c9c27491b2a6fe9ea94c
+2026-09-07-typert-package-local-forwarding-imports.md: a404dbae1963ca617a86eb67526bc8682cc3ee8e
+2026-09-07-typert-package-local-forwarding-imports.zh.md: cf9e57111ea0b1ab5661cb24d26e478624e37509

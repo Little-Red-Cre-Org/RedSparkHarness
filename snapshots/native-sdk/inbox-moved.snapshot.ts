@@ -13,7 +13,7 @@ import { shippedNativeProfileComposition } from '../../rsh/Programs/CLI/src/nati
 import { formatSystemPromptSnapshot, formatToolSchemasSnapshot, normalizedSystemPrompts, normalizedToolSchemas,
   normalizeSessionSnapshot, parseSessionFixtureName, redactSessionSnapshotIds, sessionFixtureName,
   sessionFixtureNames } from '@redspark/rsh-session-snapshot'
-import { assertWorkspaceOutsideTemp, outsideTempWorkspaceParent } from '../../rsh/Scripts/snapshot-workspace-parent.ts'
+import { assertWorkspaceOutsideTemp, outsideTempWorkspaceParent } from '../../rsh/Scripts/snapshots/snapshot-workspace-parent.ts'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const scenario = join(root, 'snapshots/native-sdk/inbox-moved')

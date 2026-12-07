@@ -76,7 +76,7 @@ Only the form the verify-package-readme-model-experience gate assigns this packa
 
 <a id="known-limitations-and-deferred-work"></a>
 
-Current package constraints as top-level bullets; allowlist the package in rsh/Scripts/verify-package-readme-limitations.ts when none exist.
+Current package constraints as top-level bullets; allowlist the package in rsh/Scripts/verify/verify-package-readme-limitations.ts when none exist.
 
 <a id="dev-note"></a>
 ### Dev Note

@@ -27,15 +27,12 @@ proportional to elapsed time, not to how fast the CPU can spin.
 
 from __future__ import annotations
 
-import sys
 import tempfile
 import threading
 import time
 import unittest
 import urllib.request
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from harness2.substrate.opencode import OPENCODE_SURFACE
 from rsi.server import EventLog, serve

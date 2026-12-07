@@ -10,7 +10,7 @@ CLI 配置已具备 Native 实现，Cordis 的 ACP、SDK 和终端组合包仍�
 
 ## 决策
 
-CLI 通过 [Native 配置组合](../../../../rsh/Programs/CLI/README.zh.md) 启动 ACP、SDK 和终端会话。CLI 拒绝启动名 `sdk-minimal`。[Native 文件引用提供方](../../../../rsh/Modules/Official/fs/native-file-reference-local/README.zh.md) 提供本地文件补全。[Native 依赖检查](../../../../rsh/Scripts/verify-native-dependencies.ts) 拒绝所有 Native 入口导入 Cordis。
+CLI 通过 [Native 配置组合](../../../../rsh/Programs/CLI/README.zh.md) 启动 ACP、SDK 和终端会话。CLI 拒绝启动名 `sdk-minimal`。[Native 文件引用提供方](../../../../rsh/Modules/Official/fs/native-file-reference-local/README.zh.md) 提供本地文件补全。[Native 依赖检查](../../../../rsh/Scripts/verify/verify-native-dependencies.ts) 拒绝所有 Native 入口导入 Cordis。
 
 Web 设置领域、模型页面、右侧栏注册表和主题包均未声明 Cordis 依赖。Schema 测试直接覆盖共享操作，右侧栏注册表返回自己的释放函数，主题样式测试通过启动和停止 Native Host 验证样式生命周期。
 

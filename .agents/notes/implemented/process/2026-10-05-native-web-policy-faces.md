@@ -10,9 +10,9 @@ Four existing Web packages publish native entries that are absent from the nativ
 
 ## Decision
 
-The [native Web Host](../../../../rsh/Programs/Web/host/native-web-host/README.md) and [asset builder](../../../../rsh/Programs/Web/host/native-web-assets/README.md) are pure Host owners. [Explicit compiler targets](../../../../rsh/Scripts/native-package-policy.ts) keep their Node and bundler sources on the Host. [Connection](../../../../rsh/Programs/Web/client/connection/README.md) and [UI Renderer](../../../../rsh/Programs/Web/client/ui-renderer/README.md) retain their compatibility entries and are classified by their existing native Client installer descriptors. Connection's native-host and native-http-bridge exports and the asset builder's native-client export are checked on their actual Host face.
+The [native Web Host](../../../../rsh/Programs/Web/host/native-web-host/README.md) and [asset builder](../../../../rsh/Programs/Web/host/native-web-assets/README.md) are pure Host owners. [Explicit compiler targets](../../../../rsh/Scripts/shared/native-package-policy.ts) keep their Node and bundler sources on the Host. [Connection](../../../../rsh/Programs/Web/client/connection/README.md) and [UI Renderer](../../../../rsh/Programs/Web/client/ui-renderer/README.md) retain their compatibility entries and are classified by their existing native Client installer descriptors. Connection's native-host and native-http-bridge exports and the asset builder's native-client export are checked on their actual Host face.
 
-The [publication whitelist](../../../../rsh/Scripts/check-workspace-constraints.ts) admits only the existing native bundles and Connection transport chunks named by these four manifests. Every classified public entry still requires a real source export; source scans continue to reject Cordis and missing referents.
+The [publication whitelist](../../../../rsh/Scripts/verify/check-workspace-constraints.ts) admits only the existing native bundles and Connection transport chunks named by these four manifests. Every classified public entry still requires a real source export; source scans continue to reject Cordis and missing referents.
 
 A manifest without exports produces the missing-source diagnostic instead of an indexing TypeError; it is never accepted as a valid entry.
 

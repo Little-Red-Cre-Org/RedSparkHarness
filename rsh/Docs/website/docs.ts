@@ -372,9 +372,9 @@ const reference = [
     order,
   }))),
   ...pairedPages(([
-    ['rsh/Docs/config-catalog.md', 'reference/config-catalog.md', '插件配置', 'Plugin configuration'],
-    ['rsh/Docs/tool-catalog.md', 'reference/tool-catalog.md', 'Tool Schema', 'Tool schemas'],
-    ['rsh/Docs/persistence-catalog.md', 'reference/persistence-catalog.md', '持久化事件', 'Persistence events', 'deep'],
+    ['rsh/Docs/generated/config-catalog.md', 'reference/config-catalog.md', '插件配置', 'Plugin configuration'],
+    ['rsh/Docs/generated/tool-catalog.md', 'reference/tool-catalog.md', 'Tool Schema', 'Tool schemas'],
+    ['rsh/Docs/generated/persistence-catalog.md', 'reference/persistence-catalog.md', '持久化事件', 'Persistence events', 'deep'],
   ] as const).map(([source, route, rootLabel, enLabel, outline], order): PairedPage => ({
     source,
     route,

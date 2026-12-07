@@ -33,7 +33,7 @@ The lifecycle events are a Native application capability, not a hook capability:
 
 `turn/stopping` being serial is equally deliberate: the application must know whether the batch grew before it closes the turn, so listeners run in registration order and the application awaits all of them.
 
-The three packages are now mixed entries in `rsh/Scripts/native-package-policy.ts`, and the two bridge packages publish `./native` as a safe source subpath so their Cordis-free half stays usable during the retirement.
+The three packages are now mixed entries in `rsh/Scripts/shared/native-package-policy.ts`, and the two bridge packages publish `./native` as a safe source subpath so their Cordis-free half stays usable during the retirement.
 
 `rsh/Modules/Official/hooks/*/tests/native.spec.ts` covers both entries using real hook command scripts and a stub shell service; the hooks suites run on Linux because the Windows lane excludes them for their POSIX hook commands, as it did before this change.
 

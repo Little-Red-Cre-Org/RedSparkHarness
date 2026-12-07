@@ -10,7 +10,7 @@ The package license check requires MIT for every DSH release package. The `@deep
 
 ## Decision
 
-[`verify-dsh-package-licenses`](../../../../rsh/Scripts/verify-dsh-package-licenses.ts) keeps MIT as the rule for DSH packages and recognizes one exception for the workspace manifest at [`acp-child/package.json`](../../../../rsh/Modules/Official/subagent/acp-child/package.json) with the exact name `@deepseek-ai/dsh-acp-child`. That manifest must declare `SEE LICENSE IN LICENSE-REDSPARK-RESEARCH.txt`, list that file in `files`, and ship a package copy byte-identical to the root [`LICENSE-REDSPARK-RESEARCH.txt`](../../../../LICENSE-REDSPARK-RESEARCH.txt). A different package name at the reserved path, the same name at another path, a changed declaration, or a missing or changed license file fails the check.
+[`verify-dsh-package-licenses`](../../../../rsh/Scripts/verify/verify-dsh-package-licenses.ts) keeps MIT as the rule for DSH packages and recognizes one exception for the workspace manifest at [`acp-child/package.json`](../../../../rsh/Modules/Official/subagent/acp-child/package.json) with the exact name `@deepseek-ai/dsh-acp-child`. That manifest must declare `SEE LICENSE IN LICENSE-REDSPARK-RESEARCH.txt`, list that file in `files`, and ship a package copy byte-identical to the root [`LICENSE-REDSPARK-RESEARCH.txt`](../../../../LICENSE-REDSPARK-RESEARCH.txt). A different package name at the reserved path, the same name at another path, a changed declaration, or a missing or changed license file fails the check.
 
 ## Alternatives considered
 

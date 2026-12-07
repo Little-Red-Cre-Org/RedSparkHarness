@@ -122,6 +122,6 @@ CLI 直接携带原生 Web Host、Session 控制器与前端静态产物包。�
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- 版本控制要求 Linux x64 或 arm64、受信任的系统 Git，以及支持目录描述符挂载、网络隔离和 seccomp 的 Bubblewrap。Host 默认使用 `/usr/bin/bwrap`。CI 选择由 [CI 准备脚本](../../../../Scripts/prepare-ci-bubblewrap.sh) 安装且归 root 所有的 `/usr/local/libexec/redspark-ci/bwrap`。Git 只能读取以只读方式挂载的工作区及系统运行时文件。无法建立沙箱时会报告工作区不受支持。接口暂不支持 Gitfile 工作树、外部对象库、仓库配置包含、独立工作树配置、SVN 或 Perforce。
+- 版本控制要求 Linux x64 或 arm64、受信任的系统 Git，以及支持目录描述符挂载、网络隔离和 seccomp 的 Bubblewrap。Host 默认使用 `/usr/bin/bwrap`。CI 选择由 [CI 准备脚本](../../../../Scripts/ci/prepare-ci-bubblewrap.sh) 安装且归 root 所有的 `/usr/local/libexec/redspark-ci/bwrap`。Git 只能读取以只读方式挂载的工作区及系统运行时文件。无法建立沙箱时会报告工作区不受支持。接口暂不支持 Gitfile 工作树、外部对象库、仓库配置包含、独立工作树配置、SVN 或 Perforce。
 - 产品 UI 与音频上传呈现不由该包提供；经过身份验证的 Session API 提供暂存文件上传，不承担页面策略或集成。
 - 控制器用已为标题和空白状态读取的同一份有界 Session 历史推导 `hasActiveSchedule`，并折叠分叉前缀之后的 `schedule/change`；历史缺失或解不出时为 `false`。控制器提供 `rootExecution`，而 `taskScheduler` 要求该服务，因此依赖 scheduler 会形成加载循环。

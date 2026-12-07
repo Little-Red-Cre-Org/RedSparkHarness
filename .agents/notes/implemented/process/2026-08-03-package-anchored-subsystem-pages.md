@@ -18,7 +18,7 @@ Every `packages/<group>/README.md` pair is a thin entry point in one shape: a wh
 
 `verify-subsystem-pages` discovers groups from both group READMEs and child package manifests. It rejects a missing group README, a group with neither a reader-visible direct link to one English file under `rsh/Docs/subsystems/` nor an explicit exemption, a blank or orphaned exemption, an exempt group that gains a link, and a link whose page is absent; code, comments, images, nested paths, and traversal do not satisfy ownership. The check runs as an independent `doc-sync` leaf, so adding a package group cannot silently omit its documentation owner.
 
-The [subsystems README](../../../../rsh/Docs/subsystems/README.md) indexes every page in the folder on both language sides; `rsh/Scripts/project-doc-site.spec.ts` enforces one table row per page, so an added or merged page cannot silently miss the index.
+The [subsystems README](../../../../rsh/Docs/subsystems/README.md) indexes every page in the folder on both language sides; `rsh/Scripts/docs/project-doc-site.spec.ts` enforces one table row per page, so an added or merged page cannot silently miss the index.
 
 ## Alternatives considered
 

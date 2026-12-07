@@ -26,6 +26,6 @@ interface PlanModeConfig {
 
 ## 退出工具与 /plan 命令
 
-[`exit_plan_mode`](../tool-catalog.zh.md#redsparkrsh-plan-mode) 始终注册，只在计划模式中接受执行。它通过[用户问答服务](user-questions.zh.md)提交以一级标题开头的 Markdown 计划，等待人类决定。获批后，在下一次接受的步骤记录静默退出。
+[`exit_plan_mode`](../generated/tool-catalog.zh.md#redsparkrsh-plan-mode) 始终注册，只在计划模式中接受执行。它通过[用户问答服务](user-questions.zh.md)提交以一级标题开头的 Markdown 计划，等待人类决定。获批后，在下一次接受的步骤记录静默退出。
 
 装配 `commands` 后，`/plan` 进入计划模式，`/plan off` 离开，其他参数作为下一步骤的用户消息提交。Web 接口通过 `planMode.state(owner)` 和 `planMode.select(owner, active, signal)` 读取和选择模式，需要传入完全匹配的活跃 Session 所有者。

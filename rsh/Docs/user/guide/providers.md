@@ -40,7 +40,7 @@ If a saved default names a provider that was deleted, the composer displays **Se
 
 ## Advanced configuration
 
-The [pi-ai Provider](../../../Modules/Official/llm/llm-pi-ai/README.md) and [official DeepSeek Provider](../../../Modules/Official/llm/llm-deepseek/README.md) describe direct `settings.yaml` edits, model catalogs, reasoning, credential references, and provider errors. The [plugin configuration catalog](../../config-catalog.md) covers the remaining Loader plugins.
+The [pi-ai Provider](../../../Modules/Official/llm/llm-pi-ai/README.md) and [official DeepSeek Provider](../../../Modules/Official/llm/llm-deepseek/README.md) describe direct `settings.yaml` edits, model catalogs, reasoning, credential references, and provider errors. The [plugin configuration catalog](../../generated/config-catalog.md) covers the remaining Loader plugins.
 
 ::: tip The form is deliberately small
 The Models page exposes only what a route needs to exist: the API key, display name, base URL, API protocol, and for each model its id, display name, context window, and max output tokens. Every other field — reasoning effort levels, image input, request-compatibility switches, headers, timeouts, retry policy — is set in `$RSH_HOME/settings.yaml`, the same document the page writes. Edit it directly, or, when the browser runs on the same machine as the server, open it with **Open configuration file** in the Settings header; the adapters re-read it on the next request, so nothing needs a restart. The subsections below cover the fields most gateways need.

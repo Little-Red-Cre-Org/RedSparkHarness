@@ -18,7 +18,7 @@ PR CI 只运行 `.github/workflows/redspark-ci.yml` 中逐个点名的快照文�
 
 删除两条运行器。当 Native 重放会读取某个 fixture 目录时，该目录比它的 Cordis 运行器活得久，其 `snapshot.yml` 随后声明该重放使用的 profile。
 
-`snapshots/session/headless.snapshot.ts` 与 `snapshots/sdk/sdk.snapshot.ts` 已删除，`rsh/Scripts/session-snapshot-corpus.corpus.ts` 不再列出它们，也不再接受 `snapshots/session/` 下的 `legacy-headless`。
+`snapshots/session/headless.snapshot.ts` 与 `snapshots/sdk/sdk.snapshot.ts` 已删除，`rsh/Scripts/snapshots/session-snapshot-corpus.corpus.ts` 不再列出它们，也不再接受 `snapshots/session/` 下的 `legacy-headless`。
 
 各成员的去向：
 
@@ -50,7 +50,7 @@ PR CI 只运行 `.github/workflows/redspark-ci.yml` 中逐个点名的快照文�
 
 ## 验证
 
-`pnpm run test:snapshot` 不再收集这两条被删除的运行器，`rsh/Scripts/session-snapshot-corpus.corpus.ts` 通过：每个 `snapshots/session/` 清单都声明 `profile: headless`，所有组合 pin 仍能解析，adapter 列表与剩余 `*.snapshot.ts` 文件一致。
+`pnpm run test:snapshot` 不再收集这两条被删除的运行器，`rsh/Scripts/snapshots/session-snapshot-corpus.corpus.ts` 通过：每个 `snapshots/session/` 清单都声明 `profile: headless`，所有组合 pin 仍能解析，adapter 列表与剩余 `*.snapshot.ts` 文件一致。
 
 `snapshots/native-headless/pwsh-tool-turn-native.snapshot.ts` 仍能在 `snapshots/session/pwsh-tool-turn` 里找到会话 fixture；它按路径读取该目录，从不读取清单。它的重放需要先执行 `pnpm run build`，因为它启动 `rsh/Programs/CLI/lib/bin.js`。
 

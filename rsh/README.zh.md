@@ -92,7 +92,7 @@ kind: "package-group"
 <a id="dependencies"></a>
 ## 依赖
 
-依赖图由工具生成：[rsh/Docs/module-graph.md](Docs/module-graph.zh.md)（`pnpm run gen-module-graph`，CI 中有新鲜度门禁）。
+依赖图由工具生成：[rsh/Docs/generated/module-graph.md](Docs/generated/module-graph.zh.md)（`pnpm run gen-module-graph`，CI 中有新鲜度门禁）。
 
 扩展插件声明所需的 Native 服务。Program profile 选择 Provider 并为安装项指定作用域。能力在需要独立演进时分离 Service Definition／Service Provider／Consumer 角色；详见[能力 seam](../.agents/notes/implemented/architecture/2026-06-13-capability-seams.zh.md)。`dsh.runtime` 记录包的 RSH 角色；runtime-layer constraint check 拒绝 Core 到产品的依赖和具体 Provider 耦合，同时保留经过审阅的组合与迁移边。
 
@@ -101,7 +101,7 @@ kind: "package-group"
 <a id="package-readme-contracts"></a>
 ## 包 README 约定
 
-每个包 README 都覆盖用途、配置、扩展点与[模型体验](Docs/cookbook/adding-a-package.zh.md#4-write-the-package-readme)，列入模型无关[省略允许清单](Scripts/verify-package-readme-model-experience.ts)的包除外。它还要包含 `## Known Limitations and Deferred Work`，或列入其[允许清单](Scripts/verify-package-readme-limitations.ts)。包约定——导出、服务访问、不变式、测试——见 [rsh/AGENTS.md](AGENTS.md)。
+每个包 README 都覆盖用途、配置、扩展点与[模型体验](Docs/cookbook/adding-a-package.zh.md#4-write-the-package-readme)，列入模型无关[省略允许清单](Scripts/verify/verify-package-readme-model-experience.ts)的包除外。它还要包含 `## Known Limitations and Deferred Work`，或列入其[允许清单](Scripts/verify/verify-package-readme-limitations.ts)。包约定——导出、服务访问、不变式、测试——见 [rsh/AGENTS.md](AGENTS.md)。
 
 -----
 

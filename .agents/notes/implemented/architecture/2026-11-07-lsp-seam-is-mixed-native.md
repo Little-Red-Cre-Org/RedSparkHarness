@@ -6,7 +6,7 @@ English | [中文](2026-11-07-lsp-seam-is-mixed-native.zh.md)
 
 ## Problem
 
-`@redspark/rsh-lsp`, `@redspark/rsh-lsp-stdio`, and `@redspark/rsh-tool-lsp` each shipped a Native entry next to their Cordis plugin, but `rsh/Scripts/native-package-policy.ts` classified none of them. `check:ci:package-publication` reported both consequences: the compatibility rule demanded a required Cordis peer these packages declare optional, and the native-source walk could not attribute their entry sources. The walk also reached `@redspark/cordis` through the entries themselves: the stdio core sat in `index.ts` beside `apply`, the tool's caps and load-time checks sat in the Cordis plugin, and `registry.ts` took `HarnessError` from `@redspark/rsh-llm`.
+`@redspark/rsh-lsp`, `@redspark/rsh-lsp-stdio`, and `@redspark/rsh-tool-lsp` each shipped a Native entry next to their Cordis plugin, but `rsh/Scripts/shared/native-package-policy.ts` classified none of them. `check:ci:package-publication` reported both consequences: the compatibility rule demanded a required Cordis peer these packages declare optional, and the native-source walk could not attribute their entry sources. The walk also reached `@redspark/cordis` through the entries themselves: the stdio core sat in `index.ts` beside `apply`, the tool's caps and load-time checks sat in the Cordis plugin, and `registry.ts` took `HarnessError` from `@redspark/rsh-llm`.
 
 ## Decision
 

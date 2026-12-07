@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-07-10-single-file-executable-sdk-runtime-distribution.md
-2026-07-10-single-file-executable-sdk-runtime-distribution.md: 29dad35a71cb66bb1820c826a71da8fabe5c0ed8
-2026-07-10-single-file-executable-sdk-runtime-distribution.zh.md: 56d9cf81a51da99fd69d759782cec22b8dc59e57
+2026-07-10-single-file-executable-sdk-runtime-distribution.md: 746fb50b10eaf6c6e3d8c4f995b9a8ff0ee42cc3
+2026-07-10-single-file-executable-sdk-runtime-distribution.zh.md: 3540225500d91a232a096417ba66bbd8e8434873

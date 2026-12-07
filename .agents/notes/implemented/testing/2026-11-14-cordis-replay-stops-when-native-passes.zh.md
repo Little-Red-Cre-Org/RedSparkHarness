@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-一个 composition 只有在全体成员一起离开、且每个成员的 Native 回放文件都通过之后，才离开 Cordis 启动器。离开的含义是 `profile` 字段为 `headless`。`rsh/Scripts/session-snapshot-corpus.corpus.ts` 已经允许 `snapshots/session/` 下使用 `headless`。fixture 目录、`cordis.yml` 和 Native 测试路径保持不动。
+一个 composition 只有在全体成员一起离开、且每个成员的 Native 回放文件都通过之后，才离开 Cordis 启动器。离开的含义是 `profile` 字段为 `headless`。`rsh/Scripts/snapshots/session-snapshot-corpus.corpus.ts` 已经允许 `snapshots/session/` 下使用 `headless`。fixture 目录、`cordis.yml` 和 Native 测试路径保持不动。
 
 80 个目录是 `headless`。`profile` 字段是清单。`ptc-python` 在回放通过后离开。该回放只在隔离场景里挂载 `@redspark/rsh-experimental-code-runtime-python`。已发布 profile 仍不得点名它。`product-subagent-result-diagnostic` 在回放通过后离开。该回放使用 stub 外部驱动和归 Agent 所有的 job，不启动产品子进程。工具配置不得传入 `provider`，除非驱动声明了该路由字段。`subagent-acp-diagnostic` 在回放通过后离开。工具名是 `subagent_acp`。stub 驱动以 `stopReason: aborted` 返回已录制的 diagnostic；该场景不启动 ACP 子进程。`session-query` 在回放通过后离开。已发布的 `headless` 提供 `sessionQuery`，不安装查询工具。隔离场景补上 `session-projection` 与 `tool-session-query`。录制调用读取 seq 10。Native 不记录 `permission/preset`、`sandbox/mode` 与 `approval/policy`，所以同一请求头是 seq 7。回放复制共享 override，只改第一个 seq。共享文件仍服务 Cordis 场景。适配器配置把 `contextWindow` 设为 `1000000`。
 

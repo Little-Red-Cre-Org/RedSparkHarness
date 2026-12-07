@@ -26,7 +26,7 @@ payload 和清单缺陷直接修复：发布或声明已产出的 chunk、入口
 - `pnpm run verify-optional-dependency-imports`、`pnpm run verify-native-dependencies` 与 `pnpm run rescope-vendor:check` 通过。
 - `pnpm run hygiene` 的 18 条门禁全部通过。
 - `verify-publish-payload` 报告 214 个带 Native 入口的打包包，其 payload 内所有说明符均可解析。
-- `npx vitest run rsh/Scripts/verify-publish-payload.spec.ts` 通过 42 个测试，覆盖 Client-only 范围、Host-target 反例与精确的源码模式豁免。
+- `npx vitest run rsh/Scripts/verify/verify-publish-payload.spec.ts` 通过 42 个测试，覆盖 Client-only 范围、Host-target 反例与精确的源码模式豁免。
 - 在 Cordis 删除前，`pnpm run verify-runtime-closure:native-cli` 仍是被记录的红色守卫。
 
 ## Alternatives considered

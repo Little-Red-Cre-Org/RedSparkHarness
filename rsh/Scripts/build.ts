@@ -12,8 +12,8 @@ import {
   repositoryClientBuildEnvironment,
   resolveClientBuildEnvironment,
   writeClientBuildRecord,
-} from './client-build-environment.ts'
-import { pnpmInvocation } from './pnpm-invocation.ts'
+} from './build/client-build-environment.ts'
+import { pnpmInvocation } from './shared/pnpm-invocation.ts'
 
 const TURN_TARGET_TRIPLE = {
   'linux-x64': 'x86_64-unknown-linux-gnu',

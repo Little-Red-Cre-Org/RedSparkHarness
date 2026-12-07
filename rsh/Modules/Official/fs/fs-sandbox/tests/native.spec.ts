@@ -10,7 +10,7 @@ import type { FileSystemOperations } from '@redspark/rsh-fs/native'
 import { LocalFileSystemBackend } from '@redspark/rsh-fs-local/backend'
 import { plugin as sandboxPolicyPlugin } from '../../../sandbox/native-sandbox-policy/src/native.ts'
 import { plugin } from '../src/native.ts'
-import { assertWorkspaceOutsideTemp } from '../../../../../Scripts/snapshot-workspace-parent.ts'
+import { assertWorkspaceOutsideTemp } from '../../../../../Scripts/snapshots/snapshot-workspace-parent.ts'
 
 it('matches the published Native entry declaration', () => {
   const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {

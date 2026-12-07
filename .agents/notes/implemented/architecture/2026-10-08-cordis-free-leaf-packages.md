@@ -6,7 +6,7 @@ English | [中文](2026-10-08-cordis-free-leaf-packages.zh.md)
 
 ## Problem
 
-The [compatibility inventory](2026-10-01-cordis-compatibility-inventory.md) classified eleven packages as `migration-required` although their production sources import nothing from Cordis. The workspace dependency policy still required a matching Cordis peer and development dependency for every package outside the strict native roster, so these packages declared a framework peer they never load. Native consumers of those libraries inherited an unused Cordis requirement, and the inventory could not distinguish them from packages that still implement Cordis plugins.
+The [compatibility inventory](../../archived/architecture/2026-10-01-cordis-compatibility-inventory.md) classified eleven packages as `migration-required` although their production sources import nothing from Cordis. The workspace dependency policy still required a matching Cordis peer and development dependency for every package outside the strict native roster, so these packages declared a framework peer they never load. Native consumers of those libraries inherited an unused Cordis requirement, and the inventory could not distinguish them from packages that still implement Cordis plugins.
 
 ## Decision
 

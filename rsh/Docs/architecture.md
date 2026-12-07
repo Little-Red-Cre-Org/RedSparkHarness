@@ -10,7 +10,7 @@ The Host owns installation order, scope visibility, admitted operations, and tea
 
 ## Package ownership
 
-[Core, Engine, Modules, and Programs](../README.md#package-groups) own infrastructure, Agent execution and durable data, capability implementations, and application composition respectively. Engine uses published Definitions from Modules. A Module that combines a Definition with an installation identifies its shared exports with `dsh.runtime.definitionExports`. [The production source check](../Scripts/verify-source-import-graph.ts) resolves the Host and Client compiler graphs and checks actual workspace dependencies, including type imports.
+[Core, Engine, Modules, and Programs](../README.md#package-groups) own infrastructure, Agent execution and durable data, capability implementations, and application composition respectively. Engine uses published Definitions from Modules. A Module that combines a Definition with an installation identifies its shared exports with `dsh.runtime.definitionExports`. [The production source check](../Scripts/verify/verify-source-import-graph.ts) resolves the Host and Client compiler graphs and checks actual workspace dependencies, including type imports.
 
 ## Profiles and overlays
 
@@ -22,7 +22,7 @@ A named profile selects the installations under the Harness home. Its `rsh.profi
 
 Every supported Node application starts at `dsh` with a named profile. The [CLI profile reference](../Programs/CLI/reference/README.md) lists applications and aliases. The TypeScript SDK starts `sdk` through its same-version `dsh` dependency. Configure plugin composition through the profile and ordered patch files.
 
-Vendored CLIs, build-only and test-only executables, and direct in-process plugin mounting are not Harness application launchers. [`verify-application-entrypoints`](../Scripts/verify-application-entrypoints.ts) keeps every package bin, executable source, and root demo in an explicit class and rejects a Node application path that bypasses `dsh`.
+Vendored CLIs, build-only and test-only executables, and direct in-process plugin mounting are not Harness application launchers. [`verify-application-entrypoints`](../Scripts/verify/verify-application-entrypoints.ts) keeps every package bin, executable source, and root demo in an explicit class and rejects a Node application path that bypasses `dsh`.
 
 The Python SDK ships the same `dsh` in its platform runtime wheel. The client starts `dsh --profile sdk` with an explicit Harness home by default and supports profile selection and ordered patch files. The profile package manager owns persistent plugin installation. See the [Python SDK](../Programs/SDK/python/README.md).
 
@@ -46,7 +46,7 @@ Electron starts the private Desktop Host package under its bundled upstream Node
 
 ## Events
 
-[Session events](subsystems/session.md) record durable facts. [Native runtime events](event-producer-consumer.md) coordinate live plugins. A plugin publishes and subscribes through the selected Host scope.
+[Session events](subsystems/session.md) record durable facts. [Native runtime events](generated/event-producer-consumer.md) coordinate live plugins. A plugin publishes and subscribes through the selected Host scope.
 
 <a id="turn-flow"></a>
 ## Turn flow

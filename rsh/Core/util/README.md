@@ -50,7 +50,7 @@ Each package provides one primitive; open a package page for how to use it.
 ## Related documentation
 
 - [Root package map](../../../README.md) — where `util/` sits among all package groups.
-- [Generated configuration catalog](../../Docs/config-catalog.md) — the library-package index this group forms part of.
+- [Generated configuration catalog](../../Docs/generated/config-catalog.md) — the library-package index this group forms part of.
 - [Adding a package cookbook](../../Docs/cookbook/adding-a-package.md) — how a new shared primitive lands in this group.
 
 <a id="dev-note"></a>

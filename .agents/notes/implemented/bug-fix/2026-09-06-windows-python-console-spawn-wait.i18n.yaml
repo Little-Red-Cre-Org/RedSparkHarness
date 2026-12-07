@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-09-06-windows-python-console-spawn-wait.md
-2026-09-06-windows-python-console-spawn-wait.md: d4bd24bd9419d30d0e87169b7cecdfdd4f42d219
-2026-09-06-windows-python-console-spawn-wait.zh.md: 1eecad4c7f06611bd39c44c0d098e7fe13c761e7
+2026-09-06-windows-python-console-spawn-wait.md: 646b9663f717dac2cfba1e416a22b3e1ffaae919
+2026-09-06-windows-python-console-spawn-wait.zh.md: 21abd5c7189aae2b59d2571b1cef3911ee167a7e

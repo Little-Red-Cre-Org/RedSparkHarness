@@ -10,7 +10,7 @@ A package directory and its installation manifest describe different relationshi
 
 ## Decision
 
-The [source import check](../../../../rsh/Scripts/verify-source-import-graph.ts) resolves imports in the owning TypeScript project and checks production workspace dependency declarations and ownership. The same package rules apply to manifests and source. Engine consumes Module Definitions. A mixed Module publishes specific Definition subpaths and declares them in `dsh.runtime.definitionExports`. Source imports select those exact exports.
+The [source import check](../../../../rsh/Scripts/verify/verify-source-import-graph.ts) resolves imports in the owning TypeScript project and checks production workspace dependency declarations and ownership. The same package rules apply to manifests and source. Engine consumes Module Definitions. A mixed Module publishes specific Definition subpaths and declares them in `dsh.runtime.definitionExports`. Source imports select those exact exports.
 
 The Workspace registry and Session sandbox policy contracts belong to their Definitions. The Web API owns the [Session ZIP package](../../../../rsh/Programs/Web/api/session-log-export/README.md) because its installation registers an authenticated route and a browser command. Web Host and browser code share designated protocol exports. The Connection package's separate compiler faces keep server implementation under `src/host/` and browser implementation under `src/client/`.
 
@@ -22,4 +22,4 @@ The Workspace registry and Session sandbox policy contracts belong to their Defi
 
 ## Consequences
 
-Production source ownership is enforced in CI. The broader audit remains available for test and tool sources, including references that require Vite resolution. The [shared-instance graph](../../../../rsh/Docs/module-graph.md) depicts peer dependencies. The [runtime layers proposal](../../proposed/architecture/2026-09-21-rsh-runtime-layers-and-cordis-adaptation.md) retains the original role and layering rationale.
+Production source ownership is enforced in CI. The broader audit remains available for test and tool sources, including references that require Vite resolution. The [shared-instance graph](../../../../rsh/Docs/generated/module-graph.md) depicts peer dependencies. The [runtime layers proposal](../../proposed/architecture/2026-09-21-rsh-runtime-layers-and-cordis-adaptation.md) retains the original role and layering rationale.

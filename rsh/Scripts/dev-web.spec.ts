@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { TsdownBundle } from 'tsdown'
-import { writeClientBuildRecord } from './client-build-environment.ts'
+import { writeClientBuildRecord } from './build/client-build-environment.ts'
 import {
   devWebBuildEnvironment,
   discoverLibraryDirs,

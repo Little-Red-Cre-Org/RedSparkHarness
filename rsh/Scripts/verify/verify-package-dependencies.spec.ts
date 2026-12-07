@@ -1,0 +1,1525 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  PACKAGE_DEPENDENCY_POLICY,
+  type PackageDependencyPolicy,
+} from '../shared/package-dependency-policy.ts'
+import {
+  collectHostDependencyExportPolicyViolations,
+  collectClientRuntimeDependencyPolicyViolations,
+  collectNativeServicePeerDependencyPolicyViolations,
+  collectPublishedTypeDependencyPolicyViolations,
+  collectPackageDependencyViolations,
+  collectRuntimeSourceExportUses,
+  discoverPackageDependencyScope,
+  expectedPackageDependencies,
+  fixPackageDependencies,
+  formatManagedRuntimeDependencies,
+  formatPeerRequiredRuntimeDependencies,
+  readPackageDependencyFacts,
+  repairPackageDependencyManifest,
+  type PackageDependencyFacts,
+  type PackageDependencyManifest,
+  type PackageDependencyRole,
+  type WorkspacePackageManifest,
+} from './verify-package-dependencies.ts'
+
+const CORDIS = '@redspark/cordis'
+const roots: string[] = []
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+})
+
+function pkg(
+  name: string,
+  manifestPath: string,
+  manifest: Partial<PackageDependencyManifest> = {},
+): WorkspacePackageManifest {
+  return {
+    name,
+    manifestPath,
+    dir: dirname(manifestPath),
+    manifest: { name, ...manifest },
+  }
+}
+
+function policy(fields: Partial<PackageDependencyPolicy> = {}): PackageDependencyPolicy {
+  return {
+    cordisFreePackageDirectories: new Set(),
+    applicationDistributionDirectories: new Map(),
+    clientFaceInclude: [],
+    clientFaceExclude: [],
+    hostPackages: [],
+    configurationOnlyDevDependencies: {},
+    clientRuntimeDependencies: {},
+    sharedClientRuntimePeers: {},
+    safeHostDependencyExports: {},
+    peerRequiredHostExports: {},
+    ...fields,
+  }
+}
+
+function facts(manifest: PackageDependencyManifest): PackageDependencyFacts {
+  return {
+    manifestPath: 'rsh/Engine/core/probe/package.json',
+    role: 'configured-host',
+    cordisPeerRequired: true,
+    manifest,
+    workspaceNames: new Set([
+      CORDIS,
+      '@redspark/rsh-runtime',
+      '@redspark/rsh-types',
+      '@redspark/rsh-stale',
+      '@redspark/schemastery',
+    ]),
+    allSourceUses: new Map([
+      ['@redspark/rsh-runtime', ['rsh/Engine/core/probe/src/index.ts']],
+      ['@redspark/rsh-types', ['rsh/Engine/core/probe/src/types.ts']],
+    ]),
+    hostRuntimeSourceUses: new Map([
+      ['@redspark/rsh-runtime', ['rsh/Engine/core/probe/src/index.ts']],
+    ]),
+    clientRuntimeSourceUses: new Map(),
+    hostRuntimeExportUses: [{
+      packageName: '@redspark/rsh-runtime',
+      specifier: '@redspark/rsh-runtime',
+      exportName: 'runtimeValue',
+      sourcePath: 'rsh/Engine/core/probe/src/index.ts',
+      line: 1,
+      column: 10,
+      sourceLine: "import { runtimeValue } from '@redspark/rsh-runtime'",
+    }],
+    peerRequiredHostDependencies: new Set(),
+    configurationOnlyDevDependencies: new Set(),
+    clientRuntimeDependencies: new Set(),
+    publishedTypeSourceUses: new Map(),
+    publishedTypePeerDependencies: new Set(),
+    clientInject: new Set(),
+  }
+}
+
+function sourceFacts(
+  files: Readonly<Record<string, string>>,
+  manifest: Partial<PackageDependencyManifest> = {},
+  role: PackageDependencyRole = 'client-host',
+  dependencyPolicy: PackageDependencyPolicy = policy(),
+): PackageDependencyFacts {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-dependency-source-'))
+  roots.push(root)
+  const subject = pkg('@f/probe', 'rsh/g/probe/package.json', manifest)
+  for (const [path, source] of Object.entries(files)) {
+    const absolute = join(root, subject.dir, path)
+    mkdirSync(dirname(absolute), { recursive: true })
+    writeFileSync(absolute, source)
+  }
+  return readPackageDependencyFacts(root, subject, role, new Set([CORDIS, subject.name]), dependencyPolicy)
+}
+
+function hostRuntimeFixture(): {
+  provider: WorkspacePackageManifest
+  workspaceNames: Set<string>
+  consumerFacts: PackageDependencyFacts
+} {
+  const consumer = pkg('@f/consumer', 'rsh/Engine/core/consumer/package.json')
+  const provider = pkg('@f/provider', 'rsh/Engine/core/provider/package.json')
+  const sourcePath = 'rsh/Engine/core/consumer/src/index.ts'
+  const specifier = `${provider.name}/api`
+  const workspaceNames = new Set([CORDIS, consumer.name, provider.name])
+  const consumerFacts: PackageDependencyFacts = {
+    manifestPath: consumer.manifestPath,
+    role: 'configured-host',
+    cordisPeerRequired: true,
+    manifest: consumer.manifest,
+    workspaceNames,
+    allSourceUses: new Map(),
+    hostRuntimeSourceUses: new Map([[provider.name, [sourcePath]]]),
+    clientRuntimeSourceUses: new Map(),
+    hostRuntimeExportUses: [{
+      packageName: provider.name,
+      specifier,
+      exportName: 'safeValue',
+      sourcePath,
+      line: 1,
+      column: 10,
+      sourceLine: `import { safeValue } from '${specifier}'`,
+    }],
+    peerRequiredHostDependencies: new Set(),
+    configurationOnlyDevDependencies: new Set(),
+    clientRuntimeDependencies: new Set(),
+    publishedTypeSourceUses: new Map(),
+    publishedTypePeerDependencies: new Set(),
+    clientInject: new Set(),
+  }
+  return { provider, workspaceNames, consumerFacts }
+}
+
+describe('package dependency scope', () => {
+  it('keeps the measured Host relay roster explicit', () => {
+    expect(PACKAGE_DEPENDENCY_POLICY.clientFaceExclude).toEqual([])
+    expect(PACKAGE_DEPENDENCY_POLICY.hostPackages).toEqual([
+      '@redspark/rsh-codex-app-server',
+      '@redspark/rsh-llm',
+      '@redspark/rsh-permission-presets',
+      '@redspark/rsh-session',
+      '@redspark/rsh-session-telemetry-otel',
+      '@redspark/rsh-session-log-export',
+      '@redspark/rsh-task-scheduler',
+      '@redspark/rsh-webhook',
+    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.configurationOnlyDevDependencies).toEqual({})
+    expect(PACKAGE_DEPENDENCY_POLICY.clientRuntimeDependencies).toEqual({
+      '@redspark/rsh-client-file-upload': ['@redspark/rsh-brand'],
+      '@redspark/rsh-client-ui-primitives': [
+        '@shikijs/langs', 'anser', 'clsx', 'katex', 'mdast-util-from-markdown', 'mdast-util-gfm', 'mdast-util-math',
+        'micromark-core-commonmark', 'micromark-extension-gfm', 'micromark-extension-math', 'micromark-factory-space',
+        'micromark-util-character', 'micromark-util-classify-character', 'micromark-util-sanitize-uri',
+        'micromark-util-symbol', 'shiki',
+      ],
+      '@redspark/rsh-client-store': ['immer', 'zustand'],
+      '@redspark/rsh-client-web': ['@redspark/rsh-native-runtime', 'dequal'],
+      '@redspark/rsh-client-native-session': ['eventsource-parser', 'zod', '@redspark/rsh-command-feedback'],
+      '@redspark/rsh-client-ui-session': ['@redspark/rsh-util-workspace-path'],
+      '@redspark/rsh-client-ui-renderer': ['use-sync-external-store'],
+      '@redspark/rsh-client-ui-reference': [
+        '@redspark/rsh-client-ui-primitives',
+        '@redspark/rsh-file-reference',
+        '@redspark/rsh-session-reference',
+        '@redspark/rsh-util-workspace-path',
+      ],
+      '@redspark/rsh-client-ui-layout': ['@redspark/rsh-client-store'],
+      '@redspark/rsh-client-native-application': [
+        '@redspark/rsh-client-ui-primitives', '@redspark/rsh-client-ui-attachment',
+        '@redspark/rsh-client-ui-goal', '@redspark/rsh-client-ui-trajectory',
+        '@redspark/rsh-client-ui-workflow-run', '@redspark/rsh-client-ui-skill',
+      ],
+      '@redspark/rsh-client-ui-attachment': ['clsx', 'react-dom'],
+      '@redspark/rsh-client-ui-goal': ['@redspark/rsh-goal'],
+      '@redspark/rsh-client-ui-trajectory': ['@tanstack/react-virtual', 'diff', '@redspark/rsh-client-locale'],
+      '@redspark/rsh-client-ui-sidebar': [
+        'clsx',
+        '@redspark/rsh-client-store',
+        '@redspark/rsh-client-ui-primitives',
+        '@redspark/rsh-client-ui-slots',
+      ],
+      '@redspark/rsh-client-ui-input-trigger': ['@redspark/rsh-file-reference'],
+      '@redspark/rsh-client-ui-settings': ['@redspark/schemastery'],
+      '@redspark/rsh-client-ui-settings-plugin-inventory': ['@redspark/rsh-brand'],
+      '@redspark/rsh-client-ui-open-in-app': [
+        '@redspark/rsh-client-store',
+        '@redspark/rsh-client-ui-primitives',
+        '@redspark/rsh-host-open-in-app',
+      ],
+      '@redspark/rsh-client-ui-approval': ['@redspark/rsh-client-locale'],
+      '@redspark/rsh-client-ui-deliverables': ['@redspark/rsh-client-locale', '@redspark/rsh-util-workspace-path'],
+      '@redspark/rsh-client-ui-settings-plugins': ['clsx'],
+      '@redspark/rsh-client-ui-skill': ['@redspark/rsh-client-locale'],
+      '@redspark/rsh-client-ui-subagent': ['@redspark/rsh-client-locale'],
+      '@redspark/rsh-client-ui-tool': ['@redspark/rsh-client-locale', '@redspark/rsh-util-workspace-path', '@redspark/rsh-spill-policy', 'clsx'],
+      '@redspark/rsh-client-ui-user-questions': ['@redspark/rsh-client-locale', 'clsx'],
+    })
+    expect(PACKAGE_DEPENDENCY_POLICY.sharedClientRuntimePeers).toEqual({
+      '@redspark/rsh-client-ui-deliverables': ['@redspark/rsh-session'],
+      '@redspark/rsh-client-ui-primitives': ['react', 'react-dom'],
+      '@redspark/rsh-client-ui-renderer': ['react', 'react-dom', '@redspark/rsh-client-ui-slots'],
+      '@redspark/rsh-client-ui-tool': ['react'],
+      '@redspark/rsh-client-ui-attachment': ['react'],
+      '@redspark/rsh-client-ui-goal': ['react'],
+      '@redspark/rsh-client-ui-approval': ['react'],
+      '@redspark/rsh-client-ui-trajectory': ['react'],
+      '@redspark/rsh-client-ui-workflow-run': ['react'],
+      '@redspark/rsh-client-ui-user-questions': ['react'],
+      '@redspark/rsh-client-native-application': [
+        'react',
+        '@redspark/rsh-session',
+        '@redspark/rsh-native-model-selection',
+        '@redspark/rsh-client-native-session',
+        '@redspark/rsh-client-ui-tool',
+        '@redspark/rsh-client-ui-approval',
+        '@redspark/rsh-client-ui-user-questions',
+        '@redspark/rsh-tool-todo',
+      ],
+      '@redspark/rsh-client-native-session': ['@redspark/rsh-session'],
+    })
+    expect(PACKAGE_DEPENDENCY_POLICY.publishedTypeDependencies).toEqual({
+      '@redspark/rsh-client-file-upload': [
+        '@redspark/rsh-client-native-session', '@redspark/rsh-native-runtime', '@redspark/rsh-session',
+      ],
+      '@redspark/rsh-codex-app-server': [
+        '@redspark/rsh-llm',
+        '@redspark/rsh-native-model-execution',
+        '@redspark/rsh-native-runtime',
+        '@redspark/rsh-native-subagent',
+        '@redspark/rsh-native-tools',
+      ],
+      '@redspark/rsh-client-ui-slots': ['@redspark/rsh-client-store', '@redspark/rsh-native-runtime', '@types/react'],
+      '@redspark/rsh-client-web': ['@redspark/rsh-client-ui-slots'],
+      '@redspark/rsh-llm': ['@redspark/rsh-attachment'],
+      '@redspark/rsh-client-ui-attachment': ['@redspark/rsh-attachment', '@types/react'],
+      '@redspark/rsh-client-ui-goal': ['@redspark/rsh-session', '@types/react'],
+      '@redspark/rsh-client-locale': ['@redspark/rsh-client-ui-slots', '@redspark/rsh-native-runtime'],
+      '@redspark/rsh-client-ui-session': [
+        '@redspark/rsh-client-native-session',
+        '@redspark/rsh-client-ui-slots',
+        '@redspark/rsh-native-runtime',
+        '@redspark/rsh-session',
+      ],
+      '@redspark/rsh-client-ui-layout': [
+        '@redspark/rsh-brand',
+        '@redspark/rsh-client-store',
+        '@redspark/rsh-client-ui-slots',
+        '@redspark/rsh-native-runtime',
+      ],
+      '@redspark/rsh-client-ui-theme': ['@redspark/rsh-native-runtime'],
+      '@redspark/rsh-client-ui-sidebar': [
+        '@redspark/rsh-client-ui-layout',
+        '@redspark/rsh-native-runtime',
+        '@redspark/rsh-workspace-definition',
+      ],
+      '@redspark/rsh-client-native-session': [
+        '@redspark/rsh-native-runtime',
+        '@redspark/rsh-client-connection',
+        '@redspark/rsh-native-model-selection',
+        '@redspark/rsh-agent-presets',
+        '@redspark/rsh-brand',
+        '@redspark/rsh-commands',
+        '@redspark/rsh-authorization',
+        '@redspark/rsh-api-workspace-files',
+        '@redspark/rsh-command-feedback',
+        '@redspark/rsh-message-feedback',
+        '@redspark/rsh-workflow',
+      ],
+      '@redspark/rsh-session-telemetry-otel': ['@opentelemetry/otlp-exporter-base'],
+      '@redspark/rsh-client-native-application': [
+        '@redspark/rsh-native-runtime',
+        '@redspark/rsh-client-native-session',
+        '@redspark/rsh-native-tools',
+      ],
+      '@redspark/rsh-client-ui-conversation': [
+        '@redspark/rsh-llm',
+        '@redspark/rsh-attachment',
+        '@redspark/rsh-client-ui-slots',
+        '@redspark/rsh-commands',
+        '@redspark/rsh-llm-retry',
+        '@redspark/rsh-session',
+        '@redspark/rsh-tool-todo',
+        '@types/react',
+      ],
+      '@redspark/rsh-client-ui-tool': [
+        '@redspark/rsh-client-ui-conversation',
+        '@redspark/rsh-client-ui-slots',
+      ],
+      '@redspark/rsh-client-ui-trajectory': [
+        '@redspark/rsh-client-ui-conversation',
+        '@redspark/rsh-client-ui-slots',
+        '@redspark/rsh-session',
+        '@types/react',
+      ],
+      '@redspark/rsh-task-scheduler': [
+        '@redspark/rsh-native-agent',
+        '@redspark/rsh-native-runtime',
+        '@redspark/rsh-native-session-execution',
+      ],
+    })
+    expect(PACKAGE_DEPENDENCY_POLICY.publishedTypePeerDependencies).toEqual({
+      '@redspark/rsh-client-ui-goal': ['@redspark/rsh-goal'],
+      '@redspark/rsh-client-ui-user-questions': ['@redspark/rsh-user-questions'],
+      '@redspark/rsh-session-telemetry-otel': [
+        '@redspark/rsh-launch-environment', '@redspark/rsh-native-runtime',
+      ],
+      '@redspark/rsh-session-log-export': [
+        '@redspark/rsh-attachment',
+        '@redspark/rsh-native-runtime',
+        '@redspark/rsh-session',
+        '@redspark/rsh-session-persistence',
+        '@redspark/rsh-session-query',
+      ],
+      '@redspark/rsh-permission-presets': [
+        '@redspark/rsh-native-runtime',
+        '@redspark/rsh-native-session-execution',
+        '@redspark/rsh-sandbox',
+      ],
+      '@redspark/rsh-session': ['@redspark/rsh-llm'],
+      '@redspark/rsh-task-scheduler': ['@redspark/rsh-goal'],
+      '@redspark/rsh-webhook': [
+        '@redspark/rsh-agent-presets',
+        '@redspark/rsh-native-model-execution',
+        '@redspark/rsh-native-model-selection',
+        '@redspark/rsh-native-runtime',
+        '@redspark/rsh-native-session-execution',
+        '@redspark/rsh-permission-presets',
+        '@redspark/rsh-workspace-definition',
+      ],
+    })
+    expect(PACKAGE_DEPENDENCY_POLICY.nativeServicePeerDependencies).toEqual({
+      '@redspark/rsh-command-feedback': {
+        activeSessions: '@redspark/rsh-native-session-execution',
+      },
+      '@redspark/rsh-message-feedback': {
+        activeSessions: '@redspark/rsh-native-session-execution',
+      },
+      '@redspark/rsh-session-log-export': {
+        activeSessions: '@redspark/rsh-native-session-execution',
+      },
+      '@redspark/rsh-permission-presets': {
+        agents: '@redspark/rsh-native-agent',
+      },
+    })
+    expect(PACKAGE_DEPENDENCY_POLICY.duplicateSafePackages).toEqual([
+      '@redspark/rsh-brand',
+      '@redspark/rsh-util-crypto',
+      '@redspark/rsh-util-values',
+    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-approval-definition']).toEqual([
+      'sessionApprovalPolicy',
+    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-llm']).toBeUndefined()
+    expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-llm/native']).toEqual(['boundContextSummary'])
+    expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-json-rpc-line']).toEqual([
+      'JsonRpcLineTransport',
+    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-json-rpc-line']).not.toContain(
+      'JsonRpcResponseError',
+    )
+    expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-subprocess/native']).toEqual([
+      'disposeChildConnection',
+    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/schemastery']).toEqual(['default'])
+    expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-session/types']).toBeUndefined()
+    expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@redspark/rsh-typert-protocol']).toBeUndefined()
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-scope']).toBeUndefined()
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-errors']).toEqual([
+      'HarnessError', 'errorChain', 'isHarnessError',
+    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-session-title/normalize']).toEqual([
+      'normalizeSessionTitle',
+    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-session/types']).toEqual([
+      'SESSION_FORMAT_VERSION',
+    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-llm']).toBeUndefined()
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-llm/native']).toEqual([
+      'APP_IDENTITY', 'createUserMessage', 'ReasoningEffortId', 'ToolCallId', 'fileHandleText',
+    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-anonymous-user-id']).toEqual([
+      'getOrCreateAnonymousUserId',
+    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-session/native']).toEqual(['SessionId'])
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-session-persistence/native']).toEqual([
+      'SessionPersistenceNotFoundError',
+    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-session-telemetry/records']).toEqual([
+      'isFeedbackEvent', 'ledgerRecord',
+    ])
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-native-subagent/native']).toEqual([
+      'serializeNativeExternalJson',
+    ])
+    for (const specifier of [
+      '@redspark/rsh-agent-presets/selection',
+      '@redspark/rsh-client-ui-tool/tool-renderer',
+      '@redspark/rsh-native-model-selection/types',
+      '@redspark/rsh-session/event-validation',
+      '@redspark/rsh-tool-todo/client-native',
+    ]) {
+      expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports[specifier]).toBeUndefined()
+    }
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@redspark/rsh-typert-protocol']).toBeUndefined()
+  })
+
+  it('discovers the Client directory, dsh.client declarations, and configured Host packages', () => {
+    const packages = [
+      pkg('@f/static', 'rsh/Programs/Web/client/static/package.json'),
+      pkg('@f/dynamic-client', 'rsh/Programs/Web/client/dynamic/package.json', { dsh: { client: {} } }),
+      pkg('@f/dual', 'rsh/Programs/Web/api/dual/package.json', { dsh: { client: {} } }),
+      pkg('@f/export-only', 'rsh/Programs/Web/api/export-only/package.json', { exports: { './client': './lib/client.js' } }),
+      pkg('@f/forced-client', 'rsh/Programs/Web/api/forced/package.json'),
+      pkg('@f/excluded', 'rsh/Programs/Web/api/excluded/package.json', { dsh: { client: {} } }),
+      pkg('@f/host', 'rsh/Engine/core/host/package.json'),
+    ]
+
+    const found = discoverPackageDependencyScope(packages, policy({
+      clientFaceInclude: ['@f/forced-client'],
+      clientFaceExclude: ['@f/excluded'],
+      hostPackages: ['@f/host'],
+    }))
+
+    expect(found.violations).toEqual([])
+    expect(found.selected.map(item => [item.name, item.role])).toEqual([
+      ['@f/host', 'configured-host'],
+      ['@f/dual', 'client-host'],
+      ['@f/forced-client', 'client-host'],
+      ['@f/dynamic-client', 'client-host'],
+      ['@f/static', 'client-only'],
+    ])
+  })
+
+  it('discovers the Native Host subpath of an explicitly selected Client package', () => {
+    const manifest = {
+      dsh: { native: { entry: './native', targets: ['client'] } },
+      exports: {
+        './native': { types: './lib/types/native.d.ts', default: './lib/native.js' },
+        './native-host': { types: './lib/types/native-host.d.ts', default: './lib/native-host.js' },
+      },
+    }
+    const subject = pkg('@f/native-connection', 'rsh/Programs/Web/client/connection/package.json', manifest)
+    const selected = discoverPackageDependencyScope([subject], policy({ clientFaceInclude: [subject.name] }))
+    expect(selected.violations).toEqual([])
+    expect(selected.selected[0]?.role).toBe('client-host')
+
+    const facts = sourceFacts({
+      'src/native.ts': "import 'browser-transport'",
+      'src/native-host.ts': "import 'host-transport'",
+    }, manifest)
+    expect([...facts.hostRuntimeSourceUses.keys()]).toEqual(['host-transport'])
+    expect([...facts.clientRuntimeSourceUses.keys()]).toEqual(['browser-transport'])
+  })
+
+  it('rejects stale, redundant, overlapping, and unknown configuration', () => {
+    const packages = [
+      pkg('@f/client', 'rsh/Programs/Web/client/client/package.json'),
+      pkg('@f/dual', 'rsh/Programs/Web/api/dual/package.json', { dsh: { client: {} } }),
+      pkg('@f/host', 'rsh/Engine/core/host/package.json'),
+    ]
+    const found = discoverPackageDependencyScope(packages, policy({
+      clientFaceInclude: ['@f/dual', '@f/missing', '@f/host'],
+      clientFaceExclude: ['@f/client', '@f/host', '@f/missing'],
+      hostPackages: ['@f/dual'],
+    }))
+
+    expect(found.violations).toEqual(expect.arrayContaining([
+      expect.stringContaining('clientFaceInclude redundantly names automatically discovered package @f/dual'),
+      expect.stringContaining('@f/host appears in both clientFaceInclude and clientFaceExclude'),
+      expect.stringContaining('clientFaceExclude cannot exempt rsh/Programs/Web/client package @f/client'),
+      expect.stringContaining('clientFaceExclude names @f/host, which declares no dsh.client entry'),
+      expect.stringContaining('hostPackages redundantly names Client-faced package @f/dual'),
+      expect.stringContaining('unknown release package @f/missing'),
+    ]))
+  })
+
+  it('rejects stale, duplicate, and unbounded safe Host export entries', () => {
+    const { provider, workspaceNames, consumerFacts } = hostRuntimeFixture()
+
+    expect(collectHostDependencyExportPolicyViolations(
+      [consumerFacts],
+      workspaceNames,
+      {
+        safeHostDependencyExports: {
+          [`${provider.name}/api`]: ['safeValue', 'safeValue', '*', 'staleValue'],
+        },
+        peerRequiredHostExports: {
+          [`${provider.name}/api`]: ['safeValue'],
+        },
+      },
+    )).toEqual(expect.arrayContaining([
+      expect.stringContaining('export safeValue more than once'),
+      expect.stringContaining('cannot classify unbounded'),
+      expect.stringContaining('unused @f/provider/api export staleValue'),
+      expect.stringContaining('appears in both Host export classifications'),
+    ]))
+  })
+
+  it('applies a duplicate-safe package classification to its subpaths', () => {
+    const { provider, workspaceNames, consumerFacts } = hostRuntimeFixture()
+
+    expect(collectHostDependencyExportPolicyViolations(
+      [consumerFacts],
+      workspaceNames,
+      {
+        duplicateSafePackages: [provider.name],
+        safeHostDependencyExports: {},
+        peerRequiredHostExports: {},
+      },
+    )).toEqual([])
+    expect(collectHostDependencyExportPolicyViolations(
+      [consumerFacts],
+      workspaceNames,
+      {
+        duplicateSafePackages: [provider.name],
+        safeHostDependencyExports: { [`${provider.name}/api`]: ['safeValue'] },
+        peerRequiredHostExports: {},
+      },
+    )).toContain(`safeHostDependencyExports redundantly classifies duplicate-install-safe package ${provider.name}/api`)
+  })
+})
+
+describe('face-aware source classification', () => {
+  it('counts browser imports, JSX, type-only references, and augmentations as development inputs', () => {
+    const subject = sourceFacts({
+      'src/index.ts': [
+        "import { readFile } from 'node:fs'",
+        "import { join } from 'path'",
+        "import type { HostType } from 'host-types'",
+        "import { type MixedType } from 'mixed-types'",
+        "import type { Hidden } from './type-helper.ts'",
+      ].join('\n'),
+      'src/type-helper.ts': "import { hidden } from 'hidden-value'; export type Hidden = typeof hidden",
+      'src/client/index.tsx': [
+        "import { browser } from '@browser/kit/subpath'",
+        "import 'react-dom/client'",
+        "import '#local'",
+        "import 'https://example.test/browser.js'",
+        'export const view = <div />',
+      ].join('\n'),
+      'src/client/augmentation.d.ts': [
+        "declare module 'augmented' { interface Extra {} }",
+        "declare module '*.css' {}",
+        "declare module '*.module.css' {}",
+      ].join('\n'),
+    })
+
+    expect([...subject.hostRuntimeSourceUses]).toEqual([])
+    expect([...expectedPackageDependencies(subject)].map(([name, rule]) => [name, rule.section]).sort()).toEqual([
+      ['@browser/kit', 'devDependencies'],
+      [CORDIS, 'peer-dev'],
+      ['augmented', 'devDependencies'],
+      ['hidden-value', 'devDependencies'],
+      ['host-types', 'devDependencies'],
+      ['mixed-types', 'devDependencies'],
+      ['react', 'devDependencies'],
+      ['react-dom', 'devDependencies'],
+    ])
+  })
+
+  it.each(['client-host', 'configured-host'] as const)('retains Host and shared third-party values in dependencies for %s', (role) => {
+    const subject = sourceFacts({
+      'src/index.ts': "import 'host-only'; export { shared } from './nested.ts'",
+      'src/nested.ts': "export { shared } from 'shared-runtime'",
+      'src/client/index.ts': "import 'browser-only'; import 'shared-runtime'",
+    }, {}, role)
+
+    const expected = expectedPackageDependencies(subject)
+    expect(expected.get('browser-only')?.section).toBe('devDependencies')
+    expect(expected.get('host-only')?.section).toBe('dependencies')
+    expect(expected.get('shared-runtime')?.section).toBe('dependencies')
+  })
+
+  it('omits Cordis from the native Client foundations and removes stale Cordis declarations', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-cordis-free-client-'))
+    roots.push(root)
+    const packages = [
+      ['@redspark/rsh-client-store', 'rsh/Programs/Web/client/store'],
+      ['@redspark/rsh-client-ui-slots', 'rsh/Programs/Web/client/ui-slots'],
+    ] as const
+
+    for (const [name, directory] of packages) {
+      expect(PACKAGE_DEPENDENCY_POLICY.cordisFreePackageDirectories.has(directory)).toBe(true)
+      const manifest: PackageDependencyManifest = {
+        name,
+        devDependencies: { [CORDIS]: 'workspace:^' },
+        peerDependencies: { [CORDIS]: 'workspace:^' },
+      }
+      const subject = pkg(name, `${directory}/package.json`, manifest)
+      const sourcePath = join(root, directory, 'src', 'index.ts')
+      mkdirSync(dirname(sourcePath), { recursive: true })
+      writeFileSync(sourcePath, 'export {}\n')
+      const found = readPackageDependencyFacts(
+        root, subject, 'client-only', new Set([CORDIS, name]), PACKAGE_DEPENDENCY_POLICY,
+      )
+      const state = {
+        facts: [found], packages: [], policyViolations: [], workspaceNames: found.workspaceNames,
+      }
+
+      expect(found.cordisPeerRequired).toBe(false)
+      expect(expectedPackageDependencies(found).has(CORDIS)).toBe(false)
+      expect(collectPackageDependencyViolations(state)).toContain(
+        `${directory}/package.json: ${CORDIS} is forbidden for a Cordis-free package`,
+      )
+      repairPackageDependencyManifest(found)
+      expect(found.manifest.devDependencies).toBeUndefined()
+      expect(found.manifest.peerDependencies).toBeUndefined()
+      expect(collectPackageDependencyViolations(state)).toEqual([])
+    }
+  })
+
+  it('uses declared DefinitelyTyped providers only for erased source references', () => {
+    const subject = sourceFacts({
+      'src/index.ts': "import type { ReactNode } from 'react'",
+      'src/client/index.ts': "import type { Root } from 'mdast'; import type { Kind } from '@scope/types'",
+    }, {
+      dependencies: { '@types/mdast': '^4.0.0' },
+      devDependencies: { '@types/react': '^18.0.0', '@types/scope__types': '^1.0.0' },
+    })
+
+    expect([...subject.allSourceUses.keys()].sort()).toEqual(['@types/mdast', '@types/react', '@types/scope__types'])
+    expect([...subject.hostRuntimeSourceUses]).toEqual([])
+    repairPackageDependencyManifest(subject)
+    expect(subject.manifest.devDependencies?.['@types/mdast']).toBe('^4.0.0')
+    expect(subject.manifest.dependencies?.['@types/mdast']).toBeUndefined()
+    expect(subject.manifest.devDependencies?.mdast).toBeUndefined()
+  })
+
+  it.each(["import 'runtime-library'", 'export const view = <div />'])('does not let type providers satisfy runtime imports or JSX: %s', (source) => {
+    const name = source.includes('<div') ? 'react' : 'runtime-library'
+    const subject = sourceFacts({
+      'src/index.ts': 'export function apply() {}',
+      'src/client/index.tsx': source,
+    }, { devDependencies: { [`@types/${name}`]: '^1.0.0' } })
+
+    expect(subject.allSourceUses.has(name)).toBe(true)
+    expect(() => { repairPackageDependencyManifest(subject) }).toThrow(`undeclared third-party dependency ${name}`)
+  })
+
+  it('keeps explicit shared browser runtimes as peers for a pure Client package', () => {
+    const subject = sourceFacts({ 'src/index.tsx': "import { useState } from 'react'; export const view = <div />" }, {
+      name: '@redspark/rsh-client-ui-primitives', devDependencies: { react: '^18.2.0' },
+    }, 'client-only')
+    expect([...subject.hostRuntimeSourceUses]).toEqual([])
+    expect(expectedPackageDependencies(subject).get('react')?.section).toBe('peer-dev')
+    expect(expectedPackageDependencies(subject).has('react-dom')).toBe(false)
+  })
+
+  it('does not treat static browser library entries as Host modules', () => {
+    const subject = sourceFacts({
+      'src/index.tsx': "import 'static-input'; export const view = <div />",
+      'src/invariant.ts': "import 'browser-companion'",
+    }, {
+      exports: {
+        '.': { types: './lib/types/index.d.ts', default: './lib/index.js' },
+        './invariant': { types: './lib/types/invariant.d.ts', default: './lib/invariant.js' },
+      },
+    }, 'client-only')
+
+    expect([...subject.hostRuntimeSourceUses]).toEqual([])
+    for (const name of ['static-input', 'react', 'browser-companion']) {
+      expect(expectedPackageDependencies(subject).get(name)?.section).toBe('devDependencies')
+    }
+  })
+
+  it('scans published Node companions, conditional entries, and emitted-tree subpaths from source', () => {
+    const subject = sourceFacts({
+      'src/index.ts': 'export function apply() {}',
+      'src/invariant.ts': "import 'invariant-runtime'; import type { Kind } from 'invariant-types'",
+      'src/node/helper.ts': "export { helper } from 'node-helper'",
+      'src/node.mts': "import 'node-import'",
+      'src/node.cts': "require('node-require')",
+      'src/emitted.tsx': 'export const view = <div />',
+      'src/worker/one.ts': "import 'worker-one'",
+      'src/worker/two.ts': "import('worker-two')",
+      'src/client/index.ts': "import 'browser-only'",
+      'src/types-only.ts': "import 'type-export-only'",
+    }, {
+      exports: {
+        '.': { types: './lib/types/index.d.ts', default: './lib/index.js' },
+        './invariant': { types: './lib/types/invariant.d.ts', default: './lib/invariant.js' },
+        './renamed': { types: './lib/types/node/helper.d.ts', default: './lib/node-bundle.js' },
+        './conditional': { browser: './lib/browser.js', node: { import: './lib/node.mjs', require: './lib/node.cjs' } },
+        './emitted': { types: './lib/types/emitted.d.ts', default: './lib/types/emitted.js' },
+        './worker/*': './lib/worker/*.js',
+        './client': { types: './lib/types/client/index.d.ts', default: './lib/client.js' },
+        './client/extra': './lib/missing-browser.js',
+        './types-only': { types: './lib/types/types-only.d.ts' },
+        './src/*': './src/*',
+        './package.json': './package.json',
+        './disabled': null,
+      },
+    })
+
+    expect([...subject.hostRuntimeSourceUses.keys()].sort()).toEqual([
+      'invariant-runtime', 'node-helper', 'node-import', 'node-require', 'react', 'worker-one', 'worker-two',
+    ])
+    const expected = expectedPackageDependencies(subject)
+    for (const name of subject.hostRuntimeSourceUses.keys()) expect(expected.get(name)?.section).toBe('dependencies')
+    for (const name of ['browser-only', 'invariant-types', 'type-export-only']) {
+      expect(expected.get(name)?.section).toBe('devDependencies')
+    }
+  })
+
+  it.each([
+    './lib/missing.js',
+    { types: './lib/types/missing.d.ts', default: './lib/renamed.js' },
+    ['./lib/missing.cjs'],
+    './lib/missing/*.js',
+  ])('rejects a published Node entry with no matching source: %j', (target) => {
+    expect(() => sourceFacts({ 'src/index.ts': 'export function apply() {}' }, {
+      exports: { './node': target },
+    })).toThrow('Host export ./node has no source entry')
+  })
+
+  it('rejects a Node export outside the source mapping', () => {
+    expect(() => sourceFacts({ 'src/index.ts': 'export function apply() {}' }, {
+      exports: { './node': './other/node.js' },
+    })).toThrow('Host export ./node cannot map ./other/node.js to a source entry')
+  })
+
+  it('fails when a managed Host package has no Host entry', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-package-missing-host-'))
+    roots.push(root)
+    const subject = pkg('@f/host', 'rsh/g/host/package.json')
+
+    expect(() => readPackageDependencyFacts(root, subject, 'configured-host', new Set([subject.name])))
+      .toThrow('rsh/g/host/package.json: Host runtime entry rsh/g/host/src/index.ts does not exist')
+  })
+
+  it('counts Host values as dependencies and Client values as development inputs', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-package-faces-'))
+    roots.push(root)
+    const subject = pkg('@f/dual', 'rsh/g/dual/package.json', {
+      dsh: { client: { inject: ['@f/injected'] } },
+    })
+    const files = {
+      'rsh/g/dual/src/index.ts': [
+        "import { value } from '@f/runtime'",
+        "import type { Shared } from '@f/types'",
+        "import type { Hidden } from './types.ts'",
+        "export { nested } from './nested.ts'",
+      ].join('\n'),
+      'rsh/g/dual/src/nested.ts': "export { nested } from '@f/nested'",
+      'rsh/g/dual/src/types.ts': "import { hidden } from '@f/hidden'; export type Hidden = typeof hidden",
+      'rsh/g/dual/src/client/index.ts': "import { browser } from '@f/browser'",
+    }
+    for (const [path, source] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true })
+      writeFileSync(join(root, path), source)
+    }
+    const found = readPackageDependencyFacts(root, subject, 'client-host', new Set([
+      CORDIS, '@f/runtime', '@f/types', '@f/nested', '@f/hidden', '@f/browser', '@f/injected',
+    ]), policy({
+      configurationOnlyDevDependencies: { '@f/dual': ['@f/injected'] },
+    }))
+
+    expect([...found.hostRuntimeSourceUses.keys()].sort()).toEqual(['@f/nested', '@f/runtime'])
+    expect([...found.configurationOnlyDevDependencies]).toEqual(['@f/injected'])
+    expect(found.hostRuntimeExportUses).toEqual([
+      {
+        packageName: '@f/nested',
+        specifier: '@f/nested',
+        exportName: 'nested',
+        sourcePath: 'rsh/g/dual/src/nested.ts',
+        line: 1,
+        column: 10,
+        sourceLine: "export { nested } from '@f/nested'",
+      },
+      {
+        packageName: '@f/runtime',
+        specifier: '@f/runtime',
+        exportName: 'value',
+        sourcePath: 'rsh/g/dual/src/index.ts',
+        line: 1,
+        column: 10,
+        sourceLine: "import { value } from '@f/runtime'",
+      },
+    ])
+    expect([...found.allSourceUses.keys()].sort()).toEqual([
+      '@f/browser', '@f/hidden', '@f/nested', '@f/runtime', '@f/types',
+    ])
+    expect(collectHostDependencyExportPolicyViolations(
+      [found],
+      found.workspaceNames,
+      {
+        safeHostDependencyExports: { '@f/runtime': ['value'], '@f/nested': ['nested'] },
+        peerRequiredHostExports: { '@f/browser': ['browser'] },
+      },
+    )).toEqual(['peerRequiredHostExports lists unused @f/browser export browser'])
+  })
+
+  it('classifies only the declared Native Client face as Client and retains mixed declaration imports', () => {
+    const observed = sourceFacts({
+      'src/index.ts': "import { hostValue } from '@f/host'; void hostValue",
+      'src/native.ts': "export { plugin } from './native-ui.ts'",
+      'src/native-ui.ts': [
+        "import { clientValue, type ClientShape } from '@f/client-feature'",
+        'void clientValue',
+        'export type { ClientShape }',
+      ].join('\n'),
+    }, {
+      exports: { './native': { types: './lib/types/native.d.ts', default: './lib/native.js' } },
+      dsh: { native: { entry: './native', targets: ['client'] } },
+    }, 'client-host', policy({
+      publishedTypeDependencies: { '@f/probe': ['@f/client-feature'] },
+    }))
+
+    expect(observed.hostRuntimeSourceUses.has('@f/client-feature')).toBe(false)
+    expect(observed.hostRuntimeSourceUses.has('@f/host')).toBe(true)
+    expect(observed.clientRuntimeSourceUses.has('@f/client-feature')).toBe(true)
+    expect(observed.publishedTypeSourceUses.has('@f/client-feature')).toBe(true)
+    expect(collectHostDependencyExportPolicyViolations(
+      [observed], new Set([...observed.workspaceNames, '@f/host', '@f/client-feature']),
+      policy({ duplicateSafePackages: [], safeHostDependencyExports: {}, peerRequiredHostExports: {} }),
+    )).toEqual(["rsh/g/probe/src/index.ts:1:10: @f/host#hostValue is not classified as safe or peer-required — import { hostValue } from '@f/host'; void hostValue"])
+  })
+
+  it('identifies exact runtime exports without treating type imports as values', () => {
+    const source = [
+      "import defaultValue, { value as local, type Kind } from '@f/root'",
+      "import * as namespace from '@f/namespace'",
+      "import '@f/effect'",
+      "import type { TypeOnly } from '@f/types'",
+      "export { source as renamed, type SourceType } from '@f/reexport'",
+      "export * from '@f/star'",
+      "void import('@f/dynamic')",
+      "void require('@f/required')",
+      'void defaultValue; void local; void namespace',
+    ].join('\n')
+    const uses = collectRuntimeSourceExportUses('probe.ts', source)
+    expect(uses.map(({ specifier, exportName }) => ({ specifier, exportName }))).toEqual([
+      { specifier: '@f/dynamic', exportName: '*' },
+      { specifier: '@f/effect', exportName: '(side effect)' },
+      { specifier: '@f/namespace', exportName: '*' },
+      { specifier: '@f/reexport', exportName: 'source' },
+      { specifier: '@f/required', exportName: '*' },
+      { specifier: '@f/root', exportName: 'default' },
+      { specifier: '@f/root', exportName: 'value' },
+      { specifier: '@f/star', exportName: '*' },
+    ])
+    expect(uses.find(use => use.specifier === '@f/root' && use.exportName === 'value')).toMatchObject({
+      line: 1,
+      column: 24,
+      sourceLine: "import defaultValue, { value as local, type Kind } from '@f/root'",
+    })
+  })
+})
+
+describe('dependency sections', () => {
+  it('keeps required Native service providers installed as non-optional peers', () => {
+    const consumer = pkg('@f/consumer', 'rsh/Modules/Official/probe/package.json', {
+      exports: { '.': './lib/index.js', './native': './lib/native.js' },
+      dsh: { native: { requires: ['agents'], optional: [], provides: [] } },
+    })
+    const provider = pkg('@f/provider', 'rsh/Modules/Official/probe-provider/package.json', {
+      exports: { './native': './lib/native.js' },
+      dsh: { native: { requires: [], optional: [], provides: ['agents'] } },
+    })
+    const nativePeers = { '@f/consumer': { agents: '@f/provider' } }
+    const required = policy({ nativeServicePeerDependencies: nativePeers })
+    expect(collectNativeServicePeerDependencyPolicyViolations([consumer, provider], required)).toEqual([])
+    expect(collectNativeServicePeerDependencyPolicyViolations([
+      { ...consumer, manifest: { ...consumer.manifest, dsh: { native: { requires: ['agents'], optional: ['agents'] } } } },
+      provider,
+    ], required)).toContain('nativeServicePeerDependencies @f/consumer service agents must be required by dsh.native')
+  })
+
+  it('retains reviewed published types and rejects stale declaration relationships', () => {
+    const dependency = '@redspark/rsh-types'
+    const typePolicy = policy({ publishedTypeDependencies: { '@f/probe': [dependency] } })
+    const source = sourceFacts({ 'src/index.ts': `export type { Payload } from '${dependency}'` }, {
+      dependencies: { [dependency]: 'workspace:^' },
+      devDependencies: { [CORDIS]: 'workspace:^' }, peerDependencies: { [CORDIS]: 'workspace:^' },
+    }, 'configured-host', typePolicy)
+    const published = { ...source, workspaceNames: new Set([...source.workspaceNames, dependency]) }
+    const observed = { ...published, publishedTypeSourceUses: new Map() }
+    const validPolicy = policy({ publishedTypeDependencies: { '@f/probe': [dependency] } })
+    expect(expectedPackageDependencies(published).get(dependency)?.section).toBe('dependencies')
+    expect(collectPackageDependencyViolations({ facts: [published], packages: [], policyViolations: [],
+      workspaceNames: published.workspaceNames })).toEqual([])
+    repairPackageDependencyManifest(published)
+    expect(published.manifest.dependencies?.[dependency]).toBe('workspace:^')
+    expect(collectPublishedTypeDependencyPolicyViolations([published], validPolicy)).toEqual([])
+    expect(collectPublishedTypeDependencyPolicyViolations([observed], validPolicy)).toContain(
+      `publishedTypeDependencies lists @f/probe dependency ${dependency} without a source type import`,
+    )
+    const runtimeOnly = sourceFacts({ 'src/index.ts': `import '${dependency}'` }, {}, 'configured-host', typePolicy)
+    expect(runtimeOnly.publishedTypeSourceUses.size).toBe(0)
+    expect(collectPublishedTypeDependencyPolicyViolations([published], policy({ publishedTypeDependencies: {
+      missing: [dependency], '@f/probe': ['unknown'],
+    } }))).toContain('publishedTypeDependencies requires external package unknown as a production dependency')
+    expect(collectPublishedTypeDependencyPolicyViolations([published], policy({ publishedTypeDependencies: {
+      missing: [dependency],
+    } }))).toContain('publishedTypeDependencies names unmanaged package missing')
+
+    const externalDependency = '@opentelemetry/otlp-exporter-base'
+    const externalPolicy = policy({ publishedTypeDependencies: { '@f/probe': [externalDependency] } })
+    const externalSource = sourceFacts({
+      'src/index.ts': `export type { OTLPExporterNodeConfigBase } from '${externalDependency}'`,
+    }, {
+      dependencies: { [externalDependency]: '^0.220.0' },
+      devDependencies: { [CORDIS]: 'workspace:^' },
+      peerDependencies: { [CORDIS]: 'workspace:^' },
+    }, 'configured-host', externalPolicy)
+    expect(externalSource.publishedTypeSourceUses.has(externalDependency)).toBe(true)
+    expect(expectedPackageDependencies(externalSource).get(externalDependency)?.section).toBe('dependencies')
+    expect(collectPublishedTypeDependencyPolicyViolations([externalSource], externalPolicy)).toEqual([])
+    const unreferencedExternal = { ...externalSource, publishedTypeSourceUses: new Map() }
+    expect(collectPublishedTypeDependencyPolicyViolations([unreferencedExternal], externalPolicy)).toContain(
+      `publishedTypeDependencies lists @f/probe dependency ${externalDependency} without a source type import`,
+    )
+    const workspaceExternal = {
+      ...externalSource,
+      manifest: {
+        ...externalSource.manifest,
+        dependencies: { [externalDependency]: 'workspace:*' },
+      },
+    }
+    expect(collectPublishedTypeDependencyPolicyViolations([workspaceExternal], externalPolicy)).toContain(
+      `publishedTypeDependencies requires external package ${externalDependency} as a production dependency`,
+    )
+  })
+
+  it.each([
+    {
+      state: 'present',
+      sections: {
+        dependencies: { '@types/react': '~18.3.1' },
+        devDependencies: { [CORDIS]: 'workspace:^', react: '^18.2.0' },
+        peerDependencies: { [CORDIS]: 'workspace:^' },
+      },
+    },
+    {
+      state: 'devOnly',
+      sections: {
+        devDependencies: { [CORDIS]: 'workspace:^', react: '^18.2.0', '@types/react': '~18.3.1' },
+        peerDependencies: { [CORDIS]: 'workspace:^' },
+      },
+    },
+    {
+      state: 'missing',
+      sections: {
+        devDependencies: { [CORDIS]: 'workspace:^', react: '^18.2.0' },
+        peerDependencies: { [CORDIS]: 'workspace:^' },
+      },
+    },
+  ])('requires a published DefinitelyTyped provider declaration ($state)', ({ state, sections }) => {
+    const dependency = '@types/react'
+    const typePolicy = policy({ publishedTypeDependencies: { '@f/probe': [dependency] } })
+    const subject = sourceFacts({ 'src/index.ts': "import type { ReactNode } from 'react'" }, sections,
+      'client-host', typePolicy)
+    const stateFacts = { facts: [subject], packages: [], policyViolations: [], workspaceNames: subject.workspaceNames }
+
+    expect(subject.allSourceUses.has(dependency)).toBe(true)
+    expect(subject.publishedTypeSourceUses.has(dependency)).toBe(true)
+    expect(expectedPackageDependencies(subject).get(dependency)?.section).toBe('dependencies')
+    expect(collectPublishedTypeDependencyPolicyViolations([subject], typePolicy)).toEqual([])
+    const violations = collectPackageDependencyViolations(stateFacts)
+    if (state === 'present') {
+      expect(violations).toEqual([])
+      return
+    }
+    expect(violations).toContain(
+      `rsh/g/probe/package.json: ${dependency} (rsh/g/probe/src/index.ts) must be dependencies-only; found ${state === 'devOnly' ? 'devDependencies' : 'no dependency section'}`,
+    )
+  })
+
+  it('requires published type peers to have a source use and a required peer declaration', () => {
+    const dependency = '@redspark/rsh-types'
+    const peerPolicy = policy({ publishedTypePeerDependencies: { '@f/probe': [dependency] } })
+    const subject = sourceFacts({ 'src/index.ts': `export type { Payload } from '${dependency}'` }, {
+      devDependencies: { [CORDIS]: 'workspace:^', [dependency]: 'workspace:^' },
+      peerDependencies: { [CORDIS]: 'workspace:^', [dependency]: 'workspace:^' },
+    }, 'configured-host', peerPolicy)
+    const workspaceSubject = {
+      ...subject,
+      workspaceNames: new Set([...subject.workspaceNames, dependency]),
+    }
+    const state = {
+      facts: [workspaceSubject], packages: [], policyViolations: [], workspaceNames: workspaceSubject.workspaceNames,
+    }
+
+    expect(expectedPackageDependencies(workspaceSubject).get(dependency)?.section).toBe('peer-dev')
+    expect(collectPublishedTypeDependencyPolicyViolations([workspaceSubject], peerPolicy)).toEqual([])
+    expect(collectPackageDependencyViolations(state)).toEqual([])
+
+    const missingPeer = {
+      ...workspaceSubject,
+      manifest: { ...workspaceSubject.manifest, peerDependencies: { [CORDIS]: 'workspace:^' } },
+    }
+    expect(collectPublishedTypeDependencyPolicyViolations([missingPeer], peerPolicy)).toContain(
+      `publishedTypePeerDependencies requires @f/probe to declare ${dependency} as a required peer at workspace:^`,
+    )
+    const optionalPeer = {
+      ...workspaceSubject,
+      manifest: {
+        ...workspaceSubject.manifest,
+        peerDependenciesMeta: { [dependency]: { optional: true } },
+      },
+    }
+    expect(collectPublishedTypeDependencyPolicyViolations([optionalPeer], peerPolicy)).toContain(
+      `publishedTypePeerDependencies requires @f/probe peer ${dependency} to be non-optional`,
+    )
+    const stale = { ...workspaceSubject, publishedTypeSourceUses: new Map() }
+    expect(collectPublishedTypeDependencyPolicyViolations([stale], peerPolicy)).toContain(
+      `publishedTypePeerDependencies lists @f/probe dependency ${dependency} without a source type import`,
+    )
+  })
+
+  it('keeps reviewed third-party Client library imports as production dependencies', () => {
+    const runtimePolicy = policy({ clientRuntimeDependencies: { '@f/probe': ['immer', 'zustand'] } })
+    const subject = sourceFacts({
+      'src/index.ts': "import 'immer'\nimport 'zustand/vanilla'",
+    }, {
+      dependencies: { immer: '^10.1.1', zustand: '~4.4.7' },
+      devDependencies: { [CORDIS]: 'workspace:^' },
+      peerDependencies: { [CORDIS]: 'workspace:^' },
+    }, 'client-only', runtimePolicy)
+    const state = {
+      facts: [subject], packages: [], policyViolations: [], workspaceNames: subject.workspaceNames,
+    }
+
+    const expected = expectedPackageDependencies(subject)
+    expect(expected.get('immer')?.section).toBe('dependencies')
+    expect(expected.get('zustand')?.section).toBe('dependencies')
+    expect(collectClientRuntimeDependencyPolicyViolations(
+      [subject], runtimePolicy,
+    )).toEqual([])
+    expect(collectPackageDependencyViolations(state)).toEqual([])
+    repairPackageDependencyManifest(subject)
+    expect(subject.manifest.dependencies).toEqual({ immer: '^10.1.1', zustand: '~4.4.7' })
+
+    expect(collectClientRuntimeDependencyPolicyViolations(
+      [subject], policy({ clientRuntimeDependencies: { '@f/probe': ['missing'] } }),
+    )).toEqual(['clientRuntimeDependencies lists unused @f/probe dependency missing'])
+  })
+
+  it('requires shared Client peers to have runtime imports and peer declarations', () => {
+    const sharedPolicy = policy({
+      sharedClientRuntimePeers: { '@f/probe': ['@f/state'] },
+    })
+    const subject = sourceFacts({
+      'src/index.ts': 'export {}',
+      'src/client/index.ts': "import type { State } from '@f/state'",
+    }, {
+      peerDependencies: { '@f/state': '^1.0.0' },
+    }, 'client-host', sharedPolicy)
+    const peerSubject = {
+      ...subject,
+      workspaceNames: new Set([...subject.workspaceNames, '@f/state']),
+    }
+
+    expect(collectClientRuntimeDependencyPolicyViolations([peerSubject], sharedPolicy)).toEqual([
+      'sharedClientRuntimePeers lists unused @f/probe peer @f/state',
+    ])
+  })
+
+  it.each(['client-only', 'client-host'] as const)('moves unused third-party and CSS inputs to development dependencies for %s', (role) => {
+    const subject = sourceFacts({
+      'src/index.ts': "import 'host-runtime'",
+    }, {
+      dependencies: { 'unused-browser-dep': '^1.2.3', '@fontsource/test-font': '~2.0.0', 'host-runtime': '^3.0.0' },
+      optionalDependencies: { 'unused-optional': '^4.0.0' },
+    }, role)
+
+    repairPackageDependencyManifest(subject)
+    expect(subject.manifest.devDependencies).toMatchObject({
+      'unused-browser-dep': '^1.2.3',
+      '@fontsource/test-font': '~2.0.0',
+      'unused-optional': '^4.0.0',
+    })
+    expect(subject.manifest.dependencies).toEqual(role === 'client-host' ? { 'host-runtime': '^3.0.0' } : undefined)
+    expect(subject.manifest.optionalDependencies).toBeUndefined()
+    const repaired = structuredClone(subject.manifest)
+    repairPackageDependencyManifest(subject)
+    expect(subject.manifest).toEqual(repaired)
+  })
+
+  it('preserves unreferenced third-party declarations in configured Host packages', () => {
+    const subject = sourceFacts({ 'src/index.ts': 'export function apply() {}' }, {
+      dependencies: { 'unused-host-dep': '^1.0.0' },
+      optionalDependencies: { 'unused-host-optional': '^2.0.0' },
+    }, 'configured-host')
+
+    repairPackageDependencyManifest(subject)
+    expect(subject.manifest.dependencies).toEqual({ 'unused-host-dep': '^1.0.0' })
+    expect(subject.manifest.optionalDependencies).toEqual({ 'unused-host-optional': '^2.0.0' })
+  })
+
+  it.each(['peerDependencies', 'optionalDependencies'] as const)('rejects browser-only imports declared in %s', (section) => {
+    const subject = sourceFacts({
+      'src/index.ts': 'export function apply() {}',
+      'src/client/index.ts': "import 'external'",
+    }, {
+      devDependencies: { [CORDIS]: 'workspace:^' },
+      peerDependencies: { [CORDIS]: 'workspace:^' },
+      [section]: { [CORDIS]: 'workspace:^', external: '~1.2.3' },
+      peerDependenciesMeta: { external: { optional: true } },
+    })
+    if (section === 'optionalDependencies') delete subject.manifest.optionalDependencies?.[CORDIS]
+    const state = { facts: [subject], packages: [], policyViolations: [], workspaceNames: subject.workspaceNames }
+
+    expect(collectPackageDependencyViolations(state)).toContainEqual(
+      expect.stringContaining(`must be devDependencies-only; found ${section}`),
+    )
+    repairPackageDependencyManifest(subject)
+    expect(subject.manifest.devDependencies?.external).toBe('~1.2.3')
+    expect(subject.manifest[section]?.external).toBeUndefined()
+    expect(subject.manifest.peerDependenciesMeta).toBeUndefined()
+    expect(collectPackageDependencyViolations(state)).toEqual([])
+  })
+
+  it('rejects a missing third-party declaration and leaves the in-memory manifest unchanged', () => {
+    const subject = sourceFacts({
+      'src/index.ts': 'export function apply() {}',
+      'src/client/index.ts': "import 'undeclared'",
+    })
+    const before = structuredClone(subject.manifest)
+    const state = { facts: [subject], packages: [], policyViolations: [], workspaceNames: subject.workspaceNames }
+
+    expect(collectPackageDependencyViolations(state)).toContain(
+      'rsh/g/probe/package.json: undeclared (rsh/g/probe/src/client/index.ts) '
+      + 'must be devDependencies-only; found no dependency section',
+    )
+    expect(() => { repairPackageDependencyManifest(subject) }).toThrow(
+      'rsh/g/probe/package.json: cannot repair undeclared third-party dependency undeclared; declare its version range first',
+    )
+    expect(subject.manifest).toEqual(before)
+  })
+
+  it('validates every third-party range before writing any manifest in a repair batch', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-dependency-batch-'))
+    roots.push(root)
+    const valid = { ...facts({ name: '@redspark/rsh-first' }), manifestPath: 'first.json' }
+    const base = facts({ name: '@redspark/rsh-second' })
+    const invalid: PackageDependencyFacts = {
+      ...base,
+      manifestPath: 'second.json',
+      allSourceUses: new Map([...base.allSourceUses, ['undeclared', ['src/client/index.ts']]]),
+    }
+    const subjects = [valid, invalid]
+    const originals = subjects.map(subject => ({ subject, content: `${JSON.stringify(subject.manifest)}\n` }))
+    for (const { subject, content } of originals) writeFileSync(join(root, subject.manifestPath), content)
+    const state = { facts: subjects, packages: [], policyViolations: [], workspaceNames: valid.workspaceNames }
+
+    expect(fixPackageDependencies(root, { ...state, policyViolations: ['unclassified Host export'] })).toEqual([])
+    expect(() => fixPackageDependencies(root, state)).toThrow(
+      'second.json: cannot repair undeclared third-party dependency undeclared; declare its version range first',
+    )
+    for (const { subject, content } of originals) {
+      expect(readFileSync(join(root, subject.manifestPath), 'utf8')).toBe(content)
+      expect(`${JSON.stringify(subject.manifest)}\n`).toBe(content)
+    }
+  })
+
+  it('moves browser-only third-party imports to development dependencies without changing their ranges', () => {
+    const manifest: PackageDependencyManifest = {
+      name: '@redspark/rsh-probe',
+      dependencies: { '@redspark/rsh-runtime': 'workspace:^', external: '^1.2.3' },
+      devDependencies: { [CORDIS]: 'workspace:^', '@redspark/rsh-types': 'workspace:^' },
+      peerDependencies: { [CORDIS]: 'workspace:^' },
+    }
+    const base = facts(manifest)
+    const subject: PackageDependencyFacts = {
+      ...base,
+      allSourceUses: new Map([...base.allSourceUses, ['external', ['rsh/Engine/core/probe/src/client/index.ts']]]),
+    }
+    const state = { facts: [subject], packages: [], policyViolations: [], workspaceNames: subject.workspaceNames }
+
+    expect(collectPackageDependencyViolations(state)).toEqual([
+      'rsh/Engine/core/probe/package.json: external (rsh/Engine/core/probe/src/client/index.ts) '
+      + 'must be devDependencies-only; found dependencies',
+    ])
+    repairPackageDependencyManifest(subject)
+    expect(manifest.dependencies?.external).toBeUndefined()
+    expect(manifest.devDependencies?.external).toBe('^1.2.3')
+    expect(collectPackageDependencyViolations(state)).toEqual([])
+    const repaired = structuredClone(manifest)
+    repairPackageDependencyManifest(subject)
+    expect(manifest).toEqual(repaired)
+  })
+
+  it('does not leak repository configuration into captured dependency facts', () => {
+    const manifest: PackageDependencyManifest = {
+      name: '@redspark/rsh-client-locale',
+      dependencies: { '@redspark/rsh-runtime': 'workspace:^' },
+      devDependencies: { [CORDIS]: 'workspace:^', '@redspark/rsh-types': 'workspace:^' },
+      peerDependencies: { [CORDIS]: 'workspace:^' },
+    }
+    const base = facts(manifest)
+    const subject: PackageDependencyFacts = {
+      ...base,
+      workspaceNames: new Set([...base.workspaceNames, '@redspark/rsh-api-fixture-provider']),
+    }
+
+    expect(collectPackageDependencyViolations({
+      facts: [subject], packages: [], policyViolations: [], workspaceNames: subject.workspaceNames,
+    })).toEqual([])
+  })
+
+  it('requires non-workspace Host runtime imports in dependencies', () => {
+    const manifest: PackageDependencyManifest = {
+      name: '@redspark/rsh-probe',
+      dependencies: { '@redspark/rsh-runtime': 'workspace:^' },
+      devDependencies: { [CORDIS]: 'workspace:^', '@redspark/rsh-types': 'workspace:^', external: '^1.0.0' },
+      peerDependencies: { [CORDIS]: 'workspace:^' },
+    }
+    const subject: PackageDependencyFacts = {
+      ...facts(manifest),
+      hostRuntimeSourceUses: new Map([
+        ['@redspark/rsh-runtime', ['rsh/Engine/core/probe/src/index.ts']],
+        ['external', ['rsh/Engine/core/probe/src/index.ts']],
+      ]),
+      allSourceUses: new Map([
+        ...facts(manifest).allSourceUses,
+        ['external', ['rsh/Engine/core/probe/src/client/index.ts']],
+      ]),
+    }
+    const state = {
+      facts: [subject], packages: [], policyViolations: [], workspaceNames: subject.workspaceNames,
+    }
+
+    expect(collectPackageDependencyViolations(state)).toContain(
+      'rsh/Engine/core/probe/package.json: external (rsh/Engine/core/probe/src/client/index.ts, rsh/Engine/core/probe/src/index.ts) '
+      + 'must be dependencies-only; found devDependencies',
+    )
+    repairPackageDependencyManifest(subject)
+    expect(manifest.dependencies?.external).toBe('^1.0.0')
+    expect(manifest.devDependencies?.external).toBeUndefined()
+    const repaired = structuredClone(manifest)
+    repairPackageDependencyManifest(subject)
+    expect(manifest).toEqual(repaired)
+
+    delete manifest.dependencies?.external
+    expect(collectPackageDependencyViolations(state)).toContain(
+      'rsh/Engine/core/probe/package.json: external (rsh/Engine/core/probe/src/client/index.ts, rsh/Engine/core/probe/src/index.ts) '
+      + 'must be dependencies-only; found no dependency section',
+    )
+  })
+
+  it('accepts Host dependencies, development-only inputs, and shared Cordis', () => {
+    const manifest: PackageDependencyManifest = {
+      name: '@redspark/rsh-probe',
+      dependencies: {
+        '@redspark/rsh-runtime': 'workspace:^',
+        '@redspark/schemastery': 'workspace:^',
+        external: '^1.0.0',
+      },
+      devDependencies: {
+        '@redspark/rsh-types': 'workspace:^',
+        [CORDIS]: 'workspace:^',
+      },
+      peerDependencies: { [CORDIS]: 'workspace:^' },
+    }
+    expect(collectPackageDependencyViolations({
+      facts: [facts(manifest)], packages: [], policyViolations: [], workspaceNames: facts(manifest).workspaceNames,
+    })).toEqual([])
+  })
+
+  it('lists managed Host runtime dependencies for fix review', () => {
+    const subject = facts({ name: '@redspark/rsh-probe' })
+    expect(formatManagedRuntimeDependencies({
+      facts: [subject], packages: [], policyViolations: [], workspaceNames: subject.workspaceNames,
+    })).toEqual([
+      'verify-package-dependencies: 1 managed Host runtime edge(s) remain in dependencies across 1 package(s):',
+      '  @redspark/rsh-probe -> @redspark/rsh-runtime: @redspark/rsh-runtime#runtimeValue',
+    ])
+  })
+
+  it('reports an unapproved Host runtime export without rewriting its dependency section', () => {
+    const manifest: PackageDependencyManifest = {
+      name: '@redspark/rsh-probe',
+      dependencies: { '@redspark/rsh-runtime': 'workspace:^' },
+      devDependencies: { [CORDIS]: 'workspace:^', '@redspark/rsh-types': 'workspace:^' },
+      peerDependencies: { [CORDIS]: 'workspace:^' },
+    }
+    const subject = facts(manifest)
+    const safetyViolations = collectHostDependencyExportPolicyViolations(
+      [subject],
+      subject.workspaceNames,
+      { safeHostDependencyExports: {}, peerRequiredHostExports: {} },
+    )
+    const state = {
+      facts: [subject], packages: [], policyViolations: safetyViolations, workspaceNames: subject.workspaceNames,
+    }
+
+    expect(safetyViolations).toEqual([
+      'rsh/Engine/core/probe/src/index.ts:1:10: @redspark/rsh-runtime#runtimeValue is not classified as '
+      + 'safe or peer-required — import { runtimeValue } from \'@redspark/rsh-runtime\'',
+    ])
+    expect(fixPackageDependencies('/unused', state)).toEqual([])
+    expect(manifest.dependencies).toEqual({ '@redspark/rsh-runtime': 'workspace:^' })
+  })
+
+  it('keeps an edge as a peer when one imported export requires shared identity', () => {
+    const manifest: PackageDependencyManifest = {
+      name: '@redspark/rsh-probe',
+      dependencies: { '@redspark/rsh-runtime': 'workspace:^' },
+      devDependencies: { [CORDIS]: 'workspace:^', '@redspark/rsh-types': 'workspace:^' },
+      peerDependencies: { [CORDIS]: 'workspace:^' },
+    }
+    const subject: PackageDependencyFacts = {
+      ...facts(manifest),
+      peerRequiredHostDependencies: new Set(['@redspark/rsh-runtime']),
+    }
+    expect(collectHostDependencyExportPolicyViolations(
+      [subject],
+      subject.workspaceNames,
+      {
+        safeHostDependencyExports: {},
+        peerRequiredHostExports: {
+          '@redspark/rsh-runtime': ['runtimeValue'],
+        },
+      },
+    )).toEqual([])
+
+    repairPackageDependencyManifest(subject)
+    expect(manifest.dependencies).toBeUndefined()
+    expect(manifest.peerDependencies).toMatchObject({
+      [CORDIS]: 'workspace:^',
+      '@redspark/rsh-runtime': 'workspace:^',
+    })
+    expect(manifest.devDependencies).toMatchObject({
+      [CORDIS]: 'workspace:^',
+      '@redspark/rsh-runtime': 'workspace:^',
+    })
+    expect(formatPeerRequiredRuntimeDependencies({
+      facts: [subject], packages: [], policyViolations: [], workspaceNames: subject.workspaceNames,
+    })).toEqual([
+      'verify-package-dependencies: 1 Host runtime edge(s) remain in peerDependencies because their exports require shared identity across 1 package(s):',
+      '  @redspark/rsh-probe -> @redspark/rsh-runtime: @redspark/rsh-runtime#runtimeValue',
+    ])
+  })
+
+  it('preserves exact native optional peers and matching browser peers', () => {
+    const scope = '@redspark/rsh-scope'
+    const sessionManifest: PackageDependencyManifest = {
+      name: '@redspark/rsh-session',
+      exports: { './native': './lib/native.js' },
+      peerDependencies: { [CORDIS]: 'workspace:^', [scope]: 'workspace:^' },
+      devDependencies: { [CORDIS]: 'workspace:^', [scope]: 'workspace:^' },
+      peerDependenciesMeta: { [scope]: { optional: true } },
+    }
+    const session = {
+      ...facts(sessionManifest),
+      allSourceUses: new Map(),
+      hostRuntimeSourceUses: new Map([[scope, ['src/index.ts']]]),
+      hostRuntimeExportUses: [],
+      workspaceNames: new Set([CORDIS, scope]),
+    }
+    const state = (subject: PackageDependencyFacts) => ({
+      facts: [subject], packages: [], policyViolations: [], workspaceNames: subject.workspaceNames,
+    })
+    expect(collectPackageDependencyViolations(state(session))).toEqual([])
+    sessionManifest.peerDependenciesMeta = { [scope]: { optional: false } }
+    expect(collectPackageDependencyViolations(state(session))).toContainEqual(expect.stringContaining(scope))
+
+    const rendererManifest: PackageDependencyManifest = {
+      name: '@redspark/rsh-client-ui-renderer',
+      peerDependencies: { react: '^18.2.0' },
+      devDependencies: { react: '^18.2.0' },
+    }
+    const renderer = {
+      ...facts(rendererManifest),
+      cordisPeerRequired: false,
+      allSourceUses: new Map(),
+      hostRuntimeSourceUses: new Map([['react', ['src/native.ts']]]),
+      hostRuntimeExportUses: [],
+      workspaceNames: new Set<string>(),
+    }
+    expect(collectPackageDependencyViolations(state(renderer))).toEqual([])
+    rendererManifest.devDependencies = { react: '^17.0.0' }
+    expect(collectPackageDependencyViolations(state(renderer))).toContainEqual(expect.stringContaining('react must be matching'))
+
+    const pwshTools = '@redspark/rsh-tools'
+    const toolManifest: PackageDependencyManifest = {
+      name: '@redspark/rsh-tool-pwsh',
+      exports: { '.': './lib/index.js', './native': './lib/native.js' },
+      devDependencies: { [pwshTools]: 'workspace:^' },
+      peerDependencies: { [pwshTools]: 'workspace:^' },
+      peerDependenciesMeta: { [pwshTools]: { optional: true } },
+    }
+    const tool = {
+      ...facts(toolManifest),
+      manifestPath: 'rsh/Modules/Official/shell/tool-pwsh/package.json',
+      cordisPeerRequired: false,
+      allSourceUses: new Map([[pwshTools, ['rsh/Modules/Official/shell/tool-pwsh/src/index.ts']]]),
+      hostRuntimeSourceUses: new Map([[pwshTools, ['rsh/Modules/Official/shell/tool-pwsh/src/index.ts']]]),
+      hostRuntimeExportUses: [],
+      workspaceNames: new Set([pwshTools]),
+    }
+    expect(collectPackageDependencyViolations(state(tool))).toEqual([])
+    toolManifest.peerDependenciesMeta = { [pwshTools]: { optional: false } }
+    expect(collectPackageDependencyViolations(state(tool))).toContainEqual(expect.stringContaining(`${pwshTools} must be matching`))
+    toolManifest.peerDependenciesMeta = { [pwshTools]: { optional: true } }
+    delete (toolManifest.exports as Record<string, unknown>)['./native']
+    expect(collectPackageDependencyViolations(state(tool))).toContainEqual(expect.stringContaining(`${pwshTools} must be matching`))
+  })
+
+  it('reports wrong sections, workspace ranges, and stale peer metadata', () => {
+    const manifest: PackageDependencyManifest = {
+      name: '@redspark/rsh-probe',
+      dependencies: { '@redspark/rsh-types': 'workspace:*' },
+      devDependencies: { [CORDIS]: 'workspace:^', '@redspark/rsh-runtime': 'workspace:^' },
+      peerDependencies: { [CORDIS]: 'workspace:*', '@redspark/rsh-runtime': 'workspace:^' },
+      peerDependenciesMeta: { '@redspark/rsh-missing': { optional: true } },
+    }
+    const state = {
+      facts: [facts(manifest)], packages: [], policyViolations: [], workspaceNames: facts(manifest).workspaceNames,
+    }
+    const violations = collectPackageDependencyViolations(state)
+    expect(violations).toEqual(expect.arrayContaining([
+      expect.stringContaining('@redspark/rsh-runtime'),
+      expect.stringContaining('@redspark/rsh-types'),
+      expect.stringContaining(`${CORDIS} must be matching peerDependencies + devDependencies`),
+      expect.stringContaining('dependencies.@redspark/rsh-types must use workspace:^'),
+      expect.stringContaining('peerDependenciesMeta.@redspark/rsh-missing has no matching'),
+    ]))
+  })
+
+  it('allows an optional Cordis peer only for a separate native export', () => {
+    const manifest: PackageDependencyManifest = {
+      name: '@redspark/rsh-probe',
+      exports: { '.': './lib/index.js', './native': './lib/native.js' },
+      dependencies: { '@redspark/rsh-runtime': 'workspace:^' },
+      devDependencies: { [CORDIS]: 'workspace:^', '@redspark/rsh-types': 'workspace:^' },
+      peerDependencies: { [CORDIS]: 'workspace:^' },
+      peerDependenciesMeta: { [CORDIS]: { optional: true } },
+    }
+    const subject = facts(manifest)
+    const state = { facts: [subject], packages: [], policyViolations: [], workspaceNames: subject.workspaceNames }
+    expect(collectPackageDependencyViolations(state)).toEqual([])
+    repairPackageDependencyManifest(subject)
+    expect(manifest.peerDependenciesMeta).toEqual({ [CORDIS]: { optional: true } })
+
+    delete (manifest.exports as Record<string, unknown>)['./native']
+    expect(collectPackageDependencyViolations(state)).toContainEqual(
+      expect.stringContaining(`${CORDIS} must be matching peerDependencies + devDependencies`),
+    )
+    repairPackageDependencyManifest(subject)
+    expect(manifest.peerDependenciesMeta).toBeUndefined()
+
+    manifest.exports = { './theme-contract': './lib/theme-contract.js' }
+    manifest.peerDependenciesMeta = { [CORDIS]: { optional: true } }
+    const leaf = { ...subject, manifestPath: 'rsh/Programs/Web/client/ui-theme/package.json' }
+    expect(collectPackageDependencyViolations({ ...state, facts: [leaf] })).toEqual([])
+    repairPackageDependencyManifest(leaf)
+    expect(manifest.peerDependenciesMeta).toEqual({ [CORDIS]: { optional: true } })
+    const foreign = { ...subject, manifestPath: 'rsh/Programs/Web/client/unregistered/package.json' }
+    expect(collectPackageDependencyViolations({ ...state, facts: [foreign] })).toContainEqual(
+      expect.stringContaining(`${CORDIS} must be matching peerDependencies + devDependencies`),
+    )
+  })
+
+  it('repairs owned relationships without changing unrelated dependencies', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-package-dependencies-'))
+    roots.push(root)
+    const manifestPath = 'package.json'
+    const manifest: PackageDependencyManifest = {
+      name: '@redspark/rsh-probe',
+      dependencies: { '@redspark/schemastery': 'workspace:*', external: '^1.0.0' },
+      devDependencies: { [CORDIS]: 'workspace:^', '@redspark/rsh-runtime': 'workspace:^' },
+      peerDependencies: {
+        [CORDIS]: 'workspace:^',
+        '@redspark/rsh-runtime': 'workspace:^',
+        '@redspark/rsh-stale': 'workspace:^',
+      },
+      peerDependenciesMeta: { '@redspark/rsh-stale': { optional: true } },
+    }
+    writeFileSync(join(root, manifestPath), `${JSON.stringify(manifest, null, 2)}\n`)
+    const subject = { ...facts(manifest), manifestPath }
+    const state = { facts: [subject], packages: [], policyViolations: [], workspaceNames: subject.workspaceNames }
+
+    expect(fixPackageDependencies(root, state)).toEqual([manifestPath])
+    const fixed = JSON.parse(readFileSync(join(root, manifestPath), 'utf8')) as PackageDependencyManifest
+    expect(fixed.dependencies).toEqual({
+      '@redspark/schemastery': 'workspace:^',
+      external: '^1.0.0',
+      '@redspark/rsh-runtime': 'workspace:^',
+    })
+    expect(fixed.devDependencies).toEqual({
+      [CORDIS]: 'workspace:^',
+      '@redspark/rsh-types': 'workspace:^',
+      '@redspark/rsh-stale': 'workspace:^',
+    })
+    expect(fixed.peerDependencies).toEqual({ [CORDIS]: 'workspace:^' })
+    expect(fixed.peerDependenciesMeta).toBeUndefined()
+  })
+
+  it('repairs an in-memory manifest for benchmark simulation', () => {
+    const manifest: PackageDependencyManifest = {
+      name: '@redspark/rsh-probe',
+      peerDependencies: { [CORDIS]: 'workspace:^', '@redspark/rsh-runtime': 'workspace:^' },
+      devDependencies: { [CORDIS]: 'workspace:^', '@redspark/rsh-runtime': 'workspace:^' },
+    }
+    repairPackageDependencyManifest(facts(manifest))
+    expect(manifest.dependencies).toEqual({ '@redspark/rsh-runtime': 'workspace:^' })
+    expect(manifest.peerDependencies).toEqual({ [CORDIS]: 'workspace:^' })
+  })
+})

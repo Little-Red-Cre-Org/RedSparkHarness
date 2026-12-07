@@ -23,12 +23,9 @@ fail for a run that is happening right now.
 
 from __future__ import annotations
 
-import sys
 import tempfile
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from harness2.substrate.opencode import OPENCODE_SURFACE
 from rsi.server import Application

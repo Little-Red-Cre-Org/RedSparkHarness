@@ -64,7 +64,7 @@ kind: "package-library"
 
 ### `hook/*` 会话事件
 
-`hook/invoked` 与 `hook/result` 事件通过 declaration merging 合并进 `SessionEventMap`，作为仅日志记录：与 `compaction/*` 相同，它们不是 surface 事件，也不携带 `surfaceOp`。`hook/result` 按 `handlerId` 与其 `hook/invoked` 配对，决策规则由 `appendHookResult` 负责。载荷与逐事件 JSDoc 位于生成的[持久化日志事件目录](../../../../Docs/persistence-catalog.zh.md)中。
+`hook/invoked` 与 `hook/result` 事件通过 declaration merging 合并进 `SessionEventMap`，作为仅日志记录：与 `compaction/*` 相同，它们不是 surface 事件，也不携带 `surfaceOp`。`hook/result` 按 `handlerId` 与其 `hook/invoked` 配对，决策规则由 `appendHookResult` 负责。载荷与逐事件 JSDoc 位于生成的[持久化日志事件目录](../../../../Docs/generated/persistence-catalog.zh.md)中。
 
 调用与结果记录必须位于尚未结束的轮次内：`UserPromptSubmit`、`PreToolUse`、`PostToolUse` 与 `Stop` 按构造满足该关系，而 `SessionStart` 通过首个请求提供上下文，无需追加 `hook/*` 记录。不变式伴生插件注册到 Native `invariants`，拒绝在尚未结束的轮次之外追加的 `hook/*` 事件、没有匹配 invoked 的结果、未知方言或非有限时长。
 
@@ -105,7 +105,7 @@ kind: "package-library"
 - [hook-protocol-lib Agent Note](../../../../../.agents/notes/archived/feature/2026-06-30-hook-protocol-lib.md)——协议核心为何共享、各桥接负责什么。
 - [钩子桥接 Agent Note](../../../../../.agents/notes/archived/feature/2026-06-30-hook-bridges.md)——两个桥接如何使用这些原语。
 - [拦截扩展点 Agent Note](../../../../../.agents/notes/implemented/feature/2026-06-30-interception-extension-points.zh.md)——桥接所映射的类型化 Decision 接口面。
-- [生成的持久化日志事件目录](../../../../Docs/persistence-catalog.zh.md)——`hook/*` 事件载荷与逐事件 JSDoc。
+- [生成的持久化日志事件目录](../../../../Docs/generated/persistence-catalog.zh.md)——`hook/*` 事件载荷与逐事件 JSDoc。
 
 -----
 

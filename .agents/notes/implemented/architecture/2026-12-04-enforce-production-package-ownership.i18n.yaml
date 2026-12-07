@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-04-enforce-production-package-ownership.md
-2026-12-04-enforce-production-package-ownership.md: 82309488492a71fda572a6bc8b1e6e5f6dbcb2f7
-2026-12-04-enforce-production-package-ownership.zh.md: 131a00ad18ca67e9e2a9512d27ecd4374093142c
+2026-12-04-enforce-production-package-ownership.md: c05683828c13ccbb826d8cea971bf1128008d57c
+2026-12-04-enforce-production-package-ownership.zh.md: 6b35311a7e099474079c0b8e7c28d6802d7f0352

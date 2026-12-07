@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import type { Plugin, UserConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { clientBuildEnvironmentDefines } from '../../../Scripts/client-build-environment.ts'
+import { clientBuildEnvironmentDefines } from '../../../Scripts/build/client-build-environment.ts'
 
 const src = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url))
 const STANDALONE_ERROR = 'rsh/Programs/Web/application is not a standalone application. '

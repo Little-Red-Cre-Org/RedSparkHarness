@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/proposed/process/2026-08-20-audience-first-documentation-quality.md
-2026-08-20-audience-first-documentation-quality.md: 184b9d65dc0a40e20746d3eb315a1ea42e050943
-2026-08-20-audience-first-documentation-quality.zh.md: 735952d6382289391a68d263b8f5c58b8e537cfb
+2026-08-20-audience-first-documentation-quality.md: 7b9df839845a82283eb054f6444feba18483d8b5
+2026-08-20-audience-first-documentation-quality.zh.md: d11af3490295de9f2147fbbf5c9e248191ef1ef6

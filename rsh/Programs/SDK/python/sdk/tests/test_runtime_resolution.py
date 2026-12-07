@@ -51,7 +51,7 @@ def test_missing_runtime_points_to_existing_build_script(
 ) -> None:
     monkeypatch.setattr(runtime, "bundled_package_dir", lambda: tmp_path)
     monkeypatch.setattr(runtime, "_current_platform_tag", lambda: "win-x64")
-    script = "rsh/Scripts/build-exe-for-python-sdk.ts"
+    script = "rsh/Scripts/build/build-exe-for-python-sdk.ts"
     assert (Path(__file__).resolve().parents[6] / script).is_file()
     with pytest.raises(FileNotFoundError, match=script):
         resolve_bundled_launch_args(mode)

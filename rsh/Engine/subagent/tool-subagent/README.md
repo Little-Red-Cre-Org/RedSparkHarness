@@ -49,7 +49,7 @@ The tool dispatches the exact admitted invocation to its selected Subagent Provi
 
 #### What the model sees
 
-The [tool schemas](../../../Docs/tool-catalog.md#redsparkrsh-tool-subagent) expose the task description, prompt and configured options. A foreground call returns visible child output. A background call returns a job or child identity.
+The [tool schemas](../../../Docs/generated/tool-catalog.md#redsparkrsh-tool-subagent) expose the task description, prompt and configured options. A foreground call returns visible child output. A background call returns a job or child identity.
 
 #### Token effect
 

@@ -44,14 +44,14 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: CI workflow regressions
         if: runner.os == 'Linux'
-        run: pnpm exec vitest run rsh/Scripts/ci-workflow.spec.ts
+        run: pnpm exec vitest run rsh/Scripts/ci/ci-workflow.spec.ts
       - name: Package publication rules
         if: runner.os == 'Linux'
         run: pnpm run check:ci:package-publication
       - name: Prepare Linux workspace-write sandbox
         if: runner.os == 'Linux'
         shell: bash
-        run: bash rsh/Scripts/prepare-ci-bubblewrap.sh
+        run: bash rsh/Scripts/ci/prepare-ci-bubblewrap.sh
       - name: Build Web and desktop sources
         run: pnpm run build
       - name: Typecheck
@@ -94,14 +94,14 @@ jobs:
           -t 'reports only exact registrations captured by a model request|passes the current Session to builtin/PTC code runtime'
       - name: Native SDK and ACP workspace instructions regressions
         run: >-
-          pnpm exec vitest run --config vitest.e2e.config.ts --retry=0 --maxWorkers=1
+          pnpm exec vitest run --config config/vitest/e2e.config.ts --retry=0 --maxWorkers=1
           rsh/Programs/CLI/tests/profiles/native-sdk/native-sdk-dsh-child.e2e.ts
           rsh/Programs/CLI/tests/profiles/native-deepseek/native-deepseek-contributions.e2e.ts
           rsh/Programs/ACP/packages/native-acp/tests/lifecycle.e2e.ts
       - name: Native ACP protocol snapshots
         if: runner.os == 'Linux'
         run: >-
-          pnpm exec vitest run --config vitest.snapshot.config.ts --maxWorkers=1
+          pnpm exec vitest run --config config/vitest/snapshot.config.ts --maxWorkers=1
           snapshots/native-acp/legacy-handshake.snapshot.ts
           snapshots/native-acp/text-turn.snapshot.ts
           snapshots/native-acp/cancel.snapshot.ts
@@ -112,7 +112,7 @@ jobs:
       - name: Native SDK workspace instructions snapshots
         if: runner.os == 'Linux'
         run: >-
-          pnpm exec vitest run --config vitest.snapshot.config.ts
+          pnpm exec vitest run --config config/vitest/snapshot.config.ts
           snapshots/native-sdk/scheduled-root-origin.snapshot.ts
           snapshots/native-sdk/external-operation.snapshot.ts
           snapshots/native-sdk/skills.snapshot.ts
@@ -121,20 +121,20 @@ jobs:
       - name: SDK child bwrap mount and SDK snapshot regressions
         if: runner.os == 'Linux'
         run: >-
-          pnpm exec vitest run --config vitest.e2e.config.ts --retry=0 --maxWorkers=1
+          pnpm exec vitest run --config config/vitest/e2e.config.ts --retry=0 --maxWorkers=1
           rsh/Modules/Official/sandbox/sandbox-local/tests/child-process-bwrap.e2e.ts
-          && pnpm exec vitest run --config vitest.snapshot.config.ts snapshots/native-sdk/legacy-continuable.snapshot.ts
+          && pnpm exec vitest run --config config/vitest/snapshot.config.ts snapshots/native-sdk/legacy-continuable.snapshot.ts
         env:
           RSH_REQUIRE_BWRAP_E2E: '1'
       - name: Windows SDK child operator path regression
         if: runner.os == 'Windows'
         run: >-
-          pnpm exec vitest run --config vitest.e2e.config.ts --retry=0 --maxWorkers=1
+          pnpm exec vitest run --config config/vitest/e2e.config.ts --retry=0 --maxWorkers=1
           rsh/Modules/Official/sandbox/sandbox-local/tests/child-process-bwrap.e2e.ts
       - name: Python SDK workspace instructions replay
         if: runner.os == 'Linux'
         run: >-
-          pnpm exec vitest run --config vitest.snapshot.config.ts --maxWorkers=1
+          pnpm exec vitest run --config config/vitest/snapshot.config.ts --maxWorkers=1
           snapshots/native-sdk/scheduled-root-origin.snapshot.ts
           snapshots/native-sdk/external-operation.snapshot.ts
           snapshots/native-sdk/skills.snapshot.ts
@@ -142,7 +142,7 @@ jobs:
         env:
           RSH_NATIVE_SDK_PYTHON: ${{ steps.sdk-python.outputs.python }}
       - name: Native terminal profile smoke
-        run: pnpm exec vitest run --config vitest.snapshot.config.ts snapshots/native-tui/native-tui.snapshot.ts
+        run: pnpm exec vitest run --config config/vitest/snapshot.config.ts snapshots/native-tui/native-tui.snapshot.ts
         env:
           RSH_EXAMPLE_MODE: lib
       - name: Install Playwright Chromium and hosted dependencies
@@ -184,7 +184,7 @@ jobs:
       - name: Prepare Linux workspace-write sandbox
         if: runner.os == 'Linux'
         shell: bash
-        run: bash rsh/Scripts/prepare-ci-bubblewrap.sh
+        run: bash rsh/Scripts/ci/prepare-ci-bubblewrap.sh
       - name: Build official Web and desktop sources
         run: pnpm run build:official
       # Packed consumer verification starts here; keep shared setup above.
@@ -215,5 +215,5 @@ jobs:
       - name: Windows SDK snapshot regressions
         if: runner.os == 'Windows'
         run: |
-          pnpm exec vitest run --config vitest.snapshot.config.ts snapshots/native-sdk/legacy-continuable.snapshot.ts
+          pnpm exec vitest run --config config/vitest/snapshot.config.ts snapshots/native-sdk/legacy-continuable.snapshot.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

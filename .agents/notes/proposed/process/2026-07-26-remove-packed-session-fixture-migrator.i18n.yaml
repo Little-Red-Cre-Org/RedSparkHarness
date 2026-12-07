@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/proposed/process/2026-07-26-remove-packed-session-fixture-migrator.md
-2026-07-26-remove-packed-session-fixture-migrator.md: 2c4a6bac65486170723da443243a4a00b0b991fc
-2026-07-26-remove-packed-session-fixture-migrator.zh.md: 3cf4d3717bef5cd4a60bca6abb253965c3439c4a
+2026-07-26-remove-packed-session-fixture-migrator.md: 43a1ad0e24c4227d4fcf464dbf343eed0719cc9d
+2026-07-26-remove-packed-session-fixture-migrator.zh.md: 945ddcaeac4f520207b17808a21d3d4fdeb020ff

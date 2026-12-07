@@ -12,7 +12,7 @@ import { serializeNativeExternalJson } from '@redspark/rsh-native-subagent'
 import { SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
 import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl'
 import { shippedNativeProfileComposition } from '../../rsh/Programs/CLI/src/native-profile-template.ts'
-import { assertWorkspaceOutsideTemp, outsideTempWorkspaceParent } from '../../rsh/Scripts/snapshot-workspace-parent.ts'
+import { assertWorkspaceOutsideTemp, outsideTempWorkspaceParent } from '../../rsh/Scripts/snapshots/snapshot-workspace-parent.ts'
 import { SessionId } from '@redspark/rsh-session/native'
 import { captureExpectedWorkspaceSnapshot, captureWorkspaceSnapshot, formatSystemPromptSnapshot,
   formatToolSchemasSnapshot, normalizedSystemPrompts, normalizedToolSchemas, normalizeSessionSnapshot,

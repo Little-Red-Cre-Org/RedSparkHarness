@@ -3,8 +3,8 @@ import { globSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { repositoryConfigHost } from './ts-project.ts'
-import { PACKAGE_MANIFEST_GLOBS, RETIRED_SESSION_FIXTURE_PACKAGES } from './workspace-manifest-globs.ts'
+import { repositoryConfigHost } from './shared/ts-project.ts'
+import { PACKAGE_MANIFEST_GLOBS, RETIRED_SESSION_FIXTURE_PACKAGES } from './shared/workspace-manifest-globs.ts'
 
 const knownOrphanEntries = new Set(['node_modules', 'lib', '.typecheck'])
 

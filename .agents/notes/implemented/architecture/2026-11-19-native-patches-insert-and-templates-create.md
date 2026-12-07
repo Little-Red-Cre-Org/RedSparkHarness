@@ -20,7 +20,7 @@ Standard template names (`web`, `headless`, `sdk`, `acp`, `rsh`) keep creating l
 
 ## Alternatives considered
 
-**Map every template name to Native immediately.** Rejected. `rsh/Scripts/smoke-python-runtime.py` and the WebWorker preview packer create `legacy-sdk`/`legacy-web` profiles and patch Cordis row ids; they need their own Native ports first.
+**Map every template name to Native immediately.** Rejected. `rsh/Scripts/build/smoke-python-runtime.py` and the WebWorker preview packer create `legacy-sdk`/`legacy-web` profiles and patch Cordis row ids; they need their own Native ports first.
 
 **Add a separate `--from-native-template` flag.** Rejected. It would duplicate the creation rules and leave a second flag to delete when the legacy boot retires.
 

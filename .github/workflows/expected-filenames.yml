@@ -25,4 +25,4 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Check tracked filenames
-        run: rsh/Scripts/check-expected-filenames.sh
+        run: rsh/Scripts/verify/check-expected-filenames.sh
