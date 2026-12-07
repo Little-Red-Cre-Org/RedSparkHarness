@@ -545,7 +545,7 @@ def assert_installed_wheel_environment() -> Path:
         path = Path(module_file).resolve()
         if not path.is_relative_to(prefix):
             raise AssertionError(f"installed module {name} came from outside the virtual environment: {path}")
-        if path.is_relative_to(repo_root):
+        if path.is_relative_to(REPO_ROOT):
             raise AssertionError(f"installed module {name} came from the repository checkout: {path}")
         imported[name] = path
 
@@ -730,7 +730,7 @@ def read_native_sdk_reference(name: str) -> dict[str, object]:
     owner_path = entry.get("owner")
     if owner_path is not None:
         resolved_owner = (NATIVE_SDK_REFERENCES.parent / str(owner_path)).resolve()
-        if not resolved_owner.is_relative_to(repo_root) or not resolved_owner.is_file():
+        if not resolved_owner.is_relative_to(REPO_ROOT) or not resolved_owner.is_file():
             raise AssertionError(f"Native SDK reference owner is missing or outside the checkout: {resolved_owner}")
         entry["ownerPath"] = resolved_owner
     entry["sessionPath"] = session_path
