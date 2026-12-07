@@ -29,4 +29,4 @@ interface TodoItem {
 
 ## Durable event and invariant
 
-The package declaration-merges `todo/write: { todos: TodoItem[] }` into `SessionEventMap`. The event is log-only and carries the complete replacement list; the generated [persistence catalog](../persistence-catalog.md#todowrite--log-only) records its declaration site. The package's invariant companion validates existing and newly attached Native Session owners in one pass, then tracks committed turn boundaries incrementally so every live `todo/write` is checked before append without rescanning the log.
+The package declaration-merges `todo/write: { todos: TodoItem[] }` into `SessionEventMap`. The event is log-only and carries the complete replacement list; the generated [persistence catalog](../generated/persistence-catalog.md#todowrite--log-only) records its declaration site. The package's invariant companion validates existing and newly attached Native Session owners in one pass, then tracks committed turn boundaries incrementally so every live `todo/write` is checked before append without rescanning the log.

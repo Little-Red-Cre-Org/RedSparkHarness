@@ -24,7 +24,7 @@ Five serial phases: A closes the legacy exits, B completes Native capability, C 
 | 110 value-level, 142 type-only | 824 files value-level, 456 files type-only | Type-only removal is the larger half of D |
 | 48 packages, 51 classes, 15 in Core+Engine | 70 classes repo-wide; 23 in Core+Engine, plus 2 in `Core/vendor` | C covers eight more classes than budgeted |
 | The six core libraries are all `extends Service` | Confirmed; none has an external subclass, and 15 of the 23 already ship a Native provider | C pays for consumer rewrites, not providers |
-| Four zero-reference packages are immediately deletable | Three; `dsh-python-runtime-closure` is the deploy root named by `rsh/Scripts/build-exe-for-python-sdk.ts:23` | E1 shrinks; the deploy root becomes the reverse checklist |
+| Four zero-reference packages are immediately deletable | Three; `dsh-python-runtime-closure` is the deploy root named by `rsh/Scripts/build/build-exe-for-python-sdk.ts:23` | E1 shrinks; the deploy root becomes the reverse checklist |
 | Eleven scenes need a `<scene>-native.snapshot.ts` | 246 cases; 39 replay on native profiles, 207 on legacy or web | B is counted in cases, not scenes |
 
 ### Coverage sorts into three grades
@@ -41,7 +41,7 @@ These three grades are the 2026-11-12 measurement. [Cordis cleanup keeps the leg
 
 ### The Native half is already Cordis-free
 
-No file on a Native side reads a Cordis service name: no `native.ts` and no `src/native-*` file calls `ctx.sessions`, `ctx.tools` or any other `ctx.<service>`. Native entries resolve dependencies through capability keys, and 103 distinct keys are provided across the tree. Two packages host a Cordis plugin from a Native entry on purpose — `rsh/Core/runtime-diagnostics/cordis-bridge` and `rsh/Engine/preset/native-persona` — and `rsh/Scripts/native-package-policy.ts` records both.
+No file on a Native side reads a Cordis service name: no `native.ts` and no `src/native-*` file calls `ctx.sessions`, `ctx.tools` or any other `ctx.<service>`. Native entries resolve dependencies through capability keys, and 103 distinct keys are provided across the tree. Two packages host a Cordis plugin from a Native entry on purpose — `rsh/Core/runtime-diagnostics/cordis-bridge` and `rsh/Engine/preset/native-persona` — and `rsh/Scripts/shared/native-package-policy.ts` records both.
 
 That bounds phase C: it is not 165 entry rewrites but the deletion of each legacy half, which concentrates in 1280 files carrying 399k lines. `rsh/Modules/Official` (94k) and `rsh/Programs/Web` (89k) hold nearly half of that.
 

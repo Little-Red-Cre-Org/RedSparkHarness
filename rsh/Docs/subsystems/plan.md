@@ -26,6 +26,6 @@ The required `section` is a nonblank guidance string carried in the entry notice
 
 ## The exit tool and /plan command
 
-[`exit_plan_mode`](../tool-catalog.md#redsparkrsh-plan-mode) stays registered and accepts execution during plan mode. It sends Markdown starting with a level-one heading to the [user question service](user-questions.md) for review. Approval records the silent exit at the next accepted step.
+[`exit_plan_mode`](../generated/tool-catalog.md#redsparkrsh-plan-mode) stays registered and accepts execution during plan mode. It sends Markdown starting with a level-one heading to the [user question service](user-questions.md) for review. Approval records the silent exit at the next accepted step.
 
 With `commands` installed, `/plan` enters, `/plan off` exits, and other arguments submit a user message for the next step. Web controls use `planMode.state(owner)` and `planMode.select(owner, active, signal)` to read and select mode for the exact active Session owner.

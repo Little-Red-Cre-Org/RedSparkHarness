@@ -18,7 +18,7 @@ Pull-request CI runs snapshot files named one by one in `.github/workflows/redsp
 
 Delete both runners. A fixture directory outlives its Cordis runner when a Native replay reads it, and its `snapshot.yml` then names the profile that replay uses.
 
-`snapshots/session/headless.snapshot.ts` and `snapshots/sdk/sdk.snapshot.ts` are gone, and `rsh/Scripts/session-snapshot-corpus.corpus.ts` no longer lists them or accepts `legacy-headless` under `snapshots/session/`.
+`snapshots/session/headless.snapshot.ts` and `snapshots/sdk/sdk.snapshot.ts` are gone, and `rsh/Scripts/snapshots/session-snapshot-corpus.corpus.ts` no longer lists them or accepts `legacy-headless` under `snapshots/session/`.
 
 What happened to each member:
 
@@ -50,7 +50,7 @@ The whole corpus still has no pull-request CI job, so a runner outside the workf
 
 ## Verification
 
-`pnpm run test:snapshot` collects neither deleted runner, and `rsh/Scripts/session-snapshot-corpus.corpus.ts` passes: every `snapshots/session/` manifest now declares `profile: headless`, every composition pin still resolves, and the adapter list matches the remaining `*.snapshot.ts` files.
+`pnpm run test:snapshot` collects neither deleted runner, and `rsh/Scripts/snapshots/session-snapshot-corpus.corpus.ts` passes: every `snapshots/session/` manifest now declares `profile: headless`, every composition pin still resolves, and the adapter list matches the remaining `*.snapshot.ts` files.
 
 `snapshots/native-headless/pwsh-tool-turn-native.snapshot.ts` still finds its session fixture in `snapshots/session/pwsh-tool-turn`; it reads that directory by path and never consults the manifest. Its replay needs a prior `pnpm run build` because it launches `rsh/Programs/CLI/lib/bin.js`.
 

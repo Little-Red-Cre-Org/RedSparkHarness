@@ -10,9 +10,9 @@ Status: implemented
 
 ## Decision
 
-[原生 Web Host](../../../../rsh/Programs/Web/host/native-web-host/README.zh.md) 与[资源构建器](../../../../rsh/Programs/Web/host/native-web-assets/README.zh.md)属于纯 Host owner。[显式编译目标](../../../../rsh/Scripts/native-package-policy.ts)让 Node 和构建器源码保持在 Host 面。[Connection](../../../../rsh/Programs/Web/client/connection/README.zh.md) 与 [UI Renderer](../../../../rsh/Programs/Web/client/ui-renderer/README.zh.md) 保留兼容入口，并按既有原生 Client installer 描述登记。Connection 的 native-host、native-http-bridge 与资源构建器的 native-client 出口按实际 Host 面检查。
+[原生 Web Host](../../../../rsh/Programs/Web/host/native-web-host/README.zh.md) 与[资源构建器](../../../../rsh/Programs/Web/host/native-web-assets/README.zh.md)属于纯 Host owner。[显式编译目标](../../../../rsh/Scripts/shared/native-package-policy.ts)让 Node 和构建器源码保持在 Host 面。[Connection](../../../../rsh/Programs/Web/client/connection/README.zh.md) 与 [UI Renderer](../../../../rsh/Programs/Web/client/ui-renderer/README.zh.md) 保留兼容入口，并按既有原生 Client installer 描述登记。Connection 的 native-host、native-http-bridge 与资源构建器的 native-client 出口按实际 Host 面检查。
 
-[发布白名单](../../../../rsh/Scripts/check-workspace-constraints.ts)仅接受这四个 manifest 已列出的原生 bundle 与 Connection 传输共享文件。每个登记的公开入口仍必须有真实源码导出；源码扫描继续拒绝 Cordis 和缺失引用。
+[发布白名单](../../../../rsh/Scripts/verify/check-workspace-constraints.ts)仅接受这四个 manifest 已列出的原生 bundle 与 Connection 传输共享文件。每个登记的公开入口仍必须有真实源码导出；源码扫描继续拒绝 Cordis 和缺失引用。
 
 缺失 exports 的 manifest 返回缺失源码诊断，不抛出索引 TypeError，也不被当作有效入口。
 

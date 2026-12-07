@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/simplification/2026-12-03-cordis-bundle-retirement.md
-2026-12-03-cordis-bundle-retirement.md: 7224bb65231a4e533a175f5f7fbcecd321abe982
-2026-12-03-cordis-bundle-retirement.zh.md: 760b02ba5fe6a5ca3e174489f37afba431ea248c
+2026-12-03-cordis-bundle-retirement.md: 68b932847848d87cef6a3cd881cdb03ef8ece287
+2026-12-03-cordis-bundle-retirement.zh.md: 19b75864b0b36f84ee6fd981be05fdbc59471493

@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-10-08-cordis-free-leaf-packages.md
-2026-10-08-cordis-free-leaf-packages.md: e007c55fb4752505cf87ca99d66a4bc369e8f274
-2026-10-08-cordis-free-leaf-packages.zh.md: 49d4455d7e3204ad4e8bb3a5ece8fe116cb75b5a
+2026-10-08-cordis-free-leaf-packages.md: 2ae7a328af766617d4013ff24b783b48d398e55d
+2026-10-08-cordis-free-leaf-packages.zh.md: 35dd905e808082c010c443382ff90000c5456bf6

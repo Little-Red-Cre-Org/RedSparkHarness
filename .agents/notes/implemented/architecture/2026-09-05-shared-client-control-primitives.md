@@ -54,7 +54,7 @@ A mechanical search groups these controls with the promoted three. They stay in 
 
 **Rendering no dot for `pending` and `unloading` instead of adding `idle`.** Rejected. Those rows show a grey dot today, and dropping it would remove information from the inventory in a change whose purpose is to consolidate presentation.
 
-**Putting the reuse rule in the root `AGENTS.md`.** Rejected. The rule governs `rsh/Programs/Web/client` alone, and the root file sits exactly at its 1950-word ceiling in `rsh/Scripts/doc-budgets.manifest.json`, so stating it there would have to displace an unrelated repository-wide rule.
+**Putting the reuse rule in the root `AGENTS.md`.** Rejected. The rule governs `rsh/Programs/Web/client` alone, and the root file sits exactly at its 1950-word ceiling in `rsh/Scripts/docs/doc-budgets.manifest.json`, so stating it there would have to displace an unrelated repository-wide rule.
 
 ## Testing
 

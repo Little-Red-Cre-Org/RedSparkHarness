@@ -22,7 +22,7 @@ The Python runtime packages Native dependencies through its [staging prune and m
 
 The desktop startup spec's paths mock exports `desktopUserDataPath: () => 'desktop-test-user-data'` and does not call `resolveRshHome`. The fake `app` provides `setPath: vi.fn()`. `main.ts` and `paths.ts` are unchanged.
 
-On `matrix.runner == 'seatbelt'`, the sandbox workflow runs `pnpm run build` immediately before `pnpm run test`. bwrap and landlock do not. The `test` script is unchanged. The job `timeout-minutes` is 60. Neither the job nor the unit step sets `continue-on-error`, and the step does not narrow or skip files. `rsh/Scripts/ci-workflow.spec.ts` asserts that order, the missing `continue-on-error`, and the 60-minute budget.
+On `matrix.runner == 'seatbelt'`, the sandbox workflow runs `pnpm run build` immediately before `pnpm run test`. bwrap and landlock do not. The `test` script is unchanged. The job `timeout-minutes` is 60. Neither the job nor the unit step sets `continue-on-error`, and the step does not narrow or skip files. `rsh/Scripts/ci/ci-workflow.spec.ts` asserts that order, the missing `continue-on-error`, and the 60-minute budget.
 
 ## Alternatives considered
 

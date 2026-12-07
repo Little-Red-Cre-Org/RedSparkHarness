@@ -1,7 +1,7 @@
 import { globSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { defineConfig } from 'tsdown'
-import { PACKAGE_MANIFEST_GLOBS } from './rsh/Scripts/workspace-manifest-globs.ts'
+import { PACKAGE_MANIFEST_GLOBS } from './rsh/Scripts/shared/workspace-manifest-globs.ts'
 
 function isBuildFaceClient(value: unknown): boolean {
   if (value === undefined || value === 'host') return false

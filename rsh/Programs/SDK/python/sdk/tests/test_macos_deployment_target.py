@@ -10,7 +10,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[6]
-SCRIPT = ROOT / "rsh" / "Scripts" / "check-macos-deployment-target.py"
+SCRIPT = ROOT / "rsh" / "Scripts" / "verify" / "check-macos-deployment-target.py"
 checker = SimpleNamespace(**runpy.run_path(str(SCRIPT)))
 
 

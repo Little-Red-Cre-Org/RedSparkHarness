@@ -93,7 +93,7 @@ pnpm exec vitest run \
   rsh/Compatibility/DSH/bridge/compat-dsh-runtime/tests/native.spec.ts \
   rsh/Modules/Official/fs/tool-fs/tests/runtime-loader-composition.spec.ts \
   rsh/Compatibility/DSH/bundle/base/tests/base.spec.ts \
-  rsh/Scripts/verify-source-import-graph.spec.ts
+  rsh/Scripts/verify/verify-source-import-graph.spec.ts
 ```
 
 Coverage boundary: Loader smoke, app-boot/profile, the legacy filesystem Loader composition, and base-bundle suites cover legacy config and Cordis composition; compat-plugin-host covers local owner constraints, awaited disposal, and replacement semantics; the four filesystem bridge suites cover this Native Host slice. This set is not the complete suite for all historical DSH plugins, and it does not establish that Client HMR and Native plugin replacement are equivalent.

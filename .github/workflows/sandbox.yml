@@ -117,7 +117,7 @@ jobs:
           NO_COLOR: 1
         run: |
           set -u +e -o pipefail
-          out=$(pnpm exec vitest run --config vitest.e2e.config.ts \
+          out=$(pnpm exec vitest run --config config/vitest/e2e.config.ts \
             rsh/Modules/Official/sandbox/sandbox-local/tests/${{ matrix.runner }}.e2e.ts \
             rsh/Modules/Official/shell/bash-sandbox/tests/${{ matrix.runner }}.e2e.ts 2>&1); status=$?
           echo "$out"
@@ -139,7 +139,7 @@ jobs:
           NO_COLOR: 1
         run: |
           set -u +e -o pipefail
-          out=$(pnpm exec vitest run --config vitest.e2e.config.ts \
+          out=$(pnpm exec vitest run --config config/vitest/e2e.config.ts \
             rsh/Modules/Official/sandbox/sandbox-local/tests/packed-install.e2e.ts 2>&1); status=$?
           echo "$out"
           [ "$status" -eq 0 ]

@@ -10,15 +10,15 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
-import { CLIENT_BUILD_PROFILE_SELECTOR } from './client-build-environment.ts'
-import { COVERAGE_EXEMPT_ENV, coverageExemptHeavySuites } from './coverage-exempt.ts'
+import { CLIENT_BUILD_PROFILE_SELECTOR } from './build/client-build-environment.ts'
+import { COVERAGE_EXEMPT_ENV, coverageExemptHeavySuites } from './coverage/coverage-exempt.ts'
 import {
   COVERAGE_PARTITIONS_ENV,
   COVERAGE_TEST_TIMEOUT_ENV,
   coverageTestTimeoutArgs,
   parseCoveragePartitionCount,
-} from './coverage-partitions.ts'
-import { pnpmInvocation } from './pnpm-invocation.ts'
+} from './coverage/coverage-partitions.ts'
+import { pnpmInvocation } from './shared/pnpm-invocation.ts'
 
 /** A named aggregate exposed by the gate runner. */
 export type Mode =
@@ -400,7 +400,7 @@ function nodeCompatSmokeGates(): Gate[] {
     pnpmExec('vitest-jsdom-smoke', [
       'vitest',
       'run',
-      'rsh/Scripts/vitest-environment.compat.spec.ts',
+      'rsh/Scripts/shared/vitest-environment.compat.spec.ts',
     ], { label: 'Vitest jsdom smoke' }),
   ]
   return gates
@@ -607,7 +607,7 @@ function lintGate(options: { needs?: string[] } = {}): Gate {
 // The heavy suites run uninstrumented beside the thresholded gate: their
 // compiler- and subprocess-bound fixtures pay a multiple of their runtime
 // under v8 instrumentation while contributing nothing the thresholds need
-// (membership rules in rsh/Scripts/coverage-exempt.ts).
+// (membership rules in rsh/Scripts/coverage/coverage-exempt.ts).
 //
 // RSH_COVERAGE_MAX_WORKERS is the ordinary lane's worker budget, so the two
 // parallel gates split it instead of each claiming it whole. When
@@ -779,16 +779,16 @@ function docSyncLeafGates(options: {
     pnpmScript('skill-invocation-metadata', 'verify-skill-invocation-metadata', { label: 'skill invocation metadata', quick: true }),
     pnpmScript('translation-prompt', 'verify-translation-prompt', { label: 'translation prompt', quick: true }),
     pnpmScript('doc-budgets', 'verify-doc-budgets', { label: 'doc budgets', quick: true }),
-    pnpmExec('doc-standard-tests', ['vitest', 'run', 'rsh/Scripts/doc-standard.spec.ts'], {
+    pnpmExec('doc-standard-tests', ['vitest', 'run', 'rsh/Scripts/docs/doc-standard.spec.ts'], {
       label: 'documentation standard tests',
       quick: true,
     }),
     pnpmExec('docs-site-projection', [
       'vitest',
       'run',
-      'rsh/Scripts/project-doc-site.spec.ts',
-      'rsh/Scripts/verify-doc-site-fragments.spec.ts',
-      'rsh/Scripts/verify-doc-site-render.spec.ts',
+      'rsh/Scripts/docs/project-doc-site.spec.ts',
+      'rsh/Scripts/verify/verify-doc-site-fragments.spec.ts',
+      'rsh/Scripts/verify/verify-doc-site-render.spec.ts',
     ], {
       label: 'documentation site checks',
     }),
@@ -810,7 +810,7 @@ function builtBinSmokeGate(needs: string[] = ['build']): Gate {
     'vitest',
     'run',
     '--config',
-    'vitest.e2e.config.ts',
+    'config/vitest/e2e.config.ts',
     'rsh/Programs/CLI/tests/built-bin.e2e.ts',
     'rsh/Programs/CLI/tests/profiles/native-deepseek/native-deepseek-contributions.e2e.ts',
     'rsh/Programs/Web/host/directory-picker-native/tests/built-worker.e2e.ts',

@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-10-18-python-runtime-declared-closure.md
-2026-10-18-python-runtime-declared-closure.md: 673fd41306c2e98f01974684fb251157cf19aeeb
-2026-10-18-python-runtime-declared-closure.zh.md: 2fc8c044a6873caa32a48d06860153eba990ed84
+2026-10-18-python-runtime-declared-closure.md: 3af84c0171274a82fbbca5e599fb2a3725d9e395
+2026-10-18-python-runtime-declared-closure.zh.md: a1c834d121e2d626ea199dc9a53c874f66e495f6

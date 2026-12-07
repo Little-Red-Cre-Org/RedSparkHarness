@@ -114,7 +114,7 @@ jobs:
           fi
 
       - name: Run the Wine Windows gates
-        run: bash rsh/Scripts/wine-windows-gates.sh
+        run: bash rsh/Scripts/ci/wine-windows-gates.sh
 
       - name: Shut down wineserver
         if: always()
@@ -169,7 +169,7 @@ jobs:
         run: pnpm --filter @redspark/rsh-web-frontend exec playwright install chromium
 
       - name: Prepare bubblewrap (unrestrict userns)
-        run: bash rsh/Scripts/prepare-ci-bubblewrap.sh
+        run: bash rsh/Scripts/ci/prepare-ci-bubblewrap.sh
 
       - name: Run complete unsharded primary Node CI serially
         env:
@@ -492,7 +492,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile &
           install_pid=$!
-          bash rsh/Scripts/prepare-ci-bubblewrap.sh &
+          bash rsh/Scripts/ci/prepare-ci-bubblewrap.sh &
           sandbox_pid=$!
           install_status=0
           wait "$install_pid" || install_status=$?

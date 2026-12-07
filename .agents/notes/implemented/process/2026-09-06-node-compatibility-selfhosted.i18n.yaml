@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-09-06-node-compatibility-selfhosted.md
-2026-09-06-node-compatibility-selfhosted.md: f0097524014416b015e67eb8bb2a80cd3b0fcac7
-2026-09-06-node-compatibility-selfhosted.zh.md: 0fb46152dcc2c8275d71d7cc59a88e49eb7cd8c8
+2026-09-06-node-compatibility-selfhosted.md: 586f1db1f0c28d4584d4de68c14838bc9c196d33
+2026-09-06-node-compatibility-selfhosted.zh.md: 65389a4579265d0bd4e5efa9153d3e3e6a9ea059

@@ -104,7 +104,7 @@ Native Host profile 会与 Native `dsh-skill`、`dsh-native-tools` 和 request-c
 
 - [skill 子系统参考](../../../../Docs/subsystems/skills.zh.md)——目录背后的注册表与提供方词汇。
 - [skill 包](../skill/README.zh.md)——注册表与共享的 `renderSkillContent` 渲染。
-- [生成工具目录](../../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-skill)——模型接收的精确 `skill` schema。
+- [生成工具目录](../../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-skill)——模型接收的精确 `skill` schema。
 - [用户显式 skill 调用 Agent Note](../../../../../.agents/notes/archived/feature/2026-08-08-user-explicit-skill-invocation.md)——`/name` 手势设计。
 
 -----
@@ -145,7 +145,7 @@ A user may also invoke a skill directly; its <skill_content> block then appears 
 
 #### 模型看到什么
 
-模型会看到生成的 [`skill` schema](../../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-skill)。
+模型会看到生成的 [`skill` schema](../../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-skill)。
 
 #### Token 影响
 

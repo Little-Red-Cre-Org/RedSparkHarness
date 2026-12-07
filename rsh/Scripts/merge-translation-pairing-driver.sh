@@ -10,7 +10,7 @@ current_path=$2
 other_path=$3
 meta_path=$4
 driver_directory=$(CDPATH= cd -P "$(dirname "$0")" && pwd) || exit 129
-driver_path=$driver_directory/merge-translation-pairing.ts
+driver_path=$driver_directory/i18n/merge-translation-pairing.ts
 
 if command -v node >/dev/null 2>&1 \
   && node --import tsx/esm "$driver_path" --probe >/dev/null 2>&1; then

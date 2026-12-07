@@ -144,7 +144,7 @@ function main(): void {
         'vitest',
         'run',
         '--config',
-        'vitest.e2e.config.ts',
+        'config/vitest/e2e.config.ts',
         '--reporter=verbose',
         '--no-file-parallelism',
         'rsh/Programs/CLI/tests/profiles/native-headless/tests/packed-jobs.e2e.ts',

@@ -64,7 +64,7 @@ The library is a chain of single-purpose steps, one function each: validate the 
 
 ### `hook/*` session events
 
-The `hook/invoked` and `hook/result` events are declaration-merged into `SessionEventMap` as log-only records: like `compaction/*`, they are not surface events and carry no `surfaceOp`. A `hook/result` pairs with its `hook/invoked` by `handlerId`, and `appendHookResult` owns the decision rule. Payloads and per-event JSDoc live in the generated [persistence log event catalog](../../../../Docs/persistence-catalog.md).
+The `hook/invoked` and `hook/result` events are declaration-merged into `SessionEventMap` as log-only records: like `compaction/*`, they are not surface events and carry no `surfaceOp`. A `hook/result` pairs with its `hook/invoked` by `handlerId`, and `appendHookResult` owns the decision rule. Payloads and per-event JSDoc live in the generated [persistence log event catalog](../../../../Docs/generated/persistence-catalog.md).
 
 Invocation and result records must sit inside an open turn: `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, and `Stop` satisfy that relation by construction, while `SessionStart` contributes context through the opening request without writing a `hook/*` record. The invariant companion registers on Native `invariants` and rejects `hook/*` events appended outside an open turn, a result without a matching invoked, an unknown dialect, or a non-finite duration.
 
@@ -105,7 +105,7 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Hook protocol library Agent Note](../../../../../.agents/notes/archived/feature/2026-06-30-hook-protocol-lib.md) — why the protocol core is shared and what each bridge owns.
 - [Hook bridges Agent Note](../../../../../.agents/notes/archived/feature/2026-06-30-hook-bridges.md) — how the two bridges use these primitives.
 - [Interception extension-points Agent Note](../../../../../.agents/notes/implemented/feature/2026-06-30-interception-extension-points.md) — the typed-Decision surface the bridges map onto.
-- [Generated persistence log event catalog](../../../../Docs/persistence-catalog.md) — the `hook/*` event payloads and per-event JSDoc.
+- [Generated persistence log event catalog](../../../../Docs/generated/persistence-catalog.md) — the `hook/*` event payloads and per-event JSDoc.
 
 -----
 

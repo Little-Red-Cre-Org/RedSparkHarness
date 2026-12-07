@@ -101,7 +101,7 @@ kind: "package-reference"
 
 - [goal 服务](../goal/README.zh.md)——工具变更的 goal 状态与生命周期。
 - [goal 组地图](../README.zh.md)——goal 各包及其组合方式。
-- [生成的工具目录](../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-goal)——模型接收的精确 schema。
+- [生成的工具目录](../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-goal)——模型接收的精确 schema。
 - [goal 工具 Agent Note](../../../../.agents/notes/implemented/feature/2026-07-19-model-facing-goal-tools.zh.md)——权限拆分与 UX 决策。
 
 -----
@@ -133,7 +133,7 @@ Use goal tools for one long-running completion objective in the current session.
 
 #### 模型看到的内容
 
-生成的 [`get_goal`、`create_goal` 和 `update_goal` schema](../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-goal)。成功结果是紧凑 JSON。变更会追加 goal 领域的持久 `goal/change` 事件，而不会将模型上下文加入队列。结果中的 `activation` 是实时观察值，绝不会成为回放权限依据。
+生成的 [`get_goal`、`create_goal` 和 `update_goal` schema](../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-goal)。成功结果是紧凑 JSON。变更会追加 goal 领域的持久 `goal/change` 事件，而不会将模型上下文加入队列。结果中的 `activation` 是实时观察值，绝不会成为回放权限依据。
 
 #### Token 影响
 

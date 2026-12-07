@@ -9,7 +9,7 @@ import { JsonlSessionBackend } from '@redspark/rsh-session-persistence-jsonl'
 import { SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
 import { deriveReplayScript, parseSessionLog } from '@redspark/rsh-llm-replay'
 import { shippedNativeProfileComposition } from '../../rsh/Programs/CLI/src/native-profile-template.ts'
-import { assertWorkspaceOutsideTemp, outsideTempWorkspaceParent } from '../../rsh/Scripts/snapshot-workspace-parent.ts'
+import { assertWorkspaceOutsideTemp, outsideTempWorkspaceParent } from '../../rsh/Scripts/snapshots/snapshot-workspace-parent.ts'
 import {
   captureExpectedWorkspaceSnapshot,
   captureWorkspaceSnapshot,

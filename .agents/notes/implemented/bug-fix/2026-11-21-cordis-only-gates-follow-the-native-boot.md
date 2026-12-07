@@ -12,7 +12,7 @@ English | [中文](2026-11-21-cordis-only-gates-follow-the-native-boot.zh.md)
 
 `rsh/Programs/SDK/python/sdk/tests/test_bundled_runtime.py` built a `legacy-sdk` profile from `@redspark/rsh-base` and `@redspark/rsh-sdk-app` and asserted that a missing patch entry surfaced. The CLI now rejects the profile before any patch is read, so the case either skipped or failed for a reason unrelated to its assertion.
 
-`rsh/Scripts/verify-runtime-closure.ts` still listed `rsh/Programs/CLI/src/bin.ts` importing `@redspark/rsh-app-boot`, an edge the launcher no longer has. The guard could not fail.
+`rsh/Scripts/verify/verify-runtime-closure.ts` still listed `rsh/Programs/CLI/src/bin.ts` importing `@redspark/rsh-app-boot`, an edge the launcher no longer has. The guard could not fail.
 
 ## Decision
 
@@ -40,4 +40,4 @@ No Cordis package becomes deletable: the bundles, `rsh-app-boot`, and `rsh-cmdli
 
 - `pnpm run typecheck`
 - `pnpm run verify-runtime-closure:native-cli` (13 templates, 274 packages)
-- `npx vitest run rsh/Scripts/verify-runtime-closure.spec.ts` (9 tests)
+- `npx vitest run rsh/Scripts/verify/verify-runtime-closure.spec.ts` (9 tests)

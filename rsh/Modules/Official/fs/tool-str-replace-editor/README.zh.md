@@ -91,7 +91,7 @@ Native 工具将文件观察和变更守卫交给对应作用域的策略。创�
 - [tool-fs](../tool-fs/README.zh.md)——替代的 `read`/`write`/`edit` 工具套件。
 - [fs-observation-policy](../fs-observation-policy/README.zh.md)——通过 `fs/*` 事件防护变更的策略插件。
 - [fs-sandbox](../fs-sandbox/README.zh.md)——围栏变更的沙箱强制后端。
-- [生成工具目录](../../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-str-replace-editor)——本包注册的穷尽式 schema。
+- [生成工具目录](../../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-str-replace-editor)——本包注册的穷尽式 schema。
 
 -----
 
@@ -102,7 +102,7 @@ Native 工具将文件观察和变更守卫交给对应作用域的策略。创�
 
 #### 模型看到的内容
 
-生成的 [`str_replace_editor` schema](../../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-str-replace-editor)，包含配置的 `description`。本插件不贡献独立系统提示词段。
+生成的 [`str_replace_editor` schema](../../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-str-replace-editor)，包含配置的 `description`。本插件不贡献独立系统提示词段。
 
 #### Token 影响
 

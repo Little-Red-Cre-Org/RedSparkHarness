@@ -82,7 +82,7 @@ Three to seven adjacent pages, closest prerequisite first, one short phrase each
 
 <a id="known-limitations-and-deferred-work"></a>
 
-One orienting sentence, then top-level bullets naming current package constraints. Packages with none use the allowlist in rsh/Scripts/verify-package-readme-limitations.ts.
+One orienting sentence, then top-level bullets naming current package constraints. Packages with none use the allowlist in rsh/Scripts/verify/verify-package-readme-limitations.ts.
 
 <a id="dev-note"></a>
 ### Dev Note

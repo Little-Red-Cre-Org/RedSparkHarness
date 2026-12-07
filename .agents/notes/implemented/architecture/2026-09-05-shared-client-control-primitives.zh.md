@@ -54,7 +54,7 @@ Status: implemented
 
 **让 `pending` 与 `unloading` 不渲染点，而不是新增 `idle`。** 否决。这两行今天显示灰点，在一个目的是统一呈现的改动里把它删掉，等于从清单中拿走信息。
 
-**把复用规则写进根 `AGENTS.md`。** 否决。这条规则只管 `rsh/Programs/Web/client`，而根文件正好处在 `rsh/Scripts/doc-budgets.manifest.json` 给它的 1950 词上限上，写在那里就必须挤掉一条不相干的仓库级规则。
+**把复用规则写进根 `AGENTS.md`。** 否决。这条规则只管 `rsh/Programs/Web/client`，而根文件正好处在 `rsh/Scripts/docs/doc-budgets.manifest.json` 给它的 1950 词上限上，写在那里就必须挤掉一条不相干的仓库级规则。
 
 ## Testing
 

@@ -10,7 +10,7 @@ Host 负责安装顺序、作用域可见性、已接纳操作和清理。插件
 
 ## 包归属
 
-[Core、Engine、Modules 与 Programs](../README.zh.md#package-groups) 分别负责基础设施、Agent 执行和持久数据、能力实现及应用装配。Engine 使用 Modules 发布的 Definition。兼有 Definition 与安装入口的 Module 通过 `dsh.runtime.definitionExports` 标出共享导出。[生产源码检查](../Scripts/verify-source-import-graph.ts) 解析 Host 与 Client 编译图，并检查类型导入在内的实际工作区依赖。
+[Core、Engine、Modules 与 Programs](../README.zh.md#package-groups) 分别负责基础设施、Agent 执行和持久数据、能力实现及应用装配。Engine 使用 Modules 发布的 Definition。兼有 Definition 与安装入口的 Module 通过 `dsh.runtime.definitionExports` 标出共享导出。[生产源码检查](../Scripts/verify/verify-source-import-graph.ts) 解析 Host 与 Client 编译图，并检查类型导入在内的实际工作区依赖。
 
 ## Profile 与覆盖文件
 
@@ -22,7 +22,7 @@ Host 负责安装顺序、作用域可见性、已接纳操作和清理。插件
 
 所有受支持的 Node 应用都由 `dsh` 通过命名 profile 启动。应用与别名见 [CLI profile 参考](../Programs/CLI/reference/README.zh.md)。TypeScript SDK 通过相同版本的 `dsh` 启动 `sdk`。通过 profile 和按顺序应用的补丁文件配置插件。
 
-Vendored CLI、仅用于构建和测试的可执行文件和进程内直接挂载插件都不属于 Harness 应用启动器。[`verify-application-entrypoints`](../Scripts/verify-application-entrypoints.ts)将每个包 bin、可执行源码与根 demo 归入显式类别，并拒绝任何绕过 `dsh` 的 Node 应用路径。
+Vendored CLI、仅用于构建和测试的可执行文件和进程内直接挂载插件都不属于 Harness 应用启动器。[`verify-application-entrypoints`](../Scripts/verify/verify-application-entrypoints.ts)将每个包 bin、可执行源码与根 demo 归入显式类别，并拒绝任何绕过 `dsh` 的 Node 应用路径。
 
 Python SDK 的平台运行时 wheel 包含同一个 `dsh`。客户端默认通过显式的 Harness home 启动 `dsh --profile sdk`，也可以选择 profile 和有序补丁文件。持久安装的插件由该 profile 的包管理器管理。详见 [Python SDK](../Programs/SDK/python/README.zh.md)。
 
@@ -46,7 +46,7 @@ Electron 通过内置的上游 Node.js 进程启动私有 Desktop Host 包；该
 
 ## 事件
 
-[Session 事件](subsystems/session.zh.md)记录持久事实。[Native 运行时事件](event-producer-consumer.zh.md)协调活动插件。插件通过选定 Host 的作用域发布和订阅。
+[Session 事件](subsystems/session.zh.md)记录持久事实。[Native 运行时事件](generated/event-producer-consumer.zh.md)协调活动插件。插件通过选定 Host 的作用域发布和订阅。
 
 <a id="turn-flow"></a>
 ## 轮次流程

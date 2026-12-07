@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-10-08-native-session-title-and-plan-mode.md
-2026-10-08-native-session-title-and-plan-mode.md: 67caf58fb747cca8440bf4fbdc13d30811f0ba07
-2026-10-08-native-session-title-and-plan-mode.zh.md: 63289719a90d1a37ce57752bfcfa95f3fcb75507
+2026-10-08-native-session-title-and-plan-mode.md: 6428afaa8a52868bebf026a0f4a62210d36e37ea
+2026-10-08-native-session-title-and-plan-mode.zh.md: 6853d502f704fab37773aa2c5399ae8c68a88f8e

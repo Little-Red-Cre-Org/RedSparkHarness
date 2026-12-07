@@ -20,7 +20,7 @@ Native `--patch` 只能替换 profile 已声明安装项的 `config` 与 `disabl
 
 ## 考虑过的替代方案
 
-**立即把所有模板名称映射到 Native。** 否决。`rsh/Scripts/smoke-python-runtime.py` 与 WebWorker 预览打包器会创建 `legacy-sdk`/`legacy-web` profile 并 patch Cordis 行 id；它们需要先完成各自的 Native 移植。
+**立即把所有模板名称映射到 Native。** 否决。`rsh/Scripts/build/smoke-python-runtime.py` 与 WebWorker 预览打包器会创建 `legacy-sdk`/`legacy-web` profile 并 patch Cordis 行 id；它们需要先完成各自的 Native 移植。
 
 **新增独立的 `--from-native-template` flag。** 否决。它会复制创建规则，并在 legacy 启动退役时多留一个待删除的 flag。
 

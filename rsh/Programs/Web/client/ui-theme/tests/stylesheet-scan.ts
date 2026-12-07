@@ -5,7 +5,7 @@
 import { globSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { PACKAGE_MANIFEST_GLOBS } from '../../../../../Scripts/workspace-manifest-globs.ts'
+import { PACKAGE_MANIFEST_GLOBS } from '../../../../../Scripts/shared/workspace-manifest-globs.ts'
 
 /** One flattened CSS rule: its comma-separated selector parts and its declarations in source order. */
 export interface CssRule {

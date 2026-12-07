@@ -60,7 +60,7 @@ jobs:
           python - <<'PY' >> "$GITHUB_OUTPUT"
           import runpy
 
-          release = runpy.run_path("rsh/Scripts/build-python-release.py")
+          release = runpy.run_path("rsh/Scripts/build/build-python-release.py")
           repository_version = release["repository_version"]()
           print(f"version={release['pep440_version'](repository_version)}")
           PY
@@ -78,9 +78,9 @@ jobs:
             "dist/redspark_harness_runtime_bin-$VERSION-py3-none-manylinux_2_28_x86_64.whl"
           smoke_root="$(python -c 'import tempfile; print(tempfile.mkdtemp(prefix="dsh-sdk-release-smoke-"))')"
           cd "$smoke_root"
-          env -u PYTHONPATH -u RSH_RUNTIME_MODE "$smoke_python" "$GITHUB_WORKSPACE/rsh/Scripts/smoke-python-runtime.py" --scenario sdk-default --installed-wheel
-          env -u PYTHONPATH -u RSH_RUNTIME_MODE "$smoke_python" "$GITHUB_WORKSPACE/rsh/Scripts/smoke-python-runtime.py" --scenario sdk-mcp --installed-wheel
-          env -u PYTHONPATH -u RSH_RUNTIME_MODE "$smoke_python" "$GITHUB_WORKSPACE/rsh/Scripts/smoke-python-runtime.py" --scenario sdk-native --installed-wheel
+          env -u PYTHONPATH -u RSH_RUNTIME_MODE "$smoke_python" "$GITHUB_WORKSPACE/rsh/Scripts/build/smoke-python-runtime.py" --scenario sdk-default --installed-wheel
+          env -u PYTHONPATH -u RSH_RUNTIME_MODE "$smoke_python" "$GITHUB_WORKSPACE/rsh/Scripts/build/smoke-python-runtime.py" --scenario sdk-mcp --installed-wheel
+          env -u PYTHONPATH -u RSH_RUNTIME_MODE "$smoke_python" "$GITHUB_WORKSPACE/rsh/Scripts/build/smoke-python-runtime.py" --scenario sdk-native --installed-wheel
 
   validate:
     name: Validate release candidate
@@ -104,7 +104,7 @@ jobs:
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import runpy
 
-          release = runpy.run_path("rsh/Scripts/build-python-release.py")
+          release = runpy.run_path("rsh/Scripts/build/build-python-release.py")
           repository_version = release["repository_version"]()
           wheel_version = release["pep440_version"](repository_version)
           print(f"repository-version={repository_version}")

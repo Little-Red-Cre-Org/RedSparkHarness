@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/testing/2026-09-06-pr-ci-runner-temporary-storage.md
-2026-09-06-pr-ci-runner-temporary-storage.md: f57614a6ff458699c5804c8ffea83ff673c17836
-2026-09-06-pr-ci-runner-temporary-storage.zh.md: a7b35bd40c7b1a1e69a3eafb45e4b660ea40bd0a
+2026-09-06-pr-ci-runner-temporary-storage.md: e69a69446bfad46341225ef4bdc7ea5b725fe990
+2026-09-06-pr-ci-runner-temporary-storage.zh.md: 67ecd390ce8c3b4817c3da36c071e38b3c5e1004

@@ -149,7 +149,7 @@ profile 通过可选 settings seam 每次操作重新读取：base 与用户的 
 升级时，如需重新生成历史价格，先取得新旧 npm 软件包，并用对应锁文件的完整性字段校验归档文件。1.0.0 来源的 SHA-512 完整性字段为 `sha512-3/W1vdDaVtpeMd23ElvJC12HLA5yS/BGqqcXF+0SK082dN7cbgNcCwguTBRBC258Ke8SzSvUW1B75iAf8w8IxA==`。使用 `tar -xzf <tarball> -C <directory>` 解压到不同目录，再从仓库根目录将两个 `models.generated.js` 路径传给生成器。新版目录中仍缺失的历史条目会继续保留。
 
 ```sh
-node --import tsx/esm rsh/Scripts/gen-pi-ai-retired-token-prices.ts \
+node --import tsx/esm rsh/Scripts/gen/gen-pi-ai-retired-token-prices.ts \
   old/package/dist/models.generated.js new/package/dist/models.generated.js
 ```
 

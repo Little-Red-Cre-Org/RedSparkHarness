@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/subsystems/todo.md
-todo.md: 60036395a5c37e89fba33709f21c50acf455cea6
-todo.zh.md: 172241645d6ec953cb9036170ed42978ada9c6ca
+todo.md: dd9b7881d929f1a16c9c27dba9350613cdba4909
+todo.zh.md: 61514d29854930e8069bdfda0a1c8d3877a6de71

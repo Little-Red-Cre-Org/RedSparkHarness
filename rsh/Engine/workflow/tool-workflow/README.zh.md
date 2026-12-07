@@ -128,7 +128,7 @@ Use the <toolName> tool only when the user explicitly requests a workflow or lar
 
 #### 模型看到什么
 
-工具可见时，已生成的默认 [`workflow` schema](../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-workflow) 包含完整的 JavaScript 钩子与元数据约定；`toolName` 可以重命名该定义，模型会提交脚本、元数据与可选 args。
+工具可见时，已生成的默认 [`workflow` schema](../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-workflow) 包含完整的 JavaScript 钩子与元数据约定；`toolName` 可以重命名该定义，模型会提交脚本、元数据与可选 args。
 
 #### Token 影响
 

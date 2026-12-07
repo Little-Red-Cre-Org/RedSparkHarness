@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2026-11-12-cordis-retirement-five-phases.md
-2026-11-12-cordis-retirement-five-phases.md: a353aff4893719297b879c44d9aa9d7cb5be9a87
-2026-11-12-cordis-retirement-five-phases.zh.md: 9fccdcc1ffb6a1d116aded038073818907f9a61d
+2026-11-12-cordis-retirement-five-phases.md: 0bb009e6fdc40042908e8d7106024a1af81243d4
+2026-11-12-cordis-retirement-five-phases.zh.md: af7c9551340ea9a7f4164551a55c4c1b5634eab9

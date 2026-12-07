@@ -45,7 +45,7 @@ Native 浏览器 bundle 使用 Host 编写的模块清单与显式 Native 插件
 
 ### 配置
 
-本包自身不接受任何插件配置；生成的[配置目录](../../../../Docs/config-catalog.zh.md)列出仓库中每个插件配置以供对照。
+本包自身不接受任何插件配置；生成的[配置目录](../../../../Docs/generated/config-catalog.zh.md)列出仓库中每个插件配置以供对照。
 
 -----
 

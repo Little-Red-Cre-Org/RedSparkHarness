@@ -114,7 +114,7 @@ installations:
 - [pwsh 持久 PTY Agent Note](../../../../../.agents/notes/archived/architecture/2026-08-11-pwsh-persistent-pty.md)——pwsh 侧会话设计及其理由。
 - [Native 持久 PowerShell](../../../../../.agents/notes/implemented/architecture/2026-11-13-native-persistent-pwsh.zh.md)——运行时中立的 core，以及 Native 适配器。
 - [持久 PTY 会话 Agent Note](../../../../../.agents/notes/implemented/feature/2026-07-16-persistent-pty-sessions.zh.md)——按所有者会话的设计及其理由。
-- [生成的工具目录](../../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-pwsh-persistent)——`pwsh` 参数 schema 的确切内容。
+- [生成的工具目录](../../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-pwsh-persistent)——`pwsh` 参数 schema 的确切内容。
 
 -----
 
@@ -125,7 +125,7 @@ installations:
 
 #### 模型看到什么
 
-生成的 [`pwsh` schema](../../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-pwsh-persistent)，包括配置的 `description`。本插件不贡献独立的系统提示词区段；人设与环境指引由部署方负责。
+生成的 [`pwsh` schema](../../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-pwsh-persistent)，包括配置的 `description`。本插件不贡献独立的系统提示词区段；人设与环境指引由部署方负责。
 
 #### Token 影响
 

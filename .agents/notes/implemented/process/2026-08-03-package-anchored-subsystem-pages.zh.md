@@ -18,7 +18,7 @@ Status: implemented
 
 `verify-subsystem-pages` 同时从分组 README 和子包 manifest（元数据清单）发现分组。它会拒绝缺少分组 README、分组既没有面向读者且直接指向 `rsh/Docs/subsystems/` 下某一个英文文件的链接也没有显式豁免、豁免为空或成为孤立项、已豁免分组新增链接，以及链接指向的页面不存在；代码、注释、图片、嵌套路径和路径穿越都不能满足所有权声明。该检查作为独立的 `doc-sync`（文档同步）叶节点运行，因此新增包分组时不能悄悄遗漏其文档拥有方。
 
-[子系统 README](../../../../rsh/Docs/subsystems/README.zh.md) 在中英文两侧索引目录中的每一页；`rsh/Scripts/project-doc-site.spec.ts` 强制每个页面对应一个表格行，因此新增或合并吸收的页面无法悄悄缺席索引。
+[子系统 README](../../../../rsh/Docs/subsystems/README.zh.md) 在中英文两侧索引目录中的每一页；`rsh/Scripts/docs/project-doc-site.spec.ts` 强制每个页面对应一个表格行，因此新增或合并吸收的页面无法悄悄缺席索引。
 
 ## 考虑过的替代方案
 

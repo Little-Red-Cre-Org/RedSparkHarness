@@ -8,7 +8,7 @@ import { expect, it, onTestFailed } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright'
 import { connectNativeWorkspace, saveFailureShot } from './support.ts'
 import { ensureShippedNativeProfile, shippedNativeProfileComposition } from '../../../../../rsh/Programs/CLI/src/native-profile-template.ts'
-import { WORKSPACE_MANIFEST_GLOBS } from '../../../../../rsh/Scripts/workspace-manifest-globs.ts'
+import { WORKSPACE_MANIFEST_GLOBS } from '../../../../../rsh/Scripts/shared/workspace-manifest-globs.ts'
 
 const root = fileURLToPath(new URL('../../../../../', import.meta.url))
 const PARENT_TASK = 'PARENT_TASK_OPEN_CHILD'

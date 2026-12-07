@@ -40,7 +40,7 @@ Provider ID 是永久的，因为请求、已保存会话、模型默认值和�
 
 ## 进阶配置
 
-[pi-ai Provider](../../../Modules/Official/llm/llm-pi-ai/README.zh.md)和[官方 DeepSeek Provider](../../../Modules/Official/llm/llm-deepseek/README.zh.md)说明如何直接编辑 `settings.yaml`，以及模型目录、推理、凭据引用和提供方错误。[插件配置目录](../../config-catalog.zh.md)提供其余 Loader 插件的配置参考。
+[pi-ai Provider](../../../Modules/Official/llm/llm-pi-ai/README.zh.md)和[官方 DeepSeek Provider](../../../Modules/Official/llm/llm-deepseek/README.zh.md)说明如何直接编辑 `settings.yaml`，以及模型目录、推理、凭据引用和提供方错误。[插件配置目录](../../generated/config-catalog.zh.md)提供其余 Loader 插件的配置参考。
 
 ::: tip 表单刻意保持精简
 模型页只开放让一条路由得以存在的字段：API 密钥、显示名称、API 地址、API 协议，以及每个模型的 ID、显示名称、上下文窗口和最大输出 token 数。其余所有字段——推理等级、图片输入、请求兼容性开关、请求头、超时、重试策略——都在 `$RSH_HOME/settings.yaml` 中设置，也就是模型页写入的同一份文档。可以直接编辑它；浏览器与服务器在同一台机器时，也可以点击设置页顶部的**打开配置文件**打开它。适配器会在下一次请求时重新读取，无需重启任何东西。下面各小节介绍多数网关会用到的字段。

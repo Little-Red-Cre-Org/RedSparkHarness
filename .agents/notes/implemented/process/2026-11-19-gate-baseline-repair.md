@@ -26,7 +26,7 @@ The payload and manifest defects are repaired directly: the emitted chunks, entr
 - `pnpm run verify-optional-dependency-imports`, `pnpm run verify-native-dependencies`, and `pnpm run rescope-vendor:check` pass.
 - `pnpm run hygiene` passes all 18 gates.
 - `verify-publish-payload` reports 214 packed packages with a Native entry resolving every payload specifier.
-- `npx vitest run rsh/Scripts/verify-publish-payload.spec.ts` passes 42 tests, including the Client-only scope, the Host-target counterexample, and the exact source-mode exemption.
+- `npx vitest run rsh/Scripts/verify/verify-publish-payload.spec.ts` passes 42 tests, including the Client-only scope, the Host-target counterexample, and the exact source-mode exemption.
 - `pnpm run verify-runtime-closure:native-cli` remains the documented red guard until Cordis is deleted.
 
 ## Alternatives considered

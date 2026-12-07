@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { removeFixtureSafely, unlinkFixtureLinks } from './test-fixture-cleanup.ts'
+import { removeFixtureSafely, unlinkFixtureLinks } from './shared/test-fixture-cleanup.ts'
 
 const installer = fileURLToPath(new URL('./install-lefthook.mjs', import.meta.url))
 const pairingMergeDriver = 'rsh/Scripts/merge-translation-pairing-driver.sh %O %A %B %P'
@@ -176,7 +176,7 @@ function commonDirectory(fixture: Fixture): string {
 }
 
 function hooksPath(fixture: Fixture, root: string): string {
-  return join(gitDirectory(fixture, root), 'dsh-hooks')
+  return join(gitDirectory(fixture, root), 'rsh-hooks')
 }
 
 function installLockPath(fixture: Fixture): string {

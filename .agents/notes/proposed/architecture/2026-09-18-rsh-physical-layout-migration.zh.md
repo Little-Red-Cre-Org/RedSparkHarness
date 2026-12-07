@@ -14,7 +14,7 @@ Status: proposed
 
 [包地图](../../../../rsh/README.zh.md)描述现有包职责。`Core` 包含基础设施和内置上游源码；`Engine` 包含 agent 执行与 Session 能力；`Modules/Official` 和 `Modules/Community` 包含实现与扩展；`Compatibility/DSH` 包含 DSH 组合支持；`Programs` 包含应用与 SDK 所有者。这些目录分配不会消除现有 Cordis 依赖。
 
-源码发现使用[工作区匹配规则](../../../../rsh/Scripts/workspace-manifest-globs.ts)，并区分发布包与私有应用策略。应用根路径与包内局部路径保持区分。Python 部署依赖集合与 Desktop 打包输出属于产物，绝不是新增工作区源码包。发现未登记源码启动器的检查必须保留这项覆盖，同时排除生成的运行时文件。
+源码发现使用[工作区匹配规则](../../../../rsh/Scripts/shared/workspace-manifest-globs.ts)，并区分发布包与私有应用策略。应用根路径与包内局部路径保持区分。Python 部署依赖集合与 Desktop 打包输出属于产物，绝不是新增工作区源码包。发现未登记源码启动器的检查必须保留这项覆盖，同时排除生成的运行时文件。
 
 ## 考虑过的替代方案
 
@@ -45,7 +45,7 @@ Python 打包在生产部署后通过 Node 直接调用已安装的 pkg JavaScri
 
 最终 Windows 未签名 QA 产物使用应用 ID `com.example.rsh.final.installqa`，SHA-256 为 `7edb66b61db2952726d576824542f70f317747891ec8d1c78d3a6ac1c15a7967`（324,118,965 字节）。覆盖此前隔离 QA 副本的安装成功。安装后的 Node 24.17.0 通过原生依赖与 PTY 加载检查；应用启动后的文档标题和侧栏均显示 RedSpark Harness。视觉检查覆盖浅色与深色主题、侧栏折叠与展开、重载，以及声明的 880 × 600 最小窗口（本机实际观察为 880 × 602）。普通卸载删除安装目录、两处测试注册表项及两个测试快捷方式，同时保留独立 QA home。此项证据验证本地未签名 QA 包，不验证签名分发或覆盖用户正式安装的升级。生成的 Desktop 文件存在时，工作区清单、应用入口与客户端包回归测试共 26 项全部通过。
 
-[工作区清单回归测试](../../../../rsh/Scripts/workspace-manifest-globs.spec.ts)比较 npm、pnpm 与源码清单，并拒绝产物加入工作区。[应用入口测试](../../../../rsh/Scripts/verify-application-entrypoints.spec.ts)接受已部署 Python 文件，同时拒绝相邻的不受支持启动器。[客户端包测试](../../../../rsh/Scripts/verify-client-packages.spec.ts)保留格式错误源码的检测，不引入已部署依赖声明。
+[工作区清单回归测试](../../../../rsh/Scripts/shared/workspace-manifest-globs.spec.ts)比较 npm、pnpm 与源码清单，并拒绝产物加入工作区。[应用入口测试](../../../../rsh/Scripts/verify/verify-application-entrypoints.spec.ts)接受已部署 Python 文件，同时拒绝相邻的不受支持启动器。[客户端包测试](../../../../rsh/Scripts/verify/verify-client-packages.spec.ts)保留格式错误源码的检测，不引入已部署依赖声明。
 
 Windows SDK 回放为持久终端指定明确的 Git Bash 路径后，18 个场景中有 17 个通过。回放 fixture 填充使用正斜杠 Windows 路径，保持嵌套 JSON 工具参数有效，不修改录制的 Session 代际。受限启动器将解析后的应用路径与原始 argv 分开传递，防止系统目录查找在配置的 PATH 之前选中 WSL。`bash-tool` 仍然失败：Git Bash 已启动，但无法创建信号管道（Win32 错误 5）。独立启动器探测在只读和工作区可写模式下均复现该失败；沙箱权限没有扩大。刷新后的隔离 Ubuntu-22.04 目录在 Node 24.14.1 下完成完整构建，全部 33 项 SDK／ACP 回放通过，无跳过。相关 Win32 进程与适配器单元测试在两个平台均有 113 项通过、一项跳过；Windows ACL 测试组另有全部 126 项通过。这些检查未验证真实模型请求。
 

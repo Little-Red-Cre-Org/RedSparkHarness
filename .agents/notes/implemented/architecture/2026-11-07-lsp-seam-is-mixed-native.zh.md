@@ -6,7 +6,7 @@ Status: implemented
 
 ## Problem
 
-`@redspark/rsh-lsp`、`@redspark/rsh-lsp-stdio` 与 `@redspark/rsh-tool-lsp` 都在 Cordis 插件之外提供了 Native 入口，但 `rsh/Scripts/native-package-policy.ts` 没有对它们中的任何一个分类。`check:ci:package-publication` 报出了两个后果：兼容性规则要求这些把 Cordis 声明为可选的包保留必需 peer，而 native 源码走查无法归属它们的入口源码。走查本身也经由入口抵达了 `@redspark/cordis`：stdio 内核与 `apply` 同处 `index.ts`，工具的上限与加载期校验位于 Cordis 插件内，而 `registry.ts` 从 `@redspark/rsh-llm` 取 `HarnessError`。
+`@redspark/rsh-lsp`、`@redspark/rsh-lsp-stdio` 与 `@redspark/rsh-tool-lsp` 都在 Cordis 插件之外提供了 Native 入口，但 `rsh/Scripts/shared/native-package-policy.ts` 没有对它们中的任何一个分类。`check:ci:package-publication` 报出了两个后果：兼容性规则要求这些把 Cordis 声明为可选的包保留必需 peer，而 native 源码走查无法归属它们的入口源码。走查本身也经由入口抵达了 `@redspark/cordis`：stdio 内核与 `apply` 同处 `index.ts`，工具的上限与加载期校验位于 Cordis 插件内，而 `registry.ts` 从 `@redspark/rsh-llm` 取 `HarnessError`。
 
 ## Decision
 

@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/testing/2026-11-14-cordis-replay-stops-when-native-passes.md
-2026-11-14-cordis-replay-stops-when-native-passes.md: 247fb326a8891ef71aff6120de731bc1ff2a80ab
-2026-11-14-cordis-replay-stops-when-native-passes.zh.md: 66aea888fc985e74c88e96a7e1575d9be59fde0c
+2026-11-14-cordis-replay-stops-when-native-passes.md: e8c07a5287fe485935b6b26b96e191b7acc1423a
+2026-11-14-cordis-replay-stops-when-native-passes.zh.md: e7e1c8d6d1973bfc0729bd892c4d79fade5c0276

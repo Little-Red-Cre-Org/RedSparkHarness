@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-07-05-uniform-agent-note-format.md
-2026-07-05-uniform-agent-note-format.md: 88fd21f6fb2391bddf67406974b253c0e873769b
-2026-07-05-uniform-agent-note-format.zh.md: 385caa3dfc444c5114f6f6f1dbee7e949f4e8b25
+2026-07-05-uniform-agent-note-format.md: 370c4c8405693833ae20f02e59878f4a96401d32
+2026-07-05-uniform-agent-note-format.zh.md: bc7b33017d6017f546665789d78fbf4e3b0cdd33

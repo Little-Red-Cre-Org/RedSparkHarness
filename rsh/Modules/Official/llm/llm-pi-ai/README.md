@@ -149,7 +149,7 @@ Context estimates use the installed price tier whose threshold is below the reco
 To regenerate the archive during an upgrade, obtain the old and new npm packages and verify their tarballs against the corresponding lockfile integrity values. For the 1.0.0 source, the SHA-512 integrity is `sha512-3/W1vdDaVtpeMd23ElvJC12HLA5yS/BGqqcXF+0SK082dN7cbgNcCwguTBRBC258Ke8SzSvUW1B75iAf8w8IxA==`. Extract the packages to separate directories with `tar -xzf <tarball> -C <directory>`. From the repository root, pass both extracted `models.generated.js` paths to the generator. It keeps prior archive entries that are still absent from the new catalog.
 
 ```sh
-node --import tsx/esm rsh/Scripts/gen-pi-ai-retired-token-prices.ts \
+node --import tsx/esm rsh/Scripts/gen/gen-pi-ai-retired-token-prices.ts \
   old/package/dist/models.generated.js new/package/dist/models.generated.js
 ```
 

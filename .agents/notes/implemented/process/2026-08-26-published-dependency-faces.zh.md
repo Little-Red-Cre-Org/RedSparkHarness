@@ -14,17 +14,17 @@ Client 构建输入由发布 profile 选择，而 Host value import 由导入它
 
 ### 包选择
 
-[`verify-package-dependencies`](../../../../rsh/Scripts/verify-package-dependencies.ts) 统一负责依赖区段策略。它始终覆盖 `rsh/Programs/Web/client/` 下的包，以及声明 `dsh.client` 的每个非实验包。在该目录内，`dsh.client` 标记需要扫描 Host 入口的 Client/Host 包；没有该声明的包是仅供 Client 编译的静态输入。在目录外，`dsh.client` 选择相同的 Client/Host 扫描。仅有 `"./client"` export 只是 API，不参与 npm 依赖策略选包。
+[`verify-package-dependencies`](../../../../rsh/Scripts/verify/verify-package-dependencies.ts) 统一负责依赖区段策略。它始终覆盖 `rsh/Programs/Web/client/` 下的包，以及声明 `dsh.client` 的每个非实验包。在该目录内，`dsh.client` 标记需要扫描 Host 入口的 Client/Host 包；没有该声明的包是仅供 Client 编译的静态输入。在目录外，`dsh.client` 选择相同的 Client/Host 扫描。仅有 `"./client"` export 只是 API，不参与 npm 依赖策略选包。
 
-[`package-dependency-policy.ts`](../../../../rsh/Scripts/package-dependency-policy.ts) 提供显式 Client 门面 include 与 exclude 列表。include 用于没有 `dsh.client` 的例外包，exclude 用于移除 `rsh/Programs/Web/client/` 之外自动发现的双面包。验证器拒绝未知、失效、冗余、重复、相互重叠和无法生效的配置项。include 列表为空；exclude 列表包含 `@deepseek-ai/dsh-api-session-controller` 和 `@deepseek-ai/dsh-api-workspace-controller`。把 Session Controller 加回会多迁移九条 Host 边，而五次候选复测的 resolver 中位数仅改善 0.15 秒。
+[`package-dependency-policy.ts`](../../../../rsh/Scripts/shared/package-dependency-policy.ts) 提供显式 Client 门面 include 与 exclude 列表。include 用于没有 `dsh.client` 的例外包，exclude 用于移除 `rsh/Programs/Web/client/` 之外自动发现的双面包。验证器拒绝未知、失效、冗余、重复、相互重叠和无法生效的配置项。include 列表为空；exclude 列表包含 `@deepseek-ai/dsh-api-session-controller` 和 `@deepseek-ai/dsh-api-workspace-controller`。把 Session Controller 加回会多迁移九条 Host 边，而五次候选复测的 resolver 中位数仅改善 0.15 秒。
 
 Host-only 包通过另一份显式列表加入同一策略。该列表包含 `@deepseek-ai/dsh-llm` 和 `@deepseek-ai/dsh-session`；源码 import 不会自动扩大列表。
 
-应用根目录按实际发行产物分类，记录在 [`native-package-policy.ts`](../../../../rsh/Scripts/native-package-policy.ts)：`rsh/Programs/CLI`（`native-cli`）、`rsh/Programs/Desktop`（`desktop-app`）、`rsh/Programs/DesktopHost`（`desktop-host`）、`rsh/Programs/Web/application`（`web-frontend`）和 `rsh/Programs/SDK/python/sdk-runtime`（`python-runtime`）。这些目录负责组装产品发行包，不是发布可复用 library 的包，因此 library peer 策略与依赖包发现会排除这些精确的应用根目录。
+应用根目录按实际发行产物分类，记录在 [`native-package-policy.ts`](../../../../rsh/Scripts/shared/native-package-policy.ts)：`rsh/Programs/CLI`（`native-cli`）、`rsh/Programs/Desktop`（`desktop-app`）、`rsh/Programs/DesktopHost`（`desktop-host`）、`rsh/Programs/Web/application`（`web-frontend`）和 `rsh/Programs/SDK/python/sdk-runtime`（`python-runtime`）。这些目录负责组装产品发行包，不是发布可复用 library 的包，因此 library peer 策略与依赖包发现会排除这些精确的应用根目录。
 
 ### 依赖区段
 
-每个受管包都把 `@deepseek-ai/cordis` 保持在范围一致的 `peerDependencies` 和 `devDependencies` 中。Cordis 是由应用控制身份的共享插件运行时。混合包若有独立原生出口，仅能按照[原生浏览器入口决策](2026-09-23-native-browser-export-dependency-closure.zh.md)将该 peer 标为可选，并通过隔离打包消费者验证。兼容包只有在 [`native-package-policy.ts`](../../../../rsh/Scripts/native-package-policy.ts) 中登记精确包目录与 peer 的 `nativeCompatibilityOnlyPeers` 时才能把 peer 标为可选；[`verify-optional-dependency-imports.ts`](../../../../rsh/Scripts/verify-optional-dependency-imports.ts) 会拒绝声明的 Cordis-free 源码闭包静态加载该 peer，并仅允许已登记包/peer 对的兼容入口加载它。例如，`dsh-typert-protocol` 的 Cordis runtime API 保留在兼容入口，其 `./types` 子路径只提供类型；`dsh-host-directory-picker` 则只把 Cordis-free 的 `./types` 源码入口列为安全入口。可选 metadata 不会让加载 Cordis 的入口在缺少 Cordis 时仍可用。
+每个受管包都把 `@deepseek-ai/cordis` 保持在范围一致的 `peerDependencies` 和 `devDependencies` 中。Cordis 是由应用控制身份的共享插件运行时。混合包若有独立原生出口，仅能按照[原生浏览器入口决策](2026-09-23-native-browser-export-dependency-closure.zh.md)将该 peer 标为可选，并通过隔离打包消费者验证。兼容包只有在 [`native-package-policy.ts`](../../../../rsh/Scripts/shared/native-package-policy.ts) 中登记精确包目录与 peer 的 `nativeCompatibilityOnlyPeers` 时才能把 peer 标为可选；[`verify-optional-dependency-imports.ts`](../../../../rsh/Scripts/verify/verify-optional-dependency-imports.ts) 会拒绝声明的 Cordis-free 源码闭包静态加载该 peer，并仅允许已登记包/peer 对的兼容入口加载它。例如，`dsh-typert-protocol` 的 Cordis runtime API 保留在兼容入口，其 `./types` 子路径只提供类型；`dsh-host-directory-picker` 则只把 Cordis-free 的 `./types` 源码入口列为安全入口。可选 metadata 不会让加载 Cordis 的入口在缺少 Cordis 时仍可用。
 
 Host 入口闭包中的运行期 value import 所到达的 workspace 包，只有在其完整运行时入口列入 `duplicateSafePackages`，或每个运行期导出都列入 `safeHostDependencyExports` 时才只属于 `dependencies`。包级列表包含 `@deepseek-ai/dsh-brand`、`@deepseek-ai/dsh-typert-protocol`、`@deepseek-ai/dsh-util-crypto` 与 `@deepseek-ai/dsh-util-values`：它们的值无状态、按结构识别，或通过带版本且可互操作的描述符存储。导出表负责处理其他导出无法提供同等保证的混合包中的已审查值。
 
@@ -34,7 +34,7 @@ Client bundle 使用的 workspace import、纯类型 import、模块扩充、`ds
 
 部分开发期关系只存在于 `dsh.client.inject` 或 TypeScript project reference 中。策略的 `configurationOnlyDevDependencies` 表只列出这些已评审的依赖边，并将它们保留在 `devDependencies` 中。
 
-[`verify-runtime-closure` package script](../../../../package.json) 调用 [`verify-runtime-closure.ts`](../../../../rsh/Scripts/verify-runtime-closure.ts)，同时检查 Python runtime 与 `--target native-cli`。Native target 会针对每个平台评估所有已发布 CLI profile，要求每个选中的插件都是 CLI 的直接 `workspace:` dependency，并遍历得到的 workspace dependencies 与可达包的 required workspace peers。它会拒绝缺失的 profile 包、required Cordis 依赖、`dependencies` 与 `optionalDependencies` 重复声明，以及 CLI 和 web-app 中会加载 Cordis 根入口的 import。此工作区检查不会安装 tarball，也不证明省略 optional peer 后仍能运行；发行包的定向 packed-install 检查留待后续验证。
+[`verify-runtime-closure` package script](../../../../package.json) 调用 [`verify-runtime-closure.ts`](../../../../rsh/Scripts/verify/verify-runtime-closure.ts)，同时检查 Python runtime 与 `--target native-cli`。Native target 会针对每个平台评估所有已发布 CLI profile，要求每个选中的插件都是 CLI 的直接 `workspace:` dependency，并遍历得到的 workspace dependencies 与可达包的 required workspace peers。它会拒绝缺失的 profile 包、required Cordis 依赖、`dependencies` 与 `optionalDependencies` 重复声明，以及 CLI 和 web-app 中会加载 Cordis 根入口的 import。此工作区检查不会安装 tarball，也不证明省略 optional peer 后仍能运行；发行包的定向 packed-install 检查留待后续验证。
 
 验证器读取源码 manifest 和源码文件，因此可以在没有已构建 `lib/` 的干净工作树上运行。每个被选中的 Host face 都必须存在 `src/index.ts`。未分类的 Host 运行期导出属于策略违规，会阻止 `--fix` 的全部写入；维护者必须审查该导出，并选择分类该导出、修改源码关系或修改选包范围。源码安全检查通过后，`--fix` 只执行分类所确定的区段与范围变更，并删除失效的 peer 元数据。
 
@@ -46,13 +46,13 @@ Client bundle 使用的 workspace import、纯类型 import、模块扩充、`ds
 pnpm run verify-package-dependencies
 ```
 
-生成 manifest 前，在 [`package-dependency-policy.ts`](../../../../rsh/Scripts/package-dependency-policy.ts) 中分类每个新增 Host 运行期导出。`duplicateSafePackages` 允许一个精确根入口的全部运行期导出使用普通 dependency；`safeHostDependencyExports` 只允许列出的导出；`peerRequiredHostExports` 让整个提供包依赖边保留在范围一致的 peer 与开发区段。一个导出只能获得一种分类。移除包级的 identity 或状态要求后，按包分类其根入口；只改变混合包中的一个导出时，则更新精确导出表。只有当一条依赖边的所有 import 都不再使用 peer-required 导出时，它才会成为普通 dependency。
+生成 manifest 前，在 [`package-dependency-policy.ts`](../../../../rsh/Scripts/shared/package-dependency-policy.ts) 中分类每个新增 Host 运行期导出。`duplicateSafePackages` 允许一个精确根入口的全部运行期导出使用普通 dependency；`safeHostDependencyExports` 只允许列出的导出；`peerRequiredHostExports` 让整个提供包依赖边保留在范围一致的 peer 与开发区段。一个导出只能获得一种分类。移除包级的 identity 或状态要求后，按包分类其根入口；只改变混合包中的一个导出时，则更新精确导出表。只有当一条依赖边的所有 import 都不再使用 peer-required 导出时，它才会成为普通 dependency。
 
 用一条命令生成受管 manifest 和所有直接派生产物。存在策略违规时，`--fix` 不写任何文件；成功后，它会刷新 `pnpm-lock.yaml`、重新生成中英文 module graph 及其配对记录，并打印普通 dependency 与 peer-required 依赖边。
 
 ```sh
 pnpm run verify-package-dependencies -- --fix
-git diff -- packages pnpm-lock.yaml rsh/Docs/module-graph.md rsh/Docs/module-graph.zh.md rsh/Docs/module-graph.i18n.yaml
+git diff -- packages pnpm-lock.yaml rsh/Docs/generated/module-graph.md rsh/Docs/generated/module-graph.zh.md rsh/Docs/generated/module-graph.i18n.yaml
 ```
 
 通过仅 metadata 的本地 registry 测量工作树依赖图与 Git ref。每轮都会创建全新 consumer 与 npm cache，用明确的 peer、hoisting 和 registry 设置替换继承的 npm 配置，执行 `npm install --package-lock-only`，拒绝下载包归档，并保持仓库不变。`--runs` 控制重复次数，`--timeout-ms` 会在期限到达后终止 npm 进程树，可选 `--max-ms` 会在最慢一轮超过阈值时让命令失败。
@@ -76,7 +76,7 @@ pnpm run benchmark:npm-resolution:next -- --runs=1 --finalist-runs=5 --finalists
 
 ### 性能验证
 
-[`verify-npm-install-layout`](../../../../rsh/Scripts/verify-npm-install-layout.ts) 是 `Release (dsh)` workflow 在每个 pull request 和 master push 上运行的确定性包路径与版本检查；它不限制 resolver 耗时。[`benchmark-npm-resolution`](../../../../rsh/Scripts/benchmark-npm-resolution.ts) 与 [`benchmark-next-package-dependency`](../../../../rsh/Scripts/benchmark-next-package-dependency.ts) 保持为手动工具，因为 resolver 耗时会随机器负载和 metadata 完成顺序变化。它们通过全新 consumer 和仅 metadata 的运行，把 npm 依赖树计算与 registry 延迟、包归档下载分离，因此相对结果可以定位 peer 中继，但不构成发布时性能承诺。
+[`verify-npm-install-layout`](../../../../rsh/Scripts/verify/verify-npm-install-layout.ts) 是 `Release (dsh)` workflow 在每个 pull request 和 master push 上运行的确定性包路径与版本检查；它不限制 resolver 耗时。[`benchmark-npm-resolution`](../../../../rsh/Scripts/bench/benchmark-npm-resolution.ts) 与 [`benchmark-next-package-dependency`](../../../../rsh/Scripts/bench/benchmark-next-package-dependency.ts) 保持为手动工具，因为 resolver 耗时会随机器负载和 metadata 完成顺序变化。它们通过全新 consumer 和仅 metadata 的运行，把 npm 依赖树计算与 registry 延迟、包归档下载分离，因此相对结果可以定位 peer 中继，但不构成发布时性能承诺。
 
 生成后的策略目前在 13 个包中留下 27 条位于 `dependencies` 的受管 Host 运行时边。两条边仍位于 `peerDependencies`：`dsh-api-remotes → dsh-scope` 使用 `carrierKeyOf`，`dsh-session → dsh-scope` 使用 `scopeOf` 与 `scopeTarget`。
 

@@ -2,7 +2,7 @@
 
 ## Summary
 
-The documentation website is a tested projection of repository Markdown, never a second copy. [rsh/Docs/website/docs.ts](../../../../rsh/Docs/website/docs.ts) is the explicit public allowlist, [rsh/Scripts/project-doc-site.ts](../../../../rsh/Scripts/project-doc-site.ts) rewrites mapped sources into the disposable `rsh/Docs/website/.generated/` tree, and VitePress builds that tree. The build also emits a raw-Markdown twin of every route and a root `llms.txt` index from the same manifest. This reference owns the manifest fields, the projector's link rules, preview and validation commands, and the deployment boundary.
+The documentation website is a tested projection of repository Markdown, never a second copy. [rsh/Docs/website/docs.ts](../../../../rsh/Docs/website/docs.ts) is the explicit public allowlist, [rsh/Scripts/docs/project-doc-site.ts](../../../../rsh/Scripts/docs/project-doc-site.ts) rewrites mapped sources into the disposable `rsh/Docs/website/.generated/` tree, and VitePress builds that tree. The build also emits a raw-Markdown twin of every route and a root `llms.txt` index from the same manifest. This reference owns the manifest fields, the projector's link rules, preview and validation commands, and the deployment boundary.
 
 ## Table of Contents
 

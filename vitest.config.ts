@@ -3,16 +3,16 @@ import { fileURLToPath } from 'node:url'
 import tsconfigPaths from 'vite-tsconfig-paths'
 import { resolvePwshPath } from './rsh/Modules/Official/shell/pwsh-local/src/resolve.ts'
 import { defineConfig } from 'vitest/config'
-import { standardDecoratorPlugin, vitestExecArgv } from './vitest.shared.ts'
-import { COVERAGE_EXEMPT_ENV, coverageExemptHeavySuites } from './rsh/Scripts/coverage-exempt.ts'
-import { COVERAGE_PARTITION_MODE_ENV } from './rsh/Scripts/coverage-partitions.ts'
-import { PACKAGE_MANIFEST_GLOBS } from './rsh/Scripts/workspace-manifest-globs.ts'
+import { standardDecoratorPlugin, vitestExecArgv } from './config/vitest/shared.ts'
+import { COVERAGE_EXEMPT_ENV, coverageExemptHeavySuites } from './rsh/Scripts/coverage/coverage-exempt.ts'
+import { COVERAGE_PARTITION_MODE_ENV } from './rsh/Scripts/coverage/coverage-partitions.ts'
+import { PACKAGE_MANIFEST_GLOBS } from './rsh/Scripts/shared/workspace-manifest-globs.ts'
 
 // Prints exact `path:line:col` records for every uncovered statement, branch
 // path, and function when a file misses the per-file 100% gate — the built-in
 // threshold ERRORs name only the file. Absolute path because istanbul-reports
 // require()s custom reporters (which is also why the reporter is CJS).
-const uncoveredLocationsReporter = fileURLToPath(new URL('./rsh/Scripts/coverage-uncovered-locations.cjs', import.meta.url))
+const uncoveredLocationsReporter = fileURLToPath(new URL('./rsh/Scripts/coverage/coverage-uncovered-locations.cjs', import.meta.url))
 
 // Resolution facade shared by every plugin instance below: tsconfig.base.json
 // has no include, which vite-tsconfig-paths treats as match-all, so its paths
@@ -121,7 +121,7 @@ const testIncludes = [
 ]
 
 // The instrumented coverage gate sets this env; the exempt heavy suites then
-// run beside it uninstrumented (membership contract in rsh/Scripts/coverage-exempt.ts).
+// run beside it uninstrumented (membership contract in rsh/Scripts/coverage/coverage-exempt.ts).
 // A set-but-not-'1' value is a misconfiguration, not a silent no-op.
 const coverageExemptRaw = process.env[COVERAGE_EXEMPT_ENV]
 if (coverageExemptRaw !== undefined && coverageExemptRaw !== '' && coverageExemptRaw !== '1') {
@@ -152,8 +152,8 @@ const processBoundTests = [
 export default defineConfig({
   plugins: [pathsPlugin(), standardDecoratorPlugin()],
   test: {
-    globalSetup: ['./rsh/Scripts/ensure-host-turn-control.ts'],
-    setupFiles: ['./rsh/Scripts/test-proxy-environment.ts'],
+    globalSetup: ['./rsh/Scripts/shared/ensure-host-turn-control.ts'],
+    setupFiles: ['./rsh/Scripts/shared/test-proxy-environment.ts'],
     // .tsx: client component specs (jsdom via per-file @vitest-environment pragma).
     include: testIncludes,
     exclude: platformUnsupportedTests,
@@ -169,8 +169,8 @@ export default defineConfig({
           // MaybeLocal in cjs_lexer::Parse) from worker threads on macOS,
           // Linux, and Windows. Forked workers avoid that shared thread path.
           pool: 'forks',
-          globalSetup: ['./rsh/Scripts/ensure-host-turn-control.ts'],
-          setupFiles: ['./rsh/Scripts/test-proxy-environment.ts'],
+          globalSetup: ['./rsh/Scripts/shared/ensure-host-turn-control.ts'],
+          setupFiles: ['./rsh/Scripts/shared/test-proxy-environment.ts'],
           include: testIncludes,
           exclude: [
             ...platformUnsupportedTests,
@@ -185,8 +185,8 @@ export default defineConfig({
           name: 'process-bound',
           execArgv: vitestExecArgv,
           pool: 'forks',
-          globalSetup: ['./rsh/Scripts/ensure-host-turn-control.ts'],
-          setupFiles: ['./rsh/Scripts/test-proxy-environment.ts'],
+          globalSetup: ['./rsh/Scripts/shared/ensure-host-turn-control.ts'],
+          setupFiles: ['./rsh/Scripts/shared/test-proxy-environment.ts'],
           include: processBoundTests,
           exclude: [
             ...platformUnsupportedTests,

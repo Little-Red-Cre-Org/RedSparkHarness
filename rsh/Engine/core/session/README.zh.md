@@ -130,7 +130,7 @@ session.deriveMessages()         // the derived model history
 - [会话子系统](../../../Docs/subsystems/session.zh.md)——完整事件词汇、surface 类型与生成的服务 API。
 - [持久化子系统](../../../Docs/subsystems/persistence.zh.md)——后端如何让该日志持久化。
 - [Core 子系统](../../../Docs/subsystems/core.zh.md)——写入并派生会话的循环。
-- [生成持久化目录](../../../Docs/persistence-catalog.zh.md)——每个会话事件及其载荷与声明位置。
+- [生成持久化目录](../../../Docs/generated/persistence-catalog.zh.md)——每个会话事件及其载荷与声明位置。
 - [core 分组地图](../README.zh.md)——core 各包如何组合。
 
 -----

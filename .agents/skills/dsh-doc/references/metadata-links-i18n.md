@@ -35,7 +35,7 @@ kind: "package-reference"
 
 1. The README is `rsh/README.md` or `<group-path>/README.md` → `package-group`.
 2. The package manifest declares `dsh.bundle.patch` → `package-bundle`.
-3. The package is in the audited library registry of `rsh/Scripts/doc-standard.spec.ts` → `package-library`.
+3. The package is in the audited library registry of `rsh/Scripts/docs/doc-standard.spec.ts` → `package-library`.
 4. Everything else — a service default export or an `apply` plugin — is `package-reference`.
 
 | `kind` | Repository position | Template | Standard |

@@ -40,13 +40,13 @@ Local relative imports/exports in vendored TypeScript source use explicit `.ts` 
 | `tsconfig.base.json` | add `"<npm-name>": ["./vendor/<dir>/src"]` to `paths` |
 | `tsconfig.host.json` | add `{ "path": "./vendor/<dir>" }` to `references` (before the `rsh/*` entries; vendored code enters the graph through the host aggregate only) |
 | `rsh/Core/vendor/README.md` | add a manifest table row (dir, npm name, version, upstream repo, commit SHA) and log any local modifications |
-| `rsh/Scripts/publint-all.ts` | only if the vendored package is itself published from here (vendored deps normally are not — skip) |
+| `rsh/Scripts/release/publint-all.ts` | only if the vendored package is itself published from here (vendored deps normally are not — skip) |
 
 Covered automatically by globs — no edits needed: root `package.json` workspaces (`rsh/Core/vendor/*`), `tsdown.config.ts`, `vitest.config.ts`, `.oxlintrc.json`. A per-package `vendor/<dir>/tsdown.config.ts` is needed ONLY if the build configuration differs from the root default (dual ESM/CJS or multiple entries — see `rsh/Core/vendor/schemastery` and `rsh/Core/vendor/logger-console`); its entry should read the JS emitted under `lib/types`.
 
 ## 3. Mind the manifest guard
 
-`rsh/Scripts/check-vendor-manifest.sh` (a pre-commit hook) fails if anything under `rsh/Core/vendor/*/src` is staged without `rsh/Core/vendor/README.md` also staged. Stage the manifest update alongside the source so the commit passes.
+`rsh/Scripts/verify/check-vendor-manifest.sh` (a pre-commit hook) fails if anything under `rsh/Core/vendor/*/src` is staged without `rsh/Core/vendor/README.md` also staged. Stage the manifest update alongside the source so the commit passes.
 
 ## 4. Verify
 

@@ -38,9 +38,9 @@ import {
   CLIENT_BUILD_PROFILE_SELECTOR,
   clientBuildProcessEnvironment,
   repositoryClientBuildEnvironment,
-} from './client-build-environment.ts'
-import { nativeProfileClientDirectories } from './native-package-policy.ts'
-import { WORKSPACE_MANIFEST_GLOBS } from './workspace-manifest-globs.ts'
+} from './build/client-build-environment.ts'
+import { nativeProfileClientDirectories } from './shared/native-package-policy.ts'
+import { WORKSPACE_MANIFEST_GLOBS } from './shared/workspace-manifest-globs.ts'
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 

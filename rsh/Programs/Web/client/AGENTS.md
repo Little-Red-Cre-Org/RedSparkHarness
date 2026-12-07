@@ -16,7 +16,7 @@ Use the [Web Client architecture](../../../Docs/subsystems/web-client.md), [Slot
 
 ## Dependency declaration
 
-Follow the [Native package policy](../../../Scripts/native-package-policy.ts) and [dependency verifier](../../../Scripts/verify-package-dependencies.ts). Client-only and type-only dependencies normally belong in `devDependencies`. Published declaration imports and Host runtime imports follow the verifier’s explicit classifications. Include published runtime files and every asset they reference.
+Follow the [Native package policy](../../../Scripts/shared/native-package-policy.ts) and [dependency verifier](../../../Scripts/verify/verify-package-dependencies.ts). Client-only and type-only dependencies normally belong in `devDependencies`. Published declaration imports and Host runtime imports follow the verifier’s explicit classifications. Include published runtime files and every asset they reference.
 
 The [Client modules reference](../../../Docs/subsystems/client-modules.md) describes how the Host supplies the selected Native entries. The [build-environment guide](../../../Docs/development.md#typescript-project-layout) describes the compiler and artifact order.
 
@@ -24,7 +24,7 @@ The [Client modules reference](../../../Docs/subsystems/client-modules.md) descr
 
 Follow [Web styling](../../../Docs/web-styling.md). Reuse the shared semantic tokens and CSS Modules. Code comments use English.
 
-Keep product text, accessibility names, placeholders, and tooltips in typed locale dictionaries. Pass localized labels to shared primitives and preserve user, model, wire, and code data verbatim. [The locale verifier](../../../Scripts/verify-client-ui-i18n.ts) enforces ownership.
+Keep product text, accessibility names, placeholders, and tooltips in typed locale dictionaries. Pass localized labels to shared primitives and preserve user, model, wire, and code data verbatim. [The locale verifier](../../../Scripts/verify/verify-client-ui-i18n.ts) enforces ownership.
 
 ## Testing and coverage
 

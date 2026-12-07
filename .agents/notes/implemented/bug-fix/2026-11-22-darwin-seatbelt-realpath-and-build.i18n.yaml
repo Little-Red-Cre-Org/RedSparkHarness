@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-11-22-darwin-seatbelt-realpath-and-build.md
-2026-11-22-darwin-seatbelt-realpath-and-build.md: b9385ba31f06eefbcaaf8ad5d3994e228f5eda50
-2026-11-22-darwin-seatbelt-realpath-and-build.zh.md: dee053bb7f775cdc5cfae1f149c2e6cdf91346bc
+2026-11-22-darwin-seatbelt-realpath-and-build.md: 49b121e6bd35d51199f3eee617dea170eacd9076
+2026-11-22-darwin-seatbelt-realpath-and-build.zh.md: af38c975d65dd3b9ba4975aae4935a3b9e8f7e59

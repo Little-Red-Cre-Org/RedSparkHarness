@@ -6,7 +6,7 @@ English | [中文](2026-10-08-native-session-title-and-plan-mode.zh.md)
 
 ## Problem
 
-The [compatibility inventory](2026-10-01-cordis-compatibility-inventory.md) listed `dsh-session-title`, its LLM providers and `dsh-plan-mode` as Cordis base-bundle features with no native entry, so native profiles had no session titles, no `/plan` command and no `exit_plan_mode` review. The title service and the plan controller held their behavior inside Cordis `Service` classes, so a native entry would have had to reimplement scheduling, supersession, fallback, selection and review rules.
+The [compatibility inventory](../../archived/architecture/2026-10-01-cordis-compatibility-inventory.md) listed `dsh-session-title`, its LLM providers and `dsh-plan-mode` as Cordis base-bundle features with no native entry, so native profiles had no session titles, no `/plan` command and no `exit_plan_mode` review. The title service and the plan controller held their behavior inside Cordis `Service` classes, so a native entry would have had to reimplement scheduling, supersession, fallback, selection and review rules.
 
 ## Decision
 

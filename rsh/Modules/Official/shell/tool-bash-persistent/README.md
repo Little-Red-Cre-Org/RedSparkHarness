@@ -114,7 +114,7 @@ Read these pages when the package-level contract is not enough. They move from t
 - [tool-terminal](../../terminal/tool-terminal/README.md) — six model-facing terminal tools for interactive work.
 - [Persistent PTY sessions Agent Note](../../../../../.agents/notes/implemented/feature/2026-07-16-persistent-pty-sessions.md) — the owner-scoped session design and its rationale.
 - [Native persistent Bash](../../../../../.agents/notes/implemented/architecture/2026-11-13-native-persistent-bash.md) — the runtime-neutral core and the Native adapter.
-- [Generated tool catalog](../../../../Docs/tool-catalog.md#redsparkrsh-tool-bash-persistent) — the exact `bash` argument schema.
+- [Generated tool catalog](../../../../Docs/generated/tool-catalog.md#redsparkrsh-tool-bash-persistent) — the exact `bash` argument schema.
 
 -----
 
@@ -125,7 +125,7 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-The generated [`bash` schema](../../../../Docs/tool-catalog.md#redsparkrsh-tool-bash-persistent), including the configured `description`. The plugin contributes no standalone system-prompt section; the deployment owns persona and environment guidance.
+The generated [`bash` schema](../../../../Docs/generated/tool-catalog.md#redsparkrsh-tool-bash-persistent), including the configured `description`. The plugin contributes no standalone system-prompt section; the deployment owns persona and environment guidance.
 
 #### Token effect
 

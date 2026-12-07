@@ -10,11 +10,11 @@ The single-file Python SDK runtime deploys [`dsh-python-runtime-closure`](../../
 
 ## Decision
 
-The [staging prune](../../../../rsh/Scripts/python-runtime-closure-prune.ts) follows dependencies, required peers, and optional installs below the CLI. A CLI addon must be named by a Native profile or reached through a retained package. The verifier requires the SDK profile's packages across all wheel targets and rejects direct declarations without a profile installation, an incoming dependency, or the CLI entry.
+The [staging prune](../../../../rsh/Scripts/build/python-runtime-closure-prune.ts) follows dependencies, required peers, and optional installs below the CLI. A CLI addon must be named by a Native profile or reached through a retained package. The verifier requires the SDK profile's packages across all wheel targets and rejects direct declarations without a profile installation, an incoming dependency, or the CLI entry.
 
 The prune drops unreachable packages and compares nested copies with the staging-root packages. It retains copies with different dependency resolutions. A workspace link supplies the package manifest, and materialization copies its files without its workspace `node_modules`.
 
-The [executable builder](../../../../rsh/Scripts/build-exe-for-python-sdk.ts) rejects Cordis and Typert packages throughout the materialized tree. [Desktop package selection](../../../../rsh/Programs/Desktop/scripts/prepare-package-set.ts) enforces the same exclusion while keeping Native optional integrations such as Claude Code and Codex Hooks.
+The [executable builder](../../../../rsh/Scripts/build/build-exe-for-python-sdk.ts) rejects Cordis and Typert packages throughout the materialized tree. [Desktop package selection](../../../../rsh/Programs/Desktop/scripts/prepare-package-set.ts) enforces the same exclusion while keeping Native optional integrations such as Claude Code and Codex Hooks.
 
 ## Alternatives considered
 

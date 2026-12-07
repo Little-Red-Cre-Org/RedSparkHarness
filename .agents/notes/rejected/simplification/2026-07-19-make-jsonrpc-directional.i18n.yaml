@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/rejected/simplification/2026-07-19-make-jsonrpc-directional.md
-2026-07-19-make-jsonrpc-directional.md: d7692e717df1feac195157a8b57945804fc68891
-2026-07-19-make-jsonrpc-directional.zh.md: 71e62a7724282b763e2d3c3a247b987b6b9883ce
+2026-07-19-make-jsonrpc-directional.md: d0a3ac2671d335495b126b07ee414b9ef3147a66
+2026-07-19-make-jsonrpc-directional.zh.md: e5aa40a104a5690dd55a7c35e9215b167336ed76

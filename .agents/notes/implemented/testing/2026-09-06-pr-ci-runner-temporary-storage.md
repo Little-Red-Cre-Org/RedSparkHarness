@@ -48,4 +48,4 @@ Output honoring `TMPDIR` follows the job lifetime instead of accumulating in unm
 
 Linux workspace-write sandbox policies grant the workspace and literal `/tmp`. Native replay fixtures allocate live storage in a granted location and compare stable logical spill addresses. [Native scenario assembly](../../../../rsh/Tests/test-support/session-snapshot/src/native-scenario.ts)
 
-The parsed-workflow cases in [ci-workflow.spec.ts](../../../../rsh/Scripts/ci-workflow.spec.ts) require the assignment on all three workers and reject step-level overrides. They fail against the unmodified workflow. Independent-process smoke checks and repeated PR runs validate the actual tooling; the YAML assertions alone do not prove host capacity.
+The parsed-workflow cases in [ci-workflow.spec.ts](../../../../rsh/Scripts/ci/ci-workflow.spec.ts) require the assignment on all three workers and reject step-level overrides. They fail against the unmodified workflow. Independent-process smoke checks and repeated PR runs validate the actual tooling; the YAML assertions alone do not prove host capacity.

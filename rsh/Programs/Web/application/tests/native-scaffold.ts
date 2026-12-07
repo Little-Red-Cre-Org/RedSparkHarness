@@ -21,7 +21,7 @@ import { generationLogPath } from '../../../../Engine/session/session-persistenc
 import { SESSION_FORMAT_VERSION, SessionId, type SessionHeader } from '@redspark/rsh-session/native'
 import { ensureShippedNativeProfile,
   shippedNativeProfileComposition } from '../../../../../rsh/Programs/CLI/src/native-profile-template.ts'
-import { WORKSPACE_MANIFEST_GLOBS } from '../../../../../rsh/Scripts/workspace-manifest-globs.ts'
+import { WORKSPACE_MANIFEST_GLOBS } from '../../../../../rsh/Scripts/shared/workspace-manifest-globs.ts'
 import { parseSeedFixture, realizeSeedText } from './scaffold.ts'
 
 /** One installation row of a shipped Native composition. */

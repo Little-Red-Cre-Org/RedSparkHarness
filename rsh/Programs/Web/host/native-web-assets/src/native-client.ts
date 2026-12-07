@@ -21,7 +21,7 @@ const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/u
  * registers. An inherited `RSH_CLIENT_*` value from the Host process still wins,
  * so a deployment that selects another profile keeps that choice.
  *
- * `OFFICIAL_CLIENT_BUILD_ENVIRONMENT` in `rsh/Scripts/client-build-environment.ts`
+ * `OFFICIAL_CLIENT_BUILD_ENVIRONMENT` in `rsh/Scripts/build/client-build-environment.ts`
  * carries the same value for the Cordis build; that module is a build-script owner
  * this Host package does not depend on, so the two agree by value and must move
  * together.

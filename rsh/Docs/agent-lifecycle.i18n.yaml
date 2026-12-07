@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/agent-lifecycle.md
-agent-lifecycle.md: a69307e1fec201b8cf66c62f1304673f06457396
-agent-lifecycle.zh.md: c54cbeabb9b1d33d47624ae092b65e132421866d
+agent-lifecycle.md: ed161ab64bbf77796beac738d5c6f575a60e30ab
+agent-lifecycle.zh.md: 7fcb73b7010b3a3781405e4109e2a6a2054677da

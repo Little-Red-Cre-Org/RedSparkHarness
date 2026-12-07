@@ -35,7 +35,7 @@ goal 组让一个 agent（智能体）会话在重启、恢复和 fork 后继续
 ## 相关文档
 
 - [目标子系统](../../Docs/subsystems/goal.zh.md)——目标类型、持久的 `goal/change` 事件与Native 服务 API。
-- [生成的工具目录](../../Docs/tool-catalog.zh.md#redsparkrsh-tool-goal)——模型接收的三个目标工具 schema。
+- [生成的工具目录](../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-goal)——模型接收的三个目标工具 schema。
 - [Goal 服务配置](goal/README.zh.md#set-up-the-service)。
 - [目标领域 Agent Note](../../../.agents/notes/implemented/feature/2026-07-19-persisted-same-session-goal-domain.zh.md)——领域设计及其决策。
 

@@ -1,0 +1,35 @@
+import tsconfigPaths from 'vite-tsconfig-paths'
+import { defineConfig } from 'vitest/config'
+import { standardDecoratorPlugin, vitestExecArgv } from './shared.ts'
+
+// Web browser lane: real host entry points, built-client interaction snapshots,
+// and replayed keyless e2e scenarios outside the unit/e2e includes. Linux PR CI
+// pins RSH_SNAPSHOT=replay and compares committed goldens; record/refresh remain
+// explicit local workflows.
+try {
+  // Node >= 21.7 native; throws when the file does not exist.
+  process.loadEnvFile(new URL('../../.env', import.meta.url).pathname)
+} catch {
+  // No .env — fine, the environment may already carry the variables.
+}
+
+export default defineConfig({
+  // Same resolution note as vitest.config.ts: the tsconfig.base.json paths
+  // facade has no include (match-all), so rsh/Programs/Web/application/tests resolves bare
+  // workspace imports to source like every other lane.
+  plugins: [
+    tsconfigPaths({ projects: ['./tsconfig.base.json'] }),
+    standardDecoratorPlugin(),
+  ],
+  test: {
+    execArgv: vitestExecArgv,
+    include: [
+      'rsh/Programs/Web/application/tests/**/*.e2e.ts',
+      'rsh/Programs/Web/application/tests/**/*.snapshot.ts',
+    ],
+    // Local and record runs stay serial. CI opts into a bounded worker pool.
+    testTimeout: 180_000,
+    hookTimeout: 120_000,
+    fileParallelism: false,
+  },
+})

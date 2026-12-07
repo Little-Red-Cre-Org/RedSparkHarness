@@ -5,7 +5,7 @@ import { SESSION_FORMAT_VERSION } from '@redspark/rsh-session/native'
 import { SessionFormatUnsupportedMigrationError } from '@redspark/rsh-session-format-catalog'
 import { expectedUnsupported, unversionedProtocolFixtures } from './session-format-corpus-inventory.ts'
 import { parseSessionLog } from '../src/index.ts'
-import { PACKAGE_MANIFEST_GLOBS, RETIRED_SESSION_FIXTURE_PACKAGES } from '../../../../Scripts/workspace-manifest-globs.ts'
+import { PACKAGE_MANIFEST_GLOBS, RETIRED_SESSION_FIXTURE_PACKAGES } from '../../../../Scripts/shared/workspace-manifest-globs.ts'
 
 const repoRoot = resolve(import.meta.dirname, '../../../../..')
 const excludedDirectories = new Set(['dist', 'lib', 'node_modules'])

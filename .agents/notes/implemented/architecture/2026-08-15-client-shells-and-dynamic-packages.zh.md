@@ -23,7 +23,7 @@ Client npm 依赖区段描述安装和开发关系，但不能可靠描述 bundl
 | 层 | 成员 | 职责 | 构建与加载形态 |
 | --- | --- | --- | --- |
 | Native Web 应用 | `rsh/Programs/Web/application` | 拥有 Native `index.html`、Vite 配置、dist chunk 和静态资源 | 从已构建 package export 组装 Native 浏览器产物 |
-| 兼容模块工厂检查 | `rsh/Scripts/browser-platform-modules.ts` | 声明保留的客户端工厂构建所使用的外部模块标识 |
+| 兼容模块工厂检查 | `rsh/Scripts/build/browser-platform-modules.ts` | 声明保留的客户端工厂构建所使用的外部模块标识 |
 | Native 浏览器 API | `rsh/Programs/Web/client/web` | 拥有无框架启动页、Native 模块系统接线和 renderer handoff | 不依赖 Cordis 的 `staticLinked` `lib/index.js`；无 `dsh.client` row |
 | 兼容壳静态装配库 | Cordis、`ui-primitives`、`ui-slots` | 向兼容壳提供共享模块身份与直接实体 API | ESM `lib/index.js`，由 Vite 合并拆分；不是 Loader entry |
 | 兼容壳模块自举包 | `rsh/Programs/Web/client/modules` | 提供兼容壳模块表及其 Cordis wrapper | 带一个普通 `lib/client.js` 的动态包；host 提前送达其 factory |

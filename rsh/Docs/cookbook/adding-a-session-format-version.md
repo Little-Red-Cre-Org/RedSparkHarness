@@ -40,7 +40,7 @@ Set `SESSION_FORMAT_VERSION` in [core Session types](../../Engine/core/session/s
 pnpm run gen-session-format-catalog
 ```
 
-The [generator](../../Scripts/gen-session-format-catalog.ts) requires exactly one adjacent package for every step from zero to the writer version, matching directory/package names, matching adjacent codec exports, and declared dependencies. It rejects gaps, duplicate or extra edges, unknown metadata members, and a catalog that does not share Session through peer plus development dependencies. Fix the declarations rather than hand-editing `generated.ts`. The catalog is build-static; plugin mounting must not determine historical readability.
+The [generator](../../Scripts/gen/gen-session-format-catalog.ts) requires exactly one adjacent package for every step from zero to the writer version, matching directory/package names, matching adjacent codec exports, and declared dependencies. It rejects gaps, duplicate or extra edges, unknown metadata members, and a catalog that does not share Session through peer plus development dependencies. Fix the declarations rather than hand-editing `generated.ts`. The catalog is build-static; plugin mounting must not determine historical readability.
 
 <a id="stages-and-validation"></a>
 ## 3. Implement per-artifact stages and validation
@@ -78,7 +78,7 @@ pnpm run test:snapshot snapshots/sdk/sdk.snapshot.ts -t text-turn
 
 Review the new generation, request sidecars, and protocol output together. Verify every predecessor remains byte-identical and that parent/child roles remain contiguous. Selection uses the numerically highest generation, so update shared references to the owner's selected parent. Do not use the packed-layout migrator as a version upgrader. If the model transcript must change, the scenario owner uses live recording under the [testing policy](../testing.md), with its required provider key.
 
-Keep deliberate historical cases explicit through `snapshot.yml`'s `sessionFormat.version` and supported `coverage` names; record and refresh leave their Session fixtures untouched. Update the [corpus policy](../../Scripts/session-snapshot-corpus-policy.ts) for the current generation while retaining focused direct-edge, multi-hop, packed-row, retry/failure, and shipped-profile coverage. Check the corpus and both SDK projections; do not mass-refresh unrelated scenarios merely to silence a validation failure.
+Keep deliberate historical cases explicit through `snapshot.yml`'s `sessionFormat.version` and supported `coverage` names; record and refresh leave their Session fixtures untouched. Update the [corpus policy](../../Scripts/snapshots/session-snapshot-corpus-policy.ts) for the current generation while retaining focused direct-edge, multi-hop, packed-row, retry/failure, and shipped-profile coverage. Check the corpus and both SDK projections; do not mass-refresh unrelated scenarios merely to silence a validation failure.
 
 <a id="validate"></a>
 ## 6. Validate the integrated result
@@ -87,8 +87,8 @@ Run from the repository root. These commands check catalog declarations, Stage c
 
 ```sh
 pnpm run verify-session-format-catalog
-pnpm exec vitest run rsh/Scripts/gen-session-format-catalog.spec.ts rsh/Engine/session/session-format/tests rsh/Engine/session/session-format-v2-to-v3/tests rsh/Engine/session/session-format-catalog/tests
-pnpm run test:snapshot rsh/Scripts/session-snapshot-corpus.corpus.ts
+pnpm exec vitest run rsh/Scripts/gen/gen-session-format-catalog.spec.ts rsh/Engine/session/session-format/tests rsh/Engine/session/session-format-v2-to-v3/tests rsh/Engine/session/session-format-catalog/tests
+pnpm run test:snapshot rsh/Scripts/snapshots/session-snapshot-corpus.corpus.ts
 ```
 
 After implementing the new edge, add its actual test path to the focused Vitest run. Add the changed JSONL, replay, projection, and SDK tests selected by the actual diff, plus the built publication-Worker smoke when that path changes. Require successful strict migration, identity preservation for the skeleton, malformed and unknown-required-event refusal, deterministic repeated restores, independent concurrent stage state, seeded multi-hop cuts, unchanged predecessors, and no fallback. Report exact commands and failures, not an inferred full-suite result.

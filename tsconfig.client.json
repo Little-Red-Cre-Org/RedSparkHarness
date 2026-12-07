@@ -7,13 +7,14 @@
   "extends": "./tsconfig.base.client.json",
   "compilerOptions": {
     "noEmit": true,
+    "tsBuildInfoFile": "./.dsh-build/tsconfig.client.tsbuildinfo",
     "rewriteRelativeImportExtensions": false,
     // Tests execute under vitest on node (e2e files spawn processes); browser
     // source packages use their own compiler face and the Native dependency gate.
     "types": ["node"]
   },
   "include": [
-    "rsh/Scripts/workspace-manifest-globs.ts",
+    "rsh/Scripts/shared/workspace-manifest-globs.ts",
     // Packed browser consumer tests reuse the pure dependency-closure helper.
     "rsh/Modules/Official/sandbox/sandbox-local/tests/packed-workspace-closure.ts",
     // Source-subpath test imports can arrive through workspace links whose
@@ -66,10 +67,10 @@
     "rsh/Tests/test-support/*/tests/**/*.client.ts",
     // Client package outside rsh/Programs/Web/client with a local CSS module face.
     "rsh/Programs/Web/client/tsdown.client.ts",
-    "rsh/Scripts/client-build-environment.ts",
-    "rsh/Scripts/browser-platform-modules.ts",
-    "rsh/Scripts/*.client.spec.ts",
-    "rsh/Scripts/client-bundle-css.spec.ts"
+    "rsh/Scripts/build/client-build-environment.ts",
+    "rsh/Scripts/build/browser-platform-modules.ts",
+    "rsh/Scripts/**/*.client.spec.ts",
+    "rsh/Scripts/build/client-bundle-css.spec.ts"
   ],
   // A `*.host.spec.ts` covers the Host half of a split client package and
   // belongs to the host aggregate, which excludes this program's `*.client.*`

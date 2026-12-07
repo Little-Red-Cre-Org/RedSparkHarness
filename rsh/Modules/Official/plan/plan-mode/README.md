@@ -37,7 +37,7 @@ Use `/plan` to enter, `/plan off` to leave, or `/plan <message>` to enter and su
 
 #### What the model sees
 
-The [stable exit tool schema](../../../../Docs/tool-catalog.md#redsparkrsh-plan-mode) accepts a complete Markdown plan with a level-one heading. When plan mode is active, the tool sends the plan for review. Approval returns `{ approved: true }` and schedules a silent exit. Rejection returns the human's feedback to the model. If a person dismisses the review, the tool reports that they took the turn back. A missing review channel directs the user to the manual exit.
+The [stable exit tool schema](../../../../Docs/generated/tool-catalog.md#redsparkrsh-plan-mode) accepts a complete Markdown plan with a level-one heading. When plan mode is active, the tool sends the plan for review. Approval returns `{ approved: true }` and schedules a silent exit. Rejection returns the human's feedback to the model. If a person dismisses the review, the tool reports that they took the turn back. A missing review channel directs the user to the manual exit.
 
 #### Token effect
 

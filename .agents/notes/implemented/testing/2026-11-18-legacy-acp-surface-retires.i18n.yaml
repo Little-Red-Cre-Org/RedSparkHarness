@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/testing/2026-11-18-legacy-acp-surface-retires.md
-2026-11-18-legacy-acp-surface-retires.md: 9611d62d0686f9fb85e048c52961de5b5bcf41d0
-2026-11-18-legacy-acp-surface-retires.zh.md: 61ba62be49912534c51896d88ffa141e81a4baa5
+2026-11-18-legacy-acp-surface-retires.md: 73f9d3293ad99c38f96532f82f1799b6fe643fdd
+2026-11-18-legacy-acp-surface-retires.zh.md: 8aeab34fbb59c57e3c120e291ef5480703679b4b

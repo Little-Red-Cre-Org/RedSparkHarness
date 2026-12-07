@@ -12,7 +12,7 @@ Status: implemented
 
 `rsh/Programs/SDK/python/sdk/tests/test_bundled_runtime.py` 用 `@redspark/rsh-base` 与 `@redspark/rsh-sdk-app` 构造 `legacy-sdk` profile，并断言缺失的 patch 条目会暴露出来。CLI 现在在任何 patch 被读取之前就拒绝该 profile，所以该用例要么被跳过，要么因与其断言无关的原因失败。
 
-`rsh/Scripts/verify-runtime-closure.ts` 仍列有 `rsh/Programs/CLI/src/bin.ts` 导入 `@redspark/rsh-app-boot` 的条目，而启动器已不再存在该边。该守卫无法触发。
+`rsh/Scripts/verify/verify-runtime-closure.ts` 仍列有 `rsh/Programs/CLI/src/bin.ts` 导入 `@redspark/rsh-app-boot` 的条目，而启动器已不再存在该边。该守卫无法触发。
 
 ## 决策
 
@@ -40,4 +40,4 @@ Status: implemented
 
 - `pnpm run typecheck`
 - `pnpm run verify-runtime-closure:native-cli`（13 个模板，274 个包）
-- `npx vitest run rsh/Scripts/verify-runtime-closure.spec.ts`（9 个测试）
+- `npx vitest run rsh/Scripts/verify/verify-runtime-closure.spec.ts`（9 个测试）

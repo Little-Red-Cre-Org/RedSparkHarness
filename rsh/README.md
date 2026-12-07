@@ -92,7 +92,7 @@ Public APIs are pre-stable. [Session format status](Docs/session-format-status.m
 <a id="dependencies"></a>
 ## Dependencies
 
-The dependency graph is generated: [rsh/Docs/module-graph.md](Docs/module-graph.md) (`pnpm run gen-module-graph`, freshness-gated in CI).
+The dependency graph is generated: [rsh/Docs/generated/module-graph.md](Docs/generated/module-graph.md) (`pnpm run gen-module-graph`, freshness-gated in CI).
 
 Extension plugins declare the Native services they consume. Program profiles select providers and scope their installations. Capabilities separate Service Definition / Service Provider / Consumer roles when they evolve independently; see [capability seams](../.agents/notes/implemented/architecture/2026-06-13-capability-seams.md). `dsh.runtime` records a package's RSH role; the runtime-layer constraint check rejects Core-to-product dependencies and concrete Provider coupling while preserving reviewed composition and transition edges.
 
@@ -101,7 +101,7 @@ Extension plugins declare the Native services they consume. Program profiles sel
 <a id="package-readme-contracts"></a>
 ## Package README contracts
 
-Every package README covers purpose, configuration, extension points, and [Model Experience](Docs/cookbook/adding-a-package.md#4-write-the-package-readme) unless the model-agnostic [omission allowlist](Scripts/verify-package-readme-model-experience.ts) exempts it. It also carries `## Known Limitations and Deferred Work` or uses its [allowlist](Scripts/verify-package-readme-limitations.ts). Package conventions — exports, service access, invariants, tests — live in [rsh/AGENTS.md](AGENTS.md).
+Every package README covers purpose, configuration, extension points, and [Model Experience](Docs/cookbook/adding-a-package.md#4-write-the-package-readme) unless the model-agnostic [omission allowlist](Scripts/verify/verify-package-readme-model-experience.ts) exempts it. It also carries `## Known Limitations and Deferred Work` or uses its [allowlist](Scripts/verify/verify-package-readme-limitations.ts). Package conventions — exports, service access, invariants, tests — live in [rsh/AGENTS.md](AGENTS.md).
 
 -----
 

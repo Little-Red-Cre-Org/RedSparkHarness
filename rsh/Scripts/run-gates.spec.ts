@@ -179,7 +179,7 @@ describe('gate graph validation', () => {
       'npm run build:native-system && npm run build:lib && tsdown --config rsh/Tests/benchmarks/tsdown.config.ts',
     )
     expect(scripts['build:native-system']).toBe('tsx rsh/Core/native/system/scripts/build.ts --host-addon-only')
-    expect(scripts['test:bench:built']).toBe('vitest run --config vitest.bench.config.ts')
+    expect(scripts['test:bench:built']).toBe('vitest run --config config/vitest/bench.config.ts')
   })
 
   it('keeps the public repository link policy in the documentation gate', () => {
@@ -217,7 +217,7 @@ describe('gate graph validation', () => {
     const ids = withPnpmEntrypoint(() => gatesForMode('hygiene').map(subject => subject.id))
 
     expect(ids).toEqual([
-      'publint', 'constraints', 'native-dependencies', 'package-dependencies', 'application-entrypoints',
+      'publint', 'constraints', 'native-dependencies', 'source-import-graph', 'package-dependencies', 'application-entrypoints',
       'core-package-set', 'dsh-package-licenses', 'package-invariants', 'built-package-invariants', 'node-next-types',
       'optional-dependency-imports', 'client-packages', 'client-ui-i18n', 'no-bare-dispatcher',
       'runtime-closure', 'vendored-links',
@@ -235,11 +235,12 @@ describe('gate graph validation', () => {
     }
 
     expect(subject.map(item => item.id)).toEqual([
-      'constraints', 'native-dependencies', 'package-dependencies', 'package-invariants',
+      'constraints', 'native-dependencies', 'source-import-graph', 'package-dependencies', 'package-invariants',
     ])
     expect(subject.map(item => item.displayCommand)).toEqual([
       'pnpm run constraints',
       'pnpm run verify-native-dependencies',
+      'pnpm run verify-source-import-graph',
       'pnpm run verify-package-dependencies',
       'pnpm run verify-package-invariants',
     ])
@@ -332,7 +333,7 @@ describe('gate graph validation', () => {
     expect(byId.get('coverage')?.needs).toContain('build')
     expect(byId.get('coverage-exempt-heavy')?.needs).toContain('build')
     expect(byId.get('coverage-exempt-heavy')?.args).toContain(
-      'rsh/Scripts/oxlint-contract.spec.ts',
+      'rsh/Scripts/shared/oxlint-contract.spec.ts',
     )
     expect(observational).not.toHaveLength(0)
     for (const gate of observational) {
@@ -550,7 +551,7 @@ describe('Node compatibility graph', () => {
         'exec',
         'vitest',
         'run',
-        'rsh/Scripts/vitest-environment.compat.spec.ts',
+        'rsh/Scripts/shared/vitest-environment.compat.spec.ts',
       ],
     })
   })

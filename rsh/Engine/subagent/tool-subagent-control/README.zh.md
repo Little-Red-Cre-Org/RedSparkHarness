@@ -47,7 +47,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-[工具 schema](../../../Docs/tool-catalog.zh.md#redsparkrsh-tool-subagent-control)列出两项工具。发送成功返回投递确认，中断返回接受确认。
+[工具 schema](../../../Docs/generated/tool-catalog.zh.md#redsparkrsh-tool-subagent-control)列出两项工具。发送成功返回投递确认，中断返回接受确认。
 
 #### Token 影响
 

@@ -54,7 +54,7 @@ Read these pages when the package-level contract is not enough. They move from t
 - [shell-env](../shell-env/README.md) — the managed `RSH_*` environment every call receives.
 - [native-tool-jobs](../../../../Engine/jobs/native-tool-jobs/README.md) — `job_output`, `job_list`, and `job_kill` controls for background runs.
 - [sandbox Agent Note](../../../../../.agents/notes/implemented/feature/2026-07-06-sandbox.md) — escalation and mode-switching rationale.
-- [Generated tool catalog](../../../../Docs/tool-catalog.md#redsparkrsh-tool-bash) — the exact `bash` argument schema.
+- [Generated tool catalog](../../../../Docs/generated/tool-catalog.md#redsparkrsh-tool-bash) — the exact `bash` argument schema.
 
 -----
 
@@ -68,7 +68,7 @@ Native background jobs publish live stdout and tagged stderr to `job_output`; se
 
 #### What the model sees
 
-The model sees the generated [`bash` schema](../../../../Docs/tool-catalog.md#redsparkrsh-tool-bash). In native profiles, `run_in_background` appears only when the job registry and its control tools are selected; `sandbox_permissions` and `justification` appear when the selected shell confines commands and native approval policy is `ask`. Agent-scoped tool restrictions can remove the definition for that agent.
+The model sees the generated [`bash` schema](../../../../Docs/generated/tool-catalog.md#redsparkrsh-tool-bash). In native profiles, `run_in_background` appears only when the job registry and its control tools are selected; `sandbox_permissions` and `justification` appear when the selected shell confines commands and native approval policy is `ask`. Agent-scoped tool restrictions can remove the definition for that agent.
 
 #### Token effect
 

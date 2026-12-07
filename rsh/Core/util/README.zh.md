@@ -50,7 +50,7 @@ kind: "package-group"
 ## 相关文档
 
 - [根包映射](../../../README.zh.md)——`util/` 在所有包组中的位置。
-- [生成配置目录](../../Docs/config-catalog.zh.md)——本组所属的库包索引。
+- [生成配置目录](../../Docs/generated/config-catalog.zh.md)——本组所属的库包索引。
 - [添加包实操手册](../../Docs/cookbook/adding-a-package.zh.md)——新的共享原语如何落入本组。
 
 <a id="dev-note"></a>

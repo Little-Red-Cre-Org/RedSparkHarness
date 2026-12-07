@@ -126,7 +126,7 @@ vendor manifest 守卫检查 `rsh/Core/vendor/*/src` 下的改动是否连同对
 
 ### 逐字记录类型定义（`ts type-equiv`）
 
-[子系统](subsystems/README.zh.md)页面会把与源码等价的声明及其原始 JSDoc 一并粘贴，让读者看到确切类型定义和源码约定。为防止粘贴内容在源码变化时漂移，请将其围栏为 ` ```ts type-equiv `（而不是 ` ```ts `），并在 `rsh/Scripts/type-equiv.manifest.json` 中登记它镜像的源文件和符号：
+[子系统](subsystems/README.zh.md)页面会把与源码等价的声明及其原始 JSDoc 一并粘贴，让读者看到确切类型定义和源码约定。为防止粘贴内容在源码变化时漂移，请将其围栏为 ` ```ts type-equiv `（而不是 ` ```ts `），并在 `rsh/Scripts/gen/type-equiv.manifest.json` 中登记它镜像的源文件和符号：
 
 ```json
 { "doc": "rsh/Docs/subsystems/session.md", "symbol": "SessionEvent", "source": "rsh/Engine/core/session/src/types.ts" }

@@ -40,4 +40,4 @@ The ACP e2e in `rsh/Compatibility/DSH/subagent/subagent-acp` launches `--profile
 
 ## Consequences
 
-`snapshots/acp/` no longer exists, and `rsh/Scripts/session-snapshot-corpus.corpus.ts` lists `native-acp` plus `fs-escalation`. The snapshot manifest accepts only `headless`, `sdk`, `native-headless`, `native-sdk`, `native-acp`, `native-web`, and `web`. The legacy ACP profile directory is gone, so `dsh --profile legacy-acp --from-default-profile acp` is the only remaining way to compose that Cordis tree; the CLI exit removes that path next.
+`snapshots/acp/` no longer exists, and `rsh/Scripts/snapshots/session-snapshot-corpus.corpus.ts` lists `native-acp` plus `fs-escalation`. The snapshot manifest accepts only `headless`, `sdk`, `native-headless`, `native-sdk`, `native-acp`, `native-web`, and `web`. The legacy ACP profile directory is gone, so `dsh --profile legacy-acp --from-default-profile acp` is the only remaining way to compose that Cordis tree; the CLI exit removes that path next.

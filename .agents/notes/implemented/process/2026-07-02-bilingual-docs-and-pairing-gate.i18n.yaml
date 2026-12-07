@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-07-02-bilingual-docs-and-pairing-gate.md
-2026-07-02-bilingual-docs-and-pairing-gate.md: ee1b6edb227be0052cf940b9afbe623f0e522205
-2026-07-02-bilingual-docs-and-pairing-gate.zh.md: 73c882df0a021207ea1d5c70cc657885db064a4d
+2026-07-02-bilingual-docs-and-pairing-gate.md: 9f03ba0c5740c8ec71040f795c086806ea017656
+2026-07-02-bilingual-docs-and-pairing-gate.zh.md: 7a8895fff738e18767436213ba105612ddd9a624

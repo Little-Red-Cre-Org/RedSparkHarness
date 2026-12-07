@@ -21,7 +21,7 @@ import {
   parseDesktopCorePackageSet,
   type DesktopCorePackageRecord,
 } from '../src/core-package-set.ts'
-import { LEGACY_FRAMEWORK_PACKAGE_PATTERN } from '../../../Scripts/native-package-policy.ts'
+import { LEGACY_FRAMEWORK_PACKAGE_PATTERN } from '../../../Scripts/shared/native-package-policy.ts'
 import { capture } from '../../../Scripts/release/process.ts'
 import { tarballFiles } from '../../../Scripts/release/tarball.ts'
 import { resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'

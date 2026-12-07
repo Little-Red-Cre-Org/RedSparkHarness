@@ -24,7 +24,7 @@ Status: proposed
 | 值级 110、仅类型 142 | 值级 824 个文件、仅类型 456 个文件 | 仅类型的清理是 D 里更大的一半 |
 | 48 包、51 类、Core+Engine 内 15 个 | 全仓 70 个类；Core+Engine 内 23 个，另有 `Core/vendor` 里 2 个 | C 覆盖的类比预算多八个 |
 | 六大核心库都是 `extends Service` | 确认；它们都没有外部子类，且 23 个里有 15 个已经带 Native Provider | C 的代价在改消费者，不在写 Provider |
-| 四个零引用包可立即删 | 三个；`dsh-python-runtime-closure` 是 `rsh/Scripts/build-exe-for-python-sdk.ts:23` 指名的部署根 | E1 缩小；部署根变成反向检查表 |
+| 四个零引用包可立即删 | 三个；`dsh-python-runtime-closure` 是 `rsh/Scripts/build/build-exe-for-python-sdk.ts:23` 指名的部署根 | E1 缩小；部署根变成反向检查表 |
 | 十一个场景各需一个 `<scene>-native.snapshot.ts` | 246 个用例；39 个在 native profile 上回放，207 个在 legacy 或 web | B 要按用例计数，不按场景 |
 
 ### 覆盖率分三级
@@ -41,7 +41,7 @@ Status: proposed
 
 ### Native 半边已经没有 Cordis
 
-Native 侧没有任何文件读取 Cordis 服务名：没有 `native.ts`、也没有任何 `src/native-*` 文件调用 `ctx.sessions`、`ctx.tools` 或别的 `ctx.<service>`。Native 入口通过能力键解析依赖，全树共提供 103 个不同的能力键。有两个包是故意从 Native 入口托管 Cordis 插件的——`rsh/Core/runtime-diagnostics/cordis-bridge` 与 `rsh/Engine/preset/native-persona`——两者都记在 `rsh/Scripts/native-package-policy.ts` 里。
+Native 侧没有任何文件读取 Cordis 服务名：没有 `native.ts`、也没有任何 `src/native-*` 文件调用 `ctx.sessions`、`ctx.tools` 或别的 `ctx.<service>`。Native 入口通过能力键解析依赖，全树共提供 103 个不同的能力键。有两个包是故意从 Native 入口托管 Cordis 插件的——`rsh/Core/runtime-diagnostics/cordis-bridge` 与 `rsh/Engine/preset/native-persona`——两者都记在 `rsh/Scripts/shared/native-package-policy.ts` 里。
 
 这就给阶段 C 划了边界：它不是 165 个入口改写，而是逐个删掉 legacy 半边，这部分集中在 1280 个文件、39.9 万行里。`rsh/Modules/Official`（9.4 万行）与 `rsh/Programs/Web`（8.9 万行）占了近一半。
 

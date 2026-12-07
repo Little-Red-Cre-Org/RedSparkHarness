@@ -5,6 +5,7 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
+    "tsBuildInfoFile": "./.dsh-build/tsconfig.host.tsbuildinfo",
     "rewriteRelativeImportExtensions": false
   },
   "include": [
@@ -132,8 +133,8 @@
     "rsh/**/tests/**/*.client.spec.ts",
     "rsh/**/tests/**/*.client.spec.tsx",
     "rsh/Programs/Web/client/tsdown.client.ts",
-    "rsh/Scripts/*.client.spec.ts",
-    "rsh/Scripts/client-bundle-css.spec.ts"
+    "rsh/Scripts/**/*.client.spec.ts",
+    "rsh/Scripts/build/client-bundle-css.spec.ts"
   ],
   "references": [
     { "path": "./rsh/Programs/TUI/terminal-ui" },

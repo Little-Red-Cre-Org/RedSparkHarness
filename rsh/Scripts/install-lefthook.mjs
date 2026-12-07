@@ -37,7 +37,7 @@ const PAIRING_MERGE_DRIVER_CONFIG = [
 const PAIRING_MERGE_DRIVER_PROBE = [
   '--import',
   'tsx/esm',
-  'rsh/Scripts/merge-translation-pairing.ts',
+  'rsh/Scripts/i18n/merge-translation-pairing.ts',
   '--probe',
 ]
 

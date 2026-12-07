@@ -22,7 +22,7 @@ Python 运行时通过[暂存裁剪及物化](../architecture/2026-10-18-python-
 
 桌面启动 spec 的 paths mock 导出 `desktopUserDataPath: () => 'desktop-test-user-data'`，且不调用 `resolveRshHome`。假 `app` 提供 `setPath: vi.fn()`。`main.ts` 与 `paths.ts` 不变。
 
-当 `matrix.runner == 'seatbelt'` 时，sandbox 工作流在 `pnpm run test` 之前立即运行 `pnpm run build`。bwrap 与 landlock 不这样做。`test` 脚本不变。该 job 的 `timeout-minutes` 为 60。job 与单元步骤都不设置 `continue-on-error`，该步骤也不收窄或跳过文件。`rsh/Scripts/ci-workflow.spec.ts` 断言这一顺序、不存在 `continue-on-error`，以及 60 分钟预算。
+当 `matrix.runner == 'seatbelt'` 时，sandbox 工作流在 `pnpm run test` 之前立即运行 `pnpm run build`。bwrap 与 landlock 不这样做。`test` 脚本不变。该 job 的 `timeout-minutes` 为 60。job 与单元步骤都不设置 `continue-on-error`，该步骤也不收窄或跳过文件。`rsh/Scripts/ci/ci-workflow.spec.ts` 断言这一顺序、不存在 `continue-on-error`，以及 60 分钟预算。
 
 ## 考虑过的替代方案
 

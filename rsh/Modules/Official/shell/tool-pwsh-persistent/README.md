@@ -114,7 +114,7 @@ Read these pages when the package-level contract is not enough. They move from t
 - [pwsh persistent PTY Agent Note](../../../../../.agents/notes/archived/architecture/2026-08-11-pwsh-persistent-pty.md) — the pwsh-side session design and its rationale.
 - [Native persistent PowerShell](../../../../../.agents/notes/implemented/architecture/2026-11-13-native-persistent-pwsh.md) — the runtime-neutral core and the Native adapter.
 - [Persistent PTY sessions Agent Note](../../../../../.agents/notes/implemented/feature/2026-07-16-persistent-pty-sessions.md) — the owner-scoped session design and its rationale.
-- [Generated tool catalog](../../../../Docs/tool-catalog.md#redsparkrsh-tool-pwsh-persistent) — the exact `pwsh` argument schema.
+- [Generated tool catalog](../../../../Docs/generated/tool-catalog.md#redsparkrsh-tool-pwsh-persistent) — the exact `pwsh` argument schema.
 
 -----
 
@@ -125,7 +125,7 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-The generated [`pwsh` schema](../../../../Docs/tool-catalog.md#redsparkrsh-tool-pwsh-persistent), including the configured `description`. The plugin contributes no standalone system-prompt section; the deployment owns persona and environment guidance.
+The generated [`pwsh` schema](../../../../Docs/generated/tool-catalog.md#redsparkrsh-tool-pwsh-persistent), including the configured `description`. The plugin contributes no standalone system-prompt section; the deployment owns persona and environment guidance.
 
 #### Token effect
 
