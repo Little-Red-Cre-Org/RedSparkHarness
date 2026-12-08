@@ -30,6 +30,7 @@ export type { Config } from './config.ts'
 export class NativeTuiApplication extends TerminalController implements NativeApplication {
   private ink: Instance | undefined
   private closingInk: Promise<void> | undefined
+  private readonly issueOwnerApproval: ReturnType<typeof bindTerminalHumanAnswerers>
   /**
    * @param context - selected native installation authorities.
    * @param executor - selected sole Session execution owner.
@@ -79,13 +80,13 @@ export class NativeTuiApplication extends TerminalController implements NativeAp
         .filter(row => row.header.cwd === config.cwd).map(row => row.header.id),
       models: selection !== undefined && directory !== undefined
         ? terminalModelOperations(executor, selection, directory, config, agent => context.require('agents').execution(agent)) : undefined,
-      turn: (request, signal) => executor.executeRootTurn(request, signal),
+      turn: (request, signal) => executor.executeRootTurn({ ...request, issueOwnerApproval: this.issueOwnerApproval }, signal),
       open: async (id, resume, signal) => {
         await executor.executeSessionOperation({ id, resume }, () => Promise.resolve(undefined), signal)
       },
       history: async (id, signal) => (await history(id, signal)).events,
     }, context.signal, config, SessionId('session-' + randomUUID()))
-    bindTerminalHumanAnswerers(this.human, context.require('activeSessions'), executor, id => this.ownsSession(id), context,
+    this.issueOwnerApproval = bindTerminalHumanAnswerers(this.human, context.require('activeSessions'), executor, id => this.ownsSession(id), context,
       context.optional('approval'), context.optional('userQuestions'))
   }
   /** Launch Ink after the controller restores the selected Session.

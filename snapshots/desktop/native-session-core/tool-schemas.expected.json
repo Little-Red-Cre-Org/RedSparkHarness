@@ -35,6 +35,78 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "name": "computer_use_discover",
+      "description": "Ask the user to allow listing visible windows of one running desktop app by exact app name. Use a returned window reference with computer_use_observe.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "Exact name of the running app."
+          }
+        },
+        "required": [
+          "app"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "computer_use_observe",
+      "description": "Ask the user to allow reading one discovered desktop window. Returns accessibility elements and optionally a screenshot when the current model accepts images.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "window": {
+            "type": "string",
+            "description": "Window reference from computer_use_discover."
+          },
+          "screenshot": {
+            "type": "boolean",
+            "description": "Request a screenshot in addition to accessibility elements. Defaults to false."
+          }
+        },
+        "required": [
+          "window"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "computer_use_act",
+      "description": "Ask the user to allow one background click or text entry on a live element. Observe again before the next action. If the effect is unverifiable, inspect the window before considering another action.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "window": {
+            "type": "string",
+            "description": "Observed window reference."
+          },
+          "element": {
+            "type": "string",
+            "description": "Element reference from the most recent observation of this window."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "click",
+              "type_text"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "Plain text to enter, required only for type_text."
+          }
+        },
+        "required": [
+          "window",
+          "element",
+          "action"
+        ],
+        "additionalProperties": false
+      }
     }
   ],
   "changes": [
@@ -71,6 +143,78 @@
           "required": [
             "path",
             "content"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "computer_use_discover",
+        "description": "Ask the user to allow listing visible windows of one running desktop app by exact app name. Use a returned window reference with computer_use_observe.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "app": {
+              "type": "string",
+              "description": "Exact name of the running app."
+            }
+          },
+          "required": [
+            "app"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "computer_use_observe",
+        "description": "Ask the user to allow reading one discovered desktop window. Returns accessibility elements and optionally a screenshot when the current model accepts images.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "Window reference from computer_use_discover."
+            },
+            "screenshot": {
+              "type": "boolean",
+              "description": "Request a screenshot in addition to accessibility elements. Defaults to false."
+            }
+          },
+          "required": [
+            "window"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "computer_use_act",
+        "description": "Ask the user to allow one background click or text entry on a live element. Observe again before the next action. If the effect is unverifiable, inspect the window before considering another action.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "Observed window reference."
+            },
+            "element": {
+              "type": "string",
+              "description": "Element reference from the most recent observation of this window."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "click",
+                "type_text"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "description": "Plain text to enter, required only for type_text."
+            }
+          },
+          "required": [
+            "window",
+            "element",
+            "action"
           ],
           "additionalProperties": false
         }

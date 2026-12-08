@@ -777,8 +777,8 @@ export class NativeWebSessionService {
    */
   bindHuman(context: Pick<NativeContext, 'own' | 'scope'>, approval?: NativeApprovalServiceDefinition, questions?: NativeUserQuestionRegistry): void {
     if (approval !== undefined) context.own(approval.registerAnswerer((request) => {
-      const feed = this.humanFeed(request.agent)
-      return feed === undefined ? undefined : this.human.approval(request, feed)
+      const currentFeed = () => this.humanFeed(request.agent)
+      return currentFeed() === undefined ? undefined : this.human.approval(request, currentFeed)
     }))
     if (questions !== undefined) context.own(questions.registerAnswerer('native-web', { ask: (request, next) => {
       const feed = this.humanFeed(request.agent)
@@ -994,6 +994,17 @@ export class NativeWebSessionService {
       try {
         const route = request.route ?? await this.routeForSession(id, turnSignal)
         const result = await this.executor.executeRootTurn({ id, route, resume: request.resume,
+          ...feed === undefined ? {} : { issueOwnerApproval: (owner: NativeActiveSessionOwner) => {
+            if (owner.session.id !== id || owner.invocation !== 'root' || owner.rootOperations === undefined) return undefined
+            const lifetime = AbortSignal.any([turnSignal, owner.rootOperations.signal])
+            return { agent: owner.agent, session: owner.session, lifetime, authorize: (approval) => {
+              const currentFeed = () => lifetime.aborted || this.active.owner(owner.agent, owner.session) !== owner
+                ? undefined : this.humanFeed(owner.agent)
+              if (currentFeed() === undefined) return Promise.resolve('unavailable')
+              return this.human.approval({ ...approval, agent: owner.agent, policy: 'ask' }, currentFeed).then(answer =>
+                typeof answer === 'string' ? answer : 'rejected')
+            } }
+          } },
           ...request.message === undefined ? {} : { message: request.message },
           ...request.prepareMessage === undefined ? {} : { prepareMessage: request.prepareMessage },
           ...feed === undefined ? {} : { onEvent: (event) => {
@@ -1913,6 +1924,7 @@ export class NativeWebSessionService {
       const workspace = this.workspaceForSession(id)
       if (history.header.cwd !== this.config.cwd && history.header.cwd !== workspace?.path) return new Response(null, { status: 403 })
       const image = history.events.flatMap(event => isAppendSurfaceEvent(event) ? deriveEventMessage(event)?.content ?? [] : [])
+        .flatMap(block => block.type === 'tool-result' ? block.content : [block])
         .find(block => block.type === 'image' && block.attachment.attachmentId === fields.attachmentId)
       if (image?.type !== 'image') return new Response(null, { status: 404 })
       if (image.attachment.bytes > attachments.imageLimits.maxImageBytes) return new Response(null, { status: 413 })

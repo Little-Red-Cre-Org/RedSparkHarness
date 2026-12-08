@@ -8,6 +8,7 @@
     "src"
   ],
   "references": [
+    { "path": "../../Modules/Official/computer-use/computer-use" },
     {
       "path": "../../Engine/core/session"
     },

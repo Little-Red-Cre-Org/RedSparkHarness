@@ -278,6 +278,7 @@
       "@redspark/rsh-compaction/invariant": ["./rsh/Engine/compaction/compaction/src/invariant.ts"],
       "@redspark/rsh-compaction-basic": ["./rsh/Engine/compaction/compaction-basic/src"],
       "@redspark/rsh-compaction-tool-result-pruner": ["./rsh/Engine/compaction/compaction-tool-result-pruner/src"],
+      "@redspark/rsh-computer-use": ["./rsh/Modules/Official/computer-use/computer-use/src"],
       "@redspark/rsh-context-insight": ["./rsh/Engine/context/context-insight/src"],
       "@redspark/rsh-credentials": ["./rsh/Modules/Official/credentials/credentials/src"],
       "@redspark/rsh-credentials-local": ["./rsh/Modules/Official/credentials/credentials-local/src"],

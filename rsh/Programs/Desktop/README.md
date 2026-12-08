@@ -25,6 +25,8 @@ The [Electron packaging and update Agent Note](../../../.agents/notes/implemente
 
 The [Native Desktop Host Agent Note](../../../.agents/notes/implemented/architecture/2026-10-05-native-desktop-private-host.md) owns Host selection, Native package closure, and existing-profile upgrade behavior.
 
+Desktop includes [Computer Use](../../Modules/Official/computer-use/computer-use/README.md) in its private Host, including when it opens an existing Native profile. The Session approval card handles each requested operation.
+
 ## Installation ownership
 
 Electron owns `$RSH_HOME/profiles/desktop`. Native profiles use exact direct dependencies for selected Host and Client modules; the signed application supplies dsh, the private Desktop Host, and its production packages from `resources/dsh`. Shared package links resolve to those actual directories. Both host and plugins execute in the same bundled upstream Node process, with normal realpath resolution; Desktop does not enable `--preserve-symlinks`. The CLI cannot boot or mutate this profile.

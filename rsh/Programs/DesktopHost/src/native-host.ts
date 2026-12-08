@@ -8,6 +8,7 @@ import {
 import { createNativeHostConnectionRegistry, type ConnectionFetchHandler } from '@redspark/rsh-client-connection/native-host'
 import { createNativeDesktopAssetHandler, prepareNativeClientBundle } from '@redspark/rsh-native-web-assets'
 import type {} from '@redspark/rsh-native-web-session-controller'
+import { plugin as computerUse } from '@redspark/rsh-computer-use'
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type { DesktopHostRuntime } from './runtime.ts'
 
@@ -80,6 +81,7 @@ export async function createNativeDesktopRuntime(
     installAnchor: join(runtimeDir, 'package.json'),
     ...(allowLinkedPackages ? {} : { containedRoots: [projectDir, runtimeDir] }),
     carrier: { plugin: carrier, scope: root.id },
+    builtins: [{ key: computerUse.name, plugin: computerUse, scope: root.id }],
   })
   const controllers = [...loaded.requests.values()].filter(request => request.plugin.provides.includes('nativeWebSession'))
   if (controllers.length !== 1) throw new Error('dsh desktop: native profile must select exactly one native Session controller')

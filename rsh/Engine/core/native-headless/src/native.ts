@@ -1405,12 +1405,12 @@ export class NativeHeadlessApplication implements NativeApplication {
           .map(schema => [schema.name, structuredClone(schema)] as const)).values()]
         const builtinToolNames = resolvedSandbox?.mode === 'read-only'
           ? builtinTools.filter(name => name === 'read_file') : [...builtinTools]
-        const ownerApproval = executionPolicy?.permission.mode === 'require-approval'
-        && operation === undefined && invocation === 'root' && activeOwner !== undefined
+        const ownerApproval = operation === undefined && invocation === 'root' && activeOwner !== undefined
           ? request.issueOwnerApproval?.(activeOwner) : undefined
+        const exactOwnerApproval = ownerApproval !== undefined && ownerApproval.agent === agent && ownerApproval.session === session
+          ? ownerApproval : undefined
         if (executionPolicy?.permission.mode === 'require-approval' && operation === undefined) {
-          if (invocation !== 'root' || activeOwner === undefined || ownerApproval === undefined
-          || ownerApproval.agent !== agent || ownerApproval.session !== session || ownerApproval.lifetime.aborted) {
+          if (invocation !== 'root' || activeOwner === undefined || exactOwnerApproval === undefined || exactOwnerApproval.lifetime.aborted) {
             throw new Error('native-headless: accepted Session policy requires a live exact-owner approval capability')
           }
         }
@@ -1420,9 +1420,10 @@ export class NativeHeadlessApplication implements NativeApplication {
           }
           const service = this.approval
           if (executionPolicy === undefined && service === undefined) throw new Error('native-headless: no approval authority')
-          ownerApproval?.lifetime.throwIfAborted()
+          const ownerOnly = requested.authority === 'session-owner'
+          const selectedOwner = ownerOnly || executionPolicy?.permission.mode === 'require-approval' ? exactOwnerApproval : undefined
           const approvalSignal = AbortSignal.any([signal, requested.signal,
-            ...ownerApproval === undefined ? [] : [ownerApproval.lifetime]])
+            ...selectedOwner === undefined ? [] : [selectedOwner.lifetime]])
           const approvalId = NativeApprovalRequestId(randomUUID())
           const asked = session.append('native-approval/asked', {
             id: approvalId, toolName: requested.toolName, callId: requested.callId,
@@ -1432,14 +1433,22 @@ export class NativeHeadlessApplication implements NativeApplication {
           await persist()
           await writer.flush()
           let decision: Awaited<ReturnType<NativeApprovalServiceDefinition['request']>>
-          if (executionPolicy?.permission.mode === 'deny') {
+          if (executionPolicy?.permission.mode === 'deny'
+            || ownerOnly && (sessionApprovalPolicy(session) ?? service?.policy) === 'never') {
             decision = { id: approvalId, policy: 'never', outcome: 'rejected' }
-          } else if (executionPolicy?.permission.mode === 'require-approval') {
-            if (ownerApproval === undefined) throw new Error('native-headless: Session owner approval capability was revoked')
-            decision = { id: approvalId, policy: 'ask', outcome: await ownerApproval.authorize({
-              id: approvalId, callId: requested.callId, toolName: requested.toolName,
-              ...requested.reason === undefined ? {} : { reason: requested.reason }, signal: approvalSignal,
-            }) }
+          } else if (ownerOnly || executionPolicy?.permission.mode === 'require-approval') {
+            if (!ownerOnly && selectedOwner === undefined) throw new Error('native-headless: Session owner approval capability was revoked')
+            let outcome: NativeApprovalOutcome = 'unavailable'
+            if (selectedOwner !== undefined && !approvalSignal.aborted) {
+              try {
+                outcome = await selectedOwner.authorize({ id: approvalId, callId: requested.callId, toolName: requested.toolName,
+                  ...requested.reason === undefined ? {} : { reason: requested.reason }, signal: approvalSignal })
+              } catch (error: unknown) {
+                if (!ownerOnly) throw error
+                outcome = 'unavailable'
+              }
+            }
+            decision = { id: approvalId, policy: 'ask', outcome: approvalSignal.aborted ? 'cancelled' : outcome }
           } else if (invocation === 'delegated') {
             decision = { id: approvalId, policy: 'never', outcome: 'rejected' }
           } else {

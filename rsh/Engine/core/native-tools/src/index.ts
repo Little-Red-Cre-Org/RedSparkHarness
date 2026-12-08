@@ -85,6 +85,8 @@ export interface NativeToolApprovalRequest {
   readonly callId: ToolCallId
   readonly toolName: string
   readonly reason?: string
+  /** Require the Program's exact live owner channel instead of generic answerers. */
+  readonly authority?: 'session-owner'
   /** Frozen validated parameters and complete tool-owned context, only for ordinary root authorization. */
   readonly sessionGrant?: {
     readonly parameters: JsonValue
@@ -124,6 +126,8 @@ export interface NativeToolApprovalContext {
 export interface NativeToolApproval {
   /** Human-readable explanation for the answerer and durable audit. */
   readonly reason?: string
+  /** Select one-call approval from the exact live owner; omit for ordinary approval. */
+  readonly authority?: 'session-owner'
   /** Omit unless the tool can reuse the same resolved target and supply complete execution facts. */
   readonly sessionContext?: NativeToolApprovalContext
 }
@@ -1252,9 +1256,11 @@ export class NativeToolRegistry {
     const approvalRequest = (approval: NativeToolApproval, requestedSignal: AbortSignal, ordinary: boolean): NativeToolApprovalRequest => ({
       agent: call.agent, session: call.session, callId: call.callId, toolName: call.name,
       ...approval.reason === undefined ? {} : { reason: approval.reason },
-      ...!ordinary || call.delegationContext !== undefined || approval.sessionContext === undefined ? {} : {
-        sessionGrant: { parameters: effectiveArguments, context: Object.freeze({ ...approval.sessionContext }) },
-      },
+      ...approval.authority === undefined ? {} : { authority: approval.authority },
+      ...!ordinary || approval.authority !== undefined || call.delegationContext !== undefined
+        || approval.sessionContext === undefined ? {} : {
+          sessionGrant: { parameters: effectiveArguments, context: Object.freeze({ ...approval.sessionContext }) },
+        },
       signal: AbortSignal.any([signal, requestedSignal]),
     })
     const authorities = authority === undefined ? {} : {

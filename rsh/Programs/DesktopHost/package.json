@@ -11,6 +11,7 @@
     "lib/types/**/*.d.ts"
   ],
   "dependencies": {
+    "@redspark/rsh-computer-use": "workspace:^",
     "@redspark/rsh": "workspace:^",
     "@redspark/rsh-client-connection": "workspace:^",
     "@redspark/rsh-native-web-assets": "workspace:^",

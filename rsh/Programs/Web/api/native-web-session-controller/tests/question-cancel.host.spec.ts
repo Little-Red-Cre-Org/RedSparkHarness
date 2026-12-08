@@ -1,8 +1,9 @@
 /** One question settlement retains other presentations and their borrowed turn signals. */
 import { expect, it, vi } from 'vitest'
 import { NativeScope } from '@redspark/rsh-native-runtime'
+import { NativeApprovalRequestId } from '@redspark/rsh-approval-definition'
 import { NativeAgentId } from '@redspark/rsh-native-agent'
-import { Session, SessionId } from '@redspark/rsh-session/native'
+import { Session, SessionId, type SessionEvent } from '@redspark/rsh-session/native'
 import { NativeWebHumanInteraction } from '../src/human.ts'
 import { NativeSessionFeed } from '../src/follow.ts'
 import { mkdtemp, mkdir, rm } from 'node:fs/promises'
@@ -32,6 +33,36 @@ import type { CredentialRecord } from '@redspark/rsh-credentials/native'
 import type { GenerateOptions, StreamChunk } from '@redspark/rsh-llm/native'
 import { toolCallResponse, textResponse } from '../../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import { plugin } from '../src/native.ts'
+
+it('publishes an approval to the current feed after a reattach during its detail read', async () => {
+  const details = Promise.withResolvers<readonly SessionEvent[]>()
+  const human = new NativeWebHumanInteraction(3, () => {}, () => details.promise)
+  const agent = { id: NativeAgentId('approval-owner'), scope: new NativeScope() }
+  const oldFeed = new NativeSessionFeed(65536, (error) => { throw error })
+  const nextFeed = new NativeSessionFeed(65536, (error) => { throw error })
+  const previousFrames = vi.spyOn(oldFeed, 'push')
+  const currentFrames = vi.spyOn(nextFeed, 'push')
+  let current = oldFeed
+  const pending = human.approval({
+    id: NativeApprovalRequestId('approval-reattach'), toolName: 'computer_use_observe',
+    agent, policy: 'ask', signal: new AbortController().signal,
+  }, () => current)
+  try {
+    current = nextFeed
+    human.rebind(agent, current)
+    details.resolve([])
+    await vi.waitFor(() =>{  expect(currentFrames).toHaveBeenCalledOnce() })
+    expect(previousFrames).not.toHaveBeenCalled()
+    const frame = currentFrames.mock.calls[0]?.[0]
+    if (frame?.type !== 'human') throw new Error('missing replacement approval')
+    expect(frame.prompt).not.toHaveProperty('canAllowSession')
+    human.answer(frame.prompt.id, agent, { kind: 'approval', outcome: 'allowed-once' })
+    await expect(pending).resolves.toBe('allowed-once')
+  } finally {
+    human.close()
+    await Promise.allSettled([pending])
+  }
+})
 
 it.each([{ choice: 'Keep' }])('cancels only the exact question and keeps other waits answerable ($choice)', async ({ choice }) => {
   const human = new NativeWebHumanInteraction(3, () => {})

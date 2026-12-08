@@ -5,8 +5,7 @@ import {
   diffTotals,
 } from '@redspark/rsh-client-ui-primitives'
 import type { TranslateNS } from '@redspark/rsh-client-ui-slots'
-import type { OpenFileOptions, MessageImageLoader } from '@redspark/rsh-client-ui-conversation/tool-records'
-import type { ToolImagesOwnerProps } from '../../../tool-renderer-types.ts'
+import type { OpenFileOptions } from '@redspark/rsh-client-ui-conversation/tool-records'
 import { CHAT_DIFF_MAX_LINES, type DiffCardModel } from '../models/diff-card-model.ts'
 import { CHAT_READ_MAX_LINES, type ReadCardModel } from '../models/read-card-model.ts'
 import type { ImageCardModel } from '../models/image-card-model.ts'
@@ -53,21 +52,10 @@ export interface ToolRowProps {
   terminal?: TerminalCardModel | null | undefined
   diff?: DiffCardModel | null | undefined
   read?: ReadCardModel | null | undefined
-  /**
-   * Image-card material for a call whose result is an image (derived by
-   * `imageCardModel`). Rendered through the `tool.call.images` slot, so the
-   * tool layer never imports an attachment implementation nor handles URL
-   * authorization.
-   */
+  /** Validated image references and the result's display text. */
   image?: ImageCardModel | null | undefined
-  /**
-   * Dispatch the image gallery through the tool-owned `tool.call.images`
-   * slot, supplied by the toolview that owns this row together with the
-   * session-authorized loader.
-   */
-  renderSlot?: (key: 'tool.call.images', props: ToolImagesOwnerProps) => ReactNode | undefined
-  /** Session-authorized image URL loader for the gallery slot. */
-  loadImage?: MessageImageLoader | undefined
+  /** The owning transcript supplies the session-authorized image presentation. */
+  renderImages?: ((images: ImageCardModel['images']) => ReactNode) | undefined
   search?: SearchCardModel | null | undefined
   web?: WebCardModelProps | null | undefined
   state: ToolRowState
@@ -124,8 +112,7 @@ export function ToolRow({
   diff,
   read,
   image,
-  renderSlot,
-  loadImage,
+  renderImages,
   search,
   web,
   state,
@@ -145,9 +132,7 @@ export function ToolRow({
     : localizeTerminalCardModel(terminal, t)
   const diffBody = diff ?? null
   const readBody = read ?? null
-  const imageBody = image !== undefined && image !== null && renderSlot !== undefined && loadImage !== undefined
-    ? image
-    : null
+  const imageBody = renderImages === undefined ? null : image ?? null
   const searchBody = search ?? null
   const webBody = web ?? null
   const askQuestionBody = askQuestion ?? null
@@ -258,15 +243,11 @@ export function ToolRow({
                          content is [text envelope, image block] and flattening
                          JSON.stringifies the image block, printing the raw attachment
                          object under the picture. It is not redundant either — the
-                         attachment slot can render nothing, and then this line is the
+                         image renderer can render nothing, and then this line is the
                          only evidence an image was returned. */
                       <div className={css.imageBody}>
                         <div className={css.imageLabel}>{imageBody.label}</div>
-                        {renderSlot !== undefined && loadImage !== undefined && renderSlot('tool.call.images', {
-                          images: imageBody.images,
-                          loadImage,
-                          align: 'start',
-                        })}
+                        {renderImages?.(imageBody.images)}
                         <div className={css.imageMeta}>{imageBody.text}</div>
                       </div>
                     )

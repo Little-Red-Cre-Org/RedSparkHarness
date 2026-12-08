@@ -45,6 +45,8 @@ dsh --help                                 # the launcher's own help
 
 Native Web 拒绝 `--host`、`--port` 和 `--no-open`；部署取值应写入 profile 的 `rsh.client.json` 与 `rsh.profile.json`。
 
+本地交互式 `rsh` 和 `native-tui` profile 内建 [Computer Use](../../Modules/Official/computer-use/computer-use/README.zh.md)。每次操作都由终端提示用户批准。
+
 <a id="profiles"></a>
 ## Profile
 

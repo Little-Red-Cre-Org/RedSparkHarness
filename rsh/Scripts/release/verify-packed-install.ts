@@ -68,6 +68,31 @@ function packedDependencies(directories: readonly string[]): Map<string, { url: 
   return dependencies
 }
 
+/** Verify that the installed module loads its patched Linux library in an independent consumer. */
+const linuxComputerUseProbe = `
+  import { createRequire } from 'node:module'
+  import { dirname, join } from 'node:path'
+  import { pathToFileURL } from 'node:url'
+
+  const require = createRequire(import.meta.url)
+  const manifest = require.resolve('@redspark/rsh-computer-use/package.json')
+  const sdk = pathToFileURL(join(dirname(manifest), 'lib', 'native', 'linux-' + process.arch, 'index.js'))
+  const { CuaDriver, SessionPermissionMode } = await import(sdk.href)
+  const mode = SessionPermissionMode.Standard
+  const driver = CuaDriver.createConfigured({ claudeCodeCompatibility: false, authorization: {
+    allowedModes: [mode], compatibilityMode: mode, unrestrictedAcknowledged: false,
+    maxSessionTtlSeconds: 600n, maxIdleTtlSeconds: 120n,
+  } })
+  try {
+    const { tools } = JSON.parse(await driver.listToolsJson())
+    for (const name of ['rsh_x11_pin', 'rsh_x11_act']) {
+      if (!tools.some(tool => tool.name === name)) throw new Error('Missing built-in Linux Computer Use operation: ' + name)
+    }
+  } finally {
+    try { await driver.shutdown() } finally { driver.uniffiDestroy() }
+  }
+`
+
 /** Install every tarball under `--from`, drive the `--family` entry, and optionally run packed e2e. */
 function main(): void {
   const { values } = parseArgs({
@@ -137,6 +162,10 @@ function main(): void {
       throw new Error(`installed ${entry.packageName} --version reported ${JSON.stringify(version)}, expected ${expected.version}`)
     }
     console.log(`release verify-packed-install: installed ${entry.packageName} reports ${version}`)
+    if (process.platform === 'linux' && packed.has('@redspark/rsh-computer-use')) {
+      capture(process.execPath, ['--input-type=module', '-e', linuxComputerUseProbe], { cwd: consumerRoot, env: environment })
+      console.log('release verify-packed-install: loaded the installed Linux Computer Use driver')
+    }
 
     if (values['packed-e2e']) {
       const args = [

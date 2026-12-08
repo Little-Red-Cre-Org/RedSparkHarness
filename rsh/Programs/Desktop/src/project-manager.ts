@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { valid } from 'semver'
+import { computerUseInstallation } from '@redspark/rsh-computer-use'
 import { brandString } from '@redspark/rsh-brand'
 import { loadLayeredEnv } from '@redspark/rsh-launch-environment/layers'
 import { createLaunchEnvironmentSnapshot, launchEnvironmentProvider,
@@ -283,6 +284,8 @@ interface NativeGraphNode {
   readonly provides: readonly string[]
 }
 
+const desktopComputerUseProvider = { ...computerUseInstallation, resolve: () => () => {} } satisfies NativePlugin
+
 const desktopCarrierProvider = {
   apiVersion: 1,
   name: 'desktop-private-carrier',
@@ -532,6 +535,9 @@ function validateStaticGraph(rows: readonly NativeSelectedRow[], host: NativePro
       scope: row.scope as string, provides: row.metadata.entry.provides,
     }))], disabledProvider)
   profileProviders.push(...childProviders)
+  const root = roots[0]
+  if (root === undefined) throw new Error('desktop native profile has no root scope')
+  profileProviders.push({ scope: root.id, plugin: desktopComputerUseProvider })
   for (const provider of profileProviders) {
     const scope = hostScopes.get(provider.scope)
     if (scope === undefined) throw new Error(`desktop native profile lost injected Provider scope ${provider.scope}`)
@@ -544,8 +550,6 @@ function validateStaticGraph(rows: readonly NativeSelectedRow[], host: NativePro
       provides: provider.plugin.provides,
     })
   }
-  const root = roots[0]
-  if (root === undefined) throw new Error('desktop native profile has no root scope')
   const carrierScope = hostScopes.get(root.id)
   if (carrierScope === undefined) throw new Error('desktop native profile lost its carrier scope')
   const carrierKey = injectedProviderKey(desktopCarrierProvider.name, root.id)
@@ -643,6 +647,9 @@ function nativeRequiredClosure(
   if (controllers.length !== 1 || controller === undefined) throw new Error('desktop native profile requires exactly one native Session controller')
   include(rowKey(controller.target, controller.id), 'desktop-host-session')
   include(composition.carrierKey, 'desktop-private-carrier-provider')
+  const computerUseKey = injectedProviderKey(desktopComputerUseProvider.name, root.id)
+  include(computerUseKey, 'required-provider')
+  for (const dependency of composition.dependencies.get(computerUseKey) ?? []) include(dependency, 'required-provider')
   const hostScopes = scopeTree(files.host)
   const carrierScope = hostScopes.get(root.id)
   if (carrierScope === undefined) throw new Error('desktop native profile lost its root scope')

@@ -157,9 +157,10 @@ function imageReferences(content: readonly unknown[]): ImageAttachmentRef[] | nu
  * envelope shape is still the recognition gate: a result without it is not a
  * well-formed image read and declines.
  * @param content - the settled result's content blocks.
- * @returns the joined text, or null when no envelope-shaped block is present.
+ * @param requireEnvelope - whether a file-read envelope must be present.
+ * @returns the joined text, or null when the required text is missing.
  */
-function imageTexts(content: readonly { type: string; text?: string }[]): string | null {
+function imageTexts(content: readonly { type: string; text?: string }[], requireEnvelope: boolean): string | null {
   const parts: string[] = []
   let sawEnvelope = false
   for (const part of content) {
@@ -167,7 +168,7 @@ function imageTexts(content: readonly { type: string; text?: string }[]): string
     if (IMAGE_ENVELOPE.test(part.text)) sawEnvelope = true
     parts.push(part.text)
   }
-  return sawEnvelope && parts.length > 0 ? parts.join('\n') : null
+  return (!requireEnvelope || sawEnvelope) && parts.length > 0 ? parts.join('\n') : null
 }
 
 /**
@@ -213,6 +214,14 @@ export function imageCardModel(
   // content, so it has no card here.
   if (!('kind' in block) || block.isError) return null
   const call = parsedToolCall(block)
+  if (call?.name === 'computer_use_observe') {
+    if (!fullyRendered(block.content)) return null
+    const label = (block.meta as { windowTitle?: unknown } | undefined)?.windowTitle
+    const refs = imageReferences(block.content)
+    const text = imageTexts(block.content, false)
+    return typeof label === 'string' && label !== '' && refs !== null && text !== null
+      ? { label, images: refs.map(attachment => ({ attachment })), text } : null
+  }
   if (call?.name !== 'read_image') return null
   const { file_path: filePath } = call.args
   if (typeof filePath !== 'string' || filePath.trim() === '') return null
@@ -231,7 +240,7 @@ export function imageCardModel(
   // truth; `meta` contributes only the path, which the content does not carry.
   const refs = imageReferences(block.content)
   if (refs === null) return null
-  const text = imageTexts(block.content)
+  const text = imageTexts(block.content, true)
   if (text === null) return null
   return {
     label: abbreviateHomePath(relativizeToCwd(path, sessionCwd), home),

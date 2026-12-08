@@ -262,6 +262,11 @@ jobs:
           test -f "$addon"
           echo "RSH_TURN_CONTROL_NODE=$addon" >> "$GITHUB_ENV"
 
+      - name: Install Linux Computer Use build dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash rsh/Scripts/ci/install-linux-computer-use-build-dependencies.sh
+
       - name: Build single-exe
         env:
           RSH_BUILD_CLIENT_PROFILE: official

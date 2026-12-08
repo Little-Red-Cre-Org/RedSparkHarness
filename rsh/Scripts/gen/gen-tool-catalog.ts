@@ -24,6 +24,7 @@ import { plugin as nativeSearchPlugin } from '@redspark/rsh-web-search-exa/nativ
 import { plugin as nativeFetchPlugin } from '@redspark/rsh-web-fetch-http/native'
 import { plugin as nativeWebToolsPlugin } from '@redspark/rsh-tool-web/native'
 import type { ToolSchema } from '@redspark/rsh-llm/native'
+import { actSchema, discoverSchema, observeSchema } from '../../Modules/Official/computer-use/computer-use/src/tools.ts'
 import { SessionId } from '@redspark/rsh-session/native'
 import { plugin as nativeSessionQueryPlugin } from '@redspark/rsh-session-query/native'
 import { plugin as nativeSessionProjectionPlugin } from '@redspark/rsh-session-projection/native'
@@ -325,6 +326,14 @@ function harvestNativeTeamTools(): Promise<ToolSchema[]> {
  * guard proves it is exhaustive against the on-disk glob.
  */
 const TOOL_PACKAGES: ToolPackage[] = [
+  {
+    pkg: '@redspark/rsh-computer-use',
+    dir: 'computer-use',
+    source: 'rsh/Modules/Official/computer-use/computer-use/src/tools.ts',
+    requires: ['tools', 'activeSessions', 'approval', 'interactive Session owner'],
+    writes: ['tool/call', 'native-approval/asked', 'native-approval/decided', 'tool/result'],
+    harvest: () => Promise.resolve([structuredClone(discoverSchema), structuredClone(observeSchema), structuredClone(actSchema)]),
+  },
   {
     pkg: '@redspark/rsh-tool-ask-user',
     dir: 'tool-ask-user',

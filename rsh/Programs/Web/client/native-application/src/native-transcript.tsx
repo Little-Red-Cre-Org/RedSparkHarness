@@ -401,7 +401,11 @@ export function NativeTranscript({
           stepStartedAt={event.type === 'assistant/message' ? stepStarts.get(`${event.data.turn}:${event.data.step}`) : undefined}
           formats={formats} t={t} sessionId={sessionId} loadImage={loadImage} markdownLabels={markdownLabels}
           imageGroupClassName={imageGroupClassName} renderSlot={renderSlot} />
-        : <ToolCard key={event.seq} block={card} locale={locale} cwd={cwd} />
+        : <ToolCard key={event.seq} block={card} locale={locale} cwd={cwd}
+          renderImages={images => <div className={imageGroupClassName}>
+            {images.map(({ attachment }, index) => <NativeMessageImage key={`${attachment.attachmentId}:${index}`}
+              image={attachment} sessionId={sessionId} loadImage={loadImage} t={t} />)}
+          </div>} />
     })
     const displayed = compactContext ? compactContextRows(events, rows, t) : rows
     const itemKey = `${sessionId}:${key}`

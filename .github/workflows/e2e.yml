@@ -101,6 +101,10 @@ jobs:
           fi
           echo "DEEPSEEK_API_KEY present."
 
+      - name: Install Linux Computer Use build dependencies
+        shell: bash
+        run: bash rsh/Scripts/ci/install-linux-computer-use-build-dependencies.sh
+
       # The e2e suites boot the example bins in `lib` mode (RSH_EXAMPLE_MODE=lib):
       # the built artifact under plain Node, resolving plugins through real package
       # exports — the shape a real consumer runs. That requires a prior build.

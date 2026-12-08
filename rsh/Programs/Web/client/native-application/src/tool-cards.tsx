@@ -1,7 +1,7 @@
 /** Tool presentation derived solely from accepted, durable Session facts. */
 import { NativePresentRow } from '@redspark/rsh-client-ui-deliverables/native'
 import { NativeSkillRow } from '@redspark/rsh-client-ui-skill/native'
-import { NativeAskQuestionRow, NativeToolCard, type ToolCallBlock, type RunningToolCall } from '@redspark/rsh-client-ui-tool/native'
+import { NativeAskQuestionRow, NativeToolCard, type NativeToolCardProps, type ToolCallBlock, type RunningToolCall } from '@redspark/rsh-client-ui-tool/native'
 import type { SessionEvent } from '@redspark/rsh-session/types'
 import type {} from '@redspark/rsh-native-tools/types'
 
@@ -76,15 +76,15 @@ export function toolCardRecords(events: readonly SessionEvent[]): readonly ToolC
  * @param props - accepted call material and the selected locale and working directory.
  * @returns the skill row or the shared result card, with recorded failure and metadata.
  */
-export function ToolCard({ block, locale, cwd }: { block: ToolCallBlock; locale: 'en' | 'zh'; cwd?: string | undefined }) {
+export function ToolCard({ block, locale, cwd, renderImages }: Pick<NativeToolCardProps, 'block' | 'locale' | 'cwd' | 'renderImages'>) {
   const toolName = 'kind' in block ? block.call?.name ?? block.callId : block.name
   if (toolName === 'skill') {
     return <>
       <NativeSkillRow block={block} locale={locale} />
-      {block.subCalls.map(child => <ToolCard key={child.callId} block={child} locale={locale} cwd={cwd} />)}
+      {block.subCalls.map(child => <ToolCard key={child.callId} block={child} locale={locale} cwd={cwd} renderImages={renderImages} />)}
     </>
   }
   if (toolName === 'present') return <NativePresentRow block={block} locale={locale} />
   if (toolName === 'ask_user_question') return <NativeAskQuestionRow block={block} locale={locale} />
-  return <NativeToolCard block={block} toolName={toolName} locale={locale} cwd={cwd} />
+  return <NativeToolCard block={block} toolName={toolName} locale={locale} cwd={cwd} renderImages={renderImages} />
 }

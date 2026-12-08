@@ -17,11 +17,18 @@ interface Step {
   if?: string
   with?: Record<string, unknown>
 }
+interface Job {
+  name: string
+  'runs-on': string
+  needs?: string | string[]
+  strategy?: { matrix: { include: unknown[] } }
+  steps: Step[]
+}
 interface Workflow {
   on: Record<string, unknown>
   permissions: Record<string, string>
   concurrency?: Record<string, unknown>
-  jobs: Record<string, { name: string; 'runs-on': string; steps: Step[] }>
+  jobs: Record<string, Job>
 }
 
 function workflow(file: string): Workflow {
@@ -168,10 +175,18 @@ it.each(['release-publish.yml', 'release-vendor-publish.yml'])('keeps %s manual 
       expect(JSON.stringify(job)).not.toContain('self-hosted')
       continue
     }
+    if (file === 'release-publish.yml' && id === 'linux-computer-use') {
+      expect(job['runs-on']).toBe('${{ matrix.runner }}')
+      expect(job.strategy?.matrix.include).toEqual([
+        { id: 'linux-x64', runner: hosted },
+        { id: 'linux-arm64', runner: `${hosted}-arm` },
+      ])
+      continue
+    }
     expect(job['runs-on']).toBe(hosted)
   }
   if (file === 'release-publish.yml') {
-    expect(JSON.stringify(publish.jobs.pack)).toContain('"needs":"turn-control"')
+    expect(publish.jobs.pack?.needs).toEqual(['turn-control', 'linux-computer-use'])
     const steps = publish.jobs.pack!.steps
     const sandboxIndex = steps.findIndex(step => step.run === 'bash rsh/Scripts/ci/prepare-ci-bubblewrap.sh')
     const verifyIndex = steps.findIndex(step => step.run === 'pnpm run release:verify-packed-install --family dsh --from dist/npm --from dist/npm-vendor --from dist/npm-landlock --packed-e2e')

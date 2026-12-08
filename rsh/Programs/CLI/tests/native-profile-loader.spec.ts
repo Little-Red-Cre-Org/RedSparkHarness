@@ -661,3 +661,40 @@ it('leaves a lean custom headless profile without the stock preset roster', asyn
     expect(expanded.installations.map(row => row.id)).toEqual(profile.installations.map(row => row.id))
   } finally { await rm(home, { recursive: true, force: true }) }
 })
+
+
+it('retains a product builtin across reload without adding it to the editable profile', async () => {
+  const { home, profileDir, installAnchor } = await fixture()
+  const scopes = [{ id: 'root' }]
+  const path = join(profileDir, 'rsh.profile.json')
+  const mounted: string[] = []
+  const plugin: NativePlugin = {
+    apiVersion: 1, name: 'fixture-product-builtin', targets: ['host'], requires: [], provides: [],
+    resolve: () => (context) => {
+      mounted.push('mounted')
+      context.effect(() => { mounted.push('disposed') })
+    },
+  }
+  const options = { profile: 'probe', patchFiles: [], target: 'host' as const, installAnchor, home,
+    builtins: async () => [{ key: plugin.name, plugin, scope: 'root' }] }
+  let initial: Awaited<ReturnType<typeof loadNativeProfile>> | undefined
+  try {
+    await writeFile(path, JSON.stringify({ formatVersion: 1, scopes, installations: [] }))
+    initial = await loadNativeProfile(options)
+    await initial.host.start()
+    const original = initial.host.diagnostics().find(row => row.name === plugin.name)
+    await emptyNativePackage(profileDir, 'profile-row', [], [])
+    await writeFile(path, JSON.stringify({ formatVersion: 1, scopes, installations: [
+      { id: 'custom', scope: 'root', plugin: 'profile-row' },
+    ] }))
+    const loaded = await replaceNativeProfile(initial.host, await loadNativeProfile({ ...options, previous: initial }))
+    expect(loaded.host.diagnostics().find(row => row.name === plugin.name)).toMatchObject({ id: original?.id, state: 'ready' })
+    expect(loaded.profile.installations.map(row => row.id)).toEqual(['custom'])
+    expect(mounted).toEqual(['mounted'])
+    await loaded.host.stop()
+    expect(mounted).toEqual(['mounted', 'disposed'])
+  } finally {
+    await initial?.host.stop()
+    await rm(home, { recursive: true, force: true })
+  }
+})

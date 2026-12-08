@@ -4,9 +4,11 @@ import {
 } from '@redspark/rsh-client-ui-primitives'
 import type { ToolCallOwnerProps } from '../../../tool-renderer-types.ts'
 import type { TranslateNS } from '@redspark/rsh-client-ui-slots'
+import type { ImageAttachmentRef } from '@redspark/rsh-attachment/types'
 import type {} from '@redspark/rsh-client-ui-conversation/conversation-copy'
 import type {} from '@redspark/rsh-client-locale/dictionary'
 import { readCardModel } from '../models/read-card-model.ts'
+import { imageCardModel } from '../models/image-card-model.ts'
 import { diffCardModel } from '../models/diff-card-model.ts'
 import { searchCardModel } from '../models/search-card-model.ts'
 import { terminalCardModel, terminalFailed } from '../models/terminal-card-model.ts'
@@ -28,9 +30,10 @@ const VARIANT_ICONS: Record<ToolRowVariant, ReactNode> = {
 /** Card props: the owner payload plus the render site's locale seat (plain prop). */
 export interface GenericToolCardProps extends Omit<ToolCallOwnerProps, 'callId' | 'openFile' | 'loadImage'>, Partial<Pick<ToolCallOwnerProps, 'callId' | 'openFile' | 'loadImage'>> {
   t: TranslateNS<'conversation'>
+  renderImages?: ((images: readonly { readonly attachment: ImageAttachmentRef }[]) => ReactNode) | undefined
 }
 
-export function GenericToolCard({ toolName, block, cwd, home, openFile, inspect, t }: GenericToolCardProps) {
+export function GenericToolCard({ toolName, block, cwd, home, openFile, inspect, t, renderImages }: GenericToolCardProps) {
   const model = toolRowModel(toolName, block, cwd, home)
   const terminal = terminalCardModel(block, cwd)
   const read = readCardModel(block, cwd, home)
@@ -60,6 +63,8 @@ export function GenericToolCard({ toolName, block, cwd, home, openFile, inspect,
       terminal={terminal}
       diff={diff}
       read={read}
+      image={renderImages === undefined ? null : imageCardModel(block, cwd, home)}
+      renderImages={renderImages}
       search={search}
       web={web}
       state={state}

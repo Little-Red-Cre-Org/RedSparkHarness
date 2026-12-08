@@ -15,6 +15,7 @@ This table connects model-visible tool names to the plugin package and service s
 
 | Tool package | Model-visible names | Requires | Writes / affects | Shipped aliases | Deployment note |
 | --- | --- | --- | --- | --- | --- |
+| `@redspark/rsh-computer-use` | `computer_use_act`, `computer_use_discover`, `computer_use_observe` | `tools`, `activeSessions`, `approval`, `interactive Session owner` | `tool/call`, `native-approval/asked`, `native-approval/decided`, `tool/result` | - | - |
 | `@redspark/rsh-tool-ask-user` | `ask_user_question` | `tools`, `userQuestions` | `tool/call`, `tool/result after a UI/provider answers the question` | - | ask_user_question pauses the tool call until the active UI provider returns a human answer. |
 | `@redspark/rsh-plan-mode` | `exit_plan_mode` | `tools`, `activeSessions`, `userQuestions (when reviewing a plan)` | `tool/call`, `plan/mode inactive on an approved review`, `tool/result` | - | exit_plan_mode stays in the model-facing schema while planning is inactive so transitions add no tool-catalog churn on top of the plan-policy change. Its execute path rejects calls outside plan mode; in plan mode it presents the plan over the user-questions seam (approve / keep planning with feedback), and approval logs plan mode inactive at the step boundary. |
 | `@redspark/rsh-tool-bash` | `bash` | `tools`, `shell`, `shellEnv`, `jobs and jobControls for run_in_background` | `tool/call`, `tool/result` | - | The Bash tool runs fresh commands through the selected shell Provider. Background execution requires the matching Native Jobs registry and its job controls. Set `enableRunInBackground: false` to omit the background parameter. |
@@ -42,6 +43,97 @@ This table connects model-visible tool names to the plugin package and service s
 | `@redspark/rsh-tool-todo` | `todo_write` | `tools`, `activeSessions` | `tool/call`, `todo/write`, `tool/result` | - | todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task. |
 | `@redspark/rsh-tool-workflow` | `workflow` | `tools`, `workflow`, `promptSections` | `tool/call`, `tool/result`, `tool-workflow/* for top-level workflows` | - | - |
 | `@redspark/rsh-tool-web` | `web_fetch`, `web_search` | `tools`, `web` | `tool/call`, `tool/result` | - | The web service selects the search and fetch providers. The model receives the same tool schemas for each backend. |
+
+<a id="redsparkrsh-computer-use"></a>
+
+## `@redspark/rsh-computer-use`
+
+### `computer_use_act`
+
+Ask the user to allow one background click or text entry on a live element. Observe again before the next action. If the effect is unverifiable, inspect the window before considering another action.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "window": {
+      "type": "string",
+      "description": "Observed window reference."
+    },
+    "element": {
+      "type": "string",
+      "description": "Element reference from the most recent observation of this window."
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "click",
+        "type_text"
+      ]
+    },
+    "text": {
+      "type": "string",
+      "description": "Plain text to enter, required only for type_text."
+    }
+  },
+  "required": [
+    "window",
+    "element",
+    "action"
+  ],
+  "additionalProperties": false
+}
+```
+
+Source: [`rsh/Modules/Official/computer-use/computer-use/src/tools.ts`](../../Modules/Official/computer-use/computer-use/src/tools.ts)
+
+### `computer_use_discover`
+
+Ask the user to allow listing visible windows of one running desktop app by exact app name. Use a returned window reference with computer_use_observe.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "app": {
+      "type": "string",
+      "description": "Exact name of the running app."
+    }
+  },
+  "required": [
+    "app"
+  ],
+  "additionalProperties": false
+}
+```
+
+Source: [`rsh/Modules/Official/computer-use/computer-use/src/tools.ts`](../../Modules/Official/computer-use/computer-use/src/tools.ts)
+
+### `computer_use_observe`
+
+Ask the user to allow reading one discovered desktop window. Returns accessibility elements and optionally a screenshot when the current model accepts images.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "window": {
+      "type": "string",
+      "description": "Window reference from computer_use_discover."
+    },
+    "screenshot": {
+      "type": "boolean",
+      "description": "Request a screenshot in addition to accessibility elements. Defaults to false."
+    }
+  },
+  "required": [
+    "window"
+  ],
+  "additionalProperties": false
+}
+```
+
+Source: [`rsh/Modules/Official/computer-use/computer-use/src/tools.ts`](../../Modules/Official/computer-use/computer-use/src/tools.ts)
 
 <a id="redsparkrsh-tool-ask-user"></a>
 

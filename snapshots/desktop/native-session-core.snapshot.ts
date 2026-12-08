@@ -1,7 +1,9 @@
 /** Native Desktop Session round trip through Electron's real private Host byte pipes. */
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { dirname, isAbsolute, join, relative } from 'node:path'
+import { createRequire, findPackageJSON } from 'node:module'
+import type { NativeSessionFollowFrame } from '@redspark/rsh-client-native-session/follow-types'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { expect, it } from 'vitest'
 import { execa } from 'execa'
@@ -36,7 +38,7 @@ it('executes and cold-resumes a native Desktop Session over private framed pipes
     if (inputs.length !== 2 || inputs.some(text => text === undefined)) throw new Error('recorded Desktop Session requires two user inputs')
     const shipped = shippedNativeProfileComposition(home, 'native-web').installations
     const sessionConfig = shipped.find(row => row.plugin === '@redspark/rsh-native-web-session-controller')?.config
-    const workspaceStorage = shipped.filter(row => ['storage-hub', 'storage-json', 'storage-domain', 'workspace'].includes(row.id))
+    const workspaceStorage = shipped.filter(row => ['storage-hub', 'storage-json', 'storage-domain', 'workspace', 'tools', 'approval', 'attachments'].includes(row.id))
     if (sessionConfig === undefined) throw new Error('shipped native-web omitted Session settings')
     const deployed = await execa('pnpm', ['--config.node-linker=hoisted', '--config.enable-global-virtual-store=false', '--config.inject-workspace-packages=true', '--filter', '@redspark/rsh-desktop-host', 'deploy', '--prod', deployment], { cwd: repository, reject: false })
     const script = '@redspark/rsh-subprocess-local'
@@ -69,6 +71,35 @@ it('executes and cold-resumes a native Desktop Session over private framed pipes
     const shared = readdirSync(join(runtime, 'node_modules/@redspark')).map(name => '@redspark/' + name)
     const pnpmVersion = (await execa('pnpm', ['--version'], { cwd: repository })).stdout.trim()
     writeDesktopRuntime(runtime, { version, nodeVersion: process.versions.node, pnpmVersion }, shared)
+    const requireRuntime = createRequire(join(runtime, 'package.json'))
+    const builtinManifest = requireRuntime.resolve('@redspark/rsh-computer-use/package.json')
+    const linuxSdk = process.platform === 'linux'
+    const sdkManifest = linuxSdk ? undefined : findPackageJSON('@trycua/cua-driver', pathToFileURL(builtinManifest))
+    if (!linuxSdk && sdkManifest === undefined) throw new Error('Deployed Computer Use SDK is missing')
+    const sdkEntry = sdkManifest === undefined
+      ? join(dirname(builtinManifest), 'lib', 'native', `linux-${process.arch}`, 'index.js')
+      : join(dirname(sdkManifest), (JSON.parse(readFileSync(sdkManifest, 'utf8')) as { exports: { '.': { import: string } } }).exports['.'].import)
+    const sdkRelative = relative(realpathSync(runtime), realpathSync(sdkEntry))
+    expect(isAbsolute(sdkRelative) || sdkRelative.startsWith('..')).toBe(false)
+    const sdkURL = pathToFileURL(sdkEntry).href
+    const loadedSdk = await execa(process.execPath, ['--input-type=module', '-e',
+      `const { CuaDriver, SessionPermissionMode } = await import(${JSON.stringify(sdkURL)});
+       if (typeof CuaDriver.createConfigured !== "function") throw new Error("Missing SDK");
+       if (${linuxSdk}) {
+         const mode = SessionPermissionMode.Standard;
+         const driver = CuaDriver.createConfigured({ claudeCodeCompatibility: false, authorization: {
+           allowedModes: [mode], compatibilityMode: mode, unrestrictedAcknowledged: false,
+           maxSessionTtlSeconds: 600n, maxIdleTtlSeconds: 120n,
+         } });
+         try {
+           const { tools } = JSON.parse(await driver.listToolsJson());
+           for (const name of ["rsh_x11_pin", "rsh_x11_act"]) {
+             if (!tools.some(tool => tool.name === name)) throw new Error("Missing built-in Computer Use operation: " + name);
+           }
+         } finally { await driver.shutdown(); driver.uniffiDestroy(); }
+       }`],
+    { cwd: runtime, reject: false, env: { NODE_OPTIONS: '' } })
+    expect(loadedSdk.exitCode, loadedSdk.stderr).toBe(0)
     const clientManifest = join(runtime, 'node_modules/@redspark/rsh-client-native-application/package.json')
     expect(existsSync(clientManifest), deployed.stdout).toBe(true)
     const realClient = realpathSync(clientManifest)
@@ -82,12 +113,24 @@ it('executes and cold-resumes a native Desktop Session over private framed pipes
     mkdirSync(model, { recursive: true })
     writeFileSync(join(model, 'package.json'), JSON.stringify({
       name: 'desktop-fixture-model', version: '1.0.0', type: 'module', exports: { './native': './native.mjs', './package.json': './package.json' },
-      dsh: { native: { apiVersion: 1, entry: './native', targets: ['host'], requires: [], optional: [], provides: ['model'] } },
+      dsh: { native: { apiVersion: 1, entry: './native', targets: ['host'], requires: ['approval'], optional: [], provides: ['model'] } },
     }))
     writeFileSync(join(model, 'native.mjs'), `import { writeFileSync } from 'node:fs';
-  export const plugin = { apiVersion: 1, name: 'desktop-fixture-model', targets: ['host'], requires: [], provides: ['model'],
-  resolve: () => context => { writeFileSync(${JSON.stringify(join(home, 'activated.txt'))}, 'active'); context.provide('model', { async *stream(request) {
+  export const plugin = { apiVersion: 1, name: 'desktop-fixture-model', targets: ['host'], requires: ['approval'], provides: ['model'],
+  resolve: () => context => { writeFileSync(${JSON.stringify(join(home, 'activated.txt'))}, 'active');
+  context.effect(context.require('approval').registerAnswerer(() => {
+    writeFileSync(${JSON.stringify(join(home, 'generic-approver.txt'))}, 'called');
+    return 'allowed-once';
+  }));
+  context.provide('model', { async *stream(request) {
   writeFileSync(${JSON.stringify(join(home, 'model-request.json'))}, JSON.stringify(request));
+  if (!request.messages.some(message => message.content.some(block => block.type === 'tool-result'))) {
+    yield { type: 'block-start', index: 0, blockType: 'tool-call', toolName: 'computer_use_discover', callId: 'fixture-discover' };
+    yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'fixture-discover', name: 'computer_use_discover',
+      arguments: JSON.stringify({ app: 'Calculator' }) } };
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+    return;
+  }
   const text = 'Native desktop answer.';
   yield { type: 'block-start', index: 0, blockType: 'text' };
   yield { type: 'text-delta', index: 0, text };
@@ -104,7 +147,7 @@ it('executes and cold-resumes a native Desktop Session over private framed pipes
     ] }))
     const rows = [
       ['sessions', 'native-web-session-controller', { ...sessionConfig as object,
-        cwd: workspace, provider: 'mock', model: 'fixture', systemPrompt: 'Answer the user.', maxSteps: 1 }],
+        cwd: workspace, provider: 'mock', model: 'fixture', systemPrompt: 'Answer the user.', maxSteps: 3 }],
       ['agents', 'native-agent'], ['execution', 'native-session-execution'], ['model-execution', 'native-model-execution'],
       ['fs', 'fs-local', { cwd: workspace }], ['storage', 'session-persistence-jsonl', { root: storage, compression: 'none' }],
       ['credentials', 'credentials-local', { path: join(home, 'credentials.json') }],
@@ -162,20 +205,54 @@ it('executes and cold-resumes a native Desktop Session over private framed pipes
     expect(bundleResponse.status).toBe(200)
     expect((await bundleResponse.arrayBuffer()).byteLength).toBeGreaterThan(0)
     expect((await host.fetch(new Request('http://127.0.0.1/api/session/list'))).status).toBe(403)
-    const invoke = async (text: string, resume: boolean): Promise<void> => {
+    const rpc = async (endpoint: string, payload: object) => {
       if (host === undefined) throw new Error('missing Desktop Host')
-      const response = await host.fetch(new Request('dsh-app://app/api/session/prompt', {
+      const response = await host.fetch(new Request('dsh-app://app/api/' + endpoint, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ type: 'client-request', rpcId: 'desktop-session', method: 'session/prompt', payload: { sessionId, text, resume } }),
+        body: JSON.stringify({ type: 'client-request', rpcId: 'desktop-session', method: endpoint, payload }),
       }))
-      expect(await response.json()).toMatchObject({ result: { ok: true, value: { exitCode: 0, answer: 'Native desktop answer.' } } })
+      return response.json()
     }
-    await invoke(inputs[0]!, false)
+    const admitted = await rpc('session/start', { sessionId, text: inputs[0], resume: false, follow: true, lastSeq: -1 })
+    expect(admitted).toMatchObject({ result: { ok: true, value: { admissionId: expect.any(String) } } })
+    const admission = { sessionId, admissionId: admitted.result.value.admissionId }
+    const response = await host.fetch(new Request('dsh-app://app/api/native-session/follow', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      signal: AbortSignal.timeout(30_000), body: JSON.stringify(admission),
+    }))
+    expect(response.ok).toBe(true)
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
+    try {
+      let received = ''
+      let prompt: Extract<NativeSessionFollowFrame, { type: 'human' }>['prompt'] | undefined
+      while (prompt === undefined) {
+        const chunk = await reader.read()
+        if (chunk.done) throw new Error('Desktop ended without presenting the exact owner approval')
+        received += chunk.value
+        let end: number
+        while ((end = received.indexOf('\n')) !== -1) {
+          const line = received.slice(0, end)
+          received = received.slice(end + 1)
+          if (!line.startsWith('data:')) continue
+          const frame = JSON.parse(line.slice(5)) as NativeSessionFollowFrame
+          if (frame.type === 'human') prompt = frame.prompt
+        }
+      }
+      expect(prompt).toMatchObject({ kind: 'approval', toolName: 'computer_use_discover',
+        reason: 'List visible desktop windows in "Calculator".', detail: '{"app":"Calculator"}' })
+      expect(prompt).not.toHaveProperty('canAllowSession')
+      expect(await rpc('session/answer-human', { ...admission, id: prompt.id, answer: { kind: 'approval', outcome: 'rejected' } }))
+        .toMatchObject({ result: { ok: true, value: { answered: true } } })
+      expect(await rpc('session/await', admission))
+        .toMatchObject({ result: { ok: true, value: { exitCode: 0, answer: 'Native desktop answer.' } } })
+    } finally { await reader.cancel() }
+    expect(existsSync(join(home, 'generic-approver.txt'))).toBe(false)
     await backend.stop()
     await backend.start(async () => { expect(await manager.applyRelease()).toBe(false) })
     host = backend.host
     if (host === undefined) throw new Error('Desktop backend omitted its resumed Host')
-    await invoke(inputs[1]!, true)
+    expect(await rpc('session/prompt', { sessionId, text: inputs[1], resume: true }))
+      .toMatchObject({ result: { ok: true, value: { exitCode: 0, answer: 'Native desktop answer.' } } })
     expect(readFileSync(join(home, 'model-request.json'), 'utf8')).toContain(inputs[0]!)
     await backend.stop()
     const name = sessionFixtureName(0, SESSION_FORMAT_VERSION)
@@ -185,12 +262,14 @@ it('executes and cold-resumes a native Desktop Session over private framed pipes
     const context = { sessionIds: [sessionId], cwd: workspace }
     const normalized = normalizeSessionSnapshot(redactSessionSnapshotIds([raw])[0] ?? raw, { ...context, sessionIds: [] }, { identityMode: 'preserve' })
     if (normalized === undefined) throw new Error('missing normalized Desktop Session')
-    if (process.env.RSH_SNAPSHOT === 'refresh') {
-      const prompts = normalizedSystemPrompts(raw, context), schemas = normalizedToolSchemas(raw, context)
-      writeFileSync(join(scenario, name), normalized)
-      writeFileSync(join(scenario, 'system-prompt.expected.md'), formatSystemPromptSnapshot(prompts[0]!, prompts.slice(1)))
-      writeFileSync(join(scenario, 'tool-schemas.expected.json'), formatToolSchemasSnapshot(schemas[0]!, schemas.slice(1)))
-    } else expect(normalized).toBe(readFileSync(join(scenario, name), 'utf8'))
+    const prompts = normalizedSystemPrompts(raw, context), schemas = normalizedToolSchemas(raw, context)
+    const prompt = formatSystemPromptSnapshot(prompts[0]!, prompts.slice(1))
+    const tools = formatToolSchemasSnapshot(schemas[0]!, schemas.slice(1))
+    const expected = [[name, normalized], ['system-prompt.expected.md', prompt], ['tool-schemas.expected.json', tools]] as const
+    for (const [file, contents] of expected) {
+      if (process.env.RSH_SNAPSHOT === 'refresh') writeFileSync(join(scenario, file), contents)
+      else expect(contents).toBe(readFileSync(join(scenario, file), 'utf8'))
+    }
   } catch (error) {
     if (diagnostics.length === 0) throw error
     throw new Error(diagnostics.join('\n'), { cause: error })

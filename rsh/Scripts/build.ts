@@ -326,6 +326,15 @@ function main(): void {
 
   rmSync(resolve(root, CLIENT_BUILD_RECORD_PATH), { force: true })
   stageTurnControl(root, buildEnvironment)
+  if (process.platform === 'linux') {
+    const result = spawnSync('sh', [resolve(root, 'rsh/Scripts/build/build-linux-computer-use.sh')], {
+      cwd: root, env: buildEnvironment, stdio: 'inherit',
+    })
+    if (result.error !== undefined) throw result.error
+    if (result.status !== 0) {
+      throw new Error(`build: Linux Computer Use driver exited with ${String(result.status ?? result.signal)}`)
+    }
+  }
   runScript('build:native-system', buildEnvironment)
   runScript('build:lib', buildEnvironment)
   runScript('build:web', buildEnvironment)

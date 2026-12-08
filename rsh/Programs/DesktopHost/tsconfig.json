@@ -6,6 +6,7 @@
   },
   "include": ["src"],
   "references": [
+    { "path": "../../Modules/Official/computer-use/computer-use" },
     { "path": "../../Core/runtime-diagnostics/native-runtime" },
     { "path": "../Web/client/connection/tsconfig.host.json" },
     { "path": "../CLI" },
