@@ -193,6 +193,9 @@ flowchart TD
     pkg_compaction_basic["compaction-basic"]
     pkg_compaction_tool_result_pruner["compaction-tool-result-pruner"]
   end
+  subgraph group_computer_use["group: computer-use"]
+    pkg_computer_use["computer-use"]
+  end
   subgraph group_context["group: context"]
     pkg_agent_instructions["agent-instructions"]
     pkg_context_insight["context-insight"]
@@ -946,6 +949,7 @@ flowchart TD
 | [`code-runtime-process-sandbox`](../../Modules/Official/code-runtime/code-runtime-process-sandbox) | `code-runtime` | — |
 | [`native-code-runtime`](../../Modules/Official/code-runtime/native-code-runtime) | `code-runtime` | — |
 | [`tool-code-runtime`](../../Modules/Official/code-runtime/tool-code-runtime) | `code-runtime` | — |
+| [`computer-use`](../../Modules/Official/computer-use/computer-use) | `computer-use` | — |
 | [`native-time-context`](../../Engine/context/native-time-context) | `context` | — |
 | [`request-context`](../../Engine/context/request-context) | `context` | — |
 | [`request-context-definition`](../../Engine/context/request-context-definition) | `context` | — |

@@ -1,0 +1,49 @@
+{
+  "name": "@redspark/rsh-computer-use",
+  "description": "Built-in exact-window Computer Use for RedSpark Harness Desktop",
+  "version": "1.0.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Little-Red-Cre-Org/RedSparkHarness.git",
+    "directory": "rsh/Modules/Official/computer-use/computer-use"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "imports": {
+    "#cua-linux-x64": {
+      "types": "./src/cua-linux-bindings.d.ts",
+      "default": "./lib/native/linux-x64/index.js"
+    },
+    "#cua-linux-arm64": {
+      "types": "./src/cua-linux-bindings.d.ts",
+      "default": "./lib/native/linux-arm64/index.js"
+    }
+  },
+  "files": [
+    "lib/index.js",
+    "lib/native",
+    "lib/types/**/*.d.ts"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@redspark/rsh-approval-definition": "workspace:^",
+    "@redspark/rsh-attachment": "workspace:^",
+    "@redspark/rsh-brand": "workspace:^",
+    "@redspark/rsh-native-model-execution": "workspace:^",
+    "@redspark/rsh-native-runtime": "workspace:^",
+    "@redspark/rsh-native-session-execution": "workspace:^",
+    "@redspark/rsh-native-tools": "workspace:^",
+    "@trycua/cua-driver": "0.73.6"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

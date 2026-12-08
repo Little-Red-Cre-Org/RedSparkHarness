@@ -631,6 +631,9 @@ export async function loadNativeProfile(options: {
   containedRoots?: readonly string[]
   /** Private carrier contribution installed in the selected profile scope. */
   carrier?: { readonly plugin: NativePlugin; readonly scope: string }
+  /** Built-in Host installations owned by the calling product. */
+  builtins?: readonly NativeProfileAuxiliaryProvider[]
+    | ((profile: NativeProfileConfig) => Promise<readonly NativeProfileAuxiliaryProvider[]>)
   /** Frozen launch environment shared with CLI preflight and process policy. */
   environment?: LaunchEnvironmentSnapshot
   /** Previous load whose unchanged scope and installation identities should survive a reload. */
@@ -671,13 +674,19 @@ export async function loadNativeProfile(options: {
   }
   const planned = [...requests.values()]
   const auxiliaryRequests = new Map<string, InstallationRequest>()
-  if (options.carrier !== undefined) {
-    const scope = scopes.get(options.carrier.scope)
-    if (scope === undefined) throw new Error('native carrier selects a missing profile scope')
-    const prior = previousState?.auxiliaryRequests.get('carrier')
-    const request = prior !== undefined && prior.plugin === options.carrier.plugin && prior.scope === scope
-      ? prior : { plugin: options.carrier.plugin, scope, config: undefined }
-    auxiliaryRequests.set('carrier', request)
+  const builtins = typeof options.builtins === 'function' ? await options.builtins(profile) : options.builtins
+  const productInstallations = [
+    ...options.carrier === undefined ? [] : [{ key: 'carrier', ...options.carrier }],
+    ...(builtins ?? []).map(entry => ({ ...entry, key: `builtin:${entry.key}` })),
+  ]
+  for (const { key, plugin, scope: scopeId } of productInstallations) {
+    const scope = scopes.get(scopeId)
+    if (scope === undefined) throw new Error(`native product installation ${plugin.name} selects a missing profile scope`)
+    if (auxiliaryRequests.has(key)) throw new Error(`duplicate native product installation ${key}`)
+    const prior = previousState?.auxiliaryRequests.get(key)
+    const request = prior !== undefined && prior.plugin === plugin && prior.scope === scope
+      ? prior : { plugin, scope, config: undefined }
+    auxiliaryRequests.set(key, request)
     planned.push(request)
   }
   const inventory = previousState?.inventory ?? { host: undefined as NativeHost | undefined }

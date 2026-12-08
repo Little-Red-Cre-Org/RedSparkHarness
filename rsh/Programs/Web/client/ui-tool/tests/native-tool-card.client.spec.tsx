@@ -101,4 +101,31 @@ describe('NativeToolCard', () => {
     expect(container.querySelector('[data-terminal]')).toBeNull()
   })
 
+  it('renders a settled window screenshot with its exact label and keeps the generic fallback for unsafe metadata', () => {
+    const windowTitle = 'Calculator — fixture / 1'
+    const attachment = { attachmentId: AttachmentId('sha256:fixture-screenshot'), mediaType: 'image/webp' as const,
+      bytes: 20, width: 40, height: 30 }
+    const result: ToolResultNode = {
+      kind: 'tool-result', seq: 24, time: 2_400, callId: 'observe-1', callTime: 2_300,
+      call: { name: 'computer_use_observe', argsRaw: '{"window":"reference","screenshot":true}' },
+      content: [{ type: 'text', text: '{"screenshot":"attached"}' }, { type: 'image', attachment }],
+      meta: { windowTitle }, isError: false, subCalls: [],
+    }
+    const renderCard = (block: ToolResultNode) =>
+      <NativeToolCard block={block} toolName="computer_use_observe" locale="en"
+        renderImages={images => images.map(({ attachment: image }) =>
+          <img key={image.attachmentId} alt="Fixture screenshot" src={`/session-attachment/${image.attachmentId}`} />)} />
+    const view = render(renderCard(result))
+    fireEvent.click(view.getByRole('button', { expanded: false }))
+    expect(view.getByText(windowTitle).textContent).toBe(windowTitle)
+    expect(view.getByRole('img', { name: 'Fixture screenshot' }).getAttribute('src'))
+      .toBe('/session-attachment/sha256:fixture-screenshot')
+
+    for (const fallback of [{ ...result, isError: true }, { ...result, meta: undefined }]) {
+      view.rerender(renderCard(fallback))
+      expect(view.queryByRole('img')).toBeNull()
+      expect(view.queryByText(windowTitle)).toBeNull()
+    }
+  })
+
 })

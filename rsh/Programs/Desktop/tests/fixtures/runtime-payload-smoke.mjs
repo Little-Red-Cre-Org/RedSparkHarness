@@ -1,11 +1,13 @@
 /** Exercise filtered Desktop native and HTML dependencies under its bundled Node. */
 
 import assert from 'node:assert/strict'
-import { closeSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { createRequire } from 'node:module'
+import { createRequire, findPackageJSON } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+
+import { pathToFileURL } from 'node:url'
 
 const runtime = process.argv[2]
 assert.ok(runtime, 'Pass the filtered resources/dsh directory')
@@ -117,6 +119,48 @@ async function checkSharp() {
   assert.deepEqual(decoded.data, pixel)
 }
 
+/** Import the pinned CUA package and its native payload without opening a desktop session. */
+async function checkComputerUse() {
+  const moduleManifest = requireRuntime.resolve('@redspark/rsh-computer-use/package.json')
+  const manifest = findPackageJSON('@trycua/cua-driver', pathToFileURL(moduleManifest))
+  assert.ok(manifest, 'Desktop contains the CUA SDK')
+  const platform = process.platform
+  const arch = process.arch
+  const suffix = platform === 'linux' ? '-gnu' : platform === 'win32' ? '-msvc' : ''
+  const nativeManifest = createRequire(realpathSync(manifest)).resolve(`@trycua/cua-driver-${platform}-${arch}${suffix}/package.json`)
+  for (const artifact of [moduleManifest, manifest, nativeManifest]) {
+    const location = relative(realpathSync(root), realpathSync(artifact))
+    assert.ok(!isAbsolute(location) && !location.startsWith('..'), 'Computer Use resolves inside the packaged runtime')
+  }
+  const modulePackage = JSON.parse(readFileSync(moduleManifest, 'utf8'))
+  const sdkPackage = JSON.parse(readFileSync(manifest, 'utf8'))
+  const nativePackage = JSON.parse(readFileSync(nativeManifest, 'utf8'))
+  assert.equal(sdkPackage.version, modulePackage.dependencies['@trycua/cua-driver'])
+  assert.equal(nativePackage.version, sdkPackage.version)
+  const entry = platform === 'linux'
+    ? join(dirname(moduleManifest), 'lib', 'native', `linux-${arch}`, 'index.js')
+    : join(dirname(manifest), sdkPackage.exports['.'].import)
+  const entryLocation = relative(realpathSync(root), realpathSync(entry))
+  assert.ok(!isAbsolute(entryLocation) && !entryLocation.startsWith('..'), 'The packaged SDK entry belongs to this runtime')
+  const { CuaDriver, SessionPermissionMode } = await import(pathToFileURL(entry).href)
+  assert.equal(typeof CuaDriver.createConfigured, 'function')
+  if (platform === 'linux') {
+    const mode = SessionPermissionMode.Standard
+    const driver = CuaDriver.createConfigured({ claudeCodeCompatibility: false, authorization: {
+      allowedModes: [mode], compatibilityMode: mode, unrestrictedAcknowledged: false,
+      maxSessionTtlSeconds: 600n, maxIdleTtlSeconds: 120n,
+    } })
+    try {
+      const { tools } = JSON.parse(await driver.listToolsJson())
+      for (const name of ['rsh_x11_pin', 'rsh_x11_act']) {
+        assert.ok(tools.some(tool => tool.name === name), `Missing packaged Computer Use operation ${name}`)
+      }
+    } finally {
+      try { await driver.shutdown() } finally { driver.uniffiDestroy() }
+    }
+  }
+}
+
 /** Exercise Domino parsing through the HTML converter and GFM plugin used by web_fetch. */
 function checkHtml() {
   const Turndown = requireRuntime('turndown')
@@ -135,6 +179,7 @@ try {
   await checkFlock()
   checkKoffi()
   await checkSharp()
+  await checkComputerUse()
   checkHtml()
   await checkPty()
 } finally {
@@ -146,5 +191,5 @@ try {
 process.once('beforeExit', () => {
   console.log(JSON.stringify({ node: process.versions.node, platform: process.platform, arch: process.arch,
     flock: process.platform === 'win32' ? 'unsupported-platform-verified' : true,
-    koffi: true, sharp: true, html: true, pty: true }))
+    koffi: true, sharp: true, computerUse: true, html: true, pty: true }))
 })

@@ -39,6 +39,8 @@ A contribution may declare a positive `timeoutMs` body budget; the registry only
 
 The pure `./types` and `./presentation` exports share durable PTC event payloads, generic call views and file diffs with Host and Client consumers. `./presentation` owns `GenericCallView`, `ToolCallKind` and `FileLocation`; compatibility Tools re-exports those declarations. The registry entry is Host-only. These declarations do not install a PTC executor or change Session event names or payload fields.
 
+A tool can request one-call approval from the live Session owner. The application must route that request through its owner capability and omit reusable grants.
+
 <a id="model-experience"></a>
 ## Model Experience
 

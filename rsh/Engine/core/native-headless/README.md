@@ -88,6 +88,8 @@ No invariant companion is published: the application has no independent in-proce
 
 Continuation input to a busy recipient uses its actual active owner as soon as that owner attaches. A queued idle fallback and live inbox admission claim the message once; selecting the live owner cancels and drains the still-queued fallback. Admission failures preserve their original causes.
 
+For owner-only tool approval, the Program supplies a capability for the exact live Agent and Session. Headless persists the request and its decision and refuses when the capability is missing or the Session policy rejects.
+
 ## Model Experience
 
 ### System prompt

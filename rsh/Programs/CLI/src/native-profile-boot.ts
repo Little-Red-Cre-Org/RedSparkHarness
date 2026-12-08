@@ -6,8 +6,8 @@ import type { NativeApplication, NativePlugin } from '@redspark/rsh-native-runti
 import { installProxyFromEnvironment } from '@redspark/rsh-http-proxy'
 import { loadLayeredEnv } from '@redspark/rsh-launch-environment/layers'
 import { resolveRshHome } from '@redspark/rsh-home-paths'
-import { loadNativeProfile, readNativeProfile, refuseLegacyPatch, replaceNativeProfile } from './native-profile-loader.ts'
-import { nativeProfileReloadMode } from './native-profile-config.ts'
+import { loadNativeProfile, readNativeProfile, refuseLegacyPatch, replaceNativeProfile, type NativeProfileAuxiliaryProvider } from './native-profile-loader.ts'
+import { nativeProfileReloadMode, type NativeProfileConfig } from './native-profile-config.ts'
 import { migrateNativeLegacyConfig } from './native-legacy-config.ts'
 import { createProcessShutdown } from './process-shutdown.ts'
 
@@ -93,6 +93,17 @@ export async function runNativeProfile(options: {
     const { plugin } = await import('@redspark/rsh-native-approval/native')
     carrier = { plugin, scope: 'root' }
   }
+  const localTerminal = process.stdin.isTTY && process.stdout.isTTY
+    && !process.env.SSH_CONNECTION && !process.env.SSH_CLIENT && !process.env.SSH_TTY
+    && (process.platform !== 'linux' || process.env.DISPLAY || process.env.WAYLAND_DISPLAY)
+  const builtins = async (effective: NativeProfileConfig): Promise<readonly NativeProfileAuxiliaryProvider[]> => {
+    if (!localTerminal || (options.profile !== 'rsh' && options.profile !== 'native-tui')) return []
+    const app = effective.installations.find(row => row.id === 'app' && row.disabled !== true
+      && row.plugin === '@redspark/rsh-native-tui')
+    if (app === undefined) return []
+    const { plugin } = await import('@redspark/rsh-computer-use')
+    return [{ key: plugin.name, plugin, scope: app.scope }]
+  }
   const disposeProxy = await acquireProxy(environment)
   let proxyDisposal: Promise<void> | undefined
   const releaseProxy = (): Promise<void> => proxyDisposal ??= disposeProxy()
@@ -105,6 +116,7 @@ export async function runNativeProfile(options: {
     home,
     environment,
     ...(carrier === undefined ? {} : { carrier }),
+    builtins,
   }).catch(async (error: unknown) => {
     await releaseProxy()
     throw error
@@ -138,7 +150,7 @@ export async function runNativeProfile(options: {
       candidate = await loadNativeProfile({
         profile: options.profile, patchFiles: options.patchFiles, target: 'host',
         installAnchor: fileURLToPath(import.meta.url), home, previous: loaded, onApplication,
-        environment,
+        environment, builtins,
         ...(carrier === undefined ? {} : { carrier }),
       })
     } catch (error) {

@@ -106,11 +106,14 @@ export class NativeWebHumanInteraction {
   }
 
   /** @param request - exact Provider-admitted approval.
-   * @param feed - owning admitted turn's presentation stream.
+   * @param currentFeed - current presentation stream for the same turn, which can reattach while details load.
    * @returns one-call verdict or a request to remember the Provider-admitted Session scope, after presentation removal.
    */
-  async approval(request: NativeApprovalAnswererRequest, feed: NativeSessionFeed): Promise<NativeApprovalAnswererResult> {
+  async approval(request: NativeApprovalAnswererRequest,
+    currentFeed: () => NativeSessionFeed | undefined): Promise<NativeApprovalAnswererResult> {
     const detail = approvalDetail(await this.eventsOf(request.agent), request.callId)
+    const feed = currentFeed()
+    if (feed === undefined) return 'unavailable'
     return await this.ask(request.agent, { kind: 'approval', id: brandString<NativeWebHumanId>(randomUUID()),
       toolName: request.toolName, ...request.reason === undefined ? {} : { reason: request.reason },
       ...detail === undefined ? {} : { detail },

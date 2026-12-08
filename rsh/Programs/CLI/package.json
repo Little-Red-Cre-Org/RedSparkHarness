@@ -92,6 +92,7 @@
                          "@redspark/rsh-command-feedback":  "workspace:^",
                          "@redspark/rsh-command-goal":  "workspace:^",
                          "@redspark/rsh-commands":  "workspace:^",
+                         "@redspark/rsh-computer-use":  "workspace:^",
                          "@redspark/rsh-compaction":  "workspace:^",
                          "@redspark/rsh-compaction-basic":  "workspace:^",
                          "@redspark/rsh-compaction-tool-result-pruner":  "workspace:^",

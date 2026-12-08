@@ -19,6 +19,7 @@
 
 | 工具包 | 模型可见名称 | 依赖 | 写入／影响 | 随产品发布的别名 | 部署说明 |
 | --- | --- | --- | --- | --- | --- |
+| `@redspark/rsh-computer-use` | `computer_use_act`, `computer_use_discover`, `computer_use_observe` | `tools`, `activeSessions`, `approval`, `交互式会话所有者` | `tool/call`, `native-approval/asked`, `native-approval/decided`, `tool/result` | - | - |
 | `@redspark/rsh-tool-ask-user` | `ask_user_question` | `tools`、`userQuestions` | `tool/call`、`tool/result after a UI/provider answers the question` | - | ask_user_question 会暂停工具调用，直到当前 UI 提供方返回人类答案。 |
 | `@redspark/rsh-plan-mode` | `exit_plan_mode` | `tools`、`activeSessions`、`userQuestions (when reviewing a plan)` | `tool/call`、`plan/mode inactive on an approved review`、`tool/result` | - | 规划未激活时，exit_plan_mode 仍保留在面向模型的 schema 中，这样状态转换不会在规划策略变更之外额外造成工具目录变动。其执行路径会拒绝规划模式之外的调用；在规划模式下，它通过用户交互 seam 提交计划（批准／根据反馈继续规划），批准后会在步骤边界记录规划模式已停用。 |
 | `@redspark/rsh-tool-bash` | `bash` | `tools`, `shell`, `shellEnv`, `jobs and jobControls for run_in_background` | `tool/call`, `tool/result` | - | Bash 工具通过选定的 shell Provider 执行新命令。后台执行需要匹配的 Native Jobs 注册表和控制工具。设置 `enableRunInBackground: false` 可移除后台参数。 |
@@ -46,6 +47,97 @@
 | `@redspark/rsh-tool-todo` | `todo_write` | `tools`, `activeSessions` | `tool/call`, `todo/write`, `tool/result` | - | todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为检查清单。`allowParallelInProgress` 是没有默认值的必填项，因此本目录明确选择 `true`，对应描述允许同时存在多个 `in_progress` 项。选择 `false` 的部署会获得同一工具，但描述会要求只能有 1 个活动任务。 |
 | `@redspark/rsh-tool-workflow` | `workflow` | `ctx.tools`、`ctx.workflowEngine`、`ctx.systemPrompt`、`a calling Agent (exec.agent parents the script children)` | `tool/call`、`tool/result` | - | - |
 | `@redspark/rsh-tool-web` | `web_fetch`、`web_search` | `tools`、`web` | `tool/call`、`tool/result` | - | Web 服务选择搜索和抓取提供方。切换后端时，模型看到的工具 schema 一致。 |
+
+<a id="redsparkrsh-computer-use"></a>
+
+## `@redspark/rsh-computer-use`
+
+### `computer_use_act`
+
+请求用户批准对实时控件进行一次后台点击或输入。下一次操作前请重新观察。效果无法验证时，应先查看窗口，再决定是否重复操作。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "window": {
+      "type": "string",
+      "description": "Observed window reference."
+    },
+    "element": {
+      "type": "string",
+      "description": "Element reference from the most recent observation of this window."
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "click",
+        "type_text"
+      ]
+    },
+    "text": {
+      "type": "string",
+      "description": "Plain text to enter, required only for type_text."
+    }
+  },
+  "required": [
+    "window",
+    "element",
+    "action"
+  ],
+  "additionalProperties": false
+}
+```
+
+Source: [`rsh/Modules/Official/computer-use/computer-use/src/tools.ts`](../../Modules/Official/computer-use/computer-use/src/tools.ts)
+
+### `computer_use_discover`
+
+请求用户批准按应用的准确名称列出一个运行中桌面应用的可见窗口。将返回的窗口引用传给 computer_use_observe。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "app": {
+      "type": "string",
+      "description": "Exact name of the running app."
+    }
+  },
+  "required": [
+    "app"
+  ],
+  "additionalProperties": false
+}
+```
+
+Source: [`rsh/Modules/Official/computer-use/computer-use/src/tools.ts`](../../Modules/Official/computer-use/computer-use/src/tools.ts)
+
+### `computer_use_observe`
+
+请求用户批准读取一个已发现的桌面窗口。返回无障碍控件，并可在当前模型接受图像时返回截图。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "window": {
+      "type": "string",
+      "description": "Window reference from computer_use_discover."
+    },
+    "screenshot": {
+      "type": "boolean",
+      "description": "Request a screenshot in addition to accessibility elements. Defaults to false."
+    }
+  },
+  "required": [
+    "window"
+  ],
+  "additionalProperties": false
+}
+```
+
+Source: [`rsh/Modules/Official/computer-use/computer-use/src/tools.ts`](../../Modules/Official/computer-use/computer-use/src/tools.ts)
 
 <a id="redsparkrsh-tool-ask-user"></a>
 

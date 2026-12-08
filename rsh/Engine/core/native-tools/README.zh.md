@@ -39,6 +39,8 @@ Engine 外部操作调用会延迟 `acceptResult()`，直到完整工具结果�
 
 纯 `./types` 和 `./presentation` 出口与 Host、Client Consumer 共享持久 PTC 事件 payload、通用调用视图和文件 diff。`./presentation` 是 `GenericCallView`、`ToolCallKind` 与 `FileLocation` 的权威声明；兼容 Tools 重新导出这些声明。注册表入口仅属于 Host。这些声明不安装 PTC executor，也不改变 Session 事件名或 payload 字段。
 
+工具可向活跃会话所有者申请单次审批。应用须通过其所有者能力传递请求，并省略可复用授权。
+
 <a id="model-experience"></a>
 ## 模型体验
 

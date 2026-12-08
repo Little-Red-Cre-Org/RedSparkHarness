@@ -619,6 +619,40 @@ describe('CI workflow', () => {
   })
 })
 
+describe('Linux Computer Use build dependencies', () => {
+  const install = 'bash rsh/Scripts/ci/install-linux-computer-use-build-dependencies.sh'
+  const linux = "runner.os == 'Linux'"
+  const landlock = "matrix.runner == 'landlock'"
+  const build = 'pnpm run build'
+  const official = 'pnpm run build:official'
+
+  it.each([
+    ['redspark-ci.yml', 'client', build, linux, undefined],
+    ['redspark-ci.yml', 'packed', official, linux, undefined],
+    ['release.yml', 'pack', official, undefined, undefined],
+    ['release-publish.yml', 'pack', official, undefined, undefined],
+    ['e2e.yml', 'e2e', official, undefined, undefined],
+    ['e2b-e2e.yml', 'e2b', official, undefined, undefined],
+    ['sandbox.yml', 'sandbox-e2e', official, landlock, landlock],
+    [
+      'build-exe-for-python-sdk.yml', 'build',
+      'pnpm exec tsx rsh/Scripts/build/build-exe-for-python-sdk.ts --targets=${{ matrix.target }}', linux, undefined,
+    ],
+  ])('prepares %s job %s before %s', (file, jobName, command, installCondition, buildCondition) => {
+    const job = workflowJob(loadWorkflow(`.github/workflows/${file}`), jobName)
+    if (!Array.isArray(job.steps)) throw new TypeError(`${file} job ${jobName} must define steps`)
+
+    const steps = job.steps.filter(isRecord)
+    const setup = steps.findIndex(step => typeof step.run === 'string' && step.run.split('\n').includes(install))
+    const compile = steps.findIndex(step => step.run === command)
+    expect(setup).toBeGreaterThanOrEqual(0)
+    expect(compile).toBeGreaterThan(setup)
+    expect(steps[setup]?.shell).toBe('bash')
+    expect(steps[setup]?.if).toBe(installCondition)
+    expect(steps[compile]?.if).toBe(buildCondition)
+  })
+})
+
 describe('DeepSeek e2e workflow', () => {
   it('prepares bubblewrap from the pinned payload without a package transaction', () => {
     const workflow = loadWorkflow('.github/workflows/e2e.yml')
@@ -1128,11 +1162,32 @@ describe('RedSpark CI', () => {
     if (!Array.isArray(client.steps)) throw new TypeError('client must define steps')
     const names = client.steps.filter(isRecord).map(step => step.name)
     const ordered = ['Install locked dependencies', 'CI workflow regressions', 'Package publication rules', 'Build Web and desktop sources',
+      'Computer Use regressions', 'Computer Use input in an isolated Linux desktop', 'Deployed Desktop Session snapshot',
       'Typecheck', 'Lint', 'Documentation checks', 'Native profile and pi-ai lifecycle regressions',
       'Client tests (no API credentials)']
     const indices = ordered.map(name => names.indexOf(name))
     expect(indices.every(index => index >= 0)).toBe(true)
     expect(indices).toEqual([...indices].sort((left, right) => left - right))
+  })
+
+  it('runs Computer Use tests on both client platforms and isolated desktop input and replay on Linux', () => {
+    const client = workflowJob(loadWorkflow('.github/workflows/redspark-ci.yml'), 'client')
+    if (!Array.isArray(client.steps)) throw new TypeError('client must define steps')
+    const steps = client.steps.filter(isRecord)
+    expect(client.defaults).toMatchObject({ run: { shell: 'pwsh' } })
+    const regressions = steps.find(step => step.name === 'Computer Use regressions')
+    expect(regressions).toEqual({
+      name: 'Computer Use regressions',
+      run: 'pnpm exec vitest run rsh/Modules/Official/computer-use/computer-use/tests',
+    })
+    const isolated = steps.find(step => step.name === 'Computer Use input in an isolated Linux desktop')
+    expect(isolated).toMatchObject({ if: "runner.os == 'Linux'", shell: 'bash' })
+    expect(isolated?.run).toContain("xvfb-run -a -s '-screen 0 1050x650x24' dbus-run-session -- node")
+    expect(steps.find(step => step.name === 'Deployed Desktop Session snapshot')).toEqual({
+      name: 'Deployed Desktop Session snapshot', if: "runner.os == 'Linux'",
+      run: 'pnpm exec vitest run --config config/vitest/snapshot.config.ts snapshots/desktop/native-session-core.snapshot.ts',
+      env: { RSH_EXAMPLE_MODE: 'lib', RSH_SNAPSHOT: 'replay' },
+    })
   })
 })
 

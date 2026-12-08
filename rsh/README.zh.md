@@ -56,6 +56,7 @@ kind: "package-group"
 | [`webhook/`](Modules/Official/webhook/README.zh.md) | 已验证外部事件、受信规则与即发即弃 Workspace 会话 |
 | [`web/`](Modules/Official/web/README.zh.md) | Web 能力系列：seam、搜索／获取提供方、面向模型的 Web 工具 |
 | [`mcp/`](Modules/Official/mcp/README.zh.md) | MCP 客户端：接入外部 Model Context Protocol 服务器，使其工具可像原生工具一样被调用 |
+| [`computer-use/`](Modules/Official/computer-use/README.zh.md) | 本地窗口发现、观察和获准的后台输入 |
 | [`attachment/`](Modules/Official/attachment/README.zh.md) | 持久附件标识、校验、本地内容寻址存储 |
 | [`spill/`](Modules/Official/spill/README.zh.md) | spill 能力系列：存储 seam、本地实现、工具结果 spill 策略 |
 | [`todo/`](Modules/Official/todo/README.zh.md) | 面向模型的 `todo_write` 工具 |

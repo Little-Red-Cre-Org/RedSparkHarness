@@ -85,9 +85,61 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  linux-computer-use:
+    name: Build Linux Computer Use (${{ matrix.id }})
+    runs-on: ${{ matrix.runner }}
+    container: debian:11
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: linux-x64
+            runner: ubuntu-24.04
+          - id: linux-arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Install Linux build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends binutils build-essential ca-certificates curl git patch pkg-config libx11-dev libxi-dev libxtst-dev libxkbcommon-dev libwayland-dev xz-utils
+
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.1'
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and verify the portable Computer Use payload
+        run: |
+          sh rsh/Scripts/build/build-linux-computer-use.sh
+          root="rsh/Modules/Official/computer-use/computer-use/lib/native"
+          library="$root/${{ matrix.id }}/libcua_driver_sdk.so"
+          readelf --version-info "$library" > "$RUNNER_TEMP/cua-glibc.txt"
+          maximum=$(sed -n 's/.*Name: GLIBC_\([0-9.]*\).*/\1/p' "$RUNNER_TEMP/cua-glibc.txt" | sort -V | tail -1)
+          test -n "$maximum"
+          dpkg --compare-versions "$maximum" le 2.31
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: computer-use-${{ matrix.id }}
+          path: rsh/Modules/Official/computer-use/computer-use/lib/native
+          if-no-files-found: error
+          retention-days: 1
+
   pack:
     name: Pack npm tarballs
-    needs: turn-control
+    needs: [turn-control, linux-computer-use]
     runs-on: ubuntu-24.04
     steps:
       # Complete history: the release scripts read tags.
@@ -133,6 +185,28 @@ jobs:
           pattern: turn-control-*
           path: rsh/Engine/core/native-headless/native
           merge-multiple: true
+
+      - name: Download Computer Use payloads
+        uses: actions/download-artifact@v4
+        with:
+          pattern: computer-use-linux-*
+          path: rsh/Modules/Official/computer-use/computer-use/lib/native
+          merge-multiple: true
+
+      - name: Verify both Linux Computer Use payloads
+        shell: bash
+        run: |
+          set -eu
+          root="rsh/Modules/Official/computer-use/computer-use/lib/native"
+          for id in linux-x64 linux-arm64; do
+            test -f "$root/$id/index.js"
+            test -f "$root/$id/libcua_driver_sdk.so"
+            test -f "$root/$id/LICENSE"
+          done
+
+      - name: Install Linux Computer Use build dependencies
+        shell: bash
+        run: bash rsh/Scripts/ci/install-linux-computer-use-build-dependencies.sh
 
       - name: Build
         env:

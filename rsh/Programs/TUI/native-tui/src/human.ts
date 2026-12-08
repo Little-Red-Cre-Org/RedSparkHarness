@@ -4,7 +4,7 @@ import type {
   NativeApprovalOutcome,
   NativeApprovalServiceDefinition,
 } from '@redspark/rsh-approval-definition'
-import type { NativeActiveSessionOperations, NativeRootExecutionOperations } from '@redspark/rsh-native-session-execution'
+import type { NativeActiveSessionOperations, NativeActiveSessionOwner, NativeRootExecutionOperations, NativeSessionOwnerApproval } from '@redspark/rsh-native-session-execution'
 import type { NativeContext } from '@redspark/rsh-native-runtime'
 import type { NativeHeadlessApplication } from '@redspark/rsh-native-headless/native'
 import type { NativeAdmittedUserQuestionRequest, NativeUserQuestionRegistry, AskUserQuestionItem,
@@ -62,11 +62,11 @@ export class TerminalHumanInteraction {
   }
 
   /**
-   * @param request - exact Provider-admitted tool approval.
+   * @param request - the admitted tool and its cancellation.
    * @param cancel - exact root epoch cancellation and drain.
    * @returns one-shot human verdict; cancellation rejects to the existing Provider.
    */
-  async approval(request: NativeApprovalAnswererRequest, cancel?: () => Promise<void>): Promise<NativeApprovalOutcome> {
+  async approval(request: Pick<NativeApprovalAnswererRequest, 'toolName' | 'reason' | 'signal'>, cancel?: () => Promise<void>): Promise<NativeApprovalOutcome> {
     const answer = await this.ask({ kind: 'approval', toolName: request.toolName,
       ...request.reason === undefined ? {} : { reason: request.reason } }, request.signal, cancel)
     return answer === '/allow' ? 'allowed-once' : 'rejected'
@@ -148,13 +148,14 @@ export class TerminalHumanInteraction {
  * @param context - terminal registration ownership and question visibility scope.
  * @param approval - optional existing approval Provider.
  * @param questions - optional existing question Definition.
+ * @returns exact-owner approval issuer for interactive terminal turns.
  */
 export function bindTerminalHumanAnswerers(human: TerminalHumanInteraction, active: Pick<NativeActiveSessionOperations, 'owners'>,
   executor: Pick<NativeHeadlessApplication, 'interactionOwner'> & {
     readonly rootExecution: Pick<NativeRootExecutionOperations, 'capture' | 'cancel'>
   },
   owns: (id: SessionId) => boolean, context: Pick<NativeContext, 'own' | 'scope'>,
-  approval?: Pick<NativeApprovalServiceDefinition, 'registerAnswerer'>, questions?: Pick<NativeUserQuestionRegistry, 'registerAnswerer'>): void {
+  approval?: Pick<NativeApprovalServiceDefinition, 'registerAnswerer'>, questions?: Pick<NativeUserQuestionRegistry, 'registerAnswerer'>): (owner: NativeActiveSessionOwner) => NativeSessionOwnerApproval | undefined {
   const cancellation = (agent: NativeApprovalAnswererRequest['agent'], session?: NativeAdmittedUserQuestionRequest['session']) => {
     const recipient = executor.interactionOwner(agent)
     if (recipient === undefined || recipient.agent !== recipient.displayRootAgent || !owns(recipient.displayRootSessionId)
@@ -172,4 +173,13 @@ export function bindTerminalHumanAnswerers(human: TerminalHumanInteraction, acti
     const cancel = cancellation(request.agent, request.session)
     return cancel === undefined ? next() : human.questions(request, cancel)
   } }, context.scope))
+  return (owner) => {
+    if (owner.rootOperations === undefined || !active.owners().includes(owner)) return undefined
+    const lifetime = owner.rootOperations.signal
+    return { agent: owner.agent, session: owner.session, lifetime, authorize: (request) => {
+      const cancel = cancellation(owner.agent, owner.session)
+      if (lifetime.aborted || cancel === undefined || !active.owners().includes(owner)) return Promise.resolve('unavailable')
+      return human.approval(request, cancel)
+    } }
+  }
 }

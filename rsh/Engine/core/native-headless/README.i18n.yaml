@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Engine/core/native-headless/README.md
-README.md: ea3475dc622a587157da347f7d47ad99563fd10f
-README.zh.md: 9cde1e82b42d16712de14fdc9025281801489f2d
+README.md: cbe7a578d2096847da906a433d03325938879c2b
+README.zh.md: c76037a0cd72cd14014fc6bd69a575f40f93f1de

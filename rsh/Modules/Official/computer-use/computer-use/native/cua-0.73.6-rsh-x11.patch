@@ -1,0 +1,1168 @@
+diff --git a/crates/cua-driver-core/src/authorization.rs b/crates/cua-driver-core/src/authorization.rs
+--- a/crates/cua-driver-core/src/authorization.rs
++++ b/crates/cua-driver-core/src/authorization.rs
+@@ -238,6 +238,7 @@
+     "verify_state",
+     "list_apps",
+     "list_windows",
++    "rsh_x11_pin",
+     "debug_window_info",
+     "get_browser_state",
+     "browser_dialog[action=inspect]",
+@@ -270,6 +271,7 @@
+ 
+ const DESKTOP_INPUT_OPERATIONS: &[&str] = &[
+     "click",
++    "rsh_x11_act",
+     "double_click",
+     "right_click",
+     "drag",
+@@ -385,6 +387,7 @@
+ /// consent prompt. Pointer moves and window placement answer nothing.
+ const OS_SECURITY_PROMPT_OPERATIONS: &[&str] = &[
+     "click",
++    "rsh_x11_act",
+     "double_click",
+     "right_click",
+     "drag",
+@@ -782,6 +785,7 @@
+             | "verify_state"
+             | "list_apps"
+             | "list_windows"
++            | "rsh_x11_pin"
+             | "debug_window_info"
+             | "get_browser_state"
+             | "zoom"
+@@ -921,6 +925,7 @@
+ 
+         // Local reversible control and lifecycle operations.
+         "click"
++        | "rsh_x11_act"
+         | "double_click"
+         | "right_click"
+         | "drag"
+@@ -957,6 +962,7 @@
+         | "clipboard_read"
+         | "list_apps"
+         | "list_windows"
++        | "rsh_x11_pin"
+         | "debug_window_info"
+         | "check_permissions"
+         | "get_accessibility_tree"
+@@ -1100,6 +1106,7 @@
+         "get_accessibility_tree"
+         | "list_apps"
+         | "list_windows"
++        | "rsh_x11_pin"
+         | "debug_window_info"
+         | "get_browser_state"
+         | "zoom"
+@@ -1258,6 +1265,7 @@
+     let process_targeting_tool = matches!(
+         tool,
+         "click"
++            | "rsh_x11_act"
+             | "double_click"
+             | "right_click"
+             | "drag"
+diff --git a/crates/cua-driver-core/src/snapshot_store.rs b/crates/cua-driver-core/src/snapshot_store.rs
+--- a/crates/cua-driver-core/src/snapshot_store.rs
++++ b/crates/cua-driver-core/src/snapshot_store.rs
+@@ -969,10 +969,21 @@
+         pid: i32,
+         args: &serde_json::Value,
+     ) -> Result<ResolvedElement<S::Element>, ToolResult> {
+-        let Some(token) = args
+-            .get("element_token")
+-            .and_then(serde_json::Value::as_str)
+-        else {
++        self.resolve_with_scope(pid, args, false)
++    }
++
++    pub fn resolve_same_session(
++        &self,
++        pid: i32,
++        args: &serde_json::Value,
++    ) -> Result<ResolvedElement<S::Element>, ToolResult> {
++        self.resolve_with_scope(pid, args, true)
++    }
++
++    fn resolve_with_scope(
++        &self, pid: i32, args: &serde_json::Value, same_session: bool,
++    ) -> Result<ResolvedElement<S::Element>, ToolResult> {
++        let Some(token) = args.get("element_token").and_then(serde_json::Value::as_str) else {
+             return Ok(ResolvedElement::None);
+         };
+         let window_arg = args["window_id"].as_u64();
+@@ -983,13 +994,17 @@
+             own if own.is_empty() => inner.lane(pid).iter().collect(),
+             own => own,
+         };
++        if same_session && (session.is_none() || window_arg.is_none() || parse_token(token).is_none()) {
++            return Err(invalid_token_refusal(token, &lane));
++        }
+         let (snapshot, element_index) = match parse_token(token) {
+             // A full token names its snapshot by id, whichever session read it.
+             Some((snapshot_id, element_index)) => {
+                 let Some(snapshot) = inner
+                     .lane(pid)
+                     .iter()
+-                    .find(|snapshot| snapshot.id == snapshot_id)
++                    .find(|snapshot| snapshot.id == snapshot_id &&
++                        (!same_session || snapshot.session.as_deref() == session))
+                 else {
+                     return Err(stale_token_refusal(
+                         pid,
+diff --git a/crates/platform-linux/src/atspi/mod.rs b/crates/platform-linux/src/atspi/mod.rs
+--- a/crates/platform-linux/src/atspi/mod.rs
++++ b/crates/platform-linux/src/atspi/mod.rs
+@@ -1156,6 +1156,9 @@
+         TokenElement::new(
+             3,
+             cache::CachedElement {
++                label: None,
++                local_activation: None,
++                x11_pin: None,
+                 key: 0,
+                 identity: AtspiIdentity {
+                     bus_name: ":1.42".into(),
+diff --git a/crates/platform-linux/src/atspi/native.rs b/crates/platform-linux/src/atspi/native.rs
+--- a/crates/platform-linux/src/atspi/native.rs
++++ b/crates/platform-linux/src/atspi/native.rs
+@@ -16,7 +16,7 @@
+ //! ordered set.
+ 
+ use std::collections::{HashMap, HashSet};
+-use std::sync::{Mutex, OnceLock};
++use std::sync::{atomic::{AtomicBool, Ordering}, Mutex, OnceLock};
+ use std::time::Duration;
+ 
+ use anyhow::{anyhow, Context, Result};
+@@ -1667,6 +1667,217 @@
+     }
+ }
+ 
++async fn strict_x11_root(
++    conn: &AccessibilityConnection,
++    pid: u32,
++    xid: u64,
++    seeds: &[RawObjectRef],
++) -> Option<(usize, RawObjectRef, crate::x11::StrictX11Window)> {
++    let window = bounded_blocking(move || crate::x11::strict_x11_window(xid, pid)).await??;
++    let mut owners = HashMap::new();
++    let dbus = call(atspi::zbus::fdo::DBusProxy::new(conn.connection())).await?.ok()?;
++    let mut matching = None;
++    for (ordinal, raw) in seeds.iter().enumerate() {
++        let pinned = identity_ref(conn, raw, &mut owners).await?;
++        let acc = call(accessible_for(conn, &pinned)).await?.ok()?;
++        let role = call(acc.get_role_name()).await?.ok()?;
++        if !matches!(role.as_str(), "frame" | "window" | "dialog" | "alert" | "file chooser") {
++            continue;
++        }
++        let title = call(acc.name()).await?.ok()?;
++        let component = call(acc.proxies()).await?.ok()?.component().await.ok()?;
++        let (x, y, w, h) = call(component.get_extents(CoordType::Screen)).await?.ok()?;
++        let extents = (x, y, u32::try_from(w).ok()?, u32::try_from(h).ok()?);
++        if !window.matches(extents) {
++            continue;
++        }
++        // A collocated accessible with another title is still ambiguous.
++        let bus = atspi::zbus::names::BusName::try_from(pinned.name.clone()).ok()?;
++        if matching.is_some() || title != window.title
++            || call(dbus.get_connection_unix_process_id(bus)).await?.ok()? != pid
++        {
++            return None;
++        }
++        matching = Some((ordinal, pinned, window.clone()));
++    }
++    let current = bounded_blocking(move || crate::x11::strict_x11_window(xid, pid)).await??;
++    (current == window).then_some(matching).flatten()
++}
++
++async fn strict_x11_membership(
++    conn: &AccessibilityConnection,
++    pid: u32,
++    xid: u64,
++    saved: &AtspiIdentity,
++) -> Option<()> {
++    let app = app_for_pid(conn, pid).await.ok()??;
++    let children = call(app.get_children()).await?.ok()?;
++    let seeds = children.iter().map(RawObjectRef::from_atspi).collect::<Option<Vec<_>>>()?;
++    let (_, root, window) = strict_x11_root(conn, pid, xid, &seeds).await?;
++    if root.name != saved.frame_bus_name || root.path != saved.frame_path {
++        return None;
++    }
++
++    let mut object = RawObjectRef { name: saved.bus_name.clone(), path: saved.path.clone() };
++    let mut owners = HashMap::new();
++    for depth in 0..96 {
++        if object.name == root.name && object.path == root.path {
++            // The frame itself is not an approved control.
++            if depth == 0 {
++                return None;
++            }
++            let current = bounded_blocking(move || crate::x11::strict_x11_window(xid, pid)).await??;
++            return (current == window).then_some(());
++        }
++        let acc = call(accessible_for(conn, &object)).await?.ok()?;
++        let parent = call(acc.parent()).await?.ok()?;
++        object = identity_ref(conn, &RawObjectRef::from_atspi(&parent)?, &mut owners).await?;
++    }
++    None
++}
++
++pub(crate) enum StrictX11Action<'a> {
++    Click,
++    InsertText(&'a str),
++}
++
++pub(crate) fn strict_x11_action(
++    pid: u32,
++    xid: u64,
++    observed: &super::snapshot::CachedElement,
++    action: StrictX11Action<'_>,
++    still_live: impl Fn() -> bool,
++    cancelled: &AtomicBool,
++) -> Result<bool> {
++    let saved = &observed.identity;
++    anyhow::ensure!(
++        !crate::wayland::is_wayland() && saved.bus_name.starts_with(':') && saved.frame_bus_name.starts_with(':'),
++        "strict X11 action requires a native window and a pinned accessibility address"
++    );
++    bounded_for(
++        INDEX_RESOLVE_BUDGET,
++        async {
++            let conn = shared_connection().await?;
++            let object = ObjectRef { bus: saved.bus_name.clone(), path: saved.path.clone() };
++            let (acc, role) = live_accessible(conn, &object).await?;
++            anyhow::ensure!(role == observed.role, "the observed control's role changed");
++            let state = call(acc.get_state()).await.and_then(Result::ok)
++                .ok_or_else(|| anyhow!("control state is unavailable"))?;
++            anyhow::ensure!(is_enabled_state(&state) && is_showing_state(&state)
++                && !state.contains(State::Defunct) && !role.to_ascii_lowercase().contains("password"),
++                "control is not eligible");
++            let proxies = acc.proxies().await?;
++            match action {
++                StrictX11Action::Click => {
++                    let action = proxies.action().await?;
++                    strict_x11_membership(conn, pid, xid, saved).await
++                        .ok_or_else(|| anyhow!("observed control is outside the exact window"))?;
++                    verify_strict_control(&acc, observed).await?;
++                    let names = action_names(&action).await;
++                    let (index, action_name) = strict_activation(&role, &names)
++                        .ok_or_else(|| anyhow!("control offers no unique local activation"))?;
++                    anyhow::ensure!(observed.local_activation.as_deref() == Some(action_name),
++                        "the observed control's activation changed");
++                    anyhow::ensure!(still_live(), "the observed X11 window is no longer live");
++                    send_strict_input(cancelled, "Action.DoAction", action.do_action(index as i32)).await
++                }
++                StrictX11Action::InsertText(text) => {
++                    anyhow::ensure!(state.contains(State::Editable), "control is not editable");
++                    let editable = proxies.editable_text().await?;
++                    let text_proxy = proxies.text().await?;
++                    let caret = call(text_proxy.caret_offset()).await.and_then(Result::ok)
++                        .filter(|caret| *caret >= 0).ok_or_else(|| anyhow!("editable caret is unavailable"))?;
++                    let count = call(text_proxy.character_count()).await.and_then(Result::ok)
++                        .ok_or_else(|| anyhow!("editable length is unavailable"))?;
++                    anyhow::ensure!(caret <= count, "editable caret is outside the field");
++                    let len = editable_insert_length_for(text, toolkit_of(&acc)).await
++                        .ok_or_else(|| anyhow!("editable insertion length is unavailable"))?;
++                    strict_x11_membership(conn, pid, xid, saved).await
++                        .ok_or_else(|| anyhow!("observed control is outside the exact window"))?;
++                    verify_strict_control(&acc, observed).await?;
++                    anyhow::ensure!(still_live(), "the observed X11 window is no longer live");
++                    send_strict_input(cancelled, "EditableText.InsertText", editable.insert_text(caret, text, len)).await
++                }
++            }
++        },
++        || Err(anyhow!("strict X11 action timed out")),
++    )
++}
++
++async fn verify_strict_control(
++    accessible: &AccessibleProxy<'_>,
++    observed: &super::snapshot::CachedElement,
++) -> Result<()> {
++    let (role, name, state) = tokio::join!(
++        call(accessible.get_role_name()), call(accessible.name()), call(accessible.get_state()),
++    );
++    let name = name.and_then(Result::ok).ok_or_else(|| anyhow!("control name is unavailable"))?;
++    let label = if name.trim().is_empty() {
++        let description = call(accessible.description()).await.and_then(Result::ok)
++            .ok_or_else(|| anyhow!("control description is unavailable"))?;
++        (!description.trim().is_empty()).then_some(description)
++    } else {
++        Some(name)
++    };
++    anyhow::ensure!(
++        role.and_then(Result::ok).as_deref() == Some(observed.role.as_str()) && label == observed.label,
++        "the observed control's role or label changed"
++    );
++    anyhow::ensure!(
++        state.and_then(Result::ok).is_some_and(|state| {
++            is_enabled_state(&state) && is_showing_state(&state) && !state.contains(State::Defunct)
++        }),
++        "the observed control is no longer eligible"
++    );
++    Ok(())
++}
++
++/// Accept one action on the named control itself. Layout and selection
++/// containers can expose action names that target a different object.
++pub(crate) fn strict_activation<'a>(role: &str, actions: &'a [String]) -> Option<(usize, &'a str)> {
++    if !matches!(role,
++        "button" | "push button" | "toggle button" | "check box" | "checkbox" | "radio button"
++        | "link" | "menu item" | "check menu item" | "radio menu item" | "page tab" | "tab" | "switch"
++    ) {
++        return None;
++    }
++    let mut local = actions.iter().map(String::as_str).enumerate().filter(|(_, action)| {
++        ["click", "press", "activate", "toggle", "doDefault"].iter()
++            .any(|verb| action.eq_ignore_ascii_case(verb))
++            || (is_checkbox_role(role) && CHECKBOX_ACTIVATION_VERBS.iter()
++                .any(|verb| action.eq_ignore_ascii_case(verb)))
++    });
++    let matched = local.next()?;
++    local.next().is_none().then_some(matched)
++}
++
++#[cfg(test)]
++#[test]
++fn strict_activation_requires_a_single_action_on_the_named_control() {
++    let actions = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
++    assert_eq!(strict_activation("push button", &actions(&["showContextMenu", "doDefault"])), Some((1,"doDefault")));
++    assert!(strict_activation("panel", &actions(&["activate"])).is_none());
++    assert!(strict_activation("button", &actions(&["clickAncestor", "selection.activate"])).is_none());
++    assert!(strict_activation("button", &actions(&["click", "activate"])).is_none());
++}
++
++async fn send_strict_input<T, E: std::fmt::Display>(
++    cancelled: &AtomicBool,
++    name: &str,
++    request: impl std::future::Future<Output = std::result::Result<T, E>>,
++) -> Result<T> {
++    anyhow::ensure!(!cancelled.load(Ordering::Acquire) && !deadline_passed(), "input was cancelled before dispatch");
++    send_input(name, request).await
++}
++
++#[cfg(test)]
++#[tokio::test]
++async fn strict_input_cancelled_before_dispatch_does_not_poll_request() {
++    let cancelled = AtomicBool::new(true);
++    let request = async { unreachable!("cancelled input must not be sent") };
++    assert!(send_strict_input::<(), std::io::Error>(&cancelled, "test", request).await.is_err());
++}
++
+ /// Resolve native window `xid` to the ordinal of the application top-level that
+ /// renders it, or `None` when that cannot be proven. `None` means the walk stays
+ /// application-wide: callers that merely want a tree carry on, and callers that
+@@ -1677,7 +1888,10 @@
+     xid: u64,
+     seeds: &[RawObjectRef],
+ ) -> Option<usize> {
+-    let hyprland = crate::wayland::is_wayland() && crate::wayland::hyprland::is_session();
++    if !crate::wayland::is_wayland() {
++        return strict_x11_root(conn, pid, xid, seeds).await.map(|(ordinal, _, _)| ordinal);
++    }
++    let hyprland = crate::wayland::hyprland::is_session();
+     // Before the single-root shortcut: niri may list a window whose root is
+     // not exported yet, and the one root then belongs to another window.
+     let niri = !hyprland && crate::wayland::is_wayland() && crate::wayland::niri::is_session();
+@@ -1897,7 +2111,7 @@
+     // chrome. `frame_ordinal` is the seed's position in `get_children()` order
+     // and is likewise inherited, so every node carries the identity of the
+     // top-level window it belongs to.
+-    let (seeds, app_answered): (Vec<RawObjectRef>, bool) = match probed {
++    let (mut seeds, app_answered): (Vec<RawObjectRef>, bool) = match probed {
+         Some(children) => (
+             children
+                 .iter()
+@@ -1946,10 +2160,16 @@
+     // child list the walk is about to seed from. Re-reading `get_children()`
+     // later could observe a different window set, and an ordinal resolved
+     // against one list but applied to another names the wrong window.
+-    let scoped_frame = if xid == 0 {
+-        None
+-    } else {
++    let strict_x11 = xid != 0 && !crate::wayland::is_wayland();
++    let scoped_frame = if strict_x11 {
++        strict_x11_root(conn, pid, xid, &seeds).await.map(|(ordinal, pinned, _)| {
++            seeds[ordinal] = pinned;
++            ordinal
++        })
++    } else if xid != 0 {
+         resolve_window_frame(conn, pid, xid, &seeds).await
++    } else {
++        None
+     };
+     // Wake the application once, then settle each window once. A concurrent
+     // walk of the same pid or window waits for these, within half its own
+@@ -2003,6 +2223,9 @@
+         .enumerate()
+         .map(|(ordinal, r)| (r, 0usize, 0usize, false, ordinal))
+         .collect();
++    if strict_x11 {
++        ordered.retain(|(_, _, _, _, ordinal)| scoped_frame == Some(*ordinal));
++    }
+     if let Some(scope) = scoped_frame {
+         if let Some(position) = ordered
+             .iter()
+@@ -2084,11 +2307,11 @@
+         // (snapshot bounds, insert_text). That was the residual #1936 hang.
+         let object_identity = identity_ref(conn, &oref, &mut identity_owners).await;
+         let frame_identity = identity_ref(conn, &seeds[frame_ordinal], &mut identity_owners).await;
+-        let acc = match call(accessible_for(
+-            conn,
+-            object_identity.as_ref().unwrap_or(&oref),
+-        ))
+-        .await
++        if strict_x11 && (object_identity.is_none() || frame_identity.is_none()) {
++            continue;
++        }
++        let pinned = object_identity.as_ref().unwrap_or(&oref);
++        let acc = match call(accessible_for(conn, pinned)).await
+         {
+             Some(Ok(a)) => a,
+             Some(Err(error)) => {
+@@ -2177,7 +2400,7 @@
+             call(acc.get_role_name()),
+             call(acc.name()),
+             call(acc.get_state()),
+-            call(raw_child_count(zconn, &oref)),
++            call(raw_child_count(zconn, pinned)),
+         );
+         // Fetch the child list only for real containers within the cap: leaves
+         // (the majority of nodes) save a round-trip, and a huge container is
+@@ -2188,10 +2411,10 @@
+                 huge_containers.push((count as usize, visited.len()));
+                 Some(Ok(Vec::new()))
+             }
+-            Some(Ok(_)) => call(raw_children(zconn, &oref)).await,
++            Some(Ok(_)) => call(raw_children(zconn, pinned)).await,
+             // Count unavailable (older bridges, error): fall back to the
+             // historical unconditional fetch.
+-            Some(Err(_)) => call(raw_children(zconn, &oref)).await,
++            Some(Err(_)) => call(raw_children(zconn, pinned)).await,
+             None => None,
+         };
+         let role = match role_r {
+diff --git a/crates/platform-linux/src/atspi/snapshot.rs b/crates/platform-linux/src/atspi/snapshot.rs
+--- a/crates/platform-linux/src/atspi/snapshot.rs
++++ b/crates/platform-linux/src/atspi/snapshot.rs
+@@ -44,9 +44,12 @@
+     /// Proven identity (unique bus owner + owning frame): what an indexed
+     /// click acts on; the live ordinal is never used to retarget.
+     pub identity: AtspiIdentity,
++    pub(crate) x11_pin: Option<Arc<crate::tools::rsh_x11_pin::PinnedWindow>>,
+     /// D-Bus address for the cached fast paths (same object as `identity`).
+     pub object_ref: Option<ObjectRef>,
+     pub role: String,
++    pub(crate) label: Option<String>,
++    pub(crate) local_activation: Option<String>,
+     /// The snapshot read the node as disabled. A disabled control is indexed
+     /// so its state can be read, but a point hit never picks it.
+     pub disabled: bool,
+@@ -57,8 +60,15 @@
+     pub bounds: Option<(i32, i32, u32, u32)>,
+ }
+ 
++pub(crate) fn snapshot_label(node: &AtspiNode) -> Option<String> {
++    node.name.clone().or_else(|| node.description.as_ref().filter(|description| {
++        !description.starts_with(super::native::UNLABELLED_NOTE_PREFIX)
++    }).cloned())
++}
++
+ pub struct AtspiSnapshot {
+     elements: Arc<HashMap<usize, CachedElement>>,
++    x11_pin: Option<Arc<crate::tools::rsh_x11_pin::PinnedWindow>>,
+ }
+ 
+ impl AtspiSnapshot {
+@@ -82,8 +92,12 @@
+                     CachedElement {
+                         key: node.element_key,
+                         identity,
++                        x11_pin: None,
+                         object_ref: node.object_ref.clone(),
+                         role: node.role.clone(),
++                        label: snapshot_label(node),
++                        local_activation: super::native::strict_activation(&node.role, &node.actions)
++                            .map(|(_, name)| name.to_owned()),
+                         disabled: node.enabled == Some(false),
+                         in_web_content: node.in_web_content,
+                         bounds: None,
+@@ -98,8 +112,14 @@
+         }
+         Self {
+             elements: Arc::new(elements),
++            x11_pin: None,
+         }
+     }
++
++    pub(crate) fn with_x11_pin(mut self, generation: Option<Arc<crate::tools::rsh_x11_pin::PinnedWindow>>) -> Self {
++        self.x11_pin = generation;
++        self
++    }
+ }
+ 
+ impl SnapshotPayload for AtspiSnapshot {
+@@ -108,7 +128,9 @@
+         self.elements.len()
+     }
+     fn retain(&self, index: usize) -> Option<CachedElement> {
+-        self.elements.get(&index).cloned()
++        let mut element = self.elements.get(&index)?.clone();
++        element.x11_pin = self.x11_pin.clone();
++        Some(element)
+     }
+ }
+ 
+diff --git a/crates/platform-linux/src/x11/mod.rs b/crates/platform-linux/src/x11/mod.rs
+--- a/crates/platform-linux/src/x11/mod.rs
++++ b/crates/platform-linux/src/x11/mod.rs
+@@ -112,6 +112,171 @@
+     window_owner_matches(OwnerResolver::new(&conn).owner_pid(xid), pid)
+ }
+ 
++/// Keeps the X server's destroy subscription for the particular window that
++/// existed before the snapshot walk, even if its numeric XID is reused.
++#[derive(Debug)]
++pub(crate) struct X11WindowGeneration {
++    xid: Window,
++    connection: std::sync::Mutex<Option<RustConnection>>,
++}
++
++impl X11WindowGeneration {
++    pub(crate) fn watch(xid: u64) -> Option<Self> {
++        let xid = u32::try_from(xid).ok()?;
++        let (connection, _) = RustConnection::connect(None).ok()?;
++        connection.change_window_attributes(
++            xid, &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY),
++        ).ok()?.check().ok()?;
++        Some(Self { xid, connection: std::sync::Mutex::new(Some(connection)) })
++    }
++
++    pub(crate) fn watch_owned(xid: u64, pid: u32) -> Option<Self> {
++        let watch = Self::watch(xid)?;
++        let owner = {
++            let connection = watch.connection.lock().ok()?;
++            OwnerResolver::new(connection.as_ref()?).xres_pid(watch.xid)
++        };
++        (owner == Some(pid)).then_some(watch)
++    }
++
++    pub(crate) fn is_live(&self) -> bool {
++        let Ok(mut watcher) = self.connection.lock() else { return false };
++        let live = watcher.as_ref().is_some_and(|connection| {
++            // The reply orders any DestroyNotify already sent on this stream.
++            if connection.get_window_attributes(self.xid).ok()
++                .and_then(|cookie| cookie.reply().ok()).is_none()
++            {
++                return false;
++            }
++            loop {
++                match connection.poll_for_event() {
++                    Ok(Some(x11rb::protocol::Event::DestroyNotify(event))) if event.window == self.xid => return false,
++                    Ok(Some(_)) => {}
++                    Ok(None) => return true,
++                    Err(_) => return false,
++                }
++            }
++        });
++        if !live { watcher.take(); }
++        live
++    }
++}
++
++type X11Rectangle = (i32, i32, u32, u32);
++
++#[derive(Clone, PartialEq, Eq)]
++pub(crate) struct StrictX11Window {
++    pub(crate) title: String,
++    rectangles: [Option<X11Rectangle>; 2],
++}
++
++impl StrictX11Window {
++    pub(crate) fn matches(&self, rect: X11Rectangle) -> bool {
++        self.rectangles.contains(&Some(rect))
++    }
++}
++
++fn expanded_frame(
++    client: X11Rectangle,
++    [left, right, top, bottom]: [u32; 4],
++) -> Option<X11Rectangle> {
++    let (x, y, width, height) = client;
++    Some((
++        x.checked_sub(i32::try_from(left).ok()?)?,
++        y.checked_sub(i32::try_from(top).ok()?)?,
++        width.checked_add(left)?.checked_add(right)?,
++        height.checked_add(top)?.checked_add(bottom)?,
++    ))
++}
++
++fn strict_x11_rectangles(
++    conn: &RustConnection,
++    window: Window,
++    root: Window,
++    frame_atom: Atom,
++) -> Option<[Option<X11Rectangle>; 2]> {
++    let geom = conn.get_geometry(window).ok()?.reply().ok()?;
++    let origin = conn.translate_coordinates(window, root, 0, 0).ok()?.reply().ok()?;
++    if !origin.same_screen || geom.width == 0 || geom.height == 0 {
++        return None;
++    }
++    let client = (i32::from(origin.dst_x), i32::from(origin.dst_y), u32::from(geom.width), u32::from(geom.height));
++    let frame = conn.get_property(false, window, frame_atom, AtomEnum::CARDINAL, 0, 4).ok()?.reply().ok()?;
++    if frame.type_ == x11rb::NONE {
++        return Some([Some(client), None]);
++    }
++    if frame.type_ != u32::from(AtomEnum::CARDINAL) || frame.bytes_after != 0 {
++        return None;
++    }
++    let extents: [u32; 4] = frame.value32()?.collect::<Vec<_>>().try_into().ok()?;
++    Some([Some(client), Some(expanded_frame(client, extents)?)])
++}
++
++/// The same XID supplies owner, title, client rectangle and optional WM decoration.
++pub(crate) fn strict_x11_window(xid: u64, pid: u32) -> Option<StrictX11Window> {
++    let xid = u32::try_from(xid).ok()?;
++    let (conn, screen) = RustConnection::connect(None).ok()?;
++    let root = conn.setup().roots[screen].root;
++    let owners = OwnerResolver::new(&conn);
++    let (windows, _) = get_window_list(&conn, root).ok()?;
++    if xid == 0 || !windows.contains(&xid) || owners.xres_pid(xid) != Some(pid)
++        || get_window_pid(&conn, xid).ok()?.is_some_and(|owner| owner != pid)
++        || conn.get_window_attributes(xid).ok()?.reply().ok()?.map_state != MapState::VIEWABLE
++    {
++        return None;
++    }
++    let title = get_window_title(&conn, xid).ok().filter(|title| !title.trim().is_empty())?;
++    let atom = get_atom(&conn, "_NET_FRAME_EXTENTS").ok()?;
++    let rectangles = strict_x11_rectangles(&conn, xid, root, atom)?;
++    let target = StrictX11Window { title, rectangles };
++    for other in windows.into_iter().filter(|other| *other != xid) {
++        // A window reported by either owner source as belonging to this process
++        // is a possible competitor, even while unmapped or untitled.
++        if owners.owner_pid(other) != Some(pid) && owners.xres_pid(other) != Some(pid) {
++            continue;
++        }
++        let other_rectangles = strict_x11_rectangles(&conn, other, root, atom)?;
++        if other_rectangles.into_iter().flatten().any(|rect| target.matches(rect)) {
++            return None;
++        }
++    }
++    Some(target)
++}
++
++#[cfg(test)]
++#[test]
++fn strict_decorated_frame_uses_exact_extents() {
++    assert_eq!(
++        expanded_frame((45, 156, 400, 270), [0, 0, 36, 0]),
++        Some((45, 120, 400, 306))
++    );
++    assert!(expanded_frame((i32::MIN, 36, 400, 270), [1, 0, 0, 0]).is_none());
++}
++
++#[cfg(test)]
++#[test]
++#[ignore = "requires a private X server"]
++fn strict_window_generation_rejects_reuse_of_a_destroyed_xid() {
++    let (conn, screen) = RustConnection::connect(None).unwrap();
++    let root = conn.setup().roots[screen].root;
++    let xid = conn.generate_id().unwrap();
++    let create = || {
++        conn.create_window(
++            x11rb::COPY_DEPTH_FROM_PARENT, xid, root, 20, 20, 120, 80, 0,
++            WindowClass::INPUT_OUTPUT, 0, &CreateWindowAux::new(),
++        ).unwrap().check().unwrap();
++    };
++    create();
++    let original = X11WindowGeneration::watch(u64::from(xid)).unwrap();
++    assert!(original.is_live());
++    conn.destroy_window(xid).unwrap().check().unwrap();
++    create();
++    assert!(!original.is_live());
++    assert!(!original.is_live());
++    let replacement = X11WindowGeneration::watch(u64::from(xid)).unwrap();
++    assert!(replacement.is_live());
++}
++
+ fn window_owner_matches(owner: Option<u32>, requested_pid: u32) -> bool {
+     owner == Some(requested_pid)
+ }
+diff --git a/crates/platform-linux/src/tools/click.rs b/crates/platform-linux/src/tools/click.rs
+--- a/crates/platform-linux/src/tools/click.rs
++++ b/crates/platform-linux/src/tools/click.rs
+@@ -102,6 +102,9 @@
+ 
+     fn observed(path: &str) -> CachedElement {
+         CachedElement {
++            label: None,
++            local_activation: None,
++            x11_pin: None,
+             key: 0,
+             identity: identity(path),
+             object_ref: object_ref(path),
+diff --git a/crates/platform-linux/src/tools/get_window_state.rs b/crates/platform-linux/src/tools/get_window_state.rs
+--- a/crates/platform-linux/src/tools/get_window_state.rs
++++ b/crates/platform-linux/src/tools/get_window_state.rs
+@@ -448,10 +448,7 @@
+         && n.description
+             .as_deref()
+             .is_some_and(|d| d.starts_with(crate::atspi::native::UNLABELLED_NOTE_PREFIX));
+-    let label = n
+-        .name
+-        .clone()
+-        .or_else(|| n.description.clone().filter(|_| !unlabelled));
++    let label = crate::atspi::snapshot::snapshot_label(n);
+     let mut entry = json!({
+         "element_index": idx,
+         "role": n.role,
+@@ -681,6 +678,7 @@
+             input_schema: cua_driver_core::window_state_view::extend_input_schema(json!({"type":"object","required":["pid"],"properties":{
+                 "session": cua_driver_core::tool_schema::session_schema(),
+                 "pid":{"type":"integer","description":"Process ID that owns the window."},
++                "window_generation":{"type":"string","description":"RSH's original exact X11 window pin."},
+                 "window_id":{"type":"integer","description":"Native window identifier from list_windows, or the `popup.window_id` a click / right_click result named (an open context menu / popover; its menu items then get element indices). Omitted: the pid's open popup menu when one is mapped, else its focused / active / largest window."},
+                 "capture_mode": cua_driver_core::capture_mode::capture_mode_schema(),
+                 "include_accessibility_tree":{"type":"boolean",
+@@ -903,7 +901,21 @@
+         let state_for_capture = state.clone();
+         let query_for_walk = query.clone();
+ 
++        let strict_x11 = !crate::wayland::is_wayland();
++        let pin = if args.get("window_generation").is_some() {
++            let Some(pin) = strict_x11.then(|| self.state.x11_pins.get(&args, pid, xid)).flatten() else {
++                return ToolResult::error("The original X11 window is unavailable.");
++            };
++            Some(pin)
++        } else {
++            None
++        };
+         let result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
++            if let Some(pin) = &pin {
++                anyhow::ensure!(pin.is_live(), "The original X11 window is unavailable.");
++            }
++            let watcher = (strict_x11 && pin.is_none())
++                .then(|| crate::x11::X11WindowGeneration::watch(xid)).flatten();
+             // Skip the AT-SPI walk on the capture-only path
+             // (include_accessibility_tree:false).
+             let tree_result = if want_tree {
+@@ -919,7 +931,11 @@
+                 None
+             };
+             let binds_window = tree_result.as_ref().is_some_and(|tree| {
+-                crate::atspi::snapshot_binds_window(pid, xid, tree.window_scoped, tree.trusted)
++                if strict_x11 {
++                    tree.window_scoped && tree.trusted
++                } else {
++                    crate::atspi::snapshot_binds_window(pid, xid, tree.window_scoped, tree.trusted)
++                }
+             });
+             // Bounds and element indices come from the same captured AT-SPI
+             // traversal. Joining two live walks by ordinal mis-associated
+@@ -1036,19 +1052,24 @@
+             } else {
+                 None
+             };
++            let live_x11_window = pin.as_ref().is_some_and(|pin| pin.is_live())
++                || watcher.as_ref().is_some_and(crate::x11::X11WindowGeneration::is_live);
++            anyhow::ensure!(pin.is_none() || live_x11_window, "The original X11 window is unavailable.");
++            let invalidated = strict_x11 && !live_x11_window;
+             Ok((
+                 tree_result,
+-                screenshot,
++                screenshot.filter(|_| !invalidated),
+                 bounds,
+                 screenshot_error,
+                 overlays,
+-                binds_window,
++                binds_window && !invalidated,
++                pin,
+             ))
+         })
+         .await;
+ 
+         match result {
+-            Ok(Ok((tree_opt, shot_opt, bounds, screenshot_error, overlays, binds_window))) => {
++            Ok(Ok((tree_opt, shot_opt, bounds, screenshot_error, overlays, binds_window, pin))) => {
+                 let mut content = Vec::new();
+                 let mut structured = json!({ "window_id": xid, "pid": pid });
+                 let screenshot_scale = shot_opt.as_ref().map(|(_, _, w, _, original_w, _)| {
+@@ -1057,7 +1078,21 @@
+                 let mut published_snapshot = false;
+                 let mut invalidated = Vec::new();
+ 
+-                if let Some(mut tr) = tree_opt {
++                if strict_x11 {
++                    structured["window_scope_proven"] = json!(binds_window);
++                    if want_tree && !binds_window {
++                        structured["degraded"] = json!(true);
++                        structured["degraded_reason"] = json!("accessibility_window_identity_unproven");
++                        if pin.is_some() {
++                            structured["elements"] = json!([]);
++                        }
++                        if !observation_only {
++                            invalidated.extend(state.snapshots.remove(pid as i32, xid, session_id.as_deref()));
++                            crate::atspi::snapshot::forget_window(pid, xid);
++                        }
++                    }
++                }
++                if let Some(mut tr) = tree_opt.filter(|_| !strict_x11 || binds_window) {
+                     let source_trusted = tr.trusted;
+                     let source_degraded_reason = tr.degraded_reason.clone();
+                     let count = tr
+@@ -1129,7 +1164,7 @@
+                                 xid,
+                                 crate::atspi::snapshot::update_snapshot(
+                                     pid, xid, &tr.nodes, &tr.bounds,
+-                                ),
++                                ).with_x11_pin(pin.clone()),
+                                 session_id.as_deref(),
+                                 screenshot_scale,
+                             )
+@@ -1406,6 +1441,12 @@
+                     cua_driver_core::window_state_view::mark_display_only(&mut structured);
+                 }
+ 
++                if pin.is_some() && want_tree && !binds_window && content.is_empty() {
++                    content.push(cua_driver_core::protocol::Content::text(
++                        "The exact window is available, but its accessibility tree could not be verified.",
++                    ));
++                }
++
+                 // The capture-only path (include_accessibility_tree:false) leaves
+                 // `content` empty when the screenshot was also unavailable — most
+                 // often on Wayland, where per-window capture cannot prove surface
+diff --git a/crates/platform-linux/src/tools/impl_.rs b/crates/platform-linux/src/tools/impl_.rs
+--- a/crates/platform-linux/src/tools/impl_.rs
++++ b/crates/platform-linux/src/tools/impl_.rs
+@@ -380,6 +380,7 @@
+ 
+ pub struct ToolState {
+     pub snapshots: Arc<Snapshots>,
++    pub(crate) x11_pins: super::rsh_x11_pin::PinStore,
+     pub cursor_registry: Arc<CursorRegistry>,
+     pub capture_service: Arc<cua_driver_core::capture_runtime::CaptureService>,
+     pub mouse_hold: std::sync::Mutex<std::collections::HashMap<String, MouseHoldState>>,
+@@ -413,6 +414,7 @@
+         cua_driver_core::snapshot_store::register_runtime_store(&snapshots);
+         Arc::new(Self {
+             snapshots,
++            x11_pins: super::rsh_x11_pin::PinStore::default(),
+             cursor_registry: Arc::new(CursorRegistry::new()),
+             capture_service,
+             mouse_hold: std::sync::Mutex::new(Default::default()),
+@@ -5345,6 +5347,8 @@
+     }
+     r.register(Box::new(ListAppsTool));
+     r.register(Box::new(ListWindowsTool));
++    r.register(Box::new(super::rsh_x11_pin::RshX11Pin { state: state.clone() }));
++    r.register(Box::new(super::rsh_x11_act::RshX11Act { state: state.clone() }));
+     r.register(Box::new(GetWindowStateTool {
+         state: state.clone(),
+     }));
+diff --git a/crates/platform-linux/src/tools/mod.rs b/crates/platform-linux/src/tools/mod.rs
+--- a/crates/platform-linux/src/tools/mod.rs
++++ b/crates/platform-linux/src/tools/mod.rs
+@@ -64,6 +64,10 @@
+ #[cfg(target_os = "linux")]
+ mod right_click;
+ #[cfg(target_os = "linux")]
++mod rsh_x11_act;
++#[cfg(target_os = "linux")]
++pub(crate) mod rsh_x11_pin;
++#[cfg(target_os = "linux")]
+ mod scroll;
+ #[cfg(target_os = "linux")]
+ mod set_config;
+diff --git a/crates/platform-linux/src/tools/rsh_x11_act.rs b/crates/platform-linux/src/tools/rsh_x11_act.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/platform-linux/src/tools/rsh_x11_act.rs
+@@ -0,0 +1,125 @@
++// SPDX-License-Identifier: MIT
++use std::sync::{
++    atomic::{AtomicBool, Ordering},
++    Arc, OnceLock,
++};
++
++use async_trait::async_trait;
++use cua_driver_core::{
++    element_token::ResolvedElement,
++    protocol::ToolResult,
++    tool::{Tool, ToolDef},
++    tool_args::ArgsExt,
++};
++use serde_json::{json, Value};
++
++use super::impl_::ToolState;
++use crate::atspi::{
++    input_may_have_landed,
++    native::{strict_x11_action, StrictX11Action},
++};
++
++pub(crate) struct RshX11Act {
++    pub(crate) state: Arc<ToolState>,
++}
++
++#[derive(Default)]
++struct CancelOnDrop(Arc<AtomicBool>);
++
++impl Drop for CancelOnDrop {
++    fn drop(&mut self) {
++        self.0.store(true, Ordering::Release);
++    }
++}
++
++fn refused() -> ToolResult {
++    ToolResult::error("The observed control could not be acted on in the exact X11 window.")
++        .with_structured(json!({ "effect": "refused", "rsh_status": "refused" }))
++}
++
++#[async_trait]
++impl Tool for RshX11Act {
++    fn def(&self) -> &ToolDef {
++        static DEF: OnceLock<ToolDef> = OnceLock::new();
++        DEF.get_or_init(|| ToolDef {
++            name: "rsh_x11_act".into(),
++            description: "Apply one semantic AT-SPI action to a previously observed exact X11 window control.".into(),
++            input_schema: json!({
++                "type": "object",
++                "required": ["pid", "window_id", "window_generation", "session", "element_token", "action"],
++                "properties": {
++                    "pid": {"type": "integer"},
++                    "window_id": {"type": "integer"},
++                    "window_generation": {"type": "string"},
++                    "session": cua_driver_core::tool_schema::session_schema(),
++                    "element_token": cua_driver_core::tool_schema::element_token_schema(),
++                    "action": {"type": "string", "enum": ["click", "type_text"]},
++                    "text": {"type": "string"}
++                },
++                "additionalProperties": false
++            }),
++            read_only: false, destructive: true, idempotent: false, open_world: false,
++        })
++    }
++
++    async fn invoke(&self, args: Value) -> ToolResult {
++        let Ok(pid) = args.require_u32("pid") else {
++            return refused();
++        };
++        let Some(xid) = args.opt_u64("window_id") else {
++            return refused();
++        };
++        let text = match (args["action"].as_str(), args.get("text")) {
++            (Some("click"), None) => None,
++            (Some("type_text"), Some(Value::String(text)))
++                if !text.is_empty()
++                    && text.chars().count() <= 512
++                    && !text.chars().any(char::is_control) =>
++            {
++                Some(text.clone())
++            }
++            _ => return refused(),
++        };
++        let Ok(ResolvedElement::Element {
++            window_id, element, ..
++        }) = self.state.snapshots.resolve_same_session(pid as i32, &args)
++        else {
++            return refused();
++        };
++        if window_id != xid || element.disabled {
++            return refused();
++        }
++        let Some(pin) = self.state.x11_pins.get(&args, pid, xid) else {
++            return refused();
++        };
++        if !element.x11_pin.as_ref().is_some_and(|observed| Arc::ptr_eq(observed, &pin)) {
++            return refused();
++        }
++        let cancellation = CancelOnDrop::default();
++        let cancelled = cancellation.0.clone();
++        match tokio::task::spawn_blocking(move || {
++            let action = text
++                .as_deref()
++                .map_or(StrictX11Action::Click, StrictX11Action::InsertText);
++            strict_x11_action(pid, xid, &element, action, || pin.is_live(), &cancelled)
++        })
++        .await
++        {
++            Ok(Ok(true)) => ToolResult::text("The observed control accepted the action.")
++                .with_structured(
++                    json!({ "path": "ax", "effect": "unverifiable", "rsh_status": "unverifiable" }),
++                ),
++            Ok(Err(error)) if input_may_have_landed(&error) => ToolResult::text(
++                "The observed control did not acknowledge the action.",
++            )
++            .with_structured(
++                json!({ "path": "ax", "effect": "unverifiable", "rsh_status": "unverifiable" }),
++            ),
++            Err(_) => ToolResult::text("The action outcome could not be verified.")
++                .with_structured(
++                    json!({ "path": "ax", "effect": "unverifiable", "rsh_status": "unverifiable" }),
++                ),
++            _ => refused(),
++        }
++    }
++}
+diff --git a/crates/platform-linux/src/tools/rsh_x11_pin.rs b/crates/platform-linux/src/tools/rsh_x11_pin.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/platform-linux/src/tools/rsh_x11_pin.rs
+@@ -0,0 +1,153 @@
++// SPDX-License-Identifier: MIT
++
++use std::{
++    collections::VecDeque,
++    os::fd::{AsRawFd, FromRawFd, OwnedFd},
++    sync::{
++        atomic::{AtomicU64, Ordering},
++        Arc, Mutex, OnceLock,
++    },
++    time::{Duration, Instant},
++};
++
++use async_trait::async_trait;
++use cua_driver_core::{
++    protocol::ToolResult,
++    tool::{Tool, ToolDef},
++    tool_args::ArgsExt,
++};
++use serde_json::{json, Value};
++
++use super::impl_::ToolState;
++use crate::x11::X11WindowGeneration;
++
++const PIN_TTL: Duration = Duration::from_secs(120);
++const MAX_PINS: usize = 48;
++
++#[derive(Debug)]
++struct ProcessGeneration(OwnedFd);
++
++impl ProcessGeneration {
++    fn open(pid: u32) -> Option<Self> {
++        let pid = i32::try_from(pid).ok()?;
++        // SAFETY: The syscall accepts a pid_t and zero flags and returns an owned fd on success.
++        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0u32) };
++        if fd < 0 {
++            return None;
++        }
++        // SAFETY: pidfd_open returned a new file descriptor owned by this process.
++        Some(Self(unsafe { OwnedFd::from_raw_fd(fd as i32) }))
++    }
++
++    fn is_live(&self) -> bool {
++        let mut watched = libc::pollfd {
++            fd: self.0.as_raw_fd(),
++            events: libc::POLLIN,
++            revents: 0,
++        };
++        // SAFETY: poll receives one valid pollfd and a zero timeout.
++        unsafe { libc::poll(&mut watched, 1, 0) == 0 }
++    }
++}
++
++#[derive(Debug)]
++pub(crate) struct PinnedWindow {
++    watch: X11WindowGeneration,
++    process: ProcessGeneration,
++    expires: Instant,
++    pid: u32,
++    xid: u64,
++}
++
++impl PinnedWindow {
++    fn open(pid: u32, xid: u64) -> Option<Self> {
++        let process = ProcessGeneration::open(pid)?;
++        let watch = X11WindowGeneration::watch_owned(xid, pid)?;
++        let pinned = Self { watch, process, expires: Instant::now() + PIN_TTL, pid, xid };
++        pinned.is_live().then_some(pinned)
++    }
++
++    pub(crate) fn is_live(&self) -> bool {
++        self.expires > Instant::now() && self.watch.is_live() && self.process.is_live()
++    }
++}
++
++#[derive(Default)]
++pub(crate) struct PinStore {
++    next: AtomicU64,
++    entries: Mutex<VecDeque<(String, Arc<PinnedWindow>)>>,
++}
++
++impl PinStore {
++    fn insert(&self, window: PinnedWindow) -> Option<String> {
++        let token = self.next.fetch_add(1, Ordering::Relaxed).to_string();
++        let mut entries = self.entries.lock().ok()?;
++        let now = Instant::now();
++        entries.retain(|(_, pin)| pin.expires > now);
++        if entries.len() == MAX_PINS {
++            entries.pop_front();
++        }
++        entries.push_back((token.clone(), Arc::new(window)));
++        Some(token)
++    }
++
++    pub(crate) fn get(&self, args: &Value, pid: u32, xid: u64) -> Option<Arc<PinnedWindow>> {
++        let token = args["window_generation"].as_str()?;
++        let entries = self.entries.lock().ok()?;
++        entries.iter().find(|(key, pin)| {
++            key == token && pin.pid == pid && pin.xid == xid && pin.expires > Instant::now()
++        }).map(|(_, pin)| Arc::clone(pin))
++    }
++}
++
++pub(crate) struct RshX11Pin {
++    pub(crate) state: Arc<ToolState>,
++}
++
++#[async_trait]
++impl Tool for RshX11Pin {
++    fn def(&self) -> &ToolDef {
++        static DEF: OnceLock<ToolDef> = OnceLock::new();
++        DEF.get_or_init(|| ToolDef {
++            name: "rsh_x11_pin".into(),
++            description: "Retain the lifetime of an exact local X11 window.".into(),
++            input_schema: json!({
++                "type": "object",
++                "required": ["pid", "window_id"],
++                "properties": {
++                    "pid": { "type": "integer", "minimum": 1 },
++                    "window_id": { "type": "integer", "minimum": 1 }
++                },
++                "additionalProperties": false
++            }),
++            read_only: true, destructive: false, idempotent: false, open_world: false,
++        })
++    }
++
++    async fn invoke(&self, args: Value) -> ToolResult {
++        let (Ok(pid), Some(xid)) = (args.require_u32("pid"), args.opt_u64("window_id")) else {
++            return ToolResult::error("The exact X11 window is required.");
++        };
++        if crate::wayland::is_wayland() {
++            return ToolResult::error("The exact X11 window is unavailable.");
++        }
++        let state = self.state.clone();
++        match tokio::task::spawn_blocking(move || state.x11_pins.insert(PinnedWindow::open(pid, xid)?)).await {
++            Ok(Some(token)) => ToolResult::text("Retained the exact X11 window.")
++                .with_structured(json!({ "rsh_window_generation": token })),
++            _ => ToolResult::error("The exact X11 window is unavailable."),
++        }
++    }
++}
++
++#[cfg(test)]
++#[test]
++fn process_generation_expires_when_the_original_process_exits() {
++    let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
++    let generation = ProcessGeneration::open(child.id());
++    let was_live = generation.as_ref().is_some_and(ProcessGeneration::is_live);
++    child.kill().unwrap();
++    child.wait().unwrap();
++    assert!(was_live);
++    assert!(!generation.unwrap().is_live());
++}

@@ -52,8 +52,28 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: bash rsh/Scripts/ci/prepare-ci-bubblewrap.sh
+      - name: Install Linux Computer Use build dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bash rsh/Scripts/ci/install-linux-computer-use-build-dependencies.sh
+          sudo apt-get install -yq xvfb xauth dbus-daemon libglib2.0-bin at-spi2-core gir1.2-gtk-3.0 python3-gi
       - name: Build Web and desktop sources
         run: pnpm run build
+      - name: Computer Use regressions
+        run: pnpm exec vitest run rsh/Modules/Official/computer-use/computer-use/tests
+      - name: Computer Use input in an isolated Linux desktop
+        if: runner.os == 'Linux'
+        shell: bash
+        run: >-
+          timeout --kill-after=5s 90s xvfb-run -a -s '-screen 0 1050x650x24'
+          dbus-run-session -- node rsh/Modules/Official/computer-use/computer-use/tests/fixtures/linux-driver-smoke.mjs
+      - name: Deployed Desktop Session snapshot
+        if: runner.os == 'Linux'
+        run: pnpm exec vitest run --config config/vitest/snapshot.config.ts snapshots/desktop/native-session-core.snapshot.ts
+        env:
+          RSH_EXAMPLE_MODE: lib
+          RSH_SNAPSHOT: replay
       - name: Typecheck
         run: pnpm run typecheck:contracts-ready
       - name: Lint
@@ -185,6 +205,10 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: bash rsh/Scripts/ci/prepare-ci-bubblewrap.sh
+      - name: Install Linux Computer Use build dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash rsh/Scripts/ci/install-linux-computer-use-build-dependencies.sh
       - name: Build official Web and desktop sources
         run: pnpm run build:official
       # Packed consumer verification starts here; keep shared setup above.

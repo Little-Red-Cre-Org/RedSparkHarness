@@ -6,6 +6,7 @@
   },
   "include": ["src"],
   "references": [
+    { "path": "../../Modules/Official/computer-use/computer-use" },
     { "path": "../../Core/util/brand" },
     { "path": "../../Core/util/launch-environment" },
     { "path": "../../Core/runtime-diagnostics/native-runtime" },

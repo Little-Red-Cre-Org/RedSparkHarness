@@ -45,6 +45,8 @@ dsh --help                                 # the launcher's own help
 
 Native Web rejects `--host`, `--port`, and `--no-open`; deployment values belong in the profile's `rsh.client.json` and `rsh.profile.json`.
 
+The local interactive `rsh` and `native-tui` profiles include [Computer Use](../../Modules/Official/computer-use/computer-use/README.md). The terminal asks for approval on every requested operation.
+
 <a id="profiles"></a>
 ## Profiles
 
