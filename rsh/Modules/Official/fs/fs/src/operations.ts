@@ -37,6 +37,14 @@ export abstract class FileSystemOperations {
   }
 
   /**
+   * Callers check this capability before supplying a publication root to `writeText` or `editText`.
+   * @returns whether mutations can bind publication to a directory under an authorized root.
+   */
+  get supportsBoundPublication(): boolean {
+    return false
+  }
+
+  /**
    * Resolve a model/plugin-supplied path into a stable {@link FsTarget}. May perform I/O (a
    * remote/sandboxed backend may need a round-trip to map a path to a stable identity), hence
    * async even though the local backend only normalizes + realpaths.
@@ -188,6 +196,7 @@ export abstract class FileSystemOperations {
    * @param sandboxPolicy - the per-call mode and workspace root this write
    *   runs under; a sandboxing backend fences the write by it, the bare backend
    *   ignores it. Omit to leave the backend its own default.
+   * @param publicationRoot - canonical root for descriptor-bound publication, when the backend supports it.
    * @returns the outcome, including the version the write produced.
    */
   abstract writeText(
@@ -196,6 +205,7 @@ export abstract class FileSystemOperations {
     expected?: FsWriteIntent,
     signal?: AbortSignal,
     sandboxPolicy?: SandboxExecutionPolicy,
+    publicationRoot?: string,
   ): Promise<FsWriteOutcome>
 
   /**
@@ -209,6 +219,7 @@ export abstract class FileSystemOperations {
    * @param sandboxPolicy - the per-call mode and workspace root this edit runs
    *   under; a sandboxing backend fences the edit by it, the bare backend
    *   ignores it. Omit to leave the backend its own default.
+   * @param publicationRoot - canonical root for descriptor-bound publication, when the backend supports it.
    * @returns the outcome, including the version the edit produced.
    */
   abstract editText(
@@ -217,5 +228,6 @@ export abstract class FileSystemOperations {
     expected?: { version: FsVersion },
     signal?: AbortSignal,
     sandboxPolicy?: SandboxExecutionPolicy,
+    publicationRoot?: string,
   ): Promise<FsEditOutcome>
 }

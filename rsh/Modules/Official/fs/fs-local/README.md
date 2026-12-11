@@ -88,7 +88,7 @@ The backend builds on three ideas:
 
 ### Write path
 
-Each write probes the target, enforces the optional guard (`createIfAbsent` or `replaceIfVersion`), captures a bounded `before` diff basis when both sides are small enough, stages the new content next to the target, fsyncs, and publishes atomically. Guarded creation uses a hard-link publication that never replaces a concurrent creator, rejecting it with `FS_NOT_OBSERVED` instead.
+Each write probes the target, enforces the optional guard (`createIfAbsent` or `replaceIfVersion`), captures a bounded `before` diff basis when both sides are small enough, stages the new content next to the target, fsyncs, and publishes atomically. Guarded creation uses a hard-link publication that never replaces a concurrent creator, rejecting it with `FS_NOT_OBSERVED` instead. On Linux with procfs, an explicit `publicationRoot` walks parents using no-follow directory opens and creates missing parents relative to verified descriptors. The backend holds the destination and staging directories through publication and cleanup, and refuses a directory move detected before publication. A guarded replacement or edit holds the observed file open without following a new symlink, rechecks its version and directory entry before commit, and never creates a missing parent. The staged file stays open through commit and its directory entry is checked just before publication. If the destination directory moves after the final check, the held directory remains the destination. Concurrent writers with access to the same directory can still change its entries between a check and a syscall.
 
 ### Edit path
 

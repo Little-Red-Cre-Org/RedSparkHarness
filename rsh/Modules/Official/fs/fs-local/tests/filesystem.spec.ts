@@ -8,7 +8,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { constants as bufferConstants } from 'node:buffer'
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -37,6 +37,117 @@ async function versionOf(target: FsTarget): Promise<FsVersion> {
   if (!info) throw new Error('expected target to exist')
   return info.version
 }
+
+it.skipIf(process.platform !== 'linux').each(['create', 'replace', 'edit'] as const)(
+  'refuses descriptor-bound %s when the checked publication parent is replaced by a symlink', async (operation) => {
+    const workspace = join(await realpath(dir), 'workspace')
+    const parent = join(workspace, 'artifacts')
+    const moved = join(dir, 'moved')
+    const outside = join(dir, 'outside')
+    await mkdir(parent, { recursive: true })
+    await mkdir(outside)
+    if (operation !== 'create') {
+      await writeFile(join(parent, 'target.txt'), 'original')
+      await writeFile(join(outside, 'target.txt'), 'outside')
+    }
+    const target = await fs.resolve(join(parent, 'target.txt'))
+    const guard = operation === 'create' ? { kind: 'createIfAbsent' as const }
+      : { kind: 'replaceIfVersion' as const, version: await versionOf(target) }
+    fs.internals.inspectTemp = async () => {
+      await rename(parent, moved)
+      await symlink(outside, parent, 'dir')
+    }
+    const mutation = operation === 'edit' && guard.kind === 'replaceIfVersion'
+      ? fs.editText(target, { oldString: 'original', newString: 'edited', replaceAll: false },
+        { version: guard.version }, undefined, undefined, workspace)
+      : fs.writeText(target, 'written', guard, undefined, undefined, workspace)
+    await expect(mutation).rejects.toMatchObject({ code: 'FS_STALE_VERSION' })
+    if (operation === 'create') {
+      expect(await readdir(outside)).toEqual([])
+      expect(await readdir(moved)).toEqual([])
+    } else {
+      expect(await readdir(moved)).toEqual(['target.txt'])
+      expect(await readFile(join(moved, 'target.txt'), 'utf8')).toBe('original')
+      expect(await readFile(join(outside, 'target.txt'), 'utf8')).toBe('outside')
+    }
+  },
+)
+
+it.skipIf(process.platform !== 'linux')('does not create missing parents through a replacement symlink', async () => {
+  const workspace = join(await realpath(dir), 'workspace')
+  const outside = join(dir, 'outside')
+  await mkdir(workspace)
+  await mkdir(outside)
+  const target = await fs.resolve('workspace/missing/nested/target.txt')
+  await symlink(outside, join(workspace, 'missing'), 'dir')
+  await expect(fs.writeText(target, 'written', { kind: 'createIfAbsent' }, undefined, undefined, workspace))
+    .rejects.toMatchObject({ code: 'FS_STALE_VERSION' })
+  expect(await readdir(outside)).toEqual([])
+})
+
+it.skipIf(process.platform !== 'linux')('publishes to the held parent when its pathname changes at the link syscall', async () => {
+  const workspace = join(await realpath(dir), 'workspace')
+  const parent = join(workspace, 'artifacts')
+  const moved = join(workspace, 'moved')
+  const outside = join(dir, 'outside')
+  await mkdir(parent, { recursive: true })
+  await mkdir(outside)
+  const target = await fs.resolve(join(parent, 'target.txt'))
+  fs.internals.linkFile = async (source, destination) => {
+    await rename(parent, moved)
+    await symlink(outside, parent, 'dir')
+    await link(source, destination)
+  }
+  await fs.writeText(target, 'published', { kind: 'createIfAbsent' }, undefined, undefined, workspace)
+  expect(await readdir(outside)).toEqual([])
+  expect(await readdir(moved)).toEqual(['target.txt'])
+  expect(await readFile(join(moved, 'target.txt'), 'utf8')).toBe('published')
+})
+
+it.skipIf(process.platform !== 'linux')('rejects a staging filename replaced before descriptor-bound publication', async () => {
+  const workspace = await realpath(dir)
+  const outside = join(workspace, 'sentinel')
+  await writeFile(outside, 'untouched')
+  const target = await fs.resolve('target.txt')
+  fs.internals.inspectTemp = async ({ tempPath }) => {
+    await unlink(tempPath)
+    await symlink(outside, tempPath, 'file')
+  }
+  await expect(fs.writeText(target, 'staged', { kind: 'createIfAbsent' }, undefined, undefined, workspace))
+    .rejects.toMatchObject({ code: 'FS_STALE_VERSION' })
+  expect(await readFile(outside, 'utf8')).toBe('untouched')
+  expect(await readdir(workspace)).toEqual(['sentinel'])
+})
+
+it.skipIf(process.platform !== 'linux').each(['replace', 'edit'] as const)(
+  'rejects descriptor-bound %s after the observed file changes during staging', async (operation) => {
+    const workspace = await realpath(dir)
+    const path = join(workspace, 'target.txt')
+    await writeFile(path, 'observed')
+    const target = await fs.resolve(path)
+    const version = await versionOf(target)
+    fs.internals.inspectTemp = async () => { await writeFile(path, 'changed during staging') }
+    const mutation = operation === 'replace'
+      ? fs.writeText(target, 'staged', { kind: 'replaceIfVersion', version }, undefined, undefined, workspace)
+      : fs.editText(target, { oldString: 'observed', newString: 'staged', replaceAll: false }, { version }, undefined, undefined, workspace)
+    await expect(mutation).rejects.toMatchObject({ code: 'FS_STALE_VERSION' })
+    expect(await readFile(path, 'utf8')).toBe('changed during staging')
+    expect(await readdir(workspace)).toEqual(['target.txt'])
+  },
+)
+
+it.skipIf(process.platform !== 'linux')('does not recreate a removed parent for a descriptor-bound replacement', async () => {
+  const workspace = await realpath(dir)
+  const parent = join(workspace, 'parent')
+  await mkdir(parent)
+  await writeFile(join(parent, 'target.txt'), 'observed')
+  const target = await fs.resolve('parent/target.txt')
+  const version = await versionOf(target)
+  await rm(parent, { recursive: true })
+  await expect(fs.writeText(target, 'staged', { kind: 'replaceIfVersion', version }, undefined, undefined, workspace))
+    .rejects.toMatchObject({ code: 'FS_STALE_VERSION' })
+  expect(await readdir(workspace)).toEqual([])
+})
 
 async function remountWithDiffLimit(diffBasisMaxBytes: number): Promise<void> {
   await fs.close()

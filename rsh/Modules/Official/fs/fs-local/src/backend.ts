@@ -33,6 +33,9 @@ import {
   resolveLocalTarget,
   restoreLineEndings,
   streamWholeText,
+  supportsBoundPublication,
+  withBoundPublication,
+  withObservedPublicationFile,
   writeFileAtomic,
 } from './fsio.ts'
 import type { FsIoInternals } from './fsio.ts'
@@ -257,10 +260,13 @@ export class LocalFileSystemBackend extends FileSystemOperations {
     content: string,
     expected?: FsWriteIntent,
     signal?: AbortSignal,
+    _sandboxPolicy?: Parameters<FileSystemOperations['writeText']>[4],
+    publicationRoot?: string,
   ): Promise<FsWriteOutcome> {
     return this.run(signal, async (ownedSignal) => {
-      return this.withLock(target.targetKey, async () => {
-        const existing = await probe(target.targetKey)
+      return this.withPublicationPath(target, publicationRoot, expected?.kind !== 'replaceIfVersion', ownedSignal, async (path, verifyParent) => {
+        const inspect = verifyParent === undefined ? probe : probeNoFollow
+        const existing = await inspect(path)
         if (existing && existing.type !== 'file') {
           throw new FsError(`cannot write "${target.displayPath}": not a regular file`, 'FS_NOT_REGULAR_FILE')
         }
@@ -284,27 +290,31 @@ export class LocalFileSystemBackend extends FileSystemOperations {
         // `before: null`; consumers retain their whole-file fallback.
         const diffable = existing !== null
           && Buffer.byteLength(content, 'utf8') < this.config.diffBasisMaxBytes
-        const before = diffable
-          ? await readTextForDiff(target.targetKey, this.config.diffBasisMaxBytes, ownedSignal)
-          : null
-        await writeFileAtomic(
-          target.targetKey,
-          content,
-          existing?.mode,
-          ownedSignal,
-          this.internals,
-          expected?.kind === 'createIfAbsent' ? { displayPath: target.displayPath } : undefined,
-        )
-        const after = await probe(target.targetKey)
-        return {
-          operation: existing ? 'update' : 'create',
-          version: this.versionAfterWrite(after, target),
-          before,
-          // LF-normalized to share the diff basis with `before` (also LF): a CRLF
-          // overwrite must not read as every line changed. Line-ending restoration
-          // is a storage detail the applied-hunk diff ignores.
-          after: normalizeLineEndings(content),
-        }
+        return withObservedPublicationFile(path, target.displayPath, verifyParent === undefined ? undefined : existing?.version,
+          async (source, verifyFile) => {
+            const before = diffable
+              ? await readTextForDiff(source, this.config.diffBasisMaxBytes, ownedSignal)
+              : null
+            await writeFileAtomic(
+              path,
+              content,
+              existing?.mode,
+              ownedSignal,
+              this.internals,
+              expected?.kind === 'createIfAbsent' ? { displayPath: target.displayPath } : undefined,
+              verifyParent === undefined ? undefined : { verifyParent, ...verifyFile === undefined ? {} : { verifyFile } },
+            )
+            const after = await inspect(path)
+            return {
+              operation: existing ? 'update' : 'create',
+              version: this.versionAfterWrite(after, target),
+              before,
+              // LF-normalized to share the diff basis with `before` (also LF): a CRLF
+              // overwrite must not read as every line changed. Line-ending restoration
+              // is a storage detail the applied-hunk diff ignores.
+              after: normalizeLineEndings(content),
+            }
+          })
       })
     })
   }
@@ -314,10 +324,13 @@ export class LocalFileSystemBackend extends FileSystemOperations {
     edit: FsEditRequest,
     expected?: { version: FsVersion },
     signal?: AbortSignal,
+    _sandboxPolicy?: Parameters<FileSystemOperations['editText']>[4],
+    publicationRoot?: string,
   ): Promise<FsEditOutcome> {
     return this.run(signal, async (ownedSignal) => {
-      return this.withLock(target.targetKey, async () => {
-        const existing = await probe(target.targetKey)
+      return this.withPublicationPath(target, publicationRoot, false, ownedSignal, async (path, verifyParent) => {
+        const inspect = verifyParent === undefined ? probe : probeNoFollow
+        const existing = await inspect(path)
         // Stale guard before literal matching: an edit based on an old read reports
         // FS_STALE_VERSION, not FS_EDIT_NOT_FOUND/FS_AMBIGUOUS_EDIT against newer content.
         // Missing targets use the same stale code on guarded and unconditional edit paths.
@@ -330,21 +343,35 @@ export class LocalFileSystemBackend extends FileSystemOperations {
           throw new FsError(`cannot edit "${target.displayPath}": file changed since it was read`, 'FS_STALE_VERSION')
         }
 
-        const original = await readForEdit(target.targetKey, target.displayPath, ownedSignal)
-        const edited = applyLiteralEdit(original.content, edit.oldString, edit.newString, edit.replaceAll, target.displayPath)
-        const content = restoreLineEndings(edited.content, original.lineEndings)
-        await writeFileAtomic(target.targetKey, content, existing.mode, ownedSignal, this.internals)
+        return withObservedPublicationFile(path, target.displayPath, verifyParent === undefined ? undefined : existing.version,
+          async (source, verifyFile) => {
+            const original = await readForEdit(source, target.displayPath, ownedSignal, verifyFile)
+            const edited = applyLiteralEdit(original.content, edit.oldString, edit.newString, edit.replaceAll, target.displayPath)
+            const content = restoreLineEndings(edited.content, original.lineEndings)
+            await writeFileAtomic(path, content, existing.mode, ownedSignal, this.internals, undefined,
+              verifyParent === undefined ? undefined : { verifyParent, ...verifyFile === undefined ? {} : { verifyFile } })
 
-        const after = await probe(target.targetKey)
-        return {
-          version: this.versionAfterWrite(after, target),
-          // The LF-normalized before/after text (the applied-hunk diff basis);
-          // line-ending restoration is a storage detail the diff ignores.
-          before: original.content,
-          after: edited.content,
-        }
+            const after = await inspect(path)
+            return {
+              version: this.versionAfterWrite(after, target),
+              // The LF-normalized before/after text (the applied-hunk diff basis);
+              // line-ending restoration is a storage detail the diff ignores.
+              before: original.content,
+              after: edited.content,
+            }
+          })
       })
     })
+  }
+
+  override get supportsBoundPublication(): boolean {
+    return supportsBoundPublication()
+  }
+
+  private withPublicationPath<T>(target: FsTarget, root: string | undefined, createParents: boolean, signal: AbortSignal,
+    mutate: (path: string, verifyParent?: () => Promise<void>) => Promise<T>): Promise<T> {
+    return this.withLock(target.targetKey, () => root === undefined ? mutate(target.targetKey)
+      : withBoundPublication(target.targetKey, root, createParents, signal, mutate))
   }
 
   /* v8 ignore next 5 -- the post-write probe finding the file absent requires a
