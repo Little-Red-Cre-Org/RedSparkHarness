@@ -16,12 +16,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   LAUNCHER_FAILURE_EXIT,
+  SUPERVISION_UNCONFIRMED_EXIT,
   grantArgs,
   launcherPath,
   probe,
+  probeSupervision,
 } from '@redspark/node-addon-system/landlock-run';
 
 const FATAL_PREFIX = 'landlock-run: ';
@@ -98,6 +101,60 @@ const expectedNotice = enforcement === 'partial' ? `${PARTIAL_NOTICE}\n` : '';
   const child125 = run([...grantArgs({ readOnly: ['/'] }), '--', '/bin/sh', '-c', `exit ${LAUNCHER_FAILURE_EXIT}`]);
   assert.equal(child125.status, LAUNCHER_FAILURE_EXIT, 'a wrapped child may itself return the launcher failure status');
   assert.equal(child125.stderr, expectedNotice);
+}
+
+if (probeSupervision(launcher)) {
+  const wrapped = [...grantArgs({ readOnly: ['/'], readWrite: ['/dev/null'], supervise: true }), '--'];
+  const detached = run([...wrapped, process.execPath, '--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { spawn } from 'node:child_process';
+    assert.throws(() => process.kill(process.ppid, 0), { code: 'EPERM' });
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+      detached: true, stdio: 'ignore',
+    });
+    assert.ok(child.pid);
+    console.log(child.pid);
+    child.unref();
+  `], { timeout: 10_000 });
+  assert.equal(detached.status, 0, detached.stderr);
+  const pid = Number(detached.stdout.trim());
+  assert.ok(Number.isInteger(pid) && pid > 1);
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  const reserved = run([...wrapped, '/bin/sh', '-c', `exit ${SUPERVISION_UNCONFIRMED_EXIT}`]);
+  assert.equal(reserved.status, 124);
+  console.log('launcher.test: supervised detached child reaped with signals scoped');
+
+  const proxy = spawn(launcher, [...wrapped, process.execPath, '--input-type=module', '-e', `
+    import { spawn } from 'node:child_process';
+    spawn(process.execPath, ['--input-type=module', '-e', \`
+      import { spawn } from 'node:child_process';
+      const worker = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+        detached: true, stdio: 'ignore',
+      });
+      console.log(worker.pid);
+      worker.unref();
+      setInterval(() => {}, 1000);
+    \`], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] }).unref();
+    setInterval(() => {}, 1000);
+  `], { detached: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  const timeout = AbortSignal.timeout(10_000);
+  const closed = once(proxy, 'close', { signal: timeout });
+  try {
+    assert.ok(proxy.pid);
+    const [line] = await once(proxy.stdout, 'data', { signal: timeout });
+    const worker = Number(String(line).trim());
+    assert.ok(Number.isInteger(worker) && worker > 1);
+    process.kill(-proxy.pid, 'SIGKILL');
+    // The reaper keeps stdout open until it has drained, even with the proxy gone.
+    assert.deepEqual(await closed, [null, 'SIGKILL']);
+    assert.throws(() => process.kill(worker, 0), { code: 'ESRCH' });
+    console.log('launcher.test: SIGKILL of launch process group leaves reaper alive to drain detached descendants');
+  } finally {
+    if (proxy.exitCode === null && proxy.signalCode === null) proxy.kill('SIGTERM');
+    await closed;
+  }
+} else {
+  console.log('launcher.test: SKIP supervision — signal-scoped supervision unavailable');
 }
 
 // --- world-proofs: denied writes stay off disk, grants land, inheritance crosses exec ---

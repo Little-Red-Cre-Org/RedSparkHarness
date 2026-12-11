@@ -1,6 +1,6 @@
 {
   "name": "@redspark/node-addon-system-workspace",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "license": "BSD-3-Clause",

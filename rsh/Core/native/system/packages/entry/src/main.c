@@ -38,6 +38,8 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,6 +47,8 @@
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 /*
@@ -57,6 +61,8 @@
  */
 struct landlock_ruleset_attr {
   uint64_t handled_access_fs;
+  uint64_t handled_access_net;
+  uint64_t scoped;
 };
 
 struct landlock_path_beneath_attr {
@@ -66,6 +72,8 @@ struct landlock_path_beneath_attr {
 
 #define LANDLOCK_CREATE_RULESET_VERSION (1U << 0)
 #define LANDLOCK_RULE_PATH_BENEATH 1
+#define LANDLOCK_SCOPE_SIGNAL (UINT64_C(1) << 1)
+#define SIGNAL_SCOPE_ABI 6L
 
 /* Filesystem access bits, grouped by the Landlock ABI that introduced them. */
 #define LL_FS_EXECUTE     (UINT64_C(1) << 0)  /* ABI 1 */
@@ -110,6 +118,8 @@ struct landlock_path_beneath_attr {
  * the executor can tell launcher failures from command failures.
  */
 #define EXIT_LAUNCHER_FAILURE 125
+/* Reserved only by --supervise. Normal child exit 126 is returned as 124. */
+#define EXIT_DRAIN_UNCONFIRMED 126
 
 static const char NOT_ENFORCED_MESSAGE[] =
   "landlock is not enforced by this kernel (ABI unsupported or disabled)";
@@ -132,6 +142,7 @@ static int fail_usage(const char *message, const char *detail) {
 /* Parsed CLI: either a probe, or grants plus the command argv after `--`. */
 struct cli {
   int probe;
+  int supervise;
   const char **ro;
   size_t ro_count;
   const char **rw;
@@ -152,11 +163,15 @@ static int parse(int argc, char **argv, struct cli *cli) {
   int index = 1;
   while (index < argc) {
     const char *arg = argv[index];
-    if (strcmp(arg, "--probe") == 0) {
+    if (strcmp(arg, "--probe") == 0 || strcmp(arg, "--probe-supervision") == 0) {
       if (argc != 2) {
-        return fail_usage("--probe takes no other arguments", NULL);
+        return fail_usage(strcmp(arg, "--probe") == 0 ? "--probe takes no other arguments" : "--probe-supervision takes no other arguments", NULL);
       }
       cli->probe = 1;
+      cli->supervise = strcmp(arg, "--probe-supervision") == 0;
+      index += 1;
+    } else if (strcmp(arg, "--supervise") == 0 && !cli->supervise) {
+      cli->supervise = 1;
       index += 1;
     } else if (strcmp(arg, "--ro") == 0 || strcmp(arg, "--rw") == 0) {
       if (index + 1 >= argc) {
@@ -235,10 +250,15 @@ static int restrict_self(const struct cli *cli, int *partial) {
     return fail(NOT_ENFORCED_MESSAGE, NULL);
   }
   *partial = abi < MAX_ABI;
+  if (cli->supervise && abi < SIGNAL_SCOPE_ABI) {
+    return fail("supervision requires Landlock signal scoping (ABI 6)", NULL);
+  }
   uint64_t handled = fs_mask_for_abi(abi < MAX_ABI ? abi : MAX_ABI);
 
-  struct landlock_ruleset_attr attr = { .handled_access_fs = handled };
-  int ruleset_fd = (int)syscall(__NR_landlock_create_ruleset, &attr, sizeof attr, 0);
+  struct landlock_ruleset_attr attr = { .handled_access_fs = handled,
+    .scoped = cli->supervise ? LANDLOCK_SCOPE_SIGNAL : 0 };
+  size_t attr_size = cli->supervise ? sizeof attr : sizeof attr.handled_access_fs;
+  int ruleset_fd = (int)syscall(__NR_landlock_create_ruleset, &attr, attr_size, 0);
   if (ruleset_fd < 0) return fail("landlock ruleset error", strerror(errno));
 
   const uint64_t read_side = LL_FS_EXECUTE | LL_FS_READ_FILE | LL_FS_READ_DIR;
@@ -261,10 +281,176 @@ static int restrict_self(const struct cli *cli, int *partial) {
   return 0;
 }
 
+static int run_command(const struct cli *cli, pid_t supervisor) {
+  int partial = 0;
+  int code = restrict_self(cli, &partial);
+  if (code != 0) return code;
+  if (cli->probe) {
+    if (kill(supervisor, 0) != -1 || errno != EPERM) {
+      return fail("supervision probe did not isolate signals to the supervisor", NULL);
+    }
+    return 0;
+  }
+  if (partial) fprintf(stderr, "landlock-run: partial enforcement (older Landlock ABI)\n");
+  execvp(cli->command[0], cli->command);
+  return fail("exec failed", strerror(errno));
+}
+
+static const char CHILDREN_PATH[] = "/proc/thread-self/children";
+
+/* Only this thread reaps. A listed child cannot reuse its PID before we signal it. */
+static int kill_children(void) {
+  FILE *children = fopen(CHILDREN_PATH, "re");
+  if (children == NULL) return -1;
+  long pid;
+  int scanned;
+  while ((scanned = fscanf(children, "%ld", &pid)) == 1) {
+    if (pid <= 1 || pid > INT_MAX || (kill((pid_t)pid, SIGKILL) != 0 && errno != ESRCH)) {
+      int saved = (pid <= 1 || pid > INT_MAX) ? EINVAL : errno;
+      fclose(children);
+      errno = saved;
+      return -1;
+    }
+  }
+  int error = ferror(children) ? errno : scanned == EOF ? 0 : EINVAL;
+  fclose(children);
+  if (error != 0) {
+    errno = error;
+    return -1;
+  }
+  return 0;
+}
+
+static void mark_drain_failure(int *failed, const char *operation) {
+  if (!*failed) fail(operation, strerror(errno));
+  *failed = 1;
+}
+
+/* ECHILD under __WALL proves the subreaper has no remaining child of any kind. */
+static int supervise_children(pid_t command, const sigset_t *signals) {
+  int command_status = 0;
+  int command_exited = 0;
+  int stopping = 0;
+  int failed = 0;
+  const struct timespec retry = { .tv_nsec = 10000000 };
+  const struct timespec poll = { 0 };
+  for (;;) {
+    int received = sigtimedwait(signals, NULL, &poll);
+    if (received >= 0 && received != SIGCHLD) stopping = 1;
+    if (received < 0 && errno != EINTR && errno != EAGAIN) {
+      mark_drain_failure(&failed, "supervisor signal poll failed");
+      stopping = 1;
+    }
+    if ((stopping || command_exited) && kill_children() != 0) {
+      mark_drain_failure(&failed, "supervisor could not stop its children");
+    }
+    int status;
+    pid_t child = waitpid(-1, &status, WNOHANG | __WALL);
+    if (child > 0) {
+      if (child == command && (WIFEXITED(status) || WIFSIGNALED(status))) {
+        command_status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+        command_exited = 1;
+      }
+      continue;
+    }
+    if (child < 0 && errno == ECHILD) {
+      if (!command_exited) mark_drain_failure(&failed, "supervisor lost command status");
+      if (failed) return EXIT_DRAIN_UNCONFIRMED;
+      return command_status == EXIT_DRAIN_UNCONFIRMED ? 124 : command_status;
+    }
+    if (child < 0 && errno == EINTR) continue;
+    if (child < 0) {
+      mark_drain_failure(&failed, "supervisor wait failed");
+      stopping = 1;
+      nanosleep(&retry, NULL);
+      continue;
+    }
+    /* procfs enumeration can omit a child during exit. Only waitpid proves
+     * completion. Poll while stopping so an omitted live child is retried. */
+    received = sigtimedwait(signals, NULL, command_exited || stopping ? &retry : NULL);
+    if (received >= 0 && received != SIGCHLD) stopping = 1;
+    if (received < 0 && errno != EINTR && errno != EAGAIN) {
+      mark_drain_failure(&failed, "supervisor signal wait failed");
+      stopping = 1;
+      nanosleep(&retry, NULL);
+    }
+  }
+}
+
+static int reap_command(const struct cli *cli, pid_t proxy, const sigset_t *signals, const sigset_t *original) {
+  /* Do not start a command until this owner has left the proxy's process group
+   * and armed parent-death notification with termination signals blocked. */
+  if (setsid() < 0 || prctl(PR_SET_PDEATHSIG, SIGTERM, 0, 0, 0) != 0) {
+    return fail("supervisor session setup failed", strerror(errno));
+  }
+  if (getppid() != proxy) return fail("supervisor proxy exited before setup", NULL);
+  if (prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0 ||
+      prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0 || kill_children() != 0) {
+    return fail("supervisor setup failed", strerror(errno));
+  }
+  pid_t supervisor = getpid();
+  pid_t child = fork();
+  if (child < 0) return fail("supervisor fork failed", strerror(errno));
+  if (child == 0) {
+    if (sigprocmask(SIG_SETMASK, original, NULL) != 0) _exit(fail("child signal setup failed", strerror(errno)));
+    _exit(run_command(cli, supervisor));
+  }
+  return supervise_children(child, signals);
+}
+
+static int supervise(const struct cli *cli) {
+  sigset_t signals, original;
+  sigemptyset(&signals);
+  sigaddset(&signals, SIGCHLD);
+  sigaddset(&signals, SIGHUP);
+  sigaddset(&signals, SIGINT);
+  sigaddset(&signals, SIGTERM);
+  struct sigaction child_action = { .sa_handler = SIG_DFL };
+  sigemptyset(&child_action.sa_mask);
+  if (sigaction(SIGCHLD, &child_action, NULL) != 0 || sigprocmask(SIG_BLOCK, &signals, &original) != 0) {
+    return fail("supervisor signal setup failed", strerror(errno));
+  }
+  pid_t proxy = getpid();
+  pid_t reaper = fork();
+  if (reaper < 0) return fail("cannot start supervisor", strerror(errno));
+  if (reaper == 0) _exit(reap_command(cli, proxy, &signals, &original));
+  int status;
+  int failed = 0;
+  const struct timespec retry = { .tv_nsec = 10000000 };
+  for (;;) {
+    pid_t observed = waitpid(reaper, &status, WNOHANG);
+    if (observed == reaper) break;
+    if (observed < 0 && errno == EINTR) continue;
+    if (observed < 0 && errno == ECHILD) return EXIT_DRAIN_UNCONFIRMED;
+    if (observed < 0) mark_drain_failure(&failed, "proxy wait failed");
+    int received = sigtimedwait(&signals, NULL, failed ? &retry : NULL);
+    if (received < 0 && errno != EINTR && errno != EAGAIN) {
+      mark_drain_failure(&failed, "proxy signal wait failed");
+      nanosleep(&retry, NULL);
+    }
+    if (failed || (received >= 0 && received != SIGCHLD)) {
+      /* The proxy has not reaped this PID, so it cannot identify another process. */
+      if (kill(reaper, SIGTERM) != 0 && errno != ESRCH) mark_drain_failure(&failed, "proxy could not stop supervisor");
+    }
+  }
+  int outcome = !failed && WIFEXITED(status) ? WEXITSTATUS(status) : EXIT_DRAIN_UNCONFIRMED;
+  if (cli->probe && outcome == 0) puts("landlock: supervision available");
+  return outcome;
+}
+
 int main(int argc, char **argv) {
   struct cli cli = { 0 };
   int code = parse(argc, argv, &cli);
   if (code != 0) return code;
+
+  if (cli.supervise) {
+    static const char *probe_root = "/";
+    if (cli.probe) {
+      cli.ro = &probe_root;
+      cli.ro_count = 1;
+    }
+    return supervise(&cli);
+  }
 
   if (cli.probe) {
     /* The functional probe: build and enforce a maximal ruleset in THIS
@@ -282,17 +468,5 @@ int main(int argc, char **argv) {
     return 0;
   }
 
-  int partial = 0;
-  code = restrict_self(&cli, &partial);
-  if (code != 0) return code;
-  if (partial) {
-    /* Older ABI: some handled accesses are not governed (e.g. truncate
-     * before ABI 3). Still confined for everything the kernel supports —
-     * report, do not refuse. */
-    fprintf(stderr, "landlock-run: partial enforcement (older Landlock ABI)\n");
-  }
-
-  execvp(cli.command[0], cli.command);
-  /* exec only returns on failure. */
-  return fail("exec failed", strerror(errno));
+  return run_command(&cli, 0);
 }
