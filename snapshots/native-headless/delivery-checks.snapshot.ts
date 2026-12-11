@@ -1,5 +1,6 @@
 /** Shipped Headless checks and repair under the original Session owner. */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { execa } from 'execa'
@@ -18,9 +19,12 @@ const fixture = join(scene, filename)
 const selected = new Set(['app', 'agents', 'tools', 'model-execution', 'prompt', 'storage', 'sandbox-policy',
   'fs', 'policy', 'approval', 'subprocess', 'sandbox', 'bash', 'file-tools'])
 const supported = process.platform === 'linux' && probeSupervision()
+const bwrapSupported = process.platform === 'linux' && spawnSync('bwrap',
+  ['--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--proc', '/proc', '--die-with-parent', '--', 'true'],
+  { timeout: 5_000, stdio: 'ignore' }).status === 0
 const cases = ['repair', 'exhausted', 'checker-error', 'grant', 'still-failed', 'preset', 'cwd-swap', 'write-root-swap', 'materialized-root'] as const
 
-async function exercise(mode: typeof cases[number]): Promise<void> {
+async function exercise(mode: typeof cases[number] | 'bwrap-timeout'): Promise<void> {
   const base = mkdtempSync(join(realpathSync.native(outsideTempWorkspaceParent()), '.dsh-checks-'))
   try {
     const home = join(base, 'home')
@@ -30,7 +34,7 @@ async function exercise(mode: typeof cases[number]): Promise<void> {
     const writeAlias = join(base, 'write-root')
     const artifacts = mode === 'materialized-root' ? 'artifacts/' : ''
     for (const path of [workspace, grant, bin]) mkdirSync(path)
-    writeFileSync(join(bin, 'bwrap'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+    if (mode !== 'bwrap-timeout') writeFileSync(join(bin, 'bwrap'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
     ensureShippedNativeProfile('native-headless', home)
     const replay = reexportPackage('delivery-checks-replay',
       pathToFileURL(join(root, 'rsh/Tests/test-support/llm-replay/lib/native.js')).href)
@@ -77,7 +81,8 @@ async function exercise(mode: typeof cases[number]): Promise<void> {
       `
       writeFileSync(join(directory, 'native.mjs'), source)
     }
-    const command = mode === 'checker-error' ? 'exit 2' : mode === 'still-failed' ? 'exit 1'
+    const command = mode === 'bwrap-timeout' ? 'sleep 10 & wait'
+      : mode === 'checker-error' ? 'exit 2' : mode === 'still-failed' ? 'exit 1'
       : "test -z \"${DSH_FIXTURE_NOTE-}\" || exit 2; test -f " + artifacts + "result.json || { printf 'Create the inventory JSON'; exit 1; }"
     const patch = join(base, 'app.patch.json')
     const log = readFileSync(fixture, 'utf8')
@@ -129,7 +134,7 @@ async function exercise(mode: typeof cases[number]): Promise<void> {
           deliveryChecks: [
             { id: 'inventory', kind: 'json', path: artifacts + 'result.json', requiredKeys: ['items'] },
             { id: 'rows', kind: 'csv', path: artifacts + 'items.csv', requiredColumns: ['name', 'quantity'] },
-            { id: 'contract', kind: 'command', command, timeoutMs: 5_000 },
+            { id: 'contract', kind: 'command', command, timeoutMs: mode === 'bwrap-timeout' ? 250 : 5_000 },
           ] } },
         { id: 'tools', config: { mode: 'native' } },
         { id: 'approval', config: { policy: 'ask' } },
@@ -162,7 +167,9 @@ async function exercise(mode: typeof cases[number]): Promise<void> {
       repairCount: repaired ? 1 : 0,
       attempts: [expect.objectContaining({ attempt: 1, id: 'inventory', status: 'failed' }),
         expect.objectContaining({ attempt: 1, id: 'rows', status: 'failed' }),
-        expect.objectContaining({ attempt: 1, id: 'contract', status: mode === 'checker-error' ? 'error' : 'failed' }),
+        expect.objectContaining({ attempt: 1, id: 'contract',
+          status: mode === 'checker-error' || mode === 'bwrap-timeout' ? 'error' : 'failed',
+          ...mode === 'bwrap-timeout' ? { reason: 'timeout' } : {} }),
         ...repaired ? ['inventory', 'rows', 'contract'].map(id => expect.objectContaining({
           attempt: 2, id, status: id === 'contract' && mode === 'still-failed' ? 'failed' : 'passed',
         })) : []],
@@ -211,3 +218,4 @@ async function exercise(mode: typeof cases[number]): Promise<void> {
 }
 
 it.skipIf(!supported).each(cases)('runs Headless delivery checks and handles %s', exercise)
+it.skipIf(!bwrapSupported)('reports a real Bubblewrap checker deadline as a timeout', () => exercise('bwrap-timeout'))

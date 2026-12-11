@@ -15,8 +15,8 @@ import type { ProcessSandboxChildPaths, SandboxPolicy } from '@redspark/rsh-sand
  * @returns profile arguments before the trailing separator and command argv.
  */
 export function bwrapProfileArgs(policy: SandboxPolicy): string[] {
+  // The trusted namespace init must stay in the subprocess Provider's managed range.
   const args = ['--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--proc', '/proc', '--die-with-parent']
-  if (policy.requireOwnedProcesses || policy.mode === 'workspace-write' && policy.additionalWritableRoots?.length) args.push('--as-pid-1')
   if (policy.mode === 'workspace-write') {
     args.push('--tmpfs', '/tmp')
     const roots = policy.additionalWritableRoots?.length

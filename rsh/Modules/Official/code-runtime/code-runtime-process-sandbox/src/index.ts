@@ -114,7 +114,7 @@ export class ProcessSandboxCodeRuntime implements NativeCodeRuntime {
         argv: confined.argv, cwd: executionPolicy.workspaceRoot,
         stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: this.config.maxOutputBytes } },
         graceMs: this.config.maxWallMs,
-        ...confined.processOwnership === undefined ? {} : { ownedCleanup: true },
+        ...confined.processOwnership?.kind === 'supervised-exit' ? { ownedCleanup: true } : {},
       })
     } catch (error: unknown) {
       if (isRunnerSpawnFailure(error, confined.argv[0], executionPolicy.workspaceRoot)) {

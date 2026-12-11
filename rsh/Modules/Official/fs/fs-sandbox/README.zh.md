@@ -33,7 +33,7 @@ Host 必须通过 `@redspark/rsh-native-sandbox-policy` 提供 `sandboxPolicy`�
 
 ### 围栏行为
 
-有效模式来自调用会话的覆盖值或升级授权，两者都未生效时才回退到部署默认值。`read-only` 以结构化 `FS_SANDBOX_DENIED` 拒绝所有变更。`workspace-write` 只允许目标规范化后位于工作区根目录或平台临时区域（`/tmp`、`os.tmpdir()`）之下的变更——与 Seatbelt profile 授权的可写集合相同。`danger-full-access` 不加围栏直接委托。
+有效模式来自调用会话的覆盖值或升级授权，两者都未生效时才回退到部署默认值。`read-only` 以结构化 `FS_SANDBOX_DENIED` 拒绝所有变更。`workspace-write` 只允许目标规范化后位于工作区根目录、平台临时区域（`/tmp`、`os.tmpdir()`）或 Host 额外授权目录之下的变更。`danger-full-access` 不加围栏直接委托。
 
 ### 可观察的成功与失败
 
@@ -67,7 +67,7 @@ Host 必须通过 `@redspark/rsh-native-sandbox-policy` 提供 `sandboxPolicy`�
 
 ### 威胁模型
 
-审批要求 `publicationRoot` 时，[本地后端](../fs-local/README.zh.md)将发布绑定到已验证的目录描述符。常规调用在交给本地后端前重新规范化目标，仍存在解析到系统调用间的竞态窗口。拒绝是结构化 `FsError`，而不是 stderr 推断——进程内围栏准确知道自己拒绝了什么。
+目标位于 Host 额外授权目录下时，Provider 使用该授权对应的规范根目录，通过目录描述符发布。普通调用的审批提供 `publicationRoot` 时，[本地后端](../fs-local/README.zh.md)也会绑定发布目录。常规调用在交给本地后端前重新规范化目标，仍存在解析到系统调用间的竞态窗口。拒绝是结构化 `FsError`，而不是 stderr 推断——进程内围栏准确知道自己拒绝了什么。
 
 </details>
 

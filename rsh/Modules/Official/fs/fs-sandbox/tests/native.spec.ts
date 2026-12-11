@@ -1,6 +1,6 @@
 /** Native Host composition with per-call confinement and installation-owned shutdown. */
 import { existsSync } from 'node:fs'
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
@@ -156,3 +156,50 @@ it('waits for an admitted sandbox check and rejects later mutations during shutd
     await rm(base, { recursive: true, force: true })
   }
 })
+
+it.skipIf(process.platform !== 'linux').each(['write', 'edit'] as const)(
+  'binds a granted %s to its verified publication directory', async (operation) => {
+    const base = await realpath(await mkdtemp(join(homedir(), '.dsh-native-fssbx-grant-')))
+    const workspace = join(base, 'workspace')
+    const grant = join(base, 'grant')
+    const parent = join(grant, 'documents')
+    const previous = join(grant, 'previous')
+    const path = join(parent, 'draft.txt')
+    const scope = new NativeScope()
+    let filesystem: FileSystemOperations | undefined
+    const consumer: NativePlugin = {
+      apiVersion: 1, name: 'native granted filesystem test consumer', targets: ['host'],
+      requires: ['fs'], provides: [],
+      resolve: () => (context) => { filesystem = context.require('fs') },
+    }
+    const host = new NativeHost(resolveInstallation([
+      { plugin: consumer, scope, config: undefined },
+      { plugin, scope, config: { cwd: workspace } },
+      { plugin: sandboxPolicyPlugin, scope, config: { mode: 'workspace-write', workspaceRoot: workspace } },
+    ], 'host'))
+    try {
+      assertWorkspaceOutsideTemp(base)
+      await Promise.all([mkdir(workspace), mkdir(parent, { recursive: true })])
+      await host.start()
+      if (!(filesystem instanceof LocalFileSystemBackend)) throw new Error('missing local filesystem backend')
+      const target = await filesystem.resolve(path)
+      const policy = { mode: 'workspace-write', workspaceRoot: workspace, additionalWritableRoots: [grant] } as const
+      await filesystem.writeText(target, 'original', { kind: 'createIfAbsent' }, undefined, policy)
+      filesystem.internals.inspectTemp = async () => {
+        await rename(parent, previous)
+        await mkdir(parent)
+        await writeFile(path, 'replacement')
+      }
+      const result = operation === 'write'
+        ? filesystem.writeText(target, 'updated', undefined, undefined, policy)
+        : filesystem.editText(target, { oldString: 'original', newString: 'updated', replaceAll: false },
+          undefined, undefined, policy)
+      await expect(result).rejects.toMatchObject({ code: 'FS_STALE_VERSION' })
+      expect(await readFile(path, 'utf8')).toBe('replacement')
+      expect(await readFile(join(previous, 'draft.txt'), 'utf8')).toBe('original')
+    } finally {
+      await host.stop()
+      await rm(base, { recursive: true, force: true })
+    }
+  },
+)

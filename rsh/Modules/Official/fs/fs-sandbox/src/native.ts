@@ -34,7 +34,7 @@ class NativeSandboxedFileSystem extends LocalFileSystemBackend {
   ): Promise<FsWriteOutcome> {
     return this.trackMutation(async () => {
       const checked = await checkedSandboxTarget(path => this.resolve(path), target, sandboxPolicy ?? this.policy.resolve())
-      return super.writeText(checked, content, expected, signal, undefined, publicationRoot)
+      return super.writeText(checked.target, content, expected, signal, undefined, checked.grantedRoot ?? publicationRoot)
     })
   }
 
@@ -49,7 +49,7 @@ class NativeSandboxedFileSystem extends LocalFileSystemBackend {
   ): Promise<FsEditOutcome> {
     return this.trackMutation(async () => {
       const checked = await checkedSandboxTarget(path => this.resolve(path), target, sandboxPolicy ?? this.policy.resolve())
-      return super.editText(checked, edit, expected, signal, undefined, publicationRoot)
+      return super.editText(checked.target, edit, expected, signal, undefined, checked.grantedRoot ?? publicationRoot)
     })
   }
 

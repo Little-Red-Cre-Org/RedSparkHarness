@@ -126,8 +126,10 @@ interface ConfinedArgv {
   argv: string[]
   /** How completely the selected backend enforces the policy's file effects. */
   enforcement: SandboxEnforcement
-  /** Runner exit confirms process ownership, except for the runner's reserved failure status. */
-  readonly processOwnership?: { readonly unconfirmedExitCode?: number }
+  /** Evidence supplied by this runner in addition to subprocess range completion. */
+  readonly processOwnership?:
+    | { readonly kind: 'pid-namespace' }
+    | { readonly kind: 'supervised-exit'; readonly unconfirmedExitCode: number }
   /**
    * The selected backend's denial DIALECT: the case-insensitive stderr
    * substrings a file effect denied by THIS backend produces (EROFS text

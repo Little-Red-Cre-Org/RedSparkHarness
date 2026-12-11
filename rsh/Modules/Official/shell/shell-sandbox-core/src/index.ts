@@ -18,7 +18,10 @@ function classifyDenial(result: ShellRunResult, signatures: readonly string[]): 
 
 /** Local command mechanics needed after the confinement runner selects argv. */
 export interface ShellCommands extends ShellOperations {
-  runArgv(spec: ShellExecSpec, argv: readonly string[], confirmExit?: (outcome: Pick<ShellRunResult, 'exitCode' | 'signal'> | undefined) => boolean): Promise<ShellRunResult>
+  runArgv(spec: ShellExecSpec, argv: readonly string[], cleanup?: {
+    confirmExit: (outcome: Pick<ShellRunResult, 'exitCode' | 'signal'> | undefined) => boolean
+    supervised: boolean
+  }): Promise<ShellRunResult>
   startArgv(spec: ShellExecSpec, argv: readonly string[]): ShellProcess
 }
 
@@ -77,7 +80,10 @@ export class SandboxShellController implements ShellOperations {
     try {
       const ownership = confined.processOwnership
       result = await this.local.runArgv(spec, confined.argv,
-        ownership === undefined ? undefined : outcome => confirmsOwnedProcessExit(ownership, outcome))
+        ownership === undefined ? undefined : {
+          confirmExit: outcome => confirmsOwnedProcessExit(ownership, outcome),
+          supervised: ownership.kind === 'supervised-exit',
+        })
     } catch (error) {
       if (spec.signal?.aborted === true) spec.signal.throwIfAborted()
       if (isRunnerSpawnFailure(error, confined.argv[0], spec.workdir)) {

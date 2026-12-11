@@ -334,6 +334,11 @@ function recordedOneShotWritableRoots(events: readonly SessionEvent[]): boolean 
     && event.data.source.sections.some(section => section.name === ONE_SHOT_WRITES_SECTION))
 }
 
+function recordedWorkspaceApproval(events: readonly SessionEvent[]): boolean {
+  return events.some(event => event.type === 'user/message' && isRuntimeContextSnapshot(event.data)
+    && event.data.source.sections.some(section => section.name === WORKSPACE_FILE_MUTATIONS_SECTION))
+}
+
 function recordedActiveIntermediateReview(events: readonly SessionEvent[]): boolean {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]
@@ -1576,6 +1581,7 @@ export class NativeHeadlessApplication implements NativeApplication {
         const effectiveWriteRoot = cliWorkspaceFileMutations && intersectedWriteRoot !== undefined
           && eligibleWorkspaceFilePath(intersectedWriteRoot.targetKey) && !isProtectedSystemDirectory(intersectedWriteRoot.targetKey)
           ? intersectedWriteRoot : undefined
+        let mayRetainWorkspaceApproval: boolean | undefined = effectiveWriteRoot === undefined ? undefined : true
         const requestApproval = async (requested: NativeToolApprovalRequest, external = false,
           requireBoundPublication?: (root: string) => void): Promise<NativeApprovalOutcome> => {
           if (requested.agent !== agent || requested.session !== session) {
@@ -2220,14 +2226,16 @@ export class NativeHeadlessApplication implements NativeApplication {
               const approvalAsks = (sessionApprovalPolicy(session) ?? this.approval?.policy) === 'ask'
               const workspaceFileMutationRoot = approvalAsks && standingPolicy?.mode === 'workspace-write'
                 ? effectiveWriteRoot?.targetKey : undefined
-              const retainedContext = retainedRuntimeContext(session)
-              const expiredWorkspaceApproval = workspaceFileMutationRoot === undefined
-                && retainedContext?.source.sections.some(section => section.name === WORKSPACE_FILE_MUTATIONS_SECTION)
               const review = (session === fresh || rootObservation?.repairSteps !== undefined) && invocation === 'root' && forkSeed === undefined
                 ? rootObservation?.intermediateReview : undefined
               const expiredReview = review === undefined && retireIntermediateReview
               const showRuntimeContext = standingPolicy !== undefined && (standingPolicy.additionalWritableRoots?.length
                 || workspaceFileMutationRoot !== undefined || this.promptSections?.runtimeContextSuppressed(agent.scope) !== true)
+              const retainedContext = showRuntimeContext || review !== undefined || expiredReview
+                || (mayRetainWorkspaceApproval ??= recordedWorkspaceApproval(policyEvents))
+                ? retainedRuntimeContext(session) : undefined
+              const expiredWorkspaceApproval = workspaceFileMutationRoot === undefined
+                && retainedContext?.source.sections.some(section => section.name === WORKSPACE_FILE_MUTATIONS_SECTION)
               if (showRuntimeContext || expiredWorkspaceApproval || review !== undefined || expiredReview) {
                 const sections = showRuntimeContext ? policySections(standingPolicy, approvalAsks, workspaceFileMutationRoot) : []
                 if (!showRuntimeContext && expiredWorkspaceApproval) {

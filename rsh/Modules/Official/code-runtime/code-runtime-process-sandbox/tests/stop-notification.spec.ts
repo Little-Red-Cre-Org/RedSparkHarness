@@ -50,7 +50,7 @@ function runtimeFixture(stdoutText: string, exitCode: number, stderrText = '',
       observed.mode = policy.mode
       observed.workspaceRoot = policy.workspaceRoot
       return { argv: [...argv], enforcement: options.ownedProcess ? 'full' : 'partial', denialSignatures: [],
-        ...options.ownedProcess ? { processOwnership: {} } : {},
+        ...options.ownedProcess ? { processOwnership: { kind: 'supervised-exit' as const, unconfirmedExitCode: 126 } } : {},
         runnerFailureRules: [{ fatalSignatures: ['fake-runner: unavailable'] }] }
     },
     confineChildProcess: (argv: readonly string[], policy: { mode: string; workspaceRoot: string }) => {

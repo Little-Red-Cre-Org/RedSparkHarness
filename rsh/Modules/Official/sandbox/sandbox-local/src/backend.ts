@@ -116,9 +116,9 @@ export function resolveConfig(input: unknown): ResolvedConfig {
 }
 
 /** Probe whether `bwrap` can create the profile; the provider caches the bounded result. */
-function defaultProbeBwrap(timeoutMs: number, asPidOne = false, executable = 'bwrap'): boolean {
+function defaultProbeBwrap(timeoutMs: number, executable = 'bwrap'): boolean {
   const probe = spawnSync(executable, [...bwrapProfileArgs({ mode: 'read-only', workspaceRoot: '/' }),
-    ...asPidOne ? ['--as-pid-1'] : [], '--', 'true'], {
+    '--', 'true'], {
     timeout: timeoutMs,
     stdio: 'ignore',
   })
@@ -382,7 +382,9 @@ export class LocalSandboxBackend {
       argv: [...runnerArgv, '--', ...argv],
       enforcement: selected.enforcement,
       ...ownedRunner !== undefined
-        ? { processOwnership: selected.runner === 'landlock' ? { unconfirmedExitCode: SUPERVISION_UNCONFIRMED_EXIT } : {} } : {},
+        ? { processOwnership: selected.runner === 'landlock'
+          ? { kind: 'supervised-exit', unconfirmedExitCode: SUPERVISION_UNCONFIRMED_EXIT }
+          : { kind: 'pid-namespace' } } : {},
       denialSignatures: DENIAL_SIGNATURES[selected.runner],
       runnerFailureRules: RUNNER_FAILURE_RULES[selected.runner],
     }
@@ -458,7 +460,7 @@ export class LocalSandboxBackend {
     if (selected.runner === 'bwrap') {
       if (this.internals.probeBwrap !== undefined) return this.internals.probeBwrap() ? process.execPath : false
       const executable = resolveBwrap()
-      return executable !== undefined && defaultProbeBwrap(this.probeTimeoutMs, true, executable) ? executable : false
+      return executable !== undefined && defaultProbeBwrap(this.probeTimeoutMs, executable) ? executable : false
     }
     if (selected.runner === 'landlock') {
       const launcher = this.landlockLauncher()

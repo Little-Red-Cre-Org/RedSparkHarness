@@ -95,7 +95,7 @@ describe('profile dialects', () => {
     expect(landlockProfileArgs(WW)).toEqual(['--ro', '/', '--rw', '/dev/null', '--rw', '/tmp', '--rw', '/ws'])
   })
 
-  it('binds an explicit writable directory and runs the command as private namespace init', async () => {
+  it('binds an explicit writable directory and keeps Bubblewrap as the private namespace init', async () => {
     const dir = mkdtempSync(join(homedir(), '.dsh-runner-writable-root-'))
     tempDirs.push(dir)
     const root = realpathSync.native(dir)
@@ -104,8 +104,9 @@ describe('profile dialects', () => {
     const confined = sandbox.confine(['true'], policy)
     expect(confined.argv.slice(-5)).toEqual(['--bind', root, root, '--', 'true'])
     expect(confined.argv).toContain('--unshare-pid')
-    expect(confined.argv).toContain('--as-pid-1')
-    expect(confined.processOwnership).toEqual({})
+    expect(confined.argv).not.toContain('--as-pid-1')
+    expect(confined.argv).not.toContain('--new-session')
+    expect(confined.processOwnership).toEqual({ kind: 'pid-namespace' })
   })
 
   it('refuses explicit writable roots without exact process ownership', async () => {

@@ -120,14 +120,17 @@ export type {
 } from './native-types.ts'
 
 /**
- * Check the exact runner's exit evidence for a grant-bearing process.
+ * Check runner exit evidence after the subprocess Provider confirms its managed range exited.
  * @param ownership - the selected runner's per-spawn ownership guarantee.
  * @param outcome - direct runner outcome, if one was observed.
- * @returns whether the runner observed quiescence before its exit.
+ * @returns whether the observed exit and range completion prove quiescence.
  */
 export function confirmsOwnedProcessExit(ownership: NonNullable<ConfinedArgv['processOwnership']>,
   outcome: { exitCode: number | null; signal: NodeJS.Signals | null } | undefined): boolean {
-  return outcome !== undefined && outcome.signal === null && outcome.exitCode !== null
+  if (outcome === undefined) return false
+  // Bubblewrap's own namespace init stays in the managed range through kernel namespace shutdown.
+  if (ownership.kind === 'pid-namespace') return outcome.exitCode !== null || outcome.signal !== null
+  return outcome.signal === null && outcome.exitCode !== null
     && outcome.exitCode !== ownership.unconfirmedExitCode
 }
 

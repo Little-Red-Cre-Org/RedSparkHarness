@@ -211,16 +211,19 @@ export class LocalShellController implements ShellOperations {
    * Run explicit argv with the foreground lifecycle and output classification.
    * @param spec - resolved shell request.
    * @param argv - executable and arguments selected by the caller.
-   * @param confirmExit - per-spawn proof supplied by the selected sandbox runner.
+   * @param cleanup - runner exit check and whether a supervisor owns termination.
    * @returns collected result with timeout and cancellation facts.
    */
   async runArgv(spec: ShellExecSpec, argv: readonly string[],
-    confirmExit?: (outcome: Pick<ShellRunResult, 'exitCode' | 'signal'> | undefined) => boolean): Promise<ShellRunResult> {
+    cleanup?: {
+      confirmExit: (outcome: Pick<ShellRunResult, 'exitCode' | 'signal'> | undefined) => boolean
+      supervised: boolean
+    }): Promise<ShellRunResult> {
     using d = deadline(spec.signal, spec.timeoutMs, this.dialect.timeoutCode)
     const observation = observeOutput(spec, d.signal)
     const handle = this.subprocess.spawn({
       ...this.spawnSpec(spec, argv, spec.stdoutMaxBytes, d.signal, observation),
-      ...confirmExit === undefined ? {} : { ownedCleanup: true },
+      ...cleanup?.supervised === true ? { ownedCleanup: true } : {},
     })
     let execution: { outcome: Awaited<typeof handle.done> } | { cause: unknown }
     try {
@@ -228,10 +231,10 @@ export class LocalShellController implements ShellOperations {
     } catch (cause: unknown) {
       execution = { cause }
     }
-    if (confirmExit !== undefined) {
+    if (cleanup !== undefined) {
       try {
         handle.terminate()
-        if (!await handle.waitForExit() || !confirmExit('outcome' in execution ? execution.outcome : undefined)) {
+        if (!await handle.waitForExit() || !cleanup.confirmExit('outcome' in execution ? execution.outcome : undefined)) {
           throw new Error('one-shot shell could not confirm process quiescence')
         }
       } catch (drain: unknown) {
