@@ -22,6 +22,115 @@ kind: "package-reference"
 
 ## 配置
 
+一次性应用的 `app` 安装项接受可选布尔值 `allowWorkspaceFileMutations`，以及可选的 `additionalWritableRoots` 和 `requiredOutputPaths` 数组。可在 profile 中设置，或使用受信任的 JSON `--patch` 替换整个 `app` 配置。替换时保留工作区、模型、提示词和执行设置。
+
+`additionalWritableRoots` 在 `workspace-write` 模式下将已存在的规范绝对目录授予该 CLI 调用的根 Session。授权目录不能与工作区、主机临时目录或其他授权目录重叠。此选项要求使用随产品提供的受限文件系统，并选用具备独立 PID 命名空间的 Linux bwrap，或具备信号范围控制的受监管 Landlock。其他运行器拒绝此授权。启用授权时会创建新的 Session。记录过此授权的 Session 无法冷恢复或派生。
+
+在常规 `ask` 策略下，注册表中的 `write` 和 `edit` 可直接修改授权目录中的规范目标，仍须满足文件观察和版本检查。固定的 `write_file` 工具仍限于工作区。CLI 在采样前检查实际可见的 Bash 和 PowerShell 注册，包括程序绑定。启用授权时只能使用受限的前台 shell，不允许持久终端、受管理的后台 shell 作业或沙箱提权。即使 persona 省略常规运行时上下文，运行时上下文快照也会记录授权。
+
+`allowWorkspaceFileMutations` 默认为 `false`。设为 `true` 后，在 `workspace-write` 和常规 `ask` 策略下，新的 CLI 回合会为注册表工具 `write`、`edit` 及内建工具 `write_file` 提供常设审批。Headless 检查后端解析出的规范目标是否严格位于可写工作区内。配置 `workspaceWriteRoot` 时，两者取交集。此选项要求支持按目录描述符发布的受限文件系统，由具备 procfs 的 Linux 后端提供。不支持的 Provider 会在采样前拒绝。此审批不涵盖 Git 元数据、受保护的系统目录、越界符号链接，以及工作区外因临时目录或其他沙箱例外而可写的位置。文件观察检查、显式拒绝、所有者审批、沙箱提权和委派权限沿用既有规则。Headless 将实际获准的目录记录到运行时上下文，并在恢复时用新快照取代。即使补丁仍启用此选项，恢复的 Session 也使用常规审批策略。
+
+`requiredOutputPaths` 在回合结算后检查规范化绝对路径是否指向规范路径上的普通文件。路径缺失、符号链接、目录和元数据访问失败都记录在 stderr 的一行 JSON 中，错误码为 `HEADLESS_DELIVERY_INCOMPLETE`，`outputs` 数组中的每项包含 `{path, reason}`。数组非空时，原本成功的回合以状态 1 退出。应用无法确认进程已退出时，会在发布回答及检查输出前以 `HEADLESS_PROCESS_DRAIN_FAILED` 失败。模型回答仍写入 stdout。检查只确认文件存在，并接受预先存在的文件。
+
+启用交付设置的调用若记录了审批不可用，会在 stderr 另写一行 JSON，包含 `HEADLESS_APPROVAL_UNAVAILABLE` 错误码及 `count`。常设审批范围外的常规受保护操作继续使用 profile 的审批服务和沙箱。带 `additionalWritableRoots` 的调用将 SIGTERM 视为中断，并以状态 143 退出。清理成功前若被迫退出，状态不会是 0。
+
+省略 `intermediateReview` 即关闭审查。要启用，请在受信任的 `app` 配置中保留常规设置，并添加以下字段。指定使用正斜杠的规范工作区相对路径 `reportPath` 和非空有序数组 `checkpoints`。每个检查点的 `id` 必须唯一，以 ASCII 字母开头，且只包含 ASCII 字母、数字、下划线或连字符，同时提供非空的 `instruction`。对存在重要未决选择的检查点，可将 `requireComparison` 设为 `true`，要求报告使用 `compared`。省略该字段或设为 `false` 时允许 `not-applicable`。如果这些 ID 对应的最小有效紧凑报告超过 64 KiB，应用会在采样前拒绝配置。
+
+```json
+{
+  "intermediateReview": {
+    "reportPath": "review.json",
+    "checkpoints": [
+      { "id": "method", "instruction": "Compare plausible processing methods and record the evidence.", "requireComparison": true }
+    ]
+  }
+}
+```
+
+使用新的 CLI Session 和尚未使用的报告路径。报告已存在或路径经过符号链接时，应用会在采样前拒绝并保留现有文件。恢复回合可沿用同一 profile，并跳过审查预检和最终验证。该回合的运行时上下文会使此前记录的审查指令失效。应用将有序检查点记录到运行时上下文快照，即使 persona 省略常规运行时上下文也会记录。应用要求模型收集证据，在完成每个检查点后、开始依赖其结果的工作前更新报告。报告沿用工作区现有的写入权限。
+
+```json
+{
+  "checkpoints": {
+    "method": {
+      "method": "Stream records.",
+      "evidence": "The trials kept the input order.",
+      "comparison": {
+        "status": "compared",
+        "alternative": "Buffer all records.",
+        "result": "Buffering used more memory with the same ordering."
+      }
+    }
+  }
+}
+```
+
+报告必须是规范路径上的 UTF-8 JSON 普通文件，且不得超过 64 KiB。唯一的顶层字段 `checkpoints` 必须恰好包含配置中的所有 ID。每一项都需要非空的 `method` 和 `evidence` 字符串，以及 `comparison` 对象。任务留下可能影响结果的选择时，使用 `status: "compared"`，并提供非空的 `alternative` 和 `result`；不适用比较时，使用 `status: "not-applicable"` 和非空的 `reason`。
+
+CLI 在原本成功的回合结束后验证最终报告。检查涵盖报告结构，以及开始时路径尚未使用。预检或报告失败时，CLI 以状态 1 退出，并向 stderr 输出一行 JSON 诊断，包含 `code: "HEADLESS_INTERMEDIATE_REVIEW_FAILED"`、`phase`（`preflight` 或 `delivery`）、`path`、`reason`，以及适用时的 `checkpoint`。模型最终回答仍写入 stdout。配置了 `intermediateReview` 的 profile 将 SIGTERM 视为中断，并以状态 143 退出。
+
+可为检查点设置可选的 `evidence` 数组来要求实际产物。使用下文的声明式 JSON 和 CSV 规则。同一检查点内的检查 ID 必须唯一，产物路径必须与报告路径不同。最终交付时，声明的产物都必须通过检查。可选的 `beforeTools` 将精确的可用工具名称映射到非空且无重复的检查点 ID 列表。这些检查点必须配置证据。工具名称来自配置中的内置工具、注册表工具或程序工具。
+
+```json
+{
+  "intermediateReview": {
+    "reportPath": "review.json",
+    "checkpoints": [
+      {
+        "id": "schedule-review",
+        "instruction": "Review the inputs and scheduling table before publication.",
+        "evidence": [
+          {"id": "jobs", "kind": "json", "path": "schedule.json", "requiredKeys": ["jobs"]},
+          {"id": "slots", "kind": "csv", "path": "schedule.csv", "requiredColumns": ["job", "slot"]}
+        ]
+      }
+    ],
+    "beforeTools": {"publish_schedule": ["schedule-review"]}
+  }
+}
+```
+
+调用映射中的工具时，Headless 会在执行前检查选定的报告条目和产物。报告可以尚未包含后续检查点。检查失败时以 `HEADLESS_EVIDENCE_REQUIRED` 阻止调用。每次调用都重新读取当前产物的字节，因此先前通过的检查无法授权产物无效后的调用。Session 的 `headless/review-evidence` 事件记录状态、可用原因，以及字节可读时的字节数和 SHA-256。最终交付的观察结果也会写入终结记录的 `intermediateReview.evidence`。最终产物检查失败时，诊断会包含对应的 `checkpoint` 和 `checkId`。
+
+请保留一种在调用依赖工具前写入报告和证据的途径。如果配置限制了所有模型可见工具，Headless 会拒绝启动。按精确名称执行的检查也覆盖程序调用的注册表工具。委派子任务不能调用映射中的工具。审查和执行必须使用预检时绑定的同一个规范工作区目录。检查不解析 shell 命令或工具内部的操作。观察结果仅表明 Host 在检查时读取的内容。它无法确认文件之后是否保持不变、配置调用之外的工作时序或科学正确性。
+
+声明了证据的审查共享下文所述的一次修复回合及剩余模型步骤预算。即使未配置 `deliveryChecks`，报告条目缺失或无效、产物检查失败也可触发修复。持久化的修复输入记录问题类别、配置路径和适用的检查点及检查 ID。同一个保留的根 Session 必须完成修复回合，并重新通过报告、证据及已配置的交付检查。修复回合被阻止时，先前的检查结果不能用于交付。检查基础设施错误、报告读取错误、取消和无法确认进程清退的情况均不会触发修复。仅配置报告的审查仍只在交付时验证一次。启用 `reportRunResult` 后，`intermediateReview.attempts` 记录每次交付时的报告与证据检查，`repairCount`、`repairs` 和 `agentEnds` 描述共享的修复过程。
+
+在受信任的 `app` 配置中设置 `deliveryChecks`，可在新的 CLI 回合成功后检查产物。省略该字段即关闭检查。使用非空有序数组，为每项指定以 ASCII 字母开头的唯一标识符。声明式检查的路径必须是规范的工作区相对路径。检查读取规范路径上的 UTF-8 普通文件，上限为 1 MiB。JSON 要求对象包含指定键。CSV 要求表头包含指定列、至少有一行数据，且各行宽度一致。
+
+```json
+{
+  "deliveryChecks": [
+    {"id": "summary", "kind": "json", "path": "summary.json", "requiredKeys": ["items"]},
+    {"id": "rows", "kind": "csv", "path": "items.csv", "requiredColumns": ["name", "quantity"]},
+    {"id": "contract", "kind": "command", "command": "python3 -B /opt/checks/validate.py", "timeoutMs": 30000}
+  ]
+}
+```
+
+命令检查在 Session 工作区中通过只读的前台 Bash 或 PowerShell Provider 运行，要求完整文件约束和精确进程所有权。随产品提供的命令检查要求 Linux 上的 bwrap 或受监督的 Landlock。指定正数 `timeoutMs`，并受 shell Provider 上限约束。检查器使用固定的可执行文件搜索路径、语言环境和 shell 默认值。启动器不传入环境变量。stdout 上限为 4 KiB，stderr 使用 Provider 上限，均不溢写到文件。退出 0 表示通过，退出 1 表示可修复的约束失败。其他状态、拒绝、超时以及无法完成的清理均为检查器错误。
+
+检查失败且所有检查器均无基础设施错误时，Headless 可使用首次回合 `maxSteps` 预算的剩余步数接纳一次修复回合。回合沿用同一个活跃 Session、写入器和额外可写根目录。通过 `--preset` 选定的预设继续使用原有租约。Headless 在准入时固定规范工作区及可选的 `workspaceWriteRoot`；任一路径解析到不同目录时，会拒绝检查或修复。工作区中尚不存在的写入根目录可在同一规范路径首次创建为目录。Headless 在它出现时绑定其身份。修复输入记录声明式约束和退出 1 时的有界 stdout，并在适用时标记截断。受信任的检查器作者须确保 stdout 可提供给模型。检查器 stderr、异常详情和命令本身不进入修复输入。修复成功后 Headless 重新运行检查。取消、尚在运行的保留工作或步数预算耗尽时不修复。恢复时跳过检查。
+
+最终检查失败时，CLI 将 `HEADLESS_DELIVERY_CHECKS_FAILED` 写入 stderr，并使原本成功的运行以状态 1 退出。启用 `reportRunResult` 后，`deliveryChecks` 记录有序的 `attempts`，包括 `attempt`（1 或 2）、`id`、`status`（`passed`、`failed` 或 `error`）、`elapsedMs`，以及已知的 `reason` 和 `exitCode`。还记录 `repairCount`、包含已知耗时的 `repairs`，以及已观察回合的 `agentEnds`。终结报告不含检查器输出。
+
+在受信任的 `app` 配置中设置 `reportRunResult: true`，会为最终获准的调用在 stderr 输出一行终结记录 `HEADLESS_RUN_RESULT` JSON。该选项默认为 `false`。模型回答仍写入 stdout，已有交付诊断仍各自占一行。启用报告时，SIGTERM 的退出状态为 143，SIGINT 为 130。实时重载会丢弃被替换调用的报告。CLI 在先前的 stderr 诊断之后排入终结记录。强制退出时最多等待 250 毫秒刷新；若 stderr 持续阻塞，可能省略该行。调用准入前的失败不生成报告，包括替换完成后至下次调用获准之间的间隔。
+
+版本 1 的记录包含下列字段。无法观察或不适用的字段会省略。
+
+| 字段 | 含义 |
+| --- | --- |
+| `code`、`version` | `HEADLESS_RUN_RESULT` 和 `1`。 |
+| `exitCode`、`outcome` | CLI 退出状态，以及 `success`、`failure` 或 `interrupted`。 |
+| `sessionId`、`agentEnd`、`agentExitCode` | 已观察的 Session ID、该回合已接纳的结束事实 `{turn, reason}`，以及 Agent 结算后的退出码。 |
+| `signal`、`exception` | 已观察的 `SIGINT` 或 `SIGTERM`，以及执行抛出异常时的 `true`。 |
+| `cleanup` | `host` 为 `completed`、`failed` 或 `unconfirmed`。确认额外可写根目录的受管进程结算结果时，`additionalRootProcesses` 为 `completed` 或 `failed`。 |
+| `timingMs` | 单调时钟计量的毫秒数。`total` 从 Native profile 启动开始。`run` 为已结算的应用调用耗时。`shutdown` 为 Host 开始关闭后的耗时。 |
+| `requiredOutputs` | 配置的 `paths`、`passed`、`failed` 或 `skipped` 状态，以及存在失败时沿用的 `{path, reason}` 条目数组 `failures`。 |
+| `intermediateReview` | 配置的 `path`，以及 `passed`、`failed` 或 `skipped` 状态。失败包含 `phase`、`reason` 和适用的 `checkpoint`。 |
+
+终结记录包含观察到的状态和受信任的路径。记录不含模型文本、报告内容、环境变量值或异常详情。
+
 委派调用保留选定沙箱策略，不能通过审批扩张权限。需要审批的请求记录 asked 与 decided 事实，其中策略为 never、结果为 rejected；根请求仍使用选定审批回答者。中断的临时子任务通过既有所有者修复 turn，使已接受事件观察者与持久日志收到相同取消关闭事件。
 
 可持续观察在精确授权工作区内提供不可变部署默认值。模块提供者从持久事实重建子任务路由与组合，不继承激活预算；Program 保留驻留、待处理输入与唯一写入器。
@@ -101,7 +210,7 @@ Native Program 在请求模型前刷写完整请求，在调用顶层工具前�
 
 #### 模型看到什么
 
-模型在用户消息前收到配置的 `systemPrompt` 及已注册提示词 section。可见的 complete section 会替换该基础提示词。可见的运行时上下文抑制器会省略系统提示词快照。包含该快照时，审批句采用该 Session 最新的 `approval/policy` 事件；Session 没有该事件时，采用已安装的审批策略。
+模型在用户消息前收到配置的 `systemPrompt` 及已注册提示词 section。可见的 complete section 会替换该基础提示词。可见的运行时上下文抑制器会省略常规运行时上下文。快照仍会记录 CLI 的常设审批及其在恢复时的失效。包含该快照时，审批句采用该 Session 最新的 `approval/policy` 事件；Session 没有该事件时，采用已安装的审批策略。
 
 ##### Profile 提示词
 

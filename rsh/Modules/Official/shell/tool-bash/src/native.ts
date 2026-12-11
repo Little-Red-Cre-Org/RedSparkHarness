@@ -76,6 +76,7 @@ async function policyFor(
   if (standing === undefined) {
     throw new Error('sandbox_permissions is not available in this composition (no sandboxing executor to escalate)')
   }
+  if (standing.additionalWritableRoots?.length) throw new Error('sandbox escalation is unavailable with one-shot writable roots')
   const requestApproval = call.requestApproval
   const mode = await approveEscalation(
     { requestedMode: args.sandbox_permissions, justification: args.justification, effectiveMode: standing.mode, subject: 'command' },
@@ -104,7 +105,7 @@ function description(escalationModes: readonly SandboxMode[], backgroundEnabled:
 
 function contribution(
   shell: ShellOperations,
-  resolvePolicy: (call: NativeToolExecution) => SandboxExecutionPolicy | undefined,
+  resolvePolicy: (call: Pick<NativeToolExecution, 'session'>) => SandboxExecutionPolicy | undefined,
   jobs: NativeJobRegistry | undefined,
   shellEnv: ShellEnvironment<NativeToolExecution>,
   canRequestApproval: boolean,
@@ -112,6 +113,12 @@ function contribution(
 ): NativeValueToolContribution {
   const escalationModes: readonly SandboxMode[] = shell.sandboxMode === undefined || !canRequestApproval ? [] : ESCALATION_TARGETS
   return {
+    oneShotShellRoots: (session) => {
+      const policy = resolvePolicy({ session })
+      if (policy?.additionalWritableRoots === undefined || shell.assertOneShotConfinement === undefined) return undefined
+      shell.assertOneShotConfinement(policy)
+      return policy.additionalWritableRoots
+    },
     schema: {
       name: 'bash', description: description(escalationModes, jobs !== undefined),
       parameters: { type: 'object', properties: {
@@ -160,6 +167,9 @@ function contribution(
 
       const args = parseArgs(call.arguments)
       const standing = resolvePolicy(call)
+      if (args.run_in_background === true && standing?.additionalWritableRoots?.length) {
+        throw new Error('tool-bash: background jobs are unavailable with one-shot writable roots')
+      }
       const policy = await policyFor(call, args, standing)
       const cwd = workdir(call, args.workdir, standing)
       const rshEnv = shellEnv.collect(call)

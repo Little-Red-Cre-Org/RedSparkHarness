@@ -23,6 +23,8 @@ Native 策略 Provider 为文件写入和受限进程解析当前 Session 的模
 
 `mode` 和 `workspaceRoot` 均为必填。`workspaceRoot` 必须为绝对路径，未知字段会拒绝 profile 激活。原生服务提供 `sandboxPolicy`；sandboxing 文件系统 Provider 会在激活前要求它。`explicitSandboxMode(session)` 返回最新记录的 `sandbox/mode`；该 Session 从未记录时不返回值，也不用部署模式代替。
 
+一次性 [Headless 应用](../../../../Engine/core/native-headless/README.zh.md#configuration) 可为当前根 Session 绑定额外可写目录。无 Agent 调用和委派 Session 各自解析策略。绑定生效期间，Session 沙箱模式保持固定，直至应用释放绑定。
+
 <a id="model-experience"></a>
 ## 模型体验
 

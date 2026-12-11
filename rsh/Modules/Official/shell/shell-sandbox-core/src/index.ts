@@ -1,6 +1,6 @@
 /** Confinement and result classification shared by shell dialects. */
 import type { ShellExecRequest, ShellExecSpec, ShellOperations, ShellProcess, ShellRunResult } from '@redspark/rsh-shell/native'
-import { SandboxUnavailableError, classifyRunnerFailure, isRunnerSpawnFailure } from '@redspark/rsh-sandbox/native'
+import { SandboxUnavailableError, classifyRunnerFailure, confirmsOwnedProcessExit, isRunnerSpawnFailure } from '@redspark/rsh-sandbox/native'
 import type {
   ConfinedArgv, ConfinedSandboxMode, ProcessSandbox, RunnerFailureRule,
   SandboxEnforcement, SandboxExecutionPolicy, SandboxMode, SandboxPolicy,
@@ -18,7 +18,10 @@ function classifyDenial(result: ShellRunResult, signatures: readonly string[]): 
 
 /** Local command mechanics needed after the confinement runner selects argv. */
 export interface ShellCommands extends ShellOperations {
-  runArgv(spec: ShellExecSpec, argv: readonly string[]): Promise<ShellRunResult>
+  runArgv(spec: ShellExecSpec, argv: readonly string[], cleanup?: {
+    confirmExit: (outcome: Pick<ShellRunResult, 'exitCode' | 'signal'> | undefined) => boolean
+    supervised: boolean
+  }): Promise<ShellRunResult>
   startArgv(spec: ShellExecSpec, argv: readonly string[]): ShellProcess
 }
 
@@ -50,6 +53,17 @@ export class SandboxShellController implements ShellOperations {
 
   get sandboxMode(): SandboxMode { return this.policy.defaultMode }
 
+  /**
+   * Verify the selected process Provider can enforce the Session's one-shot grants.
+   * @param policy - exact Session policy the foreground shell will use.
+   */
+  assertOneShotConfinement(policy: SandboxExecutionPolicy): void {
+    if (policy.mode !== 'workspace-write') {
+      throw new SandboxUnavailableError('workspace-write', 'one-shot shell requires workspace-write confinement')
+    }
+    this.confineArgv([process.execPath], { ...policy, mode: policy.mode })
+  }
+
   resolve(request: ShellExecRequest): ShellExecSpec {
     return { ...this.local.resolve(request), sandboxPolicy: request.sandboxPolicy ?? this.policy.resolve() }
   }
@@ -64,7 +78,12 @@ export class SandboxShellController implements ShellOperations {
     const confined = this.confine(spec, { ...policy, mode })
     let result: ShellRunResult
     try {
-      result = await this.local.runArgv(spec, confined.argv)
+      const ownership = confined.processOwnership
+      result = await this.local.runArgv(spec, confined.argv,
+        ownership === undefined ? undefined : {
+          confirmExit: outcome => confirmsOwnedProcessExit(ownership, outcome),
+          supervised: ownership.kind === 'supervised-exit',
+        })
     } catch (error) {
       if (spec.signal?.aborted === true) spec.signal.throwIfAborted()
       if (isRunnerSpawnFailure(error, confined.argv[0], spec.workdir)) {
@@ -123,6 +142,15 @@ export class SandboxShellController implements ShellOperations {
   }
 
   private confine(spec: ShellExecSpec, policy: SandboxPolicy): ConfinedArgv {
-    return this.sandbox.confine(this.commandArgv(spec), policy)
+    return this.confineArgv(this.commandArgv(spec), policy)
+  }
+
+  private confineArgv(argv: readonly string[], policy: SandboxPolicy): ConfinedArgv {
+    const confined = this.sandbox.confine(argv, policy)
+    if ((policy.additionalWritableRoots?.length || policy.requireOwnedProcesses)
+      && (confined.enforcement !== 'full' || confined.processOwnership === undefined)) {
+      throw new SandboxUnavailableError(policy.mode, 'one-shot shell requires exact process ownership and full file confinement')
+    }
+    return confined
   }
 }

@@ -83,6 +83,8 @@ An executable that cannot be resolved fails loudly with a stable error. A spawn 
 
 -----
 
+Callers can request `ownedCleanup` for a trusted launcher that retains its stderr descriptor through cleanup. This mode requires a collected stderr stream and treats its EOF as part of completion.
+
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 

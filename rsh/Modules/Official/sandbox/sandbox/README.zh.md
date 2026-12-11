@@ -25,6 +25,8 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
+可选的 `requireOwnedProcesses` 策略要求完整文件系统约束和可确认的前台进程所有者。
+
 将此服务与一个后端和一个受限消费方组合，消费方运行的每条命令都会在你解析的策略下执行——你只看到隔离结果及其强制执行完整度，永远看不到 runner。 `./native` 入口声明 Session 沙箱策略，并从 Session 日志读取最近一次显式模式。
 
 ### 何时选择
@@ -97,7 +99,7 @@ kind: "package-reference"
 
 ### 可写根目录
 
-`workspace-write` 意味着「工作区根目录加宿主临时区域」：`writableRoots` 以规范化方式推导该白名单，解析符号链接并去重，使 Seatbelt profile 与进程内 fs 栅栏授予完全相同的根目录。
+`writableRoots` 为 `workspace-write` 推导工作区、Host 显式授权目录和 backend 临时区域。如果额外目录互相重叠，或与常设可写目录重叠，此函数会拒绝该策略。各 Provider 沿用各自的临时区域语义。
 
 </details>
 

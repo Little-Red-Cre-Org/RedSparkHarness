@@ -1,0 +1,10 @@
+version: 1
+scenario: intermediate-review
+profile: native-headless
+composition: native-headless-intermediate-review
+recording: authored
+header:
+  class: native-headless-intermediate-review
+  pin: true
+workspace:
+  final: true

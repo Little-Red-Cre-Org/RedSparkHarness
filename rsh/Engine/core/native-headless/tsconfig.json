@@ -8,6 +8,7 @@
     "src"
   ],
   "references": [
+    { "path": "../../../Modules/Official/shell/shell" },
     { "path": "../../context/session-reference" },
     {
       "path": "../../../Core/util/values"

@@ -166,6 +166,7 @@ export class LocalShellController implements ShellOperations {
       ...request.env !== undefined ? { env: request.env } : {},
       ...request.rshEnv !== undefined ? { rshEnv: request.rshEnv } : {},
       sandboxPolicy: request.sandboxPolicy,
+      ...request.cleanEnvironment ? { cleanEnvironment: true } : {},
       ...request.onOutput === undefined ? {} : { onOutput: request.onOutput },
     }
   }
@@ -175,7 +176,7 @@ export class LocalShellController implements ShellOperations {
     observation?: ReturnType<typeof observeOutput>,
   ): SubprocessSpawnSpec {
     const collect = (maxBytes: number, stream: 'stdout' | 'stderr'): SubprocessCollect =>
-      ({ maxBytes, spill: { maxBytes: this.config.maxSpillBytes },
+      ({ maxBytes, ...spec.cleanEnvironment ? {} : { spill: { maxBytes: this.config.maxSpillBytes } },
         ...observation === undefined ? {} : { onData: observation[stream] } })
     return {
       argv,
@@ -188,6 +189,7 @@ export class LocalShellController implements ShellOperations {
       graceMs: this.config.graceMs,
       signal,
       env: { ...this.dialect.envOverrides, ...spec.env, ...spec.rshEnv },
+      ...spec.cleanEnvironment ? { envMode: 'replace' } : {},
     }
   }
 
@@ -209,17 +211,43 @@ export class LocalShellController implements ShellOperations {
    * Run explicit argv with the foreground lifecycle and output classification.
    * @param spec - resolved shell request.
    * @param argv - executable and arguments selected by the caller.
+   * @param cleanup - runner exit check and whether a supervisor owns termination.
    * @returns collected result with timeout and cancellation facts.
    */
-  async runArgv(spec: ShellExecSpec, argv: readonly string[]): Promise<ShellRunResult> {
+  async runArgv(spec: ShellExecSpec, argv: readonly string[],
+    cleanup?: {
+      confirmExit: (outcome: Pick<ShellRunResult, 'exitCode' | 'signal'> | undefined) => boolean
+      supervised: boolean
+    }): Promise<ShellRunResult> {
     using d = deadline(spec.signal, spec.timeoutMs, this.dialect.timeoutCode)
     const observation = observeOutput(spec, d.signal)
-    const handle = this.subprocess.spawn(this.spawnSpec(spec, argv, spec.stdoutMaxBytes, d.signal, observation))
-    const outcome = await handle.done.finally(() => observation?.finish())
+    const handle = this.subprocess.spawn({
+      ...this.spawnSpec(spec, argv, spec.stdoutMaxBytes, d.signal, observation),
+      ...cleanup?.supervised === true ? { ownedCleanup: true } : {},
+    })
+    let execution: { outcome: Awaited<typeof handle.done> } | { cause: unknown }
+    try {
+      execution = { outcome: await handle.done.finally(() => observation?.finish()) }
+    } catch (cause: unknown) {
+      execution = { cause }
+    }
+    if (cleanup !== undefined) {
+      try {
+        handle.terminate()
+        if (!await handle.waitForExit() || !cleanup.confirmExit('outcome' in execution ? execution.outcome : undefined)) {
+          throw new Error('one-shot shell could not confirm process quiescence')
+        }
+      } catch (drain: unknown) {
+        const failure = 'cause' in execution ? new AggregateError([execution.cause, drain], 'shell execution and owned cleanup failed') : drain
+        spec.sandboxPolicy?.onProcessDrainFailure?.(failure)
+        throw failure
+      }
+    }
+    if ('cause' in execution) throw execution.cause
     const collected = this.collected(handle)
     const timedOut = timeoutOf(d.signal, this.dialect.timeoutCode) !== undefined
     return {
-      ...outcome,
+      ...execution.outcome,
       timedOut,
       aborted: d.signal.aborted && !timedOut,
       timeoutMs: spec.timeoutMs,

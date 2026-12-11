@@ -25,7 +25,8 @@ import { nativeTokenMeterProvider } from '@redspark/rsh-token-meter/native'
 import { NativeContinuationRuntime } from './continuation-runtime.ts'
 import { NativeContinuationActivation } from './continuation-activation.ts'
 import { NativeProgramActiveSession } from './continuation-active-session.ts'
-import { NativeWorkspaceRoutes, resolveWorkspaceRouteConfiguration, type NativeWorkspaceRouteConfiguration } from './workspace-routes.ts'
+import { isProtectedSystemDirectory, NativeWorkspaceRoutes, resolveWorkspaceRouteConfiguration,
+  type NativeWorkspaceRouteConfiguration } from './workspace-routes.ts'
 import { SessionPersistenceNotFoundError, type SessionDeletionId, type SessionDeletionReceipt } from '@redspark/rsh-session-persistence/native'
 import { SessionLogOffset } from '@redspark/rsh-session/native'
 import type { StreamChunk, MessageId, LlmCallConfig } from '@redspark/rsh-llm/native'
@@ -45,13 +46,20 @@ import type {} from '@redspark/rsh-native-model-execution/native'
 import type { NativeModelExecution, NativePreparedModelStep } from '@redspark/rsh-native-model-execution'
 import type { NativeResponsesRoute } from '@redspark/rsh-native-model-execution/responses-transport'
 import type { NativeExternalToolCall, NativeExternalToolInvocation, NativeExternalToolOperations,
-  NativeToolApprovalRequest, NativeToolDelegationContext, NativeToolExecution, NativeToolExecutionSnapshot,
+  NativeToolApprovalRequest, NativeToolAuthorization, NativeToolDelegationContext, NativeToolExecution, NativeToolExecutionSnapshot,
   NativeToolPreCallInput, NativeToolRegistry, NativeToolResult,
   ToolSdkSchema } from '@redspark/rsh-native-tools'
 import type { NativePromptRegistry, NativePromptSection } from '@redspark/rsh-native-prompt'
 import { interpolatePromptText } from '@redspark/rsh-native-prompt'
 import { NativeAgentId, type NativeAgent, type NativeAgentRegistry } from '@redspark/rsh-native-agent'
-import type { SessionSandboxPolicy } from '@redspark/rsh-sandbox/native'
+import type { SandboxExecutionPolicy, SessionSandboxPolicy } from '@redspark/rsh-sandbox/native'
+import { writableRoots } from '@redspark/rsh-sandbox/roots'
+import { eligibleWorkspaceFilePath, resolveHeadlessDelivery, undeliveredOutputs, type HeadlessDelivery } from './delivery.ts'
+import { INTERMEDIATE_REVIEW_SECTION, intermediateReviewSection, prepareIntermediateReview,
+  type ReviewEvidenceCheck, type ReviewFailure } from './intermediate-review.ts'
+import { HeadlessRunReport } from './run-result.ts'
+import { pinDeliveryDirectories, runDeliveryCheck, type DeliveryCheckResult } from './delivery-checks.ts'
+import type {} from '@redspark/rsh-shell/native'
 import {
   NativeApprovalRequestId,
   sessionApprovalPolicy,
@@ -80,6 +88,27 @@ interface NativeRootForkSeed {
   readonly source: SessionId
   readonly agentPreset?: string
   readonly events: readonly SessionEvent[]
+}
+
+interface RootTurnObservation {
+  allowWorkspaceFileMutations?: boolean
+  intermediateReview?: ContextSnapshotSection
+  evidenceTools?: ReadonlyMap<string, readonly string[]>
+  checkEvidence?: (selected?: ReadonlySet<string>) => Pick<ReviewEvidenceCheck, 'reportFailure' | 'observations'>
+  release?: () => void
+  epoch?: NativeContinuationActivation
+  bindSandbox?: (session: Session) => void
+  retainForDelivery?: (epoch: NativeContinuationActivation, workspace: string, maxSteps: number) => void
+  repairSteps?: number
+  matchesReviewWorkspace?: (path: string) => boolean
+  verifyDeliveryDirectories?: (signal: AbortSignal, resolvedWorkspace?: FsTarget) => Promise<void>
+}
+
+async function recordReviewEvidence(owner: NativeContinuationSession, data: ReviewEvidenceCheck): Promise<void> {
+  for (const event of owner.session.appendBatch([{ type: 'headless/review-evidence', data, opts: { ignorable: true } }])) {
+    owner.track(event)
+  }
+  await owner.persist()
 }
 
 interface NativeStagedFileSession {
@@ -226,6 +255,9 @@ const CODE_TOOL_SCHEMA: ToolSchema = {
 
 /** The system-prompt plugin that owns the runtime-context snapshot surface message. */
 const RUNTIME_CONTEXT_SOURCE = '@redspark/rsh-system-prompt'
+const ONE_SHOT_WRITES_SECTION = 'sandbox:one-shot-writable-roots'
+const WORKSPACE_FILE_MUTATIONS_SECTION = 'approval:one-shot-workspace-file-mutations'
+const EXPIRED_INTERMEDIATE_REVIEW_SECTION = 'delivery:expired-intermediate-review'
 
 /** Opens every runtime-context snapshot; a later one supersedes the earlier text. */
 const RUNTIME_CONTEXT_HEADER = 'Current runtime context. This snapshot supersedes earlier runtime-context snapshots.'
@@ -236,12 +268,17 @@ const RUNTIME_CONTEXT_HEADER = 'Current runtime context. This snapshot supersede
  * A model that predicts a denial from the policy alone refuses work it could have done, so the
  * text states what the sandbox enforces and what an approval may ask, and leaves denial handling
  * to the tools that actually hit one.
- * @param mode - resolved standing file policy mode.
- * @param workspaceRoot - the session workspace the policy confines writes to.
+ * @param policy - resolved standing file policy.
  * @param approvalAsks - whether a configured answerer may be asked.
+ * @param workspaceFileMutationRoot - effective directory of the fresh CLI turn's standing file approval.
  * @returns the policy sections in prompt order.
  */
-function policySections(mode: string, workspaceRoot: string, approvalAsks: boolean): ContextSnapshotSection[] {
+function policySections(
+  policy: SandboxExecutionPolicy, approvalAsks: boolean, workspaceFileMutationRoot: string | undefined,
+): ContextSnapshotSection[] {
+  const { mode, workspaceRoot, additionalWritableRoots } = policy
+  const additional = additionalWritableRoots?.length
+    ? { name: ONE_SHOT_WRITES_SECTION, text: `The host also grants writes under these directories: ${JSON.stringify(additionalWritableRoots)}. Use foreground shell commands. Shell background jobs, persistent terminals and sandbox escalation are unavailable for this invocation.` } : undefined
   const file = mode === 'read-only'
     ? 'Current DSH file policy: read-only. Any available operation enforced by the DSH file sandbox cannot modify files in the standing mode. Do not refuse a required modification from this policy alone: try an available tool normally and follow any denial and escalation guidance it returns.'
     : mode === 'workspace-write'
@@ -250,7 +287,12 @@ function policySections(mode: string, workspaceRoot: string, approvalAsks: boole
   const approval = approvalAsks
     ? 'Approval policy: ask. Operations that require approval may ask through the configured answerers; without an available answerer, the request fails closed.'
     : 'Approval prompts are disabled in this session: actions that require approval are rejected automatically \u2014 do not request sandbox escalation (do not set `sandbox_permissions`).'
-  return [{ name: 'sandbox:policy', text: file }, { name: 'approval:policy', text: approval }]
+  return [{ name: 'sandbox:policy', text: file }, ...additional === undefined ? [] : [additional],
+    { name: 'approval:policy', text: approval },
+    ...workspaceFileMutationRoot === undefined ? [] : [{
+      name: WORKSPACE_FILE_MUTATIONS_SECTION,
+      text: `For this turn, ordinary file writes and edits strictly inside ${JSON.stringify(workspaceFileMutationRoot)} have standing approval. Git metadata, destinations outside this directory, and sandbox escalation still follow the regular approval policy.`,
+    }]]
 }
 
 /** The model-facing text of one rendered runtime-context section list. */
@@ -258,30 +300,55 @@ function runtimeContextText(sections: readonly ContextSnapshotSection[]): string
   return RUNTIME_CONTEXT_HEADER + String.fromCharCode(10, 10) + sections.map(section => section.text).join(String.fromCharCode(10, 10))
 }
 
+type RuntimeContextSnapshot = UserMessage & {
+  source: Extract<Message['source'], { kind: 'plugin' }> & { form: 'snapshot' }
+}
+
 /** Whether one derived message is a runtime-context snapshot this application wrote. */
-function isRuntimeContextSnapshot(message: Message): boolean {
+function isRuntimeContextSnapshot(message: Message): message is RuntimeContextSnapshot {
   return message.role === 'user' && message.source.kind === 'plugin'
     && message.source.plugin === RUNTIME_CONTEXT_SOURCE && message.source.form === 'snapshot'
 }
 
 /**
- * The text of the runtime-context snapshot the model history still retains.
+ * The runtime-context snapshot the model history still retains.
  *
  * The snapshot is a peer of the system prompt: a later one supersedes the earlier text, and a
  * replacement that consumed it retires it. Comparing against the surviving message keeps an
  * unchanged policy from appending a duplicate every step.
  * @param session - the Session whose surviving derived history is inspected.
- * @returns the retained snapshot text, or `undefined` when none survives.
+ * @returns the retained snapshot, or `undefined` when none survives.
  */
-function retainedRuntimeContext(session: Session): string | undefined {
+function retainedRuntimeContext(session: Session): RuntimeContextSnapshot | undefined {
   const messages = session.deriveMessages()
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]
-    if (message === undefined || !isRuntimeContextSnapshot(message)) continue
-    const [block] = message.content
-    return message.content.length === 1 && block?.type === 'text' ? block.text : undefined
+    if (message !== undefined && isRuntimeContextSnapshot(message)) return message
   }
   return undefined
+}
+
+function recordedOneShotWritableRoots(events: readonly SessionEvent[]): boolean {
+  return events.some(event => event.type === 'user/message' && event.data.source.kind === 'plugin'
+    && event.data.source.plugin === RUNTIME_CONTEXT_SOURCE && event.data.source.form === 'snapshot'
+    && event.data.source.sections.some(section => section.name === ONE_SHOT_WRITES_SECTION))
+}
+
+function recordedWorkspaceApproval(events: readonly SessionEvent[]): boolean {
+  return events.some(event => event.type === 'user/message' && isRuntimeContextSnapshot(event.data)
+    && event.data.source.sections.some(section => section.name === WORKSPACE_FILE_MUTATIONS_SECTION))
+}
+
+function recordedActiveIntermediateReview(events: readonly SessionEvent[]): boolean {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (event?.type !== 'user/message' || event.data.source.kind !== 'plugin'
+      || event.data.source.plugin !== RUNTIME_CONTEXT_SOURCE || event.data.source.form !== 'snapshot') continue
+    const review = event.data.source.sections.find(section =>
+      section.name === INTERMEDIATE_REVIEW_SECTION || section.name === EXPIRED_INTERMEDIATE_REVIEW_SECTION)
+    if (review !== undefined) return review.name === INTERMEDIATE_REVIEW_SECTION
+  }
+  return false
 }
 
 function nonempty(value: unknown, name: string): string {
@@ -670,6 +737,7 @@ export class NativeHeadlessApplication implements NativeApplication {
   private readonly presetCleanups = new Set<Promise<void>>()
   private readonly presetCleanupFailures: unknown[] = []
   private disposal: Promise<void> | undefined
+  private readonly restrictedDelegationTools = new WeakMap<NativeAgent, ReadonlyMap<string, readonly string[]>>()
   private readonly activeSessions = new Map<ReturnType<typeof SessionId>, Session>()
   private readonly continuationOwners = new Map<ReturnType<typeof SessionId>, NativeContinuationSession>()
   private readonly stagedFileSessions = new Map<SessionId, NativeStagedFileSession>()
@@ -860,16 +928,20 @@ export class NativeHeadlessApplication implements NativeApplication {
           inheritedEventCount: owner.writer.inheritedEventCount, defaults: { ...this.executionConfigFor(id) } }
       },
       closing: owner => this.releaseActiveOwner(owner),
-      acquire: (id, scope, parent) => this.withExecution(id, (execution) => {
-        const owned = this.executions.get(id)
-        if (owned === undefined) throw new Error('native-headless: acquired continuation Agent is not registered')
-        return Promise.resolve({ execution, preset: owned.presetLease?.id ?? null, release: async () => {
-          try { await owned.unregister() } finally {
-            if (this.executions.get(id) === owned) this.executions.delete(id)
-            this.continuationOwners.delete(id)
-          }
-        } })
-      }, scope, parent),
+      acquire: (id, scope, parent) => {
+        const restricted = this.restrictedDelegationTools.get(parent)
+        return this.withExecution(id, (execution) => {
+          const owned = this.executions.get(id)
+          if (owned === undefined) throw new Error('native-headless: acquired continuation Agent is not registered')
+          if (restricted !== undefined) this.restrictedDelegationTools.set(execution.agent, restricted)
+          return Promise.resolve({ execution, preset: owned.presetLease?.id ?? null, release: async () => {
+            try { await owned.unregister() } finally {
+              if (this.executions.get(id) === owned) this.executions.delete(id)
+              this.continuationOwners.delete(id)
+            }
+          } })
+        }, scope, parent)
+      },
       run: (request, owner, agent, initial, ready, signal) => {
         const { initialize, ...turnRequest } = request
         const resolvedTurnConfig: ResolvedConfig = { ...config, ...request.config }
@@ -937,7 +1009,7 @@ export class NativeHeadlessApplication implements NativeApplication {
   }
 
   private async execute(call: ToolCallBlock, args: ReturnType<typeof toolArguments>, target: FsTarget, actor: object, session: Session,
-    signal: AbortSignal, cwd: string, workspaceWriteRoot?: string): Promise<string> {
+    signal: AbortSignal, cwd: string, workspaceWriteRoot?: string, publicationRoot?: string): Promise<string> {
     if (call.name !== 'read_file' && call.name !== 'write_file') throw new Error(`unknown tool ${call.name}`)
     if (call.name === 'read_file') {
       const info = await this.fs.stat(target, signal)
@@ -956,7 +1028,8 @@ export class NativeHeadlessApplication implements NativeApplication {
     const intent = await this.context.events.waterfall(
       this.context.scope, 'fs/write-intent', (): FsWriteIntent => ({ kind: 'createIfAbsent' }), target, actor,
     )
-    const outcome = await this.fs.writeText(target, args.content ?? '', intent, signal, this.sandboxPolicy?.resolve({ session }))
+    const outcome = await this.fs.writeText(target, args.content ?? '', intent, signal, this.sandboxPolicy?.resolve({ session }),
+      publicationRoot)
     this.context.events.emit(this.context.scope, 'fs/observed', target, { kind: 'present', version: outcome.version }, actor)
     return `${outcome.operation}: ${args.path}`
   }
@@ -1011,12 +1084,14 @@ export class NativeHeadlessApplication implements NativeApplication {
       /** Turn cwd and write root resolved for this exact invocation. */
       readonly cwd: string
       readonly workspaceWriteRoot: string | undefined
-      readonly approval: (request: NativeToolApprovalRequest) => Promise<NativeApprovalOutcome>
+      readonly authorize: (request: NativeToolApprovalRequest) => Promise<NativeToolAuthorization>
       readonly executionPolicy: ReturnType<typeof nativeSessionExecutionPolicy>
+      readonly beforeBody?: () => Promise<void>
     },
   ): Promise<NativeToolResult> {
     const { session, signal, root, executionPolicy, cwd, workspaceWriteRoot } = scope
     if (this.codeRuntime !== undefined && call.name === 'run_code') {
+      if (scope.beforeBody !== undefined) await scope.beforeBody()
       const outcome = await this.executeCode(call, session, signal)
       return {
         content: [{ type: 'text', text: outcome.text }], isError: outcome.error !== undefined,
@@ -1026,17 +1101,22 @@ export class NativeHeadlessApplication implements NativeApplication {
     if (call.name === 'read_file' || call.name === 'write_file') {
       const args = toolArguments(JSON.stringify(admitted), call.name)
       const attached = call.name === 'read_file' ? await this.attachedFile(session, args.path, cwd, signal) : undefined
-      if (attached !== undefined) return { content: [{ type: 'text', text: await this.readAttachedFile(attached, signal) }], isError: false }
-      const target = await this.target(args.path, root, signal, cwd)
-      if (call.name === 'write_file' && (this.approval !== undefined || executionPolicy !== undefined)) {
-        const outcome = await scope.approval({ agent: scope.agent, session, callId: call.id, toolName: call.name, signal,
-          sessionGrant: { parameters: Object.freeze({ path: args.path, content: args.content ?? '' }),
-            context: { cwdKey: root.targetKey, targetKey: target.targetKey } },
-          reason: 'Writing a file changes the selected workspace.' })
-        if (outcome !== 'allowed-once') throw new NativeApprovalRejection(outcome, call.name)
+      if (attached !== undefined) {
+        if (scope.beforeBody !== undefined) await scope.beforeBody()
+        return { content: [{ type: 'text', text: await this.readAttachedFile(attached, signal) }], isError: false }
       }
+      const target = await this.target(args.path, root, signal, cwd)
+      let authorization: NativeToolAuthorization = undefined
+      if (call.name === 'write_file' && (this.approval !== undefined || executionPolicy !== undefined)) {
+        authorization = await scope.authorize({ agent: scope.agent, session, callId: call.id, toolName: call.name, signal,
+          sessionGrant: { parameters: Object.freeze({ path: args.path, content: args.content ?? '' }),
+            context: { kind: 'filesystem-mutation', cwdKey: root.targetKey, targetKey: target.targetKey,
+              displayPath: target.displayPath } },
+          reason: 'Writing a file changes the selected workspace.' })
+      }
+      if (scope.beforeBody !== undefined) await scope.beforeBody()
       return { content: [{ type: 'text', text: await this.execute(call, args, target, scope.agent, session, signal,
-        cwd, workspaceWriteRoot) }], isError: false }
+        cwd, workspaceWriteRoot, authorization?.publicationRoot) }], isError: false }
     }
     throw new HarnessError(`native-headless: builtin tool ${call.name} has no body`, 'TOOL_DENIED')
   }
@@ -1169,7 +1249,7 @@ export class NativeHeadlessApplication implements NativeApplication {
     invocation: 'root' | 'delegated' = 'root',
     rootDriven = false,
     operation?: (owner: NativeActiveSessionOwner, signal: AbortSignal) => Promise<void>,
-    rootObservation?: { release?: () => void; epoch?: NativeContinuationActivation },
+    rootObservation?: RootTurnObservation,
     forkSeed?: NativeRootForkSeed,
   ): Promise<NativeTurnResult> {
     const rootExecution = invocation === 'root' && operation === undefined ? this.agents.execution(agent) : undefined
@@ -1183,6 +1263,9 @@ export class NativeHeadlessApplication implements NativeApplication {
       else signal.addEventListener('abort', onRootAbort, { once: true })
     }
     try {
+      if (forkSeed !== undefined && recordedOneShotWritableRoots(forkSeed.events)) {
+        throw new Error('native-headless: a fork cannot inherit expired one-shot writable roots')
+      }
       const promptContext = {
         ...config.allowedTools === undefined ? {} : { allowedTools: config.allowedTools },
         variables: promptVariables(config),
@@ -1190,6 +1273,20 @@ export class NativeHeadlessApplication implements NativeApplication {
       const root = await this.fs.resolve(config.cwd, { signal })
       const rootInfo = await this.fs.stat(root, signal)
       if (rootInfo?.type !== 'directory') throw new Error('native-headless: cwd must be a directory')
+      if (rootObservation !== undefined && (rootObservation.retainForDelivery !== undefined
+        || rootObservation.matchesReviewWorkspace !== undefined)) {
+        if (rootObservation.verifyDeliveryDirectories === undefined) {
+          const writeRoot = rootObservation.retainForDelivery === undefined ? undefined : config.workspaceWriteRoot
+          const verify = await pinDeliveryDirectories(this.fs, config.cwd, root, writeRoot, signal)
+          rootObservation.verifyDeliveryDirectories = async (signal, resolvedWorkspace) => {
+            await verify(signal, resolvedWorkspace)
+            if (rootObservation.matchesReviewWorkspace?.(root.targetKey) === false) {
+              throw new Error('native-headless: intermediateReview workspace differs from the admitted workspace')
+            }
+          }
+        }
+        await rootObservation.verifyDeliveryDirectories(signal, root)
+      }
       const constructorEvents: SessionEvent[] = []
       const creationPreset = this.executions.get(id)?.presetLease?.id
       const fresh = resident === undefined && !request.resume ? Session.create(id, forkSeed?.events, {
@@ -1283,6 +1380,17 @@ export class NativeHeadlessApplication implements NativeApplication {
           acceptedPreset = foldNativeAgentPresetFacts(session.header, restoredPrefix).preset
         }
         const executionPolicy = nativeSessionExecutionPolicy(policyEvents)
+        const retireIntermediateReview = rootObservation?.intermediateReview === undefined && recordedActiveIntermediateReview(policyEvents)
+        if (request.resume && operation === undefined && recordedOneShotWritableRoots(policyEvents)
+          && !this.sandboxPolicy?.resolve({ session }).additionalWritableRoots?.length) {
+          throw new Error('native-headless: a Session with expired one-shot writable roots cannot be resumed or forked')
+        }
+        if (session === fresh && rootObservation?.bindSandbox !== undefined) {
+          if (executionPolicy !== undefined) {
+            throw new Error('native-headless: additionalWritableRoots cannot extend an accepted Session execution policy')
+          }
+          rootObservation.bindSandbox(session)
+        }
         if (executionPolicy !== undefined) {
           if (executionPolicy.maxSteps > config.maxSteps
           || executionPolicy.maxTokens !== undefined && config.maxTokens !== undefined
@@ -1347,11 +1455,19 @@ export class NativeHeadlessApplication implements NativeApplication {
         this.currentTurns.set(owner, turnOwnership)
         const rootEpoch = this.rootEpochs.get(id)
         if (rootEpoch !== undefined) turnOwnership.release = rootEpoch.activation.retainChild()
+        if (session === fresh && rootObservation?.retainForDelivery !== undefined) {
+          rootObservation.retainForDelivery(this.ensureRootEpoch(owner, agent, config).activation, root.targetKey, config.maxSteps)
+        }
+        if (rootObservation?.repairSteps !== undefined) {
+          config = { ...config, maxSteps: Math.min(config.maxSteps, rootObservation.repairSteps) }
+        }
         activeOwner = await this.ensureActiveOwner(owner, agent, invocation, config, rootOrigin)
         if (activeOwner === undefined && operation === undefined && this.requestContexts?.hasProviders(agent.scope) === true) {
           throw new Error('native-headless: request-context providers require the exact active Session owner')
         }
-        const allowed = (name: string): boolean => (config.allowedTools === undefined || config.allowedTools.includes(name))
+        const inheritedRestrictions = invocation === 'delegated' ? this.restrictedDelegationTools.get(agent) : undefined
+        const allowed = (name: string): boolean => inheritedRestrictions?.has(name) !== true
+        && (config.allowedTools === undefined || config.allowedTools.includes(name))
         && (request.delegationContext === undefined || request.delegationContext.toolNames.includes(name))
         // The Registry wins a name it also publishes. A profile that installs a
         // code-runtime tool registers `run_code` itself, and the builtin
@@ -1390,6 +1506,10 @@ export class NativeHeadlessApplication implements NativeApplication {
         }
         const builtinTools = builtinSchemas.map(schema => schema.name)
         const resolvedSandbox = this.sandboxPolicy?.resolve({ session })
+        if (resolvedSandbox?.additionalWritableRoots?.length) {
+          modelSnapshot?.assertOneShotShells(session, resolvedSandbox.additionalWritableRoots)
+          programSnapshot?.assertOneShotShells(session, resolvedSandbox.additionalWritableRoots)
+        }
         const toolNames = [...new Set([...builtinTools, ...modelTools])]
         const delegationToolNames = resolvedSandbox?.mode === 'read-only'
           ? toolNames.filter(name => name === 'read_file') : toolNames
@@ -1405,6 +1525,40 @@ export class NativeHeadlessApplication implements NativeApplication {
           .map(schema => [schema.name, structuredClone(schema)] as const)).values()]
         const builtinToolNames = resolvedSandbox?.mode === 'read-only'
           ? builtinTools.filter(name => name === 'read_file') : [...builtinTools]
+        const evidenceTools = invocation === 'root' && forkSeed === undefined
+          && (session === fresh || rootObservation?.repairSteps !== undefined) ? rootObservation?.evidenceTools : undefined
+        const checkEvidence = rootObservation?.checkEvidence
+        const beforeBody = evidenceTools === undefined || evidenceTools.size === 0 || checkEvidence === undefined
+          ? undefined : async ({ name, callId, signal }: Pick<NativeToolExecution, 'name' | 'callId' | 'signal'>): Promise<void> => {
+            const checkpoints = evidenceTools.get(name)
+            if (checkpoints === undefined) return
+            await rootObservation?.verifyDeliveryDirectories?.(signal)
+            signal.throwIfAborted()
+            const facts = checkEvidence(new Set(checkpoints))
+            await recordReviewEvidence(owner, { phase: 'tool', tool: name, callId, ...facts })
+            signal.throwIfAborted()
+            const failed = facts.observations.find(item => item.status !== 'passed')
+            const reportFailure = facts.reportFailure
+            if (reportFailure !== undefined || failed !== undefined) {
+              const reason = reportFailure?.reason ?? failed?.reason
+              const checkId = failed === undefined ? '' : ` (evidence check ${failed.id})`
+              throw new HarnessError(`Tool ${name} requires review checkpoints ${checkpoints.join(', ')}: ${reason}${checkId}.`,
+                'HEADLESS_EVIDENCE_REQUIRED')
+            }
+          }
+        if (evidenceTools !== undefined && evidenceTools.size > 0) {
+          if (toolNames.every(name => evidenceTools.has(name))) {
+            throw new Error('native-headless: intermediateReview.beforeTools leaves no tool available before the report is written')
+          }
+          for (const name of evidenceTools.keys()) {
+            if (!toolNames.includes(name) && !programToolNames.includes(name)) {
+              throw new Error(`native-headless: intermediateReview.beforeTools names unavailable tool "${name}"`)
+            }
+          }
+          this.restrictedDelegationTools.set(agent, evidenceTools)
+        }
+        const restrictedDelegation = this.restrictedDelegationTools.get(agent)
+        const canDelegateTool = (name: string): boolean => restrictedDelegation?.has(name) !== true
         const ownerApproval = operation === undefined && invocation === 'root' && activeOwner !== undefined
           ? request.issueOwnerApproval?.(activeOwner) : undefined
         const exactOwnerApproval = ownerApproval !== undefined && ownerApproval.agent === agent && ownerApproval.session === session
@@ -1414,7 +1568,22 @@ export class NativeHeadlessApplication implements NativeApplication {
             throw new Error('native-headless: accepted Session policy requires a live exact-owner approval capability')
           }
         }
-        const requestApproval = async (requested: NativeToolApprovalRequest): Promise<NativeApprovalOutcome> => {
+        const cliWorkspaceFileMutations = rootObservation?.allowWorkspaceFileMutations === true
+          && (session === fresh || rootObservation.repairSteps !== undefined) && invocation === 'root'
+          && operation === undefined && forkSeed === undefined
+          && request.delegationContext === undefined && executionPolicy === undefined && this.fs.sandboxMode !== undefined
+          && this.approval !== undefined && eligibleWorkspaceFilePath(root.targetKey) && !isProtectedSystemDirectory(root.targetKey)
+        const configuredWriteRoot = cliWorkspaceFileMutations && config.workspaceWriteRoot !== undefined
+          ? await this.fs.resolve(config.workspaceWriteRoot, { signal }) : root
+        const intersectedWriteRoot = !cliWorkspaceFileMutations ? undefined
+          : this.fs.contains(root, configuredWriteRoot) ? configuredWriteRoot
+            : this.fs.contains(configuredWriteRoot, root) ? root : undefined
+        const effectiveWriteRoot = cliWorkspaceFileMutations && intersectedWriteRoot !== undefined
+          && eligibleWorkspaceFilePath(intersectedWriteRoot.targetKey) && !isProtectedSystemDirectory(intersectedWriteRoot.targetKey)
+          ? intersectedWriteRoot : undefined
+        let mayRetainWorkspaceApproval: boolean | undefined = effectiveWriteRoot === undefined ? undefined : true
+        const requestApproval = async (requested: NativeToolApprovalRequest, external = false,
+          requireBoundPublication?: (root: string) => void): Promise<NativeApprovalOutcome> => {
           if (requested.agent !== agent || requested.session !== session) {
             throw new Error('native-headless: approval invocation belongs to a different Agent or Session')
           }
@@ -1424,6 +1593,41 @@ export class NativeHeadlessApplication implements NativeApplication {
           const selectedOwner = ownerOnly || executionPolicy?.permission.mode === 'require-approval' ? exactOwnerApproval : undefined
           const approvalSignal = AbortSignal.any([signal, requested.signal,
             ...selectedOwner === undefined ? [] : [selectedOwner.lifetime]])
+          const destination = requested.sessionGrant?.context
+          if (invocation === 'root' && executionPolicy === undefined && !ownerOnly
+            && (sessionApprovalPolicy(session) ?? service?.policy) === 'ask'
+            && destination?.kind === 'filesystem-mutation' && destination.cwdKey === root.targetKey) {
+            const standing = this.sandboxPolicy?.resolve({ session })
+            if (!external && standing?.additionalWritableRoots?.length) {
+              writableRoots(standing)
+              const target = await this.fs.resolve(destination.targetKey, { signal: approvalSignal })
+              for (const path of standing.additionalWritableRoots) {
+                const granted = await this.fs.resolve(path, { signal: approvalSignal })
+                approvalSignal.throwIfAborted()
+                if (granted.targetKey === path && target.targetKey === destination.targetKey && this.fs.contains(granted, target)) {
+                  return 'allowed-once'
+                }
+              }
+            }
+            if (requireBoundPublication !== undefined && effectiveWriteRoot !== undefined && standing?.mode === 'workspace-write'
+              && destination.displayPath !== undefined
+              && eligibleWorkspaceFilePath(destination.displayPath) && eligibleWorkspaceFilePath(destination.targetKey)
+              && !isProtectedSystemDirectory(destination.targetKey)) {
+              const workspace = await this.fs.resolve(standing.workspaceRoot, { signal: approvalSignal })
+              const target = await this.fs.resolve(destination.displayPath, { signal: approvalSignal })
+              const writeRoot = config.workspaceWriteRoot === undefined ? workspace
+                : await this.fs.resolve(config.workspaceWriteRoot, { signal: approvalSignal })
+              approvalSignal.throwIfAborted()
+              if (workspace.targetKey === root.targetKey && target.targetKey === destination.targetKey
+                && writeRoot.targetKey === configuredWriteRoot.targetKey
+                && target.targetKey !== effectiveWriteRoot.targetKey && this.fs.contains(effectiveWriteRoot, target)
+                && this.sandboxPolicy?.resolve({ session }).mode === 'workspace-write'
+                && (sessionApprovalPolicy(session) ?? service?.policy) === 'ask') {
+                requireBoundPublication(workspace.targetKey)
+                return 'allowed-once'
+              }
+            }
+          }
           const approvalId = NativeApprovalRequestId(randomUUID())
           const asked = session.append('native-approval/asked', {
             id: approvalId, toolName: requested.toolName, callId: requested.callId,
@@ -1476,21 +1680,28 @@ export class NativeHeadlessApplication implements NativeApplication {
           approvalSignal.throwIfAborted()
           return decision.outcome
         }
-        const approvalAuthority = this.approval === undefined && executionPolicy === undefined ? undefined : {
-          request: requestApproval,
-          authorize: async (requested: NativeToolApprovalRequest): Promise<void> => {
-            const outcome = await requestApproval(requested)
-            if (outcome !== 'allowed-once') throw new NativeApprovalRejection(outcome, requested.toolName)
-          },
+        const authorize = async (requested: NativeToolApprovalRequest, external = false): Promise<NativeToolAuthorization> => {
+          let authorization: NativeToolAuthorization = undefined
+          const outcome = await requestApproval(requested, external, external ? undefined : (publicationRoot) => {
+            authorization = { publicationRoot }
+          })
+          if (outcome !== 'allowed-once') throw new NativeApprovalRejection(outcome, requested.toolName)
+          return authorization
         }
+        const approvalAuthority = this.approval === undefined && executionPolicy === undefined ? undefined
+          : { request: requestApproval, authorize }
         const captureExternalTools = async (
           delegation: NativeToolDelegationContext, captureSignal: AbortSignal,
           responsesGeneration?: NativeResponsesPreparedGeneration,
         ): Promise<NativeExternalToolOperations> => {
           captureSignal.throwIfAborted()
-          const parentTools = new Set(delegationToolNames)
-          const parentBuiltins = new Set(builtinToolNames)
-          const parentPrograms = new Set(programToolNames)
+          if (resolvedSandbox?.additionalWritableRoots?.length) {
+            throw new Error('native-headless: delegated tool capture cannot use one-shot writable roots')
+          }
+          const parentTools = new Set(delegationToolNames.filter(canDelegateTool))
+          const requestExternalApproval = (requested: NativeToolApprovalRequest) => requestApproval(requested, true)
+          const parentBuiltins = new Set(builtinToolNames.filter(canDelegateTool))
+          const parentPrograms = new Set(programToolNames.filter(canDelegateTool))
           if (delegation.cwd !== session.header.cwd
           || delegation.maxSteps > config.maxSteps
           || config.maxTokens !== undefined && (delegation.maxTokens === undefined || delegation.maxTokens > config.maxTokens)
@@ -1601,10 +1812,10 @@ export class NativeHeadlessApplication implements NativeApplication {
                         agent, session, callId: call.callId, name: call.name, signal: effectiveSignal,
                         arguments: structuredClone(call.arguments), ...delegationTurn,
                       }
-                      const admit = await this.admitBuiltin(facts, requestApproval, effectiveSignal)
+                      const admit = await this.admitBuiltin(facts, requestExternalApproval, effectiveSignal)
                       const outcome = admit.denial ?? await this.runBuiltin(block, admit.admitted, {
                         agent, session, signal: effectiveSignal, root, cwd: delegation.cwd,
-                        workspaceWriteRoot: config.workspaceWriteRoot, approval: requestApproval, executionPolicy,
+                        workspaceWriteRoot: config.workspaceWriteRoot, authorize: requested => authorize(requested, true), executionPolicy,
                       })
                       result = await this.interceptBuiltinOutcome(facts, outcome)
                     } else if (allowedBuiltins.has(call.name) && (call.name === 'read_file' || call.name === 'write_file')) {
@@ -1616,7 +1827,7 @@ export class NativeHeadlessApplication implements NativeApplication {
                       } else {
                         const target = await this.target(args.path, capturedRoot, effectiveSignal, delegation.cwd)
                         if (call.name === 'write_file' && (this.approval !== undefined || executionPolicy !== undefined)) {
-                          const outcome = await requestApproval({ agent, session, callId: call.callId, toolName: call.name,
+                          const outcome = await requestExternalApproval({ agent, session, callId: call.callId, toolName: call.name,
                             reason: 'Writing a file changes the selected workspace.', signal: effectiveSignal })
                           if (outcome !== 'allowed-once') throw new NativeApprovalRejection(outcome, call.name)
                         }
@@ -1717,8 +1928,9 @@ export class NativeHeadlessApplication implements NativeApplication {
         }
         releaseExecution = this.sessionExecution?.register({ agent, session, config,
           delegationAuthority: {
-            toolNames: Object.freeze(delegationToolNames), programToolNames: Object.freeze(programToolNames),
-            builtinToolNames: Object.freeze(builtinToolNames),
+            toolNames: Object.freeze(delegationToolNames.filter(canDelegateTool)),
+            programToolNames: Object.freeze(programToolNames.filter(canDelegateTool)),
+            builtinToolNames: Object.freeze(builtinToolNames.filter(canDelegateTool)),
             ...(resolvedSandbox === undefined ? {} : { sandboxPolicy: {
               mode: resolvedSandbox.mode, workspaceRoot: resolvedSandbox.workspaceRoot, sessionId: session.id,
             } }),
@@ -2010,15 +2222,32 @@ export class NativeHeadlessApplication implements NativeApplication {
               }
               // The standing policies reach the model as one runtime-context snapshot, which a
               // later identical snapshot must not duplicate: only a superseded text is appended.
-              const standingPolicy = this.promptSections?.runtimeContextSuppressed(agent.scope) === true
-                ? undefined
-                : this.sandboxPolicy?.resolve({ session })
-              if (standingPolicy !== undefined) {
-                const sessionApproval = sessionApprovalPolicy(session)
-                const sections = policySections(standingPolicy.mode, standingPolicy.workspaceRoot,
-                  (sessionApproval ?? this.approval?.policy) === 'ask')
+              const standingPolicy = this.sandboxPolicy?.resolve({ session })
+              const approvalAsks = (sessionApprovalPolicy(session) ?? this.approval?.policy) === 'ask'
+              const workspaceFileMutationRoot = approvalAsks && standingPolicy?.mode === 'workspace-write'
+                ? effectiveWriteRoot?.targetKey : undefined
+              const review = (session === fresh || rootObservation?.repairSteps !== undefined) && invocation === 'root' && forkSeed === undefined
+                ? rootObservation?.intermediateReview : undefined
+              const expiredReview = review === undefined && retireIntermediateReview
+              const showRuntimeContext = standingPolicy !== undefined && (standingPolicy.additionalWritableRoots?.length
+                || workspaceFileMutationRoot !== undefined || this.promptSections?.runtimeContextSuppressed(agent.scope) !== true)
+              const retainedContext = showRuntimeContext || review !== undefined || expiredReview
+                || (mayRetainWorkspaceApproval ??= recordedWorkspaceApproval(policyEvents))
+                ? retainedRuntimeContext(session) : undefined
+              const expiredWorkspaceApproval = workspaceFileMutationRoot === undefined
+                && retainedContext?.source.sections.some(section => section.name === WORKSPACE_FILE_MUTATIONS_SECTION)
+              if (showRuntimeContext || expiredWorkspaceApproval || review !== undefined || expiredReview) {
+                const sections = showRuntimeContext ? policySections(standingPolicy, approvalAsks, workspaceFileMutationRoot) : []
+                if (!showRuntimeContext && expiredWorkspaceApproval) {
+                  sections.push({ name: 'approval:expired-workspace-file-mutations', text: 'Standing workspace file approval has expired.' })
+                }
+                if (review !== undefined) sections.push(review)
+                if (expiredReview) {
+                  sections.push({ name: EXPIRED_INTERMEDIATE_REVIEW_SECTION, text: 'Intermediate review is inactive for this turn.' })
+                }
                 const text = runtimeContextText(sections)
-                if (retainedRuntimeContext(session) !== text) {
+                const previous = retainedContext?.content[0]
+                if (retainedContext?.content.length !== 1 || previous?.type !== 'text' || previous.text !== text) {
                   track(session.append('user/message', createUserMessage({
                     source: { kind: 'plugin', plugin: RUNTIME_CONTEXT_SOURCE, form: 'snapshot', sections },
                     content: [{ type: 'text', text }],
@@ -2081,6 +2310,9 @@ export class NativeHeadlessApplication implements NativeApplication {
             return 'accepted'
           }
           const sample = async (step: number) => {
+            if (rootObservation?.repairSteps !== undefined || rootObservation?.matchesReviewWorkspace !== undefined) {
+              await rootObservation.verifyDeliveryDirectories?.(signal)
+            }
             const admitted = heldAdmission
             if (admitted === undefined) throw new Error('native-headless: sample requires an admitted step')
             const { preparedStep } = admitted
@@ -2125,6 +2357,7 @@ export class NativeHeadlessApplication implements NativeApplication {
             return toolCallSeq
           }
           const runBody = async (call: ToolCallBlock): Promise<ToolBody> => {
+            if (rootObservation?.repairSteps !== undefined) await rootObservation.verifyDeliveryDirectories?.(signal)
             const actor = agent
             let content: ContentBlock[]
             let isError = false
@@ -2138,6 +2371,7 @@ export class NativeHeadlessApplication implements NativeApplication {
                 throw new HarnessError(`native-headless: tool ${call.name} is outside this Session's tool authority`, 'TOOL_DENIED')
               }
               const isBuiltin = builtinToolNames.includes(call.name)
+              const admitBody = beforeBody === undefined ? undefined : () => beforeBody({ name: call.name, callId: call.id, signal })
               // An application builtin answers the same pre/post interception points a
               // Registry call reaches through its own preparation, so a policy states
               // one rule for a tool name whichever transport serves it.
@@ -2149,7 +2383,7 @@ export class NativeHeadlessApplication implements NativeApplication {
                 const admit = await this.admitBuiltin(facts, requestApproval, signal)
                 const outcome = admit.denial ?? await this.runBuiltin(call, admit.admitted, {
                   agent, session, signal, root, cwd: config.cwd, workspaceWriteRoot: config.workspaceWriteRoot,
-                  approval: requestApproval, executionPolicy,
+                  authorize, executionPolicy, ...admitBody === undefined ? {} : { beforeBody: admitBody },
                 })
                 const recorded = await this.interceptBuiltinOutcome(facts, outcome)
                 content = [...recorded.content]
@@ -2165,20 +2399,24 @@ export class NativeHeadlessApplication implements NativeApplication {
                 const args = toolArguments(call.arguments, call.name)
                 const attached = call.name === 'read_file' ? await this.attachedFile(session, args.path, config.cwd, signal) : undefined
                 if (attached !== undefined) {
+                  if (admitBody !== undefined) await admitBody()
                   content = [{ type: 'text', text: await this.readAttachedFile(attached, signal) }]
                 } else {
                   const target = await this.target(args.path, root, signal, config.cwd)
+                  let authorization: NativeToolAuthorization = undefined
                   if (call.name === 'write_file' && (this.approval !== undefined || executionPolicy !== undefined)) {
-                    const outcome = await requestApproval({ agent, session, callId: call.id, toolName: call.name, signal,
+                    authorization = await authorize({ agent, session, callId: call.id, toolName: call.name, signal,
                       sessionGrant: { parameters: Object.freeze({ path: args.path, content: args.content ?? '' }),
-                        context: { cwdKey: root.targetKey, targetKey: target.targetKey } },
+                        context: { kind: 'filesystem-mutation', cwdKey: root.targetKey, targetKey: target.targetKey,
+                          displayPath: target.displayPath } },
                       reason: 'Writing a file changes the selected workspace.' })
-                    if (outcome !== 'allowed-once') throw new NativeApprovalRejection(outcome, call.name)
                   }
+                  if (admitBody !== undefined) await admitBody()
                   content = [{ type: 'text', text: await this.execute(call, args, target, actor, session, signal, config.cwd,
-                    config.workspaceWriteRoot) }]
+                    config.workspaceWriteRoot, authorization?.publicationRoot) }]
                 }
               } else if (builtinToolNames.includes(call.name) && call.name === 'run_code' && this.codeRuntime !== undefined) {
+                if (admitBody !== undefined) await admitBody()
                 const outcome = await this.executeCode(call, session, signal)
                 content = [{ type: 'text', text: outcome.text }]
                 if (outcome.error !== undefined) {
@@ -2189,6 +2427,7 @@ export class NativeHeadlessApplication implements NativeApplication {
                 if (this.tools === undefined) throw new Error(`unknown tool ${call.name}`)
                 execution = {
                   agent, callId: call.id, name: call.name, arguments: JSON.parse(call.arguments) as unknown, session, signal, turn,
+                  ...beforeBody === undefined ? {} : { beforeBody },
                   ...call.name === 'run_code' && programSnapshot !== undefined ? { programSnapshot } : {},
                   ...(request.delegationContext === undefined ? {} : { delegationContext: request.delegationContext }),
                   appendEvent: async (type, data, ...opts) => {
@@ -2755,18 +2994,246 @@ export class NativeHeadlessApplication implements NativeApplication {
     }
   }
 
-  /** Run the explicit root request and wait for its writer settlement. */
-  async run(args: readonly string[], signal: AbortSignal): Promise<number> {
+  /**
+   * Run the CLI request, then report any unsatisfied Host delivery requirements.
+   * @param args - Headless CLI arguments.
+   * @param signal - cancellation for the invocation.
+   * @param delivery - optional Host settings from the one-shot app installation.
+   * @param report - optional run facts for the CLI exit reporter.
+   * @returns the turn exit code, or 1 if a Host delivery requirement is unsatisfied.
+   */
+  async run(args: readonly string[], signal: AbortSignal, delivery?: HeadlessDelivery, report?: HeadlessRunReport): Promise<number> {
     const request = parseArgs(args)
     const id = request.resume ?? SessionId(randomUUID())
-    const result = await this.executeRootTurn({ id, resume: request.resume !== undefined,
-      ...request.preset === undefined ? {} : { preset: request.preset },
-      ...request.prompt.length === 0 ? {} : {
-        message: createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: request.prompt }] }),
-      },
-    }, signal)
+    const review = request.resume === undefined ? delivery?.intermediateReview : undefined
+    const checks = request.resume === undefined ? delivery?.deliveryChecks ?? [] : []
+    const reviewReport = review === undefined ? undefined : prepareIntermediateReview(review, this.config.cwd)
+    if (reviewReport !== undefined && 'reason' in reviewReport) {
+      if (report !== undefined) report.review = { status: 'failed', phase: 'preflight', ...reviewReport }
+      process.stderr.write(JSON.stringify({ code: 'HEADLESS_INTERMEDIATE_REVIEW_FAILED', phase: 'preflight',
+        path: review?.reportPath, ...reviewReport }) + '\n')
+      return 1
+    }
+    const hasEvidence = review?.checkpoints.some(checkpoint => checkpoint.evidence.length > 0) === true
+    const checkEvidence: RootTurnObservation['checkEvidence'] = !hasEvidence || reviewReport === undefined ? undefined : (selected) => {
+      const reportFailure = reviewReport.report(selected)
+      return { ...reportFailure === undefined ? {} : { reportFailure }, observations: reviewReport.evidence(selected) }
+    }
+    const allowWorkspaceFileMutations = request.resume === undefined && delivery?.allowWorkspaceFileMutations === true
+    if (allowWorkspaceFileMutations && (this.fs.sandboxMode === undefined || !this.fs.supportsBoundPublication
+      || this.sandboxPolicy === undefined)) {
+      throw new Error('native-headless: allowWorkspaceFileMutations requires a confined filesystem with descriptor-bound publication')
+    }
+    const observation: RootTurnObservation = { allowWorkspaceFileMutations,
+      ...review === undefined ? {} : { intermediateReview: intermediateReviewSection(review), evidenceTools: review.beforeTools },
+      ...checkEvidence === undefined ? {} : { checkEvidence },
+      ...reviewReport === undefined ? {} : { matchesReviewWorkspace: reviewReport.matchesWorkspace } }
+    const reportsUnavailableApproval = delivery !== undefined && (review !== undefined || allowWorkspaceFileMutations
+      || delivery.additionalWritableRoots.length > 0 || delivery.requiredOutputPaths.length > 0)
+    let releaseSandbox: (() => void) | undefined
+    let drainFailure: { cause: unknown } | undefined
+    const drainFailed = (): boolean => drainFailure !== undefined
+    if (delivery !== undefined && delivery.additionalWritableRoots.length > 0) {
+      if (request.resume !== undefined) throw new Error('native-headless: additionalWritableRoots requires a fresh CLI Session')
+      const policy = this.sandboxPolicy
+      const sandbox = this.context.optional('sandbox')
+      if (policy === undefined || policy.bindAdditionalWritableRoots === undefined
+        || this.fs.sandboxMode === undefined || sandbox === undefined) {
+        throw new Error('native-headless: additionalWritableRoots requires confined filesystem and process providers')
+      }
+      const bind = policy.bindAdditionalWritableRoots.bind(policy)
+      observation.bindSandbox = (session) => {
+        releaseSandbox = bind(session, delivery.additionalWritableRoots, (cause) => {
+          drainFailure ??= { cause }
+          if (report !== undefined) report.additionalRootProcesses = 'failed'
+        })
+        const resolved = policy.resolve({ session })
+        if (resolved.mode !== 'workspace-write') throw new Error('native-headless: additionalWritableRoots requires workspace-write confinement')
+        const confined = sandbox.confine([process.execPath], { ...resolved, mode: resolved.mode })
+        if (confined.enforcement !== 'full' || confined.processOwnership === undefined) {
+          throw new Error('native-headless: additionalWritableRoots requires exact process ownership and full file confinement')
+        }
+      }
+    }
+    let unavailableApprovals = 0
+    let usedSteps = 0
+    let completedTurns = 0
+    let finalReviewFailure: ReviewFailure | undefined
+    let settled: { result: NativeTurnResult; checkFailed: boolean } | { cause: unknown }
+    try {
+      const turnRequest: NativeTurnRequest = { id, resume: request.resume !== undefined,
+        ...request.preset === undefined ? {} : { preset: request.preset },
+        ...request.prompt.length === 0 ? {} : {
+          message: createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: request.prompt }] }),
+        },
+        ...!reportsUnavailableApproval && report === undefined && checks.length === 0 ? {} : { onEvent: (event) => {
+          if (reportsUnavailableApproval && event.type === 'native-approval/decided' && event.data.outcome === 'unavailable') {
+            unavailableApprovals++
+          }
+          report?.observe(id, event)
+          if (event.type === 'step/start') usedSteps++
+          if (event.type === 'turn/end' && event.data.reason.kind === 'completed') completedTurns++
+        } },
+      }
+      let deliveryCheckStatus: readonly DeliveryCheckResult[] | undefined
+      const result = checks.length === 0 && !hasEvidence ? await this.executeObservedRootTurn(turnRequest, signal, observation)
+        : await this.executeCheckedRootTurn(turnRequest, signal, observation, async (workspace, owner, attempt) => {
+          deliveryCheckStatus = undefined
+          const completedTurn = completedTurns === attempt
+          if (attempt === 2 && !completedTurn) {
+            if (hasEvidence) finalReviewFailure = { reason: 'turn-not-completed' }
+            return undefined
+          }
+          if ((!completedTurn && checkEvidence === undefined) || drainFailed()) return undefined
+          const shell = this.context.optional('shell')
+          const results: DeliveryCheckResult[] = []
+          const failures: { id: string; reason?: string; feedback?: string; truncated?: true }[] = []
+          for (const check of completedTurn ? checks : []) {
+            await observation.verifyDeliveryDirectories?.(signal)
+            const { result, feedback, truncated } = await runDeliveryCheck(check, workspace, signal, shell, {
+              mode: 'read-only', workspaceRoot: workspace, sessionId: id, requireOwnedProcesses: true,
+              onProcessDrainFailure(cause) { drainFailure ??= { cause } },
+            })
+            results.push(result)
+            report?.checkAttempts.push({ ...result, attempt })
+            if (result.status === 'failed') failures.push({ id: check.id,
+              ...result.reason === undefined ? {} : { reason: result.reason },
+              ...feedback === undefined ? {} : { feedback }, ...truncated === undefined ? {} : { truncated } })
+            if (drainFailed()) break
+          }
+          if (completedTurn && checks.length > 0) deliveryCheckStatus = results
+          if (drainFailed()) return undefined
+          await observation.verifyDeliveryDirectories?.(signal)
+          signal.throwIfAborted()
+          const repair: string[] = []
+          if (failures.length > 0) repair.push(`Delivery checks failed: ${JSON.stringify(failures)}. Repair the affected outputs, then finish the task.`)
+          if (checkEvidence !== undefined && review !== undefined) {
+            const facts = checkEvidence()
+            const entry = { phase: 'delivery' as const, attempt, ...facts }
+            await recordReviewEvidence(owner, entry)
+            report?.reviewAttempts.push(entry)
+            const error = facts.observations.find(item => item.status === 'error')
+            const failed = facts.observations.find(item => item.status === 'failed')
+            finalReviewFailure = error !== undefined ? { reason: 'evidence-unavailable', checkpoint: error.checkpoint, checkId: error.id }
+              : facts.reportFailure ?? (failed === undefined ? undefined
+                : { reason: 'evidence-failed', checkpoint: failed.checkpoint, checkId: failed.id })
+            if (error !== undefined || facts.reportFailure?.reason === 'inaccessible'
+              || facts.reportFailure?.reason === 'changed') return undefined
+            if (finalReviewFailure !== undefined) {
+              const artifact = failed === undefined ? undefined : {
+                checkpoint: failed.checkpoint, checkId: failed.id, path: failed.path, reason: failed.reason,
+              }
+              const diagnostics = { ...facts.reportFailure === undefined ? {} : {
+                report: { path: review.reportPath, ...facts.reportFailure },
+              }, ...artifact === undefined ? {} : { evidence: artifact } }
+              repair.push(`Intermediate review checks failed: ${JSON.stringify(diagnostics)}. Complete the required report entries and evidence, then finish the task.`)
+            }
+          }
+          if (!completedTurn || results.some(result => result.status === 'error') || repair.length === 0) return undefined
+          return repair.join('\n')
+        }, () => usedSteps, report, hasEvidence)
+      const checkFailed = checks.length > 0 && (deliveryCheckStatus === undefined
+        ? result.exitCode === 0 && !signal.aborted : deliveryCheckStatus.some(check => check.status !== 'passed'))
+      if (checkFailed) {
+        process.stderr.write(JSON.stringify({ code: 'HEADLESS_DELIVERY_CHECKS_FAILED',
+          ...deliveryCheckStatus === undefined ? { reason: 'turn-not-completed' } : { checks: deliveryCheckStatus },
+        }) + '\n')
+      }
+      if (report !== undefined) {
+        report.agentExitCode = result.exitCode
+        if (releaseSandbox !== undefined && drainFailure === undefined) report.additionalRootProcesses = 'completed'
+      }
+      settled = { result, checkFailed }
+    } catch (cause: unknown) {
+      settled = { cause }
+    } finally {
+      releaseSandbox?.()
+      if (unavailableApprovals > 0) {
+        process.stderr.write(JSON.stringify({ code: 'HEADLESS_APPROVAL_UNAVAILABLE', count: unavailableApprovals }) + '\n')
+      }
+    }
+    if (drainFailure !== undefined) {
+      const message = 'one-shot delivery could not confirm process quiescence'
+      process.stderr.write(JSON.stringify({ code: 'HEADLESS_PROCESS_DRAIN_FAILED', message }) + '\n')
+      const cause = 'cause' in settled ? new AggregateError([drainFailure.cause, settled.cause]) : drainFailure.cause
+      throw new HarnessError(message, 'HEADLESS_PROCESS_DRAIN_FAILED', { cause })
+    }
+    if ('cause' in settled) throw settled.cause
+    const { result } = settled
     if (result.answer !== undefined) process.stdout.write(result.answer + '\n')
-    return result.exitCode
+    const outputs = undeliveredOutputs(delivery?.requiredOutputPaths ?? [])
+    if (report !== undefined) report.outputFailures = outputs
+    if (outputs.length > 0) {
+      process.stderr.write(JSON.stringify({ code: 'HEADLESS_DELIVERY_INCOMPLETE', outputs }) + '\n')
+    }
+    const reviewFailure = result.exitCode === 0 ? hasEvidence ? finalReviewFailure : reviewReport?.report() : undefined
+    if (report !== undefined && reviewReport !== undefined && result.exitCode === 0) {
+      if (reviewFailure?.reason !== 'turn-not-completed') report.reviewEvidence = report.reviewAttempts.at(-1)?.observations
+      report.review = reviewFailure === undefined ? { status: 'passed' } : { status: 'failed', phase: 'delivery', ...reviewFailure }
+    }
+    if (reviewFailure !== undefined) {
+      process.stderr.write(JSON.stringify({ code: 'HEADLESS_INTERMEDIATE_REVIEW_FAILED', phase: 'delivery',
+        path: review?.reportPath, ...reviewFailure }) + '\n')
+    }
+    return result.exitCode || (outputs.length > 0 || reviewFailure !== undefined || settled.checkFailed ? 1 : 0)
+  }
+
+  private async executeCheckedRootTurn(request: NativeTurnRequest, signal: AbortSignal, observation: RootTurnObservation,
+    check: (workspace: string, owner: NativeContinuationSession, attempt: number) => Promise<string | undefined>,
+    consumedSteps: () => number, report: HeadlessRunReport | undefined, hasEvidence: boolean): Promise<NativeTurnResult> {
+    let retained: { epoch: NativeContinuationActivation; workspace: string; maxSteps: number; release: () => void } | undefined
+    observation.retainForDelivery = (epoch, workspace, maxSteps) => {
+      retained = { epoch, workspace, maxSteps, release: epoch.retainForDelivery() }
+    }
+    try {
+      let result = await this.executeTurnAdmitted(request, signal, observation)
+      if (retained === undefined) {
+        if (hasEvidence && result.exitCode === 0) throw new Error('native-headless: review evidence requires an owned root Session')
+        return result
+      }
+      const verifyIdle = (): void => {
+        signal.throwIfAborted()
+        if (!retained?.epoch.isExclusiveBetweenTurns) throw new Error('native-headless: delivery checks require a settled exclusive root turn')
+      }
+      if (result.exitCode === 0) {
+        verifyIdle()
+        const repair = await check(retained.workspace, retained.epoch.owner, 1)
+        verifyIdle()
+        const steps = retained.maxSteps - consumedSteps()
+        if (repair !== undefined && steps > 0) {
+          const timing: { elapsedMs?: number } = {}
+          report?.repairs.push(timing)
+          const started = performance.now()
+          observation.release?.()
+          delete observation.release
+          observation.repairSteps = steps
+          try {
+            const { preset: _freshPreset, ...repairRequest } = request
+            result = await this.executeTurnAdmitted({ ...repairRequest, resume: true, message: createUserMessage({
+              source: { kind: 'plugin', plugin: 'native-headless', form: 'notice', summary: 'Delivery checks requested a repair.' },
+              content: [{ type: 'text', text: repair }],
+            }) }, signal, observation)
+          } finally { timing.elapsedMs = Math.round(performance.now() - started) }
+          if (result.exitCode === 0) {
+            verifyIdle()
+            await check(retained.workspace, retained.epoch.owner, 2)
+            verifyIdle()
+          }
+        }
+      }
+      await retained.epoch.close()
+      signal.throwIfAborted()
+      return result
+    } catch (error: unknown) {
+      try { await retained?.epoch.close() }
+      catch (cleanup: unknown) {
+        if (cleanup !== error) throw new AggregateError([error, cleanup], 'native-headless: delivery execution and cleanup failed')
+      }
+      throw error
+    } finally {
+      observation.release?.()
+      retained?.release()
+    }
   }
 
   /**
@@ -2777,7 +3244,11 @@ export class NativeHeadlessApplication implements NativeApplication {
    * @throws AggregateError preserving execution and owned cleanup failures when cleanup fails.
    */
   async executeRootTurn(request: NativeTurnRequest, signal: AbortSignal): Promise<NativeTurnResult> {
-    const observation: { release?: () => void; epoch?: NativeContinuationActivation } = {}
+    return this.executeObservedRootTurn(request, signal, {})
+  }
+
+  private async executeObservedRootTurn(request: NativeTurnRequest, signal: AbortSignal,
+    observation: RootTurnObservation): Promise<NativeTurnResult> {
     try {
       let result: NativeTurnResult
       try { result = await this.executeTurnAdmitted(request, signal, observation) }
@@ -2797,7 +3268,7 @@ export class NativeHeadlessApplication implements NativeApplication {
   }
 
   private executeTurnAdmitted(request: NativeTurnRequest, signal: AbortSignal,
-    observation?: { release?: () => void; epoch?: NativeContinuationActivation }): Promise<NativeTurnResult> {
+    observation?: RootTurnObservation): Promise<NativeTurnResult> {
     if (this.disposal !== undefined || this.context.signal.aborted) throw new Error('native-headless: application is disposed')
     signal.throwIfAborted()
     this.assertSessionNotRetiring(request.id)
@@ -2954,6 +3425,9 @@ export class NativeHeadlessApplication implements NativeApplication {
       cut += 1
     }
     const seed = { source: request.source, events: events.slice(0, cut), ...agentPreset === undefined ? {} : { agentPreset } }
+    if (recordedOneShotWritableRoots(seed.events)) {
+      throw new Error('native-headless: a fork cannot inherit expired one-shot writable roots')
+    }
     if (this.executions.has(request.id) || this.agents.get(NativeAgentId(request.id)) !== undefined) {
       throw new Error('native-headless: fork destination became active during source read')
     }
@@ -3111,6 +3585,7 @@ export class NativeHeadlessApplication implements NativeApplication {
       throw new Error('native-headless: delegated workspace differs from the parent configuration')
     }
     const inherited = request.delegationContext
+    const restricted = this.restrictedDelegationTools.get(parent)
     const delegationDepth = (inherited?.depth ?? request.parent.header.delegationDepth ?? 0) + 1
     if (!Number.isSafeInteger(delegationDepth)) throw new RangeError('native-headless: child delegation depth exceeds the safe-integer range')
     if (delegationDepth > request.maxDepth) throw new RangeError('native-headless: child delegation depth exceeds maxDepth')
@@ -3120,12 +3595,13 @@ export class NativeHeadlessApplication implements NativeApplication {
         && (request.config.maxTokens === undefined || request.config.maxTokens > inherited.maxTokens))) {
       throw new Error('native-headless: delegated route or budgets exceed inherited authority')
     }
-    const allowedTools = inherited === undefined ? request.config.allowedTools
-      : inherited.toolNames.filter(name => request.config.allowedTools === undefined || request.config.allowedTools.includes(name))
     const resolvedConfig: ResolvedConfig = { ...this.config, ...request.config }
+    const allowedTools = inherited === undefined ? resolvedConfig.allowedTools?.filter(name => restricted?.has(name) !== true)
+      : inherited.toolNames.filter(name => restricted?.has(name) !== true
+        && (request.config.allowedTools === undefined || request.config.allowedTools.includes(name)))
     const config: ResolvedConfig = { ...resolvedConfig,
+      ...allowedTools === undefined ? {} : { allowedTools },
       ...(inherited === undefined ? {} : {
-        allowedTools,
         builtinTools: resolvedConfig.builtinTools && inherited.builtinToolNames.some(name => allowedTools?.includes(name)),
       }) }
     const delegationContext = inherited === undefined ? undefined : Object.freeze({
@@ -3134,7 +3610,7 @@ export class NativeHeadlessApplication implements NativeApplication {
       ...config.reasoningEffort === undefined ? {} : { reasoningEffort: config.reasoningEffort },
       toolNames: Object.freeze([...(allowedTools ?? [])]),
       builtinToolNames: Object.freeze(inherited.builtinToolNames.filter(name => allowedTools?.includes(name))),
-      programToolNames: Object.freeze([...inherited.programToolNames]),
+      programToolNames: Object.freeze(inherited.programToolNames.filter(name => restricted?.has(name) !== true)),
     })
     const scope = new NativeScope(parent.scope)
     const composition = new ResourceOwner()
@@ -3144,6 +3620,7 @@ export class NativeHeadlessApplication implements NativeApplication {
     try {
       return await this.withExecution(request.id, (execution) => {
         releaseParent = this.agents.onDispose(parent, () => execution.dispose())
+        if (restricted !== undefined) this.restrictedDelegationTools.set(execution.agent, restricted)
         return execution.run(async (composed) => {
           await request.prepare?.({ agent: execution.agent, own: dispose => composition.own(dispose) })
           composed.throwIfAborted()
@@ -4131,14 +4608,38 @@ export function createNativeHeadlessApplication(context: NativeContext, config: 
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-native-headless', targets: ['host'],
   requires: ['fs', 'sessionPersistence', 'modelExecution', 'agents'],
-  optional: ['tools', 'promptSections', 'sandboxPolicy', 'approval', 'codeRuntime', 'timeContext', 'tmuxContext', 'sessionExecution', 'activeSessions', 'modelSelection', 'agentPresets', 'workspaceRegistry', 'agentInstructions', 'attachments', 'requestContexts', 'sessionReference'],
+  optional: ['tools', 'promptSections', 'sandboxPolicy', 'sandbox', 'approval', 'codeRuntime', 'timeContext', 'tmuxContext', 'sessionExecution', 'activeSessions', 'modelSelection', 'agentPresets', 'workspaceRegistry', 'agentInstructions', 'attachments', 'requestContexts', 'sessionReference', 'shell'],
   provides: ['application', 'rootExecution', 'promptToolPreparation'],
   resolve(input) {
-    const config = resolveNativeHeadlessConfig(input)
+    if (typeof input !== 'object' || input === null || Array.isArray(input)) throw new Error('native-headless: configuration must be an object')
+    const {
+      additionalWritableRoots, requiredOutputPaths, allowWorkspaceFileMutations, intermediateReview, reportRunResult,
+      deliveryChecks, ...turn
+    } = input as Record<string, unknown>
+    const config = resolveNativeHeadlessConfig(turn)
+    const delivery = resolveHeadlessDelivery({
+      additionalWritableRoots, requiredOutputPaths, allowWorkspaceFileMutations, intermediateReview, reportRunResult, deliveryChecks,
+    }, config.cwd)
     return (context) => {
       const promptToolPreparation = createPromptToolPreparation()
       const application = createNativeHeadlessApplication(context, config, context.scope, undefined, promptToolPreparation)
-      context.provide('application', application)
+      context.provide('application', delivery === undefined ? application : {
+        run: (args, signal) => application.run(args, signal, delivery),
+        ...!delivery.reportRunResult ? {} : { createCliRun() {
+          const report = new HeadlessRunReport(delivery)
+          return {
+            async run(args, signal) {
+              const start = performance.now()
+              try { return await application.run(args, signal, delivery, report) }
+              finally { report.runMs = Math.round(performance.now() - start) }
+            },
+            reportExit: exit => report.serialize(exit),
+          }
+        } },
+        ...delivery.additionalWritableRoots.length > 0 || delivery.intermediateReview !== undefined
+          || delivery.reportRunResult || delivery.deliveryChecks.length > 0
+          ? { requiresQuiescentShutdown: true } : {},
+      })
       context.provide('rootExecution', application.rootExecution)
       context.provide('promptToolPreparation', promptToolPreparation)
     }

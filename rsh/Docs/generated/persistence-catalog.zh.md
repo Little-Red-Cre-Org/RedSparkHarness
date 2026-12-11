@@ -468,6 +468,19 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 来源：[`rsh/Engine/goal/goal/src/facts.ts:57`](../../Engine/goal/goal/src/facts.ts)
 
+### `headless/*`
+
+<a id="headlessreview-evidence--log-only"></a>
+
+#### `headless/review-evidence` — log-only
+
+```ts persistence-catalog
+/** Records checkpoint report validation and artifact check results with digests at admission or delivery. */
+'headless/review-evidence': ReviewEvidenceCheck
+```
+
+来源： [`rsh/Engine/core/native-headless/src/intermediate-review.ts:43`](../../Engine/core/native-headless/src/intermediate-review.ts)
+
 ### `hook/*`
 
 <a id="hookinvoked--log-only"></a>

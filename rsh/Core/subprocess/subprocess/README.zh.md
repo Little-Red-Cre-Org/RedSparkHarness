@@ -83,6 +83,8 @@ const output = handle.collected.stdout?.readFrom(0)
 
 -----
 
+受信任的启动器如果在清理完成前保持 stderr 描述符打开，调用方可请求 `ownedCleanup`。此模式要求收集 stderr，并将 EOF 作为完成条件。
+
 <a id="understand-the-implementation"></a>
 ## 理解实现
 

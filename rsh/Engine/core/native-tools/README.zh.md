@@ -27,7 +27,7 @@ Value 贡献声明输出 schema；注册表捕获它，校验分离的 JSON，�
 
 工具注册表在工具参数和声明的返回值上校验闭区间数值边界（`minimum`、`maximum`）和数组项数（`minItems`、`maxItems`）。字符串 `format` 作为注解传递给调用方，具体格式由接收协议校验。
 
-操作所有者只有在身份对应实际生效 cwd 与执行所用精确解析目标时，才可向普通 `authorize` 传入 `sessionContext: { cwdKey, targetKey }`。注册表绑定冻结且已验证的参数，应用负责匹配与持久化。缺失或不完整的上下文不能宣告可记住的审批。`requestApproval` 始终丢弃可复用上下文，仅用于一次沙箱升级；委派调用不会获得可复用候选。
+操作所有者只有在身份对应实际生效 cwd 与执行所用精确解析目标时，才可向普通 `authorize` 传入 `sessionContext: { cwdKey, targetKey }`。注册表绑定冻结且已验证的参数，应用负责匹配与持久化。文件系统变更上下文也可携带后端显示路径，供应用检查解析符号链接前的路径。文件系统审批可要求在规范根目录下按目录描述符发布，工具必须将该要求传给文件系统 Provider。缺失或不完整的上下文不能宣告可记住的审批。`requestApproval` 始终丢弃可复用上下文，仅用于一次沙箱升级；委派调用不会获得可复用候选。
 
 `captureModelSnapshot()` 与 `captureProgramSnapshot()` 将 schema 和执行权绑定到精确注册。`includesRegistration()` 按捕获时的 disposer identity 检查注册。消费方会对模型 schema 或 PTC bindings 所用的同一快照执行可见性检查与调用；同名替代注册不会被视为已捕获注册。空 program snapshot 表示明确的空 binding 集合；缺少 program snapshot 则表示该执行没有捕获 PTC 路径。
 
@@ -35,11 +35,15 @@ Engine 外部操作调用会延迟 `acceptResult()`，直到完整工具结果�
 
 `interceptBeforeCall(interceptor, scope?)` 与 `interceptAfterCall(interceptor, scope?)` 安装两个逐调用决策点。两者都是有序 waterfall：监听器要么用 `next()` 委托，要么自行作答，第一个作答的监听器结束整条链。前置决策允许、带理由拒绝，或向消费应用请求单次批准；`allow` 答案可以替换主体收到的已解析参数——已记录的 `tool/call` 参数不随之改写。后置决策放行主体结果，或将其阻断为失败，内容为纠正性反馈。后置的两种答案都可以附带带来源的用户消息，追加在该结果自身的上下文之后。阻断会丢弃主体提供的上下文，与兼容层 `tools/post-execute` 的规则一致。应用也会为自己的内建工具询问这两个点，因此一条策略按工具名声明一次，而不是按传输通道分别声明。
 
+应用可为单次调用提供 `beforeBody`。注册表在完成授权和可见性检查后、执行注册的工具主体前等待该回调。程序内的嵌套调用继承外层调用的回调，并提供嵌套工具名称和取消信号。
+
 贡献可以声明正数 `timeoutMs` 作为主体预算；注册表只记录它。`aroundExecution(policy, scope?)` 在每个主体外层、结果处理之外安装策略。策略收到冻结的工具声明，并且必须恰好调用一次 `next(signal?)`。替换信号会与调用方信号合并，策略自身的结果即为最终结果。先注册的策略包在后注册的策略外层。`onSettlement(policy, scope?)` 安装同步策略，它看到每个已记录结果及其已解析参数的冻结副本，且只能返回用户消息。应用为其记录的每个结果调用一次 `settlementContexts()`，PTC dispatch 对嵌套调用也这样做。这两个钩子支撑原生超时与重复调用 guard。
 
 纯 `./types` 和 `./presentation` 出口与 Host、Client Consumer 共享持久 PTC 事件 payload、通用调用视图和文件 diff。`./presentation` 是 `GenericCallView`、`ToolCallKind` 与 `FileLocation` 的权威声明；兼容 Tools 重新导出这些声明。注册表入口仅属于 Host。这些声明不安装 PTC executor，也不改变 Session 事件名或 payload 字段。
 
 工具可向活跃会话所有者申请单次审批。应用须通过其所有者能力传递请求，并省略可复用授权。
+
+授予额外可写目录的一次性 Headless 启动会检查直接调用和程序目录中实际捕获的前台 shell 注册。所选 shell 工具在首次模型请求前提供其执行器实施的可写目录。持久 shell 无法满足此要求。
 
 <a id="model-experience"></a>
 ## 模型体验

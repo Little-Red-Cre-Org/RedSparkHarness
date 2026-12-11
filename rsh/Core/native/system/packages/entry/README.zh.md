@@ -13,3 +13,5 @@ kind: "package-library"
 可选操作系统/CPU 平台包携带二进制。Linux 包含 `bin/landlock-run` 和分别用于两种 libc 的 `bin/glibc/system.node` / `bin/musl/system.node`；macOS 包含 `bin/system.node`。flock 绑定缺失或无法加载时，锁获取请求会被拒绝，不在安装时编译。Landlock 仍是遵循既有失败关闭协议的独立可执行文件；不支持的内核或平台探测结果为不可用。
 
 两个 C 源文件随包分发以供审计。参见工作区[架构](../../docs/architecture.md)、[支持矩阵](../../docs/support-matrix.md)和 [CLI 约定](../../docs/cli-contract.md)。
+
+Landlock 的可选监管模式使用 Linux 子进程回收器和信号范围控制，管理并等待完整命令进程树退出。此模式单独进行功能探测，要求 Landlock ABI 6。常规探测和直接执行沿用既有约定。

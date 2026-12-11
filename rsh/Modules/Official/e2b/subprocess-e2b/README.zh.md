@@ -109,6 +109,8 @@ agent 可以在沙箱中打开交互式终端、发送输入、读取输出，�
 
 ### 终止阶梯
 
+Provider 拒绝 `ownedCleanup` 请求，因为收集的 SDK 输出可能在启动器 stderr 到达 EOF 前断开。
+
 终止与回滚共享同一条容错信号路径（`signalRemoteGroups`），在宽限期满时从 `SIGTERM` 升级到 `SIGKILL`，以 SDK kill 作为回退，并在报告成功前用有界进程表探测证明完全停稳；仅含僵尸进程的进程组视为空，`SandboxNotFoundError` 视为完全停稳。
 
 </details>

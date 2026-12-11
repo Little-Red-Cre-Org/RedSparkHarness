@@ -1,0 +1,1 @@
+{"checkpoints":{"schedule-review":{"method":"Assign each job to its listed slot.","evidence":"The schedule lists the job and its slot.","comparison":{"status":"not-applicable","reason":"The job already has an assigned slot."}}}}

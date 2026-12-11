@@ -8,6 +8,18 @@
 
 import { describe, expect, it } from 'vitest'
 import { SANDBOX_UNAVAILABLE, SandboxUnavailableError } from '@redspark/rsh-sandbox'
+import { confirmsOwnedProcessExit } from '@redspark/rsh-sandbox/native'
+
+it('accepts a signal exit only with managed PID namespace ownership', () => {
+  const signalled = { exitCode: null, signal: 'SIGTERM' } as const
+  const namespace = { kind: 'pid-namespace' } as const
+  const supervisor = { kind: 'supervised-exit', unconfirmedExitCode: 126 } as const
+  expect(confirmsOwnedProcessExit(namespace, signalled)).toBe(true)
+  expect(confirmsOwnedProcessExit(namespace, undefined)).toBe(false)
+  expect(confirmsOwnedProcessExit(supervisor, signalled)).toBe(false)
+  expect(confirmsOwnedProcessExit(supervisor, { exitCode: 126, signal: null })).toBe(false)
+  expect(confirmsOwnedProcessExit(supervisor, { exitCode: 0, signal: null })).toBe(true)
+})
 
 describe('SandboxUnavailableError', () => {
   it('carries the structured { name, code } identity consumers key on', () => {

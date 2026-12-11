@@ -25,6 +25,8 @@ Use `dsh-sandbox` to run a subprocess and everything it spawns under a per-call 
 <a id="use-this-package"></a>
 ## Use this package
 
+The optional `requireOwnedProcesses` policy requires full filesystem enforcement and a positively identified foreground process owner.
+
 Compose this service with one backend and a confined consumer, and every command the consumer runs executes under the policy you resolve — you see only the confinement result and its enforcement completeness, never the platform runner. The `./native` entry declares the Session sandbox policy and reads the last explicit mode from the Session log.
 
 ### When to choose it
@@ -97,7 +99,7 @@ The ladder is a closed table — `read-only` may escalate to `workspace-write` o
 
 ### Writable roots
 
-`workspace-write` means "the workspace root plus the host temp areas": `writableRoots` derives that allow-list canonically, resolving symlinks and deduplicating, so the Seatbelt profile and the in-process fs fence grant exactly the same roots.
+`writableRoots` derives workspace, explicit Host grants and backend temporary areas for `workspace-write`. It rejects additional roots that overlap each other or a standing writable directory. Providers keep their existing temporary-area semantics.
 
 </details>
 

@@ -63,6 +63,8 @@ Linux 普通进程和终端进程即使在 bootstrap 消费启动请求前被取
 
 -----
 
+使用 `ownedCleanup` 时，Provider 在报告完成或进程范围退出前等待 stderr 实际到达 EOF。它向启动器发送 SIGTERM，后续终止由启动器的进程所有者负责。
+
 <a id="understand-the-implementation"></a>
 ## 理解实现
 

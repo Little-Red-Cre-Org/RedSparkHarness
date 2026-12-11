@@ -128,6 +128,8 @@ Read these pages when the package-level contract is not enough. They move from t
 
 -----
 
+Persistent terminal creation refuses a Session with one-shot additional writable roots.
+
 <a id="model-experience"></a>
 ## Model Experience
 

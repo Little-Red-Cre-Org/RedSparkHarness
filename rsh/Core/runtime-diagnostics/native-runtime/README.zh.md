@@ -82,10 +82,12 @@ interface NativePluginInventory {
 
 `context.groupInstallations()` 将安装所在作用域及其后代组成共同移除和替换的安装组。成员请求或所选依赖变化时，所有成员一起重启，即使其他成员的请求未变。无关作用域保留其所有者。任何受影响资源释放之前，全部受影响所有者的注册先完成排空；`ResourceOwner.drainRegistrations()` 提供该取消屏障，但不释放资源。安装组注册归所属安装持有，并支持幂等的提前解除。
 
+应用可设置 `requiresQuiescentShutdown`，使 CLI 在清理完成前被迫退出时报告非零状态。
+
 <a id="entry-metadata"></a>
 ## 入口元数据
 
-`parseNativeEntryManifest(value, exports)` 在导入入口前校验 `package.json.dsh.native`。修订版 1 声明已导出的包子路径、Host/Client 目标和必需、可选、提供的服务名称。`validateNativePluginEntry(plugin, manifest)` 随后在规划前核对具名 `plugin` 导出与元数据是否一致。[CLI 原生加载器](../../../Programs/CLI/README.zh.md#profiles)使用这两项检查；本库不读取包文件，也不启动应用。应用 Provider 提供 `NativeApplication.run(args, signal)`；CLI 经 `host.runOwned()` 调用，并等待 Host 完成资源释放。
+`parseNativeEntryManifest(value, exports)` 在导入入口前校验 `package.json.dsh.native`。修订版 1 声明已导出的包子路径、Host/Client 目标和必需、可选、提供的服务名称。`validateNativePluginEntry(plugin, manifest)` 随后在规划前核对具名 `plugin` 导出与元数据是否一致。[CLI 原生加载器](../../../Programs/CLI/README.zh.md#profiles)使用这两项检查；本库不读取包文件，也不启动应用。应用 Provider 提供 `NativeApplication.run(args, signal)`；CLI 经 `host.runOwned()` 调用，并等待 Host 完成资源释放。应用可提供 `createCliRun()`，向 CLI 提供单次调用及其对应的退出报告器。启动器提供选定的退出状态、观察到的中断和 Host 关闭事实，也适用于强制退出。
 
 <a id="events"></a>
 ## 事件

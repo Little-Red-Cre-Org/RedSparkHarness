@@ -62,6 +62,8 @@ Read these pages when the package-level contract is not enough. They move from t
 
 Native background jobs publish live stdout and tagged stderr to `job_output`; settled output replaces the live tail with the existing loss, spill, and sandbox notices.
 
+In [one-shot Headless delivery](../../../../Engine/core/native-headless/README.md#configuration), this tool verifies its selected shell and rejects background starts and sandbox escalation when the Session carries additional writable roots.
+
 ## Model Experience
 
 ### Tool schemas

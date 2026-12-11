@@ -1,0 +1,10 @@
+version: 1
+scenario: workspace-file-approval
+profile: native-headless
+composition: native-headless-workspace-file-approval
+recording: authored
+header:
+  class: native-headless-workspace-file-approval
+  pin: true
+workspace:
+  final: true

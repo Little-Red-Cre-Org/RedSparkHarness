@@ -15,7 +15,7 @@ landlock-run --probe
 - A grant on a non-directory keeps only its file-compatible access bits (this is how a `--rw /dev/null` grant works).
 - `--`: mandatory separator; everything after it is the command argv, exec'd via `execvp` with the launcher's environment unchanged.
 - `--probe`: mutually exclusive with grants and a command.
-- No other flags, no environment-variable inputs.
+- Supervised execution uses the additional flags below. The launcher takes no environment-variable inputs.
 
 ## Exit codes
 
@@ -32,3 +32,9 @@ landlock-run --probe
 ## Confinement semantics
 
 The launcher sets `no_new_privs`, installs the ruleset on itself, and `exec`s the command; the ruleset is inherited across `execve`, so every descendant process is equally confined. The ruleset governs the filesystem accesses of the kernel's negotiated Landlock ABI (up to ABI 5); accesses newer than the running ABI are not governed and are the difference between `full` and `partial`.
+
+## Supervised execution
+
+`landlock-run --probe-supervision` accepts no other arguments. It starts a restricted child, verifies that the child cannot signal its supervisor, and reports `landlock: supervision available` only after observing child exit. It fails closed when Landlock signal scoping (ABI 6), subreaper setup or the procfs child list is unavailable.
+
+`landlock-run --supervise [--ro <path>]... [--rw <path>]... -- <argv>...` starts the confined command as a child of a Linux subreaper. The child inherits the filesystem policy and cannot signal the supervisor. The supervisor runs in its own session and drains on command exit, proxy-forwarded termination, or proxy death. It stops and reaps descendants that created new process groups or sessions and returns the command outcome only after the kernel reports an empty child set. Exit 126 reports an unconfirmed drain. A command exit of 126 is returned as 124 in supervised mode. A command terminated by a signal has status 128 plus the signal number.

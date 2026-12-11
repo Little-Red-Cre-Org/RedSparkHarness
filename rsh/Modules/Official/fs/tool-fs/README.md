@@ -128,6 +128,8 @@ Read these pages when the package-level contract is not enough. They move from t
 
 -----
 
+Ordinary `write` and `edit` pass their resolved mutation identity and backend display path to the application approval authority. In [one-shot Headless delivery](../../../../Engine/core/native-headless/README.md#configuration), a declared destination or opted-in workspace file mutation can satisfy ordinary authorization. The filesystem Provider checks confinement and applies any descriptor-bound publication requirement from the authorization. Write and edit retain the observation-policy intent.
+
 <a id="model-experience"></a>
 ## Model Experience
 

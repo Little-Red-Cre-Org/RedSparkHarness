@@ -61,3 +61,9 @@ while IFS= read -r tarball; do npm publish "rsh/Core/native/system/dist/npm/${ta
 ```
 
 Do not commit `.npmrc` files with tokens or registry overrides.
+
+## Release notes
+
+### 0.2.0
+
+Landlock adds an opt-in signal-scoped supervisor and a functional supervision probe. The supervisor drains descendant processes before returning the command status. See [the launcher CLI contract](cli-contract.md#supervised-execution).

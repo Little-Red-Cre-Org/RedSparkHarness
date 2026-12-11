@@ -28,6 +28,7 @@
         "tools",
         "promptSections",
         "sandboxPolicy",
+        "sandbox",
         "approval",
         "codeRuntime",
         "timeContext",
@@ -40,7 +41,8 @@
         "agentInstructions",
         "attachments",
         "requestContexts",
-        "sessionReference"
+        "sessionReference",
+        "shell"
       ],
       "provides": [
         "application",
@@ -116,6 +118,7 @@
     "@redspark/rsh-native-tools": "workspace:^",
     "@redspark/rsh-native-prompt": "workspace:^",
     "@redspark/rsh-sandbox": "workspace:^",
+    "@redspark/rsh-shell": "workspace:^",
     "@redspark/rsh-approval-definition": "workspace:^",
     "@redspark/rsh-code-runtime-definition": "workspace:^",
     "@redspark/rsh-native-time-context": "workspace:^",

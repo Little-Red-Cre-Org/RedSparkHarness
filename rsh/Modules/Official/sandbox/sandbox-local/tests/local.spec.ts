@@ -8,7 +8,7 @@
  */
 
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NativeHost, NativeScope, resolveInstallation } from '@redspark/rsh-native-runtime'
@@ -93,6 +93,31 @@ describe('profile dialects', () => {
 
   it('landlock workspace-write: adds the host /tmp and the workspace root', () => {
     expect(landlockProfileArgs(WW)).toEqual(['--ro', '/', '--rw', '/dev/null', '--rw', '/tmp', '--rw', '/ws'])
+  })
+
+  it('binds an explicit writable directory and keeps Bubblewrap as the private namespace init', async () => {
+    const dir = mkdtempSync(join(homedir(), '.dsh-runner-writable-root-'))
+    tempDirs.push(dir)
+    const root = realpathSync.native(dir)
+    const policy = { ...WW, additionalWritableRoots: [root] }
+    const { sandbox } = await setup({}, { platform: 'linux', probeBwrap: () => true })
+    const confined = sandbox.confine(['true'], policy)
+    expect(confined.argv.slice(-5)).toEqual(['--bind', root, root, '--', 'true'])
+    expect(confined.argv).toContain('--unshare-pid')
+    expect(confined.argv).not.toContain('--as-pid-1')
+    expect(confined.argv).not.toContain('--new-session')
+    expect(confined.processOwnership).toEqual({ kind: 'pid-namespace' })
+  })
+
+  it('refuses explicit writable roots without exact process ownership', async () => {
+    const landlock = await setup({}, { chain: ['bwrap', 'landlock'], probeBwrap: () => false, probeLandlock: () => 'full',
+      probeLandlockSupervision: () => false })
+    const seatbelt = await setup({}, { platform: 'darwin' })
+    const windows = await setup({}, { platform: 'win32' })
+    const policy = { ...WW, additionalWritableRoots: ['/explicit'] }
+    expect(() => landlock.sandbox.confine(['true'], policy)).toThrow('landlock cannot enforce additionalWritableRoots')
+    expect(() => seatbelt.sandbox.confine(['true'], policy)).toThrow('seatbelt cannot enforce additionalWritableRoots')
+    expect(() => windows.sandbox.confine(['true'], policy)).toThrow('windows-acl cannot enforce additionalWritableRoots')
   })
 
   it('seatbelt read-only: allow-default with every file write denied except the /dev/null literal', () => {

@@ -1,0 +1,10 @@
+version: 1
+scenario: checkpoint-evidence
+profile: native-headless
+composition: native-headless-checkpoint-evidence
+recording: authored
+header:
+  class: native-headless-checkpoint-evidence
+  pin: true
+workspace:
+  final: true

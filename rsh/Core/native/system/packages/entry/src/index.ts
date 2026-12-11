@@ -30,6 +30,9 @@ export const LAUNCHER_BIN = 'landlock-run'
  */
 export const LAUNCHER_FAILURE_EXIT = 125
 
+/** Reserved supervised exit status when the owner could not observe an empty child set. */
+export const SUPERVISION_UNCONFIRMED_EXIT = 126
+
 /**
  * The probe's verdict on this host: `full` when the running kernel enforces
  * every access the launcher can govern, `partial` when an older Landlock ABI
@@ -49,6 +52,8 @@ export interface LauncherGrants {
   readonly readOnly?: readonly string[]
   /** Roots granted full filesystem access beneath (the launcher's `--rw`). */
   readonly readWrite?: readonly string[]
+  /** Run under a signal-isolated subreaper that drains before reporting exit. */
+  readonly supervise?: boolean
 }
 
 /**
@@ -93,6 +98,7 @@ export function launcherPath(
  */
 export function grantArgs(grants: LauncherGrants): string[] {
   return [
+    ...grants.supervise ? ['--supervise'] : [],
     ...(grants.readOnly ?? []).flatMap(root => ['--ro', root]),
     ...(grants.readWrite ?? []).flatMap(root => ['--rw', root]),
   ]
@@ -124,4 +130,19 @@ export function probe(
   })
   if (result.status !== 0) return 'unusable'
   return /partially enforced/.test(result.stdout) ? 'partial' : 'full'
+}
+
+/**
+ * Check that the installed launcher can supervise a signal-scoped child on this kernel.
+ * @param launcher - the platform launcher binary.
+ * @param options - subprocess probe timeout in milliseconds.
+ * @returns whether the functional supervision probe succeeded.
+ */
+export function probeSupervision(
+  launcher = launcherPath(), options: { timeoutMs?: number } = {},
+): boolean {
+  const result = spawnSync(launcher, ['--probe-supervision'], {
+    timeout: options.timeoutMs ?? 2000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+  })
+  return result.status === 0 && result.stdout.trim() === 'landlock: supervision available'
 }

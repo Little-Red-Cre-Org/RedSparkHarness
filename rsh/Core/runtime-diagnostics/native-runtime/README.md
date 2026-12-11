@@ -82,10 +82,12 @@ The public `ResourceOwner` retains resources acquired during a nested execution.
 
 `context.groupInstallations()` groups the installing scope and its descendants for removal and replacement. Changing a member request or selected dependency restarts every member, even when another member's request is unchanged. Unrelated scopes retain their owners. Every affected owner's registrations drain before any affected resource is released; `ResourceOwner.drainRegistrations()` exposes that cancellation barrier without disposing resources. The grouping registration belongs to its installation and supports idempotent early removal.
 
+An application can set `requiresQuiescentShutdown` so the CLI reports a nonzero status when forced to exit before cleanup.
+
 <a id="entry-metadata"></a>
 ## Entry metadata
 
-`parseNativeEntryManifest(value, exports)` validates `package.json.dsh.native` before importing the entry. Revision 1 declares an exported package subpath, Host/Client targets and required, optional and provided service names. `validateNativePluginEntry(plugin, manifest)` then checks the named `plugin` export against that declaration before planning. The [CLI native loader](../../../Programs/CLI/README.md#profiles) uses both checks; this library does not read package files or launch an application. An application Provider exposes `NativeApplication.run(args, signal)`; the CLI invokes it through `host.runOwned()` and waits for host disposal.
+`parseNativeEntryManifest(value, exports)` validates `package.json.dsh.native` before importing the entry. Revision 1 declares an exported package subpath, Host/Client targets and required, optional and provided service names. `validateNativePluginEntry(plugin, manifest)` then checks the named `plugin` export against that declaration before planning. The [CLI native loader](../../../Programs/CLI/README.md#profiles) uses both checks; this library does not read package files or launch an application. An application Provider exposes `NativeApplication.run(args, signal)`; the CLI invokes it through `host.runOwned()` and waits for host disposal. An application may provide `createCliRun()` to give the CLI one invocation and its matching exit reporter. The launcher supplies the selected exit status, observed interruption and Host shutdown facts, including forced exits.
 
 <a id="events"></a>
 ## Events

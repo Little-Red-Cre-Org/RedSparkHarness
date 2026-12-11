@@ -61,6 +61,8 @@ Native 配置将 `@redspark/rsh-tool-pwsh` 与选定的 `shell` Provider、`tool
 
 原生后台任务向 `job_output` 发布实时 stdout 和带标记的 stderr；结束后使用既有丢失、溢出及沙箱提示替换实时尾部输出。
 
+在[一次性 Headless 交付](../../../../Engine/core/native-headless/README.zh.md#configuration)中，若 Session 带有额外可写目录，此工具会验证所选 shell，并拒绝启动后台作业和申请沙箱提权。
+
 ## 模型体验
 
 ### 工具 schema

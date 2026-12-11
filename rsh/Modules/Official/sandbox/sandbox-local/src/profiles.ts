@@ -15,10 +15,14 @@ import type { ProcessSandboxChildPaths, SandboxPolicy } from '@redspark/rsh-sand
  * @returns profile arguments before the trailing separator and command argv.
  */
 export function bwrapProfileArgs(policy: SandboxPolicy): string[] {
+  // The trusted namespace init must stay in the subprocess Provider's managed range.
   const args = ['--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--proc', '/proc', '--die-with-parent']
   if (policy.mode === 'workspace-write') {
     args.push('--tmpfs', '/tmp')
-    args.push('--bind', policy.workspaceRoot, policy.workspaceRoot)
+    const roots = policy.additionalWritableRoots?.length
+      ? writableRoots(policy, []).sort((left, right) => pathDepth(left) - pathDepth(right))
+      : [policy.workspaceRoot]
+    for (const root of roots) args.push('--bind', root, root)
   }
   return args
 }
@@ -92,11 +96,14 @@ export function bwrapChildProfileArgs(policy: SandboxPolicy, paths: ProcessSandb
  * @returns launcher grant arguments before the trailing separator and command argv.
  */
 export function landlockProfileArgs(policy: SandboxPolicy): string[] {
+  if (policy.mode === 'workspace-write' && policy.additionalWritableRoots?.length) {
+    return landlockGrantArgs({ supervise: true, readOnly: ['/'], readWrite: ['/dev/null', ...writableRoots(policy, ['/tmp'])] })
+  }
   const readWrite = ['/dev/null']
   if (policy.mode === 'workspace-write') {
     readWrite.push('/tmp', policy.workspaceRoot)
   }
-  return landlockGrantArgs({ readOnly: ['/'], readWrite })
+  return landlockGrantArgs({ readOnly: ['/'], readWrite, ...policy.requireOwnedProcesses ? { supervise: true } : {} })
 }
 
 /**

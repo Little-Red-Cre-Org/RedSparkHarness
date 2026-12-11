@@ -2055,6 +2055,33 @@ it('applies the Session allowlist to Native file-reference guidance in model req
   }
 })
 
+it('rejects a fork that would inherit one-shot writable roots before creating its destination', async () => {
+  const state = await fixture([textResponse('Source settled.')], { fileReferences: true })
+  try {
+    const route = brandString<NativeRootRouteId>('root')
+    const source = SessionId('expired-writable-roots')
+    const id = SessionId('delivery-fork')
+    const signal = new AbortController().signal
+    await state.rootExecution.execute({ route, id: source, resume: false,
+      message: createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Deliver.' }] }) }, signal)
+    await state.rootExecution.maintenance({ route, id: source, resume: true }, async (owner) => {
+      const section = { name: 'sandbox:one-shot-writable-roots', text: 'The host granted a delivery directory.' }
+      owner.append('user/message', createUserMessage({
+        source: { kind: 'plugin', plugin: '@redspark/rsh-system-prompt', form: 'snapshot', sections: [section] },
+        content: [{ type: 'text', text: section.text }],
+      }), { surfaceOp: 'append' })
+      await owner.flush()
+    }, signal)
+    await expect(state.rootExecution.fork({ route, source, id }, signal))
+      .rejects.toThrow('a fork cannot inherit expired one-shot writable roots')
+    expect((await storedSessions(state.sessions)).map(row => row.id)).toEqual([source])
+    expect(state.adapter.requests).toHaveLength(1)
+  } finally {
+    await state.host.stop()
+    await rm(state.directory, { recursive: true, force: true })
+  }
+})
+
 it('rejects prompt-mismatched admissions before persisting resume or fork facts', async () => {
   const original = await fixture([textResponse('Source Session ready.')], { fileReferences: true, allowedTools: [] })
   let activeHost: (typeof original)['host'] | undefined = original.host

@@ -25,6 +25,8 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
+受信任的调用方可设置 `cleanEnvironment`，仅使用显式环境变量和 shell 默认值，并禁用环境继承及溢写文件。
+
 当 agent（智能体）或进程内插件需要运行 shell 命令并读取输出，或启动后台进程并轮询它时，使用 `ShellOperations`。它是每个 shell 执行器与面向模型的 `bash`/`pwsh` 工具共同依赖的约定，因此基于它编写的代码可以运行在任意执行器实现之上。
 
 ### 前台命令
@@ -106,6 +108,8 @@ console.log(result.exitCode, result.stdout.text)
 <a id="model-experience"></a>
 
 可信调用者可通过 `resolve()` 传递 `onOutput`，观察 UTF-8 文本而不消耗后台输出读取。
+
+Provider 若能实施完整文件策略，并在[一次性 Headless 交付](../../../../Engine/core/native-headless/README.zh.md#configuration)中等待受管理的前台进程退出，可提供 `assertOneShotConfinement`。
 
 ## 模型体验
 

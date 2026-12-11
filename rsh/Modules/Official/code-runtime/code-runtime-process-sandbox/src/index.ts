@@ -7,7 +7,7 @@ import {
   type NativeCodeRuntime, type ResolvedNativeWorkerThreadCodeRuntimeConfig,
   type CodeBindingNamespace, type CodeJsonValue, type CodeRunFailure, type CodeRunResult, type NativeCodeRunRequest,
 } from '@redspark/rsh-native-code-runtime'
-import { classifyRunnerFailure, isRunnerSpawnFailure, SandboxUnavailableError, type ProcessSandbox } from '@redspark/rsh-sandbox/native'
+import { classifyRunnerFailure, confirmsOwnedProcessExit, isRunnerSpawnFailure, SandboxUnavailableError, type ProcessSandbox } from '@redspark/rsh-sandbox/native'
 import type { SubprocessHandle, SubprocessOperations } from '@redspark/rsh-subprocess/native'
 import type { SessionSandboxPolicy } from '@redspark/rsh-sandbox/native'
 
@@ -99,6 +99,10 @@ export class ProcessSandboxCodeRuntime implements NativeCodeRuntime {
     const child = nativeCodeRuntimeChildPath()
     const sourceLoader = child.endsWith('.ts') ? ['--import', import.meta.resolve('tsx/esm')] : []
     const confined = this.sandbox.confine([process.execPath, ...sourceLoader, child], { ...executionPolicy, mode: executionPolicy.mode })
+    if (executionPolicy.additionalWritableRoots?.length
+      && (confined.enforcement !== 'full' || confined.processOwnership === undefined)) {
+      throw new SandboxUnavailableError(executionPolicy.mode, 'one-shot code runtime requires exact process ownership and full file confinement')
+    }
     const namespaces = request.bindings.map(namespace => ({
       global: namespace.global, names: Object.keys(namespace.functions),
       ...namespace.errorClass === undefined ? {} : { errorClass: namespace.errorClass },
@@ -110,6 +114,7 @@ export class ProcessSandboxCodeRuntime implements NativeCodeRuntime {
         argv: confined.argv, cwd: executionPolicy.workspaceRoot,
         stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: this.config.maxOutputBytes } },
         graceMs: this.config.maxWallMs,
+        ...confined.processOwnership?.kind === 'supervised-exit' ? { ownedCleanup: true } : {},
       })
     } catch (error: unknown) {
       if (isRunnerSpawnFailure(error, confined.argv[0], executionPolicy.workspaceRoot)) {
@@ -117,10 +122,34 @@ export class ProcessSandboxCodeRuntime implements NativeCodeRuntime {
       }
       throw error
     }
+    let exitEvidence: Promise<void> | undefined
+    const verifyProcessExit = async (): Promise<void> => {
+      if (executionPolicy.onProcessDrainFailure === undefined) {
+        await handle.waitForExit()
+        return
+      }
+      const [outcome, drained] = await Promise.allSettled([handle.done, handle.waitForExit()])
+      if (outcome.status === 'rejected' || drained.status === 'rejected') {
+        const failures = [outcome, drained].flatMap(result => result.status === 'rejected' ? [result.reason as unknown] : [])
+        throw new AggregateError(failures, 'one-shot code runtime could not observe process exit')
+      }
+      if (!drained.value || confined.processOwnership === undefined
+        || !confirmsOwnedProcessExit(confined.processOwnership, outcome.value)) {
+        throw new Error('one-shot code runtime could not confirm process quiescence')
+      }
+    }
+    const waitForProcessExit = (): Promise<void> => exitEvidence ??= verifyProcessExit()
     if (handle.stdin === undefined || handle.stdout === undefined) {
+      const failure = new Error('code-runtime-process-sandbox: subprocess provider did not supply protocol pipes')
       handle.terminate()
-      await handle.waitForExit()
-      throw new Error('code-runtime-process-sandbox: subprocess provider did not supply protocol pipes')
+      try {
+        await waitForProcessExit()
+      } catch (drain: unknown) {
+        const combined = new AggregateError([failure, drain], 'code runtime startup and owned cleanup failed')
+        executionPolicy.onProcessDrainFailure?.(combined)
+        throw combined
+      }
+      throw failure
     }
     const stdin = handle.stdin
 
@@ -216,7 +245,7 @@ export class ProcessSandboxCodeRuntime implements NativeCodeRuntime {
         pending = Buffer.concat([pending, bytes.subarray(offset)])
       }
       const outcome = await handle.done
-      await handle.waitForExit()
+      await waitForProcessExit()
       const stderr = handle.collected.stderr?.readFrom(0).text ?? ''
       const fatal = classifyRunnerFailure(outcome.exitCode, stderr, confined.runnerFailureRules)
       if (fatal !== undefined) throw new SandboxUnavailableError(executionPolicy.mode, fatal.detail)
@@ -230,7 +259,13 @@ export class ProcessSandboxCodeRuntime implements NativeCodeRuntime {
       notifyStop({ kind: 'worker-exit', message: error instanceof Error ? error.message : String(error) })
       handle.terminate()
       try { await handle.done } catch { /* The original protocol or spawn failure remains authoritative. */ }
-      await handle.waitForExit()
+      try {
+        await waitForProcessExit()
+      } catch (drain: unknown) {
+        primaryFailure = error === drain ? drain : new AggregateError([error, drain], 'code runtime execution and owned cleanup failed')
+        executionPolicy.onProcessDrainFailure?.(primaryFailure)
+        throw primaryFailure
+      }
       if (override !== undefined) return failure(override.kind, override.message)
       if (error instanceof SandboxUnavailableError) { primaryFailure = error; throw error }
       if (isRunnerSpawnFailure(error, confined.argv[0], executionPolicy.workspaceRoot)) {

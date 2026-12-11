@@ -146,6 +146,7 @@ export class E2BSubprocessBackend implements SubprocessOperations {
   /** @inheritdoc */
   spawn(spec: SubprocessSpawnSpec): SubprocessHandle {
     if (this.disposing) throw new Error('subprocess-e2b: service is disposing')
+    if (spec.ownedCleanup) throw new Error('subprocess-e2b: owned cleanup requires a local launcher stderr descriptor')
     const program = spec.argv[0]
     if (program === undefined || program.length === 0) {
       throw new Error('invalid argv: expected a non-empty program name at argv[0]')

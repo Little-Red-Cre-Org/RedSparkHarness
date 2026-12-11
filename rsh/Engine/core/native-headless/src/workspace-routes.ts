@@ -45,7 +45,12 @@ const posixSystemDirectories = ['/bin', '/boot', '/dev', '/etc', '/lib', '/lib64
   '/System', '/Library', '/private/etc', '/private/var']
 const windowsSystemDirectories = ['windows', 'program files', 'program files (x86)', 'programdata']
 
-function isProtectedSystemDirectory(path: string): boolean {
+/**
+ * Apply the local system-directory exclusions used for workspace authority.
+ * @param path - a canonical absolute filesystem path.
+ * @returns whether the path belongs to a system directory or is a filesystem root.
+ */
+export function isProtectedSystemDirectory(path: string): boolean {
   if (parse(path).root === path) return true
   if (process.platform === 'win32') {
     // Drive and UNC roots alike, so \\host\C$\Windows is still protected.

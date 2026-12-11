@@ -25,6 +25,8 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
+带 `requireOwnedProcesses` 的只读检查策略也要求 bwrap 私有 PID 命名空间或受监管的 Landlock。自定义运行器无法声明该所有权。
+
 在 Native Host 中安装此 Provider，为受限执行器提供 `sandbox`。
 
 ### 何时选择
@@ -80,6 +82,8 @@ bwrap profile 组合只读宿主根目录、全新 `/dev` 与私有 PID 命名�
 Seatbelt profile 默认允许，带 `(deny file-write*)` 与来自共享 `writableRoots` 辅助函数的写入 allow-list，因此恰好管辖模式承诺的文件操作；每个根目录都经过规范化，因为 Seatbelt 匹配解析后的路径（`/tmp` 就是 `/private/tmp`）。
 
 Windows 档为每个工作区保留一个确定性写入 SID 和常驻 ACE，同时为每个活跃的会话/工作区对分配一个随机私有临时目录，以及不同的 SID 和可撤销 ACE——共享工作区的会话共享其预期写权限，却不会继承彼此的临时目录权限。新的提供方总会选择新的临时路径和 SID，因此崩溃残留既无法阻止恢复的会话，也无法向其授权。该档报告 `partial` 强制执行，因为受限令牌必须保留 Everyone，且 NTFS 硬链接会把同一文件对象别名为多个路径。
+
+对于要求精确进程归属的命令，bwrap 自身的 PID 1 在命名空间关闭前始终留在受管理的子进程范围内。观察到运行器退出后，包括因信号退出，仍须确认该范围内的进程已全部退出。受监管 Landlock 使用具备信号范围控制的子进程回收器，并要求监管探测成功且监管器的退出状态确认清理完成。Provider 固定可写目录之外的运行器路径，并拒绝其他运行器。
 
 原生 child 限制会保留策略现有的可写根目录，并增加调用方的 `privateHome`。bwrap 会应用只读与可写 bind，并用 `--chdir` 设置 `cwd`；Landlock 和 Seatbelt 会保留策略授权并增加 child home。自定义 `runnerCommand` 必须支持相同的 bwrap 兼容 child profile，包括 `--chdir` 和精确 bind；其强制执行仍由操作方断言。
 

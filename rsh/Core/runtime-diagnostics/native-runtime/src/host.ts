@@ -4,8 +4,36 @@ import { NativeScope, ResourceOwner, type Disposer, type NativeScopeId } from '.
 import { brandString, type Branded } from '@redspark/rsh-brand'
 import type { NativeServices } from './index.ts'
 
+/** Exit and teardown facts observed by the Native CLI launcher. */
+export interface NativeCliExit {
+  readonly exitCode: number
+  readonly cleanup: 'completed' | 'failed' | 'unconfirmed'
+  readonly signal?: 'SIGINT' | 'SIGTERM'
+  readonly exception?: true
+  readonly elapsedMs: number
+  readonly shutdownMs?: number
+}
+
+/** A single CLI invocation and its exact terminal reporter. */
+export interface NativeCliRun {
+  run(args: readonly string[], signal: AbortSignal): Promise<number>
+  /**
+   * Render one terminal stderr record before the launcher exits.
+   * @param exit - final CLI status and available teardown facts.
+   * @returns the record as one JSON line without its newline.
+   */
+  reportExit(exit: NativeCliExit): string
+}
+
 /** Program entry selected by a profile; exit follows its completed resource drain. */
 export interface NativeApplication {
+  /** A forced CLI exit cannot report success before this application's owned cleanup finishes. */
+  readonly requiresQuiescentShutdown?: true
+  /**
+   * Create fresh reporting state for the selected CLI invocation.
+   * @returns the run and reporter sharing that invocation's state.
+   */
+  createCliRun?(): NativeCliRun
   run(args: readonly string[], signal: AbortSignal): Promise<number>
 }
 

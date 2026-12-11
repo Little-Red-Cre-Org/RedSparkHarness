@@ -22,6 +22,8 @@ The seam separates the **model-/plugin-facing request** (optional `workdir`/`tim
  * fully-resolved {@link ShellExecSpec}.
  */
 interface ShellExecRequest {
+  /** Use only explicit environment and shell dialect defaults, excluding ambient variables. */
+  cleanEnvironment?: true
   /** Observe decoded captured output without consuming it; the callback must not throw.
    * @param stream - stdout or stderr.
    * @param text - UTF-8 text delivered before cancellation or settlement.
@@ -77,6 +79,8 @@ interface ShellExecRequest {
  * background processes have no executor timeout.
  */
 interface ShellExecSpec {
+  /** Resolved request to exclude the ambient environment. */
+  cleanEnvironment?: true
   /** Output observer carried through from {@link ShellExecRequest.onOutput}. */
   onOutput?: (stream: 'stdout' | 'stderr', text: string) => void
   command: string

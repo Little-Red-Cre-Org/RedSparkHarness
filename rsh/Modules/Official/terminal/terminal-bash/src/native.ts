@@ -51,6 +51,7 @@ export const plugin: NativePlugin = {
         type: config.backendType,
         async spawn(spec): Promise<NativeTerminalSession> {
           const selected = policy.resolve({ session: spec.session })
+          if (selected.additionalWritableRoots?.length) throw new Error('terminal-bash: persistent terminals are unavailable with one-shot writable roots')
           const releaseMode = spec.session.onBeforeAppend((event) => {
             if (event.type === 'sandbox/mode' && event.data.mode !== selected.mode) {
               throw new Error(`cannot change sandbox mode from "${selected.mode}" to "${event.data.mode}" while persistent terminals are open or being created`)

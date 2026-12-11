@@ -128,6 +128,8 @@ installations:
 
 -----
 
+带有一次性额外可写目录的 Session 无法创建持久终端。
+
 <a id="model-experience"></a>
 ## 模型体验
 

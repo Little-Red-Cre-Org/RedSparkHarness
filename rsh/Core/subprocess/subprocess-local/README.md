@@ -62,6 +62,8 @@ An executable that cannot be resolved fails loud with a stable error. `done` rej
 
 -----
 
+With `ownedCleanup`, the Provider waits for real stderr EOF before reporting completion or managed-range exit. It sends SIGTERM to the launcher and leaves escalation to the launcher’s process owner.
+
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 

@@ -395,6 +395,42 @@ describe('spawnSubprocess', () => {
       await waitGone(descendant)
     }
   })
+
+  it.skipIf(process.platform !== 'linux')('waits for the detached cleanup owner after the launch group is killed', async () => {
+    const pidFile = join(spillDir, 'owned-cleanup-holder.pid')
+    let proxy: ReturnType<typeof nodeSpawn> | undefined
+    let holder: number | undefined
+    const running = spawnSubprocess(spec('unused', {
+      ownedCleanup: true,
+      graceMs: 10,
+      argv: [process.execPath, '--input-type=module', '-e', `
+        import { spawn } from 'node:child_process';
+        import { writeFileSync } from 'node:fs';
+        const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+          detached: true, stdio: ['ignore', 'ignore', 'inherit'],
+        });
+        if (!holder.pid) throw Error('could not start cleanup owner');
+        writeFileSync(process.argv[1], String(holder.pid));
+        setInterval(() => {}, 1000);
+      `, pidFile],
+    }), { spawn: (...args) => { proxy = nodeSpawn(...args); return proxy } })
+    let done = false
+    void running.done.then(() => { done = true }, () => { done = true })
+    try {
+      holder = await waitForPidFile(pidFile)
+      const pid = proxy?.pid
+      if (pid === undefined) throw new Error('missing launch proxy')
+      process.kill(-pid, 'SIGKILL')
+      expect(await running.waitForExit(AbortSignal.timeout(75))).toBe(false)
+      expect(done).toBe(false)
+    } finally {
+      if (holder !== undefined) process.kill(holder, 'SIGTERM')
+      if (proxy?.exitCode === null && proxy.signalCode === null) proxy.kill('SIGKILL')
+      await running.done
+    }
+    await expect(running.done).resolves.toMatchObject({ signal: 'SIGKILL' })
+    await expect(running.waitForExit()).resolves.toBe(true)
+  })
 })
 
 describe('stdin and extra env (set by in-process plugins)', () => {

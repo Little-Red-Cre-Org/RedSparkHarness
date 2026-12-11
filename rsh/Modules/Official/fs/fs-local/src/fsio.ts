@@ -6,10 +6,11 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { chmod, link, lstat, mkdir, open, readFile, realpath, readdir, rename, rm, stat } from 'node:fs/promises'
+import { constants, createReadStream, statfsSync } from 'node:fs'
+import { chmod, link, lstat, mkdir, open, readFile, readlink, realpath, readdir, rename, rm, rmdir, stat, unlink,
+  type FileHandle } from 'node:fs/promises'
 import type { BigIntStats, Dirent, Stats } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { TextDecoder } from 'node:util'
 import { FsError, FsTargetKey, FsVersion } from '@redspark/rsh-fs/types'
 import { copyFileDaclWin32, replaceFileWin32 } from './win32.ts'
@@ -60,9 +61,9 @@ function throwIfAborted(signal: AbortSignal | undefined, verb: string): void {
  * `readFile` with a bare `AbortError`, which would otherwise escape the seam's
  * error taxonomy — the streaming/write paths translate it the same way).
  */
-async function readFileAbortable(absolutePath: string, verb: 'read' | 'edit', signal?: AbortSignal): Promise<Buffer> {
+async function readFileAbortable(target: string | FileHandle, verb: 'read' | 'edit', signal?: AbortSignal): Promise<Buffer> {
   try {
-    return await readFile(absolutePath, signal ? { signal } : {})
+    return await readFile(target, signal ? { signal } : {})
   } catch (error: unknown) {
     /* v8 ignore next 2 -- a non-abort readFile rejection needs a permission/IO fault racing an open file. */
     if (!isAbortError(error)) throw error
@@ -502,6 +503,132 @@ export async function* streamWholeText(target: LocalTarget, signal?: AbortSignal
 
 // --- Writing ---
 
+const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
+const guardedReadFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+const descriptorPath = ({ fd }: FileHandle): string => `/proc/self/fd/${fd}`
+const PROC_SUPER_MAGIC = 0x9fa0
+
+/**
+ * @returns whether Linux descriptor-relative directory access is available to the local provider.
+ */
+export function supportsBoundPublication(): boolean {
+  if (process.platform !== 'linux') return false
+  try {
+    return statfsSync('/proc/self/fd').type === PROC_SUPER_MAGIC
+  } catch (error: unknown) {
+    if (isENOENT(error) || isENOTDIR(error) || isPermissionError(error)) return false
+    throw error
+  }
+}
+
+async function verifyDirectory(handle: FileHandle, path: string): Promise<void> {
+  if (await readlink(descriptorPath(handle)) !== path) {
+    throw new FsError(`cannot publish under "${path}": directory changed after authorization`, 'FS_STALE_VERSION')
+  }
+}
+
+function isSymlinkError(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === 'ELOOP'
+}
+
+async function openPublicationDirectory(path: string): Promise<FileHandle> {
+  try {
+    return await open(path, directoryFlags)
+  } catch (cause: unknown) {
+    if (!isENOTDIR(cause) && !isSymlinkError(cause)) throw cause
+    throw new FsError('write publication requires a directory without symlinks', 'FS_STALE_VERSION', { cause })
+  }
+}
+
+/**
+ * Hold the verified destination parent through the mutation. Missing parents are created
+ * one component at a time relative to the last verified descriptor.
+ * @param target - canonical destination authorized for the mutation.
+ * @param root - canonical authorized directory.
+ * @param createParents - create missing directories for a write.
+ * @param signal - cancellation checked during traversal.
+ * @param mutate - use the anchored path and recheck its parent before publication.
+ * @returns the result of the mutation.
+ */
+export async function withBoundPublication<T>(target: string, root: string, createParents: boolean, signal: AbortSignal,
+  mutate: (path: string, verifyParent: () => Promise<void>) => Promise<T>): Promise<T> {
+  const suffix = relative(root, target)
+  if (!supportsBoundPublication() || !isAbsolute(root) || !isAbsolute(target)
+    || suffix === '' || suffix === '..' || suffix.startsWith(`..${sep}`) || isAbsolute(suffix)) {
+    throw new FsError('cannot bind write publication inside the authorized directory', 'FS_SANDBOX_DENIED')
+  }
+  const components = suffix.split(sep).slice(0, -1)
+  let parent = await openPublicationDirectory(root)
+  let path = root
+  try {
+    for (const component of components) {
+      throwIfAborted(signal, 'write')
+      await verifyDirectory(parent, path)
+      const childPath = join(descriptorPath(parent), component)
+      let child: FileHandle
+      try {
+        child = await openPublicationDirectory(childPath)
+      } catch (error: unknown) {
+        if (!isENOENT(error)) throw error
+        if (!createParents) throw new FsError(`cannot publish under "${path}": destination parent is missing`, 'FS_STALE_VERSION', { cause: error })
+        try {
+          await mkdir(childPath)
+        } catch (cause: unknown) {
+          if (!isEEXIST(cause)) throw cause
+        }
+        child = await openPublicationDirectory(childPath)
+      }
+      const previous = parent
+      parent = child
+      path = join(path, component)
+      await previous.close()
+    }
+    await verifyDirectory(parent, path)
+    return await mutate(join(descriptorPath(parent), basename(target)), () => verifyDirectory(parent, path))
+  } finally {
+    await parent.close()
+  }
+}
+
+async function verifyFileEntry(path: string, version: FsVersion, message: string): Promise<void> {
+  const entry = await probeStats(path, name => lstat(name, { bigint: true }))
+  if (entry === null || !entry.isFile() || versionOf(entry) !== version) throw new FsError(message, 'FS_STALE_VERSION')
+}
+
+/**
+ * Hold a no-follow read descriptor for the observed file and recheck its version and pathname before publishing.
+ * @param path - target path through the held publication parent.
+ * @param displayPath - user-facing target.
+ * @param version - expected observed version, or undefined for a pathname read.
+ * @param mutate - read from the supplied descriptor and verify it at publication.
+ * @returns the mutation outcome.
+ */
+export async function withObservedPublicationFile<T>(path: string, displayPath: string, version: FsVersion | undefined,
+  mutate: (source: string | FileHandle, verifyFile?: () => Promise<void>) => Promise<T>): Promise<T> {
+  if (version === undefined) return mutate(path)
+  const message = `cannot modify "${displayPath}": file changed since it was read`
+  let handle: FileHandle
+  try {
+    handle = await open(path, guardedReadFlags)
+  } catch (error: unknown) {
+    if (!isENOENT(error) && !isSymlinkError(error)) throw error
+    throw new FsError(message, 'FS_STALE_VERSION', { cause: error })
+  }
+  try {
+    const verifyDescriptor = async () => {
+      const info = await handle.stat({ bigint: true })
+      if (!info.isFile() || versionOf(info) !== version) throw new FsError(message, 'FS_STALE_VERSION')
+    }
+    await verifyDescriptor()
+    return await mutate(handle, async () => {
+      await verifyDescriptor()
+      await verifyFileEntry(path, version, message)
+    })
+  } finally {
+    await handle.close()
+  }
+}
+
 async function removeStagingDirOrThrow(
   stagingDir: string,
   originalError: unknown,
@@ -567,6 +694,7 @@ async function throwGuardedCreateFailure(
  * @param createIfAbsent - when provided, publish with a hard-link no-replace
  * primitive; a concurrent creator's file is preserved and this write is
  * rejected with `FS_NOT_OBSERVED` using the supplied display path.
+ * @param publication - checks the held parent and any observed file before publishing through directory descriptors.
  */
 export async function writeFileAtomic(
   absolutePath: string,
@@ -575,30 +703,52 @@ export async function writeFileAtomic(
   signal: AbortSignal | undefined,
   internals: FsIoInternals = {},
   createIfAbsent?: { displayPath: string },
+  publication?: { verifyParent: () => Promise<void>; verifyFile?: () => Promise<void> },
 ): Promise<void> {
   throwIfAborted(signal, 'write')
   const directory = dirname(absolutePath)
-  await mkdir(directory, { recursive: true })
+  if (publication === undefined) await mkdir(directory, { recursive: true })
 
   throwIfAborted(signal, 'write')
   const stagingDirName = internals.tempDirName?.(absolutePath) ?? `.${basename(absolutePath)}.${process.pid}.${randomUUID()}.tmpdir`
   const stagingDir = join(directory, stagingDirName)
   const tempName = internals.tempName?.(absolutePath) ?? `${basename(absolutePath)}.tmp`
-  const tempPath = join(stagingDir, tempName)
+  let tempPath = join(stagingDir, tempName)
   const platform = internals.platform ?? process.platform
   const copyFileDacl = internals.copyFileDacl ?? copyFileDaclWin32
   const replaceFile = internals.replaceFile ?? replaceFileWin32
   const linkFile = internals.linkFile ?? link
   const inspectPublicationTarget = internals.inspectPublicationTarget
     ?? (path => lstat(path, { bigint: true }))
-  const removeStagingDir = internals.removeStagingDir
-    ?? (path => rm(path, { recursive: true, force: true }))
-  let handle: Awaited<ReturnType<typeof open>> | undefined
+  let stagingHandle: FileHandle | undefined
+  const removeStagingDir = internals.removeStagingDir ?? (async (path: string) => {
+    if (publication === undefined) return rm(path, { recursive: true, force: true })
+    if (stagingHandle !== undefined) {
+      try {
+        await unlink(tempPath)
+      } catch (error: unknown) {
+        if (!isENOENT(error)) throw error
+      }
+      const staged = await stagingHandle.stat({ bigint: true })
+      const entry = await probeStats(path, name => lstat(name, { bigint: true }))
+      if (entry?.dev !== staged.dev || entry.ino !== staged.ino) return
+    }
+    await rmdir(path)
+  })
+  let handle: FileHandle | undefined
   let stagingCreated = false
+  const boundStagingPath = publication === undefined ? undefined : join(await readlink(directory), stagingDirName)
   try {
+    if (publication !== undefined) await publication.verifyParent()
     await mkdir(stagingDir, { mode: 0o700 })
     stagingCreated = true
-    await chmod(stagingDir, 0o700)
+    if (publication === undefined) {
+      await chmod(stagingDir, 0o700)
+    } else {
+      stagingHandle = await openPublicationDirectory(stagingDir)
+      tempPath = join(descriptorPath(stagingHandle), tempName)
+      await stagingHandle.chmod(0o700)
+    }
 
     handle = await open(tempPath, 'wx', 0o600)
     await handle.chmod(0o600)
@@ -607,12 +757,23 @@ export async function writeFileAtomic(
     }
     await handle.writeFile(content, { encoding: 'utf8', ...signal ? { signal } : {} })
     await handle.sync()
+    if (publication !== undefined && mode !== undefined) await handle.chmod(mode)
+    const stagedVersion = publication === undefined ? undefined : versionOf(await handle.stat({ bigint: true }))
     await internals.inspectTemp?.({ stagingDir, tempPath })
-    if (mode !== undefined) await handle.chmod(mode)
-    await handle.close()
-    handle = undefined
+    if (publication === undefined) {
+      if (mode !== undefined) await handle.chmod(mode)
+      await handle.close()
+      handle = undefined
+    }
 
     throwIfAborted(signal, 'write')
+    if (stagingHandle !== undefined && boundStagingPath !== undefined) await verifyDirectory(stagingHandle, boundStagingPath)
+    if (publication !== undefined && stagedVersion !== undefined) {
+      if (publication.verifyFile !== undefined) await publication.verifyFile()
+      await publication.verifyParent()
+      await verifyFileEntry(tempPath, stagedVersion, 'staged file changed before publication')
+      throwIfAborted(signal, 'write')
+    }
     if (createIfAbsent !== undefined) {
       try {
         await linkFile(tempPath, absolutePath)
@@ -646,9 +807,13 @@ export async function writeFileAtomic(
       } catch (closeError: unknown) {
         failure = new FsError(`write failed (${errorMessage(failure)}) and temp close failed (${errorMessage(closeError)})`, 'FS_NOT_FOUND', { cause: failure })
       }
+      handle = undefined
     }
     if (!stagingCreated) throw failure
-    return removeStagingDirOrThrow(stagingDir, failure, removeStagingDir)
+    return await removeStagingDirOrThrow(stagingDir, failure, removeStagingDir)
+  } finally {
+    if (handle !== undefined) await handle.close()
+    if (stagingHandle !== undefined) await stagingHandle.close()
   }
 }
 
@@ -700,18 +865,21 @@ function countOccurrences(content: string, needle: string): number {
 /**
  * Read and decode a file for editing: rejects binaries, returns LF-normalized
  * content plus the original line-ending style for write-back.
- * @param absolutePath - the file to read (typically a target key).
+ * @param source - the file to read by target key or an already-verified descriptor.
  * @param displayPath - the caller-facing path used in error messages.
  * @param signal - aborts the read (`FS_ABORTED`).
+ * @param verifyFile - recheck an observed descriptor after reading and before interpreting its bytes.
  * @returns the LF-normalized content and the detected style to restore on write-back.
  */
 export async function readForEdit(
-  absolutePath: string,
+  source: string | FileHandle,
   displayPath: string,
   signal?: AbortSignal,
+  verifyFile?: () => Promise<void>,
 ): Promise<{ content: string; lineEndings: LineEndings }> {
   throwIfAborted(signal, 'edit')
-  const buffer = await readFileAbortable(absolutePath, 'edit', signal)
+  const buffer = await readFileAbortable(source, 'edit', signal)
+  if (verifyFile !== undefined) await verifyFile()
   throwIfAborted(signal, 'edit')
   if (buffer.includes(0)) throw new FsError(`cannot edit "${displayPath}": binary file`, 'FS_NOT_TEXT')
   const raw = decodeUtf8(buffer, 'edit', displayPath)
@@ -724,20 +892,20 @@ export async function readForEdit(
  * still succeeds and presentation falls back to a whole-file diff. The bound is enforced on
  * the opened descriptor rather than a prior path stat, so concurrent external replacement or
  * size changes cannot make this helper buffer more than `maxBytes`.
- * @param absolutePath - the file to read (typically a target key).
+ * @param source - the file to read by target key or an already-verified descriptor.
  * @param maxBytes - exclusive upper bound for bytes held as the contextual-diff basis.
  * @param signal - aborts the read (`FS_ABORTED`); cancellation propagates, unlike I/O failure.
  * @returns the LF-normalized text, or null for a non-regular, at/above-limit, binary, non-UTF-8,
  * descriptor-size-changed, or unreadable file.
  */
 export async function readTextForDiff(
-  absolutePath: string,
+  source: string | FileHandle,
   maxBytes: number,
   signal?: AbortSignal,
 ): Promise<string | null> {
   throwIfAborted(signal, 'read')
   try {
-    const handle = await open(absolutePath, 'r')
+    const handle = typeof source === 'string' ? await open(source, 'r') : source
     let buffer: Buffer
     let total = 0
     let openedSize = 0
@@ -758,7 +926,7 @@ export async function readTextForDiff(
         total += bytesRead
       }
     } finally {
-      await handle.close()
+      if (typeof source === 'string') await handle.close()
     }
     throwIfAborted(signal, 'read')
     if (total !== openedSize) return null

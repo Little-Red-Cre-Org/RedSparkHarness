@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (rsh/Docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-10-headless-task-delivery.md
+2026-12-10-headless-task-delivery.md: 8253ca689299739033007637790d54c36d307abe
+2026-12-10-headless-task-delivery.zh.md: acf4eca4318c4ecaa7569a931100a2338b157037

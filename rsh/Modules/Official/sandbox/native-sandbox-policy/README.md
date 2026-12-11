@@ -23,6 +23,8 @@ The Native policy Provider resolves the current Session mode and workspace for f
 
 `mode` and `workspaceRoot` are required. `workspaceRoot` must be absolute and unknown fields reject profile activation. The native service provides `sandboxPolicy`; sandboxing filesystem Providers require it before activation. `explicitSandboxMode(session)` returns the latest logged `sandbox/mode`, or nothing when that Session never recorded one. It does not substitute the deployment mode.
 
+The [one-shot Headless application](../../../../Engine/core/native-headless/README.md#configuration) can bind additional writable roots to its exact live root Session. Agentless calls and delegated Sessions resolve their own policy. The binding fixes the Session sandbox mode until the application releases it.
+
 <a id="model-experience"></a>
 ## Model Experience
 
