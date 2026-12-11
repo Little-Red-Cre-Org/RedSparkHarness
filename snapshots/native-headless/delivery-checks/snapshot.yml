@@ -1,0 +1,10 @@
+version: 1
+scenario: delivery-checks
+profile: native-headless
+composition: native-headless-delivery-checks
+recording: authored
+header:
+  class: native-headless-delivery-checks
+  pin: true
+workspace:
+  final: true

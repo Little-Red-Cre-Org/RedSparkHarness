@@ -2,7 +2,7 @@
 import { watch, type FSWatcher } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { NativeApplication, NativePlugin } from '@redspark/rsh-native-runtime'
+import type { NativeApplication, NativeCliExit, NativeCliRun, NativePlugin } from '@redspark/rsh-native-runtime'
 import { installProxyFromEnvironment } from '@redspark/rsh-http-proxy'
 import { loadLayeredEnv } from '@redspark/rsh-launch-environment/layers'
 import { resolveRshHome } from '@redspark/rsh-home-paths'
@@ -10,6 +10,7 @@ import { loadNativeProfile, readNativeProfile, refuseLegacyPatch, replaceNativeP
 import { nativeProfileReloadMode, type NativeProfileConfig } from './native-profile-config.ts'
 import { migrateNativeLegacyConfig } from './native-legacy-config.ts'
 import { createProcessShutdown } from './process-shutdown.ts'
+import { FORCED_FLUSH_MS, writeTerminalStderr } from './terminal-stderr.ts'
 
 const SDK_CHILD_APPROVAL_RELAY_ENV = 'RSH_NATIVE_SDK_CHILD_APPROVAL_RELAY'
 
@@ -78,6 +79,7 @@ export async function runNativeProfile(options: {
   args: readonly string[]
   home?: string
 }): Promise<void> {
+  const startedAt = performance.now()
   const home = options.home ?? resolveRshHome()
   const environment = loadLayeredEnv('dsh')
   const profileDirectory = join(home, 'profiles', options.profile)
@@ -132,13 +134,64 @@ export async function runNativeProfile(options: {
   const hostIsAborted = (): boolean => host.signal.aborted
   const reloadIsPending = (): boolean => reloadPending || reloadBusy
   const terminalExitCode = (): number => fatalReload === undefined ? 0 : 1
+  let activeRun: { readonly application: NativeApplication; readonly cliRun?: NativeCliRun } | undefined
+  const requiresQuiescentShutdown = (): boolean => (activeRun?.application ?? application)?.requiresQuiescentShutdown === true
+  let cleanup: NativeCliExit['cleanup'] = 'unconfirmed'
+  let interruptedBy: NativeCliExit['signal']
+  let exception = false
+  let shutdownStartedAt: number | undefined
+  let terminalWrite: Promise<void> | undefined
+  let naturalExitCode: number | undefined
+  let terminalDeadline: ReturnType<typeof setTimeout> | undefined
+  const boundPendingNaturalWrite = (): void => {
+    const code = naturalExitCode
+    if (code !== undefined && terminalDeadline === undefined) {
+      terminalDeadline = setTimeout(() => { process.exit(code) }, FORCED_FLUSH_MS)
+    }
+  }
+  const reportExit = async (cliRun: NativeCliRun, exitCode: number, forced: boolean): Promise<void> => {
+    const now = performance.now()
+    try {
+      const line = cliRun.reportExit({
+        exitCode, cleanup, elapsedMs: Math.round(now - startedAt),
+        ...shutdownStartedAt === undefined ? {} : { shutdownMs: Math.round(now - shutdownStartedAt) },
+        ...interruptedBy === undefined ? {} : { signal: interruptedBy },
+        ...exception ? { exception: true } : {},
+      })
+      await writeTerminalStderr(process.stderr, line, forced)
+    } catch (_unavailableExitReport) {
+      // Reporting must not replace the selected exit status when stderr or the reporter fails.
+    }
+  }
   const shutdown = createProcessShutdown(async () => {
+    shutdownStartedAt = performance.now()
     stopping = true
-    closeWatchers()
-    const stopped = host.stop()
-    await reloadWork
-    await stopped
-    await releaseProxy()
+    try {
+      closeWatchers()
+      const stopped = host.stop()
+      await reloadWork
+      await stopped
+      await releaseProxy()
+      cleanup = 'completed'
+    } catch (error: unknown) {
+      cleanup = 'failed'
+      throw error
+    }
+  }, (code) => {
+    if (terminalWrite !== undefined) return
+    const exitCode = code === 0 && requiresQuiescentShutdown() ? 1 : code
+    const cliRun = activeRun?.cliRun
+    if (cliRun === undefined) process.exit(exitCode)
+    terminalWrite = reportExit(cliRun, exitCode, true).then(() => { process.exit(exitCode) })
+  }, (code) => {
+    process.exitCode = code
+    if (activeRun?.cliRun !== undefined && terminalWrite === undefined) {
+      naturalExitCode = code
+      terminalWrite = reportExit(activeRun.cliRun, code, false).finally(() => {
+        naturalExitCode = undefined
+        if (terminalDeadline !== undefined) clearTimeout(terminalDeadline)
+      })
+    }
   })
   const rejectCandidate = (error: unknown): void => {
     process.stderr.write(`dsh: native profile reload rejected: ${error instanceof Error ? error.message : String(error)}\n`)
@@ -182,10 +235,20 @@ export async function runNativeProfile(options: {
     process.stderr.write(`dsh: native profile configuration watch failed: ${error.message}\n`)
     void shutdown.shutdown(1)
   }
-  const onTerm = (): void => { shutdown.interrupt(0) }
-  const onInterrupt = (): void => { shutdown.interrupt(130) }
-  process.once('SIGTERM', onTerm)
-  process.once('SIGINT', onInterrupt)
+  const onTerm = (): void => {
+    if (terminalWrite !== undefined) { boundPendingNaturalWrite(); return }
+    if (activeRun?.cliRun === undefined) process.removeListener('SIGTERM', onTerm)
+    interruptedBy = 'SIGTERM'
+    shutdown.interrupt(requiresQuiescentShutdown() ? 143 : 0)
+  }
+  const onInterrupt = (): void => {
+    if (terminalWrite !== undefined) { boundPendingNaturalWrite(); return }
+    if (activeRun?.cliRun === undefined) process.removeListener('SIGINT', onInterrupt)
+    interruptedBy = 'SIGINT'
+    shutdown.interrupt(130)
+  }
+  process.on('SIGTERM', onTerm)
+  process.on('SIGINT', onInterrupt)
   try {
     await host.start()
     if (application === undefined) throw new Error('native application was not published')
@@ -206,8 +269,10 @@ export async function runNativeProfile(options: {
       try {
         result = await host.run(selected.scope, { kind: 'dsh-cli' }, async (invocation) => {
           runState.started = true
+          const cliRun = selectedApplication.createCliRun?.()
+          activeRun = { application: selectedApplication, ...cliRun === undefined ? {} : { cliRun } }
           try {
-            const code = await selectedApplication.run(options.args, invocation.signal)
+            const code = await (cliRun ?? selectedApplication).run(options.args, invocation.signal)
             return invocation.signal.aborted ? { kind: 'replaced' as const } : { kind: 'exit' as const, code }
           } catch (error) {
             if (invocation.signal.aborted && error === invocation.signal.reason) return { kind: 'replaced' as const }
@@ -229,18 +294,33 @@ export async function runNativeProfile(options: {
         await shutdown.shutdown(terminalExitCode())
         break
       }
+      activeRun = undefined
       await reloadWork
     }
+  } catch (error: unknown) {
+    if (activeRun?.cliRun !== undefined) {
+      exception = true
+      await shutdown.shutdown(1)
+    }
+    throw error
   } finally {
-    process.removeListener('SIGTERM', onTerm)
-    process.removeListener('SIGINT', onInterrupt)
+    if (activeRun?.cliRun === undefined) {
+      process.removeListener('SIGTERM', onTerm)
+      process.removeListener('SIGINT', onInterrupt)
+    }
     stopping = true
     closeWatchers()
     try {
       await reloadWork
       await host.stop()
     } finally {
-      await releaseProxy()
+      try {
+        await releaseProxy()
+        if (terminalWrite !== undefined) await terminalWrite
+      } finally {
+        process.removeListener('SIGTERM', onTerm)
+        process.removeListener('SIGINT', onInterrupt)
+      }
     }
   }
 }

@@ -65,6 +65,8 @@ The target name must not be a shipped profile name, and its directory must be em
 
 The shipped `native-web` profile installs the `standard` and `minimal` agent modes, the plan-mode Provider, and the standing permission presets `workspace-write` and `danger-full-access` for its Native Session API.
 
+One-shot Headless scripts can declare writable delivery directories and required output files in the `app` installation. See [Headless configuration](../../Engine/core/native-headless/README.md#configuration) for the path, runner and exit rules.
+
 The ordinary `native-headless` template also records the invoking directory as the application's workspace root on first initialization. Select `native-headless-query` explicitly to install the combined SQLite session-query provider and the five Native workspace-authorized tools. On first initialization, that profile records the invoking directory as the application's workspace root. It stores its index at `$RSH_HOME/sessions/query.sqlite` and opens it on the first search; edit its `session-query` installation to change the path or set `openAt: "never"` while keeping exact reads available.
 
 Both shipped headless templates include a disabled `tmux-context` installation. Enable it with a profile overlay and compose a `shell` Provider to add the current pane location as durable model context; the [Native tmux-context README](../../Modules/Official/terminal/native-tmux-context/README.md) documents its requirements and message.

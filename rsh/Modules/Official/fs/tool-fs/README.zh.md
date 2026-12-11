@@ -128,6 +128,8 @@ Native `write` 与 `edit` 在普通审批前解析工作区根目录和文件目
 
 -----
 
+常规 `write` 和 `edit` 将解析后的变更目标标识及后端显示路径传给应用审批方。在[一次性 Headless 交付](../../../../Engine/core/native-headless/README.zh.md#configuration)中，已声明的目标或显式启用的工作区文件变更可满足常规授权。文件系统 Provider 检查约束，并执行审批给出的目录描述符发布要求。写入和编辑仍使用观察策略给出的意图。
+
 <a id="model-experience"></a>
 ## 模型体验
 

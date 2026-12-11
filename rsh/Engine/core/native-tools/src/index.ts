@@ -37,6 +37,12 @@ export interface NativeToolExecutionSnapshot {
    * @returns whether the registration identity was captured.
    */
   includesRegistration(registration: NativeToolRegistration): boolean
+  /**
+   * Refuse a captured shell that cannot use the declared roots for foreground execution.
+   * @param session - exact Session admitted by the one-shot application.
+   * @param roots - additional directories granted for this invocation.
+   */
+  assertOneShotShells(session: Session, roots: readonly string[]): void
   /** Cancellation for this snapshot; callers combine it with their operation signal. */
   readonly signal: AbortSignal
   /** @param call - invocation with its original Agent, Session, and parsed arguments. @returns exact admitted preparation. */
@@ -68,12 +74,18 @@ export interface NativeToolExecution {
   readonly programSnapshot?: NativeToolExecutionSnapshot
   /** Unbound application approval authority; the registry binds it to each admitted invocation. */
   readonly approvalAuthority?: NativeToolApprovalAuthority
+  /**
+   * Apply the application's per-invocation requirement before the registered body can execute.
+   * @param call - exact prepared call and its merged cancellation signal.
+   * @throws when this invocation cannot proceed.
+   */
+  readonly beforeBody?: (call: NativeToolExecution) => Promise<void>
   /** Append and persist a tool-owned Session event before returning a model-visible result. */
   readonly appendEvent: <T extends SessionEventType>(
     type: T, data: SessionEventMap[T], ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : []
   ) => Promise<SessionEvent<T>>
   /** Ask the consuming application's selected policy before a protected tool executes. */
-  readonly authorize?: (approval: NativeToolApproval, signal: AbortSignal) => Promise<void>
+  readonly authorize?: (approval: NativeToolApproval, signal: AbortSignal) => Promise<NativeToolAuthorization>
   /** Obtain the audited decision for a one-call escalation without a second generic approval. */
   readonly requestApproval?: (approval: NativeToolApproval, signal: AbortSignal) => Promise<NativeToolApprovalOutcome>
 }
@@ -106,20 +118,27 @@ export interface NativeToolApprovalAuthority {
   /**
    * Require approval before an ordinary protected invocation.
    * @param request - invocation attribution, reason and merged cancellation.
-   * @returns completion after authorization; rejects when execution is forbidden.
+   * @returns any required filesystem publication scope; rejects when execution is forbidden.
    */
-  authorize(request: NativeToolApprovalRequest): Promise<void>
+  authorize(request: NativeToolApprovalRequest): Promise<NativeToolAuthorization>
 }
+
+/** Ordinary authorization, optionally limited to descriptor-bound publication under a canonical root. */
+export type NativeToolAuthorization = void | { readonly publicationRoot: string }
 
 /** Closed answer returned to a tool that handles its own approval outcome. */
 export type NativeToolApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable'
 
 /** Complete resolved facts supplied by an operation owner; no borrowed paths or reason text. */
 export interface NativeToolApprovalContext {
+  /** Native filesystem mutation whose exact resolved destination the tool will use. */
+  readonly kind?: 'filesystem-mutation'
   /** Stable filesystem target identity of the effective execution cwd. */
   readonly cwdKey: string
   /** Stable identity of the exact resolved target used for execution. */
   readonly targetKey: string
+  /** Backend display path of that target before symlink resolution, when supplied by a filesystem mutation. */
+  readonly displayPath?: string
 }
 
 /** Optional pre-execution approval requested by one tool contribution. */
@@ -189,6 +208,8 @@ export interface NativeExternalToolOperations {
 export interface NativeValueToolContribution {
   readonly schema: ToolSchema
   readonly approval?: NativeToolApproval
+  /** Resolve the additional roots enforced by this contribution's foreground shell. */
+  readonly oneShotShellRoots?: (session: Session) => readonly string[] | undefined
   /** Optional body overlap policy; undeclared contributions execute exclusively. */
   readonly isConcurrencySafe?: NativeToolConcurrencyClassifier
   /** Await tool-owned decoration after result policies and before Session persistence. */
@@ -232,6 +253,8 @@ export interface NativeProjectedToolContribution extends Omit<NativeValueToolCon
 /** Tool schema and execution supplied by one installation. */
 export interface NativeToolContribution {
   readonly schema: ToolSchema
+  /** Resolve the additional roots enforced by this contribution's foreground shell. */
+  readonly oneShotShellRoots?: NativeValueToolContribution['oneShotShellRoots']
   /** Optional body overlap policy; undeclared contributions execute exclusively. */
   readonly isConcurrencySafe?: NativeToolConcurrencyClassifier
   /** Require the consuming application to authorize this exact invocation before execute(). */
@@ -962,6 +985,7 @@ export class NativeToolRegistry {
     const render = tool.output.render
     return this.install({
       schema: tool.schema, ...(tool.approval === undefined ? {} : { approval: tool.approval }),
+      ...(tool.oneShotShellRoots === undefined ? {} : { oneShotShellRoots: tool.oneShotShellRoots }),
       ...(tool.finalizeResult === undefined ? {} : { finalizeResult: tool.finalizeResult }),
       ...(tool.isConcurrencySafe === undefined ? {} : { isConcurrencySafe: tool.isConcurrencySafe }),
       ...(tool.timeoutMs === undefined ? {} : { timeoutMs: tool.timeoutMs }),
@@ -1101,6 +1125,16 @@ export class NativeToolRegistry {
       ...(programSchemas === undefined ? {} : { programSchemas }),
       signal: controller.signal,
       includesRegistration: registration => registrationHandles.has(registration),
+      assertOneShotShells(session, roots) {
+        for (const [name, entry] of registrations) {
+          if (name === 'terminal_open') throw new Error('native-tools: one-shot writable roots do not support persistent terminals')
+          if (name !== 'bash' && name !== 'pwsh') continue
+          const selected = entry.tool.oneShotShellRoots?.(session)
+          if (selected?.length !== roots.length || selected.some((root, index) => root !== roots[index])) {
+            throw new Error(`native-tools: one-shot writable roots require a confined foreground ${name} tool`)
+          }
+        }
+      },
       prepare: async (call) => {
         if (closed) throw new Error('native-tools: model snapshot is closed')
         const entry = registrations.get(call.name)
@@ -1331,6 +1365,12 @@ export class NativeToolRegistry {
             if (agents.get(call.agent.id) !== call.agent) throw new Error(`native-tools: Agent "${call.agent.id}" is not registered`)
             assertVisible()
             assertGuards()
+            if (admitted.beforeBody !== undefined) {
+              await admitted.beforeBody(admitted)
+              signal.throwIfAborted()
+              assertVisible()
+              assertGuards()
+            }
             return await processResult()
           }
           finally { invocation.settled = true; release() }

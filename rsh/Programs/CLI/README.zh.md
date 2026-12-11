@@ -65,6 +65,8 @@ dsh --profile rescue
 
 随附的 `native-web` profile 为其 Native Session API 安装 `standard` 与 `minimal` 两种 agent 模式、plan-mode Provider，以及常驻权限 preset `workspace-write` 与 `danger-full-access`。
 
+一次性 Headless 脚本可在 `app` 安装项中声明可写交付目录及必需输出文件。路径、运行器和退出规则见 [Headless 配置](../../Engine/core/native-headless/README.zh.md#configuration)。
+
 普通的 `native-headless` 模板还会在首次初始化时记录调用目录为应用 workspace 根目录。需要显式选择 `native-headless-query` 才会安装组合式 SQLite 会话查询 Provider 与五个 Native 工作区授权工具。首次初始化时，该 profile 会记录调用目录为应用 workspace 根目录。它把索引存放在 `$RSH_HOME/sessions/query.sqlite`，并在首次搜索时打开；可编辑其 `session-query` 安装项来改变路径，或设置 `openAt: "never"` 以保留精确读取。
 
 两个随附 headless 模板都包含一个禁用的 `tmux-context` 安装项。通过 profile 覆盖层启用它并组合 `shell` Provider，即可把当前窗格位置加入持久模型上下文；[Native tmux-context README](../../Modules/Official/terminal/native-tmux-context/README.zh.md) 说明其要求与消息。

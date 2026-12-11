@@ -40,6 +40,7 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'feedback/message-put',
   'feedback/record',
   'goal/change',
+  'headless/review-evidence',
   'hook/invoked',
   'hook/result',
   'llm/retry',

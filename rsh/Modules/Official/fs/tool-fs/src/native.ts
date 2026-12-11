@@ -118,19 +118,24 @@ async function mutationPolicy(
   context: NativeContext, fs: FileSystemOperations, call: NativeToolExecution, args: EscalationArgs,
   reason: string,
   sessionContext: NativeToolApprovalContext,
-): Promise<SandboxExecutionPolicy | undefined> {
+): Promise<{ sandboxPolicy: SandboxExecutionPolicy | undefined; publicationRoot?: string }> {
   const standing = context.optional('sandboxPolicy')?.resolve({ session: call.session })
   if (args.sandbox_permissions === undefined || args.justification === undefined) {
     if (context.optional('approval') !== undefined) {
       if (call.authorize === undefined) throw new Error(`native-tools: tool ${call.name} requires an approval authority`)
-      await call.authorize({ reason, sessionContext }, call.signal)
+      const authorization = await call.authorize({ reason, sessionContext: { ...sessionContext, kind: 'filesystem-mutation' } }, call.signal)
+      if (authorization !== undefined && !fs.supportsBoundPublication) {
+        throw new FsError('filesystem cannot bind publication to the authorized root', 'FS_SANDBOX_DENIED')
+      }
+      return { sandboxPolicy: standing, ...authorization === undefined ? {} : authorization }
     }
-    return standing
+    return { sandboxPolicy: standing }
   }
   if (fs.sandboxMode === undefined) {
     throw new Error('sandbox_permissions is not available in this composition (no sandboxing filesystem to escalate)')
   }
   if (standing === undefined) throw new Error('tool-fs: the mounted filesystem confines but sandboxPolicy is missing')
+  if (standing.additionalWritableRoots?.length) throw new Error('sandbox escalation is unavailable with one-shot writable roots')
   const requestApproval = call.requestApproval
   const mode = await approveEscalation(
     { requestedMode: args.sandbox_permissions, justification: args.justification,
@@ -139,7 +144,7 @@ async function mutationPolicy(
       request: ({ reason: requestedReason }) => requestApproval({ reason: requestedReason }, call.signal),
     }, agent: call.agent, callId: call.callId, toolName: call.name, signal: call.signal },
   )
-  return { ...standing, mode }
+  return { sandboxPolicy: { ...standing, mode } }
 }
 
 function actor(call: NativeToolExecution): { agent: { session: object } } {
@@ -313,14 +318,15 @@ function writeTool(context: NativeContext, fs: FileSystemOperations): NativeValu
       const fields = argumentsObject(call.arguments, ['file_path', 'content', 'sandbox_permissions', 'justification'])
       const input = parseWriteArgs({ file_path: requiredString(fields.file_path, 'file_path'), content: requiredString(fields.content, 'content') })
       const { root, resolved } = await workspaceTarget(fs, call, input.filePath, fs.sandboxMode !== undefined)
-      const sandboxPolicy = await mutationPolicy(context, fs, call, escalationArgs(fields),
-        'Writing a file changes the selected workspace.', { cwdKey: root.targetKey, targetKey: resolved.targetKey })
+      const { sandboxPolicy, publicationRoot } = await mutationPolicy(context, fs, call, escalationArgs(fields),
+        'Writing a file changes the selected workspace.',
+        { cwdKey: root.targetKey, targetKey: resolved.targetKey, displayPath: resolved.displayPath })
       let outcome
       try {
         const intent = await context.events.waterfall(context.scope, 'fs/write-intent', (): FsWriteIntent | undefined => undefined,
           resolved, actor(call))
         if (intent === undefined) throw new Error('tool-fs: observation policy did not supply write intent')
-        outcome = await fs.writeText(resolved, input.content, intent, call.signal, sandboxPolicy)
+        outcome = await fs.writeText(resolved, input.content, intent, call.signal, sandboxPolicy, publicationRoot)
       } catch (error: unknown) {
         throw nativeMutationError(error, resolved.displayPath, sandboxPolicy?.mode)
       }
@@ -356,15 +362,16 @@ function editTool(context: NativeContext, fs: FileSystemOperations): NativeValue
         ...fields.replace_all === undefined ? {} : { replace_all: fields.replace_all },
       })
       const { root, resolved } = await workspaceTarget(fs, call, input.filePath, fs.sandboxMode !== undefined)
-      const sandboxPolicy = await mutationPolicy(context, fs, call, escalationArgs(fields),
-        'Editing a file changes the selected workspace.', { cwdKey: root.targetKey, targetKey: resolved.targetKey })
+      const { sandboxPolicy, publicationRoot } = await mutationPolicy(context, fs, call, escalationArgs(fields),
+        'Editing a file changes the selected workspace.',
+        { cwdKey: root.targetKey, targetKey: resolved.targetKey, displayPath: resolved.displayPath })
       let outcome
       try {
         const intent = await context.events.waterfall(context.scope, 'fs/edit-intent', () => undefined, resolved, actor(call))
         if (intent === undefined) throw new Error('tool-fs: observation policy did not supply edit intent')
         outcome = await fs.editText(resolved, {
           oldString: input.oldString, newString: input.newString, replaceAll: input.replaceAll,
-        }, intent, call.signal, sandboxPolicy)
+        }, intent, call.signal, sandboxPolicy, publicationRoot)
       } catch (error: unknown) {
         throw nativeMutationError(error, resolved.displayPath, sandboxPolicy?.mode)
       }

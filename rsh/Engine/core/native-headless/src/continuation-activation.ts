@@ -42,6 +42,7 @@ export class NativeContinuationActivation {
   private result: NativeSessionTurnResult | undefined
   private failure: { readonly error: unknown } | undefined
   private parked = false
+  private exclusiveDelivery = false
 
   /**
    * @param owner - retained Program-owned Session and exclusive writer.
@@ -73,6 +74,22 @@ export class NativeContinuationActivation {
 
   /** Whether admitted descendants or retained work still hold residency. */
   get isRetained(): boolean { return this.children > 0 || this.backgroundTasks > 0 }
+
+  /** Whether the CLI's sole retention is the only admitted work between turns. */
+  get isExclusiveBetweenTurns(): boolean {
+    return this.closing === undefined && this.children === 1 && this.backgroundTasks === 0
+      && this.turn === undefined && !this.owner.hasPending
+  }
+
+  /**
+   * Reserve continuation turn admission for the CLI's bounded delivery repair.
+   * @returns release of the retained writer after the CLI closes the epoch.
+   */
+  retainForDelivery(): () => void {
+    if (this.exclusiveDelivery || this.turn !== undefined) throw new Error('native-continuation: delivery requires an inactive driver')
+    this.exclusiveDelivery = true
+    return this.retainChild()
+  }
 
   /**
    * Durably accept one message and wake the selected ordinary turn driver.
@@ -181,7 +198,7 @@ export class NativeContinuationActivation {
         await changed
         continue
       }
-      if (this.parked) {
+      if (this.parked || this.exclusiveDelivery) {
         await changed
         continue
       }

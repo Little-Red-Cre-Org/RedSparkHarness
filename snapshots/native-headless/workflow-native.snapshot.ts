@@ -306,6 +306,57 @@ it('replays real workflow children and a committed structured report through dsh
       expect(childHeader.parentSession).toBe(parentHeader.id)
       expect(parseSessionLog(childRaw).at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
     }
+    const checkpoint = 'workspace-review'
+    const report = JSON.stringify({ checkpoints: { [checkpoint]: { method: 'Read the workspace inventory.',
+      evidence: 'The inventory lists the available items.',
+      comparison: { status: 'not-applicable', reason: 'The workspace has one inventory.' } } } })
+    writeFileSync(join(workspace, 'inventory.json'), '{"items":["packing"]}')
+    const reviewResponses = {
+      task: 'Review the inventory and run a child workflow.',
+      parent: [
+        { kind: 'chunks' as const, chunks: toolCallResponse('review-write', 'write_file', { path: 'review.json', content: report }) },
+        { kind: 'chunks' as const, chunks: toolCallResponse('withheld-run', 'workflow', {
+          meta: { name: 'withheld-review-tools', description: 'Inspect delegated tool visibility' },
+          script: "return await agent('check inherited review tool authority')",
+        }) },
+        { kind: 'chunks' as const, chunks: textResponse('Review workflow completed.') },
+      ],
+      children: [{
+        match: 'check inherited review tool authority',
+        script: [
+          { kind: 'chunks' as const, chunks: toolCallResponse('withheld-read', 'read', { file_path: 'inventory.json' }) },
+          { kind: 'chunks' as const, chunks: toolCallResponse('withheld-builtin', 'read_file', { path: 'inventory.json' }) },
+          { kind: 'chunks' as const, chunks: textResponse('Child attempted the two reads.') },
+        ],
+      }],
+    }
+    const reviewInstallations = installations.map(row => row.id === 'pi-ai' ? { ...row, config: reviewResponses }
+      : row.id === 'app' ? { ...row, config: { ...row.config, intermediateReview: {
+        reportPath: 'review.json',
+        checkpoints: [{ id: checkpoint, instruction: 'Check the workspace inventory.',
+          evidence: [{ id: 'inventory', kind: 'json', path: 'inventory.json', requiredKeys: ['items'] }] }],
+        beforeTools: { read: [checkpoint], read_file: [checkpoint] },
+      } } } : row)
+    writeFileSync(join(profile, 'rsh.profile.json'), JSON.stringify({ ...composition, installations: reviewInstallations }))
+    const reviewed = await execa(process.execPath, ['--import', pathToFileURL(join(root,
+      'rsh/Programs/CLI/tests/fixtures/deny-cordis-import.mjs')).href,
+      join(root, 'rsh/Programs/CLI/lib/bin.js'), '--profile', 'native-headless', reviewResponses.task],
+    { env: { ...process.env, RSH_HOME: home }, reject: false, timeout: 60_000 })
+    expect(reviewed.exitCode, reviewed.stderr).toBe(0)
+    expect(reviewed.stdout).toBe('Review workflow completed.')
+    const reviewedSessions = readdirSync(sessions, { recursive: true })
+      .filter(name => String(name).endsWith(sessionFixtureName(0, SESSION_FORMAT_VERSION)))
+      .map(name => parseSessionLog(readFileSync(join(sessions, String(name)), 'utf8')))
+    const reviewChild = reviewedSessions.find(events => events.some(event => event.type === 'tool/call'
+      && event.data.callId === 'withheld-read'))
+    expect(reviewChild).toBeDefined()
+    const childHeaders = reviewChild?.filter(event => event.type === 'request/header') ?? []
+    expect(childHeaders.length).toBeGreaterThan(0)
+    const names = childHeaders.flatMap(event => (event.data.header.tools ?? []).map(tool => tool.name))
+    expect(names).not.toContain('read')
+    expect(names).not.toContain('read_file')
+    expect(reviewChild?.filter(event => event.type === 'tool/result').map(event => event.data.error?.code))
+      .toEqual(['TOOL_DENIED', 'TOOL_DENIED'])
   } finally {
     for (const link of links) if (!lstatSync(link).isSymbolicLink()) throw new Error('workflow-native: expected package link')
     for (const link of links) unlinkSync(link)

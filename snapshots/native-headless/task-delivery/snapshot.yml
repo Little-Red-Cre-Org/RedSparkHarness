@@ -1,0 +1,8 @@
+version: 1
+scenario: task-delivery
+profile: native-headless
+composition: native-headless-task-delivery
+recording: authored
+header:
+  class: native-headless-task-delivery
+  pin: true

@@ -67,6 +67,7 @@ export function createNativePtcDispatch(
       const call: NativeToolExecution = {
         agent: parent.agent, session: parent.session, callId: id, name, arguments: argumentsValue,
         signal, parent, appendEvent: parent.appendEvent,
+        ...parent.beforeBody === undefined ? {} : { beforeBody: parent.beforeBody },
         ...parent.approvalAuthority === undefined ? {} : { approvalAuthority: parent.approvalAuthority },
         ...parent.delegationContext === undefined ? {} : { delegationContext: parent.delegationContext },
       }

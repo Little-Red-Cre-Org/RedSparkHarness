@@ -39,7 +39,8 @@ export interface NativeEvents {}
 export { RuntimeEvents } from './events.ts'
 export type { EventDeclaration } from './events.ts'
 export { NativeHost, resolveInstallation } from './host.ts'
-export type { InstallationDiagnostic, InstallationPlan, InstallationRequest, NativeApplication, NativeContext, NativeInstallationId, NativeInvocation, NativePackageProvenance, NativePlugin } from './host.ts'
+export type { InstallationDiagnostic, InstallationPlan, InstallationRequest, NativeApplication, NativeCliExit, NativeCliRun,
+  NativeContext, NativeInstallationId, NativeInvocation, NativePackageProvenance, NativePlugin } from './host.ts'
 export { NativeScope, ResourceOwner } from './scope.ts'
 export { NativeContributions } from './contributions.ts'
 export type { Disposer, NativeScopeId } from './scope.ts'
