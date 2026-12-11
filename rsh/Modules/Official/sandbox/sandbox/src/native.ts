@@ -8,9 +8,17 @@ import type { ConfinedArgv, ConfinedSandboxMode, SandboxExecutionPolicy, Sandbox
 export interface SessionSandboxPolicy {
   /** Configured mode used before a Session selects an explicit mode. */
   readonly defaultMode: SandboxMode
+  /**
+   * Bind Host-declared writable directories to the exact root Session for a one-shot invocation.
+   * @param session - root Session admitted by the CLI application.
+   * @param roots - existing canonical directories to grant under workspace-write.
+   * @param onProcessDrainFailure - mark the CLI invocation failed if process quiescence is unconfirmed.
+   * @returns a release callback that removes this binding.
+   */
+  bindAdditionalWritableRoots?(session: Session, roots: readonly string[], onProcessDrainFailure: (cause: unknown) => void): () => void
   /** Resolve the Session mode and workspace, with configured defaults when absent.
    * @param request - optional Session to inspect.
-   * @returns the effective mode and workspace for the operation.
+   * @returns the effective mode and writable-directory policy for the operation.
    */
   resolve(request?: { session?: Session }): SandboxExecutionPolicy
 }
@@ -110,6 +118,18 @@ export type {
   SandboxMode,
   SandboxPolicy,
 } from './native-types.ts'
+
+/**
+ * Check the exact runner's exit evidence for a grant-bearing process.
+ * @param ownership - the selected runner's per-spawn ownership guarantee.
+ * @param outcome - direct runner outcome, if one was observed.
+ * @returns whether the runner observed quiescence before its exit.
+ */
+export function confirmsOwnedProcessExit(ownership: NonNullable<ConfinedArgv['processOwnership']>,
+  outcome: { exitCode: number | null; signal: NodeJS.Signals | null } | undefined): boolean {
+  return outcome !== undefined && outcome.signal === null && outcome.exitCode !== null
+    && outcome.exitCode !== ownership.unconfirmedExitCode
+}
 
 /** Error code for a confined mode with no usable process-sandbox backend. */
 export const SANDBOX_UNAVAILABLE = 'SANDBOX_UNAVAILABLE'

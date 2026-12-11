@@ -1,5 +1,5 @@
 /** Command execution definition shared by Native shell Providers. */
-import type { SandboxMode } from '@redspark/rsh-sandbox/native-types'
+import type { SandboxExecutionPolicy, SandboxMode } from '@redspark/rsh-sandbox/native-types'
 import type { ShellExecRequest, ShellExecSpec, ShellProcess, ShellRunResult } from './types.ts'
 import type {} from '@redspark/rsh-native-runtime'
 
@@ -30,6 +30,11 @@ export type { ParsedExitStatus } from './render.ts'
 export interface ShellOperations {
   /** Configured default mode, absent for an executor without confinement. */
   readonly sandboxMode: SandboxMode | undefined
+  /**
+   * Verify this executor can confine and drain a foreground command with additional writable roots.
+   * @param policy - exact Session policy the tool will pass on execution.
+   */
+  assertOneShotConfinement?(policy: SandboxExecutionPolicy): void
   /** Apply configured defaults and caps before any command runs. */
   resolve(request: ShellExecRequest): ShellExecSpec
   /** Run a resolved command; nonzero exits, timeout, and abort resolve as results. */

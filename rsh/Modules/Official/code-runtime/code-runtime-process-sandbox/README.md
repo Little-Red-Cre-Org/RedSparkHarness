@@ -31,6 +31,8 @@ Select the Host `./native` entry beside `dsh-subprocess-local`, `dsh-sandbox-loc
 
 An unavailable runner fails with `SANDBOX_UNAVAILABLE`. A program exception, time budget, abort, invalid JSON value, or output cap returns a structured `run_code` failure; Host shutdown terminates the managed process range before completing.
 
+A Session with additional writable roots requires a runner that proves process quiescence. An unconfirmed drain fails the one-shot Headless invocation.
+
 -----
 
 <a id="understand-the-implementation"></a>

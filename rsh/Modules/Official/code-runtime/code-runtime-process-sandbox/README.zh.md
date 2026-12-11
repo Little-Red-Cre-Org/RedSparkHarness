@@ -31,6 +31,8 @@ kind: "package-reference"
 
 runner 不可用时会以 `SANDBOX_UNAVAILABLE` 失败。程序异常、时间预算、中止、无效 JSON 值或输出超限会返回结构化 `run_code` 失败；Host 关闭时会先终止并等待受管理进程范围退出。
 
+带有额外可写目录的 Session 要求运行器确认进程已退出。无法确认时，一次性 Headless 调用失败。
+
 -----
 
 <a id="understand-the-implementation"></a>

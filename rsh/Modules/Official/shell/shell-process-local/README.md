@@ -13,6 +13,8 @@ This Cordis-free library owns request budget resolution, managed subprocess laun
 
 ## Table of Contents
 
+A `cleanEnvironment` foreground request replaces the ambient environment and disables full-stream spill files.
+
 - [Configuration](#configuration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
@@ -25,6 +27,8 @@ This Cordis-free library owns request budget resolution, managed subprocess laun
 No invariant companion is published because subprocess ownership and completion are enforced by the provider service, and request budgets are validated before constructing a controller.
 
 Output observers decode the existing captured byte events with one UTF-8 decoder per stream and stop publishing after cancellation or settlement. Cancelled background handles await managed-range exit before settlement; cleanup failure rejects `done`.
+
+A foreground call carrying additional writable roots terminates any remaining managed processes and waits for their exit before returning its result. The subprocess Provider defines the observable process range.
 
 ## Model Experience
 

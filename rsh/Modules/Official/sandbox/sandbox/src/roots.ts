@@ -6,15 +6,15 @@
  * (`@redspark/rsh-sandbox-local`) and the in-process filesystem fence
  * (`@redspark/rsh-fs-sandbox`) both derive their allow-list here, so "the
  * write tool cannot write /tmp but bash can" asymmetries cannot arise between
- * them. The bwrap and Landlock dialects keep their own grant spellings (an
- * ephemeral `/tmp` mount, launcher-owned flags) — the honest per-runner
- * differences recorded in the sandbox RFC — with parity pinned by test.
+ * them. bwrap and Landlock consume the same explicit Host grants and retain
+ * their own temp-area semantics.
  *
  * @module dsh-sandbox/roots
  */
 
-import { realpathSync } from 'node:fs'
+import { lstatSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { SandboxExecutionPolicy } from './native-types.ts'
 
 /**
@@ -41,15 +41,50 @@ export function canonicalPath(path: string): string {
 }
 
 /**
- * The roots one confined execution may WRITE under — the mode's meaning as a
- * canonical, deduplicated allow-list. `read-only` allows nothing;
- * `workspace-write` allows the policy's workspace root, the host `/tmp`, and
- * the per-user platform temp dir (`os.tmpdir()` — the real temp area for
- * mkstemp-family tools; omitting it would deny what the mode promises).
- * @param policy - the file-effect policy to derive the allow-list from.
- * @returns the canonical writable roots; empty exactly under `read-only`.
+ * Require a canonical absolute path for one explicitly granted directory.
+ * @param path - Host-declared directory spelling.
+ * @throws when the directory is absent, aliases another path, or names a filesystem root.
  */
-export function writableRoots(policy: SandboxExecutionPolicy): string[] {
+function assertAdditionalWritableRoot(path: string): void {
+  if (!isAbsolute(path) || resolve(path) !== path || dirname(path) === path || path.includes('\0')) {
+    throw new Error(`additionalWritableRoots requires a normalized absolute directory below a filesystem root: ${JSON.stringify(path)}`)
+  }
+  let canonical: string
+  try {
+    canonical = realpathSync.native(path)
+  } catch (error: unknown) {
+    throw new Error(`additionalWritableRoots cannot resolve ${JSON.stringify(path)}`, { cause: error })
+  }
+  if (canonical !== path || !lstatSync(path).isDirectory()) {
+    throw new Error(`additionalWritableRoots requires an existing canonical directory: ${JSON.stringify(path)}`)
+  }
+}
+
+function contains(parent: string, child: string): boolean {
+  const suffix = relative(parent, child)
+  return suffix !== '..' && !suffix.startsWith(`..${sep}`) && !isAbsolute(suffix)
+}
+
+/**
+ * Derive the shared allow-list from the workspace, Host grants and backend temp areas.
+ * Host grants must still have their declared canonical spelling at enforcement.
+ * @param policy - the file-effect policy to derive the allow-list from.
+ * @param tempRoots - host temp paths exposed by the backend. Defaults to the shared filesystem and Seatbelt set.
+ * @returns the canonical writable roots under `workspace-write`.
+ */
+export function writableRoots(policy: SandboxExecutionPolicy, tempRoots: readonly string[] = ['/tmp', tmpdir()]): string[] {
   if (policy.mode !== 'workspace-write') return []
-  return [...new Set([policy.workspaceRoot, '/tmp', tmpdir()].map(canonicalPath))]
+  const additional = policy.additionalWritableRoots ?? []
+  if (additional.length > 0) {
+    const protectedRoots = [policy.workspaceRoot, '/tmp', tmpdir()].map(canonicalPath)
+    for (const root of additional) {
+      assertAdditionalWritableRoot(root)
+      if (protectedRoots.some(other => contains(other, root) || contains(root, other))) {
+        throw new Error(`additionalWritableRoots must be disjoint from the workspace, temporary areas and each other: ${JSON.stringify(root)}`)
+      }
+      protectedRoots.push(root)
+    }
+  }
+  const standing = [policy.workspaceRoot, ...tempRoots].map(canonicalPath)
+  return [...new Set([...standing, ...additional])]
 }

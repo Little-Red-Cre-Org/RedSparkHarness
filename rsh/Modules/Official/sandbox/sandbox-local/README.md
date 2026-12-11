@@ -25,6 +25,8 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
+Read-only checker policies with `requireOwnedProcesses` also require a private bwrap PID namespace or supervised Landlock. Custom runners cannot claim that ownership.
+
 Install this Provider in the Native Host to supply `sandbox` to confined executors.
 
 ### When to choose it
@@ -80,6 +82,8 @@ The `@redspark/node-addon-system/landlock-run` API supplies the platform launche
 The Seatbelt profile is allow-default with `(deny file-write*)` plus write allow-lists derived from the shared `writableRoots` helper, so exactly the mode's promised file effects are governed; every root is canonicalized because Seatbelt matches resolved paths (`/tmp` IS `/private/tmp`).
 
 The Windows rung keeps one deterministic write SID and standing ACE per workspace, while every live session/workspace pair gets a random private temp directory with a distinct SID and revocable ACE — sessions sharing a workspace share its intended write authority without inheriting one another's temp authority. A fresh provider always chooses a new temp path and SID, so crash residue cannot block or authorize a resumed session. The rung reports `partial` enforcement because the restricted token must retain Everyone and NTFS hard links alias one file object across paths.
+
+Grant-enabled bwrap runs the command as PID 1 of a private namespace. Supervised Landlock uses its signal-scoped subreaper and requires a successful supervision probe. The Provider pins the runner executable outside the writable directories and refuses other runners for these grants.
 
 Native child confinement preserves the policy's existing writable roots and adds the caller's `privateHome`. bwrap applies read-only and writable binds and sets `cwd` with `--chdir`; Landlock and Seatbelt retain their policy grants while adding the child home. A configured `runnerCommand` must support the same bwrap-compatible child profile, including `--chdir` and its exact binds; its enforcement remains an operator assertion.
 

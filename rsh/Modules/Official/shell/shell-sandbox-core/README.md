@@ -13,6 +13,8 @@ This Cordis-free library applies a selected sandbox policy to shell command argv
 
 ## Table of Contents
 
+A trusted foreground policy that requires owned processes refuses runners without full enforcement and process ownership.
+
 - [Configuration](#configuration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
@@ -23,6 +25,8 @@ This Cordis-free library applies a selected sandbox policy to shell command argv
 `SandboxShellController` requires a managed local shell, a process sandbox, a policy provider, and a dialect argv builder. Foreground calls classify runner failures before denial matches; background calls retain the selected runner facts until the process settles. Full-access calls bypass the confinement runner only when the resolved policy explicitly selects `danger-full-access`.
 
 No invariant companion is published because each process's sandbox facts are retained inside its owning controller and stamped before its completion promise settles.
+
+One-shot delivery preflight checks the selected process-sandbox Provider with the same file policy a foreground shell call will use.
 
 ## Model Experience
 

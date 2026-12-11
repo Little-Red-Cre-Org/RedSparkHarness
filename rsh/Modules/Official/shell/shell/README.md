@@ -25,6 +25,8 @@ Run bounded foreground shell commands or start background processes through a se
 <a id="use-this-package"></a>
 ## Use this package
 
+Trusted callers can set `cleanEnvironment` to use explicit environment values and shell defaults without ambient inheritance or spill files.
+
 Use `ShellOperations` when an agent or an in-process plugin needs to run a shell command and read its output, or start a background process and poll it. It is the contract every shell executor and the model-facing `bash`/`pwsh` tools build on, so code written against it works over any executor implementation.
 
 ### Foreground commands
@@ -106,6 +108,8 @@ Read these pages when the seam contract is not enough. They move from the shared
 <a id="model-experience"></a>
 
 Trusted callers may pass `onOutput` through `resolve()` to observe UTF-8 text without consuming background reads.
+
+A Provider may expose `assertOneShotConfinement` when it can enforce the complete file policy and drain managed foreground processes for [one-shot Headless delivery](../../../../Engine/core/native-headless/README.md#configuration).
 
 ## Model Experience
 

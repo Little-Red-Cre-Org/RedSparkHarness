@@ -18,7 +18,8 @@ function makeSession(cwd = process.cwd(), mode?: 'read-only' | 'workspace-write'
   return session
 }
 
-function runtimeFixture(stdoutText: string, exitCode: number, stderrText = '', options: { session?: Session; policy?: NativeSandboxPolicy } = {}): {
+function runtimeFixture(stdoutText: string, exitCode: number, stderrText = '',
+  options: { session?: Session; policy?: NativeSandboxPolicy; ownedProcess?: boolean } = {}): {
   runtime: ProcessSandboxCodeRuntime
   handle: SubprocessHandle
   session: Session
@@ -48,7 +49,8 @@ function runtimeFixture(stdoutText: string, exitCode: number, stderrText = '', o
     confine: (argv: readonly string[], policy: { mode: string; workspaceRoot: string }) => {
       observed.mode = policy.mode
       observed.workspaceRoot = policy.workspaceRoot
-      return { argv: [...argv], enforcement: 'partial', denialSignatures: [],
+      return { argv: [...argv], enforcement: options.ownedProcess ? 'full' : 'partial', denialSignatures: [],
+        ...options.ownedProcess ? { processOwnership: {} } : {},
         runnerFailureRules: [{ fatalSignatures: ['fake-runner: unavailable'] }] }
     },
     confineChildProcess: (argv: readonly string[], policy: { mode: string; workspaceRoot: string }) => {
@@ -75,6 +77,27 @@ function runtimeFixture(stdoutText: string, exitCode: number, stderrText = '', o
 function frame(value: object): string { return JSON.stringify(value) + '\n' }
 
 describe('process-sandbox stop notifications', () => {
+  it('reports the protocol and owned drain failures together before the one-shot invocation settles', async () => {
+    const policy = new NativeSandboxPolicy({ mode: 'workspace-write', workspaceRoot: process.cwd() })
+    const report = vi.fn<(cause: unknown) => void>()
+    vi.spyOn(policy, 'resolve').mockReturnValue({
+      mode: 'workspace-write', workspaceRoot: process.cwd(),
+      additionalWritableRoots: [resolve('delivery')], onProcessDrainFailure: report,
+    })
+    const { runtime, session, handle } = runtimeFixture(frame({ type: 'unexpected' }), 0, '', { policy, ownedProcess: true })
+    vi.spyOn(handle, 'waitForExit').mockResolvedValue(false)
+    try {
+      const run = runtime.run({ program: 'return 1', bindings: [], session })
+      await expect(run).rejects.toMatchObject({
+        errors: [new Error('unknown child frame'), new Error('one-shot code runtime could not confirm process quiescence')],
+      })
+      expect(report).toHaveBeenCalledOnce()
+      await expect(run).rejects.toBe(report.mock.calls[0]?.[0])
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
   it('suppresses pre-start child misuse and runner startup failures', async () => {
     const misuse = runtimeFixture(frame({ type: 'misuse', message: 'invalid child bindings' }), 0)
     let misuseStops = 0

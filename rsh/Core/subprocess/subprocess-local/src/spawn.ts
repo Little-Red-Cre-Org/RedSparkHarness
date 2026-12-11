@@ -373,6 +373,9 @@ function signalTree(
  * @throws when grace, cancellation, or argv is invalid before launch.
  */
 export function validateSubprocessSpec(spec: SubprocessSpawnSpec): void {
+  if (spec.ownedCleanup && (spec.stdio.stderr === 'inherit' || spec.stdio.stderr === 'pipe')) {
+    throw new Error('subprocess: owned cleanup requires collected stderr')
+  }
   if (!Number.isFinite(spec.graceMs) || spec.graceMs <= 0 || spec.graceMs > MAX_TIMER_DELAY_MS) {
     throw new Error(`subprocess graceMs must be a positive finite number no greater than ${MAX_TIMER_DELAY_MS}`)
   }
@@ -497,6 +500,25 @@ export function bindManagedProcess(
   }
   const stdoutCollector = collectStream(outMode, stdout, 'stdout')
   const stderrCollector = collectStream(errMode, stderr, 'stderr')
+  const ownedCleanup = spec.ownedCleanup
+  const cleanupEof = ownedCleanup ? new Promise<void>((resolve, reject) => {
+    if (stderr === null || stderr.destroyed && !stderr.readableEnded) {
+      reject(new Error('subprocess: owned cleanup stderr is unavailable'))
+      return
+    }
+    if (stderr.readableEnded) {
+      resolve()
+      return
+    }
+    const closed = (): void => {
+      if (stderr.readableEnded) resolve()
+      else reject(new Error('subprocess: owned cleanup stderr closed before EOF'))
+    }
+    stderr.once('end', closed)
+    stderr.once('close', closed)
+    stderr.once('error', reject)
+  }) : undefined
+  void cleanupEof?.catch(() => {})
   const observeOutputStream = (mode: SubprocessOutputMode, stream: Readable | null): Promise<void> | undefined => {
     if (mode === 'inherit' || stream === null || stream.readableEnded || stream.destroyed) return undefined
     return new Promise((resolve) => {
@@ -543,7 +565,12 @@ export function bindManagedProcess(
    */
   const observeRangeExit = (): Promise<void> => {
     rangeExitObservation ??= (async () => {
-      await launch.owner.waitForExit()
+      if (cleanupEof === undefined) await launch.owner.waitForExit()
+      else {
+        const outcomes = await Promise.allSettled([launch.owner.waitForExit(), cleanupEof])
+        const failures = outcomes.flatMap(result => result.status === 'rejected' ? [result.reason as unknown] : [])
+        if (failures.length > 0) throw new AggregateError(failures, 'subprocess owned cleanup could not be confirmed')
+      }
       rangeExitObserved = true
       if (graceTimer !== undefined) clearTimeout(graceTimer)
       graceTimer = undefined
@@ -568,10 +595,12 @@ export function bindManagedProcess(
     // leaking an unhandled rejection when a caller only invokes terminate().
     void observeRangeExit().catch(() => {})
     kill('SIGTERM', cancellationReason)
-    graceTimer = setTimeout(() => {
-      graceTimer = undefined
-      kill('SIGKILL')
-    }, spec.graceMs)
+    if (!ownedCleanup) {
+      graceTimer = setTimeout(() => {
+        graceTimer = undefined
+        kill('SIGKILL')
+      }, spec.graceMs)
+    }
   }
 
   const terminate = (): void => {
@@ -579,7 +608,8 @@ export function bindManagedProcess(
   }
 
   const terminateForHostExit = (): void => {
-    launch.owner.terminateForHostExit()
+    if (ownedCleanup) kill('SIGTERM')
+    else launch.owner.terminateForHostExit()
   }
 
   // The caller owns timeout classification; this layer only reacts to abort.
@@ -613,14 +643,31 @@ export function bindManagedProcess(
       // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- Exact cancellation reason is the contract.
       reject(error)
     }
-    launch.direct.then((outcome) => {
+    void launch.direct.then(async (outcome) => {
+      if (cleanupEof !== undefined) {
+        await cleanupEof
+        await outputStreamsClosed
+        settle(outcome)
+        return
+      }
       if (stdoutClosed === undefined && stderrClosed === undefined) {
         settle(outcome)
         return
       }
       pipeDrainTimer = setTimeout(() => { settle(outcome) }, spec.graceMs)
       void outputStreamsClosed.then(() => { settle(outcome) })
-    }, fail)
+    }, async (error: unknown) => {
+      if (cleanupEof !== undefined) {
+        terminate()
+        try {
+          await cleanupEof
+        } catch (cleanup: unknown) {
+          fail(new AggregateError([error, cleanup], 'subprocess execution and owned cleanup failed'))
+          return
+        }
+      }
+      fail(error)
+    }).catch(fail)
     function cleanup(): void {
       // graceTimer deliberately NOT cleared: forced termination must still
       // reach range survivors after the spawned command settles.

@@ -1,5 +1,7 @@
 /** Explicit policy selection and Session workspace resolution. */
-import { resolve } from 'node:path'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { expect, it } from 'vitest'
 import { Session, SessionId, SESSION_FORMAT_VERSION, type SessionEvent } from '@redspark/rsh-session/native'
 import { explicitSandboxMode, NativeSandboxPolicy, resolveConfig } from '../src/index.ts'
@@ -56,4 +58,33 @@ it('keeps resolved Session policies isolated across later appends', () => {
   expect(policy.resolve({ session: second })).toEqual({ mode: 'read-only', workspaceRoot: workspace })
   first.append('sandbox/mode', { mode: 'danger-full-access' })
   expect(policy.resolve({ session: first })).toEqual({ mode: 'danger-full-access', workspaceRoot: workspace })
+})
+
+it('binds extra roots to one live root Session and fixes its sandbox mode until release', () => {
+  const extra = realpathSync.native(mkdtempSync(join(homedir(), '.dsh-writable-root-')))
+  try {
+    const policy = new NativeSandboxPolicy(resolveConfig({ mode: 'workspace-write', workspaceRoot: resolve('workspace') }))
+    const id = SessionId('delivery-root')
+    const root = Session.create(id)
+    const childId = SessionId('delivery-child')
+    const child = Session.create(childId, undefined, {
+      version: SESSION_FORMAT_VERSION, id: childId, createdAt: 1, isSeeded: false, delegationDepth: 1,
+      parentSession: id, origin: 'subagent',
+    })
+    const report = (): void => {}
+    const release = policy.bindAdditionalWritableRoots(root, [extra], report)
+    expect(policy.resolve({ session: root }).additionalWritableRoots).toEqual([extra])
+    expect(policy.resolve({ session: Session.create(id) }).additionalWritableRoots).toBeUndefined()
+    expect(policy.resolve({ session: child }).additionalWritableRoots).toBeUndefined()
+    expect(policy.resolve().additionalWritableRoots).toBeUndefined()
+    expect(policy.resolve({ session: root }).onProcessDrainFailure).toBe(report)
+    expect(() => policy.bindAdditionalWritableRoots(child, [extra], report)).toThrow('root Session')
+    expect(() => root.append('sandbox/mode', { mode: 'read-only' })).toThrow('cannot change sandbox mode')
+    expect(() => root.append('sandbox/mode', { mode: 'danger-full-access' })).toThrow('cannot change sandbox mode')
+    release()
+    root.append('sandbox/mode', { mode: 'read-only' })
+    expect(policy.resolve({ session: root }).additionalWritableRoots).toBeUndefined()
+  } finally {
+    rmSync(extra, { recursive: true, force: true })
+  }
 })

@@ -109,6 +109,8 @@ The remote wrapper branches raw bytes into optional bounded spill files and fram
 
 ### Termination ladder
 
+The Provider refuses `ownedCleanup` requests because collected SDK output can disconnect before launcher stderr reaches EOF.
+
 Termination and rollback share one tolerant signal path (`signalRemoteGroups`), escalate `SIGTERM` to `SIGKILL` on grace expiry, use the SDK kill as a fallback, and prove quiescence with a bounded process-table probe before reporting success; zombie-only groups count as empty, and a `SandboxNotFoundError` is treated as quiescence.
 
 </details>

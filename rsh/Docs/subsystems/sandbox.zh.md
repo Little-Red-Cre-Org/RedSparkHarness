@@ -53,6 +53,12 @@ interface SandboxExecutionPolicy {
   mode: SandboxMode
   /** Absolute root directory `workspace-write` may write under. */
   workspaceRoot: string
+  /** Additional canonical directories granted by the Host to this Session under `workspace-write`. */
+  readonly additionalWritableRoots?: readonly string[]
+  /** Report that a grant-bearing process could not prove quiescence to its one-shot invocation. */
+  readonly onProcessDrainFailure?: (cause: unknown) => void
+  /** Require full filesystem confinement and process ownership for a trusted foreground checker. */
+  readonly requireOwnedProcesses?: true
   /**
    * Opaque identity of the calling session (the branded `dsh-session`
    * SessionId). Backends key per-session state off it (e.g. windows-acl gives
@@ -120,6 +126,8 @@ interface ConfinedArgv {
   argv: string[]
   /** How completely the selected backend enforces the policy's file effects. */
   enforcement: SandboxEnforcement
+  /** Runner exit confirms process ownership, except for the runner's reserved failure status. */
+  readonly processOwnership?: { readonly unconfirmedExitCode?: number }
   /**
    * The selected backend's denial DIALECT: the case-insensitive stderr
    * substrings a file effect denied by THIS backend produces (EROFS text

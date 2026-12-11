@@ -137,6 +137,12 @@ interface SubprocessSpawnSpec {
    * Node's full-environment spawn behavior.
    */
   envMode?: SubprocessEnvironmentMode | undefined
+  /**
+   * Require true EOF on collected stderr as well as managed-range exit. A
+   * trusted launcher must hold stderr through its own cleanup. Termination
+   * gives that launcher SIGTERM and leaves escalation to its owner.
+   */
+  readonly ownedCleanup?: true
 }
 ```
 

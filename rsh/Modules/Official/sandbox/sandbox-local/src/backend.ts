@@ -21,18 +21,21 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { delimiter, isAbsolute, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   LAUNCHER_BIN,
   LAUNCHER_FAILURE_EXIT,
+  SUPERVISION_UNCONFIRMED_EXIT,
   launcherPath as landlockLauncherPath,
   probe as defaultProbeLandlock,
+  probeSupervision as defaultProbeLandlockSupervision,
 } from '@redspark/node-addon-system/landlock-run'
 import { canonicalPath, SandboxUnavailableError } from '@redspark/rsh-sandbox/native'
 import type { ConfinedArgv, ConfinedSandboxMode, ProcessSandboxChildPaths, RunnerFailureRule, SandboxEnforcement, SandboxPolicy } from '@redspark/rsh-sandbox/native'
+import { writableRoots } from '@redspark/rsh-sandbox/roots'
 import type { SessionId } from '@redspark/rsh-session/native'
 import { AclWriteGrant, assertTempRootOutsideWorkspace, tempWriteSid, workspaceWriteSid } from '@redspark/rsh-sandbox-windows-acl'
 import { assertNever } from '@redspark/rsh-util-values'
@@ -113,12 +116,28 @@ export function resolveConfig(input: unknown): ResolvedConfig {
 }
 
 /** Probe whether `bwrap` can create the profile; the provider caches the bounded result. */
-function defaultProbeBwrap(timeoutMs: number): boolean {
-  const probe = spawnSync('bwrap', [...bwrapProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', 'true'], {
+function defaultProbeBwrap(timeoutMs: number, asPidOne = false, executable = 'bwrap'): boolean {
+  const probe = spawnSync(executable, [...bwrapProfileArgs({ mode: 'read-only', workspaceRoot: '/' }),
+    ...asPidOne ? ['--as-pid-1'] : [], '--', 'true'], {
     timeout: timeoutMs,
     stdio: 'ignore',
   })
   return probe.status === 0
+}
+
+function resolveBwrap(): string | undefined {
+  for (const directory of (process.env.PATH ?? '/usr/bin:/bin').split(delimiter)) {
+    const candidate = join(directory, 'bwrap')
+    try {
+      accessSync(candidate, constants.X_OK)
+    } catch {
+      // This PATH entry has no executable bwrap.
+      continue
+    }
+    if (isAbsolute(candidate)) return realpathSync.native(candidate)
+    return undefined
+  }
+  return undefined
 }
 
 /**
@@ -169,6 +188,8 @@ export interface SandboxInternals {
   probeBwrap?: () => boolean
   /** Replaces the functional Landlock launcher probe (the Linux chain's second rung). */
   probeLandlock?: (launcher: string) => SandboxEnforcement | 'unusable'
+  /** Replace the functional signal-scoped subreaper probe. */
+  probeLandlockSupervision?: (launcher: string) => boolean
   /** Replaces the functional Seatbelt probe (the darwin chain's sole rung — only consulted if that chain ever grows). */
   probeSeatbelt?: (seatbeltExec: string) => boolean
   /** Replaces the resolved `landlock-run` launcher path (a fake launcher script). */
@@ -346,6 +367,7 @@ export class LocalSandboxBackend {
    */
   confine(argv: readonly string[], policy: SandboxPolicy): ConfinedArgv {
     if (this.runnerCommand !== undefined) {
+      this.requireBuiltInRunnerForAdditionalRoots(policy)
       return {
         argv: [...this.runnerCommand, ...bwrapProfileArgs(policy), '--', ...argv],
         enforcement: 'full',
@@ -354,10 +376,13 @@ export class LocalSandboxBackend {
       }
     }
     const selected = this.selectRunner(policy.mode)
-    const runnerArgv = this.runnerArgv(selected.runner, policy)
+    const ownedRunner = this.resolveOwnedRunner(selected, policy)
+    const runnerArgv = this.runnerArgv(selected.runner, policy, ownedRunner)
     return {
       argv: [...runnerArgv, '--', ...argv],
       enforcement: selected.enforcement,
+      ...ownedRunner !== undefined
+        ? { processOwnership: selected.runner === 'landlock' ? { unconfirmedExitCode: SUPERVISION_UNCONFIRMED_EXIT } : {} } : {},
       denialSignatures: DENIAL_SIGNATURES[selected.runner],
       runnerFailureRules: RUNNER_FAILURE_RULES[selected.runner],
     }
@@ -371,6 +396,9 @@ export class LocalSandboxBackend {
    * @returns enforcing runner argv and classification facts.
    */
   confineChildProcess(argv: readonly string[], policy: SandboxPolicy, paths: ProcessSandboxChildPaths): ConfinedArgv {
+    if (policy.additionalWritableRoots?.length) {
+      throw new SandboxUnavailableError(policy.mode, 'delegated processes cannot carry additionalWritableRoots')
+    }
     const privateHome = canonicalPath(paths.privateHome)
     const childPaths = { cwd: canonicalPath(paths.cwd), privateHome }
     if (policy.mode === 'read-only' && containsPath(privateHome, childPaths.cwd)) {
@@ -402,6 +430,47 @@ export class LocalSandboxBackend {
     }
   }
 
+  private requireBuiltInRunnerForAdditionalRoots(policy: SandboxPolicy): void {
+    if (policy.requireOwnedProcesses) throw new SandboxUnavailableError(policy.mode, 'custom runnerCommand cannot prove process ownership')
+    if (policy.mode === 'workspace-write' && policy.additionalWritableRoots?.length) {
+      throw new SandboxUnavailableError(policy.mode, 'custom runnerCommand cannot enforce additionalWritableRoots')
+    }
+  }
+
+  private ownedRunner: string | false | undefined
+
+  /** Require complete file enforcement and either an owned PID namespace or a signal-scoped subreaper. */
+  private resolveOwnedRunner(selected: SelectedRunner, policy: SandboxPolicy): string | undefined {
+    if (!policy.requireOwnedProcesses && (policy.mode !== 'workspace-write' || !policy.additionalWritableRoots?.length)) return undefined
+    this.ownedRunner ??= this.probeOwnedRunner(selected)
+    const runner = this.ownedRunner
+    if (runner === false) {
+      throw new SandboxUnavailableError(policy.mode, `${selected.runner} cannot enforce additionalWritableRoots with exact process ownership`)
+    }
+    if (writableRoots(policy).some(root => containsPath(root, runner))) {
+      throw new SandboxUnavailableError(policy.mode, 'the one-shot sandbox runner must be outside writable directories')
+    }
+    return runner
+  }
+
+  private probeOwnedRunner(selected: SelectedRunner): string | false {
+    if (selected.enforcement !== 'full') return false
+    if (selected.runner === 'bwrap') {
+      if (this.internals.probeBwrap !== undefined) return this.internals.probeBwrap() ? process.execPath : false
+      const executable = resolveBwrap()
+      return executable !== undefined && defaultProbeBwrap(this.probeTimeoutMs, true, executable) ? executable : false
+    }
+    if (selected.runner === 'landlock') {
+      const launcher = this.landlockLauncher()
+      if (this.internals.probeLandlockSupervision !== undefined) {
+        return this.internals.probeLandlockSupervision(launcher) ? launcher : false
+      }
+      const canonical = canonicalPath(launcher)
+      return defaultProbeLandlockSupervision(canonical, { timeoutMs: this.probeTimeoutMs }) ? canonical : false
+    }
+    return false
+  }
+
   /**
    * Prepare the existing session-owned Windows temp capability for `confine` to reuse.
    * @param policy - complete per-call file policy.
@@ -415,10 +484,10 @@ export class LocalSandboxBackend {
   }
 
   /** The selected rung's runner invocation (program + profile arguments) for one policy. */
-  private runnerArgv(runner: SelectedRunner['runner'], policy: SandboxPolicy): string[] {
+  private runnerArgv(runner: SelectedRunner['runner'], policy: SandboxPolicy, ownedRunner: string | undefined): string[] {
     switch (runner) {
-      case 'bwrap': return ['bwrap', ...bwrapProfileArgs(policy)]
-      case 'landlock': return [this.landlockLauncher(), ...landlockProfileArgs(policy)]
+      case 'bwrap': return [ownedRunner ?? 'bwrap', ...bwrapProfileArgs(policy)]
+      case 'landlock': return [ownedRunner ?? this.landlockLauncher(), ...landlockProfileArgs(policy)]
       case 'seatbelt': return [this.seatbeltExec(), ...seatbeltProfileArgs(policy)]
       case 'windows-acl': return this.windowsAclRunnerArgv(policy)
       default: return assertNever(runner)

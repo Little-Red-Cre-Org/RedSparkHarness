@@ -13,6 +13,8 @@ kind: "package-reference"
 
 ## 目录
 
+要求受管进程的可信前台策略会拒绝无法完整约束文件或确认进程所有权的运行器。
+
 - [配置](#configuration)
 - [模型体验](#model-experience)
 - [已知限制与延期工作](#known-limitations-and-deferred-work)
@@ -24,6 +26,8 @@ kind: "package-reference"
 `SandboxShellController` 需要受管理的本地 shell、进程 sandbox、策略 Provider 和语法参数构造器。前台调用先判断 runner 故障，再匹配拒绝信息；后台调用保留所选 runner 的事实，直到进程结算。只有解析后的策略明确选择 `danger-full-access`，全权限调用才绕过隔离 runner。
 
 本包不发布不变式伴生入口，因为每个进程的 sandbox 事实都保存在所属控制器内，并在完成 promise 结算前写入。
+
+一次性交付在采样前用前台 shell 调用将采用的同一文件策略检查所选进程沙箱 Provider。
 
 <a id="model-experience"></a>
 ## 模型体验
