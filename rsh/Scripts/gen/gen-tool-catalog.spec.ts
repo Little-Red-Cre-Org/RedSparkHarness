@@ -25,8 +25,12 @@ describe('gen-tool-catalog collectToolCatalog', () => {
   it('boots every shipped tool package and harvests its model-facing schemas', async () => {
     const catalog = await collectToolCatalog()
     const names = catalog.flatMap(entry => entry.schemas.map(s => s.name)).sort()
+    // 60 registrations, 55 distinct names. Five tools are registered twice.
+    expect(names).toHaveLength(60)
+    expect(new Set(names).size).toBe(55)
     expect(names).toEqual([
-      'ask_user_question', 'bash', 'bash', 'create_goal', 'edit', 'exit_plan_mode', 'get_goal',
+      'ask_user_question', 'bash', 'bash', 'computer_use_act', 'computer_use_discover', 'computer_use_observe',
+      'create_goal', 'edit', 'exit_plan_mode', 'get_goal',
       'glob', 'grep',
       'interrupt_agent', 'interrupt_agent', 'job_kill', 'job_list', 'job_output',
       'list_agents', 'list_agents', 'lsp', 'present', 'pwsh', 'pwsh', 'ralph',
