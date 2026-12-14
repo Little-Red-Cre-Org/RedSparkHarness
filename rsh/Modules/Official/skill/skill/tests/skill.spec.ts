@@ -992,6 +992,30 @@ describe('Native skill registry', () => {
     expect(settled).toBe('aborted')
   })
 
+  it('returns an Error abort reason by identity', async () => {
+    const ctx = makeRegistry()
+    let markStarted: (() => void) | undefined
+    let release: (() => void) | undefined
+    const started = new Promise<void>((resolve) => { markStarted = resolve })
+    const held = new Promise<SkillCandidate[]>((resolve) => { release = () => { resolve([]) } })
+    registerProvider(ctx, {
+      name: 'identity-abort',
+      list() {
+        markStarted?.()
+        return held
+      },
+      async get() { return undefined },
+    })
+    const controller = new AbortController()
+    const reason = new Error('turn cancelled')
+    const pending = ctx.skills.list({ scope: ctx.root, signal: controller.signal })
+    try {
+      await started
+      controller.abort(reason)
+      await expect(pending).rejects.toBe(reason)
+    } finally { release?.() }
+  })
+
   it('rejects invalid runtime skill registrations and ignores duplicates', async () => {
     const ctx = makeRegistry()
     expect(() => ctx.skills.register(ctx.root, { name: 'Bad_Name', description: 'Bad', source: 'runtime', content: 'bad' })).toThrow('invalid skill name')
