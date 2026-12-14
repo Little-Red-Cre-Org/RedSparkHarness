@@ -133,10 +133,26 @@ jobs:
             rsh/Modules/Official/sandbox/sandbox-local/tests/${{ matrix.runner }}.e2e.ts \
             rsh/Modules/Official/shell/bash-sandbox/tests/${{ matrix.runner }}.e2e.ts 2>&1); status=$?
           echo "$out"
-          [ "$status" -eq 0 ]
-          # Both platform files must have RUN — a self-skip (runner missing on
-          # the very platform that exists to prove it) is a failure, not a pass.
+          # Restore failure propagation before any summary check. A matching
+          # count must not hide a non-zero Vitest status.
+          set -e
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+          case "${{ matrix.runner }}" in
+            bwrap) tests=12 ;;
+            landlock) tests=9 ;;
+            seatbelt) tests=10 ;;
+            *) echo "unknown sandbox runner ${{ matrix.runner }}" >&2; exit 1 ;;
+          esac
+          # Both platform files must have run every case. A self-skip is a
+          # failure, and a split summary (passed | skipped) is not a full run.
           echo "$out" | grep -qE 'Test Files[[:space:]]+2 passed \(2\)'
+          echo "$out" | grep -qE "Tests[[:space:]]+${tests} passed \\(${tests}\\)"
+          if echo "$out" | grep -E 'Test Files[[:space:]]|Tests[[:space:]]' | grep -q 'skipped'; then
+            echo "sandbox summary skipped tests" >&2
+            exit 1
+          fi
 
       - name: Install Linux Computer Use build dependencies
         if: matrix.runner == 'landlock'
@@ -159,5 +175,15 @@ jobs:
           out=$(pnpm exec vitest run --config config/vitest/e2e.config.ts \
             rsh/Modules/Official/sandbox/sandbox-local/tests/packed-install.e2e.ts 2>&1); status=$?
           echo "$out"
-          [ "$status" -eq 0 ]
+          # Restore failure propagation before any summary check. A matching
+          # count must not hide a non-zero Vitest status.
+          set -e
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
           echo "$out" | grep -qE 'Test Files[[:space:]]+1 passed \(1\)'
+          echo "$out" | grep -qE 'Tests[[:space:]]+3 passed \(3\)'
+          if echo "$out" | grep -E 'Test Files[[:space:]]|Tests[[:space:]]' | grep -q 'skipped'; then
+            echo "packed summary skipped tests" >&2
+            exit 1
+          fi

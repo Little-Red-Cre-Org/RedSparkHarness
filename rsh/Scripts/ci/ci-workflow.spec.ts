@@ -473,6 +473,38 @@ describe('CI workflow', () => {
     ])
   })
 
+  it('propagates a non-zero Vitest status before accepting a complete sandbox summary', () => {
+    const sandbox = workflowJob(loadWorkflow('.github/workflows/sandbox.yml'), 'sandbox-e2e')
+    if (!Array.isArray(sandbox.steps)) throw new TypeError('sandbox-e2e must define steps')
+    const steps = sandbox.steps.filter(isRecord)
+    const kernel = steps.find(step => step.name === 'Sandbox e2e (real kernel confinement, world-verified)')
+    const packed = steps.find(step => step.name === 'Packed-distribution e2e (pack → install → confine)')
+    if (typeof kernel?.run !== 'string' || typeof packed?.run !== 'string') {
+      throw new TypeError('sandbox e2e steps must be inline scripts')
+    }
+
+    for (const script of [kernel.run, packed.run]) {
+      const captured = script.indexOf('status=$?')
+      const restored = script.indexOf('set -e', captured)
+      const propagated = script.indexOf('exit "$status"', restored)
+      const summary = script.indexOf('Test Files', propagated)
+      expect(captured).toBeGreaterThanOrEqual(0)
+      expect(restored).toBeGreaterThan(captured)
+      expect(propagated).toBeGreaterThan(restored)
+      expect(summary).toBeGreaterThan(propagated)
+      expect(script).toContain('skipped')
+      expect(script).not.toContain('[ "$status" -eq 0 ]')
+    }
+    expect(kernel.run).toContain('bwrap) tests=12')
+    expect(kernel.run).toContain('landlock) tests=9')
+    expect(kernel.run).toContain('seatbelt) tests=10')
+    expect(kernel.run).toContain('Test Files[[:space:]]+2 passed \\(2\\)')
+    expect(packed.run).toContain('Test Files[[:space:]]+1 passed \\(1\\)')
+    expect(packed.run).toContain('Tests[[:space:]]+3 passed \\(3\\)')
+    expect(kernel['continue-on-error']).toBeUndefined()
+    expect(packed['continue-on-error']).toBeUndefined()
+  })
+
   it('runs required benchmarks on standard hosted Linux independently of failover', () => {
     const workflow = loadWorkflow('.github/workflows/ci.yml')
     const benchmark = workflowJob(workflow, 'node-24-bench')
