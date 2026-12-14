@@ -1,5 +1,6 @@
-# Sandbox CI: the keyless real-kernel confinement proofs. This main-only
-# reference stays outside the pull-request verdict; rationale lives in
+# Sandbox CI: the keyless real-kernel confinement proofs. It runs on pull
+# requests into main and on pushes to main. The historical split from the
+# pull-request aggregate lives in
 # .agents/notes/implemented/process/2026-07-21-serial-cross-platform-ci-reference.md.
 # A separate workflow from ci.yml because the axis is different — these jobs
 # fan out over OS×runner (kernel capabilities), not node versions. The Landlock
@@ -8,11 +9,16 @@
 name: Sandbox
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
 
+# A pull request ref is refs/pull/N/merge and a main push ref is refs/heads/main.
+# The event name keeps those runs from canceling each other. A newer run of the
+# same event and ref still cancels its stale predecessor.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -104,6 +110,12 @@ jobs:
       - name: Build (darwin parity)
         if: matrix.runner == 'seatbelt'
         run: pnpm run build
+
+      # follow-bus.chrome.host.spec.ts launches Chromium. Linux and Windows client
+      # jobs install it the same way; macOS does not need --with-deps.
+      - name: Install Playwright Chromium
+        if: matrix.runner == 'seatbelt'
+        run: pnpm --filter @redspark/rsh-web-frontend exec playwright install chromium
 
       - name: Unit tests (darwin parity)
         if: matrix.runner == 'seatbelt'
