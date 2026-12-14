@@ -12,7 +12,7 @@ import { workerSpawnEnv } from '../src/host.ts'
 const teardown: (() => Promise<void>)[] = []
 afterEach(async () => { await Promise.all(teardown.splice(0).map(release => release())) })
 
-function fixture(startChild?: NativeSubagentOperations['start']) {
+function fixture(startChild?: NativeSubagentOperations['start'], disposeGraceMs = 50) {
   const agents = new NativeAgentRegistry({ emit() {} })
   const agent = { id: NativeAgentId('parent'), scope: new NativeScope() }
   const releaseAgent = agents.register(agent)
@@ -38,7 +38,7 @@ function fixture(startChild?: NativeSubagentOperations['start']) {
   const observer = { phase: vi.fn(), log: vi.fn(), agentStart: vi.fn(), agentEnd: vi.fn() } satisfies NativeWorkflowObserver
   const warn = vi.fn()
   const provider = new NativeWorkflowWorkerProvider(resolveNativeWorkflowWorkerConfig({
-    subagentProvider: 'spawn', disposeGraceMs: 50, maxTotalAgents: 2,
+    subagentProvider: 'spawn', disposeGraceMs, maxTotalAgents: 2,
   }), agents, { providerName: 'spawn', resolve, start }, { logger: { warn } })
   teardown.push(async () => {
     try { await provider.dispose() } finally { await agents.dispose() }
@@ -73,6 +73,20 @@ it('passes exact parent authority and structured child options to the selected r
   expect(f.observer.log).toHaveBeenCalledWith('accepted')
   expect(f.observer.agentStart).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ label: 'one', seq: 1 }))
   expect(f.observer.agentEnd).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ outcome: 'completed', seq: 1 }))
+})
+
+it('disposes published children when cancellation grace beats the worker result', async () => {
+  const disposed = Promise.withResolvers<undefined>()
+  const f = fixture(async () => ({
+    id: SessionId('grace-child'),
+    result: new Promise<NativeSubagentResult>(() => {}),
+    dispose: async () => { disposed.resolve(undefined) },
+  }), 0)
+  const run = f.run('await agent("stay open")')
+  await vi.waitFor(() => { expect(f.start).toHaveBeenCalled() })
+  run.cancel('grace beats result')
+  await disposed.promise
+  await expect(run.result).resolves.toMatchObject({ stopReason: 'cancelled' })
 })
 
 it('rejects invalid syntax, route, limits and a pre-aborted signal before allocating a worker', () => {
