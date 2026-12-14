@@ -2,14 +2,14 @@ import { spawnSync } from 'node:child_process'
 import { accessSync, constants, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { packedWorkspaceClosure, readWorkspacePackages } from './packed-workspace-closure.ts'
 
 /**
- * Keyless publish-path rehearsal. It packs the provider, its workspace peers, the vendored framework
- * peer, and the current repository's Landlock entry/platform packages, then installs those exact
+ * Keyless publish-path rehearsal. It packs the provider, its current workspace dependency closure,
+ * and the current repository's Landlock entry/platform packages, then installs those exact
  * tarballs in an external plain-Node consumer. The host launcher comes from the exact local tarballs,
  * so no registry copy, tsx, path mapping, or workspace resolution can hide missing files, dependency
  * errors, or lost executable modes. npm may still query registry metadata for an incompatible optional platform
@@ -47,7 +47,8 @@ let verdict: {
   wrapArgv0?: string
   enforcement?: string
   exitCode?: number | null
-  stderrHasDialect?: boolean
+  /** Locale-stable libuv name for the denied write. `EACCES` is Landlock's denial. */
+  denialCode?: string
   confineOutcome?: string
 } = { launcher: '', launcherExists: false, enforcing: false }
 
@@ -74,24 +75,23 @@ describe.skipIf(!packable)('sandbox-local: packed-tarball distribution (publish-
     // dependency cannot fall through to an unpublished registry version.
     // The walk skips optional peers; the Native packed consumer depends on that.
     const workspacePackages = readWorkspacePackages(repoRoot)
-    const workspaceClosure = packedWorkspaceClosure(
+    const closure = packedWorkspaceClosure('@redspark/rsh-sandbox-local', workspacePackages)
+    const closureNames = new Set(closure.map(member => member.name))
+    for (const name of [
       '@redspark/rsh-sandbox-local',
-      workspacePackages,
-    ).filter(member => !member.name.startsWith(NATIVE_PACKAGE_PREFIX))
-    // This consumer imports `@redspark/cordis`. Pack the vendored package here.
-    // The shared walk keeps skipping optional peers so the Native packed consumer
-    // can omit Cordis. Cordis's workspace dependency is already in the closure;
-    // do not pack Cordis's own optional peers.
-    if (!workspaceClosure.some(member => member.name === '@redspark/cordis')) {
-      const vendoredCordis = join('rsh', 'Core', 'vendor', 'cordis')
-      const cordisDirectory = join(repoRoot, vendoredCordis)
-      const cordis = [...workspacePackages.values()].find(member =>
-        member.name === '@redspark/cordis' && relative(repoRoot, member.directory) === vendoredCordis)
-      if (cordis === undefined) {
-        throw new Error(`packed install cannot resolve @redspark/cordis at ${cordisDirectory}`)
-      }
-      workspaceClosure.push(cordis)
+      '@redspark/rsh-native-runtime',
+      '@redspark/rsh-sandbox',
+      '@redspark/rsh-session',
+      '@redspark/rsh-util-values',
+      '@redspark/rsh-sandbox-windows-acl',
+      '@redspark/node-addon-system',
+    ]) {
+      expect(closureNames.has(name), `packed closure is missing ${name}`).toBe(true)
     }
+    expect(closureNames.has('@redspark/cordis'), 'the deleted Cordis package is not a runtime dependency').toBe(false)
+    // Native packages are packed by pack-release below. The workspace tarballs are the remaining closure.
+    const workspaceClosure = closure.filter(member => !member.name.startsWith(NATIVE_PACKAGE_PREFIX))
+    expect(workspaceClosure.every(member => closureNames.has(member.name))).toBe(true)
 
     // Pack each harness closure member with the exact bytes publish would upload.
     const tarballs: string[] = []
@@ -144,7 +144,10 @@ describe.skipIf(!packable)('sandbox-local: packed-tarball distribution (publish-
         out.enforcement = confined.enforcement
         const run = spawnSync(confined.argv[0], confined.argv.slice(1), { encoding: 'utf8', timeout: 30000 })
         out.exitCode = run.status
-        out.stderrHasDialect = /permission denied/i.test(run.stderr)
+        // Bash translates "Permission denied". The errno name does not.
+        const probe = sandbox.confine(['node', '-e', 'const fs=require("node:fs"); try { fs.writeFileSync(process.argv[1], "hi"); process.exit(0) } catch (error) { process.stderr.write(String(error && error.code)); process.exit(1) }', \`\${workdir}/denied-errno.txt\`], { mode: 'read-only', workspaceRoot: workdir })
+        const errnoRun = spawnSync(probe.argv[0], probe.argv.slice(1), { encoding: 'utf8', timeout: 30000 })
+        out.denialCode = errnoRun.status === 1 && /EACCES/.test(errnoRun.stderr) ? 'EACCES' : \`status:\${errnoRun.status}:\${errnoRun.stderr}\`
       } else {
         try {
           sandbox.confine(['true'], { mode: 'read-only', workspaceRoot: workdir })
@@ -189,8 +192,9 @@ describe.skipIf(!packable)('sandbox-local: packed-tarball distribution (publish-
       expect(verdict.wrapArgv0).toBe(verdict.launcher)
       expect(['full', 'partial']).toContain(verdict.enforcement)
       expect(verdict.exitCode).not.toBe(0)
-      expect(verdict.stderrHasDialect, 'kernel denial text must match the advertised dialect').toBe(true)
+      expect(verdict.denialCode, 'kernel denial must be EACCES in every locale').toBe('EACCES')
       expect(existsSync(join(workDir, 'denied.txt'))).toBe(false)
+      expect(existsSync(join(workDir, 'denied-errno.txt'))).toBe(false)
     } else {
       expect(verdict.confineOutcome).toBe('fail-closed')
     }
