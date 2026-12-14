@@ -1,5 +1,5 @@
 /** Real native Host continuation turns share the selected model executor and released Session writer. */
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import type { NativeSessionPersistenceOperations } from '@redspark/rsh-session-persistence/native'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -55,7 +55,7 @@ async function closeAfterAbort(state: Awaited<ReturnType<typeof fixture>>, signa
 
 async function fixture(script: ConstructorParameters<typeof MockAdapter>[0], prepareInstructions?: NativeAgentInstructions['prepare'],
   includeDriver = true) {
-  const root = await mkdtemp(join(tmpdir(), 'rsh-continuation-host-'))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'rsh-continuation-host-')))
   const scope = new NativeScope()
   const model = new MockAdapter(script)
   let app: NativeHeadlessApplication | undefined
@@ -235,7 +235,16 @@ it('driver unload lets a human-steered Goal turn finish', async () => {
     expect(JSON.stringify(state.model.requests[3]?.messages)).toContain(humanText)
     const reader = await state.storage.open(id, 'read')
     try {
-      const events = (await reader.read()).events
+      // The human turn can still be flushing turn/end after executeTurn resolves.
+      // The log must become balanced; an open turn is still a failure.
+      const events = await vi.waitFor(async () => {
+        const loaded = (await reader.read()).events
+        const starts = loaded.filter(event => event.type === 'turn/start')
+        const ends = loaded.filter(event => event.type === 'turn/end')
+        expect(starts).toHaveLength(ends.length)
+        expect(ends.length).toBeGreaterThan(0)
+        return loaded
+      }, { timeout: 10_000 })
       expect(events.filter(event => event.type === 'turn/start')).toHaveLength(events.filter(event => event.type === 'turn/end').length)
       expect(events.filter(event => event.type === 'user/message' && event.data.source.kind === 'goal')).toHaveLength(1)
       expect(events.some(event => event.type === 'user/message' && event.data.source.kind === 'user'
