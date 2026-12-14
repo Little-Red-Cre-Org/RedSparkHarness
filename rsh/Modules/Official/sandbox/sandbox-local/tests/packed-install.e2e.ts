@@ -46,9 +46,15 @@ let verdict: {
   enforcing: boolean
   wrapArgv0?: string
   enforcement?: string
-  exitCode?: number | null
-  /** Locale-stable libuv name for the denied write. `EACCES` is Landlock's denial. */
-  denialCode?: string
+  /** One confined write. Every denial fact below comes from this same spawn. */
+  write?: {
+    argv0: string
+    target: string
+    spawnError: string | null
+    signal: NodeJS.Signals | null
+    exitCode: number | null
+    stdout: string
+  }
   confineOutcome?: string
 } = { launcher: '', launcherExists: false, enforcing: false }
 
@@ -139,15 +145,18 @@ describe.skipIf(!packable)('sandbox-local: packed-tarball distribution (publish-
       const out = { launcher, launcherExists: existsSync(launcher), enforcing: probe.status === 0 }
       const workdir = process.argv[2]
       if (out.enforcing) {
-        const confined = sandbox.confine(['bash', '-c', \`echo hi > \${workdir}/denied.txt\`], { mode: 'read-only', workspaceRoot: workdir })
-        out.wrapArgv0 = confined.argv[0]
+        const target = \`\${workdir}/denied.txt\`
+        const confined = sandbox.confine([process.execPath, '-e', 'const fs=require("node:fs"); const target=process.argv[1]; try { fs.writeFileSync(target, "hi"); fs.writeSync(1, "WROTE"); process.exit(0) } catch (error) { fs.writeSync(1, String(error && error.code || "")); process.exit(1) }', target], { mode: 'read-only', workspaceRoot: workdir })
         out.enforcement = confined.enforcement
         const run = spawnSync(confined.argv[0], confined.argv.slice(1), { encoding: 'utf8', timeout: 30000 })
-        out.exitCode = run.status
-        // Bash translates "Permission denied". The errno name does not.
-        const probe = sandbox.confine(['node', '-e', 'const fs=require("node:fs"); try { fs.writeFileSync(process.argv[1], "hi"); process.exit(0) } catch (error) { process.stderr.write(String(error && error.code)); process.exit(1) }', \`\${workdir}/denied-errno.txt\`], { mode: 'read-only', workspaceRoot: workdir })
-        const errnoRun = spawnSync(probe.argv[0], probe.argv.slice(1), { encoding: 'utf8', timeout: 30000 })
-        out.denialCode = errnoRun.status === 1 && /EACCES/.test(errnoRun.stderr) ? 'EACCES' : \`status:\${errnoRun.status}:\${errnoRun.stderr}\`
+        out.write = {
+          argv0: confined.argv[0],
+          target,
+          spawnError: run.error == null ? null : String(run.error.code || run.error.message),
+          signal: run.signal,
+          exitCode: run.status,
+          stdout: run.stdout,
+        }
       } else {
         try {
           sandbox.confine(['true'], { mode: 'read-only', workspaceRoot: workdir })
@@ -189,12 +198,18 @@ describe.skipIf(!packable)('sandbox-local: packed-tarball distribution (publish-
     // the first test pins that apart, so nothing hides behind this branch.
     expect(verdict.launcherExists, 'installed launcher missing').toBe(true)
     if (verdict.enforcing) {
-      expect(verdict.wrapArgv0).toBe(verdict.launcher)
+      const write = verdict.write
+      if (write === undefined) throw new Error('enforcing kernel produced no confined write')
+      const installed = join(consumerDir, 'node_modules', ...platformPackageName.split('/'), 'bin', 'landlock-run')
+      expect(write.argv0, 'the denied write must be launched by the installed launcher').toBe(installed)
+      expect(write.argv0).toBe(verdict.launcher)
+      expect(write.spawnError, 'a spawn error is not a kernel denial').toBeNull()
+      expect(write.signal, 'a signal is not a legal non-zero exit').toBeNull()
+      expect(write.exitCode, 'timeout and null status are not a denial').toBe(1)
+      expect(write.stdout, 'the denial reason is the child stdout, not an stderr substring').toBe('EACCES')
+      expect(write.target).toBe(join(workDir, 'denied.txt'))
+      expect(existsSync(write.target)).toBe(false)
       expect(['full', 'partial']).toContain(verdict.enforcement)
-      expect(verdict.exitCode).not.toBe(0)
-      expect(verdict.denialCode, 'kernel denial must be EACCES in every locale').toBe('EACCES')
-      expect(existsSync(join(workDir, 'denied.txt'))).toBe(false)
-      expect(existsSync(join(workDir, 'denied-errno.txt'))).toBe(false)
     } else {
       expect(verdict.confineOutcome).toBe('fail-closed')
     }
