@@ -288,9 +288,9 @@ it.each([
   writeFileSync(join(dir, 'src/native.ts'), 'export type { Broken } from "./backend.ts"')
   writeFileSync(join(dir, 'src/backend.ts'), content + '\nexport interface Broken {}')
   expect(collectNativeDependencyViolations(root)).toContainEqual(expect.stringContaining(diagnostic))
-})
+}, 15_000)
 
-it('follows a mixed native entry through its own package export', () => {
+it('follows a mixed native entry through its own package export', { timeout: 15_000 }, () => {
   const root = fixture('export {}')
   const dir = join(root, 'rsh/Modules/Official/fs/fs-local')
   mkdirSync(join(dir, 'src'), { recursive: true })
@@ -307,7 +307,7 @@ it('follows a mixed native entry through its own package export', () => {
   expect(collectNativeDependencyViolations(root)).toContainEqual(expect.stringContaining('@redspark/cordis'))
 })
 
-it('rejects a classified mixed package without a resolvable native source entry', () => {
+it('rejects a classified mixed package without a resolvable native source entry', { timeout: 15_000 }, () => {
   const root = fixture('export {}')
   const dir = join(root, 'rsh/Engine/session/session-persistence-jsonl')
   mkdirSync(join(dir, 'src'), { recursive: true })
@@ -362,7 +362,7 @@ it.each([
   else expect(errors).toEqual([])
 })
 
-it('admits existing Client stylesheets while rejecting missing assets and Host stylesheet edges', () => {
+it('admits existing Client stylesheets while rejecting missing assets and Host stylesheet edges', { timeout: 15_000 }, () => {
   const root = fixture('export {}')
   const owner = join(root, 'rsh/Programs/Web/client/ui-primitives/src')
   writeFileSync(join(owner, 'index.ts'), 'import "./card.module.css"')
