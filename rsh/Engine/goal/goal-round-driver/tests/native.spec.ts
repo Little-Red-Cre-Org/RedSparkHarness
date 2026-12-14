@@ -236,16 +236,33 @@ it('driver unload lets a human-steered Goal turn finish', async () => {
     const reader = await state.storage.open(id, 'read')
     try {
       // The human turn can still be flushing turn/end after executeTurn resolves.
-      // The log must become balanced; an open turn is still a failure.
+      // Pair that turn by its id and require a normal completion. An open turn fails.
       const events = await vi.waitFor(async () => {
         const loaded = (await reader.read()).events
+        const humanIndex = loaded.findIndex(event => event.type === 'user/message' && event.data.source.kind === 'user'
+          && event.data.content.some(block => block.type === 'text' && block.text === humanText))
+        expect(humanIndex).toBeGreaterThanOrEqual(0)
+        const previousStart = [...loaded.slice(0, humanIndex)].reverse().find(event => event.type === 'turn/start')
+        const following = loaded.slice(humanIndex + 1)
+        const nextStart = following.find(event => event.type === 'turn/start')
+        const nextEnd = following.find(event => event.type === 'turn/end')
+        const insideCurrentTurn = previousStart?.type === 'turn/start' && nextEnd?.type === 'turn/end'
+          && nextEnd.data.turn === previousStart.data.turn
+          && (nextStart === undefined || loaded.indexOf(nextEnd) < loaded.indexOf(nextStart))
+        const humanStart = insideCurrentTurn ? previousStart : nextStart
+        expect(humanStart?.type).toBe('turn/start')
+        if (humanStart?.type !== 'turn/start') throw new Error('human takeover turn did not start')
+        const humanEnd = loaded.find(event => event.type === 'turn/end' && event.data.turn === humanStart.data.turn)
+        expect(humanEnd).toMatchObject({
+          type: 'turn/end', data: { turn: humanStart.data.turn, reason: { kind: 'completed' } },
+        })
         const starts = loaded.filter(event => event.type === 'turn/start')
         const ends = loaded.filter(event => event.type === 'turn/end')
-        expect(starts).toHaveLength(ends.length)
-        expect(ends.length).toBeGreaterThan(0)
+        expect(starts.map(event => event.data.turn)).toEqual(ends.map(event => event.data.turn))
         return loaded
       }, { timeout: 10_000 })
-      expect(events.filter(event => event.type === 'turn/start')).toHaveLength(events.filter(event => event.type === 'turn/end').length)
+      expect(events.filter(event => event.type === 'turn/start').map(event => event.data.turn))
+        .toEqual(events.filter(event => event.type === 'turn/end').map(event => event.data.turn))
       expect(events.filter(event => event.type === 'user/message' && event.data.source.kind === 'goal')).toHaveLength(1)
       expect(events.some(event => event.type === 'user/message' && event.data.source.kind === 'user'
         && event.data.content.some(block => block.type === 'text' && block.text === humanText))).toBe(true)
