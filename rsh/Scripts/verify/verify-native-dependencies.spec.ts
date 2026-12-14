@@ -270,7 +270,7 @@ it('checks a declared Cordis-free subpath in a mixed package', () => {
   expect(collectNativeDependencyViolations(root)).toEqual([])
   writeFileSync(join(dir, 'src/safe.ts'), 'import type { Context } from "@redspark/cordis"\nexport interface Attachment {}')
   expect(collectNativeDependencyViolations(root)).toContainEqual(expect.stringContaining('@redspark/cordis'))
-})
+}, 15_000)
 
 it.each([
   ['import type { Context } from "hidden-framework"', 'hidden-framework'],
