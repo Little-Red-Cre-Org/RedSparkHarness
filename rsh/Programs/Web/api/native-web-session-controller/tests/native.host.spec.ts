@@ -1,7 +1,7 @@
 /** Native browser Session lifecycle through the authenticated HTTP Connection carrier. */
 import { execFileSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
-import { mkdtemp, mkdir, rm, readFile, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { plugin as attachmentStorage } from '@redspark/rsh-attachment-local/native'
 import { plugin as githubWebhook } from '@redspark/rsh-webhook-github/src/native.ts'
 import { plugin as webhook } from '../../../../../Modules/Official/webhook/webhook/src/native.ts'
@@ -673,6 +673,7 @@ it('creates, resumes and cancels one durable Session through the real browser RP
   await mkdir(cwd)
   await mkdir(webhookCwd)
   await mkdir(outsideCwd)
+  const canonicalWebhookCwd = await realpath(webhookCwd)
   const scope = new NativeScope()
   let web: NativeHttpHost | undefined
   let foreign: NativeHeadlessApplication | undefined
@@ -894,7 +895,7 @@ it('creates, resumes and cancels one durable Session through the real browser RP
     resolve: () => (context) => {
       activeSessionsService = context.require('activeSessions')
       context.own(activeSessionsService.onAttached(async (owner) => {
-        if (owner.session.header.cwd === webhookCwd) webhookRootOwners.push(owner)
+        if (owner.session.header.cwd === canonicalWebhookCwd) webhookRootOwners.push(owner)
       }))
       sandboxPolicyService = context.require('sandboxPolicy')
       workspaceRegistryService = context.require('workspaceRegistry')
@@ -1498,7 +1499,7 @@ it('creates, resumes and cancels one durable Session through the real browser RP
       expect(requests).toHaveLength(beforeFailedAdmission)
       expect((await persistence.list()).map(row => row.header.id).sort()).toEqual(sessionIdsBeforeInvalid)
       expect(workspaceRegistryService?.list().map(workspace => ({ path: workspace.path, sessionIds: workspace.sessionIds })))
-        .toEqual([{ path: webhookCwd, sessionIds: [] }])
+        .toEqual([{ path: canonicalWebhookCwd, sessionIds: [] }])
       expect(rootExecutionService?.workspaceRoutes()).toEqual([])
 
       webhookMode = 'complete'
@@ -1533,11 +1534,11 @@ it('creates, resumes and cancels one durable Session through the real browser RP
       const activeRoute = root.capture(owner)
       await expect(root.releaseIdle({ route: activeRoute.id, id: admittedId, expectedOwner: owner },
         new AbortController().signal)).rejects.toThrow(/settled Session/)
-      expect(duringTurn.header.cwd).toBe(webhookCwd)
+      expect(duringTurn.header.cwd).toBe(canonicalWebhookCwd)
       const overlappingId = webhookSessions[1]
       if (overlappingId === undefined) throw new Error('overlapping Webhook created no Session writer')
       expect(workspaceRegistryService?.list().map(workspace => ({ path: workspace.path, sessionIds: [...workspace.sessionIds].sort() })))
-        .toEqual([{ path: webhookCwd, sessionIds: [admittedId, overlappingId].sort() }])
+        .toEqual([{ path: canonicalWebhookCwd, sessionIds: [admittedId, overlappingId].sort() }])
       expect(rootExecutionService?.workspaceRoutes()).toHaveLength(1)
       const protectedBeforeWebhook = protectedRuns
       releaseWebhookTurn.resolve(undefined)

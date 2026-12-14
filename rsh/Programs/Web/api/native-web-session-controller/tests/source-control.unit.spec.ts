@@ -1,7 +1,7 @@
 /** Source-control parsing and refusal branches without a live Git sandbox. */
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import type { NativeSourceControlChange } from '@redspark/rsh-api-workspace-files/native-types'
 import type { GitSandbox, GitSandboxResult } from '../src/git-sandbox.ts'
@@ -22,7 +22,7 @@ function sandbox(script: (args: readonly string[]) => GitSandboxResult | Promise
 }
 
 async function repo(name: string, prepare?: (git: string) => Promise<void>): Promise<string> {
-  const cwd = await mkdtemp(join(tmpdir(), name))
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), name)))
   const git = join(cwd, '.git')
   await mkdir(git)
   if (prepare !== undefined) await prepare(git)
@@ -173,4 +173,20 @@ it('rejects a non-missing probe and a failed status or diff command', async () =
     }))
     await expect(gitWorkspaceDiff(root, change, async () => ({ bytes: Buffer.alloc(0), executable: false }), signal)).rejects.toThrow('diff')
   } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('rejects a non-canonical workspace and accepts its real path', async () => {
+  const cwd = await repo('dsh-scm-canonical-')
+  const link = join(dirname(cwd), `${basename(cwd)}-link`)
+  await symlink(cwd, link, process.platform === 'win32' ? 'junction' : 'dir')
+  try {
+    openGitSandbox.mockClear()
+    await expect(gitWorkspaceStatus(link, signal)).resolves.toEqual({ kind: 'unavailable', reason: 'unsupported-workspace' })
+    expect(openGitSandbox).not.toHaveBeenCalled()
+    openGitSandbox.mockResolvedValueOnce(sandbox(args => result(args.includes('status') ? status : config)))
+    await expect(gitWorkspaceStatus(cwd, signal)).resolves.toMatchObject({ kind: 'git', branch: 'trial' })
+  } finally {
+    await rm(link, { force: true })
+    await rm(cwd, { recursive: true, force: true })
+  }
 })

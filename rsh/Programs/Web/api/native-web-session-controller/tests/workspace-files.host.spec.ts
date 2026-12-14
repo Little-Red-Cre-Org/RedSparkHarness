@@ -1,6 +1,6 @@
 /** Native Session file RPCs stay inside the selected Session workspace. */
 import { renameSync, symlinkSync, unlinkSync } from 'node:fs'
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -118,7 +118,7 @@ it('rejects traversal and a path that resolves through a symlink outside the wor
 })
 
 it.each(['file', 'parent directory'] as const)('rejects a %s replaced by an outside symlink after containment', async (variant) => {
-  const temp = await mkdtemp(join(tmpdir(), 'dsh-native-session-files-'))
+  const temp = await realpath(await mkdtemp(join(tmpdir(), 'dsh-native-session-files-')))
   const workspace = join(temp, 'workspace')
   const parentPath = join(workspace, 'nested')
   const filePath = variant === 'file' ? join(workspace, 'secret.txt') : join(parentPath, 'secret.txt')
@@ -159,7 +159,7 @@ it.each(['file', 'parent directory'] as const)('rejects a %s replaced by an outs
 })
 
 it('rejects read-all when a nested directory swaps around path verification', async () => {
-  const temp = await mkdtemp(join(tmpdir(), 'dsh-native-session-files-'))
+  const temp = await realpath(await mkdtemp(join(tmpdir(), 'dsh-native-session-files-')))
   const workspace = join(temp, 'workspace')
   const parentPath = join(workspace, 'nested')
   const movedPath = join(workspace, 'nested.original')
