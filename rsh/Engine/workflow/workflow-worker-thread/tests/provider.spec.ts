@@ -1,3 +1,4 @@
+import { Worker } from 'node:worker_threads'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ToolCallId } from '@redspark/rsh-llm/native'
 import { NativeAgentId, NativeAgentRegistry } from '@redspark/rsh-native-agent'
@@ -75,18 +76,37 @@ it('passes exact parent authority and structured child options to the selected r
   expect(f.observer.agentEnd).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ outcome: 'completed', seq: 1 }))
 })
 
-it('disposes published children when cancellation grace beats the worker result', async () => {
-  const disposed = Promise.withResolvers<undefined>()
+it('disposes a published child once after cancellation grace and before the worker exits', async () => {
+  const originalTerminate = Worker.prototype.terminate
+  let releaseExit: (() => void) | undefined
+  const exitAllowed = new Promise<void>((resolve) => { releaseExit = resolve })
+  let exited = false
+  const terminate = vi.spyOn(Worker.prototype, 'terminate').mockImplementation(function (this: Worker) {
+    return exitAllowed.then(() => {
+      exited = true
+      return originalTerminate.call(this)
+    })
+  })
+  const dispose = vi.fn(async () => {})
   const f = fixture(async () => ({
     id: SessionId('grace-child'),
     result: new Promise<NativeSubagentResult>(() => {}),
-    dispose: async () => { disposed.resolve(undefined) },
+    dispose,
   }), 0)
-  const run = f.run('await agent("stay open")')
-  await vi.waitFor(() => { expect(f.start).toHaveBeenCalled() })
-  run.cancel('grace beats result')
-  await disposed.promise
-  await expect(run.result).resolves.toMatchObject({ stopReason: 'cancelled' })
+  try {
+    const run = f.run('await agent("stay open")')
+    await vi.waitFor(() => {
+      expect(f.observer.agentStart).toHaveBeenCalledWith(expect.objectContaining({ childId: 'grace-child' }))
+    })
+    expect(f.start).toHaveBeenCalledOnce()
+    run.cancel('grace beats result')
+    await expect(run.result).resolves.toMatchObject({ stopReason: 'cancelled' })
+    expect(exited, 'dispose is asserted before the held worker exit runs').toBe(false)
+    expect(dispose).toHaveBeenCalledOnce()
+  } finally {
+    releaseExit?.()
+    terminate.mockRestore()
+  }
 })
 
 it('rejects invalid syntax, route, limits and a pre-aborted signal before allocating a worker', () => {
