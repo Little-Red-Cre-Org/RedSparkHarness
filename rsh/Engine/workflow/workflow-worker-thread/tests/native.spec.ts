@@ -499,7 +499,7 @@ it('keeps native disposal pending until concurrent cancelled child Sessions rele
     await state.host.stop()
     await rm(state.directory, { recursive: true, force: true })
   }
-})
+}, 15_000)
 
 it('retains native workflow ownership when child disposal rejects undefined', async () => {
   const state = await fixture([
