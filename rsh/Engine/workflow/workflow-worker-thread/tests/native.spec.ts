@@ -85,6 +85,8 @@ interface FixtureOptions {
   readonly childDisposeGate?: { readonly wait: Promise<void>; readonly onDispose: (id: string) => void }
   readonly childDisposeFailure?: { readonly reason: unknown }
   readonly disposeGraceMs?: number
+  /** Explicit child ceiling. `0` and omission keep the CPU-derived default. */
+  readonly maxConcurrentAgents?: number
 }
 
 async function fixture(script: AdapterScript, waitAt: ReadonlySet<number> = new Set(), options: FixtureOptions = {}) {
@@ -147,7 +149,8 @@ async function fixture(script: AdapterScript, waitAt: ReadonlySet<number> = new 
     { plugin: promptPlugin, scope, config: undefined },
     { plugin: subagentsPlugin, scope, config: { providerName: 'spawn' } },
     { plugin: workflowPlugin, scope, config: undefined },
-    { plugin: workerPlugin, scope, config: { subagentProvider: 'spawn', disposeGraceMs: options.disposeGraceMs ?? 5000 } },
+    { plugin: workerPlugin, scope, config: { subagentProvider: 'spawn', disposeGraceMs: options.disposeGraceMs ?? 5000,
+      ...options.maxConcurrentAgents === undefined ? {} : { maxConcurrentAgents: options.maxConcurrentAgents } } },
     { plugin: workflowToolPlugin, scope, config: { provider: 'worker-thread' } },
     ...(options.withRalph ? [{ plugin: ralphToolPlugin, scope, config: {
       workflowProvider: 'worker-thread', subagentProvider: 'spawn', maxRounds: options.ralphMaxRounds ?? 1,
@@ -461,7 +464,7 @@ it('keeps native disposal pending until concurrent cancelled child Sessions rele
     textResponse('unused first result'),
     textResponse('unused second result'),
     textResponse('workflow cancelled'),
-  ], new Set([1, 2]), { disposeGraceMs: 40, childDisposeGate: {
+  ], new Set([1, 2]), { disposeGraceMs: 40, maxConcurrentAgents: 2, childDisposeGate: {
     wait: disposalGate.promise,
     onDispose: (id) => { disposedIds.push(id) },
   } })
@@ -470,9 +473,10 @@ it('keeps native disposal pending until concurrent cancelled child Sessions rele
     const running = state.host.run(state.scope, { kind: 'native-workflow-delayed-cleanup' }, invocation =>
       state.app.run(['start concurrent children and cancel the workflow'], invocation.signal))
     void running.then(() => { runSettled = true }, () => { runSettled = true })
-    // Two parallel children each open a model request. On a loaded macOS suite
-    // the second start needs longer than the 5s default this wait used.
-    await vi.waitFor(() => { expect(state.adapter.requests).toHaveLength(3) }, { timeout: 12_000 })
+    // Automatic concurrency is max(1, availableParallelism() - 2). A 3-core
+    // macOS runner therefore allows one child, and the second parked agent
+    // never opens a model request. This case requires both children live.
+    await vi.waitFor(() => { expect(state.adapter.requests).toHaveLength(3) }, { timeout: 5_000 })
     const run = state.run()
     expect(run).toBeDefined()
     run?.cancel('cancel while two child Sessions are active')
@@ -501,7 +505,7 @@ it('keeps native disposal pending until concurrent cancelled child Sessions rele
     await state.host.stop()
     await rm(state.directory, { recursive: true, force: true })
   }
-}, 25_000)
+}, 15_000)
 
 it('retains native workflow ownership when child disposal rejects undefined', async () => {
   const state = await fixture([
