@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-12-15-native-auth-setting-followups.md
-2026-12-15-native-auth-setting-followups.md: 1394bd16d039390b1e5df22b48c14fa1e3755979
-2026-12-15-native-auth-setting-followups.zh.md: 973476117d3c0d411d3d941e00289494d653aef0
+2026-12-15-native-auth-setting-followups.md: 1e9b24c949b1dc504612771a63bdc89cda8a2387
+2026-12-15-native-auth-setting-followups.zh.md: 5a00cd07f51cdd5149b7e8febd879a1bad10d28c

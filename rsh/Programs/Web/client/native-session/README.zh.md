@@ -82,7 +82,7 @@ type NativeSettingsEvent =
   | { readonly type: 'accounts/changed'; readonly key: string }
 ```
 
-授权方法会列出安全的流程信息、开始尝试、从授权 Fetch 路由接收可重放且不含机密的帧，并使用当前尝试标识提交回答、拒绝或取消。当响应声明 `X-RSH-Authorization-Heartbeat-Ms` 时，原始字节静默超过 `authorizationIdleTimeoutMs` 会使读取拒绝，而 SSE 注释心跳会重置计时器；Host 尝试保持运行，之后可重新连接并重放。未提供该响应头的 Host 不会启用超时，长等待可继续保持。调用方取消只结束本次读取并清理计时器。
+授权方法会列出安全的流程信息、开始尝试、从授权 Fetch 路由接收可重放且不含机密的帧，并使用当前尝试标识提交回答、拒绝或取消。当响应声明 `X-RSH-Authorization-Heartbeat-Ms` 时，原始字节静默超过 `authorizationIdleTimeoutMs` 会使读取拒绝，而 SSE 注释心跳只在读取进行中重置计时器；Host 尝试保持运行，之后可重新连接并重放，但已结算的尝试标识会以 HTTP 409 拒绝。未提供该响应头的 Host 不会启用超时，长等待可继续保持。调用方取消只结束本次读取并清理计时器。
 
 账户方法会列出 Host 投影的安全身份、读取 Provider 用量，并按账户 key 退出登录。身份中的 email、name 和头像 URL 均可为空；用量状态区分 ready、signed-out、failed 和 unsupported。OpenAI Codex 在模型调用报告额度前返回 `USAGE_PENDING`，之后返回 grant 邮箱、可空套餐、额度窗口和可选额度余额；快照仅保存在 Host 内存中，并按已存 grant 的 issuer 与 subject 隔离。账户响应不包含凭据值。
 
