@@ -21,6 +21,7 @@ import {
 import { plugin as sidebar } from '../../ui-sidebar/src/native.ts'
 import { plugin as rightbar } from '../../ui-sidebar-right/src/native.ts'
 import { plugin as theme } from '../../ui-theme/src/native.ts'
+import type { ConversationSnapshot as ControllerSnapshot } from '../src/controller.ts'
 import { PENDING_DEFAULT_KEY } from '../src/pending-default.ts'
 import { requestNativeModelSettings } from '../src/settings-request.ts'
 
@@ -401,7 +402,7 @@ it.each([
       listFrames.publish({ type: 'remove', sessionId: id })
       await workspaceClient.archiveSession(id)
     }),
-    modelControls: vi.fn(async () => ({ catalog: null, canSelectModel: false, presets: [] })),
+    modelControls: vi.fn<NativeSessionClient['modelControls']>(async () => ({ catalog: null, canSelectModel: false, presets: [] })),
     modeControls: vi.fn(async () => ({ current: 'standard', options: [
       { id: 'standard', name: 'Standard' }, { id: 'minimal', name: 'Minimal' },
     ], revision: null, locked: false, canSelect: true,
@@ -446,6 +447,8 @@ it.each([
   document.body.append(container)
   let conversation: NativeConversationService | undefined
   let composer: NativeComposerService | undefined
+  const controllerSnapshot = (): ControllerSnapshot | undefined =>
+    conversation?.getSnapshot() as ControllerSnapshot | undefined
   const scope = new NativeScope()
   const host = new NativeHost(resolveInstallation([
     { plugin: sessionProvider(client, workspaceClient, directoryPicker), scope, config: undefined },
@@ -607,17 +610,19 @@ it.each([
     fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0]!)
     await waitFor(() => { expect(connectWorkspace).toHaveBeenCalledTimes(connectionCalls + 1) })
     settingsEventFrames.publish({ type: 'llm/adapters-updated' })
-    await waitFor(() => { expect(clientMock.modelControls).toHaveBeenCalledTimes(modelReads + 1) })
+    await new Promise((resolve) => { setTimeout(resolve, 0) })
+    expect(clientMock.modelControls).toHaveBeenCalledTimes(modelReads)
     untrustedConnect.reject(new NativeSessionRpcError('native/workspace-untrusted', 'Workspace is untrusted', {
       path: 'C:\\Work\\Shared',
     }))
     await waitFor(() => {
-      expect(conversation?.getSnapshot().state).toBe('loading')
-      expect(conversation?.getSnapshot().navigationPending).toBe(true)
+      expect(clientMock.modelControls).toHaveBeenCalledTimes(modelReads + 1)
+      expect(conversation?.getSnapshot()).toMatchObject({ state: 'ready', navigationPending: false })
     })
-    controlsRefresh.resolve({ catalog: null, canSelectModel: false, presets: [] })
+    controlsRefresh.resolve({ catalog: null, canSelectModel: false, presets: [{ id: 'refreshed', name: 'Refreshed' }] })
     await waitFor(() => {
       expect(conversation?.getSnapshot()).toMatchObject({ state: 'ready', selected: undefined, navigationPending: false })
+      expect(controllerSnapshot()?.modelControls?.presets).toEqual([{ id: 'refreshed', name: 'Refreshed' }])
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveProperty('disabled', true)
     })
     expect(screen.queryByRole('alert')).toBeNull()
@@ -972,6 +977,31 @@ it.each([
     await waitFor(() => { expect(conversation?.getSnapshot().state).toBe('ready') })
     expect(screen.queryAllByRole('alert').some(alert =>
       /Request failed|请求失败/.test(alert.textContent ?? ''))).toBe(false)
+
+    const busyModelReads = clientMock.modelControls.mock.calls.length
+    const busyRefresh = Promise.withResolvers<Awaited<ReturnType<typeof clientMock.modelControls>>>()
+    clientMock.modelControls.mockImplementationOnce(() => busyRefresh.promise)
+    const busyTurn = Promise.withResolvers<{ exitCode: number; answer: string }>()
+    prompt.mockImplementationOnce((_id, _text, _resume, _signal, _observe, _images, _onFollowError, _lastSeq, _detach, onAccepted) => {
+      onAccepted?.()
+      return busyTurn.promise
+    })
+    fireEvent.change(composerInput, { target: { value: 'Refresh models when this settles' } })
+    fireEvent.submit(composerInput.closest('form')!)
+    await waitFor(() => { expect(conversation?.getSnapshot().state).toBe('sending') })
+    settingsEventFrames.publish({ type: 'llm/adapters-updated' })
+    settingsEventFrames.publish({ type: 'accounts/changed', key: 'llm-pi-ai/openai-codex' })
+    settingsEventFrames.publish({ type: 'settings/document-updated', namespace: 'agent-default-model', revision: 1 })
+    await new Promise((resolve) => { setTimeout(resolve, 0) })
+    expect(clientMock.modelControls).toHaveBeenCalledTimes(busyModelReads)
+    expect(conversation?.getSnapshot().state).toBe('sending')
+    busyTurn.resolve({ exitCode: 0, answer: '' })
+    await waitFor(() => { expect(conversation?.getSnapshot().state).toBe('ready') })
+    await waitFor(() => { expect(clientMock.modelControls).toHaveBeenCalledTimes(busyModelReads + 1) })
+    busyRefresh.resolve({ catalog: null, canSelectModel: false, presets: [{ id: 'after-turn', name: 'After turn' }] })
+    await waitFor(() => {
+      expect(controllerSnapshot()?.modelControls?.presets).toEqual([{ id: 'after-turn', name: 'After turn' }])
+    })
 
     fireEvent.click(screen.getByRole('button', { name: 'Move workspace New up' }))
     await waitFor(() => { expect(reorderWorkspace).toHaveBeenCalledWith('workspace-new', workspaceId, expect.any(AbortSignal)) })
