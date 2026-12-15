@@ -219,6 +219,10 @@ export class WorkerRun<Parent> implements WorkflowRun {
       // Cancellation already owns the race through cancelReason; close the
       // terminal boundary explicitly before observer teardown callbacks.
       this.terminalClaimed = true
+      // Terminating the worker drops its dispose RPCs. Published children are
+      // disposed here, the same way a worker Result reaps them, or a slow
+      // Result loses the grace race and their writers never close.
+      this.reapChildren(this.cancelReason ?? 'workflow cancelled')
       // The worker may no longer speak (it is about to be terminated): pair
       // every stranded start before the run settles, so ends precede
       // workflow/end.

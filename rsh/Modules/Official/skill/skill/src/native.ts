@@ -541,6 +541,9 @@ function toError(error: unknown): Error {
 }
 
 function abortError(reason: unknown): Error {
+  // An Error reason stays the same object. Wrapping it makes String(reason)
+  // ("Error: …") race the provider's own rejection across platforms.
+  if (reason instanceof Error) return reason
   const error = new Error(errorMessage(reason), { cause: reason })
   error.name = 'AbortError'
   return error

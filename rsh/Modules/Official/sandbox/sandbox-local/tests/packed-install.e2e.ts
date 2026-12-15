@@ -2,14 +2,14 @@ import { spawnSync } from 'node:child_process'
 import { accessSync, constants, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { packedWorkspaceClosure, readWorkspacePackages } from './packed-workspace-closure.ts'
 
 /**
- * Keyless publish-path rehearsal. It packs the provider, its workspace peers, the vendored framework
- * peer, and the current repository's Landlock entry/platform packages, then installs those exact
+ * Keyless publish-path rehearsal. It packs the provider, its current workspace dependency closure,
+ * and the current repository's Landlock entry/platform packages, then installs those exact
  * tarballs in an external plain-Node consumer. The host launcher comes from the exact local tarballs,
  * so no registry copy, tsx, path mapping, or workspace resolution can hide missing files, dependency
  * errors, or lost executable modes. npm may still query registry metadata for an incompatible optional platform
@@ -46,8 +46,15 @@ let verdict: {
   enforcing: boolean
   wrapArgv0?: string
   enforcement?: string
-  exitCode?: number | null
-  stderrHasDialect?: boolean
+  /** One confined write. Every denial fact below comes from this same spawn. */
+  write?: {
+    argv0: string
+    target: string
+    spawnError: string | null
+    signal: NodeJS.Signals | null
+    exitCode: number | null
+    stdout: string
+  }
   confineOutcome?: string
 } = { launcher: '', launcherExists: false, enforcing: false }
 
@@ -74,24 +81,23 @@ describe.skipIf(!packable)('sandbox-local: packed-tarball distribution (publish-
     // dependency cannot fall through to an unpublished registry version.
     // The walk skips optional peers; the Native packed consumer depends on that.
     const workspacePackages = readWorkspacePackages(repoRoot)
-    const workspaceClosure = packedWorkspaceClosure(
+    const closure = packedWorkspaceClosure('@redspark/rsh-sandbox-local', workspacePackages)
+    const closureNames = new Set(closure.map(member => member.name))
+    for (const name of [
       '@redspark/rsh-sandbox-local',
-      workspacePackages,
-    ).filter(member => !member.name.startsWith(NATIVE_PACKAGE_PREFIX))
-    // This consumer imports `@redspark/cordis`. Pack the vendored package here.
-    // The shared walk keeps skipping optional peers so the Native packed consumer
-    // can omit Cordis. Cordis's workspace dependency is already in the closure;
-    // do not pack Cordis's own optional peers.
-    if (!workspaceClosure.some(member => member.name === '@redspark/cordis')) {
-      const vendoredCordis = join('rsh', 'Core', 'vendor', 'cordis')
-      const cordisDirectory = join(repoRoot, vendoredCordis)
-      const cordis = [...workspacePackages.values()].find(member =>
-        member.name === '@redspark/cordis' && relative(repoRoot, member.directory) === vendoredCordis)
-      if (cordis === undefined) {
-        throw new Error(`packed install cannot resolve @redspark/cordis at ${cordisDirectory}`)
-      }
-      workspaceClosure.push(cordis)
+      '@redspark/rsh-native-runtime',
+      '@redspark/rsh-sandbox',
+      '@redspark/rsh-session',
+      '@redspark/rsh-util-values',
+      '@redspark/rsh-sandbox-windows-acl',
+      '@redspark/node-addon-system',
+    ]) {
+      expect(closureNames.has(name), `packed closure is missing ${name}`).toBe(true)
     }
+    expect(closureNames.has('@redspark/cordis'), 'the deleted Cordis package is not a runtime dependency').toBe(false)
+    // Native packages are packed by pack-release below. The workspace tarballs are the remaining closure.
+    const workspaceClosure = closure.filter(member => !member.name.startsWith(NATIVE_PACKAGE_PREFIX))
+    expect(workspaceClosure.every(member => closureNames.has(member.name))).toBe(true)
 
     // Pack each harness closure member with the exact bytes publish would upload.
     const tarballs: string[] = []
@@ -139,12 +145,18 @@ describe.skipIf(!packable)('sandbox-local: packed-tarball distribution (publish-
       const out = { launcher, launcherExists: existsSync(launcher), enforcing: probe.status === 0 }
       const workdir = process.argv[2]
       if (out.enforcing) {
-        const confined = sandbox.confine(['bash', '-c', \`echo hi > \${workdir}/denied.txt\`], { mode: 'read-only', workspaceRoot: workdir })
-        out.wrapArgv0 = confined.argv[0]
+        const target = \`\${workdir}/denied.txt\`
+        const confined = sandbox.confine([process.execPath, '-e', 'const fs=require("node:fs"); const target=process.argv[1]; try { fs.writeFileSync(target, "hi"); fs.writeSync(1, "WROTE"); process.exit(0) } catch (error) { fs.writeSync(1, String(error && error.code || "")); process.exit(1) }', target], { mode: 'read-only', workspaceRoot: workdir })
         out.enforcement = confined.enforcement
         const run = spawnSync(confined.argv[0], confined.argv.slice(1), { encoding: 'utf8', timeout: 30000 })
-        out.exitCode = run.status
-        out.stderrHasDialect = /permission denied/i.test(run.stderr)
+        out.write = {
+          argv0: confined.argv[0],
+          target,
+          spawnError: run.error == null ? null : String(run.error.code || run.error.message),
+          signal: run.signal,
+          exitCode: run.status,
+          stdout: run.stdout,
+        }
       } else {
         try {
           sandbox.confine(['true'], { mode: 'read-only', workspaceRoot: workdir })
@@ -186,11 +198,18 @@ describe.skipIf(!packable)('sandbox-local: packed-tarball distribution (publish-
     // the first test pins that apart, so nothing hides behind this branch.
     expect(verdict.launcherExists, 'installed launcher missing').toBe(true)
     if (verdict.enforcing) {
-      expect(verdict.wrapArgv0).toBe(verdict.launcher)
+      const write = verdict.write
+      if (write === undefined) throw new Error('enforcing kernel produced no confined write')
+      const installed = join(consumerDir, 'node_modules', ...platformPackageName.split('/'), 'bin', 'landlock-run')
+      expect(write.argv0, 'the denied write must be launched by the installed launcher').toBe(installed)
+      expect(write.argv0).toBe(verdict.launcher)
+      expect(write.spawnError, 'a spawn error is not a kernel denial').toBeNull()
+      expect(write.signal, 'a signal is not a legal non-zero exit').toBeNull()
+      expect(write.exitCode, 'timeout and null status are not a denial').toBe(1)
+      expect(write.stdout, 'the denial reason is the child stdout, not an stderr substring').toBe('EACCES')
+      expect(write.target).toBe(join(workDir, 'denied.txt'))
+      expect(existsSync(write.target)).toBe(false)
       expect(['full', 'partial']).toContain(verdict.enforcement)
-      expect(verdict.exitCode).not.toBe(0)
-      expect(verdict.stderrHasDialect, 'kernel denial text must match the advertised dialect').toBe(true)
-      expect(existsSync(join(workDir, 'denied.txt'))).toBe(false)
     } else {
       expect(verdict.confineOutcome).toBe('fail-closed')
     }

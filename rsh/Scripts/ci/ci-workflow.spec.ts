@@ -424,20 +424,85 @@ describe('CI workflow', () => {
     }
   })
 
-  it('seatbelt unit step builds before the unit suite', () => {
+  it('seatbelt unit step builds, installs Playwright Chromium, then runs the unit suite', () => {
     const sandbox = workflowJob(loadWorkflow('.github/workflows/sandbox.yml'), 'sandbox-e2e')
     if (!Array.isArray(sandbox.steps)) throw new TypeError('sandbox-e2e must define steps')
     const steps = sandbox.steps.filter(isRecord)
     const buildIndex = steps.findIndex(step => step.if === "matrix.runner == 'seatbelt'" && step.run === 'pnpm run build')
+    const browserIndex = steps.findIndex(step => step.if === "matrix.runner == 'seatbelt'"
+      && step.run === 'pnpm --filter @redspark/rsh-web-frontend exec playwright install chromium')
     const testIndex = steps.findIndex(step => step.if === "matrix.runner == 'seatbelt'" && step.run === 'pnpm run test')
 
     expect(sandbox['timeout-minutes']).toBe(60)
     expect(sandbox['continue-on-error']).toBeUndefined()
     expect(buildIndex).toBeGreaterThanOrEqual(0)
-    expect(testIndex).toBe(buildIndex + 1)
+    expect(browserIndex).toBe(buildIndex + 1)
+    expect(testIndex).toBe(browserIndex + 1)
     expect(steps[buildIndex]).not.toHaveProperty('continue-on-error')
+    expect(steps[browserIndex]).not.toHaveProperty('continue-on-error')
     expect(steps[testIndex]).not.toHaveProperty('continue-on-error')
     expect(steps.some(step => step.run === 'pnpm run build' && step.if !== "matrix.runner == 'seatbelt'")).toBe(false)
+  })
+
+  it('runs sandbox for pull requests into main without canceling a main push', () => {
+    const workflow = loadWorkflow('.github/workflows/sandbox.yml')
+    const sandbox = workflowJob(workflow, 'sandbox-e2e')
+    if (!isRecord(workflow.on) || !isRecord(sandbox.strategy) || !isRecord(sandbox.strategy.matrix)
+      || !Array.isArray(sandbox.strategy.matrix.include)) {
+      throw new TypeError('sandbox must define pull and push triggers and a matrix')
+    }
+
+    expect(Object.keys(workflow.on).sort()).toEqual(['pull_request', 'push'])
+    expect(workflowEvent(workflow, 'pull_request')).toEqual({ branches: ['main'] })
+    expect(workflowEvent(workflow, 'push')).toEqual({ branches: ['main'] })
+    expect(workflow.on).not.toHaveProperty('pull_request_target')
+    expect(workflow.permissions).toEqual({ contents: 'read' })
+    expect(workflow.concurrency).toEqual({
+      group: '${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}',
+      'cancel-in-progress': true,
+    })
+    expect(JSON.stringify(workflow)).not.toContain('secrets.')
+    expect(sandbox.strategy.matrix.include.map((row) => {
+      if (!isRecord(row)) throw new TypeError('sandbox matrix row must be an object')
+      return `${String(row.runner)}/${String(row.os)}`
+    })).toEqual([
+      'bwrap/ubuntu-latest',
+      'landlock/ubuntu-24.04',
+      'landlock/ubuntu-24.04-arm',
+      'seatbelt/macos-latest',
+    ])
+  })
+
+  it('propagates a non-zero Vitest status before accepting a complete sandbox summary', () => {
+    const sandbox = workflowJob(loadWorkflow('.github/workflows/sandbox.yml'), 'sandbox-e2e')
+    if (!Array.isArray(sandbox.steps)) throw new TypeError('sandbox-e2e must define steps')
+    const steps = sandbox.steps.filter(isRecord)
+    const kernel = steps.find(step => step.name === 'Sandbox e2e (real kernel confinement, world-verified)')
+    const packed = steps.find(step => step.name === 'Packed-distribution e2e (pack → install → confine)')
+    if (typeof kernel?.run !== 'string' || typeof packed?.run !== 'string') {
+      throw new TypeError('sandbox e2e steps must be inline scripts')
+    }
+
+    for (const script of [kernel.run, packed.run]) {
+      const captured = script.indexOf('status=$?')
+      const restored = script.indexOf('set -e', captured)
+      const propagated = script.indexOf('exit "$status"', restored)
+      const summary = script.indexOf('Test Files', propagated)
+      expect(captured).toBeGreaterThanOrEqual(0)
+      expect(restored).toBeGreaterThan(captured)
+      expect(propagated).toBeGreaterThan(restored)
+      expect(summary).toBeGreaterThan(propagated)
+      expect(script).toContain('skipped')
+      expect(script).not.toContain('[ "$status" -eq 0 ]')
+    }
+    expect(kernel.run).toContain('bwrap) tests=12')
+    expect(kernel.run).toContain('landlock) tests=9')
+    expect(kernel.run).toContain('seatbelt) tests=10')
+    expect(kernel.run).toContain('Test Files[[:space:]]+2 passed \\(2\\)')
+    expect(packed.run).toContain('Test Files[[:space:]]+1 passed \\(1\\)')
+    expect(packed.run).toContain('Tests[[:space:]]+3 passed \\(3\\)')
+    expect(kernel['continue-on-error']).toBeUndefined()
+    expect(packed['continue-on-error']).toBeUndefined()
   })
 
   it('runs required benchmarks on standard hosted Linux independently of failover', () => {

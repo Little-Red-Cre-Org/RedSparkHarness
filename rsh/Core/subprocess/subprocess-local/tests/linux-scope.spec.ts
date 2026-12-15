@@ -112,6 +112,8 @@ function launch(
   query: LinuxScopeInternals['systemctlQuery'],
   overrides: LinuxScopeInternals = {},
 ) {
+  // Fake pid 321 can be a live process group on a macOS runner. Never signal it.
+  denyProcessGroups()
   const child = new FakeChild()
   let options: { env?: NodeJS.ProcessEnv; cwd?: string; detached?: boolean } | undefined
   const spawn = vi.fn((_command: string, _args: readonly string[], received: typeof options) => {

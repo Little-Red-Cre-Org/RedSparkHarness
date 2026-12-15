@@ -1,5 +1,5 @@
 /** Native Agent, model, filesystem tool, and released Session storage in one host. */
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -3192,7 +3192,7 @@ it.each(['read-first', 'cleanup-first'] as const)('replaces the filesystem skill
   ], { observeSkillProvider })
   const skillDirectory = state.skillDirectory
   if (skillDirectory === undefined) throw new Error('missing real skill directory')
-  const skillFile = join(skillDirectory, 'handoff-skill', 'SKILL.md')
+  const skillFile = await realpath(join(skillDirectory, 'handoff-skill', 'SKILL.md'))
   let holdSkillRead = false
   const readEntered = Promise.withResolvers<undefined>()
   const releaseRead = Promise.withResolvers<undefined>()

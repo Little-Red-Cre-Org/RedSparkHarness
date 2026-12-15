@@ -1,7 +1,7 @@
 /** Workspace route retirement remains exclusive until its cleanup settles. */
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { expect, it } from 'vitest'
 import { brandString } from '@redspark/rsh-brand'
 import { FsTargetKey } from '@redspark/rsh-fs/native'
@@ -11,8 +11,10 @@ import { WorkspaceId, type Workspace } from '@redspark/rsh-workspace-definition'
 import { NativeWorkspaceRoutes } from '../src/workspace-routes.ts'
 
 async function fixture(outsidePolicyRoot = false) {
-  const directory = await mkdtemp(join(tmpdir(), 'rsh-workspace-routes-'))
-  const policyRoot = outsidePolicyRoot ? await mkdtemp(join(tmpdir(), 'rsh-workspace-policy-')) : directory
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'rsh-workspace-routes-')))
+  const policyRoot = outsidePolicyRoot
+    ? await realpath(await mkdtemp(join(tmpdir(), 'rsh-workspace-policy-')))
+    : directory
   const workspaceId = WorkspaceId('workspace')
   const workspace: Workspace = {
     id: workspaceId,
@@ -102,5 +104,46 @@ it('admits an allowed Workspace outside a confined policy root', async () => {
     expect(state.route.configuration.cwd).toBe(state.directory)
   } finally {
     await state.close()
+  }
+})
+
+it('rejects a Workspace whose stored path is not its canonical directory', async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'rsh-workspace-routes-')))
+  const link = join(dirname(directory), `${basename(directory)}-link`)
+  await symlink(directory, link, process.platform === 'win32' ? 'junction' : 'dir')
+  const workspaceId = WorkspaceId('workspace')
+  const workspace: Workspace = {
+    id: workspaceId,
+    path: link,
+    title: 'Workspace',
+    createdAt: '',
+    updatedAt: '',
+    sessionIds: [],
+    setTitle: async () => {},
+    attachSession: async () => {},
+    insertSessionBefore: async () => {},
+    detachSession: async () => {},
+    status: async () => 'ok',
+  }
+  const baseId = brandString<NativeRootRouteId>('base')
+  const base: NativeRootRoute = {
+    id: baseId,
+    configuration: { cwd: directory, provider: 'test', model: 'test', systemPrompt: '', maxSteps: 1 },
+  }
+  const routes = new NativeWorkspaceRoutes(base, { maxRoutes: 1, allowedRoots: [directory] }, {
+    get: id => id === workspace.id ? workspace : undefined,
+    create: async () => workspace,
+  }, {
+    resolve: async path => ({ targetKey: FsTargetKey(path), displayPath: path }),
+    processPath: target => target.displayPath,
+    sandboxMode: undefined,
+  }, undefined, new AbortController().signal, () => false)
+  try {
+    await expect(routes.select(baseId, workspaceId, new AbortController().signal))
+      .rejects.toThrow('Workspace directory identity changed')
+  } finally {
+    await routes.close()
+    await rm(link, { force: true })
+    await rm(directory, { recursive: true, force: true })
   }
 })

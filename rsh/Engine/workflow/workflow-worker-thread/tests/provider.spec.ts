@@ -1,3 +1,4 @@
+import { Worker } from 'node:worker_threads'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ToolCallId } from '@redspark/rsh-llm/native'
 import { NativeAgentId, NativeAgentRegistry } from '@redspark/rsh-native-agent'
@@ -12,7 +13,7 @@ import { workerSpawnEnv } from '../src/host.ts'
 const teardown: (() => Promise<void>)[] = []
 afterEach(async () => { await Promise.all(teardown.splice(0).map(release => release())) })
 
-function fixture(startChild?: NativeSubagentOperations['start']) {
+function fixture(startChild?: NativeSubagentOperations['start'], disposeGraceMs = 50) {
   const agents = new NativeAgentRegistry({ emit() {} })
   const agent = { id: NativeAgentId('parent'), scope: new NativeScope() }
   const releaseAgent = agents.register(agent)
@@ -38,7 +39,7 @@ function fixture(startChild?: NativeSubagentOperations['start']) {
   const observer = { phase: vi.fn(), log: vi.fn(), agentStart: vi.fn(), agentEnd: vi.fn() } satisfies NativeWorkflowObserver
   const warn = vi.fn()
   const provider = new NativeWorkflowWorkerProvider(resolveNativeWorkflowWorkerConfig({
-    subagentProvider: 'spawn', disposeGraceMs: 50, maxTotalAgents: 2,
+    subagentProvider: 'spawn', disposeGraceMs, maxTotalAgents: 2,
   }), agents, { providerName: 'spawn', resolve, start }, { logger: { warn } })
   teardown.push(async () => {
     try { await provider.dispose() } finally { await agents.dispose() }
@@ -73,6 +74,42 @@ it('passes exact parent authority and structured child options to the selected r
   expect(f.observer.log).toHaveBeenCalledWith('accepted')
   expect(f.observer.agentStart).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ label: 'one', seq: 1 }))
   expect(f.observer.agentEnd).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ outcome: 'completed', seq: 1 }))
+})
+
+it('disposes a published child once after cancellation grace and before the worker exits', async () => {
+  // The spy calls the original with the worker as `this`. A bare reference is required for that rebind.
+  // oxlint-disable-next-line typescript/unbound-method -- rebound through originalTerminate.call(this)
+  const originalTerminate = Worker.prototype.terminate
+  let releaseExit: (() => void) | undefined
+  const exitAllowed = new Promise<void>((resolve) => { releaseExit = resolve })
+  let exited = false
+  const terminate = vi.spyOn(Worker.prototype, 'terminate').mockImplementation(function (this: Worker) {
+    return exitAllowed.then(() => {
+      exited = true
+      return originalTerminate.call(this)
+    })
+  })
+  const dispose = vi.fn(async () => {})
+  const f = fixture(async () => ({
+    id: SessionId('grace-child'),
+    result: new Promise<NativeSubagentResult>(() => {}),
+    dispose,
+  }), 0)
+  try {
+    const run = f.run('await agent("stay open")')
+    await vi.waitFor(() => {
+      expect(f.observer.agentStart).toHaveBeenCalledWith(expect.objectContaining({ childId: 'grace-child' }))
+    })
+    expect(f.start).toHaveBeenCalledOnce()
+    run.cancel('grace beats result')
+    await expect(run.result).resolves.toMatchObject({ stopReason: 'cancelled' })
+    expect(exited, 'dispose is asserted before the held worker exit runs').toBe(false)
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(terminate).toHaveBeenCalledOnce()
+  } finally {
+    releaseExit?.()
+    terminate.mockRestore()
+  }
 })
 
 it('rejects invalid syntax, route, limits and a pre-aborted signal before allocating a worker', () => {
