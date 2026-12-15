@@ -470,7 +470,9 @@ it('keeps native disposal pending until concurrent cancelled child Sessions rele
     const running = state.host.run(state.scope, { kind: 'native-workflow-delayed-cleanup' }, invocation =>
       state.app.run(['start concurrent children and cancel the workflow'], invocation.signal))
     void running.then(() => { runSettled = true }, () => { runSettled = true })
-    await vi.waitFor(() => { expect(state.adapter.requests).toHaveLength(3) }, { timeout: 5_000 })
+    // Two parallel children each open a model request. On a loaded macOS suite
+    // the second start needs longer than the 5s default this wait used.
+    await vi.waitFor(() => { expect(state.adapter.requests).toHaveLength(3) }, { timeout: 12_000 })
     const run = state.run()
     expect(run).toBeDefined()
     run?.cancel('cancel while two child Sessions are active')
@@ -499,7 +501,7 @@ it('keeps native disposal pending until concurrent cancelled child Sessions rele
     await state.host.stop()
     await rm(state.directory, { recursive: true, force: true })
   }
-}, 15_000)
+}, 25_000)
 
 it('retains native workflow ownership when child disposal rejects undefined', async () => {
   const state = await fixture([
