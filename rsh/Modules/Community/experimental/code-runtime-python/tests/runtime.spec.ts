@@ -1497,9 +1497,9 @@ describe('Native Python runtime — programs and bindings', () => {
     // merged buffer stays well under 2048. A raw-byte undercount would let it
     // reach ~3072 before flushing, so 2048 discriminates.
     expect(maxConcat).toBeLessThan(2048)
-    // Idle cost is ~3.2s. A loaded macOS runner coarsens each 1ms sleep, and
-    // the vitest budget must outlive maxWallMs or it kills a run the runtime
-    // still allows. Seatbelt on 3264296be5 died at the old 20s budget.
+    // Measured seatbelt durations with this budget: 133ca1ac17 11104ms,
+    // 9c1abc4110 19858ms, 7a4db064a2 19356ms. Run 3264296be5 hit the old 20s
+    // vitest timeout. The cause of that stretch is not measured here.
   }, 90_000)
 
   it('charges a structurally-valid but illegal UTF-8 sequence its U+FFFD-decoded cost', async () => {
@@ -1548,8 +1548,9 @@ describe('Native Python runtime — programs and bindings', () => {
     // largest merged buffer stays well under 2048. Charging the structural width
     // 3 would need ~1024 raw bytes, tripling the peak past 2048.
     expect(maxConcat).toBeLessThan(2048)
-    // Idle cost is ~3.3s. The same coarse-timer budget as the 0xFF residual
-    // applies: 3300 one-millisecond sleeps exceeded 20s on macOS seatbelt.
+    // Measured seatbelt durations with this budget: 133ca1ac17 12473ms,
+    // 9c1abc4110 21429ms, 7a4db064a2 21170ms. The last two exceed the old 20s
+    // vitest timeout, and 3264296be5 hit it. The cause of that stretch is not measured here.
   }, 90_000)
 
   it('charges a lone surrogate its full six escaped bytes, not three', async () => {
