@@ -77,6 +77,8 @@ it('passes exact parent authority and structured child options to the selected r
 })
 
 it('disposes a published child once after cancellation grace and before the worker exits', async () => {
+  // The spy calls the original with the worker as `this`. A bare reference is required for that rebind.
+  // oxlint-disable-next-line typescript/unbound-method -- rebound through originalTerminate.call(this)
   const originalTerminate = Worker.prototype.terminate
   let releaseExit: (() => void) | undefined
   const exitAllowed = new Promise<void>((resolve) => { releaseExit = resolve })
