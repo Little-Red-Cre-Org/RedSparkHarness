@@ -304,6 +304,31 @@ it('ends a paused subscriber when the caller aborts before the next read', async
   }
 })
 
+it('does not time out a paused subscriber while heartbeats and frames are buffered', async () => {
+  vi.useFakeTimers()
+  const stream = controlledResponse({ [HEARTBEAT_HEADER]: '10' })
+  const client = createNativeSessionClient(rpcWithResponses(() => stream.response), {
+    maxFollowBufferChars: 1000,
+    authorizationIdleTimeoutMs: 50,
+  })
+  try {
+    const iterator = client.authorizationFrames(KEY, ATTEMPT, new AbortController().signal)[Symbol.asyncIterator]()
+    const first = iterator.next()
+    await vi.advanceTimersByTimeAsync(0)
+    stream.enqueue(dataBytes(NOTICE))
+    expect(await first).toEqual({ done: false, value: NOTICE })
+
+    stream.enqueue(encoder.encode(': heartbeat\n\n'))
+    stream.enqueue(dataBytes(SETTLED))
+    await vi.advanceTimersByTimeAsync(200)
+    expect(await iterator.next()).toEqual({ done: false, value: SETTLED })
+    expect(await iterator.next()).toEqual({ done: true, value: undefined })
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    await client.close()
+  }
+})
+
 it('ends a subscriber on caller cancellation and ignores pre-aborted reads', async () => {
   vi.useFakeTimers()
   const stream = controlledResponse({ [HEARTBEAT_HEADER]: '10' })

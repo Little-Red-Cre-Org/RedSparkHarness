@@ -2179,6 +2179,7 @@ export function createNativeSessionClient(
       const stop = new AbortController()
       const streamSignal = AbortSignal.any([accepted, stop.signal])
       let timedOut = false
+      let awaitingRead = false
       let timer: ReturnType<typeof setTimeout> | undefined
       let cancelReader: (() => Promise<void>) | undefined
       const isAborted = (): boolean => accepted.aborted
@@ -2189,6 +2190,7 @@ export function createNativeSessionClient(
         timer = undefined
       }
       const onAbort = (): void => {
+        awaitingRead = false
         clear()
         stop.abort(accepted.reason)
         void cancelReader?.()
@@ -2222,10 +2224,11 @@ export function createNativeSessionClient(
           }
         }
         const touch = (): void => {
-          if (heartbeatMs === undefined) return
+          if (!awaitingRead || heartbeatMs === undefined) return
           clear()
           timer = setTimeout(() => {
             timer = undefined
+            awaitingRead = false
             timedOut = true
             stop.abort(new Error('native authorization frames: idle timeout'))
             void cancelReader?.()
@@ -2245,8 +2248,10 @@ export function createNativeSessionClient(
         cancelReader = () => reader.cancel().catch(ignoreCancelFailure)
         for (;;) {
           if (isAborted()) return
+          awaitingRead = true
           touch()
           const { done, value } = await reader.read()
+          awaitingRead = false
           clear()
           if (isAborted()) return
           if (isTimedOut()) throw new Error('native authorization frames: idle timeout')
@@ -2260,6 +2265,7 @@ export function createNativeSessionClient(
         if (isTimedOut()) throw new Error('native authorization frames: idle timeout')
         throw error
       } finally {
+        awaitingRead = false
         clear()
         accepted.removeEventListener('abort', onAbort)
         stop.abort()
