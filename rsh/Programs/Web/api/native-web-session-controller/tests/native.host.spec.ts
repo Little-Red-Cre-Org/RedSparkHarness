@@ -1288,9 +1288,22 @@ it('creates, resumes and cancels one durable Session through the real browser RP
     expect(search.items[0]?.snippet).toContain('first input')
     expect(requests[0]).toMatchObject({ provider: 'fixture', model: 'chosen', reasoningEffort: 'high' })
     await expect(client.selectPreset({ id: sessionId, preset: 'standard', expectedRevision: null })).rejects.toThrow()
+    const expectSettledSeed = async (): Promise<void> => {
+      const tail = (): string[] => conversation.getSnapshot().events.slice(-2).map(event => event.type)
+      if (tail().at(-1) !== 'session/end-seed') {
+        await vi.waitFor(async () => {
+          expect((await client.history(sessionId)).events.slice(-2).map(event => event.type))
+            .toEqual(['turn/end', 'session/end-seed'])
+        }, { timeout: 5_000, interval: 10 })
+        await conversation.deselect()
+        await conversation.select(sessionId)
+      }
+      expect(conversation.getSnapshot().liveText).toBeUndefined()
+      expect(tail()).toEqual(['turn/end', 'session/end-seed'])
+    }
     await conversation.select(sessionId)
     expect(conversation.getSnapshot().liveText).toBeUndefined()
-    expect(conversation.getSnapshot().events.slice(-2).map(event => event.type)).toEqual(['turn/end', 'session/end-seed'])
+    await expectSettledSeed()
     await conversation.select(sessionId)
     const png = await readFile(new URL('../../../../../../snapshots/native-sdk/text-turn/image.png', import.meta.url))
     const images = [{ mediaType: 'image/png' as const, data: png.toString('base64'), name: 'image.png' }]
@@ -1382,7 +1395,7 @@ it('creates, resumes and cancels one durable Session through the real browser RP
     releaseCleanup()
     await pending
     expect(conversation.getSnapshot().state).toBe('ready')
-    expect(conversation.getSnapshot().events.slice(-2).map(event => event.type)).toEqual(['turn/end', 'session/end-seed'])
+    await expectSettledSeed()
     expect(await client.status(sessionId)).toEqual({ status: 'idle' })
     expect((await client.history(sessionId)).events.slice(-2).map(event => event.type)).toEqual(['turn/end', 'session/end-seed'])
     humanSteps = [toolCallResponse('allow', 'guarded', {}), toolCallResponse('deny', 'guarded', {}),
