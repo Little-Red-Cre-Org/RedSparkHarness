@@ -95,9 +95,11 @@ export function settingsSectionAvailable(
     || ledger.sections().some(entry => entry.id === id)
 }
 
-function nextNotice(revisions: { current: number }): { readonly revision: number } {
+type SettingsNotice = { readonly phase: 'clear' | 'show'; readonly revision: number }
+
+function nextNotice(revisions: { current: number }): SettingsNotice {
   revisions.current += 1
-  return { revision: revisions.current }
+  return { phase: 'clear', revision: revisions.current }
 }
 
 /**
@@ -148,7 +150,7 @@ export function NativeSidebarSettings({
   // renders nothing.
   const ledgerVersion = useSyncExternalStore(ledger.subscribe, ledger.version)
   const [selected, setSettingsSection] = useState('general')
-  const [notice, setNotice] = useState<{ readonly revision: number }>()
+  const [notice, setNotice] = useState<SettingsNotice>()
   const noticeRevision = useRef(0)
   // A page can lose its registration while the panel is open. Standing on it
   // would show an empty body under a navigation that no longer lists it, so the
@@ -180,6 +182,12 @@ export function NativeSidebarSettings({
     }
     if (notice !== undefined && settingsSectionAvailable(ledger, 'models')) setNotice(undefined)
   }, [ledger, ledgerVersion, notice, selected, showSettings])
+  useEffect(() => {
+    if (notice?.phase !== 'clear') return
+    const revision = notice.revision
+    const timer = setTimeout(() => { setNotice({ phase: 'show', revision }) }, 0)
+    return () => { clearTimeout(timer) }
+  }, [notice])
   useEffect(() => {
     const lifetime = new AbortController()
     void settingsActions.settingsDescribe(lifetime.signal).then((description) => {
@@ -237,8 +245,10 @@ export function NativeSidebarSettings({
         {settingsDocumentError ? <span role="alert">{t('settingsOpenDocumentError')}</span> : null}
       </> : null}
     >
-      {notice === undefined ? null : <p key={notice.revision} className={css.settingsNotice}
-        role="status" aria-live="polite" aria-atomic="true">{t('settingsModelsUnavailable')}</p>}
+      <p className={notice?.phase === 'show' ? css.settingsNotice : css.settingsNoticeEmpty}
+        role="status" aria-live="polite" aria-atomic="true">
+        {notice?.phase === 'show' ? t('settingsModelsUnavailable') : null}
+      </p>
       <SettingsPage actions={settingsActions} t={t} section={settingsSection}
         useLocale={useLocale} useTheme={useTheme} setLocale={setLocale}
         setThemePreference={setThemePreference} setFontSize={setFontSize}

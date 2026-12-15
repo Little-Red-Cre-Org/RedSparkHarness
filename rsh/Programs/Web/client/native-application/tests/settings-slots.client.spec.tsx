@@ -248,7 +248,7 @@ it('falls back from a revoked models page, restores focus, and follows later reg
   expect(general.getAttribute('aria-current')).toBe('true')
   expect(screen.queryByRole('button', { name: 'Models' })).toBeNull()
   expect(screen.queryByText('models-slot-probe')).toBeNull()
-  expect(screen.getByText('Model settings are not available in this installation. Showing General settings.')
+  expect((await screen.findByText('Model settings are not available in this installation. Showing General settings.'))
     .getAttribute('role')).toBe('status')
   expect(document.activeElement).toBe(general)
 
