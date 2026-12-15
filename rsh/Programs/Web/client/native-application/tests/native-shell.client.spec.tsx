@@ -1034,10 +1034,21 @@ it.each([
     expect(screen.queryByRole('dialog')).toBeNull()
 
     act(() => { requestNativeModelSettings() })
-    // This composition installs no settings package, so the request opens the
-    // panel but cannot select a Models page that nothing registered.
+    // This composition installs no settings package, so the request opens General
+    // with an accessible explanation instead of silently ignoring Models.
     const reopened = within(screen.getByRole('dialog', { name: '设置' }))
     expect(reopened.getByRole('button', { name: '通用设置' }).getAttribute('aria-current')).toBe('true')
+    const fallbackNotice = reopened.getByText('当前安装未提供模型设置，已显示通用设置。')
+    expect(fallbackNotice.getAttribute('role')).toBe('status')
+    act(() => { requestNativeModelSettings() })
+    const repeatedNotice = within(screen.getByRole('dialog', { name: '设置' }))
+      .getByText('当前安装未提供模型设置，已显示通用设置。')
+    expect(repeatedNotice).not.toBe(fallbackNotice)
+    expect(repeatedNotice.getAttribute('role')).toBe('status')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    const plainSettings = within(screen.getByRole('dialog', { name: '设置' }))
+    expect(plainSettings.queryByText('当前安装未提供模型设置，已显示通用设置。')).toBeNull()
     fireEvent.keyDown(document, { key: 'Escape' })
 
     await host.stop()

@@ -95,6 +95,11 @@ export function settingsSectionAvailable(
     || ledger.sections().some(entry => entry.id === id)
 }
 
+function nextNotice(revisions: { current: number }): { readonly revision: number } {
+  revisions.current += 1
+  return { revision: revisions.current }
+}
+
 /**
  * Settings navigation: the three pages this shell renders itself, then every
  * page a client package registered into `settings.section`.
@@ -141,8 +146,10 @@ export function NativeSidebarSettings({
   // Registration churn re-reads the projection below: a package that unloads
   // must take its navigation row with it instead of leaving a row whose page
   // renders nothing.
-  useSyncExternalStore(ledger.subscribe, ledger.version)
+  const ledgerVersion = useSyncExternalStore(ledger.subscribe, ledger.version)
   const [selected, setSettingsSection] = useState('general')
+  const [notice, setNotice] = useState<{ readonly revision: number }>()
+  const noticeRevision = useRef(0)
   // A page can lose its registration while the panel is open. Standing on it
   // would show an empty body under a navigation that no longer lists it, so the
   // panel follows the ledger back to a page that exists.
@@ -152,12 +159,27 @@ export function NativeSidebarSettings({
   const startupPreferencesStale = useRef(false)
   useEffect(() => subscribeNativeSettingsRequests((section) => {
     startupPreferencesStale.current = true
-    // A request for a page only opens it when some package registered it; the
-    // shell renders no editor of its own, so selecting an absent page would
-    // land the panel on an empty body.
-    if (settingsSectionAvailable(ledger, section)) setSettingsSection(section)
+    if (settingsSectionAvailable(ledger, section)) {
+      setSettingsSection(section)
+      setNotice(undefined)
+    } else {
+      setSettingsSection('general')
+      setNotice(nextNotice(noticeRevision))
+    }
     setShowSettings(true)
   }), [ledger])
+  useEffect(() => {
+    if (!showSettings) return
+    if (!settingsSectionAvailable(ledger, selected)) {
+      setSettingsSection('general')
+      if (selected === 'models') setNotice(nextNotice(noticeRevision))
+      if (document.activeElement === document.body) {
+        document.querySelector<HTMLButtonElement>('[role="dialog"][aria-modal="true"] nav button[aria-current="true"]')?.focus()
+      }
+      return
+    }
+    if (notice !== undefined && settingsSectionAvailable(ledger, 'models')) setNotice(undefined)
+  }, [ledger, ledgerVersion, notice, selected, showSettings])
   useEffect(() => {
     const lifetime = new AbortController()
     void settingsActions.settingsDescribe(lifetime.signal).then((description) => {
@@ -181,7 +203,7 @@ export function NativeSidebarSettings({
     <div className={wide ? css.row : `${css.row} ${css.collapsed}`}>
       <Tooltip label={t('settings')} delayMs={500} disabled={wide}>
         <button type="button" className={css.settingsButton} aria-label={t('settings')}
-          onClick={() => { startupPreferencesStale.current = true; setSettingsSection('general'); setShowSettings(true) }}>
+          onClick={() => { startupPreferencesStale.current = true; setSettingsSection('general'); setNotice(undefined); setShowSettings(true) }}>
           <IconSettingsOutline16 size={wide ? 16 : 18} />
           {wide && <span>{t('settings')}</span>}
         </button>
@@ -206,8 +228,8 @@ export function NativeSidebarSettings({
       closeLabel={t('settingsClose')}
       rows={settingsRows(t, ledger)}
       activeId={settingsSection}
-      onSelect={setSettingsSection}
-      onClose={() => { setShowSettings(false) }}
+      onSelect={(section) => { setSettingsSection(section); setNotice(undefined) }}
+      onClose={() => { setShowSettings(false); setNotice(undefined) }}
       actions={hasSettingsDocument ? <>
         <button type="button" className={css.documentAction} onClick={() => { void openSettingsDocument() }}>
           {t('settingsOpenDocument')}
@@ -215,6 +237,8 @@ export function NativeSidebarSettings({
         {settingsDocumentError ? <span role="alert">{t('settingsOpenDocumentError')}</span> : null}
       </> : null}
     >
+      {notice === undefined ? null : <p key={notice.revision} className={css.settingsNotice}
+        role="status" aria-live="polite" aria-atomic="true">{t('settingsModelsUnavailable')}</p>}
       <SettingsPage actions={settingsActions} t={t} section={settingsSection}
         useLocale={useLocale} useTheme={useTheme} setLocale={setLocale}
         setThemePreference={setThemePreference} setFontSize={setFontSize}
