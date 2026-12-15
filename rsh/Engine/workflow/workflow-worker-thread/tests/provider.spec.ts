@@ -105,6 +105,7 @@ it('disposes a published child once after cancellation grace and before the work
     await expect(run.result).resolves.toMatchObject({ stopReason: 'cancelled' })
     expect(exited, 'dispose is asserted before the held worker exit runs').toBe(false)
     expect(dispose).toHaveBeenCalledOnce()
+    expect(terminate).toHaveBeenCalledOnce()
   } finally {
     releaseExit?.()
     terminate.mockRestore()
