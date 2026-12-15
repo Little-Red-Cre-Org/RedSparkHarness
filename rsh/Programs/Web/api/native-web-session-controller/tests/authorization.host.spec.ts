@@ -261,6 +261,7 @@ it('replays after a disconnected reader, preserves the attempt, and stops heartb
     expect(serialized).toContain('"type":"settled","settlement":"cancelled"')
     expect(vi.getTimerCount()).toBe(0)
     expect(authorization.current(key)).toBeUndefined()
+    expect((await openFrames()).status).toBe(409)
   } finally {
     gate.resolve(undefined)
     await authorization.dispose()
