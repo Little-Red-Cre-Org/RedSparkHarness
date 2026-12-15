@@ -233,6 +233,33 @@ it('waits for a detached busy turn and Session handoff before refreshing model c
   }
 })
 
+it('flushes a deferred refresh when reopening the current Session releases a locked navigation', async () => {
+  const id = 'session-current-open' as SessionId
+  const modelControls = vi.fn<NativeSessionClient['modelControls']>()
+    .mockResolvedValueOnce(labeledModelControls('initial'))
+    .mockResolvedValueOnce(labeledModelControls('refreshed'))
+  const controller = new NativeConversationController(modelRefreshClient(modelControls),
+    { maxLiveTextChars: 100, maxLiveEvents: 10 })
+  try {
+    await controller.load()
+    await controller.select(id)
+    const navigation = controller.beginNavigation(true)
+    controller.requestModelControlsRefresh()
+    expect(modelControls).toHaveBeenCalledTimes(1)
+    await expect(controller.open(id)).resolves.toBe(true)
+    expect(controller.getSnapshot()).toMatchObject({ state: 'ready', navigationPending: false })
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().modelControls).toEqual(labeledModelControls('refreshed'))
+    })
+    expect(modelControls).toHaveBeenCalledTimes(2)
+    controller.releaseNavigation(navigation)
+    await Promise.resolve()
+    expect(modelControls).toHaveBeenCalledTimes(2)
+  } finally {
+    await controller.close()
+  }
+})
+
 it('coalesces invalidations during an in-flight background refresh into one follow-up read', async () => {
   const first = deferred<NativeModelControls>()
   const second = deferred<NativeModelControls>()

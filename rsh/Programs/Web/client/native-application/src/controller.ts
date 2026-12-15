@@ -670,6 +670,7 @@ export class NativeConversationController {
     if (this.snapshot.selected === id && this.snapshot.state !== 'loading') {
       this.navigation++
       this.publish({ navigationPending: false, conversationOpenRevision: (this.snapshot.conversationOpenRevision ?? 0) + 1 })
+      this.flushModelControlsRefresh()
       return true
     }
     const opened = Promise.withResolvers<boolean>()
