@@ -23,6 +23,10 @@ it('closes owned sockets that have not sent an HTTP request', async () => {
   const server = await startNativeResponsesServer(async () => new Response(), 'fixture-token', new AbortController().signal)
   const port = new URL(server.baseUrl).port
   const socket = connect({ host: '127.0.0.1', port: Number(port) })
+  // Destroying an idle connection resets the peer. That reset is the close
+  // under test; an unhandled error event must not replace the destroyed assertion.
+  let peerReset: NodeJS.ErrnoException | undefined
+  socket.on('error', (error: NodeJS.ErrnoException) => { peerReset = error })
 
   try {
     await once(socket, 'connect')
@@ -30,6 +34,7 @@ it('closes owned sockets that have not sent an HTTP request', async () => {
     await server.close()
     await closed
     expect(socket.destroyed).toBe(true)
+    if (peerReset !== undefined) expect(['ECONNRESET', 'EPIPE', 'ECONNABORTED']).toContain(peerReset.code)
   } finally {
     socket.destroy()
     await server.close()
