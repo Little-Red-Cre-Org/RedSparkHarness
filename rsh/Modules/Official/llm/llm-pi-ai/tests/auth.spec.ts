@@ -52,6 +52,54 @@ describe('pi-ai credential store over harness records', () => {
     await expect(ctx.credentials.listRecords()).resolves.toEqual([])
   })
 
+  it('keeps a migrated SIWC registration identity across a restart and repeated migration', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'rsh-siwc-registration-restart-'))
+    dirs.push(home)
+    const registrationKey = recordKeyFor('openai-codex-siwc-registration')
+    const first = await startNativePiAi({ home })
+    try {
+      await first.current.credentials.modifyRecord(registrationKey, () => Promise.resolve({
+        kind: 'api-key',
+        key: 'siwc-registration-v1:{"extAgentHostId":"restart-host-fixture","clientId":"restart-client-fixture"}',
+      }))
+      const firstStore = credentialStoreFrom(first.current.credentials)
+      await expect(firstStore.list()).resolves.toEqual([])
+      await expect(firstStore.list()).resolves.toEqual([])
+    } finally {
+      await first.close()
+    }
+
+    const second = await startNativePiAi({ home })
+    hosts.push(second)
+    const secondStore = credentialStoreFrom(second.current.credentials)
+    await expect(secondStore.list()).resolves.toEqual([])
+    await expect(second.current.credentials.readMetadata(registrationKey)).resolves.toEqual({
+      extAgentHostId: 'restart-host-fixture',
+      clientId: 'restart-client-fixture',
+    })
+    await expect(second.current.credentials.readRecord(registrationKey)).resolves.toBeUndefined()
+    await expect(second.current.credentials.listRecords()).resolves.toEqual([])
+  })
+
+  it('preserves conflicting metadata and legacy registration identities', async () => {
+    const ctx = await stored()
+    const registrationKey = recordKeyFor('openai-codex-siwc-registration')
+    const legacy = {
+      kind: 'api-key' as const,
+      key: 'siwc-registration-v1:{"extAgentHostId":"legacy-host-fixture"}',
+    }
+    await ctx.credentials.modifyMetadata(registrationKey, () => Promise.resolve({
+      extAgentHostId: 'metadata-host-fixture',
+    }))
+    await ctx.credentials.modifyRecord(registrationKey, () => Promise.resolve(legacy))
+
+    await expect(credentialStoreFrom(ctx.credentials).list()).rejects.toThrow(/conflicts with its legacy record/)
+    await expect(ctx.credentials.readMetadata(registrationKey)).resolves.toEqual({
+      extAgentHostId: 'metadata-host-fixture',
+    })
+    await expect(ctx.credentials.readRecord(registrationKey)).resolves.toEqual(legacy)
+  })
+
   it('preserves a damaged legacy SIWC registration instead of generating a replacement identity', async () => {
     const ctx = await stored()
     const registrationKey = recordKeyFor('openai-codex-siwc-registration')
