@@ -135,7 +135,7 @@ function legacyKeyCode(event: { readonly keyCode?: number }): number | undefined
 function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindComposer, listWorkspaces, chooseWorkspace, addWorkspace,
   listDirectory, createDirectory, loadImage, send, cancel, answerHuman, selectModel, selectPreset, selectSession, inspectChildren,
   selectPlanMode, selectPermissionPreset, submitPending, changePending, editPending, refreshPendingSubmissions,
-  refreshModelControls, keepDraft, takeDraft, followCommandTurn, reportError, commands, t, renderSlot }: {
+  refreshModelControls, requestModelControlsRefresh, keepDraft, takeDraft, followCommandTurn, reportError, commands, t, renderSlot }: {
   snapshot: ConversationSnapshot
   extraTabs: readonly ConversationTabEntry[]
   useLocale: SnapshotSelectorHook<NativeLocaleSnapshot>
@@ -161,6 +161,7 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
   refreshPendingSubmissions: NativeConversationController['refreshPendingSubmissions']
   selectPermissionPreset: NativeConversationController['selectPermissionPreset']
   refreshModelControls: NativeConversationController['refreshModelControls']
+  requestModelControlsRefresh: NativeConversationController['requestModelControlsRefresh']
   keepDraft: NativeConversationController['keepDraft']
   takeDraft: NativeConversationController['takeDraft']
   /** Re-reads durable history after a slash command settles outside any turn. */
@@ -383,9 +384,7 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
           }
           if (event.type === 'llm/adapters-updated' || event.type === 'accounts/changed'
             || event.type === 'settings/document-updated' && event.namespace === 'agent-default-model') {
-            void Promise.resolve().then(refreshModelControls).catch(() => {
-              // A catalog refresh failure must not stop preference updates.
-            })
+            requestModelControlsRefresh()
           }
         }
       } catch {
@@ -393,7 +392,7 @@ function Conversation({ snapshot, useLocale, extraTabs, settingsActions, bindCom
       }
     })()
     return () => { lifetime.abort(); unsubscribe() }
-  }, [settingsActions, refreshModelControls])
+  }, [settingsActions, requestModelControlsRefresh])
   useLayoutEffect(() => {
     if (followedSession.current !== snapshot.selected) {
       if (followedSession.current !== undefined) {
@@ -851,6 +850,7 @@ export const plugin: NativePlugin = {
       /** Read cancellation after the admitted send settles; `cancel` can flip it during the await. */
       const cancelRequested = (): boolean => sendCancel.requested
       const refreshModelControls = controller.refreshModelControls.bind(controller)
+      const requestModelControlsRefresh = controller.requestModelControlsRefresh.bind(controller)
       const settingsActions = createNativeSettingsActions(client)
       const listDirectory = async (path?: string, signal?: AbortSignal): Promise<DirectoryBrowserListing> => {
         const listing = await directoryPicker.list(path, signal ?? context.signal)
@@ -905,6 +905,7 @@ export const plugin: NativePlugin = {
           },
           settingsActions,
           refreshModelControls,
+          requestModelControlsRefresh,
           setLocale: clientLocale.setLocale.bind(clientLocale),
           toggleTheme: clientTheme.toggle.bind(clientTheme),
           setThemePreference: clientTheme.setPreference.bind(clientTheme),
@@ -1005,13 +1006,14 @@ export const plugin: NativePlugin = {
           selectPlanMode: controller.selectPlanMode.bind(controller),
           selectPermissionPreset: controller.selectPermissionPreset.bind(controller),
           refreshModelControls,
+          requestModelControlsRefresh,
           followCommandTurn: controller.followCommandTurn.bind(controller),
           reportError: controller.reportError.bind(controller),
         }),
       }, ({ useConversation, useLocale, useExtraTabs, settingsActions, bindComposer, listWorkspaces, chooseWorkspace, addWorkspace,
         listDirectory, createDirectory, loadImage, send, cancel, answerHuman, selectModel, selectPreset, selectSession, inspectChildren,
         selectPlanMode, selectPermissionPreset, submitPending, changePending, editPending, refreshPendingSubmissions,
-        refreshModelControls, keepDraft, takeDraft, followCommandTurn, reportError, t, renderSlot }: {
+        refreshModelControls, requestModelControlsRefresh, keepDraft, takeDraft, followCommandTurn, reportError, t, renderSlot }: {
         useConversation: SnapshotSelectorHook<ConversationSnapshot>
         useLocale: SnapshotSelectorHook<NativeLocaleSnapshot>
         useExtraTabs: SnapshotSelectorHook<readonly ConversationTabEntry[]>
@@ -1039,6 +1041,7 @@ export const plugin: NativePlugin = {
         takeDraft: NativeConversationController['takeDraft']
         selectPermissionPreset: NativeConversationController['selectPermissionPreset']
         refreshModelControls: NativeConversationController['refreshModelControls']
+        requestModelControlsRefresh: NativeConversationController['requestModelControlsRefresh']
         followCommandTurn: NativeConversationController['followCommandTurn']
         /** Surfaces a refused command catalog read; the draft stays in the composer. */
         reportError: NativeConversationController['reportError']
@@ -1054,7 +1057,8 @@ export const plugin: NativePlugin = {
         selectPlanMode={selectPlanMode} selectPermissionPreset={selectPermissionPreset}
         submitPending={submitPending} changePending={changePending} editPending={editPending}
         refreshPendingSubmissions={refreshPendingSubmissions}
-        refreshModelControls={refreshModelControls} keepDraft={keepDraft} takeDraft={takeDraft}
+        refreshModelControls={refreshModelControls} requestModelControlsRefresh={requestModelControlsRefresh}
+        keepDraft={keepDraft} takeDraft={takeDraft}
         followCommandTurn={followCommandTurn}
         reportError={reportError}
         commands={commands}

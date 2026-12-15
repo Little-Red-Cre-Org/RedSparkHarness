@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { useSyncExternalStore } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type {
-  NativeModeControls, NativePermissionControls, NativeSessionClient,
+  NativeModeControls, NativeModelControls, NativePermissionControls, NativeSessionClient,
 } from '@redspark/rsh-client-native-session/native'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@redspark/rsh-session/types'
 import { NativeConversationController, type ConversationSnapshot } from '../src/controller.ts'
@@ -181,4 +181,58 @@ it('keeps the picker open across its open-time reload and still selects a model'
   fireEvent.click(within(screen.getByRole('group', { name: 'Fixture' }))
     .getByRole('menuitemradio', { name: 'TwoFixture' }))
   await waitFor(() => { expect(selectModel).toHaveBeenCalledWith({ provider: 'fixture', model: 'two' }) })
+})
+
+it('keeps the model picker open and focused when a background catalog refresh lands', async () => {
+  const catalog = (models: readonly { id: string; name: string }[]) => ({
+    default: { provider: 'fixture', model: 'one' },
+    routableProviders: ['fixture'],
+    failures: [],
+    groups: [{ id: 'fixture', name: 'Fixture', models }],
+  })
+  const initial = catalog([{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }])
+  const refreshed = catalog([{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }, { id: 'three', name: 'Three' }])
+  const background = Promise.withResolvers<NativeModelControls>()
+  let reads = 0
+  const client = {
+    modelControls() {
+      reads += 1
+      return reads <= 2
+        ? Promise.resolve({ catalog: initial, canSelectModel: true, presets: [] })
+        : background.promise
+    },
+    async modeControls() {
+      return { current: null, options: [], revision: null, locked: false, canSelect: false,
+        planMode: { available: false, active: false } }
+    },
+    async permissionControls() { return { available: false, currentValue: null, options: [] } },
+    async *follow() { yield { type: 'baseline' as const, items: [] } },
+    async attach() { return undefined },
+    async submissions() { return { throughSeq: -1, submissions: [] } },
+    async history(id: SessionId) {
+      return { header: { version: SESSION_FORMAT_VERSION, id, createdAt: 1, isSeeded: false },
+        events: [], inheritedEventCount: 0 }
+    },
+  } as unknown as NativeSessionClient
+  const controller = new NativeConversationController(client, { maxLiveTextChars: 100, maxLiveEvents: 10 })
+  controllers.push(controller)
+  await controller.load()
+  await controller.select('session-alpha' as SessionId)
+  const Live = () => <ModelPickerControl snapshot={useSyncExternalStore(controller.subscribe, controller.getSnapshot)}
+    selectModel={async () => {}} refreshModelControls={controller.refreshModelControls.bind(controller)} t={key => en[key]} />
+  render(<Live />)
+
+  fireEvent.click(screen.getByRole('button', { name: /^Select model, current/ }))
+  const focused = await screen.findByRole('menuitemradio', { name: 'Two' })
+  focused.focus()
+  expect(document.activeElement).toBe(focused)
+  expect(controller.getSnapshot().state).toBe('ready')
+
+  controller.requestModelControlsRefresh()
+  expect(reads).toBe(3)
+  background.resolve({ catalog: refreshed, canSelectModel: true, presets: [] })
+  expect(await screen.findByRole('menuitemradio', { name: 'Three' })).toBeTruthy()
+  expect(screen.getByRole('menu')).toBeTruthy()
+  expect(controller.getSnapshot().state).toBe('ready')
+  expect(document.activeElement).toBe(focused)
 })

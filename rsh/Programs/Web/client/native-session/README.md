@@ -24,7 +24,7 @@ The native profile selects this package through its `dsh.native` row and `./nati
 <a id="reference"></a>
 ## Reference
 
-Select after client-connection in the native profile and configure a positive integer maxFollowBufferChars, limiting the SSE parser buffer. The clientNativeSession service supports list, create, history, prompt, attach, cancel and status. A prompt requires an explicit resume boolean; attach resumes an active turn from the caller's last durable sequence and replays its pending human presentation. Both await Host settlement. The prompt or attach turn signal explicitly cancels execution; the detach signal stops local follow and settlement waiting without cancelling the Host turn. Host errors reject; decoded results validate their endpoint fields before reaching Consumers. The Consumer keeps no second Session cache or connection loop.
+Select after client-connection in the native profile and configure a positive integer maxFollowBufferChars, limiting the SSE parser buffer. The optional validated `authorizationIdleTimeoutMs` defaults to 60,000 ms and bounds silence on an authorization stream only when its Host declares a heartbeat. The clientNativeSession service supports list, create, history, prompt, attach, cancel and status. A prompt requires an explicit resume boolean; attach resumes an active turn from the caller's last durable sequence and replays its pending human presentation. Both await Host settlement. The prompt or attach turn signal explicitly cancels execution; the detach signal stops local follow and settlement waiting without cancelling the Host turn. Host errors reject; decoded results validate their endpoint fields before reaching Consumers. The Consumer keeps no second Session cache or connection loop.
 
 The `./list-types` export contains the neutral Host/Client wire row for stored Sessions. Its title projection stays beside the unchanged Session header and distinguishes resolved, absent and unavailable reads; the Host supplies it from durable title events.
 
@@ -82,7 +82,7 @@ type NativeSettingsEvent =
   | { readonly type: 'accounts/changed'; readonly key: string }
 ```
 
-Authorization methods list safe flow metadata, begin an attempt, stream replayable secret-free frames from the authorization Fetch route, and answer, decline or cancel by the current attempt identity.
+Authorization methods list safe flow metadata, begin an attempt, stream replayable secret-free frames from the authorization Fetch route, and answer, decline or cancel by the current attempt identity. When the response declares `X-RSH-Authorization-Heartbeat-Ms`, raw-byte inactivity beyond `authorizationIdleTimeoutMs` rejects the read while SSE comment heartbeats reset the timer only during an active read; the Host attempt stays running so a later call can reconnect and replay it, while a settled attempt identity is refused with HTTP 409. Hosts without that header keep long waits open without a timeout. Caller cancellation ends only the read and clears its timer.
 
 Account methods list safe Host-projected identities, read provider usage and sign out by account key. Identity email, name and avatar URL are nullable; usage distinguishes ready, signed-out, failed and unsupported results. OpenAI Codex returns `USAGE_PENDING` until a model call reports limits, then returns the grant email, nullable plan, quota windows and optional credits; these snapshots exist only in Host memory and are isolated by the saved grant issuer and subject. Account responses contain no credential values.
 

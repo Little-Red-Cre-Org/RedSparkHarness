@@ -1,7 +1,7 @@
 /** Allowlisted browser operations for native credential authorization. */
 import { z } from 'zod'
 import { credentialKey, parseCredentialKey, type CredentialKey, type NativeCredentials } from '@redspark/rsh-credentials/native'
-import type { AuthorizationPromptId, NativeAuthorization, NativeAuthorizationAttempt } from '@redspark/rsh-authorization/native'
+import type { AuthorizationFrame, AuthorizationPromptId, NativeAuthorization, NativeAuthorizationAttempt } from '@redspark/rsh-authorization/native'
 import { AuthorizationError } from '@redspark/rsh-authorization/native'
 import type { ConnectionRpcResult } from '@redspark/rsh-client-connection/native-host'
 import type { NativeAccounts } from '@redspark/rsh-llm-pi-ai/native'
@@ -15,6 +15,7 @@ const declineRequest = z.strictObject({ key: z.string(), attemptId: z.string(), 
 const cancelRequest = z.strictObject({ key: z.string(), attemptId: z.string() })
 const accountsListRequest = z.strictObject({})
 const accountKeyRequest = z.strictObject({ key: z.string() })
+const AUTHORIZATION_HEARTBEAT_HEADER = 'X-RSH-Authorization-Heartbeat-Ms'
 
 /** Restrict browser authorization to configured credential keys and safe flow metadata. */
 export class NativeWebAuthorization {
@@ -22,11 +23,13 @@ export class NativeWebAuthorization {
    * @param providers - selected authorization and credential providers.
    * @param keys - credential keys the browser may authorize.
    * @param lifetime - plugin installation cancellation.
+   * @param heartbeatMs - interval between transport-only SSE comments while waiting for frames.
    */
   constructor(
     private readonly providers: { authorization: NativeAuthorization; credentials: NativeCredentials } | undefined,
     private readonly keys: readonly CredentialKey[],
     private readonly lifetime: AbortSignal,
+    private readonly heartbeatMs: number,
   ) {}
 
   /** Handle one authenticated authorization RPC request.
@@ -92,15 +95,121 @@ export class NativeWebAuthorization {
     const signal = AbortSignal.any([request.signal, this.lifetime, stop.signal])
     const iterator = attempt.frames(signal)[Symbol.asyncIterator]()
     const encoder = new TextEncoder()
+    const heartbeatMs = this.heartbeatMs
+    type PendingFrame =
+      | { readonly kind: 'frame'; readonly frame: IteratorResult<AuthorizationFrame> }
+      | { readonly kind: 'error'; readonly error: unknown }
+    let pending: PendingFrame | undefined
+    let readActive = false
+    let wakeWait: (() => void) | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let closed = false
+    let streamController: ReadableStreamDefaultController<Uint8Array> | undefined
+    const isClosed = (): boolean => closed
+    const disarm = (): void => {
+      if (timer === undefined) return
+      clearTimeout(timer)
+      timer = undefined
+    }
+    const wake = (): void => {
+      const current = wakeWait
+      wakeWait = undefined
+      current?.()
+    }
+    const startRead = (): void => {
+      if (readActive || pending !== undefined) return
+      readActive = true
+      void iterator.next().then((frame) => {
+        readActive = false
+        pending = { kind: 'frame', frame }
+        wake()
+      }, (error: unknown) => {
+        readActive = false
+        pending = { kind: 'error', error }
+        wake()
+      })
+    }
+    const onAbort = (): void => {
+      closed = true
+      disarm()
+      signal.removeEventListener('abort', onAbort)
+      wake()
+      streamController?.close()
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
     const stream = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        const next = await iterator.next()
-        if (next.done) controller.close()
-        else controller.enqueue(encoder.encode(`data: ${JSON.stringify(next.value)}\n\n`))
+      start(controller) {
+        streamController = controller
+        if (signal.aborted) onAbort()
       },
-      cancel() { stop.abort() },
+      async pull(controller) {
+        for (;;) {
+          startRead()
+          if (pending !== undefined) {
+            const outcome = pending
+            pending = undefined
+            if (outcome.kind === 'error') {
+              closed = true
+              disarm()
+              signal.removeEventListener('abort', onAbort)
+              wake()
+              controller.error(outcome.error)
+              return
+            }
+            if (outcome.frame.done) {
+              closed = true
+              disarm()
+              signal.removeEventListener('abort', onAbort)
+              wake()
+              controller.close()
+              await iterator.return?.()
+              return
+            }
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(outcome.frame.value)}\n\n`))
+            if (outcome.frame.value.type === 'settled') {
+              closed = true
+              disarm()
+              signal.removeEventListener('abort', onAbort)
+              wake()
+              controller.close()
+              await iterator.return?.()
+            }
+            return
+          }
+          const event = await new Promise<'ready' | 'heartbeat'>((resolve) => {
+            const finish = (result: 'ready' | 'heartbeat'): void => {
+              disarm()
+              if (wakeWait === ready) wakeWait = undefined
+              resolve(result)
+            }
+            const ready = (): void => { finish('ready') }
+            wakeWait = ready
+            timer = setTimeout(() => {
+              timer = undefined
+              finish('heartbeat')
+            }, heartbeatMs)
+          })
+          if (isClosed()) return
+          if (event === 'heartbeat') {
+            controller.enqueue(encoder.encode(': heartbeat\n\n'))
+            return
+          }
+        }
+      },
+      async cancel() {
+        closed = true
+        disarm()
+        signal.removeEventListener('abort', onAbort)
+        wake()
+        stop.abort()
+        await iterator.return?.()
+      },
     }, { highWaterMark: 0 })
-    return new Response(stream, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' } })
+    return new Response(stream, { headers: {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-store',
+      [AUTHORIZATION_HEARTBEAT_HEADER]: String(heartbeatMs),
+    } })
   }
 
   private requireKey(value: string): CredentialKey {

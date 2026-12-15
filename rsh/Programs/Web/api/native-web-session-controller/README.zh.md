@@ -22,7 +22,7 @@ kind: "package-reference"
 <a id="reference"></a>
 ## 参考
 
-配置包含原生 headless 的工作区、模型、提示与预算，以及必填正整数限制 maxPendingRequests、maxHistoryEvents、maxPromptChars、maxFollowBufferBytes、maxFollowers、maxPendingHumanRequests，以及用于覆盖声明文件与 preset 目录原生桌面打开器探测的可选布尔值 `nativeOpen`。`maxFollowers` 分别限制 Session、工作区文件和 Workspace 流的并发跟随者数量。`workspaceFiles` 限制默认为每个文本页 2 MiB、每个完整文件 32 MiB、每页 5,000 行和 2,000 个目录项。`maxCredentialRefsPerRead` 与 `maxSettingsOperations` 默认为经过校验的正安全整数上限 64 和 512。`settings/describe` 会随 namespace descriptor 公布这两个值；Host 在调用 Provider 前拒绝超限设置修改，保留一次 revision 检查的原子写入。凭据读取会执行公布的单请求上限。历史超限时拒绝，不进行截断。根 Session 可传入 `afterSeq`，仅读取该持久事件序号之后的事件。历史上限作用于完整日志，超出该日志范围的序号会被拒绝。普通请求与取消／状态请求分别进行有界准入，避免提示队列占满后无法取消。
+配置包含原生 headless 的工作区、模型、提示与预算，以及必填正整数限制 maxPendingRequests、maxHistoryEvents、maxPromptChars、maxFollowBufferBytes、maxFollowers、maxPendingHumanRequests，以及用于覆盖声明文件与 preset 目录原生桌面打开器探测的可选布尔值 `nativeOpen`。`authorizationHeartbeatMs` 默认为经过校验的 15,000 毫秒，控制授权帧流上仅用于传输保活的注释心跳间隔。`maxFollowers` 分别限制 Session、工作区文件和 Workspace 流的并发跟随者数量。`workspaceFiles` 限制默认为每个文本页 2 MiB、每个完整文件 32 MiB、每页 5,000 行和 2,000 个目录项。`maxCredentialRefsPerRead` 与 `maxSettingsOperations` 默认为经过校验的正安全整数上限 64 和 512。`settings/describe` 会随 namespace descriptor 公布这两个值；Host 在调用 Provider 前拒绝超限设置修改，保留一次 revision 检查的原子写入。凭据读取会执行公布的单请求上限。历史超限时拒绝，不进行截断。根 Session 可传入 `afterSeq`，仅读取该持久事件序号之后的事件。历史上限作用于完整日志，超出该日志范围的序号会被拒绝。普通请求与取消／状态请求分别进行有界准入，避免提示队列占满后无法取消。
 
 Client Consumer 提供列表、空白创建、历史、显式新建／恢复提示、活动轮次附着、取消与状态。提示和附着操作在持久化结算后返回；显式取消轮次会在排空后返回 exitCode 130。页面断开会停止跟随和结算等待，但不会取消执行。每个 Session 接受一个待完成浏览器轮次。繁忙提交明确拒绝，不静默加入另一个队列。活跃历史使用确切的当前写入者；冷态历史在回复前关闭读取句柄。安装卸载撤销路由、取消请求并排空执行器。
 
@@ -86,7 +86,7 @@ Session 文件 RPC 使用 `session/files/list`、`stat`、`read`、`read-all` �
 
 可选 Settings 与 Credentials Provider 复用同一经过身份验证的 `/api` Connection 载体。`plugins/inventory` 从可选 `pluginInventory` 服务返回 `{ entries }`（安装 id、名称、作用域、状态、失败阶段），失败时为 `native/plugin-inventory`。`settings/describe` 返回 `{ hasDocument, namespaces, limits }`。缺少 Settings 时不包含文档或 namespace，但保留配置的上限；修改和打开文档仍会拒绝，已安装 Provider 的读取失败仍是 RPC 错误；`settings/open-document` 在 Host 文本编辑器中打开 Provider 的本地设置文档，没有文档时以 `native/settings` 失败。namespace 为只包含 owner 显式发布 presentation 元数据的活动 namespace，剥离机密值并省略所有 schema 默认值，同时公布经过校验的请求预算。注册时拒绝藏在不支持 schema 节点后的机密字段。`settings/mutate` 按所显示 revision 应用可见路径修改，拒绝机密路径、超过 maxSettingsOperations 的修改以及过期写入；超限修改在 Provider 写入前整体拒绝。Provider 异常文本会替换为通用 Settings 或 Credentials 错误；revision 冲突只保留 namespace 与预期／当前 revision。凭据引用来自这些已注册 schema；`credentials/describe` 只返回 configured/source/writable 事实并执行 maxCredentialRefsPerRead 上限，set 与 unset 只返回确认，不会回读值。
 
-将 `authorizationKeys` 设为页面可授权的凭据 key；允许列表默认为空。Host 通过 `/api` 提供 `authorization/list`、`authorization/begin`、`authorization/answer`、`authorization/decline` 和 `authorization/cancel`，并通过 POST `/api/native-session/authorization` 提供可重放的帧。回答、拒绝和取消请求必须包含当前 `attemptId`；帧不携带机密，断开连接只取消订阅，显式点击取消才会终止尝试。
+将 `authorizationKeys` 设为页面可授权的凭据 key；允许列表默认为空。Host 通过 `/api` 提供 `authorization/list`、`authorization/begin`、`authorization/answer`、`authorization/decline` 和 `authorization/cancel`，并通过 POST `/api/native-session/authorization` 提供可重放的帧。授权响应通过 `X-RSH-Authorization-Heartbeat-Ms` 声明心跳间隔，并在等待下一帧时发送仅用于传输保活的 `: heartbeat` SSE 注释。回答、拒绝和取消请求必须包含当前 `attemptId`；帧不携带机密，断开连接只取消订阅并清理注释计时器，显式取消才会终止尝试。重放只服务于当前尝试；已结算的尝试标识会以 HTTP 409 拒绝。
 
 ## 不变量
 

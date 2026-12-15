@@ -1,14 +1,17 @@
 import { expect, it, vi } from 'vitest'
 import type { ClientConnectionRpc } from '@redspark/rsh-client-connection/native'
 import { SESSION_FORMAT_VERSION, SessionSeq, type SessionEvent, type SessionHeader, type SessionId } from '@redspark/rsh-session/types'
-import type { NativeSessionClient, NativeSessionListFrame, NativeSessionListItem } from '@redspark/rsh-client-native-session/native'
+import type {
+  NativeModelControls, NativeSessionClient, NativeSessionListFrame, NativeSessionListItem,
+} from '@redspark/rsh-client-native-session/native'
 import { NativeConversationController } from '../src/controller.ts'
 import { createNativeSessionClient } from '../../native-session/src/native.ts'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => { resolve = done })
-  return { promise, resolve }
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail })
+  return { promise, resolve, reject }
 }
 
 function frameQueue<T>() {
@@ -46,6 +49,31 @@ const makeHeader = (id: string): SessionHeader => ({
   createdAt: 1,
   isSeeded: false,
 })
+
+function labeledModelControls(label: string): NativeModelControls {
+  return { catalog: null, canSelectModel: false, presets: [{ id: label, name: label }] }
+}
+
+function modelRefreshClient(
+  modelControls: NativeSessionClient['modelControls'],
+  prompt?: NativeSessionClient['prompt'],
+): NativeSessionClient {
+  return {
+    modelControls,
+    async *follow() { yield { type: 'baseline' as const, items: [] } },
+    async modeControls() {
+      return { current: null, options: [], revision: null, locked: false, canSelect: false,
+        planMode: { available: false, active: false } }
+    },
+    async permissionControls() { return { available: false, currentValue: null, options: [] } },
+    async history(sessionId: SessionId) {
+      return { header: makeHeader(sessionId), events: [], inheritedEventCount: 0 }
+    },
+    async submissions() { return { throughSeq: -1, submissions: [] } },
+    async attach() { return undefined },
+    ...prompt === undefined ? {} : { prompt },
+  } as unknown as NativeSessionClient
+}
 
 it('refreshes durable history when restore finds no active turn', async () => {
   const id = 'session-finished-before-attach' as SessionId
@@ -128,6 +156,278 @@ it('waits for controller operations before selecting a connected Session', async
   } finally {
     await controller.close()
   }
+})
+
+it.each(['completed', 'cancelled'] as const)(
+  'coalesces model-catalog invalidations until a %s turn settles', async (outcome) => {
+    const id = 'session-model-refresh-busy' as SessionId
+    const turn = deferred<{ exitCode: number; answer: string }>()
+    const modelControls = vi.fn<NativeSessionClient['modelControls']>()
+      .mockResolvedValueOnce(labeledModelControls('initial'))
+      .mockResolvedValueOnce(labeledModelControls('fresh'))
+    const client = modelRefreshClient(modelControls,
+      (_id, _text, _resume, _signal, _observe, _images, _onError, _lastSeq, _detach, onAccepted) => {
+        onAccepted?.()
+        return turn.promise
+      })
+    const controller = new NativeConversationController(client, { maxLiveTextChars: 100, maxLiveEvents: 10 })
+    try {
+      await controller.load()
+      await controller.select(id)
+      const sending = controller.send('running')
+      expect(controller.getSnapshot().state).toBe('sending')
+      controller.requestModelControlsRefresh()
+      controller.requestModelControlsRefresh()
+      expect(() => controller.refreshModelControls()).toThrow('operation already pending')
+      expect(modelControls).toHaveBeenCalledTimes(1)
+      if (outcome === 'cancelled') {
+        controller.cancel()
+        expect(controller.getSnapshot().state).toBe('cancelling')
+      }
+      turn.resolve({ exitCode: outcome === 'cancelled' ? 130 : 0, answer: '' })
+      await sending
+      await vi.waitFor(() => {
+        expect(controller.getSnapshot().modelControls).toEqual(labeledModelControls('fresh'))
+      })
+      expect(controller.getSnapshot().state).toBe('ready')
+      expect(modelControls).toHaveBeenCalledTimes(2)
+    } finally {
+      turn.resolve({ exitCode: 130, answer: '' })
+      await controller.close()
+    }
+  })
+
+it('waits for a detached busy turn and Session handoff before refreshing model controls', async () => {
+  const before = 'session-before-handoff' as SessionId
+  const after = 'session-after-handoff' as SessionId
+  const turn = deferred<{ exitCode: number; answer: string }>()
+  const modelControls = vi.fn<NativeSessionClient['modelControls']>()
+    .mockResolvedValueOnce(labeledModelControls('initial'))
+    .mockResolvedValueOnce(labeledModelControls('fresh'))
+  const client = modelRefreshClient(modelControls,
+    (_id, _text, _resume, _signal, _observe, _images, _onError, _lastSeq, _detach, onAccepted) => {
+      onAccepted?.()
+      return turn.promise
+    })
+  const controller = new NativeConversationController(client, { maxLiveTextChars: 100, maxLiveEvents: 10 })
+  try {
+    await controller.load()
+    await controller.select(before)
+    const sending = controller.send('running')
+    const switching = controller.select(after)
+    controller.requestModelControlsRefresh()
+    controller.requestModelControlsRefresh()
+    expect(modelControls).toHaveBeenCalledTimes(1)
+    expect(controller.getSnapshot().state).toBe('loading')
+    turn.resolve({ exitCode: 130, answer: '' })
+    await sending
+    await switching
+    expect(controller.getSnapshot().selected).toBe(after)
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().modelControls).toEqual(labeledModelControls('fresh'))
+    })
+    expect(modelControls).toHaveBeenCalledTimes(2)
+  } finally {
+    turn.resolve({ exitCode: 130, answer: '' })
+    await controller.close()
+  }
+})
+
+it('flushes a deferred refresh when reopening the current Session releases a locked navigation', async () => {
+  const id = 'session-current-open' as SessionId
+  const modelControls = vi.fn<NativeSessionClient['modelControls']>()
+    .mockResolvedValueOnce(labeledModelControls('initial'))
+    .mockResolvedValueOnce(labeledModelControls('refreshed'))
+  const controller = new NativeConversationController(modelRefreshClient(modelControls),
+    { maxLiveTextChars: 100, maxLiveEvents: 10 })
+  try {
+    await controller.load()
+    await controller.select(id)
+    const navigation = controller.beginNavigation(true)
+    controller.requestModelControlsRefresh()
+    expect(modelControls).toHaveBeenCalledTimes(1)
+    await expect(controller.open(id)).resolves.toBe(true)
+    expect(controller.getSnapshot()).toMatchObject({ state: 'ready', navigationPending: false })
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().modelControls).toEqual(labeledModelControls('refreshed'))
+    })
+    expect(modelControls).toHaveBeenCalledTimes(2)
+    controller.releaseNavigation(navigation)
+    await Promise.resolve()
+    expect(modelControls).toHaveBeenCalledTimes(2)
+  } finally {
+    await controller.close()
+  }
+})
+
+it('coalesces invalidations during an in-flight background refresh into one follow-up read', async () => {
+  const first = deferred<NativeModelControls>()
+  const second = deferred<NativeModelControls>()
+  const modelControls = vi.fn<NativeSessionClient['modelControls']>()
+    .mockResolvedValueOnce(labeledModelControls('initial'))
+    .mockImplementationOnce(() => first.promise)
+    .mockImplementationOnce(() => second.promise)
+  const controller = new NativeConversationController(modelRefreshClient(modelControls),
+    { maxLiveTextChars: 100, maxLiveEvents: 10 })
+  try {
+    await controller.load()
+    await controller.select('session-refresh-in-flight' as SessionId)
+    controller.requestModelControlsRefresh()
+    expect(modelControls).toHaveBeenCalledTimes(2)
+    controller.requestModelControlsRefresh()
+    controller.requestModelControlsRefresh()
+    expect(modelControls).toHaveBeenCalledTimes(2)
+    first.resolve(labeledModelControls('intermediate'))
+    await vi.waitFor(() => { expect(modelControls).toHaveBeenCalledTimes(3) })
+    expect(controller.getSnapshot().modelControls).toEqual(labeledModelControls('intermediate'))
+    second.resolve(labeledModelControls('final'))
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().modelControls).toEqual(labeledModelControls('final'))
+    })
+    expect(modelControls).toHaveBeenCalledTimes(3)
+  } finally {
+    first.resolve(labeledModelControls('initial'))
+    second.resolve(labeledModelControls('initial'))
+    await controller.close()
+  }
+})
+
+it('discards an in-flight background read across Session switches and refreshes the new view', async () => {
+  const first = 'session-read-before-switch' as SessionId
+  const second = 'session-read-after-switch' as SessionId
+  const stale = deferred<NativeModelControls>()
+  const fresh = deferred<NativeModelControls>()
+  const modelControls = vi.fn<NativeSessionClient['modelControls']>()
+    .mockResolvedValueOnce(labeledModelControls('initial'))
+    .mockImplementationOnce(() => stale.promise)
+    .mockImplementationOnce(() => fresh.promise)
+  const controller = new NativeConversationController(modelRefreshClient(modelControls),
+    { maxLiveTextChars: 100, maxLiveEvents: 10 })
+  try {
+    await controller.load()
+    await controller.select(first)
+    controller.requestModelControlsRefresh()
+    expect(modelControls).toHaveBeenCalledTimes(2)
+    await controller.select(second)
+    expect(controller.getSnapshot().selected).toBe(second)
+    stale.resolve(labeledModelControls('stale'))
+    await vi.waitFor(() => { expect(modelControls).toHaveBeenCalledTimes(3) })
+    expect(controller.getSnapshot().modelControls).toEqual(labeledModelControls('initial'))
+    fresh.resolve(labeledModelControls('current'))
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().modelControls).toEqual(labeledModelControls('current'))
+    })
+  } finally {
+    stale.resolve(labeledModelControls('initial'))
+    fresh.resolve(labeledModelControls('initial'))
+    await controller.close()
+  }
+})
+
+it('keeps background refresh failures local while retaining explicit refresh errors', async () => {
+  const id = 'session-model-refresh-failure' as SessionId
+  const modelControls = vi.fn<NativeSessionClient['modelControls']>()
+    .mockResolvedValueOnce(labeledModelControls('initial'))
+    .mockRejectedValueOnce(new Error('background catalog failure'))
+    .mockResolvedValueOnce(labeledModelControls('recovered'))
+    .mockRejectedValueOnce(new Error('explicit catalog failure'))
+  const controller = new NativeConversationController(modelRefreshClient(modelControls),
+    { maxLiveTextChars: 100, maxLiveEvents: 10 })
+  try {
+    await controller.load()
+    await controller.select(id)
+    controller.requestModelControlsRefresh()
+    await vi.waitFor(() => { expect(modelControls).toHaveBeenCalledTimes(2) })
+    await new Promise((resolve) => { setTimeout(resolve, 0) })
+    expect(controller.getSnapshot()).toMatchObject({
+      state: 'ready', error: undefined, modelControls: labeledModelControls('initial'),
+    })
+    controller.requestModelControlsRefresh()
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().modelControls).toEqual(labeledModelControls('recovered'))
+    })
+    await controller.refreshModelControls()
+    expect(controller.getSnapshot()).toMatchObject({
+      state: 'ready', error: 'explicit catalog failure', modelControls: labeledModelControls('recovered'),
+    })
+  } finally {
+    await controller.close()
+  }
+})
+
+it('lets an explicit model refresh supersede an in-flight background read', async () => {
+  const background = deferred<NativeModelControls>()
+  const explicit = deferred<NativeModelControls>()
+  const modelControls = vi.fn<NativeSessionClient['modelControls']>()
+    .mockResolvedValueOnce(labeledModelControls('initial'))
+    .mockImplementationOnce(() => background.promise)
+    .mockImplementationOnce(() => explicit.promise)
+  const controller = new NativeConversationController(modelRefreshClient(modelControls),
+    { maxLiveTextChars: 100, maxLiveEvents: 10 })
+  try {
+    await controller.load()
+    await controller.select('session-explicit-race' as SessionId)
+    controller.requestModelControlsRefresh()
+    expect(modelControls).toHaveBeenCalledTimes(2)
+    const reread = controller.refreshModelControls()
+    expect(controller.getSnapshot().state).toBe('loading')
+    expect(modelControls).toHaveBeenCalledTimes(3)
+    background.resolve(labeledModelControls('background-stale'))
+    await new Promise((resolve) => { setTimeout(resolve, 0) })
+    expect(controller.getSnapshot().modelControls).toEqual(labeledModelControls('initial'))
+    explicit.resolve(labeledModelControls('explicit-current'))
+    await reread
+    expect(controller.getSnapshot()).toMatchObject({
+      state: 'ready', modelControls: labeledModelControls('explicit-current'),
+    })
+  } finally {
+    background.resolve(labeledModelControls('initial'))
+    explicit.resolve(labeledModelControls('initial'))
+    await controller.close()
+  }
+})
+
+it('discards an in-flight explicit model refresh after the controller closes', async () => {
+  const pending = deferred<NativeModelControls>()
+  const modelControls = vi.fn<NativeSessionClient['modelControls']>()
+    .mockResolvedValueOnce(labeledModelControls('initial'))
+    .mockImplementationOnce(() => pending.promise)
+  const controller = new NativeConversationController(modelRefreshClient(modelControls),
+    { maxLiveTextChars: 100, maxLiveEvents: 10 })
+  try {
+    await controller.load()
+    const refresh = controller.refreshModelControls()
+    const closing = controller.close()
+    pending.resolve(labeledModelControls('late'))
+    await Promise.all([refresh, closing])
+    expect(controller.getSnapshot()).toMatchObject({
+      state: 'closed', modelControls: labeledModelControls('initial'),
+    })
+  } finally {
+    pending.resolve(labeledModelControls('initial'))
+    await controller.close()
+  }
+})
+
+it('discards a pending background refresh when the controller closes', async () => {
+  const pending = deferred<NativeModelControls>()
+  const modelControls = vi.fn<NativeSessionClient['modelControls']>()
+    .mockResolvedValueOnce(labeledModelControls('initial'))
+    .mockImplementationOnce(() => pending.promise)
+  const controller = new NativeConversationController(modelRefreshClient(modelControls),
+    { maxLiveTextChars: 100, maxLiveEvents: 10 })
+  await controller.load()
+  controller.requestModelControlsRefresh()
+  expect(modelControls).toHaveBeenCalledTimes(2)
+  const closing = controller.close()
+  pending.resolve(labeledModelControls('late'))
+  await closing
+  expect(controller.getSnapshot()).toMatchObject({
+    state: 'closed', modelControls: labeledModelControls('initial'),
+  })
+  controller.requestModelControlsRefresh()
+  await Promise.resolve()
+  expect(modelControls).toHaveBeenCalledTimes(2)
 })
 
 it('opens a running Session before settlement, reuses its transcript, and detaches without cancelling', async () => {

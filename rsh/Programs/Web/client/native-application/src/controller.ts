@@ -103,6 +103,9 @@ export class NativeConversationController {
   private handingOff = false
   private foregroundAdmission: { readonly sessionId: SessionId; readonly lastSeq: number } | undefined
   private followErrorOwner: { readonly sessionId: SessionId; readonly lastSeq: number } | undefined
+  private modelRefreshPending = false
+  private modelRefreshRunning: Promise<void> | undefined
+  private modelRefreshRead = 0
   private closing: Promise<void> | undefined
 
   /**
@@ -147,6 +150,7 @@ export class NativeConversationController {
   releaseNavigation(token: number): void {
     if (!this.isCurrentNavigation(token)) return
     this.publish({ navigationPending: false })
+    this.flushModelControlsRefresh()
   }
 
   /** Clear a current navigation's sending lock and expose its failure.
@@ -157,6 +161,7 @@ export class NativeConversationController {
   failNavigation(token: number, error: unknown): void {
     if (!this.isCurrentNavigation(token)) return
     this.publish({ navigationPending: false, error: error instanceof Error ? error.message : String(error) })
+    this.flushModelControlsRefresh()
   }
 
   /** Observe view changes.
@@ -182,7 +187,10 @@ export class NativeConversationController {
       this.publish({ error: error instanceof Error ? error.message : String(error) })
     }).finally(() => {
       this.pending.delete(pending)
-      if (!this.handingOff) this.publish({ state: 'ready' })
+      if (!this.handingOff) {
+        this.publish({ state: 'ready' })
+        this.flushModelControlsRefresh()
+      }
     })
     this.pending.add(pending)
     return pending
@@ -662,6 +670,7 @@ export class NativeConversationController {
     if (this.snapshot.selected === id && this.snapshot.state !== 'loading') {
       this.navigation++
       this.publish({ navigationPending: false, conversationOpenRevision: (this.snapshot.conversationOpenRevision ?? 0) + 1 })
+      this.flushModelControlsRefresh()
       return true
     }
     const opened = Promise.withResolvers<boolean>()
@@ -682,6 +691,7 @@ export class NativeConversationController {
     this.beginSelection()
     this.publish({ state: 'ready', selected: undefined, header: undefined, events: [], inheritedEventCount: undefined, readOnly: undefined,
       modeControls: undefined, permissionControls: undefined, submissions: undefined, error: undefined })
+    this.flushModelControlsRefresh()
   }
 
   private async detachTurn(): Promise<void> {
@@ -709,6 +719,7 @@ export class NativeConversationController {
     this.publish({ selected: undefined, header: undefined, readOnly: undefined, modeControls: undefined, permissionControls: undefined,
       submissions: undefined, human: undefined, answeringHuman: undefined, submissionBusy: false, submissionError: undefined,
       events: [], inheritedEventCount: undefined, liveText: undefined, liveTruncated: undefined, error: undefined, state: 'ready' })
+    this.flushModelControlsRefresh()
   }
 
   /** Pin an edited title through the selected Host's existing Session writer.
@@ -741,8 +752,46 @@ export class NativeConversationController {
    */
   refreshModelControls(): Promise<void> {
     this.assertReady()
+    const read = ++this.modelRefreshRead
     this.publish({ state: 'loading', error: undefined })
-    return this.run(async () => { this.publish({ modelControls: await this.client.modelControls(this.lifetime.signal) }) })
+    return this.run(async () => {
+      const modelControls = await this.client.modelControls(this.lifetime.signal)
+      if (!this.lifetime.signal.aborted && read === this.modelRefreshRead) this.publish({ modelControls })
+    })
+  }
+
+  /** Coalesce a Host model-catalog change until the Conversation can refresh without interrupting user work.
+   * Background failures retain the displayed catalog and do not publish a Conversation error.
+   */
+  requestModelControlsRefresh(): void {
+    if (this.lifetime.signal.aborted) return
+    this.modelRefreshPending = true
+    this.flushModelControlsRefresh()
+  }
+
+  private flushModelControlsRefresh(): void {
+    if (!this.modelRefreshPending || this.modelRefreshRunning !== undefined || this.lifetime.signal.aborted
+      || this.snapshot.state !== 'ready' || this.snapshot.navigationPending === true || this.handingOff) return
+    this.modelRefreshPending = false
+    const read = ++this.modelRefreshRead
+    const epoch = this.selectionEpoch
+    const selected = this.snapshot.selected
+    const work = this.client.modelControls(this.lifetime.signal).then((modelControls) => {
+      if (this.lifetime.signal.aborted) return
+      if (this.selectionEpoch !== epoch || this.snapshot.selected !== selected) {
+        this.modelRefreshPending = true
+        return
+      }
+      if (read === this.modelRefreshRead) this.publish({ modelControls })
+    }, () => {
+      /* Background catalog invalidations keep the previous catalog; explicit refresh owns error reporting. */
+    }).finally(() => {
+      this.modelRefreshRunning = undefined
+      if (!this.lifetime.signal.aborted && this.modelRefreshPending) this.flushModelControlsRefresh()
+    })
+    this.modelRefreshRunning = work
+    this.background.add(work)
+    void work.finally(() => { this.background.delete(work) })
   }
 
   /** Persist a complete model and optional effort against the displayed intent revision.

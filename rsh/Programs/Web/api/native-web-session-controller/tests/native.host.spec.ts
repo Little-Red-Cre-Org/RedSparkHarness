@@ -1040,12 +1040,15 @@ it('creates, resumes and cancels one durable Session through the real browser RP
     const baseConfig = { cwd, provider: 'fixture', model: 'fixture', systemPrompt: 'Answer.', maxSteps: 2, builtinTools: false,
       maxPendingRequests: 1, maxHistoryEvents: 100, maxPromptChars: 100,
       maxFollowBufferBytes: 1000000, maxFollowers: 2, maxPendingHumanRequests: 2 }
-    expect(resolveNativeWebSessionConfig(baseConfig)).toMatchObject({ maxCredentialRefsPerRead: 64, maxSettingsOperations: 512 })
-    for (const key of ['maxFollowBufferBytes', 'maxFollowers', 'maxCredentialRefsPerRead', 'maxSettingsOperations']) {
+    expect(resolveNativeWebSessionConfig(baseConfig)).toMatchObject({
+      maxCredentialRefsPerRead: 64, maxSettingsOperations: 512, authorizationHeartbeatMs: 15_000,
+    })
+    for (const key of ['maxFollowBufferBytes', 'maxFollowers', 'maxCredentialRefsPerRead', 'maxSettingsOperations', 'authorizationHeartbeatMs']) {
       for (const value of [0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
         expect(() => resolveNativeWebSessionConfig({ ...baseConfig, [key]: value })).toThrow(key)
       }
     }
+    expect(resolveNativeWebSessionConfig({ ...baseConfig, authorizationHeartbeatMs: 250 }).authorizationHeartbeatMs).toBe(250)
     expect(() => resolveNativeWebSessionConfig({ ...baseConfig, nativeOpen: 'yes' })).toThrow('nativeOpen')
     expect(resolveNativeWebSessionConfig({ ...baseConfig, nativeOpen: false }).nativeOpen).toBe(false)
     await host.start()
@@ -1382,6 +1385,11 @@ it('creates, resumes and cancels one durable Session through the real browser RP
     expect(conversation.getSnapshot().events.slice(-2).map(event => event.type)).toEqual(['turn/end', 'session/end-seed'])
     expect(await client.status(sessionId)).toEqual({ status: 'idle' })
     expect((await client.history(sessionId)).events.slice(-2).map(event => event.type)).toEqual(['turn/end', 'session/end-seed'])
+    // Reselection is a later path. The selected view above must already contain the seed.
+    await conversation.deselect()
+    await conversation.select(sessionId)
+    expect(conversation.getSnapshot().state).toBe('ready')
+    expect(conversation.getSnapshot().events.slice(-2).map(event => event.type)).toEqual(['turn/end', 'session/end-seed'])
     humanSteps = [toolCallResponse('allow', 'guarded', {}), toolCallResponse('deny', 'guarded', {}),
       toolCallResponse('question', 'ask_user_question', { questions: [{ id: '', question: 'Choose mode', options: [{ label: 'One' }, { label: 'Two' }] }] }), textResponse('human complete')]
     const interactive = conversation.send('human input')

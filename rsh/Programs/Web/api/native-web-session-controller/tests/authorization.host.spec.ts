@@ -1,7 +1,10 @@
 import { expect, it, vi } from 'vitest'
 import { credentialKey, type NativeCredentials } from '@redspark/rsh-credentials/native'
-import { NativeAuthorizationProvider } from '@redspark/rsh-authorization/native'
+import {
+  NativeAuthorizationProvider, type AuthorizationFrame, type NativeAuthorization,
+} from '@redspark/rsh-authorization/native'
 import { NativeHost, NativeScope, RuntimeEvents, resolveInstallation, type NativePlugin } from '@redspark/rsh-native-runtime'
+import type { ClientConnectionRpc } from '@redspark/rsh-client-connection/native'
 import type { ConnectionRpcHandler, HostConnectionHandle } from '@redspark/rsh-client-connection/native-host'
 import type { NativeAccounts } from '@redspark/rsh-llm-pi-ai/native'
 import { plugin as agents } from '@redspark/rsh-native-agent/native'
@@ -21,6 +24,37 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { NativeWebAccounts, NativeWebAuthorization } from '../src/authorization.ts'
 import { plugin } from '../src/native.ts'
+import { createNativeSessionClient } from '@redspark/rsh-client-native-session/native'
+
+function fakeFrameHost(
+  attemptId: string,
+  frames: (signal?: AbortSignal) => AsyncIterable<AuthorizationFrame>,
+  heartbeatMs = 25,
+): { readonly host: NativeWebAuthorization; readonly key: ReturnType<typeof credentialKey> } {
+  const key = credentialKey('llm-pi-ai', 'openai-codex')
+  const attempt = {
+    id: attemptId,
+    key,
+    method: 'oauth',
+    frames,
+    answer() {},
+    decline() {},
+    async cancel() {},
+    outcome: Promise.resolve({ status: 'cancelled' as const }),
+  }
+  const authorization = {
+    list: () => [],
+    describe: () => undefined,
+    begin: () => attempt,
+    current: (candidate: typeof key) => candidate === key ? attempt : undefined,
+    cancel: async () => {},
+    registerFlow: () => async () => {},
+  } as unknown as NativeAuthorization
+  const credentials = {
+    describeRecord: vi.fn(async () => ({ configured: false, writable: true })),
+  } as unknown as NativeCredentials
+  return { host: new NativeWebAuthorization({ authorization, credentials }, [key], new AbortController().signal, heartbeatMs), key }
+}
 
 it('filters account listings to configured keys', async () => {
   const key = credentialKey('llm-pi-ai', 'openai-codex')
@@ -69,7 +103,7 @@ it('allows only configured keys and keeps a disconnected authorization attempt r
     key: otherKey, label: 'Other', methods: [{ id: 'oauth', label: 'OAuth' }],
     async run() {},
   })
-  const host = new NativeWebAuthorization({ authorization, credentials }, [key], new AbortController().signal)
+  const host = new NativeWebAuthorization({ authorization, credentials }, [key], new AbortController().signal, 25)
 
   try {
     const begin = await host.handle('authorization/begin', { key, method: 'oauth' })
@@ -95,6 +129,7 @@ it('allows only configured keys and keeps a disconnected authorization attempt r
     const response = await host.frames(new Request('http://localhost/api/native-session/authorization', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, attemptId }), signal: controller.signal,
     }))
+    expect(response.headers.get('x-rsh-authorization-heartbeat-ms')).toBe('25')
     const reader = response.body?.getReader()
     expect(reader).toBeDefined()
     expect((await reader?.read())?.done).toBe(false)
@@ -106,6 +141,290 @@ it('allows only configured keys and keeps a disconnected authorization attempt r
     expect(cancel.ok && cancel.value).toEqual({ cancelled: true })
     expect(authorization.current(key)).toBeUndefined()
   } finally { await authorization.dispose() }
+})
+
+it('emits comment heartbeats while idle, delivers frames, and keeps credentials out of the stream', async () => {
+  vi.useFakeTimers()
+  const key = credentialKey('llm-pi-ai', 'openai-codex')
+  let configured = false
+  const credentials = {
+    describeRecord: vi.fn(async () => ({ configured, writable: true })),
+  } as unknown as NativeCredentials
+  const authorization = new NativeAuthorizationProvider(new NativeScope(), credentials, { events: new RuntimeEvents() })
+  const gate = Promise.withResolvers<undefined>()
+  authorization.registerFlow({
+    key, label: 'Codex', methods: [{ id: 'oauth', label: 'OAuth' }],
+    async run(session) {
+      await gate.promise
+      await session.prompt({ kind: 'secret', message: 'Enter code' })
+      configured = true
+      authorization.recordUpdated(key)
+      session.notify({ message: 'Synthetic flow finished' })
+    },
+  })
+  const host = new NativeWebAuthorization({ authorization, credentials }, [key], new AbortController().signal, 25)
+  try {
+    const begin = await host.handle('authorization/begin', { key, method: 'oauth' })
+    if (!begin.ok) throw new Error(begin.error.message)
+    const { attemptId } = begin.value as { attemptId: string }
+    const response = await host.frames(new Request('http://localhost/api/native-session/authorization', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, attemptId }),
+    }))
+    expect(response.headers.get('x-rsh-authorization-heartbeat-ms')).toBe('25')
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+
+    const firstHeartbeat = reader.read()
+    await vi.advanceTimersByTimeAsync(25)
+    expect(decoder.decode((await firstHeartbeat).value)).toBe(': heartbeat\n\n')
+    const secondHeartbeat = reader.read()
+    await vi.advanceTimersByTimeAsync(25)
+    expect(decoder.decode((await secondHeartbeat).value)).toBe(': heartbeat\n\n')
+
+    gate.resolve(undefined)
+    await vi.advanceTimersByTimeAsync(0)
+    const promptFrame = await reader.read()
+    const promptLine = decoder.decode(promptFrame.value)
+    expect(promptLine).toContain('"type":"prompt"')
+    const promptId = (JSON.parse(promptLine.slice('data: '.length, -2)) as { promptId: string }).promptId
+    await expect(host.handle('authorization/answer', {
+      key, attemptId, promptId, value: 'synthetic-secret-answer',
+    })).resolves.toMatchObject({ ok: true })
+
+    let serialized = promptLine
+    for (;;) {
+      await vi.advanceTimersByTimeAsync(0)
+      const next = await reader.read()
+      if (next.done) break
+      serialized += decoder.decode(next.value)
+    }
+    expect(serialized).toContain('"type":"settled","settlement":"authorized"')
+    expect(serialized).toContain('Synthetic flow finished')
+    expect(serialized).not.toContain('synthetic-secret-answer')
+    expect(serialized).not.toContain('synthetic-access')
+    expect(vi.getTimerCount()).toBe(0)
+    expect(authorization.current(key)).toBeUndefined()
+  } finally {
+    gate.resolve(undefined)
+    await authorization.dispose()
+    vi.useRealTimers()
+  }
+})
+
+it('replays after a disconnected reader, preserves the attempt, and stops heartbeats on cancellation', async () => {
+  vi.useFakeTimers()
+  const key = credentialKey('llm-pi-ai', 'openai-codex')
+  const credentials = { describeRecord: vi.fn(async () => ({ configured: false, writable: true })) } as unknown as NativeCredentials
+  const authorization = new NativeAuthorizationProvider(new NativeScope(), credentials, { events: new RuntimeEvents() })
+  const gate = Promise.withResolvers<undefined>()
+  authorization.registerFlow({
+    key, label: 'Codex', methods: [{ id: 'oauth', label: 'OAuth' }],
+    async run(session) {
+      await gate.promise
+      await session.prompt({ kind: 'text', message: 'Enter code' })
+    },
+  })
+  const host = new NativeWebAuthorization({ authorization, credentials }, [key], new AbortController().signal, 25)
+  try {
+    const begin = await host.handle('authorization/begin', { key, method: 'oauth' })
+    if (!begin.ok) throw new Error(begin.error.message)
+    const { attemptId } = begin.value as { attemptId: string }
+    const openFrames = () => host.frames(new Request('http://localhost/api/native-session/authorization', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, attemptId }),
+    }))
+    const decoder = new TextDecoder()
+    const first = await openFrames()
+    const firstReader = first.body!.getReader()
+    const heartbeat = firstReader.read()
+    await vi.advanceTimersByTimeAsync(25)
+    expect(decoder.decode((await heartbeat).value)).toBe(': heartbeat\n\n')
+    await firstReader.cancel()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(authorization.current(key)?.id).toBe(attemptId)
+
+    const reconnected = await openFrames()
+    const reader = reconnected.body!.getReader()
+    gate.resolve(undefined)
+    await vi.advanceTimersByTimeAsync(0)
+    const promptFrame = decoder.decode((await reader.read()).value)
+    expect(promptFrame).toContain('"type":"prompt"')
+
+    const cancel = await host.handle('authorization/cancel', { key, attemptId })
+    expect(cancel).toMatchObject({ ok: true })
+    let serialized = ''
+    for (;;) {
+      await vi.advanceTimersByTimeAsync(0)
+      const next = await reader.read()
+      if (next.done) break
+      serialized += decoder.decode(next.value)
+    }
+    expect(serialized).toContain('"type":"settled","settlement":"cancelled"')
+    expect(vi.getTimerCount()).toBe(0)
+    expect(authorization.current(key)).toBeUndefined()
+    expect((await openFrames()).status).toBe(409)
+  } finally {
+    gate.resolve(undefined)
+    await authorization.dispose()
+    vi.useRealTimers()
+  }
+})
+
+it('keeps a real Host+Client authorization stream alive with declared heartbeats until cancellation', async () => {
+  vi.useFakeTimers()
+  const key = credentialKey('llm-pi-ai', 'openai-codex')
+  const credentials = { describeRecord: vi.fn(async () => ({ configured: false, writable: true })) } as unknown as NativeCredentials
+  const authorization = new NativeAuthorizationProvider(new NativeScope(), credentials, { events: new RuntimeEvents() })
+  authorization.registerFlow({
+    key, label: 'Codex', methods: [{ id: 'oauth', label: 'OAuth' }],
+    async run(session) {
+      await new Promise<void>((_resolve, reject) => {
+        const cancel = (): void => { reject(new Error('synthetic cancellation')) }
+        if (session.signal.aborted) {
+          cancel()
+          return
+        }
+        session.signal.addEventListener('abort', cancel, { once: true })
+      })
+    },
+  })
+  const host = new NativeWebAuthorization({ authorization, credentials }, [key], new AbortController().signal, 20)
+  const rpc: ClientConnectionRpc = {
+    call: (_channel, endpoint, payload) => host.handle(endpoint, payload),
+    response: (_channel, endpoint, payload, signal) => {
+      expect(endpoint).toBe('native-session/authorization')
+      return host.frames(new Request('http://localhost/api/native-session/authorization', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal,
+      }))
+    },
+  }
+  const client = createNativeSessionClient(rpc, { maxFollowBufferChars: 1000, authorizationIdleTimeoutMs: 100 })
+  const abort = new AbortController()
+  try {
+    const { attemptId } = await client.authorizationBegin(key, 'oauth')
+    const iterator = client.authorizationFrames(key, attemptId, abort.signal)[Symbol.asyncIterator]()
+    const next = iterator.next()
+    let settled = false
+    void next.then(() => { settled = true }, () => { settled = true })
+    for (let step = 0; step < 15; step++) {
+      await vi.advanceTimersByTimeAsync(20)
+      expect(settled).toBe(false)
+    }
+    const cancel = client.authorizationCancel(key, attemptId)
+    expect(await next).toEqual({
+      done: false,
+      value: { type: 'settled', settlement: 'cancelled' },
+    })
+    await cancel
+    expect(await iterator.next()).toEqual({ done: true, value: undefined })
+    expect(vi.getTimerCount()).toBe(0)
+    expect(authorization.current(key)).toBeUndefined()
+  } finally {
+    abort.abort()
+    await client.close()
+    await authorization.dispose()
+    vi.useRealTimers()
+  }
+})
+
+it('errors the response stream when the attempt frame iterator fails and clears its timer', async () => {
+  vi.useFakeTimers()
+  try {
+    const { host, key } = fakeFrameHost('attempt-iterator-error', () => ({
+      [Symbol.asyncIterator](): AsyncIterator<AuthorizationFrame> {
+        return { next: () => Promise.reject(new Error('synthetic iterator failure')) }
+      },
+    }))
+    const response = await host.frames(new Request('http://localhost/api/native-session/authorization', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key, attemptId: 'attempt-iterator-error' }),
+    }))
+    const reader = response.body!.getReader()
+    await expect(reader.read()).rejects.toThrow('synthetic iterator failure')
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('closes the response stream when the attempt frame iterator ends without settlement', async () => {
+  vi.useFakeTimers()
+  try {
+    const notice: AuthorizationFrame = { type: 'notice', notice: { message: 'Synthetic notice' } }
+    const { host, key } = fakeFrameHost('attempt-iterator-done', async function* () {
+      yield notice
+    })
+    const response = await host.frames(new Request('http://localhost/api/native-session/authorization', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key, attemptId: 'attempt-iterator-done' }),
+    }))
+    const reader = response.body!.getReader()
+    const first = await reader.read()
+    expect(new TextDecoder().decode(first.value)).toBe(`data: ${JSON.stringify(notice)}\n\n`)
+    expect((await reader.read()).done).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('closes an aborted frame stream during a wait and clears its heartbeat timer', async () => {
+  vi.useFakeTimers()
+  try {
+    const { host, key } = fakeFrameHost('attempt-abort-wait', async function* (signal) {
+      await new Promise<void>((resolve) => {
+        if (signal?.aborted === true) resolve()
+        else signal?.addEventListener('abort', () => { resolve() }, { once: true })
+      })
+    }, 1000)
+    const abort = new AbortController()
+    const response = await host.frames(new Request('http://localhost/api/native-session/authorization', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key, attemptId: 'attempt-abort-wait' }),
+      signal: abort.signal,
+    }))
+    const reader = response.body!.getReader()
+    const pending = reader.read()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(vi.getTimerCount()).toBe(1)
+    abort.abort()
+    expect(await pending).toEqual({ done: true, value: undefined })
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('closes an already-aborted request stream and rejects a missing authorization provider', async () => {
+  vi.useFakeTimers()
+  try {
+    const { host, key } = fakeFrameHost('attempt-pre-aborted', async function* () {
+      await new Promise<void>(() => {})
+    }, 1000)
+    const response = await host.frames(new Request('http://localhost/api/native-session/authorization', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key, attemptId: 'attempt-pre-aborted' }),
+      signal: AbortSignal.abort(),
+    }))
+    expect((await response.body!.getReader().read()).done).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+
+    const unavailable = new NativeWebAuthorization(undefined, [key], new AbortController().signal, 25)
+    const missing = await unavailable.frames(new Request('http://localhost/api/native-session/authorization', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key, attemptId: 'missing' }),
+    }))
+    expect(missing.status).toBe(409)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it.each([

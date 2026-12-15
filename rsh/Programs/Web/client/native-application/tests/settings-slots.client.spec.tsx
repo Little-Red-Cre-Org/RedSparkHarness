@@ -3,7 +3,7 @@
  * The Native settings host declares the slots feature packages register into,
  * and the page renders those registrations.
  */
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PropsRenderSlots } from '@redspark/rsh-client-ui-slots'
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
@@ -15,6 +15,7 @@ import { plugin as locale } from '../../locale/src/native.ts'
 import { plugin as renderer } from '../../ui-renderer/src/native.ts'
 import { plugin as theme } from '../../ui-theme/src/native.ts'
 import { plugin as sessionPresentation } from '../../ui-session/src/native.ts'
+import { requestNativeModelSettings } from '../src/settings-request.ts'
 
 function untilAbort(signal?: AbortSignal): Promise<void> {
   if (signal === undefined) return new Promise<void>(() => {})
@@ -78,6 +79,8 @@ const services: NativePlugin = {
 
 /** Disposes the models registration, so a suite can retire a page while the panel is open. */
 let disposeModels: (() => void) | undefined
+/** Re-registers the models page while the panel remains open. */
+let registerModels: (() => void) | undefined
 
 /** Registrations that stand in for the feature packages. */
 const probes: NativePlugin = {
@@ -95,15 +98,25 @@ const probes: NativePlugin = {
       label: () => 'Plugin list',
     }, () => <p>plugins-slot-probe</p>)))
     context.own(slots.inject('settings.section', () => {
-      const dispose = slots.register({
-        name: 'settings.section',
-        id: 'models',
-        order: 0,
-        label: () => 'Models',
-      }, () => <p>models-slot-probe</p>)
-      context.own(dispose)
-      disposeModels = dispose
-      return dispose
+      let dispose: (() => void) | undefined
+      const register = (): void => {
+        dispose?.()
+        dispose = slots.register({
+          name: 'settings.section',
+          id: 'models',
+          order: 0,
+          label: () => 'Models',
+        }, () => <p>models-slot-probe</p>)
+        disposeModels = dispose
+      }
+      registerModels = register
+      register()
+      return () => {
+        dispose?.()
+        dispose = undefined
+        disposeModels = undefined
+        registerModels = undefined
+      }
     }))
   },
 }
@@ -209,7 +222,7 @@ it('reports a settings.section registration that reuses a shown page id and keep
   }
 })
 
-it('drops the navigation row and leaves an unregistered page when its registration retires', async () => {
+it('falls back from a revoked models page, restores focus, and follows later registration', async () => {
   const scope = new NativeScope()
   const host = new NativeHost(resolveInstallation([
     { plugin: services, scope, config: undefined },
@@ -225,15 +238,87 @@ it('drops the navigation row and leaves an unregistered page when its registrati
   started.push(host)
 
   fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Models' }))
+  const modelsButton = await screen.findByRole('button', { name: 'Models' })
+  fireEvent.click(modelsButton)
   expect(await screen.findByText('models-slot-probe')).toBeTruthy()
+  modelsButton.focus()
 
   disposeModels?.()
-  // The row must go with the registration, and the panel must not stay on a
-  // page whose body is now the empty fallback.
-  await screen.findByRole('button', { name: 'General' })
+  const general = await screen.findByRole('button', { name: 'General' })
+  expect(general.getAttribute('aria-current')).toBe('true')
   expect(screen.queryByRole('button', { name: 'Models' })).toBeNull()
-  expect(screen.queryByText('Coming soon')).toBeNull()
+  expect(screen.queryByText('models-slot-probe')).toBeNull()
+  expect((await screen.findByText('Model settings are not available in this installation. Showing General settings.'))
+    .getAttribute('role')).toBe('status')
+  expect(document.activeElement).toBe(general)
+
+  registerModels?.()
+  await waitFor(() => {
+    expect(screen.queryByText('Model settings are not available in this installation. Showing General settings.')).toBeNull()
+  })
+  act(() => { requestNativeModelSettings() })
+  expect(await screen.findByText('models-slot-probe')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Models' }).getAttribute('aria-current')).toBe('true')
+
+  const closeButton = screen.getByRole('button', { name: 'Close settings' })
+  closeButton.focus()
+  disposeModels?.()
+  expect((await screen.findByText('Model settings are not available in this installation. Showing General settings.'))
+    .getAttribute('role')).toBe('status')
+  expect(screen.getByRole('button', { name: 'General' }).getAttribute('aria-current')).toBe('true')
+  expect(document.activeElement).toBe(closeButton)
+})
+
+it('restores focus to General when another registered settings page retires', async () => {
+  let disposeExtra: (() => void) | undefined
+  const extraProbe: NativePlugin = {
+    apiVersion: 1,
+    name: 'test-native-settings-slot-extra',
+    targets: ['client'],
+    requires: ['clientSlots'],
+    provides: [],
+    resolve: () => (context) => {
+      const slots = context.require('clientSlots')
+      context.own(slots.inject('settings.section', () => {
+        const dispose = slots.register({
+          name: 'settings.section',
+          id: 'extra',
+          order: 1,
+          label: () => 'Extra',
+        }, () => <p>extra-slot-probe</p>)
+        disposeExtra = dispose
+        return dispose
+      }))
+    },
+  }
+  const scope = new NativeScope()
+  const host = new NativeHost(resolveInstallation([
+    { plugin: services, scope, config: undefined },
+    { plugin: renderer, scope, config: undefined },
+    { plugin: locale, scope, config: { locale: 'en' } },
+    { plugin: theme, scope, config: undefined },
+    { plugin: application, scope, config: { maxLiveTextChars: 1024, maxLiveEvents: 32 } },
+    { plugin: sessionPresentation, scope, config: undefined },
+    { plugin: extraProbe, scope, config: undefined },
+    { plugin: shell, scope, config: undefined },
+  ], 'client'))
+  try {
+    await host.start()
+    started.push(host)
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
+    const extraButton = await screen.findByRole('button', { name: 'Extra' })
+    fireEvent.click(extraButton)
+    expect(await screen.findByText('extra-slot-probe')).toBeTruthy()
+    extraButton.focus()
+    disposeExtra?.()
+    const general = await screen.findByRole('button', { name: 'General' })
+    expect(general.getAttribute('aria-current')).toBe('true')
+    expect(screen.queryByRole('button', { name: 'Extra' })).toBeNull()
+    expect(screen.queryByText('Model settings are not available in this installation. Showing General settings.')).toBeNull()
+    expect(document.activeElement).toBe(general)
+  } finally {
+    disposeExtra = undefined
+  }
 })
 
 it.each([

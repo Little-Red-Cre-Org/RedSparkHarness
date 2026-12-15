@@ -51,6 +51,7 @@ describe('scheduler runtime', () => {
       expect(error).not.toHaveBeenCalled()
     } finally { options.runTimeoutMs = 1000 }
   })
+  // Seatbelt job 152737685967 used the full 5000ms default before any assertion failed.
   it('executes three full periods without early starts, then stops after deletion', async () => {
     const execute = vi.fn<ExecuteTask>().mockResolvedValue({ state: 'completed', sessionId: 'test-execution', detail: 'done' })
     const { store, engine, error } = harness(execute)
@@ -77,7 +78,7 @@ describe('scheduler runtime', () => {
     await vi.advanceTimersByTimeAsync(600000)
     expect(execute).toHaveBeenCalledTimes(3)
     expect(error).not.toHaveBeenCalled()
-  })
+  }, 20_000)
   it('records actual settlement and does not call an enqueued run completed', async () => {
     let complete!: () => void
     const { store, engine, create } = harness(async () => {

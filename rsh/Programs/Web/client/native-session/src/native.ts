@@ -176,9 +176,11 @@ export type { NativeScheduleFrame, NativeScheduledJob } from './schedule-types.t
 import type { NativeSessionJob, NativeSessionJobsFrame } from './jobs-types.ts'
 export type { NativeSessionJob, NativeSessionJobsFrame } from './jobs-types.ts'
 
-/** Browser parser capacity, resolved by the native Client profile. */
+/** Browser parser capacity and authorization stream liveness, resolved by the native Client profile. */
 export interface NativeSessionClientConfig {
   readonly maxFollowBufferChars: number
+  /** Maximum silence on a heartbeat-declaring authorization stream before the read fails; defaults to 60000 ms. */
+  readonly authorizationIdleTimeoutMs?: number
 }
 
 /** Deployment or Session Fleet limits. `maxLayers` counts the root. `maxAgents` excludes it. */
@@ -1857,10 +1859,25 @@ function submissionPromotionResult(value: unknown): NativeSubmissionPromotionRes
   return { requestId: brandSubmissionRequestId(data.requestId), outcome: data.outcome }
 }
 
+const AUTHORIZATION_HEARTBEAT_HEADER = 'X-RSH-Authorization-Heartbeat-Ms'
+const authorizationIdleTimeoutSchema = z.number().int().min(1).max(2_147_483_647).default(60_000)
+
+function ignoreCancelFailure(): void {
+  /* Cancellation cleanup is best-effort after the caller has already left or the response was rejected. */
+}
+
+function resolveAuthorizationIdleTimeoutMs(value: unknown): number {
+  const parsed = authorizationIdleTimeoutSchema.safeParse(value)
+  if (!parsed.success) throw new TypeError('native Session Client: invalid authorization idle timeout')
+  return parsed.data
+}
+
 function objectConfig(input: unknown): Record<string, unknown> {
   const data = fields(input)
-  if (Object.keys(data).some(key => key !== 'maxFollowBufferChars') || typeof data.maxFollowBufferChars !== 'number'
+  if (Object.keys(data).some(key => key !== 'maxFollowBufferChars' && key !== 'authorizationIdleTimeoutMs')
+    || typeof data.maxFollowBufferChars !== 'number'
     || !Number.isSafeInteger(data.maxFollowBufferChars) || data.maxFollowBufferChars < 1) throw new TypeError('native Session Client: invalid follow parser capacity')
+  resolveAuthorizationIdleTimeoutMs(data.authorizationIdleTimeoutMs)
   return data
 }
 
@@ -1873,6 +1890,7 @@ function objectConfig(input: unknown): Record<string, unknown> {
 export function createNativeSessionClient(
   rpc: ClientConnectionRpc, config: NativeSessionClientConfig, installationSignal?: AbortSignal,
 ): NativeSessionClient {
+  const authorizationIdleTimeoutMs = resolveAuthorizationIdleTimeoutMs(config.authorizationIdleTimeoutMs)
   const admissions = new Map<SessionId, { readonly admissionId: NativeSessionAdmissionId }>()
   const shutdown = new AbortController()
   const lifetime = installationSignal === undefined ? shutdown.signal : AbortSignal.any([installationSignal, shutdown.signal])
@@ -2157,13 +2175,102 @@ export function createNativeSessionClient(
       const responseOperation = rpc.response
       if (responseOperation === undefined) throw new Error('native Session Client: selected carrier has no Fetch response operation')
       const accepted = AbortSignal.any([lifetime, signal])
-      const response = await responseOperation('/api', 'native-session/authorization', { key, attemptId }, accepted)
-      if (!response.ok || response.body === null || response.headers.get('content-type') !== 'text/event-stream') {
-        throw new Error(`native authorization frames: invalid response HTTP ${response.status}`)
+      if (accepted.aborted) return
+      const stop = new AbortController()
+      const streamSignal = AbortSignal.any([accepted, stop.signal])
+      let timedOut = false
+      let awaitingRead = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let cancelReader: (() => Promise<void>) | undefined
+      const isAborted = (): boolean => accepted.aborted
+      const isTimedOut = (): boolean => timedOut
+      const clear = (): void => {
+        if (timer === undefined) return
+        clearTimeout(timer)
+        timer = undefined
       }
-      const frames = response.body.pipeThrough(new TextDecoderStream())
-        .pipeThrough(new EventSourceParserStream({ maxBufferSize: config.maxFollowBufferChars, onError: 'terminate' }))
-      for await (const { data } of frames) yield authorizationFrameSchema.parse(JSON.parse(data)) as AuthorizationFrame
+      const onAbort = (): void => {
+        awaitingRead = false
+        clear()
+        stop.abort(accepted.reason)
+        void cancelReader?.()
+      }
+      accepted.addEventListener('abort', onAbort, { once: true })
+      try {
+        const response = await responseOperation('/api', 'native-session/authorization', { key, attemptId }, streamSignal)
+        if (isAborted()) {
+          stop.abort(accepted.reason)
+          if (response.body !== null) await response.body.cancel().catch(ignoreCancelFailure)
+          return
+        }
+        if (!response.ok || response.body === null || response.headers.get('content-type') !== 'text/event-stream') {
+          stop.abort()
+          if (response.body !== null) await response.body.cancel().catch(ignoreCancelFailure)
+          throw new Error(`native authorization frames: invalid response HTTP ${response.status}`)
+        }
+        const declared = response.headers.get(AUTHORIZATION_HEARTBEAT_HEADER)
+        let heartbeatMs: number | undefined
+        if (declared !== null) {
+          if (!/^[1-9][0-9]*$/u.test(declared)) {
+            stop.abort()
+            await response.body.cancel().catch(ignoreCancelFailure)
+            throw new Error('native authorization frames: invalid heartbeat header')
+          }
+          heartbeatMs = Number(declared)
+          if (!Number.isSafeInteger(heartbeatMs) || heartbeatMs >= authorizationIdleTimeoutMs) {
+            stop.abort()
+            await response.body.cancel().catch(ignoreCancelFailure)
+            throw new Error('native authorization frames: heartbeat interval must be shorter than the idle timeout')
+          }
+        }
+        const touch = (): void => {
+          if (!awaitingRead || heartbeatMs === undefined) return
+          clear()
+          timer = setTimeout(() => {
+            timer = undefined
+            awaitingRead = false
+            timedOut = true
+            stop.abort(new Error('native authorization frames: idle timeout'))
+            void cancelReader?.()
+          }, authorizationIdleTimeoutMs)
+        }
+        const rawBody = heartbeatMs === undefined
+          ? response.body
+          : response.body.pipeThrough(new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+            transform(chunk, controller) {
+              if (chunk.byteLength > 0) touch()
+              controller.enqueue(chunk)
+            },
+          }))
+        const reader = rawBody.pipeThrough(new TextDecoderStream())
+          .pipeThrough(new EventSourceParserStream({ maxBufferSize: config.maxFollowBufferChars, onError: 'terminate' }))
+          .getReader()
+        cancelReader = () => reader.cancel().catch(ignoreCancelFailure)
+        for (;;) {
+          if (isAborted()) return
+          awaitingRead = true
+          touch()
+          const { done, value } = await reader.read()
+          awaitingRead = false
+          clear()
+          if (isAborted()) return
+          if (isTimedOut()) throw new Error('native authorization frames: idle timeout')
+          if (done) return
+          const frame = authorizationFrameSchema.parse(JSON.parse(value.data)) as AuthorizationFrame
+          yield frame
+          if (frame.type === 'settled') return
+        }
+      } catch (error: unknown) {
+        if (isAborted()) return
+        if (isTimedOut()) throw new Error('native authorization frames: idle timeout')
+        throw error
+      } finally {
+        awaitingRead = false
+        clear()
+        accepted.removeEventListener('abort', onAbort)
+        stop.abort()
+        await cancelReader?.()
+      }
     },
     async *settingsEvents(signal) {
       const responseOperation = rpc.response
@@ -2570,7 +2677,10 @@ export const plugin: NativePlugin = {
     'clientNativeWorkspaceFiles', 'clientNativeSessionJobs', 'clientNativeFileReferences', 'clientNativeSourceControl'],
   resolve(input) {
     const fields = objectConfig(input)
-    const config: NativeSessionClientConfig = { maxFollowBufferChars: fields.maxFollowBufferChars as number }
+    const config: NativeSessionClientConfig = {
+      maxFollowBufferChars: fields.maxFollowBufferChars as number,
+      authorizationIdleTimeoutMs: resolveAuthorizationIdleTimeoutMs(fields.authorizationIdleTimeoutMs),
+    }
     return (context) => {
       const rpc = context.require('clientConnection').rpc
       const client = createNativeSessionClient(rpc, config, context.signal)
