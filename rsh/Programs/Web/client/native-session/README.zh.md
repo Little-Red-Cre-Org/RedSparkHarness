@@ -24,7 +24,7 @@ kind: "package-reference"
 <a id="reference"></a>
 ## 参考
 
-在原生 profile 中选择本包时，必须排在 client-connection 后，并配置正整数 maxFollowBufferChars，以限制 SSE 解析缓冲区。clientNativeSession 服务提供 list、create、history、prompt、attach、cancel 与 status。提示要求显式 resume 布尔值；attach 会从调用方最后的持久事件序号恢复活动轮次，并重放待处理的人类展示。两种操作都会等待 Host 结算。prompt 或 attach 的轮次信号会显式取消执行；detach 信号只停止本地跟随和结算等待，不会取消 Host 轮次。Host 错误以拒绝返回；解码结果在进入 Consumer 前验证端点字段。Consumer 不维护第二个 Session 缓存或连接循环。
+在原生 profile 中选择本包时，必须排在 client-connection 后，并配置正整数 maxFollowBufferChars，以限制 SSE 解析缓冲区。可选且经过校验的 `authorizationIdleTimeoutMs` 默认值为 60,000 毫秒，仅在 Host 声明心跳时限制授权流的静默时长。clientNativeSession 服务提供 list、create、history、prompt、attach、cancel 与 status。提示要求显式 resume 布尔值；attach 会从调用方最后的持久事件序号恢复活动轮次，并重放待处理的人类展示。两种操作都会等待 Host 结算。prompt 或 attach 的轮次信号会显式取消执行；detach 信号只停止本地跟随和结算等待，不会取消 Host 轮次。Host 错误以拒绝返回；解码结果在进入 Consumer 前验证端点字段。Consumer 不维护第二个 Session 缓存或连接循环。
 
 `./list-types` 导出 Host 与 Client 共用的纯 Session 列表 wire row。标题投影与未修改的 Session header 并列，区分已解析、不存在和读取不可用；Host 从持久标题事件生成该投影。
 
@@ -82,7 +82,7 @@ type NativeSettingsEvent =
   | { readonly type: 'accounts/changed'; readonly key: string }
 ```
 
-授权方法会列出安全的流程信息、开始尝试、从授权 Fetch 路由接收可重放且不含机密的帧，并使用当前尝试标识提交回答、拒绝或取消。
+授权方法会列出安全的流程信息、开始尝试、从授权 Fetch 路由接收可重放且不含机密的帧，并使用当前尝试标识提交回答、拒绝或取消。当响应声明 `X-RSH-Authorization-Heartbeat-Ms` 时，原始字节静默超过 `authorizationIdleTimeoutMs` 会使读取拒绝，而 SSE 注释心跳会重置计时器；Host 尝试保持运行，之后可重新连接并重放。未提供该响应头的 Host 不会启用超时，长等待可继续保持。调用方取消只结束本次读取并清理计时器。
 
 账户方法会列出 Host 投影的安全身份、读取 Provider 用量，并按账户 key 退出登录。身份中的 email、name 和头像 URL 均可为空；用量状态区分 ready、signed-out、failed 和 unsupported。OpenAI Codex 在模型调用报告额度前返回 `USAGE_PENDING`，之后返回 grant 邮箱、可空套餐、额度窗口和可选额度余额；快照仅保存在 Host 内存中，并按已存 grant 的 issuer 与 subject 隔离。账户响应不包含凭据值。
 
