@@ -223,6 +223,8 @@ export interface Config extends TurnConfig {
   readonly maxSettingsOperations: number
   /** Credential keys whose authorization flows the page may drive; defaults to empty. */
   readonly authorizationKeys: readonly string[]
+  /** Interval between transport-only comment heartbeats on authorization frame streams; defaults to 15000 ms. */
+  readonly authorizationHeartbeatMs: number
   /** Caps on Native Session file pages, complete reads and directory listings. */
   readonly workspaceFiles: {
     readonly maxBytes: number
@@ -471,13 +473,14 @@ function workspaceFileEntry(child: { name: string; type: WorkspaceDirectoryEntry
 export function resolveNativeWebSessionConfig(input: unknown): Config {
   const { maxPendingRequests, maxHistoryEvents, maxPromptChars, maxFollowBufferBytes, maxFollowers,
     maxPendingHumanRequests, maxCredentialRefsPerRead, maxSettingsOperations, authorizationKeys,
-    workspaceFiles, nativeOpen, ...turn } = object(input)
+    authorizationHeartbeatMs, workspaceFiles, nativeOpen, ...turn } = object(input)
   const { nativeOpen: parsedNativeOpen, ...resolvedSettingsLimits } = z.strictObject({
     maxCredentialRefsPerRead: z.number().int().min(1).refine(Number.isSafeInteger).default(64),
     maxSettingsOperations: z.number().int().min(1).refine(Number.isSafeInteger).default(512),
     authorizationKeys: z.array(z.string()).default([]),
+    authorizationHeartbeatMs: z.number().int().min(1).max(2_147_483_647).default(15_000),
     nativeOpen: z.boolean().optional(),
-  }).parse({ maxCredentialRefsPerRead, maxSettingsOperations, authorizationKeys, nativeOpen })
+  }).parse({ maxCredentialRefsPerRead, maxSettingsOperations, authorizationKeys, authorizationHeartbeatMs, nativeOpen })
   const fileLimits = z.strictObject({
     maxBytes: z.number().int().refine(Number.isSafeInteger).min(1).default(2 * 1024 * 1024),
     maxFileBytes: z.number().int().refine(Number.isSafeInteger).min(1).max(Number.MAX_SAFE_INTEGER - 1).default(32 * 1024 * 1024),
@@ -3007,7 +3010,8 @@ export const plugin: NativePlugin = {
       const { maxPendingRequests: _pending, maxHistoryEvents: _history, maxPromptChars: _prompt,
         maxFollowBufferBytes: _buffer, maxFollowers: _followers, maxPendingHumanRequests: _human,
         maxCredentialRefsPerRead: _credentialRefs, maxSettingsOperations: _settingsOperations,
-        authorizationKeys: _authorizationKeys, workspaceFiles: _workspaceFiles, nativeOpen: _nativeOpen, ...turn } = config
+        authorizationKeys: _authorizationKeys, authorizationHeartbeatMs: _authorizationHeartbeatMs,
+        workspaceFiles: _workspaceFiles, nativeOpen: _nativeOpen, ...turn } = config
       const workspaceRegistry = context.require('workspaceRegistry')
       const settings = context.optional('settings')
       const subagents = context.optional('subagents')
@@ -3042,7 +3046,8 @@ export const plugin: NativePlugin = {
       const selectedCredentials = context.optional('credentials')
       const providers = selectedAuthorization === undefined || selectedCredentials === undefined
         ? undefined : { authorization: selectedAuthorization, credentials: selectedCredentials }
-      const authorization = new NativeWebAuthorization(providers, config.authorizationKeys.map(parseCredentialKey), context.signal)
+      const authorization = new NativeWebAuthorization(providers, config.authorizationKeys.map(parseCredentialKey),
+        context.signal, config.authorizationHeartbeatMs)
       const accounts = new NativeWebAccounts(context.optional('accounts'), config.authorizationKeys.map(parseCredentialKey))
       const modelEndpoints = new NativeWebModels(context.optional('modelDirectory'), context.optional('modelSettings'), context.signal)
       context.own(() => modelEndpoints.close())

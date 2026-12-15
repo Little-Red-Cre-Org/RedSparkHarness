@@ -1040,12 +1040,15 @@ it('creates, resumes and cancels one durable Session through the real browser RP
     const baseConfig = { cwd, provider: 'fixture', model: 'fixture', systemPrompt: 'Answer.', maxSteps: 2, builtinTools: false,
       maxPendingRequests: 1, maxHistoryEvents: 100, maxPromptChars: 100,
       maxFollowBufferBytes: 1000000, maxFollowers: 2, maxPendingHumanRequests: 2 }
-    expect(resolveNativeWebSessionConfig(baseConfig)).toMatchObject({ maxCredentialRefsPerRead: 64, maxSettingsOperations: 512 })
-    for (const key of ['maxFollowBufferBytes', 'maxFollowers', 'maxCredentialRefsPerRead', 'maxSettingsOperations']) {
+    expect(resolveNativeWebSessionConfig(baseConfig)).toMatchObject({
+      maxCredentialRefsPerRead: 64, maxSettingsOperations: 512, authorizationHeartbeatMs: 15_000,
+    })
+    for (const key of ['maxFollowBufferBytes', 'maxFollowers', 'maxCredentialRefsPerRead', 'maxSettingsOperations', 'authorizationHeartbeatMs']) {
       for (const value of [0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
         expect(() => resolveNativeWebSessionConfig({ ...baseConfig, [key]: value })).toThrow(key)
       }
     }
+    expect(resolveNativeWebSessionConfig({ ...baseConfig, authorizationHeartbeatMs: 250 }).authorizationHeartbeatMs).toBe(250)
     expect(() => resolveNativeWebSessionConfig({ ...baseConfig, nativeOpen: 'yes' })).toThrow('nativeOpen')
     expect(resolveNativeWebSessionConfig({ ...baseConfig, nativeOpen: false }).nativeOpen).toBe(false)
     await host.start()
