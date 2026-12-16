@@ -44,7 +44,7 @@ from rsi.contracts import (
 )
 from rsi.gate import gate_and_promote
 from rsi.server import serve, url_of
-from rsi.store import StoreError, content_hash, open_store
+from rsi.store import StoreError, content_hash, content_sha256, open_store
 from rsi.taskset import TASKS_BY_ID
 from rsi.trials import (
     AdoptionError,
@@ -63,6 +63,7 @@ from rsi.trials import (
     run_batch,
     run_dir,
     score_batch,
+    require_score_credential,
     score_sealed,
 )
 
@@ -209,9 +210,11 @@ class EvidenceCase(unittest.TestCase):
             "task_id": task.id,
             "task_digest": "task",
             "tree_digest": content_hash(tree),
+            "tree_sha256": content_sha256(tree),
             "candidate_digest": content_hash(tree),
             "parent_id": "g0001",
             "parent_digest": content_hash(self.base),
+            "parent_sha256": content_sha256(self.base),
             "repo_snapshot": "unpinned",
             "model": "unspecified",
             "reasoning": "",
@@ -478,7 +481,7 @@ class EvidenceCase(unittest.TestCase):
             validation={},
             last_good_generation="",
         )
-        self.assertTrue(rsh_session_policy_ok(product))
+        self.assertFalse(rsh_session_policy_ok(product))
         harness = dict(product)
         harness["payload_kind"] = "harness-tree"
         harness["allowed_fields"] = ["systemprompt.md"]
@@ -552,6 +555,8 @@ class EvidenceCase(unittest.TestCase):
     def _batch(self, candidate: dict, *, store=None, batch_id: str = "batch-promote") -> dict:
         store = store or self.store
         parent = store.current()
+        parent_tree = store.tree_of(parent.id)
+        parent_full = content_sha256(parent_tree)
         tasks = [TASKS_BY_ID["csv-sum-0"], TASKS_BY_ID["date-gap-400"]]
         return plan_batch(
             experiment_id="exp-evidence",
@@ -559,8 +564,11 @@ class EvidenceCase(unittest.TestCase):
             batch_kind="promotion-decision",
             parent_id=parent.id,
             parent_digest=parent.content_hash,
+            parent_sha256=parent_full,
             candidate_digest=content_hash(candidate),
+            candidate_sha256=content_sha256(candidate),
             baseline_digest=parent.content_hash,
+            baseline_sha256=parent_full,
             purpose_tasks={"train": [tasks[0]], "promotion": [tasks[1]]},
             sides=("baseline", "candidate"),
             model="unspecified",
@@ -602,6 +610,61 @@ class EvidenceCase(unittest.TestCase):
         gen = store.init(tree=self.base, kind="base", note="base")
         store.set_ref("stable", gen.id, by="init", reason="first generation")
         return store
+
+    def test_sha1_match_without_sha256_is_not_the_same_trial(self) -> None:
+        runner = ScriptedRunner()
+        ident = self._identity(self.base)
+        first = self._run(self.base, ident, runner)
+        self.assertEqual(runner.calls, 1)
+        forged = dict(ident)
+        forged["tree_sha256"] = "ab" * 32
+        forged.pop("binding_digest")
+        other = freeze_identity(forged)
+        self.assertNotEqual(other["binding_digest"], ident["binding_digest"])
+        self.assertFalse((run_dir(self.adapter.root, other) / "answer.txt").exists())
+        self.assertNotEqual(inspect_run(first, other, self.trust), "resume")
+
+    def test_adoption_refuses_a_sha256_mismatch(self) -> None:
+        batch = self._batch(self.good)
+        batch["candidate_sha256"] = "cd" * 32
+        rebound = []
+        for ident in batch["trials"]:
+            if ident["side"] == "candidate":
+                ident = dict(ident)
+                ident["tree_sha256"] = batch["candidate_sha256"]
+                ident.pop("binding_digest", None)
+                ident = freeze_identity(ident)
+            rebound.append(ident)
+        batch["trials"] = rebound
+        register_batch(self.ledger, self.trust, batch, self.adapter.root)
+        with self.assertRaises(AdoptionError):
+            self._adopt(self.good, batch["batch_id"])
+        self.assertEqual(self.store.current().id, "g0001")
+
+    def test_replay_receipt_is_not_a_score_credential(self) -> None:
+        with self.assertRaises(AdoptionError):
+            require_score_credential({"contract": "ReplayReceipt", "signer": "scorer"})
+        with self.assertRaises(AdoptionError):
+            require_score_credential(
+                {"contract": "ScoreReceipt", "signer": "scorer", "replay": True}
+            )
+        with self.assertRaises(AdoptionError):
+            require_score_credential({"contract": "ExecutionReceipt", "signer": "execution"})
+        with self.assertRaises(TrialError):
+            score_sealed(self.task_id, b"ANSWER: 1\n", {"contract": "ReplayReceipt"}, self.trust)
+
+    def test_scorer_view_has_no_orchestrator_key(self) -> None:
+        runner = ScriptedRunner()
+        ident = self._identity(self.good)
+        dest = self._run(self.good, ident, runner)
+        answer = (dest / "answer.txt").read_bytes()
+        receipt = json.loads((dest / "execution.json").read_text(encoding="utf-8"))
+        score_sealed(self.task_id, answer, receipt, self.trust)
+        view = self.trust.root / "views" / "scorer"
+        self.assertFalse((view / "orchestrator.key").exists())
+        self.assertTrue((view / "scorer.key").is_file())
+        roles = json.loads((view / "roles.json").read_text(encoding="utf-8"))
+        self.assertNotIn("orchestrator", roles["roles"])
 
 
 class ProductionLibraryTests(unittest.TestCase):

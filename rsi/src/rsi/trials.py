@@ -47,7 +47,7 @@ from .contracts import (
     policy_bundle_document,
     sha256_canonical,
 )
-from .store import Store, StoreError, content_hash
+from .store import Store, StoreError, content_hash, content_sha256
 
 IDENTITY_FIELDS = (
     "format_version",
@@ -59,9 +59,11 @@ IDENTITY_FIELDS = (
     "task_id",
     "task_digest",
     "tree_digest",
+    "tree_sha256",
     "candidate_digest",
     "parent_id",
     "parent_digest",
+    "parent_sha256",
     "repo_snapshot",
     "model",
     "reasoning",
@@ -121,10 +123,24 @@ def freeze_identity(fields: Mapping) -> dict:
         raise TrialError(f"unknown side {body['side']!r}")
     if body["scorer_version"] != SCORER_VERSION:
         raise TrialError("scorer version is not " + SCORER_VERSION)
+    _hex64(body["tree_sha256"], "tree_sha256")
+    if body["parent_id"]:
+        _hex64(body["parent_sha256"], "parent_sha256")
+    elif body["parent_sha256"] != "":
+        raise TrialError("an unbound parent has an empty parent_sha256")
     digest = sha256_canonical(body)
     sealed = dict(body)
     sealed["binding_digest"] = digest
     return sealed
+
+
+def _hex64(value: object, label: str) -> None:
+    if (
+        not isinstance(value, str)
+        or len(value) != 64
+        or any(ch not in "0123456789abcdef" for ch in value)
+    ):
+        raise TrialError(f"{label} is not 64 lowercase hex characters")
 
 
 def check_identity(identity: Mapping) -> dict:
@@ -261,8 +277,11 @@ def plan_batch(
     batch_kind: str,
     parent_id: str,
     parent_digest: str,
+    parent_sha256: str,
     candidate_digest: str,
+    candidate_sha256: str,
     baseline_digest: str,
+    baseline_sha256: str,
     purpose_tasks: Mapping[str, list],
     sides: tuple[str, ...],
     model: str,
@@ -279,6 +298,9 @@ def plan_batch(
     """The full trial list. Call this before any of those trials produce a result."""
     if not purpose_tasks:
         raise TrialError("a batch needs at least one purpose")
+    _hex64(parent_sha256, "parent_sha256")
+    _hex64(candidate_sha256, "candidate_sha256")
+    _hex64(baseline_sha256, "baseline_sha256")
     trials: list[dict] = []
     for purpose, tasks in purpose_tasks.items():
         if purpose not in PURPOSES:
@@ -290,6 +312,7 @@ def plan_batch(
                 if side not in SIDES:
                     raise TrialError(f"unknown side {side!r}")
                 tree = candidate_digest if side == "candidate" else baseline_digest
+                tree_sha = candidate_sha256 if side == "candidate" else baseline_sha256
                 trials.append(
                     freeze_identity(
                         {
@@ -302,9 +325,11 @@ def plan_batch(
                             "task_id": task.id,
                             "task_digest": task_input_digest(task.id, task.prompt, task.files),
                             "tree_digest": tree,
+                            "tree_sha256": tree_sha,
                             "candidate_digest": candidate_digest,
                             "parent_id": parent_id,
                             "parent_digest": parent_digest,
+                            "parent_sha256": parent_sha256,
                             "repo_snapshot": repo_snapshot,
                             "model": model,
                             "reasoning": reasoning,
@@ -333,8 +358,11 @@ def plan_batch(
         "retry_limit": int(retry_limit),
         "parent_id": parent_id,
         "parent_digest": parent_digest,
+        "parent_sha256": parent_sha256,
         "candidate_digest": candidate_digest,
+        "candidate_sha256": candidate_sha256,
         "baseline_digest": baseline_digest,
+        "baseline_sha256": baseline_sha256,
         "signer": "orchestrator",
         "trials": trials,
     }
@@ -377,9 +405,11 @@ def adhoc_identity(adapter, task_id: str, harness_dir: Path | None, run_id: str,
             "task_id": task_id,
             "task_digest": task_input_digest(task.id, task.prompt, task.files),
             "tree_digest": content_hash(tree),
+            "tree_sha256": content_sha256(tree),
             "candidate_digest": content_hash(tree),
             "parent_id": "",
             "parent_digest": "",
+            "parent_sha256": "",
             "repo_snapshot": str(getattr(adapter, "eval_snapshot", "") or "unpinned"),
             "model": model,
             "reasoning": "",
@@ -463,9 +493,16 @@ def execute_sealed(
         return dest
 
     tree = adapter._harness_tree(harness_dir)
-    if content_hash(tree) != ident["tree_digest"]:
+    if content_hash(tree) != ident["tree_digest"] or content_sha256(tree) != ident["tree_sha256"]:
         raise TrialError(
-            f"harness digest {content_hash(tree)} != trial tree {ident['tree_digest']}"
+            "harness digest "
+            + content_hash(tree)
+            + "/"
+            + content_sha256(tree)
+            + " != trial tree "
+            + ident["tree_digest"]
+            + "/"
+            + ident["tree_sha256"]
         )
     partial = (
         Path(adapter.root)
@@ -639,9 +676,8 @@ def run_batch(adapter, batch: dict, harness_dirs: Mapping[str, Path | None], tru
 def _scorer_env() -> dict[str, str]:
     """Environment for the scorer child.
 
-    The child cwd is the trust root, so a relative ``PYTHONPATH`` would point
-    at that directory and ``rsi`` would not import. Pin the directory that
-    actually contains this package.
+    The child cwd is the scorer view, so a relative ``PYTHONPATH`` would not
+    find this package. Pin the directory that actually contains it.
     """
     env = os.environ.copy()
     root = str(Path(__file__).resolve().parent.parent)
@@ -650,19 +686,63 @@ def _scorer_env() -> dict[str, str]:
     return env
 
 
+def _scorer_view(trust: Trust) -> Path:
+    """A directory the scorer may read. It has no orchestrator key."""
+    view = trust.root / "views" / "scorer"
+    view.mkdir(parents=True, exist_ok=True)
+    os.chmod(view, 0o700)
+    for role in ("execution", "scorer"):
+        source = trust.root / f"{role}.key"
+        target = view / f"{role}.key"
+        target.write_bytes(source.read_bytes())
+        os.chmod(target, 0o600)
+    leaked = view / "orchestrator.key"
+    if leaked.exists():
+        leaked.unlink()
+    _atomic_text(
+        view / "roles.json",
+        json.dumps({"format_version": FORMAT_VERSION, "roles": ["execution", "scorer"]}, indent=2),
+    )
+    return view
+
+
+def require_score_credential(score: Mapping) -> None:
+    """A replay or execution receipt is not an independent score."""
+    contract = score.get("contract")
+    if contract != "ScoreReceipt" or score.get("signer") != "scorer":
+        raise AdoptionError(
+            "adoption needs an independent scorer credential; "
+            "a replay or execution receipt cannot replace it"
+        )
+    if score.get("replay") is True or score.get("synthetic") is True:
+        raise AdoptionError("a synthetic replay receipt cannot replace a score credential")
+
+
 def score_sealed(task_id: str, answer: bytes, receipt: dict, trust: Trust) -> dict:
-    """Grade sealed bytes in a child process. The child is not given a workspace path."""
+    """Grade sealed bytes in a child process. The child is not given a workspace path.
+
+    The child receives the execution and scorer keys so it can check the
+    receipt and sign the score. It does not receive the orchestrator key, and
+    it does not receive a path inside the candidate workspace.
+    """
+    if not isinstance(receipt, Mapping) or receipt.get("contract") != "ExecutionReceipt":
+        raise TrialError(
+            "the scorer only grades an execution receipt; a replay receipt is not a score credential"
+        )
+    if not verify_signature(trust, "execution", receipt):
+        raise TrialError("execution receipt signature does not verify")
+    view = _scorer_view(trust)
     request = {
         "task_id": task_id,
         "answer_b64": base64.b64encode(answer).decode("ascii"),
         "receipt": receipt,
-        "trust_root": str(trust.root),
+        "trust_root": str(view),
     }
     proc = subprocess.run(
         [sys.executable, "-m", "rsi.score_child"],
         input=canonical(request).encode("utf-8"),
         capture_output=True,
-        cwd=str(trust.root),
+        cwd=str(view),
         env=_scorer_env(),
         check=False,
     )
@@ -789,16 +869,25 @@ def _fresh_scores(trust: Trust, batch: dict, runs_root: Path) -> list[dict]:
         ident = check_identity(ident)
         if ident["batch_id"] != batch["batch_id"]:
             raise AdoptionError("trial " + ident["trial_id"] + " belongs to another batch")
-        if ident["side"] == "candidate" and ident["tree_digest"] != batch["candidate_digest"]:
+        if ident["side"] == "candidate" and (
+            ident["tree_digest"] != batch["candidate_digest"]
+            or ident["tree_sha256"] != batch["candidate_sha256"]
+        ):
             raise AdoptionError("candidate trial is not bound to the candidate tree")
-        if ident["side"] == "baseline" and ident["tree_digest"] != batch["baseline_digest"]:
+        if ident["side"] == "baseline" and (
+            ident["tree_digest"] != batch["baseline_digest"]
+            or ident["tree_sha256"] != batch["baseline_sha256"]
+        ):
             raise AdoptionError("baseline trial is not bound to the parent tree")
+        if ident["parent_sha256"] != batch["parent_sha256"]:
+            raise AdoptionError("trial parent sha256 does not match the registered batch")
         dest = run_dir(runs_root, ident)
         if inspect_run(dest, ident, trust) not in ("resume", "terminal"):
             raise AdoptionError("trial " + ident["trial_id"] + " has no sealed execution")
         receipt = _read_json(dest / "execution.json")
         answer = (dest / "answer.txt").read_bytes()
         score = score_sealed(ident["task_id"], answer, receipt or {}, trust)
+        require_score_credential(score)
         if not score.get("scoreable") or score.get("binding_digest") != ident["binding_digest"]:
             raise AdoptionError(
                 "trial " + ident["trial_id"] + " is not scoreable (" + str(score.get("status")) + ")"
@@ -841,7 +930,9 @@ def adopt(
 ) -> "object":
     """Move ``ref`` only when the sealed batch still compares against the live parent."""
     batch = _load_signed_batch(ledger, trust, batch_id)
-    if content_hash(tree) != batch["candidate_digest"]:
+    _hex64(str(batch.get("candidate_sha256") or ""), "candidate_sha256")
+    _hex64(str(batch.get("parent_sha256") or ""), "parent_sha256")
+    if content_hash(tree) != batch["candidate_digest"] or content_sha256(tree) != batch["candidate_sha256"]:
         raise AdoptionError("candidate tree digest does not match the registered batch")
     scores = _fresh_scores(trust, batch, runs_root)
     _require_complete(batch, scores)
@@ -868,7 +959,9 @@ def adopt(
         "experiment_id": batch["experiment_id"],
         "parent_id": batch["parent_id"],
         "parent_digest": batch["parent_digest"],
+        "parent_sha256": batch["parent_sha256"],
         "candidate_digest": batch["candidate_digest"],
+        "candidate_sha256": batch["candidate_sha256"],
         "trial_ids": [ident["trial_id"] for ident in batch["trials"]],
         "score_digests": [sha256_canonical(score) for score in scores],
         "train": train,
@@ -888,10 +981,16 @@ def adopt(
     with store.ref_lock(ref):
         store.reread()
         current = store.current(ref)
+        parent_full = content_sha256(store.tree_of(current.id))
         if current.id != batch["parent_id"] or current.content_hash != batch["parent_digest"]:
             raise ParentMoved(
                 f"stable is {current.id} ({current.content_hash}), not compared parent "
                 f"{batch['parent_id']} ({batch['parent_digest']}); re-evaluate"
+            )
+        if parent_full != batch["parent_sha256"]:
+            raise AdoptionError(
+                "parent tree sha256 does not match the registered batch; "
+                "the 16-character index is not sufficient"
             )
         predicted = f"g{store._top + 1:04d}"
         manifest = generation_manifest_document(
@@ -938,7 +1037,11 @@ def adopt(
             if store.get_ref(ref) and store.get_ref(ref).generation == gen.id:
                 store.rollback(batch["parent_id"], name=ref, by="rollback")
             raise AdoptionError("adopt did not publish the predicted generation")
-        if content_hash(store.tree_of(gen.id)) != batch["candidate_digest"]:
+        published = store.tree_of(gen.id)
+        if (
+            content_hash(published) != batch["candidate_digest"]
+            or content_sha256(published) != batch["candidate_sha256"]
+        ):
             store.rollback(batch["parent_id"], name=ref, by="rollback")
             raise AdoptionError("published tree does not match the candidate digest")
         return gen
@@ -966,7 +1069,10 @@ def export_generation_manifest(store: Store, gen_id: str, trust: Trust, *, works
     if not verify_signature(trust, "orchestrator", attestation):
         raise StoreError(f"{gen_id} attestation signature does not verify")
     gen = store.get(gen_id)
-    if gen.content_hash != attestation.get("candidate_digest"):
+    published = store.tree_of(gen.id)
+    if gen.content_hash != attestation.get("candidate_digest") or content_sha256(published) != attestation.get(
+        "candidate_sha256"
+    ):
         raise StoreError(f"{gen_id} tree does not match its attestation")
     if gen.parent != attestation.get("parent_id"):
         raise StoreError(f"{gen_id} parent does not match its attestation")
@@ -998,6 +1104,7 @@ __all__ = [
     "plan_batch",
     "prompt_summary",
     "register_batch",
+    "require_score_credential",
     "run_batch",
     "run_dir",
     "score_batch",

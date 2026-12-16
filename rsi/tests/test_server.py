@@ -28,7 +28,7 @@ from harness2.substrate.opencode import OPENCODE_SURFACE
 from rsi.smoke import default_tasks
 from rsi.gate import gate
 from rsi.server import Application, EventLog, LiveHarness, serve
-from rsi.store import StoreError, open_store
+from rsi.store import StoreError, content_sha256, open_store
 
 SURF = OPENCODE_SURFACE
 
@@ -306,6 +306,15 @@ class ServiceTests(unittest.TestCase):
         for t in threads:
             t.join(timeout=3)
         self.assertEqual(problems[:3], [])
+
+    def test_cache_does_not_trust_sha1_alone(self):
+        live = LiveHarness(self.store, EventLog())
+        snap = live.resolve()
+        live._cache = (snap.generation, snap.content_hash, "0" * 64, dict(snap.tree))
+        again = live.resolve()
+        self.assertEqual(again.content_sha256, content_sha256(again.tree))
+        self.assertNotEqual(again.content_sha256, "0" * 64)
+        self.assertEqual(again.generation, snap.generation)
 
     def test_cache_is_invalidated_by_a_swap(self):
         live = LiveHarness(self.store, EventLog())

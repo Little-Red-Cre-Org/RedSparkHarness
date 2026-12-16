@@ -12,11 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Draft v1 documents shared with the RSH loader.
+"""Internal v1 evaluation records.
 
-Field names here are the frozen draft. Compatibility rules live in
-``rsi/contracts/v1/COMPATIBILITY.md``. This module does not load a policy into
-a session and it does not move ``stable``.
+These documents stay inside the research store. They are not the RSH production
+load format. The product reads only an independent export root written by
+``rsi.export_v1``. Compatibility rules live in ``rsi/contracts/v1/COMPATIBILITY.md``.
+This module does not load a policy into a session and it does not move ``stable``.
 """
 
 from __future__ import annotations
@@ -175,29 +176,16 @@ def generation_manifest_document(
 
 
 def rsh_session_policy_ok(doc: Mapping) -> bool:
-    """Whether a new RSH session may load this manifest as a workspace policy.
+    """Internal records are never an RSH session policy.
 
-    Harness-tree manifests are attested RSI generations. They are not session
-    policies. A reader that does not implement ``policy-bundle`` must ignore
-    the document rather than apply the harness text.
+    A harness-tree manifest is a research generation. A policy-bundle manifest
+    in this module is the same family of evaluation record. Neither file is
+    read by the product. The loader accepts only ``manifest.v1.json`` from an
+    independent export root, and only after Ed25519 verification.
     """
-    if doc.get("contract") != "GenerationManifest" or doc.get("version") != FORMAT_VERSION:
+    if not isinstance(doc, Mapping):
         return False
-    if doc.get("payload_kind") != POLICY_PAYLOAD:
-        return False
-    if missing_fields(doc, GENERATION_MANIFEST_REQUIRED):
-        return False
-    span = doc.get("compatible_range")
-    if not isinstance(span, Mapping):
-        return False
-    if span.get("min") != FORMAT_VERSION or span.get("max") != FORMAT_VERSION:
-        return False
-    fields = doc.get("allowed_fields")
-    if not isinstance(fields, list) or not fields:
-        return False
-    if any(name not in PRODUCT_POLICY_FIELDS for name in fields):
-        return False
-    return True
+    return False
 
 
 __all__ = [

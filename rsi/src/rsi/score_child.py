@@ -54,6 +54,9 @@ def score_request(req: dict) -> dict:
         "shape": "rejected",
         "status": status or "rejected",
     }
+    if receipt.get("contract") != "ExecutionReceipt":
+        base["status"] = "not-execution"
+        return _sign(trust, base)
     if not verify_signature(trust, "execution", receipt):
         base["status"] = "bad-signature"
         return _sign(trust, base)

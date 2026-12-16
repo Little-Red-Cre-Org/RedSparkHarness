@@ -53,7 +53,7 @@ from . import taskset as TS
 from .agent import Workspace
 from .gate import GateResult, gate
 from .runner import make_runner
-from .store import Store, StoreError, content_hash
+from .store import Store, StoreError, content_hash, content_sha256
 from .trials import (
     AdoptionError,
     Ledger,
@@ -279,10 +279,12 @@ def improve(
         # and those extra files would be a different binding than stable.
         live_dir = root / f"live-{rnd}"
         harness_tree.write_tree(surface, live, live_dir, stubs=False)
+        live_sha256 = content_sha256(live)
         bound = dict(
             experiment_id=experiment,
             parent_id=gen.id,
             parent_digest=gen.content_hash,
+            parent_sha256=live_sha256,
             model=solver,
             proposer_model=proposer_model,
             reasoning="",
@@ -301,7 +303,9 @@ def improve(
                 batch_id=new_batch_id(),
                 batch_kind="observation",
                 candidate_digest=gen.content_hash,
+                candidate_sha256=live_sha256,
                 baseline_digest=gen.content_hash,
+                baseline_sha256=live_sha256,
                 purpose_tasks={"train": _selected(train_ids)},
                 sides=("baseline",),
                 **bound,
@@ -368,13 +372,16 @@ def improve(
         # is signed before any of these results exist, so a copied answer from
         # an earlier round is a different binding and is not a score.
         cand_digest = content_hash(candidate)
+        cand_sha256 = content_sha256(candidate)
         cand_dir = root / f"round-{rnd}" / "candidate"
         harness_tree.write_tree(surface, candidate, cand_dir, stubs=False)
         decision = plan_batch(
             batch_id=new_batch_id(),
             batch_kind="promotion-decision",
             candidate_digest=cand_digest,
+            candidate_sha256=cand_sha256,
             baseline_digest=gen.content_hash,
+            baseline_sha256=live_sha256,
             purpose_tasks={
                 "train": _selected(train_ids),
                 "promotion": _selected(held_ids),

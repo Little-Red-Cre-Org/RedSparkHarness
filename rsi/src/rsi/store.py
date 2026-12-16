@@ -96,6 +96,22 @@ def content_hash(tree: Mapping[str, str]) -> str:
     return h.hexdigest()[:16]
 
 
+def content_sha256(tree: Mapping[str, str]) -> str:
+    """Full SHA-256 of the same bytes ``content_hash`` folds into 16 hex characters.
+
+    The short SHA-1 value stays the historical generation index. Cache keys,
+    evidence, and adoption also bind this digest, so a 16-character collision
+    is not treated as the same tree.
+    """
+    h = hashlib.sha256()
+    for p in sorted(Path(harness_tree.normalize_rel(rel)) for rel in tree):
+        h.update(p.as_posix().encode("utf-8", errors="replace"))
+        h.update(b"\0")
+        h.update(str(tree[p.as_posix()]).encode("utf-8", errors="replace"))
+        h.update(b"\0")
+    return h.hexdigest()
+
+
 def _write_tree_lf(
     surface: SurfaceSpec, tree: Tree, dest: Path, *, stubs: bool = False
 ) -> Path:
@@ -446,10 +462,18 @@ class Store:
         top, known = self._seen()
         existing = known.get(digest)
         if existing is not None and existing != parent:
+            existing_full = content_sha256(self.tree_of(existing))
+            incoming_full = content_sha256(tree)
+            if existing_full == incoming_full:
+                raise StoreError(
+                    f"this tree is already generation {existing} (content_hash {digest}); "
+                    f"generations are content-addressed, so re-adopting it would create a "
+                    f"duplicate. Point a ref at {existing} instead of writing it again."
+                )
             raise StoreError(
-                f"this tree is already generation {existing} (content_hash {digest}); "
-                f"generations are content-addressed, so re-adopting it would create a "
-                f"duplicate. Point a ref at {existing} instead of writing it again."
+                f"historical content_hash {digest} is already generation {existing}, "
+                f"but the full sha256 differs ({existing_full} != {incoming_full}); "
+                f"the 16-character index is not enough to reuse that generation"
             )
 
         gen_id = f"g{top + 1:04d}"
@@ -752,6 +776,7 @@ __all__ = [
     "Store",
     "StoreError",
     "content_hash",
+    "content_sha256",
     "ensure_ready",
     "make_writable",
     "open_store",
