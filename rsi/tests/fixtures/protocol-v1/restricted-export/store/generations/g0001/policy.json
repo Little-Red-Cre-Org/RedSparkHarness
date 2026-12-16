@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "checklist": [
+    "RESTRICTED_TEST_EXPORT: Confirm the checklist item before applying."
+  ],
+  "contextPreferences": {
+    "preferredInstructionFiles": [
+      "AGENTS.md"
+    ],
+    "prioritizePaths": [
+      "rsi/"
+    ],
+    "focusHints": [
+      "Load only checklist, contextPreferences, and toolGuidance."
+    ]
+  },
+  "toolGuidance": {
+    "read_file": "Read the schema before editing. Do not add tools."
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "input": {
+    "10": "ten",
+    "2": "two",
+    "001": "padded",
+    "😀": "non-bmp-grin",
+    "": "bmp-pua",
+    "𠀀": "cjk-ext-b-𠀀",
+    "中文键": "中文值🚀",
+    "alpha": "english",
+    "nested": {
+      "b": 2,
+      "a": 1,
+      "maxSafe": 9007199254740991
+    }
+  },
+  "canonical": "{\"001\":\"padded\",\"10\":\"ten\",\"2\":\"two\",\"alpha\":\"english\",\"nested\":{\"a\":1,\"b\":2,\"maxSafe\":9007199254740991},\"中文键\":\"中文值🚀\",\"\":\"bmp-pua\",\"😀\":\"non-bmp-grin\",\"𠀀\":\"cjk-ext-b-𠀀\"}",
+  "sha256": "9cd048d266d40323eb67531720588debda739b222bddad47fcbaeaacf3745626"
+}

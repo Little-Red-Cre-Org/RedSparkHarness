@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Little-Red-Cre-Org/RedSparkHarness/rsi/contracts/v1/policy-bundle.schema.json",
   "title": "PolicyBundle v1",
+  "description": "Internal evaluation record. A harness-tree bundle is never exported. The product loader reads policy.json from an independent export root.",
   "type": "object",
   "additionalProperties": true,
   "required": [

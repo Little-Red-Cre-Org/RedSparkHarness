@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "workspaceId": "ws-restricted-test",
+  "generationId": "g0001",
+  "parentGenerationId": null,
+  "parentManifestDigest": null,
+  "kind": "manual",
+  "createdAt": "2026-12-16T12:20:00Z",
+  "policySnapshot": {
+    "digest": "78f6a18cd42146227d86cf3f34d5ad1082e3e3baa89d286f417d14bdefc9e09b",
+    "path": "policy.json"
+  },
+  "experienceSnapshot": {
+    "digest": "d216486e915f989f103c86a8e8763f9872a1ac33c295e03d434b0e655edf8da5",
+    "path": "experience.json"
+  },
+  "allowedFields": [
+    "checklist",
+    "contextPreferences",
+    "toolGuidance"
+  ],
+  "compatibleRange": {
+    "minSessionFormat": 3,
+    "maxSessionFormat": 3,
+    "minPolicySchemaVersion": 1,
+    "maxPolicySchemaVersion": 1
+  },
+  "lastUsableGenerationId": null,
+  "verification": {
+    "verdictId": "verdict-g0001",
+    "passed": true,
+    "evaluatedAt": "2026-12-16T12:20:00Z",
+    "summary": "Restricted test export. Not a production adoption."
+  },
+  "signer": {
+    "keyId": "signer-restricted-export",
+    "algorithm": "ed25519",
+    "signedAt": "2026-12-16T12:20:00Z"
+  },
+  "approver": {
+    "id": "approver-restricted-export",
+    "mode": "manual",
+    "approvedAt": "2026-12-16T12:20:00Z"
+  },
+  "manifestDigest": "46f38f3d2cab87e1b8e7d9af848aba6ca4b94fc7c1fa124633bd79f9a015c93c",
+  "signature": "dpbsh32s41jaymqj8PpFdDUQUfdqgsIExlxp9Wsgt16xfAk+nt8kPnwYk8hcn0ueCwD1RlVyGEsbhimi+24wDQ=="
+}

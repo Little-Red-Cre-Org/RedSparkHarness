@@ -1,8 +1,8 @@
 # 契约 v1 兼容约定（草案，2026-12-16）
 
-P0 冻结下面的路径和字段名。P1 只实现 `payload_kind = policy-bundle` 的只读装载。不把 `harness-tree` 清单当成 RSH 会话策略。版本不匹配或缺少必填字段时拒绝，不要猜测。未知字段忽略。
+内部评测记录和产品装载格式是两套文件，名字不能混用。`rsi/contracts/v1` 与 `rsi.contracts` 只描述评测记录。RSH 不读取 `evidence/generation-manifest.json`、`evidence/attestation.json`，也不读取研究库的 `refs/stable.json`。产品只读取独立导出根里的 protocol v1 文件。内部记录不能授权装载。
 
-## 路径
+## 内部评测记录
 
 | 文档 | 路径 |
 |---|---|
@@ -13,41 +13,71 @@ P0 冻结下面的路径和字段名。P1 只实现 `payload_kind = policy-bundl
 | ExecutionReceipt JSON Schema | `rsi/contracts/v1/execution-receipt.schema.json` |
 | ScoreReceipt JSON Schema | `rsi/contracts/v1/score-receipt.schema.json` |
 | Python 构造与校验 | `rsi/src/rsi/contracts.py` |
-| 已签认代际里的证明 | `<store>/generations/<id>/evidence/attestation.json` |
-| 已签认代际里的清单正文 | `<store>/generations/<id>/evidence/generation-manifest.json` |
-| stable 指针 | `<store>/refs/stable.json` |
+| 已签认代际里的证明 | `<research-store>/generations/<id>/evidence/attestation.json` |
+| 已签认代际里的清单正文 | `<research-store>/generations/<id>/evidence/generation-manifest.json` |
+| 研究库 stable 指针 | `<research-store>/refs/stable.json` |
+| 研究代际历史索引 | `<research-store>/generations/<id>/manifest.json` |
 
-`generation-manifest.json` 与仓库原有的 `manifest.json`（id、parent、content_hash）不是同一份文件。不要把 RSH 的 JSONL 会话写成这两份文件，也不要整份重写 profile。
+`evidence/generation-manifest.json` 与仓库原有的 `manifest.json`（id、parent、content_hash）不是同一份文件，也不是产品的 `manifest.v1.json`。不要把 RSH 的 JSONL 会话写成这两份文件，也不要整份重写 profile。
 
-## 谁可以装载
+## 产品导出
 
-- `payload_kind = policy-bundle`：RSH 新会话可以只读装载的工作区策略。允许字段只有 `checklist.md`、`context_preferences.md`、`tool_guidance.md`。这三个名字对应方案第 6 节的检查清单、上下文选择偏好和工具使用建议，位于工作区策略根，不是 OpenCode 的 `tool_descriptions/tool_guidance.md`。
-- `payload_kind = harness-tree`：RSI 研究用的 OpenCode harness 代际。P0 的评测晋升写的是这种清单。`rsh_session_policy_ok` 对它返回 false。P1 必须跳过，不能把其中的 system prompt 灌进用户会话。
-- 其他 `payload_kind` 或 `version != 1`：拒绝。
+只有 `payload_kind=policy-bundle` 可以写入独立导出根。`harness-tree` 一律拒绝，不导入系统提示。导出根必须在研究库和候选工作区之外，路径中不能有符号链接。
 
-`rsi.contracts.rsh_session_policy_ok` 是上述判断的参考实现。
+| 文件 | 路径 |
+|---|---|
+| 导出实现 | `rsi/src/rsi/export_v1.py` |
+| 签认清单 | `<export>/generations/<id>/manifest.v1.json` |
+| 策略快照 | `<export>/generations/<id>/policy.json` |
+| 经验快照，可省略 | `<export>/generations/<id>/experience.json` |
+| stable 指针 | `<export>/refs/stable.json` |
+| 撤销表，可省略 | `<export>/refs/revoked.json` |
+
+`schemaVersion` 为 1。签认元数据只使用固定 ASCII 键，未知字段拒绝。策略正文只允许 `checklist`、`contextPreferences`、`toolGuidance`。摘要是原始快照文件的完整 SHA-256。签名是 Ed25519，分域前缀为 `rsh-rsi-manifest-v1`、`rsh-rsi-ref-v1`、`rsh-rsi-revoked-v1`。`revision` 必须严格递增。同一 revision 的重放、降低 revision，以及从撤销表删掉已撤销项，都拒绝。
+
+`rsi.contracts.rsh_session_policy_ok` 对内部文档返回 false。它不是产品装载许可。
 
 ## 摘要和签名
 
-- 策略正文和代际树的 `content_digest` / `policy_digest` / `parent_digest` 使用 `rsi.store.content_hash`：sha1，16 位十六进制，与现有 generation 的 `content_hash` 相同。不要改成 sha256，否则和已有代际对不上。
-- 试次绑定、批次、执行凭证、评分凭证的正文摘要是 canonical JSON 的 sha256 全长十六进制。
+- 16 位 SHA-1 `content_hash` 只保留为历史索引，用来对齐已有代际。缓存目录、执行证据和采用还必须绑定完整 SHA-256：试次上的 `tree_sha256` 与 `parent_sha256`，批次上的 `candidate_sha256`、`baseline_sha256` 与 `parent_sha256`。只有 16 位相同不能复用答案，也不能晋升。
+- 试次绑定、批次、执行凭证、评分凭证的正文摘要是 canonical JSON 的 SHA-256 全长十六进制。
 - canonical JSON：UTF-8，`sort_keys`，分隔符 `(',', ':')`，`ensure_ascii=false`。
-- 签名是 HMAC-SHA256，十六进制，签的是去掉 `signature` 字段之后的 canonical JSON。角色只有 `orchestrator`、`execution`、`scorer`。密钥在候选工作区之外，不写入 answer、meta 或策略正文。
-- 经验快照目前为空字符串。P0 不产出经验摘要。
+- 内部签名是 HMAC-SHA256，十六进制，签的是去掉 `signature` 字段之后的 canonical JSON。角色只有 `orchestrator`、`execution`、`scorer`。校验发生在可信边界内。评分进程拿不到 orchestrator 密钥。密钥不写入导出，不交给 RSH，也不放进候选工作区。
+- 产品签名只用 Ed25519 SPKI 公钥。导出目录不包含私钥，也不包含 HMAC 密钥。
+- P2 的合成重放回执不能代替 `ScoreReceipt`。采用只接受 scorer 角色签过的独立评分凭证。
 
 ## 指针和失败
 
-- 读会话时只解析指针指向的那一份清单。指针文件和清单文件分开。
-- 切换和回滚都是对 `refs/stable.json` 的 `os.replace`。失败时指针保持原样。
+- 产品读会话时只解析导出根里的 `refs/stable.json` 和它指向的 `manifest.v1.json`。研究库指针不是这份文件。
+- 研究库切换和回滚仍是对研究库 `refs/stable.json` 的 `os.replace`。失败时指针保持原样。
 - 生产库（`<store>/library.json` 里 `library = production`）拒绝研究用的 `promote`、`commit(ref=stable)`、CLI `promote`、HTTP `/adopt` 和 smoke `gate_and_promote`。这些路径不能代替签认批次。
-- 研究库仍保留手动 promote，但它写不出可被 `rsh_session_policy_ok` 接受的清单。
+- 研究库仍保留手动 promote。它写出的是 harness-tree 内部清单，不能导出成产品策略。
 - 回滚不撤销用户代码、历史消息或已经发生的外部操作。生产库只允许回到当前谱系上的祖先，或一份已经签认的代际。
 
 ## 试次
 
 - 出结果之前先把完整批次写入 `<adapter>/ledger/batches/<batch_id>.json` 并签认。批次里包含两边、每个任务、失败策略和重试上限。
-- 运行目录是 `<adapter>/runs/<binding_digest>/`，不是 `runs/<tag>-<task_id>/`。标签相同不能复用另一份候选的答案。
+- 运行目录是 `<adapter>/runs/<binding_digest>/`。绑定摘要覆盖任务、候选的 SHA-1 索引和完整 SHA-256、父代、环境、模型与判分版本，不是 `runs/<tag>-<task_id>/`。
 - 断点续跑只接受同一绑定、签名有效、元数据齐全、答案非空、校验一致、`format_version = 1` 且状态为 `finished` 的目录。
 - 空文件、缺元数据、校验不符、半截写入、旧版本、身份不符都不计分。
 - 训练、晋升验证（代码参数名仍是 heldout）、盲测的任务集合互斥。盲测结果不能进入提案。
 - 评分在独立进程里重放已封存的答案字节。候选工作区里的测试文件不能改变分数。
+
+## 给 P1 的核对命令
+
+公开向量在 `rsi/tests/fixtures/protocol-v1/`。其中没有私钥。在仓库根目录执行：
+
+```sh
+PYTHONPATH=rsi/src python -m rsi.export_v1 verify \
+  --store rsi/tests/fixtures/protocol-v1/positive/store \
+  --public-key rsi/tests/fixtures/protocol-v1/public-keys/signer-test-1.pub.json
+
+PYTHONPATH=rsi/src python -m rsi.export_v1 verify \
+  --store rsi/tests/fixtures/protocol-v1/restricted-export/store \
+  --public-key rsi/tests/fixtures/protocol-v1/restricted-export/signer.pub.json
+
+PYTHONPATH=rsi/src python -m rsi.export_v1 write-test-export \
+  --dest /tmp/rsi-restricted-export
+```
+
+第三条会另写一份只含公钥的测试导出。`write-test-export` 不把私钥落盘。负例目录 `negative/bad-signature`、`negative/disallowed-field`、`negative/legacy-unsigned` 以及 `negative/parser-anomalies` 必须拒绝。
