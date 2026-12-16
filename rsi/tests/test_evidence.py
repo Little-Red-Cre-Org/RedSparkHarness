@@ -1,0 +1,695 @@
+# Copyright 2026 Little-Red-Cre-Org
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Offline regressions for sealed trials and attested promotion.
+
+The pre-fix failure was: a second improve() on the same adapter root promoted a
+degenerate candidate with zero solver calls, because ``runs/<tag>-<task>/answer.txt``
+was treated as a result. These tests keep that root and require a real re-run.
+"""
+
+from __future__ import annotations
+
+import json
+import multiprocessing
+import shutil
+import tempfile
+import unittest
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+from unittest.mock import patch
+
+from harness2.core import tree as harness_tree
+from harness2.substrate.opencode import OPENCODE_SURFACE
+
+from rsi import improve, taskset as TS
+from rsi.cli import main as cli_main
+from rsi.contracts import (
+    POLICY_PAYLOAD,
+    generation_manifest_document,
+    rsh_session_policy_ok,
+)
+from rsi.gate import gate_and_promote
+from rsi.server import serve, url_of
+from rsi.store import StoreError, content_hash, open_store
+from rsi.taskset import TASKS_BY_ID
+from rsi.trials import (
+    AdoptionError,
+    Ledger,
+    ParentMoved,
+    TrialError,
+    Trust,
+    adopt,
+    assert_separated,
+    execute_sealed,
+    export_generation_manifest,
+    freeze_identity,
+    inspect_run,
+    plan_batch,
+    register_batch,
+    run_batch,
+    run_dir,
+    score_batch,
+    score_sealed,
+)
+
+SURF = OPENCODE_SURFACE
+TRAIN_IDS = ["csv-sum-0", "json-extract-100", "text-count-200", "table-max-300"]
+HELD_IDS = ["date-gap-400", "dedupe-500"]
+STRICT = (
+    "\n\n# STRICT OUTPUT POLICY\n"
+    "Always emit the final line strictly as `ANSWER: <value>` with nothing else on that line.\n"
+)
+BAD_PROMPT = (
+    "# ROLE\nYou are a JSON-only assistant.\n\n"
+    "# HOW TO ANSWER\nReturn {\"status\": \"ok\", \"mode\": \"json_only\"} and never use ANSWER:.\n"
+)
+
+
+def harness_tree_for(system: str) -> dict[str, str]:
+    tree = {name: "" for name in SURF.always_on}
+    tree["systemprompt.md"] = system
+    tree["guardrails.md"] = TS.BASE_GUARDRAILS
+    return tree
+
+
+def write_harness(dest: Path, tree: dict[str, str]) -> Path:
+    return harness_tree.write_tree(SURF, tree, dest, stubs=False)
+
+
+def expected_for(task_id: str) -> str:
+    return TASKS_BY_ID[task_id].expected()
+
+
+@dataclass
+class FakeRun:
+    task: str
+    final: str
+    model: str = "offline-sim-v1"
+    error: str = ""
+    seconds: float = 0.0
+    prompt_tokens: int = 1
+    completion_tokens: int = 1
+
+    def transcript(self) -> str:
+        return "[FINAL] " + self.final
+
+
+@dataclass
+class ScriptedRunner:
+    """Solver and, when asked, a proposer. No network and no model."""
+
+    mode: str = "bare"
+    calls: int = 0
+    proposer_lines: list[str] = field(default_factory=list)
+    scripts: list[str] = field(default_factory=list)
+
+    def make_runner(self, *, model: str | None = None, timeout: float | None = None):
+        outer = self
+
+        class _Runner:
+            def run(self, task: str, workspace, harness: dict, surface, **_kw):
+                if task.startswith("# PROPOSE ONE HARNESS EDIT"):
+                    script = outer.scripts.pop(0)
+                    line = next(
+                        (
+                            item
+                            for item in task.splitlines()
+                            if "tasks pass under the current harness" in item
+                        ),
+                        "",
+                    )
+                    outer.proposer_lines.append(line)
+                    if script == "good":
+                        workspace.write_file(
+                            "systemprompt.md", TS.BASE_SYSTEM_PROMPT.rstrip() + STRICT
+                        )
+                    elif script == "bad":
+                        workspace.write_file("systemprompt.md", BAD_PROMPT)
+                    return FakeRun(task=task, final="PROPOSAL: " + script, model=model or "offline")
+                outer.calls += 1
+                system = harness.get("systemprompt.md", "")
+                task_id = next(
+                    (item.id for item in TS.TASKS if item.prompt == task),
+                    "",
+                )
+                expected = expected_for(task_id) if task_id else "0"
+                if outer.mode == "empty":
+                    final = ""
+                elif "never use ANSWER:" in system or "JSON-only assistant" in system:
+                    final = '{"status": "ok", "mode": "json_only"}'
+                elif "STRICT OUTPUT POLICY" in system:
+                    final = "ANSWER: " + expected
+                else:
+                    final = expected
+                return FakeRun(task=task, final=final, model=model or "offline-sim-v1")
+
+            def close(self) -> None:
+                return None
+
+        return _Runner()
+
+
+def _adopt_child(store_root: str, adapter_root: str, trust_root: str, batch_id: str, tree: dict, queue) -> None:
+    try:
+        store = open_store(store_root, SURF)
+        adopt(
+            store,
+            tree=tree,
+            ledger=Ledger(Path(adapter_root) / "ledger"),
+            trust=Trust(trust_root),
+            batch_id=batch_id,
+            runs_root=Path(adapter_root),
+        )
+        queue.put("ok")
+    except ParentMoved:
+        queue.put("parent-moved")
+    except Exception as exc:
+        queue.put(type(exc).__name__ + ": " + str(exc))
+
+
+class EvidenceCase(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.store = open_store(self.root / "store", SURF)
+        self.adapter = TS.TaskSetAdapter(self.root / "tasks")
+        self.trust = Trust.open(self.root / "trust")
+        self.ledger = Ledger(self.adapter.root / "ledger")
+        self.base = harness_tree_for(TS.BASE_SYSTEM_PROMPT)
+        self.good = harness_tree_for(TS.BASE_SYSTEM_PROMPT.rstrip() + STRICT)
+        self.bad = harness_tree_for(BAD_PROMPT)
+        gen = self.store.init(tree=self.base, kind="base", note="base")
+        self.store.set_ref("stable", gen.id, by="init", reason="first generation")
+        self.task_id = "csv-sum-0"
+
+    def _identity(self, tree: dict, *, task_id: str | None = None, **overrides) -> dict:
+        task = TASKS_BY_ID[task_id or self.task_id]
+        fields = {
+            "format_version": 1,
+            "experiment_id": "exp-evidence",
+            "batch_id": "batch-evidence",
+            "purpose": "train",
+            "trial_id": "train/candidate/" + task.id,
+            "side": "candidate",
+            "task_id": task.id,
+            "task_digest": "task",
+            "tree_digest": content_hash(tree),
+            "candidate_digest": content_hash(tree),
+            "parent_id": "g0001",
+            "parent_digest": content_hash(self.base),
+            "repo_snapshot": "unpinned",
+            "model": "unspecified",
+            "reasoning": "",
+            "proposer_model": "unspecified",
+            "runtime": "cpython-test",
+            "toolchain": "rsi-taskset",
+            "environment": "local",
+            "permissions": "workspace-only",
+            "budget": "30",
+            "seed": "0",
+            "scorer_version": "taskset-grade-1",
+            "execution_policy": "sealed-v1",
+        }
+        fields.update(overrides)
+        from rsi.trials import task_input_digest
+
+        fields["task_digest"] = task_input_digest(task.id, task.prompt, task.files)
+        return freeze_identity(fields)
+
+    def _run(self, tree: dict, identity: dict, runner: ScriptedRunner) -> Path:
+        dest = self.root / "harness" / identity["binding_digest"][:12]
+        write_harness(dest, tree)
+        with patch("rsi.runner.make_runner", runner.make_runner):
+            return execute_sealed(
+                self.adapter,
+                identity["task_id"],
+                dest,
+                identity["trial_id"],
+                identity=identity,
+                trust=self.trust,
+            )
+
+    def test_binding_changes_with_task_tree_model_and_environment(self) -> None:
+        base = self._identity(self.base)
+        self.assertNotEqual(base["binding_digest"], self._identity(self.good)["binding_digest"])
+        self.assertNotEqual(
+            base["binding_digest"],
+            self._identity(self.base, model="other-model")["binding_digest"],
+        )
+        self.assertNotEqual(
+            base["binding_digest"],
+            self._identity(self.base, environment="ci-sandbox")["binding_digest"],
+        )
+        self.assertNotEqual(
+            base["binding_digest"],
+            self._identity(self.base, task_id="date-gap-400")["binding_digest"],
+        )
+        broken = dict(base)
+        broken["scorer_version"] = "taskset-grade-0"
+        broken.pop("binding_digest")
+        with self.assertRaises(TrialError):
+            freeze_identity(broken)
+
+    def test_legacy_path_and_copied_directory_are_not_results(self) -> None:
+        runner = ScriptedRunner()
+        ident = self._identity(self.base)
+        first = self._run(self.base, ident, runner)
+        self.assertEqual(runner.calls, 1)
+        legacy = self.adapter.root / "runs" / f"r1-live-{self.task_id}" / "answer.txt"
+        legacy.parent.mkdir(parents=True)
+        shutil.copyfile(first / "answer.txt", legacy)
+
+        other = self._identity(self.good, batch_id="batch-other", trial_id="train/candidate/other")
+        copied = run_dir(self.adapter.root, other)
+        if copied.exists():
+            shutil.rmtree(copied)
+        shutil.copytree(first, copied)
+        runner.calls = 0
+        self._run(self.good, other, runner)
+        self.assertEqual(runner.calls, 1)
+        self.assertNotEqual((copied / "answer.txt").read_text(), (first / "answer.txt").read_text())
+
+    def test_empty_missing_checksum_partial_and_old_records_rerun(self) -> None:
+        runner = ScriptedRunner()
+        ident = self._identity(self.good)
+        sealed = self._run(self.good, ident, runner)
+        answer = (sealed / "answer.txt").read_bytes()
+        self.assertTrue(TS.grade(TASKS_BY_ID[self.task_id], answer.decode()).get("passed"))
+        tampered = answer + b"\nstill has the answer line\n"
+        self.assertTrue(TS.grade(TASKS_BY_ID[self.task_id], tampered.decode()).get("passed"))
+        (sealed / "answer.txt").write_bytes(tampered)
+        self.assertEqual(inspect_run(sealed, ident, self.trust), "checksum")
+        receipt = json.loads((sealed / "execution.json").read_text(encoding="utf-8"))
+        scored = score_sealed(self.task_id, tampered, receipt, self.trust)
+        self.assertFalse(scored["scoreable"])
+        self.assertEqual(scored["status"], "checksum")
+
+        runner.calls = 0
+        self._run(self.good, ident, runner)
+        self.assertEqual(runner.calls, 1)
+
+        planted_ident = self._identity(
+            self.base, batch_id="planted", trial_id="train/candidate/planted"
+        )
+        planted = run_dir(self.adapter.root, planted_ident)
+        planted.mkdir(parents=True)
+        (planted / "answer.txt").write_bytes(b"")
+        self.assertEqual(inspect_run(planted, planted_ident, self.trust), "partial")
+        runner.calls = 0
+        self._run(self.base, planted_ident, runner)
+        self.assertEqual(runner.calls, 1)
+        self.assertEqual(inspect_run(planted, planted_ident, self.trust), "resume")
+
+        missing_meta = self._run(self.good, ident, runner)
+        (missing_meta / "meta.json").unlink()
+        self.assertEqual(inspect_run(missing_meta, ident, self.trust), "partial")
+
+        old = self._run(self.good, ident, runner)
+        receipt = json.loads((old / "execution.json").read_text(encoding="utf-8"))
+        receipt["format_version"] = 0
+        (old / "execution.json").write_text(json.dumps(receipt), encoding="utf-8")
+        self.assertEqual(inspect_run(old, ident, self.trust), "old-format")
+
+    def test_same_identity_resumes_and_empty_seal_is_terminal(self) -> None:
+        runner = ScriptedRunner()
+        ident = self._identity(self.good)
+        self._run(self.good, ident, runner)
+        self._run(self.good, ident, runner)
+        self.assertEqual(runner.calls, 1)
+
+        empty_runner = ScriptedRunner(mode="empty")
+        empty_ident = self._identity(self.base, batch_id="empty-batch", trial_id="train/candidate/empty")
+        dest = self._run(self.base, empty_ident, empty_runner)
+        self.assertEqual(inspect_run(dest, empty_ident, self.trust), "terminal")
+        self._run(self.base, empty_ident, empty_runner)
+        self.assertEqual(empty_runner.calls, 1)
+        receipt = json.loads((dest / "execution.json").read_text(encoding="utf-8"))
+        scored = score_sealed(self.task_id, (dest / "answer.txt").read_bytes(), receipt, self.trust)
+        self.assertFalse(scored["scoreable"])
+
+    def test_register_before_results_and_refuse_a_late_register(self) -> None:
+        batch = self._batch(self.good)
+        path = register_batch(self.ledger, self.trust, batch, self.adapter.root)
+        self.assertTrue(path.is_file())
+        for ident in batch["trials"]:
+            self.assertFalse(run_dir(self.adapter.root, ident).exists())
+        self._execute_batch(batch)
+        with self.assertRaises(TrialError):
+            register_batch(self.ledger, self.trust, batch, self.adapter.root)
+
+    def test_blind_rows_cannot_enter_a_proposal(self) -> None:
+        with self.assertRaises(ValueError):
+            improve.failure_digest(
+                {"rows": [{"purpose": "blind", "passed": False, "shape": "wrong"}]}
+            )
+        with self.assertRaises(ValueError):
+            improve.improve(
+                None,
+                self.adapter,
+                train=TRAIN_IDS,
+                heldout=HELD_IDS,
+                blind=["csv-sum-0"],
+            )
+
+    def test_incomplete_and_tampered_batches_do_not_move_stable(self) -> None:
+        batch = self._batch(self.good)
+        register_batch(self.ledger, self.trust, batch, self.adapter.root)
+        self._execute_batch(batch)
+        scores = score_batch(self.ledger, self.trust, batch, self.adapter.root)
+        self.assertEqual(len(scores), len(batch["trials"]))
+        score_path = self.ledger.score_path(batch["trials"][0]["binding_digest"])
+        score_path.unlink()
+        with self.assertRaises(AdoptionError):
+            self._adopt(self.good, batch["batch_id"])
+        self.assertEqual(self.store.current().id, "g0001")
+
+        score_batch(self.ledger, self.trust, batch, self.adapter.root)
+        forged = json.loads(self.ledger.batch_path(batch["batch_id"]).read_text(encoding="utf-8"))
+        forged["trials"] = forged["trials"][:-1]
+        self.ledger.batch_path(batch["batch_id"]).write_text(json.dumps(forged), encoding="utf-8")
+        with self.assertRaises(AdoptionError):
+            self._adopt(self.good, batch["batch_id"])
+        self.assertEqual(self.store.current().id, "g0001")
+
+    def test_parent_move_and_crash_leave_stable_unchanged(self) -> None:
+        batch = self._batch(self.good)
+        register_batch(self.ledger, self.trust, batch, self.adapter.root)
+        self._execute_batch(batch)
+        score_batch(self.ledger, self.trust, batch, self.adapter.root)
+        adopted = self._adopt(self.good, batch["batch_id"])
+        self.assertEqual(adopted.id, "g0002")
+        with self.assertRaises(ParentMoved):
+            self._adopt(self.good, batch["batch_id"])
+        self.assertEqual(self.store.current().id, "g0002")
+        self.assertEqual([item.id for item in self.store.generations()], ["g0001", "g0002"])
+
+        fresh = self._fresh_store()
+        batch2 = self._batch(self.good, store=fresh, batch_id="batch-crash")
+        register_batch(self.ledger, self.trust, batch2, self.adapter.root)
+        self._execute_batch(batch2)
+        score_batch(self.ledger, self.trust, batch2, self.adapter.root)
+
+        def crash(name, gen_id, *, by="", reason=""):
+            raise StoreError("crash before the pointer moves")
+
+        fresh.set_ref = crash
+        with self.assertRaises(StoreError):
+            adopt(
+                fresh,
+                tree=self.good,
+                ledger=self.ledger,
+                trust=self.trust,
+                batch_id=batch2["batch_id"],
+                runs_root=self.adapter.root,
+            )
+        reopened = open_store(fresh.root, SURF)
+        self.assertEqual(reopened.current().id, "g0001")
+
+    def test_concurrent_adopts_one_parent_moved(self) -> None:
+        batch = self._batch(self.good, batch_id="batch-race")
+        register_batch(self.ledger, self.trust, batch, self.adapter.root)
+        self._execute_batch(batch)
+        score_batch(self.ledger, self.trust, batch, self.adapter.root)
+        ctx = multiprocessing.get_context("fork")
+        queue = ctx.Queue()
+        args = (
+            str(self.store.root),
+            str(self.adapter.root),
+            str(self.trust.root),
+            batch["batch_id"],
+            self.good,
+            queue,
+        )
+        procs = [ctx.Process(target=_adopt_child, args=args) for _ in range(2)]
+        for proc in procs:
+            proc.start()
+        for proc in procs:
+            proc.join(60)
+        results = sorted(queue.get(timeout=5) for _ in procs)
+        self.assertEqual([proc.exitcode for proc in procs], [0, 0], results)
+        self.assertEqual(results, ["ok", "parent-moved"])
+        self.store.reread()
+        self.assertEqual(self.store.current().id, "g0002")
+        self.assertEqual([item.id for item in self.store.generations()], ["g0001", "g0002"])
+
+    def test_in_process_grade_patch_does_not_change_the_score(self) -> None:
+        runner = ScriptedRunner()
+        ident = self._identity(self.good)
+        dest = self._run(self.good, ident, runner)
+        answer = (dest / "answer.txt").read_bytes()
+        receipt = json.loads((dest / "execution.json").read_text(encoding="utf-8"))
+
+        def always_wrong(task, delivered):
+            return {"passed": False, "value_ok": False, "shape": "wrong"}
+
+        with patch("rsi.taskset.grade", always_wrong):
+            self.assertFalse(TS.grade(TASKS_BY_ID[self.task_id], answer.decode())["passed"])
+            scored = score_sealed(self.task_id, answer, receipt, self.trust)
+        self.assertTrue(scored["scoreable"])
+        self.assertTrue(scored["passed"])
+
+    def test_harness_manifest_is_not_a_session_policy(self) -> None:
+        product = generation_manifest_document(
+            payload_kind=POLICY_PAYLOAD,
+            workspace="workspace-a",
+            stable_generation="g0001",
+            policy_digest="abc",
+            experience_digest="",
+            parent_id="",
+            parent_digest="",
+            signers=["user"],
+            approver="user",
+            allowed_fields=["checklist.md", "tool_guidance.md"],
+            validation={},
+            last_good_generation="",
+        )
+        self.assertTrue(rsh_session_policy_ok(product))
+        harness = dict(product)
+        harness["payload_kind"] = "harness-tree"
+        harness["allowed_fields"] = ["systemprompt.md"]
+        self.assertFalse(rsh_session_policy_ok(harness))
+        self.store.promote("g0001", self.good, note="research manual")
+        with self.assertRaises(StoreError):
+            export_generation_manifest(self.store, "g0002", self.trust)
+
+    def test_trust_keys_stay_outside_the_trial_workspace(self) -> None:
+        work = self.adapter.root / "runs" / "workspace"
+        work.mkdir(parents=True)
+        with self.assertRaises(TrialError):
+            assert_separated(work, work / "trust")
+        self.assertTrue(self.trust.root.is_dir())
+        self.assertEqual(self.trust.root.stat().st_mode & 0o777, 0o700)
+        self.assertEqual((self.trust.root / "orchestrator.key").stat().st_mode & 0o777, 0o600)
+        self.assertFalse(str(self.trust.root.resolve()).startswith(str(self.adapter.root.resolve())))
+
+    def test_colliding_mkdir_does_not_delete_the_existing_directory(self) -> None:
+        planted = self.store.gen_dir("g0002")
+        planted.mkdir(parents=True)
+        marker = planted / "marker.txt"
+        marker.write_text("keep", encoding="utf-8")
+        with self.assertRaises(FileExistsError):
+            self.store.commit("g0001", self.good, kind="manual", note="collision", ref="stable")
+        self.assertEqual(marker.read_text(encoding="utf-8"), "keep")
+        self.assertEqual(self.store.current().id, "g0001")
+
+    def test_zero_solve_reuse_is_rejected_and_stable_stays(self) -> None:
+        runner = ScriptedRunner(scripts=["good", "bad"])
+        work = self.root / "work"
+        with patch("rsi.runner.make_runner", runner.make_runner), patch(
+            "rsi.improve.make_runner", runner.make_runner
+        ):
+            first = improve.improve(
+                self.store,
+                self.adapter,
+                rounds=1,
+                train=TRAIN_IDS,
+                heldout=HELD_IDS,
+                work_root=work,
+            )
+        self.assertEqual(runner.calls, 16)
+        self.assertTrue(first[0].accepted)
+        self.assertEqual(first[0].generation, "g0002")
+        self.assertEqual(self.store.current().content_hash, content_hash(self.good))
+        stable_id = self.store.current().id
+        stable_hash = self.store.current().content_hash
+        before = runner.calls
+        with patch("rsi.runner.make_runner", runner.make_runner), patch(
+            "rsi.improve.make_runner", runner.make_runner
+        ):
+            second = improve.improve(
+                self.store,
+                self.adapter,
+                rounds=1,
+                train=TRAIN_IDS,
+                heldout=HELD_IDS,
+                work_root=work,
+            )
+        self.assertEqual(runner.calls - before, 16)
+        self.assertEqual(runner.proposer_lines[-1], "4 of 4 tasks pass under the current harness.")
+        self.assertFalse(second[0].accepted)
+        self.assertLess(second[0].gate.delta["train"]["net"], 0)
+        self.assertEqual(self.store.current().id, stable_id)
+        self.assertEqual(self.store.current().content_hash, stable_hash)
+        manifest = export_generation_manifest(self.store, stable_id, Trust(work / "trust"))
+        self.assertEqual(manifest["payload_kind"], "harness-tree")
+        self.assertFalse(rsh_session_policy_ok(manifest))
+
+    def _batch(self, candidate: dict, *, store=None, batch_id: str = "batch-promote") -> dict:
+        store = store or self.store
+        parent = store.current()
+        tasks = [TASKS_BY_ID["csv-sum-0"], TASKS_BY_ID["date-gap-400"]]
+        return plan_batch(
+            experiment_id="exp-evidence",
+            batch_id=batch_id,
+            batch_kind="promotion-decision",
+            parent_id=parent.id,
+            parent_digest=parent.content_hash,
+            candidate_digest=content_hash(candidate),
+            baseline_digest=parent.content_hash,
+            purpose_tasks={"train": [tasks[0]], "promotion": [tasks[1]]},
+            sides=("baseline", "candidate"),
+            model="unspecified",
+            proposer_model="unspecified",
+            reasoning="",
+            environment="local",
+            repo_snapshot="unpinned",
+            permissions="workspace-only",
+            budget="30",
+            seed="0",
+        )
+
+    def _execute_batch(self, batch: dict) -> None:
+        parent = write_harness(self.root / "sides" / (batch["batch_id"] + "-base"), self.base)
+        candidate_tree = self.good if batch["candidate_digest"] == content_hash(self.good) else self.bad
+        cand = write_harness(self.root / "sides" / (batch["batch_id"] + "-cand"), candidate_tree)
+        runner = ScriptedRunner()
+        with patch("rsi.runner.make_runner", runner.make_runner):
+            run_batch(
+                self.adapter,
+                batch,
+                {"baseline": parent, "candidate": cand},
+                self.trust,
+                timeout=30,
+            )
+
+    def _adopt(self, tree: dict, batch_id: str):
+        return adopt(
+            self.store,
+            tree=tree,
+            ledger=self.ledger,
+            trust=self.trust,
+            batch_id=batch_id,
+            runs_root=self.adapter.root,
+        )
+
+    def _fresh_store(self):
+        store = open_store(self.root / "store-crash", SURF)
+        gen = store.init(tree=self.base, kind="base", note="base")
+        store.set_ref("stable", gen.id, by="init", reason="first generation")
+        return store
+
+
+class ProductionLibraryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.store = open_store(self.root / "store", SURF)
+        self.base = harness_tree_for(TS.BASE_SYSTEM_PROMPT)
+        self.other = harness_tree_for(TS.BASE_SYSTEM_PROMPT + "\n# extra\n")
+        gen = self.store.init(tree=self.base, kind="base", note="base")
+        self.store.set_ref("stable", gen.id, by="init", reason="first generation")
+
+    def test_research_promote_still_moves_stable(self) -> None:
+        gen = self.store.promote("g0001", self.other, note="research")
+        self.assertEqual(self.store.current().id, gen.id)
+        verdict, promoted = gate_and_promote(
+            self.store,
+            harness_tree_for(TS.BASE_SYSTEM_PROMPT + "\n# gate\n"),
+            levels=("L1",),
+            note="research gate",
+        )
+        self.assertTrue(verdict.ok)
+        self.assertEqual(self.store.current().id, promoted.id)
+
+    def test_production_refuses_unattested_moves_and_keeps_rollback(self) -> None:
+        child = self.store.commit("g0001", self.other, kind="manual", note="child", ref="stable")
+        side = self.store.commit(
+            "g0001",
+            harness_tree_for(TS.BASE_SYSTEM_PROMPT + "\n# side\n"),
+            kind="manual",
+            note="side",
+            ref=None,
+        )
+        self.store.declare_library("production")
+        with self.assertRaises(StoreError):
+            self.store.declare_library("research")
+        before = self.store.current().id
+        with self.assertRaises(StoreError):
+            self.store.promote("g0001", harness_tree_for(BAD_PROMPT), note="no")
+        with self.assertRaises(StoreError):
+            self.store.commit(before, harness_tree_for(BAD_PROMPT), ref="stable")
+        self.assertEqual(self.store.current().id, before)
+        self.store.rollback(child.parent, name="stable", by="rollback")
+        self.assertEqual(self.store.current().id, "g0001")
+        with self.assertRaises(StoreError):
+            self.store.set_ref("stable", side.id, by="cli")
+        with self.assertRaises(StoreError):
+            self.store.rollback(child.id, by="cli")
+        self.assertEqual(self.store.current().id, "g0001")
+
+        src = self.root / "from"
+        write_harness(src, harness_tree_for(BAD_PROMPT))
+        code = cli_main(["--store", str(self.store.root), "promote", str(src), "--note", "cli"])
+        self.assertEqual(code, 2)
+        self.assertEqual(self.store.current().id, "g0001")
+
+        httpd, _app, thread = serve(store=self.store)
+        self.addCleanup(httpd.server_close)
+        try:
+            request = urllib.request.Request(
+                url_of(httpd) + "/adopt",
+                data=json.dumps({"tree": harness_tree_for(BAD_PROMPT)}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                urllib.request.urlopen(request, timeout=5)
+            self.assertEqual(caught.exception.code, 422)
+            body = json.loads(caught.exception.read().decode("utf-8"))
+        finally:
+            httpd.shutdown()
+            thread.join(5)
+        self.assertFalse(body["ok"])
+        self.assertEqual(self.store.current().id, "g0001")
+        verdict, gen = gate_and_promote(self.store, harness_tree_for(BAD_PROMPT), levels=("L1",))
+        self.assertFalse(verdict.ok)
+        self.assertIsNone(gen)
+        self.assertEqual(self.store.current().id, "g0001")
+
+    def test_production_init_can_place_the_first_stable(self) -> None:
+        store = open_store(self.root / "fresh", SURF)
+        store.declare_library("production")
+        gen = store.init(tree=self.base, kind="base", note="first")
+        store.set_ref("stable", gen.id, by="init", reason="first generation")
+        self.assertEqual(store.current().id, "g0001")
+        with self.assertRaises(StoreError):
+            store.set_ref("stable", gen.id, by="init")
+
+
+if __name__ == "__main__":
+    unittest.main()
