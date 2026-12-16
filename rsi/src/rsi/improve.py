@@ -41,7 +41,6 @@ first.
 
 from __future__ import annotations
 
-import json
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -54,7 +53,20 @@ from . import taskset as TS
 from .agent import Workspace
 from .gate import GateResult, gate
 from .runner import make_runner
-from .store import Store, StoreError
+from .store import Store, StoreError, content_hash
+from .trials import (
+    AdoptionError,
+    Ledger,
+    Trust,
+    adopt,
+    diff_for,
+    new_batch_id,
+    plan_batch,
+    prompt_summary,
+    register_batch,
+    run_batch,
+    score_batch,
+)
 
 PROPOSER_TASK = """# PROPOSE ONE HARNESS EDIT
 
@@ -134,8 +146,10 @@ def failure_digest(summary: dict, limit: int = 6) -> str:
 
     Task ids are replaced by opaque labels. Handing over the id would let a
     proposer special-case this exact task, which scores well on the train split
-    and means nothing anywhere else.
+    and means nothing anywhere else. Blind-split rows are not a proposal input.
     """
+    if any(r.get("purpose") == "blind" for r in summary.get("rows", [])):
+        raise ValueError("blind results cannot enter a proposal or an experience record")
     rows = [r for r in summary.get("rows", []) if not r.get("passed")]
     if not rows:
         return "- none: every task in this split currently passes"
@@ -198,6 +212,12 @@ def improve(
     timeout_per_task: int = 120,
     on_event: Callable[[str], None] | None = None,
     work_root: Path | None = None,
+    blind: list[str] | None = None,
+    environment: str = "local",
+    repo_snapshot: str = "unpinned",
+    seed: str = "0",
+    experiment_id: str | None = None,
+    solver_model: str | None = None,
 ) -> list[Proposal]:
     """Run `rounds` propose -> measure -> gate cycles against the live harness.
 
@@ -224,31 +244,78 @@ def improve(
             "both splits must be non-empty (train=" + str(len(train_ids)) +
             ", heldout=" + str(len(held_ids)) + ")"
         )
+    if blind:
+        crossed = set(blind) & (set(train_ids) | set(held_ids))
+        if crossed:
+            raise ValueError(
+                "blind split overlaps train or promotion on " + ", ".join(sorted(crossed))
+            )
     surface = adapter.surface()
 
     root = Path(work_root) if work_root else Path(store.root).parent / "improve"
     root.mkdir(parents=True, exist_ok=True)
+    trust = Trust.open(root / "trust")
+    ledger = Ledger(Path(adapter.root) / "ledger")
+    experiment = experiment_id or ("exp-" + new_batch_id())
+    solver = solver_model or model or "unspecified"
+    proposer_model = model or "unspecified"
     out: list[Proposal] = []
+
+    def _selected(ids: list[str]):
+        return [adapter.by_id[task_id] for task_id in ids]
+
+    def _measure(batch: dict, harness_dirs: dict) -> tuple[dict, list[dict]]:
+        register_batch(ledger, trust, batch, Path(adapter.root))
+        run_batch(adapter, batch, harness_dirs, trust, timeout=timeout_per_task)
+        scores = score_batch(ledger, trust, batch, Path(adapter.root))
+        return prompt_summary(adapter, batch, scores, Path(adapter.root)), scores
 
     for rnd in range(1, rounds + 1):
         started = time.time()
         gen = store.current("stable")
         live = store.tree_of(gen.id)
         say(f"round {rnd}: live harness {gen.id}")
+        # The directory has to hash to this generation. materialise() adds stubs,
+        # and those extra files would be a different binding than stable.
+        live_dir = root / f"live-{rnd}"
+        harness_tree.write_tree(surface, live, live_dir, stubs=False)
+        bound = dict(
+            experiment_id=experiment,
+            parent_id=gen.id,
+            parent_digest=gen.content_hash,
+            model=solver,
+            proposer_model=proposer_model,
+            reasoning="",
+            environment=environment,
+            repo_snapshot=repo_snapshot,
+            permissions="workspace-only",
+            budget=str(timeout_per_task),
+            seed=seed,
+        )
 
-        # 1. measure the live harness on the train split
+        # 1. Fresh observation of the live harness. A previous round's answers
+        # are a different batch and are not reused.
         say(f"  measuring live on {len(train_ids)} train tasks")
-        before = TS.run_set(adapter, store.materialise(gen.id, root / f"live-{rnd}"),
-                            task_ids=train_ids, tag=f"r{rnd}-live",
-                            timeout=timeout_per_task)
-        say(f"  live: {before['passed']}/{before['total']} on train")
+        observed, _obs_scores = _measure(
+            plan_batch(
+                batch_id=new_batch_id(),
+                batch_kind="observation",
+                candidate_digest=gen.content_hash,
+                baseline_digest=gen.content_hash,
+                purpose_tasks={"train": _selected(train_ids)},
+                sides=("baseline",),
+                **bound,
+            ),
+            {"baseline": live_dir},
+        )
+        say(f"  live: {observed['passed']}/{observed['total']} on train")
 
         # 2. ask the agent for one edit
         say("  asking the agent for one harness edit")
         ws_dir = root / f"round-{rnd}" / "propose"
         ws_dir.mkdir(parents=True, exist_ok=True)
         harness_tree.write_tree(surface, live, ws_dir, stubs=False)
-        prompt = build_proposal_prompt(live, before, surface)
+        prompt = build_proposal_prompt(live, observed, surface)
         # The same engine the desktop client uses. A proposal written by a
         # different actor than the one being measured would make the round
         # unfalsifiable.
@@ -297,48 +364,60 @@ def improve(
             say(f"  refused at {verdict.level}: {verdict.reason[:160]}")
             continue
 
-        # 4. measure the candidate on the train split, then on held-out
+        # 4. Register both sides and both splits, then run them. The registration
+        # is signed before any of these results exist, so a copied answer from
+        # an earlier round is a different binding and is not a score.
+        cand_digest = content_hash(candidate)
         cand_dir = root / f"round-{rnd}" / "candidate"
         harness_tree.write_tree(surface, candidate, cand_dir, stubs=False)
+        decision = plan_batch(
+            batch_id=new_batch_id(),
+            batch_kind="promotion-decision",
+            candidate_digest=cand_digest,
+            baseline_digest=gen.content_hash,
+            purpose_tasks={
+                "train": _selected(train_ids),
+                "promotion": _selected(held_ids),
+            },
+            sides=("baseline", "candidate"),
+            **bound,
+        )
         say(f"  measuring candidate on {len(train_ids)} train tasks")
-        after = TS.run_set(adapter, cand_dir, task_ids=train_ids,
-                           tag=f"r{rnd}-cand", timeout=timeout_per_task)
-        say(f"  candidate: {after['passed']}/{after['total']} on train")
-
-        train_diff = TS.compare(before, after)
+        _ignored, scores = _measure(
+            decision,
+            {"baseline": live_dir, "candidate": cand_dir},
+        )
+        train_diff = diff_for(decision, scores, "train")
+        held_diff = diff_for(decision, scores, "promotion")
         proposal.gate = verdict
-        proposal.gate.delta = {**verdict.delta, "train": train_diff}
+        proposal.gate.delta = {**verdict.delta, "train": train_diff, "heldout": held_diff}
+        say(f"  candidate train net {train_diff['net']:+d}, held-out {held_diff['net']:+d}")
 
-        if train_diff["net"] <= 0:
-            say(f"  refused: train net {train_diff['net']:+d} (no improvement)")
+        unscored = [score for score in scores if not score.get("scoreable")]
+        if unscored or train_diff["net"] <= 0 or held_diff["net"] < 0:
+            if unscored:
+                say(f"  refused: {len(unscored)} trial(s) have no score")
+            elif train_diff["net"] <= 0:
+                say(f"  refused: train net {train_diff['net']:+d} (no improvement)")
+            else:
+                say("  refused: it overfit the train split")
             proposal.seconds = time.time() - started
             out.append(proposal)
             continue
 
-        # 5. held-out, never shown to the proposer
-        say(f"  checking held-out on {len(held_ids)} tasks")
-        live_h = TS.run_set(adapter, store.materialise(gen.id, root / f"liveh-{rnd}"),
-                            task_ids=held_ids, tag=f"r{rnd}-liveh",
-                            timeout=timeout_per_task)
-        cand_h = TS.run_set(adapter, cand_dir, task_ids=held_ids,
-                            tag=f"r{rnd}-candh", timeout=timeout_per_task)
-        held_diff = TS.compare(live_h, cand_h)
-        proposal.gate.delta["heldout"] = held_diff
-        say(f"  held-out net {held_diff['net']:+d}")
-
-        if held_diff["net"] < 0:
-            say("  refused: it overfit the train split")
-            proposal.seconds = time.time() - started
-            out.append(proposal)
-            continue
-
-        # 6. accept
+        # 5. Adopt only through the attested batch. store.commit(ref="stable")
+        # is not this path.
         try:
-            new_gen = store.commit(gen.id, candidate, kind="manual", ref="stable",
-                                   note=proposal.note[:200] or f"round {rnd}",
-                                   evidence={"train.json": json.dumps(train_diff),
-                                             "heldout.json": json.dumps(held_diff)})
-        except StoreError as exc:
+            new_gen = adopt(
+                store,
+                tree=candidate,
+                ledger=ledger,
+                trust=trust,
+                batch_id=decision["batch_id"],
+                runs_root=Path(adapter.root),
+                note=proposal.note[:200] or f"round {rnd}",
+            )
+        except (AdoptionError, StoreError) as exc:
             proposal.note = str(exc)
             proposal.seconds = time.time() - started
             out.append(proposal)

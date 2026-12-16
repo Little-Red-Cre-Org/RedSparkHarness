@@ -49,9 +49,15 @@ import os
 import re
 import shutil
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator, Mapping
+
+try:
+    import fcntl
+except ImportError:  # Windows has no flock; ref_lock refuses there.
+    fcntl = None
 
 from harness2.core import tree as harness_tree
 from harness2.core.tree import SurfaceSpec, Tree
@@ -202,10 +208,13 @@ class Store:
 
     # What this process has already seen: the highest generation number and every
     # content hash, or empty when unknown. Generation directories are immutable and
-    # ids only grow, so these survive external writes and never need invalidating --
-    # a listing on first use repairs anything another process added.
+    # ids only grow. The cache can be stale-low after another process writes;
+    # ``reread`` replaces it with a listing before an attested publish predicts
+    # the next id. ``_attested_depth`` is non-zero only while that publish is
+    # moving the pointer, which is what a production library allows.
     _top: int = field(default=0, init=False, repr=False)
     _hashes: dict[str, str] = field(default_factory=dict, init=False, repr=False)
+    _attested_depth: int = field(default=0, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.root = Path(self.root)
@@ -232,6 +241,116 @@ class Store:
 
     def evidence_dir(self, gen_id: str) -> Path:
         return self.gen_dir(gen_id) / EVIDENCE_DIR
+
+    @property
+    def library(self) -> str:
+        """``research`` unless ``library.json`` says ``production``.
+
+        A missing file stays research so existing stores and unit tests keep the
+        manual promote path. Production refuses that path at the pointer.
+        """
+        path = self.root / "library.json"
+        if not path.is_file():
+            return "research"
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise StoreError(f"unreadable library.json in {self.root}: {exc}") from exc
+        name = data.get("library", "research") if isinstance(data, dict) else None
+        if name not in ("research", "production"):
+            raise StoreError(f"unknown library {name!r}; expected research or production")
+        return str(name)
+
+    def declare_library(self, name: str) -> str:
+        """Record which rules move ``stable``. Production cannot be downgraded."""
+        if name not in ("research", "production"):
+            raise StoreError(f"unknown library {name!r}; expected research or production")
+        if self.library == "production" and name != "production":
+            raise StoreError("a production library cannot be changed back to research")
+        self.root.mkdir(parents=True, exist_ok=True)
+        path = self.root / "library.json"
+        body = json.dumps({"library": name}, indent=2, sort_keys=True) + "\n"
+        tmp = path.with_suffix(f".json.{os.getpid()}.tmp")
+        tmp.write_text(body, encoding="utf-8")
+        os.replace(tmp, path)
+        return name
+
+    @contextmanager
+    def attested(self):
+        """Allow the enclosed ``commit`` to move a production ``stable`` pointer."""
+        self._attested_depth += 1
+        try:
+            yield
+        finally:
+            self._attested_depth -= 1
+
+    @contextmanager
+    def ref_lock(self, name: str):
+        """Hold an exclusive lock on ``refs/<name>.lock`` for one publish.
+
+        ``flock`` follows the open file description. It is not recursive: taking
+        it again on a second descriptor deadlocks, so ``_write`` and ``set_ref``
+        do not lock. Two threads in one process are not a reliable test of this
+        lock; two processes are. A crash closes the descriptor and drops it.
+        """
+        self.ref_path(name)  # validate the name before creating the lock file
+        if fcntl is None:
+            raise StoreError("ref locks need fcntl.flock; this platform does not have it")
+        self.refs_dir.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.refs_dir / f"{name}.lock", os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+    def _guard_stable_move(self, name: str, gen_id: str | None, *, by: str) -> None:
+        """Refuse an unattested move of a production stable pointer.
+
+        The first pointer (``by='init'`` while none exists) and a rollback to an
+        ancestor or an attested generation stay available. Every other stable
+        move has to happen inside ``attested()``, which only the sealed batch
+        path enters.
+        """
+        if name != "stable" or self.library != "production" or self._attested_depth > 0:
+            return
+        current = self.get_ref(name)
+        if by == "init" and current is None:
+            return
+        if by in ("rollback", "cli") and current is not None and gen_id is not None:
+            if self._is_ancestor(gen_id, current.generation) or self._has_attestation(gen_id):
+                return
+        raise StoreError(
+            "a production library only moves stable through an attested batch, "
+            "the first init, or a rollback to an ancestor or an attested generation"
+        )
+
+    def _is_ancestor(self, gen_id: str, of_id: str) -> bool:
+        if gen_id == of_id:
+            return False
+        try:
+            return any(item.id == gen_id for item in self.lineage(of_id))
+        except StoreError:
+            return False
+
+    def _has_attestation(self, gen_id: str) -> bool:
+        path = self.evidence_dir(gen_id) / "attestation.json"
+        if not path.is_file():
+            return False
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        signature = doc.get("signature") if isinstance(doc, dict) else None
+        return (
+            isinstance(doc, dict)
+            and doc.get("contract") == "Attestation"
+            and isinstance(signature, str)
+            and len(signature) == 64
+        )
 
     # -- create ----------------------------------------------------------------
 
@@ -277,7 +396,14 @@ class Store:
         ref: str | None = None,
         evidence: Mapping[str, str] | None = None,
     ) -> Generation:
-        """Write a generation and, when `ref` is given, move that pointer to it."""
+        """Write a generation and, when `ref` is given, move that pointer to it.
+
+        A production ``stable`` move is refused before the generation is written,
+        unless this call is inside ``attested()``. A crash in ``set_ref`` after
+        the write leaves the pointer where it was.
+        """
+        if ref is not None:
+            self._guard_stable_move(ref, None, by=f"{kind}-commit")
         gen = self._write(parent, tree, kind=kind, note=note, evidence=evidence)
         if ref is not None:
             self.set_ref(ref, gen.id, by=f"{kind}-commit", reason=note)
@@ -390,10 +516,19 @@ class Store:
         once per write.
         """
         if self._top == 0:
-            gens = self.generations()
-            self._top = max((int(g.id[1:]) for g in gens), default=0)
-            self._hashes = {g.content_hash: g.id for g in gens}
+            self.reread()
         return self._top, self._hashes
+
+    def reread(self) -> None:
+        """Replace the cached id index with what is on disk now.
+
+        Call this under ``ref_lock`` before predicting ``g{top+1}``. Leaving
+        ``_top`` at zero would make that prediction ``g0001`` on a store that
+        already has generations, because a zero means "not loaded yet".
+        """
+        gens = self.generations()
+        self._top = max((int(item.id[1:]) for item in gens), default=0)
+        self._hashes = {item.content_hash: item.id for item in gens}
 
     def _make_readonly(self, d: Path) -> None:
         """Best-effort write protection. POSIX bits do not stop the owner on Windows, so the
@@ -475,6 +610,7 @@ class Store:
     def set_ref(self, name: str, gen_id: str, *, by: str = "", reason: str = "") -> Ref:
         """Point `name` at `gen_id`. Atomic: write a temp file, then `os.replace`."""
         self.get(gen_id)  # refuse a dangling pointer up front
+        self._guard_stable_move(name, gen_id, by=by)
         self.refs_dir.mkdir(parents=True, exist_ok=True)
         ref = Ref(name=name, generation=gen_id, updated_at=time.time(), by=by, reason=reason)
         target = self.ref_path(name)

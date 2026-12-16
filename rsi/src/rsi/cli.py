@@ -142,6 +142,12 @@ def cmd_show(args) -> int:
 
 def cmd_promote(args) -> int:
     store = _store(args)
+    if store.library == "production" and not args.no_ref:
+        print(
+            "error: a production library only moves stable through an attested batch",
+            file=sys.stderr,
+        )
+        return 2
     parent = args.parent or store.current(args.ref).id
     src = Path(args.from_dir)
     from harness2.core import tree as ht

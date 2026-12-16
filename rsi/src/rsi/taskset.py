@@ -414,64 +414,36 @@ class TaskSetAdapter:
             raise ValueError("systemprompt.md is empty; the agent gets no instruction.")
 
     def execute(
-        self, task_id: str, harness_dir: Path | None, run_id: str, *, timeout: int | None = None
+        self,
+        task_id: str,
+        harness_dir: Path | None,
+        run_id: str,
+        *,
+        timeout: int | None = None,
+        identity: dict | None = None,
+        trust=None,
+        retry_limit: int = 0,
     ) -> Path:
-        """Run the agent on one task.
+        """Run the agent on one task and return the sealed run directory.
 
-        This adapter does not embed an agent loop: it drives rsi.agent with the
-        harness tree materialised for this run, keeping one agent implementation
-        in the repository instead of two that drift apart.
+        The same identity is not run twice: a signed receipt with matching
+        answer bytes is reused. A file that merely sits at
+        ``runs/<run_id>/answer.txt`` is not a result. The run id is only one
+        field of the identity, together with the harness, model, environment,
+        and scorer version.
         """
-        from .agent import Workspace, harness_system_prompt
-        from .runner import make_runner
+        from .trials import execute_sealed
 
-        run_dir = self.root / "runs" / run_id
-        run_dir.mkdir(parents=True, exist_ok=True)
-        out = run_dir / RESULT_FILE
-        if out.is_file():
-            return run_dir  # idempotent by run_id, as the protocol asks
-
-        work = run_dir / "workspace"
-        work.mkdir(parents=True, exist_ok=True)
-        for name, body in self.by_id[task_id].files.items():
-            p = work / name
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(body, encoding="utf-8", newline="\n")
-
-        tree = self._harness_tree(harness_dir)
-        surface = self.surface()
-        prompt = harness_system_prompt(surface, tree)
-        # The same engine every other path uses, so a task-set score and a
-        # session score are measurements of one actor.
-        agent = make_runner(timeout=float(timeout or 120))
-        try:
-            result = agent.run(self.by_id[task_id].prompt, Workspace(work), tree, surface)
-        finally:
-            close = getattr(agent, "close", None)
-            if close is not None:
-                close()
-        out.write_text(result.final or "", encoding="utf-8", newline="\n")
-        (run_dir / TRANSCRIPT_FILE).write_text(
-            result.transcript(), encoding="utf-8", newline="\n"
+        return execute_sealed(
+            self,
+            task_id,
+            harness_dir,
+            run_id,
+            timeout=timeout,
+            identity=identity,
+            trust=trust,
+            retry_limit=retry_limit,
         )
-        (run_dir / "meta.json").write_text(
-            json.dumps(
-                {
-                    "task": task_id,
-                    "system_prompt": prompt,
-                    "ok": result.ok,
-                    "error": result.error,
-                    "seconds": round(result.seconds, 2),
-                    "steps": len(result.steps),
-                    "prompt_tokens": result.prompt_tokens,
-                    "completion_tokens": result.completion_tokens,
-                },
-                indent=2,
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-        return run_dir
 
     def _harness_tree(self, harness_dir: Path | None) -> Tree:
         if harness_dir is not None:

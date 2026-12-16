@@ -229,8 +229,21 @@ class LiveHarness:
 
         The gate runs OUTSIDE the swap lock: it reads the live tree once, then spends its
         time in subprocesses. Only the commit moves the pointer, under both locks.
+
+        A production library does not use this route. The attested batch is the
+        only publish path, and this method returns before the gate or the commit.
         """
         from .gate import gate
+
+        if getattr(self.store, "library", "research") == "production":
+            payload = {
+                "ok": False,
+                "level": "adopt",
+                "reason": "a production library only moves stable through an attested batch",
+                "generation": None,
+            }
+            self.events.emit("adoption.rejected", **payload)
+            return payload
 
         with self._write_lock:
             with self._swap_lock:

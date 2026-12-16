@@ -1,0 +1,1006 @@
+# Copyright 2026 Little-Red-Cre-Org
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Bind a trial to the candidate that produced it, then adopt only a full batch.
+
+``taskset`` used to treat ``runs/<tag>-<task>/answer.txt`` as a finished run.
+The tag does not name the harness, the model, or the batch, so a later
+candidate inherited the previous answer and could be promoted without solving
+anything. A run is reusable only when a signed receipt matches the whole
+identity and the answer bytes still hash to that receipt. Promotion recomputes
+the score in another process and moves ``stable`` only while the parent is
+still the generation that was compared.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+from typing import Mapping
+
+from .contracts import (
+    FORMAT_VERSION,
+    HARNESS_PAYLOAD,
+    SCORER_VERSION,
+    canonical,
+    generation_manifest_document,
+    policy_bundle_document,
+    sha256_canonical,
+)
+from .store import Store, StoreError, content_hash
+
+IDENTITY_FIELDS = (
+    "format_version",
+    "experiment_id",
+    "batch_id",
+    "purpose",
+    "trial_id",
+    "side",
+    "task_id",
+    "task_digest",
+    "tree_digest",
+    "candidate_digest",
+    "parent_id",
+    "parent_digest",
+    "repo_snapshot",
+    "model",
+    "reasoning",
+    "proposer_model",
+    "runtime",
+    "toolchain",
+    "environment",
+    "permissions",
+    "budget",
+    "seed",
+    "scorer_version",
+    "execution_policy",
+)
+
+PURPOSES = ("train", "promotion", "blind", "dev")
+SIDES = ("baseline", "candidate")
+TERMINAL = ("finished", "empty", "error", "timeout", "model_mismatch")
+ROLES = ("orchestrator", "execution", "scorer")
+_SAFE_ID = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+
+
+class TrialError(StoreError):
+    """A trial record cannot be sealed, resumed, or scored."""
+
+
+class AdoptionError(StoreError):
+    """The batch is not evidence enough to move stable. The pointer stays."""
+
+
+class ParentMoved(AdoptionError):
+    """Stable is no longer the parent this batch was compared against."""
+
+
+def runtime_label() -> str:
+    return f"cpython-{sys.version_info.major}.{sys.version_info.minor}"
+
+
+def task_input_digest(task_id: str, prompt: str, files: Mapping[str, str]) -> str:
+    body = {
+        "id": task_id,
+        "prompt": prompt,
+        "files": {name: files[name] for name in sorted(files)},
+    }
+    return sha256_canonical(body)
+
+
+def freeze_identity(fields: Mapping) -> dict:
+    missing = [key for key in IDENTITY_FIELDS if key not in fields]
+    if missing:
+        raise TrialError("identity missing " + ", ".join(missing))
+    body = {key: fields[key] for key in IDENTITY_FIELDS}
+    if body["format_version"] != FORMAT_VERSION:
+        raise TrialError(f"identity format {body['format_version']} is not {FORMAT_VERSION}")
+    if body["purpose"] not in PURPOSES:
+        raise TrialError(f"unknown purpose {body['purpose']!r}")
+    if body["side"] not in SIDES:
+        raise TrialError(f"unknown side {body['side']!r}")
+    if body["scorer_version"] != SCORER_VERSION:
+        raise TrialError("scorer version is not " + SCORER_VERSION)
+    digest = sha256_canonical(body)
+    sealed = dict(body)
+    sealed["binding_digest"] = digest
+    return sealed
+
+
+def check_identity(identity: Mapping) -> dict:
+    frozen = freeze_identity(identity)
+    if frozen["binding_digest"] != identity.get("binding_digest"):
+        raise TrialError("binding digest does not match the trial fields")
+    return frozen
+
+
+class Trust:
+    """Role keys kept outside the candidate workspace."""
+
+    def __init__(self, root: Path | str) -> None:
+        self.root = Path(root)
+
+    @classmethod
+    def open(cls, root: Path | str) -> Trust:
+        path = Path(root)
+        path.mkdir(parents=True, exist_ok=True)
+        os.chmod(path, 0o700)
+        trust = cls(path)
+        for role in ROLES:
+            key = path / f"{role}.key"
+            if not key.is_file():
+                key.write_bytes(os.urandom(32))
+            os.chmod(key, 0o600)
+        roles = path / "roles.json"
+        if not roles.is_file():
+            _atomic_text(
+                roles,
+                json.dumps({"format_version": FORMAT_VERSION, "roles": list(ROLES)}, indent=2),
+            )
+        return trust
+
+    def roles(self) -> list[str]:
+        try:
+            data = json.loads((self.root / "roles.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise TrialError(f"unreadable trust roles: {exc}") from exc
+        found = data.get("roles")
+        if not isinstance(found, list):
+            raise TrialError("trust roles.json has no role list")
+        return [str(role) for role in found]
+
+    def _key(self, role: str) -> bytes:
+        if role not in self.roles():
+            raise TrialError(f"role {role!r} is not in the trust list")
+        path = self.root / f"{role}.key"
+        try:
+            return path.read_bytes()
+        except OSError as exc:
+            raise TrialError(f"missing key for {role}: {exc}") from exc
+
+    def sign(self, role: str, payload: Mapping) -> str:
+        body = {key: value for key, value in payload.items() if key != "signature"}
+        mac = hmac.new(self._key(role), canonical(body).encode("utf-8"), hashlib.sha256)
+        return mac.hexdigest()
+
+
+def verify_signature(trust: Trust, role: str, payload: Mapping) -> bool:
+    got = payload.get("signature")
+    if not isinstance(got, str) or len(got) != 64:
+        return False
+    try:
+        expected = trust.sign(role, payload)
+    except TrialError:
+        return False
+    return hmac.compare_digest(expected, got)
+
+
+def _safe_name(value: str) -> str:
+    if not value or any(ch not in _SAFE_ID for ch in value):
+        raise TrialError(f"refused unsafe id {value!r}")
+    return value
+
+
+def _atomic_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, path)
+
+
+def _read_json(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def run_dir(root: Path | str, identity: Mapping) -> Path:
+    digest = str(identity.get("binding_digest") or "")
+    if len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest):
+        raise TrialError("binding digest is not 64 hex characters")
+    return Path(root) / "runs" / digest
+
+
+def assert_separated(workspace: Path, trust_root: Path) -> None:
+    work = workspace.resolve()
+    trust = trust_root.resolve()
+    if trust == work or work in trust.parents or trust in work.parents:
+        raise TrialError("trust keys must sit outside the candidate workspace")
+
+
+class Ledger:
+    def __init__(self, root: Path | str) -> None:
+        self.root = Path(root)
+
+    def batch_path(self, batch_id: str) -> Path:
+        return self.root / "batches" / f"{_safe_name(batch_id)}.json"
+
+    def score_path(self, binding_digest: str) -> Path:
+        return self.root / "scores" / f"{_safe_name(binding_digest)}.json"
+
+    def read_batch(self, batch_id: str) -> dict:
+        data = _read_json(self.batch_path(batch_id))
+        if data is None:
+            raise TrialError(f"no registered batch {batch_id}")
+        return data
+
+
+def new_batch_id() -> str:
+    return "b" + uuid.uuid4().hex
+
+
+def plan_batch(
+    *,
+    experiment_id: str,
+    batch_id: str,
+    batch_kind: str,
+    parent_id: str,
+    parent_digest: str,
+    candidate_digest: str,
+    baseline_digest: str,
+    purpose_tasks: Mapping[str, list],
+    sides: tuple[str, ...],
+    model: str,
+    proposer_model: str,
+    reasoning: str,
+    environment: str,
+    repo_snapshot: str,
+    permissions: str,
+    budget: str,
+    seed: str,
+    retry_limit: int = 0,
+    failure_policy: str = "record",
+) -> dict:
+    """The full trial list. Call this before any of those trials produce a result."""
+    if not purpose_tasks:
+        raise TrialError("a batch needs at least one purpose")
+    trials: list[dict] = []
+    for purpose, tasks in purpose_tasks.items():
+        if purpose not in PURPOSES:
+            raise TrialError(f"unknown purpose {purpose!r}")
+        if not tasks:
+            raise TrialError(f"purpose {purpose} has no tasks")
+        for task in tasks:
+            for side in sides:
+                if side not in SIDES:
+                    raise TrialError(f"unknown side {side!r}")
+                tree = candidate_digest if side == "candidate" else baseline_digest
+                trials.append(
+                    freeze_identity(
+                        {
+                            "format_version": FORMAT_VERSION,
+                            "experiment_id": experiment_id,
+                            "batch_id": batch_id,
+                            "purpose": purpose,
+                            "trial_id": f"{purpose}/{side}/{task.id}",
+                            "side": side,
+                            "task_id": task.id,
+                            "task_digest": task_input_digest(task.id, task.prompt, task.files),
+                            "tree_digest": tree,
+                            "candidate_digest": candidate_digest,
+                            "parent_id": parent_id,
+                            "parent_digest": parent_digest,
+                            "repo_snapshot": repo_snapshot,
+                            "model": model,
+                            "reasoning": reasoning,
+                            "proposer_model": proposer_model,
+                            "runtime": runtime_label(),
+                            "toolchain": "rsi-taskset",
+                            "environment": environment,
+                            "permissions": permissions,
+                            "budget": str(budget),
+                            "seed": str(seed),
+                            "scorer_version": SCORER_VERSION,
+                            "execution_policy": "sealed-v1",
+                        }
+                    )
+                )
+    ids = [item["trial_id"] for item in trials]
+    if len(ids) != len(set(ids)):
+        raise TrialError("duplicate trial id in one batch")
+    return {
+        "contract": "TrialBatch",
+        "format_version": FORMAT_VERSION,
+        "batch_kind": batch_kind,
+        "experiment_id": experiment_id,
+        "batch_id": batch_id,
+        "failure_policy": failure_policy,
+        "retry_limit": int(retry_limit),
+        "parent_id": parent_id,
+        "parent_digest": parent_digest,
+        "candidate_digest": candidate_digest,
+        "baseline_digest": baseline_digest,
+        "signer": "orchestrator",
+        "trials": trials,
+    }
+
+
+def register_batch(ledger: Ledger, trust: Trust, batch: dict, runs_root: Path) -> Path:
+    """Sign the batch. Refuse when a listed trial already has a sealed result."""
+    path = ledger.batch_path(batch["batch_id"])
+    if path.exists():
+        raise TrialError(f"batch {batch['batch_id']} is already registered")
+    for ident in batch["trials"]:
+        check_identity(ident)
+        state = inspect_run(run_dir(runs_root, ident), ident, trust)
+        if state in ("resume", "terminal"):
+            raise TrialError(
+                "trial "
+                + ident["trial_id"]
+                + " already has a result; register the batch before running it"
+            )
+    body = dict(batch)
+    body["signature"] = trust.sign("orchestrator", body)
+    _atomic_text(path, canonical(body))
+    return path
+
+
+def adhoc_identity(adapter, task_id: str, harness_dir: Path | None, run_id: str, *, timeout) -> dict:
+    """Identity for a caller that did not pre-register. Not adoptable."""
+    task = adapter.by_id[task_id]
+    tree = adapter._harness_tree(harness_dir)
+    model = str(getattr(adapter, "eval_model", "") or os.environ.get("RSI_AGENT_MODEL") or "unspecified")
+    environment = str(getattr(adapter, "eval_environment", "") or os.environ.get("RSI_EVAL_ENVIRONMENT") or "local")
+    return freeze_identity(
+        {
+            "format_version": FORMAT_VERSION,
+            "experiment_id": "adhoc",
+            "batch_id": "adhoc",
+            "purpose": "dev",
+            "trial_id": run_id,
+            "side": "candidate",
+            "task_id": task_id,
+            "task_digest": task_input_digest(task.id, task.prompt, task.files),
+            "tree_digest": content_hash(tree),
+            "candidate_digest": content_hash(tree),
+            "parent_id": "",
+            "parent_digest": "",
+            "repo_snapshot": str(getattr(adapter, "eval_snapshot", "") or "unpinned"),
+            "model": model,
+            "reasoning": "",
+            "proposer_model": "",
+            "runtime": runtime_label(),
+            "toolchain": "rsi-taskset",
+            "environment": environment,
+            "permissions": "workspace-only",
+            "budget": str(timeout or ""),
+            "seed": "0",
+            "scorer_version": SCORER_VERSION,
+            "execution_policy": "sealed-v1",
+        }
+    )
+
+
+def inspect_run(dest: Path, identity: Mapping, trust: Trust) -> str:
+    """Why ``dest`` may be resumed, kept as a recorded failure, or ignored."""
+    if not dest.is_dir():
+        return "missing"
+    receipt = _read_json(dest / "execution.json")
+    meta = _read_json(dest / "meta.json")
+    answer_path = dest / "answer.txt"
+    if receipt is None or meta is None or not answer_path.is_file():
+        return "partial"
+    if receipt.get("format_version") != FORMAT_VERSION or receipt.get("contract") != "ExecutionReceipt":
+        return "old-format"
+    if not verify_signature(trust, "execution", receipt):
+        return "bad-signature"
+    if receipt.get("identity") != identity:
+        return "identity"
+    if meta.get("binding_digest") != identity.get("binding_digest"):
+        return "identity"
+    data = answer_path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != receipt.get("answer_sha256") or len(data) != receipt.get("answer_bytes"):
+        return "checksum"
+    status = receipt.get("status")
+    if status == "finished" and data.strip():
+        return "resume"
+    if status in TERMINAL:
+        return "terminal"
+    return "old-format"
+
+
+def _answer_bytes(text: str) -> bytes:
+    data = text.encode("utf-8")
+    if data and not data.endswith(b"\n"):
+        data += b"\n"
+    return data
+
+
+def execute_sealed(
+    adapter,
+    task_id: str,
+    harness_dir: Path | None,
+    run_id: str,
+    *,
+    timeout: int | None = None,
+    identity: dict | None = None,
+    trust: Trust | None = None,
+    retry_limit: int = 0,
+) -> Path:
+    """Run one trial, or return a sealed directory for this same identity.
+
+    The directory name is the binding digest. ``runs/<run_id>/answer.txt`` is
+    not consulted: copying that legacy file, or an empty file, does not count.
+    """
+    from .agent import Workspace, harness_system_prompt
+    from .runner import make_runner
+
+    ident = check_identity(identity) if identity is not None else adhoc_identity(
+        adapter, task_id, harness_dir, run_id, timeout=timeout
+    )
+    if ident["task_id"] != task_id:
+        raise TrialError(f"trial task {ident['task_id']} != requested {task_id}")
+    trust = trust or Trust.open(Path(adapter.root) / ".trust")
+    dest = run_dir(adapter.root, ident)
+    state = inspect_run(dest, ident, trust)
+    if state in ("resume", "terminal"):
+        return dest
+
+    tree = adapter._harness_tree(harness_dir)
+    if content_hash(tree) != ident["tree_digest"]:
+        raise TrialError(
+            f"harness digest {content_hash(tree)} != trial tree {ident['tree_digest']}"
+        )
+    partial = (
+        Path(adapter.root)
+        / "runs"
+        / ".partial"
+        / f"{ident['binding_digest']}-{os.getpid()}-{time.time_ns()}"
+    )
+    work = partial / "workspace"
+    work.mkdir(parents=True)
+    assert_separated(work, trust.root)
+    task = adapter.by_id[task_id]
+    for name, body in task.files.items():
+        target = work / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body, encoding="utf-8", newline="\n")
+
+    attempts: list[dict] = []
+    result = None
+    status = "error"
+    answer = b""
+    error = ""
+    model_actual = ident["model"]
+    seconds_ms = 0
+    tokens = 0
+    limit = max(0, int(retry_limit))
+    for attempt in range(limit + 1):
+        agent = make_runner(
+            model=None if ident["model"] in ("", "unspecified") else ident["model"],
+            timeout=float(timeout or 120),
+        )
+        try:
+            result = agent.run(task.prompt, Workspace(work), tree, adapter.surface())
+        except TimeoutError as exc:
+            status, error, result = "timeout", str(exc), None
+            attempts.append({"n": attempt, "status": status, "error": error})
+        except Exception as exc:
+            status, error, result = "error", f"{type(exc).__name__}: {exc}", None
+            attempts.append({"n": attempt, "status": status, "error": error})
+        else:
+            model_actual = str(getattr(result, "model", "") or ident["model"])
+            answer = _answer_bytes(str(getattr(result, "final", "") or ""))
+            error = str(getattr(result, "error", "") or "")
+            seconds_ms = int(round(float(getattr(result, "seconds", 0) or 0) * 1000))
+            tokens = int(getattr(result, "prompt_tokens", 0) or 0) + int(
+                getattr(result, "completion_tokens", 0) or 0
+            )
+            if ident["model"] not in ("", "unspecified") and model_actual != ident["model"]:
+                status = "model_mismatch"
+            elif not answer.strip():
+                status = "empty"
+            elif error:
+                status = "error"
+            else:
+                status = "finished"
+            attempts.append({"n": attempt, "status": status, "error": error})
+        finally:
+            close = getattr(agent, "close", None)
+            if close is not None:
+                close()
+        if status == "finished":
+            break
+
+    transcript = ""
+    if result is not None and hasattr(result, "transcript"):
+        transcript = result.transcript()
+    prompt = harness_system_prompt(adapter.surface(), tree)
+    _write_sealed(
+        partial,
+        ident,
+        trust,
+        answer=answer,
+        status=status,
+        attempts=attempts,
+        transcript=transcript,
+        prompt=prompt,
+        error=error,
+        model_actual=model_actual,
+        seconds_ms=seconds_ms,
+        tokens=tokens,
+        task_id=task_id,
+    )
+    _publish(partial, dest)
+    return dest
+
+
+def _write_sealed(
+    partial: Path,
+    ident: dict,
+    trust: Trust,
+    *,
+    answer: bytes,
+    status: str,
+    attempts: list[dict],
+    transcript: str,
+    prompt: str,
+    error: str,
+    model_actual: str,
+    seconds_ms: int,
+    tokens: int,
+    task_id: str,
+) -> None:
+    (partial / "answer.txt").write_bytes(answer)
+    (partial / "trajectory.md").write_text(transcript, encoding="utf-8", newline="\n")
+    meta = {
+        "binding_digest": ident["binding_digest"],
+        "task": task_id,
+        "status": status,
+        "model": model_actual,
+        "error": error,
+        "seconds_ms": seconds_ms,
+        "tokens": tokens,
+        "system_prompt": prompt,
+        "identity": ident,
+    }
+    _atomic_text(partial / "meta.json", json.dumps(meta, indent=2, sort_keys=True))
+    receipt = {
+        "contract": "ExecutionReceipt",
+        "format_version": FORMAT_VERSION,
+        "signer": "execution",
+        "identity": ident,
+        "status": status,
+        "answer_sha256": hashlib.sha256(answer).hexdigest(),
+        "answer_bytes": len(answer),
+        "attempts": attempts,
+        "model_actual": model_actual,
+        "seconds_ms": seconds_ms,
+        "tokens": tokens,
+        "error": error,
+    }
+    receipt["signature"] = trust.sign("execution", receipt)
+    _atomic_text(partial / "execution.json", canonical(receipt))
+
+
+def _publish(partial: Path, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        grave = dest.parent / ".rejected" / f"{dest.name}-{time.time_ns()}"
+        grave.parent.mkdir(parents=True, exist_ok=True)
+        os.rename(dest, grave)
+    os.rename(partial, dest)
+
+
+def run_batch(adapter, batch: dict, harness_dirs: Mapping[str, Path | None], trust: Trust, *, timeout: int) -> list[dict]:
+    """Execute every pre-registered trial. One failure does not drop the rest."""
+    rows = []
+    for ident in batch["trials"]:
+        try:
+            dest = execute_sealed(
+                adapter,
+                ident["task_id"],
+                harness_dirs[ident["side"]],
+                ident["trial_id"],
+                timeout=timeout,
+                identity=ident,
+                trust=trust,
+                retry_limit=int(batch.get("retry_limit") or 0),
+            )
+            rows.append({"identity": ident, "dest": dest, "state": inspect_run(dest, ident, trust)})
+        except Exception as exc:
+            rows.append(
+                {
+                    "identity": ident,
+                    "dest": None,
+                    "state": "error",
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            )
+    return rows
+
+
+def _scorer_env() -> dict[str, str]:
+    """Environment for the scorer child.
+
+    The child cwd is the trust root, so a relative ``PYTHONPATH`` would point
+    at that directory and ``rsi`` would not import. Pin the directory that
+    actually contains this package.
+    """
+    env = os.environ.copy()
+    root = str(Path(__file__).resolve().parent.parent)
+    current = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = root if not current else root + os.pathsep + current
+    return env
+
+
+def score_sealed(task_id: str, answer: bytes, receipt: dict, trust: Trust) -> dict:
+    """Grade sealed bytes in a child process. The child is not given a workspace path."""
+    request = {
+        "task_id": task_id,
+        "answer_b64": base64.b64encode(answer).decode("ascii"),
+        "receipt": receipt,
+        "trust_root": str(trust.root),
+    }
+    proc = subprocess.run(
+        [sys.executable, "-m", "rsi.score_child"],
+        input=canonical(request).encode("utf-8"),
+        capture_output=True,
+        cwd=str(trust.root),
+        env=_scorer_env(),
+        check=False,
+    )
+    if proc.returncode != 0:
+        detail = proc.stderr.decode("utf-8", errors="replace")[-600:]
+        raise TrialError("independent scorer failed: " + detail)
+    try:
+        score = json.loads(proc.stdout.decode("utf-8"))
+    except ValueError as exc:
+        raise TrialError("scorer returned non-json") from exc
+    if not isinstance(score, dict) or not verify_signature(trust, "scorer", score):
+        raise TrialError("scorer returned an unsigned receipt")
+    return score
+
+
+def score_batch(ledger: Ledger, trust: Trust, batch: dict, runs_root: Path) -> list[dict]:
+    """Score every trial. Missing and rejected trials stay in the list."""
+    scores = []
+    for ident in batch["trials"]:
+        dest = run_dir(runs_root, ident)
+        receipt_path = dest / "execution.json"
+        answer_path = dest / "answer.txt"
+        receipt = _read_json(receipt_path)
+        answer = answer_path.read_bytes() if answer_path.is_file() else b""
+        if receipt is None or inspect_run(dest, ident, trust) not in ("resume", "terminal"):
+            score = _unsigned_rejection(ident, answer, status="missing")
+        else:
+            score = score_sealed(ident["task_id"], answer, receipt, trust)
+            if score.get("binding_digest") != ident["binding_digest"]:
+                score = _unsigned_rejection(ident, answer, status="identity")
+        _atomic_text(ledger.score_path(ident["binding_digest"]), canonical(score))
+        scores.append(score)
+    return scores
+
+
+def _unsigned_rejection(ident: Mapping, answer: bytes, *, status: str) -> dict:
+    return {
+        "contract": "ScoreReceipt",
+        "format_version": FORMAT_VERSION,
+        "signer": "scorer",
+        "scorer_version": SCORER_VERSION,
+        "binding_digest": ident.get("binding_digest", ""),
+        "execution_sha256": "",
+        "answer_sha256": hashlib.sha256(answer).hexdigest(),
+        "task_id": ident.get("task_id", ""),
+        "scoreable": False,
+        "passed": False,
+        "value_ok": False,
+        "shape": "rejected",
+        "status": status,
+        "signature": "",
+    }
+
+
+def diff_for(batch: dict, scores: list[dict], purpose: str) -> dict:
+    by_binding = {score.get("binding_digest"): score for score in scores}
+    base: dict[str, dict] = {}
+    cand: dict[str, dict] = {}
+    for ident in batch["trials"]:
+        if ident["purpose"] != purpose:
+            continue
+        score = by_binding.get(ident["binding_digest"]) or {}
+        if not score.get("scoreable"):
+            continue
+        bucket = base if ident["side"] == "baseline" else cand
+        bucket[ident["task_id"]] = score
+    shared = sorted(set(base) & set(cand))
+    gained = [task for task in shared if cand[task]["passed"] and not base[task]["passed"]]
+    lost = [task for task in shared if base[task]["passed"] and not cand[task]["passed"]]
+    return {
+        "shared": len(shared),
+        "gained": gained,
+        "lost": lost,
+        "net": len(gained) - len(lost),
+        "baseline_pass": sum(1 for task in shared if base[task]["passed"]),
+        "candidate_pass": sum(1 for task in shared if cand[task]["passed"]),
+    }
+
+
+def prompt_summary(adapter, batch: dict, scores: list[dict], runs_root: Path):
+    """Rows the proposer may see. Blind rows are left marked so the prompt refuses them."""
+    from . import taskset as TS
+
+    by_binding = {score.get("binding_digest"): score for score in scores}
+    rows = []
+    for ident in batch["trials"]:
+        score = by_binding.get(ident["binding_digest"]) or {}
+        answer = run_dir(runs_root, ident) / "answer.txt"
+        text = answer.read_text(encoding="utf-8", errors="replace") if answer.is_file() else ""
+        scoreable = bool(score.get("scoreable"))
+        rows.append(
+            {
+                "task": ident["task_id"],
+                "domain": adapter.domain_of(ident["task_id"]),
+                "purpose": ident["purpose"],
+                "passed": bool(score.get("passed")) and scoreable,
+                "value_ok": bool(score.get("value_ok")) and scoreable,
+                "shape": score.get("shape") or score.get("status") or "missing",
+                "delivered": text.strip()[:400],
+                "seconds": 0.0,
+                "tokens": 0,
+            }
+        )
+    return TS.summarise(rows)
+
+
+def _load_signed_batch(ledger: Ledger, trust: Trust, batch_id: str) -> dict:
+    batch = ledger.read_batch(batch_id)
+    if not verify_signature(trust, "orchestrator", batch):
+        raise AdoptionError("batch signature is not from the orchestrator role")
+    if batch.get("format_version") != FORMAT_VERSION or batch.get("batch_kind") != "promotion-decision":
+        raise AdoptionError("only a registered promotion-decision batch can move stable")
+    if any(ident.get("purpose") == "blind" for ident in batch.get("trials") or []):
+        raise AdoptionError("a blind trial cannot be part of a promotion batch")
+    ids = [ident.get("trial_id") for ident in batch["trials"]]
+    if len(ids) != len(set(ids)):
+        raise AdoptionError("duplicate trial id")
+    return batch
+
+
+def _fresh_scores(trust: Trust, batch: dict, runs_root: Path) -> list[dict]:
+    scores = []
+    for ident in batch["trials"]:
+        ident = check_identity(ident)
+        if ident["batch_id"] != batch["batch_id"]:
+            raise AdoptionError("trial " + ident["trial_id"] + " belongs to another batch")
+        if ident["side"] == "candidate" and ident["tree_digest"] != batch["candidate_digest"]:
+            raise AdoptionError("candidate trial is not bound to the candidate tree")
+        if ident["side"] == "baseline" and ident["tree_digest"] != batch["baseline_digest"]:
+            raise AdoptionError("baseline trial is not bound to the parent tree")
+        dest = run_dir(runs_root, ident)
+        if inspect_run(dest, ident, trust) not in ("resume", "terminal"):
+            raise AdoptionError("trial " + ident["trial_id"] + " has no sealed execution")
+        receipt = _read_json(dest / "execution.json")
+        answer = (dest / "answer.txt").read_bytes()
+        score = score_sealed(ident["task_id"], answer, receipt or {}, trust)
+        if not score.get("scoreable") or score.get("binding_digest") != ident["binding_digest"]:
+            raise AdoptionError(
+                "trial " + ident["trial_id"] + " is not scoreable (" + str(score.get("status")) + ")"
+            )
+        scores.append(score)
+    return scores
+
+
+def _require_complete(batch: dict, scores: list[dict]) -> None:
+    purposes = {ident["purpose"] for ident in batch["trials"]}
+    if purposes != {"train", "promotion"}:
+        raise AdoptionError("a promotion batch needs the train split and the promotion split")
+    for purpose in ("train", "promotion"):
+        tasks = {ident["task_id"] for ident in batch["trials"] if ident["purpose"] == purpose}
+        if not tasks:
+            raise AdoptionError(f"{purpose} split is empty")
+        for side in SIDES:
+            got = {
+                ident["task_id"]
+                for ident in batch["trials"]
+                if ident["purpose"] == purpose and ident["side"] == side
+            }
+            if got != tasks:
+                raise AdoptionError(f"{purpose} {side} does not cover every task")
+    if len(scores) != len(batch["trials"]):
+        raise AdoptionError("score count does not match the registered trial list")
+
+
+def adopt(
+    store: Store,
+    *,
+    tree: Mapping[str, str],
+    ledger: Ledger,
+    trust: Trust,
+    batch_id: str,
+    runs_root: Path,
+    note: str = "",
+    ref: str = "stable",
+    workspace: str = "",
+) -> "object":
+    """Move ``ref`` only when the sealed batch still compares against the live parent."""
+    batch = _load_signed_batch(ledger, trust, batch_id)
+    if content_hash(tree) != batch["candidate_digest"]:
+        raise AdoptionError("candidate tree digest does not match the registered batch")
+    scores = _fresh_scores(trust, batch, runs_root)
+    _require_complete(batch, scores)
+    stored_mismatch = _stored_scores_mismatch(ledger, scores)
+    if stored_mismatch:
+        raise AdoptionError(stored_mismatch)
+    train = diff_for(batch, scores, "train")
+    promotion = diff_for(batch, scores, "promotion")
+    expected_train = {ident["task_id"] for ident in batch["trials"] if ident["purpose"] == "train"}
+    expected_promotion = {
+        ident["task_id"] for ident in batch["trials"] if ident["purpose"] == "promotion"
+    }
+    if train["shared"] != len(expected_train) or promotion["shared"] != len(expected_promotion):
+        raise AdoptionError("not every registered task has a score on both sides")
+    if train["net"] <= 0:
+        raise AdoptionError(f"train net {train['net']:+d} does not improve on the parent")
+    if promotion["net"] < 0:
+        raise AdoptionError(f"promotion net {promotion['net']:+d} regressed")
+
+    attestation = {
+        "contract": "Attestation",
+        "format_version": FORMAT_VERSION,
+        "batch_id": batch["batch_id"],
+        "experiment_id": batch["experiment_id"],
+        "parent_id": batch["parent_id"],
+        "parent_digest": batch["parent_digest"],
+        "candidate_digest": batch["candidate_digest"],
+        "trial_ids": [ident["trial_id"] for ident in batch["trials"]],
+        "score_digests": [sha256_canonical(score) for score in scores],
+        "train": train,
+        "promotion": promotion,
+        "signer": "orchestrator",
+    }
+    attestation["signature"] = trust.sign("orchestrator", attestation)
+    bundle = policy_bundle_document(
+        payload_kind=HARNESS_PAYLOAD,
+        parent_id=batch["parent_id"],
+        parent_digest=batch["parent_digest"],
+        content_digest=batch["candidate_digest"],
+        allowed_fields=sorted(tree),
+        scope="harness",
+        source_evidence=[batch["batch_id"]],
+    )
+    with store.ref_lock(ref):
+        store.reread()
+        current = store.current(ref)
+        if current.id != batch["parent_id"] or current.content_hash != batch["parent_digest"]:
+            raise ParentMoved(
+                f"stable is {current.id} ({current.content_hash}), not compared parent "
+                f"{batch['parent_id']} ({batch['parent_digest']}); re-evaluate"
+            )
+        predicted = f"g{store._top + 1:04d}"
+        manifest = generation_manifest_document(
+            payload_kind=HARNESS_PAYLOAD,
+            workspace=workspace,
+            stable_generation=predicted,
+            policy_digest=batch["candidate_digest"],
+            experience_digest="",
+            parent_id=batch["parent_id"],
+            parent_digest=batch["parent_digest"],
+            signers=["orchestrator", "execution", "scorer"],
+            approver="attested-batch",
+            allowed_fields=sorted(tree),
+            validation={
+                "batch_id": batch["batch_id"],
+                "train_net": train["net"],
+                "promotion_net": promotion["net"],
+            },
+            last_good_generation=batch["parent_id"],
+        )
+        evidence = {
+            "attestation.json": canonical(attestation),
+            "policy-bundle.json": canonical(bundle),
+            "generation-manifest.json": canonical(manifest),
+            "train.json": canonical(train),
+            "promotion.json": canonical(promotion),
+            "heldout.json": canonical(promotion),
+        }
+        try:
+            with store.attested():
+                gen = store.commit(
+                    batch["parent_id"],
+                    tree,
+                    kind="auto",
+                    note=note,
+                    ref=ref,
+                    evidence=evidence,
+                )
+        except FileExistsError as exc:
+            raise AdoptionError(
+                "generation id was taken while adopting; stable was not moved"
+            ) from exc
+        if gen.id != predicted or store.current(ref).id != gen.id:
+            if store.get_ref(ref) and store.get_ref(ref).generation == gen.id:
+                store.rollback(batch["parent_id"], name=ref, by="rollback")
+            raise AdoptionError("adopt did not publish the predicted generation")
+        if content_hash(store.tree_of(gen.id)) != batch["candidate_digest"]:
+            store.rollback(batch["parent_id"], name=ref, by="rollback")
+            raise AdoptionError("published tree does not match the candidate digest")
+        return gen
+
+
+def _stored_scores_mismatch(ledger: Ledger, scores: list[dict]) -> str:
+    for score in scores:
+        path = ledger.score_path(str(score.get("binding_digest") or ""))
+        stored = _read_json(path)
+        if stored is None:
+            return "missing stored score for " + str(score.get("task_id"))
+        if canonical(stored) != canonical(score):
+            return "stored score does not match a fresh score for " + str(score.get("task_id"))
+    return ""
+
+
+def export_generation_manifest(store: Store, gen_id: str, trust: Trust, *, workspace: str = "") -> dict:
+    """Rebuild the v1 manifest from an attested generation. Research commits have none."""
+    path = store.evidence_dir(gen_id) / "attestation.json"
+    attestation = _read_json(path)
+    if attestation is None:
+        raise StoreError(
+            f"{gen_id} has no attestation; a research promote cannot be exported as a manifest"
+        )
+    if not verify_signature(trust, "orchestrator", attestation):
+        raise StoreError(f"{gen_id} attestation signature does not verify")
+    gen = store.get(gen_id)
+    if gen.content_hash != attestation.get("candidate_digest"):
+        raise StoreError(f"{gen_id} tree does not match its attestation")
+    if gen.parent != attestation.get("parent_id"):
+        raise StoreError(f"{gen_id} parent does not match its attestation")
+    on_disk = _read_json(store.evidence_dir(gen_id) / "generation-manifest.json")
+    if on_disk is None:
+        raise StoreError(f"{gen_id} is missing generation-manifest.json")
+    if workspace and on_disk.get("workspace") not in ("", workspace):
+        raise StoreError("manifest workspace does not match the requested workspace")
+    if on_disk.get("policy_digest") != gen.content_hash:
+        raise StoreError("manifest policy digest does not match the tree")
+    if on_disk.get("stable_generation") != gen.id:
+        raise StoreError("manifest generation id does not match the store")
+    return on_disk
+
+
+__all__ = [
+    "AdoptionError",
+    "Ledger",
+    "ParentMoved",
+    "TrialError",
+    "Trust",
+    "adhoc_identity",
+    "adopt",
+    "diff_for",
+    "execute_sealed",
+    "export_generation_manifest",
+    "inspect_run",
+    "new_batch_id",
+    "plan_batch",
+    "prompt_summary",
+    "register_batch",
+    "run_batch",
+    "run_dir",
+    "score_batch",
+    "score_sealed",
+    "verify_signature",
+]

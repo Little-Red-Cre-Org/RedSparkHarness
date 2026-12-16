@@ -331,7 +331,16 @@ def gate_and_promote(
     Returns `(verdict, generation_or_None)`. A rejection writes nothing: the lineage only
     ever grows on acceptance, so "the store is the history of accepted harnesses" stays
     true.
+
+    A production library never takes this path. Moving its stable pointer requires
+    the attested batch in ``rsi.trials``, not a smoke-gate pass.
     """
+    if getattr(store, "library", "research") == "production":
+        return _reject(
+            "adopt",
+            "a production library only moves stable through an attested batch; "
+            "the smoke gate is not that path",
+        ), None
     live = store.current(ref)
     live_tree = store.tree_of(live.id)
     verdict = gate(

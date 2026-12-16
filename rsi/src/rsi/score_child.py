@@ -1,0 +1,97 @@
+# Copyright 2026 Little-Red-Cre-Org
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Score one sealed answer in a process that never sees the candidate workspace.
+
+The parent passes answer bytes, the execution receipt, and the trust directory
+on stdin. Expected answers stay in ``rsi.taskset``. A test file dropped into
+the run directory is not on this process's path.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import sys
+
+from .contracts import FORMAT_VERSION, SCORER_VERSION, sha256_canonical
+from .taskset import TASKS_BY_ID, grade
+from .trials import Trust, verify_signature
+
+
+def score_request(req: dict) -> dict:
+    answer = base64.b64decode(req["answer_b64"])
+    receipt = req["receipt"]
+    trust = Trust(req["trust_root"])
+    answer_sha = hashlib.sha256(answer).hexdigest()
+    status = str(receipt.get("status") or "")
+    identity = receipt.get("identity") if isinstance(receipt.get("identity"), dict) else {}
+    execution_sha = sha256_canonical(receipt)
+    base = {
+        "contract": "ScoreReceipt",
+        "format_version": FORMAT_VERSION,
+        "signer": "scorer",
+        "scorer_version": SCORER_VERSION,
+        "binding_digest": str(identity.get("binding_digest") or ""),
+        "execution_sha256": execution_sha,
+        "answer_sha256": answer_sha,
+        "task_id": str(req.get("task_id") or ""),
+        "scoreable": False,
+        "passed": False,
+        "value_ok": False,
+        "shape": "rejected",
+        "status": status or "rejected",
+    }
+    if not verify_signature(trust, "execution", receipt):
+        base["status"] = "bad-signature"
+        return _sign(trust, base)
+    if answer_sha != receipt.get("answer_sha256") or len(answer) != int(receipt.get("answer_bytes") or -1):
+        base["status"] = "checksum"
+        return _sign(trust, base)
+    if identity.get("scorer_version") != SCORER_VERSION or identity.get("format_version") != FORMAT_VERSION:
+        base["status"] = "old-format"
+        return _sign(trust, base)
+    if status != "finished" or not answer.strip():
+        base["status"] = status or "empty"
+        return _sign(trust, base)
+    task = TASKS_BY_ID.get(base["task_id"])
+    if task is None:
+        base["status"] = "unknown-task"
+        return _sign(trust, base)
+    graded = grade(task, answer.decode("utf-8", errors="replace"))
+    base.update(
+        scoreable=True,
+        passed=bool(graded["passed"]),
+        value_ok=bool(graded["value_ok"]),
+        shape=str(graded["shape"]),
+        status="finished",
+    )
+    return _sign(trust, base)
+
+
+def _sign(trust: Trust, payload: dict) -> dict:
+    body = dict(payload)
+    body["signature"] = trust.sign("scorer", body)
+    return body
+
+
+def main() -> None:
+    req = json.loads(sys.stdin.read() or "{}")
+    json.dump(score_request(req), sys.stdout, ensure_ascii=False)
+    sys.stdout.write("\n")
+
+
+if __name__ == "__main__":
+    main()
