@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Little-Red-Cre-Org/RedSparkHarness/rsi/contracts/v1/score-receipt.schema.json",
+  "title": "ScoreReceipt v1",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "contract",
+    "format_version",
+    "signer",
+    "scorer_version",
+    "binding_digest",
+    "execution_sha256",
+    "answer_sha256",
+    "task_id",
+    "scoreable",
+    "passed",
+    "shape",
+    "status",
+    "signature"
+  ],
+  "properties": {
+    "contract": {"const": "ScoreReceipt"},
+    "format_version": {"const": 1},
+    "signer": {"const": "scorer"},
+    "scorer_version": {"const": "taskset-grade-1"},
+    "binding_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "execution_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "answer_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "task_id": {"type": "string"},
+    "scoreable": {"type": "boolean"},
+    "passed": {"type": "boolean"},
+    "shape": {"type": "string"},
+    "status": {"type": "string"},
+    "signature": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Little-Red-Cre-Org/RedSparkHarness/rsi/contracts/v1/execution-receipt.schema.json",
+  "title": "ExecutionReceipt v1",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "contract",
+    "format_version",
+    "signer",
+    "identity",
+    "status",
+    "answer_sha256",
+    "answer_bytes",
+    "attempts",
+    "signature"
+  ],
+  "properties": {
+    "contract": {"const": "ExecutionReceipt"},
+    "format_version": {"const": 1},
+    "signer": {"const": "execution"},
+    "identity": {"type": "object"},
+    "status": {
+      "enum": ["finished", "empty", "error", "timeout", "model_mismatch"]
+    },
+    "answer_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "answer_bytes": {"type": "integer", "minimum": 0},
+    "attempts": {"type": "array"},
+    "signature": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

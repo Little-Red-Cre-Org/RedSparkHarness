@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Little-Red-Cre-Org/RedSparkHarness/rsi/contracts/v1/policy-bundle.schema.json",
+  "title": "PolicyBundle v1",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "contract",
+    "version",
+    "payload_kind",
+    "parent_id",
+    "parent_digest",
+    "content_digest",
+    "compatible_versions",
+    "scope",
+    "allowed_fields",
+    "source_evidence"
+  ],
+  "properties": {
+    "contract": {"const": "PolicyBundle"},
+    "version": {"const": 1},
+    "payload_kind": {"enum": ["policy-bundle", "harness-tree"]},
+    "parent_id": {"type": "string"},
+    "parent_digest": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "content_digest": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "compatible_versions": {
+      "type": "array",
+      "items": {"const": 1},
+      "minItems": 1
+    },
+    "scope": {"type": "string"},
+    "allowed_fields": {"type": "array", "items": {"type": "string"}},
+    "source_evidence": {"type": "array", "items": {"type": "string"}},
+    "diff_summary": {"type": "object"}
+  }
+}
