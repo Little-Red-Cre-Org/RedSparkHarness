@@ -1731,6 +1731,35 @@ class EvidenceCase(unittest.TestCase):
         self.assertEqual(first["channel"], "research")
         self.assertTrue(first["synthetic"])
         self.assertNotIn("isolation_proof", first)
+        sealed_bytes = first_path.read_bytes()
+        with patch("rsi.runner.make_runner", ScriptedRunner().make_runner):
+            repeated = run_independent_batch(
+                self.adapter,
+                independent,
+                {"baseline": parent, "candidate": cand},
+                self.trust,
+                timeout=30,
+                ledger=self.ledger,
+                store=self.store,
+            )
+        self.assertEqual(len(repeated), len(independent["trials"]))
+        self.assertEqual(first_path.read_bytes(), sealed_bytes)
+        repeated_receipt = json.loads(sealed_bytes)
+        self.assertEqual(repeated_receipt["channel"], "research")
+        self.assertTrue(repeated_receipt["synthetic"])
+        self.assertNotIn("isolation_proof", repeated_receipt)
+        with self.assertRaises(TrialError) as unscripted:
+            run_independent_batch(
+                self.adapter,
+                independent,
+                {"baseline": parent, "candidate": cand},
+                self.trust,
+                timeout=30,
+                ledger=self.ledger,
+                store=self.store,
+            )
+        self.assertIn("research credential", str(unscripted.exception))
+        self.assertEqual(first_path.read_bytes(), sealed_bytes)
         with self.assertRaises(TrialError) as scripted_auth:
             authorize_execution(self.ledger, self.trust, independent, self.adapter.root)
         self.assertIn("test double", str(scripted_auth.exception))
@@ -1777,6 +1806,44 @@ class EvidenceCase(unittest.TestCase):
         self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
         self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
         self.assertFalse(self.store._attestation_verifies("g0002"))
+
+    def test_an_empty_batch_is_not_authorized(self) -> None:
+        def publish(batch_id: str, trials: object) -> dict:
+            body = {
+                "contract": "TrialBatch",
+                "format_version": 1,
+                "batch_id": batch_id,
+                "candidate_sha256": "ab" * 32,
+                "trials": trials,
+                "signer": "orchestrator",
+            }
+            body["signature"] = self.trust.sign("orchestrator", body)
+            path = self.ledger.batch_path(batch_id)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(canonical(body), encoding="utf-8")
+            return body
+
+        missing = {
+            "contract": "TrialBatch",
+            "format_version": 1,
+            "batch_id": "empty-missing",
+            "candidate_sha256": "ab" * 32,
+            "signer": "orchestrator",
+        }
+        missing["signature"] = self.trust.sign("orchestrator", missing)
+        missing_path = self.ledger.batch_path(missing["batch_id"])
+        missing_path.parent.mkdir(parents=True, exist_ok=True)
+        missing_path.write_text(canonical(missing), encoding="utf-8")
+        bodies = [
+            publish("empty-list", []),
+            publish("empty-mapping", {"left": "over"}),
+            missing,
+        ]
+        for body in bodies:
+            with self.assertRaises(TrialError) as ctx:
+                authorize_execution(self.ledger, self.trust, body, self.adapter.root)
+            self.assertIn("at least one trial", str(ctx.exception))
+            self.assertFalse(self.ledger.authorization_path(str(body["batch_id"])).exists())
 
     def _batch_for(self, train: list, promotion: list) -> dict:
         parent = self.store.current()

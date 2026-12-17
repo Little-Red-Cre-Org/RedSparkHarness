@@ -997,8 +997,11 @@ def execute_sealed(
         resumed = _read_canonical_execution(dest)[1]
         if signed_retry is not None and _attempts_exceed_signed_retry(resumed, signed_retry):
             raise TrialError("sealed receipt attempts exceed the signed retry limit")
-        if attest:
-            message = _independent_proof_error(_read_canonical_execution(dest)[1], trust)
+        # A scripted double stays on the research receipt it already wrote.
+        # Asking it for an isolation proof would reject that same receipt on
+        # the next call. Any other factory still has to present the proof.
+        if attest and _scripted_runner_spec(make_runner) is None:
+            message = _independent_proof_error(resumed, trust)
             if message:
                 raise TrialError(message)
         return dest
@@ -1721,8 +1724,11 @@ def authorize_execution(ledger: Ledger, trust: Trust, batch: Mapping, runs_root:
         raise TrialError("execution authorization needs the registered checklist")
     if registered.get("candidate_sha256") != batch.get("candidate_sha256"):
         raise TrialError("execution authorization is not the registered batch")
+    listed = registered.get("trials")
+    if not isinstance(listed, list) or not listed:
+        raise TrialError("execution authorization needs at least one trial")
     trials = []
-    for ident in registered["trials"]:
+    for ident in listed:
         frozen = check_identity(ident)
         dest = run_dir(runs_root, frozen)
         try:

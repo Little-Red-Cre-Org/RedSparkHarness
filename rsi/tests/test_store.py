@@ -28,6 +28,20 @@ from rsi.store import Store, StoreError, content_hash, content_sha256, make_writ
 SURF = OPENCODE_SURFACE
 
 
+def _strip_to_baseline(store: Store, gen_id: str) -> None:
+    """Drop every sha256 mark so the manifest is a pre-format baseline."""
+    for name in (".sha256-enrolled", ".digest-format"):
+        path = store.generations_dir / name
+        if path.is_file():
+            path.unlink()
+    manifest = store.gen_dir(gen_id) / "manifest.json"
+    make_writable(manifest)
+    body = json.loads(manifest.read_text(encoding="utf-8"))
+    body.pop("content_sha256", None)
+    body.pop("digest_format", None)
+    manifest.write_text(json.dumps(body), encoding="utf-8")
+
+
 def _rollback_child(root: str, queue) -> None:
     try:
         store = open_store(root, SURF)
@@ -242,13 +256,7 @@ class StoreTests(unittest.TestCase):
         tree = base_tree()
         gen = self.store.init(tree=tree)
         self.store.set_ref("stable", gen.id, by="init", reason="first generation")
-        enrolled = self.store.generations_dir / ".sha256-enrolled"
-        enrolled.unlink()
-        manifest = self.store.gen_dir(gen.id) / "manifest.json"
-        make_writable(manifest)
-        body = json.loads(manifest.read_text(encoding="utf-8"))
-        body.pop("content_sha256")
-        manifest.write_text(json.dumps(body), encoding="utf-8")
+        _strip_to_baseline(self.store, gen.id)
         journal = self.store.refs_dir / "stable.journal"
         journal.write_text(
             json.dumps({"generation": "g0001", "updated_at": 1, "by": "init", "reason": "legacy"}),
@@ -280,6 +288,83 @@ class StoreTests(unittest.TestCase):
         self.assertIn("content does not match", str(ctx.exception))
         self.assertEqual(self.store.current().id, "g0001")
 
+    def test_a_current_generation_is_not_backfilled_as_legacy(self) -> None:
+        import stat
+
+        tree = base_tree()
+        gen = self.store.init(tree=tree)
+        self.store.set_ref("stable", gen.id, by="init", reason="first generation")
+        pointer = (self.store.refs_dir / "stable.json").read_bytes()
+        journal = (self.store.refs_dir / "stable.journal").read_bytes()
+        directory = self.store.gen_dir(gen.id)
+        mode = stat.S_IMODE(directory.stat().st_mode)
+        enrolled = self.store.generations_dir / ".sha256-enrolled"
+        registry = self.store.generations_dir / ".digest-format"
+        enrolled.unlink()
+        manifest = directory / "manifest.json"
+        make_writable(manifest)
+        body = json.loads(manifest.read_text(encoding="utf-8"))
+        self.assertEqual(body.get("digest_format"), "sha256-v1")
+        body.pop("content_sha256")
+        manifest.write_text(json.dumps(body), encoding="utf-8")
+        kept = manifest.read_bytes()
+        registry_bytes = registry.read_bytes()
+        with self.assertRaises(StoreError) as ctx:
+            self.store.rollback("g0001")
+        self.assertIn("content does not match", str(ctx.exception))
+        self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+        self.assertEqual(manifest.read_bytes(), kept)
+        self.assertEqual(registry.read_bytes(), registry_bytes)
+        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), mode)
+        self.assertTrue(any("content" in item or "modified" in item for item in self.store.verify()))
+        self.assertEqual(manifest.read_bytes(), kept)
+
+        body.pop("digest_format")
+        manifest.write_text(json.dumps(body), encoding="utf-8")
+        with self.assertRaises(StoreError) as stamped:
+            self.store.set_ref("stable", "g0001", by="init", reason="again")
+        self.assertIn("content does not match", str(stamped.exception))
+        self.assertNotIn("content_sha256", manifest.read_text(encoding="utf-8"))
+        self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+        self.assertEqual(registry.read_bytes(), registry_bytes)
+
+    def test_an_unknown_digest_source_leaves_the_pointer(self) -> None:
+        tree = base_tree()
+        gen = self.store.init(tree=tree)
+        self.store.set_ref("stable", gen.id, by="init", reason="first generation")
+        pointer = (self.store.refs_dir / "stable.json").read_bytes()
+        journal = (self.store.refs_dir / "stable.journal").read_bytes()
+        manifest = self.store.gen_dir(gen.id) / "manifest.json"
+        make_writable(manifest)
+        body = json.loads(manifest.read_text(encoding="utf-8"))
+        body["digest_format"] = "sha1-v0"
+        manifest.write_text(json.dumps(body), encoding="utf-8")
+        foreign = manifest.read_bytes()
+        with self.assertRaises(StoreError) as ctx:
+            self.store.rollback("g0001")
+        self.assertIn("digest source is unknown", str(ctx.exception))
+        self.assertEqual(manifest.read_bytes(), foreign)
+        self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+        self.assertTrue(any("unknown" in item for item in self.store.verify()))
+        self.assertEqual(manifest.read_bytes(), foreign)
+
+        registry = self.store.generations_dir / ".digest-format"
+        registry.unlink()
+        body.pop("digest_format")
+        body["content_sha256"] = ""
+        manifest.write_text(json.dumps(body), encoding="utf-8")
+        empty = manifest.read_bytes()
+        with self.assertRaises(StoreError) as empty_key:
+            self.store.set_ref("stable", "g0001", by="init", reason="empty digest")
+        self.assertIn("digest source is unknown", str(empty_key.exception))
+        self.assertEqual(manifest.read_bytes(), empty)
+        self.assertFalse(registry.exists())
+        self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+
     def test_interrupted_backfill_can_be_retried(self) -> None:
         import stat
         from unittest.mock import patch
@@ -289,13 +374,10 @@ class StoreTests(unittest.TestCase):
         self.store.set_ref("stable", gen.id, by="init", reason="first generation")
         directory = self.store.gen_dir(gen.id)
         mode = stat.S_IMODE(directory.stat().st_mode)
-        enrolled = self.store.generations_dir / ".sha256-enrolled"
-        enrolled.unlink()
+        _strip_to_baseline(self.store, gen.id)
         manifest = directory / "manifest.json"
-        make_writable(manifest)
-        body = json.loads(manifest.read_text(encoding="utf-8"))
-        body.pop("content_sha256")
-        manifest.write_text(json.dumps(body), encoding="utf-8")
+        enrolled = self.store.generations_dir / ".sha256-enrolled"
+        registry = self.store.generations_dir / ".digest-format"
         real_replace = os.replace
         calls = {"n": 0}
 
@@ -308,10 +390,13 @@ class StoreTests(unittest.TestCase):
         with patch("rsi.store.os.replace", side_effect=flaky):
             with self.assertRaises(OSError):
                 self.store.rollback("g0001")
-            self.assertNotIn("content_sha256", manifest.read_text(encoding="utf-8"))
+            text = manifest.read_text(encoding="utf-8")
+            self.assertNotIn("content_sha256", text)
+            self.assertNotIn("digest_format", text)
             self.assertEqual(stat.S_IMODE(directory.stat().st_mode), mode)
             self.assertNotEqual(mode, 0o777)
             self.assertFalse(enrolled.exists())
+            self.assertFalse(registry.exists())
             restored = self.store.rollback("g0001")
         self.assertEqual(restored.generation, "g0001")
         self.assertEqual(self.store.get("g0001").content_sha256, content_sha256(tree))
@@ -319,6 +404,8 @@ class StoreTests(unittest.TestCase):
         self.assertNotEqual(stat.S_IMODE(directory.stat().st_mode), 0o777)
         self.assertEqual(stat.S_IMODE(manifest.stat().st_mode), 0o444)
         self.assertIn("g0001", enrolled.read_text(encoding="utf-8"))
+        self.assertIn('"digest_format": "sha256-v1"', manifest.read_text(encoding="utf-8"))
+        self.assertIn("g0001", registry.read_text(encoding="utf-8"))
 
     def test_concurrent_ensure_ready_publishes_one_base(self) -> None:
         import threading

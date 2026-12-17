@@ -22,7 +22,7 @@ is live -- so there is nothing to roll back to and nothing to switch atomically.
 This module adds exactly that, and nothing about how a harness is produced or improved:
 
     <root>/generations/<id>/
-        manifest.json     id, parent, content_hash, content_sha256, kind, created_at, note
+        manifest.json     id, parent, content_hash, content_sha256, digest_format, kind, created_at, note
         tree/             the c1..c8 tree, written once
         evidence/         optional: why this generation exists
 
@@ -79,8 +79,11 @@ _REF = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 
 MANIFEST = "manifest.json"
 ENROLLED = ".sha256-enrolled"
+FORMAT_REGISTRY = ".digest-format"
+DIGEST_FORMAT = "sha256-v1"
 TREE_DIR = "tree"
 EVIDENCE_DIR = "evidence"
+_ABSENT = object()
 
 
 class StoreError(RuntimeError):
@@ -191,6 +194,7 @@ class Generation:
             "parent": self.parent,
             "content_hash": self.content_hash,
             "content_sha256": self.content_sha256,
+            "digest_format": DIGEST_FORMAT,
             "kind": self.kind,
             "created_at": self.created_at,
             "note": self.note,
@@ -479,17 +483,73 @@ class Store:
         tmp.write_text(payload, encoding="utf-8", newline="\n")
         os.replace(tmp, path)
 
+    def _format_path(self) -> Path:
+        return self.generations_dir / FORMAT_REGISTRY
+
+    def _format_registered(self) -> set[str]:
+        path = self._format_path()
+        if not path.is_file():
+            return set()
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            return set()
+        return {line.strip() for line in text.splitlines() if line.strip()}
+
+    def _mark_format(self, gen_id: str) -> None:
+        current = self._format_registered()
+        if gen_id in current:
+            return
+        current.add(gen_id)
+        path = self._format_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = "\n".join(sorted(current)) + "\n"
+        tmp = path.parent / f".digest-format.{os.getpid()}.tmp"
+        tmp.write_text(payload, encoding="utf-8", newline="\n")
+        os.replace(tmp, path)
+
+    def _raw_manifest(self, gen_id: str) -> dict:
+        path = self.gen_dir(gen_id) / MANIFEST
+        try:
+            body = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, ValueError) as exc:
+            raise StoreError(f"{gen_id} digest source is unknown; refusing the pointer") from exc
+        if not isinstance(body, dict):
+            raise StoreError(f"{gen_id} digest source is unknown; refusing the pointer")
+        return body
+
+    def _digest_basis(self, gen_id: str, raw: Mapping) -> str:
+        """How this manifest may be checked.
+
+        ``legacy`` is only a file that never carried a format stamp, a full
+        digest key, or a format-registry entry. ``sha256`` was written by this
+        store or already has a full digest. Anything else is ``unknown``.
+        """
+        marker = raw.get("digest_format", _ABSENT)
+        if marker is not _ABSENT and marker != DIGEST_FORMAT:
+            return "unknown"
+        if gen_id in self._format_registered() or marker == DIGEST_FORMAT:
+            return "sha256"
+        if "content_sha256" in raw:
+            value = raw.get("content_sha256")
+            if not isinstance(value, str) or not value:
+                return "unknown"
+            return "sha256"
+        return "legacy"
+
     def _backfill_full_digest(self, gen: Generation, full: str) -> Generation:
         """Record the full digest on a baseline manifest that never had one.
 
         The generation directory keeps its mode. The manifest is replaced only
-        after the new bytes are complete, and the id is enrolled only after
-        that replace. A crash before the replace leaves the legacy manifest.
+        after the new bytes are complete. Enrollment and the format registry
+        are written only after that replace. A crash before the replace leaves
+        the legacy manifest, so the same upgrade can be retried.
         """
         directory = self.gen_dir(gen.id)
         path = directory / MANIFEST
         body = json.loads(path.read_text(encoding="utf-8"))
         body["content_sha256"] = full
+        body["digest_format"] = DIGEST_FORMAT
         payload = json.dumps(body, indent=2, sort_keys=True)
         tmp = directory / f"manifest.json.{os.getpid()}.tmp"
         try:
@@ -509,28 +569,33 @@ class Store:
         except OSError:
             pass
         self._enroll_sha256(gen.id)
+        self._mark_format(gen.id)
         return self.get(gen.id)
+
+    def _refuse_digest(self, gen_id: str, actual: str, expected: str) -> None:
+        raise StoreError(
+            f"{gen_id} content does not match its manifest "
+            f"({actual} != {expected}); refusing the pointer"
+        )
 
     def _require_intact(self, gen_id: str) -> Generation:
         gen = self.get(gen_id)
         tree = self.tree_of(gen_id)
         actual = content_hash(tree)
         actual_full = content_sha256(tree)
-        enrolled = gen_id in self._sha256_enrolled()
-        if enrolled or gen.content_sha256:
+        basis = self._digest_basis(gen_id, self._raw_manifest(gen_id))
+        if basis == "unknown":
+            raise StoreError(f"{gen_id} digest source is unknown; refusing the pointer")
+        if basis == "sha256":
             if actual != gen.content_hash or not gen.content_sha256 or actual_full != gen.content_sha256:
-                raise StoreError(
-                    f"{gen_id} content does not match its manifest "
-                    f"({actual} != {gen.content_hash}); refusing the pointer"
-                )
-            if not enrolled:
+                self._refuse_digest(gen_id, actual, gen.content_hash)
+            if gen_id not in self._sha256_enrolled():
                 self._enroll_sha256(gen_id)
+            if gen_id not in self._format_registered():
+                self._mark_format(gen_id)
             return gen
         if actual != gen.content_hash:
-            raise StoreError(
-                f"{gen_id} content does not match its manifest "
-                f"({actual} != {gen.content_hash}); refusing the pointer"
-            )
+            self._refuse_digest(gen_id, actual, gen.content_hash)
         return self._backfill_full_digest(gen, actual_full)
 
     def _drop_generation(self, gen_id: str) -> None:
@@ -727,6 +792,7 @@ class Store:
                 json.dumps(gen.to_dict(), indent=2, sort_keys=True), encoding="utf-8"
             )
             self._enroll_sha256(gen_id)
+            self._mark_format(gen_id)
             self._make_readonly(d)
         except BaseException:
             shutil.rmtree(d, ignore_errors=True)
@@ -1024,10 +1090,16 @@ class Store:
             tree = self.tree_of(g.id)
             actual = content_hash(tree)
             actual_full = content_sha256(tree)
-            enrolled = g.id in self._sha256_enrolled()
-            legacy = not enrolled and not g.content_sha256
+            try:
+                basis = self._digest_basis(g.id, self._raw_manifest(g.id))
+            except StoreError:
+                problems.append(f"{g.id} digest source is unknown")
+                continue
+            if basis == "unknown":
+                problems.append(f"{g.id} digest source is unknown")
+                continue
             mismatched = actual != g.content_hash or (
-                not legacy and (not g.content_sha256 or actual_full != g.content_sha256)
+                basis != "legacy" and (not g.content_sha256 or actual_full != g.content_sha256)
             )
             if mismatched:
                 problems.append(
