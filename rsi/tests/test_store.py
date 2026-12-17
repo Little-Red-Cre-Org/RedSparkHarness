@@ -464,7 +464,7 @@ class StoreTests(unittest.TestCase):
         pointer = (self.store.refs_dir / "stable.json").read_bytes()
         journal = (self.store.refs_dir / "stable.journal").read_bytes()
         mode = stat.S_IMODE(directory.stat().st_mode)
-        real_read = Path.read_text
+        real_read = Path.read_bytes
 
         for error_type in (PermissionError, OSError):
             def fail_enrollment(self, *args, **kwargs):
@@ -472,7 +472,7 @@ class StoreTests(unittest.TestCase):
                     raise error_type("enrollment unreadable")
                 return real_read(self, *args, **kwargs)
 
-            with patch("rsi.store.Path.read_text", fail_enrollment):
+            with patch("rsi.store.Path.read_bytes", fail_enrollment):
                 problems = self.store.verify()
                 self.assertTrue(any("enrollment could not be read" in item for item in problems))
                 with self.assertRaises(StoreError) as rolled:
@@ -519,14 +519,14 @@ class StoreTests(unittest.TestCase):
         pointer = (self.store.refs_dir / "stable.json").read_bytes()
         journal = (self.store.refs_dir / "stable.journal").read_bytes()
         mode = stat.S_IMODE(directory.stat().st_mode)
-        real_read = Path.read_text
+        real_read = Path.read_bytes
 
         def fail_registry(self, *args, **kwargs):
             if self.name == ".digest-format":
                 raise OSError("format registry unreadable")
             return real_read(self, *args, **kwargs)
 
-        with patch("rsi.store.Path.read_text", fail_registry):
+        with patch("rsi.store.Path.read_bytes", fail_registry):
             problems = self.store.verify()
             self.assertTrue(any("format registry could not be read" in item for item in problems))
             with self.assertRaises(StoreError) as rolled:
@@ -606,7 +606,7 @@ class StoreTests(unittest.TestCase):
         journal = (self.store.refs_dir / "stable.journal").read_bytes()
         self.assertEqual(enrolled_bytes, b"g0001\n")
         edited = dict(tree, **{"guardrails.md": "v2\n"})
-        real_read = Path.read_text
+        real_read = Path.read_bytes
 
         for error_type in (PermissionError, OSError):
             def fail_registry(self, *args, _error=error_type, **kwargs):
@@ -616,7 +616,7 @@ class StoreTests(unittest.TestCase):
                     raise _error("format registry unreadable")
                 return real_read(self, *args, **kwargs)
 
-            with patch("rsi.store.Path.read_text", fail_registry):
+            with patch("rsi.store.Path.read_bytes", fail_registry):
                 with self.assertRaises(StoreError) as ctx:
                     self.store.commit("g0001", edited, ref="stable")
                 self.assertIn("format registry could not be read", str(ctx.exception))
@@ -648,7 +648,7 @@ class StoreTests(unittest.TestCase):
         registry_bytes = registry.read_bytes()
         pointer = (self.store.refs_dir / "stable.json").read_bytes()
         journal = (self.store.refs_dir / "stable.journal").read_bytes()
-        real_read = Path.read_text
+        real_read = Path.read_bytes
 
         for error_type in (PermissionError, OSError):
             def fail_enrollment(self, *args, _error=error_type, **kwargs):
@@ -658,7 +658,7 @@ class StoreTests(unittest.TestCase):
                     raise _error("enrollment unreadable")
                 return real_read(self, *args, **kwargs)
 
-            with patch("rsi.store.Path.read_text", fail_enrollment):
+            with patch("rsi.store.Path.read_bytes", fail_enrollment):
                 with self.assertRaises(StoreError) as rolled:
                     self.store.rollback("g0001")
                 self.assertIn("enrollment could not be read", str(rolled.exception))
@@ -696,7 +696,7 @@ class StoreTests(unittest.TestCase):
         enrolled = self.store.generations_dir / ".sha256-enrolled"
         registry = self.store.generations_dir / ".digest-format"
         edited = dict(tree, **{"guardrails.md": "v2\n"})
-        real_read = Path.read_text
+        real_read = Path.read_bytes
 
         def shot():
             return (
@@ -723,7 +723,7 @@ class StoreTests(unittest.TestCase):
                         raise _error("registry unreadable")
                     return real_read(self, *args, **kwargs)
 
-                with patch("rsi.store.Path.read_text", fail):
+                with patch("rsi.store.Path.read_bytes", fail):
                     with self.assertRaises(StoreError) as committed:
                         self.store.commit("g0001", edited, ref="stable")
                     self.assertIn("could not be read", str(committed.exception))
@@ -767,13 +767,31 @@ class StoreTests(unittest.TestCase):
                 if gen_id:
                     self.assertTrue(store.gen_dir(gen_id).is_dir(), f"{name} names missing {gen_id}")
 
+    def _assert_refs_reopen(self, store: Store, refs: dict[str, str]) -> None:
+        """Both registries, the directories they name, and a reopened store agree."""
+        enrolled = (store.generations_dir / ".sha256-enrolled").read_text(encoding="utf-8")
+        registered = (store.generations_dir / ".digest-format").read_text(encoding="utf-8")
+        self.assertEqual(enrolled, registered)
+        for gen_id in {line.strip() for line in enrolled.splitlines() if line.strip()}:
+            self.assertTrue(store.gen_dir(gen_id).is_dir())
+        reopened = open_store(store.root, SURF)
+        for name, gen_id in refs.items():
+            self.assertEqual(store.get_ref(name).generation, gen_id)
+            self.assertEqual(reopened.current(name).id, gen_id)
+            restored = reopened.recover_ref(name)
+            self.assertIsNotNone(restored)
+            self.assertEqual(restored.generation, gen_id)
+            journal = json.loads((store.refs_dir / f"{name}.journal").read_text(encoding="utf-8"))
+            self.assertTrue(reopened.gen_dir(str(journal["generation"])).is_dir())
+        self.assertEqual(reopened.verify(), [])
+
     def test_later_registry_reads_do_not_run_after_the_write(self) -> None:
         """A read fault after the registries are written is not part of commit."""
         import errno
         import stat
         from unittest.mock import patch
 
-        real_read = Path.read_text
+        real_read = Path.read_bytes
         for name in (".sha256-enrolled", ".digest-format"):
             for fail_on in (2, 3):
                 for error_type in (PermissionError, OSError):
@@ -807,7 +825,7 @@ class StoreTests(unittest.TestCase):
                                     raise _error("registry unreadable")
                             return real_read(path, *args, **kwargs)
 
-                        with patch("rsi.store.Path.read_text", fail):
+                        with patch("rsi.store.Path.read_bytes", fail):
                             gen = store.commit("g0001", edited, ref="stable")
                         self.assertEqual(gen.id, "g0002")
                         self.assertEqual(reads["n"], 1)
@@ -849,7 +867,7 @@ class StoreTests(unittest.TestCase):
         mode = stat.S_IMODE(directory.stat().st_mode)
         edited = dict(tree, **{"guardrails.md": "v2\n"})
         reads = {"n": 0}
-        real_read = Path.read_text
+        real_read = Path.read_bytes
 
         def count(path, *args, **kwargs):
             if path.name in {".sha256-enrolled", ".digest-format"}:
@@ -859,7 +877,7 @@ class StoreTests(unittest.TestCase):
         def fail_readonly(ignored, gen_id):
             raise StoreError(f"{gen_id} manifest is not read-only; refusing the pointer")
 
-        with patch("rsi.store.Path.read_text", count):
+        with patch("rsi.store.Path.read_bytes", count):
             with patch.object(Store, "_require_manifest_readonly", fail_readonly):
                 with self.assertRaises(StoreError) as ctx:
                     store.commit("g0001", edited, ref="stable")
@@ -890,7 +908,8 @@ class StoreTests(unittest.TestCase):
         registry_bytes = registry.read_bytes()
         edited = dict(tree, **{"guardrails.md": "v2\n"})
 
-        def fail_mark(ignored, gen_id, current):
+        def fail_mark(ignored, gen_id, current, *, fresh=False):
+            del fresh
             raise StoreError("format mark failed")
 
         with patch.object(Store, "_mark_format", fail_mark):
@@ -1030,6 +1049,416 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(text, "g0001\ng0003\n")
         self._assert_registry_lines_have_directories(reopened)
 
+    def test_legacy_backfill_merges_a_registry_published_while_it_waited(self) -> None:
+        self._backfill_keeps_a_concurrent_registration(legacy=True)
+
+    def test_missing_registry_line_merges_a_registry_published_while_it_waited(self) -> None:
+        self._backfill_keeps_a_concurrent_registration(legacy=False)
+
+    def _backfill_keeps_a_concurrent_registration(self, *, legacy: bool) -> None:
+        """A paused baseline enrollment must union the registries it finds under the lock."""
+        import threading
+        from unittest.mock import patch
+
+        store = self._fresh_store()
+        tree = base_tree()
+        store.init(tree=tree)
+        store.set_ref("stable", "g0001", by="init", reason="first generation")
+        manifest = store.gen_dir("g0001") / "manifest.json"
+        if legacy:
+            _strip_to_baseline(store, "g0001")
+            self.assertNotIn("content_sha256", manifest.read_text(encoding="utf-8"))
+        else:
+            body = json.loads(manifest.read_text(encoding="utf-8"))
+            self.assertEqual(body.get("digest_format"), "sha256-v1")
+            self.assertTrue(body.get("content_sha256"))
+            for name in (".sha256-enrolled", ".digest-format"):
+                (store.generations_dir / name).unlink()
+        entered = threading.Event()
+        release = threading.Event()
+        outcome: dict[str, BaseException | None] = {"error": None}
+        real_enroll = Store._enroll_sha256
+
+        def pause(paused, gen_id, current, *, fresh=False):
+            if gen_id == "g0001" and not fresh:
+                entered.set()
+                if not release.wait(30):
+                    raise StoreError("preview commit did not finish")
+            return real_enroll(paused, gen_id, current, fresh=fresh)
+
+        def roll_back() -> None:
+            try:
+                with patch.object(Store, "_enroll_sha256", pause):
+                    store.rollback("g0001")
+            except BaseException as exc:
+                outcome["error"] = exc
+            finally:
+                entered.set()
+
+        worker = threading.Thread(target=roll_back, daemon=True)
+        worker.start()
+        self.assertTrue(entered.wait(30))
+        try:
+            other = open_store(store.root, SURF)
+            published = other.commit(
+                "g0001",
+                dict(tree, **{"guardrails.md": "preview\n"}),
+                ref="preview",
+            )
+            self.assertEqual(published.id, "g0002")
+            for name in (".sha256-enrolled", ".digest-format"):
+                self.assertEqual(
+                    (store.generations_dir / name).read_text(encoding="utf-8"),
+                    "g0002\n",
+                )
+        finally:
+            release.set()
+        worker.join(30)
+        self.assertFalse(worker.is_alive())
+        self.assertIsNone(outcome["error"])
+        for name in (".sha256-enrolled", ".digest-format"):
+            self.assertEqual(
+                (store.generations_dir / name).read_text(encoding="utf-8"),
+                "g0001\ng0002\n",
+            )
+        self._assert_refs_reopen(store, {"stable": "g0001", "preview": "g0002"})
+
+    def test_same_generation_cleanup_waits_until_the_publish_writes_its_journal(self) -> None:
+        """Deleting g0002 waits while another ref holds that generation's publish lock."""
+        import threading
+        import time
+        from unittest.mock import patch
+
+        store = self._fresh_store()
+        tree = base_tree()
+        store.init(tree=tree)
+        store.set_ref("stable", "g0001", by="init", reason="first generation")
+        stable_entered = threading.Event()
+        stable_release = threading.Event()
+        preview_paused = threading.Event()
+        preview_release = threading.Event()
+        outcome: dict[str, BaseException | None] = {"error": None}
+        holder: dict[str, object] = {}
+        real_intact = Store._require_intact
+        real_publish = Store._publish_pointer
+
+        def pause_intact(paused, gen_id, enrolled=None, registered=None):
+            if gen_id == "g0002" and threading.current_thread() is worker:
+                stable_entered.set()
+                if not stable_release.wait(30):
+                    raise StoreError("preview did not reach the journal")
+                raise StoreError("g0002 manifest is not read-only; refusing the pointer")
+            return real_intact(paused, gen_id, enrolled, registered)
+
+        def pause_publish(paused, name, ref):
+            if name == "preview":
+                preview_paused.set()
+                if not preview_release.wait(30):
+                    raise StoreError("cleanup did not leave the publish window")
+            return real_publish(paused, name, ref)
+
+        def publish_stable() -> None:
+            try:
+                with patch.object(Store, "_require_intact", pause_intact):
+                    store.commit(
+                        "g0001",
+                        dict(tree, **{"guardrails.md": "stable-fail\n"}),
+                        ref="stable",
+                    )
+            except BaseException as exc:
+                outcome["error"] = exc
+            finally:
+                stable_entered.set()
+
+        def publish_preview() -> None:
+            try:
+                other = open_store(store.root, SURF)
+                other.set_ref("preview", "g0002", by="promote", reason="same generation")
+                holder["ok"] = other.current("preview").id
+            except BaseException as exc:
+                holder["error"] = exc
+
+        worker = threading.Thread(target=publish_stable, daemon=True)
+        preview = threading.Thread(target=publish_preview, daemon=True)
+        worker.start()
+        self.assertTrue(stable_entered.wait(30))
+        try:
+            with patch.object(Store, "_publish_pointer", pause_publish):
+                preview.start()
+                self.assertTrue(preview_paused.wait(30))
+                journal = store.refs_dir / "preview.journal"
+                self.assertFalse(journal.exists())
+                stable_release.set()
+                deadline = time.time() + 0.5
+                while time.time() < deadline:
+                    self.assertTrue(store.gen_dir("g0002").is_dir())
+                    self.assertFalse(journal.exists())
+                    time.sleep(0.05)
+                preview_release.set()
+                preview.join(30)
+            self.assertFalse(preview.is_alive())
+            self.assertNotIn("error", holder)
+            self.assertEqual(holder.get("ok"), "g0002")
+        finally:
+            stable_release.set()
+            preview_release.set()
+            worker.join(30)
+            if preview.is_alive():
+                preview.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(preview.is_alive())
+        self.assertIsInstance(outcome["error"], StoreError)
+        self.assertIn("not read-only", str(outcome["error"]))
+        self._assert_refs_reopen(store, {"stable": "g0001", "preview": "g0002"})
+
+    def test_same_generation_cleanup_waits_across_processes(self) -> None:
+        """A second process cannot remove g0002 while this process holds its publish lock."""
+        import threading
+        import time
+        from unittest.mock import patch
+
+        store = self._fresh_store()
+        tree = base_tree()
+        store.init(tree=tree)
+        store.set_ref("stable", "g0001", by="init", reason="first generation")
+        ready = store.root.parent / "same-ready"
+        release = store.root.parent / "same-release"
+        ctx = multiprocessing.get_context("fork")
+        queue = ctx.Queue()
+        proc = ctx.Process(
+            target=_failing_stable_while_preview_runs,
+            args=(str(store.root), str(ready), str(release), queue),
+        )
+        proc.start()
+        deadline = time.time() + 30
+        while not ready.is_file() and time.time() < deadline and proc.is_alive():
+            time.sleep(0.05)
+        preview_paused = threading.Event()
+        preview_release = threading.Event()
+        holder: dict[str, object] = {}
+        real_publish = Store._publish_pointer
+
+        def pause_publish(paused, name, ref):
+            if name == "preview":
+                preview_paused.set()
+                if not preview_release.wait(30):
+                    raise StoreError("cleanup did not leave the publish window")
+            return real_publish(paused, name, ref)
+
+        def publish_preview() -> None:
+            try:
+                other = open_store(store.root, SURF)
+                other.set_ref("preview", "g0002", by="promote", reason="same generation")
+                holder["ok"] = other.current("preview").id
+            except BaseException as exc:
+                holder["error"] = exc
+
+        preview = threading.Thread(target=publish_preview, daemon=True)
+        timed_out = False
+        try:
+            self.assertTrue(ready.is_file())
+            with patch.object(Store, "_publish_pointer", pause_publish):
+                preview.start()
+                self.assertTrue(preview_paused.wait(30))
+                journal = store.refs_dir / "preview.journal"
+                self.assertFalse(journal.exists())
+                release.write_text("go", encoding="utf-8")
+                window = time.time() + 0.5
+                while time.time() < window:
+                    self.assertTrue(store.gen_dir("g0002").is_dir())
+                    self.assertFalse(journal.exists())
+                    time.sleep(0.05)
+                preview_release.set()
+                preview.join(30)
+            self.assertFalse(preview.is_alive())
+            self.assertNotIn("error", holder)
+            self.assertEqual(holder.get("ok"), "g0002")
+        finally:
+            preview_release.set()
+            release.write_text("go", encoding="utf-8")
+            if preview.is_alive():
+                preview.join(5)
+            proc.join(30)
+            if proc.is_alive():
+                proc.terminate()
+                proc.join(5)
+                timed_out = True
+        if timed_out:
+            self.fail("paused cleanup did not finish")
+        result = queue.get(timeout=5)
+        self.assertIn("StoreError", result)
+        self.assertIn("not read-only", result)
+        self.assertEqual(proc.exitcode, 0)
+        self._assert_refs_reopen(store, {"stable": "g0001", "preview": "g0002"})
+
+    def test_cleanup_that_finishes_first_refuses_before_the_journal(self) -> None:
+        """Once g0002 is gone, a later publish fails before it writes a journal."""
+        import threading
+        import time
+        from unittest.mock import patch
+
+        store = self._fresh_store()
+        tree = base_tree()
+        store.init(tree=tree)
+        store.set_ref("stable", "g0001", by="init", reason="first generation")
+        enrolled_bytes = (store.generations_dir / ".sha256-enrolled").read_bytes()
+        registry_bytes = (store.generations_dir / ".digest-format").read_bytes()
+        holding = threading.Event()
+        release_cleanup = threading.Event()
+        outcome: dict[str, BaseException | None] = {"error": None}
+        holder: dict[str, object] = {}
+        published: list[str] = []
+        real_intact = Store._require_intact
+        real_retract = Store._retract_generation
+        real_publish = Store._publish_pointer
+
+        def fail_check(paused, gen_id, enrolled=None, registered=None):
+            if gen_id == "g0002" and threading.current_thread() is worker:
+                raise StoreError("g0002 manifest is not read-only; refusing the pointer")
+            return real_intact(paused, gen_id, enrolled, registered)
+
+        def pause_retract(paused, gen_id):
+            if gen_id == "g0002" and threading.current_thread() is worker:
+                holding.set()
+                if not release_cleanup.wait(30):
+                    raise StoreError("later publish did not arrive")
+            return real_retract(paused, gen_id)
+
+        def spy_publish(paused, name, ref):
+            published.append(name)
+            return real_publish(paused, name, ref)
+
+        def publish_stable() -> None:
+            try:
+                with patch.object(Store, "_require_intact", fail_check), patch.object(
+                    Store, "_retract_generation", pause_retract
+                ):
+                    store.commit(
+                        "g0001",
+                        dict(tree, **{"guardrails.md": "stable-fail\n"}),
+                        ref="stable",
+                    )
+            except BaseException as exc:
+                outcome["error"] = exc
+            finally:
+                holding.set()
+
+        def publish_preview() -> None:
+            try:
+                other = open_store(store.root, SURF)
+                other.set_ref("preview", "g0002", by="promote", reason="after cleanup")
+            except BaseException as exc:
+                holder["error"] = exc
+            else:
+                holder["ok"] = True
+
+        worker = threading.Thread(target=publish_stable, daemon=True)
+        preview = threading.Thread(target=publish_preview, daemon=True)
+        worker.start()
+        self.assertTrue(holding.wait(30))
+        try:
+            with patch.object(Store, "_publish_pointer", spy_publish):
+                preview.start()
+                window = time.time() + 0.5
+                while time.time() < window:
+                    self.assertTrue(preview.is_alive())
+                    self.assertFalse((store.refs_dir / "preview.journal").exists())
+                    self.assertTrue(store.gen_dir("g0002").is_dir())
+                    time.sleep(0.05)
+                release_cleanup.set()
+                preview.join(30)
+            self.assertFalse(preview.is_alive())
+            self.assertNotIn("ok", holder)
+            self.assertIsInstance(holder.get("error"), StoreError)
+            self.assertIn("no generation", str(holder["error"]))
+            self.assertNotIn("preview", published)
+        finally:
+            release_cleanup.set()
+            worker.join(30)
+            if preview.is_alive():
+                preview.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(preview.is_alive())
+        self.assertIsInstance(outcome["error"], StoreError)
+        self.assertIn("not read-only", str(outcome["error"]))
+        self.assertFalse(store.gen_dir("g0002").exists())
+        self.assertFalse((store.refs_dir / "preview.json").exists())
+        self.assertFalse((store.refs_dir / "preview.journal").exists())
+        self.assertEqual((store.generations_dir / ".sha256-enrolled").read_bytes(), enrolled_bytes)
+        self.assertEqual((store.generations_dir / ".digest-format").read_bytes(), registry_bytes)
+        reopened = open_store(store.root, SURF)
+        self.assertEqual(reopened.current("stable").id, "g0001")
+
+    def test_commit_opens_each_registry_once(self) -> None:
+        """One read supplies both the id set and the rollback bytes."""
+        import errno
+        from unittest.mock import patch
+
+        store = self._fresh_store()
+        tree = base_tree()
+        store.init(tree=tree)
+        store.set_ref("stable", "g0001", by="init", reason="first generation")
+        edited = dict(tree, **{"guardrails.md": "v2\n"})
+        counts = {".sha256-enrolled": 0, ".digest-format": 0}
+        real_open = Path.open
+
+        def counting_open(path, mode="r", *args, **kwargs):
+            text_mode = mode if isinstance(mode, str) else ""
+            reading = "r" in text_mode and "w" not in text_mode and "+" not in text_mode
+            if path.name in counts and reading:
+                counts[path.name] += 1
+                if counts[path.name] == 2:
+                    raise OSError(errno.EIO, "second registry read")
+            return real_open(path, mode, *args, **kwargs)
+
+        with patch("rsi.store.Path.open", counting_open):
+            gen = store.commit("g0001", edited, ref="stable")
+        self.assertEqual(gen.id, "g0002")
+        self.assertEqual(counts, {".sha256-enrolled": 1, ".digest-format": 1})
+        self.assertEqual(store.current("stable").id, "g0002")
+        for name in (".sha256-enrolled", ".digest-format"):
+            self.assertEqual(
+                (store.generations_dir / name).read_text(encoding="utf-8"),
+                "g0001\ng0002\n",
+            )
+        self._assert_refs_reopen(store, {"stable": "g0002"})
+
+    def test_empty_registry_is_restored_as_empty_and_a_missing_one_stays_absent(self) -> None:
+        import errno
+        from unittest.mock import patch
+
+        store = self._fresh_store()
+        tree = base_tree()
+        store.init(tree=tree)
+        store.set_ref("stable", "g0001", by="init", reason="first generation")
+        enrolled = store.generations_dir / ".sha256-enrolled"
+        registry = store.generations_dir / ".digest-format"
+        enrolled.write_bytes(b"")
+        registry.unlink()
+        pointer = (store.refs_dir / "stable.json").read_bytes()
+        journal = (store.refs_dir / "stable.journal").read_bytes()
+        real_replace = os.replace
+
+        def fail_format(src, dst, _real=real_replace):
+            if Path(dst).name == ".digest-format":
+                raise OSError(errno.EIO, "format replace failed")
+            return _real(src, dst)
+
+        with patch("rsi.store.os.replace", side_effect=fail_format):
+            with self.assertRaises(OSError) as ctx:
+                store.commit("g0001", dict(tree, **{"guardrails.md": "v2\n"}), ref="stable")
+            self.assertEqual(ctx.exception.errno, errno.EIO)
+        self.assertTrue(enrolled.is_file())
+        self.assertEqual(enrolled.read_bytes(), b"")
+        self.assertFalse(registry.exists())
+        self.assertFalse(store.gen_dir("g0002").exists())
+        self.assertTrue(store.gen_dir("g0001").is_dir())
+        self.assertEqual((store.refs_dir / "stable.json").read_bytes(), pointer)
+        self.assertEqual((store.refs_dir / "stable.journal").read_bytes(), journal)
+        self.assertEqual(store.current("stable").id, "g0001")
+        reopened = open_store(store.root, SURF)
+        self.assertEqual(reopened.current("stable").id, "g0001")
+
     def test_registry_rollback_eio_keeps_the_directory_and_both_tables(self) -> None:
         import errno
         import stat
@@ -1100,7 +1529,7 @@ class StoreTests(unittest.TestCase):
         import stat
         from unittest.mock import patch
 
-        real_read = Path.read_text
+        real_read = Path.read_bytes
         for name in (".sha256-enrolled", ".digest-format"):
             for error_type in (PermissionError, OSError):
                 with self.subTest(name=name, error=error_type.__name__):
@@ -1143,7 +1572,7 @@ class StoreTests(unittest.TestCase):
                                 raise _error("registry unreadable")
                         return real_read(path, *args, **kwargs)
 
-                    with patch("rsi.store.Path.read_text", fail):
+                    with patch("rsi.store.Path.read_bytes", fail):
                         restored = store.recover_ref("stable")
                     self.assertEqual(reads["n"], 1)
                     self.assertIsNotNone(restored)
@@ -1209,7 +1638,7 @@ class StoreTests(unittest.TestCase):
         import stat
         from unittest.mock import patch
 
-        real_read = Path.read_text
+        real_read = Path.read_bytes
         for name in (".sha256-enrolled", ".digest-format"):
             for error_type in (PermissionError, OSError):
                 with self.subTest(name=name, error=error_type.__name__):
@@ -1236,7 +1665,7 @@ class StoreTests(unittest.TestCase):
                                 raise _error("registry unreadable")
                         return real_read(path, *args, **kwargs)
 
-                    with patch("rsi.store.Path.read_text", fail):
+                    with patch("rsi.store.Path.read_bytes", fail):
                         with self.assertRaises(StoreError) as recovered:
                             store.recover_ref("stable")
                         self.assertIn("could not be read", str(recovered.exception))
@@ -1260,7 +1689,7 @@ class StoreTests(unittest.TestCase):
         import stat
         from unittest.mock import patch
 
-        real_read = Path.read_text
+        real_read = Path.read_bytes
         for name in (".sha256-enrolled", ".digest-format"):
             for error_type in (PermissionError, OSError):
                 with self.subTest(name=name, error=error_type.__name__):
@@ -1296,7 +1725,7 @@ class StoreTests(unittest.TestCase):
                                 raise _error("registry unreadable")
                         return real_read(path, *args, **kwargs)
 
-                    with patch("rsi.store.Path.read_text", fail):
+                    with patch("rsi.store.Path.read_bytes", fail):
                         with self.assertRaises(StoreError) as recovered:
                             store.recover_ref("stable")
                         self.assertIn("could not be read", str(recovered.exception))

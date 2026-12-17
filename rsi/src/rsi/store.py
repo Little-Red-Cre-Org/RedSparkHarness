@@ -73,9 +73,12 @@ from .contracts import canonical
 _POINTER_GATES: dict[tuple[str, str], threading.RLock] = {}
 _FLOCKS: dict[tuple[str, str], list[int]] = {}
 # One gate per store. Registry files are shared by every ref, so this lock
-# is not the per-ref pointer lock. Lock order is ref_lock, then this lock.
+# is not the per-ref pointer lock.
+# Lock order is ref_lock, then the per-generation publish lock, then this lock.
 _REGISTRY_GATES: dict[str, threading.RLock] = {}
 _REGISTRY_FLOCKS: dict[str, list[int]] = {}
+_GENERATION_GATES: dict[tuple[str, str], threading.RLock] = {}
+_GENERATION_FLOCKS: dict[tuple[str, str], list[int]] = {}
 
 KINDS = ("base", "auto", "manual", "import")
 
@@ -410,9 +413,9 @@ class Store:
         """Serialize writers of the shared enrollment and format registries.
 
         Reentrant for one thread: a publish that already holds it may rewrite
-        a registry. Acquire it only while already holding ``ref_lock`` or while
-        no ref lock is needed. Taking a ref lock inside this lock deadlocks
-        with ``commit``, which takes the ref lock first.
+        a registry. Lock order is ``ref_lock``, then ``_generation_lock``, then
+        this lock. Taking an earlier lock while holding this one deadlocks
+        with ``commit``.
         """
         key = str(self.root.resolve())
         gate = _REGISTRY_GATES.setdefault(key, threading.RLock())
@@ -443,6 +446,46 @@ class Store:
                         fcntl.flock(slot[0], fcntl.LOCK_UN)
                         os.close(slot[0])
                         del _REGISTRY_FLOCKS[key]
+
+    @contextmanager
+    def _generation_lock(self, gen_id: str):
+        """Publish and delete of one generation. Other ids use another lock.
+
+        Held from the intact check through the journal and pointer write, and
+        again around a failed publish's retract and directory removal. Lock
+        order is ``ref_lock``, then this lock, then ``_registry_lock``.
+        """
+        key = (str(self.root.resolve()), gen_id)
+        gate = _GENERATION_GATES.setdefault(key, threading.RLock())
+        with gate:
+            if fcntl is None:
+                yield
+                return
+            if key not in _GENERATION_FLOCKS:
+                self.generations_dir.mkdir(parents=True, exist_ok=True)
+                fd = os.open(
+                    self.generations_dir / f".{gen_id}.publish.lock",
+                    os.O_CREAT | os.O_RDWR,
+                    0o600,
+                )
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                except BaseException:
+                    os.close(fd)
+                    raise
+                _GENERATION_FLOCKS[key] = [fd, 1]
+            else:
+                _GENERATION_FLOCKS[key][1] += 1
+            try:
+                yield
+            finally:
+                slot = _GENERATION_FLOCKS.get(key)
+                if slot is not None:
+                    slot[1] -= 1
+                    if slot[1] == 0:
+                        fcntl.flock(slot[0], fcntl.LOCK_UN)
+                        os.close(slot[0])
+                        del _GENERATION_FLOCKS[key]
 
     def _guard_stable_move(
         self, name: str, gen_id: str | None, *, by: str, trust: Path | str | object | None = None
@@ -505,20 +548,29 @@ class Store:
     def _enrolled_path(self) -> Path:
         return self.generations_dir / ENROLLED
 
-    def _read_id_set(self, path: Path, label: str) -> set[str]:
-        """Ids listed in ``path``. Only a confirmed missing file is empty.
+    def _read_registry_snapshot(self, path: Path, label: str) -> tuple[bytes | None, set[str]]:
+        """One open of ``path``. A missing file is not an empty file.
 
-        Permission errors and other read failures are not an empty registry.
-        Treating them as empty made an enrolled generation look like a baseline
-        manifest, and the next publish rewrote the registry.
+        The bytes are the rollback snapshot and the parsed lines are the id
+        set. ``None`` means the file was confirmed absent. ``b""`` means the
+        file exists and is empty. Permission errors and other read failures
+        are not an empty registry.
         """
         try:
-            text = path.read_text(encoding="utf-8")
+            payload = path.read_bytes()
         except FileNotFoundError:
-            return set()
+            return None, set()
         except OSError as exc:
             raise StoreError(f"{label} could not be read; refusing the pointer") from exc
-        return {line.strip() for line in text.splitlines() if line.strip()}
+        try:
+            text = payload.decode("utf-8")
+        except UnicodeError as exc:
+            raise StoreError(f"{label} could not be read; refusing the pointer") from exc
+        return payload, {line.strip() for line in text.splitlines() if line.strip()}
+
+    def _read_id_set(self, path: Path, label: str) -> set[str]:
+        """Ids listed in ``path``. Only a confirmed missing file is empty."""
+        return self._read_registry_snapshot(path, label)[1]
 
     def _sha256_enrolled(self) -> set[str]:
         return self._read_id_set(self._enrolled_path(), "enrollment")
@@ -535,12 +587,6 @@ class Store:
         tmp.write_text(payload, encoding="utf-8", newline="\n")
         os.replace(tmp, path)
 
-    def _snapshot_bytes(self, path: Path) -> bytes | None:
-        try:
-            return path.read_bytes()
-        except FileNotFoundError:
-            return None
-
     def _restore_registry_bytes(self, path: Path, payload: bytes | None) -> None:
         """Put one registry file back. The caller holds ``_registry_lock``."""
         if payload is None:
@@ -550,11 +596,26 @@ class Store:
         tmp.write_bytes(payload)
         os.replace(tmp, path)
 
-    def _enroll_sha256(self, gen_id: str, current: set[str]) -> None:
-        """Add ``gen_id`` using ids already read. This does not read again."""
-        if gen_id in current:
+    def _enroll_sha256(self, gen_id: str, current: set[str], *, fresh: bool = False) -> None:
+        """Add ``gen_id`` without dropping ids another ref just wrote.
+
+        ``fresh`` means ``current`` was read in this critical section. Otherwise
+        the on-disk set is read again under the registry lock and merged.
+        """
+        if fresh:
+            if gen_id in current:
+                return
+            self._write_id_set_unlocked(
+                self._enrolled_path(), set(current) | {gen_id}, ".sha256-enrolled"
+            )
             return
-        self._write_id_set(self._enrolled_path(), set(current) | {gen_id}, ".sha256-enrolled")
+        with self._registry_lock():
+            _, names = self._read_registry_snapshot(self._enrolled_path(), "enrollment")
+            if gen_id in names:
+                return
+            self._write_id_set_unlocked(
+                self._enrolled_path(), names | {gen_id}, ".sha256-enrolled"
+            )
 
     def _format_path(self) -> Path:
         return self.generations_dir / FORMAT_REGISTRY
@@ -562,11 +623,26 @@ class Store:
     def _format_registered(self) -> set[str]:
         return self._read_id_set(self._format_path(), "format registry")
 
-    def _mark_format(self, gen_id: str, current: set[str]) -> None:
-        """Add ``gen_id`` using ids already read. This does not read again."""
-        if gen_id in current:
+    def _mark_format(self, gen_id: str, current: set[str], *, fresh: bool = False) -> None:
+        """Add ``gen_id`` without dropping ids another ref just wrote.
+
+        ``fresh`` means ``current`` was read in this critical section. Otherwise
+        the on-disk set is read again under the registry lock and merged.
+        """
+        if fresh:
+            if gen_id in current:
+                return
+            self._write_id_set_unlocked(
+                self._format_path(), set(current) | {gen_id}, ".digest-format"
+            )
             return
-        self._write_id_set(self._format_path(), set(current) | {gen_id}, ".digest-format")
+        with self._registry_lock():
+            _, names = self._read_registry_snapshot(self._format_path(), "format registry")
+            if gen_id in names:
+                return
+            self._write_id_set_unlocked(
+                self._format_path(), names | {gen_id}, ".digest-format"
+            )
 
     def _raw_manifest(self, gen_id: str) -> dict:
         path = self.gen_dir(gen_id) / MANIFEST
@@ -810,13 +886,11 @@ class Store:
         enrolled_path = self._enrolled_path()
         format_path = self._format_path()
         with self._registry_lock():
-            enrolled = self._read_id_set(enrolled_path, "enrollment")
-            registered = self._read_id_set(format_path, "format registry")
-            enrolled_bytes = self._snapshot_bytes(enrolled_path)
-            format_bytes = self._snapshot_bytes(format_path)
+            enrolled_bytes, enrolled = self._read_registry_snapshot(enrolled_path, "enrollment")
+            format_bytes, registered = self._read_registry_snapshot(format_path, "format registry")
             try:
-                self._enroll_sha256(gen_id, enrolled)
-                self._mark_format(gen_id, registered)
+                self._enroll_sha256(gen_id, enrolled, fresh=True)
+                self._mark_format(gen_id, registered, fresh=True)
             except BaseException as exc:
                 try:
                     self._restore_registry_bytes(enrolled_path, enrolled_bytes)
@@ -840,12 +914,10 @@ class Store:
         enrolled_path = self._enrolled_path()
         format_path = self._format_path()
         with self._registry_lock():
-            enrolled = self._read_id_set(enrolled_path, "enrollment")
-            registered = self._read_id_set(format_path, "format registry")
+            enrolled_bytes, enrolled = self._read_registry_snapshot(enrolled_path, "enrollment")
+            format_bytes, registered = self._read_registry_snapshot(format_path, "format registry")
             if gen_id not in enrolled and gen_id not in registered:
                 return
-            enrolled_bytes = self._snapshot_bytes(enrolled_path)
-            format_bytes = self._snapshot_bytes(format_path)
             try:
                 if gen_id in enrolled:
                     self._write_id_set_unlocked(
@@ -895,6 +967,11 @@ class Store:
 
     def _drop_generation(self, gen_id: str) -> None:
         """Remove a generation that was written and then not published."""
+        with self._generation_lock(gen_id):
+            self._drop_generation_unlocked(gen_id)
+
+    def _drop_generation_unlocked(self, gen_id: str) -> None:
+        """Remove ``gen_id`` when it is still unreferenced. The caller holds the lock."""
         if self._generation_is_referenced(gen_id):
             return
         path = self.gen_dir(gen_id)
@@ -1030,7 +1107,8 @@ class Store:
         unless this call is inside ``attested()``. A crash in ``set_ref`` after
         the write leaves the pointer where it was. The new id is removed from
         the registries as they stand, so another ref's id stays. The directory
-        is removed only after that update succeeds and no pointer names it.
+        is removed only after that update succeeds and no publish of this same
+        id holds the generation lock or has written a pointer.
         """
         if ref is None:
             return self._write(parent, tree, kind=kind, note=note, evidence=evidence)[0]
@@ -1053,14 +1131,15 @@ class Store:
                 target = self.ref_path(ref)
                 current = self._parse_ref_file(ref, target) if target.is_file() else None
                 if current is None or current.generation != gen.id:
-                    if not self._generation_is_referenced(gen.id):
-                        try:
-                            self._retract_generation(gen.id)
-                        except StoreError as rollback:
-                            error = StoreError(f"{original} {rollback}")
-                            error.keep_generation = True
-                            raise error from original
-                        self._drop_generation(gen.id)
+                    with self._generation_lock(gen.id):
+                        if not self._generation_is_referenced(gen.id):
+                            try:
+                                self._retract_generation(gen.id)
+                            except StoreError as rollback:
+                                error = StoreError(f"{original} {rollback}")
+                                error.keep_generation = True
+                                raise error from original
+                            self._drop_generation(gen.id)
                 raise
             return gen
 
@@ -1148,15 +1227,18 @@ class Store:
             self._make_readonly(d)
         except BaseException as exc:
             keep = bool(getattr(exc, "keep_generation", False))
-            if extended and not keep and not self._generation_is_referenced(gen_id):
-                try:
-                    self._retract_generation(gen_id)
-                except StoreError as rollback:
-                    error = StoreError(f"{exc} {rollback}")
-                    error.keep_generation = True
-                    raise error from exc
-            if not keep and not self._generation_is_referenced(gen_id):
-                shutil.rmtree(d, ignore_errors=True)
+            if not keep:
+                with self._generation_lock(gen_id):
+                    if not self._generation_is_referenced(gen_id):
+                        if extended:
+                            try:
+                                self._retract_generation(gen_id)
+                            except StoreError as rollback:
+                                error = StoreError(f"{exc} {rollback}")
+                                error.keep_generation = True
+                                raise error from exc
+                        if not self._generation_is_referenced(gen_id):
+                            shutil.rmtree(d, ignore_errors=True)
             raise
         self._observe(gen)
         return gen, enrolled, registered
@@ -1303,11 +1385,14 @@ class Store:
         When both are given, the intact check reuses them.
         """
         with self.ref_lock(name):
-            self._require_intact(gen_id, enrolled, registered)
-            self._guard_stable_move(name, gen_id, by=by, trust=trust)
-            ref = Ref(name=name, generation=gen_id, updated_at=time.time(), by=by, reason=reason)
-            self._publish_pointer(name, ref)
-            return ref
+            with self._generation_lock(gen_id):
+                self._require_intact(gen_id, enrolled, registered)
+                self._guard_stable_move(name, gen_id, by=by, trust=trust)
+                ref = Ref(
+                    name=name, generation=gen_id, updated_at=time.time(), by=by, reason=reason
+                )
+                self._publish_pointer(name, ref)
+                return ref
 
     def _publish_pointer(self, name: str, ref: Ref) -> None:
         payload = json.dumps(ref.to_dict(), indent=2, sort_keys=True)
