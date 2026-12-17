@@ -867,6 +867,31 @@ def _isolation_proof(trust: Trust, job_sha256: str) -> dict:
     return body
 
 
+def _trusted_executor_id(trust: Trust) -> str | None:
+    """The executor appointed outside this process.
+
+    This version has none. A file beside the role keys, the local execution
+    HMAC, and a scripted test double cannot appoint one.
+    """
+    del trust
+    return None
+
+
+def _production_source_error(receipt: Mapping, trust: Trust) -> str:
+    """Why this receipt cannot authorize or adopt a production generation.
+
+    Empty only for a configured trusted executor. No such executor is
+    installed, so research receipts and locally signed proofs stay closed.
+    """
+    del receipt
+    if _trusted_executor_id(trust) is None:
+        return (
+            "production admission is closed until a trusted executor is configured; "
+            "a research credential or a test double is not an execution source"
+        )
+    return ""
+
+
 def _independent_proof_error(receipt: Mapping, trust: Trust) -> str:
     """Empty when ``receipt`` carries a fresh confined execution proof."""
     message = (
@@ -1051,8 +1076,11 @@ def execute_sealed(
         if status == "finished":
             break
     prompt = harness_system_prompt(adapter.surface(), tree)
-    proof = _isolation_proof(trust, digest) if attest else None
-    if attest:
+    # A scripted cassette is the test double. It can exercise the namespace,
+    # and it cannot mint an independent execution credential.
+    issue_proof = attest and scripted is None
+    proof = _isolation_proof(trust, digest) if issue_proof else None
+    if issue_proof:
         channel = "independent-controlled"
         isolation = "user-mount-namespace"
     _write_sealed(
@@ -1679,6 +1707,9 @@ def authorize_execution(ledger: Ledger, trust: Trust, batch: Mapping, runs_root:
             raise TrialError("execution authorization needs the sealed artifacts") from exc
         if receipt.get("checklist_sha256") != sha256_canonical(registered):
             raise TrialError("execution credential is not bound to the registered checklist")
+        source = _production_source_error(receipt, trust)
+        if source:
+            raise TrialError(source)
         trials.append(
             {
                 "binding_digest": frozen["binding_digest"],
@@ -1825,7 +1856,7 @@ def _require_production_adoption(
         if score.get("batch_id") != batch_id or score.get("tree_sha256") != ident["tree_sha256"]:
             raise AdoptionError("score is not bound to this batch and candidate")
         if require_independent:
-            message = _independent_proof_error(
+            message = _production_source_error(
                 _read_canonical_execution(run_dir(runs_root, ident))[1], trust
             )
             if message:

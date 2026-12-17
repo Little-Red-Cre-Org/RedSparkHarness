@@ -676,6 +676,46 @@ class EvidenceCase(unittest.TestCase):
             runs_root=self.adapter.root,
         )
 
+    def _sign_observed_authorization(self, batch: dict) -> dict:
+        """Sign the sealed bytes without the production source gate.
+
+        This is the separately signed authorization a caller can forge.
+        ``authorize_execution`` itself refuses these receipts.
+        """
+        import hashlib
+
+        from rsi.contracts import FORMAT_VERSION, sha256_canonical
+
+        registered = json.loads(
+            self.ledger.batch_path(batch["batch_id"]).read_text(encoding="utf-8")
+        )
+        trials = []
+        for ident in registered["trials"]:
+            dest = run_dir(self.adapter.root, ident)
+            execution = (dest / "execution.json").read_bytes()
+            answer = (dest / "answer.txt").read_bytes()
+            trials.append(
+                {
+                    "binding_digest": ident["binding_digest"],
+                    "execution_sha256": hashlib.sha256(execution).hexdigest(),
+                    "answer_sha256": hashlib.sha256(answer).hexdigest(),
+                }
+            )
+        body = {
+            "contract": "ExecutionAuthorization",
+            "format_version": FORMAT_VERSION,
+            "batch_id": registered["batch_id"],
+            "candidate_sha256": registered["candidate_sha256"],
+            "checklist_sha256": sha256_canonical(registered),
+            "trials": trials,
+            "signer": "execution",
+        }
+        body["signature"] = self.trust.sign("execution", body)
+        dest = self.ledger.authorization_path(batch["batch_id"])
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(canonical(body), encoding="utf-8")
+        return body
+
     def _fresh_store(self):
         store = open_store(self.root / "store-crash", SURF)
         gen = store.init(tree=self.base, kind="base", note="base")
@@ -1470,7 +1510,23 @@ class EvidenceCase(unittest.TestCase):
                 user_approval=approval,
             )
         self.assertIn("authorization", str(still_unsigned.exception))
-        authorize_execution(self.ledger, self.trust, controlled, self.adapter.root)
+        pointer = (self.store.refs_dir / "stable.json").read_bytes()
+        journal = (self.store.refs_dir / "stable.journal").read_bytes()
+        with self.assertRaises(TrialError) as closed_auth:
+            authorize_execution(self.ledger, self.trust, controlled, self.adapter.root)
+        self.assertIn("trusted executor", str(closed_auth.exception))
+        self.assertIn("research credential", str(closed_auth.exception))
+        self.assertFalse(self.ledger.authorization_path(controlled["batch_id"]).exists())
+        self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+        (self.trust.root / "executor.json").write_text(
+            '{"id": "scripted-self"}\n', encoding="utf-8"
+        )
+        with self.assertRaises(TrialError) as appointed:
+            authorize_execution(self.ledger, self.trust, controlled, self.adapter.root)
+        self.assertIn("trusted executor", str(appointed.exception))
+        self.assertFalse(self.ledger.authorization_path(controlled["batch_id"]).exists())
+        self._sign_observed_authorization(controlled)
         with self.assertRaises(AdoptionError) as needs_approval:
             adopt(
                 self.store,
@@ -1533,7 +1589,7 @@ class EvidenceCase(unittest.TestCase):
                 user_approval=approval,
             )
         self.assertIn("authorization", str(unbound_score.exception))
-        authorize_execution(self.ledger, self.trust, controlled, self.adapter.root)
+        self._sign_observed_authorization(controlled)
         with self.assertRaises(AdoptionError) as research_source:
             adopt(
                 self.store,
@@ -1545,7 +1601,10 @@ class EvidenceCase(unittest.TestCase):
                 user_approval=approval,
             )
         self.assertIn("research credential", str(research_source.exception))
+        self.assertIn("test double", str(research_source.exception))
         self.assertEqual(self.store.current().id, "g0001")
+        self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
         independent = self._batch(self.good, batch_id="prod-independent")
         register_batch(
             self.ledger, self.trust, independent, self.adapter.root, store=self.store
@@ -1562,14 +1621,33 @@ class EvidenceCase(unittest.TestCase):
                 ledger=self.ledger,
                 store=self.store,
             )
-        first = json.loads(
-            (run_dir(self.adapter.root, independent["trials"][0]) / "execution.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        self.assertEqual(first["channel"], "independent-controlled")
-        self.assertFalse(first["synthetic"])
-        self.assertEqual(first["isolation_proof"]["interpreter"], "fresh")
+        first_path = run_dir(self.adapter.root, independent["trials"][0]) / "execution.json"
+        first = json.loads(first_path.read_text(encoding="utf-8"))
+        self.assertEqual(first["channel"], "research")
+        self.assertTrue(first["synthetic"])
+        self.assertNotIn("isolation_proof", first)
+        with self.assertRaises(TrialError) as scripted_auth:
+            authorize_execution(self.ledger, self.trust, independent, self.adapter.root)
+        self.assertIn("test double", str(scripted_auth.exception))
+        self.assertFalse(self.ledger.authorization_path(independent["batch_id"]).exists())
+        forged = dict(first)
+        forged["channel"] = "independent-controlled"
+        forged["synthetic"] = False
+        forged["isolation"] = "user-mount-namespace"
+        proof = {
+            "contract": "IsolationProof",
+            "format_version": forged["format_version"],
+            "executor": "independent-controlled",
+            "interpreter": "fresh",
+            "boundary": "user-mount-namespace",
+            "job_sha256": "ab" * 32,
+            "signer": "execution",
+        }
+        proof["signature"] = self.trust.sign("execution", proof)
+        forged["isolation_proof"] = proof
+        forged.pop("signature", None)
+        forged["signature"] = self.trust.sign("execution", forged)
+        first_path.write_text(canonical(forged), encoding="utf-8")
         score_batch(self.ledger, self.trust, independent, self.adapter.root, store=self.store)
         collect_patch(
             SURF,
@@ -1577,26 +1655,23 @@ class EvidenceCase(unittest.TestCase):
             self.good,
             self.ledger.patch_path(independent["batch_id"]),
         )
-        authorize_execution(self.ledger, self.trust, independent, self.adapter.root)
+        self._sign_observed_authorization(independent)
         approve_adoption(self.ledger, self.trust, independent)
-        adopted = adopt(
-            self.store,
-            tree=self.good,
-            ledger=self.ledger,
-            trust=self.trust,
-            batch_id=independent["batch_id"],
-            runs_root=self.adapter.root,
-            user_approval=approval,
-        )
-        self.assertEqual(adopted.id, "g0002")
-        manifest = json.loads(
-            (self.store.evidence_dir(adopted.id) / "generation-manifest.json").read_text(
-                encoding="utf-8"
+        with self.assertRaises(AdoptionError) as scripted_source:
+            adopt(
+                self.store,
+                tree=self.good,
+                ledger=self.ledger,
+                trust=self.trust,
+                batch_id=independent["batch_id"],
+                runs_root=self.adapter.root,
+                user_approval=approval,
             )
-        )
-        self.assertEqual(manifest["approver"], "orchestrator")
-        self.assertEqual(self.store.current().id, "g0002")
-        self.assertTrue(self.store._attestation_verifies(adopted.id))
+        self.assertIn("test double", str(scripted_source.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+        self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+        self.assertFalse(self.store._attestation_verifies("g0002"))
 
     def _batch_for(self, train: list, promotion: list) -> dict:
         parent = self.store.current()
@@ -1985,7 +2060,7 @@ class EvidenceCase(unittest.TestCase):
         self._execute_batch(batch)
         score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
         self.store.declare_library("production", trust=self.trust.root)
-        authorize_execution(self.ledger, self.trust, batch, self.adapter.root)
+        self._sign_observed_authorization(batch)
         approve_adoption(self.ledger, self.trust, batch)
         collect_patch(
             SURF,
