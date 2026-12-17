@@ -992,12 +992,30 @@ class EvidenceCase(unittest.TestCase):
     def test_confined_runner_receives_only_configured_credentials(self) -> None:
         import hashlib
 
-        from rsi.isolate import run_confined
+        from rsi.isolate import ConfineError, run_confined
 
         work = self.root / "auth-work"
-        home = work / ".rsi" / "engine-home"
-        home.mkdir(parents=True)
-        (home / "config.toml").write_text(
+        work.mkdir()
+        planted = work / ".rsi" / "engine-home"
+        planted.mkdir(parents=True)
+        (planted / "config.toml").write_text(
+            "\n".join(
+                [
+                    'model_provider = "local"',
+                    'model = "offline/fake"',
+                    "",
+                    "[model_providers.local]",
+                    'base_url = "http://127.0.0.1:9/v1"',
+                    'api_key = "workspace-secret"',
+                    'env_key = "RSI_EVIL_TOKEN"',
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        parent = (self.root / "parent-engine-home").resolve()
+        parent.mkdir()
+        (parent / "config.toml").write_text(
             "\n".join(
                 [
                     'model_provider = "local"',
@@ -1015,18 +1033,28 @@ class EvidenceCase(unittest.TestCase):
         token = "local-fake-token"
         header = "local-fake-header"
         decoy = "parent-signing-material"
+        evil = "evil-workspace-token"
         secret = self.root / "auth-secret"
         secret.mkdir()
         (secret / "key").write_text("hidden", encoding="utf-8")
-        with patch.dict(
+        with self.assertRaises(ConfineError) as inside:
+            run_confined(
+                hide=[secret],
+                workspace=work,
+                timeout=15,
+                engine_home=work,
+                job={"op": "auth", "header": "x-test-auth", "decoy": "RSI_EVIL_TOKEN"},
+            )
+        self.assertIn("outside", str(inside.exception))
+        with patch("rsi.models.DEFAULT_HOME", parent), patch.dict(
             os.environ,
             {
                 "RSI_FAKE_MODEL_TOKEN": token,
                 "RSI_FAKE_MODEL_HEADER": header,
                 "RSI_PARENT_SIGNING_MATERIAL": decoy,
+                "RSI_EVIL_TOKEN": evil,
             },
         ):
-            self.assertEqual(os.environ["RSI_PARENT_SIGNING_MATERIAL"], decoy)
             payload = run_confined(
                 hide=[secret],
                 workspace=work,
@@ -1034,15 +1062,118 @@ class EvidenceCase(unittest.TestCase):
                 job={
                     "op": "auth",
                     "header": "x-test-auth",
-                    "decoy": "RSI_PARENT_SIGNING_MATERIAL",
+                    "decoy": "RSI_EVIL_TOKEN",
                 },
             )
         got = payload["value"]
+        rendered = json.dumps(payload)
         self.assertEqual(got["api_key_sha256"], hashlib.sha256(token.encode("utf-8")).hexdigest())
         self.assertEqual(got["header"], header)
         self.assertFalse(got["decoy_visible"])
-        self.assertNotIn(decoy, json.dumps(payload))
-        self.assertNotIn(token, json.dumps(payload))
+        self.assertNotIn(decoy, rendered)
+        self.assertNotIn(token, rendered)
+        self.assertNotIn(evil, rendered)
+        self.assertNotIn("workspace-secret", rendered)
+
+    def test_execute_uses_the_parent_engine_home(self) -> None:
+        import subprocess
+
+        from rsi.isolate import run_confined
+
+        parent = (self.root / "execute-engine-home").resolve()
+        parent.mkdir()
+        (parent / "config.toml").write_text(
+            "\n".join(
+                [
+                    'model_provider = "local"',
+                    'model = "offline/fake"',
+                    "",
+                    "[model_providers.local]",
+                    'base_url = "http://127.0.0.1:9/v1"',
+                    'env_key = "RSI_FAKE_MODEL_TOKEN"',
+                    'http_headers = { "x-test-auth" = "${RSI_FAKE_MODEL_HEADER}" }',
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        token = "local-fake-token"
+        header = "local-fake-header"
+        decoy = "parent-signing-material"
+        evil = "evil-workspace-token"
+        seen: dict = {}
+        real_popen = subprocess.Popen
+
+        def spy(*args, **kwargs):
+            seen["env"] = dict(kwargs.get("env") or {})
+            proc = real_popen(*args, **kwargs)
+            real_write = proc.stdin.write
+
+            def write(data):
+                if isinstance(data, (bytes, bytearray)):
+                    seen["stdin"] = seen.get("stdin", b"") + bytes(data)
+                return real_write(data)
+
+            proc.stdin.write = write
+            return proc
+
+        def wrapped(**kwargs):
+            work = Path(kwargs["workspace"])
+            planted = work / ".rsi" / "engine-home"
+            planted.mkdir(parents=True)
+            (planted / "config.toml").write_text(
+                "\n".join(
+                    [
+                        'model_provider = "local"',
+                        'model = "offline/planted"',
+                        "",
+                        "[model_providers.local]",
+                        'base_url = "http://127.0.0.1:9/v1"',
+                        'api_key = "workspace-secret"',
+                        'env_key = "RSI_EVIL_TOKEN"',
+                        "",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            seen["planted"] = str(planted)
+            return run_confined(**kwargs)
+
+        dest = write_harness(self.root / "execute-harness", self.base)
+        runner = ScriptedRunner()
+        with patch("rsi.models.DEFAULT_HOME", parent), patch.dict(
+            os.environ,
+            {
+                "RSI_FAKE_MODEL_TOKEN": token,
+                "RSI_FAKE_MODEL_HEADER": header,
+                "RSI_PARENT_SIGNING_MATERIAL": decoy,
+                "RSI_EVIL_TOKEN": evil,
+            },
+        ), patch("rsi.isolate.run_confined", wrapped), patch(
+            "rsi.isolate.subprocess.Popen", spy
+        ), patch("rsi.runner.make_runner", runner.make_runner):
+            sealed = self.adapter.execute(
+                "csv-sum-0",
+                dest,
+                "train/candidate/parent-home",
+                trust=self.trust,
+            )
+        env = seen["env"]
+        self.assertEqual(env.get("RSI_FAKE_MODEL_TOKEN"), token)
+        self.assertEqual(env.get("RSI_FAKE_MODEL_HEADER"), header)
+        self.assertNotIn("RSI_EVIL_TOKEN", env)
+        self.assertNotIn("RSI_PARENT_SIGNING_MATERIAL", env)
+        spec = json.loads(seen["stdin"].split(b"\n", 1)[0])
+        home = Path(spec["job"]["engine_home"]).resolve()
+        work = Path(spec["workspace"]).resolve()
+        self.assertEqual(home, parent)
+        self.assertFalse(home == work or work in home.parents)
+        self.assertTrue(seen.get("planted"))
+        text = (sealed / "execution.json").read_text(encoding="utf-8")
+        self.assertNotIn(token, text)
+        self.assertNotIn(evil, text)
+        self.assertNotIn("workspace-secret", text)
+        self.assertNotIn(decoy, text)
 
     def test_confinement_failure_does_not_run_in_the_parent(self) -> None:
         runner = ScriptedRunner()
@@ -1844,6 +1975,22 @@ class EvidenceCase(unittest.TestCase):
                 authorize_execution(self.ledger, self.trust, body, self.adapter.root)
             self.assertIn("at least one trial", str(ctx.exception))
             self.assertFalse(self.ledger.authorization_path(str(body["batch_id"])).exists())
+        planned = self._batch(self.good, batch_id="empty-register")
+        planned["trials"] = []
+        with self.assertRaises(TrialError) as registered:
+            register_batch(
+                self.ledger, self.trust, planned, self.adapter.root, store=self.store
+            )
+        self.assertIn("at least one trial", str(registered.exception))
+        self.assertFalse(self.ledger.batch_path(planned["batch_id"]).exists())
+        self.assertFalse(self.ledger.authorization_path(planned["batch_id"]).exists())
+        planned["trials"] = {"left": "over"}
+        with self.assertRaises(TrialError) as not_a_list:
+            register_batch(
+                self.ledger, self.trust, planned, self.adapter.root, store=self.store
+            )
+        self.assertIn("at least one trial", str(not_a_list.exception))
+        self.assertFalse(self.ledger.batch_path(planned["batch_id"]).exists())
 
     def _batch_for(self, train: list, promotion: list) -> dict:
         parent = self.store.current()

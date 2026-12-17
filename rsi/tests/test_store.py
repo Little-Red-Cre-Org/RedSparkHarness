@@ -407,6 +407,80 @@ class StoreTests(unittest.TestCase):
         self.assertIn('"digest_format": "sha256-v1"', manifest.read_text(encoding="utf-8"))
         self.assertIn("g0001", registry.read_text(encoding="utf-8"))
 
+    def test_readonly_failure_does_not_publish_and_retry_repairs_it(self) -> None:
+        import stat
+        from unittest.mock import patch
+
+        tree = base_tree()
+        gen = self.store.init(tree=tree)
+        self.store.set_ref("stable", gen.id, by="init", reason="first generation")
+        pointer = (self.store.refs_dir / "stable.json").read_bytes()
+        journal = (self.store.refs_dir / "stable.journal").read_bytes()
+        directory = self.store.gen_dir(gen.id)
+        mode = stat.S_IMODE(directory.stat().st_mode)
+        _strip_to_baseline(self.store, gen.id)
+        manifest = directory / "manifest.json"
+        enrolled = self.store.generations_dir / ".sha256-enrolled"
+        real_replace = os.replace
+        real_chmod = os.chmod
+
+        def loosen(src, dst):
+            real_replace(src, dst)
+            if Path(dst).name == "manifest.json":
+                real_chmod(dst, 0o644)
+
+        def refuse_manifest(path, chmod_mode):
+            if Path(path).name == "manifest.json":
+                raise OSError("chmod failed after replace")
+            return real_chmod(path, chmod_mode)
+
+        with patch("rsi.store.os.replace", side_effect=loosen), patch(
+            "rsi.store.os.chmod", side_effect=refuse_manifest
+        ):
+            with self.assertRaises(StoreError) as ctx:
+                self.store.rollback("g0001")
+        self.assertIn("not read-only", str(ctx.exception))
+        self.assertFalse(enrolled.exists())
+        self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), mode)
+        self.assertEqual(stat.S_IMODE(manifest.stat().st_mode), 0o644)
+        restored = self.store.rollback("g0001")
+        self.assertEqual(restored.generation, "g0001")
+        self.assertEqual(stat.S_IMODE(manifest.stat().st_mode), 0o444)
+        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), mode)
+        self.assertIn("g0001", enrolled.read_text(encoding="utf-8"))
+
+    def test_a_readonly_directory_can_be_backfilled(self) -> None:
+        import stat
+        from unittest.mock import patch
+
+        tree = base_tree()
+        gen = self.store.init(tree=tree)
+        self.store.set_ref("stable", gen.id, by="init", reason="first generation")
+        directory = self.store.gen_dir(gen.id)
+        directory.chmod(0o555)
+        _strip_to_baseline(self.store, gen.id)
+        manifest = directory / "manifest.json"
+        enrolled = self.store.generations_dir / ".sha256-enrolled"
+        real_replace = os.replace
+
+        def fail_once(src, dst):
+            raise OSError("interrupted manifest replace")
+
+        with patch("rsi.store.os.replace", side_effect=fail_once):
+            with self.assertRaises(OSError):
+                self.store.rollback("g0001")
+        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o555)
+        self.assertNotIn("content_sha256", manifest.read_text(encoding="utf-8"))
+        self.assertFalse(enrolled.exists())
+        restored = self.store.rollback("g0001")
+        self.assertEqual(restored.generation, "g0001")
+        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o555)
+        self.assertEqual(stat.S_IMODE(manifest.stat().st_mode), 0o444)
+        self.assertEqual(self.store.get("g0001").content_sha256, content_sha256(tree))
+        self.assertIn("g0001", enrolled.read_text(encoding="utf-8"))
+
     def test_concurrent_ensure_ready_publishes_one_base(self) -> None:
         import threading
 

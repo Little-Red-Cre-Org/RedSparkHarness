@@ -619,10 +619,13 @@ def register_batch(
 ) -> Path:
     """Sign the batch. Refuse when a listed trial already has a sealed result."""
     path = ledger.batch_path(batch["batch_id"])
+    listed = batch.get("trials")
+    if not isinstance(listed, list) or not listed:
+        raise TrialError("a batch needs at least one trial")
     assert_cas_parent(store, batch)
-    assert_partition(batch["trials"])
+    assert_partition(listed)
     snaps = _snapshot_index(batch)
-    for ident in batch["trials"]:
+    for ident in listed:
         check_identity(ident)
         if ident["batch_id"] != batch["batch_id"]:
             raise TrialError("trial " + ident["trial_id"] + " belongs to another batch")

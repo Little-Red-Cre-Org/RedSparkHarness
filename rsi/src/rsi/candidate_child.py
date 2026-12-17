@@ -116,6 +116,21 @@ def _scripted(spec: dict, prompt: str, workspace: Path, harness: dict) -> dict:
     }
 
 
+def _engine_home(job: dict, workspace: Path) -> Path:
+    """The absolute home the parent put on the job. The workspace copy is ignored."""
+    raw = job.get("engine_home")
+    if not isinstance(raw, str) or not raw:
+        raise RuntimeError("candidate engine home was not provided by the parent")
+    home = Path(raw)
+    if not home.is_absolute():
+        raise RuntimeError("candidate engine home was not provided by the parent")
+    work = workspace.resolve()
+    root = home.resolve()
+    if root == work or work in root.parents:
+        raise RuntimeError("candidate engine home is inside the workspace")
+    return root
+
+
 def _run(job: dict, workspace: Path) -> dict:
     prompt = str(job.get("prompt") or "")
     harness = job.get("harness") if isinstance(job.get("harness"), dict) else {}
@@ -128,9 +143,11 @@ def _run(job: dict, workspace: Path) -> dict:
     from rsi.runner import make_runner
 
     model = job.get("model")
+    home = _engine_home(job, workspace)
     agent = make_runner(
         model=None if model in ("", "unspecified", None) else str(model),
         timeout=float(job.get("timeout") or 0),
+        home=home,
     )
     try:
         result = agent.run(prompt, Workspace(workspace), harness, OPENCODE_SURFACE)
@@ -166,13 +183,12 @@ def _score(job: dict) -> dict:
 
 
 def _auth(workspace: Path, job: dict) -> dict:
-    """Resolve the real OpenHands config. The report carries no raw credential."""
+    """Resolve the parent OpenHands config. The report carries no raw credential."""
     import hashlib
 
-    from rsi.models import DEFAULT_HOME
     from rsi.oh_config import resolve
 
-    home = DEFAULT_HOME if DEFAULT_HOME.is_absolute() else workspace / DEFAULT_HOME
+    home = _engine_home(job, workspace)
     fields = resolve(home)
     key = str(fields.get("api_key") or "")
     headers = fields.get("extra_headers") if isinstance(fields.get("extra_headers"), dict) else {}

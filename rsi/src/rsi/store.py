@@ -49,6 +49,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import threading
 import time
 from contextlib import contextmanager
@@ -547,30 +548,68 @@ class Store:
         """
         directory = self.gen_dir(gen.id)
         path = directory / MANIFEST
-        body = json.loads(path.read_text(encoding="utf-8"))
-        body["content_sha256"] = full
-        body["digest_format"] = DIGEST_FORMAT
-        payload = json.dumps(body, indent=2, sort_keys=True)
-        tmp = directory / f"manifest.json.{os.getpid()}.tmp"
+        saved = stat.S_IMODE(directory.stat().st_mode)
+        opened = False
         try:
-            tmp.write_text(payload, encoding="utf-8", newline="\n")
-            os.replace(tmp, path)
-        except BaseException:
+            if os.name == "posix" and not (saved & stat.S_IWUSR):
+                directory.chmod(saved | stat.S_IWUSR)
+                opened = True
+            body = json.loads(path.read_text(encoding="utf-8"))
+            body["content_sha256"] = full
+            body["digest_format"] = DIGEST_FORMAT
+            payload = json.dumps(body, indent=2, sort_keys=True)
+            tmp = directory / f"manifest.json.{os.getpid()}.tmp"
             try:
-                tmp.unlink()
-            except OSError:
-                pass
-            raise
-        try:
-            if os.name != "posix":
-                path.chmod(path.stat().st_mode & ~0o222)
-            else:
-                path.chmod(0o444)
-        except OSError:
-            pass
+                tmp.write_text(payload, encoding="utf-8", newline="\n")
+                self._chmod_readonly(tmp)
+                if not self._is_readonly(tmp):
+                    raise StoreError(
+                        f"{gen.id} manifest is not read-only; refusing the pointer"
+                    )
+                os.replace(tmp, path)
+            except BaseException:
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+                raise
+        finally:
+            if opened:
+                directory.chmod(saved)
+        self._require_manifest_readonly(gen.id)
         self._enroll_sha256(gen.id)
         self._mark_format(gen.id)
         return self.get(gen.id)
+
+    def _chmod_readonly(self, path: Path) -> None:
+        if os.name != "posix":
+            os.chmod(path, path.stat().st_mode & ~0o222)
+        else:
+            os.chmod(path, 0o444)
+
+    def _is_readonly(self, path: Path) -> bool:
+        mode = stat.S_IMODE(path.stat().st_mode)
+        if os.name != "posix":
+            return not (mode & 0o222)
+        return mode == 0o444
+
+    def _require_manifest_readonly(self, gen_id: str) -> None:
+        """The manifest stays read-only before a pointer may move.
+
+        A failed chmod is not enrollment. The next check can set the mode and
+        then enroll; it does not publish while the file is still writable.
+        """
+        path = self.gen_dir(gen_id) / MANIFEST
+        if self._is_readonly(path):
+            return
+        try:
+            self._chmod_readonly(path)
+        except OSError as exc:
+            raise StoreError(
+                f"{gen_id} manifest is not read-only; refusing the pointer"
+            ) from exc
+        if not self._is_readonly(path):
+            raise StoreError(f"{gen_id} manifest is not read-only; refusing the pointer")
 
     def _refuse_digest(self, gen_id: str, actual: str, expected: str) -> None:
         raise StoreError(
@@ -589,6 +628,7 @@ class Store:
         if basis == "sha256":
             if actual != gen.content_hash or not gen.content_sha256 or actual_full != gen.content_sha256:
                 self._refuse_digest(gen_id, actual, gen.content_hash)
+            self._require_manifest_readonly(gen_id)
             if gen_id not in self._sha256_enrolled():
                 self._enroll_sha256(gen_id)
             if gen_id not in self._format_registered():

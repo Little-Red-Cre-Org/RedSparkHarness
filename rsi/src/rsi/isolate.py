@@ -198,12 +198,28 @@ def _covers(hide: list[Path], workspace: Path) -> list[Path]:
     return covered
 
 
-def _credential_env(workspace: Path) -> dict[str, str]:
-    """Only the names the workspace's OpenHands config actually expands."""
+def _parent_engine_home() -> Path:
+    """The engine home of this process, resolved before any trial chdir."""
     from .models import DEFAULT_HOME
+
+    home = Path(DEFAULT_HOME)
+    if not home.is_absolute():
+        home = Path.cwd() / home
+    return home.resolve()
+
+
+def _engine_home_outside(workspace: Path, home: Path) -> Path:
+    work = Path(workspace).resolve()
+    root = Path(home).resolve()
+    if root == work or work in root.parents:
+        raise ConfineError("engine home must sit outside the candidate workspace")
+    return root
+
+
+def _credential_env(home: Path) -> dict[str, str]:
+    """Only the names the parent engine home actually expands."""
     from .oh_config import referenced_env_names
 
-    home = DEFAULT_HOME if DEFAULT_HOME.is_absolute() else Path(workspace) / DEFAULT_HOME
     found: dict[str, str] = {}
     for name in referenced_env_names(home):
         if name in os.environ:
@@ -211,7 +227,7 @@ def _credential_env(workspace: Path) -> dict[str, str]:
     return found
 
 
-def _child_env(workspace: Path) -> dict[str, str]:
+def _child_env(home: Path) -> dict[str, str]:
     allowed = (
         "PATH",
         "HOME",
@@ -226,7 +242,7 @@ def _child_env(workspace: Path) -> dict[str, str]:
         "RSI_CONFINE_FAIL",
     )
     env = {key: os.environ[key] for key in allowed if key in os.environ}
-    for name, value in _credential_env(workspace).items():
+    for name, value in _credential_env(home).items():
         if name not in env:
             env[name] = value
     src = str(Path(__file__).resolve().parent.parent)
@@ -306,6 +322,7 @@ def run_confined(
     workspace: Path,
     timeout: float,
     job: dict,
+    engine_home: Path | None = None,
 ) -> dict:
     """Run ``job`` in a fresh interpreter that cannot open ``hide``.
 
@@ -318,22 +335,27 @@ def run_confined(
     limit = float(timeout)
     if limit <= 0:
         raise ConfineError("confinement timeout must be positive")
+    work = Path(workspace).resolve()
+    home = _engine_home_outside(
+        work, _parent_engine_home() if engine_home is None else Path(engine_home)
+    )
     cover_dir = Path(tempfile.mkdtemp(prefix="rsi-cover-"))
     empty_dir = cover_dir / "empty-dir"
     empty_file = cover_dir / "empty-file"
     empty_dir.mkdir(mode=0o755)
     empty_file.write_bytes(b"")
     os.chmod(empty_file, 0o644)
-    work = Path(workspace).resolve()
     launch = cover_dir.resolve()
     if launch == work or work in launch.parents:
         raise ConfineError("confinement launch directory is inside the candidate workspace")
+    bound = dict(job)
+    bound["engine_home"] = str(home)
     spec = {
         "hide": [str(path) for path in covers],
         "workspace": str(work),
         "empty_dir": str(empty_dir),
         "empty_file": str(empty_file),
-        "job": job,
+        "job": bound,
     }
     proc = subprocess.Popen(
         [sys.executable, "-P", "-u", "-m", "rsi.candidate_child"],
@@ -341,7 +363,7 @@ def run_confined(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         cwd=str(launch),
-        env=_child_env(work),
+        env=_child_env(home),
         start_new_session=True,
     )
     assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
