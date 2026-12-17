@@ -43,7 +43,7 @@
 - 试次绑定、批次、执行凭证、评分凭证的正文摘要是 canonical JSON 的 SHA-256 全长十六进制。
 - canonical JSON：UTF-8，`sort_keys`，分隔符 `(',', ':')`，`ensure_ascii=false`。
 - 内部签名是 HMAC-SHA256，十六进制，签的是去掉 `signature` 字段之后的 canonical JSON。角色只有 `orchestrator`、`execution`、`scorer`。校验发生在可信边界内。评分进程只拿 scorer 密钥，拿不到 orchestrator 密钥，也拿不到 execution 密钥。父进程在拉起评分进程之前核对执行凭证。密钥不写入导出，不交给 RSH，也不放进候选工作区。
-- 评分签名同时覆盖执行文件摘要 `execution_sha256`、同一份答案字节的 `answer_sha256`，以及评分正文自身的 `score_sha256`。`execution_sha256` 是 canonical `execution.json` 文件字节的 SHA-256。重新缩进后的执行凭证在第一次评分前就被拒绝。`score_sha256` 是去掉 `signature` 和 `score_sha256` 之后的 canonical JSON，schema 里它是必填字段；HMAC 在写入该字段之后计算，因此签名覆盖它。独立评分文件必须等于含签名的 canonical 字节。只替换该文件而执行凭证不动时，续跑和采用都拒绝。没有签名的缺失诊断写在 `diagnostics/`，不占用签名评分路径，随后的正常封存可以重新评分。升级前留在 `scores/` 里、且正文是 canonical 的无签名缺失行，会迁到 `diagnostics/` 后再评分。带有签名但验不过、或不是 canonical 的评分文件仍然拒绝。续跑校验使用调用方传入的 Ledger，不另读适配器默认账本。
+- 执行凭证的签名覆盖冻结试次身份、已登记清单的 `checklist_sha256`，以及该试次的 TrialSpec 绑定摘要。执行授权另外签这份清单摘要和每一条 TrialSpec 摘要。评分签名同时覆盖执行文件摘要 `execution_sha256`、同一份答案字节的 `answer_sha256`，以及评分正文自身的 `score_sha256`。本地清单、检查点、试次行和产物都保持有效时，只换入另一批次合法签过的执行凭证和评分，续跑和采用都拒绝。`execution_sha256` 是 canonical `execution.json` 文件字节的 SHA-256。重新缩进后的执行凭证在第一次评分前就被拒绝。`score_sha256` 是去掉 `signature` 和 `score_sha256` 之后的 canonical JSON，schema 里它是必填字段；HMAC 在写入该字段之后计算，因此签名覆盖它。独立评分文件必须等于含签名的 canonical 字节。只替换该文件而执行凭证不动时，续跑和采用都拒绝。没有签名的缺失诊断写在 `diagnostics/`，不占用签名评分路径，随后的正常封存可以重新评分。升级前留在 `scores/` 里、且正文是 canonical 的无签名缺失行，会迁到 `diagnostics/` 后再评分。带有签名但验不过、或不是 canonical 的评分文件仍然拒绝。续跑校验使用调用方传入的 Ledger，不另读适配器默认账本。
 - 产品签名只用 Ed25519 SPKI 公钥。导出目录不包含私钥，也不包含 HMAC 密钥。
 - P2 的合成重放回执不能代替 `ScoreReceipt`。采用只接受 scorer 角色签过的独立评分凭证。
 

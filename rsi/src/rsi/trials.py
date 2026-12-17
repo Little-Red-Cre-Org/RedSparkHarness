@@ -710,6 +710,7 @@ def execute_sealed(
     channel: str = "research",
     isolation: str = "",
     ledger: Ledger | None = None,
+    checklist_sha256: str = "",
 ) -> Path:
     """Run one trial, or return a sealed directory for this same identity.
 
@@ -728,6 +729,8 @@ def execute_sealed(
     _assert_catalog_task(ident, adapter)
     trust = trust or Trust.open(Path(adapter.root) / ".trust")
     dest = run_dir(adapter.root, ident)
+    bound_ledger = ledger or Ledger(Path(adapter.root) / "ledger")
+    _refuse_foreign_credential_pair(bound_ledger, trust, ident, dest)
     state = inspect_run(dest, ident, trust)
     if state in ("resume", "terminal"):
         _refuse_replaced_score(
@@ -835,6 +838,7 @@ def execute_sealed(
         task_id=task_id,
         channel=channel,
         isolation=isolation,
+        checklist_sha256=checklist_sha256,
     )
     _publish(partial, dest)
     return dest
@@ -857,6 +861,7 @@ def _write_sealed(
     task_id: str,
     channel: str,
     isolation: str,
+    checklist_sha256: str = "",
 ) -> None:
     (partial / "answer.txt").write_bytes(answer)
     (partial / "trajectory.md").write_text(transcript, encoding="utf-8", newline="\n")
@@ -889,6 +894,8 @@ def _write_sealed(
         "synthetic": channel != "independent-controlled",
         "isolation": isolation,
     }
+    if checklist_sha256:
+        receipt["checklist_sha256"] = checklist_sha256
     receipt["signature"] = trust.sign("execution", receipt)
     _atomic_text(partial / "execution.json", canonical(receipt))
 
@@ -952,6 +959,7 @@ def run_batch(
         raise TrialError("persisted checklist budget must be a positive number of seconds")
     if int(timeout) != signed_budget:
         raise TrialError("run_batch follows the persisted budget, not a caller timeout")
+    checklist_sha256 = sha256_canonical(persisted)
     rows = []
     for ident in persisted["trials"]:
         try:
@@ -970,6 +978,7 @@ def run_batch(
                 channel=channel,
                 isolation=isolation,
                 ledger=ledger,
+                checklist_sha256=checklist_sha256,
             )
             rows.append({"identity": ident, "dest": dest, "state": inspect_run(dest, ident, trust)})
         except TrialError:
@@ -1331,9 +1340,18 @@ def _canonical_file(path: Path) -> dict | None:
 
 
 def authorize_execution(ledger: Ledger, trust: Trust, batch: Mapping, runs_root: Path) -> dict:
-    """Sign the sealed execution bytes. ``execute_sealed`` does not do this."""
+    """Sign the sealed execution bytes. ``execute_sealed`` does not do this.
+
+    The signature covers the registered checklist digest and each TrialSpec
+    digest. A credential signed for another checklist is not this batch.
+    """
+    registered = ledger.read_batch(str(batch.get("batch_id") or ""))
+    if not verify_signature(trust, "orchestrator", registered):
+        raise TrialError("execution authorization needs the registered checklist")
+    if registered.get("candidate_sha256") != batch.get("candidate_sha256"):
+        raise TrialError("execution authorization is not the registered batch")
     trials = []
-    for ident in batch["trials"]:
+    for ident in registered["trials"]:
         frozen = check_identity(ident)
         dest = run_dir(runs_root, frozen)
         try:
@@ -1351,8 +1369,9 @@ def authorize_execution(ledger: Ledger, trust: Trust, batch: Mapping, runs_root:
     body = {
         "contract": "ExecutionAuthorization",
         "format_version": FORMAT_VERSION,
-        "batch_id": batch["batch_id"],
-        "candidate_sha256": batch["candidate_sha256"],
+        "batch_id": registered["batch_id"],
+        "candidate_sha256": registered["candidate_sha256"],
+        "checklist_sha256": sha256_canonical(registered),
         "trials": trials,
         "signer": "execution",
     }
@@ -1429,6 +1448,7 @@ def _require_production_adoption(
         or not verify_signature(trust, "execution", authorization)
         or authorization.get("batch_id") != batch_id
         or authorization.get("candidate_sha256") != batch["candidate_sha256"]
+        or authorization.get("checklist_sha256") != sha256_canonical(dict(batch))
     ):
         raise AdoptionError(
             "production adoption needs an execution authorization bound to this batch"
@@ -1530,6 +1550,9 @@ def adopt(
     for ident in batch["trials"]:
         try:
             frozen = check_identity(ident)
+            _refuse_foreign_credential_pair(
+                ledger, trust, frozen, run_dir(runs_root, frozen)
+            )
             _refuse_replaced_score(ledger, trust, frozen, run_dir(runs_root, frozen))
         except TrialError as exc:
             raise AdoptionError(str(exc)) from exc
@@ -1751,15 +1774,58 @@ def _legacy_unsigned_diagnostic(raw: bytes) -> dict | None:
     return score
 
 
+def _refuse_foreign_credential_pair(
+    ledger: Ledger, trust: Trust, ident: Mapping, dest: Path
+) -> None:
+    """Refuse a credential pair that was signed for another batch.
+
+    The local checklist, checkpoint, trial row, and artifact stay in place.
+    Swapping in an execution receipt and score that verify for a different
+    batch must not resume or adopt this trial.
+    """
+    meta = _read_json(dest / "meta.json")
+    if (
+        not isinstance(meta, dict)
+        or meta.get("binding_digest") != ident.get("binding_digest")
+        or not (dest / "answer.txt").is_file()
+    ):
+        return
+    receipt = _read_json(dest / "execution.json")
+    if (
+        not isinstance(receipt, dict)
+        or receipt.get("contract") != "ExecutionReceipt"
+        or not verify_signature(trust, "execution", receipt)
+    ):
+        return
+    expected_checklist = ""
+    batch_id = str(ident.get("batch_id") or "")
+    if batch_id and batch_id != "adhoc":
+        try:
+            expected_checklist = sha256_canonical(
+                _load_run_checklist(ledger, trust, batch_id)
+            )
+        except TrialError:
+            expected_checklist = ""
+    checklist_mismatch = (
+        bool(expected_checklist)
+        and bool(receipt.get("checklist_sha256"))
+        and receipt.get("checklist_sha256") != expected_checklist
+    )
+    if receipt.get("identity") != ident or checklist_mismatch:
+        raise TrialError("execution credential belongs to another batch")
+
+
 def _refuse_replaced_score(ledger: Ledger, trust: Trust, ident: Mapping, dest: Path) -> None:
     """Refuse resume when the independent score file is not this execution.
 
-    A missing file has not been scored yet. Once a sealed run has a score
-    file, that file has to be the canonical signed receipt: its bytes bind
-    the full execution receipt, the same answer, and the score body's own
-    digest. Replacing only that file leaves the other credentials untouched
-    and is refused.
+    A credential pair signed for another batch is refused first, while the
+    checkpoint and artifact are still this trial's. A missing file has not
+    been scored yet. Once a sealed run has a score file, that file has to be
+    the canonical signed receipt: its bytes bind the full execution receipt,
+    the same answer, and the score body's own digest. Replacing only that
+    file leaves the other credentials untouched and is refused.
     """
+    _refuse_foreign_credential_pair(ledger, trust, ident, dest)
     if inspect_run(dest, ident, trust) not in ("resume", "terminal"):
         return
     path = ledger.score_path(str(ident.get("binding_digest") or ""))

@@ -26,6 +26,11 @@
     "answer_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "answer_bytes": {"type": "integer", "minimum": 0},
     "attempts": {"type": "array"},
-    "signature": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+    "signature": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "checklist_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 of the canonical registered checklist. The execution signature covers this digest, the frozen trial identity, and that trial's TrialSpec binding digest."
+    }
   }
 }

@@ -1391,6 +1391,116 @@ class EvidenceCase(unittest.TestCase):
         self.assertNotEqual(stored.get("status"), "missing")
         self.assertEqual(scores[0]["binding_digest"], ident["binding_digest"])
 
+    def test_cross_batch_credential_pair_cannot_resume_or_adopt(self) -> None:
+        import hashlib
+
+        from rsi.contracts import sha256_canonical
+        from rsi.trials import verify_signature
+
+        first = self._batch(self.good, batch_id="pair-a")
+        second = self._batch(self.good, batch_id="pair-b")
+        register_batch(self.ledger, self.trust, first, self.adapter.root, store=self.store)
+        register_batch(self.ledger, self.trust, second, self.adapter.root, store=self.store)
+        self._execute_batch(first)
+        self._execute_batch(second)
+        score_batch(self.ledger, self.trust, first, self.adapter.root, store=self.store)
+        score_batch(self.ledger, self.trust, second, self.adapter.root, store=self.store)
+
+        checklist_path = self.ledger.batch_path(first["batch_id"])
+        checklist = checklist_path.read_bytes()
+        registered = json.loads(checklist.decode("utf-8"))
+        expected_checklist = sha256_canonical(registered)
+        other_by_row = {
+            (ident["purpose"], ident["side"], ident["task_id"]): ident for ident in second["trials"]
+        }
+        saved_checkpoint: dict[str, bytes] = {}
+        saved_answer: dict[str, bytes] = {}
+        for ident in first["trials"]:
+            other = other_by_row[(ident["purpose"], ident["side"], ident["task_id"])]
+            dest = run_dir(self.adapter.root, ident)
+            other_dest = run_dir(self.adapter.root, other)
+            answer = (dest / "answer.txt").read_bytes()
+            self.assertEqual(answer, (other_dest / "answer.txt").read_bytes())
+            meta = (dest / "meta.json").read_bytes()
+            saved_checkpoint[ident["binding_digest"]] = meta
+            saved_answer[ident["binding_digest"]] = answer
+            receipt_path = dest / "execution.json"
+            receipt_bytes = receipt_path.read_bytes()
+            receipt = json.loads(receipt_bytes.decode("utf-8"))
+            self.assertTrue(verify_signature(self.trust, "execution", receipt))
+            self.assertEqual(receipt["identity"]["batch_id"], first["batch_id"])
+            self.assertEqual(receipt["identity"]["binding_digest"], ident["binding_digest"])
+            self.assertEqual(receipt["checklist_sha256"], expected_checklist)
+            dropped_checklist = {
+                key: value for key, value in receipt.items() if key != "checklist_sha256"
+            }
+            self.assertFalse(verify_signature(self.trust, "execution", dropped_checklist))
+            other_identity = dict(receipt)
+            other_identity["identity"] = dict(receipt["identity"])
+            other_identity["identity"]["batch_id"] = second["batch_id"]
+            self.assertFalse(verify_signature(self.trust, "execution", other_identity))
+            other_spec = dict(receipt)
+            other_spec["identity"] = dict(receipt["identity"])
+            other_spec["identity"]["binding_digest"] = other["binding_digest"]
+            self.assertFalse(verify_signature(self.trust, "execution", other_spec))
+
+            score_path = self.ledger.score_path(ident["binding_digest"])
+            score = json.loads(score_path.read_text(encoding="utf-8"))
+            self.assertTrue(verify_signature(self.trust, "scorer", score))
+            self.assertEqual(score["execution_sha256"], hashlib.sha256(receipt_bytes).hexdigest())
+            self.assertEqual(score["answer_sha256"], hashlib.sha256(answer).hexdigest())
+            moved_execution = dict(score)
+            moved_execution["execution_sha256"] = "ab" * 32
+            self.assertFalse(verify_signature(self.trust, "scorer", moved_execution))
+            moved_answer = dict(score)
+            moved_answer["answer_sha256"] = "cd" * 32
+            self.assertFalse(verify_signature(self.trust, "scorer", moved_answer))
+
+            foreign_receipt = (other_dest / "execution.json").read_bytes()
+            foreign_score = self.ledger.score_path(other["binding_digest"]).read_bytes()
+            self.assertNotEqual(foreign_receipt, receipt_bytes)
+            self.assertTrue(
+                verify_signature(self.trust, "execution", json.loads(foreign_receipt.decode("utf-8")))
+            )
+            self.assertTrue(
+                verify_signature(self.trust, "scorer", json.loads(foreign_score.decode("utf-8")))
+            )
+            receipt_path.write_bytes(foreign_receipt)
+            score_path.write_bytes(foreign_score)
+            self.assertEqual((dest / "meta.json").read_bytes(), meta)
+            self.assertEqual((dest / "answer.txt").read_bytes(), answer)
+
+        self.assertEqual(checklist_path.read_bytes(), checklist)
+        runner = ScriptedRunner()
+        parent = write_harness(self.root / "sides" / "pair-base", self.base)
+        cand = write_harness(self.root / "sides" / "pair-cand", self.good)
+        with patch("rsi.runner.make_runner", runner.make_runner):
+            with self.assertRaises(TrialError) as resumed:
+                run_batch(
+                    self.adapter,
+                    first,
+                    {"baseline": parent, "candidate": cand},
+                    self.trust,
+                    timeout=30,
+                    ledger=self.ledger,
+                    store=self.store,
+                )
+        self.assertIn("another batch", str(resumed.exception))
+        self.assertEqual(runner.calls, 0)
+        with self.assertRaises(AdoptionError) as adopted:
+            self._adopt(self.good, first["batch_id"])
+        self.assertIn("another batch", str(adopted.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+        self.assertEqual(checklist_path.read_bytes(), checklist)
+        for ident in first["trials"]:
+            dest = run_dir(self.adapter.root, ident)
+            self.assertEqual(
+                (dest / "meta.json").read_bytes(), saved_checkpoint[ident["binding_digest"]]
+            )
+            self.assertEqual(
+                (dest / "answer.txt").read_bytes(), saved_answer[ident["binding_digest"]]
+            )
+
 
 class ProductionLibraryTests(unittest.TestCase):
     def setUp(self) -> None:
