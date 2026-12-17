@@ -462,15 +462,23 @@ class Store:
     def _enrolled_path(self) -> Path:
         return self.generations_dir / ENROLLED
 
-    def _sha256_enrolled(self) -> set[str]:
-        path = self._enrolled_path()
-        if not path.is_file():
-            return set()
+    def _read_id_set(self, path: Path, label: str) -> set[str]:
+        """Ids listed in ``path``. Only a confirmed missing file is empty.
+
+        Permission errors and other read failures are not an empty registry.
+        Treating them as empty made an enrolled generation look like a baseline
+        manifest, and the next publish rewrote the registry.
+        """
         try:
             text = path.read_text(encoding="utf-8")
-        except OSError:
+        except FileNotFoundError:
             return set()
+        except OSError as exc:
+            raise StoreError(f"{label} could not be read; refusing the pointer") from exc
         return {line.strip() for line in text.splitlines() if line.strip()}
+
+    def _sha256_enrolled(self) -> set[str]:
+        return self._read_id_set(self._enrolled_path(), "enrollment")
 
     def _enroll_sha256(self, gen_id: str) -> None:
         current = self._sha256_enrolled()
@@ -488,14 +496,7 @@ class Store:
         return self.generations_dir / FORMAT_REGISTRY
 
     def _format_registered(self) -> set[str]:
-        path = self._format_path()
-        if not path.is_file():
-            return set()
-        try:
-            text = path.read_text(encoding="utf-8")
-        except OSError:
-            return set()
-        return {line.strip() for line in text.splitlines() if line.strip()}
+        return self._read_id_set(self._format_path(), "format registry")
 
     def _mark_format(self, gen_id: str) -> None:
         current = self._format_registered()
@@ -526,7 +527,8 @@ class Store:
         digest key, a format-registry entry, or a ``.sha256-enrolled`` line.
         An id already enrolled by an older store still requires the full
         digest, even when the format stamp was added later and is absent.
-        ``sha256`` was written by this store or already has a full digest.
+        An unreadable enrollment file or format registry is not that legacy
+        case. ``sha256`` was written by this store or already has a full digest.
         Anything else is ``unknown``.
         """
         marker = raw.get("digest_format", _ABSENT)
@@ -593,15 +595,31 @@ class Store:
     def _directory_mode_path(self, gen_id: str) -> Path:
         return self.generations_dir / f".{gen_id}.directory-mode"
 
+    def _directory_mode_text(self, gen_id: str) -> str | None:
+        """Saved mode text, or None when the mark is confirmed absent.
+
+        An unreadable mark is not absent. Publishing would skip the restore
+        and then enroll.
+        """
+        path = self._directory_mode_path(gen_id)
+        try:
+            return path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise StoreError(
+                f"{gen_id} directory mode was not restored; refusing the pointer"
+            ) from exc
+
     def _remember_directory_mode(self, gen_id: str, mode: int) -> None:
         """Record the mode to restore. A later process can read this file.
 
         An existing mark is the original mode. A retry that finds the
         directory already widened must not overwrite it with that wider mode.
         """
-        path = self._directory_mode_path(gen_id)
-        if path.is_file():
+        if self._directory_mode_text(gen_id) is not None:
             return
+        path = self._directory_mode_path(gen_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         tmp.write_text(f"{mode:04o}\n", encoding="utf-8", newline="\n")
@@ -613,10 +631,11 @@ class Store:
         Enrollment and a pointer move wait until the mode matches the mark.
         A failed chmod leaves the mark in place and does not enroll.
         """
-        path = self._directory_mode_path(gen_id)
-        if not path.is_file():
+        text = self._directory_mode_text(gen_id)
+        if text is None:
             return
-        text = path.read_text(encoding="utf-8").strip()
+        path = self._directory_mode_path(gen_id)
+        text = text.strip()
         try:
             expected = int(text, 8)
         except ValueError as exc:
@@ -1185,6 +1204,11 @@ class Store:
     def verify(self) -> list[str]:
         """Problems that would make the lineage or a ref untrustworthy."""
         problems: list[str] = []
+        for reader in (self._sha256_enrolled, self._format_registered):
+            try:
+                reader()
+            except StoreError as exc:
+                problems.append(str(exc))
         gens = {g.id: g for g in self.generations()}
         for g in gens.values():
             if g.parent and g.parent not in gens:
@@ -1194,8 +1218,18 @@ class Store:
             actual_full = content_sha256(tree)
             try:
                 basis = self._digest_basis(g.id, self._raw_manifest(g.id))
-            except StoreError:
-                problems.append(f"{g.id} digest source is unknown")
+            except StoreError as exc:
+                message = str(exc)
+                if "could not be read" in message:
+                    problems.append(message if message.startswith(g.id) else f"{g.id} {message}")
+                else:
+                    problems.append(f"{g.id} digest source is unknown")
+                basis = ""
+            try:
+                self._directory_mode_text(g.id)
+            except StoreError as exc:
+                problems.append(str(exc))
+            if not basis:
                 continue
             if basis == "unknown":
                 problems.append(f"{g.id} digest source is unknown")
