@@ -369,11 +369,17 @@ class ExportV1Tests(unittest.TestCase):
                 self.assertFalse((root / "generations" / "g0002").exists())
 
     def test_publish_lock_blocks_another_process(self) -> None:
+        import os
         import subprocess
         import sys
 
-        from rsi.export_v1 import _publish_lock
+        from rsi import export_v1
 
+        if os.name == "nt":
+            self.assertIsNone(export_v1.fcntl)
+            self.assertIsNotNone(export_v1.msvcrt)
+        else:
+            self.assertIsNotNone(export_v1.fcntl)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name) / "store"
@@ -381,37 +387,55 @@ class ExportV1Tests(unittest.TestCase):
         self._export(root, private, pem, "g0001", 1)
         probe = (
             "import os, sys\n"
-            "fd = os.open(sys.argv[1], os.O_RDWR)\n"
             "try:\n"
-            "    try:\n"
-            "        import fcntl\n"
-            "        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
-            "    except ImportError:\n"
+            "    fd = os.open(sys.argv[1], os.O_RDWR)\n"
+            "    if os.name == 'nt':\n"
             "        import msvcrt\n"
             "        os.lseek(fd, 0, os.SEEK_SET)\n"
+            "    else:\n"
+            "        import fcntl\n"
+            "except Exception as exc:\n"
+            "    sys.stdout.write('LOCK_START_FAILED\\n')\n"
+            "    sys.stderr.write(repr(exc) + '\\n')\n"
+            "    raise SystemExit(3)\n"
+            "try:\n"
+            "    if os.name == 'nt':\n"
             "        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)\n"
-            "except (BlockingIOError, OSError):\n"
-            "    raise SystemExit(1)\n"
+            "    else:\n"
+            "        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+            "except (BlockingIOError, OSError) as exc:\n"
+            "    sys.stdout.write('LOCK_BUSY\\n')\n"
+            "    sys.stderr.write(repr(exc) + '\\n')\n"
+            "    raise SystemExit(2)\n"
+            "except Exception as exc:\n"
+            "    sys.stdout.write('LOCK_START_FAILED\\n')\n"
+            "    sys.stderr.write(repr(exc) + '\\n')\n"
+            "    raise SystemExit(3)\n"
+            "sys.stdout.write('LOCK_FREE\\n')\n"
             "raise SystemExit(0)\n"
         )
         lock_path = root / "refs" / ".publish.lock"
-        with _publish_lock(root):
-            held = subprocess.run(
-                [sys.executable, "-c", probe, str(lock_path)],
-                capture_output=True,
-                text=True,
-                timeout=15,
-                check=False,
-            )
-        self.assertEqual(held.returncode, 1, held.stderr)
-        released = subprocess.run(
-            [sys.executable, "-c", probe, str(lock_path)],
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-        self.assertEqual(released.returncode, 0, released.stderr)
+
+        def observe() -> subprocess.CompletedProcess[str]:
+            try:
+                return subprocess.run(
+                    [sys.executable, "-c", probe, str(lock_path)],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired as exc:
+                self.fail(f"publish lock probe exceeded 15s: {exc}")
+
+        def expect(result: subprocess.CompletedProcess[str], code: int, marker: str) -> None:
+            detail = f"stdout={result.stdout!r} stderr={result.stderr!r}"
+            self.assertEqual(result.returncode, code, detail)
+            self.assertEqual(result.stdout, marker + "\n", detail)
+
+        with export_v1._publish_lock(root):
+            expect(observe(), 2, "LOCK_BUSY")
+        expect(observe(), 0, "LOCK_FREE")
 
 
 if __name__ == "__main__":
