@@ -266,7 +266,15 @@ def improve(
 
     def _measure(batch: dict, harness_dirs: dict) -> tuple[dict, list[dict]]:
         register_batch(ledger, trust, batch, Path(adapter.root), store=store)
-        run_batch(adapter, batch, harness_dirs, trust, timeout=timeout_per_task, store=store)
+        run_batch(
+            adapter,
+            batch,
+            harness_dirs,
+            trust,
+            timeout=timeout_per_task,
+            ledger=ledger,
+            store=store,
+        )
         scores = score_batch(ledger, trust, batch, Path(adapter.root), store=store)
         return prompt_summary(adapter, batch, scores, Path(adapter.root)), scores
 

@@ -164,6 +164,22 @@ class ScriptedRunner:
         return _Runner()
 
 
+def _register_child(store_root: str, adapter_root: str, trust_root: str, batch: dict, queue) -> None:
+    try:
+        register_batch(
+            Ledger(Path(adapter_root) / "ledger"),
+            Trust(trust_root),
+            batch,
+            Path(adapter_root),
+            store=open_store(store_root, SURF),
+        )
+        queue.put("ok")
+    except TrialError:
+        queue.put("refused")
+    except Exception as exc:
+        queue.put(type(exc).__name__ + ": " + str(exc))
+
+
 def _adopt_child(store_root: str, adapter_root: str, trust_root: str, batch_id: str, tree: dict, queue) -> None:
     try:
         store = open_store(store_root, SURF)
@@ -593,6 +609,7 @@ class EvidenceCase(unittest.TestCase):
                 {"baseline": parent, "candidate": cand},
                 self.trust,
                 timeout=30,
+                ledger=self.ledger,
                 store=self.store,
             )
 
@@ -780,6 +797,113 @@ class EvidenceCase(unittest.TestCase):
             self._adopt(self.good, batch["batch_id"])
         self.assertIn("CAS", str(adopt_error.exception))
         self.assertEqual(self.store.current().id, "g0001")
+
+    def test_run_batch_follows_the_persisted_checklist(self) -> None:
+        fresh = self._batch(self.good, batch_id="unregistered-batch")
+        with self.assertRaises(TrialError) as missing:
+            run_batch(
+                self.adapter,
+                fresh,
+                {},
+                self.trust,
+                timeout=30,
+                ledger=self.ledger,
+                store=self.store,
+            )
+        self.assertIn("no registered batch", str(missing.exception))
+
+        registered = self._batch(self.good, batch_id="checklist-batch")
+        path = register_batch(
+            self.ledger, self.trust, registered, self.adapter.root, store=self.store
+        )
+        raw = path.read_bytes()
+        with self.assertRaises(TrialError) as overwritten:
+            register_batch(
+                self.ledger, self.trust, registered, self.adapter.root, store=self.store
+            )
+        self.assertIn("cannot be overwritten", str(overwritten.exception))
+        self.assertEqual(path.read_bytes(), raw)
+
+        shortened = dict(registered)
+        shortened["trials"] = registered["trials"][:-1]
+        with self.assertRaises(TrialError) as dropped:
+            run_batch(
+                self.adapter,
+                shortened,
+                {},
+                self.trust,
+                timeout=30,
+                ledger=self.ledger,
+                store=self.store,
+            )
+        self.assertIn("persisted checklist", str(dropped.exception))
+        self.assertFalse(run_dir(self.adapter.root, registered["trials"][0]).exists())
+
+        other = self._batch(self.good, batch_id="other-checklist")
+        register_batch(self.ledger, self.trust, other, self.adapter.root, store=self.store)
+        moved = dict(other)
+        moved["trials"] = list(registered["trials"])
+        with self.assertRaises(TrialError) as reused:
+            run_batch(
+                self.adapter,
+                moved,
+                {},
+                self.trust,
+                timeout=30,
+                ledger=self.ledger,
+                store=self.store,
+            )
+        self.assertIn("persisted checklist", str(reused.exception))
+
+        self._execute_batch(registered)
+        copied = run_dir(self.adapter.root, other["trials"][0])
+        if copied.exists():
+            shutil.rmtree(copied)
+        shutil.copytree(run_dir(self.adapter.root, registered["trials"][0]), copied)
+        self.assertNotEqual(inspect_run(copied, other["trials"][0], self.trust), "resume")
+        runner = ScriptedRunner()
+        parent = write_harness(self.root / "sides" / "resume-base", self.base)
+        cand = write_harness(self.root / "sides" / "resume-cand", self.good)
+        with patch("rsi.runner.make_runner", runner.make_runner):
+            run_batch(
+                self.adapter,
+                other,
+                {"baseline": parent, "candidate": cand},
+                self.trust,
+                timeout=30,
+                ledger=self.ledger,
+                store=self.store,
+            )
+            finished = runner.calls
+            self.assertGreater(finished, 0)
+            run_batch(
+                self.adapter,
+                other,
+                {"baseline": parent, "candidate": cand},
+                self.trust,
+                timeout=30,
+                ledger=self.ledger,
+                store=self.store,
+            )
+        self.assertEqual(runner.calls, finished)
+
+        ctx = multiprocessing.get_context("fork")
+        queue = ctx.Queue()
+        race = self._batch(self.good, batch_id="register-race")
+        args = (str(self.store.root), str(self.adapter.root), str(self.trust.root), race, queue)
+        procs = [ctx.Process(target=_register_child, args=args) for _ in range(2)]
+        for proc in procs:
+            proc.start()
+        for proc in procs:
+            proc.join(60)
+        results = sorted(queue.get(timeout=5) for _ in procs)
+        self.assertEqual([proc.exitcode for proc in procs], [0, 0], results)
+        self.assertEqual(results, ["ok", "refused"])
+        saved = json.loads(self.ledger.batch_path(race["batch_id"]).read_text(encoding="utf-8"))
+        from rsi.trials import verify_signature
+
+        self.assertTrue(verify_signature(self.trust, "orchestrator", saved))
+        self.assertEqual(len(saved["trials"]), len(race["trials"]))
 
     def _batch_for(self, train: list, promotion: list) -> dict:
         parent = self.store.current()

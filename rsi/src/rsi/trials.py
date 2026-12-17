@@ -347,6 +347,26 @@ def _atomic_text(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def _create_exclusive(path: Path, text: str) -> None:
+    """Publish one complete file. A second writer cannot replace it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{time.time_ns()}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.link(tmp, path)
+        except FileExistsError as exc:
+            raise TrialError(
+                f"batch {path.stem} is already registered; "
+                "the first registration cannot be overwritten"
+            ) from exc
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def _read_json(path: Path) -> dict | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -503,12 +523,12 @@ def register_batch(
 ) -> Path:
     """Sign the batch. Refuse when a listed trial already has a sealed result."""
     path = ledger.batch_path(batch["batch_id"])
-    if path.exists():
-        raise TrialError(f"batch {batch['batch_id']} is already registered")
     assert_cas_parent(store, batch)
     assert_partition(batch["trials"])
     for ident in batch["trials"]:
         check_identity(ident)
+        if ident["batch_id"] != batch["batch_id"]:
+            raise TrialError("trial " + ident["trial_id"] + " belongs to another batch")
         _assert_catalog_task(ident)
         state = inspect_run(run_dir(runs_root, ident), ident, trust)
         if state in ("resume", "terminal"):
@@ -519,7 +539,7 @@ def register_batch(
             )
     body = dict(batch)
     body["signature"] = trust.sign("orchestrator", body)
-    _atomic_text(path, canonical(body))
+    _create_exclusive(path, canonical(body))
     return path
 
 
@@ -831,6 +851,29 @@ def _publish(partial: Path, dest: Path) -> None:
     os.rename(partial, dest)
 
 
+def _binding_list(batch: Mapping) -> list[str]:
+    return [str(ident.get("binding_digest") or "") for ident in batch.get("trials") or []]
+
+
+def _load_run_checklist(ledger: Ledger, trust: Trust, batch_id: str) -> dict:
+    """The signed registration on disk. An in-memory list cannot replace it."""
+    batch = ledger.read_batch(batch_id)
+    if not verify_signature(trust, "orchestrator", batch):
+        raise TrialError("persisted checklist signature does not verify")
+    if batch.get("format_version") != FORMAT_VERSION:
+        raise TrialError("persisted checklist format is not supported")
+    if batch.get("batch_id") != batch_id:
+        raise TrialError("persisted checklist is for another batch")
+    trials = batch.get("trials")
+    if not isinstance(trials, list) or not trials:
+        raise TrialError("persisted checklist has no trials")
+    for ident in trials:
+        frozen = check_identity(ident)
+        if frozen["batch_id"] != batch_id:
+            raise TrialError("trial " + frozen["trial_id"] + " belongs to another batch")
+    return batch
+
+
 def run_batch(
     adapter,
     batch: dict,
@@ -838,13 +881,17 @@ def run_batch(
     trust: Trust,
     *,
     timeout: int,
+    ledger: Ledger,
     store: Store | None = None,
 ) -> list[dict]:
-    """Execute every pre-registered trial. One failure does not drop the rest."""
+    """Execute the persisted checklist. One failure does not drop the rest."""
+    persisted = _load_run_checklist(ledger, trust, str(batch.get("batch_id") or ""))
+    if _binding_list(persisted) != _binding_list(batch):
+        raise TrialError("run_batch follows the persisted checklist, not a replacement list")
     rows = []
-    for ident in batch["trials"]:
+    for ident in persisted["trials"]:
         try:
-            check_identity(ident)
+            ident = check_identity(ident)
             _assert_catalog_task(ident, adapter)
             dest = execute_sealed(
                 adapter,
@@ -1178,6 +1225,17 @@ def adopt(
         raise AdoptionError(f"train net {train['net']:+d} does not improve on the parent")
     if promotion["net"] < 0:
         raise AdoptionError(f"promotion net {promotion['net']:+d} regressed")
+    try:
+        persisted = _load_run_checklist(ledger, trust, batch["batch_id"])
+    except TrialError as exc:
+        raise AdoptionError(str(exc)) from exc
+    if _binding_list(persisted) != _binding_list(batch) or len(scores) != len(persisted["trials"]):
+        raise AdoptionError("attestation does not match the persisted checklist")
+    try:
+        for ident in persisted["trials"]:
+            check_identity(ident)
+    except TrialError as exc:
+        raise AdoptionError(str(exc)) from exc
 
     attestation = {
         "contract": "Attestation",
