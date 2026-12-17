@@ -718,6 +718,7 @@ def execute_sealed(
     dest = run_dir(adapter.root, ident)
     state = inspect_run(dest, ident, trust)
     if state in ("resume", "terminal"):
+        _refuse_replaced_score(Ledger(Path(adapter.root) / "ledger"), trust, ident, dest)
         return dest
 
     tree = adapter._harness_tree(harness_dir)
@@ -1057,6 +1058,7 @@ def score_batch(
         task = _assert_catalog_task(ident)
         _assert_trial_parent(ident, store, None)
         dest = run_dir(runs_root, ident)
+        _refuse_replaced_score(ledger, trust, ident, dest)
         receipt_path = dest / "execution.json"
         answer_path = dest / "answer.txt"
         receipt = _read_json(receipt_path)
@@ -1323,6 +1325,12 @@ def adopt(
         assert_partition(list(batch["trials"]))
     except TrialError as exc:
         raise AdoptionError(str(exc)) from exc
+    for ident in batch["trials"]:
+        try:
+            frozen = check_identity(ident)
+            _refuse_replaced_score(ledger, trust, frozen, run_dir(runs_root, frozen))
+        except TrialError as exc:
+            raise AdoptionError(str(exc)) from exc
     scores = _fresh_scores(trust, batch, runs_root)
     _require_complete(batch, scores)
     stored_mismatch = _stored_scores_mismatch(ledger, scores)
@@ -1461,12 +1469,55 @@ def adopt(
 def _stored_scores_mismatch(ledger: Ledger, scores: list[dict]) -> str:
     for score in scores:
         path = ledger.score_path(str(score.get("binding_digest") or ""))
-        stored = _read_json(path)
-        if stored is None:
-            return "missing stored score for " + str(score.get("task_id"))
-        if canonical(stored) != canonical(score):
-            return "stored score does not match a fresh score for " + str(score.get("task_id"))
+        expected = canonical(score).encode("utf-8")
+        try:
+            actual = path.read_bytes()
+        except OSError:
+            actual = b""
+        if actual != expected:
+            return "stored score bytes do not match a fresh score for " + str(score.get("task_id"))
     return ""
+
+
+def _refuse_replaced_score(ledger: Ledger, trust: Trust, ident: Mapping, dest: Path) -> None:
+    """Refuse resume when the independent score file is not this execution.
+
+    A missing file has not been scored yet. Once a sealed run has a score
+    file, that file has to be the canonical signed receipt: its bytes bind
+    the full execution receipt, the same answer, and the score body's own
+    digest. Replacing only that file leaves the other credentials untouched
+    and is refused.
+    """
+    if inspect_run(dest, ident, trust) not in ("resume", "terminal"):
+        return
+    path = ledger.score_path(str(ident.get("binding_digest") or ""))
+    if not path.is_file():
+        return
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise TrialError("score artifact bytes are not the signed receipt") from exc
+    try:
+        score = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, ValueError) as exc:
+        raise TrialError("score artifact bytes are not the signed receipt") from exc
+    if not isinstance(score, dict) or raw != canonical(score).encode("utf-8"):
+        raise TrialError("score artifact bytes are not the signed receipt")
+    if not verify_signature(trust, "scorer", score):
+        raise TrialError("score artifact bytes are not the signed receipt")
+    try:
+        execution_sha = hashlib.sha256((dest / "execution.json").read_bytes()).hexdigest()
+        answer_sha = hashlib.sha256((dest / "answer.txt").read_bytes()).hexdigest()
+    except OSError as exc:
+        raise TrialError("score artifact is not bound to this execution") from exc
+    body = {key: value for key, value in score.items() if key not in ("signature", "score_sha256")}
+    if (
+        score.get("execution_sha256") != execution_sha
+        or score.get("answer_sha256") != answer_sha
+        or score.get("binding_digest") != ident.get("binding_digest")
+        or score.get("score_sha256") != sha256_canonical(body)
+    ):
+        raise TrialError("score artifact is not bound to this execution")
 
 
 def export_generation_manifest(store: Store, gen_id: str, trust: Trust, *, workspace: str = "") -> dict:

@@ -106,7 +106,14 @@ def score_request(req: dict) -> dict:
 
 
 def _sign(trust: Trust, payload: dict) -> dict:
-    body = dict(payload)
+    """Sign the score, including the digest of the score body itself.
+
+    ``score_sha256`` is the canonical digest of every field except the
+    signature. The HMAC covers that digest, the execution receipt digest,
+    and the answer digest. The file on disk has to be those exact bytes.
+    """
+    body = {key: value for key, value in payload.items() if key not in ("signature", "score_sha256")}
+    body["score_sha256"] = sha256_canonical(body)
     body["signature"] = trust.sign("scorer", body)
     return body
 

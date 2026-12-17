@@ -27,6 +27,7 @@
     "binding_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "execution_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "answer_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "score_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "task_id": {"type": "string"},
     "scoreable": {"type": "boolean"},
     "passed": {"type": "boolean"},

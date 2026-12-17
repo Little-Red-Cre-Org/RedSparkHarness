@@ -43,6 +43,7 @@
 - 试次绑定、批次、执行凭证、评分凭证的正文摘要是 canonical JSON 的 SHA-256 全长十六进制。
 - canonical JSON：UTF-8，`sort_keys`，分隔符 `(',', ':')`，`ensure_ascii=false`。
 - 内部签名是 HMAC-SHA256，十六进制，签的是去掉 `signature` 字段之后的 canonical JSON。角色只有 `orchestrator`、`execution`、`scorer`。校验发生在可信边界内。评分进程拿不到 orchestrator 密钥。密钥不写入导出，不交给 RSH，也不放进候选工作区。
+- 评分签名同时覆盖完整执行凭证摘要 `execution_sha256`、同一份答案字节的 `answer_sha256`，以及评分正文自身的 `score_sha256`。独立评分文件必须等于含签名的 canonical 字节。只替换该文件而执行凭证不动时，续跑和采用都拒绝。
 - 产品签名只用 Ed25519 SPKI 公钥。导出目录不包含私钥，也不包含 HMAC 密钥。
 - P2 的合成重放回执不能代替 `ScoreReceipt`。采用只接受 scorer 角色签过的独立评分凭证。
 

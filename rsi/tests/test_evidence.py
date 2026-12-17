@@ -391,6 +391,9 @@ class EvidenceCase(unittest.TestCase):
         self._execute_batch(batch)
         scores = score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
         self.assertEqual(len(scores), len(batch["trials"]))
+        self.assertEqual(len(scores[0]["score_sha256"]), 64)
+        self.assertEqual(len(scores[0]["execution_sha256"]), 64)
+        self.assertEqual(len(scores[0]["answer_sha256"]), 64)
         score_path = self.ledger.score_path(batch["trials"][0]["binding_digest"])
         score_path.unlink()
         with self.assertRaises(AdoptionError):
@@ -398,6 +401,22 @@ class EvidenceCase(unittest.TestCase):
         self.assertEqual(self.store.current().id, "g0001")
 
         score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self._execute_batch(batch)
+        replaced = self.ledger.score_path(batch["trials"][0]["binding_digest"])
+        execution = run_dir(self.adapter.root, batch["trials"][0]) / "execution.json"
+        before_execution = execution.read_bytes()
+        replaced.write_bytes(b"{")
+        with self.assertRaises(TrialError) as resumed:
+            self._execute_batch(batch)
+        self.assertIn("score artifact", str(resumed.exception))
+        with self.assertRaises(AdoptionError) as adopted:
+            self._adopt(self.good, batch["batch_id"])
+        self.assertIn("score artifact", str(adopted.exception))
+        self.assertEqual(execution.read_bytes(), before_execution)
+        self.assertEqual(self.store.current().id, "g0001")
+        replaced.unlink()
+        score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+
         forged = json.loads(self.ledger.batch_path(batch["batch_id"]).read_text(encoding="utf-8"))
         forged["trials"] = forged["trials"][:-1]
         self.ledger.batch_path(batch["batch_id"]).write_text(json.dumps(forged), encoding="utf-8")
