@@ -1,6 +1,6 @@
 # 契约 v1 兼容约定（草案，2026-12-16）
 
-内部评测记录和产品装载格式是两套文件，名字不能混用。`rsi/contracts/v1` 与 `rsi.contracts` 只描述评测记录。RSH 不读取 `evidence/generation-manifest.json`、`evidence/attestation.json`，也不读取研究库的 `refs/stable.json`。产品只读取独立导出根里的 protocol v1 文件。内部记录不能授权装载。
+内部评测记录和产品装载格式是两套文件，名字不能混用。`rsi/contracts/v1` 与 `rsi.contracts` 只描述评测记录。这些内部记录仅供研究筛选，与 P1 导出互验相互隔离。内部 HMAC 通过不能代替导出根上的 Ed25519 互验，导出互验通过也不能把内部记录当成产品装载许可。RSH 不读取 `evidence/generation-manifest.json`、`evidence/attestation.json`，也不读取研究库的 `refs/stable.json`。产品只读取独立导出根里的 protocol v1 文件。内部记录不能授权装载。
 
 ## 内部评测记录
 
@@ -35,7 +35,7 @@
 
 `schemaVersion` 为 1。签认元数据只使用固定 ASCII 键，未知字段拒绝。策略正文只允许 `checklist`、`contextPreferences`、`toolGuidance`。摘要是原始快照文件的完整 SHA-256。签名是 Ed25519，分域前缀为 `rsh-rsi-manifest-v1`、`rsh-rsi-ref-v1`、`rsh-rsi-revoked-v1`。`revision` 必须严格递增。同一 revision 的重放、降低 revision，以及从撤销表删掉已撤销项，都拒绝。
 
-`rsi.contracts.rsh_session_policy_ok` 对内部文档返回 false。它不是产品装载许可。
+`rsi.contracts.rsh_session_policy_ok` 对任何文档都返回 false。它只声明内部记录仅供研究筛选，并与 P1 导出互验隔离，不是产品装载许可。
 
 ## 摘要和签名
 
@@ -52,7 +52,7 @@
 - 研究库切换和回滚仍是对研究库 `refs/stable.json` 的 `os.replace`。失败时指针保持原样。
 - 生产库（`<store>/library.json` 里 `library = production`）拒绝研究用的 `promote`、`commit(ref=stable)`、CLI `promote`、HTTP `/adopt` 和 smoke `gate_and_promote`。这些路径不能代替签认批次。
 - 研究库仍保留手动 promote。它写出的是 harness-tree 内部清单，不能导出成产品策略。
-- 回滚不撤销用户代码、历史消息或已经发生的外部操作。生产库只允许回到当前谱系上的祖先，或一份已经签认的代际。
+- 回滚不撤销用户代码、历史消息或已经发生的外部操作。生产库的初始化、采用、CLI 与 HTTP 回退共用同一把指针锁，并核对真实签名、内容、世代和可信初始版本。回退只接受当前谱系上的祖先、唯一的可信初始版本，或 orchestrator HMAC 验过内容与父代的 attestation。64 位十六进制占位不是签名。HTTP 不接受客户端提交的信任根。
 
 ## 试次
 

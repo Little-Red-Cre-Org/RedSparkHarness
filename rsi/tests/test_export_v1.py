@@ -90,6 +90,12 @@ class ExportV1Tests(unittest.TestCase):
     def test_internal_records_are_not_a_product_export(self) -> None:
         internal = {"contract": "GenerationManifest", "payload_kind": "policy-bundle", "version": 1}
         self.assertFalse(rsh_session_policy_ok(internal))
+        self.assertIn("研究筛选", rsh_session_policy_ok.__doc__ or "")
+        compatibility = (
+            Path(__file__).resolve().parents[1] / "contracts" / "v1" / "COMPATIBILITY.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("研究筛选", compatibility)
+        self.assertIn("与 P1 导出互验相互隔离", compatibility)
         with self.assertRaises(ExportError):
             refuse_internal_document(internal)
         with self.assertRaises(ExportError):

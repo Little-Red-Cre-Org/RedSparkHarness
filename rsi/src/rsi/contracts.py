@@ -176,12 +176,12 @@ def generation_manifest_document(
 
 
 def rsh_session_policy_ok(doc: Mapping) -> bool:
-    """Internal records are never an RSH session policy.
+    """Internal records are research screening only (研究筛选).
 
-    A harness-tree manifest is a research generation. A policy-bundle manifest
-    in this module is the same family of evaluation record. Neither file is
-    read by the product. The loader accepts only ``manifest.v1.json`` from an
-    independent export root, and only after Ed25519 verification.
+    They stay isolated from the protocol-v1 export mutual check. A passing
+    HMAC on an evaluation record is not an Ed25519 export verification, and
+    a verified export is not permission to load this document as an RSH
+    session policy. This function returns false for every input.
     """
     if not isinstance(doc, Mapping):
         return False
