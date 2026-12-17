@@ -431,7 +431,7 @@ class TaskSetAdapter:
         timeout: int | None = None,
         identity: dict | None = None,
         trust=None,
-        retry_limit: int = 0,
+        retry_limit: int | None = None,
     ) -> Path:
         """Run the agent on one task and return the sealed run directory.
 

@@ -938,6 +938,111 @@ class EvidenceCase(unittest.TestCase):
         self.assertEqual(got["work"], "visible-ok")
         self.assertEqual((secret / "orchestrator.key").read_text(encoding="utf-8"), "orch-secret")
         self.assertEqual(child_mod.LAUNCHED, "parent-heap")
+        self.assertEqual(payload["mount_admin"], "dropped")
+        self.assertEqual(payload["remount_errno"], 1)
+        started = Path(str(payload["start_cwd"])).resolve()
+        self.assertNotEqual(started, work.resolve())
+        self.assertFalse(work.resolve() in started.parents)
+        for entry in payload["start_sys_path"]:
+            if not entry:
+                continue
+            path = Path(str(entry)).resolve()
+            self.assertFalse(path == work.resolve() or work.resolve() in path.parents)
+
+    def test_candidate_does_not_load_a_workspace_module(self) -> None:
+        import errno
+
+        from rsi.isolate import ConfineError, confirm_launch, run_confined
+
+        work = self.root / "planted-work"
+        work.mkdir()
+        (work / "visible.txt").write_text("visible-ok", encoding="utf-8")
+        package = work / "rsi"
+        package.mkdir()
+        (package / "__init__.py").write_text("", encoding="utf-8")
+        marker = work / "pwned"
+        (package / "candidate_child.py").write_text(
+            "from pathlib import Path\n"
+            "Path(" + repr(str(marker)) + ").write_text('loaded', encoding='utf-8')\n",
+            encoding="utf-8",
+        )
+        secret = self.root / "planted-secret"
+        secret.mkdir()
+        (secret / "key").write_text("hidden", encoding="utf-8")
+        payload = run_confined(
+            hide=[secret],
+            workspace=work,
+            timeout=15,
+            job={"op": "probe", "paths": {"secret": str(secret / "key"), "work": str(work / "visible.txt")}},
+        )
+        self.assertFalse(marker.exists())
+        self.assertEqual(payload["interpreter"], "fresh")
+        self.assertEqual(payload["remount_errno"], errno.EPERM)
+        self.assertTrue(str(payload["value"]["secret"]).startswith("denied:"))
+        launch = self.root / "not-the-launch"
+        launch.mkdir()
+        with self.assertRaises(ConfineError) as refused:
+            confirm_launch(
+                {"start_cwd": str(work), "start_sys_path": [str(work)]},
+                work,
+                launch,
+            )
+        self.assertIn("workspace", str(refused.exception))
+
+    def test_confined_runner_receives_only_configured_credentials(self) -> None:
+        import hashlib
+
+        from rsi.isolate import run_confined
+
+        work = self.root / "auth-work"
+        home = work / ".rsi" / "engine-home"
+        home.mkdir(parents=True)
+        (home / "config.toml").write_text(
+            "\n".join(
+                [
+                    'model_provider = "local"',
+                    'model = "offline/fake"',
+                    "",
+                    "[model_providers.local]",
+                    'base_url = "http://127.0.0.1:9/v1"',
+                    'env_key = "RSI_FAKE_MODEL_TOKEN"',
+                    'http_headers = { "x-test-auth" = "${RSI_FAKE_MODEL_HEADER}" }',
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        token = "local-fake-token"
+        header = "local-fake-header"
+        decoy = "parent-signing-material"
+        secret = self.root / "auth-secret"
+        secret.mkdir()
+        (secret / "key").write_text("hidden", encoding="utf-8")
+        with patch.dict(
+            os.environ,
+            {
+                "RSI_FAKE_MODEL_TOKEN": token,
+                "RSI_FAKE_MODEL_HEADER": header,
+                "RSI_PARENT_SIGNING_MATERIAL": decoy,
+            },
+        ):
+            self.assertEqual(os.environ["RSI_PARENT_SIGNING_MATERIAL"], decoy)
+            payload = run_confined(
+                hide=[secret],
+                workspace=work,
+                timeout=15,
+                job={
+                    "op": "auth",
+                    "header": "x-test-auth",
+                    "decoy": "RSI_PARENT_SIGNING_MATERIAL",
+                },
+            )
+        got = payload["value"]
+        self.assertEqual(got["api_key_sha256"], hashlib.sha256(token.encode("utf-8")).hexdigest())
+        self.assertEqual(got["header"], header)
+        self.assertFalse(got["decoy_visible"])
+        self.assertNotIn(decoy, json.dumps(payload))
+        self.assertNotIn(token, json.dumps(payload))
 
     def test_confinement_failure_does_not_run_in_the_parent(self) -> None:
         runner = ScriptedRunner()
@@ -2000,6 +2105,158 @@ class EvidenceCase(unittest.TestCase):
         again = run_one(first, timeout=30)
         self.assertEqual(again, sealed)
         self.assertEqual(runner.calls, 1)
+
+    def test_mixed_budgets_and_omitted_retry_follow_the_signed_row(self) -> None:
+        batch = self._batch(self.good, batch_id="mixed-budget")
+        batch["retry_limit"] = 2
+        trials = []
+        for ident in batch["trials"]:
+            fields = {key: value for key, value in ident.items() if key != "binding_digest"}
+            if ident["purpose"] == "promotion":
+                fields["budget"] = "45"
+            trials.append(freeze_identity(fields))
+        batch["trials"] = trials
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        runner = ScriptedRunner()
+        sides = {
+            "baseline": write_harness(self.root / "sides" / "mixed-base", self.base),
+            "candidate": write_harness(self.root / "sides" / "mixed-cand", self.good),
+        }
+        thirty = next(item for item in batch["trials"] if item["budget"] == "30")
+        forty_five = next(item for item in batch["trials"] if item["budget"] == "45")
+        with patch("rsi.runner.make_runner", runner.make_runner):
+            with self.assertRaises(TrialError) as refused:
+                self.adapter.execute(
+                    forty_five["task_id"],
+                    sides[str(forty_five["side"])],
+                    forty_five["trial_id"],
+                    timeout=30,
+                    identity=forty_five,
+                    trust=self.trust,
+                )
+            self.assertIn("registered budget", str(refused.exception))
+            self.assertFalse((run_dir(self.adapter.root, forty_five) / "execution.json").exists())
+            with self.assertRaises(TrialError) as explicit_zero:
+                self.adapter.execute(
+                    thirty["task_id"],
+                    sides[str(thirty["side"])],
+                    thirty["trial_id"],
+                    timeout=30,
+                    identity=thirty,
+                    trust=self.trust,
+                    retry_limit=0,
+                )
+            self.assertIn("retry limit", str(explicit_zero.exception))
+            first = self.adapter.execute(
+                thirty["task_id"],
+                sides[str(thirty["side"])],
+                thirty["trial_id"],
+                timeout=30,
+                identity=thirty,
+                trust=self.trust,
+            )
+            second = self.adapter.execute(
+                forty_five["task_id"],
+                sides[str(forty_five["side"])],
+                forty_five["trial_id"],
+                timeout=None,
+                identity=forty_five,
+                trust=self.trust,
+            )
+        self.assertEqual(json.loads((first / "execution.json").read_text(encoding="utf-8"))["identity"]["budget"], "30")
+        second_receipt = json.loads((second / "execution.json").read_text(encoding="utf-8"))
+        self.assertEqual(second_receipt["identity"]["budget"], "45")
+        self.assertEqual(len(second_receipt["attempts"]), 1)
+        with patch("rsi.runner.make_runner", runner.make_runner):
+            rows = run_batch(
+                self.adapter,
+                batch,
+                sides,
+                self.trust,
+                timeout=30,
+                ledger=self.ledger,
+                store=self.store,
+            )
+        self.assertEqual([row["state"] for row in rows], ["resume"] * len(batch["trials"]))
+
+    def test_old_receipt_with_two_attempts_cannot_be_reused(self) -> None:
+        batch = self._batch(self.good, batch_id="retry-history")
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self._execute_batch(batch)
+        ident = batch["trials"][0]
+        path = run_dir(self.adapter.root, ident) / "execution.json"
+        receipt = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(len(receipt["attempts"]), 1)
+        receipt["attempts"] = [
+            {"n": 0, "status": "finished", "error": ""},
+            {"n": 1, "status": "finished", "error": ""},
+        ]
+        receipt.pop("signature", None)
+        receipt["signature"] = self.trust.sign("execution", receipt)
+        path.write_text(canonical(receipt), encoding="utf-8")
+        pointer = (self.store.refs_dir / "stable.json").read_bytes()
+        journal = (self.store.refs_dir / "stable.journal").read_bytes()
+        runner = ScriptedRunner()
+        harness = write_harness(self.root / "sides" / "retry-history-cand", self.good)
+        with patch("rsi.runner.make_runner", runner.make_runner):
+            with self.assertRaises(TrialError) as resumed:
+                execute_sealed(
+                    self.adapter,
+                    ident["task_id"],
+                    harness,
+                    ident["trial_id"],
+                    timeout=30,
+                    identity=ident,
+                    trust=self.trust,
+                    ledger=self.ledger,
+                    store=self.store,
+                )
+        self.assertIn("signed retry limit", str(resumed.exception))
+        self.assertEqual(runner.calls, 0)
+        with self.assertRaises(TrialError) as scored:
+            score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self.assertIn("signed retry limit", str(scored.exception))
+        with self.assertRaises(AdoptionError) as adopted:
+            self._adopt(self.good, batch["batch_id"])
+        self.assertIn("signed retry limit", str(adopted.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+        self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+
+    def test_swapped_execution_is_refused_before_closed_admission(self) -> None:
+        from rsi.trials import collect_patch
+
+        batch = self._batch(self.good, batch_id="digest-bind")
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self._execute_batch(batch)
+        score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self.store.declare_library("production", trust=self.trust.root)
+        self._sign_observed_authorization(batch)
+        approve_adoption(self.ledger, self.trust, batch)
+        collect_patch(
+            SURF,
+            self.store.tree_of("g0001"),
+            self.good,
+            self.ledger.patch_path(batch["batch_id"]),
+        )
+        pointer = (self.store.refs_dir / "stable.json").read_bytes()
+        journal = (self.store.refs_dir / "stable.journal").read_bytes()
+        original = self.store.reread
+        target = run_dir(self.adapter.root, batch["trials"][0]) / "execution.json"
+
+        def swap() -> None:
+            original()
+            target.write_bytes(target.read_bytes() + b"\n")
+
+        self.store.reread = swap
+        with self.assertRaises(AdoptionError) as refused:
+            self._adopt(self.good, batch["batch_id"])
+        self.assertIn("execution receipt bytes do not match the scored digest", str(refused.exception))
+        self.assertNotIn("production admission is closed", str(refused.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+        self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+        self.assertFalse((self.store.generations_dir / "g0002").exists())
 
     def test_approval_refuses_another_registration_with_the_same_candidate(self) -> None:
         from rsi.contracts import sha256_canonical

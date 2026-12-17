@@ -23,6 +23,7 @@ namespace cannot be built, the call is not run in this process.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -41,6 +42,13 @@ CLONE_NEWUSER = 0x10000000
 MS_BIND = 4096
 MS_REC = 16384
 MS_PRIVATE = 1 << 18
+_LINUX_CAPABILITY_VERSION_3 = 0x20080522
+_PR_SET_NO_NEW_PRIVS = 38
+_PR_SET_SECUREBITS = 28
+_SECBIT_NOROOT = 1 << 0
+_SECBIT_NOROOT_LOCKED = 1 << 1
+_SECBIT_NO_SETUID_FIXUP = 1 << 2
+_SECBIT_NO_SETUID_FIXUP_LOCKED = 1 << 3
 
 
 class ConfineError(RuntimeError):
@@ -106,6 +114,69 @@ def finish_mount_namespace(hide: list[str], workspace: Path, empty_dir: str, emp
     os.chdir(workspace)
 
 
+def drop_mount_admin(hide: list[str]) -> int:
+    """Drop mount privileges, then prove a hidden path can no longer be unmounted.
+
+    ``PR_SET_SECUREBITS`` needs ``CAP_SETPCAP``, so the secure bits and
+    ``NO_NEW_PRIVS`` are set before ``capset`` clears both capability words.
+    """
+    import ctypes
+
+    if not hide:
+        raise OSError("confinement has no mount to lock")
+    libc = ctypes.CDLL(None, use_errno=True)
+
+    class Header(ctypes.Structure):
+        _fields_ = [("version", ctypes.c_uint32), ("pid", ctypes.c_int)]
+
+    class Data(ctypes.Structure):
+        _fields_ = [
+            ("effective", ctypes.c_uint32),
+            ("permitted", ctypes.c_uint32),
+            ("inheritable", ctypes.c_uint32),
+        ]
+
+    def failed(label: str) -> OSError:
+        err = ctypes.get_errno()
+        return OSError(err, os.strerror(err) if err else "failed", label)
+
+    libc.prctl.argtypes = [
+        ctypes.c_int,
+        ctypes.c_ulong,
+        ctypes.c_ulong,
+        ctypes.c_ulong,
+        ctypes.c_ulong,
+    ]
+    libc.prctl.restype = ctypes.c_int
+    secbits = (
+        _SECBIT_NOROOT
+        | _SECBIT_NOROOT_LOCKED
+        | _SECBIT_NO_SETUID_FIXUP
+        | _SECBIT_NO_SETUID_FIXUP_LOCKED
+    )
+    if libc.prctl(_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+        raise failed("PR_SET_NO_NEW_PRIVS")
+    if libc.prctl(_PR_SET_SECUREBITS, secbits, 0, 0, 0) != 0:
+        raise failed("PR_SET_SECUREBITS")
+    header = Header(_LINUX_CAPABILITY_VERSION_3, 0)
+    blank = (Data * 2)()
+    libc.capset.argtypes = [ctypes.POINTER(Header), ctypes.POINTER(Data)]
+    libc.capset.restype = ctypes.c_int
+    if libc.capset(ctypes.byref(header), blank) != 0:
+        raise failed("capset")
+    umount2 = getattr(libc, "umount2")
+    umount2.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    umount2.restype = ctypes.c_int
+    ctypes.set_errno(0)
+    target = os.fsencode(hide[0])
+    if umount2(target, 0) == 0:
+        raise OSError(0, "hidden mount is still mutable", hide[0])
+    err = ctypes.get_errno()
+    if err != errno.EPERM:
+        raise OSError(err, os.strerror(err) if err else "hidden mount is still mutable", hide[0])
+    return err
+
+
 def _covers(hide: list[Path], workspace: Path) -> list[Path]:
     work = workspace.resolve()
     covered: list[Path] = []
@@ -127,7 +198,20 @@ def _covers(hide: list[Path], workspace: Path) -> list[Path]:
     return covered
 
 
-def _child_env() -> dict[str, str]:
+def _credential_env(workspace: Path) -> dict[str, str]:
+    """Only the names the workspace's OpenHands config actually expands."""
+    from .models import DEFAULT_HOME
+    from .oh_config import referenced_env_names
+
+    home = DEFAULT_HOME if DEFAULT_HOME.is_absolute() else Path(workspace) / DEFAULT_HOME
+    found: dict[str, str] = {}
+    for name in referenced_env_names(home):
+        if name in os.environ:
+            found[name] = os.environ[name]
+    return found
+
+
+def _child_env(workspace: Path) -> dict[str, str]:
     allowed = (
         "PATH",
         "HOME",
@@ -142,11 +226,39 @@ def _child_env() -> dict[str, str]:
         "RSI_CONFINE_FAIL",
     )
     env = {key: os.environ[key] for key in allowed if key in os.environ}
+    for name, value in _credential_env(workspace).items():
+        if name not in env:
+            env[name] = value
     src = str(Path(__file__).resolve().parent.parent)
     current = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = src if not current else src + os.pathsep + current
     env["PYTHONUNBUFFERED"] = "1"
     return env
+
+
+def confirm_launch(ready: Mapping, workspace: Path, trusted: Path) -> None:
+    """Refuse a child that started in the workspace or imported from it."""
+    raw_cwd = ready.get("start_cwd")
+    entries = ready.get("start_sys_path")
+    if not isinstance(raw_cwd, str) or not raw_cwd or not isinstance(entries, list):
+        raise ConfineError("candidate start directory was not reported")
+    try:
+        started = Path(raw_cwd).resolve()
+        work = Path(workspace).resolve()
+        launch = Path(trusted).resolve()
+    except OSError as exc:
+        raise ConfineError("candidate start directory was not reported") from exc
+    if started != launch or started == work or work in started.parents:
+        raise ConfineError("candidate started inside the workspace")
+    for entry in entries:
+        if not isinstance(entry, str) or entry == "":
+            continue
+        try:
+            path = Path(entry).resolve()
+        except OSError:
+            continue
+        if path == work or work in path.parents:
+            raise ConfineError("candidate workspace was on the import path before isolation")
 
 
 def _read_line(fd: int, deadline: float) -> bytes:
@@ -212,20 +324,24 @@ def run_confined(
     empty_dir.mkdir(mode=0o755)
     empty_file.write_bytes(b"")
     os.chmod(empty_file, 0o644)
+    work = Path(workspace).resolve()
+    launch = cover_dir.resolve()
+    if launch == work or work in launch.parents:
+        raise ConfineError("confinement launch directory is inside the candidate workspace")
     spec = {
         "hide": [str(path) for path in covers],
-        "workspace": str(Path(workspace).resolve()),
+        "workspace": str(work),
         "empty_dir": str(empty_dir),
         "empty_file": str(empty_file),
         "job": job,
     }
     proc = subprocess.Popen(
-        [sys.executable, "-u", "-m", "rsi.candidate_child"],
+        [sys.executable, "-P", "-u", "-m", "rsi.candidate_child"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        cwd=str(Path(workspace).resolve()),
-        env=_child_env(),
+        cwd=str(launch),
+        env=_child_env(work),
         start_new_session=True,
     )
     assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
@@ -251,6 +367,7 @@ def run_confined(
         if not isinstance(ready, dict) or not ready.get("ready"):
             detail = ready.get("error") if isinstance(ready, dict) else ""
             raise ConfineError(str(detail or "candidate confinement was not established"))
+        confirm_launch(ready, work, launch)
         _map_child(proc.pid)
         proc.stdin.write(b'{"go": true}\n')
         proc.stdin.flush()
@@ -264,6 +381,9 @@ def run_confined(
             raise ConfineError(str(detail or "candidate confinement was not established"))
         if payload.get("interpreter") != "fresh" or payload.get("boundary") != "user-mount-namespace":
             raise ConfineError("candidate confinement was not a fresh interpreter")
+        confirm_launch(payload, work, launch)
+        if payload.get("mount_admin") != "dropped" or payload.get("remount_errno") != errno.EPERM:
+            raise ConfineError("candidate kept the ability to change its mounts")
         if not isinstance(payload.get("value"), dict):
             raise ConfineError("confined call did not return an object")
         return payload
@@ -300,6 +420,8 @@ def run_confined(
 __all__ = [
     "ConfineError",
     "begin_user_namespace",
+    "confirm_launch",
+    "drop_mount_admin",
     "finish_mount_namespace",
     "job_digest",
     "run_confined",

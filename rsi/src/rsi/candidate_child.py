@@ -22,9 +22,13 @@ then this process hides the listed paths before it imports a runner or scorer.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
+# Recorded when this module loads, before main() enters a namespace or the workspace.
+_START_CWD = os.getcwd()
+_START_SYS_PATH = list(sys.path)
 LAUNCHED = "fresh-interpreter"
 
 
@@ -161,8 +165,33 @@ def _score(job: dict) -> dict:
     return score_request(request)
 
 
+def _auth(workspace: Path, job: dict) -> dict:
+    """Resolve the real OpenHands config. The report carries no raw credential."""
+    import hashlib
+
+    from rsi.models import DEFAULT_HOME
+    from rsi.oh_config import resolve
+
+    home = DEFAULT_HOME if DEFAULT_HOME.is_absolute() else workspace / DEFAULT_HOME
+    fields = resolve(home)
+    key = str(fields.get("api_key") or "")
+    headers = fields.get("extra_headers") if isinstance(fields.get("extra_headers"), dict) else {}
+    header_name = str(job.get("header") or "")
+    decoy = str(job.get("decoy") or "")
+    return {
+        "api_key_sha256": hashlib.sha256(key.encode("utf-8")).hexdigest(),
+        "header": str(headers.get(header_name) or ""),
+        "decoy_visible": bool(decoy) and decoy in os.environ,
+    }
+
+
 def main() -> None:
-    from rsi.isolate import begin_user_namespace, finish_mount_namespace, job_digest
+    from rsi.isolate import (
+        begin_user_namespace,
+        drop_mount_admin,
+        finish_mount_namespace,
+        job_digest,
+    )
 
     try:
         spec = json.loads(sys.stdin.readline() or "")
@@ -177,7 +206,7 @@ def main() -> None:
     except OSError as exc:
         _emit({"confined": False, "error": f"OSError: {exc}"})
         return
-    _emit({"ready": True})
+    _emit({"ready": True, "start_cwd": _START_CWD, "start_sys_path": _START_SYS_PATH})
     try:
         go = json.loads(sys.stdin.readline() or "")
     except ValueError as exc:
@@ -195,12 +224,16 @@ def main() -> None:
             str(spec.get("empty_dir") or ""),
             str(spec.get("empty_file") or ""),
         )
+        remount_errno = drop_mount_admin([str(item) for item in spec.get("hide") or []])
         op = str(job.get("op") or "")
         if op == "probe":
             value = _probe(dict(job.get("paths") or {}))
             digest = ""
         elif op == "score":
             value = _score(job)
+            digest = ""
+        elif op == "auth":
+            value = _auth(workspace, job)
             digest = ""
         elif op == "run":
             digest = job_digest(
@@ -222,6 +255,10 @@ def main() -> None:
             "boundary": "user-mount-namespace",
             "job_sha256": digest,
             "taskset_loaded": "rsi.taskset" in sys.modules,
+            "start_cwd": _START_CWD,
+            "start_sys_path": _START_SYS_PATH,
+            "mount_admin": "dropped",
+            "remount_errno": remount_errno,
             "value": value,
         }
     )

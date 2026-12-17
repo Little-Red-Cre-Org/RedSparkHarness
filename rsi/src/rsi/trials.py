@@ -802,12 +802,32 @@ def _snapshot_for_execution(
     return _snapshot_from_task(task), checklist_sha256, None
 
 
-def _signed_batch_limits(registered: Mapping) -> tuple[int, int]:
-    """The one budget and retry limit the signed checklist allows."""
-    budgets = {str(row.get("budget") or "") for row in registered.get("trials") or []}
-    if len(budgets) != 1 or not next(iter(budgets)).isdigit():
-        raise TrialError("persisted checklist has no single signed budget")
-    return int(next(iter(budgets))), int(registered.get("retry_limit") or 0)
+def _signed_budget(row: Mapping) -> int:
+    """The positive budget signed on one checklist row."""
+    raw = str(row.get("budget") or "")
+    if not raw.isdigit() or int(raw) <= 0:
+        raise TrialError("persisted checklist budget must be a positive number of seconds")
+    return int(raw)
+
+
+def _signed_batch_limits(registered: Mapping) -> tuple[dict[str, int], int]:
+    """Each trial's signed budget, plus the checklist retry limit."""
+    budgets: dict[str, int] = {}
+    for row in registered.get("trials") or []:
+        if not isinstance(row, Mapping):
+            raise TrialError("persisted checklist budget must be a positive number of seconds")
+        budgets[str(row.get("binding_digest") or "")] = _signed_budget(row)
+    if not budgets:
+        raise TrialError("persisted checklist budget must be a positive number of seconds")
+    return budgets, int(registered.get("retry_limit") or 0)
+
+
+def _attempts_exceed_signed_retry(receipt: Mapping, signed_retry: int) -> bool:
+    """A signed retry of 0 allows one attempt. A second attempt is not that receipt."""
+    attempts = receipt.get("attempts")
+    if not isinstance(attempts, list):
+        return True
+    return len(attempts) > int(signed_retry) + 1
 
 
 def _scripted_runner_spec(factory) -> dict | None:
@@ -926,7 +946,7 @@ def execute_sealed(
     timeout: int | None = None,
     identity: dict | None = None,
     trust: Trust | None = None,
-    retry_limit: int = 0,
+    retry_limit: int | None = None,
     store: Store | None = None,
     channel: str = "research",
     isolation: str = "",
@@ -953,16 +973,20 @@ def execute_sealed(
     snapshot, checklist_sha256, signed_limits = _snapshot_for_execution(
         ident, adapter, bound_ledger, trust, checklist_sha256
     )
+    signed_retry: int | None = None
     if signed_limits is not None:
-        signed_budget, signed_retry = signed_limits
-        if signed_budget <= 0:
-            raise TrialError("persisted checklist budget must be a positive number of seconds")
+        budgets, signed_retry = signed_limits
+        signed_budget = budgets.get(str(ident.get("binding_digest") or ""))
+        if signed_budget is None:
+            raise TrialError("execution follows the registered budget, not a caller timeout")
         if timeout is not None and int(timeout) != signed_budget:
             raise TrialError("execution follows the registered budget, not a caller timeout")
-        if int(retry_limit) != signed_retry:
+        if retry_limit is not None and int(retry_limit) != signed_retry:
             raise TrialError("execution follows the registered retry limit, not a replacement")
         timeout = signed_budget
         retry_limit = signed_retry
+    elif retry_limit is None:
+        retry_limit = 0
     dest = run_dir(adapter.root, ident)
     _refuse_foreign_credential_pair(bound_ledger, trust, ident, dest)
     state = inspect_run(dest, ident, trust)
@@ -970,6 +994,9 @@ def execute_sealed(
         _refuse_replaced_score(
             ledger or Ledger(Path(adapter.root) / "ledger"), trust, ident, dest
         )
+        resumed = _read_canonical_execution(dest)[1]
+        if signed_retry is not None and _attempts_exceed_signed_retry(resumed, signed_retry):
+            raise TrialError("sealed receipt attempts exceed the signed retry limit")
         if attest:
             message = _independent_proof_error(_read_canonical_execution(dest)[1], trust)
             if message:
@@ -1272,13 +1299,9 @@ def _run_registered_batch(
     signed_retry = int(persisted.get("retry_limit") or 0)
     if int(batch.get("retry_limit") or 0) != signed_retry:
         raise TrialError("run_batch follows the persisted retry limit, not a replacement")
-    budgets = {str(ident.get("budget") or "") for ident in persisted["trials"]}
-    if len(budgets) != 1 or not next(iter(budgets)).isdigit():
-        raise TrialError("persisted checklist has no single signed budget")
-    signed_budget = int(next(iter(budgets)))
-    if signed_budget <= 0:
-        raise TrialError("persisted checklist budget must be a positive number of seconds")
-    if int(timeout) != signed_budget:
+    budgets, _parsed_retry = _signed_batch_limits(persisted)
+    distinct = set(budgets.values())
+    if len(distinct) == 1 and int(timeout) != next(iter(distinct)):
         raise TrialError("run_batch follows the persisted budget, not a caller timeout")
     checklist_sha256 = sha256_canonical(persisted)
     rows = []
@@ -1290,7 +1313,7 @@ def _run_registered_batch(
                 ident["task_id"],
                 harness_dirs[ident["side"]],
                 ident["trial_id"],
-                timeout=signed_budget,
+                timeout=budgets[str(ident.get("binding_digest") or "")],
                 identity=ident,
                 trust=trust,
                 retry_limit=signed_retry,
@@ -1463,6 +1486,8 @@ def score_batch(
         execution_sha = ""
         if receipt is None or inspect_run(dest, ident, trust) not in ("resume", "terminal"):
             score = _unsigned_rejection(ident, answer, status="missing")
+        elif _attempts_exceed_signed_retry(receipt, int(persisted.get("retry_limit") or 0)):
+            raise TrialError("sealed receipt attempts exceed the signed retry limit")
         else:
             execution_sha = _canonical_execution_sha256(dest)
             score = score_sealed(
@@ -1610,6 +1635,8 @@ def _fresh_scores(trust: Trust, batch: dict, runs_root: Path) -> list[dict]:
         got = hashlib.sha256(answer).hexdigest()
         if got != receipt.get("answer_sha256") or len(answer) != receipt.get("answer_bytes"):
             raise AdoptionError("trial output does not match the sealed receipt")
+        if _attempts_exceed_signed_retry(receipt, int(batch.get("retry_limit") or 0)):
+            raise AdoptionError("sealed receipt attempts exceed the signed retry limit")
         score = score_sealed(
             ident["task_id"],
             answer,
@@ -1856,11 +1883,41 @@ def _require_production_adoption(
         if score.get("batch_id") != batch_id or score.get("tree_sha256") != ident["tree_sha256"]:
             raise AdoptionError("score is not bound to this batch and candidate")
         if require_independent:
-            message = _production_source_error(
-                _read_canonical_execution(run_dir(runs_root, ident))[1], trust
-            )
+            receipt = _require_scored_execution(run_dir(runs_root, ident), ident, score, trust)
+            message = _production_source_error(receipt, trust)
             if message:
                 raise AdoptionError(message)
+
+
+def _require_scored_execution(
+    dest: Path, ident: Mapping, score: Mapping, trust: Trust
+) -> dict:
+    """The execution file whose bytes were scored, read again inside the lock.
+
+    A different file between the score and this read is refused before the
+    closed-admission check, so a swapped receipt cannot hide behind it.
+    """
+    path = dest / "execution.json"
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise AdoptionError("execution receipt bytes do not match the scored digest") from exc
+    if hashlib.sha256(raw).hexdigest() != score.get("execution_sha256"):
+        raise AdoptionError("execution receipt bytes do not match the scored digest")
+    try:
+        receipt = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, ValueError) as exc:
+        raise AdoptionError("execution receipt bytes do not match the scored digest") from exc
+    if (
+        not isinstance(receipt, dict)
+        or raw != canonical(receipt).encode("utf-8")
+        or receipt.get("contract") != "ExecutionReceipt"
+        or not verify_signature(trust, "execution", receipt)
+        or receipt.get("identity") != ident
+        or receipt.get("answer_sha256") != score.get("answer_sha256")
+    ):
+        raise AdoptionError("execution receipt is not bound to the scored trial")
+    return receipt
 
 
 def _library_trust(store: Store, caller: Trust) -> Trust:

@@ -480,14 +480,34 @@ class Store:
         os.replace(tmp, path)
 
     def _backfill_full_digest(self, gen: Generation, full: str) -> Generation:
-        """Record the full digest on a baseline manifest that never had one."""
+        """Record the full digest on a baseline manifest that never had one.
+
+        The generation directory keeps its mode. The manifest is replaced only
+        after the new bytes are complete, and the id is enrolled only after
+        that replace. A crash before the replace leaves the legacy manifest.
+        """
         directory = self.gen_dir(gen.id)
-        make_writable(directory)
         path = directory / MANIFEST
         body = json.loads(path.read_text(encoding="utf-8"))
         body["content_sha256"] = full
-        path.write_text(json.dumps(body, indent=2, sort_keys=True), encoding="utf-8", newline="\n")
-        self._make_readonly(directory)
+        payload = json.dumps(body, indent=2, sort_keys=True)
+        tmp = directory / f"manifest.json.{os.getpid()}.tmp"
+        try:
+            tmp.write_text(payload, encoding="utf-8", newline="\n")
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            raise
+        try:
+            if os.name != "posix":
+                path.chmod(path.stat().st_mode & ~0o222)
+            else:
+                path.chmod(0o444)
+        except OSError:
+            pass
         self._enroll_sha256(gen.id)
         return self.get(gen.id)
 

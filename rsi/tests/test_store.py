@@ -280,6 +280,46 @@ class StoreTests(unittest.TestCase):
         self.assertIn("content does not match", str(ctx.exception))
         self.assertEqual(self.store.current().id, "g0001")
 
+    def test_interrupted_backfill_can_be_retried(self) -> None:
+        import stat
+        from unittest.mock import patch
+
+        tree = base_tree()
+        gen = self.store.init(tree=tree)
+        self.store.set_ref("stable", gen.id, by="init", reason="first generation")
+        directory = self.store.gen_dir(gen.id)
+        mode = stat.S_IMODE(directory.stat().st_mode)
+        enrolled = self.store.generations_dir / ".sha256-enrolled"
+        enrolled.unlink()
+        manifest = directory / "manifest.json"
+        make_writable(manifest)
+        body = json.loads(manifest.read_text(encoding="utf-8"))
+        body.pop("content_sha256")
+        manifest.write_text(json.dumps(body), encoding="utf-8")
+        real_replace = os.replace
+        calls = {"n": 0}
+
+        def flaky(src, dst):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise OSError("interrupted manifest replace")
+            return real_replace(src, dst)
+
+        with patch("rsi.store.os.replace", side_effect=flaky):
+            with self.assertRaises(OSError):
+                self.store.rollback("g0001")
+            self.assertNotIn("content_sha256", manifest.read_text(encoding="utf-8"))
+            self.assertEqual(stat.S_IMODE(directory.stat().st_mode), mode)
+            self.assertNotEqual(mode, 0o777)
+            self.assertFalse(enrolled.exists())
+            restored = self.store.rollback("g0001")
+        self.assertEqual(restored.generation, "g0001")
+        self.assertEqual(self.store.get("g0001").content_sha256, content_sha256(tree))
+        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), mode)
+        self.assertNotEqual(stat.S_IMODE(directory.stat().st_mode), 0o777)
+        self.assertEqual(stat.S_IMODE(manifest.stat().st_mode), 0o444)
+        self.assertIn("g0001", enrolled.read_text(encoding="utf-8"))
+
     def test_concurrent_ensure_ready_publishes_one_base(self) -> None:
         import threading
 
