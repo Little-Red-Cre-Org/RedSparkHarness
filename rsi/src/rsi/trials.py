@@ -1389,7 +1389,9 @@ def approve_adoption(ledger: Ledger, trust: Trust, batch: Mapping) -> dict:
     registered = ledger.read_batch(str(batch.get("batch_id") or ""))
     if not verify_signature(trust, "orchestrator", registered):
         raise TrialError("adoption approval needs the registered batch")
-    if registered.get("candidate_sha256") != batch.get("candidate_sha256"):
+    caller = {key: value for key, value in batch.items() if key != "signature"}
+    signed = {key: value for key, value in registered.items() if key != "signature"}
+    if caller != signed:
         raise TrialError("adoption approval is not the registered batch")
     body = {
         "contract": "AdoptionApproval",
@@ -1636,6 +1638,8 @@ def adopt(
                 "parent tree sha256 does not match the registered batch; "
                 "the 16-character index is not sufficient"
             )
+        if store.library == "production":
+            _library_trust(store, trust)
         predicted = f"g{store._top + 1:04d}"
         attestation = dict(attestation_body)
         attestation["generation"] = predicted
@@ -1668,6 +1672,8 @@ def adopt(
         }
         try:
             with store.attested(predicted):
+                if store.library == "production":
+                    _library_trust(store, trust)
                 gen = store.commit(
                     batch["parent_id"],
                     tree,

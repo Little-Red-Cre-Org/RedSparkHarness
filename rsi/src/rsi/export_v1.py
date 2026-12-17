@@ -129,7 +129,7 @@ INTERNAL_CONTRACTS = frozenset(
 KINDS = frozenset({"base", "auto", "manual", "import"})
 APPROVER_MODES = frozenset({"manual", "auto"})
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
-GEN_ID = re.compile(r"^g\d{4,}$")
+GEN_ID = re.compile(r"^g[0-9]{4,}$")
 WORKSPACE_ID = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$")
 ISO_TIMESTAMP = re.compile(
     r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$"

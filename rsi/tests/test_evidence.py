@@ -1501,6 +1501,118 @@ class EvidenceCase(unittest.TestCase):
                 (dest / "answer.txt").read_bytes(), saved_answer[ident["binding_digest"]]
             )
 
+    def test_approval_refuses_another_registration_with_the_same_candidate(self) -> None:
+        from rsi.contracts import sha256_canonical
+
+        first = self._batch(self.good, batch_id="shared-id")
+        register_batch(self.ledger, self.trust, first, self.adapter.root, store=self.store)
+        other = Ledger(self.root / "other-approval")
+        parent = self.store.current()
+        parent_tree = self.store.tree_of(parent.id)
+        parent_full = content_sha256(parent_tree)
+        alternate = plan_batch(
+            experiment_id="exp-evidence",
+            batch_id="shared-id",
+            batch_kind="promotion-decision",
+            parent_id=parent.id,
+            parent_digest=parent.content_hash,
+            parent_sha256=parent_full,
+            candidate_digest=content_hash(self.good),
+            candidate_sha256=content_sha256(self.good),
+            baseline_digest=parent.content_hash,
+            baseline_sha256=parent_full,
+            purpose_tasks={
+                "train": [TASKS_BY_ID["csv-sum-0"]],
+                "promotion": [TASKS_BY_ID["dedupe-500"]],
+            },
+            sides=("baseline", "candidate"),
+            model="unspecified",
+            proposer_model="unspecified",
+            reasoning="",
+            environment="local",
+            repo_snapshot="unpinned",
+            permissions="workspace-only",
+            budget="30",
+            seed="0",
+        )
+        self.assertEqual(alternate["candidate_sha256"], first["candidate_sha256"])
+        self.assertNotEqual(
+            [ident["trial_id"] for ident in alternate["trials"]],
+            [ident["trial_id"] for ident in first["trials"]],
+        )
+        register_batch(other, self.trust, alternate, self.adapter.root, store=self.store)
+        with self.assertRaises(TrialError) as mismatched:
+            approve_adoption(other, self.trust, first)
+        self.assertIn("registered batch", str(mismatched.exception))
+        self.assertFalse(other.approval_path("shared-id").exists())
+        signed = approve_adoption(self.ledger, self.trust, first)
+        registered = json.loads(self.ledger.batch_path("shared-id").read_text(encoding="utf-8"))
+        self.assertEqual(signed["batch_sha256"], sha256_canonical(registered))
+
+    def test_production_adopt_sees_a_trust_root_changed_before_commit(self) -> None:
+        import threading
+        import time
+
+        from rsi.trials import collect_patch
+
+        batch = self._batch(self.good, batch_id="trust-race")
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self._execute_batch(batch)
+        score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self.store.declare_library("production", trust=self.trust.root)
+        authorize_execution(self.ledger, self.trust, batch, self.adapter.root)
+        approve_adoption(self.ledger, self.trust, batch)
+        collect_patch(
+            SURF,
+            self.store.tree_of("g0001"),
+            self.good,
+            self.ledger.patch_path(batch["batch_id"]),
+        )
+        replacement = Trust.open(self.root / "replacement-trust")
+        original = self.store.reread
+        flipped = {"done": False}
+
+        def flip() -> None:
+            original()
+            if not flipped["done"]:
+                flipped["done"] = True
+                self.store.declare_library("production", trust=replacement.root)
+
+        self.store.reread = flip
+        with self.assertRaises(AdoptionError) as changed:
+            self._adopt(self.good, batch["batch_id"])
+        self.assertIn("library.json", str(changed.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+        self.assertEqual(self.store.trust_root.resolve(), replacement.root.resolve())
+        self.assertFalse(self.store._attestation_verifies("g0002"))
+
+        held = threading.Event()
+        release = threading.Event()
+        finished = threading.Event()
+
+        def hold() -> None:
+            with self.store.ref_lock("stable"):
+                held.set()
+                release.wait(5)
+
+        locker = threading.Thread(target=hold)
+        locker.start()
+        self.assertTrue(held.wait(5))
+
+        def change() -> None:
+            self.store.declare_library("production", trust=self.trust.root)
+            finished.set()
+
+        changer = threading.Thread(target=change)
+        changer.start()
+        time.sleep(0.3)
+        self.assertFalse(finished.is_set())
+        release.set()
+        changer.join(5)
+        locker.join(5)
+        self.assertTrue(finished.is_set())
+        self.assertEqual(self.store.trust_root.resolve(), self.trust.root.resolve())
+
 
 class ProductionLibraryTests(unittest.TestCase):
     def setUp(self) -> None:

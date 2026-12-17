@@ -345,6 +345,7 @@ class ExportV1Tests(unittest.TestCase):
             {"id": "ok", "summary": ""},
             {"id": "ok", "summary": "s" * 2049},
             {"id": "ok", "summary": "ok", "sourceGenerationId": "g001"},
+            {"id": "ok", "summary": "ok", "sourceGenerationId": "g１２３４"},
             {"id": "ok", "summary": "ok", "sourceGenerationId": "not-a-generation"},
             {"id": 1, "summary": "ok"},
         ]

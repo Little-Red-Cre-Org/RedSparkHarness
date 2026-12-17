@@ -311,9 +311,14 @@ class Store:
         """
         if name not in ("research", "production"):
             raise StoreError(f"unknown library {name!r}; expected research or production")
-        if self.library == "production" and name != "production":
-            raise StoreError("a production library cannot be changed back to research")
         self.root.mkdir(parents=True, exist_ok=True)
+        with self.ref_lock("stable"):
+            if self.library == "production" and name != "production":
+                raise StoreError("a production library cannot be changed back to research")
+            self._write_library(name, trust)
+        return name
+
+    def _write_library(self, name: str, trust: Path | str | None) -> None:
         path = self.root / "library.json"
         existing: dict = {}
         if path.is_file():
@@ -332,7 +337,6 @@ class Store:
         tmp = path.with_suffix(f".json.{os.getpid()}.tmp")
         tmp.write_text(body, encoding="utf-8")
         os.replace(tmp, path)
-        return name
 
     @contextmanager
     def attested(self, generation: str | None = None):
