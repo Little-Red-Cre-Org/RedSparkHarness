@@ -12,29 +12,29 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Run one candidate call where secret paths cannot be opened.
+"""Run one candidate or scorer call behind a user and mount namespace.
 
-The parent keeps its own mounts and its signing keys. The child is a forked
-process in a new user and mount namespace. Empty bind mounts cover the trust
-store, the credential directory, and the task-source file. If that namespace
-cannot be built, the call is not run in the parent.
-
-A fork copies the parent's address space. Covering a file does not wipe
-objects the parent had already imported. Callers must not pass hidden answers
-into the callable, and a failed setup must not fall back to an unconfined run.
+The child is a new Python interpreter, not a fork of this process. A fork
+would copy the parent's address space, including imported grading data and
+signing keys. The parent keeps those keys and only maps the child's user
+namespace. Empty bind mounts cover the paths the child must not open. If the
+namespace cannot be built, the call is not run in this process.
 """
 
 from __future__ import annotations
 
-import ctypes
+import hashlib
 import json
 import os
 import select
 import signal
+import subprocess
+import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Mapping
 
 CLONE_NEWNS = 0x00020000
 CLONE_NEWUSER = 0x10000000
@@ -44,10 +44,24 @@ MS_PRIVATE = 1 << 18
 
 
 class ConfineError(RuntimeError):
-    """The candidate could not be placed behind the filesystem boundary."""
+    """The call could not be placed behind the filesystem boundary."""
+
+
+def job_digest(prompt: str, harness: Mapping, model: object, timeout: float) -> str:
+    """Digest the prompt, harness, model, and budget sent to a fresh interpreter."""
+    body = {
+        "harness": {str(key): str(value) for key, value in harness.items()},
+        "model": model,
+        "prompt": prompt,
+        "timeout": float(timeout),
+    }
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def _libc():
+    import ctypes
+
     lib = ctypes.CDLL(None, use_errno=True)
     lib.mount.argtypes = [
         ctypes.c_char_p,
@@ -61,34 +75,35 @@ def _libc():
 
 
 def _mount(lib, source: str, target: str, flags: int) -> None:
+    import ctypes
+
     rc = lib.mount(source.encode("utf-8"), target.encode("utf-8"), None, flags, None)
     if rc != 0:
         err = ctypes.get_errno()
         raise OSError(err, os.strerror(err), target)
 
 
-def _write_all(fd: int, payload: bytes) -> None:
-    view = memoryview(payload)
-    while view:
-        wrote = os.write(fd, view)
-        if wrote <= 0:
-            raise OSError("short write")
-        view = view[wrote:]
+def begin_user_namespace() -> None:
+    """Enter a new user namespace, or refuse before any candidate work."""
+    if os.environ.get("RSI_CONFINE_FAIL") == "1":
+        raise OSError("no namespace")
+    if os.name != "posix" or not hasattr(os, "unshare"):
+        raise OSError("this platform cannot confine a candidate")
+    os.unshare(getattr(os, "CLONE_NEWUSER", CLONE_NEWUSER))
 
 
-def _read_until(fd: int, deadline: float) -> bytes:
-    chunks: list[bytes] = []
-    while True:
-        remain = deadline - time.monotonic()
-        if remain <= 0:
-            raise TimeoutError("candidate confinement timed out")
-        ready, _, _ = select.select([fd], [], [], remain)
-        if not ready:
-            raise TimeoutError("candidate confinement timed out")
-        piece = os.read(fd, 65536)
-        if not piece:
-            return b"".join(chunks)
-        chunks.append(piece)
+def finish_mount_namespace(hide: list[str], workspace: Path, empty_dir: str, empty_file: str) -> None:
+    """Hide ``hide`` after the parent has mapped this process."""
+    if os.name != "posix" or not hasattr(os, "unshare"):
+        raise OSError("this platform cannot confine a candidate")
+    os.unshare(getattr(os, "CLONE_NEWNS", CLONE_NEWNS))
+    lib = _libc()
+    _mount(lib, "none", "/", MS_REC | MS_PRIVATE)
+    for raw in hide:
+        path = Path(raw)
+        source = empty_dir if path.is_dir() else empty_file
+        _mount(lib, source, str(path), MS_BIND)
+    os.chdir(workspace)
 
 
 def _covers(hide: list[Path], workspace: Path) -> list[Path]:
@@ -112,22 +127,78 @@ def _covers(hide: list[Path], workspace: Path) -> list[Path]:
     return covered
 
 
-def _reap(pid: int) -> None:
+def _child_env() -> dict[str, str]:
+    allowed = (
+        "PATH",
+        "HOME",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "TMPDIR",
+        "TEMP",
+        "TMP",
+        "SYSTEMROOT",
+        "PYTHONPATH",
+        "RSI_CONFINE_FAIL",
+    )
+    env = {key: os.environ[key] for key in allowed if key in os.environ}
+    src = str(Path(__file__).resolve().parent.parent)
+    current = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = src if not current else src + os.pathsep + current
+    env["PYTHONUNBUFFERED"] = "1"
+    return env
+
+
+def _read_line(fd: int, deadline: float) -> bytes:
+    buf = b""
+    while b"\n" not in buf:
+        remain = deadline - time.monotonic()
+        if remain <= 0:
+            raise TimeoutError("candidate confinement timed out")
+        ready, _, _ = select.select([fd], [], [], remain)
+        if not ready:
+            raise TimeoutError("candidate confinement timed out")
+        piece = os.read(fd, 65536)
+        if not piece:
+            break
+        buf += piece
+    return buf.split(b"\n", 1)[0]
+
+
+def _map_child(pid: int) -> None:
+    proc = Path(f"/proc/{pid}")
+    (proc / "setgroups").write_text("deny\n", encoding="ascii")
+    (proc / "uid_map").write_text(f"0 {os.geteuid()} 1\n", encoding="ascii")
+    (proc / "gid_map").write_text(f"0 {os.getegid()} 1\n", encoding="ascii")
+
+
+def _stop(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
     try:
-        os.kill(pid, signal.SIGKILL)
+        os.killpg(proc.pid, signal.SIGKILL)
     except OSError:
-        pass
+        try:
+            proc.kill()
+        except OSError:
+            pass
     try:
-        os.waitpid(pid, 0)
-    except OSError:
+        proc.wait(timeout=2)
+    except subprocess.TimeoutExpired:
         pass
 
 
-def run_confined(call: Callable[[], dict], *, hide: list[Path], workspace: Path, timeout: float) -> dict:
-    """Return ``call()`` from a child that cannot open ``hide``.
+def run_confined(
+    *,
+    hide: list[Path],
+    workspace: Path,
+    timeout: float,
+    job: dict,
+) -> dict:
+    """Run ``job`` in a fresh interpreter that cannot open ``hide``.
 
-    ``call`` must return a JSON object. A setup failure raises ``ConfineError``
-    and does not invoke ``call`` in this process.
+    The returned object is the child's report. A setup failure raises
+    ``ConfineError`` and does not run the job in this process.
     """
     if os.name != "posix" or not hasattr(os, "fork") or not hasattr(os, "unshare"):
         raise ConfineError("this platform cannot confine a candidate; refusing the run")
@@ -141,56 +212,49 @@ def run_confined(call: Callable[[], dict], *, hide: list[Path], workspace: Path,
     empty_dir.mkdir(mode=0o755)
     empty_file.write_bytes(b"")
     os.chmod(empty_file, 0o644)
-    ready_r, ready_w = os.pipe()
-    go_r, go_w = os.pipe()
-    result_r, result_w = os.pipe()
-    pid = os.fork()
-    if pid == 0:
+    spec = {
+        "hide": [str(path) for path in covers],
+        "workspace": str(Path(workspace).resolve()),
+        "empty_dir": str(empty_dir),
+        "empty_file": str(empty_file),
+        "job": job,
+    }
+    proc = subprocess.Popen(
+        [sys.executable, "-u", "-m", "rsi.candidate_child"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=str(Path(workspace).resolve()),
+        env=_child_env(),
+        start_new_session=True,
+    )
+    assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
+    errors: list[bytes] = []
+
+    def _drain() -> None:
         try:
-            os.close(ready_r)
-            os.close(go_w)
-            os.close(result_r)
-            os.unshare(getattr(os, "CLONE_NEWUSER", CLONE_NEWUSER))
-            os.write(ready_w, b"R")
-            if os.read(go_r, 1) != b"G":
-                os._exit(2)
-            os.unshare(getattr(os, "CLONE_NEWNS", CLONE_NEWNS))
-            lib = _libc()
-            _mount(lib, "none", "/", MS_REC | MS_PRIVATE)
-            for path in covers:
-                source = empty_dir if path.is_dir() else empty_file
-                _mount(lib, str(source), str(path), MS_BIND)
-            os.chdir(Path(workspace))
-            value = call()
-            if not isinstance(value, dict):
-                raise ConfineError("confined call did not return an object")
-            _write_all(result_w, json.dumps({"confined": True, "value": value}).encode("utf-8"))
-            os.close(result_w)
-            os._exit(0)
-        except BaseException as exc:
-            try:
-                _write_all(
-                    result_w,
-                    json.dumps({"confined": False, "error": f"{type(exc).__name__}: {exc}"}).encode("utf-8"),
-                )
-                os.close(result_w)
-            except Exception:
-                pass
-            os._exit(1)
-    os.close(ready_w)
-    os.close(go_r)
-    os.close(result_w)
+            errors.append(proc.stderr.read())
+        except OSError:
+            pass
+
+    drain = threading.Thread(target=_drain, daemon=True)
+    drain.start()
     deadline = time.monotonic() + limit
     try:
-        ready, _, _ = select.select([ready_r], [], [], max(0.0, deadline - time.monotonic()))
-        if not ready or os.read(ready_r, 1) != b"R":
-            raise ConfineError("candidate confinement did not become ready")
-        proc = Path(f"/proc/{pid}")
-        (proc / "setgroups").write_text("deny\n", encoding="ascii")
-        (proc / "uid_map").write_text(f"0 {os.geteuid()} 1\n", encoding="ascii")
-        (proc / "gid_map").write_text(f"0 {os.getegid()} 1\n", encoding="ascii")
-        os.write(go_w, b"G")
-        raw = _read_until(result_r, deadline)
+        proc.stdin.write(json.dumps(spec, ensure_ascii=False).encode("utf-8") + b"\n")
+        proc.stdin.flush()
+        ready_raw = _read_line(proc.stdout.fileno(), deadline)
+        try:
+            ready = json.loads(ready_raw.decode("utf-8"))
+        except ValueError as exc:
+            raise ConfineError("candidate confinement returned no result") from exc
+        if not isinstance(ready, dict) or not ready.get("ready"):
+            detail = ready.get("error") if isinstance(ready, dict) else ""
+            raise ConfineError(str(detail or "candidate confinement was not established"))
+        _map_child(proc.pid)
+        proc.stdin.write(b'{"go": true}\n')
+        proc.stdin.flush()
+        raw = _read_line(proc.stdout.fileno(), deadline)
         try:
             payload = json.loads(raw.decode("utf-8"))
         except ValueError as exc:
@@ -198,19 +262,33 @@ def run_confined(call: Callable[[], dict], *, hide: list[Path], workspace: Path,
         if not isinstance(payload, dict) or not payload.get("confined"):
             detail = payload.get("error") if isinstance(payload, dict) else ""
             raise ConfineError(str(detail or "candidate confinement was not established"))
-        value = payload.get("value")
-        if not isinstance(value, dict):
+        if payload.get("interpreter") != "fresh" or payload.get("boundary") != "user-mount-namespace":
+            raise ConfineError("candidate confinement was not a fresh interpreter")
+        if not isinstance(payload.get("value"), dict):
             raise ConfineError("confined call did not return an object")
-        return value
+        return payload
     except TimeoutError as exc:
         raise ConfineError("candidate confinement timed out") from exc
+    except OSError as exc:
+        detail = b"".join(errors).decode("utf-8", errors="replace")[-400:]
+        raise ConfineError(f"candidate confinement refused the run: {exc} {detail}") from exc
     finally:
-        for fd in (ready_r, go_w, result_r):
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+        _stop(proc)
+        if proc.stdout is not None:
             try:
-                os.close(fd)
+                proc.stdout.close()
             except OSError:
                 pass
-        _reap(pid)
+        drain.join(timeout=2)
+        if proc.stderr is not None:
+            try:
+                proc.stderr.close()
+            except OSError:
+                pass
         try:
             import shutil
 
@@ -219,4 +297,10 @@ def run_confined(call: Callable[[], dict], *, hide: list[Path], workspace: Path,
             pass
 
 
-__all__ = ["ConfineError", "run_confined"]
+__all__ = [
+    "ConfineError",
+    "begin_user_namespace",
+    "finish_mount_namespace",
+    "job_digest",
+    "run_confined",
+]

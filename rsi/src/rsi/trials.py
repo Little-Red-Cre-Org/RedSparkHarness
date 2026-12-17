@@ -810,6 +810,88 @@ def _signed_batch_limits(registered: Mapping) -> tuple[int, int]:
     return int(next(iter(budgets))), int(registered.get("retry_limit") or 0)
 
 
+def _scripted_runner_spec(factory) -> dict | None:
+    """Serializable test double, when the caller patched in ``ScriptedRunner``.
+
+    The production runner has no cassette. A test double's answers are the
+    simulated model output, computed in this process, and are not part of the
+    job digest the isolation proof signs.
+    """
+    owner = getattr(factory, "__self__", None)
+    if owner is None or type(owner).__name__ != "ScriptedRunner" or not hasattr(owner, "_calls_path"):
+        return None
+    globs = getattr(getattr(factory, "__func__", None), "__globals__", {})
+    answers: dict[str, str] = {}
+    base_prompt = ""
+    tasks = globs.get("TS")
+    expect = globs.get("expected_for")
+    if tasks is not None and expect is not None:
+        # The same prompt can appear on more than one task. The in-process
+        # double uses the first match, so a later task must not replace it.
+        for item in tasks.TASKS:
+            answers.setdefault(item.prompt, expect(item.id))
+        base_prompt = str(getattr(tasks, "BASE_SYSTEM_PROMPT", "") or "")
+    return {
+        "mode": str(getattr(owner, "mode", "bare") or "bare"),
+        "calls_path": str(owner._calls_path),
+        "record_prompt": bool(getattr(owner, "record_prompt", False)),
+        "scripts": list(getattr(owner, "scripts", []) or []),
+        "answers": answers,
+        "base_prompt": base_prompt,
+        "strict": str(globs.get("STRICT") or ""),
+        "bad_prompt": str(globs.get("BAD_PROMPT") or ""),
+    }
+
+
+def _apply_scripted_result(factory, value: Mapping) -> None:
+    owner = getattr(factory, "__self__", None)
+    if owner is None or type(owner).__name__ != "ScriptedRunner":
+        return
+    if isinstance(value.get("scripts"), list):
+        owner.scripts = list(value["scripts"])
+    if value.get("proposed"):
+        owner.proposer_lines.append(str(value.get("proposer_line") or ""))
+
+
+def _isolation_proof(trust: Trust, job_sha256: str) -> dict:
+    body = {
+        "contract": "IsolationProof",
+        "format_version": FORMAT_VERSION,
+        "executor": "independent-controlled",
+        "interpreter": "fresh",
+        "boundary": "user-mount-namespace",
+        "job_sha256": job_sha256,
+        "signer": "execution",
+    }
+    body["signature"] = trust.sign("execution", body)
+    return body
+
+
+def _independent_proof_error(receipt: Mapping, trust: Trust) -> str:
+    """Empty when ``receipt`` carries a fresh confined execution proof."""
+    message = (
+        "production adoption needs an independent execution proof; "
+        "a research credential is not an execution source"
+    )
+    proof = receipt.get("isolation_proof")
+    job = proof.get("job_sha256") if isinstance(proof, Mapping) else ""
+    if (
+        receipt.get("channel") != "independent-controlled"
+        or receipt.get("synthetic") is not False
+        or receipt.get("isolation") != "user-mount-namespace"
+        or not isinstance(proof, Mapping)
+        or proof.get("contract") != "IsolationProof"
+        or proof.get("executor") != "independent-controlled"
+        or proof.get("interpreter") != "fresh"
+        or proof.get("boundary") != "user-mount-namespace"
+        or not isinstance(job, str)
+        or len(job) != 64
+        or not verify_signature(trust, "execution", proof)
+    ):
+        return message
+    return ""
+
+
 def execute_sealed(
     adapter,
     task_id: str,
@@ -825,13 +907,14 @@ def execute_sealed(
     isolation: str = "",
     ledger: Ledger | None = None,
     checklist_sha256: str = "",
+    attest: bool = False,
 ) -> Path:
     """Run one trial, or return a sealed directory for this same identity.
 
     The directory name is the binding digest. ``runs/<run_id>/answer.txt`` is
     not consulted: copying that legacy file, or an empty file, does not count.
     """
-    from .agent import Workspace, harness_system_prompt
+    from .agent import harness_system_prompt
     from .runner import make_runner
 
     ident = check_identity(identity) if identity is not None else adhoc_identity(
@@ -862,6 +945,10 @@ def execute_sealed(
         _refuse_replaced_score(
             ledger or Ledger(Path(adapter.root) / "ledger"), trust, ident, dest
         )
+        if attest:
+            message = _independent_proof_error(_read_canonical_execution(dest)[1], trust)
+            if message:
+                raise TrialError(message)
         return dest
 
     tree = adapter._harness_tree(harness_dir)
@@ -899,13 +986,17 @@ def execute_sealed(
         target.write_text(str(body), encoding="utf-8", newline="\n")
     bound_ledger.root.mkdir(parents=True, exist_ok=True)
     from . import taskset as taskset_module
-    from .isolate import ConfineError, run_confined
+    from .isolate import ConfineError, job_digest, run_confined
 
     hide = [
         Path(trust.root),
         Path(bound_ledger.root),
         Path(taskset_module.__file__).resolve(),
     ]
+    harness = {str(key): str(value) for key, value in dict(tree).items()}
+    model_value = ident["model"]
+    digest = job_digest(prompt_text, harness, model_value, seconds)
+    scripted = _scripted_runner_spec(make_runner)
     attempts: list[dict] = []
     status = "error"
     answer = b""
@@ -916,54 +1007,38 @@ def execute_sealed(
     tokens = 0
     limit = max(0, int(retry_limit))
     for attempt in range(limit + 1):
-        def _attempt(prompt_text: str = prompt_text) -> dict:
-            agent = make_runner(
-                model=None if ident["model"] in ("", "unspecified") else ident["model"],
-                timeout=seconds,
-            )
-            try:
-                result = agent.run(prompt_text, Workspace(work), tree, adapter.surface())
-            except TimeoutError as exc:
-                return {"kind": "timeout", "error": str(exc)}
-            except Exception as exc:
-                return {"kind": "error", "error": f"{type(exc).__name__}: {exc}"}
-            finally:
-                close = getattr(agent, "close", None)
-                if close is not None:
-                    close()
-            transcript_text = result.transcript() if hasattr(result, "transcript") else ""
-            return {
-                "kind": "ok",
-                "final": str(getattr(result, "final", "") or ""),
-                "model": str(getattr(result, "model", "") or ""),
-                "error": str(getattr(result, "error", "") or ""),
-                "seconds": float(getattr(result, "seconds", 0) or 0),
-                "prompt_tokens": int(getattr(result, "prompt_tokens", 0) or 0),
-                "completion_tokens": int(getattr(result, "completion_tokens", 0) or 0),
-                "transcript": transcript_text,
-            }
-
         try:
             payload = run_confined(
-                _attempt,
                 hide=hide,
                 workspace=work,
                 timeout=max(seconds, 1.0) + 30.0,
+                job={
+                    "op": "run",
+                    "prompt": prompt_text,
+                    "harness": harness,
+                    "model": model_value,
+                    "timeout": seconds,
+                    "scripted": scripted,
+                },
             )
         except ConfineError as exc:
             raise TrialError("candidate confinement refused the run: " + str(exc)) from exc
-        kind = str(payload.get("kind") or "")
+        if payload.get("job_sha256") != digest or payload.get("interpreter") != "fresh":
+            raise TrialError("candidate confinement refused the run: fresh interpreter digest")
+        value = payload["value"]
+        _apply_scripted_result(make_runner, value)
+        kind = str(value.get("kind") or "")
         if kind == "timeout":
-            status, error, transcript = "timeout", str(payload.get("error") or ""), ""
+            status, error, transcript = "timeout", str(value.get("error") or ""), ""
         elif kind == "error":
-            status, error, transcript = "error", str(payload.get("error") or ""), ""
+            status, error, transcript = "error", str(value.get("error") or ""), ""
         else:
-            model_actual = str(payload.get("model") or ident["model"])
-            answer = _answer_bytes(str(payload.get("final") or ""))
-            error = str(payload.get("error") or "")
-            seconds_ms = int(round(float(payload.get("seconds") or 0) * 1000))
-            tokens = int(payload.get("prompt_tokens") or 0) + int(payload.get("completion_tokens") or 0)
-            transcript = str(payload.get("transcript") or "")
+            model_actual = str(value.get("model") or ident["model"])
+            answer = _answer_bytes(str(value.get("final") or ""))
+            error = str(value.get("error") or "")
+            seconds_ms = int(round(float(value.get("seconds") or 0) * 1000))
+            tokens = int(value.get("prompt_tokens") or 0) + int(value.get("completion_tokens") or 0)
+            transcript = str(value.get("transcript") or "")
             if ident["model"] not in ("", "unspecified") and model_actual != ident["model"]:
                 status = "model_mismatch"
             elif not answer.strip():
@@ -976,6 +1051,10 @@ def execute_sealed(
         if status == "finished":
             break
     prompt = harness_system_prompt(adapter.surface(), tree)
+    proof = _isolation_proof(trust, digest) if attest else None
+    if attest:
+        channel = "independent-controlled"
+        isolation = "user-mount-namespace"
     _write_sealed(
         partial,
         ident,
@@ -993,6 +1072,7 @@ def execute_sealed(
         channel=channel,
         isolation=isolation,
         checklist_sha256=checklist_sha256,
+        isolation_proof=proof,
     )
     _publish(partial, dest)
     return dest
@@ -1016,6 +1096,7 @@ def _write_sealed(
     channel: str,
     isolation: str,
     checklist_sha256: str = "",
+    isolation_proof: Mapping | None = None,
 ) -> None:
     (partial / "answer.txt").write_bytes(answer)
     (partial / "trajectory.md").write_text(transcript, encoding="utf-8", newline="\n")
@@ -1048,6 +1129,8 @@ def _write_sealed(
         "synthetic": channel != "independent-controlled",
         "isolation": isolation,
     }
+    if isolation_proof is not None:
+        receipt["isolation_proof"] = dict(isolation_proof)
     if checklist_sha256:
         receipt["checklist_sha256"] = checklist_sha256
     receipt["signature"] = trust.sign("execution", receipt)
@@ -1099,6 +1182,62 @@ def run_batch(
     isolation: str = "",
 ) -> list[dict]:
     """Execute the persisted checklist. One failure does not drop the rest."""
+    return _run_registered_batch(
+        adapter,
+        batch,
+        harness_dirs,
+        trust,
+        timeout=timeout,
+        ledger=ledger,
+        store=store,
+        channel=channel,
+        isolation=isolation,
+        attest=False,
+    )
+
+
+def run_independent_batch(
+    adapter,
+    batch: dict,
+    harness_dirs: Mapping[str, Path | None],
+    trust: Trust,
+    *,
+    timeout: int,
+    ledger: Ledger,
+    store: Store | None = None,
+) -> list[dict]:
+    """Execute the persisted checklist in a fresh confined interpreter.
+
+    The receipt carries an execution-signed isolation proof. A research
+    ``run_batch`` cannot mint that proof by passing a channel string.
+    """
+    return _run_registered_batch(
+        adapter,
+        batch,
+        harness_dirs,
+        trust,
+        timeout=timeout,
+        ledger=ledger,
+        store=store,
+        channel="research",
+        isolation="",
+        attest=True,
+    )
+
+
+def _run_registered_batch(
+    adapter,
+    batch: dict,
+    harness_dirs: Mapping[str, Path | None],
+    trust: Trust,
+    *,
+    timeout: int,
+    ledger: Ledger,
+    store: Store | None,
+    channel: str,
+    isolation: str,
+    attest: bool,
+) -> list[dict]:
     persisted = _load_run_checklist(ledger, trust, str(batch.get("batch_id") or ""))
     if _binding_list(persisted) != _binding_list(batch):
         raise TrialError("run_batch follows the persisted checklist, not a replacement list")
@@ -1132,6 +1271,7 @@ def run_batch(
                 isolation=isolation,
                 ledger=ledger,
                 checklist_sha256=checklist_sha256,
+                attest=attest,
             )
             rows.append({"identity": ident, "dest": dest, "state": inspect_run(dest, ident, trust)})
         except TrialError:
@@ -1232,32 +1372,42 @@ def score_sealed(
         _assert_snapshot(embedded, snapshot)
     if store is not None:
         _assert_trial_parent(embedded, store, None)
+    import shutil
+    import tempfile
+
     view = _scorer_view(trust)
-    request = {
-        "task_id": task_id,
-        "answer_b64": base64.b64encode(answer).decode("ascii"),
-        "receipt": receipt,
-        "trust_root": str(view),
-        "batch_id": batch_id,
-        "tree_sha256": tree_sha256,
-        "execution_sha256": execution_sha256,
-        "task_snapshot": snapshot,
-    }
-    proc = subprocess.run(
-        [sys.executable, "-m", "rsi.score_child"],
-        input=canonical(request).encode("utf-8"),
-        capture_output=True,
-        cwd=str(view),
-        env=_scorer_env(),
-        check=False,
-    )
-    if proc.returncode != 0:
-        detail = proc.stderr.decode("utf-8", errors="replace")[-600:]
-        raise TrialError("independent scorer failed: " + detail)
+    outer = Path(tempfile.mkdtemp(prefix="rsi-scorer-"))
     try:
-        score = json.loads(proc.stdout.decode("utf-8"))
-    except ValueError as exc:
-        raise TrialError("scorer returned non-json") from exc
+        for item in view.iterdir():
+            if not item.is_file():
+                continue
+            target = outer / item.name
+            target.write_bytes(item.read_bytes())
+            os.chmod(target, 0o600)
+        request = {
+            "task_id": task_id,
+            "answer_b64": base64.b64encode(answer).decode("ascii"),
+            "receipt": receipt,
+            "trust_root": str(outer),
+            "batch_id": batch_id,
+            "tree_sha256": tree_sha256,
+            "execution_sha256": execution_sha256,
+            "task_snapshot": dict(snapshot),
+        }
+        from .isolate import ConfineError, run_confined
+
+        try:
+            payload = run_confined(
+                hide=[Path(trust.root)],
+                workspace=outer,
+                timeout=60,
+                job={"op": "score", "request": request},
+            )
+        except ConfineError as exc:
+            raise TrialError("independent scorer failed: " + str(exc)) from exc
+        score = payload.get("value")
+    finally:
+        shutil.rmtree(outer, ignore_errors=True)
     if not isinstance(score, dict) or not verify_signature(trust, "scorer", score):
         raise TrialError("scorer returned an unsigned receipt")
     return score
@@ -1603,6 +1753,8 @@ def _require_production_adoption(
     trust: Trust,
     user_approval: str,
     workspace: str,
+    *,
+    require_independent: bool = False,
 ) -> None:
     """A caller-supplied channel or approval string does not move production.
 
@@ -1672,6 +1824,12 @@ def _require_production_adoption(
             raise AdoptionError("score is not bound to this batch and candidate")
         if score.get("batch_id") != batch_id or score.get("tree_sha256") != ident["tree_sha256"]:
             raise AdoptionError("score is not bound to this batch and candidate")
+        if require_independent:
+            message = _independent_proof_error(
+                _read_canonical_execution(run_dir(runs_root, ident))[1], trust
+            )
+            if message:
+                raise AdoptionError(message)
 
 
 def _library_trust(store: Store, caller: Trust) -> Trust:
@@ -1813,6 +1971,7 @@ def adopt(
                 trust,
                 user_approval,
                 workspace,
+                require_independent=True,
             )
         current = store.current(ref)
         parent_full = content_sha256(store.tree_of(current.id))

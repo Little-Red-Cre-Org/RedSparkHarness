@@ -47,7 +47,14 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "protocol-v1"
 CREATED = "2026-12-16T12:20:00Z"
 
 
-def _trust(root: Path, scratch: Path, *, production: bool = False) -> ExportTrust:
+def _trust(
+    root: Path,
+    scratch: Path,
+    *,
+    pem: str,
+    production: bool = False,
+    key_id: str = "signer-restricted-export",
+) -> ExportTrust:
     workspace = scratch / "workspace"
     research = scratch / "research"
     workspace.mkdir(exist_ok=True)
@@ -57,6 +64,8 @@ def _trust(root: Path, scratch: Path, *, production: bool = False) -> ExportTrus
         workspace=workspace,
         research_store=research,
         production=production,
+        public_pem=pem,
+        key_id=key_id,
     )
 
 
@@ -179,7 +188,7 @@ class ExportV1Tests(unittest.TestCase):
             allowed_fields=list(POLICY_FIELDS),
             created_at=CREATED,
             reason="restricted test",
-            trust=_trust(root, Path(tmp.name)),
+            trust=_trust(root, Path(tmp.name), pem=pem),
         )
         write_policy_export(root, generation_id="g0001", revision=1, **common)
         with self.assertRaises(ExportError):
@@ -231,7 +240,7 @@ class ExportV1Tests(unittest.TestCase):
             reason="restricted test",
             generation_id=generation,
             revision=revision,
-            trust=_trust(root, root.parent),
+            trust=_trust(root, root.parent, pem=pem),
         )
 
     def test_failed_publish_removes_an_unpublished_generation(self) -> None:
@@ -357,7 +366,7 @@ class ExportV1Tests(unittest.TestCase):
             reason="bounded experience",
             generation_id="g0001",
             revision=1,
-            trust=_trust(root, root.parent),
+            trust=_trust(root, root.parent, pem=pem),
         )
         self.assertEqual(verify_store(root, public)["generation"], "g0001")
         refused = [
@@ -389,7 +398,7 @@ class ExportV1Tests(unittest.TestCase):
                         reason="refused experience",
                         generation_id="g0002",
                         revision=2,
-                        trust=_trust(root, root.parent),
+                        trust=_trust(root, root.parent, pem=pem),
                     )
                 self.assertFalse((root / "generations" / "g0002").exists())
 
@@ -418,7 +427,7 @@ class ExportV1Tests(unittest.TestCase):
                 revision=2,
                 parent_generation_id="g0001",
                 parent_manifest_digest="ab" * 32,
-                trust=_trust(root, root.parent),
+                trust=_trust(root, root.parent, pem=pem),
             )
         self.assertIn("parent manifest", str(wrong.exception))
         self.assertFalse((root / "generations" / "g0002").exists())
@@ -437,7 +446,7 @@ class ExportV1Tests(unittest.TestCase):
             revision=2,
             parent_generation_id="g0001",
             parent_manifest_digest=parent["manifestDigest"],
-            trust=_trust(root, root.parent),
+            trust=_trust(root, root.parent, pem=pem),
         )
         public = root.parent / "signer.pub.json"
         public.write_text(
@@ -448,6 +457,88 @@ class ExportV1Tests(unittest.TestCase):
             encoding="utf-8",
         )
         self.assertEqual(verify_store(root, public)["generation"], "g0002")
+
+    def test_publish_verifies_parent_bytes_before_replacing_stable(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "store"
+        private, pem = new_export_key()
+        self._export(root, private, pem, "g0001", 1)
+        stable = (root / "refs" / "stable.json").read_bytes()
+        policy = root / "generations" / "g0001" / "policy.json"
+        original = policy.read_bytes()
+        policy.write_bytes(original + b"\n")
+        parent = json.loads(
+            (root / "generations" / "g0001" / "manifest.v1.json").read_text(encoding="utf-8")
+        )
+        with self.assertRaises(ExportError) as corrupt:
+            write_policy_export(
+                root,
+                private_key=private,
+                key_id="signer-restricted-export",
+                public_pem=pem,
+                workspace_id="ws-restricted-test",
+                policy=RESTRICTED_POLICY,
+                allowed_fields=list(POLICY_FIELDS),
+                created_at=CREATED,
+                reason="corrupt parent bytes",
+                generation_id="g0002",
+                revision=2,
+                parent_generation_id="g0001",
+                parent_manifest_digest=parent["manifestDigest"],
+                trust=_trust(root, root.parent, pem=pem),
+            )
+        self.assertIn("policy bytes", str(corrupt.exception))
+        self.assertFalse((root / "generations" / "g0002").exists())
+        self.assertFalse((root / ".staging").exists())
+        self.assertEqual((root / "refs" / "stable.json").read_bytes(), stable)
+        policy.write_bytes(original)
+        public = root.parent / "signer.pub.json"
+        public.write_text(
+            json.dumps(
+                {"keyId": "signer-restricted-export", "algorithm": "ed25519", "publicKeyPem": pem}
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(verify_store(root, public)["generation"], "g0001")
+
+    def test_configured_signer_rejects_a_different_key(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "store"
+        private, pem = new_export_key()
+        self._export(root, private, pem, "g0001", 1)
+        public = root.parent / "signer.pub.json"
+        public.write_text(
+            json.dumps(
+                {"keyId": "signer-restricted-export", "algorithm": "ed25519", "publicKeyPem": pem}
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(verify_store(root, public)["generation"], "g0001")
+        stable = (root / "refs" / "stable.json").read_bytes()
+        other_private, other_pem = new_export_key()
+        with self.assertRaises(ExportError) as mismatched:
+            write_policy_export(
+                root,
+                private_key=other_private,
+                key_id="signer-restricted-export",
+                public_pem=other_pem,
+                workspace_id="ws-restricted-test",
+                policy=RESTRICTED_POLICY,
+                allowed_fields=list(POLICY_FIELDS),
+                created_at=CREATED,
+                reason="signer is not the configured key",
+                generation_id="g0002",
+                revision=2,
+                trust=_trust(root, root.parent, pem=pem),
+            )
+        self.assertIn("trusted configuration", str(mismatched.exception))
+        self.assertFalse((root / "generations" / "g0002").exists())
+        self.assertEqual((root / "refs" / "stable.json").read_bytes(), stable)
+        self.assertEqual(verify_store(root, public)["generation"], "g0001")
 
     def test_interrupted_stable_write_keeps_the_old_pointer(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -493,7 +584,7 @@ class ExportV1Tests(unittest.TestCase):
                 reason="test key refused",
                 generation_id="g0001",
                 revision=1,
-                trust=_trust(root, scratch, production=False),
+                trust=_trust(root, scratch, pem=pem, production=False),
             )
         self.assertIn("restricted test signer", str(test_key.exception))
         with self.assertRaises(ExportError) as production:
@@ -509,7 +600,7 @@ class ExportV1Tests(unittest.TestCase):
                 reason="production refuses the test key",
                 generation_id="g0001",
                 revision=1,
-                trust=_trust(root, scratch, production=True),
+                trust=_trust(root, scratch, pem=pem, production=True),
             )
         self.assertIn("production", str(production.exception))
         other = scratch / "other-root"
@@ -526,7 +617,7 @@ class ExportV1Tests(unittest.TestCase):
                 reason="wrong root",
                 generation_id="g0001",
                 revision=1,
-                trust=_trust(root, scratch),
+                trust=_trust(root, scratch, pem=pem),
             )
         self.assertIn("trusted root", str(moved.exception))
         self.assertFalse((root / "generations" / "g0001").exists())
@@ -543,7 +634,7 @@ class ExportV1Tests(unittest.TestCase):
             reason="production signer",
             generation_id="g0001",
             revision=1,
-            trust=_trust(root, scratch, production=True),
+            trust=_trust(root, scratch, pem=pem, production=True, key_id="signer-prod"),
         )
         public = scratch / "signer.pub.json"
         public.write_text(
@@ -583,7 +674,7 @@ class ExportV1Tests(unittest.TestCase):
                 reason="wrong private key",
                 generation_id="g0002",
                 revision=2,
-                trust=_trust(root, root.parent),
+                trust=_trust(root, root.parent, pem=pem),
             )
         self.assertIn("signature", str(bad.exception))
         self.assertFalse((root / "generations" / "g0002").exists())

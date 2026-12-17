@@ -78,6 +78,7 @@ _ID = re.compile(r"^g\d{4,}$")
 _REF = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 
 MANIFEST = "manifest.json"
+ENROLLED = ".sha256-enrolled"
 TREE_DIR = "tree"
 EVIDENCE_DIR = "evidence"
 
@@ -453,17 +454,64 @@ class Store:
             return None
         return roots[0].id
 
+    def _enrolled_path(self) -> Path:
+        return self.generations_dir / ENROLLED
+
+    def _sha256_enrolled(self) -> set[str]:
+        path = self._enrolled_path()
+        if not path.is_file():
+            return set()
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            return set()
+        return {line.strip() for line in text.splitlines() if line.strip()}
+
+    def _enroll_sha256(self, gen_id: str) -> None:
+        current = self._sha256_enrolled()
+        if gen_id in current:
+            return
+        current.add(gen_id)
+        path = self._enrolled_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = "\n".join(sorted(current)) + "\n"
+        tmp = path.parent / f".sha256-enrolled.{os.getpid()}.tmp"
+        tmp.write_text(payload, encoding="utf-8", newline="\n")
+        os.replace(tmp, path)
+
+    def _backfill_full_digest(self, gen: Generation, full: str) -> Generation:
+        """Record the full digest on a baseline manifest that never had one."""
+        directory = self.gen_dir(gen.id)
+        make_writable(directory)
+        path = directory / MANIFEST
+        body = json.loads(path.read_text(encoding="utf-8"))
+        body["content_sha256"] = full
+        path.write_text(json.dumps(body, indent=2, sort_keys=True), encoding="utf-8", newline="\n")
+        self._make_readonly(directory)
+        self._enroll_sha256(gen.id)
+        return self.get(gen.id)
+
     def _require_intact(self, gen_id: str) -> Generation:
         gen = self.get(gen_id)
         tree = self.tree_of(gen_id)
         actual = content_hash(tree)
         actual_full = content_sha256(tree)
-        if actual != gen.content_hash or not gen.content_sha256 or actual_full != gen.content_sha256:
+        enrolled = gen_id in self._sha256_enrolled()
+        if enrolled or gen.content_sha256:
+            if actual != gen.content_hash or not gen.content_sha256 or actual_full != gen.content_sha256:
+                raise StoreError(
+                    f"{gen_id} content does not match its manifest "
+                    f"({actual} != {gen.content_hash}); refusing the pointer"
+                )
+            if not enrolled:
+                self._enroll_sha256(gen_id)
+            return gen
+        if actual != gen.content_hash:
             raise StoreError(
                 f"{gen_id} content does not match its manifest "
                 f"({actual} != {gen.content_hash}); refusing the pointer"
             )
-        return gen
+        return self._backfill_full_digest(gen, actual_full)
 
     def _drop_generation(self, gen_id: str) -> None:
         """Remove a generation that was written and then not published."""
@@ -658,6 +706,7 @@ class Store:
             (d / MANIFEST).write_text(
                 json.dumps(gen.to_dict(), indent=2, sort_keys=True), encoding="utf-8"
             )
+            self._enroll_sha256(gen_id)
             self._make_readonly(d)
         except BaseException:
             shutil.rmtree(d, ignore_errors=True)
@@ -955,7 +1004,12 @@ class Store:
             tree = self.tree_of(g.id)
             actual = content_hash(tree)
             actual_full = content_sha256(tree)
-            if actual != g.content_hash or not g.content_sha256 or actual_full != g.content_sha256:
+            enrolled = g.id in self._sha256_enrolled()
+            legacy = not enrolled and not g.content_sha256
+            mismatched = actual != g.content_hash or (
+                not legacy and (not g.content_sha256 or actual_full != g.content_sha256)
+            )
+            if mismatched:
                 problems.append(
                     f"{g.id} tree digests to {actual}, manifest says {g.content_hash} "
                     f"(the generation was modified after it was written)"

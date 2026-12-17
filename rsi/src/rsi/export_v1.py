@@ -210,6 +210,8 @@ class ExportTrust:
     workspace: Path
     research_store: Path | None = None
     production: bool = False
+    public_pem: str = ""
+    key_id: str = ""
 
 
 RESTRICTED_TEST_SIGNER = "signer-restricted-export"
@@ -992,21 +994,36 @@ def _require_export_role(trust: ExportTrust, key_id: str, approver_id: str) -> N
         raise ExportError("a test export can only use the restricted test signer")
 
 
+def _same_pem(left: str, right: str) -> bool:
+    return left.strip() == right.strip()
+
+
+def _configured_signer(trust: ExportTrust, key_id: str, public_pem: str) -> tuple[str, object]:
+    """The public key and key id stored on the trusted export configuration."""
+    if not trust.public_pem.strip() or not trust.key_id:
+        raise ExportError("export trust has no configured signer")
+    if key_id != trust.key_id or not _same_pem(public_pem, trust.public_pem):
+        raise ExportError("export signer does not match the trusted configuration")
+    return trust.key_id, load_public_key_material(trust.public_pem)
+
+
 def _check_export_parent(
     root: Path,
     workspace_id: str,
     parent_generation_id: str | None,
     parent_manifest_digest: str | None,
+    public_key: object,
+    key_id: str,
 ) -> None:
     if parent_generation_id is None and parent_manifest_digest is None:
         return
     if not parent_generation_id or not parent_manifest_digest:
         raise ExportError("parent generation and parent manifest digest are both required")
     _generation_id(parent_generation_id, "parentGenerationId")
-    manifest_path = root / "generations" / parent_generation_id / "manifest.v1.json"
-    if not manifest_path.is_file():
+    parent_dir = root / "generations" / parent_generation_id
+    if not (parent_dir / "manifest.v1.json").is_file():
         raise ExportError("parent generation is not in this export")
-    manifest = parse_strict_json(_read_capped(manifest_path, MAX_METADATA_BYTES), ascii_keys=True)
+    manifest = _verify_generation(parent_dir, public_key, key_id, workspace_id)
     if manifest.get("manifestDigest") != parent_manifest_digest:
         raise ExportError("parent manifest digest does not match")
     if manifest.get("workspaceId") != workspace_id:
@@ -1053,9 +1070,10 @@ def write_policy_export(
     refuse_internal_document(policy)
     if experience is not None:
         refuse_internal_document(experience)
-    if "PRIVATE KEY" in public_pem:
+    if "PRIVATE KEY" in public_pem or "PRIVATE KEY" in trust.public_pem:
         raise ExportError("refusing to write a private key into the export")
     del research_store, workspace
+    configured_id, public_key = _configured_signer(trust, key_id, public_pem)
     _workspace_id(workspace_id)
     _generation_id(generation_id, "generationId")
     _timestamp(created_at, "createdAt")
@@ -1114,9 +1132,8 @@ def write_policy_export(
         "manifestDigest": manifest_digest,
         "signature": _sign(private_key, MANIFEST_DOMAIN + manifest_digest.encode("ascii")),
     }
-    _check_manifest_shape(manifest, key_id)
+    _check_manifest_shape(manifest, configured_id)
 
-    public_key = load_public_key_material(public_pem)
     stable_path = root / "refs" / "stable.json"
     revoked_path = root / "refs" / "revoked.json"
 
@@ -1142,9 +1159,17 @@ def write_policy_export(
         if rebound != root:
             raise ExportError("export destination is not the trusted root")
         _require_export_role(trust, key_id, approver_id)  # type: ignore[arg-type]
+        configured_id, public_key = _configured_signer(trust, key_id, public_pem)
         if gen_dir.exists():
             raise ExportError(f"{generation_id} already exists; generations are immutable")
-        _check_export_parent(root, workspace_id, parent_generation_id, parent_manifest_digest)
+        _check_export_parent(
+            root,
+            workspace_id,
+            parent_generation_id,
+            parent_manifest_digest,
+            public_key,
+            configured_id,
+        )
         _reject_rollback(stable_path, revision, public_key, key_id, "stable")
         if revoked_path.exists():
             revoked = parse_strict_json(_read_capped(revoked_path, MAX_METADATA_BYTES), ascii_keys=True)
@@ -1314,6 +1339,8 @@ def write_restricted_test_export(
             workspace=Path(workspace),
             research_store=research_store,
             production=False,
+            public_pem=public_pem,
+            key_id=key_id,
         ),
     )
     public_doc = {"keyId": key_id, "algorithm": "ed25519", "publicKeyPem": public_pem}

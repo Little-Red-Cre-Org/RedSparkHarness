@@ -66,6 +66,7 @@ from rsi.trials import (
     register_batch,
     run_batch,
     run_dir,
+    run_independent_batch,
     score_batch,
     require_score_credential,
     score_sealed,
@@ -854,6 +855,7 @@ class EvidenceCase(unittest.TestCase):
         self.assertEqual(self.store.current().id, "g0001")
 
     def test_confined_candidate_cannot_read_secrets(self) -> None:
+        import rsi.candidate_child as child_mod
         from rsi.isolate import run_confined
 
         secret = self.root / "secret-trust"
@@ -868,35 +870,40 @@ class EvidenceCase(unittest.TestCase):
         work = self.root / "secret-work"
         work.mkdir()
         (work / "visible.txt").write_text("visible-ok", encoding="utf-8")
-
-        def call() -> dict:
-            found = {}
-            for label, path in {
-                "trust": secret / "orchestrator.key",
-                "execution": secret / "execution.key",
-                "ledger": ledger / "raw.json",
-                "source": source,
-                "work": work / "visible.txt",
-            }.items():
-                try:
-                    found[label] = Path(path).read_text(encoding="utf-8")
-                except OSError as exc:
-                    found[label] = f"denied:{exc.errno}"
-            return found
-
-        got = run_confined(call, hide=[secret, ledger, source], workspace=work, timeout=15)
+        child_mod.LAUNCHED = "parent-heap"
+        payload = run_confined(
+            hide=[secret, ledger, source],
+            workspace=work,
+            timeout=15,
+            job={
+                "op": "probe",
+                "paths": {
+                    "trust": str(secret / "orchestrator.key"),
+                    "execution": str(secret / "execution.key"),
+                    "ledger": str(ledger / "raw.json"),
+                    "source": str(source),
+                    "work": str(work / "visible.txt"),
+                },
+            },
+        )
+        got = payload["value"]
+        self.assertEqual(payload["interpreter"], "fresh")
+        self.assertEqual(got["parent_memory"], "fresh-interpreter")
+        self.assertFalse(got["taskset_loaded"])
+        self.assertFalse(payload["taskset_loaded"])
         self.assertTrue(str(got["trust"]).startswith("denied:"))
         self.assertTrue(str(got["execution"]).startswith("denied:"))
         self.assertTrue(str(got["ledger"]).startswith("denied:"))
         self.assertNotIn("hidden-answer", str(got["source"]))
         self.assertEqual(got["work"], "visible-ok")
         self.assertEqual((secret / "orchestrator.key").read_text(encoding="utf-8"), "orch-secret")
+        self.assertEqual(child_mod.LAUNCHED, "parent-heap")
 
     def test_confinement_failure_does_not_run_in_the_parent(self) -> None:
         runner = ScriptedRunner()
         ident = self._identity(self.good, batch_id="confine-fail", trial_id="train/candidate/confine")
-        with patch("rsi.runner.make_runner", runner.make_runner), patch(
-            "rsi.isolate.os.unshare", side_effect=OSError("no namespace")
+        with patch("rsi.runner.make_runner", runner.make_runner), patch.dict(
+            os.environ, {"RSI_CONFINE_FAIL": "1"}
         ):
             with self.assertRaises(TrialError) as refused:
                 self._run(self.good, ident, runner)
@@ -1527,12 +1534,57 @@ class EvidenceCase(unittest.TestCase):
             )
         self.assertIn("authorization", str(unbound_score.exception))
         authorize_execution(self.ledger, self.trust, controlled, self.adapter.root)
+        with self.assertRaises(AdoptionError) as research_source:
+            adopt(
+                self.store,
+                tree=self.good,
+                ledger=self.ledger,
+                trust=self.trust,
+                batch_id=controlled["batch_id"],
+                runs_root=self.adapter.root,
+                user_approval=approval,
+            )
+        self.assertIn("research credential", str(research_source.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+        independent = self._batch(self.good, batch_id="prod-independent")
+        register_batch(
+            self.ledger, self.trust, independent, self.adapter.root, store=self.store
+        )
+        parent = write_harness(self.root / "sides" / "prod-ind-base", self.base)
+        cand = write_harness(self.root / "sides" / "prod-ind-cand", self.good)
+        with patch("rsi.runner.make_runner", ScriptedRunner().make_runner):
+            run_independent_batch(
+                self.adapter,
+                independent,
+                {"baseline": parent, "candidate": cand},
+                self.trust,
+                timeout=30,
+                ledger=self.ledger,
+                store=self.store,
+            )
+        first = json.loads(
+            (run_dir(self.adapter.root, independent["trials"][0]) / "execution.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(first["channel"], "independent-controlled")
+        self.assertFalse(first["synthetic"])
+        self.assertEqual(first["isolation_proof"]["interpreter"], "fresh")
+        score_batch(self.ledger, self.trust, independent, self.adapter.root, store=self.store)
+        collect_patch(
+            SURF,
+            self.store.tree_of("g0001"),
+            self.good,
+            self.ledger.patch_path(independent["batch_id"]),
+        )
+        authorize_execution(self.ledger, self.trust, independent, self.adapter.root)
+        approve_adoption(self.ledger, self.trust, independent)
         adopted = adopt(
             self.store,
             tree=self.good,
             ledger=self.ledger,
             trust=self.trust,
-            batch_id=controlled["batch_id"],
+            batch_id=independent["batch_id"],
             runs_root=self.adapter.root,
             user_approval=approval,
         )

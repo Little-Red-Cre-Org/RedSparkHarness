@@ -238,6 +238,44 @@ class StoreTests(unittest.TestCase):
         self.assertIsNone(self.store.get_ref("stable"))
         self.assertNotEqual(self.store.generations()[0].content_sha256, content_sha256(base_tree()))
 
+    def test_a_baseline_manifest_can_roll_back_after_upgrade(self) -> None:
+        tree = base_tree()
+        gen = self.store.init(tree=tree)
+        self.store.set_ref("stable", gen.id, by="init", reason="first generation")
+        enrolled = self.store.generations_dir / ".sha256-enrolled"
+        enrolled.unlink()
+        manifest = self.store.gen_dir(gen.id) / "manifest.json"
+        make_writable(manifest)
+        body = json.loads(manifest.read_text(encoding="utf-8"))
+        body.pop("content_sha256")
+        manifest.write_text(json.dumps(body), encoding="utf-8")
+        journal = self.store.refs_dir / "stable.journal"
+        journal.write_text(
+            json.dumps({"generation": "g0001", "updated_at": 1, "by": "init", "reason": "legacy"}),
+            encoding="utf-8",
+        )
+        torn = self.store.ref_path("stable")
+        torn.write_text("{", encoding="utf-8")
+        restored = self.store.recover_ref("stable")
+        self.assertIsNotNone(restored)
+        self.assertEqual(restored.generation, "g0001")
+        self.assertEqual(self.store.get("g0001").content_sha256, content_sha256(tree))
+        edited = dict(tree, **{"guardrails.md": "v2\n"})
+        self.store.commit("g0001", edited, ref="stable")
+        self.assertEqual(self.store.current().id, "g0002")
+        self.assertEqual(self.store.current().content_sha256, content_sha256(edited))
+        self.store.rollback("g0001")
+        self.assertEqual(self.store.current().id, "g0001")
+        newer = self.store.gen_dir("g0002") / "manifest.json"
+        make_writable(newer)
+        tampered = json.loads(newer.read_text(encoding="utf-8"))
+        tampered["content_sha256"] = "ab" * 32
+        newer.write_text(json.dumps(tampered), encoding="utf-8")
+        with self.assertRaises(StoreError) as ctx:
+            self.store.rollback("g0002")
+        self.assertIn("content does not match", str(ctx.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+
     def test_concurrent_ensure_ready_publishes_one_base(self) -> None:
         import threading
 
