@@ -797,9 +797,17 @@ def _snapshot_for_execution(
         signed = sha256_canonical(registered)
         if checklist_sha256 and checklist_sha256 != signed:
             raise TrialError("execution checklist does not match the registered batch")
-        return snapshot, signed
+        return snapshot, signed, _signed_batch_limits(registered)
     task = _assert_catalog_task(ident, adapter)
-    return _snapshot_from_task(task), checklist_sha256
+    return _snapshot_from_task(task), checklist_sha256, None
+
+
+def _signed_batch_limits(registered: Mapping) -> tuple[int, int]:
+    """The one budget and retry limit the signed checklist allows."""
+    budgets = {str(row.get("budget") or "") for row in registered.get("trials") or []}
+    if len(budgets) != 1 or not next(iter(budgets)).isdigit():
+        raise TrialError("persisted checklist has no single signed budget")
+    return int(next(iter(budgets))), int(registered.get("retry_limit") or 0)
 
 
 def execute_sealed(
@@ -834,9 +842,19 @@ def execute_sealed(
     channel, isolation = _execution_channel(channel, isolation)
     trust = trust or Trust.open(Path(adapter.root) / ".trust")
     bound_ledger = ledger or Ledger(Path(adapter.root) / "ledger")
-    snapshot, checklist_sha256 = _snapshot_for_execution(
+    snapshot, checklist_sha256, signed_limits = _snapshot_for_execution(
         ident, adapter, bound_ledger, trust, checklist_sha256
     )
+    if signed_limits is not None:
+        signed_budget, signed_retry = signed_limits
+        if signed_budget <= 0:
+            raise TrialError("persisted checklist budget must be a positive number of seconds")
+        if timeout is not None and int(timeout) != signed_budget:
+            raise TrialError("execution follows the registered budget, not a caller timeout")
+        if int(retry_limit) != signed_retry:
+            raise TrialError("execution follows the registered retry limit, not a replacement")
+        timeout = signed_budget
+        retry_limit = signed_retry
     dest = run_dir(adapter.root, ident)
     _refuse_foreign_credential_pair(bound_ledger, trust, ident, dest)
     state = inspect_run(dest, ident, trust)

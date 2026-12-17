@@ -1244,6 +1244,7 @@ def write_revocation(
             "signer": {"keyId": key_id, "algorithm": "ed25519", "signedAt": updated_at},
         }
         signed = {**body, "signature": _sign(private_key, _ref_message(REVOKED_DOMAIN, body))}
+        _verify(public_key, _ref_message(REVOKED_DOMAIN, signed), signed["signature"])
         _atomic_bytes(path, _pretty(signed))
     return {"revision": revision, "path": str(path)}
 

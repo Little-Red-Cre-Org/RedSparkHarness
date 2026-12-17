@@ -591,6 +591,41 @@ class ExportV1Tests(unittest.TestCase):
         self.assertEqual((root / "refs" / "stable.json").read_bytes(), stable)
         self.assertEqual(verify_store(root, public)["generation"], "g0001")
 
+    def test_mismatched_revocation_key_leaves_the_export_verifiable(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "store"
+        private, pem = new_export_key()
+        self._export(root, private, pem, "g0001", 1)
+        public = Path(tmp.name) / "signer.pub.json"
+        public.write_text(
+            json.dumps(
+                {"keyId": "signer-restricted-export", "algorithm": "ed25519", "publicKeyPem": pem}
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(verify_store(root, public)["generation"], "g0001")
+        stable = (root / "refs" / "stable.json").read_bytes()
+        other, _other_pem = new_export_key()
+        with self.assertRaises(ExportError) as bad:
+            write_revocation(
+                root,
+                private_key=other,
+                key_id="signer-restricted-export",
+                public_pem=pem,
+                workspace_id="ws-restricted-test",
+                revision=1,
+                updated_at=CREATED,
+                revoked_generations=["g0001"],
+                revoked_manifest_digests=[],
+                reason="wrong private key",
+            )
+        self.assertIn("signature", str(bad.exception))
+        self.assertFalse((root / "refs" / "revoked.json").exists())
+        self.assertEqual((root / "refs" / "stable.json").read_bytes(), stable)
+        self.assertEqual(verify_store(root, public)["generation"], "g0001")
+
     def test_publish_lock_blocks_another_process(self) -> None:
         import os
         import subprocess

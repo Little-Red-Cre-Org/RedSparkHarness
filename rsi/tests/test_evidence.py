@@ -1823,6 +1823,57 @@ class EvidenceCase(unittest.TestCase):
         self.assertIn("registered checklist", str(adopted.exception))
         self.assertEqual(self.store.current().id, "g0001")
 
+    def test_registered_execute_refuses_a_different_budget_or_retry(self) -> None:
+        batch = self._batch(self.good, batch_id="budget-bind")
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        runner = ScriptedRunner()
+        sides = {
+            "baseline": write_harness(self.root / "sides" / "budget-base", self.base),
+            "candidate": write_harness(self.root / "sides" / "budget-cand", self.good),
+        }
+
+        def run_one(ident: dict, **kwargs: object) -> Path:
+            with patch("rsi.runner.make_runner", runner.make_runner):
+                return self.adapter.execute(
+                    ident["task_id"],
+                    sides[str(ident["side"])],
+                    ident["trial_id"],
+                    timeout=int(kwargs.get("timeout", 30)),
+                    identity=ident,
+                    trust=self.trust,
+                    retry_limit=int(kwargs.get("retry_limit", 0)),
+                )
+
+        with patch("rsi.runner.make_runner", runner.make_runner):
+            for ident in batch["trials"]:
+                with self.assertRaises(TrialError) as refused:
+                    self.adapter.execute(
+                        ident["task_id"],
+                        sides[str(ident["side"])],
+                        ident["trial_id"],
+                        timeout=60,
+                        identity=ident,
+                        trust=self.trust,
+                    )
+                self.assertIn("registered budget", str(refused.exception))
+                self.assertFalse((run_dir(self.adapter.root, ident) / "execution.json").exists())
+        self.assertEqual(runner.calls, 0)
+        first = batch["trials"][0]
+        with self.assertRaises(TrialError) as retry:
+            run_one(first, timeout=30, retry_limit=2)
+        self.assertIn("retry limit", str(retry.exception))
+        self.assertEqual(runner.calls, 0)
+        sealed = run_one(first, timeout=30)
+        self.assertEqual(runner.calls, 1)
+        receipt = json.loads((sealed / "execution.json").read_text(encoding="utf-8"))
+        self.assertEqual(receipt["identity"]["budget"], "30")
+        with self.assertRaises(TrialError):
+            run_one(first, timeout=60)
+        self.assertEqual(runner.calls, 1)
+        again = run_one(first, timeout=30)
+        self.assertEqual(again, sealed)
+        self.assertEqual(runner.calls, 1)
+
     def test_approval_refuses_another_registration_with_the_same_candidate(self) -> None:
         from rsi.contracts import sha256_canonical
 
