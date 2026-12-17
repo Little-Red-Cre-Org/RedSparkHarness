@@ -688,6 +688,68 @@ class EvidenceCase(unittest.TestCase):
             self._adopt(self.good, batch["batch_id"])
         self.assertEqual(self.store.current().id, "g0001")
 
+    def test_changed_prompt_or_files_cannot_run_resume_or_score(self) -> None:
+        from dataclasses import replace
+
+        runner = ScriptedRunner()
+        ident = self._identity(
+            self.good, batch_id="input-mismatch", trial_id="train/candidate/input-mismatch"
+        )
+        dest = self._run(self.good, ident, runner)
+        self.assertEqual(runner.calls, 1)
+        answer = (dest / "answer.txt").read_bytes()
+        receipt = json.loads((dest / "execution.json").read_text(encoding="utf-8"))
+        original = self.adapter.by_id[self.task_id]
+        changed_prompt = replace(original, prompt=original.prompt + "\nchanged prompt\n")
+        changed_files = replace(original, files={**dict(original.files), "extra.txt": "changed\n"})
+        cold = self._identity(
+            self.good, batch_id="input-cold", trial_id="train/candidate/input-cold"
+        )
+        try:
+            self.adapter.by_id[self.task_id] = changed_prompt
+            TASKS_BY_ID[self.task_id] = changed_prompt
+            runner.calls = 0
+            with self.assertRaises(TrialError) as resumed:
+                self._run(self.good, ident, runner)
+            self.assertIn("frozen digest", str(resumed.exception))
+            self.assertEqual(runner.calls, 0)
+            with self.assertRaises(TrialError):
+                score_sealed(self.task_id, answer, receipt, self.trust)
+
+            self.adapter.by_id[self.task_id] = changed_files
+            TASKS_BY_ID[self.task_id] = changed_files
+            with self.assertRaises(TrialError) as cold_run:
+                self._run(self.good, cold, runner)
+            self.assertIn("frozen digest", str(cold_run.exception))
+            self.assertEqual(runner.calls, 0)
+            with self.assertRaises(TrialError):
+                score_sealed(self.task_id, answer, receipt, self.trust)
+        finally:
+            self.adapter.by_id[self.task_id] = original
+            TASKS_BY_ID[self.task_id] = original
+
+    def test_on_disk_digest_is_checked_before_stable_moves(self) -> None:
+        import rsi.trials as trials
+
+        batch = self._batch(self.good, batch_id="digest-before-pointer")
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self._execute_batch(batch)
+        score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        real = trials.content_sha256
+
+        def after_the_generation_is_written(tree):
+            if (self.store.generations_dir / "g0002").is_dir():
+                return "ab" * 32
+            return real(tree)
+
+        with patch("rsi.trials.content_sha256", side_effect=after_the_generation_is_written):
+            with self.assertRaises(AdoptionError) as mismatch:
+                self._adopt(self.good, batch["batch_id"])
+        self.assertIn("candidate digest", str(mismatch.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+        self.assertTrue((self.store.generations_dir / "g0002").is_dir())
+        self.assertNotEqual(self.store.get_ref("stable").generation, "g0002")
+
     def test_replay_receipt_is_not_a_score_credential(self) -> None:
         with self.assertRaises(AdoptionError):
             require_score_credential({"contract": "ReplayReceipt", "signer": "scorer"})

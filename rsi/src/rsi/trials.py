@@ -1679,24 +1679,28 @@ def adopt(
                     tree,
                     kind="auto",
                     note=note,
-                    ref=ref,
+                    ref=None,
                     evidence=evidence,
                 )
+                if gen.id != predicted:
+                    raise AdoptionError(
+                        "generation id was taken while adopting; stable was not moved"
+                    )
+                published = store.tree_of(gen.id)
+                if (
+                    content_hash(published) != batch["candidate_digest"]
+                    or content_sha256(published) != batch["candidate_sha256"]
+                ):
+                    raise AdoptionError("published tree does not match the candidate digest")
+                store.set_ref(ref, gen.id, by="auto-commit", reason=note)
         except FileExistsError as exc:
             raise AdoptionError(
                 "generation id was taken while adopting; stable was not moved"
             ) from exc
-        if gen.id != predicted or store.current(ref).id != gen.id:
+        if store.current(ref).id != gen.id:
             if store.get_ref(ref) and store.get_ref(ref).generation == gen.id:
                 store.rollback(batch["parent_id"], name=ref, by="rollback")
             raise AdoptionError("adopt did not publish the predicted generation")
-        published = store.tree_of(gen.id)
-        if (
-            content_hash(published) != batch["candidate_digest"]
-            or content_sha256(published) != batch["candidate_sha256"]
-        ):
-            store.rollback(batch["parent_id"], name=ref, by="rollback")
-            raise AdoptionError("published tree does not match the candidate digest")
         return gen
 
 
