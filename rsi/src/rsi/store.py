@@ -704,16 +704,23 @@ class Store:
             f"({actual} != {expected}); refusing the pointer"
         )
 
-    def _require_intact(self, gen_id: str) -> Generation:
+    def _require_intact(
+        self,
+        gen_id: str,
+        enrolled: set[str] | None = None,
+        registered: set[str] | None = None,
+    ) -> Generation:
         gen = self.get(gen_id)
         tree = self.tree_of(gen_id)
         actual = content_hash(tree)
         actual_full = content_sha256(tree)
         # Read both registries before a directory restore or a manifest chmod.
-        # Those steps delete the mode mark and change 0755/0644, and a later
-        # enrollment read used to fail only after that damage.
-        enrolled = self._sha256_enrolled()
-        registered = self._format_registered()
+        # A caller that already holds both sets, including a generation it just
+        # wrote, reuses them so this check does not read either file again.
+        if enrolled is None:
+            enrolled = self._sha256_enrolled()
+        if registered is None:
+            registered = self._format_registered()
         basis = self._digest_basis(gen_id, self._raw_manifest(gen_id), enrolled, registered)
         if basis == "unknown":
             raise StoreError(f"{gen_id} digest source is unknown; refusing the pointer")
@@ -731,6 +738,34 @@ class Store:
             self._refuse_digest(gen_id, actual, gen.content_hash)
         return self._backfill_full_digest(gen, actual_full, enrolled, registered)
 
+    def _revert_one_registry(
+        self,
+        path: Path,
+        names: set[str],
+        prefix: str,
+        *,
+        existed: bool,
+        wrote: bool,
+    ) -> None:
+        """Put one registry back from memory after a failed write. Does not read."""
+        if not wrote:
+            return
+        try:
+            if not names and not existed:
+                path.unlink(missing_ok=True)
+            else:
+                self._write_id_set(path, names, prefix)
+        except OSError:
+            pass
+
+    def _revert_registries(self, enrolled: set[str], registered: set[str]) -> None:
+        """Rewrite both registries from sets already in memory. Does not read."""
+        try:
+            self._write_id_set(self._enrolled_path(), enrolled, ".sha256-enrolled")
+            self._write_id_set(self._format_path(), registered, ".digest-format")
+        except OSError:
+            pass
+
     def _drop_generation(self, gen_id: str) -> None:
         """Remove a generation that was written and then not published."""
         path = self.gen_dir(gen_id)
@@ -747,7 +782,11 @@ class Store:
     def _generation_is_intact(self, gen_id: str) -> bool:
         try:
             self._require_intact(gen_id)
-        except StoreError:
+        except StoreError as exc:
+            # An unreadable registry is not a damaged generation. Journal
+            # recovery must stop before it changes modes or replaces the pointer.
+            if "could not be read" in str(exc):
+                raise
             return False
         return True
 
@@ -797,7 +836,7 @@ class Store:
                 "the first generation needs a tree: pass the c1..c8 tree to seed the store "
                 "(see read_tree on the base harness)"
             )
-        return self._write(None, tree, kind=kind, note=note or "initial generation")
+        return self._write(None, tree, kind=kind, note=note or "initial generation")[0]
 
     def import_tree(self, source: Path, *, kind: str = "import", note: str = "") -> Generation:
         """Seed or extend the store from a harness directory on disk."""
@@ -809,7 +848,7 @@ class Store:
             )
         siblings = self.generations()
         parent = siblings[-1].id if siblings else None
-        return self._write(parent, tree, kind=kind, note=note or f"imported from {source}")
+        return self._write(parent, tree, kind=kind, note=note or f"imported from {source}")[0]
 
     def promote(
         self, parent: str, tree: Tree, *, kind: str = "manual", note: str = "", ref: str = "stable"
@@ -831,19 +870,31 @@ class Store:
 
         A production ``stable`` move is refused before the generation is written,
         unless this call is inside ``attested()``. A crash in ``set_ref`` after
-        the write leaves the pointer where it was.
+        the write leaves the pointer where it was and puts both registries back
+        to the sets read before this generation was added.
         """
         if ref is None:
-            return self._write(parent, tree, kind=kind, note=note, evidence=evidence)
+            return self._write(parent, tree, kind=kind, note=note, evidence=evidence)[0]
         with self.ref_lock(ref):
             self._guard_stable_move(ref, None, by=f"{kind}-commit")
-            gen = self._write(parent, tree, kind=kind, note=note, evidence=evidence)
+            gen, enrolled, registered, prior_enrolled, prior_registered = self._write(
+                parent, tree, kind=kind, note=note, evidence=evidence
+            )
             try:
-                self._require_intact(gen.id)
-                self.set_ref(ref, gen.id, by=f"{kind}-commit", reason=note)
+                self._require_intact(gen.id, enrolled, registered)
+                self.set_ref(
+                    ref,
+                    gen.id,
+                    by=f"{kind}-commit",
+                    reason=note,
+                    enrolled=enrolled,
+                    registered=registered,
+                )
             except StoreError:
-                current = self.get_ref(ref)
+                target = self.ref_path(ref)
+                current = self._parse_ref_file(ref, target) if target.is_file() else None
                 if current is None or current.generation != gen.id:
+                    self._revert_registries(prior_enrolled, prior_registered)
                     self._drop_generation(gen.id)
                 raise
             return gen
@@ -856,7 +907,7 @@ class Store:
         kind: str,
         note: str,
         evidence: Mapping[str, str] | None = None,
-    ) -> Generation:
+    ) -> tuple[Generation, set[str], set[str], set[str], set[str]]:
         if kind not in KINDS:
             raise StoreError(f"unknown kind {kind!r}; expected one of {KINDS}")
         if parent is not None:
@@ -901,11 +952,16 @@ class Store:
             )
 
         gen_id = f"g{top + 1:04d}"
-        # Both registries are read once, before either is extended. Later
-        # writes reuse those sets. A format-registry read error used to arrive
-        # after .sha256-enrolled had already gained this id.
+        # Both registries are read once, before either is extended. The check
+        # and the pointer publish reuse the sets that include this id.
         enrolled = self._sha256_enrolled()
         registered = self._format_registered()
+        prior_enrolled = set(enrolled)
+        prior_registered = set(registered)
+        enrolled_existed = self._enrolled_path().is_file()
+        registered_existed = self._format_path().is_file()
+        wrote_enrolled = False
+        wrote_registered = False
         d = self.gen_dir(gen_id)
         d.mkdir(parents=True, exist_ok=False)
         try:
@@ -929,14 +985,38 @@ class Store:
             (d / MANIFEST).write_text(
                 json.dumps(gen.to_dict(), indent=2, sort_keys=True), encoding="utf-8"
             )
-            self._enroll_sha256(gen_id, enrolled)
-            self._mark_format(gen_id, registered)
+            if gen_id not in prior_enrolled:
+                self._enroll_sha256(gen_id, prior_enrolled)
+                wrote_enrolled = True
+            if gen_id not in prior_registered:
+                self._mark_format(gen_id, prior_registered)
+                wrote_registered = True
             self._make_readonly(d)
         except BaseException:
+            self._revert_one_registry(
+                self._enrolled_path(),
+                prior_enrolled,
+                ".sha256-enrolled",
+                existed=enrolled_existed,
+                wrote=wrote_enrolled,
+            )
+            self._revert_one_registry(
+                self._format_path(),
+                prior_registered,
+                ".digest-format",
+                existed=registered_existed,
+                wrote=wrote_registered,
+            )
             shutil.rmtree(d, ignore_errors=True)
             raise
         self._observe(gen)
-        return gen
+        return (
+            gen,
+            set(prior_enrolled) | {gen_id},
+            set(prior_registered) | {gen_id},
+            prior_enrolled,
+            prior_registered,
+        )
 
     def _by_hash(self) -> dict[str, Generation]:
         return {g.content_hash: g for g in self.generations()}
@@ -1071,10 +1151,16 @@ class Store:
         by: str = "",
         reason: str = "",
         trust: Path | str | object | None = None,
+        enrolled: set[str] | None = None,
+        registered: set[str] | None = None,
     ) -> Ref:
-        """Point `name` at `gen_id`. The pointer write is locked and journaled."""
+        """Point `name` at `gen_id`. The pointer write is locked and journaled.
+
+        ``enrolled`` and ``registered`` are sets already read under this lock.
+        When both are given, the intact check reuses them.
+        """
         with self.ref_lock(name):
-            self._require_intact(gen_id)
+            self._require_intact(gen_id, enrolled, registered)
             self._guard_stable_move(name, gen_id, by=by, trust=trust)
             ref = Ref(name=name, generation=gen_id, updated_at=time.time(), by=by, reason=reason)
             self._publish_pointer(name, ref)
