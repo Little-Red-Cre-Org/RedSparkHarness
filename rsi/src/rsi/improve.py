@@ -250,6 +250,10 @@ def improve(
             raise ValueError(
                 "blind split overlaps train or promotion on " + ", ".join(sorted(crossed))
             )
+    if getattr(store, "library", "research") == "production":
+        raise ValueError(
+            "improve cannot apply synthetic research credentials to a production library"
+        )
     surface = adapter.surface()
 
     root = Path(work_root) if work_root else Path(store.root).parent / "improve"

@@ -59,6 +59,8 @@ def score_request(req: dict) -> dict:
         "value_ok": False,
         "shape": "rejected",
         "status": status or "rejected",
+        "hidden": True,
+        "synthetic": False,
     }
     if receipt.get("contract") != "ExecutionReceipt":
         base["status"] = "not-execution"

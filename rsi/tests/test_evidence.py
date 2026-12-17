@@ -905,6 +905,138 @@ class EvidenceCase(unittest.TestCase):
         self.assertTrue(verify_signature(self.trust, "orchestrator", saved))
         self.assertEqual(len(saved["trials"]), len(race["trials"]))
 
+    def test_synthetic_credentials_stay_in_research_mode(self) -> None:
+        from rsi.trials import collect_patch
+
+        marked = self.root / "marked-harness"
+        write_harness(marked, self.base)
+        (marked / ".isolated").write_text("same-uid\n", encoding="utf-8")
+        ident = self._identity(self.base, batch_id="mark-batch", trial_id="train/candidate/mark")
+        sealed = self._run(self.base, ident, ScriptedRunner())
+        receipt = json.loads((sealed / "execution.json").read_text(encoding="utf-8"))
+        self.assertEqual(receipt["channel"], "research")
+        self.assertTrue(receipt["synthetic"])
+        with self.assertRaises(TrialError) as uid_claim:
+            execute_sealed(
+                self.adapter,
+                ident["task_id"],
+                marked,
+                ident["trial_id"],
+                identity=self._identity(
+                    self.base, batch_id="uid-batch", trial_id="train/candidate/uid"
+                ),
+                trust=self.trust,
+                isolation="same-uid",
+            )
+        self.assertIn("not isolation proof", str(uid_claim.exception))
+
+        self.store.declare_library("production")
+        with self.assertRaises(ValueError) as blocked:
+            improve.improve(
+                self.store,
+                self.adapter,
+                rounds=1,
+                train=TRAIN_IDS,
+                heldout=HELD_IDS,
+                work_root=self.root / "improve-prod",
+            )
+        self.assertIn("synthetic", str(blocked.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+
+        research = self._batch(self.good, batch_id="prod-research-channel")
+        register_batch(
+            self.ledger, self.trust, research, self.adapter.root, store=self.store
+        )
+        self._execute_batch(research)
+        score_batch(self.ledger, self.trust, research, self.adapter.root, store=self.store)
+        with self.assertRaises(AdoptionError) as synthetic:
+            self._adopt(self.good, research["batch_id"])
+        self.assertIn("synthetic", str(synthetic.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+
+        controlled = self._batch(self.good, batch_id="prod-controlled")
+        register_batch(
+            self.ledger, self.trust, controlled, self.adapter.root, store=self.store
+        )
+        parent = write_harness(self.root / "sides" / "prod-base", self.base)
+        cand = write_harness(self.root / "sides" / "prod-cand", self.good)
+        with patch("rsi.runner.make_runner", ScriptedRunner().make_runner):
+            run_batch(
+                self.adapter,
+                controlled,
+                {"baseline": parent, "candidate": cand},
+                self.trust,
+                timeout=30,
+                ledger=self.ledger,
+                store=self.store,
+                channel="independent-controlled",
+            )
+        score_batch(
+            self.ledger, self.trust, controlled, self.adapter.root, store=self.store
+        )
+        approval = "accepted by the reviewer"
+        with self.assertRaises(AdoptionError) as needs_patch:
+            adopt(
+                self.store,
+                tree=self.good,
+                ledger=self.ledger,
+                trust=self.trust,
+                batch_id=controlled["batch_id"],
+                runs_root=self.adapter.root,
+                user_approval=approval,
+            )
+        self.assertIn("patch", str(needs_patch.exception))
+        mark = self.root / "approval-mark"
+        mark.mkdir()
+        (mark / "APPROVED").write_text(approval + "\n", encoding="utf-8")
+        with self.assertRaises(AdoptionError) as workspace_mark:
+            adopt(
+                self.store,
+                tree=self.good,
+                ledger=self.ledger,
+                trust=self.trust,
+                batch_id=controlled["batch_id"],
+                runs_root=self.adapter.root,
+                workspace=str(mark),
+                user_approval=approval,
+            )
+        self.assertIn("workspace mark", str(workspace_mark.exception))
+        with self.assertRaises(AdoptionError):
+            adopt(
+                self.store,
+                tree=self.good,
+                ledger=self.ledger,
+                trust=self.trust,
+                batch_id=controlled["batch_id"],
+                runs_root=self.adapter.root,
+                user_approval="same-uid",
+            )
+        self.assertEqual(self.store.current().id, "g0001")
+
+        collect_patch(
+            SURF,
+            self.store.tree_of("g0001"),
+            self.good,
+            self.ledger.patch_path(controlled["batch_id"]),
+        )
+        adopted = adopt(
+            self.store,
+            tree=self.good,
+            ledger=self.ledger,
+            trust=self.trust,
+            batch_id=controlled["batch_id"],
+            runs_root=self.adapter.root,
+            user_approval=approval,
+        )
+        self.assertEqual(adopted.id, "g0002")
+        manifest = json.loads(
+            (self.store.evidence_dir(adopted.id) / "generation-manifest.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(manifest["approver"], approval)
+        self.assertEqual(self.store.current().id, "g0002")
+
     def _batch_for(self, train: list, promotion: list) -> dict:
         parent = self.store.current()
         parent_tree = self.store.tree_of(parent.id)

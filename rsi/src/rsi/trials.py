@@ -84,6 +84,10 @@ PURPOSES = ("train", "promotion", "blind", "dev")
 SIDES = ("baseline", "candidate")
 TERMINAL = ("finished", "empty", "error", "timeout", "model_mismatch")
 ROLES = ("orchestrator", "execution", "scorer")
+CHANNELS = ("research", "independent-controlled")
+REFUSED_ISOLATION = frozenset(
+    {"workspace-mark", "same-uid", "same-process", "in-process", "uid"}
+)
 _SAFE_ID = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
 
 
@@ -399,6 +403,9 @@ class Ledger:
     def score_path(self, binding_digest: str) -> Path:
         return self.root / "scores" / f"{_safe_name(binding_digest)}.json"
 
+    def patch_path(self, batch_id: str) -> Path:
+        return self.root / "patches" / f"{_safe_name(batch_id)}.json"
+
     def read_batch(self, batch_id: str) -> dict:
         data = _read_json(self.batch_path(batch_id))
         if data is None:
@@ -665,6 +672,19 @@ def _assert_trial_parent(
         raise TrialError("parent id does not match the CAS tree")
 
 
+def _execution_channel(channel: str, isolation: str) -> tuple[str, str]:
+    """A workspace mark or a same-uid claim is not an execution channel."""
+    if channel in REFUSED_ISOLATION or isolation in REFUSED_ISOLATION:
+        raise TrialError("workspace marks and same-uid processes are not isolation proof")
+    if channel not in CHANNELS:
+        raise TrialError(f"unknown execution channel {channel!r}")
+    if channel == "independent-controlled":
+        if isolation not in ("", "independent-controlled"):
+            raise TrialError("controlled execution cannot use isolation " + isolation)
+        return channel, "independent-controlled"
+    return "research", "research"
+
+
 def execute_sealed(
     adapter,
     task_id: str,
@@ -676,6 +696,8 @@ def execute_sealed(
     trust: Trust | None = None,
     retry_limit: int = 0,
     store: Store | None = None,
+    channel: str = "research",
+    isolation: str = "",
 ) -> Path:
     """Run one trial, or return a sealed directory for this same identity.
 
@@ -690,6 +712,7 @@ def execute_sealed(
     )
     if ident["task_id"] != task_id:
         raise TrialError(f"trial task {ident['task_id']} != requested {task_id}")
+    channel, isolation = _execution_channel(channel, isolation)
     _assert_catalog_task(ident, adapter)
     trust = trust or Trust.open(Path(adapter.root) / ".trust")
     dest = run_dir(adapter.root, ident)
@@ -789,6 +812,8 @@ def execute_sealed(
         seconds_ms=seconds_ms,
         tokens=tokens,
         task_id=task_id,
+        channel=channel,
+        isolation=isolation,
     )
     _publish(partial, dest)
     return dest
@@ -809,6 +834,8 @@ def _write_sealed(
     seconds_ms: int,
     tokens: int,
     task_id: str,
+    channel: str,
+    isolation: str,
 ) -> None:
     (partial / "answer.txt").write_bytes(answer)
     (partial / "trajectory.md").write_text(transcript, encoding="utf-8", newline="\n")
@@ -837,6 +864,9 @@ def _write_sealed(
         "seconds_ms": seconds_ms,
         "tokens": tokens,
         "error": error,
+        "channel": channel,
+        "synthetic": channel != "independent-controlled",
+        "isolation": isolation,
     }
     receipt["signature"] = trust.sign("execution", receipt)
     _atomic_text(partial / "execution.json", canonical(receipt))
@@ -883,6 +913,8 @@ def run_batch(
     timeout: int,
     ledger: Ledger,
     store: Store | None = None,
+    channel: str = "research",
+    isolation: str = "",
 ) -> list[dict]:
     """Execute the persisted checklist. One failure does not drop the rest."""
     persisted = _load_run_checklist(ledger, trust, str(batch.get("batch_id") or ""))
@@ -903,6 +935,8 @@ def run_batch(
                 trust=trust,
                 retry_limit=int(batch.get("retry_limit") or 0),
                 store=store,
+                channel=channel,
+                isolation=isolation,
             )
             rows.append({"identity": ident, "dest": dest, "state": inspect_run(dest, ident, trust)})
         except TrialError:
@@ -1185,6 +1219,86 @@ def _require_complete(batch: dict, scores: list[dict]) -> None:
         raise AdoptionError("score count does not match the registered trial list")
 
 
+def collect_patch(surface, parent_tree: Mapping[str, str], candidate_tree: Mapping[str, str], dest: Path) -> dict:
+    """Record the candidate diff outside the trial. A boolean flag is not a patch."""
+    from harness2.core import tree as harness_tree
+
+    summary = harness_tree.diff_summary(surface, parent_tree, candidate_tree)
+    record = {
+        "contract": "PatchCollection",
+        "format_version": FORMAT_VERSION,
+        "digest": sha256_canonical(summary),
+        "summary": summary,
+    }
+    _atomic_text(dest, canonical(record))
+    return record
+
+
+def _approval_is_workspace_mark(workspace: str, approval: str) -> bool:
+    if not workspace or not approval.strip():
+        return False
+    root = Path(workspace)
+    if not root.is_dir():
+        return False
+    for name in (".isolated", "APPROVED", "library.json"):
+        path = root / name
+        try:
+            text = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if text and text == approval.strip():
+            return True
+    return False
+
+
+def _require_production_adoption(
+    store: Store,
+    batch: Mapping,
+    scores: list[dict],
+    tree: Mapping[str, str],
+    runs_root: Path,
+    ledger: Ledger,
+    user_approval: str,
+    workspace: str,
+) -> None:
+    """Research credentials do not move a production pointer.
+
+    Independent controlled execution, a collected patch, a hidden score, and
+    an explicit user approval all have to be present. A file in the candidate
+    workspace, or the fact that the scorer shares a uid, is not that proof.
+    """
+    approval = user_approval.strip()
+    if not approval or approval in ("attested-batch", "auto") or approval in REFUSED_ISOLATION:
+        raise AdoptionError(
+            "production adoption needs explicit user approval; "
+            "synthetic research credentials are not a production grant"
+        )
+    if _approval_is_workspace_mark(workspace, approval):
+        raise AdoptionError("a workspace mark is not user approval or isolation proof")
+    patch = _read_json(ledger.patch_path(str(batch["batch_id"])))
+    if patch is None or patch.get("contract") != "PatchCollection":
+        raise AdoptionError("production adoption needs a collected patch")
+    from harness2.core import tree as harness_tree
+
+    summary = harness_tree.diff_summary(
+        store.surface, store.tree_of(str(batch["parent_id"])), dict(tree)
+    )
+    if patch.get("digest") != sha256_canonical(summary) or patch.get("summary") != summary:
+        raise AdoptionError("collected patch does not match the candidate tree")
+    if not (summary.get("added") or summary.get("removed") or summary.get("modified")):
+        raise AdoptionError("collected patch does not change the CAS parent")
+    for ident in batch["trials"]:
+        receipt = _read_json(run_dir(runs_root, ident) / "execution.json") or {}
+        if receipt.get("synthetic") is True or receipt.get("channel") != "independent-controlled":
+            raise AdoptionError("synthetic research execution cannot adopt into production")
+        if receipt.get("isolation") in REFUSED_ISOLATION or receipt.get("isolation") != "independent-controlled":
+            raise AdoptionError("workspace marks and same-uid processes are not isolation proof")
+    for score in scores:
+        require_score_credential(score)
+        if score.get("hidden") is not True or score.get("synthetic") is True:
+            raise AdoptionError("production adoption needs a hidden score")
+
+
 def adopt(
     store: Store,
     *,
@@ -1196,6 +1310,7 @@ def adopt(
     note: str = "",
     ref: str = "stable",
     workspace: str = "",
+    user_approval: str = "",
 ) -> "object":
     """Move ``ref`` only when the sealed batch still compares against the live parent."""
     batch = _load_signed_batch(ledger, trust, batch_id)
@@ -1236,6 +1351,17 @@ def adopt(
             check_identity(ident)
     except TrialError as exc:
         raise AdoptionError(str(exc)) from exc
+    if store.library == "production":
+        _require_production_adoption(
+            store,
+            batch,
+            scores,
+            tree,
+            runs_root,
+            ledger,
+            user_approval,
+            workspace,
+        )
 
     attestation = {
         "contract": "Attestation",
@@ -1287,7 +1413,7 @@ def adopt(
             parent_id=batch["parent_id"],
             parent_digest=batch["parent_digest"],
             signers=["orchestrator", "execution", "scorer"],
-            approver="attested-batch",
+            approver=user_approval.strip() if store.library == "production" else "attested-batch",
             allowed_fields=sorted(tree),
             validation={
                 "batch_id": batch["batch_id"],
@@ -1379,6 +1505,7 @@ __all__ = [
     "ParentMoved",
     "TrialError",
     "Trust",
+    "collect_patch",
     "adhoc_identity",
     "adopt",
     "assert_cas_parent",
