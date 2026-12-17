@@ -702,6 +702,11 @@ class Store:
         tree = self.tree_of(gen_id)
         actual = content_hash(tree)
         actual_full = content_sha256(tree)
+        # Read both registries before a directory restore or a manifest chmod.
+        # Those steps delete the mode mark and change 0755/0644, and a later
+        # enrollment read used to fail only after that damage.
+        enrolled = self._sha256_enrolled()
+        registered = self._format_registered()
         basis = self._digest_basis(gen_id, self._raw_manifest(gen_id))
         if basis == "unknown":
             raise StoreError(f"{gen_id} digest source is unknown; refusing the pointer")
@@ -710,9 +715,9 @@ class Store:
             if actual != gen.content_hash or not gen.content_sha256 or actual_full != gen.content_sha256:
                 self._refuse_digest(gen_id, actual, gen.content_hash)
             self._require_manifest_readonly(gen_id)
-            if gen_id not in self._sha256_enrolled():
+            if gen_id not in enrolled:
                 self._enroll_sha256(gen_id)
-            if gen_id not in self._format_registered():
+            if gen_id not in registered:
                 self._mark_format(gen_id)
             return gen
         if actual != gen.content_hash:
@@ -889,6 +894,11 @@ class Store:
             )
 
         gen_id = f"g{top + 1:04d}"
+        # Both registries are read before either is extended. A format-registry
+        # read error used to arrive after .sha256-enrolled had already gained
+        # this id, and deleting the new directory left that line behind.
+        self._sha256_enrolled()
+        self._format_registered()
         d = self.gen_dir(gen_id)
         d.mkdir(parents=True, exist_ok=False)
         try:

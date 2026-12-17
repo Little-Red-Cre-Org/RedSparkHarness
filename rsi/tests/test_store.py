@@ -559,6 +559,92 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(directory.stat().st_mode), mode)
         self.assertEqual((self.store.refs_dir / "stable.json").read_text(encoding="utf-8"), "{")
 
+    def test_commit_reads_both_registries_before_writing_either(self) -> None:
+        import errno
+        from unittest.mock import patch
+
+        tree = base_tree()
+        self.store.init(tree=tree)
+        self.store.set_ref("stable", "g0001", by="init", reason="first generation")
+        enrolled = self.store.generations_dir / ".sha256-enrolled"
+        registry = self.store.generations_dir / ".digest-format"
+        enrolled_bytes = enrolled.read_bytes()
+        registry_bytes = registry.read_bytes()
+        pointer = (self.store.refs_dir / "stable.json").read_bytes()
+        journal = (self.store.refs_dir / "stable.journal").read_bytes()
+        self.assertEqual(enrolled_bytes, b"g0001\n")
+        edited = dict(tree, **{"guardrails.md": "v2\n"})
+        real_read = Path.read_text
+
+        for error_type in (PermissionError, OSError):
+            def fail_registry(self, *args, _error=error_type, **kwargs):
+                if self.name == ".digest-format":
+                    if _error is OSError:
+                        raise OSError(errno.EIO, "format registry unreadable")
+                    raise _error("format registry unreadable")
+                return real_read(self, *args, **kwargs)
+
+            with patch("rsi.store.Path.read_text", fail_registry):
+                with self.assertRaises(StoreError) as ctx:
+                    self.store.commit("g0001", edited, ref="stable")
+                self.assertIn("format registry could not be read", str(ctx.exception))
+            self.assertEqual(enrolled.read_bytes(), enrolled_bytes)
+            self.assertEqual(registry.read_bytes(), registry_bytes)
+            self.assertEqual([item.id for item in self.store.generations()], ["g0001"])
+            self.assertFalse((self.store.generations_dir / "g0002").exists())
+            self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+            self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+
+    def test_enrollment_read_precedes_directory_restore(self) -> None:
+        import errno
+        import stat
+        from unittest.mock import patch
+
+        tree = base_tree()
+        gen = self.store.init(tree=tree)
+        self.store.set_ref("stable", gen.id, by="init", reason="first generation")
+        directory = self.store.gen_dir(gen.id)
+        directory.chmod(0o755)
+        manifest = directory / "manifest.json"
+        manifest.chmod(0o644)
+        mark = self.store.generations_dir / f".{gen.id}.directory-mode"
+        mark.write_text("0555\n", encoding="utf-8", newline="\n")
+        mark_bytes = mark.read_bytes()
+        enrolled = self.store.generations_dir / ".sha256-enrolled"
+        registry = self.store.generations_dir / ".digest-format"
+        enrolled_bytes = enrolled.read_bytes()
+        registry_bytes = registry.read_bytes()
+        pointer = (self.store.refs_dir / "stable.json").read_bytes()
+        journal = (self.store.refs_dir / "stable.journal").read_bytes()
+        real_read = Path.read_text
+
+        for error_type in (PermissionError, OSError):
+            def fail_enrollment(self, *args, _error=error_type, **kwargs):
+                if self.name == ".sha256-enrolled":
+                    if _error is OSError:
+                        raise OSError(errno.EIO, "enrollment unreadable")
+                    raise _error("enrollment unreadable")
+                return real_read(self, *args, **kwargs)
+
+            with patch("rsi.store.Path.read_text", fail_enrollment):
+                with self.assertRaises(StoreError) as rolled:
+                    self.store.rollback("g0001")
+                self.assertIn("enrollment could not be read", str(rolled.exception))
+                self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o755)
+                self.assertEqual(stat.S_IMODE(manifest.stat().st_mode), 0o644)
+                self.assertEqual(mark.read_bytes(), mark_bytes)
+                self.store.ref_path("stable").write_text("{", encoding="utf-8")
+                self.assertIsNone(self.store.recover_ref("stable"))
+                self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o755)
+                self.assertEqual(stat.S_IMODE(manifest.stat().st_mode), 0o644)
+                self.assertEqual(mark.read_bytes(), mark_bytes)
+            self.assertEqual(enrolled.read_bytes(), enrolled_bytes)
+            self.assertEqual(registry.read_bytes(), registry_bytes)
+            self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+            self.assertEqual(self.store.ref_path("stable").read_text(encoding="utf-8"), "{")
+            self.store.ref_path("stable").write_bytes(pointer)
+            self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+
     def test_directory_restore_failure_is_retried_after_reopen(self) -> None:
         import stat
         from unittest.mock import patch
