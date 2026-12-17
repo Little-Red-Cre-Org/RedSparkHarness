@@ -328,21 +328,19 @@ def check_answer(task: Task, delivered: str) -> bool:
     return any(line.strip() == want for line in delivered.splitlines())
 
 
-def grade(task: Task, delivered: str) -> dict:
-    """Score one delivery, separating a wrong value from a wrong format.
+def grade_expected(expected: str, delivered: str) -> dict:
+    """Score one delivery against a frozen expected value.
 
-    Measured, not assumed: driving the base harness with a real model produced the
-    right number four times out of four and the wrong format every time -- the model
-    read the ANSWER: instruction and still finished with the bare value. Collapsing
-    both failures into one boolean would hide which one a harness edit fixed.
+    The expected text comes from the registered snapshot. Grading does not
+    look the task up again, so a later edit to the live bank cannot change it.
 
     value_ok : the expected value appears anywhere in the delivery
     passed   : the full ANSWER: <value> line appears; this is what a run scores
     """
-    want = ANSWER_PREFIX + " " + task.expected()
+    want = ANSWER_PREFIX + " " + expected
     lines = [line.strip() for line in delivered.splitlines()]
     passed = any(line == want for line in lines)
-    value_ok = any(task.expected() in line for line in lines)
+    value_ok = any(expected in line for line in lines)
     if passed:
         shape = "ok"
     elif value_ok:
@@ -350,6 +348,17 @@ def grade(task: Task, delivered: str) -> dict:
     else:
         shape = "wrong"
     return {"passed": passed, "value_ok": value_ok, "shape": shape}
+
+
+def grade(task: Task, delivered: str) -> dict:
+    """Score one delivery, separating a wrong value from a wrong format.
+
+    Measured, not assumed: driving the base harness with a real model produced the
+    right number four times out of four and the wrong format every time -- the model
+    read the ANSWER: instruction and still finished with the bare value. Collapsing
+    both failures into one boolean would hide which one a harness edit fixed.
+    """
+    return grade_expected(task.expected(), delivered)
 
 
 class TaskSetAdapter:

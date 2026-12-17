@@ -30,7 +30,6 @@ import hashlib
 import hmac
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -185,6 +184,79 @@ def assert_frozen_task(
     embedded = receipt.get("identity")
     if isinstance(embedded, Mapping) and embedded.get("task_id") not in (None, ident.get("task_id")):
         raise TrialError("receipt task does not match the frozen trial")
+
+
+def _snapshot_from_task(task: object) -> dict:
+    """Prompt, files, and expected output captured from one task object."""
+    task_id = str(getattr(task, "id", "") or "")
+    files = getattr(task, "files", {}) or {}
+    if not isinstance(files, Mapping):
+        raise TrialError(f"task {task_id or '?'} files are not a map")
+    try:
+        expected = str(task.expected())  # type: ignore[attr-defined]
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise TrialError(f"task {task_id or '?'} output spec is unreadable: {exc}") from exc
+    return {
+        "id": task_id,
+        "prompt": str(getattr(task, "prompt", "") or ""),
+        "files": {str(name): str(files[name]) for name in sorted(files)},
+        "expected": expected,
+    }
+
+
+def _snapshot_index(batch: Mapping) -> dict[str, dict]:
+    raw = batch.get("task_snapshots")
+    if not isinstance(raw, list) or not raw:
+        raise TrialError("registered batch has no frozen task snapshot")
+    found: dict[str, dict] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            raise TrialError("frozen task snapshot is incomplete")
+        task_id = str(item.get("id") or "")
+        files = item.get("files")
+        prompt = item.get("prompt")
+        expected = item.get("expected")
+        if (
+            not task_id
+            or task_id in found
+            or not isinstance(files, Mapping)
+            or not isinstance(prompt, str)
+            or not isinstance(expected, str)
+        ):
+            raise TrialError("frozen task snapshot is incomplete")
+        found[task_id] = {
+            "id": task_id,
+            "prompt": prompt,
+            "files": {str(name): str(files[name]) for name in sorted(files)},
+            "expected": expected,
+        }
+    return found
+
+
+def _snapshot_for(batch: Mapping, ident: Mapping) -> dict:
+    task_id = str(ident.get("task_id") or "")
+    snapshot = _snapshot_index(batch).get(task_id)
+    if snapshot is None:
+        raise TrialError(f"registered batch has no frozen snapshot for {task_id}")
+    return snapshot
+
+
+def _assert_snapshot(ident: Mapping, snapshot: Mapping) -> None:
+    """The snapshot bytes must be the digests frozen on this trial."""
+    if str(snapshot.get("id") or "") != str(ident.get("task_id") or ""):
+        raise TrialError("frozen snapshot is for another task")
+    files = snapshot.get("files")
+    prompt = snapshot.get("prompt")
+    expected = snapshot.get("expected")
+    if not isinstance(files, Mapping) or not isinstance(prompt, str) or not isinstance(expected, str):
+        raise TrialError("frozen task snapshot is incomplete")
+    task_id = str(ident.get("task_id") or "")
+    if ident.get("task_digest") != task_input_digest(task_id, prompt, files):
+        raise TrialError(f"task {task_id} inputs do not match the frozen digest")
+    if ident.get("task_output_digest") != task_output_digest(expected):
+        raise TrialError(f"task {task_id} output spec does not match the frozen digest")
+    if ident.get("task_full_digest") != task_full_digest(task_id, prompt, files, expected):
+        raise TrialError(f"task {task_id} full digest does not match the frozen task")
 
 
 def assert_partition(trials: list) -> None:
@@ -462,6 +534,7 @@ def plan_batch(
         raise TrialError("baseline is not the CAS parent")
     owners: dict[str, str] = {}
     trials: list[dict] = []
+    snapshots: dict[str, dict] = {}
     for purpose, tasks in purpose_tasks.items():
         if purpose not in PURPOSES:
             raise TrialError(f"unknown purpose {purpose!r}")
@@ -472,6 +545,11 @@ def plan_batch(
             if previous is not None and previous != purpose:
                 raise TrialError(f"task {task.id} crosses partitions {previous} and {purpose}")
             owners[task.id] = purpose
+            snap = _snapshot_from_task(task)
+            previous_snap = snapshots.get(str(task.id))
+            if previous_snap is not None and previous_snap != snap:
+                raise TrialError(f"task {task.id} snapshot changed inside one batch")
+            snapshots[str(task.id)] = snap
             digests = frozen_task_digests(task)
             for side in sides:
                 if side not in SIDES:
@@ -532,6 +610,7 @@ def plan_batch(
         "baseline_sha256": baseline_sha256,
         "signer": "orchestrator",
         "trials": trials,
+        "task_snapshots": [snapshots[key] for key in sorted(snapshots)],
     }
 
 
@@ -542,11 +621,13 @@ def register_batch(
     path = ledger.batch_path(batch["batch_id"])
     assert_cas_parent(store, batch)
     assert_partition(batch["trials"])
+    snaps = _snapshot_index(batch)
     for ident in batch["trials"]:
         check_identity(ident)
         if ident["batch_id"] != batch["batch_id"]:
             raise TrialError("trial " + ident["trial_id"] + " belongs to another batch")
         _assert_catalog_task(ident)
+        _assert_snapshot(ident, snaps[str(ident["task_id"])])
         state = inspect_run(run_dir(runs_root, ident), ident, trust)
         if state in ("resume", "terminal"):
             raise TrialError(
@@ -696,6 +777,31 @@ def _execution_channel(channel: str, isolation: str) -> tuple[str, str]:
     return "research", "research"
 
 
+def _snapshot_for_execution(
+    ident: Mapping,
+    adapter,
+    ledger: Ledger,
+    trust: Trust,
+    checklist_sha256: str,
+) -> tuple[dict, str]:
+    """The bytes this run will write, checked before any cached result is reused.
+
+    A registered batch uses its signed snapshot. An ad hoc trial still uses the
+    live catalog, and that catalog has to match the frozen digests.
+    """
+    batch_id = str(ident.get("batch_id") or "")
+    if batch_id and batch_id != "adhoc" and ledger.batch_path(batch_id).is_file():
+        registered = _load_run_checklist(ledger, trust, batch_id)
+        snapshot = _snapshot_for(registered, ident)
+        _assert_snapshot(ident, snapshot)
+        signed = sha256_canonical(registered)
+        if checklist_sha256 and checklist_sha256 != signed:
+            raise TrialError("execution checklist does not match the registered batch")
+        return snapshot, signed
+    task = _assert_catalog_task(ident, adapter)
+    return _snapshot_from_task(task), checklist_sha256
+
+
 def execute_sealed(
     adapter,
     task_id: str,
@@ -726,10 +832,12 @@ def execute_sealed(
     if ident["task_id"] != task_id:
         raise TrialError(f"trial task {ident['task_id']} != requested {task_id}")
     channel, isolation = _execution_channel(channel, isolation)
-    _assert_catalog_task(ident, adapter)
     trust = trust or Trust.open(Path(adapter.root) / ".trust")
-    dest = run_dir(adapter.root, ident)
     bound_ledger = ledger or Ledger(Path(adapter.root) / "ledger")
+    snapshot, checklist_sha256 = _snapshot_for_execution(
+        ident, adapter, bound_ledger, trust, checklist_sha256
+    )
+    dest = run_dir(adapter.root, ident)
     _refuse_foreign_credential_pair(bound_ledger, trust, ident, dest)
     state = inspect_run(dest, ident, trust)
     if state in ("resume", "terminal"):
@@ -766,42 +874,78 @@ def execute_sealed(
     work = partial / "workspace"
     work.mkdir(parents=True)
     assert_separated(work, trust.root)
-    task = adapter.by_id[task_id]
-    for name, body in task.files.items():
-        target = work / name
+    prompt_text = str(snapshot["prompt"])
+    for name, body in snapshot["files"].items():
+        target = work / str(name)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(body, encoding="utf-8", newline="\n")
+        target.write_text(str(body), encoding="utf-8", newline="\n")
+    bound_ledger.root.mkdir(parents=True, exist_ok=True)
+    from . import taskset as taskset_module
+    from .isolate import ConfineError, run_confined
 
+    hide = [
+        Path(trust.root),
+        Path(bound_ledger.root),
+        Path(taskset_module.__file__).resolve(),
+    ]
     attempts: list[dict] = []
-    result = None
     status = "error"
     answer = b""
     error = ""
+    transcript = ""
     model_actual = ident["model"]
     seconds_ms = 0
     tokens = 0
     limit = max(0, int(retry_limit))
     for attempt in range(limit + 1):
-        agent = make_runner(
-            model=None if ident["model"] in ("", "unspecified") else ident["model"],
-            timeout=seconds,
-        )
-        try:
-            result = agent.run(task.prompt, Workspace(work), tree, adapter.surface())
-        except TimeoutError as exc:
-            status, error, result = "timeout", str(exc), None
-            attempts.append({"n": attempt, "status": status, "error": error})
-        except Exception as exc:
-            status, error, result = "error", f"{type(exc).__name__}: {exc}", None
-            attempts.append({"n": attempt, "status": status, "error": error})
-        else:
-            model_actual = str(getattr(result, "model", "") or ident["model"])
-            answer = _answer_bytes(str(getattr(result, "final", "") or ""))
-            error = str(getattr(result, "error", "") or "")
-            seconds_ms = int(round(float(getattr(result, "seconds", 0) or 0) * 1000))
-            tokens = int(getattr(result, "prompt_tokens", 0) or 0) + int(
-                getattr(result, "completion_tokens", 0) or 0
+        def _attempt(prompt_text: str = prompt_text) -> dict:
+            agent = make_runner(
+                model=None if ident["model"] in ("", "unspecified") else ident["model"],
+                timeout=seconds,
             )
+            try:
+                result = agent.run(prompt_text, Workspace(work), tree, adapter.surface())
+            except TimeoutError as exc:
+                return {"kind": "timeout", "error": str(exc)}
+            except Exception as exc:
+                return {"kind": "error", "error": f"{type(exc).__name__}: {exc}"}
+            finally:
+                close = getattr(agent, "close", None)
+                if close is not None:
+                    close()
+            transcript_text = result.transcript() if hasattr(result, "transcript") else ""
+            return {
+                "kind": "ok",
+                "final": str(getattr(result, "final", "") or ""),
+                "model": str(getattr(result, "model", "") or ""),
+                "error": str(getattr(result, "error", "") or ""),
+                "seconds": float(getattr(result, "seconds", 0) or 0),
+                "prompt_tokens": int(getattr(result, "prompt_tokens", 0) or 0),
+                "completion_tokens": int(getattr(result, "completion_tokens", 0) or 0),
+                "transcript": transcript_text,
+            }
+
+        try:
+            payload = run_confined(
+                _attempt,
+                hide=hide,
+                workspace=work,
+                timeout=max(seconds, 1.0) + 30.0,
+            )
+        except ConfineError as exc:
+            raise TrialError("candidate confinement refused the run: " + str(exc)) from exc
+        kind = str(payload.get("kind") or "")
+        if kind == "timeout":
+            status, error, transcript = "timeout", str(payload.get("error") or ""), ""
+        elif kind == "error":
+            status, error, transcript = "error", str(payload.get("error") or ""), ""
+        else:
+            model_actual = str(payload.get("model") or ident["model"])
+            answer = _answer_bytes(str(payload.get("final") or ""))
+            error = str(payload.get("error") or "")
+            seconds_ms = int(round(float(payload.get("seconds") or 0) * 1000))
+            tokens = int(payload.get("prompt_tokens") or 0) + int(payload.get("completion_tokens") or 0)
+            transcript = str(payload.get("transcript") or "")
             if ident["model"] not in ("", "unspecified") and model_actual != ident["model"]:
                 status = "model_mismatch"
             elif not answer.strip():
@@ -810,17 +954,9 @@ def execute_sealed(
                 status = "error"
             else:
                 status = "finished"
-            attempts.append({"n": attempt, "status": status, "error": error})
-        finally:
-            close = getattr(agent, "close", None)
-            if close is not None:
-                close()
+        attempts.append({"n": attempt, "status": status, "error": error})
         if status == "finished":
             break
-
-    transcript = ""
-    if result is not None and hasattr(result, "transcript"):
-        transcript = result.transcript()
     prompt = harness_system_prompt(adapter.surface(), tree)
     _write_sealed(
         partial,
@@ -964,7 +1100,6 @@ def run_batch(
     for ident in persisted["trials"]:
         try:
             ident = check_identity(ident)
-            _assert_catalog_task(ident, adapter)
             dest = execute_sealed(
                 adapter,
                 ident["task_id"],
@@ -1054,6 +1189,7 @@ def score_sealed(
     batch_id: str = "",
     tree_sha256: str = "",
     execution_sha256: str = "",
+    snapshot: Mapping | None = None,
 ) -> dict:
     """Grade sealed bytes in a child process. The child is not given a workspace path.
 
@@ -1070,8 +1206,12 @@ def score_sealed(
     embedded = receipt.get("identity") if isinstance(receipt.get("identity"), Mapping) else {}
     if embedded.get("task_id") != task_id:
         raise TrialError(f"score task {task_id} does not match the sealed trial {embedded.get('task_id')}")
-    task = _assert_catalog_task(embedded)
-    assert_frozen_task(embedded, task)
+    if snapshot is None:
+        task = _assert_catalog_task(embedded)
+        assert_frozen_task(embedded, task)
+        snapshot = _snapshot_from_task(task)
+    else:
+        _assert_snapshot(embedded, snapshot)
     if store is not None:
         _assert_trial_parent(embedded, store, None)
     view = _scorer_view(trust)
@@ -1083,6 +1223,7 @@ def score_sealed(
         "batch_id": batch_id,
         "tree_sha256": tree_sha256,
         "execution_sha256": execution_sha256,
+        "task_snapshot": snapshot,
     }
     proc = subprocess.run(
         [sys.executable, "-m", "rsi.score_child"],
@@ -1110,10 +1251,12 @@ def score_batch(
     """Score every trial. Missing and rejected trials stay in the list."""
     assert_cas_parent(store, batch)
     assert_partition(list(batch["trials"]))
+    persisted = _load_run_checklist(ledger, trust, str(batch.get("batch_id") or ""))
     scores = []
     for ident in batch["trials"]:
         ident = check_identity(ident)
-        task = _assert_catalog_task(ident)
+        snapshot = _snapshot_for(persisted, ident)
+        _assert_snapshot(ident, snapshot)
         _assert_trial_parent(ident, store, None)
         dest = run_dir(runs_root, ident)
         _refuse_replaced_score(ledger, trust, ident, dest)
@@ -1126,7 +1269,6 @@ def score_batch(
             score = _unsigned_rejection(ident, answer, status="missing")
         else:
             execution_sha = _canonical_execution_sha256(dest)
-            assert_frozen_task(ident, task)
             score = score_sealed(
                 ident["task_id"],
                 answer,
@@ -1136,6 +1278,7 @@ def score_batch(
                 batch_id=str(ident.get("batch_id") or ""),
                 tree_sha256=str(ident.get("tree_sha256") or ""),
                 execution_sha256=execution_sha,
+                snapshot=snapshot,
             )
             if score.get("binding_digest") != ident["binding_digest"]:
                 score = _unsigned_rejection(ident, answer, status="identity")
@@ -1234,7 +1377,8 @@ def _fresh_scores(trust: Trust, batch: dict, runs_root: Path) -> list[dict]:
     for ident in batch["trials"]:
         ident = check_identity(ident)
         try:
-            task = _assert_catalog_task(ident)
+            snapshot = _snapshot_for(batch, ident)
+            _assert_snapshot(ident, snapshot)
         except TrialError as exc:
             raise AdoptionError(str(exc)) from exc
         if ident["batch_id"] != batch["batch_id"]:
@@ -1264,9 +1408,12 @@ def _fresh_scores(trust: Trust, batch: dict, runs_root: Path) -> list[dict]:
         execution_sha = hashlib.sha256(raw).hexdigest()
         answer_sha = hashlib.sha256(answer).hexdigest()
         try:
-            assert_frozen_task(ident, task, answer=answer, receipt=receipt)
+            _assert_snapshot(ident, snapshot)
         except TrialError as exc:
             raise AdoptionError(str(exc)) from exc
+        got = hashlib.sha256(answer).hexdigest()
+        if got != receipt.get("answer_sha256") or len(answer) != receipt.get("answer_bytes"):
+            raise AdoptionError("trial output does not match the sealed receipt")
         score = score_sealed(
             ident["task_id"],
             answer,
@@ -1275,6 +1422,7 @@ def _fresh_scores(trust: Trust, batch: dict, runs_root: Path) -> list[dict]:
             batch_id=str(ident.get("batch_id") or ""),
             tree_sha256=str(ident.get("tree_sha256") or ""),
             execution_sha256=execution_sha,
+            snapshot=snapshot,
         )
         require_score_credential(score)
         if score.get("execution_sha256") != execution_sha or score.get("answer_sha256") != answer_sha:
@@ -1355,10 +1503,14 @@ def authorize_execution(ledger: Ledger, trust: Trust, batch: Mapping, runs_root:
         frozen = check_identity(ident)
         dest = run_dir(runs_root, frozen)
         try:
-            execution = (dest / "execution.json").read_bytes()
+            execution, receipt = _read_canonical_execution(dest)
             answer = (dest / "answer.txt").read_bytes()
+        except TrialError:
+            raise
         except OSError as exc:
             raise TrialError("execution authorization needs the sealed artifacts") from exc
+        if receipt.get("checklist_sha256") != sha256_canonical(registered):
+            raise TrialError("execution credential is not bound to the registered checklist")
         trials.append(
             {
                 "binding_digest": frozen["binding_digest"],
@@ -1537,7 +1689,8 @@ def adopt(
     user_approval: str = "",
 ) -> "object":
     """Move ``ref`` only when the sealed batch still compares against the live parent."""
-    if store.library == "production":
+    checked_library = store.library
+    if checked_library == "production":
         trust = _library_trust(store, trust)
     batch = _load_signed_batch(ledger, trust, batch_id)
     _hex64(str(batch.get("candidate_sha256") or ""), "candidate_sha256")
@@ -1552,6 +1705,7 @@ def adopt(
     for ident in batch["trials"]:
         try:
             frozen = check_identity(ident)
+            _assert_snapshot(frozen, _snapshot_for(batch, frozen))
             _refuse_foreign_credential_pair(
                 ledger, trust, frozen, run_dir(runs_root, frozen)
             )
@@ -1584,9 +1738,10 @@ def adopt(
     try:
         for ident in persisted["trials"]:
             check_identity(ident)
+            _assert_snapshot(ident, _snapshot_for(persisted, ident))
     except TrialError as exc:
         raise AdoptionError(str(exc)) from exc
-    if store.library == "production":
+    if checked_library == "production":
         _require_production_adoption(
             store,
             batch,
@@ -1626,6 +1781,21 @@ def adopt(
     )
     with store.ref_lock(ref):
         store.reread()
+        if store.library != checked_library:
+            raise AdoptionError("library kind changed while adopting; stable was not moved")
+        if store.library == "production":
+            _library_trust(store, trust)
+            _require_production_adoption(
+                store,
+                batch,
+                scores,
+                tree,
+                runs_root,
+                ledger,
+                trust,
+                user_approval,
+                workspace,
+            )
         current = store.current(ref)
         parent_full = content_sha256(store.tree_of(current.id))
         if current.id != batch["parent_id"] or current.content_hash != batch["parent_digest"]:
@@ -1641,6 +1811,8 @@ def adopt(
         if store.library == "production":
             _library_trust(store, trust)
         predicted = f"g{store._top + 1:04d}"
+        gen = None
+        published_ok = False
         attestation = dict(attestation_body)
         attestation["generation"] = predicted
         attestation["signature"] = trust.sign("orchestrator", attestation)
@@ -1693,10 +1865,16 @@ def adopt(
                 ):
                     raise AdoptionError("published tree does not match the candidate digest")
                 store.set_ref(ref, gen.id, by="auto-commit", reason=note)
+                published_ok = True
         except FileExistsError as exc:
             raise AdoptionError(
                 "generation id was taken while adopting; stable was not moved"
             ) from exc
+        finally:
+            if gen is not None and gen.id == predicted and not published_ok:
+                current_ref = store.get_ref(ref)
+                if current_ref is None or current_ref.generation != gen.id:
+                    store._drop_generation(gen.id)
         if store.current(ref).id != gen.id:
             if store.get_ref(ref) and store.get_ref(ref).generation == gen.id:
                 store.rollback(batch["parent_id"], name=ref, by="rollback")
@@ -1816,11 +1994,10 @@ def _refuse_foreign_credential_pair(
             )
         except TrialError:
             expected_checklist = ""
-    checklist_mismatch = (
-        bool(expected_checklist)
-        and bool(receipt.get("checklist_sha256"))
-        and receipt.get("checklist_sha256") != expected_checklist
-    )
+    got_checklist = receipt.get("checklist_sha256")
+    if expected_checklist and not got_checklist:
+        raise TrialError("execution credential is not bound to the registered checklist")
+    checklist_mismatch = bool(expected_checklist) and got_checklist != expected_checklist
     if receipt.get("identity") != ident or checklist_mismatch:
         raise TrialError("execution credential belongs to another batch")
 

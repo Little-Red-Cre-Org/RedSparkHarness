@@ -30,6 +30,7 @@ from rsi.export_v1 import (
     RESTRICTED_EXPERIENCE,
     RESTRICTED_POLICY,
     ExportError,
+    ExportTrust,
     StrictJsonError,
     new_export_key,
     parse_strict_json,
@@ -44,6 +45,19 @@ from rsi.trials import Trust
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "protocol-v1"
 CREATED = "2026-12-16T12:20:00Z"
+
+
+def _trust(root: Path, scratch: Path, *, production: bool = False) -> ExportTrust:
+    workspace = scratch / "workspace"
+    research = scratch / "research"
+    workspace.mkdir(exist_ok=True)
+    research.mkdir(exist_ok=True)
+    return ExportTrust(
+        root=root,
+        workspace=workspace,
+        research_store=research,
+        production=production,
+    )
 
 
 class ExportV1Tests(unittest.TestCase):
@@ -134,14 +148,21 @@ class ExportV1Tests(unittest.TestCase):
         root = Path(tmp.name)
         research = root / "research"
         research.mkdir()
+        with self.assertRaises(ExportError) as missing:
+            write_restricted_test_export(root / "export", research_store=research)
+        self.assertIn("workspace", str(missing.exception))
+        workspace = root / "workspace"
+        workspace.mkdir()
         with self.assertRaises(ExportError):
-            write_restricted_test_export(research / "inside", research_store=research)
+            write_restricted_test_export(
+                research / "inside", research_store=research, workspace=workspace
+            )
         real = root / "real"
         real.mkdir()
         link = root / "link"
         link.symlink_to(real, target_is_directory=True)
         with self.assertRaises(ExportError):
-            write_restricted_test_export(link)
+            write_restricted_test_export(link, workspace=workspace)
 
     def test_revision_replay_and_revocation_are_refused(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -158,6 +179,7 @@ class ExportV1Tests(unittest.TestCase):
             allowed_fields=list(POLICY_FIELDS),
             created_at=CREATED,
             reason="restricted test",
+            trust=_trust(root, Path(tmp.name)),
         )
         write_policy_export(root, generation_id="g0001", revision=1, **common)
         with self.assertRaises(ExportError):
@@ -209,6 +231,7 @@ class ExportV1Tests(unittest.TestCase):
             reason="restricted test",
             generation_id=generation,
             revision=revision,
+            trust=_trust(root, root.parent),
         )
 
     def test_failed_publish_removes_an_unpublished_generation(self) -> None:
@@ -334,6 +357,7 @@ class ExportV1Tests(unittest.TestCase):
             reason="bounded experience",
             generation_id="g0001",
             revision=1,
+            trust=_trust(root, root.parent),
         )
         self.assertEqual(verify_store(root, public)["generation"], "g0001")
         refused = [
@@ -365,8 +389,207 @@ class ExportV1Tests(unittest.TestCase):
                         reason="refused experience",
                         generation_id="g0002",
                         revision=2,
+                        trust=_trust(root, root.parent),
                     )
                 self.assertFalse((root / "generations" / "g0002").exists())
+
+    def test_publish_checks_parent_digest_before_replacing_stable(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "store"
+        private, pem = new_export_key()
+        self._export(root, private, pem, "g0001", 1)
+        stable = (root / "refs" / "stable.json").read_bytes()
+        parent = json.loads(
+            (root / "generations" / "g0001" / "manifest.v1.json").read_text(encoding="utf-8")
+        )
+        with self.assertRaises(ExportError) as wrong:
+            write_policy_export(
+                root,
+                private_key=private,
+                key_id="signer-restricted-export",
+                public_pem=pem,
+                workspace_id="ws-restricted-test",
+                policy=RESTRICTED_POLICY,
+                allowed_fields=list(POLICY_FIELDS),
+                created_at=CREATED,
+                reason="wrong parent",
+                generation_id="g0002",
+                revision=2,
+                parent_generation_id="g0001",
+                parent_manifest_digest="ab" * 32,
+                trust=_trust(root, root.parent),
+            )
+        self.assertIn("parent manifest", str(wrong.exception))
+        self.assertFalse((root / "generations" / "g0002").exists())
+        self.assertEqual((root / "refs" / "stable.json").read_bytes(), stable)
+        write_policy_export(
+            root,
+            private_key=private,
+            key_id="signer-restricted-export",
+            public_pem=pem,
+            workspace_id="ws-restricted-test",
+            policy=RESTRICTED_POLICY,
+            allowed_fields=list(POLICY_FIELDS),
+            created_at=CREATED,
+            reason="real parent",
+            generation_id="g0002",
+            revision=2,
+            parent_generation_id="g0001",
+            parent_manifest_digest=parent["manifestDigest"],
+            trust=_trust(root, root.parent),
+        )
+        public = root.parent / "signer.pub.json"
+        public.write_text(
+            json.dumps(
+                {"keyId": "signer-restricted-export", "algorithm": "ed25519", "publicKeyPem": pem}
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(verify_store(root, public)["generation"], "g0002")
+
+    def test_interrupted_stable_write_keeps_the_old_pointer(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "store"
+        private, pem = new_export_key()
+        self._export(root, private, pem, "g0001", 1)
+        stable = (root / "refs" / "stable.json").read_bytes()
+        from rsi import export_v1 as export_mod
+
+        original = export_mod._atomic_bytes
+
+        def boom(path: Path, data: bytes) -> None:
+            if path.name == "stable.json":
+                raise ExportError("stable write failed")
+            original(path, data)
+
+        with patch("rsi.export_v1._atomic_bytes", side_effect=boom):
+            with self.assertRaises(ExportError) as failed:
+                self._export(root, private, pem, "g0002", 2)
+        self.assertIn("stable write failed", str(failed.exception))
+        self.assertFalse((root / "generations" / "g0002").exists())
+        self.assertFalse((root / ".staging").exists())
+        self.assertEqual((root / "refs" / "stable.json").read_bytes(), stable)
+
+    def test_test_export_and_production_export_use_different_signers(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "store"
+        private, pem = new_export_key()
+        scratch = Path(tmp.name)
+        with self.assertRaises(ExportError) as test_key:
+            write_policy_export(
+                root,
+                private_key=private,
+                key_id="signer-prod",
+                approver_id="approver-prod",
+                public_pem=pem,
+                workspace_id="ws-restricted-test",
+                policy=RESTRICTED_POLICY,
+                allowed_fields=list(POLICY_FIELDS),
+                created_at=CREATED,
+                reason="test key refused",
+                generation_id="g0001",
+                revision=1,
+                trust=_trust(root, scratch, production=False),
+            )
+        self.assertIn("restricted test signer", str(test_key.exception))
+        with self.assertRaises(ExportError) as production:
+            write_policy_export(
+                root,
+                private_key=private,
+                key_id="signer-restricted-export",
+                public_pem=pem,
+                workspace_id="ws-restricted-test",
+                policy=RESTRICTED_POLICY,
+                allowed_fields=list(POLICY_FIELDS),
+                created_at=CREATED,
+                reason="production refuses the test key",
+                generation_id="g0001",
+                revision=1,
+                trust=_trust(root, scratch, production=True),
+            )
+        self.assertIn("production", str(production.exception))
+        other = scratch / "other-root"
+        with self.assertRaises(ExportError) as moved:
+            write_policy_export(
+                other,
+                private_key=private,
+                key_id="signer-restricted-export",
+                public_pem=pem,
+                workspace_id="ws-restricted-test",
+                policy=RESTRICTED_POLICY,
+                allowed_fields=list(POLICY_FIELDS),
+                created_at=CREATED,
+                reason="wrong root",
+                generation_id="g0001",
+                revision=1,
+                trust=_trust(root, scratch),
+            )
+        self.assertIn("trusted root", str(moved.exception))
+        self.assertFalse((root / "generations" / "g0001").exists())
+        write_policy_export(
+            root,
+            private_key=private,
+            key_id="signer-prod",
+            approver_id="approver-prod",
+            public_pem=pem,
+            workspace_id="ws-restricted-test",
+            policy=RESTRICTED_POLICY,
+            allowed_fields=list(POLICY_FIELDS),
+            created_at=CREATED,
+            reason="production signer",
+            generation_id="g0001",
+            revision=1,
+            trust=_trust(root, scratch, production=True),
+        )
+        public = scratch / "signer.pub.json"
+        public.write_text(
+            json.dumps({"keyId": "signer-prod", "algorithm": "ed25519", "publicKeyPem": pem}) + "\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(verify_store(root, public)["keyId"], "signer-prod")
+
+    def test_mismatched_signing_key_keeps_the_old_pointer(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "store"
+        private, pem = new_export_key()
+        self._export(root, private, pem, "g0001", 1)
+        public = Path(tmp.name) / "signer.pub.json"
+        public.write_text(
+            json.dumps(
+                {"keyId": "signer-restricted-export", "algorithm": "ed25519", "publicKeyPem": pem}
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(verify_store(root, public)["generation"], "g0001")
+        stable = (root / "refs" / "stable.json").read_bytes()
+        other, _other_pem = new_export_key()
+        with self.assertRaises(ExportError) as bad:
+            write_policy_export(
+                root,
+                private_key=other,
+                key_id="signer-restricted-export",
+                public_pem=pem,
+                workspace_id="ws-restricted-test",
+                policy=RESTRICTED_POLICY,
+                experience=RESTRICTED_EXPERIENCE,
+                allowed_fields=list(POLICY_FIELDS),
+                created_at=CREATED,
+                reason="wrong private key",
+                generation_id="g0002",
+                revision=2,
+                trust=_trust(root, root.parent),
+            )
+        self.assertIn("signature", str(bad.exception))
+        self.assertFalse((root / "generations" / "g0002").exists())
+        self.assertFalse((root / ".staging").exists())
+        self.assertEqual((root / "refs" / "stable.json").read_bytes(), stable)
+        self.assertEqual(verify_store(root, public)["generation"], "g0001")
 
     def test_publish_lock_blocks_another_process(self) -> None:
         import os
@@ -415,6 +638,7 @@ class ExportV1Tests(unittest.TestCase):
             "raise SystemExit(0)\n"
         )
         lock_path = root / "refs" / ".publish.lock"
+        self.assertEqual(lock_path.stat().st_size, 0)
 
         def observe() -> subprocess.CompletedProcess[str]:
             try:
@@ -434,8 +658,66 @@ class ExportV1Tests(unittest.TestCase):
             self.assertEqual(result.stdout, marker + "\n", detail)
 
         with export_v1._publish_lock(root):
+            self.assertEqual(lock_path.stat().st_size, 0)
             expect(observe(), 2, "LOCK_BUSY")
         expect(observe(), 0, "LOCK_FREE")
+        self.assertEqual(lock_path.stat().st_size, 0)
+
+    def test_empty_publish_lock_serializes_two_processes(self) -> None:
+        import subprocess
+        import sys
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "store"
+        (root / "refs").mkdir(parents=True)
+        lock_path = root / "refs" / ".publish.lock"
+        lock_path.write_bytes(b"")
+        log = Path(tmp.name) / "order.log"
+        script = (
+            "import os, sys, time\n"
+            "from pathlib import Path\n"
+            "from rsi.export_v1 import _publish_lock\n"
+            "root = Path(sys.argv[1])\n"
+            "log = Path(sys.argv[2])\n"
+            "name = sys.argv[3]\n"
+            "with _publish_lock(root):\n"
+            "    with log.open('a', encoding='utf-8') as handle:\n"
+            "        handle.write('enter ' + name + '\\n')\n"
+            "        handle.flush()\n"
+            "        os.fsync(handle.fileno())\n"
+            "    time.sleep(0.3)\n"
+            "    with log.open('a', encoding='utf-8') as handle:\n"
+            "        handle.write('leave ' + name + '\\n')\n"
+            "        handle.flush()\n"
+            "        os.fsync(handle.fileno())\n"
+        )
+        procs = [
+            subprocess.Popen(
+                [sys.executable, "-c", script, str(root), str(log), name],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            for name in ("a", "b")
+        ]
+        for proc in procs:
+            try:
+                out, err = proc.communicate(timeout=15)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                out, err = proc.communicate()
+                self.fail(f"empty lock process timed out stdout={out!r} stderr={err!r}")
+            self.assertEqual(proc.returncode, 0, f"stdout={out!r} stderr={err!r}")
+        lines = [line for line in log.read_text(encoding="utf-8").splitlines() if line]
+        self.assertEqual(lines[0].split()[0], "enter", lines)
+        self.assertEqual(lines[1].split()[0], "leave", lines)
+        self.assertEqual(lines[0].split()[1], lines[1].split()[1], lines)
+        self.assertEqual(lines[2].split()[0], "enter", lines)
+        self.assertEqual(lines[3].split()[0], "leave", lines)
+        self.assertEqual(lines[2].split()[1], lines[3].split()[1], lines)
+        self.assertNotEqual(lines[0].split()[1], lines[2].split()[1], lines)
+        self.assertEqual(lock_path.stat().st_size, 0)
 
 
 if __name__ == "__main__":

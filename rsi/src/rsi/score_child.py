@@ -14,9 +14,9 @@
 
 """Score one sealed answer in a process that never sees the candidate workspace.
 
-The parent passes answer bytes, the execution receipt, and the trust directory
-on stdin. Expected answers stay in ``rsi.taskset``. A test file dropped into
-the run directory is not on this process's path.
+The parent passes answer bytes, the execution receipt, the frozen task
+snapshot, and a trust directory that holds only the scorer key. This process
+does not load the live task bank and does not hold the execution signing key.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ import json
 import sys
 
 from .contracts import FORMAT_VERSION, SCORER_VERSION, sha256_canonical
-from .taskset import TASKS_BY_ID, grade
+from .taskset import grade_expected
 from .trials import (
     Trust,
     task_full_digest,
@@ -83,16 +83,25 @@ def score_request(req: dict) -> dict:
     if status != "finished" or not answer.strip():
         base["status"] = status or "empty"
         return _sign(trust, base)
-    task = TASKS_BY_ID.get(base["task_id"])
-    if task is None:
-        base["status"] = "unknown-task"
-        return _sign(trust, base)
     if identity.get("task_id") and identity.get("task_id") != base["task_id"]:
         base["status"] = "crossed-task"
         return _sign(trust, base)
-    live_input = task_input_digest(task.id, task.prompt, task.files)
-    live_output = task_output_digest(task.expected())
-    live_full = task_full_digest(task.id, task.prompt, task.files, task.expected())
+    snapshot = req.get("task_snapshot")
+    files = snapshot.get("files") if isinstance(snapshot, dict) else None
+    prompt = snapshot.get("prompt") if isinstance(snapshot, dict) else None
+    expected = snapshot.get("expected") if isinstance(snapshot, dict) else None
+    if (
+        not isinstance(snapshot, dict)
+        or not isinstance(files, dict)
+        or not isinstance(prompt, str)
+        or not isinstance(expected, str)
+        or str(snapshot.get("id") or "") != base["task_id"]
+    ):
+        base["status"] = "no-snapshot"
+        return _sign(trust, base)
+    live_input = task_input_digest(base["task_id"], prompt, files)
+    live_output = task_output_digest(expected)
+    live_full = task_full_digest(base["task_id"], prompt, files, expected)
     if (
         identity.get("task_digest") != live_input
         or identity.get("task_output_digest") != live_output
@@ -100,7 +109,7 @@ def score_request(req: dict) -> dict:
     ):
         base["status"] = "task-changed"
         return _sign(trust, base)
-    graded = grade(task, answer.decode("utf-8", errors="replace"))
+    graded = grade_expected(expected, answer.decode("utf-8", errors="replace"))
     base.update(
         scoreable=True,
         passed=bool(graded["passed"]),

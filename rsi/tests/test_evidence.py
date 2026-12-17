@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import multiprocessing
+import os
 import shutil
 import tempfile
 import unittest
@@ -114,18 +115,40 @@ class FakeRun:
 
 @dataclass
 class ScriptedRunner:
-    """Solver and, when asked, a proposer. No network and no model."""
+    """Solver and, when asked, a proposer. No network and no model.
+
+    ``calls`` is a file counter. The candidate runs in a forked child, so an
+    in-memory integer would stay in that child.
+    """
 
     mode: str = "bare"
-    calls: int = 0
     proposer_lines: list[str] = field(default_factory=list)
     scripts: list[str] = field(default_factory=list)
+    record_prompt: bool = False
+
+    def __post_init__(self) -> None:
+        fd, name = tempfile.mkstemp(prefix="rsi-scripted-calls-")
+        os.write(fd, b"0")
+        os.close(fd)
+        self._calls_path = name
+
+    @property
+    def calls(self) -> int:
+        return int(Path(self._calls_path).read_text(encoding="utf-8") or "0")
+
+    @calls.setter
+    def calls(self, value: int) -> None:
+        Path(self._calls_path).write_text(str(int(value)), encoding="utf-8")
 
     def make_runner(self, *, model: str | None = None, timeout: float | None = None):
         outer = self
 
         class _Runner:
             def run(self, task: str, workspace, harness: dict, surface, **_kw):
+                if outer.record_prompt:
+                    root = getattr(workspace, "root", None)
+                    if root is not None:
+                        (Path(root) / ".seen-prompt").write_text(task, encoding="utf-8")
                 if task.startswith("# PROPOSE ONE HARNESS EDIT"):
                     script = outer.scripts.pop(0)
                     line = next(
@@ -695,6 +718,12 @@ class EvidenceCase(unittest.TestCase):
         ident = self._identity(
             self.good, batch_id="input-mismatch", trial_id="train/candidate/input-mismatch"
         )
+        prompt_cold = self._identity(
+            self.good, batch_id="input-prompt-cold", trial_id="train/candidate/input-prompt-cold"
+        )
+        file_cold = self._identity(
+            self.good, batch_id="input-cold", trial_id="train/candidate/input-cold"
+        )
         dest = self._run(self.good, ident, runner)
         self.assertEqual(runner.calls, 1)
         answer = (dest / "answer.txt").read_bytes()
@@ -702,31 +731,177 @@ class EvidenceCase(unittest.TestCase):
         original = self.adapter.by_id[self.task_id]
         changed_prompt = replace(original, prompt=original.prompt + "\nchanged prompt\n")
         changed_files = replace(original, files={**dict(original.files), "extra.txt": "changed\n"})
-        cold = self._identity(
-            self.good, batch_id="input-cold", trial_id="train/candidate/input-cold"
-        )
+
+        def refuse(case_ident: dict, label: str) -> None:
+            runner.calls = 0
+            with self.assertRaises(TrialError) as refused_run:
+                self._run(self.good, case_ident, runner)
+            self.assertIn("frozen digest", str(refused_run.exception), label)
+            self.assertEqual(runner.calls, 0, label)
+            with self.assertRaises(TrialError) as refused_score:
+                score_sealed(self.task_id, answer, receipt, self.trust)
+            self.assertIn("frozen digest", str(refused_score.exception), label)
+
         try:
             self.adapter.by_id[self.task_id] = changed_prompt
             TASKS_BY_ID[self.task_id] = changed_prompt
-            runner.calls = 0
-            with self.assertRaises(TrialError) as resumed:
-                self._run(self.good, ident, runner)
-            self.assertIn("frozen digest", str(resumed.exception))
-            self.assertEqual(runner.calls, 0)
-            with self.assertRaises(TrialError):
-                score_sealed(self.task_id, answer, receipt, self.trust)
-
+            refuse(ident, "prompt resume")
+            refuse(prompt_cold, "prompt cold")
             self.adapter.by_id[self.task_id] = changed_files
             TASKS_BY_ID[self.task_id] = changed_files
-            with self.assertRaises(TrialError) as cold_run:
-                self._run(self.good, cold, runner)
-            self.assertIn("frozen digest", str(cold_run.exception))
-            self.assertEqual(runner.calls, 0)
-            with self.assertRaises(TrialError):
-                score_sealed(self.task_id, answer, receipt, self.trust)
+            refuse(ident, "files resume")
+            refuse(file_cold, "files cold")
         finally:
             self.adapter.by_id[self.task_id] = original
             TASKS_BY_ID[self.task_id] = original
+
+    def test_registered_snapshot_survives_a_later_catalog_edit(self) -> None:
+        from dataclasses import replace
+
+        batch = self._batch(self.good, batch_id="frozen-snapshot")
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        original = self.adapter.by_id[self.task_id]
+        changed = replace(original, prompt=original.prompt + "\nlater catalog\n")
+        ident = next(
+            item
+            for item in batch["trials"]
+            if item["task_id"] == self.task_id and item["side"] == "candidate"
+        )
+        runner = ScriptedRunner(record_prompt=True)
+        harness = write_harness(self.root / "sides" / "frozen-snapshot", self.good)
+        try:
+            self.adapter.by_id[self.task_id] = changed
+            TASKS_BY_ID[self.task_id] = changed
+            with patch("rsi.runner.make_runner", runner.make_runner):
+                dest = execute_sealed(
+                    self.adapter,
+                    ident["task_id"],
+                    harness,
+                    ident["trial_id"],
+                    timeout=30,
+                    identity=ident,
+                    trust=self.trust,
+                    ledger=self.ledger,
+                    store=self.store,
+                )
+            seen = (dest / "workspace" / ".seen-prompt").read_text(encoding="utf-8")
+            self.assertEqual(seen, original.prompt)
+            self.assertEqual(runner.calls, 1)
+            self.assertNotIn("later catalog", seen)
+        finally:
+            self.adapter.by_id[self.task_id] = original
+            TASKS_BY_ID[self.task_id] = original
+
+    def test_tampered_snapshot_is_refused_on_cold_resume_score_and_adopt(self) -> None:
+        batch = self._batch(self.good, batch_id="tampered-snapshot")
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        path = self.ledger.batch_path(batch["batch_id"])
+        signed = json.loads(path.read_text(encoding="utf-8"))
+        original_prompt = signed["task_snapshots"][0]["prompt"]
+
+        def rewrite(prompt: str) -> None:
+            body = json.loads(path.read_text(encoding="utf-8"))
+            body["task_snapshots"][0]["prompt"] = prompt
+            body.pop("signature", None)
+            body["signature"] = self.trust.sign("orchestrator", body)
+            path.write_text(canonical(body), encoding="utf-8")
+
+        rewrite(original_prompt + "\nswapped prompt\n")
+        ident = next(item for item in batch["trials"] if item["side"] == "candidate")
+        runner = ScriptedRunner()
+        harness = write_harness(self.root / "sides" / "tampered-cold", self.good)
+        with patch("rsi.runner.make_runner", runner.make_runner):
+            with self.assertRaises(TrialError) as cold:
+                execute_sealed(
+                    self.adapter,
+                    ident["task_id"],
+                    harness,
+                    ident["trial_id"],
+                    timeout=30,
+                    identity=ident,
+                    trust=self.trust,
+                    ledger=self.ledger,
+                    store=self.store,
+                )
+        self.assertIn("frozen digest", str(cold.exception))
+        self.assertEqual(runner.calls, 0)
+
+        rewrite(original_prompt)
+        self._execute_batch(batch)
+        rewrite(original_prompt + "\nswapped prompt\n")
+        runner.calls = 0
+        with patch("rsi.runner.make_runner", runner.make_runner):
+            with self.assertRaises(TrialError) as resumed:
+                execute_sealed(
+                    self.adapter,
+                    ident["task_id"],
+                    harness,
+                    ident["trial_id"],
+                    timeout=30,
+                    identity=ident,
+                    trust=self.trust,
+                    ledger=self.ledger,
+                    store=self.store,
+                )
+        self.assertIn("frozen digest", str(resumed.exception))
+        self.assertEqual(runner.calls, 0)
+        with self.assertRaises(TrialError) as scored:
+            score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self.assertIn("frozen digest", str(scored.exception))
+        with self.assertRaises(AdoptionError) as adopted:
+            self._adopt(self.good, batch["batch_id"])
+        self.assertIn("frozen digest", str(adopted.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+
+    def test_confined_candidate_cannot_read_secrets(self) -> None:
+        from rsi.isolate import run_confined
+
+        secret = self.root / "secret-trust"
+        secret.mkdir()
+        (secret / "orchestrator.key").write_text("orch-secret", encoding="utf-8")
+        (secret / "execution.key").write_text("exec-secret", encoding="utf-8")
+        ledger = self.root / "secret-ledger"
+        ledger.mkdir()
+        (ledger / "raw.json").write_text("raw-credential", encoding="utf-8")
+        source = self.root / "taskset.py"
+        source.write_text("EXPECTED = hidden-answer\n", encoding="utf-8")
+        work = self.root / "secret-work"
+        work.mkdir()
+        (work / "visible.txt").write_text("visible-ok", encoding="utf-8")
+
+        def call() -> dict:
+            found = {}
+            for label, path in {
+                "trust": secret / "orchestrator.key",
+                "execution": secret / "execution.key",
+                "ledger": ledger / "raw.json",
+                "source": source,
+                "work": work / "visible.txt",
+            }.items():
+                try:
+                    found[label] = Path(path).read_text(encoding="utf-8")
+                except OSError as exc:
+                    found[label] = f"denied:{exc.errno}"
+            return found
+
+        got = run_confined(call, hide=[secret, ledger, source], workspace=work, timeout=15)
+        self.assertTrue(str(got["trust"]).startswith("denied:"))
+        self.assertTrue(str(got["execution"]).startswith("denied:"))
+        self.assertTrue(str(got["ledger"]).startswith("denied:"))
+        self.assertNotIn("hidden-answer", str(got["source"]))
+        self.assertEqual(got["work"], "visible-ok")
+        self.assertEqual((secret / "orchestrator.key").read_text(encoding="utf-8"), "orch-secret")
+
+    def test_confinement_failure_does_not_run_in_the_parent(self) -> None:
+        runner = ScriptedRunner()
+        ident = self._identity(self.good, batch_id="confine-fail", trial_id="train/candidate/confine")
+        with patch("rsi.runner.make_runner", runner.make_runner), patch(
+            "rsi.isolate.os.unshare", side_effect=OSError("no namespace")
+        ):
+            with self.assertRaises(TrialError) as refused:
+                self._run(self.good, ident, runner)
+        self.assertIn("confinement", str(refused.exception))
+        self.assertEqual(runner.calls, 0)
 
     def test_on_disk_digest_is_checked_before_stable_moves(self) -> None:
         import rsi.trials as trials
@@ -735,6 +910,10 @@ class EvidenceCase(unittest.TestCase):
         register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
         self._execute_batch(batch)
         score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        pointer = self.store.refs_dir / "stable.json"
+        journal = self.store.refs_dir / "stable.journal"
+        before_pointer = pointer.read_bytes()
+        before_journal = journal.read_bytes()
         real = trials.content_sha256
 
         def after_the_generation_is_written(tree):
@@ -746,9 +925,13 @@ class EvidenceCase(unittest.TestCase):
             with self.assertRaises(AdoptionError) as mismatch:
                 self._adopt(self.good, batch["batch_id"])
         self.assertIn("candidate digest", str(mismatch.exception))
+        self.assertEqual(pointer.read_bytes(), before_pointer)
+        self.assertEqual(journal.read_bytes(), before_journal)
         self.assertEqual(self.store.current().id, "g0001")
-        self.assertTrue((self.store.generations_dir / "g0002").is_dir())
-        self.assertNotEqual(self.store.get_ref("stable").generation, "g0002")
+        self.assertFalse((self.store.generations_dir / "g0002").exists())
+        moved = self._adopt(self.good, batch["batch_id"])
+        self.assertEqual(moved.id, "g0002")
+        self.assertEqual(self.store.current().id, "g0002")
 
     def test_replay_receipt_is_not_a_score_credential(self) -> None:
         with self.assertRaises(AdoptionError):
@@ -850,12 +1033,20 @@ class EvidenceCase(unittest.TestCase):
         try:
             with self.assertRaises(TrialError):
                 score_sealed(self.task_id, answer, receipt, self.trust)
+            TASKS_BY_ID[self.task_id] = original
+            changed_snap = {
+                "id": changed_task.id,
+                "prompt": changed_task.prompt,
+                "files": dict(changed_task.files),
+                "expected": changed_task.expected(),
+            }
             child = score_request(
                 {
                     "task_id": self.task_id,
                     "answer_b64": __import__("base64").b64encode(answer).decode("ascii"),
                     "receipt": receipt,
                     "trust_root": str(self.trust.root),
+                    "task_snapshot": changed_snap,
                 }
             )
         finally:
@@ -1563,6 +1754,75 @@ class EvidenceCase(unittest.TestCase):
                 (dest / "answer.txt").read_bytes(), saved_answer[ident["binding_digest"]]
             )
 
+    def test_registered_receipt_without_checklist_cannot_resume_authorize_or_adopt(self) -> None:
+        from rsi.contracts import sha256_canonical
+
+        batch = self._batch(self.good, batch_id="missing-checklist")
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        ident = next(
+            item for item in batch["trials"] if item["side"] == "candidate" and item["purpose"] == "train"
+        )
+        harness = write_harness(self.root / "sides" / "missing-checklist-one", self.good)
+        runner = ScriptedRunner()
+        with patch("rsi.runner.make_runner", runner.make_runner):
+            sealed = self.adapter.execute(
+                ident["task_id"],
+                harness,
+                ident["trial_id"],
+                timeout=30,
+                identity=ident,
+                trust=self.trust,
+            )
+        registered = json.loads(self.ledger.batch_path(batch["batch_id"]).read_text(encoding="utf-8"))
+        issued = json.loads((sealed / "execution.json").read_text(encoding="utf-8"))
+        self.assertEqual(issued["checklist_sha256"], sha256_canonical(registered))
+        self._execute_batch(batch)
+        saved = {
+            item["binding_digest"]: (run_dir(self.adapter.root, item) / "execution.json").read_bytes()
+            for item in batch["trials"]
+        }
+        parent = write_harness(self.root / "sides" / "missing-checklist-base", self.base)
+        cand = write_harness(self.root / "sides" / "missing-checklist-cand", self.good)
+
+        def rewrite(mutate) -> None:
+            for item in batch["trials"]:
+                receipt = json.loads(saved[item["binding_digest"]].decode("utf-8"))
+                mutate(receipt)
+                receipt.pop("signature", None)
+                receipt["signature"] = self.trust.sign("execution", receipt)
+                (run_dir(self.adapter.root, item) / "execution.json").write_text(
+                    canonical(receipt), encoding="utf-8"
+                )
+
+        def expect_resume(fragment: str) -> None:
+            runner.calls = 0
+            with patch("rsi.runner.make_runner", runner.make_runner):
+                with self.assertRaises(TrialError) as resumed:
+                    run_batch(
+                        self.adapter,
+                        batch,
+                        {"baseline": parent, "candidate": cand},
+                        self.trust,
+                        timeout=30,
+                        ledger=self.ledger,
+                        store=self.store,
+                    )
+            self.assertIn(fragment, str(resumed.exception))
+            self.assertEqual(runner.calls, 0)
+
+        rewrite(lambda receipt: receipt.update({"checklist_sha256": "ab" * 32}))
+        expect_resume("another batch")
+        rewrite(lambda receipt: receipt.pop("checklist_sha256", None))
+        expect_resume("registered checklist")
+        with self.assertRaises(TrialError) as authorized:
+            authorize_execution(self.ledger, self.trust, batch, self.adapter.root)
+        self.assertIn("registered checklist", str(authorized.exception))
+        self.store.declare_library("production", trust=self.trust.root)
+        with self.assertRaises(AdoptionError) as adopted:
+            self._adopt(self.good, batch["batch_id"])
+        self.assertIn("registered checklist", str(adopted.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+
     def test_approval_refuses_another_registration_with_the_same_candidate(self) -> None:
         from rsi.contracts import sha256_canonical
 
@@ -1674,6 +1934,28 @@ class EvidenceCase(unittest.TestCase):
         locker.join(5)
         self.assertTrue(finished.is_set())
         self.assertEqual(self.store.trust_root.resolve(), self.trust.root.resolve())
+
+    def test_research_adopt_refuses_when_the_library_becomes_production(self) -> None:
+        batch = self._batch(self.good, batch_id="kind-race")
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self._execute_batch(batch)
+        score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        original = self.store.reread
+        flipped = {"done": False}
+
+        def flip() -> None:
+            original()
+            if not flipped["done"]:
+                flipped["done"] = True
+                self.store.declare_library("production", trust=self.trust.root)
+
+        self.store.reread = flip
+        with self.assertRaises(AdoptionError) as changed:
+            self._adopt(self.good, batch["batch_id"])
+        self.assertIn("library kind", str(changed.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+        self.assertFalse((self.store.generations_dir / "g0002").exists())
+        self.assertEqual(self.store.library, "production")
 
 
 class ProductionLibraryTests(unittest.TestCase):

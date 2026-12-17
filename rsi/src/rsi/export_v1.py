@@ -37,6 +37,7 @@ import shutil
 import sys
 import threading
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator, Mapping
 
@@ -64,9 +65,11 @@ def _publish_lock(root: Path) -> Iterator[None]:
     """Hold a cross-process lock from the revision check through the pointer replace.
 
     Policy publish and revocation share ``refs/.publish.lock``. Linux takes
-    ``flock``. Windows takes ``msvcrt.locking`` on the first byte. The thread
-    lock stops this process from locking that descriptor twice. A crash closes
-    the descriptor and drops the operating-system lock.
+    ``flock``. Windows takes ``msvcrt.locking`` on one byte at offset zero,
+    including when that file is empty. Nothing is written before the lock: a
+    write into a region another process already locked fails on Windows. The
+    thread lock stops this process from locking that descriptor twice. A crash
+    closes the descriptor and drops the operating-system lock.
     """
     refs = root / "refs"
     refs.mkdir(parents=True, exist_ok=True)
@@ -75,8 +78,6 @@ def _publish_lock(root: Path) -> Iterator[None]:
     with gate:
         fd = os.open(refs / ".publish.lock", os.O_CREAT | os.O_RDWR, 0o600)
         try:
-            if os.lseek(fd, 0, os.SEEK_END) < 1:
-                os.write(fd, b"\0")
             os.lseek(fd, 0, os.SEEK_SET)
             if fcntl is not None:
                 fcntl.flock(fd, fcntl.LOCK_EX)
@@ -195,6 +196,24 @@ REVOKED_KEYS = frozenset(
 
 class ExportError(StoreError):
     """The product export was refused. The research store is unchanged."""
+
+
+@dataclass(frozen=True)
+class ExportTrust:
+    """The only root a publish may write, plus the scope it must stay outside.
+
+    ``production`` selects the production signer. A test export cannot set it,
+    and a production export cannot use the restricted test key.
+    """
+
+    root: Path
+    workspace: Path
+    research_store: Path | None = None
+    production: bool = False
+
+
+RESTRICTED_TEST_SIGNER = "signer-restricted-export"
+RESTRICTED_TEST_APPROVER = "approver-restricted-export"
 
 
 class StrictJsonError(ExportError):
@@ -948,6 +967,52 @@ def _reject_rollback(path: Path, revision: int, public_key: object, key_id: str,
     return previous
 
 
+def _bind_export_root(dest: Path, trust: ExportTrust) -> Path:
+    """Resolve the trusted root and refuse a destination outside it."""
+    if not isinstance(trust, ExportTrust):
+        raise ExportError("export publish needs a trusted export configuration")
+    if trust.workspace is None:
+        raise ExportError("export trust requires a workspace")
+    workspace = Path(trust.workspace)
+    research = Path(trust.research_store) if trust.research_store is not None else None
+    root = assert_independent_root(Path(trust.root), research_store=research, workspace=workspace)
+    dest_root = assert_independent_root(Path(dest), research_store=research, workspace=workspace)
+    if dest_root != root:
+        raise ExportError("export destination is not the trusted root")
+    return root
+
+
+def _require_export_role(trust: ExportTrust, key_id: str, approver_id: str) -> None:
+    """Test exports and production exports do not share a signer."""
+    if trust.production:
+        if key_id == RESTRICTED_TEST_SIGNER or approver_id == RESTRICTED_TEST_APPROVER:
+            raise ExportError("a restricted test signer cannot publish a production export")
+        return
+    if key_id != RESTRICTED_TEST_SIGNER or approver_id != RESTRICTED_TEST_APPROVER:
+        raise ExportError("a test export can only use the restricted test signer")
+
+
+def _check_export_parent(
+    root: Path,
+    workspace_id: str,
+    parent_generation_id: str | None,
+    parent_manifest_digest: str | None,
+) -> None:
+    if parent_generation_id is None and parent_manifest_digest is None:
+        return
+    if not parent_generation_id or not parent_manifest_digest:
+        raise ExportError("parent generation and parent manifest digest are both required")
+    _generation_id(parent_generation_id, "parentGenerationId")
+    manifest_path = root / "generations" / parent_generation_id / "manifest.v1.json"
+    if not manifest_path.is_file():
+        raise ExportError("parent generation is not in this export")
+    manifest = parse_strict_json(_read_capped(manifest_path, MAX_METADATA_BYTES), ascii_keys=True)
+    if manifest.get("manifestDigest") != parent_manifest_digest:
+        raise ExportError("parent manifest digest does not match")
+    if manifest.get("workspaceId") != workspace_id:
+        raise ExportError("parent generation is for another workspace")
+
+
 def write_policy_export(
     dest: Path,
     *,
@@ -973,6 +1038,7 @@ def write_policy_export(
     research_store: Path | None = None,
     workspace: Path | None = None,
     payload_kind: str = "policy-bundle",
+    trust: ExportTrust | None = None,
 ) -> dict:
     """Write one signed generation and move ``refs/stable.json`` forward.
 
@@ -980,12 +1046,16 @@ def write_policy_export(
     instead of producing a file the loader could mistake for a policy.
     """
     require_policy_bundle(payload_kind)
+    root = _bind_export_root(dest, trust) if isinstance(trust, ExportTrust) else None
+    if root is None:
+        raise ExportError("export publish needs a trusted export configuration")
+    _require_export_role(trust, key_id, approver_id)
     refuse_internal_document(policy)
     if experience is not None:
         refuse_internal_document(experience)
     if "PRIVATE KEY" in public_pem:
         raise ExportError("refusing to write a private key into the export")
-    root = assert_independent_root(dest, research_store=research_store, workspace=workspace)
+    del research_store, workspace
     _workspace_id(workspace_id)
     _generation_id(generation_id, "generationId")
     _timestamp(created_at, "createdAt")
@@ -1066,9 +1136,15 @@ def write_policy_export(
         "signature": _sign(private_key, _ref_message(REF_DOMAIN, ref_body)),
     }
     published = False
+    staging = root / ".staging" / generation_id
     with _publish_lock(root):
+        rebound = _bind_export_root(dest, trust)  # type: ignore[arg-type]
+        if rebound != root:
+            raise ExportError("export destination is not the trusted root")
+        _require_export_role(trust, key_id, approver_id)  # type: ignore[arg-type]
         if gen_dir.exists():
             raise ExportError(f"{generation_id} already exists; generations are immutable")
+        _check_export_parent(root, workspace_id, parent_generation_id, parent_manifest_digest)
         _reject_rollback(stable_path, revision, public_key, key_id, "stable")
         if revoked_path.exists():
             revoked = parse_strict_json(_read_capped(revoked_path, MAX_METADATA_BYTES), ascii_keys=True)
@@ -1081,17 +1157,31 @@ def write_policy_export(
             if key_id in revoked_signers:
                 raise ExportError("the signing key is revoked")
         try:
-            gen_dir.mkdir(parents=True)
-            _atomic_bytes(gen_dir / "policy.json", policy_bytes)
+            if staging.exists():
+                shutil.rmtree(staging)
+            staging.parent.mkdir(parents=True, exist_ok=True)
+            staging.mkdir()
+            _atomic_bytes(staging / "policy.json", policy_bytes)
             if experience_bytes is not None:
-                _atomic_bytes(gen_dir / "experience.json", experience_bytes)
-            _atomic_bytes(gen_dir / "manifest.v1.json", _pretty(manifest))
+                _atomic_bytes(staging / "experience.json", experience_bytes)
+            _atomic_bytes(staging / "manifest.v1.json", _pretty(manifest))
+            _verify_generation(staging, public_key, key_id, workspace_id)
+            gen_dir.parent.mkdir(parents=True, exist_ok=True)
+            if staging.stat().st_dev != gen_dir.parent.stat().st_dev:
+                raise ExportError("staged generation is not on the export volume")
+            os.rename(staging, gen_dir)
+            _verify(public_key, _ref_message(REF_DOMAIN, stable), stable["signature"])
             _atomic_bytes(stable_path, _pretty(stable))
             published = True
         except BaseException:
             if not published:
-                shutil.rmtree(gen_dir, ignore_errors=True)
+                shutil.rmtree(staging, ignore_errors=True)
+                if gen_dir.exists():
+                    shutil.rmtree(gen_dir, ignore_errors=True)
             raise
+        finally:
+            if staging.parent.is_dir() and not any(staging.parent.iterdir()):
+                staging.parent.rmdir()
     return {
         "generation": generation_id,
         "revision": revision,
@@ -1184,7 +1274,15 @@ def write_restricted_test_export(
     research_store: Path | None = None,
     workspace: Path | None = None,
 ) -> dict:
-    """Write a public store P1 can load. The private key is not stored."""
+    """Write a public store P1 can load. The private key is not stored.
+
+    This entry cannot publish a production export. It always uses the
+    restricted test signer and a non-production trust configuration.
+    """
+    if workspace is None:
+        raise ExportError("export trust requires a workspace")
+    if key_id != RESTRICTED_TEST_SIGNER:
+        raise ExportError("a test export can only use the restricted test signer")
     if private_key is None:
         private_key, public_pem = new_export_key()
     else:
@@ -1194,8 +1292,8 @@ def write_restricted_test_export(
             encoding=serialization.Encoding.PEM,
             format=serialization.PublicFormat.SubjectPublicKeyInfo,
         ).decode("utf-8")
-    root = assert_independent_root(dest, research_store=research_store, workspace=workspace)
-    store = root / "store"
+    package = assert_independent_root(dest, research_store=research_store, workspace=workspace)
+    store = package / "store"
     result = write_policy_export(
         store,
         private_key=private_key,
@@ -1210,12 +1308,16 @@ def write_restricted_test_export(
         created_at=created_at,
         reason="Restricted test export for the stage-1 loader",
         summary="Restricted test export. Not a production adoption.",
-        research_store=research_store,
-        workspace=workspace,
+        trust=ExportTrust(
+            root=store,
+            workspace=Path(workspace),
+            research_store=research_store,
+            production=False,
+        ),
     )
     public_doc = {"keyId": key_id, "algorithm": "ed25519", "publicKeyPem": public_pem}
-    _atomic_bytes(root / "signer.pub.json", _pretty(public_doc))
-    result["publicKey"] = str(root / "signer.pub.json")
+    _atomic_bytes(package / "signer.pub.json", _pretty(public_doc))
+    result["publicKey"] = str(package / "signer.pub.json")
     result["store"] = str(store)
     return result
 
@@ -1263,7 +1365,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     write.add_argument("--dest", required=True)
     write.add_argument("--research-store")
-    write.add_argument("--workspace")
+    write.add_argument("--workspace", required=True)
     write.set_defaults(func=_cli_write)
     args = parser.parse_args(argv)
     return int(args.func(args))
@@ -1275,6 +1377,7 @@ if __name__ == "__main__":
 
 __all__ = [
     "ExportError",
+    "ExportTrust",
     "MANIFEST_DOMAIN",
     "POLICY_FIELDS",
     "REF_DOMAIN",

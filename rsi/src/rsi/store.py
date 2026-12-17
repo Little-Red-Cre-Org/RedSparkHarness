@@ -22,7 +22,7 @@ is live -- so there is nothing to roll back to and nothing to switch atomically.
 This module adds exactly that, and nothing about how a harness is produced or improved:
 
     <root>/generations/<id>/
-        manifest.json     id, parent, content_hash, kind, created_at, note
+        manifest.json     id, parent, content_hash, content_sha256, kind, created_at, note
         tree/             the c1..c8 tree, written once
         evidence/         optional: why this generation exists
 
@@ -178,6 +178,7 @@ class Generation:
     kind: str
     created_at: float
     note: str = ""
+    content_sha256: str = ""
 
     @property
     def label(self) -> str:
@@ -188,6 +189,7 @@ class Generation:
             "id": self.id,
             "parent": self.parent,
             "content_hash": self.content_hash,
+            "content_sha256": self.content_sha256,
             "kind": self.kind,
             "created_at": self.created_at,
             "note": self.note,
@@ -199,6 +201,7 @@ class Generation:
             id=str(d["id"]),
             parent=(str(d["parent"]) if d.get("parent") else None),
             content_hash=str(d["content_hash"]),
+            content_sha256=str(d.get("content_sha256") or ""),
             kind=str(d.get("kind") or "manual"),
             created_at=float(d.get("created_at") or 0.0),
             note=str(d.get("note") or ""),
@@ -452,13 +455,28 @@ class Store:
 
     def _require_intact(self, gen_id: str) -> Generation:
         gen = self.get(gen_id)
-        actual = content_hash(self.tree_of(gen_id))
-        if actual != gen.content_hash:
+        tree = self.tree_of(gen_id)
+        actual = content_hash(tree)
+        actual_full = content_sha256(tree)
+        if actual != gen.content_hash or not gen.content_sha256 or actual_full != gen.content_sha256:
             raise StoreError(
                 f"{gen_id} content does not match its manifest "
                 f"({actual} != {gen.content_hash}); refusing the pointer"
             )
         return gen
+
+    def _drop_generation(self, gen_id: str) -> None:
+        """Remove a generation that was written and then not published."""
+        path = self.gen_dir(gen_id)
+        if path.exists():
+            for item in [path, *path.rglob("*")]:
+                try:
+                    item.chmod(0o755 if item.is_dir() else 0o644)
+                except OSError:
+                    pass
+            shutil.rmtree(path)
+        self._top = 0
+        self._hashes = {}
 
     def _generation_is_intact(self, gen_id: str) -> bool:
         try:
@@ -549,12 +567,20 @@ class Store:
         unless this call is inside ``attested()``. A crash in ``set_ref`` after
         the write leaves the pointer where it was.
         """
-        if ref is not None:
+        if ref is None:
+            return self._write(parent, tree, kind=kind, note=note, evidence=evidence)
+        with self.ref_lock(ref):
             self._guard_stable_move(ref, None, by=f"{kind}-commit")
-        gen = self._write(parent, tree, kind=kind, note=note, evidence=evidence)
-        if ref is not None:
-            self.set_ref(ref, gen.id, by=f"{kind}-commit", reason=note)
-        return gen
+            gen = self._write(parent, tree, kind=kind, note=note, evidence=evidence)
+            try:
+                self._require_intact(gen.id)
+                self.set_ref(ref, gen.id, by=f"{kind}-commit", reason=note)
+            except StoreError:
+                current = self.get_ref(ref)
+                if current is None or current.generation != gen.id:
+                    self._drop_generation(gen.id)
+                raise
+            return gen
 
     def _write(
         self,
@@ -575,6 +601,7 @@ class Store:
             parent_hash = None
 
         digest = content_hash(tree)
+        full = content_sha256(tree)
         if parent_hash is not None and parent_hash == digest:
             raise StoreError(
                 f"tree is identical to parent {parent} (content_hash {digest}); a generation "
@@ -626,6 +653,7 @@ class Store:
                 kind=kind,
                 created_at=time.time(),
                 note=note,
+                content_sha256=full,
             )
             (d / MANIFEST).write_text(
                 json.dumps(gen.to_dict(), indent=2, sort_keys=True), encoding="utf-8"
@@ -924,8 +952,10 @@ class Store:
         for g in gens.values():
             if g.parent and g.parent not in gens:
                 problems.append(f"{g.id} names missing parent {g.parent}")
-            actual = content_hash(self.tree_of(g.id))
-            if actual != g.content_hash:
+            tree = self.tree_of(g.id)
+            actual = content_hash(tree)
+            actual_full = content_sha256(tree)
+            if actual != g.content_hash or not g.content_sha256 or actual_full != g.content_sha256:
                 problems.append(
                     f"{g.id} tree digests to {actual}, manifest says {g.content_hash} "
                     f"(the generation was modified after it was written)"
@@ -985,31 +1015,32 @@ def ensure_ready(root: Path | str, surface: SurfaceSpec) -> Store:
     base that init writes makes opening the app enough on its own.
     """
     store = open_store(root, surface)
-    if store.get_ref("stable") is not None:
-        return store
-    existing = store.generations()
-    if existing:
-        if store.library == "production":
-            # A production pointer names the unique parentless base. The newest
-            # child is not an init, and the guard would refuse it.
-            initial = store._trusted_initial()
-            if initial is None:
-                raise StoreError(
-                    "production init can only publish the trusted initial generation"
-                )
-            store.set_ref("stable", initial, by="init", reason="trusted initial generation")
+    with store.ref_lock("stable"):
+        if store.get_ref("stable") is not None:
             return store
-        # Generations without a pointer happen when a commit skipped the ref;
-        # on a research library the newest one is what a reader means by "current".
-        store.set_ref("stable", existing[-1].id, by="init", reason="newest generation")
+        existing = store.generations()
+        if existing:
+            if store.library == "production":
+                # A production pointer names the unique parentless base. The newest
+                # child is not an init, and the guard would refuse it.
+                initial = store._trusted_initial()
+                if initial is None:
+                    raise StoreError(
+                        "production init can only publish the trusted initial generation"
+                    )
+                store.set_ref("stable", initial, by="init", reason="trusted initial generation")
+                return store
+            # Generations without a pointer happen when a commit skipped the ref;
+            # on a research library the newest one is what a reader means by "current".
+            store.set_ref("stable", existing[-1].id, by="init", reason="newest generation")
+            return store
+        gen = store.init(
+            tree={a: "" for a in surface.always_on} | {"systemprompt.md": ""},
+            kind="base",
+            note="empty base",
+        )
+        store.set_ref("stable", gen.id, by="init", reason="first generation")
         return store
-    gen = store.init(
-        tree={a: "" for a in surface.always_on} | {"systemprompt.md": ""},
-        kind="base",
-        note="empty base",
-    )
-    store.set_ref("stable", gen.id, by="init", reason="first generation")
-    return store
 
 
 __all__ = [

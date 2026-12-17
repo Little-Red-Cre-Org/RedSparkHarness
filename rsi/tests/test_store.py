@@ -23,7 +23,7 @@ from pathlib import Path
 
 from harness2.substrate.opencode import OPENCODE_SURFACE
 
-from rsi.store import Store, StoreError, content_hash, make_writable, open_store
+from rsi.store import Store, StoreError, content_hash, content_sha256, make_writable, open_store
 
 SURF = OPENCODE_SURFACE
 
@@ -223,6 +223,46 @@ class StoreTests(unittest.TestCase):
             self.store.rollback("g0002")
         self.assertIn("content does not match", str(ctx.exception))
         self.assertEqual(self.store.current().id, "g0001")
+
+    def test_pointer_refuses_a_missing_full_digest(self) -> None:
+        gen = self.store.init(tree=base_tree())
+        self.assertEqual(gen.content_sha256, content_sha256(base_tree()))
+        manifest = self.store.gen_dir(gen.id) / "manifest.json"
+        make_writable(manifest)
+        body = json.loads(manifest.read_text(encoding="utf-8"))
+        body.pop("content_sha256")
+        manifest.write_text(json.dumps(body), encoding="utf-8")
+        with self.assertRaises(StoreError) as ctx:
+            self.store.set_ref("stable", gen.id, by="init")
+        self.assertIn("content does not match", str(ctx.exception))
+        self.assertIsNone(self.store.get_ref("stable"))
+        self.assertNotEqual(self.store.generations()[0].content_sha256, content_sha256(base_tree()))
+
+    def test_concurrent_ensure_ready_publishes_one_base(self) -> None:
+        import threading
+
+        from rsi.store import ensure_ready
+
+        root = self.root.parent / "ready-race"
+        errors: list[str] = []
+
+        def open_one() -> None:
+            try:
+                ensure_ready(root, SURF)
+            except Exception as exc:
+                errors.append(type(exc).__name__ + ": " + str(exc))
+
+        threads = [threading.Thread(target=open_one) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+        self.assertEqual(errors, [])
+        self.assertEqual([thread.is_alive() for thread in threads], [False, False, False, False])
+        opened = open_store(root, SURF)
+        self.assertEqual(opened.current().id, "g0001")
+        self.assertEqual([item.id for item in opened.generations()], ["g0001"])
+        self.assertEqual(opened.current().content_sha256, content_sha256(opened.tree_of("g0001")))
 
     def test_concurrent_rollback_leaves_a_readable_pointer(self) -> None:
         self.store.init(tree=base_tree())
