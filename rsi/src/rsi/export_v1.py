@@ -33,9 +33,17 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
+import threading
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Mapping
+from typing import Iterator, Mapping
+
+try:
+    import fcntl
+except ImportError:  # Windows has no flock; the thread lock still covers this process.
+    fcntl = None
 
 from .contracts import canonical
 from .store import StoreError
@@ -43,6 +51,31 @@ from .store import StoreError
 MANIFEST_DOMAIN = b"rsh-rsi-manifest-v1\n"
 REF_DOMAIN = b"rsh-rsi-ref-v1\n"
 REVOKED_DOMAIN = b"rsh-rsi-revoked-v1\n"
+_PUBLISH_GATES: dict[str, threading.Lock] = {}
+
+
+@contextmanager
+def _publish_lock(root: Path) -> Iterator[None]:
+    """Hold the lock from the revision check through the pointer replace.
+
+    Policy publish and revocation share ``refs/.publish.lock``. A crash closes
+    the descriptor and drops the flock. Without ``fcntl`` the thread lock still
+    covers writers in this process.
+    """
+    refs = root / "refs"
+    refs.mkdir(parents=True, exist_ok=True)
+    key = str(root.resolve())
+    gate = _PUBLISH_GATES.setdefault(key, threading.Lock())
+    with gate:
+        fd = os.open(refs / ".publish.lock", os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
 
 POLICY_FIELDS = ("checklist", "contextPreferences", "toolGuidance")
 CONTEXT_FIELDS = ("preferredInstructionFiles", "prioritizePaths", "focusHints")
@@ -984,15 +1017,7 @@ def write_policy_export(
 
     public_key = load_public_key_material(public_pem)
     stable_path = root / "refs" / "stable.json"
-    _reject_rollback(stable_path, revision, public_key, key_id, "stable")
     revoked_path = root / "refs" / "revoked.json"
-    if revoked_path.exists():
-        revoked = parse_strict_json(_read_capped(revoked_path, MAX_METADATA_BYTES), ascii_keys=True)
-        _verify(public_key, _ref_message(REVOKED_DOMAIN, revoked), revoked["signature"])
-        if generation_id in revoked.get("revokedGenerations", []):
-            raise ExportError(f"{generation_id} is revoked")
-        if manifest_digest in revoked.get("revokedManifestDigests", []):
-            raise ExportError(f"{generation_id} manifest digest is revoked")
 
     ref_body = {
         "schemaVersion": 1,
@@ -1009,19 +1034,30 @@ def write_policy_export(
         **ref_body,
         "signature": _sign(private_key, _ref_message(REF_DOMAIN, ref_body)),
     }
-    gen_dir.mkdir(parents=True)
-    try:
-        _atomic_bytes(gen_dir / "policy.json", policy_bytes)
-        if experience_bytes is not None:
-            _atomic_bytes(gen_dir / "experience.json", experience_bytes)
-        _atomic_bytes(gen_dir / "manifest.v1.json", _pretty(manifest))
-        _atomic_bytes(stable_path, _pretty(stable))
-    except BaseException:
-        if not stable_path.exists():
-            import shutil
-
-            shutil.rmtree(gen_dir, ignore_errors=True)
-        raise
+    published = False
+    with _publish_lock(root):
+        if gen_dir.exists():
+            raise ExportError(f"{generation_id} already exists; generations are immutable")
+        _reject_rollback(stable_path, revision, public_key, key_id, "stable")
+        if revoked_path.exists():
+            revoked = parse_strict_json(_read_capped(revoked_path, MAX_METADATA_BYTES), ascii_keys=True)
+            _verify(public_key, _ref_message(REVOKED_DOMAIN, revoked), revoked["signature"])
+            if generation_id in revoked.get("revokedGenerations", []):
+                raise ExportError(f"{generation_id} is revoked")
+            if manifest_digest in revoked.get("revokedManifestDigests", []):
+                raise ExportError(f"{generation_id} manifest digest is revoked")
+        try:
+            gen_dir.mkdir(parents=True)
+            _atomic_bytes(gen_dir / "policy.json", policy_bytes)
+            if experience_bytes is not None:
+                _atomic_bytes(gen_dir / "experience.json", experience_bytes)
+            _atomic_bytes(gen_dir / "manifest.v1.json", _pretty(manifest))
+            _atomic_bytes(stable_path, _pretty(stable))
+            published = True
+        except BaseException:
+            if not published:
+                shutil.rmtree(gen_dir, ignore_errors=True)
+            raise
     return {
         "generation": generation_id,
         "revision": revision,
@@ -1059,31 +1095,32 @@ def write_revocation(
     root = assert_independent_root(dest)
     public_key = load_public_key_material(public_pem)
     path = root / "refs" / "revoked.json"
-    previous = _reject_rollback(path, revision, public_key, key_id, "revoked")
-    if previous is not None:
-        for label, old_key, new_values in (
-            ("generation", "revokedGenerations", revoked_generations),
-            ("digest", "revokedManifestDigests", revoked_manifest_digests),
-            ("signer", "revokedSignerKeyIds", revoked_signer_key_ids or []),
-        ):
-            missing = [item for item in previous.get(old_key, []) if item not in new_values]
-            if missing:
-                raise ExportError(
-                    f"revocation revision dropped a previously revoked {label}: " + ", ".join(missing)
-                )
-    body = {
-        "schemaVersion": 1,
-        "workspaceId": workspace_id,
-        "revision": revision,
-        "updatedAt": updated_at,
-        "revokedGenerations": list(revoked_generations),
-        "revokedManifestDigests": list(revoked_manifest_digests),
-        "revokedSignerKeyIds": list(revoked_signer_key_ids or []),
-        "reason": reason,
-        "signer": {"keyId": key_id, "algorithm": "ed25519", "signedAt": updated_at},
-    }
-    signed = {**body, "signature": _sign(private_key, _ref_message(REVOKED_DOMAIN, body))}
-    _atomic_bytes(path, _pretty(signed))
+    with _publish_lock(root):
+        previous = _reject_rollback(path, revision, public_key, key_id, "revoked")
+        if previous is not None:
+            for label, old_key, new_values in (
+                ("generation", "revokedGenerations", revoked_generations),
+                ("digest", "revokedManifestDigests", revoked_manifest_digests),
+                ("signer", "revokedSignerKeyIds", revoked_signer_key_ids or []),
+            ):
+                missing = [item for item in previous.get(old_key, []) if item not in new_values]
+                if missing:
+                    raise ExportError(
+                        f"revocation revision dropped a previously revoked {label}: " + ", ".join(missing)
+                    )
+        body = {
+            "schemaVersion": 1,
+            "workspaceId": workspace_id,
+            "revision": revision,
+            "updatedAt": updated_at,
+            "revokedGenerations": list(revoked_generations),
+            "revokedManifestDigests": list(revoked_manifest_digests),
+            "revokedSignerKeyIds": list(revoked_signer_key_ids or []),
+            "reason": reason,
+            "signer": {"keyId": key_id, "algorithm": "ed25519", "signedAt": updated_at},
+        }
+        signed = {**body, "signature": _sign(private_key, _ref_message(REVOKED_DOMAIN, body))}
+        _atomic_bytes(path, _pretty(signed))
     return {"revision": revision, "path": str(path)}
 
 

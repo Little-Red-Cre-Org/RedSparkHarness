@@ -19,8 +19,10 @@ from __future__ import annotations
 import hashlib
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from rsi.contracts import canonical, rsh_session_policy_ok
 from rsi.export_v1 import (
@@ -192,6 +194,79 @@ class ExportV1Tests(unittest.TestCase):
                 revoked_manifest_digests=[],
                 reason="drop the previous revocation",
             )
+
+    def _export(self, root: Path, private, pem: str, generation: str, revision: int) -> None:
+        write_policy_export(
+            root,
+            private_key=private,
+            key_id="signer-restricted-export",
+            public_pem=pem,
+            workspace_id="ws-restricted-test",
+            policy=RESTRICTED_POLICY,
+            experience=RESTRICTED_EXPERIENCE,
+            allowed_fields=list(POLICY_FIELDS),
+            created_at=CREATED,
+            reason="restricted test",
+            generation_id=generation,
+            revision=revision,
+        )
+
+    def test_failed_publish_removes_an_unpublished_generation(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "store"
+        private, pem = new_export_key()
+        self._export(root, private, pem, "g0001", 1)
+        stable = (root / "refs" / "stable.json").read_bytes()
+        from rsi import export_v1 as export_mod
+
+        original = export_mod._atomic_bytes
+
+        def boom(path: Path, data: bytes) -> None:
+            if path.name == "manifest.v1.json":
+                raise ExportError("manifest write failed")
+            original(path, data)
+
+        with patch("rsi.export_v1._atomic_bytes", side_effect=boom):
+            with self.assertRaises(ExportError) as failed:
+                self._export(root, private, pem, "g0002", 2)
+        self.assertIn("manifest write failed", str(failed.exception))
+        self.assertFalse((root / "generations" / "g0002").exists())
+        self.assertEqual((root / "refs" / "stable.json").read_bytes(), stable)
+        self.assertTrue((root / "generations" / "g0001" / "manifest.v1.json").is_file())
+
+    def test_concurrent_publish_keeps_one_revision(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "store"
+        private, pem = new_export_key()
+        self._export(root, private, pem, "g0001", 1)
+        errors: list[str] = []
+
+        def publish(generation: str) -> None:
+            try:
+                self._export(root, private, pem, generation, 2)
+            except ExportError as exc:
+                errors.append(str(exc))
+
+        threads = [
+            threading.Thread(target=publish, args=("g0002",)),
+            threading.Thread(target=publish, args=("g0003",)),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+        self.assertEqual([thread.is_alive() for thread in threads], [False, False])
+        present = [
+            name
+            for name in ("g0002", "g0003")
+            if (root / "generations" / name).is_dir()
+        ]
+        self.assertEqual(present, [json.loads((root / "refs" / "stable.json").read_text(encoding="utf-8"))["generation"]])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("does not advance", errors[0])
+        self.assertEqual(len(present), 1)
 
 
 if __name__ == "__main__":
