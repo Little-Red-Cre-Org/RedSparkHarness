@@ -28,7 +28,13 @@ import sys
 
 from .contracts import FORMAT_VERSION, SCORER_VERSION, sha256_canonical
 from .taskset import TASKS_BY_ID, grade
-from .trials import Trust, verify_signature
+from .trials import (
+    Trust,
+    task_full_digest,
+    task_input_digest,
+    task_output_digest,
+    verify_signature,
+)
 
 
 def score_request(req: dict) -> dict:
@@ -72,6 +78,19 @@ def score_request(req: dict) -> dict:
     task = TASKS_BY_ID.get(base["task_id"])
     if task is None:
         base["status"] = "unknown-task"
+        return _sign(trust, base)
+    if identity.get("task_id") and identity.get("task_id") != base["task_id"]:
+        base["status"] = "crossed-task"
+        return _sign(trust, base)
+    live_input = task_input_digest(task.id, task.prompt, task.files)
+    live_output = task_output_digest(task.expected())
+    live_full = task_full_digest(task.id, task.prompt, task.files, task.expected())
+    if (
+        identity.get("task_digest") != live_input
+        or identity.get("task_output_digest") != live_output
+        or identity.get("task_full_digest") != live_full
+    ):
+        base["status"] = "task-changed"
         return _sign(trust, base)
     graded = grade(task, answer.decode("utf-8", errors="replace"))
     base.update(

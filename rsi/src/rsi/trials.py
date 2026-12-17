@@ -58,6 +58,8 @@ IDENTITY_FIELDS = (
     "side",
     "task_id",
     "task_digest",
+    "task_output_digest",
+    "task_full_digest",
     "tree_digest",
     "tree_sha256",
     "candidate_digest",
@@ -110,6 +112,121 @@ def task_input_digest(task_id: str, prompt: str, files: Mapping[str, str]) -> st
     return sha256_canonical(body)
 
 
+def task_output_digest(expected: str) -> str:
+    """Full SHA-256 of the task's declared output, not of a trial answer."""
+    return hashlib.sha256(expected.encode("utf-8")).hexdigest()
+
+
+def task_full_digest(task_id: str, prompt: str, files: Mapping[str, str], expected: str) -> str:
+    """Content, inputs, and the declared output in one digest."""
+    return sha256_canonical(
+        {
+            "id": task_id,
+            "prompt": prompt,
+            "files": {name: files[name] for name in sorted(files)},
+            "expected": expected,
+        }
+    )
+
+
+def frozen_task_digests(task: object) -> dict[str, str]:
+    """Digests of the task object that will actually be written and graded."""
+    task_id = str(getattr(task, "id", "") or "")
+    prompt = str(getattr(task, "prompt", "") or "")
+    files = getattr(task, "files", {}) or {}
+    try:
+        expected = str(task.expected())  # type: ignore[attr-defined]
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise TrialError(f"task {task_id or '?'} output spec is unreadable: {exc}") from exc
+    return {
+        "task_digest": task_input_digest(task_id, prompt, files),
+        "task_output_digest": task_output_digest(expected),
+        "task_full_digest": task_full_digest(task_id, prompt, files, expected),
+    }
+
+
+def assert_frozen_task(
+    ident: Mapping,
+    task: object,
+    *,
+    answer: bytes | None = None,
+    receipt: Mapping | None = None,
+) -> None:
+    """The live task bytes must still be the frozen content, inputs, and output spec.
+
+    Registration checks the declared output. Scoring and adoption also check the
+    sealed answer bytes against the execution receipt.
+    """
+    if str(getattr(task, "id", "") or "") != ident.get("task_id"):
+        raise TrialError(
+            "task "
+            + str(getattr(task, "id", "") or "")
+            + " is not trial task "
+            + str(ident.get("task_id") or "")
+        )
+    live = frozen_task_digests(task)
+    if ident.get("task_digest") != live["task_digest"]:
+        raise TrialError(f"task {ident.get('task_id')} inputs do not match the frozen digest")
+    if ident.get("task_output_digest") != live["task_output_digest"]:
+        raise TrialError(f"task {ident.get('task_id')} output spec does not match the frozen digest")
+    if ident.get("task_full_digest") != live["task_full_digest"]:
+        raise TrialError(f"task {ident.get('task_id')} full digest does not match the frozen task")
+    if answer is None and receipt is None:
+        return
+    if not isinstance(receipt, Mapping):
+        raise TrialError("sealed output needs its execution receipt")
+    got = hashlib.sha256(answer or b"").hexdigest()
+    if got != receipt.get("answer_sha256") or len(answer or b"") != receipt.get("answer_bytes"):
+        raise TrialError("trial output does not match the sealed receipt")
+    embedded = receipt.get("identity")
+    if isinstance(embedded, Mapping) and embedded.get("task_id") not in (None, ident.get("task_id")):
+        raise TrialError("receipt task does not match the frozen trial")
+
+
+def assert_partition(trials: list) -> None:
+    """One task id belongs to one purpose. Train, promotion, and blind do not share it."""
+    owners: dict[str, str] = {}
+    for ident in trials:
+        task_id = str(ident.get("task_id") or "")
+        purpose = str(ident.get("purpose") or "")
+        previous = owners.get(task_id)
+        if previous is not None and previous != purpose:
+            raise TrialError(f"task {task_id} crosses partitions {previous} and {purpose}")
+        owners[task_id] = purpose
+
+
+def assert_cas_parent(store: Store, batch: Mapping) -> None:
+    """The baseline named by the batch must be the parent generation's real tree."""
+    parent_id = str(batch.get("parent_id") or "")
+    if not parent_id:
+        raise TrialError("the batch has no CAS parent")
+    try:
+        parent = store.get(parent_id)
+        tree = store.tree_of(parent_id)
+    except StoreError as exc:
+        raise TrialError(f"baseline parent {parent_id} is not in the store") from exc
+    full = content_sha256(tree)
+    if parent.content_hash != batch.get("parent_digest") or full != batch.get("parent_sha256"):
+        raise TrialError(
+            f"parent {parent_id} is not the CAS tree "
+            f"({parent.content_hash}/{full}); the batch names "
+            f"{batch.get('parent_digest')}/{batch.get('parent_sha256')}"
+        )
+    if batch.get("baseline_digest") != parent.content_hash or batch.get("baseline_sha256") != full:
+        raise TrialError("baseline is not the CAS parent")
+    for ident in batch.get("trials") or []:
+        if (
+            ident.get("parent_id") != parent_id
+            or ident.get("parent_digest") != parent.content_hash
+            or ident.get("parent_sha256") != full
+        ):
+            raise TrialError("trial " + str(ident.get("trial_id")) + " does not name the CAS parent")
+        if ident.get("side") == "baseline" and (
+            ident.get("tree_digest") != parent.content_hash or ident.get("tree_sha256") != full
+        ):
+            raise TrialError("baseline trial is not bound to the CAS parent")
+
+
 def freeze_identity(fields: Mapping) -> dict:
     missing = [key for key in IDENTITY_FIELDS if key not in fields]
     if missing:
@@ -124,6 +241,9 @@ def freeze_identity(fields: Mapping) -> dict:
     if body["scorer_version"] != SCORER_VERSION:
         raise TrialError("scorer version is not " + SCORER_VERSION)
     _hex64(body["tree_sha256"], "tree_sha256")
+    _hex64(body["task_digest"], "task_digest")
+    _hex64(body["task_output_digest"], "task_output_digest")
+    _hex64(body["task_full_digest"], "task_full_digest")
     if body["parent_id"]:
         _hex64(body["parent_sha256"], "parent_sha256")
     elif body["parent_sha256"] != "":
@@ -301,6 +421,9 @@ def plan_batch(
     _hex64(parent_sha256, "parent_sha256")
     _hex64(candidate_sha256, "candidate_sha256")
     _hex64(baseline_sha256, "baseline_sha256")
+    if baseline_digest != parent_digest or baseline_sha256 != parent_sha256:
+        raise TrialError("baseline is not the CAS parent")
+    owners: dict[str, str] = {}
     trials: list[dict] = []
     for purpose, tasks in purpose_tasks.items():
         if purpose not in PURPOSES:
@@ -308,6 +431,11 @@ def plan_batch(
         if not tasks:
             raise TrialError(f"purpose {purpose} has no tasks")
         for task in tasks:
+            previous = owners.get(task.id)
+            if previous is not None and previous != purpose:
+                raise TrialError(f"task {task.id} crosses partitions {previous} and {purpose}")
+            owners[task.id] = purpose
+            digests = frozen_task_digests(task)
             for side in sides:
                 if side not in SIDES:
                     raise TrialError(f"unknown side {side!r}")
@@ -323,7 +451,9 @@ def plan_batch(
                             "trial_id": f"{purpose}/{side}/{task.id}",
                             "side": side,
                             "task_id": task.id,
-                            "task_digest": task_input_digest(task.id, task.prompt, task.files),
+                            "task_digest": digests["task_digest"],
+                            "task_output_digest": digests["task_output_digest"],
+                            "task_full_digest": digests["task_full_digest"],
                             "tree_digest": tree,
                             "tree_sha256": tree_sha,
                             "candidate_digest": candidate_digest,
@@ -368,13 +498,18 @@ def plan_batch(
     }
 
 
-def register_batch(ledger: Ledger, trust: Trust, batch: dict, runs_root: Path) -> Path:
+def register_batch(
+    ledger: Ledger, trust: Trust, batch: dict, runs_root: Path, *, store: Store
+) -> Path:
     """Sign the batch. Refuse when a listed trial already has a sealed result."""
     path = ledger.batch_path(batch["batch_id"])
     if path.exists():
         raise TrialError(f"batch {batch['batch_id']} is already registered")
+    assert_cas_parent(store, batch)
+    assert_partition(batch["trials"])
     for ident in batch["trials"]:
         check_identity(ident)
+        _assert_catalog_task(ident)
         state = inspect_run(run_dir(runs_root, ident), ident, trust)
         if state in ("resume", "terminal"):
             raise TrialError(
@@ -391,6 +526,7 @@ def register_batch(ledger: Ledger, trust: Trust, batch: dict, runs_root: Path) -
 def adhoc_identity(adapter, task_id: str, harness_dir: Path | None, run_id: str, *, timeout) -> dict:
     """Identity for a caller that did not pre-register. Not adoptable."""
     task = adapter.by_id[task_id]
+    digests = frozen_task_digests(task)
     tree = adapter._harness_tree(harness_dir)
     model = str(getattr(adapter, "eval_model", "") or os.environ.get("RSI_AGENT_MODEL") or "unspecified")
     environment = str(getattr(adapter, "eval_environment", "") or os.environ.get("RSI_EVAL_ENVIRONMENT") or "local")
@@ -403,7 +539,9 @@ def adhoc_identity(adapter, task_id: str, harness_dir: Path | None, run_id: str,
             "trial_id": run_id,
             "side": "candidate",
             "task_id": task_id,
-            "task_digest": task_input_digest(task.id, task.prompt, task.files),
+            "task_digest": digests["task_digest"],
+            "task_output_digest": digests["task_output_digest"],
+            "task_full_digest": digests["task_full_digest"],
             "tree_digest": content_hash(tree),
             "tree_sha256": content_sha256(tree),
             "candidate_digest": content_hash(tree),
@@ -462,6 +600,51 @@ def _answer_bytes(text: str) -> bytes:
     return data
 
 
+def _assert_catalog_task(ident: Mapping, adapter=None) -> object:
+    """Resolve the task that will be written, and require it to match the freeze."""
+    task_id = str(ident.get("task_id") or "")
+    if adapter is not None:
+        task = adapter.by_id.get(task_id) if hasattr(adapter, "by_id") else None
+    else:
+        from . import taskset
+
+        task = taskset.TASKS_BY_ID.get(task_id)
+    if task is None:
+        raise TrialError(f"unknown task {task_id}")
+    assert_frozen_task(ident, task)
+    return task
+
+
+def _assert_trial_parent(
+    ident: Mapping, store: Store | None, harness: Mapping[str, str] | None = None
+) -> None:
+    """A baseline harness is the CAS parent. A named parent must be that generation."""
+    if ident.get("side") == "baseline" and ident.get("parent_id"):
+        mismatched = (
+            ident.get("tree_digest") != ident.get("parent_digest")
+            or ident.get("tree_sha256") != ident.get("parent_sha256")
+        )
+        if harness is not None and (
+            content_hash(harness) != ident.get("parent_digest")
+            or content_sha256(harness) != ident.get("parent_sha256")
+        ):
+            mismatched = True
+        if mismatched:
+            raise TrialError("baseline harness is not the CAS parent")
+    if store is None or not ident.get("parent_id"):
+        return
+    try:
+        parent = store.get(str(ident["parent_id"]))
+        tree = store.tree_of(parent.id)
+    except StoreError as exc:
+        raise TrialError(
+            "parent " + str(ident.get("parent_id")) + " is not in the store"
+        ) from exc
+    full = content_sha256(tree)
+    if parent.content_hash != ident.get("parent_digest") or full != ident.get("parent_sha256"):
+        raise TrialError("parent id does not match the CAS tree")
+
+
 def execute_sealed(
     adapter,
     task_id: str,
@@ -472,6 +655,7 @@ def execute_sealed(
     identity: dict | None = None,
     trust: Trust | None = None,
     retry_limit: int = 0,
+    store: Store | None = None,
 ) -> Path:
     """Run one trial, or return a sealed directory for this same identity.
 
@@ -486,6 +670,7 @@ def execute_sealed(
     )
     if ident["task_id"] != task_id:
         raise TrialError(f"trial task {ident['task_id']} != requested {task_id}")
+    _assert_catalog_task(ident, adapter)
     trust = trust or Trust.open(Path(adapter.root) / ".trust")
     dest = run_dir(adapter.root, ident)
     state = inspect_run(dest, ident, trust)
@@ -493,6 +678,7 @@ def execute_sealed(
         return dest
 
     tree = adapter._harness_tree(harness_dir)
+    _assert_trial_parent(ident, store, tree)
     if content_hash(tree) != ident["tree_digest"] or content_sha256(tree) != ident["tree_sha256"]:
         raise TrialError(
             "harness digest "
@@ -645,11 +831,21 @@ def _publish(partial: Path, dest: Path) -> None:
     os.rename(partial, dest)
 
 
-def run_batch(adapter, batch: dict, harness_dirs: Mapping[str, Path | None], trust: Trust, *, timeout: int) -> list[dict]:
+def run_batch(
+    adapter,
+    batch: dict,
+    harness_dirs: Mapping[str, Path | None],
+    trust: Trust,
+    *,
+    timeout: int,
+    store: Store | None = None,
+) -> list[dict]:
     """Execute every pre-registered trial. One failure does not drop the rest."""
     rows = []
     for ident in batch["trials"]:
         try:
+            check_identity(ident)
+            _assert_catalog_task(ident, adapter)
             dest = execute_sealed(
                 adapter,
                 ident["task_id"],
@@ -659,8 +855,11 @@ def run_batch(adapter, batch: dict, harness_dirs: Mapping[str, Path | None], tru
                 identity=ident,
                 trust=trust,
                 retry_limit=int(batch.get("retry_limit") or 0),
+                store=store,
             )
             rows.append({"identity": ident, "dest": dest, "state": inspect_run(dest, ident, trust)})
+        except TrialError:
+            raise
         except Exception as exc:
             rows.append(
                 {
@@ -718,7 +917,7 @@ def require_score_credential(score: Mapping) -> None:
         raise AdoptionError("a synthetic replay receipt cannot replace a score credential")
 
 
-def score_sealed(task_id: str, answer: bytes, receipt: dict, trust: Trust) -> dict:
+def score_sealed(task_id: str, answer: bytes, receipt: dict, trust: Trust, *, store: Store | None = None) -> dict:
     """Grade sealed bytes in a child process. The child is not given a workspace path.
 
     The child receives the execution and scorer keys so it can check the
@@ -731,6 +930,13 @@ def score_sealed(task_id: str, answer: bytes, receipt: dict, trust: Trust) -> di
         )
     if not verify_signature(trust, "execution", receipt):
         raise TrialError("execution receipt signature does not verify")
+    embedded = receipt.get("identity") if isinstance(receipt.get("identity"), Mapping) else {}
+    if embedded.get("task_id") != task_id:
+        raise TrialError(f"score task {task_id} does not match the sealed trial {embedded.get('task_id')}")
+    task = _assert_catalog_task(embedded)
+    assert_frozen_task(embedded, task)
+    if store is not None:
+        _assert_trial_parent(embedded, store, None)
     view = _scorer_view(trust)
     request = {
         "task_id": task_id,
@@ -758,10 +964,17 @@ def score_sealed(task_id: str, answer: bytes, receipt: dict, trust: Trust) -> di
     return score
 
 
-def score_batch(ledger: Ledger, trust: Trust, batch: dict, runs_root: Path) -> list[dict]:
+def score_batch(
+    ledger: Ledger, trust: Trust, batch: dict, runs_root: Path, *, store: Store
+) -> list[dict]:
     """Score every trial. Missing and rejected trials stay in the list."""
+    assert_cas_parent(store, batch)
+    assert_partition(list(batch["trials"]))
     scores = []
     for ident in batch["trials"]:
+        ident = check_identity(ident)
+        task = _assert_catalog_task(ident)
+        _assert_trial_parent(ident, store, None)
         dest = run_dir(runs_root, ident)
         receipt_path = dest / "execution.json"
         answer_path = dest / "answer.txt"
@@ -770,7 +983,8 @@ def score_batch(ledger: Ledger, trust: Trust, batch: dict, runs_root: Path) -> l
         if receipt is None or inspect_run(dest, ident, trust) not in ("resume", "terminal"):
             score = _unsigned_rejection(ident, answer, status="missing")
         else:
-            score = score_sealed(ident["task_id"], answer, receipt, trust)
+            assert_frozen_task(ident, task)
+            score = score_sealed(ident["task_id"], answer, receipt, trust, store=store)
             if score.get("binding_digest") != ident["binding_digest"]:
                 score = _unsigned_rejection(ident, answer, status="identity")
         _atomic_text(ledger.score_path(ident["binding_digest"]), canonical(score))
@@ -867,6 +1081,10 @@ def _fresh_scores(trust: Trust, batch: dict, runs_root: Path) -> list[dict]:
     scores = []
     for ident in batch["trials"]:
         ident = check_identity(ident)
+        try:
+            task = _assert_catalog_task(ident)
+        except TrialError as exc:
+            raise AdoptionError(str(exc)) from exc
         if ident["batch_id"] != batch["batch_id"]:
             raise AdoptionError("trial " + ident["trial_id"] + " belongs to another batch")
         if ident["side"] == "candidate" and (
@@ -886,6 +1104,10 @@ def _fresh_scores(trust: Trust, batch: dict, runs_root: Path) -> list[dict]:
             raise AdoptionError("trial " + ident["trial_id"] + " has no sealed execution")
         receipt = _read_json(dest / "execution.json")
         answer = (dest / "answer.txt").read_bytes()
+        try:
+            assert_frozen_task(ident, task, answer=answer, receipt=receipt or {})
+        except TrialError as exc:
+            raise AdoptionError(str(exc)) from exc
         score = score_sealed(ident["task_id"], answer, receipt or {}, trust)
         require_score_credential(score)
         if not score.get("scoreable") or score.get("binding_digest") != ident["binding_digest"]:
@@ -934,6 +1156,11 @@ def adopt(
     _hex64(str(batch.get("parent_sha256") or ""), "parent_sha256")
     if content_hash(tree) != batch["candidate_digest"] or content_sha256(tree) != batch["candidate_sha256"]:
         raise AdoptionError("candidate tree digest does not match the registered batch")
+    try:
+        assert_cas_parent(store, batch)
+        assert_partition(list(batch["trials"]))
+    except TrialError as exc:
+        raise AdoptionError(str(exc)) from exc
     scores = _fresh_scores(trust, batch, runs_root)
     _require_complete(batch, scores)
     stored_mismatch = _stored_scores_mismatch(ledger, scores)
@@ -1096,7 +1323,11 @@ __all__ = [
     "Trust",
     "adhoc_identity",
     "adopt",
+    "assert_cas_parent",
+    "assert_frozen_task",
+    "assert_partition",
     "diff_for",
+    "frozen_task_digests",
     "execute_sealed",
     "export_generation_manifest",
     "inspect_run",
@@ -1109,5 +1340,8 @@ __all__ = [
     "run_dir",
     "score_batch",
     "score_sealed",
+    "task_full_digest",
+    "task_input_digest",
+    "task_output_digest",
     "verify_signature",
 ]

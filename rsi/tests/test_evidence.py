@@ -229,9 +229,9 @@ class EvidenceCase(unittest.TestCase):
             "execution_policy": "sealed-v1",
         }
         fields.update(overrides)
-        from rsi.trials import task_input_digest
+        from rsi.trials import frozen_task_digests
 
-        fields["task_digest"] = task_input_digest(task.id, task.prompt, task.files)
+        fields.update(frozen_task_digests(task))
         return freeze_identity(fields)
 
     def _run(self, tree: dict, identity: dict, runner: ScriptedRunner) -> Path:
@@ -347,13 +347,13 @@ class EvidenceCase(unittest.TestCase):
 
     def test_register_before_results_and_refuse_a_late_register(self) -> None:
         batch = self._batch(self.good)
-        path = register_batch(self.ledger, self.trust, batch, self.adapter.root)
+        path = register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
         self.assertTrue(path.is_file())
         for ident in batch["trials"]:
             self.assertFalse(run_dir(self.adapter.root, ident).exists())
         self._execute_batch(batch)
         with self.assertRaises(TrialError):
-            register_batch(self.ledger, self.trust, batch, self.adapter.root)
+            register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
 
     def test_blind_rows_cannot_enter_a_proposal(self) -> None:
         with self.assertRaises(ValueError):
@@ -371,9 +371,9 @@ class EvidenceCase(unittest.TestCase):
 
     def test_incomplete_and_tampered_batches_do_not_move_stable(self) -> None:
         batch = self._batch(self.good)
-        register_batch(self.ledger, self.trust, batch, self.adapter.root)
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
         self._execute_batch(batch)
-        scores = score_batch(self.ledger, self.trust, batch, self.adapter.root)
+        scores = score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
         self.assertEqual(len(scores), len(batch["trials"]))
         score_path = self.ledger.score_path(batch["trials"][0]["binding_digest"])
         score_path.unlink()
@@ -381,7 +381,7 @@ class EvidenceCase(unittest.TestCase):
             self._adopt(self.good, batch["batch_id"])
         self.assertEqual(self.store.current().id, "g0001")
 
-        score_batch(self.ledger, self.trust, batch, self.adapter.root)
+        score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
         forged = json.loads(self.ledger.batch_path(batch["batch_id"]).read_text(encoding="utf-8"))
         forged["trials"] = forged["trials"][:-1]
         self.ledger.batch_path(batch["batch_id"]).write_text(json.dumps(forged), encoding="utf-8")
@@ -391,9 +391,9 @@ class EvidenceCase(unittest.TestCase):
 
     def test_parent_move_and_crash_leave_stable_unchanged(self) -> None:
         batch = self._batch(self.good)
-        register_batch(self.ledger, self.trust, batch, self.adapter.root)
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
         self._execute_batch(batch)
-        score_batch(self.ledger, self.trust, batch, self.adapter.root)
+        score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
         adopted = self._adopt(self.good, batch["batch_id"])
         self.assertEqual(adopted.id, "g0002")
         with self.assertRaises(ParentMoved):
@@ -403,9 +403,9 @@ class EvidenceCase(unittest.TestCase):
 
         fresh = self._fresh_store()
         batch2 = self._batch(self.good, store=fresh, batch_id="batch-crash")
-        register_batch(self.ledger, self.trust, batch2, self.adapter.root)
+        register_batch(self.ledger, self.trust, batch2, self.adapter.root, store=fresh)
         self._execute_batch(batch2)
-        score_batch(self.ledger, self.trust, batch2, self.adapter.root)
+        score_batch(self.ledger, self.trust, batch2, self.adapter.root, store=fresh)
 
         def crash(name, gen_id, *, by="", reason=""):
             raise StoreError("crash before the pointer moves")
@@ -425,9 +425,9 @@ class EvidenceCase(unittest.TestCase):
 
     def test_concurrent_adopts_one_parent_moved(self) -> None:
         batch = self._batch(self.good, batch_id="batch-race")
-        register_batch(self.ledger, self.trust, batch, self.adapter.root)
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
         self._execute_batch(batch)
-        score_batch(self.ledger, self.trust, batch, self.adapter.root)
+        score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
         ctx = multiprocessing.get_context("fork")
         queue = ctx.Queue()
         args = (
@@ -593,6 +593,7 @@ class EvidenceCase(unittest.TestCase):
                 {"baseline": parent, "candidate": cand},
                 self.trust,
                 timeout=30,
+                store=self.store,
             )
 
     def _adopt(self, tree: dict, batch_id: str):
@@ -636,7 +637,7 @@ class EvidenceCase(unittest.TestCase):
                 ident = freeze_identity(ident)
             rebound.append(ident)
         batch["trials"] = rebound
-        register_batch(self.ledger, self.trust, batch, self.adapter.root)
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
         with self.assertRaises(AdoptionError):
             self._adopt(self.good, batch["batch_id"])
         self.assertEqual(self.store.current().id, "g0001")
@@ -665,6 +666,147 @@ class EvidenceCase(unittest.TestCase):
         self.assertTrue((view / "scorer.key").is_file())
         roles = json.loads((view / "roles.json").read_text(encoding="utf-8"))
         self.assertNotIn("orchestrator", roles["roles"])
+
+    def test_same_id_wrong_parent_and_crossed_tasks_are_refused(self) -> None:
+        from dataclasses import replace
+
+        from rsi.score_child import score_request
+        from rsi.taskset import TASKS_BY_ID
+
+        shared = [TASKS_BY_ID["csv-sum-0"]]
+        with self.assertRaises(TrialError) as crossed:
+            self._batch_for(shared, shared)
+        self.assertIn("crosses partitions", str(crossed.exception))
+
+        changed = self._batch(self.good)
+        forged_trials = []
+        for ident in changed["trials"]:
+            ident = dict(ident)
+            ident["task_digest"] = "ab" * 32
+            ident.pop("binding_digest", None)
+            forged_trials.append(freeze_identity(ident))
+        changed["trials"] = forged_trials
+        with self.assertRaises(TrialError) as mutated:
+            register_batch(
+                self.ledger, self.trust, changed, self.adapter.root, store=self.store
+            )
+        self.assertIn("frozen digest", str(mutated.exception))
+
+        missing_parent = self._batch(self.good, batch_id="missing-parent")
+        missing_parent["parent_id"] = "g0099"
+        with self.assertRaises(TrialError) as missing:
+            register_batch(
+                self.ledger, self.trust, missing_parent, self.adapter.root, store=self.store
+            )
+        self.assertIn("not in the store", str(missing.exception))
+
+        wrong_parent = self._batch(self.good, batch_id="wrong-parent")
+        wrong_parent["parent_sha256"] = "cd" * 32
+        with self.assertRaises(TrialError):
+            register_batch(
+                self.ledger, self.trust, wrong_parent, self.adapter.root, store=self.store
+            )
+
+        baseline = self._identity(
+            self.base, side="baseline", trial_id="train/baseline/" + self.task_id
+        )
+        moved = dict(baseline)
+        moved["parent_sha256"] = "ab" * 32
+        moved.pop("binding_digest", None)
+        moved = freeze_identity(moved)
+        with self.assertRaises(TrialError) as baseline_error:
+            self._run(self.base, moved, ScriptedRunner())
+        self.assertIn("CAS parent", str(baseline_error.exception))
+
+        original = self.adapter.by_id[self.task_id]
+        changed_task = replace(original, prompt=original.prompt + "\nchanged content\n")
+        ident = self._identity(self.good, batch_id="content-change", trial_id="train/candidate/changed")
+        self.adapter.by_id[self.task_id] = changed_task
+        try:
+            with self.assertRaises(TrialError) as content_error:
+                self._run(self.good, ident, ScriptedRunner())
+            self.assertIn("frozen digest", str(content_error.exception))
+        finally:
+            self.adapter.by_id[self.task_id] = original
+
+        scored = self._identity(self.good, batch_id="score-change", trial_id="train/candidate/score")
+        dest = self._run(self.good, scored, ScriptedRunner())
+        answer = (dest / "answer.txt").read_bytes()
+        receipt = json.loads((dest / "execution.json").read_text(encoding="utf-8"))
+        with self.assertRaises(TrialError) as cross_score:
+            score_sealed("date-gap-400", answer, receipt, self.trust)
+        self.assertIn("does not match", str(cross_score.exception))
+
+        TASKS_BY_ID[self.task_id] = changed_task
+        try:
+            with self.assertRaises(TrialError):
+                score_sealed(self.task_id, answer, receipt, self.trust)
+            child = score_request(
+                {
+                    "task_id": self.task_id,
+                    "answer_b64": __import__("base64").b64encode(answer).decode("ascii"),
+                    "receipt": receipt,
+                    "trust_root": str(self.trust.root),
+                }
+            )
+        finally:
+            TASKS_BY_ID[self.task_id] = original
+        self.assertEqual(child["status"], "task-changed")
+        self.assertFalse(child["scoreable"])
+
+        batch = self._batch(self.good, batch_id="adopt-parent")
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self._execute_batch(batch)
+        score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        stored = json.loads(self.ledger.batch_path(batch["batch_id"]).read_text(encoding="utf-8"))
+        stored["parent_sha256"] = "ef" * 32
+        stored["baseline_sha256"] = "ef" * 32
+        rebound = []
+        for ident in stored["trials"]:
+            ident = dict(ident)
+            ident["parent_sha256"] = "ef" * 32
+            if ident["side"] == "baseline":
+                ident["tree_sha256"] = "ef" * 32
+            ident.pop("binding_digest", None)
+            ident.pop("signature", None)
+            rebound.append(freeze_identity(ident))
+        stored["trials"] = rebound
+        stored.pop("signature", None)
+        stored["signature"] = self.trust.sign("orchestrator", stored)
+        self.ledger.batch_path(batch["batch_id"]).write_text(
+            json.dumps(stored), encoding="utf-8"
+        )
+        with self.assertRaises(AdoptionError) as adopt_error:
+            self._adopt(self.good, batch["batch_id"])
+        self.assertIn("CAS", str(adopt_error.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+
+    def _batch_for(self, train: list, promotion: list) -> dict:
+        parent = self.store.current()
+        parent_tree = self.store.tree_of(parent.id)
+        parent_full = content_sha256(parent_tree)
+        return plan_batch(
+            experiment_id="exp-evidence",
+            batch_id="batch-crossed",
+            batch_kind="promotion-decision",
+            parent_id=parent.id,
+            parent_digest=parent.content_hash,
+            parent_sha256=parent_full,
+            candidate_digest=content_hash(self.good),
+            candidate_sha256=content_sha256(self.good),
+            baseline_digest=parent.content_hash,
+            baseline_sha256=parent_full,
+            purpose_tasks={"train": train, "promotion": promotion},
+            sides=("baseline", "candidate"),
+            model="unspecified",
+            proposer_model="unspecified",
+            reasoning="",
+            environment="local",
+            repo_snapshot="unpinned",
+            permissions="workspace-only",
+            budget="30",
+            seed="0",
+        )
 
 
 class ProductionLibraryTests(unittest.TestCase):

@@ -265,9 +265,9 @@ def improve(
         return [adapter.by_id[task_id] for task_id in ids]
 
     def _measure(batch: dict, harness_dirs: dict) -> tuple[dict, list[dict]]:
-        register_batch(ledger, trust, batch, Path(adapter.root))
-        run_batch(adapter, batch, harness_dirs, trust, timeout=timeout_per_task)
-        scores = score_batch(ledger, trust, batch, Path(adapter.root))
+        register_batch(ledger, trust, batch, Path(adapter.root), store=store)
+        run_batch(adapter, batch, harness_dirs, trust, timeout=timeout_per_task, store=store)
+        scores = score_batch(ledger, trust, batch, Path(adapter.root), store=store)
         return prompt_summary(adapter, batch, scores, Path(adapter.root)), scores
 
     for rnd in range(1, rounds + 1):
