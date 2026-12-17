@@ -1,5 +1,6 @@
 /** Descriptor ownership of the Desktop Host byte pipes across a clean stop. */
-import { fstatSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs'
+import { fstatSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import type { Readable, Writable } from 'node:stream'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -10,6 +11,17 @@ const roots: string[] = []
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
+
+/**
+ * Wait until a stream has released its descriptor.
+ * @param stream - pipe end already asked to close.
+ */
+async function untilClosed(stream: Readable | Writable): Promise<void> {
+  if (stream.closed) return
+  await new Promise<void>((resolve) => {
+    stream.once('close', () => { resolve() })
+  })
+}
 
 /**
  * Report whether a descriptor is still open in this process.
@@ -83,5 +95,47 @@ describe('openDesktopHostPipes', () => {
     await pipes.close()
 
     expect(errors).toEqual([])
+  })
+
+  it('returns when both descriptors were already closed', async () => {
+    const files = pipeFiles()
+    const requestFd = openSync(files.request, 'r')
+    const responseFd = openSync(files.response, 'a')
+    const pipes = openDesktopHostPipes(requestFd, responseFd)
+    const errors: NodeJS.ErrnoException[] = []
+    pipes.requests.on('error', (error: NodeJS.ErrnoException) => { errors.push(error) })
+    pipes.responses.on('error', (error: NodeJS.ErrnoException) => { errors.push(error) })
+
+    pipes.requests.destroy()
+    pipes.responses.destroy()
+    await untilClosed(pipes.requests)
+    await untilClosed(pipes.responses)
+
+    await pipes.close()
+
+    expect(errors).toEqual([])
+    expect(descriptorOpen(requestFd)).toBe(false)
+    expect(descriptorOpen(responseFd)).toBe(false)
+  })
+
+  it('flushes queued bytes when the request descriptor is already closed', async () => {
+    const files = pipeFiles()
+    const requestFd = openSync(files.request, 'r')
+    const responseFd = openSync(files.response, 'a')
+    const pipes = openDesktopHostPipes(requestFd, responseFd)
+    const errors: NodeJS.ErrnoException[] = []
+    pipes.requests.on('error', (error: NodeJS.ErrnoException) => { errors.push(error) })
+    pipes.responses.on('error', (error: NodeJS.ErrnoException) => { errors.push(error) })
+
+    pipes.requests.destroy()
+    await untilClosed(pipes.requests)
+    pipes.responses.write('frame')
+
+    await pipes.close()
+
+    expect(errors).toEqual([])
+    expect(readFileSync(files.response, 'utf8')).toBe('frame')
+    expect(descriptorOpen(requestFd)).toBe(false)
+    expect(descriptorOpen(responseFd)).toBe(false)
   })
 })
