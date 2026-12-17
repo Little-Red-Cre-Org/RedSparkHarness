@@ -33,7 +33,6 @@ from .trials import (
     task_full_digest,
     task_input_digest,
     task_output_digest,
-    verify_signature,
 )
 
 
@@ -44,7 +43,11 @@ def score_request(req: dict) -> dict:
     answer_sha = hashlib.sha256(answer).hexdigest()
     status = str(receipt.get("status") or "")
     identity = receipt.get("identity") if isinstance(receipt.get("identity"), dict) else {}
-    execution_sha = sha256_canonical(receipt)
+    supplied = str(req.get("execution_sha256") or "")
+    computed = sha256_canonical(receipt) if isinstance(receipt, dict) else ""
+    # The parent passes the digest of the canonical execution.json bytes.
+    # Recomputing from a re-indented document would not be that file.
+    execution_sha = supplied or computed
     base = {
         "contract": "ScoreReceipt",
         "format_version": FORMAT_VERSION,
@@ -53,6 +56,8 @@ def score_request(req: dict) -> dict:
         "binding_digest": str(identity.get("binding_digest") or ""),
         "execution_sha256": execution_sha,
         "answer_sha256": answer_sha,
+        "batch_id": str(req.get("batch_id") or ""),
+        "tree_sha256": str(req.get("tree_sha256") or ""),
         "task_id": str(req.get("task_id") or ""),
         "scoreable": False,
         "passed": False,
@@ -62,12 +67,13 @@ def score_request(req: dict) -> dict:
         "hidden": True,
         "synthetic": False,
     }
+    if supplied and computed and supplied != computed:
+        base["status"] = "checksum"
+        return _sign(trust, base)
     if receipt.get("contract") != "ExecutionReceipt":
         base["status"] = "not-execution"
         return _sign(trust, base)
-    if not verify_signature(trust, "execution", receipt):
-        base["status"] = "bad-signature"
-        return _sign(trust, base)
+    # The parent verifies the execution HMAC. This process has no execution key.
     if answer_sha != receipt.get("answer_sha256") or len(answer) != int(receipt.get("answer_bytes") or -1):
         base["status"] = "checksum"
         return _sign(trust, base)

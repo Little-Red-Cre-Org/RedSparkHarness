@@ -287,15 +287,47 @@ class Store:
             raise StoreError(f"unknown library {name!r}; expected research or production")
         return str(name)
 
-    def declare_library(self, name: str) -> str:
-        """Record which rules move ``stable``. Production cannot be downgraded."""
+    @property
+    def trust_root(self) -> Path | None:
+        """Trust directory recorded in ``library.json``. A caller path is not used."""
+        path = self.root / "library.json"
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        raw = data.get("trust") if isinstance(data, dict) else None
+        if not isinstance(raw, str) or not raw:
+            return None
+        return Path(raw)
+
+    def declare_library(self, name: str, *, trust: Path | str | None = None) -> str:
+        """Record which rules move ``stable``. Production cannot be downgraded.
+
+        ``trust`` is stored for later attestation checks. Rollback does not
+        accept a different directory from the caller.
+        """
         if name not in ("research", "production"):
             raise StoreError(f"unknown library {name!r}; expected research or production")
         if self.library == "production" and name != "production":
             raise StoreError("a production library cannot be changed back to research")
         self.root.mkdir(parents=True, exist_ok=True)
         path = self.root / "library.json"
-        body = json.dumps({"library": name}, indent=2, sort_keys=True) + "\n"
+        existing: dict = {}
+        if path.is_file():
+            try:
+                loaded = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                loaded = None
+            if isinstance(loaded, dict):
+                existing = loaded
+        body_doc = {"library": name}
+        if trust:
+            body_doc["trust"] = str(Path(trust).resolve())
+        elif isinstance(existing.get("trust"), str) and existing.get("trust"):
+            body_doc["trust"] = existing["trust"]
+        body = json.dumps(body_doc, indent=2, sort_keys=True) + "\n"
         tmp = path.with_suffix(f".json.{os.getpid()}.tmp")
         tmp.write_text(body, encoding="utf-8")
         os.replace(tmp, path)
@@ -362,6 +394,10 @@ class Store:
             return
         current = self.get_ref(name)
         if by == "init" and current is None:
+            if gen_id is None or gen_id != self._trusted_initial():
+                raise StoreError(
+                    "production init can only publish the trusted initial generation"
+                )
             return
         if by in ("rollback", "cli") and current is not None and gen_id is not None:
             if (
@@ -408,20 +444,25 @@ class Store:
             return False
         return True
 
-    def _attestation_verifies(self, gen_id: str, trust: Path | str | object | None) -> bool:
-        if trust is None:
+    def _attestation_verifies(self, gen_id: str, trust: Path | str | object | None = None) -> bool:
+        """Verify the attestation with the library trust, not a caller path."""
+        del trust
+        root = self.trust_root
+        if root is None:
             return False
         path = self.evidence_dir(gen_id) / "attestation.json"
         if not path.is_file():
             return False
         try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            raw = path.read_bytes()
+            doc = json.loads(raw.decode("utf-8"))
+        except (OSError, UnicodeError, ValueError):
             return False
         if not isinstance(doc, dict) or doc.get("contract") != "Attestation":
             return False
-        root = _trust_directory(trust)
-        if root is None or not _verify_role_signature(root, "orchestrator", doc):
+        if raw != canonical(doc).encode("utf-8"):
+            return False
+        if not _verify_role_signature(root, "orchestrator", doc):
             return False
         try:
             gen = self.get(gen_id)
@@ -429,7 +470,8 @@ class Store:
         except StoreError:
             return False
         return (
-            doc.get("candidate_digest") == gen.content_hash
+            doc.get("generation") == gen_id
+            and doc.get("candidate_digest") == gen.content_hash
             and doc.get("candidate_sha256") == full
             and doc.get("parent_id") == (gen.parent or "")
         )

@@ -39,6 +39,7 @@ from rsi import improve, taskset as TS
 from rsi.cli import main as cli_main
 from rsi.contracts import (
     POLICY_PAYLOAD,
+    canonical,
     generation_manifest_document,
     rsh_session_policy_ok,
 )
@@ -53,7 +54,9 @@ from rsi.trials import (
     TrialError,
     Trust,
     adopt,
+    approve_adoption,
     assert_separated,
+    authorize_execution,
     execute_sealed,
     export_generation_manifest,
     freeze_identity,
@@ -699,9 +702,10 @@ class EvidenceCase(unittest.TestCase):
         score_sealed(self.task_id, answer, receipt, self.trust)
         view = self.trust.root / "views" / "scorer"
         self.assertFalse((view / "orchestrator.key").exists())
+        self.assertFalse((view / "execution.key").exists())
         self.assertTrue((view / "scorer.key").is_file())
         roles = json.loads((view / "roles.json").read_text(encoding="utf-8"))
-        self.assertNotIn("orchestrator", roles["roles"])
+        self.assertEqual(roles["roles"], ["scorer"])
 
     def test_same_id_wrong_parent_and_crossed_tasks_are_refused(self) -> None:
         from dataclasses import replace
@@ -874,6 +878,32 @@ class EvidenceCase(unittest.TestCase):
             )
         self.assertIn("persisted checklist", str(reused.exception))
 
+        replaced_retry = dict(registered)
+        replaced_retry["retry_limit"] = 3
+        with self.assertRaises(TrialError) as retry_error:
+            run_batch(
+                self.adapter,
+                replaced_retry,
+                {},
+                self.trust,
+                timeout=30,
+                ledger=self.ledger,
+                store=self.store,
+            )
+        self.assertIn("persisted retry", str(retry_error.exception))
+        with self.assertRaises(TrialError) as budget_error:
+            run_batch(
+                self.adapter,
+                registered,
+                {},
+                self.trust,
+                timeout=45,
+                ledger=self.ledger,
+                store=self.store,
+            )
+        self.assertIn("persisted budget", str(budget_error.exception))
+        self.assertFalse(run_dir(self.adapter.root, registered["trials"][0]).exists())
+
         self._execute_batch(registered)
         copied = run_dir(self.adapter.root, other["trials"][0])
         if copied.exists():
@@ -924,6 +954,102 @@ class EvidenceCase(unittest.TestCase):
         self.assertTrue(verify_signature(self.trust, "orchestrator", saved))
         self.assertEqual(len(saved["trials"]), len(race["trials"]))
 
+    def test_missing_diagnostic_does_not_block_a_later_score(self) -> None:
+        batch = self._batch(self.good, batch_id="score-before-run")
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        missing = score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self.assertEqual(len(missing), len(batch["trials"]))
+        self.assertTrue(all(row.get("status") == "missing" for row in missing))
+        for ident in batch["trials"]:
+            self.assertFalse(self.ledger.score_path(ident["binding_digest"]).exists())
+            self.assertTrue(self.ledger.diagnostic_path(ident["binding_digest"]).is_file())
+        self._execute_batch(batch)
+        for ident in batch["trials"]:
+            self.assertEqual(
+                inspect_run(run_dir(self.adapter.root, ident), ident, self.trust), "resume"
+            )
+        scores = score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self.assertTrue(all(row.get("score_sha256") for row in scores))
+        again = score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self.assertEqual([row["binding_digest"] for row in again], [row["binding_digest"] for row in scores])
+
+    def test_resume_checks_the_caller_ledger(self) -> None:
+        other = Ledger(self.root / "other-ledger")
+        batch = self._batch(self.good, batch_id="other-ledger")
+        register_batch(other, self.trust, batch, self.adapter.root, store=self.store)
+        parent = write_harness(self.root / "sides" / "other-base", self.base)
+        cand = write_harness(self.root / "sides" / "other-cand", self.good)
+        dirs = {"baseline": parent, "candidate": cand}
+        runner = ScriptedRunner()
+        with patch("rsi.runner.make_runner", runner.make_runner):
+            run_batch(
+                self.adapter,
+                batch,
+                dirs,
+                self.trust,
+                timeout=30,
+                ledger=other,
+                store=self.store,
+            )
+        score_batch(other, self.trust, batch, self.adapter.root, store=self.store)
+        ident = batch["trials"][0]
+        decoy = self.ledger.score_path(ident["binding_digest"])
+        decoy.parent.mkdir(parents=True, exist_ok=True)
+        decoy.write_bytes(b"{")
+        saved = other.score_path(ident["binding_digest"]).read_bytes()
+        other.score_path(ident["binding_digest"]).write_bytes(b"{")
+        with patch("rsi.runner.make_runner", runner.make_runner):
+            with self.assertRaises(TrialError) as resumed:
+                run_batch(
+                    self.adapter,
+                    batch,
+                    dirs,
+                    self.trust,
+                    timeout=30,
+                    ledger=other,
+                    store=self.store,
+                )
+        self.assertIn("score artifact", str(resumed.exception))
+        other.score_path(ident["binding_digest"]).write_bytes(saved)
+        with patch("rsi.runner.make_runner", runner.make_runner):
+            run_batch(
+                self.adapter,
+                batch,
+                dirs,
+                self.trust,
+                timeout=30,
+                ledger=other,
+                store=self.store,
+            )
+        self.assertEqual(decoy.read_bytes(), b"{")
+
+    def test_noncanonical_execution_is_refused_before_scoring(self) -> None:
+        import hashlib
+
+        batch = self._batch(self.good, batch_id="pretty-execution")
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self._execute_batch(batch)
+        saved: dict[Path, bytes] = {}
+        for ident in batch["trials"]:
+            path = run_dir(self.adapter.root, ident) / "execution.json"
+            raw = path.read_bytes()
+            saved[path] = raw
+            doc = json.loads(raw.decode("utf-8"))
+            path.write_bytes((json.dumps(doc, indent=2) + "\n").encode("utf-8"))
+        with self.assertRaises(TrialError) as pretty:
+            score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self.assertIn("canonical", str(pretty.exception))
+        for ident in batch["trials"]:
+            self.assertFalse(self.ledger.score_path(ident["binding_digest"]).exists())
+        for path, raw in saved.items():
+            path.write_bytes(raw)
+        scores = score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        first = run_dir(self.adapter.root, batch["trials"][0]) / "execution.json"
+        self.assertEqual(
+            scores[0]["execution_sha256"], hashlib.sha256(first.read_bytes()).hexdigest()
+        )
+        score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+
     def test_synthetic_credentials_stay_in_research_mode(self) -> None:
         from rsi.trials import collect_patch
 
@@ -968,9 +1094,9 @@ class EvidenceCase(unittest.TestCase):
         )
         self._execute_batch(research)
         score_batch(self.ledger, self.trust, research, self.adapter.root, store=self.store)
-        with self.assertRaises(AdoptionError) as synthetic:
+        with self.assertRaises(AdoptionError) as unsigned:
             self._adopt(self.good, research["batch_id"])
-        self.assertIn("synthetic", str(synthetic.exception))
+        self.assertIn("authorization", str(unsigned.exception))
         self.assertEqual(self.store.current().id, "g0001")
 
         controlled = self._batch(self.good, batch_id="prod-controlled")
@@ -979,6 +1105,19 @@ class EvidenceCase(unittest.TestCase):
         )
         parent = write_harness(self.root / "sides" / "prod-base", self.base)
         cand = write_harness(self.root / "sides" / "prod-cand", self.good)
+        with self.assertRaises(TrialError) as channel_error:
+            with patch("rsi.runner.make_runner", ScriptedRunner().make_runner):
+                run_batch(
+                    self.adapter,
+                    controlled,
+                    {"baseline": parent, "candidate": cand},
+                    self.trust,
+                    timeout=30,
+                    ledger=self.ledger,
+                    store=self.store,
+                    channel="independent-controlled",
+                )
+        self.assertIn("not an execution credential", str(channel_error.exception))
         with patch("rsi.runner.make_runner", ScriptedRunner().make_runner):
             run_batch(
                 self.adapter,
@@ -988,13 +1127,12 @@ class EvidenceCase(unittest.TestCase):
                 timeout=30,
                 ledger=self.ledger,
                 store=self.store,
-                channel="independent-controlled",
             )
         score_batch(
             self.ledger, self.trust, controlled, self.adapter.root, store=self.store
         )
         approval = "accepted by the reviewer"
-        with self.assertRaises(AdoptionError) as needs_patch:
+        with self.assertRaises(AdoptionError) as needs_authorization:
             adopt(
                 self.store,
                 tree=self.good,
@@ -1004,7 +1142,7 @@ class EvidenceCase(unittest.TestCase):
                 runs_root=self.adapter.root,
                 user_approval=approval,
             )
-        self.assertIn("patch", str(needs_patch.exception))
+        self.assertIn("authorization", str(needs_authorization.exception))
         mark = self.root / "approval-mark"
         mark.mkdir()
         (mark / "APPROVED").write_text(approval + "\n", encoding="utf-8")
@@ -1038,6 +1176,30 @@ class EvidenceCase(unittest.TestCase):
             self.good,
             self.ledger.patch_path(controlled["batch_id"]),
         )
+        with self.assertRaises(AdoptionError) as still_unsigned:
+            adopt(
+                self.store,
+                tree=self.good,
+                ledger=self.ledger,
+                trust=self.trust,
+                batch_id=controlled["batch_id"],
+                runs_root=self.adapter.root,
+                user_approval=approval,
+            )
+        self.assertIn("authorization", str(still_unsigned.exception))
+        authorize_execution(self.ledger, self.trust, controlled, self.adapter.root)
+        with self.assertRaises(AdoptionError) as needs_approval:
+            adopt(
+                self.store,
+                tree=self.good,
+                ledger=self.ledger,
+                trust=self.trust,
+                batch_id=controlled["batch_id"],
+                runs_root=self.adapter.root,
+                user_approval=approval,
+            )
+        self.assertIn("signed approval", str(needs_approval.exception))
+        approve_adoption(self.ledger, self.trust, controlled)
         adopted = adopt(
             self.store,
             tree=self.good,
@@ -1053,7 +1215,7 @@ class EvidenceCase(unittest.TestCase):
                 encoding="utf-8"
             )
         )
-        self.assertEqual(manifest["approver"], approval)
+        self.assertEqual(manifest["approver"], "orchestrator")
         self.assertEqual(self.store.current().id, "g0002")
 
     def _batch_for(self, train: list, promotion: list) -> dict:
@@ -1170,14 +1332,15 @@ class ProductionLibraryTests(unittest.TestCase):
         evidence.mkdir(parents=True, exist_ok=True)
         forged = {
             "contract": "Attestation",
+            "generation": side.id,
             "signature": "ab" * 32,
             "candidate_digest": side.content_hash,
             "candidate_sha256": content_sha256(self.store.tree_of(side.id)),
             "parent_id": side.parent or "",
         }
-        (evidence / "attestation.json").write_text(json.dumps(forged), encoding="utf-8")
+        (evidence / "attestation.json").write_text(canonical(forged), encoding="utf-8")
         with self.assertRaises(StoreError):
-            self.store.rollback(side.id, by="cli")
+            self.store.rollback(side.id, by="cli", trust=self.root / "trust")
         self.assertEqual(self.store.current().id, child.id)
         code = cli_main(["--store", str(self.store.root), "rollback", side.id])
         self.assertEqual(code, 2)
@@ -1186,27 +1349,32 @@ class ProductionLibraryTests(unittest.TestCase):
         trust = Trust.open(self.root / "trust")
         real = {
             "contract": "Attestation",
+            "generation": side.id,
             "candidate_digest": side.content_hash,
             "candidate_sha256": content_sha256(self.store.tree_of(side.id)),
             "parent_id": side.parent or "",
         }
         real["signature"] = trust.sign("orchestrator", real)
         (evidence / "attestation.json").write_text(json.dumps(real), encoding="utf-8")
-        moved = self.store.rollback(side.id, by="cli", trust=self.root / "trust")
-        self.assertEqual(moved.generation, side.id)
-        code = cli_main(
-            [
-                "--store",
-                str(self.store.root),
-                "rollback",
-                side.id,
-                "--trust",
-                str(self.root / "trust"),
-            ]
-        )
+        with self.assertRaises(StoreError):
+            self.store.rollback(side.id, by="cli", trust=trust.root)
+        (evidence / "attestation.json").write_text(canonical(real), encoding="utf-8")
+        with self.assertRaises(StoreError):
+            self.store.rollback(side.id, by="cli", trust=trust.root)
+        self.assertEqual(self.store.current().id, child.id)
+
+        self.store.declare_library("production", trust=trust.root)
+        omitted = {key: value for key, value in real.items() if key != "generation"}
+        omitted["signature"] = trust.sign("orchestrator", omitted)
+        (evidence / "attestation.json").write_text(canonical(omitted), encoding="utf-8")
+        with self.assertRaises(StoreError):
+            self.store.rollback(side.id, by="cli")
+        (evidence / "attestation.json").write_text(canonical(real), encoding="utf-8")
+        code = cli_main(["--store", str(self.store.root), "rollback", side.id])
         self.assertEqual(code, 0)
         self.assertEqual(self.store.current().id, side.id)
 
+        moved: dict = {}
         httpd, _app, thread = serve(store=self.store)
         self.addCleanup(httpd.server_close)
         try:
@@ -1218,23 +1386,36 @@ class ProductionLibraryTests(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as caught:
                 urllib.request.urlopen(refused, timeout=5)
             self.assertEqual(caught.exception.code, 409)
-            allowed = urllib.request.Request(
+            ancestor = urllib.request.Request(
                 url_of(httpd) + "/rollback",
                 data=json.dumps({"generation": "g0001"}).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
             )
-            with urllib.request.urlopen(allowed, timeout=5) as response:
+            with urllib.request.urlopen(ancestor, timeout=5) as response:
                 body = json.loads(response.read().decode("utf-8"))
+            self.assertEqual(body["generation"], "g0001")
+            attested = urllib.request.Request(
+                url_of(httpd) + "/rollback",
+                data=json.dumps({"generation": side.id}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(attested, timeout=5) as response:
+                moved = json.loads(response.read().decode("utf-8"))
         finally:
             httpd.shutdown()
             thread.join(5)
-        self.assertEqual(body["generation"], "g0001")
-        self.assertEqual(self.store.current().id, "g0001")
+        self.assertEqual(moved["generation"], side.id)
+        self.assertEqual(self.store.current().id, side.id)
 
     def test_production_init_can_place_the_first_stable(self) -> None:
         store = open_store(self.root / "fresh", SURF)
         store.declare_library("production")
         gen = store.init(tree=self.base, kind="base", note="first")
+        side = store.commit(gen.id, self.other, kind="manual", note="side", ref=None)
+        with self.assertRaises(StoreError) as bad_init:
+            store.set_ref("stable", side.id, by="init")
+        self.assertIn("trusted initial", str(bad_init.exception))
+        self.assertIsNone(store.get_ref("stable"))
         store.set_ref("stable", gen.id, by="init", reason="first generation")
         self.assertEqual(store.current().id, "g0001")
         with self.assertRaises(StoreError):

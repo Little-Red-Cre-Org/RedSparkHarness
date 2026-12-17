@@ -12,6 +12,7 @@
     "binding_digest",
     "execution_sha256",
     "answer_sha256",
+    "score_sha256",
     "task_id",
     "scoreable",
     "passed",
@@ -27,7 +28,13 @@
     "binding_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "execution_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "answer_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-    "score_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "score_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 of the canonical JSON of every field except signature and score_sha256. The HMAC is computed after this field is set, so the signature covers it."
+    },
+    "batch_id": {"type": "string"},
+    "tree_sha256": {"type": "string"},
     "task_id": {"type": "string"},
     "scoreable": {"type": "boolean"},
     "passed": {"type": "boolean"},

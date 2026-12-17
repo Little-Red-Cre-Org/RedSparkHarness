@@ -316,6 +316,16 @@ class ServiceTests(unittest.TestCase):
         self.assertNotEqual(again.content_sha256, "0" * 64)
         self.assertEqual(again.generation, snap.generation)
 
+    def test_resolve_sees_a_pointer_moved_by_another_store(self):
+        live = LiveHarness(self.store, EventLog())
+        self.assertEqual(live.resolve().generation, "g0001")
+        other = open_store(self.root, SURF)
+        gen = other.commit("g0001", base_tree("B"), ref=None)
+        other.set_ref("stable", gen.id, by="other-store", reason="moved outside this cache")
+        seen = live.resolve()
+        self.assertEqual(seen.generation, gen.id)
+        self.assertEqual(seen.content_sha256, content_sha256(base_tree("B")))
+
     def test_cache_is_invalidated_by_a_swap(self):
         live = LiveHarness(self.store, EventLog())
         self.assertEqual(live.resolve().generation, "g0001")

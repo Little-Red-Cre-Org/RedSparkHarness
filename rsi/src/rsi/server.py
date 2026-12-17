@@ -192,10 +192,13 @@ class LiveHarness:
         self._cache: tuple[str, str, str, dict[str, str]] | None = None
 
     def _snapshot_locked(self) -> Snapshot:
-        # The cache cannot be validated by asking the store which generation is live: that
-        # read alone is ~270us and, under the GIL, every reader pays it. The ref only changes
-        # through this object (adopt/rollback both clear the cache under this lock), so a
-        # populated cache IS the answer until something here invalidates it.
+        # Another store can move the ref without clearing this cache. Compare the
+        # on-disk generation before reusing a cached tree. The hashes below still
+        # refuse a tree that does not match the id it was stored with.
+        disk = self.store.get_ref(self.ref)
+        disk_id = disk.generation if disk is not None else None
+        if self._cache is not None and self._cache[0] != disk_id:
+            self._cache = None
         if self._cache is not None:
             gen_id, digest, full, tree = self._cache
             if content_sha256(tree) == full and content_hash(tree) == digest:

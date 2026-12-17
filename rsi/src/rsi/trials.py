@@ -406,6 +406,16 @@ class Ledger:
     def patch_path(self, batch_id: str) -> Path:
         return self.root / "patches" / f"{_safe_name(batch_id)}.json"
 
+    def authorization_path(self, batch_id: str) -> Path:
+        return self.root / "authorizations" / f"{_safe_name(batch_id)}.json"
+
+    def approval_path(self, batch_id: str) -> Path:
+        return self.root / "approvals" / f"{_safe_name(batch_id)}.json"
+
+    def diagnostic_path(self, binding_digest: str) -> Path:
+        """Unsigned missing or rejected rows. These are not score credentials."""
+        return self.root / "diagnostics" / f"{_safe_name(binding_digest)}.json"
+
     def read_batch(self, batch_id: str) -> dict:
         data = _read_json(self.batch_path(batch_id))
         if data is None:
@@ -673,15 +683,16 @@ def _assert_trial_parent(
 
 
 def _execution_channel(channel: str, isolation: str) -> tuple[str, str]:
-    """A workspace mark or a same-uid claim is not an execution channel."""
-    if channel in REFUSED_ISOLATION or isolation in REFUSED_ISOLATION:
-        raise TrialError("workspace marks and same-uid processes are not isolation proof")
-    if channel not in CHANNELS:
-        raise TrialError(f"unknown execution channel {channel!r}")
-    if channel == "independent-controlled":
-        if isolation not in ("", "independent-controlled"):
-            raise TrialError("controlled execution cannot use isolation " + isolation)
-        return channel, "independent-controlled"
+    """A caller-supplied label is not an execution credential.
+
+    ``execute_sealed`` always records a research receipt. Production adoption
+    accepts a separate signed authorization, not this string.
+    """
+    if channel != "research" or isolation not in ("", "research"):
+        raise TrialError(
+            "a caller-supplied channel is not an execution credential; "
+            "workspace marks and same-uid processes are not isolation proof"
+        )
     return "research", "research"
 
 
@@ -698,6 +709,7 @@ def execute_sealed(
     store: Store | None = None,
     channel: str = "research",
     isolation: str = "",
+    ledger: Ledger | None = None,
 ) -> Path:
     """Run one trial, or return a sealed directory for this same identity.
 
@@ -718,7 +730,9 @@ def execute_sealed(
     dest = run_dir(adapter.root, ident)
     state = inspect_run(dest, ident, trust)
     if state in ("resume", "terminal"):
-        _refuse_replaced_score(Ledger(Path(adapter.root) / "ledger"), trust, ident, dest)
+        _refuse_replaced_score(
+            ledger or Ledger(Path(adapter.root) / "ledger"), trust, ident, dest
+        )
         return dest
 
     tree = adapter._harness_tree(harness_dir)
@@ -921,6 +935,15 @@ def run_batch(
     persisted = _load_run_checklist(ledger, trust, str(batch.get("batch_id") or ""))
     if _binding_list(persisted) != _binding_list(batch):
         raise TrialError("run_batch follows the persisted checklist, not a replacement list")
+    signed_retry = int(persisted.get("retry_limit") or 0)
+    if int(batch.get("retry_limit") or 0) != signed_retry:
+        raise TrialError("run_batch follows the persisted retry limit, not a replacement")
+    budgets = {str(ident.get("budget") or "") for ident in persisted["trials"]}
+    if len(budgets) != 1 or not next(iter(budgets)).isdigit():
+        raise TrialError("persisted checklist has no single signed budget")
+    signed_budget = int(next(iter(budgets)))
+    if int(timeout) != signed_budget:
+        raise TrialError("run_batch follows the persisted budget, not a caller timeout")
     rows = []
     for ident in persisted["trials"]:
         try:
@@ -931,13 +954,14 @@ def run_batch(
                 ident["task_id"],
                 harness_dirs[ident["side"]],
                 ident["trial_id"],
-                timeout=timeout,
+                timeout=signed_budget,
                 identity=ident,
                 trust=trust,
-                retry_limit=int(batch.get("retry_limit") or 0),
+                retry_limit=signed_retry,
                 store=store,
                 channel=channel,
                 isolation=isolation,
+                ledger=ledger,
             )
             rows.append({"identity": ident, "dest": dest, "state": inspect_run(dest, ident, trust)})
         except TrialError:
@@ -968,21 +992,25 @@ def _scorer_env() -> dict[str, str]:
 
 
 def _scorer_view(trust: Trust) -> Path:
-    """A directory the scorer may read. It has no orchestrator key."""
+    """A directory the scorer may read. It has only the scorer key.
+
+    The parent verifies the execution receipt before the child starts. The
+    child does not receive the execution signing key or the orchestrator key.
+    """
     view = trust.root / "views" / "scorer"
     view.mkdir(parents=True, exist_ok=True)
     os.chmod(view, 0o700)
-    for role in ("execution", "scorer"):
-        source = trust.root / f"{role}.key"
-        target = view / f"{role}.key"
-        target.write_bytes(source.read_bytes())
-        os.chmod(target, 0o600)
-    leaked = view / "orchestrator.key"
-    if leaked.exists():
-        leaked.unlink()
+    source = trust.root / "scorer.key"
+    target = view / "scorer.key"
+    target.write_bytes(source.read_bytes())
+    os.chmod(target, 0o600)
+    for role in ("execution", "orchestrator"):
+        leaked = view / f"{role}.key"
+        if leaked.exists():
+            leaked.unlink()
     _atomic_text(
         view / "roles.json",
-        json.dumps({"format_version": FORMAT_VERSION, "roles": ["execution", "scorer"]}, indent=2),
+        json.dumps({"format_version": FORMAT_VERSION, "roles": ["scorer"]}, indent=2),
     )
     return view
 
@@ -999,12 +1027,22 @@ def require_score_credential(score: Mapping) -> None:
         raise AdoptionError("a synthetic replay receipt cannot replace a score credential")
 
 
-def score_sealed(task_id: str, answer: bytes, receipt: dict, trust: Trust, *, store: Store | None = None) -> dict:
+def score_sealed(
+    task_id: str,
+    answer: bytes,
+    receipt: dict,
+    trust: Trust,
+    *,
+    store: Store | None = None,
+    batch_id: str = "",
+    tree_sha256: str = "",
+    execution_sha256: str = "",
+) -> dict:
     """Grade sealed bytes in a child process. The child is not given a workspace path.
 
-    The child receives the execution and scorer keys so it can check the
-    receipt and sign the score. It does not receive the orchestrator key, and
-    it does not receive a path inside the candidate workspace.
+    The parent verifies the execution receipt before the child starts. The child
+    receives only the scorer key. It does not receive the execution key, the
+    orchestrator key, or a path inside the candidate workspace.
     """
     if not isinstance(receipt, Mapping) or receipt.get("contract") != "ExecutionReceipt":
         raise TrialError(
@@ -1025,6 +1063,9 @@ def score_sealed(task_id: str, answer: bytes, receipt: dict, trust: Trust, *, st
         "answer_b64": base64.b64encode(answer).decode("ascii"),
         "receipt": receipt,
         "trust_root": str(view),
+        "batch_id": batch_id,
+        "tree_sha256": tree_sha256,
+        "execution_sha256": execution_sha256,
     }
     proc = subprocess.run(
         [sys.executable, "-m", "rsi.score_child"],
@@ -1063,14 +1104,25 @@ def score_batch(
         answer_path = dest / "answer.txt"
         receipt = _read_json(receipt_path)
         answer = answer_path.read_bytes() if answer_path.is_file() else b""
+        execution_sha = ""
         if receipt is None or inspect_run(dest, ident, trust) not in ("resume", "terminal"):
             score = _unsigned_rejection(ident, answer, status="missing")
         else:
+            execution_sha = _canonical_execution_sha256(dest)
             assert_frozen_task(ident, task)
-            score = score_sealed(ident["task_id"], answer, receipt, trust, store=store)
+            score = score_sealed(
+                ident["task_id"],
+                answer,
+                receipt,
+                trust,
+                store=store,
+                batch_id=str(ident.get("batch_id") or ""),
+                tree_sha256=str(ident.get("tree_sha256") or ""),
+                execution_sha256=execution_sha,
+            )
             if score.get("binding_digest") != ident["binding_digest"]:
                 score = _unsigned_rejection(ident, answer, status="identity")
-        _atomic_text(ledger.score_path(ident["binding_digest"]), canonical(score))
+        _persist_score(ledger, trust, ident["binding_digest"], score)
         scores.append(score)
     return scores
 
@@ -1185,13 +1237,25 @@ def _fresh_scores(trust: Trust, batch: dict, runs_root: Path) -> list[dict]:
         dest = run_dir(runs_root, ident)
         if inspect_run(dest, ident, trust) not in ("resume", "terminal"):
             raise AdoptionError("trial " + ident["trial_id"] + " has no sealed execution")
+        try:
+            execution_sha = _canonical_execution_sha256(dest)
+        except TrialError as exc:
+            raise AdoptionError(str(exc)) from exc
         receipt = _read_json(dest / "execution.json")
         answer = (dest / "answer.txt").read_bytes()
         try:
             assert_frozen_task(ident, task, answer=answer, receipt=receipt or {})
         except TrialError as exc:
             raise AdoptionError(str(exc)) from exc
-        score = score_sealed(ident["task_id"], answer, receipt or {}, trust)
+        score = score_sealed(
+            ident["task_id"],
+            answer,
+            receipt or {},
+            trust,
+            batch_id=str(ident.get("batch_id") or ""),
+            tree_sha256=str(ident.get("tree_sha256") or ""),
+            execution_sha256=execution_sha,
+        )
         require_score_credential(score)
         if not score.get("scoreable") or score.get("binding_digest") != ident["binding_digest"]:
             raise AdoptionError(
@@ -1236,6 +1300,66 @@ def collect_patch(surface, parent_tree: Mapping[str, str], candidate_tree: Mappi
     return record
 
 
+def _canonical_file(path: Path) -> dict | None:
+    """The document at ``path`` when its bytes are exactly canonical JSON."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, ValueError):
+        return None
+    if not isinstance(doc, dict) or raw != canonical(doc).encode("utf-8"):
+        return None
+    return doc
+
+
+def authorize_execution(ledger: Ledger, trust: Trust, batch: Mapping, runs_root: Path) -> dict:
+    """Sign the sealed execution bytes. ``execute_sealed`` does not do this."""
+    trials = []
+    for ident in batch["trials"]:
+        frozen = check_identity(ident)
+        dest = run_dir(runs_root, frozen)
+        try:
+            execution = (dest / "execution.json").read_bytes()
+            answer = (dest / "answer.txt").read_bytes()
+        except OSError as exc:
+            raise TrialError("execution authorization needs the sealed artifacts") from exc
+        trials.append(
+            {
+                "binding_digest": frozen["binding_digest"],
+                "execution_sha256": hashlib.sha256(execution).hexdigest(),
+                "answer_sha256": hashlib.sha256(answer).hexdigest(),
+            }
+        )
+    body = {
+        "contract": "ExecutionAuthorization",
+        "format_version": FORMAT_VERSION,
+        "batch_id": batch["batch_id"],
+        "candidate_sha256": batch["candidate_sha256"],
+        "trials": trials,
+        "signer": "execution",
+    }
+    body["signature"] = trust.sign("execution", body)
+    _atomic_text(ledger.authorization_path(str(batch["batch_id"])), canonical(body))
+    return body
+
+
+def approve_adoption(ledger: Ledger, trust: Trust, batch: Mapping) -> dict:
+    """Sign an approval bound to this batch. A bare string is not this document."""
+    body = {
+        "contract": "AdoptionApproval",
+        "format_version": FORMAT_VERSION,
+        "batch_id": batch["batch_id"],
+        "candidate_sha256": batch["candidate_sha256"],
+        "signer": "orchestrator",
+    }
+    body["signature"] = trust.sign("orchestrator", body)
+    _atomic_text(ledger.approval_path(str(batch["batch_id"])), canonical(body))
+    return body
+
+
 def _approval_is_workspace_mark(workspace: str, approval: str) -> bool:
     if not workspace or not approval.strip():
         return False
@@ -1260,24 +1384,63 @@ def _require_production_adoption(
     tree: Mapping[str, str],
     runs_root: Path,
     ledger: Ledger,
+    trust: Trust,
     user_approval: str,
     workspace: str,
 ) -> None:
-    """Research credentials do not move a production pointer.
+    """A caller-supplied channel or approval string does not move production.
 
-    Independent controlled execution, a collected patch, a hidden score, and
-    an explicit user approval all have to be present. A file in the candidate
-    workspace, or the fact that the scorer shares a uid, is not that proof.
+    The execution role signs the sealed artifact bytes, the orchestrator signs
+    the approval, and the scorer signs a score bound to the same batch. All
+    three have to match this candidate. A workspace file is not any of them.
     """
-    approval = user_approval.strip()
-    if not approval or approval in ("attested-batch", "auto") or approval in REFUSED_ISOLATION:
-        raise AdoptionError(
-            "production adoption needs explicit user approval; "
-            "synthetic research credentials are not a production grant"
-        )
-    if _approval_is_workspace_mark(workspace, approval):
+    if _approval_is_workspace_mark(workspace, user_approval):
         raise AdoptionError("a workspace mark is not user approval or isolation proof")
-    patch = _read_json(ledger.patch_path(str(batch["batch_id"])))
+    batch_id = str(batch["batch_id"])
+    authorization = _canonical_file(ledger.authorization_path(batch_id))
+    if (
+        authorization is None
+        or authorization.get("contract") != "ExecutionAuthorization"
+        or not verify_signature(trust, "execution", authorization)
+        or authorization.get("batch_id") != batch_id
+        or authorization.get("candidate_sha256") != batch["candidate_sha256"]
+    ):
+        raise AdoptionError(
+            "production adoption needs an execution authorization bound to this batch"
+        )
+    listed = {
+        item.get("binding_digest"): item
+        for item in authorization.get("trials") or []
+        if isinstance(item, dict)
+    }
+    for ident in batch["trials"]:
+        dest = run_dir(runs_root, ident)
+        try:
+            execution_sha = hashlib.sha256((dest / "execution.json").read_bytes()).hexdigest()
+            answer_sha = hashlib.sha256((dest / "answer.txt").read_bytes()).hexdigest()
+        except OSError as exc:
+            raise AdoptionError(
+                "execution authorization is not bound to this batch and candidate"
+            ) from exc
+        item = listed.get(ident["binding_digest"])
+        if (
+            item is None
+            or item.get("execution_sha256") != execution_sha
+            or item.get("answer_sha256") != answer_sha
+        ):
+            raise AdoptionError(
+                "execution authorization is not bound to this batch and candidate"
+            )
+    approval = _canonical_file(ledger.approval_path(batch_id))
+    if (
+        approval is None
+        or approval.get("contract") != "AdoptionApproval"
+        or not verify_signature(trust, "orchestrator", approval)
+        or approval.get("batch_id") != batch_id
+        or approval.get("candidate_sha256") != batch["candidate_sha256"]
+    ):
+        raise AdoptionError("production adoption needs a signed approval bound to this batch")
+    patch = _read_json(ledger.patch_path(batch_id))
     if patch is None or patch.get("contract") != "PatchCollection":
         raise AdoptionError("production adoption needs a collected patch")
     from harness2.core import tree as harness_tree
@@ -1289,16 +1452,14 @@ def _require_production_adoption(
         raise AdoptionError("collected patch does not match the candidate tree")
     if not (summary.get("added") or summary.get("removed") or summary.get("modified")):
         raise AdoptionError("collected patch does not change the CAS parent")
-    for ident in batch["trials"]:
-        receipt = _read_json(run_dir(runs_root, ident) / "execution.json") or {}
-        if receipt.get("synthetic") is True or receipt.get("channel") != "independent-controlled":
-            raise AdoptionError("synthetic research execution cannot adopt into production")
-        if receipt.get("isolation") in REFUSED_ISOLATION or receipt.get("isolation") != "independent-controlled":
-            raise AdoptionError("workspace marks and same-uid processes are not isolation proof")
-    for score in scores:
+    if len(scores) != len(batch["trials"]):
+        raise AdoptionError("score is not bound to this batch and candidate")
+    for ident, score in zip(batch["trials"], scores):
         require_score_credential(score)
-        if score.get("hidden") is not True or score.get("synthetic") is True:
-            raise AdoptionError("production adoption needs a hidden score")
+        if not verify_signature(trust, "scorer", score):
+            raise AdoptionError("score is not bound to this batch and candidate")
+        if score.get("batch_id") != batch_id or score.get("tree_sha256") != ident["tree_sha256"]:
+            raise AdoptionError("score is not bound to this batch and candidate")
 
 
 def adopt(
@@ -1367,11 +1528,12 @@ def adopt(
             tree,
             runs_root,
             ledger,
+            trust,
             user_approval,
             workspace,
         )
 
-    attestation = {
+    attestation_body = {
         "contract": "Attestation",
         "format_version": FORMAT_VERSION,
         "batch_id": batch["batch_id"],
@@ -1387,7 +1549,6 @@ def adopt(
         "promotion": promotion,
         "signer": "orchestrator",
     }
-    attestation["signature"] = trust.sign("orchestrator", attestation)
     bundle = policy_bundle_document(
         payload_kind=HARNESS_PAYLOAD,
         parent_id=batch["parent_id"],
@@ -1412,6 +1573,9 @@ def adopt(
                 "the 16-character index is not sufficient"
             )
         predicted = f"g{store._top + 1:04d}"
+        attestation = dict(attestation_body)
+        attestation["generation"] = predicted
+        attestation["signature"] = trust.sign("orchestrator", attestation)
         manifest = generation_manifest_document(
             payload_kind=HARNESS_PAYLOAD,
             workspace=workspace,
@@ -1421,7 +1585,7 @@ def adopt(
             parent_id=batch["parent_id"],
             parent_digest=batch["parent_digest"],
             signers=["orchestrator", "execution", "scorer"],
-            approver=user_approval.strip() if store.library == "production" else "attested-batch",
+            approver="orchestrator" if store.library == "production" else "attested-batch",
             allowed_fields=sorted(tree),
             validation={
                 "batch_id": batch["batch_id"],
@@ -1479,6 +1643,42 @@ def _stored_scores_mismatch(ledger: Ledger, scores: list[dict]) -> str:
     return ""
 
 
+def _canonical_execution_sha256(dest: Path) -> str:
+    """SHA-256 of ``execution.json`` when those bytes are canonical JSON.
+
+    Scoring and resume both use this digest. A re-indented file still verifies
+    as HMAC, but it is not the credential that was sealed, so it is refused
+    before a score is issued.
+    """
+    path = dest / "execution.json"
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise TrialError("execution receipt file is not canonical bytes") from exc
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, ValueError) as exc:
+        raise TrialError("execution receipt file is not canonical bytes") from exc
+    if not isinstance(doc, dict) or raw != canonical(doc).encode("utf-8"):
+        raise TrialError("execution receipt file is not canonical bytes")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _persist_score(ledger: Ledger, trust: Trust, binding_digest: str, score: Mapping) -> None:
+    """A signed receipt lives on the score path. A missing row does not.
+
+    An unsigned diagnostic must not occupy the file resume treats as a
+    credential. A later sealed run can then be scored.
+    """
+    if verify_signature(trust, "scorer", score):
+        _atomic_text(ledger.score_path(binding_digest), canonical(score))
+        diagnostic = ledger.diagnostic_path(binding_digest)
+        if diagnostic.is_file():
+            diagnostic.unlink()
+        return
+    _atomic_text(ledger.diagnostic_path(binding_digest), canonical(dict(score)))
+
+
 def _refuse_replaced_score(ledger: Ledger, trust: Trust, ident: Mapping, dest: Path) -> None:
     """Refuse resume when the independent score file is not this execution.
 
@@ -1506,8 +1706,10 @@ def _refuse_replaced_score(ledger: Ledger, trust: Trust, ident: Mapping, dest: P
     if not verify_signature(trust, "scorer", score):
         raise TrialError("score artifact bytes are not the signed receipt")
     try:
-        execution_sha = hashlib.sha256((dest / "execution.json").read_bytes()).hexdigest()
+        execution_sha = _canonical_execution_sha256(dest)
         answer_sha = hashlib.sha256((dest / "answer.txt").read_bytes()).hexdigest()
+    except TrialError:
+        raise
     except OSError as exc:
         raise TrialError("score artifact is not bound to this execution") from exc
     body = {key: value for key, value in score.items() if key not in ("signature", "score_sha256")}
@@ -1556,6 +1758,8 @@ __all__ = [
     "ParentMoved",
     "TrialError",
     "Trust",
+    "approve_adoption",
+    "authorize_execution",
     "collect_patch",
     "adhoc_identity",
     "adopt",
