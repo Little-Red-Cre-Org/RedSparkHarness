@@ -15,6 +15,7 @@
 """Regressions for the generation store: immutability, lineage, refs, and swap."""
 
 import json
+import multiprocessing
 import os
 import tempfile
 import unittest
@@ -25,6 +26,16 @@ from harness2.substrate.opencode import OPENCODE_SURFACE
 from rsi.store import Store, StoreError, content_hash, make_writable, open_store
 
 SURF = OPENCODE_SURFACE
+
+
+def _rollback_child(root: str, queue) -> None:
+    try:
+        store = open_store(root, SURF)
+        store.rollback("g0001")
+        ref = store.get_ref("stable")
+        queue.put(ref.generation if ref else "missing")
+    except Exception as exc:
+        queue.put(f"{type(exc).__name__}: {exc}")
 
 
 def base_tree() -> dict[str, str]:
@@ -192,6 +203,45 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(StoreError) as ctx:
             self.store.current()
         self.assertIn("set_ref", str(ctx.exception))
+
+    def test_torn_pointer_is_restored_and_a_tampered_tree_is_refused(self) -> None:
+        self.store.init(tree=base_tree())
+        self.store.set_ref("stable", "g0001", by="init", reason="first generation")
+        edited = dict(base_tree(), **{"guardrails.md": "v2\n"})
+        self.store.commit("g0001", edited)
+        torn = self.store.ref_path("stable")
+        torn.write_text("{", encoding="utf-8")
+        restored = self.store.get_ref("stable")
+        self.assertIsNotNone(restored)
+        self.assertEqual(restored.generation, "g0001")
+        self.assertIn("g0001", torn.read_text(encoding="utf-8"))
+
+        target = self.store.tree_dir("g0002") / "guardrails.md"
+        make_writable(target)
+        target.write_text("tampered\n", encoding="utf-8")
+        with self.assertRaises(StoreError) as ctx:
+            self.store.rollback("g0002")
+        self.assertIn("content does not match", str(ctx.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+
+    def test_concurrent_rollback_leaves_a_readable_pointer(self) -> None:
+        self.store.init(tree=base_tree())
+        self.store.set_ref("stable", "g0001", by="init")
+        self.store.commit("g0001", dict(base_tree(), **{"guardrails.md": "v2\n"}), ref="stable")
+        self.assertEqual(self.store.current().id, "g0002")
+        ctx = multiprocessing.get_context("fork")
+        queue = ctx.Queue()
+        procs = [ctx.Process(target=_rollback_child, args=(str(self.store.root), queue)) for _ in range(2)]
+        for proc in procs:
+            proc.start()
+        for proc in procs:
+            proc.join(60)
+        results = sorted(queue.get(timeout=5) for _ in procs)
+        self.assertEqual([proc.exitcode for proc in procs], [0, 0], results)
+        self.assertEqual(results, ["g0001", "g0001"])
+        reopened = open_store(self.store.root, SURF)
+        self.assertEqual(reopened.current().id, "g0001")
+        self.assertEqual(reopened.current().content_hash, content_hash(base_tree()))
 
     def test_invalid_ref_name_is_refused(self):
         self.store.init(tree=base_tree())

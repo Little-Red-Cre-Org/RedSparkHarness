@@ -44,10 +44,12 @@ digest and a rollout's recorded harness digest are directly comparable.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import re
 import shutil
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -56,11 +58,19 @@ from typing import Iterator, Mapping
 
 try:
     import fcntl
-except ImportError:  # Windows has no flock; ref_lock refuses there.
+except ImportError:  # Windows has no flock; the thread lock still covers this process.
     fcntl = None
 
 from harness2.core import tree as harness_tree
 from harness2.core.tree import SurfaceSpec, Tree
+
+from .contracts import canonical
+
+# One gate per store root and ref name. threading.RLock covers threads in this
+# process; flock covers other processes. The depth lets set_ref lock again
+# while adopt already holds the same lock.
+_POINTER_GATES: dict[tuple[str, str], threading.RLock] = {}
+_FLOCKS: dict[tuple[str, str], list[int]] = {}
 
 KINDS = ("base", "auto", "manual", "import")
 
@@ -302,34 +312,51 @@ class Store:
 
     @contextmanager
     def ref_lock(self, name: str):
-        """Hold an exclusive lock on ``refs/<name>.lock`` for one publish.
+        """Hold the pointer lock shared by init, adoption, and rollback.
 
-        ``flock`` follows the open file description. It is not recursive: taking
-        it again on a second descriptor deadlocks, so ``_write`` and ``set_ref``
-        do not lock. Two threads in one process are not a reliable test of this
-        lock; two processes are. A crash closes the descriptor and drops it.
+        The thread lock is reentrant so ``adopt`` can hold it across ``set_ref``.
+        ``flock`` is held once per process. Without ``fcntl`` the thread lock
+        still covers this process. A crash closes the descriptor and drops it.
         """
-        self.ref_path(name)  # validate the name before creating the lock file
-        if fcntl is None:
-            raise StoreError("ref locks need fcntl.flock; this platform does not have it")
-        self.refs_dir.mkdir(parents=True, exist_ok=True)
-        fd = os.open(self.refs_dir / f"{name}.lock", os.O_CREAT | os.O_RDWR, 0o600)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+        self.ref_path(name)
+        key = (str(self.root.resolve()), name)
+        gate = _POINTER_GATES.setdefault(key, threading.RLock())
+        with gate:
+            if fcntl is None:
+                yield
+                return
+            if key not in _FLOCKS:
+                self.refs_dir.mkdir(parents=True, exist_ok=True)
+                fd = os.open(self.refs_dir / f"{name}.lock", os.O_CREAT | os.O_RDWR, 0o600)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                except BaseException:
+                    os.close(fd)
+                    raise
+                _FLOCKS[key] = [fd, 1]
+            else:
+                _FLOCKS[key][1] += 1
             try:
                 yield
             finally:
-                fcntl.flock(fd, fcntl.LOCK_UN)
-        finally:
-            os.close(fd)
+                slot = _FLOCKS.get(key)
+                if slot is not None:
+                    slot[1] -= 1
+                    if slot[1] == 0:
+                        fcntl.flock(slot[0], fcntl.LOCK_UN)
+                        os.close(slot[0])
+                        del _FLOCKS[key]
 
-    def _guard_stable_move(self, name: str, gen_id: str | None, *, by: str) -> None:
-        """Refuse an unattested move of a production stable pointer.
+    def _guard_stable_move(
+        self, name: str, gen_id: str | None, *, by: str, trust: Path | str | object | None = None
+    ) -> None:
+        """Refuse an illegal move of a production stable pointer.
 
-        The first pointer (``by='init'`` while none exists) and a rollback to an
-        ancestor or an attested generation stay available. Every other stable
-        move has to happen inside ``attested()``, which only the sealed batch
-        path enters.
+        The first pointer (``by='init'`` while none exists) stays available.
+        Rollback may return to an ancestor, the trusted initial generation, or
+        a generation whose attestation signature verifies. A 64-character
+        placeholder is not a signature. Every other stable move has to happen
+        inside ``attested()``.
         """
         if name != "stable" or self.library != "production" or self._attested_depth > 0:
             return
@@ -337,11 +364,16 @@ class Store:
         if by == "init" and current is None:
             return
         if by in ("rollback", "cli") and current is not None and gen_id is not None:
-            if self._is_ancestor(gen_id, current.generation) or self._has_attestation(gen_id):
+            if (
+                self._is_ancestor(gen_id, current.generation)
+                or gen_id == self._trusted_initial()
+                or self._attestation_verifies(gen_id, trust)
+            ):
                 return
         raise StoreError(
             "a production library only moves stable through an attested batch, "
-            "the first init, or a rollback to an ancestor or an attested generation"
+            "the first init, or a rollback to an ancestor, the trusted initial "
+            "version, or a generation with a real attestation"
         )
 
     def _is_ancestor(self, gen_id: str, of_id: str) -> bool:
@@ -352,7 +384,33 @@ class Store:
         except StoreError:
             return False
 
-    def _has_attestation(self, gen_id: str) -> bool:
+    def _trusted_initial(self) -> str | None:
+        """The single parentless base generation written by init."""
+        roots = [item for item in self.generations() if not item.parent and item.kind == "base"]
+        if len(roots) != 1:
+            return None
+        return roots[0].id
+
+    def _require_intact(self, gen_id: str) -> Generation:
+        gen = self.get(gen_id)
+        actual = content_hash(self.tree_of(gen_id))
+        if actual != gen.content_hash:
+            raise StoreError(
+                f"{gen_id} content does not match its manifest "
+                f"({actual} != {gen.content_hash}); refusing the pointer"
+            )
+        return gen
+
+    def _generation_is_intact(self, gen_id: str) -> bool:
+        try:
+            self._require_intact(gen_id)
+        except StoreError:
+            return False
+        return True
+
+    def _attestation_verifies(self, gen_id: str, trust: Path | str | object | None) -> bool:
+        if trust is None:
+            return False
         path = self.evidence_dir(gen_id) / "attestation.json"
         if not path.is_file():
             return False
@@ -360,12 +418,20 @@ class Store:
             doc = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return False
-        signature = doc.get("signature") if isinstance(doc, dict) else None
+        if not isinstance(doc, dict) or doc.get("contract") != "Attestation":
+            return False
+        root = _trust_directory(trust)
+        if root is None or not _verify_role_signature(root, "orchestrator", doc):
+            return False
+        try:
+            gen = self.get(gen_id)
+            full = content_sha256(self.tree_of(gen_id))
+        except StoreError:
+            return False
         return (
-            isinstance(doc, dict)
-            and doc.get("contract") == "Attestation"
-            and isinstance(signature, str)
-            and len(signature) == 64
+            doc.get("candidate_digest") == gen.content_hash
+            and doc.get("candidate_sha256") == full
+            and doc.get("parent_id") == (gen.parent or "")
         )
 
     # -- create ----------------------------------------------------------------
@@ -631,30 +697,93 @@ class Store:
             )
         return self.refs_dir / f"{name}.json"
 
-    def set_ref(self, name: str, gen_id: str, *, by: str = "", reason: str = "") -> Ref:
-        """Point `name` at `gen_id`. Atomic: write a temp file, then `os.replace`."""
-        self.get(gen_id)  # refuse a dangling pointer up front
-        self._guard_stable_move(name, gen_id, by=by)
+    def set_ref(
+        self,
+        name: str,
+        gen_id: str,
+        *,
+        by: str = "",
+        reason: str = "",
+        trust: Path | str | object | None = None,
+    ) -> Ref:
+        """Point `name` at `gen_id`. The pointer write is locked and journaled."""
+        with self.ref_lock(name):
+            self._require_intact(gen_id)
+            self._guard_stable_move(name, gen_id, by=by, trust=trust)
+            ref = Ref(name=name, generation=gen_id, updated_at=time.time(), by=by, reason=reason)
+            self._publish_pointer(name, ref)
+            return ref
+
+    def _publish_pointer(self, name: str, ref: Ref) -> None:
+        payload = json.dumps(ref.to_dict(), indent=2, sort_keys=True)
         self.refs_dir.mkdir(parents=True, exist_ok=True)
-        ref = Ref(name=name, generation=gen_id, updated_at=time.time(), by=by, reason=reason)
+        self._write_durable(self.refs_dir / f"{name}.journal", payload)
         target = self.ref_path(name)
         tmp = target.with_suffix(f".json.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(ref.to_dict(), indent=2, sort_keys=True), encoding="utf-8")
+        self._write_durable(tmp, payload)
         os.replace(tmp, target)
-        return ref
+
+    def _write_durable(self, path: Path, payload: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+
+    def _parse_ref_file(self, name: str, path: Path) -> Ref | None:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            generation = str(data["generation"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        return Ref(
+            name=name,
+            generation=generation,
+            updated_at=float(data.get("updated_at") or 0.0),
+            by=str(data.get("by") or ""),
+            reason=str(data.get("reason") or ""),
+        )
+
+    def recover_ref(self, name: str = "stable") -> Ref | None:
+        """Restore a torn pointer from its journal. A valid pointer is left alone."""
+        with self.ref_lock(name):
+            return self._recover_unlocked(name)
+
+    def _recover_unlocked(self, name: str) -> Ref | None:
+        target = self.ref_path(name)
+        current = self._parse_ref_file(name, target) if target.is_file() else None
+        if current is not None and self._generation_is_intact(current.generation):
+            self._discard_pointer_tmp(name)
+            return current
+        journal_path = self.refs_dir / f"{name}.journal"
+        journal = self._parse_ref_file(name, journal_path) if journal_path.is_file() else None
+        if journal is None or not self._generation_is_intact(journal.generation):
+            return None
+        payload = journal_path.read_text(encoding="utf-8")
+        tmp = target.with_suffix(f".json.recover.{os.getpid()}.tmp")
+        self._write_durable(tmp, payload)
+        os.replace(tmp, target)
+        return self._parse_ref_file(name, target)
+
+    def _discard_pointer_tmp(self, name: str) -> None:
+        if not self.refs_dir.is_dir():
+            return
+        prefix = f"{name}.json."
+        for path in self.refs_dir.iterdir():
+            if path.is_file() and path.name.startswith(prefix) and path.name.endswith(".tmp"):
+                path.unlink(missing_ok=True)
 
     def get_ref(self, name: str = "stable") -> Ref | None:
         p = self.ref_path(name)
         if not p.is_file():
             return None
-        d = json.loads(p.read_text(encoding="utf-8"))
-        return Ref(
-            name=name,
-            generation=str(d["generation"]),
-            updated_at=float(d.get("updated_at") or 0.0),
-            by=str(d.get("by") or ""),
-            reason=str(d.get("reason") or ""),
-        )
+        parsed = self._parse_ref_file(name, p)
+        if parsed is not None:
+            return parsed
+        restored = self.recover_ref(name)
+        if restored is None:
+            raise StoreError(f"ref {name!r} is unreadable and has no journal")
+        return restored
 
     def refs(self) -> dict[str, Ref]:
         out: dict[str, Ref] = {}
@@ -679,9 +808,16 @@ class Store:
             )
         return self.get(ref.generation)
 
-    def rollback(self, gen_id: str, *, name: str = "stable", by: str = "rollback") -> Ref:
+    def rollback(
+        self,
+        gen_id: str,
+        *,
+        name: str = "stable",
+        by: str = "rollback",
+        trust: Path | str | object | None = None,
+    ) -> Ref:
         """Point `name` back at an existing generation. No rebuild, no copy."""
-        return self.set_ref(name, gen_id, by=by, reason=f"rolled back to {gen_id}")
+        return self.set_ref(name, gen_id, by=by, reason=f"rolled back to {gen_id}", trust=trust)
 
     # -- materialise -----------------------------------------------------------
 
@@ -736,6 +872,37 @@ class Store:
 
     def __iter__(self) -> Iterator[Generation]:
         return iter(self.generations())
+
+
+def _trust_directory(trust: Path | str | object | None) -> Path | None:
+    """Directory that holds the role keys.
+
+    A path is that directory. ``pathlib.Path.root`` is the filesystem anchor
+    (``/`` on POSIX), so it must not be read off a Path. A Trust object stores
+    the directory on ``.root``.
+    """
+    if trust is None or trust == "":
+        return None
+    if isinstance(trust, (str, os.PathLike)):
+        return Path(trust)
+    root = getattr(trust, "root", None)
+    if isinstance(root, (str, os.PathLike)):
+        return Path(root)
+    return None
+
+
+def _verify_role_signature(trust_root: Path, role: str, payload: Mapping) -> bool:
+    """HMAC over the canonical payload. A fixed-length string is not enough."""
+    got = payload.get("signature")
+    if not isinstance(got, str) or len(got) != 64:
+        return False
+    try:
+        secret = (Path(trust_root) / f"{role}.key").read_bytes()
+    except OSError:
+        return False
+    body = {name: value for name, value in payload.items() if name != "signature"}
+    mac = hmac.new(secret, canonical(body).encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(mac, got)
 
 
 def open_store(root: Path | str, surface: SurfaceSpec) -> Store:

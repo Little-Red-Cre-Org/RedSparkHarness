@@ -452,7 +452,7 @@ def cmd_compare(args) -> int:
 def cmd_rollback(args) -> int:
     store = _store(args)
     gen = store.get(args.generation)
-    ref = store.rollback(gen.id, name=args.ref, by="cli")
+    ref = store.rollback(gen.id, name=args.ref, by="cli", trust=args.trust or None)
     print(f"ref {ref.name} -> {ref.generation}  ({gen.kind}, {gen.content_hash})")
     print("no files were copied or rebuilt; this is a pointer move")
     return 0
@@ -584,6 +584,7 @@ def build_parser() -> argparse.ArgumentParser:
     rb = sub.add_parser("rollback", help="point a ref back at an existing generation")
     rb.add_argument("generation", metavar="GEN")
     rb.add_argument("--ref", default="stable")
+    rb.add_argument("--trust", default="", help="trust directory used to verify an attestation")
     rb.set_defaults(func=cmd_rollback)
 
     v = sub.add_parser("verify", help="check digests and refs")

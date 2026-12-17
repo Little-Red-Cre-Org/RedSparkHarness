@@ -1142,6 +1142,76 @@ class ProductionLibraryTests(unittest.TestCase):
         self.assertIsNone(gen)
         self.assertEqual(self.store.current().id, "g0001")
 
+    def test_forged_attestation_cannot_move_the_pointer(self) -> None:
+        child = self.store.commit("g0001", self.other, kind="manual", note="child", ref="stable")
+        side_tree = harness_tree_for(TS.BASE_SYSTEM_PROMPT + "\n# side\n")
+        side = self.store.commit("g0001", side_tree, kind="manual", note="side", ref=None)
+        self.store.declare_library("production")
+        evidence = self.store.evidence_dir(side.id)
+        evidence.mkdir(parents=True, exist_ok=True)
+        forged = {
+            "contract": "Attestation",
+            "signature": "ab" * 32,
+            "candidate_digest": side.content_hash,
+            "candidate_sha256": content_sha256(self.store.tree_of(side.id)),
+            "parent_id": side.parent or "",
+        }
+        (evidence / "attestation.json").write_text(json.dumps(forged), encoding="utf-8")
+        with self.assertRaises(StoreError):
+            self.store.rollback(side.id, by="cli")
+        self.assertEqual(self.store.current().id, child.id)
+        code = cli_main(["--store", str(self.store.root), "rollback", side.id])
+        self.assertEqual(code, 2)
+        self.assertEqual(self.store.current().id, child.id)
+
+        trust = Trust.open(self.root / "trust")
+        real = {
+            "contract": "Attestation",
+            "candidate_digest": side.content_hash,
+            "candidate_sha256": content_sha256(self.store.tree_of(side.id)),
+            "parent_id": side.parent or "",
+        }
+        real["signature"] = trust.sign("orchestrator", real)
+        (evidence / "attestation.json").write_text(json.dumps(real), encoding="utf-8")
+        moved = self.store.rollback(side.id, by="cli", trust=self.root / "trust")
+        self.assertEqual(moved.generation, side.id)
+        code = cli_main(
+            [
+                "--store",
+                str(self.store.root),
+                "rollback",
+                side.id,
+                "--trust",
+                str(self.root / "trust"),
+            ]
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(self.store.current().id, side.id)
+
+        httpd, _app, thread = serve(store=self.store)
+        self.addCleanup(httpd.server_close)
+        try:
+            refused = urllib.request.Request(
+                url_of(httpd) + "/rollback",
+                data=json.dumps({"generation": child.id}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                urllib.request.urlopen(refused, timeout=5)
+            self.assertEqual(caught.exception.code, 409)
+            allowed = urllib.request.Request(
+                url_of(httpd) + "/rollback",
+                data=json.dumps({"generation": "g0001"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(allowed, timeout=5) as response:
+                body = json.loads(response.read().decode("utf-8"))
+        finally:
+            httpd.shutdown()
+            thread.join(5)
+        self.assertEqual(body["generation"], "g0001")
+        self.assertEqual(self.store.current().id, "g0001")
+
     def test_production_init_can_place_the_first_stable(self) -> None:
         store = open_store(self.root / "fresh", SURF)
         store.declare_library("production")
