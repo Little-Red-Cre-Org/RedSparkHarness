@@ -480,17 +480,18 @@ class Store:
     def _sha256_enrolled(self) -> set[str]:
         return self._read_id_set(self._enrolled_path(), "enrollment")
 
-    def _enroll_sha256(self, gen_id: str) -> None:
-        current = self._sha256_enrolled()
-        if gen_id in current:
-            return
-        current.add(gen_id)
-        path = self._enrolled_path()
+    def _write_id_set(self, path: Path, names: set[str], prefix: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        payload = "\n".join(sorted(current)) + "\n"
-        tmp = path.parent / f".sha256-enrolled.{os.getpid()}.tmp"
+        payload = "\n".join(sorted(names)) + "\n"
+        tmp = path.parent / f"{prefix}.{os.getpid()}.tmp"
         tmp.write_text(payload, encoding="utf-8", newline="\n")
         os.replace(tmp, path)
+
+    def _enroll_sha256(self, gen_id: str, current: set[str]) -> None:
+        """Add ``gen_id`` using ids already read. This does not read again."""
+        if gen_id in current:
+            return
+        self._write_id_set(self._enrolled_path(), set(current) | {gen_id}, ".sha256-enrolled")
 
     def _format_path(self) -> Path:
         return self.generations_dir / FORMAT_REGISTRY
@@ -498,17 +499,11 @@ class Store:
     def _format_registered(self) -> set[str]:
         return self._read_id_set(self._format_path(), "format registry")
 
-    def _mark_format(self, gen_id: str) -> None:
-        current = self._format_registered()
+    def _mark_format(self, gen_id: str, current: set[str]) -> None:
+        """Add ``gen_id`` using ids already read. This does not read again."""
         if gen_id in current:
             return
-        current.add(gen_id)
-        path = self._format_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        payload = "\n".join(sorted(current)) + "\n"
-        tmp = path.parent / f".digest-format.{os.getpid()}.tmp"
-        tmp.write_text(payload, encoding="utf-8", newline="\n")
-        os.replace(tmp, path)
+        self._write_id_set(self._format_path(), set(current) | {gen_id}, ".digest-format")
 
     def _raw_manifest(self, gen_id: str) -> dict:
         path = self.gen_dir(gen_id) / MANIFEST
@@ -520,7 +515,13 @@ class Store:
             raise StoreError(f"{gen_id} digest source is unknown; refusing the pointer")
         return body
 
-    def _digest_basis(self, gen_id: str, raw: Mapping) -> str:
+    def _digest_basis(
+        self,
+        gen_id: str,
+        raw: Mapping,
+        enrolled: set[str] | None = None,
+        registered: set[str] | None = None,
+    ) -> str:
         """How this manifest may be checked.
 
         ``legacy`` is only a file that never carried a format stamp, a full
@@ -534,18 +535,24 @@ class Store:
         marker = raw.get("digest_format", _ABSENT)
         if marker is not _ABSENT and marker != DIGEST_FORMAT:
             return "unknown"
-        if gen_id in self._format_registered() or marker == DIGEST_FORMAT:
+        if registered is None:
+            registered = self._format_registered()
+        if gen_id in registered or marker == DIGEST_FORMAT:
             return "sha256"
         if "content_sha256" in raw:
             value = raw.get("content_sha256")
             if not isinstance(value, str) or not value:
                 return "unknown"
             return "sha256"
-        if gen_id in self._sha256_enrolled():
+        if enrolled is None:
+            enrolled = self._sha256_enrolled()
+        if gen_id in enrolled:
             return "sha256"
         return "legacy"
 
-    def _backfill_full_digest(self, gen: Generation, full: str) -> Generation:
+    def _backfill_full_digest(
+        self, gen: Generation, full: str, enrolled: set[str], registered: set[str]
+    ) -> Generation:
         """Record the full digest on a baseline manifest that never had one.
 
         The generation directory keeps its mode. The manifest is replaced only
@@ -588,8 +595,8 @@ class Store:
             if widened:
                 self._restore_directory_mode(gen.id)
         self._require_manifest_readonly(gen.id)
-        self._enroll_sha256(gen.id)
-        self._mark_format(gen.id)
+        self._enroll_sha256(gen.id, enrolled)
+        self._mark_format(gen.id, registered)
         return self.get(gen.id)
 
     def _directory_mode_path(self, gen_id: str) -> Path:
@@ -707,7 +714,7 @@ class Store:
         # enrollment read used to fail only after that damage.
         enrolled = self._sha256_enrolled()
         registered = self._format_registered()
-        basis = self._digest_basis(gen_id, self._raw_manifest(gen_id))
+        basis = self._digest_basis(gen_id, self._raw_manifest(gen_id), enrolled, registered)
         if basis == "unknown":
             raise StoreError(f"{gen_id} digest source is unknown; refusing the pointer")
         if basis == "sha256":
@@ -716,13 +723,13 @@ class Store:
                 self._refuse_digest(gen_id, actual, gen.content_hash)
             self._require_manifest_readonly(gen_id)
             if gen_id not in enrolled:
-                self._enroll_sha256(gen_id)
+                self._enroll_sha256(gen_id, enrolled)
             if gen_id not in registered:
-                self._mark_format(gen_id)
+                self._mark_format(gen_id, registered)
             return gen
         if actual != gen.content_hash:
             self._refuse_digest(gen_id, actual, gen.content_hash)
-        return self._backfill_full_digest(gen, actual_full)
+        return self._backfill_full_digest(gen, actual_full, enrolled, registered)
 
     def _drop_generation(self, gen_id: str) -> None:
         """Remove a generation that was written and then not published."""
@@ -894,11 +901,11 @@ class Store:
             )
 
         gen_id = f"g{top + 1:04d}"
-        # Both registries are read before either is extended. A format-registry
-        # read error used to arrive after .sha256-enrolled had already gained
-        # this id, and deleting the new directory left that line behind.
-        self._sha256_enrolled()
-        self._format_registered()
+        # Both registries are read once, before either is extended. Later
+        # writes reuse those sets. A format-registry read error used to arrive
+        # after .sha256-enrolled had already gained this id.
+        enrolled = self._sha256_enrolled()
+        registered = self._format_registered()
         d = self.gen_dir(gen_id)
         d.mkdir(parents=True, exist_ok=False)
         try:
@@ -922,8 +929,8 @@ class Store:
             (d / MANIFEST).write_text(
                 json.dumps(gen.to_dict(), indent=2, sort_keys=True), encoding="utf-8"
             )
-            self._enroll_sha256(gen_id)
-            self._mark_format(gen_id)
+            self._enroll_sha256(gen_id, enrolled)
+            self._mark_format(gen_id, registered)
             self._make_readonly(d)
         except BaseException:
             shutil.rmtree(d, ignore_errors=True)
@@ -1214,11 +1221,18 @@ class Store:
     def verify(self) -> list[str]:
         """Problems that would make the lineage or a ref untrustworthy."""
         problems: list[str] = []
-        for reader in (self._sha256_enrolled, self._format_registered):
-            try:
-                reader()
-            except StoreError as exc:
-                problems.append(str(exc))
+        enrolled: set[str] | None
+        registered: set[str] | None
+        try:
+            enrolled = self._sha256_enrolled()
+        except StoreError as exc:
+            problems.append(str(exc))
+            enrolled = None
+        try:
+            registered = self._format_registered()
+        except StoreError as exc:
+            problems.append(str(exc))
+            registered = None
         gens = {g.id: g for g in self.generations()}
         for g in gens.values():
             if g.parent and g.parent not in gens:
@@ -1226,15 +1240,21 @@ class Store:
             tree = self.tree_of(g.id)
             actual = content_hash(tree)
             actual_full = content_sha256(tree)
-            try:
-                basis = self._digest_basis(g.id, self._raw_manifest(g.id))
-            except StoreError as exc:
-                message = str(exc)
-                if "could not be read" in message:
-                    problems.append(message if message.startswith(g.id) else f"{g.id} {message}")
-                else:
-                    problems.append(f"{g.id} digest source is unknown")
-                basis = ""
+            basis = ""
+            if enrolled is not None and registered is not None:
+                try:
+                    basis = self._digest_basis(
+                        g.id, self._raw_manifest(g.id), enrolled, registered
+                    )
+                except StoreError as exc:
+                    message = str(exc)
+                    if "could not be read" in message:
+                        problems.append(
+                            message if message.startswith(g.id) else f"{g.id} {message}"
+                        )
+                    else:
+                        problems.append(f"{g.id} digest source is unknown")
+                    basis = ""
             try:
                 self._directory_mode_text(g.id)
             except StoreError as exc:

@@ -645,6 +645,79 @@ class StoreTests(unittest.TestCase):
             self.store.ref_path("stable").write_bytes(pointer)
             self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
 
+    def test_one_snapshot_covers_both_registries_and_both_read_errors(self) -> None:
+        import errno
+        import stat
+        from unittest.mock import patch
+
+        tree = base_tree()
+        self.store.init(tree=tree)
+        self.store.set_ref("stable", "g0001", by="init", reason="first generation")
+        directory = self.store.gen_dir("g0001")
+        directory.chmod(0o755)
+        manifest = directory / "manifest.json"
+        manifest.chmod(0o644)
+        mark = self.store.generations_dir / ".g0001.directory-mode"
+        mark.write_text("0555\n", encoding="utf-8", newline="\n")
+        enrolled = self.store.generations_dir / ".sha256-enrolled"
+        registry = self.store.generations_dir / ".digest-format"
+        edited = dict(tree, **{"guardrails.md": "v2\n"})
+        real_read = Path.read_text
+
+        def shot():
+            return (
+                enrolled.read_bytes(),
+                registry.read_bytes(),
+                sorted(p.name for p in self.store.generations_dir.iterdir() if p.is_dir()),
+                stat.S_IMODE(directory.stat().st_mode),
+                stat.S_IMODE(manifest.stat().st_mode),
+                mark.read_bytes(),
+                (self.store.refs_dir / "stable.json").read_bytes(),
+                (self.store.refs_dir / "stable.journal").read_bytes(),
+            )
+
+        before = shot()
+        self.assertEqual(before[2], ["g0001"])
+        self.assertEqual(before[3], 0o755)
+        self.assertEqual(before[4], 0o644)
+        for name in (".sha256-enrolled", ".digest-format"):
+            for error_type in (PermissionError, OSError):
+                def fail(self, *args, _name=name, _error=error_type, **kwargs):
+                    if self.name == _name:
+                        if _error is OSError:
+                            raise OSError(errno.EIO, "registry unreadable")
+                        raise _error("registry unreadable")
+                    return real_read(self, *args, **kwargs)
+
+                with patch("rsi.store.Path.read_text", fail):
+                    with self.assertRaises(StoreError) as committed:
+                        self.store.commit("g0001", edited, ref="stable")
+                    self.assertIn("could not be read", str(committed.exception))
+                    with self.assertRaises(StoreError) as rolled:
+                        self.store.rollback("g0001")
+                    self.assertIn("could not be read", str(rolled.exception))
+                    with self.assertRaises(StoreError) as moved:
+                        self.store.set_ref("stable", "g0001", by="promote", reason="again")
+                    self.assertIn("could not be read", str(moved.exception))
+                    self.store.ref_path("stable").write_text("{", encoding="utf-8")
+                    self.assertIsNone(self.store.recover_ref("stable"))
+                self.store.ref_path("stable").write_bytes(before[6])
+                self.assertEqual(shot(), before)
+        committed_gen = self.store.commit("g0001", edited, ref="stable")
+        self.assertEqual(committed_gen.id, "g0002")
+        self.assertEqual(
+            sorted(p.name for p in self.store.generations_dir.iterdir() if p.is_dir()),
+            ["g0001", "g0002"],
+        )
+        self.assertIn("g0001\ng0002\n", enrolled.read_text(encoding="utf-8"))
+        self.assertIn("g0001\ng0002\n", registry.read_text(encoding="utf-8"))
+        self.assertEqual(self.store.get_ref("stable").generation, "g0002")
+        restored = self.store.rollback("g0001")
+        self.assertEqual(restored.generation, "g0001")
+        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o555)
+        self.assertEqual(stat.S_IMODE(manifest.stat().st_mode), 0o444)
+        self.assertFalse(mark.exists())
+
     def test_directory_restore_failure_is_retried_after_reopen(self) -> None:
         import stat
         from unittest.mock import patch
@@ -687,9 +760,9 @@ class StoreTests(unittest.TestCase):
         recorded: list[int] = []
         original = Store._enroll_sha256
 
-        def spy(self, gen_id):
+        def spy(self, gen_id, current):
             recorded.append(stat.S_IMODE(self.gen_dir(gen_id).stat().st_mode))
-            return original(self, gen_id)
+            return original(self, gen_id, current)
 
         fresh = open_store(self.store.root, SURF)
         with patch.object(Store, "_enroll_sha256", spy):
