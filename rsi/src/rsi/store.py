@@ -72,6 +72,10 @@ from .contracts import canonical
 # while adopt already holds the same lock.
 _POINTER_GATES: dict[tuple[str, str], threading.RLock] = {}
 _FLOCKS: dict[tuple[str, str], list[int]] = {}
+# One gate per store. Registry files are shared by every ref, so this lock
+# is not the per-ref pointer lock. Lock order is ref_lock, then this lock.
+_REGISTRY_GATES: dict[str, threading.RLock] = {}
+_REGISTRY_FLOCKS: dict[str, list[int]] = {}
 
 KINDS = ("base", "auto", "manual", "import")
 
@@ -401,6 +405,45 @@ class Store:
                         os.close(slot[0])
                         del _FLOCKS[key]
 
+    @contextmanager
+    def _registry_lock(self):
+        """Serialize writers of the shared enrollment and format registries.
+
+        Reentrant for one thread: a publish that already holds it may rewrite
+        a registry. Acquire it only while already holding ``ref_lock`` or while
+        no ref lock is needed. Taking a ref lock inside this lock deadlocks
+        with ``commit``, which takes the ref lock first.
+        """
+        key = str(self.root.resolve())
+        gate = _REGISTRY_GATES.setdefault(key, threading.RLock())
+        with gate:
+            if fcntl is None:
+                yield
+                return
+            if key not in _REGISTRY_FLOCKS:
+                self.generations_dir.mkdir(parents=True, exist_ok=True)
+                fd = os.open(
+                    self.generations_dir / ".registry.lock", os.O_CREAT | os.O_RDWR, 0o600
+                )
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                except BaseException:
+                    os.close(fd)
+                    raise
+                _REGISTRY_FLOCKS[key] = [fd, 1]
+            else:
+                _REGISTRY_FLOCKS[key][1] += 1
+            try:
+                yield
+            finally:
+                slot = _REGISTRY_FLOCKS.get(key)
+                if slot is not None:
+                    slot[1] -= 1
+                    if slot[1] == 0:
+                        fcntl.flock(slot[0], fcntl.LOCK_UN)
+                        os.close(slot[0])
+                        del _REGISTRY_FLOCKS[key]
+
     def _guard_stable_move(
         self, name: str, gen_id: str | None, *, by: str, trust: Path | str | object | None = None
     ) -> None:
@@ -481,10 +524,30 @@ class Store:
         return self._read_id_set(self._enrolled_path(), "enrollment")
 
     def _write_id_set(self, path: Path, names: set[str], prefix: str) -> None:
+        with self._registry_lock():
+            self._write_id_set_unlocked(path, names, prefix)
+
+    def _write_id_set_unlocked(self, path: Path, names: set[str], prefix: str) -> None:
+        """Write ``names``. The caller holds ``_registry_lock``."""
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = "\n".join(sorted(names)) + "\n"
         tmp = path.parent / f"{prefix}.{os.getpid()}.tmp"
         tmp.write_text(payload, encoding="utf-8", newline="\n")
+        os.replace(tmp, path)
+
+    def _snapshot_bytes(self, path: Path) -> bytes | None:
+        try:
+            return path.read_bytes()
+        except FileNotFoundError:
+            return None
+
+    def _restore_registry_bytes(self, path: Path, payload: bytes | None) -> None:
+        """Put one registry file back. The caller holds ``_registry_lock``."""
+        if payload is None:
+            path.unlink(missing_ok=True)
+            return
+        tmp = path.parent / f"{path.name}.{os.getpid()}.restore.tmp"
+        tmp.write_bytes(payload)
         os.replace(tmp, path)
 
     def _enroll_sha256(self, gen_id: str, current: set[str]) -> None:
@@ -725,9 +788,9 @@ class Store:
         if basis == "unknown":
             raise StoreError(f"{gen_id} digest source is unknown; refusing the pointer")
         if basis == "sha256":
-            self._restore_directory_mode(gen_id)
             if actual != gen.content_hash or not gen.content_sha256 or actual_full != gen.content_sha256:
                 self._refuse_digest(gen_id, actual, gen.content_hash)
+            self._restore_directory_mode(gen_id)
             self._require_manifest_readonly(gen_id)
             if gen_id not in enrolled:
                 self._enroll_sha256(gen_id, enrolled)
@@ -738,36 +801,102 @@ class Store:
             self._refuse_digest(gen_id, actual, gen.content_hash)
         return self._backfill_full_digest(gen, actual_full, enrolled, registered)
 
-    def _revert_one_registry(
-        self,
-        path: Path,
-        names: set[str],
-        prefix: str,
-        *,
-        existed: bool,
-        wrote: bool,
-    ) -> None:
-        """Put one registry back from memory after a failed write. Does not read."""
-        if not wrote:
-            return
-        try:
-            if not names and not existed:
-                path.unlink(missing_ok=True)
-            else:
-                self._write_id_set(path, names, prefix)
-        except OSError:
-            pass
+    def _extend_registries(self, gen_id: str) -> tuple[set[str], set[str]]:
+        """Add ``gen_id`` to both registries under the store registry lock.
 
-    def _revert_registries(self, enrolled: set[str], registered: set[str]) -> None:
-        """Rewrite both registries from sets already in memory. Does not read."""
-        try:
-            self._write_id_set(self._enrolled_path(), enrolled, ".sha256-enrolled")
-            self._write_id_set(self._format_path(), registered, ".digest-format")
-        except OSError:
-            pass
+        Both files are read before either is written. A later failure puts the
+        saved bytes back, so another ref's id is not dropped.
+        """
+        enrolled_path = self._enrolled_path()
+        format_path = self._format_path()
+        with self._registry_lock():
+            enrolled = self._read_id_set(enrolled_path, "enrollment")
+            registered = self._read_id_set(format_path, "format registry")
+            enrolled_bytes = self._snapshot_bytes(enrolled_path)
+            format_bytes = self._snapshot_bytes(format_path)
+            try:
+                self._enroll_sha256(gen_id, enrolled)
+                self._mark_format(gen_id, registered)
+            except BaseException as exc:
+                try:
+                    self._restore_registry_bytes(enrolled_path, enrolled_bytes)
+                    self._restore_registry_bytes(format_path, format_bytes)
+                except OSError as restore_error:
+                    error = StoreError(
+                        f"registry update failed ({exc}); restore failed "
+                        f"({restore_error}); the generation directory was kept"
+                    )
+                    error.keep_generation = True
+                    raise error from exc
+                raise
+            return set(enrolled) | {gen_id}, set(registered) | {gen_id}
+
+    def _retract_generation(self, gen_id: str) -> None:
+        """Drop ``gen_id`` from the registries as they stand now.
+
+        Other ids stay. When a rewrite fails, both files are put back and the
+        caller keeps the generation directory.
+        """
+        enrolled_path = self._enrolled_path()
+        format_path = self._format_path()
+        with self._registry_lock():
+            enrolled = self._read_id_set(enrolled_path, "enrollment")
+            registered = self._read_id_set(format_path, "format registry")
+            if gen_id not in enrolled and gen_id not in registered:
+                return
+            enrolled_bytes = self._snapshot_bytes(enrolled_path)
+            format_bytes = self._snapshot_bytes(format_path)
+            try:
+                if gen_id in enrolled:
+                    self._write_id_set_unlocked(
+                        enrolled_path, enrolled - {gen_id}, ".sha256-enrolled"
+                    )
+                if gen_id in registered:
+                    self._write_id_set_unlocked(
+                        format_path, registered - {gen_id}, ".digest-format"
+                    )
+            except OSError as exc:
+                # A rewrite that landed is undone. Both files go back to the
+                # bytes from before this attempt, so the tables stay together.
+                try:
+                    self._restore_registry_bytes(enrolled_path, enrolled_bytes)
+                    self._restore_registry_bytes(format_path, format_bytes)
+                except OSError as restore_error:
+                    error = StoreError(
+                        f"registry rollback failed ({exc}); restore failed "
+                        f"({restore_error}); the generation directory was kept"
+                    )
+                    error.keep_generation = True
+                    raise error from exc
+                error = StoreError(
+                    f"registry rollback failed ({exc}); the generation directory was kept"
+                )
+                error.keep_generation = True
+                raise error from exc
+
+    def _generation_is_referenced(self, gen_id: str) -> bool:
+        """True when a pointer or its journal already names ``gen_id``."""
+        if not self.refs_dir.is_dir():
+            return False
+        for path in self.refs_dir.iterdir():
+            if not path.is_file():
+                continue
+            if path.name.endswith(".lock") or path.name.endswith(".tmp"):
+                continue
+            if not (path.name.endswith(".json") or path.name.endswith(".journal")):
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, ValueError):
+                continue
+            if isinstance(data, dict) and data.get("generation") == gen_id:
+                return True
+        return False
 
     def _drop_generation(self, gen_id: str) -> None:
         """Remove a generation that was written and then not published."""
+        if self._generation_is_referenced(gen_id):
+            return
         path = self.gen_dir(gen_id)
         if path.exists():
             for item in [path, *path.rglob("*")]:
@@ -779,12 +908,41 @@ class Store:
         self._top = 0
         self._hashes = {}
 
-    def _generation_is_intact(self, gen_id: str) -> bool:
+    def _generation_matches(
+        self, gen_id: str, enrolled: set[str], registered: set[str]
+    ) -> bool:
+        """Whether ``gen_id`` may be selected. This does not change modes or registries."""
         try:
-            self._require_intact(gen_id)
+            gen = self.get(gen_id)
+            tree = self.tree_of(gen_id)
+            actual = content_hash(tree)
+            actual_full = content_sha256(tree)
+            basis = self._digest_basis(
+                gen_id, self._raw_manifest(gen_id), enrolled, registered
+            )
         except StoreError as exc:
-            # An unreadable registry is not a damaged generation. Journal
-            # recovery must stop before it changes modes or replaces the pointer.
+            if "could not be read" in str(exc):
+                raise
+            return False
+        if basis == "unknown":
+            return False
+        if basis == "sha256":
+            return bool(
+                gen.content_sha256
+                and actual == gen.content_hash
+                and actual_full == gen.content_sha256
+            )
+        return actual == gen.content_hash
+
+    def _select_generation(
+        self, gen_id: str, enrolled: set[str], registered: set[str]
+    ) -> bool:
+        """Prepare ``gen_id`` when it matches. A rejected id is left unchanged."""
+        if not self._generation_matches(gen_id, enrolled, registered):
+            return False
+        try:
+            self._require_intact(gen_id, enrolled, registered)
+        except StoreError as exc:
             if "could not be read" in str(exc):
                 raise
             return False
@@ -870,14 +1028,15 @@ class Store:
 
         A production ``stable`` move is refused before the generation is written,
         unless this call is inside ``attested()``. A crash in ``set_ref`` after
-        the write leaves the pointer where it was and puts both registries back
-        to the sets read before this generation was added.
+        the write leaves the pointer where it was. The new id is removed from
+        the registries as they stand, so another ref's id stays. The directory
+        is removed only after that update succeeds and no pointer names it.
         """
         if ref is None:
             return self._write(parent, tree, kind=kind, note=note, evidence=evidence)[0]
         with self.ref_lock(ref):
             self._guard_stable_move(ref, None, by=f"{kind}-commit")
-            gen, enrolled, registered, prior_enrolled, prior_registered = self._write(
+            gen, enrolled, registered = self._write(
                 parent, tree, kind=kind, note=note, evidence=evidence
             )
             try:
@@ -890,12 +1049,18 @@ class Store:
                     enrolled=enrolled,
                     registered=registered,
                 )
-            except StoreError:
+            except StoreError as original:
                 target = self.ref_path(ref)
                 current = self._parse_ref_file(ref, target) if target.is_file() else None
                 if current is None or current.generation != gen.id:
-                    self._revert_registries(prior_enrolled, prior_registered)
-                    self._drop_generation(gen.id)
+                    if not self._generation_is_referenced(gen.id):
+                        try:
+                            self._retract_generation(gen.id)
+                        except StoreError as rollback:
+                            error = StoreError(f"{original} {rollback}")
+                            error.keep_generation = True
+                            raise error from original
+                        self._drop_generation(gen.id)
                 raise
             return gen
 
@@ -907,7 +1072,7 @@ class Store:
         kind: str,
         note: str,
         evidence: Mapping[str, str] | None = None,
-    ) -> tuple[Generation, set[str], set[str], set[str], set[str]]:
+    ) -> tuple[Generation, set[str], set[str]]:
         if kind not in KINDS:
             raise StoreError(f"unknown kind {kind!r}; expected one of {KINDS}")
         if parent is not None:
@@ -952,18 +1117,9 @@ class Store:
             )
 
         gen_id = f"g{top + 1:04d}"
-        # Both registries are read once, before either is extended. The check
-        # and the pointer publish reuse the sets that include this id.
-        enrolled = self._sha256_enrolled()
-        registered = self._format_registered()
-        prior_enrolled = set(enrolled)
-        prior_registered = set(registered)
-        enrolled_existed = self._enrolled_path().is_file()
-        registered_existed = self._format_path().is_file()
-        wrote_enrolled = False
-        wrote_registered = False
         d = self.gen_dir(gen_id)
         d.mkdir(parents=True, exist_ok=False)
+        extended = False
         try:
             _write_tree_lf(self.surface, tree, d / TREE_DIR)
             if evidence:
@@ -985,38 +1141,25 @@ class Store:
             (d / MANIFEST).write_text(
                 json.dumps(gen.to_dict(), indent=2, sort_keys=True), encoding="utf-8"
             )
-            if gen_id not in prior_enrolled:
-                self._enroll_sha256(gen_id, prior_enrolled)
-                wrote_enrolled = True
-            if gen_id not in prior_registered:
-                self._mark_format(gen_id, prior_registered)
-                wrote_registered = True
+            # One locked read of both registries, then both writes. The check
+            # and the pointer publish reuse the sets that include this id.
+            enrolled, registered = self._extend_registries(gen_id)
+            extended = True
             self._make_readonly(d)
-        except BaseException:
-            self._revert_one_registry(
-                self._enrolled_path(),
-                prior_enrolled,
-                ".sha256-enrolled",
-                existed=enrolled_existed,
-                wrote=wrote_enrolled,
-            )
-            self._revert_one_registry(
-                self._format_path(),
-                prior_registered,
-                ".digest-format",
-                existed=registered_existed,
-                wrote=wrote_registered,
-            )
-            shutil.rmtree(d, ignore_errors=True)
+        except BaseException as exc:
+            keep = bool(getattr(exc, "keep_generation", False))
+            if extended and not keep and not self._generation_is_referenced(gen_id):
+                try:
+                    self._retract_generation(gen_id)
+                except StoreError as rollback:
+                    error = StoreError(f"{exc} {rollback}")
+                    error.keep_generation = True
+                    raise error from exc
+            if not keep and not self._generation_is_referenced(gen_id):
+                shutil.rmtree(d, ignore_errors=True)
             raise
         self._observe(gen)
-        return (
-            gen,
-            set(prior_enrolled) | {gen_id},
-            set(prior_registered) | {gen_id},
-            prior_enrolled,
-            prior_registered,
-        )
+        return gen, enrolled, registered
 
     def _by_hash(self) -> dict[str, Generation]:
         return {g.content_hash: g for g in self.generations()}
@@ -1202,14 +1345,19 @@ class Store:
             return self._recover_unlocked(name)
 
     def _recover_unlocked(self, name: str) -> Ref | None:
+        # One registry read for both generations. A read error stops before any
+        # mode change or pointer replace. Only the selected generation is then
+        # modified; a rejected generation keeps its mode and mark.
+        enrolled = self._sha256_enrolled()
+        registered = self._format_registered()
         target = self.ref_path(name)
         current = self._parse_ref_file(name, target) if target.is_file() else None
-        if current is not None and self._generation_is_intact(current.generation):
+        if current is not None and self._select_generation(current.generation, enrolled, registered):
             self._discard_pointer_tmp(name)
             return current
         journal_path = self.refs_dir / f"{name}.journal"
         journal = self._parse_ref_file(name, journal_path) if journal_path.is_file() else None
-        if journal is None or not self._generation_is_intact(journal.generation):
+        if journal is None or not self._select_generation(journal.generation, enrolled, registered):
             return None
         payload = journal_path.read_text(encoding="utf-8")
         tmp = target.with_suffix(f".json.recover.{os.getpid()}.tmp")
