@@ -1234,13 +1234,66 @@ class EvidenceCase(unittest.TestCase):
         dest = self._run(self.good, ident, runner)
         answer = (dest / "answer.txt").read_bytes()
         receipt = json.loads((dest / "execution.json").read_text(encoding="utf-8"))
-        score_sealed(self.task_id, answer, receipt, self.trust)
-        view = self.trust.root / "views" / "scorer"
-        self.assertFalse((view / "orchestrator.key").exists())
-        self.assertFalse((view / "execution.key").exists())
-        self.assertTrue((view / "scorer.key").is_file())
-        roles = json.loads((view / "roles.json").read_text(encoding="utf-8"))
-        self.assertEqual(roles["roles"], ["scorer"])
+        from rsi.isolate import run_confined as real_run
+
+        seen: dict = {}
+
+        def spy(**kwargs):
+            root = Path(kwargs["job"]["request"]["trust_root"])
+            seen["root"] = root
+            seen["names"] = sorted(item.name for item in root.iterdir() if item.is_file())
+            seen["key"] = (root / "scorer.key").read_bytes()
+            seen["roles"] = json.loads((root / "roles.json").read_text(encoding="utf-8"))
+            return real_run(**kwargs)
+
+        with patch("rsi.isolate.run_confined", side_effect=spy):
+            score_sealed(self.task_id, answer, receipt, self.trust)
+        view = seen["root"]
+        self.assertNotIn(self.trust.root.resolve(), view.resolve().parents)
+        self.assertEqual(seen["names"], ["roles.json", "scorer.key"])
+        self.assertEqual(seen["key"], (self.trust.root / "scorer.key").read_bytes())
+        self.assertEqual(seen["roles"]["roles"], ["scorer"])
+        self.assertFalse((self.trust.root / "views" / "scorer").exists())
+        self.assertFalse(view.exists())
+
+    def test_concurrent_scorer_views_keep_a_whole_key(self) -> None:
+        import threading
+
+        from rsi.trials import _scorer_view
+
+        source = (self.trust.root / "scorer.key").read_bytes()
+        for _ in range(20):
+            barrier = threading.Barrier(8)
+            errors: list[str] = []
+            paths: list[str] = []
+
+            def once() -> None:
+                barrier.wait()
+                view = _scorer_view(self.trust)
+                try:
+                    paths.append(str(view))
+                    got = (view / "scorer.key").read_bytes()
+                    names = sorted(item.name for item in view.iterdir() if item.is_file())
+                    if got != source:
+                        errors.append(f"torn key length {len(got)}")
+                    if names != ["roles.json", "scorer.key"]:
+                        errors.append("names " + ",".join(names))
+                    if self.trust.root.resolve() in view.resolve().parents:
+                        errors.append("view is inside the trust root")
+                finally:
+                    import shutil
+
+                    shutil.rmtree(view, ignore_errors=True)
+
+            threads = [threading.Thread(target=once) for _ in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(30)
+            self.assertEqual([thread.is_alive() for thread in threads], [False] * 8)
+            self.assertEqual(errors, [])
+            self.assertEqual(len(set(paths)), 8)
+        self.assertFalse((self.trust.root / "views" / "scorer" / "scorer.key").exists())
 
     def test_same_id_wrong_parent_and_crossed_tasks_are_refused(self) -> None:
         from dataclasses import replace

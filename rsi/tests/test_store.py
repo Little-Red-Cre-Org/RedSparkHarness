@@ -365,6 +365,105 @@ class StoreTests(unittest.TestCase):
         self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
         self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
 
+    def test_enrolled_generation_without_format_stamp_is_not_legacy(self) -> None:
+        tree = base_tree()
+        gen = self.store.init(tree=tree)
+        self.store.set_ref("stable", gen.id, by="init", reason="first generation")
+        pointer = (self.store.refs_dir / "stable.json").read_bytes()
+        journal = (self.store.refs_dir / "stable.journal").read_bytes()
+        enrolled = self.store.generations_dir / ".sha256-enrolled"
+        enrolled_bytes = enrolled.read_bytes()
+        self.assertIn("g0001", enrolled_bytes.decode("utf-8"))
+        registry = self.store.generations_dir / ".digest-format"
+        registry.unlink()
+        manifest = self.store.gen_dir(gen.id) / "manifest.json"
+        make_writable(manifest)
+        body = json.loads(manifest.read_text(encoding="utf-8"))
+        body.pop("content_sha256")
+        body.pop("digest_format")
+        manifest.write_text(json.dumps(body), encoding="utf-8")
+        kept = manifest.read_bytes()
+        problems = self.store.verify()
+        self.assertTrue(any("modified" in item or "content" in item for item in problems))
+        self.assertEqual(manifest.read_bytes(), kept)
+        self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+        with self.assertRaises(StoreError) as rolled:
+            self.store.rollback("g0001")
+        self.assertIn("content does not match", str(rolled.exception))
+        with self.assertRaises(StoreError) as moved:
+            self.store.set_ref("stable", "g0001", by="init", reason="again")
+        self.assertIn("content does not match", str(moved.exception))
+        self.assertEqual(manifest.read_bytes(), kept)
+        self.assertNotIn("content_sha256", manifest.read_text(encoding="utf-8"))
+        self.assertEqual(enrolled.read_bytes(), enrolled_bytes)
+        self.assertFalse(registry.exists())
+        self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+        self.store.ref_path("stable").write_text("{", encoding="utf-8")
+        self.assertIsNone(self.store.recover_ref("stable"))
+        self.assertEqual(self.store.ref_path("stable").read_text(encoding="utf-8"), "{")
+        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+        self.assertEqual(manifest.read_bytes(), kept)
+        self.assertEqual(enrolled.read_bytes(), enrolled_bytes)
+
+    def test_directory_restore_failure_is_retried_after_reopen(self) -> None:
+        import stat
+        from unittest.mock import patch
+
+        tree = base_tree()
+        gen = self.store.init(tree=tree)
+        self.store.set_ref("stable", gen.id, by="init", reason="first generation")
+        pointer = (self.store.refs_dir / "stable.json").read_bytes()
+        journal = (self.store.refs_dir / "stable.journal").read_bytes()
+        directory = self.store.gen_dir(gen.id)
+        directory.chmod(0o555)
+        _strip_to_baseline(self.store, gen.id)
+        manifest = directory / "manifest.json"
+        enrolled = self.store.generations_dir / ".sha256-enrolled"
+        mark = self.store.generations_dir / f".{gen.id}.directory-mode"
+        real_chmod = os.chmod
+
+        def fail_restore(path, mode):
+            if Path(path).name == gen.id and stat.S_IMODE(mode) == 0o555:
+                raise OSError("directory restore failed")
+            return real_chmod(path, mode)
+
+        with patch("rsi.store.os.chmod", side_effect=fail_restore):
+            with self.assertRaises(StoreError) as first:
+                self.store.rollback("g0001")
+            self.assertIn("directory mode was not restored", str(first.exception))
+            self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+            self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+            self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o755)
+            self.assertEqual(mark.read_text(encoding="utf-8").strip(), "0555")
+            self.assertFalse(enrolled.exists())
+            reopened = open_store(self.store.root, SURF)
+            with self.assertRaises(StoreError) as second:
+                reopened.rollback("g0001")
+            self.assertIn("directory mode was not restored", str(second.exception))
+        self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o755)
+        self.assertFalse(enrolled.exists())
+        recorded: list[int] = []
+        original = Store._enroll_sha256
+
+        def spy(self, gen_id):
+            recorded.append(stat.S_IMODE(self.gen_dir(gen_id).stat().st_mode))
+            return original(self, gen_id)
+
+        fresh = open_store(self.store.root, SURF)
+        with patch.object(Store, "_enroll_sha256", spy):
+            restored = fresh.rollback("g0001")
+        self.assertEqual(restored.generation, "g0001")
+        self.assertEqual(recorded, [0o555])
+        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o555)
+        self.assertEqual(stat.S_IMODE(manifest.stat().st_mode), 0o444)
+        self.assertFalse(mark.exists())
+        self.assertIn("g0001", enrolled.read_text(encoding="utf-8"))
+        self.assertEqual(fresh.get("g0001").content_sha256, content_sha256(tree))
+
     def test_interrupted_backfill_can_be_retried(self) -> None:
         import stat
         from unittest.mock import patch

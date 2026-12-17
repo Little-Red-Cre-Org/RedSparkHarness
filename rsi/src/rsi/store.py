@@ -523,8 +523,11 @@ class Store:
         """How this manifest may be checked.
 
         ``legacy`` is only a file that never carried a format stamp, a full
-        digest key, or a format-registry entry. ``sha256`` was written by this
-        store or already has a full digest. Anything else is ``unknown``.
+        digest key, a format-registry entry, or a ``.sha256-enrolled`` line.
+        An id already enrolled by an older store still requires the full
+        digest, even when the format stamp was added later and is absent.
+        ``sha256`` was written by this store or already has a full digest.
+        Anything else is ``unknown``.
         """
         marker = raw.get("digest_format", _ABSENT)
         if marker is not _ABSENT and marker != DIGEST_FORMAT:
@@ -536,6 +539,8 @@ class Store:
             if not isinstance(value, str) or not value:
                 return "unknown"
             return "sha256"
+        if gen_id in self._sha256_enrolled():
+            return "sha256"
         return "legacy"
 
     def _backfill_full_digest(self, gen: Generation, full: str) -> Generation:
@@ -543,17 +548,21 @@ class Store:
 
         The generation directory keeps its mode. The manifest is replaced only
         after the new bytes are complete. Enrollment and the format registry
-        are written only after that replace. A crash before the replace leaves
-        the legacy manifest, so the same upgrade can be retried.
+        are written only after that replace and after the directory mode is
+        back. A crash before the replace leaves the legacy manifest, so the
+        same upgrade can be retried. The saved mode lives beside the
+        generation, so a later process can restore it before it enrolls.
         """
         directory = self.gen_dir(gen.id)
         path = directory / MANIFEST
+        self._restore_directory_mode(gen.id)
         saved = stat.S_IMODE(directory.stat().st_mode)
-        opened = False
+        widened = False
         try:
             if os.name == "posix" and not (saved & stat.S_IWUSR):
-                directory.chmod(saved | stat.S_IWUSR)
-                opened = True
+                self._remember_directory_mode(gen.id, saved)
+                os.chmod(directory, saved | stat.S_IWUSR)
+                widened = True
             body = json.loads(path.read_text(encoding="utf-8"))
             body["content_sha256"] = full
             body["digest_format"] = DIGEST_FORMAT
@@ -574,12 +583,64 @@ class Store:
                     pass
                 raise
         finally:
-            if opened:
-                directory.chmod(saved)
+            if widened:
+                self._restore_directory_mode(gen.id)
         self._require_manifest_readonly(gen.id)
         self._enroll_sha256(gen.id)
         self._mark_format(gen.id)
         return self.get(gen.id)
+
+    def _directory_mode_path(self, gen_id: str) -> Path:
+        return self.generations_dir / f".{gen_id}.directory-mode"
+
+    def _remember_directory_mode(self, gen_id: str, mode: int) -> None:
+        """Record the mode to restore. A later process can read this file.
+
+        An existing mark is the original mode. A retry that finds the
+        directory already widened must not overwrite it with that wider mode.
+        """
+        path = self._directory_mode_path(gen_id)
+        if path.is_file():
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(f"{mode:04o}\n", encoding="utf-8", newline="\n")
+        os.replace(tmp, path)
+
+    def _restore_directory_mode(self, gen_id: str) -> None:
+        """Put the generation directory back, then drop the mark.
+
+        Enrollment and a pointer move wait until the mode matches the mark.
+        A failed chmod leaves the mark in place and does not enroll.
+        """
+        path = self._directory_mode_path(gen_id)
+        if not path.is_file():
+            return
+        text = path.read_text(encoding="utf-8").strip()
+        try:
+            expected = int(text, 8)
+        except ValueError as exc:
+            raise StoreError(
+                f"{gen_id} directory mode was not restored; refusing the pointer"
+            ) from exc
+        directory = self.gen_dir(gen_id)
+        if stat.S_IMODE(directory.stat().st_mode) != expected:
+            try:
+                os.chmod(directory, expected)
+            except OSError as exc:
+                raise StoreError(
+                    f"{gen_id} directory mode was not restored; refusing the pointer"
+                ) from exc
+        if stat.S_IMODE(directory.stat().st_mode) != expected:
+            raise StoreError(
+                f"{gen_id} directory mode was not restored; refusing the pointer"
+            )
+        try:
+            path.unlink()
+        except OSError as exc:
+            raise StoreError(
+                f"{gen_id} directory mode was not restored; refusing the pointer"
+            ) from exc
 
     def _chmod_readonly(self, path: Path) -> None:
         if os.name != "posix":
@@ -626,6 +687,7 @@ class Store:
         if basis == "unknown":
             raise StoreError(f"{gen_id} digest source is unknown; refusing the pointer")
         if basis == "sha256":
+            self._restore_directory_mode(gen_id)
             if actual != gen.content_hash or not gen.content_sha256 or actual_full != gen.content_sha256:
                 self._refuse_digest(gen_id, actual, gen.content_hash)
             self._require_manifest_readonly(gen_id)

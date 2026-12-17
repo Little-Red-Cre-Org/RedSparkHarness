@@ -1359,26 +1359,33 @@ def _scorer_env() -> dict[str, str]:
 
 
 def _scorer_view(trust: Trust) -> Path:
-    """A directory the scorer may read. It has only the scorer key.
+    """A private directory the scorer may read. It has only the scorer key.
 
     The parent verifies the execution receipt before the child starts. The
     child does not receive the execution signing key or the orchestrator key.
+    Each call gets its own directory. Two adoptions used to truncate one
+    shared ``views/scorer/scorer.key`` with ``write_bytes``, so one scorer
+    signed with a torn key and the parent reported an unsigned receipt.
     """
-    view = trust.root / "views" / "scorer"
-    view.mkdir(parents=True, exist_ok=True)
-    os.chmod(view, 0o700)
-    source = trust.root / "scorer.key"
-    target = view / "scorer.key"
-    target.write_bytes(source.read_bytes())
-    os.chmod(target, 0o600)
-    for role in ("execution", "orchestrator"):
-        leaked = view / f"{role}.key"
-        if leaked.exists():
-            leaked.unlink()
-    _atomic_text(
-        view / "roles.json",
-        json.dumps({"format_version": FORMAT_VERSION, "roles": ["scorer"]}, indent=2),
-    )
+    import tempfile
+
+    view = Path(tempfile.mkdtemp(prefix="rsi-scorer-view-"))
+    try:
+        os.chmod(view, 0o700)
+        payload = (trust.root / "scorer.key").read_bytes()
+        tmp = view / ".scorer.key.tmp"
+        tmp.write_bytes(payload)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, view / "scorer.key")
+        _atomic_text(
+            view / "roles.json",
+            json.dumps({"format_version": FORMAT_VERSION, "roles": ["scorer"]}, indent=2),
+        )
+    except BaseException:
+        import shutil
+
+        shutil.rmtree(view, ignore_errors=True)
+        raise
     return view
 
 
@@ -1430,22 +1437,14 @@ def score_sealed(
     if store is not None:
         _assert_trial_parent(embedded, store, None)
     import shutil
-    import tempfile
 
     view = _scorer_view(trust)
-    outer = Path(tempfile.mkdtemp(prefix="rsi-scorer-"))
     try:
-        for item in view.iterdir():
-            if not item.is_file():
-                continue
-            target = outer / item.name
-            target.write_bytes(item.read_bytes())
-            os.chmod(target, 0o600)
         request = {
             "task_id": task_id,
             "answer_b64": base64.b64encode(answer).decode("ascii"),
             "receipt": receipt,
-            "trust_root": str(outer),
+            "trust_root": str(view),
             "batch_id": batch_id,
             "tree_sha256": tree_sha256,
             "execution_sha256": execution_sha256,
@@ -1456,7 +1455,7 @@ def score_sealed(
         try:
             payload = run_confined(
                 hide=[Path(trust.root)],
-                workspace=outer,
+                workspace=view,
                 timeout=60,
                 job={"op": "score", "request": request},
             )
@@ -1464,7 +1463,7 @@ def score_sealed(
             raise TrialError("independent scorer failed: " + str(exc)) from exc
         score = payload.get("value")
     finally:
-        shutil.rmtree(outer, ignore_errors=True)
+        shutil.rmtree(view, ignore_errors=True)
     if not isinstance(score, dict) or not verify_signature(trust, "scorer", score):
         raise TrialError("scorer returned an unsigned receipt")
     return score
