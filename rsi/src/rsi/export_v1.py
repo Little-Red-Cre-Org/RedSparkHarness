@@ -42,8 +42,13 @@ from typing import Iterator, Mapping
 
 try:
     import fcntl
-except ImportError:  # Windows has no flock; the thread lock still covers this process.
+except ImportError:  # Windows has no flock.
     fcntl = None
+
+try:
+    import msvcrt
+except ImportError:  # POSIX has no msvcrt byte locks.
+    msvcrt = None
 
 from .contracts import canonical
 from .store import StoreError
@@ -56,11 +61,12 @@ _PUBLISH_GATES: dict[str, threading.Lock] = {}
 
 @contextmanager
 def _publish_lock(root: Path) -> Iterator[None]:
-    """Hold the lock from the revision check through the pointer replace.
+    """Hold a cross-process lock from the revision check through the pointer replace.
 
-    Policy publish and revocation share ``refs/.publish.lock``. A crash closes
-    the descriptor and drops the flock. Without ``fcntl`` the thread lock still
-    covers writers in this process.
+    Policy publish and revocation share ``refs/.publish.lock``. Linux takes
+    ``flock``. Windows takes ``msvcrt.locking`` on the first byte. The thread
+    lock stops this process from locking that descriptor twice. A crash closes
+    the descriptor and drops the operating-system lock.
     """
     refs = root / "refs"
     refs.mkdir(parents=True, exist_ok=True)
@@ -69,12 +75,25 @@ def _publish_lock(root: Path) -> Iterator[None]:
     with gate:
         fd = os.open(refs / ".publish.lock", os.O_CREAT | os.O_RDWR, 0o600)
         try:
+            if os.lseek(fd, 0, os.SEEK_END) < 1:
+                os.write(fd, b"\0")
+            os.lseek(fd, 0, os.SEEK_SET)
             if fcntl is not None:
                 fcntl.flock(fd, fcntl.LOCK_EX)
+            elif msvcrt is not None:
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            else:
+                raise ExportError("this platform has no cross-process publish lock")
             yield
         finally:
             if fcntl is not None:
                 fcntl.flock(fd, fcntl.LOCK_UN)
+            elif msvcrt is not None:
+                try:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                except OSError:
+                    pass
             os.close(fd)
 
 POLICY_FIELDS = ("checklist", "contextPreferences", "toolGuidance")
@@ -646,6 +665,12 @@ def _validate_policy(policy: Mapping, allowed_fields: list[str]) -> None:
                 raise ExportError("toolGuidance notes must be 1 to 1024 characters")
 
 
+def _bounded_code_points(value: object, label: str, maximum: int, *, minimum: int) -> None:
+    """Match the loader's code-point bounds. ``len`` counts Unicode code points."""
+    if not isinstance(value, str) or len(value) < minimum or len(value) > maximum:
+        raise ExportError(f"{label} must be {minimum} to {maximum} Unicode code points")
+
+
 def _validate_experience(doc: Mapping) -> None:
     _exact_keys(doc, frozenset({"schemaVersion", "summary", "entries"}), "experience.json")
     if doc["schemaVersion"] != 1:
@@ -662,6 +687,12 @@ def _validate_experience(doc: Mapping) -> None:
         _exact_keys(entry, frozenset(key for key in allowed if key in entry) | {"id", "summary"}, "experience entry")
         if any(key not in allowed for key in entry):
             raise ExportError("experience entry rejects unknown fields")
+        _bounded_code_points(entry.get("id"), "experience entry id", 128, minimum=1)
+        if "title" in entry:
+            _bounded_code_points(entry.get("title"), "experience entry title", 256, minimum=1)
+        _bounded_code_points(entry.get("summary"), "experience entry summary", 2048, minimum=1)
+        if "sourceGenerationId" in entry:
+            _generation_id(entry.get("sourceGenerationId"), "experience entry sourceGenerationId")
 
 
 def _signer_stamp(doc: Mapping, key_id: str) -> None:
@@ -1046,6 +1077,9 @@ def write_policy_export(
                 raise ExportError(f"{generation_id} is revoked")
             if manifest_digest in revoked.get("revokedManifestDigests", []):
                 raise ExportError(f"{generation_id} manifest digest is revoked")
+            revoked_signers = revoked.get("revokedSignerKeyIds") or []
+            if key_id in revoked_signers:
+                raise ExportError("the signing key is revoked")
         try:
             gen_dir.mkdir(parents=True)
             _atomic_bytes(gen_dir / "policy.json", policy_bytes)

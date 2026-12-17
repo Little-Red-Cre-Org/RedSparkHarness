@@ -241,6 +241,7 @@ class Store:
     _top: int = field(default=0, init=False, repr=False)
     _hashes: dict[str, str] = field(default_factory=dict, init=False, repr=False)
     _attested_depth: int = field(default=0, init=False, repr=False)
+    _attested_generation: str | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.root = Path(self.root)
@@ -334,13 +335,21 @@ class Store:
         return name
 
     @contextmanager
-    def attested(self):
-        """Allow the enclosed ``commit`` to move a production ``stable`` pointer."""
+    def attested(self, generation: str | None = None):
+        """Allow the enclosed ``commit`` to move a production ``stable`` pointer.
+
+        When ``generation`` is set, the pointer may move only to that id. The
+        depth counter alone does not authorize a different generation.
+        """
         self._attested_depth += 1
+        previous = self._attested_generation
+        if generation is not None:
+            self._attested_generation = generation
         try:
             yield
         finally:
             self._attested_depth -= 1
+            self._attested_generation = previous
 
     @contextmanager
     def ref_lock(self, name: str):
@@ -390,7 +399,17 @@ class Store:
         placeholder is not a signature. Every other stable move has to happen
         inside ``attested()``.
         """
-        if name != "stable" or self.library != "production" or self._attested_depth > 0:
+        if name != "stable" or self.library != "production":
+            return
+        if self._attested_depth > 0:
+            if (
+                self._attested_generation is not None
+                and gen_id is not None
+                and gen_id != self._attested_generation
+            ):
+                raise StoreError(
+                    "an attested publish can only move stable to the verified generation"
+                )
             return
         current = self.get_ref(name)
         if by == "init" and current is None:
@@ -966,8 +985,18 @@ def ensure_ready(root: Path | str, surface: SurfaceSpec) -> Store:
         return store
     existing = store.generations()
     if existing:
+        if store.library == "production":
+            # A production pointer names the unique parentless base. The newest
+            # child is not an init, and the guard would refuse it.
+            initial = store._trusted_initial()
+            if initial is None:
+                raise StoreError(
+                    "production init can only publish the trusted initial generation"
+                )
+            store.set_ref("stable", initial, by="init", reason="trusted initial generation")
+            return store
         # Generations without a pointer happen when a commit skipped the ref;
-        # the newest one is what a reader means by "current".
+        # on a research library the newest one is what a reader means by "current".
         store.set_ref("stable", existing[-1].id, by="init", reason="newest generation")
         return store
     gen = store.init(

@@ -64,6 +64,15 @@ class EnsureReadyTests(unittest.TestCase):
         self.assertEqual(ready.current("stable").id, second.id)
         self.assertEqual(len(ready.generations()), 2)
 
+    def test_production_without_a_ref_points_at_the_parentless_base(self):
+        store = open_store(self.root, SURF)
+        store.declare_library("production")
+        store.init(tree={"systemprompt.md": "first\n"}, kind="base")
+        store.commit("g0001", {"systemprompt.md": "second\n"}, kind="manual", ref=None)
+        ready = ensure_ready(self.root, SURF)
+        self.assertEqual(ready.current("stable").id, "g0001")
+        self.assertEqual(len(ready.generations()), 2)
+
     def test_a_store_that_already_has_a_stable_ref_is_left_alone(self):
         store = open_store(self.root, SURF)
         gen = store.init(tree={"systemprompt.md": "kept\n"}, kind="base")

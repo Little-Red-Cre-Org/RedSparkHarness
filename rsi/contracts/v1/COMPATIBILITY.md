@@ -33,7 +33,7 @@
 | stable 指针 | `<export>/refs/stable.json` |
 | 撤销表，可省略 | `<export>/refs/revoked.json` |
 
-`schemaVersion` 为 1。签认元数据只使用固定 ASCII 键，未知字段拒绝。策略正文只允许 `checklist`、`contextPreferences`、`toolGuidance`。摘要是原始快照文件的完整 SHA-256。签名是 Ed25519，分域前缀为 `rsh-rsi-manifest-v1`、`rsh-rsi-ref-v1`、`rsh-rsi-revoked-v1`。`revision` 必须严格递增。同一 revision 的重放、降低 revision，以及从撤销表删掉已撤销项，都拒绝。
+`schemaVersion` 为 1。签认元数据只使用固定 ASCII 键，未知字段拒绝。策略正文只允许 `checklist`、`contextPreferences`、`toolGuidance`。摘要是原始快照文件的完整 SHA-256。签名是 Ed25519，分域前缀为 `rsh-rsi-manifest-v1`、`rsh-rsi-ref-v1`、`rsh-rsi-revoked-v1`。`revision` 必须严格递增。同一 revision 的重放、降低 revision，以及从撤销表删掉已撤销项，都拒绝。`experience.json` 的根摘要是 0 到 4096 个 Unicode 码点。条目最多 64 条。每条的 `id` 是 1 到 128 个码点，可选 `title` 是 1 到 256 个码点，`summary` 是 1 到 2048 个码点，可选 `sourceGenerationId` 必须是 `g` 加至少四位数字。超出这些边界的条目不能导出。
 
 `rsi.contracts.rsh_session_policy_ok` 对任何文档都返回 false。它只声明内部记录仅供研究筛选，并与 P1 导出互验隔离，不是产品装载许可。
 
@@ -43,7 +43,7 @@
 - 试次绑定、批次、执行凭证、评分凭证的正文摘要是 canonical JSON 的 SHA-256 全长十六进制。
 - canonical JSON：UTF-8，`sort_keys`，分隔符 `(',', ':')`，`ensure_ascii=false`。
 - 内部签名是 HMAC-SHA256，十六进制，签的是去掉 `signature` 字段之后的 canonical JSON。角色只有 `orchestrator`、`execution`、`scorer`。校验发生在可信边界内。评分进程只拿 scorer 密钥，拿不到 orchestrator 密钥，也拿不到 execution 密钥。父进程在拉起评分进程之前核对执行凭证。密钥不写入导出，不交给 RSH，也不放进候选工作区。
-- 评分签名同时覆盖执行文件摘要 `execution_sha256`、同一份答案字节的 `answer_sha256`，以及评分正文自身的 `score_sha256`。`execution_sha256` 是 canonical `execution.json` 文件字节的 SHA-256。重新缩进后的执行凭证在第一次评分前就被拒绝。`score_sha256` 是去掉 `signature` 和 `score_sha256` 之后的 canonical JSON，schema 里它是必填字段；HMAC 在写入该字段之后计算，因此签名覆盖它。独立评分文件必须等于含签名的 canonical 字节。只替换该文件而执行凭证不动时，续跑和采用都拒绝。没有签名的缺失诊断写在 `diagnostics/`，不占用签名评分路径，随后的正常封存可以重新评分。续跑校验使用调用方传入的 Ledger，不另读适配器默认账本。
+- 评分签名同时覆盖执行文件摘要 `execution_sha256`、同一份答案字节的 `answer_sha256`，以及评分正文自身的 `score_sha256`。`execution_sha256` 是 canonical `execution.json` 文件字节的 SHA-256。重新缩进后的执行凭证在第一次评分前就被拒绝。`score_sha256` 是去掉 `signature` 和 `score_sha256` 之后的 canonical JSON，schema 里它是必填字段；HMAC 在写入该字段之后计算，因此签名覆盖它。独立评分文件必须等于含签名的 canonical 字节。只替换该文件而执行凭证不动时，续跑和采用都拒绝。没有签名的缺失诊断写在 `diagnostics/`，不占用签名评分路径，随后的正常封存可以重新评分。升级前留在 `scores/` 里、且正文是 canonical 的无签名缺失行，会迁到 `diagnostics/` 后再评分。带有签名但验不过、或不是 canonical 的评分文件仍然拒绝。续跑校验使用调用方传入的 Ledger，不另读适配器默认账本。
 - 产品签名只用 Ed25519 SPKI 公钥。导出目录不包含私钥，也不包含 HMAC 密钥。
 - P2 的合成重放回执不能代替 `ScoreReceipt`。采用只接受 scorer 角色签过的独立评分凭证。
 
@@ -51,11 +51,11 @@
 
 - 产品读会话时只解析导出根里的 `refs/stable.json` 和它指向的 `manifest.v1.json`。研究库指针不是这份文件。
 - 研究库切换和回滚仍是对研究库 `refs/stable.json` 的 `os.replace`。失败时指针保持原样。
-- 生产库（`<store>/library.json` 里 `library = production`）拒绝研究用的 `promote`、`commit(ref=stable)`、CLI `promote`、HTTP `/adopt` 和 smoke `gate_and_promote`。调用方传入的 channel、hidden 和审批字符串都不是隔离证明或批准。生产采用只接受 execution 签过的 ExecutionAuthorization（批次、候选 SHA-256、每条试次的执行文件和答案字节）以及 orchestrator 签过的 AdoptionApproval。评分还要带上同一 `batch_id` 和该试次的 `tree_sha256`。
+- 生产库（`<store>/library.json` 里 `library = production`）拒绝研究用的 `promote`、`commit(ref=stable)`、CLI `promote`、HTTP `/adopt` 和 smoke `gate_and_promote`。调用方传入的 channel、hidden 和审批字符串都不是隔离证明或批准。生产采用只使用 `library.json` 记录的信任根来验签和签发 attestation，调用方另给的信任目录不能代替它。验签、评分和执行授权核对使用同一份已读的封存字节，并逐条比对 `execution_sha256` 与 `answer_sha256`。AdoptionApproval 除了批次和候选 SHA-256，还签已注册批次全文的 `batch_sha256`。评分还要带上同一 `batch_id` 和该试次的 `tree_sha256`。`attested()` 只允许把 stable 移到这次验过的世代。
 - 研究库仍保留手动 promote。它写出的是 harness-tree 内部清单，不能导出成产品策略。
-- 回滚不撤销用户代码、历史消息或已经发生的外部操作。生产库的初始化、采用、CLI 与 HTTP 回退共用同一把指针锁，并核对真实签名、内容、世代和可信初始版本。回退只接受当前谱系上的祖先、唯一的可信初始版本，或 orchestrator HMAC 验过内容与父代的 attestation。64 位十六进制占位不是签名。信任根只记在 `library.json` 的 `trust` 字段。CLI 和 HTTP 都不接受调用方另给的信任目录。attestation 必须是 canonical 字节，并且 `generation` 等于目标世代。`by=init` 只能发布唯一的无父代 base。
-- 导出的策略发布和吊销共用 `refs/.publish.lock`，从读到的修订号一直锁到指针替换。发布失败时，只要这次的指针还没替换成功，新建的世代目录会被删掉，旧的 stable 保持不动。
-- `run_batch` 只按已签清单里的 `retry_limit` 和每条试次的 `budget` 执行。调用方另给的重试次数或超时不能替换它们。
+- 回滚不撤销用户代码、历史消息或已经发生的外部操作。生产库的初始化、采用、CLI 与 HTTP 回退共用同一把指针锁，并核对真实签名、内容、世代和可信初始版本。回退只接受当前谱系上的祖先、唯一的可信初始版本，或 orchestrator HMAC 验过内容与父代的 attestation。64 位十六进制占位不是签名。信任根只记在 `library.json` 的 `trust` 字段。CLI 和 HTTP 都不接受调用方另给的信任目录。attestation 必须是 canonical 字节，并且 `generation` 等于目标世代。`by=init` 只能发布唯一的无父代 base。生产库在没有 stable、且已经有这个 base 和子代时，`ensure_ready` 与 `init --from-dir` 都把指针放在这个 base 上，不选最新子代，也不先导入一个新子代。
+- 导出的策略发布和吊销共用 `refs/.publish.lock`，从读到的修订号一直锁到指针替换。这把锁在 Linux 上是 `flock`，在 Windows 上是 `msvcrt` 字节锁，另一个进程拿不到。当前签名者的 keyId 已在 `revokedSignerKeyIds` 里时，发布拒绝，旧指针保持不动。发布失败时，只要这次的指针还没替换成功，新建的世代目录会被删掉，旧的 stable 保持不动。
+- `run_batch` 只按已签清单里的 `retry_limit` 和每条试次的 `budget` 执行。调用方另给的重试次数或超时不能替换它们。已签预算必须是正数秒。`0` 不会被当成 120 秒。
 
 ## 试次
 

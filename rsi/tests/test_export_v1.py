@@ -268,6 +268,150 @@ class ExportV1Tests(unittest.TestCase):
         self.assertIn("does not advance", errors[0])
         self.assertEqual(len(present), 1)
 
+    def test_publish_refuses_a_revoked_signer(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "store"
+        private, pem = new_export_key()
+        self._export(root, private, pem, "g0001", 1)
+        stable = (root / "refs" / "stable.json").read_bytes()
+        write_revocation(
+            root,
+            private_key=private,
+            key_id="signer-restricted-export",
+            public_pem=pem,
+            workspace_id="ws-restricted-test",
+            revision=1,
+            updated_at=CREATED,
+            revoked_generations=[],
+            revoked_manifest_digests=[],
+            revoked_signer_key_ids=["signer-restricted-export"],
+            reason="retire the signer",
+        )
+        with self.assertRaises(ExportError) as refused:
+            self._export(root, private, pem, "g0002", 2)
+        self.assertIn("signing key is revoked", str(refused.exception))
+        self.assertFalse((root / "generations" / "g0002").exists())
+        self.assertEqual((root / "refs" / "stable.json").read_bytes(), stable)
+
+    def test_experience_entries_match_loader_bounds(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "store"
+        private, pem = new_export_key()
+        public = Path(tmp.name) / "signer.pub.json"
+        public.write_text(
+            json.dumps(
+                {"keyId": "signer-restricted-export", "algorithm": "ed25519", "publicKeyPem": pem}
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        mark = "🙂"
+        self.assertEqual(len(mark), 1)
+        accepted = {
+            "schemaVersion": 1,
+            "summary": "",
+            "entries": [
+                {
+                    "id": mark * 128,
+                    "title": "t" * 256,
+                    "summary": "s" * 2048,
+                    "sourceGenerationId": "g0001",
+                }
+            ],
+        }
+        write_policy_export(
+            root,
+            private_key=private,
+            key_id="signer-restricted-export",
+            public_pem=pem,
+            workspace_id="ws-restricted-test",
+            policy=RESTRICTED_POLICY,
+            experience=accepted,
+            allowed_fields=list(POLICY_FIELDS),
+            created_at=CREATED,
+            reason="bounded experience",
+            generation_id="g0001",
+            revision=1,
+        )
+        self.assertEqual(verify_store(root, public)["generation"], "g0001")
+        refused = [
+            {"id": "", "summary": "ok"},
+            {"id": "i" * 129, "summary": "ok"},
+            {"id": mark * 129, "summary": "ok"},
+            {"id": "ok", "title": "", "summary": "ok"},
+            {"id": "ok", "title": "t" * 257, "summary": "ok"},
+            {"id": "ok", "summary": ""},
+            {"id": "ok", "summary": "s" * 2049},
+            {"id": "ok", "summary": "ok", "sourceGenerationId": "g001"},
+            {"id": "ok", "summary": "ok", "sourceGenerationId": "not-a-generation"},
+            {"id": 1, "summary": "ok"},
+        ]
+        for entry in refused:
+            with self.subTest(entry=entry):
+                with self.assertRaises(ExportError):
+                    write_policy_export(
+                        root,
+                        private_key=private,
+                        key_id="signer-restricted-export",
+                        public_pem=pem,
+                        workspace_id="ws-restricted-test",
+                        policy=RESTRICTED_POLICY,
+                        experience={"schemaVersion": 1, "summary": "kept", "entries": [entry]},
+                        allowed_fields=list(POLICY_FIELDS),
+                        created_at=CREATED,
+                        reason="refused experience",
+                        generation_id="g0002",
+                        revision=2,
+                    )
+                self.assertFalse((root / "generations" / "g0002").exists())
+
+    def test_publish_lock_blocks_another_process(self) -> None:
+        import subprocess
+        import sys
+
+        from rsi.export_v1 import _publish_lock
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "store"
+        private, pem = new_export_key()
+        self._export(root, private, pem, "g0001", 1)
+        probe = (
+            "import os, sys\n"
+            "fd = os.open(sys.argv[1], os.O_RDWR)\n"
+            "try:\n"
+            "    try:\n"
+            "        import fcntl\n"
+            "        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+            "    except ImportError:\n"
+            "        import msvcrt\n"
+            "        os.lseek(fd, 0, os.SEEK_SET)\n"
+            "        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)\n"
+            "except (BlockingIOError, OSError):\n"
+            "    raise SystemExit(1)\n"
+            "raise SystemExit(0)\n"
+        )
+        lock_path = root / "refs" / ".publish.lock"
+        with _publish_lock(root):
+            held = subprocess.run(
+                [sys.executable, "-c", probe, str(lock_path)],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+        self.assertEqual(held.returncode, 1, held.stderr)
+        released = subprocess.run(
+            [sys.executable, "-c", probe, str(lock_path)],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(released.returncode, 0, released.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

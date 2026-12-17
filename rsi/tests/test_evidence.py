@@ -590,7 +590,14 @@ class EvidenceCase(unittest.TestCase):
         self.assertEqual(manifest["payload_kind"], "harness-tree")
         self.assertFalse(rsh_session_policy_ok(manifest))
 
-    def _batch(self, candidate: dict, *, store=None, batch_id: str = "batch-promote") -> dict:
+    def _batch(
+        self,
+        candidate: dict,
+        *,
+        store=None,
+        batch_id: str = "batch-promote",
+        budget: str = "30",
+    ) -> dict:
         store = store or self.store
         parent = store.current()
         parent_tree = store.tree_of(parent.id)
@@ -615,7 +622,7 @@ class EvidenceCase(unittest.TestCase):
             environment="local",
             repo_snapshot="unpinned",
             permissions="workspace-only",
-            budget="30",
+            budget=budget,
             seed="0",
         )
 
@@ -1094,6 +1101,22 @@ class EvidenceCase(unittest.TestCase):
         )
         self._execute_batch(research)
         score_batch(self.ledger, self.trust, research, self.adapter.root, store=self.store)
+        with self.assertRaises(AdoptionError) as missing_trust:
+            self._adopt(self.good, research["batch_id"])
+        self.assertIn("library.json", str(missing_trust.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+        self.store.declare_library("production", trust=self.trust.root)
+        foreign = Trust.open(self.root / "foreign-trust")
+        with self.assertRaises(AdoptionError) as foreign_trust:
+            adopt(
+                self.store,
+                tree=self.good,
+                ledger=self.ledger,
+                trust=foreign,
+                batch_id=research["batch_id"],
+                runs_root=self.adapter.root,
+            )
+        self.assertIn("library.json", str(foreign_trust.exception))
         with self.assertRaises(AdoptionError) as unsigned:
             self._adopt(self.good, research["batch_id"])
         self.assertIn("authorization", str(unsigned.exception))
@@ -1200,6 +1223,57 @@ class EvidenceCase(unittest.TestCase):
             )
         self.assertIn("signed approval", str(needs_approval.exception))
         approve_adoption(self.ledger, self.trust, controlled)
+        from rsi.contracts import sha256_canonical
+
+        registered = json.loads(
+            self.ledger.batch_path(controlled["batch_id"]).read_text(encoding="utf-8")
+        )
+        approval_doc = json.loads(
+            self.ledger.approval_path(controlled["batch_id"]).read_text(encoding="utf-8")
+        )
+        self.assertEqual(approval_doc["batch_sha256"], sha256_canonical(registered))
+        forged_approval = {
+            key: value for key, value in approval_doc.items() if key != "signature"
+        }
+        forged_approval["batch_sha256"] = "ab" * 32
+        forged_approval["signature"] = self.trust.sign("orchestrator", forged_approval)
+        self.ledger.approval_path(controlled["batch_id"]).write_text(
+            canonical(forged_approval), encoding="utf-8"
+        )
+        with self.assertRaises(AdoptionError) as unbound_batch:
+            adopt(
+                self.store,
+                tree=self.good,
+                ledger=self.ledger,
+                trust=self.trust,
+                batch_id=controlled["batch_id"],
+                runs_root=self.adapter.root,
+                user_approval=approval,
+            )
+        self.assertIn("signed approval", str(unbound_batch.exception))
+        approve_adoption(self.ledger, self.trust, controlled)
+        auth_doc = json.loads(
+            self.ledger.authorization_path(controlled["batch_id"]).read_text(encoding="utf-8")
+        )
+        forged_auth = {key: value for key, value in auth_doc.items() if key != "signature"}
+        forged_auth["trials"] = [dict(item) for item in auth_doc["trials"]]
+        forged_auth["trials"][0]["answer_sha256"] = "cd" * 32
+        forged_auth["signature"] = self.trust.sign("execution", forged_auth)
+        self.ledger.authorization_path(controlled["batch_id"]).write_text(
+            canonical(forged_auth), encoding="utf-8"
+        )
+        with self.assertRaises(AdoptionError) as unbound_score:
+            adopt(
+                self.store,
+                tree=self.good,
+                ledger=self.ledger,
+                trust=self.trust,
+                batch_id=controlled["batch_id"],
+                runs_root=self.adapter.root,
+                user_approval=approval,
+            )
+        self.assertIn("authorization", str(unbound_score.exception))
+        authorize_execution(self.ledger, self.trust, controlled, self.adapter.root)
         adopted = adopt(
             self.store,
             tree=self.good,
@@ -1217,6 +1291,7 @@ class EvidenceCase(unittest.TestCase):
         )
         self.assertEqual(manifest["approver"], "orchestrator")
         self.assertEqual(self.store.current().id, "g0002")
+        self.assertTrue(self.store._attestation_verifies(adopted.id))
 
     def _batch_for(self, train: list, promotion: list) -> dict:
         parent = self.store.current()
@@ -1244,6 +1319,77 @@ class EvidenceCase(unittest.TestCase):
             budget="30",
             seed="0",
         )
+
+    def test_a_signed_zero_budget_does_not_become_two_minutes(self) -> None:
+        batch = self._batch(self.good, batch_id="zero-budget", budget="0")
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        with self.assertRaises(TrialError) as zero:
+            run_batch(
+                self.adapter,
+                batch,
+                {},
+                self.trust,
+                timeout=0,
+                ledger=self.ledger,
+                store=self.store,
+            )
+        self.assertIn("positive", str(zero.exception))
+        self.assertFalse(run_dir(self.adapter.root, batch["trials"][0]).exists())
+        ident = self._identity(
+            self.base,
+            budget="0",
+            batch_id="direct-zero",
+            trial_id="train/candidate/direct-zero",
+        )
+        dest = write_harness(self.root / "harness" / "direct-zero", self.base)
+        with self.assertRaises(TrialError) as direct:
+            execute_sealed(
+                self.adapter,
+                ident["task_id"],
+                dest,
+                ident["trial_id"],
+                timeout=0,
+                identity=ident,
+                trust=self.trust,
+            )
+        self.assertIn("positive", str(direct.exception))
+
+    def test_legacy_unsigned_score_file_can_be_scored_again(self) -> None:
+        batch = self._batch(self.good, batch_id="legacy-diag")
+        register_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self._execute_batch(batch)
+        ident = batch["trials"][0]
+        path = self.ledger.score_path(ident["binding_digest"])
+        signed_attempt = {
+            "contract": "ScoreReceipt",
+            "format_version": 1,
+            "signer": "scorer",
+            "signature": "ab" * 32,
+            "scoreable": False,
+            "binding_digest": ident["binding_digest"],
+            "status": "missing",
+        }
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(canonical(signed_attempt), encoding="utf-8")
+        with self.assertRaises(TrialError) as forged:
+            score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        self.assertIn("score artifact", str(forged.exception))
+        self.assertTrue(path.is_file())
+        legacy = {
+            "contract": "ScoreReceipt",
+            "format_version": 1,
+            "signer": "scorer",
+            "signature": "",
+            "scoreable": False,
+            "binding_digest": ident["binding_digest"],
+            "status": "missing",
+        }
+        path.write_text(canonical(legacy), encoding="utf-8")
+        scores = score_batch(self.ledger, self.trust, batch, self.adapter.root, store=self.store)
+        stored = json.loads(self.ledger.score_path(ident["binding_digest"]).read_text(encoding="utf-8"))
+        self.assertTrue(stored.get("signature"))
+        self.assertNotEqual(stored.get("status"), "missing")
+        self.assertEqual(scores[0]["binding_digest"], ident["binding_digest"])
 
 
 class ProductionLibraryTests(unittest.TestCase):
@@ -1420,6 +1566,43 @@ class ProductionLibraryTests(unittest.TestCase):
         self.assertEqual(store.current().id, "g0001")
         with self.assertRaises(StoreError):
             store.set_ref("stable", gen.id, by="init")
+
+    def test_attested_publish_is_bound_to_the_verified_generation(self) -> None:
+        child = self.store.commit("g0001", self.other, kind="manual", note="child", ref=None)
+        self.store.declare_library("production")
+        with self.store.attested(child.id):
+            self.store.set_ref("stable", child.id, by="attested")
+        self.assertEqual(self.store.current().id, child.id)
+        self.store.rollback("g0001", by="rollback")
+        with self.store.attested("g0001"):
+            with self.assertRaises(StoreError) as bound:
+                self.store.set_ref("stable", child.id, by="attested")
+        self.assertIn("verified generation", str(bound.exception))
+        self.assertEqual(self.store.current().id, "g0001")
+
+    def test_production_init_selects_the_parentless_base(self) -> None:
+        from rsi.store import ensure_ready
+
+        desktop = open_store(self.root / "desktop", SURF)
+        desktop.declare_library("production")
+        base = desktop.init(tree=self.base, kind="base", note="base")
+        desktop.commit(base.id, self.other, kind="manual", note="child", ref=None)
+        ready = ensure_ready(desktop.root, SURF)
+        self.assertEqual(ready.current().id, base.id)
+        self.assertEqual(len(ready.generations()), 2)
+
+        cli_store = open_store(self.root / "cli-store", SURF)
+        cli_store.declare_library("production")
+        base2 = cli_store.init(tree=self.base, kind="base", note="base")
+        cli_store.commit(base2.id, self.other, kind="manual", note="child", ref=None)
+        src = self.root / "import-me"
+        write_harness(src, harness_tree_for(TS.BASE_SYSTEM_PROMPT + "\n# imported\n"))
+        code = cli_main(
+            ["--store", str(cli_store.root), "init", "--from-dir", str(src), "--note", "later"]
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(cli_store.current().id, base2.id)
+        self.assertEqual(len(cli_store.generations()), 2)
 
 
 if __name__ == "__main__":
