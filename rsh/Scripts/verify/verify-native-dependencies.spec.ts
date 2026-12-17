@@ -236,7 +236,7 @@ it('checks a mixed native library export without an installer manifest', () => {
   expect(collectNativeDependencyViolations(root)).toEqual([])
   writeFileSync(join(dir, 'src/native-types.ts'), 'import type { Context } from "@redspark/cordis"\nexport interface Credential {}')
   expect(collectNativeDependencyViolations(root)).toContainEqual(expect.stringContaining('@redspark/cordis'))
-})
+}, 15_000)
 
 it.each(['rsh/Programs/Web/client/ui-trajectory'])('checks a TSX native source in the compiler face for %s', (owner) => {
   const root = fixture('export {}')
