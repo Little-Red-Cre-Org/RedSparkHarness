@@ -199,18 +199,34 @@ class ServiceTests(unittest.TestCase):
         self.assertIn("g0999", body["error"])
 
     def test_rollback_of_an_illegal_id_is_409_and_leaves_no_lock(self):
+        """HTTP rollback rejects the raw id before it creates refs/stable.lock."""
+
+        def files_under(root: Path) -> dict[str, bytes]:
+            found: dict[str, bytes] = {}
+            if not root.is_dir():
+                return found
+            for path in root.rglob("*"):
+                if path.is_file():
+                    found[path.relative_to(root).as_posix()] = path.read_bytes()
+            return found
+
+        lock = self.store.refs_dir / "stable.lock"
+        lock.unlink()
+        self.assertFalse(lock.exists())
         base, _ = self._serve()
         _get, post = client(base)
-        before = sorted(path.name for path in self.store.generations_dir.iterdir())
-        for bad in ("not-an-id", "g" + "1" * 300):
+        self.assertFalse(lock.exists())
+        before_refs = files_under(self.store.refs_dir)
+        before_gens = files_under(self.store.generations_dir)
+        for bad in ("not-an-id", "../g0001", "g" + "1" * 300, "g0001\n", "g0001\r\n"):
             with self.subTest(bad=bad[:24]):
                 status, body = post("/rollback", {"generation": bad})
                 self.assertEqual(status, 409, body)
                 self.assertIn("not a generation id", body["error"])
                 self.assertNotIn("OSError", body["error"])
-        after = sorted(path.name for path in self.store.generations_dir.iterdir())
-        self.assertEqual(after, before)
-        self.assertFalse(any("not-an-id" in name or name.startswith(".g111") for name in after))
+                self.assertEqual(files_under(self.store.refs_dir), before_refs)
+                self.assertEqual(files_under(self.store.generations_dir), before_gens)
+                self.assertFalse(lock.exists())
 
     def test_malformed_json_is_400(self):
         base, _ = self._serve()

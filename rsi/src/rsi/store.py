@@ -82,7 +82,9 @@ _GENERATION_FLOCKS: dict[tuple[str, str], list[int]] = {}
 
 KINDS = ("base", "auto", "manual", "import")
 
-_ID = re.compile(r"^g\d{4,}$")
+# `$` also matches before one trailing newline, so `g0001\n` would pass and
+# become a lock file name. `\Z` is the end of the raw id.
+_ID = re.compile(r"^g\d{4,}\Z")
 _REF = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 
 MANIFEST = "manifest.json"
@@ -1427,9 +1429,12 @@ class Store:
     ) -> Ref:
         """Point `name` at `gen_id`. The pointer write is locked and journaled.
 
+        The raw id is checked before the pointer lock and before any lock key
+        or lock file. A rejected id is not stripped into a legal one.
         ``enrolled`` and ``registered`` are sets already read under this lock.
         When both are given, the intact check reuses them.
         """
+        self._require_generation_id(gen_id)
         with self.ref_lock(name):
             with self._generation_lock(gen_id):
                 self._require_intact(gen_id, enrolled, registered)

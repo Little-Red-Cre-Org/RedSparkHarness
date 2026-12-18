@@ -2076,25 +2076,43 @@ class StoreTests(unittest.TestCase):
                     self.store.set_ref(bad, "g0001")
 
     def test_an_illegal_generation_id_does_not_create_a_lock_file(self) -> None:
-        self.store.init(tree=base_tree())
-        self.store.set_ref("stable", "g0001", by="init", reason="first generation")
-        before = sorted(path.name for path in self.store.generations_dir.iterdir())
-        pointer = (self.store.refs_dir / "stable.json").read_bytes()
-        journal = (self.store.refs_dir / "stable.journal").read_bytes()
-        for bad in ("not-an-id", "../g0001", "g" + "1" * 300):
-            with self.subTest(bad=bad[:24]):
-                with self.assertRaises(StoreError) as moved:
-                    self.store.set_ref("stable", bad, by="promote", reason="bad id")
-                self.assertIn("not a generation id", str(moved.exception))
-                self.assertNotIsInstance(moved.exception.__cause__, OSError)
-                with self.assertRaises(StoreError) as rolled:
-                    self.store.rollback(bad)
-                self.assertIn("not a generation id", str(rolled.exception))
-        after = sorted(path.name for path in self.store.generations_dir.iterdir())
-        self.assertEqual(after, before)
-        self.assertFalse(any("not-an-id" in name or name.startswith(".g111") for name in after))
-        self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
-        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
+        """A rejected id is checked before either lock, on a ref that has no lock file."""
+
+        def files_under(root: Path) -> dict[str, bytes]:
+            found: dict[str, bytes] = {}
+            if not root.is_dir():
+                return found
+            for path in root.rglob("*"):
+                if path.is_file():
+                    found[path.relative_to(root).as_posix()] = path.read_bytes()
+            return found
+
+        bad_ids = (
+            "not-an-id",
+            "../g0001",
+            "g" + "1" * 300,
+            "g0001\n",
+            "g0001\r\n",
+        )
+        for bad in bad_ids:
+            for op in ("set_ref", "rollback"):
+                with self.subTest(op=op, bad=bad[:24]):
+                    store = self._fresh_store()
+                    store.init(tree=base_tree())
+                    store.set_ref("stable", "g0001", by="init", reason="first generation")
+                    self.assertFalse((store.refs_dir / "preview.lock").exists())
+                    before_refs = files_under(store.refs_dir)
+                    before_gens = files_under(store.generations_dir)
+                    with self.assertRaises(StoreError) as caught:
+                        if op == "set_ref":
+                            store.set_ref("preview", bad, by="promote", reason="bad id")
+                        else:
+                            store.rollback(bad, name="preview")
+                    self.assertIn("not a generation id", str(caught.exception))
+                    self.assertNotIsInstance(caught.exception.__cause__, OSError)
+                    self.assertEqual(files_under(store.refs_dir), before_refs)
+                    self.assertEqual(files_under(store.generations_dir), before_gens)
+                    self.assertNotIn("preview.lock", files_under(store.refs_dir))
 
     def test_ref_write_is_atomic(self):
         self.store.init(tree=base_tree())
