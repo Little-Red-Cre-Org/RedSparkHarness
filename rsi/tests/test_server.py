@@ -198,6 +198,20 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertIn("g0999", body["error"])
 
+    def test_rollback_of_an_illegal_id_is_409_and_leaves_no_lock(self):
+        base, _ = self._serve()
+        _get, post = client(base)
+        before = sorted(path.name for path in self.store.generations_dir.iterdir())
+        for bad in ("not-an-id", "g" + "1" * 300):
+            with self.subTest(bad=bad[:24]):
+                status, body = post("/rollback", {"generation": bad})
+                self.assertEqual(status, 409, body)
+                self.assertIn("not a generation id", body["error"])
+                self.assertNotIn("OSError", body["error"])
+        after = sorted(path.name for path in self.store.generations_dir.iterdir())
+        self.assertEqual(after, before)
+        self.assertFalse(any("not-an-id" in name or name.startswith(".g111") for name in after))
+
     def test_malformed_json_is_400(self):
         base, _ = self._serve()
         r = urllib.request.Request(

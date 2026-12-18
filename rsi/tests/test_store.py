@@ -1077,18 +1077,18 @@ class StoreTests(unittest.TestCase):
         entered = threading.Event()
         release = threading.Event()
         outcome: dict[str, BaseException | None] = {"error": None}
-        real_enroll = Store._enroll_sha256
+        real_admit = Store._admit_lines
 
-        def pause(paused, gen_id, current, *, fresh=False):
-            if gen_id == "g0001" and not fresh:
+        def pause(paused, gen_id, mutate):
+            if gen_id == "g0001":
                 entered.set()
                 if not release.wait(30):
                     raise StoreError("preview commit did not finish")
-            return real_enroll(paused, gen_id, current, fresh=fresh)
+            return real_admit(paused, gen_id, mutate)
 
         def roll_back() -> None:
             try:
-                with patch.object(Store, "_enroll_sha256", pause):
+                with patch.object(Store, "_admit_lines", pause):
                     store.rollback("g0001")
             except BaseException as exc:
                 outcome["error"] = exc
@@ -1122,6 +1122,106 @@ class StoreTests(unittest.TestCase):
                 "g0001\ng0002\n",
             )
         self._assert_refs_reopen(store, {"stable": "g0001", "preview": "g0002"})
+
+    def test_a_registry_reread_failure_leaves_manifest_and_permissions(self) -> None:
+        """The snapshot read fails before a manifest, mode, or registry write."""
+        import errno
+        import stat
+        from unittest.mock import patch
+
+        real_open = Path.open
+        cases = (
+            "legacy-rollback",
+            "legacy-recover",
+            "stamped-rollback",
+            "stamped-set-ref",
+        )
+        for case in cases:
+            for name in (".sha256-enrolled", ".digest-format"):
+                for error_type in (PermissionError, OSError):
+                    with self.subTest(case=case, name=name, error=error_type.__name__):
+                        store = self._fresh_store()
+                        tree = base_tree()
+                        store.init(tree=tree)
+                        store.set_ref("stable", "g0001", by="init", reason="first generation")
+                        directory = store.gen_dir("g0001")
+                        manifest = directory / "manifest.json"
+                        if case.startswith("legacy"):
+                            _strip_to_baseline(store, "g0001")
+                        else:
+                            for registry_name in (".sha256-enrolled", ".digest-format"):
+                                (store.generations_dir / registry_name).unlink()
+                            manifest.chmod(0o644)
+                        pointer = (store.refs_dir / "stable.json").read_bytes()
+                        journal = (store.refs_dir / "stable.journal").read_bytes()
+                        manifest_bytes = manifest.read_bytes()
+                        manifest_mode = stat.S_IMODE(manifest.stat().st_mode)
+                        directory_mode = stat.S_IMODE(directory.stat().st_mode)
+                        mark = store.generations_dir / ".g0001.directory-mode"
+                        self.assertFalse(mark.exists())
+                        reads = {"n": 0}
+
+                        def counting_open(
+                            path,
+                            mode="r",
+                            *args,
+                            _name=name,
+                            _error=error_type,
+                            _reads=reads,
+                            **kwargs,
+                        ):
+                            text_mode = mode if isinstance(mode, str) else ""
+                            reading = (
+                                "r" in text_mode
+                                and "w" not in text_mode
+                                and "+" not in text_mode
+                            )
+                            if path.name == _name and reading:
+                                _reads["n"] += 1
+                                if _reads["n"] == 2:
+                                    if _error is OSError:
+                                        raise OSError(errno.EIO, "registry unreadable")
+                                    raise _error("registry unreadable")
+                            return real_open(path, mode, *args, **kwargs)
+
+                        def run() -> None:
+                            if case == "legacy-recover":
+                                store.recover_ref("stable")
+                            elif case == "stamped-set-ref":
+                                store.set_ref("stable", "g0001", by="promote", reason="again")
+                            else:
+                                store.rollback("g0001")
+
+                        with patch("rsi.store.Path.open", counting_open):
+                            with self.assertRaises(StoreError) as ctx:
+                                run()
+                            self.assertIn("could not be read", str(ctx.exception))
+                        self.assertEqual(reads["n"], 2)
+                        self.assertEqual(manifest.read_bytes(), manifest_bytes)
+                        self.assertEqual(stat.S_IMODE(manifest.stat().st_mode), manifest_mode)
+                        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), directory_mode)
+                        self.assertFalse(mark.exists())
+                        for registry_name in (".sha256-enrolled", ".digest-format"):
+                            self.assertFalse((store.generations_dir / registry_name).exists())
+                        self.assertEqual((store.refs_dir / "stable.json").read_bytes(), pointer)
+                        self.assertEqual((store.refs_dir / "stable.journal").read_bytes(), journal)
+                        if case == "legacy-recover":
+                            restored = store.recover_ref("stable")
+                        elif case == "stamped-set-ref":
+                            restored = store.set_ref(
+                                "stable", "g0001", by="promote", reason="retry"
+                            )
+                        else:
+                            restored = store.rollback("g0001")
+                        self.assertEqual(restored.generation, "g0001")
+                        self.assertEqual(store.current("stable").id, "g0001")
+                        for registry_name in (".sha256-enrolled", ".digest-format"):
+                            self.assertIn(
+                                "g0001",
+                                (store.generations_dir / registry_name).read_text(
+                                    encoding="utf-8"
+                                ),
+                            )
 
     def test_same_generation_cleanup_waits_until_the_publish_writes_its_journal(self) -> None:
         """Deleting g0002 waits while another ref holds that generation's publish lock."""
@@ -1792,9 +1892,9 @@ class StoreTests(unittest.TestCase):
         recorded: list[int] = []
         original = Store._enroll_sha256
 
-        def spy(self, gen_id, current):
+        def spy(self, gen_id, current, *, fresh=False):
             recorded.append(stat.S_IMODE(self.gen_dir(gen_id).stat().st_mode))
-            return original(self, gen_id, current)
+            return original(self, gen_id, current, fresh=fresh)
 
         fresh = open_store(self.store.root, SURF)
         with patch.object(Store, "_enroll_sha256", spy):
@@ -1974,6 +2074,27 @@ class StoreTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 with self.assertRaises(StoreError):
                     self.store.set_ref(bad, "g0001")
+
+    def test_an_illegal_generation_id_does_not_create_a_lock_file(self) -> None:
+        self.store.init(tree=base_tree())
+        self.store.set_ref("stable", "g0001", by="init", reason="first generation")
+        before = sorted(path.name for path in self.store.generations_dir.iterdir())
+        pointer = (self.store.refs_dir / "stable.json").read_bytes()
+        journal = (self.store.refs_dir / "stable.journal").read_bytes()
+        for bad in ("not-an-id", "../g0001", "g" + "1" * 300):
+            with self.subTest(bad=bad[:24]):
+                with self.assertRaises(StoreError) as moved:
+                    self.store.set_ref("stable", bad, by="promote", reason="bad id")
+                self.assertIn("not a generation id", str(moved.exception))
+                self.assertNotIsInstance(moved.exception.__cause__, OSError)
+                with self.assertRaises(StoreError) as rolled:
+                    self.store.rollback(bad)
+                self.assertIn("not a generation id", str(rolled.exception))
+        after = sorted(path.name for path in self.store.generations_dir.iterdir())
+        self.assertEqual(after, before)
+        self.assertFalse(any("not-an-id" in name or name.startswith(".g111") for name in after))
+        self.assertEqual((self.store.refs_dir / "stable.json").read_bytes(), pointer)
+        self.assertEqual((self.store.refs_dir / "stable.journal").read_bytes(), journal)
 
     def test_ref_write_is_atomic(self):
         self.store.init(tree=base_tree())

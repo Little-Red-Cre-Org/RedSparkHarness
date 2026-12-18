@@ -447,6 +447,12 @@ class Store:
                         os.close(slot[0])
                         del _REGISTRY_FLOCKS[key]
 
+    def _require_generation_id(self, gen_id: str) -> None:
+        """Reject an id before it becomes a lock key or a lock file name."""
+        lock_name = f".{gen_id}.publish.lock"
+        if not _ID.match(gen_id) or len(lock_name.encode("utf-8")) > 255:
+            raise StoreError(f"{gen_id!r} is not a generation id; they look like 'g0001'")
+
     @contextmanager
     def _generation_lock(self, gen_id: str):
         """Publish and delete of one generation. Other ids use another lock.
@@ -454,7 +460,9 @@ class Store:
         Held from the intact check through the journal and pointer write, and
         again around a failed publish's retract and directory removal. Lock
         order is ``ref_lock``, then this lock, then ``_registry_lock``.
+        The id is checked before the key and the lock file exist.
         """
+        self._require_generation_id(gen_id)
         key = (str(self.root.resolve()), gen_id)
         gate = _GENERATION_GATES.setdefault(key, threading.RLock())
         with gate:
@@ -689,53 +697,88 @@ class Store:
             return "sha256"
         return "legacy"
 
+    def _admit_lines(self, gen_id: str, mutate) -> None:
+        """Read both registries, run ``mutate``, then add ``gen_id``.
+
+        Both snapshots are taken in this critical section before ``mutate``.
+        A read failure skips ``mutate`` and writes nothing. The lines written
+        afterwards are the snapshots just read, plus ``gen_id``, so a set from
+        outside this lock is not stored.
+        """
+        enrolled_path = self._enrolled_path()
+        format_path = self._format_path()
+        with self._registry_lock():
+            enrolled_bytes, enrolled = self._read_registry_snapshot(
+                enrolled_path, "enrollment"
+            )
+            format_bytes, registered = self._read_registry_snapshot(
+                format_path, "format registry"
+            )
+            mutate()
+            try:
+                self._enroll_sha256(gen_id, enrolled, fresh=True)
+                self._mark_format(gen_id, registered, fresh=True)
+            except OSError as exc:
+                try:
+                    self._restore_registry_bytes(enrolled_path, enrolled_bytes)
+                    self._restore_registry_bytes(format_path, format_bytes)
+                except OSError as restore_error:
+                    raise StoreError(
+                        f"registry update failed ({exc}); restore failed ({restore_error})"
+                    ) from exc
+                raise
+
     def _backfill_full_digest(
         self, gen: Generation, full: str, enrolled: set[str], registered: set[str]
     ) -> Generation:
         """Record the full digest on a baseline manifest that never had one.
 
-        The generation directory keeps its mode. The manifest is replaced only
-        after the new bytes are complete. Enrollment and the format registry
-        are written only after that replace and after the directory mode is
-        back. A crash before the replace leaves the legacy manifest, so the
-        same upgrade can be retried. The saved mode lives beside the
-        generation, so a later process can restore it before it enrolls.
+        The registry snapshot is taken before the directory mode or the manifest
+        changes. The generation directory keeps its mode. The manifest is
+        replaced only after the new bytes are complete. Enrollment and the
+        format registry are written only after that replace and after the
+        directory mode is back. A crash before the replace leaves the legacy
+        manifest, so the same upgrade can be retried. The saved mode lives
+        beside the generation, so a later process can restore it before it enrolls.
         """
-        directory = self.gen_dir(gen.id)
-        path = directory / MANIFEST
-        self._restore_directory_mode(gen.id)
-        saved = stat.S_IMODE(directory.stat().st_mode)
-        widened = False
-        try:
-            if os.name == "posix" and not (saved & stat.S_IWUSR):
-                self._remember_directory_mode(gen.id, saved)
-                os.chmod(directory, saved | stat.S_IWUSR)
-                widened = True
-            body = json.loads(path.read_text(encoding="utf-8"))
-            body["content_sha256"] = full
-            body["digest_format"] = DIGEST_FORMAT
-            payload = json.dumps(body, indent=2, sort_keys=True)
-            tmp = directory / f"manifest.json.{os.getpid()}.tmp"
+        del enrolled, registered
+
+        def upgrade() -> None:
+            directory = self.gen_dir(gen.id)
+            path = directory / MANIFEST
+            self._restore_directory_mode(gen.id)
+            saved = stat.S_IMODE(directory.stat().st_mode)
+            widened = False
             try:
-                tmp.write_text(payload, encoding="utf-8", newline="\n")
-                self._chmod_readonly(tmp)
-                if not self._is_readonly(tmp):
-                    raise StoreError(
-                        f"{gen.id} manifest is not read-only; refusing the pointer"
-                    )
-                os.replace(tmp, path)
-            except BaseException:
+                if os.name == "posix" and not (saved & stat.S_IWUSR):
+                    self._remember_directory_mode(gen.id, saved)
+                    os.chmod(directory, saved | stat.S_IWUSR)
+                    widened = True
+                body = json.loads(path.read_text(encoding="utf-8"))
+                body["content_sha256"] = full
+                body["digest_format"] = DIGEST_FORMAT
+                payload = json.dumps(body, indent=2, sort_keys=True)
+                tmp = directory / f"manifest.json.{os.getpid()}.tmp"
                 try:
-                    tmp.unlink()
-                except OSError:
-                    pass
-                raise
-        finally:
-            if widened:
-                self._restore_directory_mode(gen.id)
-        self._require_manifest_readonly(gen.id)
-        self._enroll_sha256(gen.id, enrolled)
-        self._mark_format(gen.id, registered)
+                    tmp.write_text(payload, encoding="utf-8", newline="\n")
+                    self._chmod_readonly(tmp)
+                    if not self._is_readonly(tmp):
+                        raise StoreError(
+                            f"{gen.id} manifest is not read-only; refusing the pointer"
+                        )
+                    os.replace(tmp, path)
+                except BaseException:
+                    try:
+                        tmp.unlink()
+                    except OSError:
+                        pass
+                    raise
+            finally:
+                if widened:
+                    self._restore_directory_mode(gen.id)
+            self._require_manifest_readonly(gen.id)
+
+        self._admit_lines(gen.id, upgrade)
         return self.get(gen.id)
 
     def _directory_mode_path(self, gen_id: str) -> Path:
@@ -866,12 +909,15 @@ class Store:
         if basis == "sha256":
             if actual != gen.content_hash or not gen.content_sha256 or actual_full != gen.content_sha256:
                 self._refuse_digest(gen_id, actual, gen.content_hash)
-            self._restore_directory_mode(gen_id)
-            self._require_manifest_readonly(gen_id)
-            if gen_id not in enrolled:
-                self._enroll_sha256(gen_id, enrolled)
-            if gen_id not in registered:
-                self._mark_format(gen_id, registered)
+            if gen_id not in enrolled or gen_id not in registered:
+                def publish_modes() -> None:
+                    self._restore_directory_mode(gen_id)
+                    self._require_manifest_readonly(gen_id)
+
+                self._admit_lines(gen_id, publish_modes)
+            else:
+                self._restore_directory_mode(gen_id)
+                self._require_manifest_readonly(gen_id)
             return gen
         if actual != gen.content_hash:
             self._refuse_digest(gen_id, actual, gen.content_hash)
