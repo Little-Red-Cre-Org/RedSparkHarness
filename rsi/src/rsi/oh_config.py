@@ -180,6 +180,47 @@ def active_provider(data: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     )
 
 
+def referenced_env_names(home: Path | str) -> list[str]:
+    """Names the active provider block expands, and no others.
+
+    A literal token does not name a variable. ``env_key`` counts only when the
+    token is absent, which is the order ``provider_token`` reads. A header
+    counts when its whole value is ``${NAME}``.
+    """
+    try:
+        data = load(home)
+        _provider, block = active_provider(data)
+    except (ConfigError, OSError):
+        return []
+    names: list[str] = []
+
+    def take(value: object) -> None:
+        if not isinstance(value, str):
+            return
+        match = _ENV_REF.match(value.strip())
+        if match is not None:
+            names.append(match.group(1))
+
+    token = block.get(TOKEN_KEY)
+    if isinstance(token, str) and token.strip():
+        take(token)
+    else:
+        env_key = block.get(ENV_KEY)
+        if isinstance(env_key, str) and env_key.strip():
+            names.append(env_key.strip())
+    headers = block.get("http_headers")
+    if isinstance(headers, dict):
+        for value in headers.values():
+            take(_scalar(value))
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for name in names:
+        if name not in seen:
+            seen.add(name)
+            ordered.append(name)
+    return ordered
+
+
 def provider_token(block: dict[str, Any]) -> str | None:
     """The credential for one block, or `None` when it has none.
 

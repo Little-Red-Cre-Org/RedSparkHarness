@@ -53,7 +53,7 @@ from .providers import (
     read_providers,
     update_provider_values,
 )
-from .store import Store, StoreError
+from .store import Store, StoreError, content_hash, content_sha256
 
 MAX_EVENTS = 1000
 
@@ -159,6 +159,7 @@ class Snapshot:
     content_hash: str
     tree: dict[str, str]
     forked_at: float
+    content_sha256: str = ""
 
 
 class LiveHarness:
@@ -188,29 +189,39 @@ class LiveHarness:
         self.ref = ref
         self._write_lock = threading.Lock()
         self._swap_lock = threading.Lock()
-        self._cache: tuple[str, str, dict[str, str]] | None = None
+        self._cache: tuple[str, str, str, dict[str, str]] | None = None
 
     def _snapshot_locked(self) -> Snapshot:
-        # The cache cannot be validated by asking the store which generation is live: that
-        # read alone is ~270us and, under the GIL, every reader pays it. The ref only changes
-        # through this object (adopt/rollback both clear the cache under this lock), so a
-        # populated cache IS the answer until something here invalidates it.
+        # Another store can move the ref without clearing this cache. Compare the
+        # on-disk generation before reusing a cached tree. The hashes below still
+        # refuse a tree that does not match the id it was stored with.
+        disk = self.store.get_ref(self.ref)
+        disk_id = disk.generation if disk is not None else None
+        if self._cache is not None and self._cache[0] != disk_id:
+            self._cache = None
         if self._cache is not None:
-            gen_id, digest, tree = self._cache
-            return Snapshot(
-                generation=gen_id,
-                content_hash=digest,
-                tree=tree,
-                forked_at=time.time(),
-            )
+            gen_id, digest, full, tree = self._cache
+            if content_sha256(tree) == full and content_hash(tree) == digest:
+                return Snapshot(
+                    generation=gen_id,
+                    content_hash=digest,
+                    tree=tree,
+                    forked_at=time.time(),
+                    content_sha256=full,
+                )
+            self._cache = None
         gen = self.store.current(self.ref)
         tree = self.store.tree_of(gen.id)
-        self._cache = (gen.id, gen.content_hash, tree)
+        full = content_sha256(tree)
+        short = content_hash(tree)
+        if short == gen.content_hash:
+            self._cache = (gen.id, gen.content_hash, full, tree)
         return Snapshot(
             generation=gen.id,
             content_hash=gen.content_hash,
             tree=tree,
             forked_at=time.time(),
+            content_sha256=full,
         )
 
     def resolve(self) -> Snapshot:
@@ -229,8 +240,21 @@ class LiveHarness:
 
         The gate runs OUTSIDE the swap lock: it reads the live tree once, then spends its
         time in subprocesses. Only the commit moves the pointer, under both locks.
+
+        A production library does not use this route. The attested batch is the
+        only publish path, and this method returns before the gate or the commit.
         """
         from .gate import gate
+
+        if getattr(self.store, "library", "research") == "production":
+            payload = {
+                "ok": False,
+                "level": "adopt",
+                "reason": "a production library only moves stable through an attested batch",
+                "generation": None,
+            }
+            self.events.emit("adoption.rejected", **payload)
+            return payload
 
         with self._write_lock:
             with self._swap_lock:
@@ -676,6 +700,7 @@ class Application:
         return {
             "generation": snap.generation,
             "content_hash": snap.content_hash,
+            "content_sha256": snap.content_sha256,
             "files": sorted(snap.tree),
         }
 
@@ -685,6 +710,7 @@ class Application:
         return {
             "generation": snap.generation,
             "content_hash": snap.content_hash,
+            "content_sha256": snap.content_sha256,
             "tree": snap.tree,
         }
 

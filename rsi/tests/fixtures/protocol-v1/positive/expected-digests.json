@@ -1,0 +1,12 @@
+{
+  "g0001": {
+    "manifestDigest": "ee9bd882131f1c37a887875e56992aa3eeadab00ed4de4bc9e43b13c2996a4b5",
+    "policyDigest": "ac91228e2167ade9cf29644e8e0ce4e5b443db77891f2a24140b3a59ce1708d0",
+    "experienceDigest": "aa45395e05526e3e69b72a249740206163bd1c6bc934252a0b03a2f7133f9087"
+  },
+  "g0002": {
+    "manifestDigest": "f1c7712096df34edd0ea3605fa64b3100f3cc3f99313b0655514de1b3f77ff4c",
+    "policyDigest": "941ca031bb71d18200a58eb808fb45f90a2c339d1467bf31886df8c197250c2c",
+    "experienceDigest": "bb6c3b3792c59764c8a98a2e16cc15598eff2d6e228a51138eac1d1ab463910e"
+  }
+}

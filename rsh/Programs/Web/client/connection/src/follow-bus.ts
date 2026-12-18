@@ -321,8 +321,18 @@ function releaseIfIdle(bus: Bus): void {
 }
 
 async function readBus(bus: Bus, body: ReadableStream<Uint8Array>, onClosed: () => void): Promise<void> {
+  const reader = body.getReader()
+  // The open POST carries `bus.abort`, but this reader owns the downlink body.
+  // Aborting the controller does not cancel an in-process body, so a 401 or 403
+  // can leave resident routes running. Cancel the reader; the hub's cancel path
+  // aborts those routes in the same turn.
+  const stopReading = (): void => {
+    void reader.cancel().then(ignoreSettled, ignoreSettled)
+  }
+  bus.abort.signal.addEventListener('abort', stopReading, { once: true })
+  /* v8 ignore next -- the open fetch rejects before readBus when this signal is already aborted. */
+  if (bus.abort.signal.aborted) stopReading()
   try {
-    const reader = body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
     for (;;) {
@@ -334,6 +344,7 @@ async function readBus(bus: Bus, body: ReadableStream<Uint8Array>, onClosed: () 
   } catch (error) {
     failBus(bus, error)
   } finally {
+    bus.abort.signal.removeEventListener('abort', stopReading)
     failBus(bus, new Error('follow bus: closed'))
     onClosed()
     bus.closing = true

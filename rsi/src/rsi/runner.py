@@ -26,6 +26,7 @@ This module is the one answer, so a swap reaches every caller at once.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 __all__ = ["make_runner", "runner_kind"]
@@ -36,21 +37,27 @@ __all__ = ["make_runner", "runner_kind"]
 ENGINE = "openhands"
 
 
-def make_runner(*, model: str | None = None, timeout: float | None = None) -> Any:
+def make_runner(
+    *,
+    model: str | None = None,
+    timeout: float | None = None,
+    home: Path | None = None,
+) -> Any:
     """A runner that satisfies rsi.sessions.Runner.
 
     The engine is chosen here rather than at each of the three call sites, so a
-    swap reaches every caller at once. The engine home is resolved the same way
-    the model catalogue resolves it, so the list on screen and the engine
-    behind it cannot name two different installations.
+    swap reaches every caller at once. ``home`` is the parent-resolved engine
+    home. When it is omitted, the runner uses the process default, which is
+    not a trial workspace.
     """
     from .backend import make_backend
     from .models import DEFAULT_HOME
 
+    chosen = DEFAULT_HOME if home is None else Path(home)
     if ENGINE == "openhands":
         return make_backend(
             "openhands",
-            home=DEFAULT_HOME,
+            home=chosen,
             model=model,
             timeout=float(timeout) if timeout else 900.0,
         )

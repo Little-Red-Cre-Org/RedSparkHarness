@@ -1,0 +1,78 @@
+name: RSI offline evidence
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evidence:
+    name: python 3.12 / sealed trials
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the export signer
+        run: python -m pip install --disable-pip-version-check cryptography
+
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          if [ -e /proc/sys/kernel/unprivileged_userns_clone ]; then
+            sudo sysctl -w kernel.unprivileged_userns_clone=1
+          fi
+
+      - name: Run the offline evidence regression
+        working-directory: rsi
+        env:
+          PYTHONPATH: src
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: >-
+          python -m unittest
+          tests.test_evidence
+          tests.test_export_v1
+          tests.test_taskset
+          tests.test_improve
+          tests.test_store
+          tests.test_gate
+          tests.test_server
+
+  windows-publish-lock:
+    name: python 3.12 / windows publish lock
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the export signer
+        run: python -m pip install --disable-pip-version-check cryptography
+
+      - name: Run the Windows publish lock
+        working-directory: rsi
+        env:
+          PYTHONPATH: src
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: >-
+          python -m unittest
+          tests.test_export_v1.ExportV1Tests.test_publish_lock_blocks_another_process
+          tests.test_export_v1.ExportV1Tests.test_empty_publish_lock_serializes_two_processes

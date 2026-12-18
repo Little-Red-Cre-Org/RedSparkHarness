@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "workspaceId": "ws-golden-en-zh",
+  "generationId": "g0001",
+  "parentGenerationId": null,
+  "parentManifestDigest": null,
+  "kind": "base",
+  "createdAt": "2026-12-16T10:00:00Z",
+  "policySnapshot": {
+    "digest": "ac91228e2167ade9cf29644e8e0ce4e5b443db77891f2a24140b3a59ce1708d0",
+    "path": "policy.json"
+  },
+  "experienceSnapshot": {
+    "digest": "aa45395e05526e3e69b72a249740206163bd1c6bc934252a0b03a2f7133f9087",
+    "path": "experience.json"
+  },
+  "allowedFields": [
+    "checklist",
+    "contextPreferences",
+    "toolGuidance"
+  ],
+  "compatibleRange": {
+    "minSessionFormat": 3,
+    "maxSessionFormat": 3,
+    "minPolicySchemaVersion": 1,
+    "maxPolicySchemaVersion": 1
+  },
+  "lastUsableGenerationId": null,
+  "verification": {
+    "verdictId": "verdict-g0001",
+    "passed": true,
+    "evaluatedAt": "2026-12-16T10:00:00Z",
+    "summary": "Verified golden fixture g0001"
+  },
+  "signer": {
+    "keyId": "signer-test-1",
+    "algorithm": "ed25519",
+    "signedAt": "2026-12-16T10:00:00Z"
+  },
+  "approver": {
+    "id": "approver-test-1",
+    "mode": "manual",
+    "approvedAt": "2026-12-16T10:00:00Z"
+  },
+  "manifestDigest": "ee9bd882131f1c37a887875e56992aa3eeadab00ed4de4bc9e43b13c2996a4b5",
+  "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+}

@@ -28,7 +28,7 @@ from harness2.substrate.opencode import OPENCODE_SURFACE
 from rsi.smoke import default_tasks
 from rsi.gate import gate
 from rsi.server import Application, EventLog, LiveHarness, serve
-from rsi.store import StoreError, open_store
+from rsi.store import StoreError, content_sha256, open_store
 
 SURF = OPENCODE_SURFACE
 
@@ -198,6 +198,36 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertIn("g0999", body["error"])
 
+    def test_rollback_of_an_illegal_id_is_409_and_leaves_no_lock(self):
+        """HTTP rollback rejects the raw id before it creates refs/stable.lock."""
+
+        def files_under(root: Path) -> dict[str, bytes]:
+            found: dict[str, bytes] = {}
+            if not root.is_dir():
+                return found
+            for path in root.rglob("*"):
+                if path.is_file():
+                    found[path.relative_to(root).as_posix()] = path.read_bytes()
+            return found
+
+        lock = self.store.refs_dir / "stable.lock"
+        lock.unlink()
+        self.assertFalse(lock.exists())
+        base, _ = self._serve()
+        _get, post = client(base)
+        self.assertFalse(lock.exists())
+        before_refs = files_under(self.store.refs_dir)
+        before_gens = files_under(self.store.generations_dir)
+        for bad in ("not-an-id", "../g0001", "g" + "1" * 300, "g0001\n", "g0001\r\n"):
+            with self.subTest(bad=bad[:24]):
+                status, body = post("/rollback", {"generation": bad})
+                self.assertEqual(status, 409, body)
+                self.assertIn("not a generation id", body["error"])
+                self.assertNotIn("OSError", body["error"])
+                self.assertEqual(files_under(self.store.refs_dir), before_refs)
+                self.assertEqual(files_under(self.store.generations_dir), before_gens)
+                self.assertFalse(lock.exists())
+
     def test_malformed_json_is_400(self):
         base, _ = self._serve()
         r = urllib.request.Request(
@@ -306,6 +336,25 @@ class ServiceTests(unittest.TestCase):
         for t in threads:
             t.join(timeout=3)
         self.assertEqual(problems[:3], [])
+
+    def test_cache_does_not_trust_sha1_alone(self):
+        live = LiveHarness(self.store, EventLog())
+        snap = live.resolve()
+        live._cache = (snap.generation, snap.content_hash, "0" * 64, dict(snap.tree))
+        again = live.resolve()
+        self.assertEqual(again.content_sha256, content_sha256(again.tree))
+        self.assertNotEqual(again.content_sha256, "0" * 64)
+        self.assertEqual(again.generation, snap.generation)
+
+    def test_resolve_sees_a_pointer_moved_by_another_store(self):
+        live = LiveHarness(self.store, EventLog())
+        self.assertEqual(live.resolve().generation, "g0001")
+        other = open_store(self.root, SURF)
+        gen = other.commit("g0001", base_tree("B"), ref=None)
+        other.set_ref("stable", gen.id, by="other-store", reason="moved outside this cache")
+        seen = live.resolve()
+        self.assertEqual(seen.generation, gen.id)
+        self.assertEqual(seen.content_sha256, content_sha256(base_tree("B")))
 
     def test_cache_is_invalidated_by_a_swap(self):
         live = LiveHarness(self.store, EventLog())

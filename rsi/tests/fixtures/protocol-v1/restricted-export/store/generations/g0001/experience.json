@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "summary": "Restricted test export. This snapshot is not injected into the prompt.",
+  "entries": []
+}

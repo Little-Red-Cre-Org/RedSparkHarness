@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Little-Red-Cre-Org/RedSparkHarness/rsi/contracts/v1/generation-manifest.schema.json",
+  "title": "GenerationManifest v1",
+  "description": "Internal evaluation record. The product loader does not read this file. It reads manifest.v1.json from an independent export root.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "contract",
+    "version",
+    "payload_kind",
+    "workspace",
+    "stable_generation",
+    "policy_digest",
+    "experience_digest",
+    "parent_id",
+    "parent_digest",
+    "signers",
+    "approver",
+    "allowed_fields",
+    "validation",
+    "compatible_range",
+    "last_good_generation"
+  ],
+  "properties": {
+    "contract": {"const": "GenerationManifest"},
+    "version": {"const": 1},
+    "payload_kind": {"enum": ["policy-bundle", "harness-tree"]},
+    "workspace": {"type": "string"},
+    "stable_generation": {"type": "string"},
+    "policy_digest": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "experience_digest": {"type": "string"},
+    "parent_id": {"type": "string"},
+    "parent_digest": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "signers": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    "approver": {"type": "string"},
+    "allowed_fields": {"type": "array", "items": {"type": "string"}},
+    "validation": {"type": "object"},
+    "compatible_range": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["min", "max"],
+      "properties": {
+        "min": {"const": 1},
+        "max": {"const": 1}
+      }
+    },
+    "last_good_generation": {"type": "string"}
+  }
+}

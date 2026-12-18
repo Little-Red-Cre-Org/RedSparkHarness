@@ -74,21 +74,38 @@ def _print_tree(store, gens, refs) -> None:
 
 def cmd_init(args) -> int:
     store = _store(args)
-    if args.from_dir:
-        gen = store.import_tree(Path(args.from_dir), kind="base", note=args.note or "")
-    else:
-        surface = OPENCODE_SURFACE
-        gen = store.init(
-            tree={a: "" for a in surface.always_on} | {"systemprompt.md": ""},
-            kind="base",
-            note=args.note or "empty base",
-        )
-    print(f"initialised {store.root}")
-    print(f"  {gen.id}  {gen.kind}  {gen.content_hash}")
-    if store.get_ref("stable") is None:
-        store.set_ref("stable", gen.id, by="init", reason="first generation")
-        print(f"  ref stable -> {gen.id}")
-    return 0
+    with store.ref_lock("stable"):
+        if store.library == "production" and store.get_ref("stable") is None:
+            initial_id = store._trusted_initial()
+            if initial_id is not None:
+                # Importing --from-dir here would add a child and then try to
+                # publish that child. The production rule is the existing base.
+                gen = store.get(initial_id)
+                print(f"initialised {store.root}")
+                print(f"  {gen.id}  {gen.kind}  {gen.content_hash}")
+                store.set_ref(
+                    "stable",
+                    gen.id,
+                    by="init",
+                    reason=args.note or "trusted initial generation",
+                )
+                print(f"  ref stable -> {gen.id}")
+                return 0
+        if args.from_dir:
+            gen = store.import_tree(Path(args.from_dir), kind="base", note=args.note or "")
+        else:
+            surface = OPENCODE_SURFACE
+            gen = store.init(
+                tree={a: "" for a in surface.always_on} | {"systemprompt.md": ""},
+                kind="base",
+                note=args.note or "empty base",
+            )
+        print(f"initialised {store.root}")
+        print(f"  {gen.id}  {gen.kind}  {gen.content_hash}")
+        if store.get_ref("stable") is None:
+            store.set_ref("stable", gen.id, by="init", reason="first generation")
+            print(f"  ref stable -> {gen.id}")
+        return 0
 
 
 def cmd_list(args) -> int:
@@ -142,6 +159,12 @@ def cmd_show(args) -> int:
 
 def cmd_promote(args) -> int:
     store = _store(args)
+    if store.library == "production" and not args.no_ref:
+        print(
+            "error: a production library only moves stable through an attested batch",
+            file=sys.stderr,
+        )
+        return 2
     parent = args.parent or store.current(args.ref).id
     src = Path(args.from_dir)
     from harness2.core import tree as ht

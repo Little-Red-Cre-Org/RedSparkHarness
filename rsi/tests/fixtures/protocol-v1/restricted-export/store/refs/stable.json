@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "workspaceId": "ws-restricted-test",
+  "generation": "g0001",
+  "manifestDigest": "46f38f3d2cab87e1b8e7d9af848aba6ca4b94fc7c1fa124633bd79f9a015c93c",
+  "revision": 1,
+  "updatedAt": "2026-12-16T12:20:00Z",
+  "by": "restricted-export",
+  "reason": "Restricted test export for the stage-1 loader",
+  "signer": {
+    "keyId": "signer-restricted-export",
+    "algorithm": "ed25519",
+    "signedAt": "2026-12-16T12:20:00Z"
+  },
+  "signature": "vC1oSvizmzol5YfSH7TcB0QAtlE/DjLh6VD089r1Ye0U3rb/n0pzcfc6A4+67bRbguBfzDImLHHDxphhnhc1Cw=="
+}
