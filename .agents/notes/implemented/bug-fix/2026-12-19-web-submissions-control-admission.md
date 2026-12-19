@@ -1,4 +1,4 @@
-# Agent Note: Admit session/submissions on the Web control request owner
+# Agent Note: Isolate session/submissions admission from requests and controls
 
 Status: implemented
 
@@ -6,28 +6,28 @@ English | [中文](2026-12-19-web-submissions-control-admission.zh.md)
 
 ## Problem
 
-In `NativeWebSessionService`, an active root turn execution holds one slot on `this.requests`, while `this.controls` holds control and read-only status/preset operations (`session/cancel`, `session/status`, `session/answer-human`, `session/mode-controls`, and `session/permission-controls`), each bounded separately by `maxPendingRequests`. When `NativeConversationController` observes a live SSE `user/message` or `submission-update` frame during an active turn, it immediately calls `client.submissions` in the background. Because `session/submissions` fell through to `this.requests`, a background `session/submissions` read overlapped `session/submission/edit`, `session/queue`, or active execution when `maxPendingRequests` was `2`, failing either `session/submission/edit` or `session/submissions` with `NativeConnectionRequestAdmissionError: native-request-owner: capacity` (`native.host.spec.ts:1216` under macOS Seatbelt scheduling in PR #416 and PR #417).
+In `NativeWebSessionService`, an active root turn execution holds one slot on `this.requests`, while `this.controls` holds control and read-only preset/human operations (`session/cancel`, `session/status`, `session/answer-human`, `session/mode-controls`, and `session/permission-controls`), each bounded separately by `maxPendingRequests`. When `NativeConversationController` observes a live SSE `user/message` or `submission-update` frame during an active turn, it immediately calls `client.submissions` in the background. Because `session/submissions` previously fell through to `this.requests`, background reads contended with `session/submission/edit`, `session/queue`, or active execution when `maxPendingRequests` was `2`, failing with `NativeConnectionRequestAdmissionError: native-request-owner: capacity` (`native.host.spec.ts:1216` under macOS Seatbelt scheduling in PR #416 and PR #417). Routing `session/submissions` onto `this.controls` instead would avoid `this.requests` contention, but overlapping background `session/submissions` reads could then exhaust `this.controls` and reject `session/cancel` or `session/answer-human`.
 
 ## Decision
 
-Route `session/submissions` through `this.controls` alongside `session/mode-controls` and `session/permission-controls` in `NativeWebSessionService.handle`. This keeps read-only inbox projection isolated from active-turn execution and inbox write endpoints (`session/queue`, `session/steer`, `session/dequeue`, `session/submission/edit`, `session/submission/promote`) on `this.requests` without raising `maxPendingRequests`, removing controller SSE refresh concurrency, or weakening request-owner admission bounds.
+Give `session/submissions` its own `submissionReads` `NativeConnectionRequestOwner(lifetime, config.maxPendingRequests)` on `NativeWebSessionService`, drained alongside `requests`, `controls`, and `settlements` in `close()`. This keeps read-only inbox projection isolated from both active-turn and inbox-write endpoints (`session/queue`, `session/steer`, `session/dequeue`, `session/submission/edit`, `session/submission/promote`) on `this.requests` and cancellation, status, and human-answer endpoints (`session/cancel`, `session/status`, `session/answer-human`) on `this.controls`, without raising `maxPendingRequests`, introducing unbounded queuing, or changing controller SSE refresh behavior.
 
 ## Verification
 
-`rsh/Programs/Web/api/native-web-session-controller/tests/submissions-read-admission.host.spec.ts` holds an SSE-triggered `session/submissions` read open inside `owner.readEvents` under `maxPendingRequests: 2` while a root turn is active, verifies `client.editSubmission` and `client.promoteSubmission` succeed without `native-request-owner: capacity`, confirms `conversation.getSnapshot().submissionError` remains `undefined`, and verifies `maxPendingRequests: 2` still rejects a third concurrent operation on both `this.controls` and `this.requests`. `rsh/Programs/Web/api/native-web-session-controller/tests/native.host.spec.ts` runs unchanged and passes.
+`rsh/Programs/Web/api/native-web-session-controller/tests/submissions-read-admission.host.spec.ts` covers `maxPendingRequests: 2` active turns across four deterministic tests: holding an SSE-triggered `session/submissions` read open inside `owner.readEvents` while `client.editSubmission` and `client.promoteSubmission` succeed without `capacity` and the controller clears `submissionError`, saturating both `submissionReads` slots with SSE-triggered `client.queue` reads while `conversation.cancel` delivers its `AbortSignal` and `conversation.answerHuman` completes a guarded tool approval without waiting for reads to finish, and releasing read slots after I/O errors and caller aborts while verifying `service.close()` aborts/drains active reads and rejects post-close calls with `native-request-owner: closed`. `rsh/Programs/Web/api/native-web-session-controller/tests/native.host.spec.ts` runs unchanged and passes.
 
 ## Alternatives considered
 
-### Suppress or serialize concurrent SSE submission refreshes in `NativeConversationController`
+### Route `session/submissions` onto `this.controls`
 
-Deferred refreshes break existing client behavior verified by `native-controller-follow.spec.ts`, which expects back-to-back `submission-update` frames to issue overlapping `submissions()` reads and resolve out-of-order responses by `throughSeq`.
+Sharing `this.controls` with `session/cancel` and `session/answer-human` lets two slow background `session/submissions` reads block cancellation or human responses at `maxPendingRequests: 2`.
 
-### Exclude active root turns from `this.requests` or raise `maxPendingRequests`
+### Suppress SSE submission refreshes in `NativeConversationController` or raise `maxPendingRequests`
 
-Excluding turn execution from `this.requests` or bumping `maxPendingRequests` in `native.host.spec.ts` would alter `maxPendingRequests` admission capacity semantics instead of fixing the misrouted read endpoint.
+Suppressing concurrent refreshes breaks `native-controller-follow.spec.ts`, which asserts back-to-back `submission-update` frames issue overlapping `submissions()` reads ordered by `throughSeq`, while bumping limits alters admission capacity semantics.
 
 ## Consequences
 
-- Read-only `session/submissions` calls no longer compete with active root turns and inbox mutations on `this.requests`.
-- Both `this.requests` and `this.controls` retain their exact configured `maxPendingRequests` capacity bounds and failure codes.
-- `session/submissions` shares control-lane capacity with `session/mode-controls`, `session/permission-controls`, `session/status`, `session/cancel`, and `session/answer-human`.
+- Read-only `session/submissions` refreshes cannot starve active-turn mutations on `this.requests` or cancellation and human answers on `this.controls`.
+- `this.requests`, `this.controls`, `this.submissionReads`, and `this.settlements` each enforce `config.maxPendingRequests` independently without unbounded queuing and drain together on `NativeWebSessionService.close()`.
+- Any deployment permitting concurrent `session/submissions` calls remains capped at `maxPendingRequests` in parallel before returning `native-request-owner: capacity`.
