@@ -13,8 +13,12 @@ import { plugin as executionPlugin, type NativeActiveSessionOperations } from '@
 import { plugin as modelExecutionPlugin } from '@redspark/rsh-native-model-execution/native'
 import { plugin as meterPlugin } from '@redspark/rsh-token-meter/native'
 import { plugin as toolsPlugin } from '@redspark/rsh-native-tools/native'
+import { createNativeSessionClient, nativeSubmissionRequestId } from '@redspark/rsh-client-native-session/native'
+import type { ClientConnectionRpc } from '@redspark/rsh-client-connection/native'
+import { NativeConversationController } from '@redspark/rsh-client-native-application/controller'
 import { SessionId } from '@redspark/rsh-session/native'
-import { MockAdapter } from '../../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
+import { MockAdapter, textResponse } from '../../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
+import type { GenerateOptions, StreamChunk } from '@redspark/rsh-llm/native'
 import { NativeHeadlessApplication, plugin as appPlugin } from '@redspark/rsh-native-headless/native'
 import { NativeWebSessionService, resolveNativeWebSessionConfig } from '../src/native.ts'
 
@@ -23,7 +27,10 @@ interface WriteGate {
   release(): void
 }
 
-async function harness() {
+async function harness(options?: {
+  readonly maxPendingRequests?: number
+  readonly stream?: (request: GenerateOptions) => AsyncIterable<StreamChunk>
+}) {
   const root = await mkdtemp(join(tmpdir(), 'rsh-submissions-read-'))
   const scope = new NativeScope()
   const lifetime = new AbortController()
@@ -46,7 +53,18 @@ async function harness() {
   const modelProvider: NativePlugin = {
     apiVersion: 1, name: 'submissions-read-model', targets: ['host'],
     requires: [], provides: ['model'], resolve: () => (context) => {
-      context.provide('model', new MockAdapter([]))
+      const stream = options?.stream
+      if (stream === undefined) {
+        context.provide('model', new MockAdapter([]))
+        return
+      }
+      const gatedStream = stream
+      class GatedAdapter extends MockAdapter {
+        override stream(request: GenerateOptions): AsyncIterable<StreamChunk> {
+          return gatedStream(request)
+        }
+      }
+      context.provide('model', new GatedAdapter([]))
     },
   }
   const host = new NativeHost(resolveInstallation([
@@ -80,12 +98,12 @@ async function harness() {
   }
   const service = new NativeWebSessionService(app, persistence, active, resolveNativeWebSessionConfig({
     cwd: root, provider: 'mock', model: 'parent', systemPrompt: 'Parent.', maxSteps: 2, builtinTools: false,
-    maxPendingRequests: 4, maxHistoryEvents: 50, maxPromptChars: 1000, maxFollowBufferBytes: 100_000,
+    maxPendingRequests: options?.maxPendingRequests ?? 4, maxHistoryEvents: 50, maxPromptChars: 1000, maxFollowBufferBytes: 100_000,
     maxFollowers: 2, maxPendingHumanRequests: 1,
   }), lifetime.signal)
   const signal = lifetime.signal
   return {
-    service, agents, signal,
+    service, agents, active, signal,
     armWriteGate(): WriteGate {
       const entered = Promise.withResolvers<undefined>()
       const release = Promise.withResolvers<undefined>()
@@ -191,6 +209,148 @@ it('returns the submissions snapshot when mode-controls is idle', async () => {
     }
     expect(typeof snapshot.value.throughSeq).toBe('number')
   } finally {
+    await state.close()
+  }
+})
+
+it('does not fail editSubmission with capacity when SSE submission-update triggers submissions during a bounded active turn', async () => {
+  const turnEntered = Promise.withResolvers<undefined>()
+  const releaseTurn = Promise.withResolvers<undefined>()
+  const submissionsEntered = Promise.withResolvers<undefined>()
+  const releaseSubmissions = Promise.withResolvers<undefined>()
+  let streamCalls = 0
+  const state = await harness({
+    maxPendingRequests: 2,
+    async *stream() {
+      if (streamCalls++ === 0) {
+        turnEntered.resolve(undefined)
+        await releaseTurn.promise
+      }
+      yield* textResponse('done')
+    },
+  })
+  const secondRead = Promise.withResolvers<undefined>()
+  const releaseSecondRead = Promise.withResolvers<undefined>()
+  const editEntered = Promise.withResolvers<undefined>()
+  const releaseEdit = Promise.withResolvers<undefined>()
+  let armedReadGate = false
+  let armedSecondGate = false
+  let armedEditGate = false
+  let activeSubmissionsCalls = 0
+  const rpc: ClientConnectionRpc = {
+    call: async (_target, endpoint, payload, signal) => {
+      if (endpoint !== 'session/submissions') {
+        return state.service.handle(endpoint, payload, signal ?? state.signal)
+      }
+      activeSubmissionsCalls++
+      try {
+        return await state.service.handle(endpoint, payload, signal ?? state.signal)
+      } finally {
+        activeSubmissionsCalls--
+      }
+    },
+    response: (_target, endpoint, payload, signal) => {
+      const request = new Request(`http://localhost/api/${endpoint}`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal,
+      })
+      if (endpoint === 'native-session/follow') return state.service.follow(request)
+      if (endpoint === 'native-session/list-follow') return state.service.followList(request)
+      throw new Error(`unexpected response endpoint ${endpoint}`)
+    },
+  }
+  const client = createNativeSessionClient(rpc, { maxFollowBufferChars: 100_000 })
+  const conversation = new NativeConversationController(client, { maxLiveTextChars: 100, maxLiveEvents: 200 })
+  try {
+    await conversation.load()
+    const sessionId = await state.createSession()
+    await conversation.select(sessionId)
+    const firstTurn = conversation.send('first input')
+    await Promise.race([
+      turnEntered.promise,
+      firstTurn.then(() => { throw new Error(`turn settled before stream: ${conversation.getSnapshot().error ?? 'no error'}`) }),
+    ])
+    await vi.waitFor(() => {
+      expect(conversation.getSnapshot().events.some(event => event.type === 'user/message')).toBe(true)
+      expect(conversation.getSnapshot().submissions?.throughSeq).toBeGreaterThanOrEqual(0)
+      expect(activeSubmissionsCalls).toBe(0)
+    })
+
+    const owner = state.active.owners().find(candidate => candidate.session.id === sessionId && candidate.invocation === 'root')
+    if (owner === undefined) throw new Error('missing active root owner')
+    const readEvents = owner.readEvents.bind(owner)
+    owner.readEvents = async (readOptions) => {
+      if (armedReadGate && activeSubmissionsCalls > 0) {
+        armedReadGate = false
+        submissionsEntered.resolve(undefined)
+        await releaseSubmissions.promise
+      } else if (armedSecondGate && activeSubmissionsCalls > 0) {
+        armedSecondGate = false
+        secondRead.resolve(undefined)
+        await releaseSecondRead.promise
+      }
+      return readEvents(readOptions)
+    }
+
+    const submissionId = nativeSubmissionRequestId('bounded-edit-vs-sse-submissions')
+    armedReadGate = true
+    await expect(client.queue(sessionId, 'queued original', submissionId)).resolves.toMatchObject({
+      requestId: submissionId, placement: 'queued', status: 'accepted',
+    })
+    await submissionsEntered.promise
+
+    await expect(client.editSubmission(sessionId, submissionId, 'edited while submissions pending')).resolves.toEqual({
+      requestId: submissionId, outcome: 'updated',
+    })
+    await expect(client.promoteSubmission(sessionId, submissionId)).resolves.toEqual({
+      requestId: submissionId, outcome: 'promoted',
+    })
+
+    // Control-lane capacity limit still rejects once maxPendingRequests (2) control requests are concurrently active.
+    armedSecondGate = true
+    const overlappingRead = client.submissions(sessionId)
+    await secondRead.promise
+    await expect(client.status(sessionId)).rejects.toThrow('native-request-owner: capacity')
+
+    releaseSubmissions.resolve(undefined)
+    releaseSecondRead.resolve(undefined)
+    await overlappingRead
+    await vi.waitFor(() => {
+      expect(conversation.getSnapshot().submissions?.submissions).toEqual([
+        expect.objectContaining({ requestId: submissionId }),
+      ])
+    })
+    expect(conversation.getSnapshot().error).toBeUndefined()
+    expect(conversation.getSnapshot().submissionError).toBeUndefined()
+
+    // Request-lane capacity limit still rejects when active turn (1) + in-flight editSubmission (1) fill maxPendingRequests (2).
+    const editPendingText = owner.editPendingText.bind(owner)
+    owner.editPendingText = async (id, content, editSignal) => {
+      if (armedEditGate) {
+        armedEditGate = false
+        editEntered.resolve(undefined)
+        await releaseEdit.promise
+      }
+      return editPendingText(id, content, editSignal)
+    }
+    armedEditGate = true
+    const overlappingEdit = client.editSubmission(sessionId, submissionId, 'held request slot')
+    await editEntered.promise
+    await expect(client.editSubmission(sessionId, submissionId, 'rejected by capacity')).rejects.toThrow('native-request-owner: capacity')
+    await expect(client.submissions(sessionId)).resolves.toMatchObject({ submissions: [{ requestId: submissionId }] })
+    releaseEdit.resolve(undefined)
+    await overlappingEdit
+
+    releaseTurn.resolve(undefined)
+    expect(await firstTurn).toBe(true)
+    await vi.waitFor(() => { expect(state.execution(sessionId).status).toBe('idle') })
+    await expect(client.submissions(sessionId)).resolves.toMatchObject({ submissions: [] })
+  } finally {
+    releaseSubmissions.resolve(undefined)
+    releaseSecondRead.resolve(undefined)
+    releaseEdit.resolve(undefined)
+    releaseTurn.resolve(undefined)
+    await conversation.close()
+    await client.close()
     await state.close()
   }
 })

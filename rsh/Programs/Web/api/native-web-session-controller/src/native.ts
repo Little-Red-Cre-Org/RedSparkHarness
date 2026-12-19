@@ -2277,7 +2277,8 @@ export class NativeWebSessionService {
         return { ok: true, value: await this.settle({ sessionId: object(payload).sessionId, ...acknowledged }, signal) }
       }
       const admission = endpoint === 'session/cancel' || endpoint === 'session/status' || endpoint === 'session/answer-human'
-        || endpoint === 'session/mode-controls' || endpoint === 'session/permission-controls' ? this.controls : this.requests
+        || endpoint === 'session/mode-controls' || endpoint === 'session/permission-controls'
+        || endpoint === 'session/submissions' ? this.controls : this.requests
       return { ok: true, value: await admission.run(signal, async (accepted) => {
         const fields = object(payload)
         const allowed = ['session/list', 'session/create', 'session/model-controls', 'agent-presets/list'].includes(endpoint) ? []
