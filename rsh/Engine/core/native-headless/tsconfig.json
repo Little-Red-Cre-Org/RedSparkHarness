@@ -74,6 +74,9 @@
       "path": "../../context/agent-instructions"
     },
     {
+      "path": "../../context/rsi-policy"
+    },
+    {
       "path": "../../context/request-context-definition"
     },
     {

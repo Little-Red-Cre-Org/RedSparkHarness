@@ -1,10 +1,10 @@
 /** Host file discovery and model-facing workspace instruction rendering. */
 import { chmod, mkdtemp, mkdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, posix, resolve, win32 } from 'node:path'
 import { tmpdir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
 import { LocalFileSystemBackend, resolveLocalFilesystemConfig } from '@redspark/rsh-fs-local/backend'
-import { discoverBaselineInstructionFiles, loadBaselineInstructions } from '../src/files.ts'
+import { ancestorChain, descendantDirsBetween, discoverBaselineInstructionFiles, loadBaselineInstructions } from '../src/files.ts'
 import {
   candidateScopeKey, renderInstructionChanges, renderWorkspaceContext, renderWorkspaceInstructionSet,
 } from '../src/render.ts'
@@ -707,5 +707,64 @@ describe('workspace context rendering', () => {
     ], { maxBytes: 51 })
 
     expect(Buffer.byteLength(rendered.text, 'utf8')).toBeLessThanOrEqual(51)
+  })
+
+  it('recognizes double-dot and POSIX literal backslash or drive-like subdirs while stopping at root across platforms', async () => {
+    // Native host path assertions built dynamically from resolve/join so they hold on both POSIX and Windows
+    const nativeRepo = resolve('repo-boundary-root')
+    expect(descendantDirsBetween(nativeRepo, join(nativeRepo, '..docs', 'AGENTS.md'))).toEqual([join(nativeRepo, '..docs')])
+    expect(descendantDirsBetween(nativeRepo, join(nativeRepo, '..'))).toEqual([])
+    expect(descendantDirsBetween(nativeRepo, resolve('outside-boundary-root', 'AGENTS.md'))).toEqual([])
+    expect(ancestorChain(nativeRepo, join(nativeRepo, '..docs'))).toEqual([nativeRepo, join(nativeRepo, '..docs')])
+    expect(ancestorChain(nativeRepo, resolve('outside-boundary-root'))).toEqual([])
+
+    // Direct cross-platform simulation of reused path logic via node:path.win32 and node:path.posix
+    expect(ancestorChain('C:\\Repo\\Project', 'C:\\repo\\project\\sub\\leaf', win32)).toEqual([
+      'C:\\Repo\\Project',
+      'C:\\repo\\project\\sub',
+      'C:\\repo\\project\\sub\\leaf',
+    ])
+    expect(ancestorChain('C:\\Repo\\Project', 'C:\\repo\\project', win32)).toEqual(['C:\\Repo\\Project'])
+    expect(descendantDirsBetween('C:\\Repo\\Project', 'C:\\repo\\project\\..docs\\AGENTS.md', win32)).toEqual([
+      'C:\\repo\\project\\..docs',
+    ])
+    expect(descendantDirsBetween('C:\\Repo\\Project', 'C:\\repo\\project\\AGENTS.md', win32)).toEqual([])
+    expect(descendantDirsBetween('C:\\Repo\\Project', 'C:\\repo\\AGENTS.md', win32)).toEqual([])
+    expect(descendantDirsBetween('C:\\Repo\\Project', 'D:\\repo\\project\\sub\\AGENTS.md', win32)).toEqual([])
+    expect(ancestorChain('C:\\Repo\\Project', 'C:\\outside\\sub', win32)).toEqual([])
+    expect(ancestorChain('C:\\Repo\\Project', 'D:\\outside', win32)).toEqual([])
+
+    // POSIX case sensitivity keeps different-case paths outside
+    expect(descendantDirsBetween('/Repo/Project', '/repo/project/sub/AGENTS.md', posix)).toEqual([])
+    expect(ancestorChain('/Repo/Project', '/repo/project/sub', posix)).toEqual([])
+    expect(descendantDirsBetween('/Repo/Project', '/Repo/Project/..\\docs/file.ts', posix)).toEqual(['/Repo/Project/..\\docs'])
+    expect(descendantDirsBetween('/Repo/Project', '/Repo/Project/C:docs/file.ts', posix)).toEqual(['/Repo/Project/C:docs'])
+
+    if (process.platform !== 'win32') {
+      const base = await tempRepo()
+      const home = await tempRepo()
+      try {
+        const root = join(base, 'CaseRoot')
+        const wrongCaseSibling = join(base, 'caseroot', 'sub')
+        await mkdir(join(root, '.git'), { recursive: true })
+        await mkdir(wrongCaseSibling, { recursive: true })
+        await write(join(base, 'AGENTS.md'), 'parent outside root must never load')
+        await write(join(root, 'AGENTS.md'), 'root rule')
+        await write(join(root, '..docs', 'AGENTS.md'), 'dotdot rule')
+        await write(join(root, '..\\docs', 'AGENTS.md'), 'backslash rule')
+        await write(join(root, 'C:docs', 'AGENTS.md'), 'colon rule')
+
+        for (const sub of ['..docs', '..\\docs', 'C:docs']) {
+          const found = await discoverBaselineInstructionFiles({ cwd: join(root, sub), projectRoot: root, rshHome: home })
+          expect(found.map(f => f.displayPath)).toEqual(['AGENTS.md', `${sub}/AGENTS.md`])
+        }
+        // Wrong-case sibling on POSIX is outside CaseRoot and must never read CaseRoot or parent rules
+        const wrongCaseFound = await discoverBaselineInstructionFiles({ cwd: wrongCaseSibling, projectRoot: root, rshHome: home })
+        expect(wrongCaseFound).toEqual([])
+      } finally {
+        await rm(base, { recursive: true, force: true })
+        await rm(home, { recursive: true, force: true })
+      }
+    }
   })
 })

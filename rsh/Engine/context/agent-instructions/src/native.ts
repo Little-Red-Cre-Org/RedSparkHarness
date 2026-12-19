@@ -7,6 +7,7 @@ import type {} from '@redspark/rsh-fs/native'
 import type {} from '@redspark/rsh-native-tools/native'
 import { parseInstructionConfig } from './config.ts'
 import { InstructionComposer } from './composition.ts'
+import type { InstructionOrderingPreferences } from './files.ts'
 
 declare module '@redspark/rsh-native-runtime' {
   interface NativeServices { agentInstructions: NativeAgentInstructions }
@@ -115,16 +116,22 @@ export class NativeAgentInstructions {
    * @param session - exact writer-owned Session whose visible messages define prior instruction state.
    * @param inputs - admitted user messages, before they are appended.
    * @param signal - request cancellation.
+   * @param preferences - optional advisory ordering preferences over already-discovered instruction files.
    * @returns durable contexts in order: workspace instructions, then references in admitted-message order.
    */
-  async prepare(session: Session, inputs: readonly UserMessage[], signal: AbortSignal): Promise<readonly UserMessage[]> {
+  async prepare(
+    session: Session,
+    inputs: readonly UserMessage[],
+    signal: AbortSignal,
+    preferences?: InstructionOrderingPreferences,
+  ): Promise<readonly UserMessage[]> {
     const effective = AbortSignal.any([signal, this.lifetime])
     const referenceContexts = await this.references?.prepare(session, inputs, effective) ?? []
     effective.throwIfAborted()
     const paths = this.touches.get(session) ?? []
     this.touches.delete(session)
     try {
-      const message = await this.composer.compose(session, effective, inputs, paths)
+      const message = await this.composer.compose(session, effective, inputs, paths, preferences)
       effective.throwIfAborted()
       return [...message === undefined ? [] : [message], ...referenceContexts]
     } catch (error) {

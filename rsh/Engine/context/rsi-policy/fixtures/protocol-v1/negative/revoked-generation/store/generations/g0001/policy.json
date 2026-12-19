@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "checklist": [
+    "Verify original live session state before triggering reload or reselection.",
+    "先检查原会话上的可见结果，再执行重载或重选。🚀"
+  ],
+  "contextPreferences": {
+    "preferredInstructionFiles": [
+      "AGENTS.md",
+      "CLAUDE.md"
+    ],
+    "prioritizePaths": [
+      "rsh/Engine/core/"
+    ],
+    "focusHints": [
+      "Keep session event logs aligned / 核对会话事件与状态投影 (𠀀)"
+    ]
+  },
+  "toolGuidance": {
+    "read_file": "Read target files and tests before editing / 修改前先读取目标文件与测试。",
+    "2": "Numeric key ordering check (2 before 10).",
+    "10": "Numeric key ordering check (10 after 2)."
+  }
+}

@@ -69,6 +69,8 @@ import {
 } from '@redspark/rsh-approval-definition'
 import type { NativeCodeRuntime } from '@redspark/rsh-code-runtime-definition'
 import type { NativeAgentInstructions } from '@redspark/rsh-agent-instructions/native'
+import type { PinnedPolicySnapshot, ResolvedSessionPolicy } from '@redspark/rsh-rsi-policy'
+import type { NativeRsiPolicy } from '@redspark/rsh-rsi-policy/native'
 import type { NativeSessionReferenceOperations } from '@redspark/rsh-session-reference/native'
 import type { NativeRequestContexts } from '@redspark/rsh-request-context-definition'
 import type { NativeTimeContext } from '@redspark/rsh-native-time-context'
@@ -411,9 +413,12 @@ function systemNodeText(session: Session, seq: SessionSeq): string | undefined {
   // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
   const event = session.eventAt(seq)
   if (event?.type !== 'system/message') return undefined
-  const content = event.data.message.content
-  if (content.length === 0) return undefined
-  const first = content[0]
+  return messagePlainText(event.data.message)
+}
+
+function messagePlainText(message: Pick<UserMessage, 'content'>): string | undefined {
+  if (message.content.length === 0) return undefined
+  const first = message.content[0]
   return first?.type === 'text' ? first.text : undefined
 }
 
@@ -756,6 +761,8 @@ export class NativeHeadlessApplication implements NativeApplication {
   private readonly rootForks = new Set<Promise<SessionId>>()
   private readonly operationCancellation = new AbortController()
   private readonly currentTurns = new Map<NativeContinuationSession, { preparingStep: boolean; release?: () => void }>()
+  private readonly sessionPolicies = new WeakMap<Session, PinnedPolicySnapshot>()
+  private readonly sessionBaselinePolicies = new WeakSet<Session>()
 
   constructor(
     private readonly context: NativeContext,
@@ -783,6 +790,7 @@ export class NativeHeadlessApplication implements NativeApplication {
     private readonly requestContexts?: NativeRequestContexts,
     private readonly sessionReference?: NativeSessionReferenceOperations,
     private readonly promptToolPreparation?: NativePromptToolPreparation,
+    private readonly rsiPolicy?: NativeRsiPolicy,
   ) {
     const route = resolveRootRoute(config)
     this.workspaceRoutes = new NativeWorkspaceRoutes(route, config.workspaceRoutes, workspaceRegistry, fs, sandboxPolicy, context.signal,
@@ -1414,6 +1422,24 @@ export class NativeHeadlessApplication implements NativeApplication {
             session.deriveMessages(), 'native-headless: resumed Session systemPrompt differs from profile configuration',
             config, promptContext, acceptedPreset)
         }
+        const hasOwnPolicyEvent = policyEvents.some(
+          event => event.seq >= writer.inheritedEventCount && event.type === 'policy/applied' && event.data.sessionId === id,
+        )
+        const resolvedPolicy = await this.resolveTurnPolicy(
+          session,
+          policyEvents,
+          config.cwd,
+          invocation,
+          request.resume,
+          forkSeed,
+          operation !== undefined,
+        )
+        if (resolvedPolicy?.kind === 'applied') {
+          this.sessionPolicies.set(session, resolvedPolicy.snapshot)
+        } else if (resolvedPolicy?.kind === 'baseline') {
+          this.sessionBaselinePolicies.add(session)
+        }
+        let policyContextSynced = false
         this.activeSessions.set(id, session)
         const record = (event: SessionEvent): void => {
           this.timeContext?.record(session, event)
@@ -1436,6 +1462,10 @@ export class NativeHeadlessApplication implements NativeApplication {
         this.seededContinuations.add(owner)
         if (forkSeed !== undefined) await owner.discard()
         releaseObservation = owner.onEvent(notifyEvent)
+        if ((operation === undefined || forkSeed !== undefined) && resolvedPolicy !== undefined
+          && resolvedPolicy.kind !== 'disabled' && !hasOwnPolicyEvent && this.rsiPolicy !== undefined) {
+          track(session.append('policy/applied', this.rsiPolicy.appliedEvent(id, resolvedPolicy)))
+        }
         const rootOrigin = await this.admitRootOrigin(owner, request.rootOrigin, invocation,
           this.activeOwners.get(owner)?.owner)
         if (rootObservation !== undefined) {
@@ -2126,7 +2156,10 @@ export class NativeHeadlessApplication implements NativeApplication {
             if (!hasCurrentCandidates()) return 'retry'
             activePreparedStep = preparedStep
             const stepConfig = preparedStep.config
-            const instructionContexts = await this.agentInstructions?.prepare(session, inputs, signal)
+            const instructionPrefs = resolvedPolicy?.kind === 'applied'
+              ? resolvedPolicy.snapshot.policy.contextPreferences
+              : undefined
+            const instructionContexts = await this.agentInstructions?.prepare(session, inputs, signal, instructionPrefs)
             signal.throwIfAborted()
             if (!hasCurrentCandidates()) return 'retry'
             const timeContext = this.timeContext?.prepare({ session, turn, step })
@@ -2219,6 +2252,34 @@ export class NativeHeadlessApplication implements NativeApplication {
               // pre-step projection persists.
               for (const instructionContext of instructionContexts ?? []) {
                 track(session.append('user/message', instructionContext, { surfaceOp: 'append' }))
+              }
+              if (this.rsiPolicy !== undefined && resolvedPolicy?.kind === 'applied' && !policyContextSynced) {
+                const effectiveToolNames = [...new Set([...toolNames, ...programToolNames])]
+                let priorPolicySeq: SessionSeq | undefined
+                let priorPolicyText: string | undefined
+                for (const seq of session.surface.nodes) {
+                  // oxlint-disable-next-line typescript/no-deprecated -- Current surface lookup for RSI policy node replacement.
+                  const existing = session.eventAt(seq)
+                  if (existing !== undefined && this.rsiPolicy.isPolicyContextEvent(existing)) {
+                    priorPolicySeq = seq
+                    priorPolicyText = messagePlainText(existing.data)
+                  }
+                }
+                const desiredPolicyContext = this.rsiPolicy.renderContext(resolvedPolicy.snapshot, effectiveToolNames)
+                if (priorPolicySeq === undefined) {
+                  if (desiredPolicyContext !== undefined) {
+                    track(session.append('user/message', desiredPolicyContext, { surfaceOp: 'append' }))
+                  }
+                } else {
+                  const replacement = desiredPolicyContext ?? this.rsiPolicy.renderClearedContext(resolvedPolicy.snapshot)
+                  if (priorPolicyText !== messagePlainText(replacement)) {
+                    track(session.append('user/message', replacement, {
+                      surfaceOp: { op: 'replace', startSeq: priorPolicySeq, endSeq: priorPolicySeq },
+                      sourceEventSeqs: [priorPolicySeq],
+                    }))
+                  }
+                }
+                policyContextSynced = true
               }
               // The standing policies reach the model as one runtime-context snapshot, which a
               // later identical snapshot must not duplicate: only a superseded text is appended.
@@ -4530,6 +4591,56 @@ export class NativeHeadlessApplication implements NativeApplication {
     return epoch
   }
 
+  private async resolveTurnPolicy(
+    session: Session,
+    policyEvents: readonly SessionEvent[],
+    cwd: string,
+    invocation: 'root' | 'delegated',
+    resume: boolean,
+    forkSeed: NativeRootForkSeed | undefined,
+    isMaintenanceOperation: boolean,
+  ): Promise<ResolvedSessionPolicy | undefined> {
+    const hasPinnedApplied = policyEvents.some(
+      event => event.type === 'policy/applied' && (event.data.status === 'applied' || event.data.status === 'inherited'),
+    )
+    if (this.rsiPolicy === undefined) {
+      if (hasPinnedApplied) {
+        throw new Error('native-headless: cannot resume or fork a policy-pinned Session without the rsiPolicy provider')
+      }
+      return undefined
+    }
+    if (invocation === 'delegated' && session.header.parentSession !== undefined) {
+      if (isMaintenanceOperation) return undefined
+      const parentId = session.header.parentSession
+      const parentSession = this.activeSessions.get(parentId)
+      const parentSnapshot = parentSession === undefined ? undefined : this.sessionPolicies.get(parentSession)
+      if (parentSnapshot !== undefined) {
+        return this.rsiPolicy.resolveInherited(parentSnapshot, parentId, cwd)
+      }
+      if (parentSession !== undefined && this.sessionBaselinePolicies.has(parentSession)) {
+        return { kind: 'baseline', workspaceId: null, reason: 'inherited-baseline' }
+      }
+      if (resume || forkSeed !== undefined || policyEvents.some(event => event.type === 'policy/applied')) {
+        const existing = await this.rsiPolicy.resolveExisting(policyEvents, cwd)
+        if (existing.kind === 'applied') {
+          return { kind: 'applied', snapshot: existing.snapshot, inheritedFrom: parentId }
+        }
+        return existing
+      }
+      return { kind: 'disabled' }
+    }
+    if (forkSeed !== undefined || resume || policyEvents.some(event => event.type === 'policy/applied')) {
+      if (isMaintenanceOperation && forkSeed === undefined) return undefined
+      const existing = await this.rsiPolicy.resolveExisting(policyEvents, cwd)
+      if (forkSeed !== undefined && existing.kind === 'applied') {
+        return { kind: 'applied', snapshot: existing.snapshot, inheritedFrom: forkSeed.source }
+      }
+      return existing
+    }
+    if (isMaintenanceOperation) return undefined
+    return this.rsiPolicy.resolveNewRoot(cwd)
+  }
+
   private async disposeInternal(): Promise<void> {
     this.operationCancellation.abort({ kind: 'disposed' })
     await this.workspaceRoutes.close()
@@ -4567,6 +4678,18 @@ function createPromptToolPreparation(): NativePromptToolPreparation {
   }
 }
 
+function readOptionalRsiPolicy(context: NativeContext): NativeRsiPolicy | undefined {
+  try {
+    return context.optional('rsiPolicy')
+  } catch (error: unknown) {
+    // Callers outside Stage-1 Headless/SDK profiles omit rsiPolicy from optional[]; keep wiring/availability errors fatal.
+    if (error instanceof Error && error.message.endsWith(' did not declare optional rsiPolicy')) {
+      return undefined
+    }
+    throw error
+  }
+}
+
 /**
  * Assemble the Session executor from the installation's declared services.
  * @param context - Host installation that owns these capabilities.
@@ -4599,6 +4722,7 @@ export function createNativeHeadlessApplication(context: NativeContext, config: 
     context.optional('agentInstructions'), authority?.attachments ?? context.optional('attachments'),
     context.optional('requestContexts'), context.optional('sessionReference'),
     promptToolPreparation,
+    readOptionalRsiPolicy(context),
   )
   context.own(() => application.dispose())
   return application
@@ -4608,7 +4732,7 @@ export function createNativeHeadlessApplication(context: NativeContext, config: 
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-native-headless', targets: ['host'],
   requires: ['fs', 'sessionPersistence', 'modelExecution', 'agents'],
-  optional: ['tools', 'promptSections', 'sandboxPolicy', 'sandbox', 'approval', 'codeRuntime', 'timeContext', 'tmuxContext', 'sessionExecution', 'activeSessions', 'modelSelection', 'agentPresets', 'workspaceRegistry', 'agentInstructions', 'attachments', 'requestContexts', 'sessionReference', 'shell'],
+  optional: ['tools', 'promptSections', 'sandboxPolicy', 'sandbox', 'approval', 'codeRuntime', 'timeContext', 'tmuxContext', 'sessionExecution', 'activeSessions', 'modelSelection', 'agentPresets', 'workspaceRegistry', 'agentInstructions', 'rsiPolicy', 'attachments', 'requestContexts', 'sessionReference', 'shell'],
   provides: ['application', 'rootExecution', 'promptToolPreparation'],
   resolve(input) {
     if (typeof input !== 'object' || input === null || Array.isArray(input)) throw new Error('native-headless: configuration must be an object')

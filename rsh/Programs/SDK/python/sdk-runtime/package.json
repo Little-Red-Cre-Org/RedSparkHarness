@@ -65,6 +65,7 @@
     "@redspark/rsh-pwsh-local": "workspace:^",
     "@redspark/rsh-repeat-tool-reminder": "workspace:^",
     "@redspark/rsh-request-context-definition": "workspace:^",
+    "@redspark/rsh-rsi-policy": "workspace:^",
     "@redspark/rsh-sandbox": "workspace:^",
     "@redspark/rsh-sandbox-local": "workspace:^",
     "@redspark/rsh-sandbox-windows-acl": "workspace:^",

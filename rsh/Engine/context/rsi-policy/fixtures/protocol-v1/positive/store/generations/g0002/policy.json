@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "checklist": [
+    "GOLDEN_POLICY_B_MARKER: Confirm state-change event emits before UI refresh.",
+    "黄金策略B标记：确认状态变更事件先于界面刷新发出。🚀"
+  ],
+  "contextPreferences": {
+    "preferredInstructionFiles": [
+      "CLAUDE.md",
+      "AGENTS.md"
+    ],
+    "prioritizePaths": [
+      "rsh/Engine/context/"
+    ],
+    "focusHints": [
+      "GOLDEN_FOCUS_B: Inspect context assembly order / 检查上下文装配顺序"
+    ]
+  },
+  "toolGuidance": {
+    "read_file": "GOLDEN_TOOL_B: Inspect exact schema types before editing."
+  }
+}

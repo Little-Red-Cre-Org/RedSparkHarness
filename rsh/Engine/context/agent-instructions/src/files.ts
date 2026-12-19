@@ -6,7 +6,7 @@
 
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, posix, relative, resolve, win32 } from 'node:path'
 import type { FileSystemOperations as FileSystem, FsInfo, FsTarget, FsVersion } from '@redspark/rsh-fs/native'
 import { dshHomeDisplay } from '@redspark/rsh-home-paths'
 import { assertNever } from '@redspark/rsh-util-values'
@@ -56,10 +56,17 @@ interface DiscoverOptions {
   signal?: AbortSignal
 }
 
+/** Advisory ordering preferences over already-discovered readable instruction files. */
+export interface InstructionOrderingPreferences {
+  readonly preferredInstructionFiles?: readonly string[] | undefined
+  readonly prioritizePaths?: readonly string[] | undefined
+}
+
 interface LoadOptions extends DiscoverOptions {
   maxBytes: number
   maxSourceBytes?: number
   replacePreviousBaseline?: boolean
+  preferences?: InstructionOrderingPreferences
 }
 
 /** Rendered baseline plus the successfully read and byte-budget-retained files. */
@@ -195,19 +202,32 @@ export async function findProjectRoot(
   }
 }
 
+type PlatformPathOps = Pick<typeof posix, 'resolve' | 'dirname' | 'relative' | 'isAbsolute' | 'sep'>
+/* v8 ignore next -- platform default branch; win32 pathOps is exercised explicitly in cross-platform tests. */
+const NATIVE_PATH_OPS: PlatformPathOps = process.platform === 'win32' ? win32 : posix
+
+function classifyRelativePath(root: string, target: string, pathOps: PlatformPathOps): 'same' | 'descendant' | 'outside' {
+  const rel = pathOps.relative(pathOps.resolve(root), pathOps.resolve(target))
+  if (rel === '') return 'same'
+  if (pathOps.isAbsolute(rel) || rel.split(pathOps.sep)[0] === '..') return 'outside'
+  return 'descendant'
+}
+
 /**
  * Build the inclusive root-to-cwd directory chain.
  * @param root - root directory expected to contain or equal `cwd`.
  * @param cwd - most-specific directory in the chain.
- * @returns directories ordered from broadest to most specific.
+ * @param pathOps - Node path operations implementation (defaults to host platform semantics).
+ * @returns directories ordered from broadest to most specific, or empty when `cwd` is outside `root`.
  */
-export function ancestorChain(root: string, cwd: string): string[] {
+export function ancestorChain(root: string, cwd: string, pathOps: PlatformPathOps = NATIVE_PATH_OPS): string[] {
+  const resolvedRoot = pathOps.resolve(root)
+  let current = pathOps.resolve(cwd)
+  if (classifyRelativePath(resolvedRoot, current, pathOps) === 'outside') return []
   const chain: string[] = []
-  let current = resolve(cwd)
-  const resolvedRoot = resolve(root)
-  while (current !== resolvedRoot) {
+  while (classifyRelativePath(resolvedRoot, current, pathOps) === 'descendant') {
     chain.push(current)
-    const parent = dirname(current)
+    const parent = pathOps.dirname(current)
     /* v8 ignore next -- discovery always supplies cwd or an ancestor root. */
     if (parent === current) break
     current = parent
@@ -220,15 +240,15 @@ export function ancestorChain(root: string, cwd: string): string[] {
  * Find descendant directories crossed between a cwd and a touched file.
  * @param root - session cwd that bounds nested discovery.
  * @param touchedPath - absolute path or path relative to `root`.
+ * @param pathOps - Node path operations implementation (defaults to host platform semantics).
  * @returns descendant directories from shallowest through the touched file's parent.
  */
-export function descendantDirsBetween(root: string, touchedPath: string): string[] {
-  const resolvedRoot = resolve(root)
-  const targetPath = isAbsolute(touchedPath) ? resolve(touchedPath) : resolve(resolvedRoot, touchedPath)
-  const targetDir = dirname(targetPath)
-  const rel = relative(resolvedRoot, targetDir)
-  if (rel.length === 0 || rel.startsWith('..') || isAbsolute(rel)) return []
-  return ancestorChain(resolvedRoot, targetDir).slice(1)
+export function descendantDirsBetween(root: string, touchedPath: string, pathOps: PlatformPathOps = NATIVE_PATH_OPS): string[] {
+  const resolvedRoot = pathOps.resolve(root)
+  const targetPath = pathOps.isAbsolute(touchedPath) ? pathOps.resolve(touchedPath) : pathOps.resolve(resolvedRoot, touchedPath)
+  const targetDir = pathOps.dirname(targetPath)
+  if (classifyRelativePath(resolvedRoot, targetDir, pathOps) !== 'descendant') return []
+  return ancestorChain(resolvedRoot, targetDir, pathOps).slice(1)
 }
 
 /**
@@ -431,7 +451,10 @@ export async function loadBaselineInstructionSet(
       })
     }
   }
-  const deduped = dedupInstructionFilesByDirectory(loaded)
+  const deduped = orderInstructionFilesByPreferences(
+    dedupInstructionFilesByDirectory(loaded),
+    options.preferences,
+  )
   if (deduped.length === 0) {
     if (options.replacePreviousBaseline !== true) return undefined
     const { rendered, included } = renderWorkspaceInstructionSet([], {
@@ -523,6 +546,41 @@ export async function readScopeInstruction(
     content,
     version: file.version,
   }
+}
+
+function instructionPreferenceRank(
+  displayPath: string,
+  preferences: InstructionOrderingPreferences,
+): number {
+  const normalizedDisplay = displayPath.replaceAll('\\', '/')
+  const fileName = basename(normalizedDisplay)
+  const filePrefs = preferences.preferredInstructionFiles ?? []
+  for (let index = 0; index < filePrefs.length; index++) {
+    const candidate = filePrefs[index] as string
+    if (normalizedDisplay === candidate || fileName === candidate) return index
+  }
+  const pathPrefs = preferences.prioritizePaths ?? []
+  for (let index = 0; index < pathPrefs.length; index++) {
+    const prefix = (pathPrefs[index] as string).replace(/\/+$/u, '')
+    if (prefix.length > 0 && (normalizedDisplay === prefix || normalizedDisplay.startsWith(`${prefix}/`))) {
+      return filePrefs.length + index
+    }
+  }
+  return Number.MAX_SAFE_INTEGER
+}
+
+function orderInstructionFilesByPreferences(
+  files: LoadedInstructionFile[],
+  preferences?: InstructionOrderingPreferences,
+): LoadedInstructionFile[] {
+  if (preferences === undefined) return files
+  const hasFilePrefs = (preferences.preferredInstructionFiles?.length ?? 0) > 0
+  const hasPathPrefs = (preferences.prioritizePaths?.length ?? 0) > 0
+  if (!hasFilePrefs && !hasPathPrefs) return files
+  return files
+    .map((file, originalIndex) => ({ file, originalIndex, rank: instructionPreferenceRank(file.displayPath, preferences) }))
+    .sort((left, right) => left.rank - right.rank || left.originalIndex - right.originalIndex)
+    .map(entry => entry.file)
 }
 
 function userGlobalDisplayPath(rshHome: string): string {

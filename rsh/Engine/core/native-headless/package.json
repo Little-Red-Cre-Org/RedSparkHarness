@@ -39,6 +39,7 @@
         "agentPresets",
         "workspaceRegistry",
         "agentInstructions",
+        "rsiPolicy",
         "attachments",
         "requestContexts",
         "sessionReference",
@@ -132,6 +133,7 @@
     "@redspark/rsh-workspace-definition": "workspace:^",
     "@redspark/rsh-native-model-selection": "workspace:^",
     "@redspark/rsh-agent-instructions": "workspace:^",
+    "@redspark/rsh-rsi-policy": "workspace:^",
     "@redspark/rsh-attachment": "workspace:^",
     "@redspark/rsh-request-context-definition": "workspace:^"
   }

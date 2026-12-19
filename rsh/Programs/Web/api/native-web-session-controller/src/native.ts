@@ -694,6 +694,7 @@ export class NativeWebSessionService {
   private readonly shutdown = new AbortController()
   private readonly requests: NativeConnectionRequestOwner
   private readonly controls: NativeConnectionRequestOwner
+  private readonly submissionReads: NativeConnectionRequestOwner
   private readonly settlements: NativeConnectionRequestOwner
   private readonly followTasks = new Set<Promise<void>>()
   private readonly listFeeds = new Map<NativeSessionListFeed, () => void>()
@@ -732,6 +733,7 @@ export class NativeWebSessionService {
     })
     this.requests = new NativeConnectionRequestOwner(lifetime, config.maxPendingRequests)
     this.controls = new NativeConnectionRequestOwner(lifetime, config.maxPendingRequests)
+    this.submissionReads = new NativeConnectionRequestOwner(lifetime, config.maxPendingRequests)
     this.settlements = new NativeConnectionRequestOwner(lifetime, config.maxPendingRequests)
     this.removeAttached = this.active.onAttached((owner) => {
       this.watchOwner(owner)
@@ -2277,7 +2279,8 @@ export class NativeWebSessionService {
         return { ok: true, value: await this.settle({ sessionId: object(payload).sessionId, ...acknowledged }, signal) }
       }
       const admission = endpoint === 'session/cancel' || endpoint === 'session/status' || endpoint === 'session/answer-human'
-        || endpoint === 'session/mode-controls' || endpoint === 'session/permission-controls' ? this.controls : this.requests
+        || endpoint === 'session/mode-controls' || endpoint === 'session/permission-controls' ? this.controls
+        : endpoint === 'session/submissions' ? this.submissionReads : this.requests
       return { ok: true, value: await admission.run(signal, async (accepted) => {
         const fields = object(payload)
         const allowed = ['session/list', 'session/create', 'session/model-controls', 'agent-presets/list'].includes(endpoint) ? []
@@ -2976,7 +2979,9 @@ export class NativeWebSessionService {
     await Promise.all([this.removeAttached(), this.removeDetached()])
     for (const remove of this.ownerEvents.values()) remove()
     this.ownerEvents.clear()
-    const results = await Promise.allSettled([this.requests.close(), this.controls.close(), this.settlements.close()])
+    const results = await Promise.allSettled([
+      this.requests.close(), this.controls.close(), this.submissionReads.close(), this.settlements.close(),
+    ])
     const executor = await Promise.allSettled([this.executor.dispose()])
     while (this.followTasks.size > 0) await Promise.allSettled([...this.followTasks])
     this.turns.clear()
