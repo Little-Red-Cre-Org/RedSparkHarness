@@ -32,6 +32,7 @@ The context group defines the Native request-context service and provides opt-in
 | [`native-tmux-context/`](../../Modules/Official/terminal/native-tmux-context/README.md) | Native Provider that queries the agent's own tmux session, window, and pane through the selected shell | `tmuxContext` |
 | [`request-context-definition/`](request-context-definition/README.md) | Defines the Native request-context provider and acceptance types | `requestContexts` |
 | [`request-context/`](request-context/README.md) | Native registry that orders scoped providers and delegates message acceptance to the Session-owning Program | `requestContexts` |
+| [`rsi-policy/`](rsi-policy/README.md) | Read-only signed RSI Stage-1 policy snapshot loader for Native Headless and SDK sessions (disabled by default) | `rsiPolicy` |
 
 -----
 

@@ -229,6 +229,7 @@
     { "path": "./rsh/Modules/Official/skill/tool-skill" },
     { "path": "./rsh/Modules/Official/interaction/tool-ask-user" },
     { "path": "./rsh/Engine/context/agent-instructions" },
+    { "path": "./rsh/Engine/context/rsi-policy" },
     { "path": "./rsh/Engine/core/native-headless" },
     { "path": "./rsh/Engine/core/native-session-execution/tsconfig.host.json" },
     { "path": "./rsh/Engine/workspace/workspace-definition" },

@@ -328,6 +328,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
     'lib/shared-*.js',
   ],
   '@redspark/rsh-agent-instructions': ['lib/shared-*.js'],
+  '@redspark/rsh-rsi-policy': ['lib/shared-*.js'],
   '@redspark/rsh-native-headless': ['lib/lifecycle-events.js', 'lib/shared-*.js'],
   '@redspark/rsh-native-session-execution': ['lib/root-route.js', 'lib/read-history.js', 'lib/shared-*.js'],
   '@redspark/rsh-native-agent': ['lib/inbox.js', 'lib/consumed-work.js', 'lib/turn-boundary.js'],

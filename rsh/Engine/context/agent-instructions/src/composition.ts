@@ -3,7 +3,7 @@ import type { Session, UserMessage } from '@redspark/rsh-session/native'
 import { createUserMessage } from '@redspark/rsh-llm/native'
 import type { FileSystemOperations } from '@redspark/rsh-fs/native'
 import { workspaceBaselineIdentity, type ResolvedConfig } from './config.ts'
-import { findProjectRoot, loadBaselineInstructionSet } from './files.ts'
+import { findProjectRoot, loadBaselineInstructionSet, type InstructionOrderingPreferences } from './files.ts'
 import { applyInstructionVersionUpdates, baselineInstructionState, reconcileInstructionContext,
   workspaceContextMessage, type InstructionVersionCache, type AgentInstructionSource } from './state.ts'
 import type { AgentInstructionChange } from './render.ts'
@@ -41,6 +41,7 @@ export class InstructionComposer {
    * @param signal - cancellation for all discovery reads.
    * @param claimed - messages admitted for this request.
    * @param touchedPaths - successfully accessed paths that enable nested discovery.
+   * @param preferences - optional advisory ordering preferences over already-discovered readable files.
    * @returns one durable instruction message, or undefined when unchanged.
    */
   async compose(
@@ -48,6 +49,7 @@ export class InstructionComposer {
     signal: AbortSignal,
     claimed: readonly UserMessage[],
     touchedPaths: readonly string[] = [],
+    preferences?: InstructionOrderingPreferences,
   ): Promise<UserMessage | undefined> {
     const { resolved, fileSystem, instructionVersions, baselinePreparations } = this
     signal.throwIfAborted()
@@ -82,6 +84,7 @@ export class InstructionComposer {
         localInstructionFileCandidates: resolved.localInstructionFileCandidates,
         projectRoot,
         replacePreviousBaseline,
+        ...preferences === undefined ? {} : { preferences },
         signal,
       }, fileSystem)
       const baseline = baselineInstructionState(instructions?.included ?? [])

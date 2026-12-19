@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "summary": "Baseline experience g0001: check live session rendering first / 基线经验 g0001。",
+  "entries": [
+    {
+      "id": "exp-001",
+      "title": "Live session check / 原会话可见性检查",
+      "summary": "Avoid masking auto-refresh regressions with manual reselection.",
+      "sourceGenerationId": "g0001"
+    }
+  ]
+}

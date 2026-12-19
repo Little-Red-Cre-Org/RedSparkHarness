@@ -203,6 +203,7 @@ flowchart TD
     pkg_native_time_context["native-time-context"]
     pkg_request_context["request-context"]
     pkg_request_context_definition["request-context-definition"]
+    pkg_rsi_policy["rsi-policy"]
     pkg_session_reference["session-reference"]
     pkg_tmux_context_definition["tmux-context-definition"]
   end
@@ -497,6 +498,11 @@ flowchart TD
   pkg_compaction --> pkg_llm
   pkg_compaction --> pkg_native_session_execution
   pkg_compaction --> pkg_session
+  pkg_rsi_policy --> pkg_atomic_write
+  pkg_rsi_policy --> pkg_home_paths
+  pkg_rsi_policy --> pkg_llm
+  pkg_rsi_policy --> pkg_native_runtime
+  pkg_rsi_policy --> pkg_session
   pkg_deepseek_account --> pkg_authorization
   pkg_deepseek_account --> pkg_credentials
   pkg_deepseek_account --> pkg_native_runtime
@@ -1049,6 +1055,7 @@ flowchart TD
 | [`client-native-session`](../../Programs/Web/client/native-session) | `client` | [`session`](../../Engine/core/session) |
 | [`client-ui-deliverables`](../../Programs/Web/client/ui-deliverables) | `client` | [`session`](../../Engine/core/session) |
 | [`compaction`](../../Engine/compaction/compaction) | `compaction` | [`brand`](../../Core/util/brand), [`commands`](../../Modules/Official/interaction/commands), [`invariants`](../../Core/runtime-diagnostics/invariants), [`llm`](../../Engine/llm/llm), [`native-session-execution`](../../Engine/core/native-session-execution), [`session`](../../Engine/core/session) |
+| [`rsi-policy`](../../Engine/context/rsi-policy) | `context` | [`atomic-write`](../../Core/util/atomic-write), [`home-paths`](../../Core/util/home-paths), [`llm`](../../Engine/llm/llm), [`native-runtime`](../../Core/runtime-diagnostics/native-runtime), [`session`](../../Engine/core/session) |
 | [`deepseek-account`](../../Modules/Official/credentials/deepseek-account) | `credentials` | [`authorization`](../../Modules/Official/credentials/authorization), [`credentials`](../../Modules/Official/credentials/credentials), [`native-runtime`](../../Core/runtime-diagnostics/native-runtime) |
 | [`sandbox`](../../Modules/Official/sandbox/sandbox) | `sandbox` | [`session`](../../Engine/core/session) |
 | [`session-format-catalog`](../../Engine/session/session-format-catalog) | `session` | [`session`](../../Engine/core/session) |

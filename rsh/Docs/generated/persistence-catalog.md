@@ -660,6 +660,24 @@ Source: [`rsh/Modules/Official/interaction/permission-presets/src/types.ts:33`](
 
 Source: [`rsh/Modules/Official/plan/plan-mode/src/common.ts:19`](../../Modules/Official/plan/plan-mode/src/common.ts)
 
+### `policy/*`
+
+<a id="policyapplied--log-only"></a>
+
+#### `policy/applied` — log-only
+
+```ts persistence-catalog
+/**
+ * Records the Stage-1 RSI policy resolution pinned to this Session at start,
+ * child inheritance, or baseline fallback. Carries only identifiers, digests,
+ * allowed field names, and optional degradation reason — never plaintext prompts,
+ * keys, or repository source code.
+ */
+'policy/applied': PolicyAppliedEventData
+```
+
+Source: [`rsh/Engine/context/rsi-policy/src/native.ts:41`](../../Engine/context/rsi-policy/src/native.ts)
+
 ### `request/*`
 
 <a id="requestcontext--log-only"></a>

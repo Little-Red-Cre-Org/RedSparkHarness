@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "summary": "EXPERIENCE_SECRET_DO_NOT_INJECT_B: Candidate g0002 verified experience.",
+  "entries": [
+    {
+      "id": "exp-002",
+      "title": "Event ordering / 事件顺序",
+      "summary": "EXPERIENCE_ENTRY_DO_NOT_INJECT_B: Verified on unseen file-watcher task.",
+      "sourceGenerationId": "g0002"
+    }
+  ]
+}

@@ -51,6 +51,7 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'native-turn/executor',
   'permission/preset',
   'plan/mode',
+  'policy/applied',
   'request/context',
   'request/header',
   'sandbox/mode',

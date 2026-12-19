@@ -32,6 +32,7 @@ context 组定义 Native request-context 服务并提供可选贡献器：工作
 | [`native-tmux-context/`](../../Modules/Official/terminal/native-tmux-context/README.zh.md) | 通过所选 shell 查询 agent 自身 tmux 会话、窗口与窗格的 Native Provider | `tmuxContext` |
 | [`request-context-definition/`](request-context-definition/README.zh.md) | 定义 Native request-context provider 与接受结果类型 | `requestContexts` |
 | [`request-context/`](request-context/README.zh.md) | Native registry：按 scope 排序贡献器，并将消息接受操作交给持有 Session 的 Program | `requestContexts` |
+| [`rsi-policy/`](rsi-policy/README.zh.md) | 面向 Native Headless 与 SDK 会话的只读签名 RSI 第一阶段策略快照加载器（默认关闭） | `rsiPolicy` |
 
 -----
 

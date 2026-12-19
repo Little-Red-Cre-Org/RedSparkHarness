@@ -697,6 +697,67 @@ importers:
         specifier: workspace:^
         version: link:../../core/session
 
+  rsh/Engine/context/rsi-policy:
+    dependencies:
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@redspark/rsh-agent-instructions':
+        specifier: workspace:^
+        version: link:../agent-instructions
+      '@redspark/rsh-atomic-write':
+        specifier: workspace:^
+        version: link:../../../Core/util/atomic-write
+      '@redspark/rsh-fs-local':
+        specifier: workspace:^
+        version: link:../../../Modules/Official/fs/fs-local
+      '@redspark/rsh-fs-observation-policy':
+        specifier: workspace:^
+        version: link:../../../Modules/Official/fs/fs-observation-policy
+      '@redspark/rsh-home-paths':
+        specifier: workspace:^
+        version: link:../../../Core/util/home-paths
+      '@redspark/rsh-llm':
+        specifier: workspace:^
+        version: link:../../llm/llm
+      '@redspark/rsh-native-agent':
+        specifier: workspace:^
+        version: link:../../core/native-agent
+      '@redspark/rsh-native-headless':
+        specifier: workspace:^
+        version: link:../../core/native-headless
+      '@redspark/rsh-native-model-execution':
+        specifier: workspace:^
+        version: link:../../core/native-model-execution
+      '@redspark/rsh-native-prompt':
+        specifier: workspace:^
+        version: link:../../core/native-prompt
+      '@redspark/rsh-native-runtime':
+        specifier: workspace:^
+        version: link:../../../Core/runtime-diagnostics/native-runtime
+      '@redspark/rsh-native-session-execution':
+        specifier: workspace:^
+        version: link:../../core/native-session-execution
+      '@redspark/rsh-native-subagent':
+        specifier: workspace:^
+        version: link:../../subagent/native-subagent
+      '@redspark/rsh-native-tools':
+        specifier: workspace:^
+        version: link:../../core/native-tools
+      '@redspark/rsh-session':
+        specifier: workspace:^
+        version: link:../../core/session
+      '@redspark/rsh-session-persistence':
+        specifier: workspace:^
+        version: link:../../session/session-persistence
+      '@redspark/rsh-session-persistence-jsonl':
+        specifier: workspace:^
+        version: link:../../session/session-persistence-jsonl
+      '@redspark/rsh-tool-subagent':
+        specifier: workspace:^
+        version: link:../../subagent/tool-subagent
+
   rsh/Engine/context/session-reference:
     dependencies:
       '@redspark/rsh-brand':
@@ -845,12 +906,12 @@ importers:
       '@redspark/rsh-request-context-definition':
         specifier: workspace:^
         version: link:../../context/request-context-definition
+      '@redspark/rsh-rsi-policy':
+        specifier: workspace:^
+        version: link:../../context/rsi-policy
       '@redspark/rsh-sandbox':
         specifier: workspace:^
         version: link:../../../Modules/Official/sandbox/sandbox
-      '@redspark/rsh-shell':
-        specifier: workspace:^
-        version: link:../../../Modules/Official/shell/shell
       '@redspark/rsh-session':
         specifier: workspace:^
         version: link:../session
@@ -860,6 +921,9 @@ importers:
       '@redspark/rsh-session-reference':
         specifier: workspace:^
         version: link:../../context/session-reference
+      '@redspark/rsh-shell':
+        specifier: workspace:^
+        version: link:../../../Modules/Official/shell/shell
       '@redspark/rsh-tmux-context-definition':
         specifier: workspace:^
         version: link:../../context/tmux-context-definition
@@ -5446,6 +5510,9 @@ importers:
       '@redspark/rsh-request-context':
         specifier: workspace:^
         version: link:../../Engine/context/request-context
+      '@redspark/rsh-rsi-policy':
+        specifier: workspace:^
+        version: link:../../Engine/context/rsi-policy
       '@redspark/rsh-sandbox':
         specifier: workspace:^
         version: link:../../Modules/Official/sandbox/sandbox
@@ -6132,6 +6199,9 @@ importers:
       '@redspark/rsh-request-context-definition':
         specifier: workspace:^
         version: link:../../../../Engine/context/request-context-definition
+      '@redspark/rsh-rsi-policy':
+        specifier: workspace:^
+        version: link:../../../../Engine/context/rsi-policy
       '@redspark/rsh-sandbox':
         specifier: workspace:^
         version: link:../../../../Modules/Official/sandbox/sandbox

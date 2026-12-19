@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "workspaceId": "ws-golden-en-zh",
+  "generation": "g0001",
+  "manifestDigest": "0791d22b649b92c749a550974765dedb6c8bd0c3918c74a40a5497735692f7dc",
+  "revision": 1,
+  "updatedAt": "2026-12-16T10:17:00Z",
+  "by": "test-negative",
+  "reason": "empty policy parity check",
+  "signer": {
+    "keyId": "signer-test-1",
+    "algorithm": "ed25519",
+    "signedAt": "2026-12-16T10:17:00Z"
+  },
+  "signature": "Ibr0/XWtfbGygVFjZVK4A9erN8SHGcIoYBwgPmIBBQosCIdtt+Cz4kStPsvg1hMr/YlzVEpUdwCBAjtuKC8pDQ=="
+}

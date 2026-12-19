@@ -367,6 +367,11 @@ it.each(['native-sdk', 'native-sdk-dsh-child', 'native-acp'] as const)('installs
   expect(profile.installations.find(row => row.id === 'agent-instructions')).toEqual({
     id: 'agent-instructions', plugin: '@redspark/rsh-agent-instructions', scope: 'root', config: { maxBytes: 65_536 },
   })
+  expect(profile.installations.find(row => row.id === 'rsi-policy')).toEqual(
+    profileName === 'native-sdk'
+      ? { id: 'rsi-policy', plugin: '@redspark/rsh-rsi-policy', scope: 'root', config: { enabled: false } }
+      : undefined,
+  )
 })
 
 it.each(['native-headless', 'native-sdk', 'native-sdk-dsh-child', 'native-web', 'native-acp', 'native-tui'] as const)(

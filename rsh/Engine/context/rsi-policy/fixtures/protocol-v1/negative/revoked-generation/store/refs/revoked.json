@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "workspaceId": "ws-golden-en-zh",
+  "revision": 1,
+  "updatedAt": "2026-12-16T10:20:00Z",
+  "revokedGenerations": [
+    "g0002"
+  ],
+  "revokedManifestDigests": [
+    "f1c7712096df34edd0ea3605fa64b3100f3cc3f99313b0655514de1b3f77ff4c"
+  ],
+  "revokedSignerKeyIds": [],
+  "reason": "Emergency security revocation of g0002",
+  "signer": {
+    "keyId": "signer-test-1",
+    "algorithm": "ed25519",
+    "signedAt": "2026-12-16T10:20:00Z"
+  },
+  "signature": "zjWyuYIWnGFUeM81rmIRb2ZK1zOXLEVb2P5myok4V/0FP5wkXpLus1KhonSBbWnsKILkuBLV3QdN69lAPNlsBA=="
+}

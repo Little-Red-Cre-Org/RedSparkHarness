@@ -157,6 +157,8 @@
                          "@redspark/rsh-sdk-child":  "workspace:^",
                          "@redspark/rsh-sdk-protocol":  "workspace:^",
                          "@redspark/rsh-sdk-runtime":  "workspace:^",
+                         "@redspark/rsh-request-context":  "workspace:^",
+                         "@redspark/rsh-rsi-policy":  "workspace:^",
                          "@redspark/rsh-session":  "workspace:^",
                          "@redspark/rsh-context-insight":  "workspace:^",
                          "@redspark/rsh-session-persistence":  "workspace:^",
