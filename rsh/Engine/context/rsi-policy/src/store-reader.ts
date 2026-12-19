@@ -240,17 +240,27 @@ function canonicalizePathWithoutOpeningLeaf(filePath: string): string {
   return join(realpathSync(dir), basename(abs))
 }
 
-function resolveWorkspaceScopeBounds(
-  cwd: string,
-  projectRoot?: string,
-): { readonly canonicalCwd: string; readonly canonicalProjectRoot: string } | undefined {
+interface WorkspaceScopeBounds {
+  readonly canonicalCwd: string
+  readonly canonicalProjectRoot: string
+  readonly boundaryRoots: readonly string[]
+}
+
+function resolveWorkspaceScopeBounds(cwd: string, projectRoot?: string): WorkspaceScopeBounds | undefined {
   try {
     const canonicalCwd = realpathSync(cwd)
-    const canonicalProjectRoot = projectRoot === undefined ? findGitRootSync(canonicalCwd) : realpathSync(projectRoot)
+    const canonicalGitRoot = findGitRootSync(canonicalCwd)
+    const canonicalProjectRoot = projectRoot === undefined ? canonicalGitRoot : realpathSync(projectRoot)
     if (!isPathInsideOrEqual(canonicalCwd, canonicalProjectRoot)) {
       return undefined
     }
-    return { canonicalCwd, canonicalProjectRoot }
+    const boundaryRoots = [...new Set([
+      canonicalProjectRoot,
+      findGitRootSync(canonicalProjectRoot),
+      canonicalGitRoot,
+      canonicalCwd,
+    ])]
+    return { canonicalCwd, canonicalProjectRoot, boundaryRoots }
   } catch {
     return undefined
   }
@@ -258,7 +268,7 @@ function resolveWorkspaceScopeBounds(
 
 function resolveTrustedRegistryPath(
   config: ResolvedRsiPolicyConfig,
-  scopeBounds?: { readonly canonicalCwd: string; readonly canonicalProjectRoot: string },
+  scopeBounds?: WorkspaceScopeBounds,
 ): { baseDir: string; filePath: string; canonicalFilePath: string } {
   if (config.registryPath !== undefined && /\0/u.test(config.registryPath)) {
     throw new RsiPolicyVerificationError('STORE_PATH_UNTRUSTED', 'Registry path contains forbidden NUL byte')
@@ -273,8 +283,7 @@ function resolveTrustedRegistryPath(
   const canonicalFilePath = canonicalizePathWithoutOpeningLeaf(filePath)
   if (
     scopeBounds !== undefined
-    && (isPathInsideOrEqual(canonicalFilePath, scopeBounds.canonicalProjectRoot)
-      || isPathInsideOrEqual(canonicalFilePath, scopeBounds.canonicalCwd))
+    && scopeBounds.boundaryRoots.some(root => isPathInsideOrEqual(canonicalFilePath, root))
   ) {
     throw new RsiPolicyVerificationError('STORE_PATH_UNTRUSTED', 'Trusted workspace registry cannot reside inside workspace')
   }
@@ -283,7 +292,7 @@ function resolveTrustedRegistryPath(
 
 function loadTrustedRegistry(
   config: ResolvedRsiPolicyConfig,
-  scopeBounds?: { readonly canonicalCwd: string; readonly canonicalProjectRoot: string },
+  scopeBounds?: WorkspaceScopeBounds,
 ): TrustedWorkspaceRegistry | undefined {
   const { baseDir, filePath } = resolveTrustedRegistryPath(config, scopeBounds)
   if (!existsSync(baseDir) || !existsSync(filePath)) return undefined
@@ -325,20 +334,9 @@ function findGitRootSync(cwd: string): string {
 
 function findTrustedWorkspace(
   registry: TrustedWorkspaceRegistry,
-  cwd: string,
-  projectRoot?: string,
+  scopeBounds: WorkspaceScopeBounds | undefined,
 ): { entry: TrustedWorkspaceEntry; canonicalWorkspaceRoot: string } | undefined {
-  let canonicalCwd: string
-  let canonicalProjectRoot: string
-  try {
-    canonicalCwd = realpathSync(cwd)
-    canonicalProjectRoot = projectRoot === undefined ? findGitRootSync(canonicalCwd) : realpathSync(projectRoot)
-  } catch {
-    return undefined
-  }
-  if (!isPathInsideOrEqual(canonicalCwd, canonicalProjectRoot)) {
-    return undefined
-  }
+  if (scopeBounds === undefined) return undefined
   const seenRoots = new Set<string>()
   let matched: { entry: TrustedWorkspaceEntry; canonicalWorkspaceRoot: string } | undefined
   for (const entry of registry.workspaces) {
@@ -352,7 +350,7 @@ function findTrustedWorkspace(
       throw new RsiPolicyVerificationError('REGISTRY_INVALID', `Duplicate canonical workspaceRoot in trusted registry: ${canonicalEntryRoot}`)
     }
     seenRoots.add(canonicalEntryRoot)
-    if (canonicalProjectRoot === canonicalEntryRoot || canonicalCwd === canonicalEntryRoot) {
+    if (scopeBounds.canonicalProjectRoot === canonicalEntryRoot || scopeBounds.canonicalCwd === canonicalEntryRoot) {
       matched = { entry, canonicalWorkspaceRoot: canonicalEntryRoot }
     }
   }
@@ -363,23 +361,28 @@ function validateStoreBoundary(
   config: ResolvedRsiPolicyConfig,
   entry: TrustedWorkspaceEntry,
   canonicalWorkspaceRoot: string,
-  scopeBounds?: { readonly canonicalCwd: string; readonly canonicalProjectRoot: string },
+  scopeBounds: WorkspaceScopeBounds,
 ): string {
+  const boundaryRoots = [...new Set([
+    ...scopeBounds.boundaryRoots,
+    canonicalWorkspaceRoot,
+    findGitRootSync(canonicalWorkspaceRoot),
+  ])]
   /* v8 ignore start -- defense-in-depth: resolveTrustedRegistryPath validates registryPath pre-read. */
   const { filePath: registryPath, canonicalFilePath } = resolveTrustedRegistryPath(config, scopeBounds)
   if (
-    isPathInsideOrEqual(registryPath, canonicalWorkspaceRoot)
-    || isPathInsideOrEqual(canonicalFilePath, canonicalWorkspaceRoot)
+    boundaryRoots.some(root => isPathInsideOrEqual(registryPath, root) || isPathInsideOrEqual(canonicalFilePath, root))
   ) {
     throw new RsiPolicyVerificationError('STORE_PATH_UNTRUSTED', 'Trusted workspace registry cannot reside inside workspaceRoot')
   }
   /* v8 ignore stop */
   const storePath = resolve(entry.storeRoot)
   const canonicalStore = resolveCanonicalExistingDir(storePath)
-  if (!isPathsDisjoint(canonicalStore, canonicalWorkspaceRoot)) {
+  const enclosingRoot = boundaryRoots.find(root => !isPathsDisjoint(canonicalStore, root))
+  if (enclosingRoot !== undefined) {
     throw new RsiPolicyVerificationError(
       'STORE_PATH_UNTRUSTED',
-      `Store root ${canonicalStore} must be strictly outside workspaceRoot ${canonicalWorkspaceRoot}`,
+      `Store root ${canonicalStore} must be strictly outside workspaceRoot ${enclosingRoot}`,
     )
   }
   const allowedRoots = [join(config.rshHome, 'rsi', 'stores'), ...config.trustedStoreRoots]
@@ -810,8 +813,8 @@ export async function resolveNewRootSessionPolicy(
   if (registry === undefined) {
     return { kind: 'baseline', workspaceId: null, reason: 'registry-absent' }
   }
-  const match = findTrustedWorkspace(registry, cwd, projectRoot)
-  if (match === undefined) {
+  const match = findTrustedWorkspace(registry, scopeBounds)
+  if (match === undefined || scopeBounds === undefined) {
     return { kind: 'baseline', workspaceId: null, reason: 'workspace-unregistered' }
   }
   const { entry, canonicalWorkspaceRoot } = match
@@ -928,15 +931,15 @@ function resolvePinnedWorkspaceEntry(
 ): {
   readonly entry: TrustedWorkspaceEntry
   readonly canonicalWorkspaceRoot: string
-  readonly scopeBounds: { readonly canonicalCwd: string; readonly canonicalProjectRoot: string } | undefined
+  readonly scopeBounds: WorkspaceScopeBounds
 } {
   const scopeBounds = resolveWorkspaceScopeBounds(cwd, projectRoot)
   const registry = loadTrustedRegistry(config, scopeBounds)
   if (registry === undefined) {
     throw new RsiPolicyVerificationError('WORKSPACE_UNTRUSTED', `Trusted workspace registry missing during ${contextLabel}`)
   }
-  const match = findTrustedWorkspace(registry, cwd, projectRoot)
-  if (match === undefined || match.entry.workspaceId !== expectedWorkspaceId) {
+  const match = findTrustedWorkspace(registry, scopeBounds)
+  if (match === undefined || scopeBounds === undefined || match.entry.workspaceId !== expectedWorkspaceId) {
     throw new RsiPolicyVerificationError(
       'WORKSPACE_UNTRUSTED',
       `Workspace ${cwd} is not trusted for ${contextLabel} workspaceId ${expectedWorkspaceId}`,

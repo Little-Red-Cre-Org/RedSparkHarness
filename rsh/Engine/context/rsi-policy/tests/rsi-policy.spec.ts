@@ -1716,6 +1716,135 @@ describe('anti-rollback watermarks, revocation persistence, resume pinning, and 
       await assertInsideWorkspaceRejected('..\\rsi', '..\\store')
       await assertInsideWorkspaceRejected('C:rsi', 'C:store')
     }
+
+    // Nested Git subdirectory registration must still reject stores/registries anywhere under the enclosing Git root
+    const gitRepoRoot = join(sandbox, 'git-repo')
+    const nestedGitSubdir = join(gitRepoRoot, 'packages', 'sub')
+    const emptySiblingStore = join(gitRepoRoot, 'empty-store-inside-git-root')
+    mkdirSync(join(gitRepoRoot, '.git'), { recursive: true })
+    mkdirSync(nestedGitSubdir, { recursive: true })
+    mkdirSync(emptySiblingStore, { recursive: true })
+
+    const makeNestedCfg = (regPath: string, storeRoot: string, workspaceRoot: string, trustedStoreRoots: string[]) => {
+      writeJson(regPath, {
+        schemaVersion: 1,
+        workspaces: [{
+          workspaceId: 'ws-git-boundary',
+          workspaceRoot,
+          storeRoot,
+          enabled: true,
+          trustedSigners: [{ keyId: 'signer-1', algorithm: 'ed25519', publicKeyPem: keyPair.publicKey }],
+          trustedApprovers: ['approver-1'],
+          allowedFields: ['checklist'],
+        }],
+      })
+      return parseRsiPolicyConfig({ enabled: true, rshHome, registryPath: regPath, trustedStoreRoots })
+    }
+
+    const repoRootCfg = makeNestedCfg(
+      join(rshHome, 'rsi', 'reg-git-root.json'),
+      emptySiblingStore,
+      gitRepoRoot,
+      [gitRepoRoot],
+    )
+    await expectUntrustedWith(resolveNewRootSessionPolicy(repoRootCfg, nestedGitSubdir), 'must be strictly outside workspaceRoot')
+
+    const nestedSubCfg = makeNestedCfg(
+      join(rshHome, 'rsi', 'reg-git-nested.json'),
+      emptySiblingStore,
+      nestedGitSubdir,
+      [gitRepoRoot],
+    )
+    await expectUntrustedWith(resolveNewRootSessionPolicy(nestedSubCfg, nestedGitSubdir), 'must be strictly outside workspaceRoot')
+    await expectUntrustedWith(
+      resolveNewRootSessionPolicy(nestedSubCfg, nestedGitSubdir, nestedGitSubdir),
+      'must be strictly outside workspaceRoot',
+    )
+
+    const validNestedFixture = makeSignedStoreFixture({
+      rshHome: join(sandbox, 'rsh-nested-home'),
+      workspaceRoot: nestedGitSubdir,
+      workspaceId: 'ws-git-nested-ok',
+      keyPair,
+    })
+    const gNested = validNestedFixture.writeGen('g0001', null, null, { schemaVersion: 1, checklist: ['nested-git-ok'] }, null)
+    validNestedFixture.writeStableRef('g0001', gNested.digest, 1)
+    const regSiblingDir = join(gitRepoRoot, 'sibling-reg')
+    mkdirSync(regSiblingDir, { recursive: true })
+    const regSiblingInsideGit = join(regSiblingDir, 'trusted-workspaces.json')
+    writeFileSync(regSiblingInsideGit, readFileSync(join(sandbox, 'rsh-nested-home', 'rsi', 'trusted-workspaces.json')))
+    await expectUntrustedWith(
+      resolveNewRootSessionPolicy(
+        parseRsiPolicyConfig({ enabled: true, rshHome: join(sandbox, 'rsh-nested-home'), registryPath: regSiblingInsideGit }),
+        nestedGitSubdir,
+        nestedGitSubdir,
+      ),
+      'cannot reside inside workspace',
+    )
+    const validNestedRes = await resolveNewRootSessionPolicy(
+      parseRsiPolicyConfig({ enabled: true, rshHome: join(sandbox, 'rsh-nested-home') }),
+      nestedGitSubdir,
+      nestedGitSubdir,
+    )
+    expect(validNestedRes.kind).toBe('applied')
+    if (validNestedRes.kind !== 'applied') throw new Error('expected valid nested external store to load')
+    expect(validNestedRes.snapshot.policy.checklist).toEqual(['nested-git-ok'])
+
+    // Resume & child inheritance on nested Git subdir also reject an enclosing-repo store root cleanly
+    const nestedPinEvents: SessionEvent[] = [{
+      type: 'policy/applied',
+      seq: 0 as never,
+      time: 1,
+      data: buildPolicyAppliedEventData(SessionId('nested-git-sess'), validNestedRes),
+    }]
+    writeJson(join(rshHome, 'rsi', 'reg-git-nested-resume.json'), {
+      schemaVersion: 1,
+      workspaces: [{
+        workspaceId: 'ws-git-nested-ok',
+        workspaceRoot: nestedGitSubdir,
+        storeRoot: emptySiblingStore,
+        enabled: true,
+        trustedSigners: [{ keyId: 'signer-1', algorithm: 'ed25519', publicKeyPem: keyPair.publicKey }],
+        trustedApprovers: ['approver-1'],
+        allowedFields: ['checklist'],
+      }],
+    })
+    const resumeBoundaryCfg = parseRsiPolicyConfig({
+      enabled: true,
+      rshHome,
+      registryPath: join(rshHome, 'rsi', 'reg-git-nested-resume.json'),
+      trustedStoreRoots: [gitRepoRoot],
+    })
+    await expectUntrustedWith(
+      resolveExistingSessionPolicy(resumeBoundaryCfg, nestedPinEvents, nestedGitSubdir),
+      'must be strictly outside workspaceRoot',
+    )
+    await expectUntrustedWith(
+      resolveInheritedSessionPolicy(resumeBoundaryCfg, validNestedRes.snapshot, SessionId('nested-git-sess'), nestedGitSubdir),
+      'must be strictly outside workspaceRoot',
+    )
+
+    // Non-Git directory: sibling outside registered dir succeeds when disjoint; inside registered dir rejects
+    const nonGitParent = join(sandbox, 'non-git-parent')
+    const nonGitSubWorkspace = join(nonGitParent, 'sub-app')
+    const nonGitSiblingStoreDir = join(nonGitParent, 'external-sibling-home')
+    mkdirSync(nonGitSubWorkspace, { recursive: true })
+    mkdirSync(nonGitSiblingStoreDir, { recursive: true })
+    const nonGitFixture = makeSignedStoreFixture({
+      rshHome: nonGitSiblingStoreDir,
+      workspaceRoot: nonGitSubWorkspace,
+      workspaceId: 'ws-nongit-sub',
+      keyPair,
+    })
+    const gNonGit = nonGitFixture.writeGen('g0001', null, null, { schemaVersion: 1, checklist: ['nongit-sibling-ok'] }, null)
+    nonGitFixture.writeStableRef('g0001', gNonGit.digest, 1)
+    const nonGitLoaded = await resolveNewRootSessionPolicy(
+      parseRsiPolicyConfig({ enabled: true, rshHome: nonGitSiblingStoreDir }),
+      nonGitSubWorkspace,
+    )
+    expect(nonGitLoaded.kind).toBe('applied')
+    if (nonGitLoaded.kind !== 'applied') throw new Error('expected non-git sibling external store to load')
+    expect(nonGitLoaded.snapshot.policy.checklist).toEqual(['nongit-sibling-ok'])
   })
 
   it('counts bounded protocol strings in Unicode code points while preserving raw UTF-8 byte caps', async () => {
