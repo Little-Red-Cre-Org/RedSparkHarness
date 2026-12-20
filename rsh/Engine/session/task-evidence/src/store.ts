@@ -563,6 +563,7 @@ function consumedRunPath(config: ResolvedTaskEvidenceConfig, executionId: string
 
 /**
  * Execute a trusted observation against verified Git files and assertion bytes for an active turn.
+ * Validation rejects blobs over 2 MiB or commits and trees over 1 MiB before calling the observer.
  * The caller must correlate its observation to the actual in-flight execution and isolate candidate
  * code from the live checkout and trusted store. Only the closed result fields are persisted.
  * @param config - resolved task-evidence configuration shared with the running profile.

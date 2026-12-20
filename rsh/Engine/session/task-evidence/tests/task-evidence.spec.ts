@@ -794,6 +794,68 @@ describe('@redspark/rsh-task-evidence', () => {
     expect(existsSync(join(cfg.runsDir, `${later.executionId}.json`))).toBe(false)
   })
 
+  it('observes the exact bytes of an authorized 1,200,000-byte text file and exports its redacted result', async () => {
+    const root = makeTempDir('task-evidence-large-blob-')
+    const workspace = join(root, 'workspace')
+    const config = parseTaskEvidenceConfig({ enabled: true, evidenceRoot: join(root, 'trusted') })
+    const content = 'éx\n'.repeat(300_000)
+    const snapshot = initGitRepo(workspace, 'candidate.txt', content)
+    writeGrantRegistry(config.grantsPath, workspace, snapshot)
+    writeTrustedAssertion(config.assertionsDir)
+    const binding = beginTurnEvidenceExecution(config, workspace, CLOCK)
+    const observe = vi.fn(([file]: readonly Buffer[], assertion: Readonly<Record<string, unknown>>): TaskRunObservation => {
+      expect(file?.equals(Buffer.from(content))).toBe(true)
+      expect(assertion).toEqual({ catalog: 'initial' })
+      return { outcome: 'not-reproduced', failure_class: 'none', catalog_label: 'absent', visible_on: 'original-session' }
+    })
+
+    const record = await recordPinnedTaskObservation(config, {
+      workspaceRoot: workspace, executionId: binding.executionId, candidatePaths: ['candidate.txt'], observe, nowUtc: CLOCK,
+    })
+    expect(observe).toHaveBeenCalledTimes(1)
+    const exported = await exportTaskEvidence(config, {
+      binding, workspaceRoot: workspace, turnEndKind: 'completed', exitCode: 0, hadExecutionFailure: false, nowUtc: CLOCK,
+    })
+    expect(exported).toMatchObject({ status: 'exported', evidence: { repo_snapshot: snapshot } })
+    if (exported.status !== 'exported') throw new Error('expected large-file evidence')
+    expect(readFileSync(exported.path, 'utf8')).not.toContain('candidate.txt')
+    expect(readFileSync(exported.path, 'utf8')).not.toContain('éx')
+    expect(existsSync(record)).toBe(false)
+  })
+
+  it('admits a blob at the byte limit and refuses a one-byte-larger selection before observation or export', async () => {
+    const root = makeTempDir('task-evidence-blob-limit-')
+    const workspace = join(root, 'workspace')
+    const config = parseTaskEvidenceConfig({ enabled: true, evidenceRoot: join(root, 'trusted') })
+    const exact = 'éx\n'.repeat(524_288)
+    initGitRepo(workspace, 'exact.txt', exact)
+    const snapshot = commitGitChange(workspace, 'oversized.txt', `${exact}x`)
+    writeGrantRegistry(config.grantsPath, workspace, snapshot)
+    writeTrustedAssertion(config.assertionsDir)
+    const firstBinding = beginTurnEvidenceExecution(config, workspace, CLOCK)
+    const observe = vi.fn(([file]: readonly Buffer[]): TaskRunObservation => {
+      expect(file?.equals(Buffer.from(exact))).toBe(true)
+      return { outcome: 'not-reproduced', failure_class: 'none', catalog_label: 'absent', visible_on: 'original-session' }
+    })
+    const input = { workspaceRoot: workspace, observe, nowUtc: CLOCK }
+    await recordPinnedTaskObservation(config, {
+      ...input, executionId: firstBinding.executionId, candidatePaths: ['exact.txt'],
+    })
+    expect(observe).toHaveBeenCalledTimes(1)
+
+    const binding = beginTurnEvidenceExecution(config, workspace, CLOCK)
+    await expect(recordPinnedTaskObservation(config, {
+      ...input, executionId: binding.executionId, candidatePaths: ['exact.txt', 'oversized.txt'],
+    })).rejects.toStrictEqual(new Error('Observation Git blob exceeds 2097152 bytes'))
+    expect(observe).toHaveBeenCalledTimes(1)
+    expect(existsSync(join(config.runsDir, `${binding.executionId}.json`))).toBe(false)
+    expect(await exportTaskEvidence(config, {
+      binding, workspaceRoot: workspace, turnEndKind: 'completed', exitCode: 0, hadExecutionFailure: false, nowUtc: CLOCK,
+    })).toEqual({ status: 'rejected', reason: 'missing-run-record' })
+    expect(existsSync(join(config.evidenceRoot, 'samples'))).toBe(false)
+    expect(readTaskEvidenceAuditLog(config).some(entry => entry.action === 'export')).toBe(false)
+  })
+
   it('refuses corrupt snapshot objects before observing their bytes', () => {
     const workspace = makeTempDir('task-evidence-objects-')
     const snapshot = initGitRepo(workspace)
@@ -804,6 +866,8 @@ describe('@redspark/rsh-task-evidence', () => {
     expect(() => readSnapshotFiles(workspace, 'not-a-commit', ['behavior.py'])).toThrow('Invalid observation object ID')
     const invalidCommit = writeObject('commit', 'untethered commit\n')
     expect(() => readSnapshotFiles(workspace, invalidCommit, ['behavior.py'])).toThrow('does not name a tree')
+    const oversizedCommit = writeObject('commit', 'a'.repeat(1_048_577))
+    expect(() => readSnapshotFiles(workspace, oversizedCommit, ['behavior.py'])).toThrow('Observation Git commit exceeds 1048576 bytes')
     const invalidTree = writeObject('tree', 'invalid entry')
     const commitWithInvalidTree = writeObject('commit', `tree ${invalidTree}\n`)
     expect(() => readSnapshotFiles(workspace, commitWithInvalidTree, ['behavior.py'])).toThrow('not a regular file')
@@ -812,6 +876,7 @@ describe('@redspark/rsh-task-evidence', () => {
     const replacement = writeObject('blob', 'different file bytes\n')
     const objectPath = (oid: string) => join(workspace, '.git', 'objects', oid.slice(0, 2), oid.slice(2))
     rmSync(objectPath(blob))
+    expect(() => readSnapshotFiles(workspace, snapshot, ['behavior.py'])).toThrow('Observation Git object could not be read')
     writeFileSync(objectPath(blob), readFileSync(objectPath(replacement)))
     expect(() => readSnapshotFiles(workspace, snapshot, ['behavior.py'])).toThrow('does not match its Git ID')
   })

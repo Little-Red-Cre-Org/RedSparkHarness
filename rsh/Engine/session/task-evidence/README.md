@@ -68,4 +68,5 @@ None; the plugin adds no system or user messages and never modifies model reques
 
 - Stage-2 export targets Native Headless and SDK tasks first; Desktop and TUI evidence workflows belong to P4.
 - Observation requires a separately configured trusted observer and locally available Git objects. Git replacement objects and lazy fetching are disabled.
+- Observation admits up to 2 MiB per Git blob and 1 MiB per Git commit or tree. An oversized object prevents the observer callback and publication of its run record.
 - Exported `TaskEvidence.v1` artifacts and offline `ReplayReceipt.v1` checks remain strictly separate from `ScoreReceipt` and grant no production promotion or `stable` pointer authority.

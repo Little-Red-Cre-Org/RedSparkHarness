@@ -1,13 +1,17 @@
 /** Read regular files from the verified Git objects of an authorized commit. */
 
-import { execFileSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { devNull } from 'node:os'
 import { REPO_SNAPSHOT_PATTERN } from './types.ts'
 
+const MAX_OBSERVATION_BLOB_BYTES = 2 * 1024 * 1024
+const MAX_OBSERVATION_COMMIT_OR_TREE_BYTES = 1024 * 1024
+
 /**
  * Resolve the selected repository-relative paths through content-addressed Git objects.
  * Reads use the authorized object IDs with replacement objects and lazy fetching disabled.
+ * The inclusive limit is 2 MiB per blob and 1 MiB per commit or tree.
  * @param gitRoot - Git worktree containing the object database.
  * @param commit - authorized commit ID.
  * @param paths - slash-separated paths of regular files selected by the trusted observer.
@@ -20,11 +24,18 @@ export function readSnapshotFiles(gitRoot: string, commit: string, paths: readon
 
   const readObject = (type: 'commit' | 'tree' | 'blob', oid: string): Buffer => {
     if (!REPO_SNAPSHOT_PATTERN.test(oid)) throw new Error('Invalid observation object ID')
-    const bytes = execFileSync('git', ['--no-replace-objects', '--no-lazy-fetch', 'cat-file', type, oid], {
+    const maxBytes = type === 'blob' ? MAX_OBSERVATION_BLOB_BYTES : MAX_OBSERVATION_COMMIT_OR_TREE_BYTES
+    const result = spawnSync('git', ['--no-replace-objects', '--no-lazy-fetch', 'cat-file', type, oid], {
       cwd: gitRoot,
       env,
+      maxBuffer: maxBytes,
       stdio: ['ignore', 'pipe', 'ignore'],
     })
+    if (result.error && 'code' in result.error && result.error.code === 'ENOBUFS') {
+      throw new Error(`Observation Git ${type} exceeds ${maxBytes} bytes`)
+    }
+    if (result.error !== undefined || result.status !== 0) throw new Error('Observation Git object could not be read')
+    const bytes = result.stdout
     const actualId = createHash('sha1').update(`${type} ${bytes.length}\0`).update(bytes).digest('hex')
     if (actualId !== oid) throw new Error('Observation object does not match its Git ID')
     return bytes

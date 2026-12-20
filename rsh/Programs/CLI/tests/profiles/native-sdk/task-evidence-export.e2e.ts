@@ -44,6 +44,7 @@ const P2_ORACLE_PATH = join(P2_FIXTURE_ROOT, 'fixtures', 'oracle', 'expect.json'
 const P2_VOCAB_PATH = join(P2_FIXTURE_ROOT, 'closed-vocab.json')
 const P2_REVOCATIONS_PATH = join(P2_FIXTURE_ROOT, 'audit', 'revocations.json')
 const P2_SCORER_KEY_PATH = join(REPO_ROOT, 'rsi', 'tests', 'task_evidence_scorer', 'receipt.key')
+const LARGE_CANDIDATE_TEXT = 'offline fixture\n'.repeat(75_000)
 
 const tempDirs: string[] = []
 
@@ -72,6 +73,7 @@ function sha256File(path: string): string {
 
 function initCandidateGitRepo(workspace: string): string {
   cpSync(P2_CANDIDATE_REPO, workspace, { recursive: true })
+  writeFileSync(join(workspace, 'candidate.txt'), LARGE_CANDIDATE_TEXT)
   execFileSync('git', ['init', '-b', 'main'], { cwd: workspace, stdio: 'ignore' })
   execFileSync('git', ['config', 'user.email', 'fixture@example.com'], { cwd: workspace, stdio: 'ignore' })
   execFileSync('git', ['config', 'user.name', 'Fixture'], { cwd: workspace, stdio: 'ignore' })
@@ -279,9 +281,10 @@ function createTurnObservationBinder(options: {
             await recordPinnedTaskObservation(config, {
               workspaceRoot: options.workspace,
               executionId: active.execution_id,
-              candidatePaths: ['behavior.py'],
-              observe([file], assertion) {
+              candidatePaths: ['behavior.py', 'candidate.txt'],
+              observe([file, largeFile], assertion) {
                 expect(readFileSync(behaviorPath, 'utf8')).toBe(changed)
+                expect(largeFile?.equals(Buffer.from(LARGE_CANDIDATE_TEXT))).toBe(true)
                 const observed = evaluateSyntheticBehavior(file!, assertion)
                 expect(observed.outcome).toBe('reproduced')
                 return observed
