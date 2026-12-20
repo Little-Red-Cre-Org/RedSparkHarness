@@ -15,6 +15,8 @@ import { SessionId, SessionSeq, type SessionEvent, type SessionId as NativeSessi
 import type { NativeApplication, NativeContext, NativePlugin } from '@redspark/rsh-native-runtime'
 import type { NativeApprovalOutcome, NativeApprovalServiceDefinition } from '@redspark/rsh-approval-definition'
 import type { NativeCommandOperations } from '@redspark/rsh-commands/native'
+import type { TaskEvidenceTurnEndKind, TurnEvidenceBinding } from '@redspark/rsh-task-evidence'
+import { toTaskEvidenceTurnEndKind, type NativeTaskEvidence } from '@redspark/rsh-task-evidence/native'
 import type {} from '@redspark/rsh-approval-definition'
 import type {} from '@redspark/rsh-fs/native'
 import type { AttachmentAdmissionPart } from '@redspark/rsh-attachment/native'
@@ -102,6 +104,7 @@ export class NativeSdkApplication implements NativeApplication {
   /** The SDK Program's root executor, available after initialize selects its route. */
   readonly rootExecution: NativeRootExecutionOperations
   private executor: NativeHeadlessApplication | undefined
+  private rootWorkspaceCwd: string | undefined
   private readonly rootExecutionWaiters = new Set<NativeSdkRootExecutionWaiter>()
   private rootInitializationFailure: { readonly cause: unknown } | undefined
   private readonly abort = new AbortController()
@@ -348,6 +351,7 @@ export class NativeSdkApplication implements NativeApplication {
       await this.context.require('model').resolveModel?.(provider, model, signal)
       signal.throwIfAborted()
       this.assertOpen()
+      this.rootWorkspaceCwd = cwd
       this.executor = createNativeHeadlessApplication(this.context, {
         rootRouteId: SDK_ROOT_ROUTE, cwd, provider, model, systemPrompt: this.config.systemPrompt, maxSteps,
         ...reasoningEffort === undefined ? {} : { reasoningEffort },
@@ -584,6 +588,13 @@ export class NativeSdkApplication implements NativeApplication {
     const accepted = Promise.withResolvers<string>()
     const admission: NativeSdkTurnAdmission = { received: false, controller: new AbortController(), settled: Promise.resolve() }
     const task = (async () => {
+      const evidenceObs: { turnEndKind: TaskEvidenceTurnEndKind; hadToolFailure: boolean } = {
+        turnEndKind: 'absent',
+        hadToolFailure: false,
+      }
+      let turnExitCode = 1
+      let shouldExportEvidence = false
+      let sessionEvidence: { readonly service: NativeTaskEvidence; readonly binding: TurnEvidenceBinding } | undefined
       try {
         if (previous !== undefined) await previous
         this.activeTurns.set(sessionId, admission)
@@ -616,8 +627,12 @@ export class NativeSdkApplication implements NativeApplication {
             } finally { release() }
           }, signal)
         } else {
+          shouldExportEvidence = true
+          if (this.rootWorkspaceCwd !== undefined) {
+            sessionEvidence = this.beginTaskEvidenceExecutionSafely(this.rootWorkspaceCwd)
+          }
           let message: UserMessage | undefined
-          await executor.executeRootTurn({ id, resume,
+          const turnResult = await executor.executeRootTurn({ id, resume,
             prepareMessage: async (_model, owner, effective) => {
               const builder = await this.messageBuilder(parts, effective)
               if (builder.receiptIds.length === 0) {
@@ -631,6 +646,12 @@ export class NativeSdkApplication implements NativeApplication {
             },
             onChunk: (chunk): void => { transport.notify('session.chunk', { sessionId, chunk }) }, onEvent: (event) => {
               this.notifySessionEvent(transport, sessionId, event)
+              if (event.type === 'tool/result' && event.data.message.content.some(b => b.isError)) {
+                evidenceObs.hadToolFailure = true
+              }
+              if (event.type === 'turn/end') {
+                evidenceObs.turnEndKind = toTaskEvidenceTurnEndKind(event.data.reason)
+              }
               const messageId = message?.id
               if (!admission.received && messageId !== undefined && event.type === 'agent/inbox/spliced'
               && event.data.inserted.some(input => input.id === messageId)) {
@@ -640,14 +661,21 @@ export class NativeSdkApplication implements NativeApplication {
                 transport.notify('session.status', { sessionId, status: 'running' })
               }
             } }, signal)
+          const observedExitCode: unknown = Reflect.get(Object(turnResult), 'exitCode')
+          if (typeof observedExitCode === 'number') turnExitCode = observedExitCode
         }
         if (!admission.received) throw new Error('native SDK: Session prompt ended without a durable input receipt')
       } catch (error: unknown) {
+        if (admission.controller.signal.aborted || lifetime.aborted || this.abort.signal.aborted) turnExitCode = 130
         if (error instanceof AggregateError) admission.failure = error
         if (admission.received) process.stderr.write(`native SDK: Session ${sessionId} failed: ${String(error)}\n`)
         else accepted.reject(error)
       } finally {
         if (this.activeTurns.get(sessionId) === admission) this.activeTurns.delete(sessionId)
+        if (shouldExportEvidence && admission.received && this.rootWorkspaceCwd !== undefined && sessionEvidence !== undefined) {
+          const hadFailure = evidenceObs.hadToolFailure || turnExitCode !== 0 || evidenceObs.turnEndKind !== 'completed'
+          await this.exportTaskEvidenceSafely(sessionEvidence, this.rootWorkspaceCwd, evidenceObs.turnEndKind, turnExitCode, hadFailure)
+        }
         if (admission.received) transport.notify('session.status', { sessionId, status: 'idle' })
       }
     })()
@@ -656,13 +684,53 @@ export class NativeSdkApplication implements NativeApplication {
     void this.track(task)
     return { messageId: await accepted.promise }
   }
+
+  private beginTaskEvidenceExecutionSafely(
+    workspaceRoot: string,
+  ): { readonly service: NativeTaskEvidence; readonly binding: TurnEvidenceBinding } | undefined {
+    let service: NativeTaskEvidence | undefined
+    try {
+      service = this.context.optional('taskEvidence')
+    } catch {
+      /* Test callers omitting taskEvidence from optional[] treat task evidence as absent. */
+      return undefined
+    }
+    if (service === undefined || !service.enabled) return undefined
+    try {
+      const binding = service.beginTurnExecution(workspaceRoot)
+      return binding === undefined ? undefined : { service, binding }
+    } catch {
+      /* Pre-turn evidence binding is best-effort so boundary or I/O failures never alter SDK turn execution. */
+      return undefined
+    }
+  }
+
+  private async exportTaskEvidenceSafely(
+    sessionEvidence: { readonly service: NativeTaskEvidence; readonly binding: TurnEvidenceBinding },
+    workspaceRoot: string,
+    turnEndKind: TaskEvidenceTurnEndKind,
+    exitCode: number,
+    hadExecutionFailure: boolean,
+  ): Promise<void> {
+    try {
+      await sessionEvidence.service.exportAfterTask({
+        binding: sessionEvidence.binding,
+        workspaceRoot,
+        turnEndKind,
+        exitCode,
+        hadExecutionFailure,
+      })
+    } catch {
+      /* Post-task evidence export is best-effort so boundary or I/O failures never alter SDK turn idle settlement. */
+    }
+  }
 }
 
 /** Host installation selected by the shipped native-sdk profile. */
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-native-sdk-server', targets: ['host'],
   requires: ['fs', 'sessionPersistence', 'model', 'modelExecution', 'agents', 'sessionExecution', 'activeSessions', 'attachments'],
-  optional: ['subagents', 'tools', 'promptSections', 'sandboxPolicy', 'approval', 'codeRuntime', 'timeContext', 'tmuxContext', 'agentInstructions', 'rsiPolicy', 'modelSelection',
+  optional: ['subagents', 'tools', 'promptSections', 'sandboxPolicy', 'approval', 'codeRuntime', 'timeContext', 'tmuxContext', 'agentInstructions', 'rsiPolicy', 'taskEvidence', 'modelSelection',
     'agentPresets', 'workspaceRegistry', 'commands', 'requestContexts', 'sessionReference'],
   provides: ['application', 'rootExecution'],
   resolve(input) {

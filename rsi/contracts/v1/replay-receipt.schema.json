@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Little-Red-Cre-Org/RedSparkHarness/rsi/contracts/v1/replay-receipt.schema.json",
+  "title": "ReplayReceipt v1",
+  "description": "Offline P2 replay verification receipt. Intentionally omits tool calls, cost, model, and patch digests; never accepted as a ScoreReceipt for store promotion or adoption.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "signer",
+    "trial_id",
+    "evidence_id",
+    "workspace_scope",
+    "evidence_sha256",
+    "behavior_sha256",
+    "oracle_sha256",
+    "hmac_sha256"
+  ],
+  "properties": {
+    "schema": {"const": "ReplayReceipt.v1"},
+    "signer": {"const": "offline-scorer"},
+    "trial_id": {"type": "string", "minLength": 1, "maxLength": 200},
+    "evidence_id": {"type": "string", "pattern": "^tev_[a-f0-9]{16}$"},
+    "workspace_scope": {"type": "string", "pattern": "^ws_[a-z0-9]{8,32}$"},
+    "evidence_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "behavior_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "oracle_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "hmac_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "schema": "TaskEvidence.v1",
+  "goals": ["refresh-observation-order"],
+  "allowed_context": ["turn-end-kind", "visible-state-label", "exit-code"],
+  "outcomes": ["reproduced", "not-reproduced"],
+  "turn_end_kinds": ["completed", "aborted", "blocked", "error", "max-tokens", "interrupted", "absent"],
+  "visible_on": ["original-session"],
+  "catalog_labels": ["initial", "fresh", "absent"],
+  "failure_classes": ["refresh-observation-order", "none"],
+  "authorization_states": ["granted"],
+  "authorization_scopes": ["export-replay"],
+  "approvers": ["local-user"],
+  "workspace_scope_pattern": "^ws_[a-z0-9]{8,32}$",
+  "evidence_id_pattern": "^tev_[a-f0-9]{16}$",
+  "grant_id_pattern": "^grant_[a-z0-9_]{8,48}$",
+  "snapshot_pattern": "^[0-9a-f]{40}$",
+  "pinned_repo_snapshot": "581feaa62c4f55bab1ec9da7fac3b0d46821d0df",
+  "pinned_workspace_scope": "ws_p2fixture01",
+  "live_grant_id": "grant_p2_fixture_live",
+  "revoked_grant_id": "grant_p2_fixture_revoked",
+  "max_string_chars": 200,
+  "adoption": "closed"
+}

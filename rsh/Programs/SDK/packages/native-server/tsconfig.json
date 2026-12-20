@@ -17,6 +17,7 @@
     { "path": "../../../../Engine/core/native-agent/tsconfig.host.json" },
     { "path": "../../../../Engine/core/native-model-execution/tsconfig.host.json" },
     { "path": "../../../../Engine/subagent/native-subagent" },
-    { "path": "../../../../Modules/Official/interaction/commands/tsconfig.json" }
+    { "path": "../../../../Modules/Official/interaction/commands/tsconfig.json" },
+    { "path": "../../../../Engine/session/task-evidence" }
   ]
 }

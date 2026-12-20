@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Little-Red-Cre-Org/RedSparkHarness/rsi/contracts/v1/task-evidence.schema.json",
+  "title": "TaskEvidence v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "evidence_id",
+    "workspace_scope",
+    "repo_snapshot",
+    "goal",
+    "allowed_context",
+    "redacted_result",
+    "failure_class",
+    "assertion_ref",
+    "authorization"
+  ],
+  "properties": {
+    "schema": {"const": "TaskEvidence.v1"},
+    "evidence_id": {"type": "string", "pattern": "^tev_[a-f0-9]{16}$"},
+    "workspace_scope": {"type": "string", "pattern": "^ws_[a-z0-9]{8,32}$"},
+    "repo_snapshot": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "goal": {"enum": ["refresh-observation-order"]},
+    "allowed_context": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"enum": ["turn-end-kind", "visible-state-label", "exit-code"]}
+    },
+    "redacted_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome", "turn_end_kind", "exit_code", "visible_on", "catalog_label"],
+      "properties": {
+        "outcome": {"enum": ["reproduced", "not-reproduced"]},
+        "turn_end_kind": {"enum": ["completed", "aborted", "blocked", "error", "max-tokens", "interrupted", "absent"]},
+        "exit_code": {"type": "integer"},
+        "visible_on": {"const": "original-session"},
+        "catalog_label": {"enum": ["initial", "fresh", "absent"]}
+      }
+    },
+    "failure_class": {"enum": ["refresh-observation-order", "none"]},
+    "assertion_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": {"type": "string", "pattern": "^[a-z0-9-]{8,80}$"},
+        "version": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "authorization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "grant_id", "scope", "not_before", "not_after", "approver"],
+      "properties": {
+        "state": {"const": "granted"},
+        "grant_id": {"type": "string", "pattern": "^grant_[a-z0-9_]{8,48}$"},
+        "scope": {"const": "export-replay"},
+        "not_before": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"},
+        "not_after": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"},
+        "approver": {"const": "local-user"}
+      }
+    }
+  }
+}

@@ -924,6 +924,9 @@ importers:
       '@redspark/rsh-shell':
         specifier: workspace:^
         version: link:../../../Modules/Official/shell/shell
+      '@redspark/rsh-task-evidence':
+        specifier: workspace:^
+        version: link:../../session/task-evidence
       '@redspark/rsh-tmux-context-definition':
         specifier: workspace:^
         version: link:../../context/tmux-context-definition
@@ -2094,6 +2097,28 @@ importers:
       '@redspark/rsh-session-projection':
         specifier: workspace:^
         version: link:../session-projection
+
+  rsh/Engine/session/task-evidence:
+    dependencies:
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@redspark/rsh-atomic-write':
+        specifier: workspace:^
+        version: link:../../../Core/util/atomic-write
+      '@redspark/rsh-home-paths':
+        specifier: workspace:^
+        version: link:../../../Core/util/home-paths
+      '@redspark/rsh-native-runtime':
+        specifier: workspace:^
+        version: link:../../../Core/runtime-diagnostics/native-runtime
+      '@redspark/rsh-rsi-policy':
+        specifier: workspace:^
+        version: link:../../context/rsi-policy
+      '@redspark/rsh-session':
+        specifier: workspace:^
+        version: link:../../core/session
 
   rsh/Engine/subagent/native-subagent:
     dependencies:
@@ -5624,6 +5649,9 @@ importers:
       '@redspark/rsh-subprocess-local':
         specifier: workspace:^
         version: link:../../Core/subprocess/subprocess-local
+      '@redspark/rsh-task-evidence':
+        specifier: workspace:^
+        version: link:../../Engine/session/task-evidence
       '@redspark/rsh-task-scheduler':
         specifier: workspace:^
         version: link:../../Modules/Official/automation/task-scheduler
@@ -6003,6 +6031,9 @@ importers:
       '@redspark/rsh-session-persistence':
         specifier: workspace:^
         version: link:../../../../Engine/session/session-persistence
+      '@redspark/rsh-task-evidence':
+        specifier: workspace:^
+        version: link:../../../../Engine/session/task-evidence
     devDependencies:
       '@redspark/rsh-attachment-local':
         specifier: workspace:^
@@ -6286,6 +6317,9 @@ importers:
       '@redspark/rsh-subprocess-local':
         specifier: workspace:^
         version: link:../../../../Core/subprocess/subprocess-local
+      '@redspark/rsh-task-evidence':
+        specifier: workspace:^
+        version: link:../../../../Engine/session/task-evidence
       '@redspark/rsh-terminal':
         specifier: workspace:^
         version: link:../../../../Modules/Official/terminal/terminal

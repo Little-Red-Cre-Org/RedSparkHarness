@@ -302,6 +302,7 @@ flowchart TD
     pkg_session_title_first_prompt_llm["session-title-first-prompt-llm"]
     pkg_session_title_llm["session-title-llm"]
     pkg_session_turn_outline["session-turn-outline"]
+    pkg_task_evidence["task-evidence"]
   end
   subgraph group_settings["group: settings"]
     pkg_settings["settings"]
@@ -605,6 +606,11 @@ flowchart TD
   pkg_session_turn_outline --> pkg_llm
   pkg_session_turn_outline --> pkg_session
   pkg_session_turn_outline --> pkg_session_projection
+  pkg_task_evidence --> pkg_atomic_write
+  pkg_task_evidence --> pkg_home_paths
+  pkg_task_evidence --> pkg_native_runtime
+  pkg_task_evidence --> pkg_rsi_policy
+  pkg_task_evidence --> pkg_session
   pkg_shell --> pkg_sandbox
   pkg_shell --> pkg_subprocess
   pkg_terminal_bash --> pkg_sandbox
@@ -1083,6 +1089,7 @@ flowchart TD
 | [`session-projection-cache`](../../Engine/session/session-projection-cache) | `session` | [`native-runtime`](../../Core/runtime-diagnostics/native-runtime), [`native-session-execution`](../../Engine/core/native-session-execution), [`session`](../../Engine/core/session), [`session-projection`](../../Engine/session/session-projection), [`storage-domain`](../../Core/storage/storage-domain) |
 | [`session-stats`](../../Engine/session/session-stats) | `session` | [`llm`](../../Engine/llm/llm), [`session-projection`](../../Engine/session/session-projection) |
 | [`session-turn-outline`](../../Engine/session/session-turn-outline) | `session` | [`llm`](../../Engine/llm/llm), [`session`](../../Engine/core/session), [`session-projection`](../../Engine/session/session-projection) |
+| [`task-evidence`](../../Engine/session/task-evidence) | `session` | [`atomic-write`](../../Core/util/atomic-write), [`home-paths`](../../Core/util/home-paths), [`native-runtime`](../../Core/runtime-diagnostics/native-runtime), [`rsi-policy`](../../Engine/context/rsi-policy), [`session`](../../Engine/core/session) |
 | [`shell`](../../Modules/Official/shell/shell) | `shell` | [`sandbox`](../../Modules/Official/sandbox/sandbox), [`subprocess`](../../Core/subprocess/subprocess) |
 | [`terminal-bash`](../../Modules/Official/terminal/terminal-bash) | `terminal` | [`sandbox`](../../Modules/Official/sandbox/sandbox), [`subprocess`](../../Core/subprocess/subprocess), [`terminal`](../../Modules/Official/terminal/terminal) |
 | [`llm-replay`](../../Tests/test-support/llm-replay) | `test-support` | [`compaction`](../../Engine/compaction/compaction), [`llm`](../../Engine/llm/llm), [`native-model-execution`](../../Engine/core/native-model-execution), [`native-runtime`](../../Core/runtime-diagnostics/native-runtime), [`session`](../../Engine/core/session) |

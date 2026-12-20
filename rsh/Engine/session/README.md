@@ -59,6 +59,7 @@ The group splits into four families: durable storage (persistence seam and backe
 |---|---|---|
 | [`session-telemetry/`](session-telemetry/README.md) | Captures session activity and hands records to a configured reporting backend | `ctx.sessionTelemetry` |
 | [`session-telemetry-otel/`](session-telemetry-otel/README.md) | Delivers telemetry through OpenTelemetry logs in `FEEDBACK_ONLY` or `DISABLED` mode | registers on `ctx.sessionTelemetry` |
+| [`task-evidence/`](task-evidence/README.md) | Post-task minimal redacted `TaskEvidence.v1` export, admission validation, revocation, and audit logging (disabled by default) | `taskEvidence` |
 
 Only one title provider may register at a time; without one, the title service keeps its deterministic fallback. The subsystem pages below are the backend-neutral references for each family.
 

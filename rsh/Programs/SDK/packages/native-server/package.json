@@ -21,7 +21,7 @@
     "entry": "./native",
     "targets": ["host"],
     "requires": ["fs", "sessionPersistence", "model", "modelExecution", "agents", "sessionExecution", "activeSessions", "attachments"],
-    "optional": ["subagents", "tools", "promptSections", "sandboxPolicy", "approval", "codeRuntime", "timeContext", "tmuxContext", "agentInstructions", "rsiPolicy", "modelSelection",
+    "optional": ["subagents", "tools", "promptSections", "sandboxPolicy", "approval", "codeRuntime", "timeContext", "tmuxContext", "agentInstructions", "rsiPolicy", "taskEvidence", "modelSelection",
       "agentPresets", "workspaceRegistry", "commands", "requestContexts", "sessionReference"],
     "provides": ["application", "rootExecution"]
   } },
@@ -43,7 +43,8 @@
     "@redspark/rsh-native-model-execution": "workspace:^",
     "@redspark/rsh-commands": "workspace:^",
     "@redspark/rsh-native-subagent": "workspace:^",
-    "@redspark/rsh-approval-definition": "workspace:^"
+    "@redspark/rsh-approval-definition": "workspace:^",
+    "@redspark/rsh-task-evidence": "workspace:^"
   },
   "devDependencies": {
     "@redspark/rsh-attachment-local": "workspace:^",

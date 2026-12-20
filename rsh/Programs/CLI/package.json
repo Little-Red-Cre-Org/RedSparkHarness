@@ -193,6 +193,7 @@
                          "@redspark/rsh-subagent-protocol":  "workspace:^",
                          "@redspark/rsh-subprocess":  "workspace:^",
                          "@redspark/rsh-subprocess-local":  "workspace:^",
+                         "@redspark/rsh-task-evidence":  "workspace:^",
                          "@redspark/rsh-task-scheduler":  "workspace:^",
                          "@redspark/rsh-terminal":  "workspace:^",
                          "@redspark/rsh-terminal-bash":  "workspace:^",

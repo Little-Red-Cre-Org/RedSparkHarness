@@ -1,0 +1,11 @@
+{
+  "schema": "RevocationList.v1",
+  "grants": [
+    {
+      "grant_id": "grant_p2_fixture_revoked",
+      "revoked_at": "2026-12-16T00:00:00Z",
+      "reason": "fixture-revocation",
+      "effect": "replay-forbidden"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "behavior_sha256": "f64ccd2a561a0103989f851beb6d22b1081acc7ba07463581f09f0071cbc61d8",
+  "evidence_id": "tev_8f3c1a92b704e6d0",
+  "evidence_sha256": "eaff8c26217693f090102fff9e04ffaa4b63dd488a2254022a81cf0b7e700a3c",
+  "hmac_sha256": "b4d219ec8a13234df7ecb0953cc66600896afb65c1d976ea5edce7931ead654a",
+  "oracle_sha256": "49c7e88cbc09c8ada814d344ff13e1230b2ab78bf6eb650b9fa4531dd95fb4b0",
+  "schema": "ReplayReceipt.v1",
+  "signer": "offline-scorer",
+  "trial_id": "trial_p2_refresh_order_01",
+  "workspace_scope": "ws_p2fixture01"
+}
