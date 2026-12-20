@@ -10,11 +10,11 @@ Status: implemented
 
 ## 决策
 
-[任务取证包](../../../../rsh/Engine/session/task-evidence/README.zh.md) 提供 `taskEvidence` Native Host 服务，在 `native-headless`、`native-headless-query` 与 `native-sdk` 模板中默认关闭（`enabled: false`）。导出仅在回合结束后触发，且要求在用户受控目录 `$RSH_HOME/rsi/evidence/grants.json` 中存在匹配的工作区授权；相关路径必须严格位于工作区和 Git 根目录之外且不含符号链接。`TaskEvidence.v1` 生成随机且不派生自会话号的 `tev_` 标识，绑定 `repo_snapshot` 与 `assertion_ref.version`（隐藏断言文件 SHA-256），仅保留封闭词表结构字段（`turn_end_kind`、`exit_code`、`visible_on: original-session`、`catalog_label`），并在不做截断或删字段改写的前提下直接整份拒绝未知键、缺失字段、敏感字符串、会话标记、家目录路径、超长字符串、过期窗口及已撤销授权。
+[任务取证包](../../../../rsh/Engine/session/task-evidence/README.zh.md) 提供 `taskEvidence` Native Host 服务，在 `native-headless`、`native-headless-query` 与 `native-sdk` 模板中默认关闭（`enabled: false`）。导出仅在回合结束后触发，且要求在用户受控目录 `$RSH_HOME/rsi/evidence/grants.json` 中存在匹配的工作区授权；相关路径必须严格位于工作区和 Git 根目录之外且不含符号链接。`grants.json` 不再携带可伪造结果的字段，而是由 `exportTaskEvidence` 独立核对工作区真实 Git `HEAD`、`assertions/` 下的可信断言 SHA-256、`runs/` 下的 `TaskRunVerification.v1` 记录与真实执行结果（`hadExecutionFailure`、退出码与回合结束态），拒绝普通成功任务冒充已复现失败、拒绝 `A` 授权后在 `B` 运行或缺失证据导出。`TaskEvidence.v1` 生成随机 `tev_` 标识，同时扫描对象键与字符串值，使用封闭安全原因码（`SAFE_AUDIT_REASONS`）记录拒绝并禁止落盘被拒原始标识或载荷，且先将 `'export'` 审计写入并同步后再将暂存样本切换为可见状态。
 
-追加式 `audit.jsonl` 记录 `export`、`reject`、`replay`、`delete` 与 `revoke` 动作及脱敏原因码，并在删除样本或撤销授权后保留审计历史。`NativeHeadlessApplication.run` 与 `NativeSdkApplication.prompt` 中的任务后导出调用捕获导出错误，保证用户任务退出状态与 SDK idle 结算不受影响，且任何证据内容都不进入模型提示词或 `request/context`。
+追加式 `audit.jsonl` 使用封闭安全原因码记录 `export`、`reject`、`replay`、`delete` 与 `revoke` 结果；在审计 I/O 失败时不留下可见完整样本，并在删除与撤销路径提供回滚一致保护。`NativeHeadlessApplication.run` 与 `NativeSdkApplication.prompt` 在收集 `turn/end` 与 `tool/result` 失败态后捕获导出异常，保证用户任务退出状态与 SDK idle 结算不受影响，且任何证据内容都不进入模型提示词或 `request/context`。
 
-在 Python 侧，`rsi.task_evidence` 执行一致的严格 RFC 8259 JSON 解析与白名单准入校验，使用置于 `fixtures/` 之外的离线评分密钥验证 `ReplayReceipt.v1` HMAC-SHA256 签名，并在仅包含 `behavior.py` 的干净临时目录（以及 Linux 下的可选用户与挂载命名空间隔离）中重放候选行为，隔离 `tests/`、`oracle/` 与 `answer.txt` 缓存陷阱。`ReplayReceipt.v1` 故意省略工具、费用、模型与补丁绑定，且继续被 `require_score_credential` 与 `store.promote` 拒绝。
+在 Python 侧，`rsi.task_evidence` 执行一致的严格 RFC 8259 JSON 解析、键值红线扫描、封闭安全原因码与脱敏报错。`verify_and_replay_evidence` 与 `replay_behavior_clean` 在启动重放前强制核验可信路径、规范工作区、Git 快照与断言摘要、当前有效授权及撤销列表，并强制通过 Linux 用户与挂载命名空间（`rsi.isolate`）隔离执行，任一前提或隔离不成立即拒绝且禁止回退原进程或无隔离子进程。`ReplayReceipt.v1` 故意省略工具、费用、模型与补丁绑定，且继续被 `require_score_credential` 与 `store.promote` 拒绝。
 
 ## 考虑过的替代方案
 

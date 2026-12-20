@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@redspark/rsh-task-evidence` 提供 `taskEvidence` Native Host 服务，用于在 Headless 或 SDK 任务结束后、且仅当 `$RSH_HOME` 下用户受控目录中存在显式授权时，导出最小白名单脱敏的 `TaskEvidence.v1` 证据。导出默认关闭（`enabled: false`），拒绝仓库内 `.rsi/` 目录与符号链接路径，生成随机且不派生自会话号的 `tev_` 标识，直接整份拒绝命中敏感模式、会话标记、家目录路径、超长字符串或未知字段的样本（不通过截断或删字段改写接收），强制执行授权时间窗口与撤销列表，在删除样本后保留追加式 `audit.jsonl` 记录，且导出失败绝不改变用户任务退出码。
+`@redspark/rsh-task-evidence` 提供默认关闭（`enabled: false`）的 `taskEvidence` Native Host 服务，仅在 Headless 或 SDK 任务结束后且存在 `$RSH_HOME` 有效授权时导出最小脱敏 `TaskEvidence.v1` 证据。它独立核验工作区 Git `HEAD`、可信断言摘要与 `TaskRunVerification.v1` 记录，确保普通成功任务不被标为已复现失败且版本漂移或缺失证据拒绝导出；同时以封闭安全原因码记录审计并先同步 `'export'` 日志再公开样本，不影响用户退出码。
 
 ## 目录
 
@@ -43,7 +43,9 @@ kind: "package-reference"
 | `evidenceRoot` | `<rshHome>/rsi/evidence` | 位于工作区与 Git 根目录之外的无符号链接目录，用于存放 `samples/` 与 `audit.jsonl` |
 | `grantsPath` | `<evidenceRoot>/grants.json` | 显式工作区导出授权注册表 |
 | `revocationsPath` | `<evidenceRoot>/revocations.json` | 禁止导出与重放的授权撤销列表（`RevocationList.v1`） |
-| `maxMetadataBytes` | `65536` | 授权、撤销与证据 JSON 文件的 UTF-8 字节上限 |
+| `assertionsDir` | `<evidenceRoot>/assertions` | 位于工作区之外、无符号链接的可信断言 `<name>.json` 目录 |
+| `runsDir` | `<evidenceRoot>/runs` | 位于工作区之外、无符号链接的可信运行记录 `<workspace_scope>.json`（`TaskRunVerification.v1`）目录 |
+| `maxMetadataBytes` | `65536` | 授权、撤销、断言、运行记录与证据 JSON 文件的 UTF-8 字节上限 |
 
 配置在插件装载阶段通过严格的 Zod schema 校验，未知字段或非法上限会在启动时立即报错。
 

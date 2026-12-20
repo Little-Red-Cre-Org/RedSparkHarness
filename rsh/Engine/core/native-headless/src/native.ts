@@ -3123,7 +3123,10 @@ export class NativeHeadlessApplication implements NativeApplication {
     let usedSteps = 0
     let completedTurns = 0
     const trackTurnEvents = reportsUnavailableApproval || report !== undefined || checks.length > 0 || this.taskEvidence?.enabled === true
-    let observedTurnEndKind: TaskEvidenceTurnEndKind = 'absent'
+    const evidenceObs: { turnEndKind: TaskEvidenceTurnEndKind; hadToolFailure: boolean } = {
+      turnEndKind: 'absent',
+      hadToolFailure: false,
+    }
     let finalReviewFailure: ReviewFailure | undefined
     let settled: { result: NativeTurnResult; checkFailed: boolean } | { cause: unknown }
     try {
@@ -3138,8 +3141,11 @@ export class NativeHeadlessApplication implements NativeApplication {
           }
           report?.observe(id, event)
           if (event.type === 'step/start') usedSteps++
+          if (event.type === 'tool/result' && event.data.message.content.some(b => b.isError)) {
+            evidenceObs.hadToolFailure = true
+          }
           if (event.type === 'turn/end') {
-            observedTurnEndKind = toTaskEvidenceTurnEndKind(event.data.reason)
+            evidenceObs.turnEndKind = toTaskEvidenceTurnEndKind(event.data.reason)
             if (event.data.reason.kind === 'completed') completedTurns++
           }
         } },
@@ -3228,7 +3234,7 @@ export class NativeHeadlessApplication implements NativeApplication {
       throw new HarnessError(message, 'HEADLESS_PROCESS_DRAIN_FAILED', { cause })
     }
     if ('cause' in settled) {
-      await this.exportTaskEvidenceSafely(observedTurnEndKind, signal.aborted ? 130 : 1)
+      await this.exportTaskEvidenceSafely(evidenceObs.turnEndKind, signal.aborted ? 130 : 1, true)
       throw settled.cause
     }
     const { result } = settled
@@ -3248,7 +3254,8 @@ export class NativeHeadlessApplication implements NativeApplication {
         path: review?.reportPath, ...reviewFailure }) + '\n')
     }
     const finalExitCode = result.exitCode || (outputs.length > 0 || reviewFailure !== undefined || settled.checkFailed ? 1 : 0)
-    await this.exportTaskEvidenceSafely(observedTurnEndKind, finalExitCode)
+    const hadExecutionFailure = evidenceObs.hadToolFailure || finalExitCode !== 0 || evidenceObs.turnEndKind !== 'completed'
+    await this.exportTaskEvidenceSafely(evidenceObs.turnEndKind, finalExitCode, hadExecutionFailure)
     return finalExitCode
   }
 
@@ -4654,13 +4661,18 @@ export class NativeHeadlessApplication implements NativeApplication {
     return this.rsiPolicy.resolveNewRoot(cwd)
   }
 
-  private async exportTaskEvidenceSafely(turnEndKind: TaskEvidenceTurnEndKind, exitCode: number): Promise<void> {
+  private async exportTaskEvidenceSafely(
+    turnEndKind: TaskEvidenceTurnEndKind,
+    exitCode: number,
+    hadExecutionFailure: boolean,
+  ): Promise<void> {
     if (this.taskEvidence === undefined || !this.taskEvidence.enabled) return
     try {
       await this.taskEvidence.exportAfterTask({
         workspaceRoot: this.config.cwd,
         turnEndKind,
         exitCode,
+        hadExecutionFailure,
       })
     } catch {
       /* Post-task evidence export is best-effort so boundary or I/O failures never alter the user task exit code. */

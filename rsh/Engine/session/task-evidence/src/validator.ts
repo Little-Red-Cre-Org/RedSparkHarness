@@ -26,9 +26,11 @@ import {
   TASK_EVIDENCE_FAILURE_CLASSES,
   TASK_EVIDENCE_GOALS,
   TASK_EVIDENCE_OUTCOMES,
+  TASK_EVIDENCE_SAFE_AUDIT_REASONS,
   TASK_EVIDENCE_SCHEMA,
   TASK_EVIDENCE_TURN_END_KINDS,
   TASK_EVIDENCE_VISIBLE_ON,
+  TASK_RUN_VERIFICATION_SCHEMA,
   UTC_TIMESTAMP_PATTERN,
   WORKSPACE_SCOPE_PATTERN,
   type TaskEvidenceAllowedContext,
@@ -40,6 +42,7 @@ import {
   type TaskEvidenceOutcome,
   type TaskEvidenceTurnEndKind,
   type TaskEvidenceV1,
+  type TaskRunVerificationV1,
 } from './types.ts'
 
 const EVIDENCE_KEYS = [
@@ -58,6 +61,18 @@ const EVIDENCE_KEYS = [
 const RESULT_KEYS = ['catalog_label', 'exit_code', 'outcome', 'turn_end_kind', 'visible_on'] as const
 const AUTH_KEYS = ['approver', 'grant_id', 'not_after', 'not_before', 'scope', 'state'] as const
 const ASSERTION_KEYS = ['name', 'version'] as const
+const RUN_VERIFICATION_KEYS = [
+  'assertion_ref',
+  'catalog_label',
+  'failure_class',
+  'outcome',
+  'repo_snapshot',
+  'schema',
+  'visible_on',
+  'workspace_scope',
+] as const
+
+const SAFE_AUDIT_REASON_SET: ReadonlySet<string> = new Set<string>(TASK_EVIDENCE_SAFE_AUDIT_REASONS)
 
 const SECRET_RE = /(?:api[_-]?key|secret|password|bearer\s+|sk-[a-z0-9]|AKIA[0-9A-Z]{8,}|-----BEGIN |ghp_|github_pat_|xox[baprs]-)/iu
 const SESSION_MARKER_RE = /(?:session\/end-seed|user\/message|assistant\/message|tool\/call)/u
@@ -121,10 +136,8 @@ function checkExactKeys(obj: Record<string, unknown>, expected: readonly string[
   const actual = Object.keys(obj)
   const expectedSet = new Set(expected)
   const actualSet = new Set(actual)
-  const extra = actual.filter(key => !expectedSet.has(key)).sort()
-  if (extra.length > 0) return `unknown-field:${extra.join(',')}`
-  const missing = expected.filter(key => !actualSet.has(key)).sort()
-  if (missing.length > 0) return `missing-field:${missing.join(',')}`
+  if (actual.some(key => !expectedSet.has(key))) return 'unknown-field'
+  if (expected.some(key => !actualSet.has(key))) return 'missing-field'
   return undefined
 }
 
@@ -138,7 +151,10 @@ function* walkStrings(value: unknown): Generator<string> {
     return
   }
   if (isPlainObject(value)) {
-    for (const item of Object.values(value)) yield* walkStrings(item)
+    for (const [key, item] of Object.entries(value)) {
+      yield key
+      yield* walkStrings(item)
+    }
   }
 }
 
@@ -190,6 +206,42 @@ export function findNestedSensitiveStringViolation(value: unknown): SensitiveStr
 }
 
 /**
+ * Normalize an audit reason into the closed safe allowlist so raw payloads or keys never persist.
+ * @param reason - candidate reason string.
+ * @returns an allowlisted safe reason code (`'rejected'` when unrecognized).
+ */
+export function toSafeAuditReason(reason: string): string {
+  return SAFE_AUDIT_REASON_SET.has(reason) ? reason : 'rejected'
+}
+
+/**
+ * Validate a trusted `TaskRunVerification.v1` record produced outside the workspace.
+ * Enforces exact keys, sensitivity bounds, and consistency between `outcome`, `failure_class`, and `catalog_label`.
+ * @param doc - parsed verification record object.
+ * @returns rejection reason code, or `undefined` when valid.
+ */
+export function validateRunVerificationRecord(doc: unknown): doc is TaskRunVerificationV1 {
+  if (!isPlainObject(doc)) return false
+  if (checkExactKeys(doc, RUN_VERIFICATION_KEYS) !== undefined) return false
+  if (doc.schema !== TASK_RUN_VERIFICATION_SCHEMA) return false
+  if (findNestedSensitiveStringViolation(doc) !== undefined) return false
+  if (typeof doc.workspace_scope !== 'string' || !WORKSPACE_SCOPE_PATTERN.test(doc.workspace_scope)) return false
+  if (typeof doc.repo_snapshot !== 'string' || !REPO_SNAPSHOT_PATTERN.test(doc.repo_snapshot)) return false
+  const assertion = doc.assertion_ref
+  if (!isPlainObject(assertion) || checkExactKeys(assertion, ASSERTION_KEYS) !== undefined) return false
+  if (typeof assertion.name !== 'string' || !ASSERTION_NAME_PATTERN.test(assertion.name)) return false
+  if (typeof assertion.version !== 'string' || !SHA256_HEX_PATTERN.test(assertion.version)) return false
+  if (typeof doc.outcome !== 'string' || !OUTCOME_SET.has(doc.outcome)) return false
+  if (typeof doc.failure_class !== 'string' || !FAILURE_CLASS_SET.has(doc.failure_class)) return false
+  if (typeof doc.catalog_label !== 'string' || !CATALOG_LABEL_SET.has(doc.catalog_label)) return false
+  if (typeof doc.visible_on !== 'string' || !VISIBLE_ON_SET.has(doc.visible_on)) return false
+  if (doc.outcome === 'reproduced') {
+    return doc.failure_class === 'refresh-observation-order' && doc.catalog_label === 'initial'
+  }
+  return doc.failure_class === 'none'
+}
+
+/**
  * Validate the structural schema, sensitivity bounds, closed vocabulary, and authorization window of `TaskEvidence.v1`.
  * Rejects unknown keys, sensitive strings, and invalid field formats without mutating or stripping input.
  * @param doc - parsed evidence candidate.
@@ -198,12 +250,11 @@ export function findNestedSensitiveStringViolation(value: unknown): SensitiveStr
  */
 export function validateTaskEvidenceSchema(doc: unknown, nowUtc: string): string | undefined {
   if (!isPlainObject(doc)) return 'not-object'
+  const sensitiveHit = findNestedSensitiveStringViolation(doc)
+  if (sensitiveHit !== undefined) return sensitiveHit
   const topKeyError = checkExactKeys(doc, EVIDENCE_KEYS)
   if (topKeyError !== undefined) return topKeyError
   if (doc.schema !== TASK_EVIDENCE_SCHEMA) return 'schema'
-
-  const sensitiveHit = findNestedSensitiveStringViolation(doc)
-  if (sensitiveHit !== undefined) return sensitiveHit
 
   if (typeof doc.evidence_id !== 'string' || !EVIDENCE_ID_PATTERN.test(doc.evidence_id)) return 'evidence-id'
   if (typeof doc.workspace_scope !== 'string' || !WORKSPACE_SCOPE_PATTERN.test(doc.workspace_scope)) return 'workspace-scope'

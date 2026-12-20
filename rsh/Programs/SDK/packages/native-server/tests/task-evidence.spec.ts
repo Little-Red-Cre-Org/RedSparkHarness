@@ -1,5 +1,6 @@
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
+import { createToolResultMessage } from '@redspark/rsh-llm/native'
 import { NativeScope, type NativeContext } from '@redspark/rsh-native-runtime'
 import type { NativeHeadlessApplication } from '@redspark/rsh-native-headless/native'
 import type { SessionEvent } from '@redspark/rsh-session/native'
@@ -10,6 +11,7 @@ async function runSdkTurnWithTaskEvidence(options: {
   readonly taskEvidenceMode: 'enabled' | 'disabled' | 'throws-on-export' | 'throws-on-optional'
   readonly abortTurn?: boolean
   readonly omitWorkspaceCwd?: boolean
+  readonly toolError?: boolean
 }) {
   const sessionId = 'sdk-te-session'
   const exported: ExportAfterTaskInput[] = []
@@ -69,16 +71,27 @@ async function runSdkTurnWithTaskEvidence(options: {
         type: 'agent/inbox/spliced', seq: 1, time: 1,
         data: { target: 'next-turn', start: 0, inserted: [message] },
       } as unknown as SessionEvent)
+      request.onEvent?.({
+        type: 'tool/result', seq: 2, time: 2,
+        data: {
+          turn: 1, step: 1,
+          message: createToolResultMessage({
+            callId: 'call_1' as Parameters<typeof createToolResultMessage>[0]['callId'],
+            isError: options.toolError === true,
+            content: [],
+          }),
+        },
+      } as unknown as SessionEvent)
       if (options.abortTurn) {
         await pendingGate
         request.onEvent?.({
-          type: 'turn/end', seq: 2, time: 2,
+          type: 'turn/end', seq: 3, time: 3,
           data: { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } },
         } as unknown as SessionEvent)
         throw new Error('aborted')
       }
       request.onEvent?.({
-        type: 'turn/end', seq: 2, time: 2,
+        type: 'turn/end', seq: 3, time: 3,
         data: { turn: 1, reason: { kind: 'completed' } },
       } as unknown as SessionEvent)
       return { exitCode: 0 }
@@ -145,12 +158,15 @@ async function runSdkTurnWithTaskEvidence(options: {
 }
 
 describe('native-sdk-server post-task TaskEvidence export', () => {
-  it('exports on completed and cancelled turns while isolating disabled, missing, and failing providers', async () => {
+  it('tracks completed, tool-failure, and cancelled execution results while isolating disabled, missing, and failing providers', async () => {
     expect(await runSdkTurnWithTaskEvidence({ taskEvidenceMode: 'enabled' })).toEqual([
-      { workspaceRoot: '/tmp/sdk-te-ws', turnEndKind: 'completed', exitCode: 0 },
+      { workspaceRoot: '/tmp/sdk-te-ws', turnEndKind: 'completed', exitCode: 0, hadExecutionFailure: false },
+    ])
+    expect(await runSdkTurnWithTaskEvidence({ taskEvidenceMode: 'enabled', toolError: true })).toEqual([
+      { workspaceRoot: '/tmp/sdk-te-ws', turnEndKind: 'completed', exitCode: 0, hadExecutionFailure: true },
     ])
     expect(await runSdkTurnWithTaskEvidence({ taskEvidenceMode: 'enabled', abortTurn: true })).toEqual([
-      { workspaceRoot: '/tmp/sdk-te-ws', turnEndKind: 'aborted', exitCode: 130 },
+      { workspaceRoot: '/tmp/sdk-te-ws', turnEndKind: 'aborted', exitCode: 130, hadExecutionFailure: true },
     ])
     expect(await runSdkTurnWithTaskEvidence({ taskEvidenceMode: 'disabled' })).toEqual([])
     expect(await runSdkTurnWithTaskEvidence({ taskEvidenceMode: 'enabled', omitWorkspaceCwd: true })).toEqual([])

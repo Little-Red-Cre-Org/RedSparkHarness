@@ -160,6 +160,63 @@ export interface RevocationListV1 {
   readonly grants: readonly RevokedGrantEntry[]
 }
 
+/** Supported audit trail action names. */
+export type TaskEvidenceAuditAction = 'export' | 'reject' | 'replay' | 'delete' | 'revoke'
+
+/** Closed set of safe non-sensitive reason codes permitted in `audit.jsonl`. */
+export const TASK_EVIDENCE_SAFE_AUDIT_REASONS = [
+  'granted',
+  'verified',
+  'sample-deleted',
+  'revoked',
+  'not-object',
+  'unknown-field',
+  'missing-field',
+  'schema',
+  'secret-pattern',
+  'session-marker',
+  'home-path',
+  'overlong-string',
+  'evidence-id',
+  'workspace-scope',
+  'snapshot',
+  'goal',
+  'failure-class',
+  'allowed-context',
+  'redacted-result',
+  'outcome',
+  'turn-end-kind',
+  'visible-on',
+  'catalog-label',
+  'exit-code',
+  'assertion-ref',
+  'assertion-name',
+  'assertion-version',
+  'authorization',
+  'auth-state',
+  'auth-scope',
+  'approver',
+  'grant-id',
+  'not-before',
+  'not-after',
+  'grant-window',
+  'unpinned-snapshot',
+  'cross-workspace',
+  'revoked-grant',
+  'unknown-grant',
+  'assertion-mismatch',
+  'observation-order',
+  'missing-snapshot',
+  'missing-assertion',
+  'missing-run-record',
+  'invalid-run-record',
+  'contradictory-success-outcome',
+  'rejected',
+] as const
+
+/** Versioned schema identifier for trusted post-task run verification records. */
+export const TASK_RUN_VERIFICATION_SCHEMA = 'TaskRunVerification.v1' as const
+
 /** One workspace-scoped export authorization grant stored in user-controlled `$RSH_HOME`. */
 export interface WorkspaceExportGrant {
   readonly workspaceRoot: string
@@ -168,11 +225,19 @@ export interface WorkspaceExportGrant {
   readonly goal: TaskEvidenceGoal
   readonly allowedContext: readonly TaskEvidenceAllowedContext[]
   readonly assertionRef: TaskEvidenceAssertionRef
-  readonly visibleOn: string
-  readonly catalogLabel?: TaskEvidenceCatalogLabel
-  readonly outcome?: TaskEvidenceOutcome
-  readonly failureClass?: TaskEvidenceFailureClass
   readonly authorization: TaskEvidenceAuthorization
+}
+
+/** Trusted verification record produced outside the workspace observing actual run results. */
+export interface TaskRunVerificationV1 {
+  readonly schema: 'TaskRunVerification.v1'
+  readonly workspace_scope: string
+  readonly repo_snapshot: string
+  readonly assertion_ref: TaskEvidenceAssertionRef
+  readonly outcome: TaskEvidenceOutcome
+  readonly failure_class: TaskEvidenceFailureClass
+  readonly catalog_label: TaskEvidenceCatalogLabel
+  readonly visible_on: TaskEvidenceVisibleOn
 }
 
 /** User-controlled export authorization registry (`grants.json`). */
@@ -180,9 +245,6 @@ export interface WorkspaceExportGrantRegistry {
   readonly schemaVersion: 1
   readonly grants: readonly WorkspaceExportGrant[]
 }
-
-/** Supported audit trail action names. */
-export type TaskEvidenceAuditAction = 'export' | 'reject' | 'replay' | 'delete' | 'revoke'
 
 /** Append-only audit record stored without copying rejected payloads or secrets. */
 export interface TaskEvidenceAuditRecord {
@@ -208,6 +270,10 @@ export interface TaskEvidenceConfig {
   readonly grantsPath?: string
   /** Override for the grant revocation list path. */
   readonly revocationsPath?: string
+  /** Override for the user-controlled hidden assertion directory. */
+  readonly assertionsDir?: string
+  /** Override for the user-controlled trusted run verification directory. */
+  readonly runsDir?: string
   /** Override max metadata bytes for grant, revocation, and evidence files. */
   readonly maxMetadataBytes?: number
 }
@@ -217,11 +283,8 @@ export interface ExportAfterTaskInput {
   readonly workspaceRoot: string
   readonly turnEndKind: TaskEvidenceTurnEndKind
   readonly exitCode: number
+  readonly hadExecutionFailure?: boolean
   readonly nowUtc?: string
-  readonly catalogLabel?: TaskEvidenceCatalogLabel
-  readonly visibleOn?: string
-  readonly outcome?: TaskEvidenceOutcome
-  readonly failureClass?: TaskEvidenceFailureClass
 }
 
 /** Result of attempting post-task evidence export. */

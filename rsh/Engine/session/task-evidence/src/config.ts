@@ -15,6 +15,8 @@ const configSchema = z.object({
   evidenceRoot: z.string().min(1).optional(),
   grantsPath: z.string().min(1).optional(),
   revocationsPath: z.string().min(1).optional(),
+  assertionsDir: z.string().min(1).optional(),
+  runsDir: z.string().min(1).optional(),
   maxMetadataBytes: z.number().int().min(1024).max(1_048_576).optional(),
 }).strict()
 
@@ -25,6 +27,8 @@ export interface ResolvedTaskEvidenceConfig {
   readonly evidenceRoot: string
   readonly grantsPath: string
   readonly revocationsPath: string
+  readonly assertionsDir: string
+  readonly runsDir: string
   readonly maxMetadataBytes: number
 }
 
@@ -46,12 +50,20 @@ export function parseTaskEvidenceConfig(input?: unknown): ResolvedTaskEvidenceCo
   const revocationsPath = parsed.revocationsPath === undefined
     ? join(evidenceRoot, 'revocations.json')
     : resolve(parsed.revocationsPath)
+  const assertionsDir = parsed.assertionsDir === undefined
+    ? join(evidenceRoot, 'assertions')
+    : resolve(parsed.assertionsDir)
+  const runsDir = parsed.runsDir === undefined
+    ? join(evidenceRoot, 'runs')
+    : resolve(parsed.runsDir)
   return Object.freeze({
     enabled: parsed.enabled,
     rshHome,
     evidenceRoot,
     grantsPath,
     revocationsPath,
+    assertionsDir,
+    runsDir,
     maxMetadataBytes: parsed.maxMetadataBytes ?? DEFAULT_MAX_EVIDENCE_METADATA_BYTES,
   })
 }

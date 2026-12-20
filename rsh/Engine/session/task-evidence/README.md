@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@redspark/rsh-task-evidence` provides the `taskEvidence` Native Host service for exporting minimal, whitelist-redacted `TaskEvidence.v1` artifacts strictly after a Headless or SDK task settles and only when explicitly authorized by a user-controlled grant under `$RSH_HOME`. Export is disabled by default (`enabled: false`), refuses repository-local `.rsi/` directories and symlinked paths, mints random non-session-derived `tev_` identifiers, rejects sensitive patterns, session markers, home paths, overlong strings, and unknown fields without stripping, enforces grant time windows and revocations, preserves append-only `audit.jsonl` records across sample deletion, and never alters the user task exit code on export failure.
+`@redspark/rsh-task-evidence` provides the `taskEvidence` Native Host service for exporting minimal redacted `TaskEvidence.v1` artifacts after Headless or SDK tasks settle, disabled by default (`enabled: false`) and requiring a matching `$RSH_HOME` grant. It verifies actual workspace Git `HEAD`, trusted assertion digests, and `TaskRunVerification.v1` observations so ordinary completions never claim failures and snapshot drift or missing evidence refuses export. Samples stage outside visibility until `'export'` audits commit cleanly with closed safe reason codes, leaving user exit codes unchanged.
 
 ## Table of Contents
 
@@ -43,7 +43,9 @@ Install the Provider in a native Headless or SDK profile. Default profile templa
 | `evidenceRoot` | `<rshHome>/rsi/evidence` | Symlink-free directory outside the workspace and Git root for `samples/` and `audit.jsonl` |
 | `grantsPath` | `<evidenceRoot>/grants.json` | Explicit workspace export authorization registry |
 | `revocationsPath` | `<evidenceRoot>/revocations.json` | Grant revocation list (`RevocationList.v1`) forbidding export and replay |
-| `maxMetadataBytes` | `65536` | UTF-8 byte ceiling for grant, revocation, and evidence JSON files |
+| `assertionsDir` | `<evidenceRoot>/assertions` | Symlink-free user-controlled directory holding trusted `<name>.json` assertion files |
+| `runsDir` | `<evidenceRoot>/runs` | Symlink-free user-controlled directory holding trusted `<workspace_scope>.json` (`TaskRunVerification.v1`) records |
+| `maxMetadataBytes` | `65536` | UTF-8 byte ceiling for grant, revocation, assertion, run, and evidence JSON files |
 
 Configuration is validated with strict Zod schemas at plugin load; unknown fields or invalid limits fail boot immediately.
 

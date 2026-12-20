@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -12,11 +13,11 @@ import { plugin as modelExecutionPlugin } from '@redspark/rsh-native-model-execu
 import { plugin as meterPlugin } from '@redspark/rsh-token-meter/native'
 import { plugin as toolsPlugin } from '@redspark/rsh-native-tools/native'
 import { plugin as taskEvidencePlugin } from '@redspark/rsh-task-evidence/native'
-import { MockAdapter, textResponse } from '../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
+import { MockAdapter, textResponse, toolCallResponse } from '../../../../Tests/test-support/llm-replay/tests/mock-adapter.ts'
 import { createNativeHeadlessApplication, NativeHeadlessApplication, plugin as appPlugin } from '../src/native.ts'
 
-const SNAPSHOT_SHA = '581feaa62c4f55bab1ec9da7fac3b0d46821d0df'
-const ORACLE_SHA = createHash('sha256').update('{"catalog":"initial"}\n').digest('hex')
+const ORACLE_BODY = '{"catalog":"initial"}\n'
+const ORACLE_SHA = createHash('sha256').update(ORACLE_BODY).digest('hex')
 
 const tempDirs: string[] = []
 
@@ -30,19 +31,35 @@ function makeTempDir(prefix: string): string {
   return dir
 }
 
-function writeGrant(grantsPath: string, workspaceRoot: string): void {
-  mkdirSync(join(grantsPath, '..'), { recursive: true })
-  writeFileSync(grantsPath, JSON.stringify({
+function initGitWorkspace(workspace: string): string {
+  mkdirSync(workspace, { recursive: true })
+  execFileSync('git', ['init', '-b', 'main'], { cwd: workspace, stdio: 'ignore' })
+  execFileSync('git', ['config', 'user.email', 'fixture@example.com'], { cwd: workspace, stdio: 'ignore' })
+  execFileSync('git', ['config', 'user.name', 'Fixture'], { cwd: workspace, stdio: 'ignore' })
+  writeFileSync(join(workspace, 'behavior.py'), 'AUTO_REFRESH = False\n', 'utf8')
+  execFileSync('git', ['add', 'behavior.py'], { cwd: workspace, stdio: 'ignore' })
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: workspace, stdio: 'ignore' })
+  return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workspace, encoding: 'utf8' }).trim()
+}
+
+function setupTrustedStore(
+  evidenceRoot: string,
+  workspaceRoot: string,
+  snapshotSha: string,
+  outcome: 'reproduced' | 'not-reproduced',
+): void {
+  mkdirSync(join(evidenceRoot, 'assertions'), { recursive: true })
+  mkdirSync(join(evidenceRoot, 'runs'), { recursive: true })
+  writeFileSync(join(evidenceRoot, 'assertions', 'original-session-before-reselect.json'), ORACLE_BODY, 'utf8')
+  writeFileSync(join(evidenceRoot, 'grants.json'), JSON.stringify({
     schemaVersion: 1,
     grants: [{
       workspaceRoot,
       workspaceScope: 'ws_p2fixture01',
-      repoSnapshot: SNAPSHOT_SHA,
+      repoSnapshot: snapshotSha,
       goal: 'refresh-observation-order',
       allowedContext: ['exit-code', 'turn-end-kind', 'visible-state-label'],
       assertionRef: { name: 'original-session-before-reselect', version: ORACLE_SHA },
-      visibleOn: 'original-session',
-      catalogLabel: 'initial',
       authorization: {
         state: 'granted',
         grant_id: 'grant_p2_fixture_live',
@@ -53,19 +70,32 @@ function writeGrant(grantsPath: string, workspaceRoot: string): void {
       },
     }],
   }, null, 2))
+  writeFileSync(join(evidenceRoot, 'runs', 'ws_p2fixture01.json'), JSON.stringify({
+    schema: 'TaskRunVerification.v1',
+    workspace_scope: 'ws_p2fixture01',
+    repo_snapshot: snapshotSha,
+    assertion_ref: { name: 'original-session-before-reselect', version: ORACLE_SHA },
+    outcome,
+    failure_class: outcome === 'reproduced' ? 'refresh-observation-order' : 'none',
+    catalog_label: outcome === 'reproduced' ? 'initial' : 'absent',
+    visible_on: 'original-session',
+  }, null, 2))
 }
 
 describe('native-headless post-task TaskEvidence export', () => {
-  it('exports on completed, aborted, and failed turns while isolating export boundary errors', async () => {
+  it('classifies ordinary success vs real failures while isolating export boundary errors', async () => {
     const root = makeTempDir('nh-task-evidence-')
     const workspace = join(root, 'workspace')
     const rshHome = join(root, 'rsh-home')
-    mkdirSync(workspace, { recursive: true })
-    writeGrant(join(rshHome, 'rsi', 'evidence', 'grants.json'), workspace)
+    const snapshotSha = initGitWorkspace(workspace)
+    const evidenceRoot = join(rshHome, 'rsi', 'evidence')
+    setupTrustedStore(evidenceRoot, workspace, snapshotSha, 'not-reproduced')
 
     const scope = new NativeScope()
     const model = new MockAdapter([
       textResponse('headless done'),
+      toolCallResponse('call_fail_1', 'missing_tool', {}),
+      textResponse('recovered after tool fail'),
       () => { throw new Error('model stream broke') },
     ])
     let app: NativeHeadlessApplication | undefined
@@ -81,7 +111,7 @@ describe('native-headless post-task TaskEvidence export', () => {
 
     const host = new NativeHost(resolveInstallation([
       { plugin: capture, scope, config: undefined },
-      { plugin: appPlugin, scope, config: { cwd: workspace, provider: 'mock', model: 'parent', systemPrompt: 'Test.', maxSteps: 2 } },
+      { plugin: appPlugin, scope, config: { cwd: workspace, provider: 'mock', model: 'parent', systemPrompt: 'Test.', maxSteps: 3 } },
       { plugin: executionPlugin, scope, config: undefined },
       { plugin: agentPlugin, scope, config: undefined },
       { plugin: toolsPlugin, scope, config: undefined },
@@ -94,25 +124,31 @@ describe('native-headless post-task TaskEvidence export', () => {
     ], 'host'))
     await host.start()
     try {
+      // 1. Ordinary successful turn -> not-reproduced / none
       expect(await app!.run(['complete task'], new AbortController().signal)).toBe(0)
-      const samplesDir = join(rshHome, 'rsi', 'evidence', 'samples')
+      const samplesDir = join(evidenceRoot, 'samples')
       const files1 = readdirSync(samplesDir)
       expect(files1).toHaveLength(1)
       expect(JSON.parse(readFileSync(join(samplesDir, files1[0]!), 'utf8'))).toMatchObject({
-        redacted_result: { turn_end_kind: 'completed', exit_code: 0 },
+        failure_class: 'none',
+        repo_snapshot: snapshotSha,
+        redacted_result: { outcome: 'not-reproduced', turn_end_kind: 'completed', exit_code: 0 },
       })
 
-      // Pre-aborted signal hits 'cause' in settled with signal.aborted = true -> exit_code 130
+      // 2. Turn with real failing tool call (isError tool/result) -> hadExecutionFailure=true -> reproduced allowed
+      setupTrustedStore(evidenceRoot, workspace, snapshotSha, 'reproduced')
+      expect(await app!.run(['tool failure task'], new AbortController().signal)).toBe(0)
+      expect(readdirSync(samplesDir)).toHaveLength(2)
+
+      // 3. Pre-aborted signal hits 'cause' in settled with signal.aborted = true -> exit_code 130
       const abortedCtrl = new AbortController()
       abortedCtrl.abort({ kind: 'user' })
       await expect(app!.run(['aborted task'], abortedCtrl.signal)).rejects.toThrow()
-      const files2 = readdirSync(samplesDir)
-      expect(files2).toHaveLength(2)
+      expect(readdirSync(samplesDir)).toHaveLength(3)
 
-      // Model error hits 'cause' in settled with signal.aborted = false -> exit_code 1
+      // 4. Model error hits 'cause' in settled with signal.aborted = false -> exit_code 1
       await expect(app!.run(['failing task'], new AbortController().signal)).rejects.toThrow('model stream broke')
-      const files3 = readdirSync(samplesDir)
-      expect(files3).toHaveLength(3)
+      expect(readdirSync(samplesDir)).toHaveLength(4)
     } finally {
       await host.stop()
     }

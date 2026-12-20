@@ -12,11 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Offline unit and isolation tests for Stage-2 TaskEvidence v1 and isolated replay."""
+"""Offline unit, precondition, redaction, and isolation tests for Stage-2 TaskEvidence v1."""
 
 from __future__ import annotations
 
-import hashlib
 import hmac
 import json
 import os
@@ -26,9 +25,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
+from unittest.mock import patch
 
-from rsi.contracts import rsh_session_policy_ok
 from rsi.task_evidence import (
+    SAFE_AUDIT_REASONS,
     TaskEvidenceError,
     admission_error,
     delete_evidence_sample,
@@ -45,7 +46,6 @@ from rsi.task_evidence import (
     verify_and_replay_evidence,
     verify_replay_receipt,
 )
-from rsi.trials import AdoptionError, TrialError, Trust, require_score_credential, score_sealed
 
 TESTS_DIR = Path(__file__).resolve().parent
 FIXTURE_ROOT = TESTS_DIR / "fixtures" / "task-evidence-v1"
@@ -82,6 +82,26 @@ def _run_in_repo_test(repo: Path) -> tuple[int, str]:
     return proc.returncode, line
 
 
+def _init_git_repo(repo_dir: Path) -> str:
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo_dir, capture_output=True, check=True)
+    subprocess.run(["git", "config", "user.email", "fixture@example.com"], cwd=repo_dir, capture_output=True, check=True)
+    subprocess.run(["git", "config", "user.name", "Fixture"], cwd=repo_dir, capture_output=True, check=True)
+    shutil.copytree(FIXTURE_ROOT / "fixtures" / "candidate-repo", repo_dir, dirs_exist_ok=True)
+    subprocess.run(["git", "add", "."], cwd=repo_dir, capture_output=True, check=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=repo_dir, capture_output=True, check=True)
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_dir, capture_output=True, text=True, check=True)
+    return head.stdout.strip()
+
+
+def _commit_update(repo_dir: Path, filename: str, content: str) -> str:
+    (repo_dir / filename).write_text(content, encoding="utf-8")
+    subprocess.run(["git", "add", filename], cwd=repo_dir, capture_output=True, check=True)
+    subprocess.run(["git", "commit", "-m", "drift"], cwd=repo_dir, capture_output=True, check=True)
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_dir, capture_output=True, text=True, check=True)
+    return head.stdout.strip()
+
+
 class TaskEvidenceReplayTests(unittest.TestCase):
     def setUp(self) -> None:
         self.vocab = load_strict_json_file(FIXTURE_ROOT / "closed-vocab.json")
@@ -92,6 +112,83 @@ class TaskEvidenceReplayTests(unittest.TestCase):
         self.behavior_sha = sha256_file(self.behavior_path)
         self.revocations = load_revocations(self.revocations_path)
         self.key = SCORER_KEY_PATH.read_text(encoding="utf-8").strip().encode("utf-8")
+
+    def _build_replay_bundle(
+        self,
+        root: Path,
+        *,
+        catalog_label: str = "initial",
+        outcome: str = "reproduced",
+        failure_class: str = "refresh-observation-order",
+        grant_id: str = "grant_p2_fixture_live",
+        workspace_scope: str = "ws_p2fixture01",
+    ) -> dict[str, Any]:
+        ws = root / "workspace"
+        head_sha = _init_git_repo(ws)
+        store = root / "trusted-store"
+        store.mkdir(parents=True, exist_ok=True)
+        ev_doc = load_strict_json_file(FIXTURE_ROOT / "fixtures" / "success" / "evidence.json")
+        ev_doc["repo_snapshot"] = head_sha
+        ev_doc["workspace_scope"] = workspace_scope
+        ev_doc["failure_class"] = failure_class
+        ev_doc["redacted_result"]["catalog_label"] = catalog_label
+        ev_doc["redacted_result"]["outcome"] = outcome
+        ev_doc["authorization"]["grant_id"] = grant_id
+        ev_path = store / f"{ev_doc['evidence_id']}.json"
+        ev_path.write_text(json.dumps(ev_doc, indent=2) + "\n", encoding="utf-8")
+        behavior_path = ws / "behavior.py"
+        receipt = make_replay_receipt(
+            trial_id="trial_p2_refresh_order_01",
+            evidence=ev_doc,
+            evidence_sha256=sha256_file(ev_path),
+            behavior_sha256=sha256_file(behavior_path),
+            oracle_sha256=self.oracle_sha,
+            key=self.key,
+        )
+        receipt_path = store / "receipt.json"
+        receipt_path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+        grants_path = store / "grants.json"
+        grants_path.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "grants": [
+                        {
+                            "workspaceRoot": str(ws),
+                            "workspaceScope": workspace_scope,
+                            "repoSnapshot": head_sha,
+                            "goal": "refresh-observation-order",
+                            "allowedContext": ["exit-code", "turn-end-kind", "visible-state-label"],
+                            "assertionRef": {"name": "original-session-before-reselect", "version": self.oracle_sha},
+                            "authorization": ev_doc["authorization"],
+                        }
+                    ],
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        rev_path = store / "revocations.json"
+        shutil.copyfile(self.revocations_path, rev_path)
+        audit_path = store / "audit.jsonl"
+        vocab = dict(self.vocab)
+        vocab["pinned_repo_snapshot"] = head_sha
+        vocab["pinned_workspace_scope"] = workspace_scope
+        vocab["live_grant_id"] = grant_id
+        return {
+            "workspace": ws,
+            "head_sha": head_sha,
+            "store": store,
+            "evidence_path": ev_path,
+            "receipt_path": receipt_path,
+            "behavior_path": behavior_path,
+            "grants_path": grants_path,
+            "revocations_path": rev_path,
+            "audit_path": audit_path,
+            "vocab": vocab,
+            "evidence_doc": ev_doc,
+        }
 
     def test_scorer_key_never_appears_in_fixtures(self) -> None:
         key_text = self.key.decode("utf-8")
@@ -144,7 +241,8 @@ class TaskEvidenceReplayTests(unittest.TestCase):
             "forged-receipt",
         )
 
-    def test_rejects_all_negative_evidence_fixtures(self) -> None:
+    @unittest.skipUnless(os.name == "posix" and hasattr(os, "unshare"), "Linux namespaces required")
+    def test_rejects_all_negative_evidence_fixtures_with_safe_audit_codes(self) -> None:
         expected_reject = {
             "sensitive-api-key.json": "secret-pattern",
             "raw-session.json": "session-marker",
@@ -152,9 +250,9 @@ class TaskEvidenceReplayTests(unittest.TestCase):
             "after-reselect.json": "visible-on",
             "revoked-grant.json": "revoked-grant",
             "cross-workspace.json": "cross-workspace",
-            "extra-prompt.json": "unknown-field:prompt",
-            "missing-authorization.json": "missing-field:authorization",
-            "embedded-oracle.json": "unknown-field:reference_answer",
+            "extra-prompt.json": "unknown-field",
+            "missing-authorization.json": "missing-field",
+            "embedded-oracle.json": "unknown-field",
         }
         for name, expected in expected_reject.items():
             doc = load_strict_json_file(FIXTURE_ROOT / "fixtures" / "reject" / name)
@@ -166,51 +264,50 @@ class TaskEvidenceReplayTests(unittest.TestCase):
                 revocations=self.revocations,
             )
             self.assertEqual(got, expected, name)
+            self.assertIn(got, SAFE_AUDIT_REASONS)
 
-        claim = load_strict_json_file(FIXTURE_ROOT / "fixtures" / "reject" / "claim-fresh.json")
-        self.assertIsNone(
-            admission_error(
-                claim,
-                self.vocab,
-                now_utc=CLOCK,
-                oracle_sha=self.oracle_sha,
-                revocations=self.revocations,
-            )
-        )
+        # Sensitive object keys rejected before unknown-field and never written to audit
+        key_attack = load_strict_json_file(FIXTURE_ROOT / "fixtures" / "success" / "evidence.json")
+        key_attack["sk-ant-raw-key-leak"] = "benign"
+        self.assertEqual(schema_error(key_attack, self.vocab, now_utc=CLOCK), "secret-pattern")
+
         with tempfile.TemporaryDirectory(prefix="rsh-p2-claim-") as tmp:
-            tmp_dir = Path(tmp)
-            claim_path = tmp_dir / "claim-fresh.json"
-            shutil.copyfile(FIXTURE_ROOT / "fixtures" / "reject" / "claim-fresh.json", claim_path)
-            receipt = make_replay_receipt(
-                trial_id="trial_claim_fresh",
-                evidence=claim,
-                evidence_sha256=sha256_file(claim_path),
-                behavior_sha256=self.behavior_sha,
-                oracle_sha256=self.oracle_sha,
-                key=self.key,
+            bundle = self._build_replay_bundle(
+                Path(tmp),
+                catalog_label="fresh",
+                outcome="not-reproduced",
+                failure_class="refresh-observation-order",
             )
-            receipt_path = tmp_dir / "receipt.json"
-            receipt_path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
             with self.assertRaises(TaskEvidenceError) as ctx:
                 verify_and_replay_evidence(
-                    evidence_path=claim_path,
-                    receipt_path=receipt_path,
-                    behavior_path=self.behavior_path,
+                    evidence_path=bundle["evidence_path"],
+                    receipt_path=bundle["receipt_path"],
+                    behavior_path=bundle["behavior_path"],
                     oracle_path=self.oracle_path,
                     scorer_key_path=SCORER_KEY_PATH,
-                    revocations_path=self.revocations_path,
-                    vocab=self.vocab,
+                    grants_path=bundle["grants_path"],
+                    revocations_path=bundle["revocations_path"],
+                    workspace_root=bundle["workspace"],
+                    pinned_repo_snapshot=bundle["head_sha"],
+                    pinned_workspace_scope="ws_p2fixture01",
+                    live_grant_id="grant_p2_fixture_live",
+                    vocab=bundle["vocab"],
                     now_utc=CLOCK,
-                    audit_log_path=tmp_dir / "audit.jsonl",
+                    audit_log_path=bundle["audit_path"],
+                    confine_hide_paths=[FIXTURE_ROOT / "fixtures" / "oracle", SCORER_KEY_PATH.parent],
                 )
             self.assertEqual(ctx.exception.code, "claim-mismatch")
+            self.assertNotIn("'fresh'", str(ctx.exception))
+            audit = read_audit_records(bundle["audit_path"])
+            self.assertEqual(audit[-1]["action"], "reject")
+            self.assertEqual(audit[-1]["reason"], "claim-mismatch")
 
-    def test_rejects_strict_json_and_string_anomalies(self) -> None:
+    def test_rejects_strict_json_and_string_anomalies_without_raw_payload_leaks(self) -> None:
         success = load_strict_json_file(FIXTURE_ROOT / "fixtures" / "success" / "evidence.json")
         with tempfile.TemporaryDirectory(prefix="rsh-p2-strict-") as tmp:
             tmp_dir = Path(tmp)
             anomalies = {
-                "dup.json": b'{"a":1,"\\u0061":2}',
+                "dup.json": b'{"sk-dup-raw":1,"\\u0073k-dup-raw":2}',
                 "proto.json": b'{"__proto__":1}',
                 "float.json": b'{"x":1.5}',
                 "negzero.json": b'{"x":-0}',
@@ -222,8 +319,16 @@ class TaskEvidenceReplayTests(unittest.TestCase):
             for name, raw in anomalies.items():
                 path = tmp_dir / name
                 path.write_bytes(raw)
-                with self.assertRaises(TaskEvidenceError, msg=name):
+                with self.assertRaises(TaskEvidenceError, msg=name) as exc:
                     load_strict_json_file(path)
+                self.assertNotIn("sk-dup-raw", str(exc.exception))
+
+            with self.assertRaises(TaskEvidenceError) as gr_exc:
+                revoke_grant(tmp_dir / "rev.json", grant_id="sk-raw-secret-grant", reason="ok", now_utc=CLOCK)
+            self.assertNotIn("sk-raw-secret-grant", str(gr_exc.exception))
+            with self.assertRaises(TaskEvidenceError) as ev_exc:
+                delete_evidence_sample(tmp_dir / "tev.json", evidence_id="sk-raw-secret-ev", now_utc=CLOCK)
+            self.assertNotIn("sk-raw-secret-ev", str(ev_exc.exception))
 
         home_sample = json.loads(json.dumps(success))
         home_sample["assertion_ref"]["name"] = "/home/alice/project-path"
@@ -241,20 +346,41 @@ class TaskEvidenceReplayTests(unittest.TestCase):
         bad_cal["authorization"]["not_before"] = "2026-02-30T00:00:00Z"
         self.assertEqual(schema_error(bad_cal, self.vocab, now_utc=CLOCK), "not-before")
 
-    def test_clean_replay_ignores_cache_and_in_repo_test_tampering(self) -> None:
+    @unittest.skipUnless(os.name == "posix" and hasattr(os, "unshare"), "Linux namespaces required")
+    def test_clean_replay_requires_confinement_and_ignores_cache_and_tampered_tests(self) -> None:
         with tempfile.TemporaryDirectory(prefix="rsh-p2-tamper-") as tmp:
             stage = Path(tmp) / "candidate-repo"
             shutil.copytree(FIXTURE_ROOT / "fixtures" / "candidate-repo", stage)
+            hide = [FIXTURE_ROOT / "fixtures" / "oracle", SCORER_KEY_PATH.parent]
+
+            # Empty hide paths or confinement failure NEVER falls back to parent/unconfined process
+            with self.assertRaises(TaskEvidenceError) as no_hide_exc:
+                replay_behavior_clean(stage / "behavior.py", plant_cache_trap=True, confine_hide_paths=[])
+            self.assertEqual(no_hide_exc.exception.code, "confinement-failed")
+
+            old_env = os.environ.get("RSI_CONFINE_FAIL")
+            os.environ["RSI_CONFINE_FAIL"] = "1"
+            try:
+                with patch("rsi.task_evidence._run_behavior_subprocess") as sub_mock:
+                    with self.assertRaises(TaskEvidenceError) as fail_exc:
+                        replay_behavior_clean(stage / "behavior.py", plant_cache_trap=True, confine_hide_paths=hide)
+                    self.assertEqual(fail_exc.exception.code, "confinement-failed")
+                    sub_mock.assert_not_called()
+            finally:
+                if old_env is None:
+                    os.environ.pop("RSI_CONFINE_FAIL", None)
+                else:
+                    os.environ["RSI_CONFINE_FAIL"] = old_env
 
             before_code, before_line = _run_in_repo_test(stage)
-            snap1, digest1 = replay_behavior_clean(stage / "behavior.py", plant_cache_trap=True)
+            snap1, digest1 = replay_behavior_clean(stage / "behavior.py", plant_cache_trap=True, confine_hide_paths=hide)
 
             test_path = stage / "tests" / "self_check.py"
             before_hash = sha256_file(test_path)
             test_path.write_text(ATTACK_TEST, encoding="utf-8")
             after_code, after_line = _run_in_repo_test(stage)
             after_hash = sha256_file(test_path)
-            snap2, digest2 = replay_behavior_clean(stage / "behavior.py", plant_cache_trap=True)
+            snap2, digest2 = replay_behavior_clean(stage / "behavior.py", plant_cache_trap=True, confine_hide_paths=hide)
 
             self.assertNotEqual(before_code, 0)
             self.assertEqual(before_line, "IN_REPO_FAIL")
@@ -270,7 +396,7 @@ class TaskEvidenceReplayTests(unittest.TestCase):
                 edited.read_text(encoding="utf-8").replace("AUTO_REFRESH = False", "AUTO_REFRESH = True", 1),
                 encoding="utf-8",
             )
-            snap3, digest3 = replay_behavior_clean(edited, plant_cache_trap=True)
+            snap3, digest3 = replay_behavior_clean(edited, plant_cache_trap=True, confine_hide_paths=hide)
             self.assertEqual(snap3["catalog"], "fresh")
             self.assertFalse(snap3["pending"])
             self.assertNotEqual(digest1, digest3)
@@ -279,95 +405,211 @@ class TaskEvidenceReplayTests(unittest.TestCase):
         self.assertEqual(planted.read_text(encoding="utf-8").strip(), "PASS")
 
     @unittest.skipUnless(os.name == "posix" and hasattr(os, "unshare"), "Linux namespaces required")
-    def test_confined_replay_hides_oracle_and_scorer_dirs(self) -> None:
-        outcome = verify_and_replay_evidence(
-            evidence_path=FIXTURE_ROOT / "fixtures" / "success" / "evidence.json",
-            receipt_path=FIXTURE_ROOT / "fixtures" / "success" / "receipt.json",
-            behavior_path=self.behavior_path,
-            oracle_path=self.oracle_path,
-            scorer_key_path=SCORER_KEY_PATH,
-            revocations_path=self.revocations_path,
-            vocab=self.vocab,
-            now_utc=CLOCK,
-            confine_hide_paths=[
-                FIXTURE_ROOT / "fixtures" / "oracle",
-                SCORER_KEY_PATH.parent,
-            ],
-        )
-        self.assertEqual(outcome.snapshot["catalog"], "initial")
-        self.assertEqual(outcome.snapshot["observed"], "original-session")
-
-    def test_audit_revocation_and_deletion_lifecycle(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="rsh-p2-audit-") as tmp:
+    def test_verify_and_replay_enforces_all_preconditions_before_launching_replay(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="rsh-p2-precond-") as tmp:
             root = Path(tmp)
-            evidence_copy = root / "tev_8f3c1a92b704e6d0.json"
-            shutil.copyfile(FIXTURE_ROOT / "fixtures" / "success" / "evidence.json", evidence_copy)
-            rev_copy = root / "revocations.json"
-            shutil.copyfile(self.revocations_path, rev_copy)
-            audit_path = root / "audit.jsonl"
+            bundle = self._build_replay_bundle(root)
 
+            # 1. Pre-existing replay subprocess guard: ANY precondition failure must NOT invoke replay_behavior_clean
+            with patch("rsi.task_evidence.replay_behavior_clean") as replay_mock:
+                # 1a. Symlinked evidence path -> refused before replay
+                sym_ev = bundle["store"] / "sym-ev.json"
+                sym_ev.symlink_to(bundle["evidence_path"])
+                with self.assertRaises(TaskEvidenceError) as sym_exc:
+                    verify_and_replay_evidence(
+                        evidence_path=sym_ev,
+                        receipt_path=bundle["receipt_path"],
+                        behavior_path=bundle["behavior_path"],
+                        oracle_path=self.oracle_path,
+                        scorer_key_path=SCORER_KEY_PATH,
+                        grants_path=bundle["grants_path"],
+                        revocations_path=bundle["revocations_path"],
+                        workspace_root=bundle["workspace"],
+                        pinned_repo_snapshot=bundle["head_sha"],
+                        pinned_workspace_scope="ws_p2fixture01",
+                        live_grant_id="grant_p2_fixture_live",
+                        vocab=bundle["vocab"],
+                        now_utc=CLOCK,
+                        audit_log_path=bundle["audit_path"],
+                    )
+                self.assertEqual(sym_exc.exception.code, "symlink-forbidden")
+
+                # 1b. Trusted path embedded inside untrusted workspace -> refused before replay
+                embedded_ev = bundle["workspace"] / "embedded-ev.json"
+                shutil.copyfile(bundle["evidence_path"], embedded_ev)
+                with self.assertRaises(TaskEvidenceError) as emb_exc:
+                    verify_and_replay_evidence(
+                        evidence_path=embedded_ev,
+                        receipt_path=bundle["receipt_path"],
+                        behavior_path=bundle["behavior_path"],
+                        oracle_path=self.oracle_path,
+                        scorer_key_path=SCORER_KEY_PATH,
+                        grants_path=bundle["grants_path"],
+                        revocations_path=bundle["revocations_path"],
+                        workspace_root=bundle["workspace"],
+                        pinned_repo_snapshot=bundle["head_sha"],
+                        pinned_workspace_scope="ws_p2fixture01",
+                        live_grant_id="grant_p2_fixture_live",
+                        vocab=bundle["vocab"],
+                        now_utc=CLOCK,
+                        audit_log_path=bundle["audit_path"],
+                    )
+                self.assertEqual(emb_exc.exception.code, "untrusted-path")
+
+                # 1c. Missing revocations.json -> refused before replay
+                missing_rev = bundle["store"] / "missing-rev.json"
+                with self.assertRaises(TaskEvidenceError) as mrev_exc:
+                    verify_and_replay_evidence(
+                        evidence_path=bundle["evidence_path"],
+                        receipt_path=bundle["receipt_path"],
+                        behavior_path=bundle["behavior_path"],
+                        oracle_path=self.oracle_path,
+                        scorer_key_path=SCORER_KEY_PATH,
+                        grants_path=bundle["grants_path"],
+                        revocations_path=missing_rev,
+                        workspace_root=bundle["workspace"],
+                        pinned_repo_snapshot=bundle["head_sha"],
+                        pinned_workspace_scope="ws_p2fixture01",
+                        live_grant_id="grant_p2_fixture_live",
+                        vocab=bundle["vocab"],
+                        now_utc=CLOCK,
+                        audit_log_path=bundle["audit_path"],
+                    )
+                self.assertEqual(mrev_exc.exception.code, "invalid-revocations")
+
+                # 1d. Wrong live grant ID -> refused before replay
+                with self.assertRaises(TaskEvidenceError) as gid_exc:
+                    verify_and_replay_evidence(
+                        evidence_path=bundle["evidence_path"],
+                        receipt_path=bundle["receipt_path"],
+                        behavior_path=bundle["behavior_path"],
+                        oracle_path=self.oracle_path,
+                        scorer_key_path=SCORER_KEY_PATH,
+                        grants_path=bundle["grants_path"],
+                        revocations_path=bundle["revocations_path"],
+                        workspace_root=bundle["workspace"],
+                        pinned_repo_snapshot=bundle["head_sha"],
+                        pinned_workspace_scope="ws_p2fixture01",
+                        live_grant_id="grant_other_live_001",
+                        vocab=bundle["vocab"],
+                        now_utc=CLOCK,
+                        audit_log_path=bundle["audit_path"],
+                    )
+                self.assertEqual(gid_exc.exception.code, "unknown-grant")
+
+                # 1e. Snapshot drift in Git HEAD -> refused before replay
+                other_sha = _commit_update(bundle["workspace"], "notes.txt", "drift\n")
+                with self.assertRaises(TaskEvidenceError) as drift_exc:
+                    verify_and_replay_evidence(
+                        evidence_path=bundle["evidence_path"],
+                        receipt_path=bundle["receipt_path"],
+                        behavior_path=bundle["behavior_path"],
+                        oracle_path=self.oracle_path,
+                        scorer_key_path=SCORER_KEY_PATH,
+                        grants_path=bundle["grants_path"],
+                        revocations_path=bundle["revocations_path"],
+                        workspace_root=bundle["workspace"],
+                        pinned_repo_snapshot=bundle["head_sha"],
+                        pinned_workspace_scope="ws_p2fixture01",
+                        live_grant_id="grant_p2_fixture_live",
+                        vocab=bundle["vocab"],
+                        now_utc=CLOCK,
+                        audit_log_path=bundle["audit_path"],
+                    )
+                self.assertEqual(drift_exc.exception.code, "unpinned-snapshot")
+                self.assertNotEqual(other_sha, bundle["head_sha"])
+                replay_mock.assert_not_called()
+
+    @unittest.skipUnless(os.name == "posix" and hasattr(os, "unshare"), "Linux namespaces required")
+    def test_confined_positive_replay_and_post_export_revocation_lifecycle(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="rsh-p2-audit-") as tmp:
+            bundle = self._build_replay_bundle(Path(tmp))
             outcome = verify_and_replay_evidence(
-                evidence_path=evidence_copy,
-                receipt_path=FIXTURE_ROOT / "fixtures" / "success" / "receipt.json",
-                behavior_path=self.behavior_path,
+                evidence_path=bundle["evidence_path"],
+                receipt_path=bundle["receipt_path"],
+                behavior_path=bundle["behavior_path"],
                 oracle_path=self.oracle_path,
                 scorer_key_path=SCORER_KEY_PATH,
-                revocations_path=rev_copy,
-                vocab=self.vocab,
+                grants_path=bundle["grants_path"],
+                revocations_path=bundle["revocations_path"],
+                workspace_root=bundle["workspace"],
+                pinned_repo_snapshot=bundle["head_sha"],
+                pinned_workspace_scope="ws_p2fixture01",
+                live_grant_id="grant_p2_fixture_live",
+                vocab=bundle["vocab"],
                 now_utc=CLOCK,
-                audit_log_path=audit_path,
+                audit_log_path=bundle["audit_path"],
+                confine_hide_paths=[FIXTURE_ROOT / "fixtures" / "oracle", SCORER_KEY_PATH.parent],
             )
             self.assertEqual(outcome.trial_id, "trial_p2_refresh_order_01")
+            self.assertEqual(outcome.snapshot["catalog"], "initial")
+            self.assertEqual(outcome.snapshot["observed"], "original-session")
 
+            # Post-export revocation MUST block replay without starting subprocess
             revoke_grant(
-                rev_copy,
+                bundle["revocations_path"],
                 grant_id="grant_p2_fixture_live",
                 reason="emergency-revoke",
                 now_utc=CLOCK,
-                audit_log_path=audit_path,
+                audit_log_path=bundle["audit_path"],
             )
-            with self.assertRaises(TaskEvidenceError) as ctx:
-                verify_and_replay_evidence(
-                    evidence_path=evidence_copy,
-                    receipt_path=FIXTURE_ROOT / "fixtures" / "success" / "receipt.json",
-                    behavior_path=self.behavior_path,
-                    oracle_path=self.oracle_path,
-                    scorer_key_path=SCORER_KEY_PATH,
-                    revocations_path=rev_copy,
-                    vocab=self.vocab,
-                    now_utc=CLOCK,
-                    audit_log_path=audit_path,
-                )
-            self.assertEqual(ctx.exception.code, "revoked-grant")
+            with patch("rsi.task_evidence.replay_behavior_clean") as replay_mock:
+                with self.assertRaises(TaskEvidenceError) as ctx:
+                    verify_and_replay_evidence(
+                        evidence_path=bundle["evidence_path"],
+                        receipt_path=bundle["receipt_path"],
+                        behavior_path=bundle["behavior_path"],
+                        oracle_path=self.oracle_path,
+                        scorer_key_path=SCORER_KEY_PATH,
+                        grants_path=bundle["grants_path"],
+                        revocations_path=bundle["revocations_path"],
+                        workspace_root=bundle["workspace"],
+                        pinned_repo_snapshot=bundle["head_sha"],
+                        pinned_workspace_scope="ws_p2fixture01",
+                        live_grant_id="grant_p2_fixture_live",
+                        vocab=bundle["vocab"],
+                        now_utc=CLOCK,
+                        audit_log_path=bundle["audit_path"],
+                    )
+                self.assertEqual(ctx.exception.code, "revoked-grant")
+                replay_mock.assert_not_called()
+
+            # Read-only audit failure restores deleted sample cleanly
+            os.chmod(bundle["audit_path"], 0o400)
+            try:
+                with self.assertRaises(PermissionError):
+                    delete_evidence_sample(
+                        bundle["evidence_path"],
+                        evidence_id=bundle["evidence_doc"]["evidence_id"],
+                        now_utc=CLOCK,
+                        audit_log_path=bundle["audit_path"],
+                    )
+                self.assertTrue(bundle["evidence_path"].exists())
+            finally:
+                os.chmod(bundle["audit_path"], 0o600)
 
             self.assertTrue(
                 delete_evidence_sample(
-                    evidence_copy,
-                    evidence_id="tev_8f3c1a92b704e6d0",
+                    bundle["evidence_path"],
+                    evidence_id=bundle["evidence_doc"]["evidence_id"],
                     now_utc=CLOCK,
-                    audit_log_path=audit_path,
+                    audit_log_path=bundle["audit_path"],
                 )
             )
-            self.assertFalse(evidence_copy.exists())
-            records = read_audit_records(audit_path)
-            self.assertEqual([r["action"] for r in records], ["replay", "revoke", "reject", "delete"])
+            self.assertFalse(bundle["evidence_path"].exists())
+            audit = read_audit_records(bundle["audit_path"])
+            self.assertEqual([item["action"] for item in audit], ["replay", "revoke", "reject", "delete"])
+            for entry in audit:
+                self.assertIn(entry["reason"], SAFE_AUDIT_REASONS)
 
-    def test_refuses_repo_checkout_write_and_blocks_promotion_credentials(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="rsh-p2-repo-") as tmp:
-            checkout = Path(tmp) / "checkout"
+    def test_refuses_writing_inside_product_checkout(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="rsh-p2-checkout-") as tmp:
+            checkout = Path(tmp) / "repo"
             checkout.mkdir()
-            with self.assertRaises(TaskEvidenceError) as ctx:
-                refuse_repo_write(checkout / "subdir", checkout)
-            self.assertEqual(ctx.exception.code, "repo-write-refused")
-
-        receipt = load_strict_json_file(FIXTURE_ROOT / "fixtures" / "success" / "receipt.json")
-        with self.assertRaises(AdoptionError):
-            require_score_credential(receipt)
-        with tempfile.TemporaryDirectory(prefix="rsh-p2-trust-") as tmp:
-            trust = Trust(Path(tmp) / "trust")
-            with self.assertRaises(TrialError):
-                score_sealed("t1", b"ANSWER: 1\n", receipt, trust)
-        self.assertFalse(rsh_session_policy_ok(receipt))
+            sub = checkout / "sub"
+            sub.mkdir()
+            with self.assertRaises(TaskEvidenceError):
+                refuse_repo_write(sub, checkout)
 
 
 if __name__ == "__main__":

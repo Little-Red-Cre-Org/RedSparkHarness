@@ -588,7 +588,10 @@ export class NativeSdkApplication implements NativeApplication {
     const accepted = Promise.withResolvers<string>()
     const admission: NativeSdkTurnAdmission = { received: false, controller: new AbortController(), settled: Promise.resolve() }
     const task = (async () => {
-      let turnEndKind: TaskEvidenceTurnEndKind = 'absent'
+      const evidenceObs: { turnEndKind: TaskEvidenceTurnEndKind; hadToolFailure: boolean } = {
+        turnEndKind: 'absent',
+        hadToolFailure: false,
+      }
       let turnExitCode = 1
       let shouldExportEvidence = false
       try {
@@ -639,8 +642,11 @@ export class NativeSdkApplication implements NativeApplication {
             },
             onChunk: (chunk): void => { transport.notify('session.chunk', { sessionId, chunk }) }, onEvent: (event) => {
               this.notifySessionEvent(transport, sessionId, event)
+              if (event.type === 'tool/result' && event.data.message.content.some(b => b.isError)) {
+                evidenceObs.hadToolFailure = true
+              }
               if (event.type === 'turn/end') {
-                turnEndKind = toTaskEvidenceTurnEndKind(event.data.reason)
+                evidenceObs.turnEndKind = toTaskEvidenceTurnEndKind(event.data.reason)
               }
               const messageId = message?.id
               if (!admission.received && messageId !== undefined && event.type === 'agent/inbox/spliced'
@@ -663,7 +669,8 @@ export class NativeSdkApplication implements NativeApplication {
       } finally {
         if (this.activeTurns.get(sessionId) === admission) this.activeTurns.delete(sessionId)
         if (shouldExportEvidence && admission.received && this.rootWorkspaceCwd !== undefined) {
-          await this.exportTaskEvidenceSafely(this.rootWorkspaceCwd, turnEndKind, turnExitCode)
+          const hadFailure = evidenceObs.hadToolFailure || turnExitCode !== 0 || evidenceObs.turnEndKind !== 'completed'
+          await this.exportTaskEvidenceSafely(this.rootWorkspaceCwd, evidenceObs.turnEndKind, turnExitCode, hadFailure)
         }
         if (admission.received) transport.notify('session.status', { sessionId, status: 'idle' })
       }
@@ -678,6 +685,7 @@ export class NativeSdkApplication implements NativeApplication {
     workspaceRoot: string,
     turnEndKind: TaskEvidenceTurnEndKind,
     exitCode: number,
+    hadExecutionFailure: boolean,
   ): Promise<void> {
     let service: NativeTaskEvidence | undefined
     try {
@@ -688,7 +696,7 @@ export class NativeSdkApplication implements NativeApplication {
     }
     if (service === undefined || !service.enabled) return
     try {
-      await service.exportAfterTask({ workspaceRoot, turnEndKind, exitCode })
+      await service.exportAfterTask({ workspaceRoot, turnEndKind, exitCode, hadExecutionFailure })
     } catch {
       /* Post-task evidence export is best-effort so boundary or I/O failures never alter SDK turn idle settlement. */
     }
