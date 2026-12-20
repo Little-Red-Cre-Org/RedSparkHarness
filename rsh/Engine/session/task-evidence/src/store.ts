@@ -271,7 +271,7 @@ interface GitWorkspaceState {
 
 function resolveGitWorkspaceState(canonicalWorkspace: string, gitRoot: string): GitWorkspaceState | undefined {
   if (!fs.existsSync(join(gitRoot, '.git'))) return undefined
-  const opts = { encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'ignore'] as const }
+  const opts = { encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'ignore'] as ['ignore', 'pipe', 'ignore'] }
   try {
     const toplevel = execFileSync('git', ['-C', canonicalWorkspace, 'rev-parse', '--show-toplevel'], opts).trim()
     if (fs.realpathSync(toplevel) !== gitRoot) return undefined
