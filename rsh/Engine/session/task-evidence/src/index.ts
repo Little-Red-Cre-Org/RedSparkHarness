@@ -7,6 +7,7 @@
 
 export { parseTaskEvidenceConfig, type ResolvedTaskEvidenceConfig } from './config.ts'
 export {
+  beginTurnEvidenceExecution,
   deleteTaskEvidence,
   exportTaskEvidence,
   readTaskEvidenceAuditLog,
@@ -18,11 +19,13 @@ export {
   ASSERTION_NAME_PATTERN,
   DEFAULT_MAX_EVIDENCE_METADATA_BYTES,
   EVIDENCE_ID_PATTERN,
+  EXECUTION_ID_PATTERN,
   GRANT_ID_PATTERN,
   MAX_EVIDENCE_STRING_CODE_POINTS,
   REPO_SNAPSHOT_PATTERN,
   REPLAY_RECEIPT_SCHEMA,
   REVOCATION_LIST_SCHEMA,
+  RUN_EXECUTION_ID_PATTERN,
   SHA256_HEX_PATTERN,
   TASK_EVIDENCE_ALLOWED_CONTEXT,
   TASK_EVIDENCE_APPROVERS,
@@ -59,6 +62,7 @@ export {
   type TaskEvidenceV1,
   type TaskEvidenceVisibleOn,
   type TaskRunVerificationV1,
+  type TurnEvidenceBinding,
   type WorkspaceExportGrant,
   type WorkspaceExportGrantRegistry,
 } from './types.ts'

@@ -23,7 +23,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -32,6 +34,7 @@ from rsi.task_evidence import (
     SAFE_AUDIT_REASONS,
     TaskEvidenceError,
     admission_error,
+    append_audit_record,
     delete_evidence_sample,
     load_revocations,
     load_strict_json_file,
@@ -610,6 +613,368 @@ class TaskEvidenceReplayTests(unittest.TestCase):
             sub.mkdir()
             with self.assertRaises(TaskEvidenceError):
                 refuse_repo_write(sub, checkout)
+
+    @unittest.skipUnless(os.name == "posix" and hasattr(os, "unshare"), "Linux namespaces required")
+    def test_public_replay_entrypoints_self_enforce_minimal_root_and_network_isolation(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="rsh-p2-iso-") as tmp:
+            root = Path(tmp)
+            probe_secret = root / "host_probe.txt"
+            probe_secret.write_text("SECRET_OUTSIDE_CHROOT", encoding="utf-8")
+            behavior_file = root / "probe_behavior.py"
+            behavior_file.write_text(
+                "\n".join(
+                    [
+                        "import os, socket",
+                        "def run_original_session():",
+                        "    root_entries = sorted(os.listdir('/'))",
+                        f"    probe_exists = os.path.exists({str(probe_secret)!r})",
+                        "    net_blocked = False",
+                        "    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)",
+                        "    sock.settimeout(1.0)",
+                        "    try:",
+                        "        sock.connect(('192.0.2.1', 80))",
+                        "    except OSError:",
+                        "        net_blocked = True",
+                        "    finally:",
+                        "        sock.close()",
+                        "    return {'root_entries': root_entries, 'probe_exists': probe_exists, 'net_blocked': net_blocked}",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            # Public replay_behavior_clean called DIRECTLY with NO confine_hide_paths or caller wrapper
+            snapshot, digest = replay_behavior_clean(behavior_file)
+            self.assertEqual(len(digest), 64)
+            self.assertFalse(snapshot["probe_exists"])
+            self.assertTrue(snapshot["net_blocked"])
+            self.assertIn("work", snapshot["root_entries"])
+            for forbidden in ("home", "tmp", "etc", "proc", "var"):
+                self.assertNotIn(forbidden, snapshot["root_entries"])
+
+            # Any confinement or network isolation failure MUST abort before candidate launch (no fallback)
+            for env_key in ("RSI_CONFINE_FAIL", "RSI_NET_ISOLATE_FAIL"):
+                old_val = os.environ.get(env_key)
+                os.environ[env_key] = "1"
+                try:
+                    with patch("rsi.task_evidence._run_behavior_subprocess") as sub_mock:
+                        with self.assertRaises(TaskEvidenceError) as exc:
+                            replay_behavior_clean(behavior_file)
+                        self.assertEqual(exc.exception.code, "confinement-failed")
+                        sub_mock.assert_not_called()
+                finally:
+                    if old_val is None:
+                        os.environ.pop(env_key, None)
+                    else:
+                        os.environ[env_key] = old_val
+
+            bundle = self._build_replay_bundle(root / "bundle")
+            old_net = os.environ.get("RSI_NET_ISOLATE_FAIL")
+            os.environ["RSI_NET_ISOLATE_FAIL"] = "1"
+            try:
+                with patch("rsi.task_evidence._run_behavior_subprocess") as sub_mock:
+                    with self.assertRaises(TaskEvidenceError) as vr_exc:
+                        verify_and_replay_evidence(
+                            evidence_path=bundle["evidence_path"],
+                            receipt_path=bundle["receipt_path"],
+                            behavior_path=bundle["behavior_path"],
+                            oracle_path=self.oracle_path,
+                            scorer_key_path=SCORER_KEY_PATH,
+                            grants_path=bundle["grants_path"],
+                            revocations_path=bundle["revocations_path"],
+                            workspace_root=bundle["workspace"],
+                            pinned_repo_snapshot=bundle["head_sha"],
+                            pinned_workspace_scope="ws_p2fixture01",
+                            live_grant_id="grant_p2_fixture_live",
+                            vocab=bundle["vocab"],
+                            now_utc=CLOCK,
+                            audit_log_path=bundle["audit_path"],
+                        )
+                    self.assertEqual(vr_exc.exception.code, "confinement-failed")
+                    sub_mock.assert_not_called()
+            finally:
+                if old_net is None:
+                    os.environ.pop("RSI_NET_ISOLATE_FAIL", None)
+                else:
+                    os.environ["RSI_NET_ISOLATE_FAIL"] = old_net
+
+    def test_standard_traceback_exception_chain_audit_and_cli_stderr_sanitized(self) -> None:
+        sensitive_tokens = [
+            "sk-dup-chain-secret",
+            "sk-ant-ev-leak-999",
+            "sk-sym-path-leak",
+            "session/end-seed",
+            "/home/alice/secret-ws",
+        ]
+        with tempfile.TemporaryDirectory(prefix="rsh-p2-tb-") as tmp:
+            root = Path(tmp)
+            dup_json = root / "dup.json"
+            dup_json.write_bytes(b'{"sk-dup-chain-secret":1,"\\u0073k-dup-chain-secret":2}')
+            with self.assertRaises(TaskEvidenceError) as dup_ctx:
+                load_strict_json_file(dup_json)
+            self.assertEqual(dup_ctx.exception.code, "strict-json")
+            self.assertIsNone(dup_ctx.exception.__cause__)
+            self.assertIsNone(dup_ctx.exception.__context__)
+            tb_dup = "".join(traceback.format_exception(type(dup_ctx.exception), dup_ctx.exception, dup_ctx.exception.__traceback__))
+            self.assertIn("strict-json", tb_dup)
+            self.assertNotIn("The above exception", tb_dup)
+            self.assertNotIn("During handling of", tb_dup)
+            for tok in sensitive_tokens:
+                self.assertNotIn(tok, tb_dup)
+
+            # Verify full bundle verify_and_replay_evidence traceback & audit sanitization
+            bundle = self._build_replay_bundle(root / "bundle")
+            poisoned = dict(bundle["evidence_doc"])
+            poisoned["assertion_ref"] = {
+                "name": "sk-ant-ev-leak-999",
+                "version": poisoned["assertion_ref"]["version"],
+            }
+            poisoned_path = bundle["store"] / "poisoned-ev.json"
+            poisoned_path.write_text(json.dumps(poisoned), encoding="utf-8")
+
+            with self.assertRaises(TaskEvidenceError) as ver_ctx:
+                verify_and_replay_evidence(
+                    evidence_path=poisoned_path,
+                    receipt_path=bundle["receipt_path"],
+                    behavior_path=bundle["behavior_path"],
+                    oracle_path=self.oracle_path,
+                    scorer_key_path=SCORER_KEY_PATH,
+                    grants_path=bundle["grants_path"],
+                    revocations_path=bundle["revocations_path"],
+                    workspace_root=bundle["workspace"],
+                    pinned_repo_snapshot=bundle["head_sha"],
+                    pinned_workspace_scope="ws_p2fixture01",
+                    live_grant_id="grant_p2_fixture_live",
+                    vocab=bundle["vocab"],
+                    now_utc=CLOCK,
+                    audit_log_path=bundle["audit_path"],
+                )
+            self.assertEqual(ver_ctx.exception.code, "secret-pattern")
+            self.assertIsNone(ver_ctx.exception.__cause__)
+            self.assertIsNone(ver_ctx.exception.__context__)
+            tb_ver = "".join(traceback.format_exception(type(ver_ctx.exception), ver_ctx.exception, ver_ctx.exception.__traceback__))
+            self.assertIn("secret-pattern", tb_ver)
+            self.assertNotIn("The above exception", tb_ver)
+            self.assertNotIn("During handling of", tb_ver)
+            for tok in sensitive_tokens:
+                self.assertNotIn(tok, tb_ver)
+
+            # Symlink with sensitive filename segment never leaks path in full standard traceback
+            sym_secret = bundle["store"] / "sk-sym-path-leak.json"
+            sym_secret.symlink_to(bundle["evidence_path"])
+            with self.assertRaises(TaskEvidenceError) as sym_ctx:
+                verify_and_replay_evidence(
+                    evidence_path=sym_secret,
+                    receipt_path=bundle["receipt_path"],
+                    behavior_path=bundle["behavior_path"],
+                    oracle_path=self.oracle_path,
+                    scorer_key_path=SCORER_KEY_PATH,
+                    grants_path=bundle["grants_path"],
+                    revocations_path=bundle["revocations_path"],
+                    workspace_root=bundle["workspace"],
+                    pinned_repo_snapshot=bundle["head_sha"],
+                    pinned_workspace_scope="ws_p2fixture01",
+                    live_grant_id="grant_p2_fixture_live",
+                    vocab=bundle["vocab"],
+                    now_utc=CLOCK,
+                    audit_log_path=bundle["audit_path"],
+                )
+            self.assertEqual(sym_ctx.exception.code, "symlink-forbidden")
+            self.assertIsNone(sym_ctx.exception.__cause__)
+            self.assertIsNone(sym_ctx.exception.__context__)
+            tb_sym = "".join(traceback.format_exception(type(sym_ctx.exception), sym_ctx.exception, sym_ctx.exception.__traceback__))
+            self.assertIn("symlink-forbidden", tb_sym)
+            self.assertNotIn("sk-sym-path-leak", tb_sym)
+
+            raw_audit = bundle["audit_path"].read_text(encoding="utf-8")
+            for tok in sensitive_tokens:
+                self.assertNotIn(tok, raw_audit)
+
+            # Python CLI uncaught traceback on stderr stays sanitized
+            cli_script = "\n".join(
+                [
+                    "import pathlib",
+                    "from rsi.task_evidence import verify_and_replay_evidence",
+                    f"p = pathlib.Path({str(poisoned_path)!r})",
+                    "verify_and_replay_evidence(",
+                    "    evidence_path=p,",
+                    f"    receipt_path=pathlib.Path({str(bundle['receipt_path'])!r}),",
+                    f"    behavior_path=pathlib.Path({str(bundle['behavior_path'])!r}),",
+                    f"    oracle_path=pathlib.Path({str(self.oracle_path)!r}),",
+                    f"    scorer_key_path=pathlib.Path({str(SCORER_KEY_PATH)!r}),",
+                    f"    grants_path=pathlib.Path({str(bundle['grants_path'])!r}),",
+                    f"    revocations_path=pathlib.Path({str(bundle['revocations_path'])!r}),",
+                    f"    workspace_root=pathlib.Path({str(bundle['workspace'])!r}),",
+                    f"    pinned_repo_snapshot={bundle['head_sha']!r},",
+                    "    pinned_workspace_scope='ws_p2fixture01',",
+                    "    live_grant_id='grant_p2_fixture_live',",
+                    f"    vocab={json.loads(json.dumps(bundle['vocab']))!r},",
+                    f"    now_utc={CLOCK!r},",
+                    f"    audit_log_path=pathlib.Path({str(bundle['audit_path'])!r}),",
+                    ")",
+                ]
+            )
+            env = dict(os.environ)
+            src_root = str(Path(__file__).resolve().parents[1] / "src")
+            env["PYTHONPATH"] = f"{src_root}:{env['PYTHONPATH']}" if env.get("PYTHONPATH") else src_root
+            proc = subprocess.run([sys.executable, "-c", cli_script], env=env, capture_output=True, text=True, check=False)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("secret-pattern", proc.stderr)
+            self.assertNotIn("sk-ant-ev-leak-999", proc.stderr)
+            self.assertNotIn("The above exception", proc.stderr)
+
+    @unittest.skipUnless(os.name == "posix" and hasattr(os, "unshare"), "Linux namespaces required")
+    def test_audit_fsync_failure_rollback_retry_and_concurrency_across_replay_delete_revoke(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="rsh-p2-fsync-") as tmp:
+            root = Path(tmp)
+            # 1. Fresh audit_log_path (!had_before) fsync failure on revoke_grant unlinks partial audit & leaves no revocations
+            fresh_dir = root / "fresh"
+            fresh_rev = fresh_dir / "revocations.json"
+            fresh_audit = fresh_dir / "audit.jsonl"
+            with patch("rsi.task_evidence.os.fsync", side_effect=OSError("simulated EIO on fresh revoke")):
+                with self.assertRaises(OSError):
+                    revoke_grant(
+                        fresh_rev,
+                        grant_id="grant_p2_fresh_0001",
+                        reason="sync-fail",
+                        now_utc=CLOCK,
+                        audit_log_path=fresh_audit,
+                    )
+            self.assertFalse(fresh_audit.exists())
+            self.assertFalse(fresh_rev.exists())
+
+            # 2. Bundle ops with post-write os.fsync failures across replay, revoke (with existing file), and delete
+            bundle = self._build_replay_bundle(root / "bundle")
+            append_audit_record(
+                bundle["audit_path"],
+                action="export",
+                timestamp=CLOCK,
+                evidence_id=bundle["evidence_doc"]["evidence_id"],
+                grant_id="grant_p2_fixture_live",
+                workspace_scope="ws_p2fixture01",
+                reason="granted",
+            )
+            seed_bytes = bundle["audit_path"].read_bytes()
+
+            # 2a. verify_and_replay_evidence fsync failure -> truncates uncommitted replay line, retry succeeds ONCE
+            with patch("rsi.task_evidence.os.fsync", side_effect=OSError("simulated EIO on replay")):
+                with self.assertRaises(OSError):
+                    verify_and_replay_evidence(
+                        evidence_path=bundle["evidence_path"],
+                        receipt_path=bundle["receipt_path"],
+                        behavior_path=bundle["behavior_path"],
+                        oracle_path=self.oracle_path,
+                        scorer_key_path=SCORER_KEY_PATH,
+                        grants_path=bundle["grants_path"],
+                        revocations_path=bundle["revocations_path"],
+                        workspace_root=bundle["workspace"],
+                        pinned_repo_snapshot=bundle["head_sha"],
+                        pinned_workspace_scope="ws_p2fixture01",
+                        live_grant_id="grant_p2_fixture_live",
+                        vocab=bundle["vocab"],
+                        now_utc=CLOCK,
+                        audit_log_path=bundle["audit_path"],
+                    )
+            self.assertEqual(bundle["audit_path"].read_bytes(), seed_bytes)
+
+            outcome = verify_and_replay_evidence(
+                evidence_path=bundle["evidence_path"],
+                receipt_path=bundle["receipt_path"],
+                behavior_path=bundle["behavior_path"],
+                oracle_path=self.oracle_path,
+                scorer_key_path=SCORER_KEY_PATH,
+                grants_path=bundle["grants_path"],
+                revocations_path=bundle["revocations_path"],
+                workspace_root=bundle["workspace"],
+                pinned_repo_snapshot=bundle["head_sha"],
+                pinned_workspace_scope="ws_p2fixture01",
+                live_grant_id="grant_p2_fixture_live",
+                vocab=bundle["vocab"],
+                now_utc=CLOCK,
+                audit_log_path=bundle["audit_path"],
+            )
+            self.assertEqual(outcome.snapshot["catalog"], "initial")
+            post_replay_bytes = bundle["audit_path"].read_bytes()
+
+            # 2b. revoke_grant fsync failure with existing revocations.json -> rolls back both revocations & audit, retry idempotent
+            prev_rev_bytes = bundle["revocations_path"].read_bytes()
+            with patch("rsi.task_evidence.os.fsync", side_effect=OSError("simulated EIO on revoke")):
+                with self.assertRaises(OSError):
+                    revoke_grant(
+                        bundle["revocations_path"],
+                        grant_id="grant_p2_other_0009",
+                        reason="sync-fail-revoke",
+                        now_utc=CLOCK,
+                        audit_log_path=bundle["audit_path"],
+                    )
+            self.assertEqual(bundle["revocations_path"].read_bytes(), prev_rev_bytes)
+            self.assertEqual(bundle["audit_path"].read_bytes(), post_replay_bytes)
+
+            revoke_grant(
+                bundle["revocations_path"],
+                grant_id="grant_p2_other_0009",
+                reason="retry-revoke",
+                now_utc=CLOCK,
+                audit_log_path=bundle["audit_path"],
+            )
+            revoke_grant(
+                bundle["revocations_path"],
+                grant_id="grant_p2_other_0009",
+                reason="idempotent-repeat",
+                now_utc=CLOCK,
+                audit_log_path=bundle["audit_path"],
+            )
+            self.assertEqual(len([r for r in read_audit_records(bundle["audit_path"]) if r["action"] == "revoke"]), 1)
+            post_revoke_bytes = bundle["audit_path"].read_bytes()
+
+            # 2c. delete_evidence_sample fsync failure -> restores/preserves sample & rolls back audit, retry non-duplicating
+            with patch("rsi.task_evidence.os.fsync", side_effect=OSError("simulated EIO on delete")):
+                with self.assertRaises(OSError):
+                    delete_evidence_sample(
+                        bundle["evidence_path"],
+                        evidence_id=bundle["evidence_doc"]["evidence_id"],
+                        now_utc=CLOCK,
+                        audit_log_path=bundle["audit_path"],
+                    )
+            self.assertTrue(bundle["evidence_path"].exists())
+            self.assertEqual(bundle["audit_path"].read_bytes(), post_revoke_bytes)
+
+            # Concurrent revoke writers alongside delete under _store_lock never lose records
+            def _concurrent_revoke(idx: int) -> None:
+                revoke_grant(
+                    bundle["revocations_path"],
+                    grant_id=f"grant_p2_conc_{idx:04d}",
+                    reason="concurrent-lock-check",
+                    now_utc=CLOCK,
+                    audit_log_path=bundle["audit_path"],
+                )
+
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                futs = [pool.submit(_concurrent_revoke, idx) for idx in range(4)]
+                deleted_first = delete_evidence_sample(
+                    bundle["evidence_path"],
+                    evidence_id=bundle["evidence_doc"]["evidence_id"],
+                    now_utc=CLOCK,
+                    audit_log_path=bundle["audit_path"],
+                )
+                for fut in futs:
+                    fut.result()
+
+            self.assertTrue(deleted_first)
+            self.assertFalse(
+                delete_evidence_sample(
+                    bundle["evidence_path"],
+                    evidence_id=bundle["evidence_doc"]["evidence_id"],
+                    now_utc=CLOCK,
+                    audit_log_path=bundle["audit_path"],
+                )
+            )
+            final_audit = read_audit_records(bundle["audit_path"])
+            self.assertEqual(len([r for r in final_audit if r["action"] == "delete"]), 1)
+            self.assertEqual(len([r for r in final_audit if r["action"] == "revoke"]), 5)
+            self.assertEqual(len([r for r in final_audit if r["action"] == "replay"]), 1)
+            self.assertEqual(len([r for r in final_audit if r["action"] == "export"]), 1)
 
 
 if __name__ == "__main__":

@@ -4,11 +4,11 @@ import { createToolResultMessage } from '@redspark/rsh-llm/native'
 import { NativeScope, type NativeContext } from '@redspark/rsh-native-runtime'
 import type { NativeHeadlessApplication } from '@redspark/rsh-native-headless/native'
 import type { SessionEvent } from '@redspark/rsh-session/native'
-import type { ExportAfterTaskInput } from '@redspark/rsh-task-evidence'
+import type { ExportAfterTaskInput, TurnEvidenceBinding } from '@redspark/rsh-task-evidence'
 import { NativeSdkApplication } from '../src/native.ts'
 
 async function runSdkTurnWithTaskEvidence(options: {
-  readonly taskEvidenceMode: 'enabled' | 'disabled' | 'throws-on-export' | 'throws-on-optional'
+  readonly taskEvidenceMode: 'enabled' | 'disabled' | 'returns-undefined' | 'throws-on-begin' | 'throws-on-export' | 'throws-on-optional'
   readonly abortTurn?: boolean
   readonly omitWorkspaceCwd?: boolean
   readonly toolError?: boolean
@@ -47,6 +47,24 @@ async function runSdkTurnWithTaskEvidence(options: {
       }
       return {
         enabled: options.taskEvidenceMode !== 'disabled',
+        beginTurnExecution(workspaceRoot: string): TurnEvidenceBinding | undefined {
+          if (options.taskEvidenceMode === 'disabled' || options.taskEvidenceMode === 'returns-undefined') return undefined
+          if (options.taskEvidenceMode === 'throws-on-begin') {
+            throw new Error('begin binding failed')
+          }
+          return {
+            executionId: 'tex_0123456789abcdef',
+            workspaceRoot,
+            canonicalWorkspace: workspaceRoot,
+            gitRoot: workspaceRoot,
+            startRepoSnapshot: '581feaa62c4f55bab1ec9da7fac3b0d46821d0df',
+            startGrantId: undefined,
+            startWorkspaceScope: undefined,
+            startAssertionName: undefined,
+            startAssertionVersion: undefined,
+            boundAtUtc: '2026-12-16T12:00:00Z',
+          }
+        },
         async exportAfterTask(input: ExportAfterTaskInput) {
           if (options.taskEvidenceMode === 'throws-on-export') {
             throw new Error('export failed')
@@ -159,16 +177,30 @@ async function runSdkTurnWithTaskEvidence(options: {
 
 describe('native-sdk-server post-task TaskEvidence export', () => {
   it('tracks completed, tool-failure, and cancelled execution results while isolating disabled, missing, and failing providers', async () => {
+    const binding = {
+      executionId: 'tex_0123456789abcdef',
+      workspaceRoot: '/tmp/sdk-te-ws',
+      canonicalWorkspace: '/tmp/sdk-te-ws',
+      gitRoot: '/tmp/sdk-te-ws',
+      startRepoSnapshot: '581feaa62c4f55bab1ec9da7fac3b0d46821d0df',
+      startGrantId: undefined,
+      startWorkspaceScope: undefined,
+      startAssertionName: undefined,
+      startAssertionVersion: undefined,
+      boundAtUtc: '2026-12-16T12:00:00Z',
+    }
     expect(await runSdkTurnWithTaskEvidence({ taskEvidenceMode: 'enabled' })).toEqual([
-      { workspaceRoot: '/tmp/sdk-te-ws', turnEndKind: 'completed', exitCode: 0, hadExecutionFailure: false },
+      { binding, workspaceRoot: '/tmp/sdk-te-ws', turnEndKind: 'completed', exitCode: 0, hadExecutionFailure: false },
     ])
     expect(await runSdkTurnWithTaskEvidence({ taskEvidenceMode: 'enabled', toolError: true })).toEqual([
-      { workspaceRoot: '/tmp/sdk-te-ws', turnEndKind: 'completed', exitCode: 0, hadExecutionFailure: true },
+      { binding, workspaceRoot: '/tmp/sdk-te-ws', turnEndKind: 'completed', exitCode: 0, hadExecutionFailure: true },
     ])
     expect(await runSdkTurnWithTaskEvidence({ taskEvidenceMode: 'enabled', abortTurn: true })).toEqual([
-      { workspaceRoot: '/tmp/sdk-te-ws', turnEndKind: 'aborted', exitCode: 130, hadExecutionFailure: true },
+      { binding, workspaceRoot: '/tmp/sdk-te-ws', turnEndKind: 'aborted', exitCode: 130, hadExecutionFailure: true },
     ])
     expect(await runSdkTurnWithTaskEvidence({ taskEvidenceMode: 'disabled' })).toEqual([])
+    expect(await runSdkTurnWithTaskEvidence({ taskEvidenceMode: 'returns-undefined' })).toEqual([])
+    expect(await runSdkTurnWithTaskEvidence({ taskEvidenceMode: 'throws-on-begin' })).toEqual([])
     expect(await runSdkTurnWithTaskEvidence({ taskEvidenceMode: 'enabled', omitWorkspaceCwd: true })).toEqual([])
     expect(await runSdkTurnWithTaskEvidence({ taskEvidenceMode: 'throws-on-export' })).toEqual([])
     expect(await runSdkTurnWithTaskEvidence({ taskEvidenceMode: 'throws-on-optional' })).toEqual([])

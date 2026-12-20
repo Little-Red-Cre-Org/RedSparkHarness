@@ -15,7 +15,7 @@ import { SessionId, SessionSeq, type SessionEvent, type SessionId as NativeSessi
 import type { NativeApplication, NativeContext, NativePlugin } from '@redspark/rsh-native-runtime'
 import type { NativeApprovalOutcome, NativeApprovalServiceDefinition } from '@redspark/rsh-approval-definition'
 import type { NativeCommandOperations } from '@redspark/rsh-commands/native'
-import type { TaskEvidenceTurnEndKind } from '@redspark/rsh-task-evidence'
+import type { TaskEvidenceTurnEndKind, TurnEvidenceBinding } from '@redspark/rsh-task-evidence'
 import { toTaskEvidenceTurnEndKind, type NativeTaskEvidence } from '@redspark/rsh-task-evidence/native'
 import type {} from '@redspark/rsh-approval-definition'
 import type {} from '@redspark/rsh-fs/native'
@@ -594,6 +594,7 @@ export class NativeSdkApplication implements NativeApplication {
       }
       let turnExitCode = 1
       let shouldExportEvidence = false
+      let sessionEvidence: { readonly service: NativeTaskEvidence; readonly binding: TurnEvidenceBinding } | undefined
       try {
         if (previous !== undefined) await previous
         this.activeTurns.set(sessionId, admission)
@@ -627,6 +628,9 @@ export class NativeSdkApplication implements NativeApplication {
           }, signal)
         } else {
           shouldExportEvidence = true
+          if (this.rootWorkspaceCwd !== undefined) {
+            sessionEvidence = this.beginTaskEvidenceExecutionSafely(this.rootWorkspaceCwd)
+          }
           let message: UserMessage | undefined
           const turnResult = await executor.executeRootTurn({ id, resume,
             prepareMessage: async (_model, owner, effective) => {
@@ -668,9 +672,9 @@ export class NativeSdkApplication implements NativeApplication {
         else accepted.reject(error)
       } finally {
         if (this.activeTurns.get(sessionId) === admission) this.activeTurns.delete(sessionId)
-        if (shouldExportEvidence && admission.received && this.rootWorkspaceCwd !== undefined) {
+        if (shouldExportEvidence && admission.received && this.rootWorkspaceCwd !== undefined && sessionEvidence !== undefined) {
           const hadFailure = evidenceObs.hadToolFailure || turnExitCode !== 0 || evidenceObs.turnEndKind !== 'completed'
-          await this.exportTaskEvidenceSafely(this.rootWorkspaceCwd, evidenceObs.turnEndKind, turnExitCode, hadFailure)
+          await this.exportTaskEvidenceSafely(sessionEvidence, this.rootWorkspaceCwd, evidenceObs.turnEndKind, turnExitCode, hadFailure)
         }
         if (admission.received) transport.notify('session.status', { sessionId, status: 'idle' })
       }
@@ -681,22 +685,41 @@ export class NativeSdkApplication implements NativeApplication {
     return { messageId: await accepted.promise }
   }
 
+  private beginTaskEvidenceExecutionSafely(
+    workspaceRoot: string,
+  ): { readonly service: NativeTaskEvidence; readonly binding: TurnEvidenceBinding } | undefined {
+    let service: NativeTaskEvidence | undefined
+    try {
+      service = this.context.optional('taskEvidence')
+    } catch {
+      /* Test callers omitting taskEvidence from optional[] treat task evidence as absent. */
+      return undefined
+    }
+    if (service === undefined || !service.enabled) return undefined
+    try {
+      const binding = service.beginTurnExecution(workspaceRoot)
+      return binding === undefined ? undefined : { service, binding }
+    } catch {
+      /* Pre-turn evidence binding is best-effort so boundary or I/O failures never alter SDK turn execution. */
+      return undefined
+    }
+  }
+
   private async exportTaskEvidenceSafely(
+    sessionEvidence: { readonly service: NativeTaskEvidence; readonly binding: TurnEvidenceBinding },
     workspaceRoot: string,
     turnEndKind: TaskEvidenceTurnEndKind,
     exitCode: number,
     hadExecutionFailure: boolean,
   ): Promise<void> {
-    let service: NativeTaskEvidence | undefined
     try {
-      service = this.context.optional('taskEvidence')
-    } catch {
-      /* Test callers omitting taskEvidence from optional[] treat post-task evidence export as absent. */
-      return
-    }
-    if (service === undefined || !service.enabled) return
-    try {
-      await service.exportAfterTask({ workspaceRoot, turnEndKind, exitCode, hadExecutionFailure })
+      await sessionEvidence.service.exportAfterTask({
+        binding: sessionEvidence.binding,
+        workspaceRoot,
+        turnEndKind,
+        exitCode,
+        hadExecutionFailure,
+      })
     } catch {
       /* Post-task evidence export is best-effort so boundary or I/O failures never alter SDK turn idle settlement. */
     }

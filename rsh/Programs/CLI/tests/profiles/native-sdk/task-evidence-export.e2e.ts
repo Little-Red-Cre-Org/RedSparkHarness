@@ -423,7 +423,14 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
       expect(rawRepro).not.toContain('secret-prompt-check')
       expect(rawRepro).not.toContain(workspace)
 
+      // 5b. Consecutive Turn 2 fails WITHOUT a fresh run record -> must NOT borrow Turn 1's consumed record; failed count stays 1
+      expect((await runHeadless(patchOn, 'run synthetic coding check consecutive turn missing run')).exitCode).toBe(0)
+      const samplesAfterTurn2Missing = readExportedSamples(evidenceRoot)
+      expect(samplesAfterTurn2Missing).toHaveLength(2)
+      expect(samplesAfterTurn2Missing.filter(s => s.doc.failure_class === 'refresh-observation-order')).toHaveLength(1)
+
       // 6. Audit I/O failure (chmod 0o400) leaves NO new visible sample, preserves existing 2, keeps exit 0, and retry succeeds
+      writeTrustedRunRecord(evidenceRoot, snapshotA, oracleSha, 'reproduced')
       const auditPath = join(evidenceRoot, 'audit.jsonl')
       chmodSync(auditPath, 0o400)
       try {
@@ -436,6 +443,7 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
       expect(readExportedSamples(evidenceRoot)).toHaveLength(3)
 
       // 7. Drifted assertion hash & drifted Git snapshot B -> rejected, never stamp A onto B
+      writeTrustedRunRecord(evidenceRoot, snapshotA, oracleSha, 'reproduced')
       writeTrustedAssertion(evidenceRoot, '{"catalog":"drifted"}\n')
       expect((await runHeadless(patchOn, 'run synthetic coding check drifted oracle')).exitCode).toBe(0)
       expect(readExportedSamples(evidenceRoot)).toHaveLength(3)
@@ -512,13 +520,15 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
     writeWorkspaceGrant(grantsPath, workspace, snapshotA, oracleSha)
     writeTrustedAssertion(evidenceRoot, oracleBody)
 
-    let releaseSlowReply: (() => void) | undefined
-    let slowStarted!: () => void
-    const slowStartedPromise = new Promise<void>((resolve) => { slowStarted = resolve })
+    const releaseSlowReplies: (() => void)[] = []
+    let onSlowStarted: (() => void) | undefined
+    const awaitNextSlowStart = () => new Promise<void>((resolve) => { onSlowStarted = resolve })
+    let slowStartedPromise = awaitNextSlowStart()
     const server = await startMockOpenAiServer(async (capture) => {
       if (capture.rawBody.includes('sdk cancel mid turn')) {
-        slowStarted()
-        await new Promise<void>((resolve) => { releaseSlowReply = resolve })
+        onSlowStarted?.()
+        onSlowStarted = undefined
+        await new Promise<void>((resolve) => { releaseSlowReplies.push(resolve) })
         return { content: 'never-reached' }
       }
       return { content: 'sdk-ok' }
@@ -583,7 +593,23 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
         const cancelRes = await sdk.rpc('session/cancel', { sessionId: 'sdk-p2-session-2' })
         expect(cancelRes.result).toEqual({ cancelled: true })
         await sdk.waitForIdle('sdk-p2-session-2')
-        releaseSlowReply?.()
+        for (const fn of releaseSlowReplies.splice(0)) fn()
+
+        // 3b. Consecutive Turn 2 fails WITHOUT refreshing run record -> must NOT borrow Turn 1's consumed record; failed count stays 1
+        slowStartedPromise = awaitNextSlowStart()
+        const p2b = await sdk.rpc('session/prompt', {
+          sessionId: 'sdk-p2-session-2b',
+          contentBlocks: [{ type: 'text', text: 'sdk cancel mid turn missing run' }],
+        })
+        expect(p2b.error).toBeUndefined()
+        await slowStartedPromise
+        const cancelRes2 = await sdk.rpc('session/cancel', { sessionId: 'sdk-p2-session-2b' })
+        expect(cancelRes2.result).toEqual({ cancelled: true })
+        await sdk.waitForIdle('sdk-p2-session-2b')
+        for (const fn of releaseSlowReplies.splice(0)) fn()
+        const sdkSamplesAfterConsec = readExportedSamples(evidenceRoot)
+        expect(sdkSamplesAfterConsec).toHaveLength(2)
+        expect(sdkSamplesAfterConsec.filter(s => s.doc.failure_class === 'refresh-observation-order')).toHaveLength(1)
 
         // 4. Missing assertion & drifted assertion & cross-workspace run record on SDK -> all refused cleanly
         rmSync(join(evidenceRoot, 'assertions', 'original-session-before-reselect.json'))
@@ -713,7 +739,6 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
         '        vocab=json.loads(Path(sys.argv[10]).read_text(encoding="utf-8")),',
         '        now_utc="2026-12-16T12:00:00Z",',
         '        audit_log_path=Path(sys.argv[11]),',
-        '        confine_hide_paths=[Path(sys.argv[4]).parent, Path(sys.argv[5]).parent],',
         '    )',
         '    print(json.dumps({"evidence_id": outcome.evidence_id, "catalog": outcome.snapshot["catalog"], "observed": outcome.snapshot["observed"]}))',
         'except TaskEvidenceError as exc:',
@@ -763,7 +788,7 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
       expect(audit.some(e => e.action === 'revoke' && e.reason === 'revoked')).toBe(true)
       expect(audit.some(e => e.action === 'reject' && e.reason === 'revoked-grant')).toBe(true)
     } finally {
-      releaseSlowReply?.()
+      for (const fn of releaseSlowReplies.splice(0)) fn()
       await server.close()
     }
   })

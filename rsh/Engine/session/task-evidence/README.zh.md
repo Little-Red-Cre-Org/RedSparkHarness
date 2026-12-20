@@ -44,7 +44,7 @@ kind: "package-reference"
 | `grantsPath` | `<evidenceRoot>/grants.json` | 显式工作区导出授权注册表 |
 | `revocationsPath` | `<evidenceRoot>/revocations.json` | 禁止导出与重放的授权撤销列表（`RevocationList.v1`） |
 | `assertionsDir` | `<evidenceRoot>/assertions` | 位于工作区之外、无符号链接的可信断言 `<name>.json` 目录 |
-| `runsDir` | `<evidenceRoot>/runs` | 位于工作区之外、无符号链接的可信运行记录 `<workspace_scope>.json`（`TaskRunVerification.v1`）目录 |
+| `runsDir` | `<evidenceRoot>/runs` | 位于工作区之外、无符号链接的可信运行记录 `<execution_id>.json` 或单次消费 `<workspace_scope>.json`（`TaskRunVerification.v1`）目录 |
 | `maxMetadataBytes` | `65536` | 授权、撤销、断言、运行记录与证据 JSON 文件的 UTF-8 字节上限 |
 
 配置在插件装载阶段通过严格的 Zod schema 校验，未知字段或非法上限会在启动时立即报错。
@@ -52,7 +52,7 @@ kind: "package-reference"
 <a id="dev-note"></a>
 ## 开发备注
 
-本包不发布 invariant companion：服务本身在调用间无状态，并通过 `<evidenceRoot>/store.lock` 串行化原子写入与删除操作，不存在可能与磁盘存储产生分歧的内存可变投影。
+本包不发布 invariant companion：服务在轮次间无状态（通过 `beginTurnExecution` 在当轮绑定快照、授权与唯一执行 ID 并传入 `exportAfterTask`），并通过 `<evidenceRoot>/store.lock` 串行化写入与同步失败回滚，不存在可能与磁盘存储产生分歧的内存可变投影。
 
 ## 模型体验
 

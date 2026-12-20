@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -96,7 +96,11 @@ describe('native-headless post-task TaskEvidence export', () => {
       textResponse('headless done'),
       toolCallResponse('call_fail_1', 'missing_tool', {}),
       textResponse('recovered after tool fail'),
+      toolCallResponse('call_fail_2', 'missing_tool', {}),
+      textResponse('recovered without new run record'),
       () => { throw new Error('model stream broke') },
+      toolCallResponse('call_fail_3', 'missing_tool', {}),
+      textResponse('ok despite export error'),
     ])
     let app: NativeHeadlessApplication | undefined
     const capture: NativePlugin = {
@@ -140,15 +144,28 @@ describe('native-headless post-task TaskEvidence export', () => {
       expect(await app!.run(['tool failure task'], new AbortController().signal)).toBe(0)
       expect(readdirSync(samplesDir)).toHaveLength(2)
 
-      // 3. Pre-aborted signal hits 'cause' in settled with signal.aborted = true -> exit_code 130
+      // 3. Tool failure when Turn 2's single-use run record was consumed and NOT refreshed -> must not borrow Turn 1
+      expect(await app!.run(['missing run record after previous fail'], new AbortController().signal)).toBe(0)
+      expect(readdirSync(samplesDir).filter(name => !name.startsWith('.'))).toHaveLength(2)
+
+      // 4. Pre-aborted signal hits 'cause' in settled with signal.aborted = true -> exit_code 130
+      setupTrustedStore(evidenceRoot, workspace, snapshotSha, 'reproduced')
       const abortedCtrl = new AbortController()
       abortedCtrl.abort({ kind: 'user' })
       await expect(app!.run(['aborted task'], abortedCtrl.signal)).rejects.toThrow()
-      expect(readdirSync(samplesDir)).toHaveLength(3)
+      expect(readdirSync(samplesDir).filter(name => !name.startsWith('.'))).toHaveLength(3)
 
-      // 4. Model error hits 'cause' in settled with signal.aborted = false -> exit_code 1
+      // 5. Model error hits 'cause' in settled with signal.aborted = false -> exit_code 1
+      setupTrustedStore(evidenceRoot, workspace, snapshotSha, 'reproduced')
       await expect(app!.run(['failing task'], new AbortController().signal)).rejects.toThrow('model stream broke')
-      expect(readdirSync(samplesDir)).toHaveLength(4)
+      expect(readdirSync(samplesDir).filter(name => !name.startsWith('.'))).toHaveLength(4)
+
+      // 6. Export-stage failure (read-only audit.jsonl) after valid beginTurnExecution must not change exit code
+      setupTrustedStore(evidenceRoot, workspace, snapshotSha, 'reproduced')
+      chmodSync(join(evidenceRoot, 'audit.jsonl'), 0o400)
+      expect(await app!.run(['export stage fails safely'], new AbortController().signal)).toBe(0)
+      chmodSync(join(evidenceRoot, 'audit.jsonl'), 0o600)
+      expect(readdirSync(samplesDir).filter(name => !name.startsWith('.'))).toHaveLength(4)
     } finally {
       await host.stop()
     }

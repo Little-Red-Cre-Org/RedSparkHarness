@@ -17,6 +17,7 @@ import {
   GRANT_ID_PATTERN,
   MAX_EVIDENCE_STRING_CODE_POINTS,
   REPO_SNAPSHOT_PATTERN,
+  RUN_EXECUTION_ID_PATTERN,
   SHA256_HEX_PATTERN,
   TASK_EVIDENCE_ALLOWED_CONTEXT,
   TASK_EVIDENCE_APPROVERS,
@@ -71,6 +72,7 @@ const RUN_VERIFICATION_KEYS = [
   'visible_on',
   'workspace_scope',
 ] as const
+const RUN_VERIFICATION_KEY_SET: ReadonlySet<string> = new Set([...RUN_VERIFICATION_KEYS, 'execution_id'])
 
 const SAFE_AUDIT_REASON_SET: ReadonlySet<string> = new Set<string>(TASK_EVIDENCE_SAFE_AUDIT_REASONS)
 
@@ -222,8 +224,13 @@ export function toSafeAuditReason(reason: string): string {
  */
 export function validateRunVerificationRecord(doc: unknown): doc is TaskRunVerificationV1 {
   if (!isPlainObject(doc)) return false
-  if (checkExactKeys(doc, RUN_VERIFICATION_KEYS) !== undefined) return false
+  const actualKeys = Object.keys(doc)
+  if (actualKeys.some(key => !RUN_VERIFICATION_KEY_SET.has(key))) return false
+  if (RUN_VERIFICATION_KEYS.some(key => !(key in doc))) return false
   if (doc.schema !== TASK_RUN_VERIFICATION_SCHEMA) return false
+  if (doc.execution_id !== undefined && (typeof doc.execution_id !== 'string' || !RUN_EXECUTION_ID_PATTERN.test(doc.execution_id))) {
+    return false
+  }
   if (findNestedSensitiveStringViolation(doc) !== undefined) return false
   if (typeof doc.workspace_scope !== 'string' || !WORKSPACE_SCOPE_PATTERN.test(doc.workspace_scope)) return false
   if (typeof doc.repo_snapshot !== 'string' || !REPO_SNAPSHOT_PATTERN.test(doc.repo_snapshot)) return false

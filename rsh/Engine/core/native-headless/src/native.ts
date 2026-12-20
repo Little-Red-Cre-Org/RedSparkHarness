@@ -71,7 +71,7 @@ import type { NativeCodeRuntime } from '@redspark/rsh-code-runtime-definition'
 import type { NativeAgentInstructions } from '@redspark/rsh-agent-instructions/native'
 import type { PinnedPolicySnapshot, ResolvedSessionPolicy } from '@redspark/rsh-rsi-policy'
 import type { NativeRsiPolicy } from '@redspark/rsh-rsi-policy/native'
-import type { TaskEvidenceTurnEndKind } from '@redspark/rsh-task-evidence'
+import type { TaskEvidenceTurnEndKind, TurnEvidenceBinding } from '@redspark/rsh-task-evidence'
 import { toTaskEvidenceTurnEndKind, type NativeTaskEvidence } from '@redspark/rsh-task-evidence/native'
 import type { NativeSessionReferenceOperations } from '@redspark/rsh-session-reference/native'
 import type { NativeRequestContexts } from '@redspark/rsh-request-context-definition'
@@ -3128,6 +3128,7 @@ export class NativeHeadlessApplication implements NativeApplication {
       hadToolFailure: false,
     }
     let finalReviewFailure: ReviewFailure | undefined
+    const evidenceBinding = this.beginTaskEvidenceExecutionSafely()
     let settled: { result: NativeTurnResult; checkFailed: boolean } | { cause: unknown }
     try {
       const turnRequest: NativeTurnRequest = { id, resume: request.resume !== undefined,
@@ -3234,7 +3235,7 @@ export class NativeHeadlessApplication implements NativeApplication {
       throw new HarnessError(message, 'HEADLESS_PROCESS_DRAIN_FAILED', { cause })
     }
     if ('cause' in settled) {
-      await this.exportTaskEvidenceSafely(evidenceObs.turnEndKind, signal.aborted ? 130 : 1, true)
+      await this.exportTaskEvidenceSafely(evidenceBinding, evidenceObs.turnEndKind, signal.aborted ? 130 : 1, true)
       throw settled.cause
     }
     const { result } = settled
@@ -3255,7 +3256,7 @@ export class NativeHeadlessApplication implements NativeApplication {
     }
     const finalExitCode = result.exitCode || (outputs.length > 0 || reviewFailure !== undefined || settled.checkFailed ? 1 : 0)
     const hadExecutionFailure = evidenceObs.hadToolFailure || finalExitCode !== 0 || evidenceObs.turnEndKind !== 'completed'
-    await this.exportTaskEvidenceSafely(evidenceObs.turnEndKind, finalExitCode, hadExecutionFailure)
+    await this.exportTaskEvidenceSafely(evidenceBinding, evidenceObs.turnEndKind, finalExitCode, hadExecutionFailure)
     return finalExitCode
   }
 
@@ -4661,14 +4662,31 @@ export class NativeHeadlessApplication implements NativeApplication {
     return this.rsiPolicy.resolveNewRoot(cwd)
   }
 
+  private beginTaskEvidenceExecutionSafely(): {
+    readonly service: NativeTaskEvidence
+    readonly binding: TurnEvidenceBinding
+  } | undefined {
+    const service = this.taskEvidence
+    if (service === undefined || !service.enabled) return undefined
+    try {
+      const binding = service.beginTurnExecution(this.config.cwd)
+      return binding === undefined ? undefined : { service, binding }
+    } catch {
+      /* Pre-turn evidence binding is best-effort so boundary or I/O failures never alter user task execution. */
+      return undefined
+    }
+  }
+
   private async exportTaskEvidenceSafely(
+    bound: { readonly service: NativeTaskEvidence; readonly binding: TurnEvidenceBinding } | undefined,
     turnEndKind: TaskEvidenceTurnEndKind,
     exitCode: number,
     hadExecutionFailure: boolean,
   ): Promise<void> {
-    if (this.taskEvidence === undefined || !this.taskEvidence.enabled) return
+    if (bound === undefined) return
     try {
-      await this.taskEvidence.exportAfterTask({
+      await bound.service.exportAfterTask({
+        binding: bound.binding,
         workspaceRoot: this.config.cwd,
         turnEndKind,
         exitCode,

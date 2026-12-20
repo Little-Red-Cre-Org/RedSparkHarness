@@ -1,41 +1,13 @@
 /**
- * Fail-closed storage, independent snapshot/assertion/run verification, atomic audit-first export visibility,
- * sample deletion, grant revocation, and append-only audit logging for `TaskEvidence.v1`.
- *
- * Security boundaries enforced here:
- * - Reads grants, assertions, run verification records, and writes evidence/audit strictly in
- *   user-controlled `$RSH_HOME` / `evidenceRoot`, never inside the workspace or its Git root.
- * - Rejects symlinks across all trusted paths (`evidenceRoot`, `grantsPath`, `revocationsPath`,
- *   `assertionsDir`, `runsDir`, `samples/`, and `audit.jsonl`).
- * - Enforces strict RFC 8259 JSON decoding on grant, revocation, assertion, and run-verification files.
- * - Independently verifies actual workspace Git `HEAD`, trusted assertion SHA-256, and trusted
- *   `TaskRunVerification.v1` classification before permitting export; never stamps snapshot A onto B
- *   and never classifies an ordinary successful turn as a reproduced failure.
- * - Commits `'export'` audit lines before making `samples/<evidence_id>.json` visible so audit I/O
- *   failures never leave complete visible samples behind or falsely report `{ status: 'exported' }`.
- * - Sanitizes audit entries and thrown errors so rejected payloads, raw field names, and secrets never persist.
+ * Fail-closed storage, pre-execution turn binding, independent snapshot/assertion/run verification,
+ * transactional audit-first export visibility, sample deletion, grant revocation, and audit logging.
  *
  * @module @redspark/rsh-task-evidence/store
  */
 
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import {
-  appendFileSync,
-  closeSync,
-  constants as fsConstants,
-  existsSync,
-  fstatSync,
-  fsyncSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  readSync,
-  realpathSync,
-  renameSync,
-  unlinkSync,
-} from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import fs, { constants as fsConstants } from 'node:fs'
 import { unlink } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { withFileLock, writeFileAtomic } from '@redspark/rsh-atomic-write'
@@ -44,6 +16,7 @@ import { type ResolvedTaskEvidenceConfig } from './config.ts'
 import {
   ASSERTION_NAME_PATTERN,
   EVIDENCE_ID_PATTERN,
+  EXECUTION_ID_PATTERN,
   GRANT_ID_PATTERN,
   REPO_SNAPSHOT_PATTERN,
   REVOCATION_LIST_SCHEMA,
@@ -57,6 +30,7 @@ import {
   type TaskEvidenceAuditRecord,
   type TaskEvidenceGoal,
   type TaskRunVerificationV1,
+  type TurnEvidenceBinding,
   type WorkspaceExportGrant,
 } from './types.ts'
 import {
@@ -118,10 +92,10 @@ function assertNoSymlinksOnExistingSegments(targetPath: string): void {
   let current = rootPart
   for (const segment of abs.slice(rootPart.length).split(sep).filter(Boolean)) {
     current = join(current, segment)
-    if (!existsSync(current)) break
+    if (!fs.existsSync(current)) break
     /* v8 ignore next -- Darwin firmlink root exclusions (/tmp, /var) only apply when running on macOS. */
     if (process.platform === 'darwin' && (current === '/tmp' || current === '/var')) continue
-    if (lstatSync(current).isSymbolicLink()) {
+    if (fs.lstatSync(current).isSymbolicLink()) {
       throw new TaskEvidenceStoreError('SYMLINK_FORBIDDEN', 'Symlink rejected in evidence path')
     }
   }
@@ -131,21 +105,21 @@ function canonicalDirOrNearestParent(targetPath: string): string {
   const abs = resolve(targetPath)
   const missing: string[] = []
   let probe = abs
-  while (!existsSync(probe)) {
+  while (!fs.existsSync(probe)) {
     const parent = dirname(probe)
     /* v8 ignore next -- filesystem root always exists, bounding probe ascent. */
     if (parent === probe) return abs
     missing.unshift(basename(probe))
     probe = parent
   }
-  const realBase = realpathSync(probe)
+  const realBase = fs.realpathSync(probe)
   return missing.length === 0 ? realBase : join(realBase, ...missing)
 }
 
 function findGitRoot(startDir: string): string {
   let current = startDir
   for (;;) {
-    if (existsSync(join(current, '.git'))) return current
+    if (fs.existsSync(join(current, '.git'))) return current
     const parent = dirname(current)
     if (parent === current) return startDir
     current = parent
@@ -157,7 +131,7 @@ function assertUntrustedWorkspaceDisjoint(workspaceRoot: string, trustedPaths: r
   readonly gitRoot: string
 } {
   assertNoSymlinksOnExistingSegments(workspaceRoot)
-  const canonicalWorkspace = realpathSync(workspaceRoot)
+  const canonicalWorkspace = fs.realpathSync(workspaceRoot)
   const gitRoot = findGitRoot(canonicalWorkspace)
   for (const candidate of trustedPaths) {
     assertNoSymlinksOnExistingSegments(candidate)
@@ -172,11 +146,15 @@ function assertUntrustedWorkspaceDisjoint(workspaceRoot: string, trustedPaths: r
   return { canonicalWorkspace, gitRoot }
 }
 
+function trustedDirsFor(config: ResolvedTaskEvidenceConfig): readonly string[] {
+  return [config.evidenceRoot, config.grantsPath, config.revocationsPath, config.assertionsDir, config.runsDir]
+}
+
 function readBoundedFile(filePath: string, maxBytes: number): Buffer {
   assertNoSymlinksOnExistingSegments(filePath)
   let fd: number
   try {
-    fd = openSync(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW)
+    fd = fs.openSync(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW)
   } catch (error: unknown) {
     /* v8 ignore start -- kernel ELOOP/ENOENT race fallback after symlink and existence pre-checks. */
     const code = (error as NodeJS.ErrnoException | null)?.code
@@ -187,7 +165,7 @@ function readBoundedFile(filePath: string, maxBytes: number): Buffer {
     /* v8 ignore stop */
   }
   try {
-    const stat = fstatSync(fd)
+    const stat = fs.fstatSync(fd)
     if (!stat.isFile()) {
       throw new TaskEvidenceStoreError('UNTRUSTED_EVIDENCE_PATH', 'Expected regular file in trusted store')
     }
@@ -197,7 +175,7 @@ function readBoundedFile(filePath: string, maxBytes: number): Buffer {
     const buf = Buffer.allocUnsafe(maxBytes + 1)
     let offset = 0
     while (offset <= maxBytes) {
-      const read = readSync(fd, buf, offset, maxBytes + 1 - offset, null)
+      const read = fs.readSync(fd, buf, offset, maxBytes + 1 - offset, null)
       if (read === 0) break
       offset += read
     }
@@ -205,7 +183,7 @@ function readBoundedFile(filePath: string, maxBytes: number): Buffer {
     if (offset > maxBytes) throw new TaskEvidenceStoreError('OVERSIZED_METADATA', `Trusted file exceeds ${maxBytes} bytes`)
     return Buffer.from(buf.subarray(0, offset))
   } finally {
-    closeSync(fd)
+    fs.closeSync(fd)
   }
 }
 
@@ -224,7 +202,7 @@ function readStrictMetadataJson(
 
 function loadRevocationDocument(config: ResolvedTaskEvidenceConfig): RevocationListV1 {
   assertNoSymlinksOnExistingSegments(config.revocationsPath)
-  if (!existsSync(config.revocationsPath)) {
+  if (!fs.existsSync(config.revocationsPath)) {
     return { schema: REVOCATION_LIST_SCHEMA, grants: [] }
   }
   const raw = readStrictMetadataJson(config.revocationsPath, config.maxMetadataBytes, 'INVALID_REVOCATION_LIST')
@@ -260,7 +238,7 @@ function findWorkspaceGrant(
   canonicalWorkspace: string,
 ): Record<string, unknown> | undefined {
   assertNoSymlinksOnExistingSegments(config.grantsPath)
-  if (!existsSync(config.grantsPath)) return undefined
+  if (!fs.existsSync(config.grantsPath)) return undefined
   const raw = readStrictMetadataJson(config.grantsPath, config.maxMetadataBytes, 'INVALID_GRANT_STORE')
   if (raw.schemaVersion !== 1 || !Array.isArray(raw.grants)) {
     throw new TaskEvidenceStoreError('INVALID_GRANT_STORE', 'grants.json must declare schemaVersion 1 and grants[]')
@@ -277,8 +255,8 @@ function findWorkspaceGrant(
       throw new TaskEvidenceStoreError('INVALID_GRANT_STORE', 'grant entry requires workspaceRoot')
     }
     assertNoSymlinksOnExistingSegments(entry.workspaceRoot)
-    if (!existsSync(entry.workspaceRoot)) continue
-    if (realpathSync(entry.workspaceRoot) === canonicalWorkspace) {
+    if (!fs.existsSync(entry.workspaceRoot)) continue
+    if (fs.realpathSync(entry.workspaceRoot) === canonicalWorkspace) {
       return entry
     }
   }
@@ -286,13 +264,13 @@ function findWorkspaceGrant(
 }
 
 function resolveActualGitSnapshot(canonicalWorkspace: string, gitRoot: string): string | undefined {
-  if (!existsSync(join(gitRoot, '.git'))) return undefined
+  if (!fs.existsSync(join(gitRoot, '.git'))) return undefined
   try {
     const toplevel = execFileSync('git', ['-C', canonicalWorkspace, 'rev-parse', '--show-toplevel'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim()
-    if (realpathSync(toplevel) !== gitRoot) return undefined
+    if (fs.realpathSync(toplevel) !== gitRoot) return undefined
     const headSha = execFileSync('git', ['-C', canonicalWorkspace, 'rev-parse', '--verify', '--end-of-options', 'HEAD'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -314,7 +292,7 @@ function verifyTrustedAssertionVersion(
   const assertionPath = join(config.assertionsDir, `${assertionName}.json`)
   assertNoSymlinksOnExistingSegments(config.assertionsDir)
   assertNoSymlinksOnExistingSegments(assertionPath)
-  if (!existsSync(assertionPath)) {
+  if (!fs.existsSync(assertionPath)) {
     return { ok: false, reason: 'missing-assertion' }
   }
   const rawBytes = readBoundedFile(assertionPath, config.maxMetadataBytes)
@@ -327,20 +305,25 @@ function verifyTrustedAssertionVersion(
   return { ok: true, version }
 }
 
-function loadTrustedRunVerification(
+function loadTurnRunVerification(
   config: ResolvedTaskEvidenceConfig,
   workspaceScope: string,
-): { readonly ok: true; readonly record: TaskRunVerificationV1 } | { readonly ok: false; readonly reason: string } {
+  executionId: string,
+): { readonly ok: true; readonly record: TaskRunVerificationV1; readonly sourcePath: string }
+  | { readonly ok: false; readonly reason: string } {
   if (!WORKSPACE_SCOPE_PATTERN.test(workspaceScope)) {
     return { ok: false, reason: 'workspace-scope' }
   }
-  const runPath = join(config.runsDir, `${workspaceScope}.json`)
   assertNoSymlinksOnExistingSegments(config.runsDir)
-  assertNoSymlinksOnExistingSegments(runPath)
-  if (!existsSync(runPath)) {
+  const perExecutionPath = join(config.runsDir, `${executionId}.json`)
+  const perScopePath = join(config.runsDir, `${workspaceScope}.json`)
+  assertNoSymlinksOnExistingSegments(perExecutionPath)
+  assertNoSymlinksOnExistingSegments(perScopePath)
+  const chosenPath = fs.existsSync(perExecutionPath) ? perExecutionPath : perScopePath
+  if (!fs.existsSync(chosenPath)) {
     return { ok: false, reason: 'missing-run-record' }
   }
-  const bytes = readBoundedFile(runPath, config.maxMetadataBytes)
+  const bytes = readBoundedFile(chosenPath, config.maxMetadataBytes)
   let parsed: Record<string, unknown>
   try {
     parsed = parseStrictJsonObject(bytes, { asciiKeysOnly: true })
@@ -350,7 +333,7 @@ function loadTrustedRunVerification(
   if (!validateRunVerificationRecord(parsed)) {
     return { ok: false, reason: 'invalid-run-record' }
   }
-  return { ok: true, record: parsed }
+  return { ok: true, record: parsed, sourcePath: chosenPath }
 }
 
 function safeAuditField(value: unknown, pattern: RegExp): string | null {
@@ -359,25 +342,15 @@ function safeAuditField(value: unknown, pattern: RegExp): string | null {
     : null
 }
 
-function appendAuditEntry(
-  config: ResolvedTaskEvidenceConfig,
-  entry: {
-    readonly action: TaskEvidenceAuditAction
-    readonly timestamp: string
-    readonly evidenceId: unknown
-    readonly grantId: unknown
-    readonly workspaceScope: unknown
-    readonly reason: string
-  },
-): void {
-  const auditPath = join(config.evidenceRoot, 'audit.jsonl')
-  assertNoSymlinksOnExistingSegments(config.evidenceRoot)
-  mkdirSync(config.evidenceRoot, { recursive: true, mode: 0o700 })
-  assertNoSymlinksOnExistingSegments(auditPath)
-  if (existsSync(auditPath) && !lstatSync(auditPath).isFile()) {
-    throw new TaskEvidenceStoreError('UNTRUSTED_EVIDENCE_PATH', 'Audit path is not a regular file')
-  }
-  const record: TaskEvidenceAuditRecord = {
+function buildAuditRecord(entry: {
+  readonly action: TaskEvidenceAuditAction
+  readonly timestamp: string
+  readonly evidenceId: unknown
+  readonly grantId: unknown
+  readonly workspaceScope: unknown
+  readonly reason: string
+}): TaskEvidenceAuditRecord {
+  return {
     schema: TASK_EVIDENCE_AUDIT_SCHEMA,
     action: entry.action,
     timestamp: entry.timestamp,
@@ -387,22 +360,79 @@ function appendAuditEntry(
     workspace_scope: safeAuditField(entry.workspaceScope, WORKSPACE_SCOPE_PATTERN),
     reason: toSafeAuditReason(entry.reason),
   }
-  const fd = openSync(
-    auditPath,
-    fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_APPEND | fsConstants.O_NOFOLLOW,
-    0o600,
-  )
+}
+
+/**
+ * Append one audit entry under `store.lock`, call `fsyncSync`, run `onSyncedCommit`, and revert any
+ * uncommitted suffix if `appendFileSync`, `fsyncSync`, or `onSyncedCommit` fails.
+ */
+function appendAuditTransactional(
+  config: ResolvedTaskEvidenceConfig,
+  entry: {
+    readonly action: TaskEvidenceAuditAction
+    readonly timestamp: string
+    readonly evidenceId: unknown
+    readonly grantId: unknown
+    readonly workspaceScope: unknown
+    readonly reason: string
+  },
+  onSyncedCommit?: () => void,
+  onRollback?: () => void,
+): void {
+  const auditPath = join(config.evidenceRoot, 'audit.jsonl')
+  assertNoSymlinksOnExistingSegments(config.evidenceRoot)
+  fs.mkdirSync(config.evidenceRoot, { recursive: true, mode: 0o700 })
+  assertNoSymlinksOnExistingSegments(auditPath)
+  if (fs.existsSync(auditPath) && !fs.lstatSync(auditPath).isFile()) {
+    throw new TaskEvidenceStoreError('UNTRUSTED_EVIDENCE_PATH', 'Audit path is not a regular file')
+  }
+  const hadBefore = fs.existsSync(auditPath)
+  const preSize = hadBefore ? fs.lstatSync(auditPath).size : 0
+  const line = `${JSON.stringify(buildAuditRecord(entry))}\n`
+
+  let fd: number
   try {
-    appendFileSync(fd, `${JSON.stringify(record)}\n`, 'utf8')
-    fsyncSync(fd)
-  } finally {
-    closeSync(fd)
+    fd = fs.openSync(auditPath, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_APPEND | fsConstants.O_NOFOLLOW, 0o600)
+  } catch (error: unknown) {
+    onRollback?.()
+    throw error
+  }
+
+  let closed = false
+  try {
+    fs.appendFileSync(fd, line, 'utf8')
+    fs.fsyncSync(fd)
+    fs.closeSync(fd)
+    closed = true
+    onSyncedCommit?.()
+  } catch (error: unknown) {
+    try {
+      if (hadBefore) {
+        if (closed) {
+          fs.truncateSync(auditPath, preSize)
+        } else {
+          fs.ftruncateSync(fd, preSize)
+        }
+      } else {
+        if (!closed) {
+          fs.closeSync(fd)
+          closed = true
+        }
+        unlinkQuietly(auditPath)
+      }
+    } catch {
+      /* Preserve original sync/commit failure when rollback truncation itself fails. */
+    } finally {
+      if (!closed) fs.closeSync(fd)
+    }
+    onRollback?.()
+    throw error
   }
 }
 
 function lockTarget(config: ResolvedTaskEvidenceConfig): string {
   assertNoSymlinksOnExistingSegments(config.evidenceRoot)
-  mkdirSync(config.evidenceRoot, { recursive: true, mode: 0o700 })
+  fs.mkdirSync(config.evidenceRoot, { recursive: true, mode: 0o700 })
   return join(config.evidenceRoot, 'store')
 }
 
@@ -424,7 +454,7 @@ function rejectAndAudit(
 ): { readonly status: 'rejected'; readonly reason: string } {
   const safeReason = toSafeAuditReason(reason)
   const auth = asPlainRecord(grant.authorization)
-  appendAuditEntry(config, {
+  appendAuditTransactional(config, {
     action: 'reject',
     timestamp: nowUtc,
     evidenceId: null,
@@ -437,18 +467,79 @@ function rejectAndAudit(
 
 function unlinkQuietly(filePath: string): void {
   try {
-    unlinkSync(filePath)
+    fs.unlinkSync(filePath)
   } catch {
     /* Cleanup failure during rollback leaves the outer I/O failure as the surfaced error. */
   }
 }
 
+function consumedRunPath(config: ResolvedTaskEvidenceConfig, executionId: string): string {
+  return join(config.runsDir, '.consumed', `${executionId}.json`)
+}
+
+/**
+ * Capture a unique per-turn execution identity, actual workspace Git snapshot, grant binding,
+ * and trusted assertion version BEFORE executing a Headless or SDK turn.
+ * @param config - resolved task-evidence configuration.
+ * @param workspaceRoot - target workspace root for the turn about to execute.
+ * @param nowUtc - optional UTC clock override (`YYYY-MM-DDTHH:MM:SSZ`).
+ * @returns immutable per-turn binding passed into {@link exportTaskEvidence} after settlement.
+ */
+export function beginTurnEvidenceExecution(
+  config: ResolvedTaskEvidenceConfig,
+  workspaceRoot: string,
+  nowUtc: string = formatUtcSeconds(),
+): TurnEvidenceBinding {
+  const { canonicalWorkspace, gitRoot } = assertUntrustedWorkspaceDisjoint(workspaceRoot, trustedDirsFor(config))
+  const startRepoSnapshot = resolveActualGitSnapshot(canonicalWorkspace, gitRoot)
+  let startGrantId: string | undefined
+  let startWorkspaceScope: string | undefined
+  let startAssertionName: string | undefined
+  let startAssertionVersion: string | undefined
+
+  try {
+    const grant = findWorkspaceGrant(config, canonicalWorkspace)
+    if (grant !== undefined) {
+      const auth = asPlainRecord(grant.authorization)
+      const assertion = asPlainRecord(grant.assertionRef)
+      const rawGrantId = asStringField(auth.grant_id)
+      const rawScope = asStringField(grant.workspaceScope)
+      const rawAssertionName = asStringField(assertion.name)
+      startGrantId = rawGrantId.length > 0 ? rawGrantId : undefined
+      startWorkspaceScope = rawScope.length > 0 ? rawScope : undefined
+      startAssertionName = rawAssertionName.length > 0 ? rawAssertionName : undefined
+      if (startAssertionName !== undefined) {
+        const checked = verifyTrustedAssertionVersion(config, startAssertionName)
+        if (checked.ok) startAssertionVersion = checked.version
+      }
+    }
+  } catch (error: unknown) {
+    // Preserve symlink failures; let grant/metadata malformed or directory errors report cleanly via exportTaskEvidence.
+    if (error instanceof TaskEvidenceStoreError && error.code === 'SYMLINK_FORBIDDEN') {
+      throw error
+    }
+  }
+
+  return Object.freeze({
+    executionId: `tex_${randomBytes(8).toString('hex')}`,
+    workspaceRoot,
+    canonicalWorkspace,
+    gitRoot,
+    startRepoSnapshot,
+    startGrantId,
+    startWorkspaceScope,
+    startAssertionName,
+    startAssertionVersion,
+    boundAtUtc: nowUtc,
+  })
+}
+
 /**
  * Export one minimal redacted `TaskEvidence.v1` record after a settled task when enabled and explicitly authorized.
- * Independently verifies workspace Git `HEAD`, trusted assertion digest, trusted run verification record,
- * and settled task outcome, committing `audit.jsonl` before making the sample visible.
+ * Verifies the pre-turn {@link TurnEvidenceBinding}, consumes single-use run verification records atomically,
+ * and rolls back both visibility and uncommitted audit lines if audit write or `fsync` fails.
  * @param config - resolved task-evidence configuration.
- * @param input - settled task facts (`workspaceRoot`, `turnEndKind`, `exitCode`, `hadExecutionFailure`).
+ * @param input - settled task facts paired with pre-turn execution binding.
  * @returns export outcome (`disabled`, `unauthorized`, `rejected`, or `exported`).
  */
 export async function exportTaskEvidence(
@@ -456,19 +547,28 @@ export async function exportTaskEvidence(
   input: ExportAfterTaskInput,
 ): Promise<ExportTaskEvidenceResult> {
   if (!config.enabled) return { status: 'disabled' }
+  const { binding } = input
+  if (!EXECUTION_ID_PATTERN.test(binding.executionId)) {
+    throw new TaskEvidenceStoreError('UNTRUSTED_EVIDENCE_PATH', 'Invalid per-turn execution binding identifier')
+  }
   const nowUtc = input.nowUtc ?? formatUtcSeconds()
-  const { canonicalWorkspace, gitRoot } = assertUntrustedWorkspaceDisjoint(input.workspaceRoot, [
-    config.evidenceRoot,
-    config.grantsPath,
-    config.revocationsPath,
-    config.assertionsDir,
-    config.runsDir,
-  ])
+  const { canonicalWorkspace, gitRoot } = assertUntrustedWorkspaceDisjoint(input.workspaceRoot, trustedDirsFor(config))
+  if (canonicalWorkspace !== binding.canonicalWorkspace) {
+    throw new TaskEvidenceStoreError('UNTRUSTED_EVIDENCE_PATH', 'Workspace root changed across turn execution')
+  }
 
   return withFileLock(lockTarget(config), async () => {
+    const consumedDir = join(config.runsDir, '.consumed')
+    assertNoSymlinksOnExistingSegments(consumedDir)
+    const consumedPath = consumedRunPath(config, binding.executionId)
+    assertNoSymlinksOnExistingSegments(consumedPath)
+    if (fs.existsSync(consumedPath)) {
+      return rejectAndAudit(config, nowUtc, {}, 'duplicate-execution')
+    }
+
     const grant = findWorkspaceGrant(config, canonicalWorkspace)
     if (grant === undefined) {
-      return { status: 'unauthorized', reason: existsSync(config.grantsPath) ? 'workspace-ungranted' : 'missing-grant-store' }
+      return { status: 'unauthorized', reason: fs.existsSync(config.grantsPath) ? 'workspace-ungranted' : 'missing-grant-store' }
     }
     const revokedGrantIds = new Set(loadRevocationDocument(config).grants.map(entry => entry.grant_id))
     const grantSnapshot = asStringField(grant.repoSnapshot)
@@ -482,12 +582,21 @@ export async function exportTaskEvidence(
     if (findNestedSensitiveStringViolation({ ...grant, workspaceRoot: '' }) !== undefined) {
       return rejectAndAudit(config, nowUtc, {}, 'secret-pattern')
     }
+    if (binding.startGrantId !== undefined && auth.grant_id !== binding.startGrantId) {
+      return rejectAndAudit(config, nowUtc, grant, 'unknown-grant')
+    }
+    if (binding.startWorkspaceScope !== undefined && grantScope !== binding.startWorkspaceScope) {
+      return rejectAndAudit(config, nowUtc, grant, 'cross-workspace')
+    }
 
-    const actualRepoSnapshot = resolveActualGitSnapshot(canonicalWorkspace, gitRoot)
-    if (actualRepoSnapshot === undefined) {
+    const postRepoSnapshot = resolveActualGitSnapshot(canonicalWorkspace, gitRoot)
+    if (binding.startRepoSnapshot === undefined || postRepoSnapshot === undefined) {
       return rejectAndAudit(config, nowUtc, grant, 'missing-snapshot')
     }
-    if (actualRepoSnapshot !== grantSnapshot) {
+    if (postRepoSnapshot !== binding.startRepoSnapshot) {
+      return rejectAndAudit(config, nowUtc, grant, 'snapshot-drifted-during-turn')
+    }
+    if (postRepoSnapshot !== grantSnapshot) {
       return rejectAndAudit(config, nowUtc, grant, 'unpinned-snapshot')
     }
 
@@ -495,19 +604,25 @@ export async function exportTaskEvidence(
     if (!assertionCheck.ok) {
       return rejectAndAudit(config, nowUtc, grant, assertionCheck.reason)
     }
+    if (binding.startAssertionVersion !== undefined && assertionCheck.version !== binding.startAssertionVersion) {
+      return rejectAndAudit(config, nowUtc, grant, 'assertion-mismatch')
+    }
     if (assertionCheck.version !== grantAssertionVersion) {
       return rejectAndAudit(config, nowUtc, grant, 'assertion-mismatch')
     }
 
-    const runCheck = loadTrustedRunVerification(config, grantScope)
+    const runCheck = loadTurnRunVerification(config, grantScope, binding.executionId)
     if (!runCheck.ok) {
       return rejectAndAudit(config, nowUtc, grant, runCheck.reason)
     }
     const runRecord = runCheck.record
+    if (runRecord.execution_id !== undefined && runRecord.execution_id !== binding.executionId) {
+      return rejectAndAudit(config, nowUtc, grant, 'unmatched-run-execution')
+    }
     if (runRecord.workspace_scope !== grantScope) {
       return rejectAndAudit(config, nowUtc, grant, 'cross-workspace')
     }
-    if (runRecord.repo_snapshot !== actualRepoSnapshot) {
+    if (runRecord.repo_snapshot !== postRepoSnapshot) {
       return rejectAndAudit(config, nowUtc, grant, 'unpinned-snapshot')
     }
     if (runRecord.assertion_ref.name !== grantAssertionName || runRecord.assertion_ref.version !== assertionCheck.version) {
@@ -524,7 +639,7 @@ export async function exportTaskEvidence(
     const allowedContext = Array.isArray(grant.allowedContext) ? grant.allowedContext : []
     const candidate = buildMinimalTaskEvidence({
       workspaceScope: grantScope,
-      repoSnapshot: actualRepoSnapshot,
+      repoSnapshot: postRepoSnapshot,
       goal: asStringField(grant.goal) as TaskEvidenceGoal,
       allowedContext: allowedContext as WorkspaceExportGrant['allowedContext'],
       outcome: runRecord.outcome,
@@ -542,7 +657,7 @@ export async function exportTaskEvidence(
 
     const rejection = admitTaskEvidence(candidate, {
       nowUtc,
-      pinnedRepoSnapshot: actualRepoSnapshot,
+      pinnedRepoSnapshot: postRepoSnapshot,
       pinnedWorkspaceScope: grantScope,
       expectedAssertionVersion: assertionCheck.version,
       revokedGrantIds,
@@ -563,28 +678,34 @@ export async function exportTaskEvidence(
       mode: 0o600,
       dirMode: 0o700,
     })
-    try {
-      appendAuditEntry(config, {
+
+    appendAuditTransactional(
+      config,
+      {
         action: 'export',
         timestamp: nowUtc,
         evidenceId: evidence.evidence_id,
         grantId: evidence.authorization.grant_id,
         workspaceScope: evidence.workspace_scope,
         reason: 'granted',
-      })
-      assertNoSymlinksOnExistingSegments(samplePath)
-      renameSync(stagingPath, samplePath)
-    } catch (error: unknown) {
-      unlinkQuietly(stagingPath)
-      throw error
-    }
+      },
+      () => {
+        fs.mkdirSync(consumedDir, { recursive: true, mode: 0o700 })
+        assertNoSymlinksOnExistingSegments(samplePath)
+        fs.renameSync(stagingPath, samplePath)
+        fs.renameSync(runCheck.sourcePath, consumedPath)
+      },
+      () => {
+        unlinkQuietly(stagingPath)
+      },
+    )
     return { status: 'exported', evidence, path: samplePath }
   })
 }
 
 /**
  * Delete one exported `TaskEvidence.v1` artifact while preserving `audit.jsonl` and `revocations.json`.
- * Restores the sample file if appending the `'delete'` audit entry fails.
+ * Rolls back sample deletion and uncommitted audit bytes if audit append or `fsync` fails.
  * @param config - resolved task-evidence configuration.
  * @param evidenceId - `tev_<16 hex>` identifier of the sample to remove.
  * @param nowUtc - optional UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`) for the audit log entry.
@@ -604,22 +725,25 @@ export async function deleteTaskEvidence(
   assertNoSymlinksOnExistingSegments(samplePath)
 
   return withFileLock(lockTarget(config), async () => {
-    if (!existsSync(samplePath)) return false
-    const stat = lstatSync(samplePath)
+    if (!fs.existsSync(samplePath)) return false
+    const stat = fs.lstatSync(samplePath)
     if (stat.isSymbolicLink() || !stat.isFile()) {
       throw new TaskEvidenceStoreError('SYMLINK_FORBIDDEN', 'Refusing to delete non-regular sample path')
     }
-    const backup = readFileSync(samplePath, 'utf8')
+    const backup = fs.readFileSync(samplePath, 'utf8')
     await unlink(samplePath)
     try {
-      appendAuditEntry(config, {
-        action: 'delete',
-        timestamp: nowUtc,
-        evidenceId,
-        grantId: null,
-        workspaceScope: null,
-        reason: 'sample-deleted',
-      })
+      appendAuditTransactional(
+        config,
+        {
+          action: 'delete',
+          timestamp: nowUtc,
+          evidenceId,
+          grantId: null,
+          workspaceScope: null,
+          reason: 'sample-deleted',
+        },
+      )
     } catch (error: unknown) {
       await writeFileAtomic(samplePath, backup, { mode: 0o600, dirMode: 0o700 })
       throw error
@@ -629,8 +753,8 @@ export async function deleteTaskEvidence(
 }
 
 /**
- * Revoke an export/replay `grant_id` without deleting audit records or modifying workspace files.
- * Restores `revocations.json` if appending the `'revoke'` audit entry fails.
+ * Revoke an export/replay `grant_id` idempotently without deleting audit records or modifying workspace files.
+ * Rolls back `revocations.json` and uncommitted audit bytes if audit append or `fsync` fails.
  * @param config - resolved task-evidence configuration.
  * @param grantId - `grant_...` identifier to revoke.
  * @param reason - bounded non-sensitive revocation reason.
@@ -654,25 +778,28 @@ export async function revokeTaskEvidenceGrant(
   assertNoSymlinksOnExistingSegments(config.revocationsPath)
 
   await withFileLock(lockTarget(config), async () => {
-    const hadPrevious = existsSync(config.revocationsPath)
-    const previousBytes = hadPrevious ? readFileSync(config.revocationsPath, 'utf8') : undefined
+    const previousBytes = fs.existsSync(config.revocationsPath) ? fs.readFileSync(config.revocationsPath, 'utf8') : undefined
     const doc = loadRevocationDocument(config)
-    const grants = doc.grants.some(entry => entry.grant_id === grantId)
-      ? doc.grants
-      : [...doc.grants, { grant_id: grantId, revoked_at: nowUtc, reason, effect: 'replay-forbidden' as const }]
+    if (doc.grants.some(entry => entry.grant_id === grantId)) {
+      return
+    }
+    const grants = [...doc.grants, { grant_id: grantId, revoked_at: nowUtc, reason, effect: 'replay-forbidden' as const }]
     await writeFileAtomic(config.revocationsPath, `${JSON.stringify({ schema: REVOCATION_LIST_SCHEMA, grants }, null, 2)}\n`, {
       mode: 0o600,
       dirMode: 0o700,
     })
     try {
-      appendAuditEntry(config, {
-        action: 'revoke',
-        timestamp: nowUtc,
-        evidenceId: null,
-        grantId,
-        workspaceScope: null,
-        reason: 'revoked',
-      })
+      appendAuditTransactional(
+        config,
+        {
+          action: 'revoke',
+          timestamp: nowUtc,
+          evidenceId: null,
+          grantId,
+          workspaceScope: null,
+          reason: 'revoked',
+        },
+      )
     } catch (error: unknown) {
       if (previousBytes !== undefined) {
         await writeFileAtomic(config.revocationsPath, previousBytes, { mode: 0o600, dirMode: 0o700 })
@@ -692,10 +819,10 @@ export async function revokeTaskEvidenceGrant(
 export function readTaskEvidenceAuditLog(config: ResolvedTaskEvidenceConfig): readonly TaskEvidenceAuditRecord[] {
   const auditPath = join(config.evidenceRoot, 'audit.jsonl')
   assertNoSymlinksOnExistingSegments(auditPath)
-  if (existsSync(auditPath) && !lstatSync(auditPath).isFile()) {
+  if (fs.existsSync(auditPath) && !fs.lstatSync(auditPath).isFile()) {
     throw new TaskEvidenceStoreError('UNTRUSTED_EVIDENCE_PATH', 'Audit path is not a regular file')
   }
-  if (!existsSync(auditPath)) return []
-  const raw = readFileSync(auditPath, 'utf8')
+  if (!fs.existsSync(auditPath)) return []
+  const raw = fs.readFileSync(auditPath, 'utf8')
   return raw.split('\n').filter(Boolean).map(line => JSON.parse(line) as TaskEvidenceAuditRecord)
 }

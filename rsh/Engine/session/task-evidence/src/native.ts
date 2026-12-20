@@ -7,12 +7,13 @@
 import type { NativePlugin } from '@redspark/rsh-native-runtime'
 import type { TurnEndReason } from '@redspark/rsh-session/native'
 import { parseTaskEvidenceConfig, type ResolvedTaskEvidenceConfig } from './config.ts'
-import { exportTaskEvidence } from './store.ts'
+import { beginTurnEvidenceExecution, exportTaskEvidence } from './store.ts'
 import {
   TASK_EVIDENCE_TURN_END_KINDS,
   type ExportAfterTaskInput,
   type ExportTaskEvidenceResult,
   type TaskEvidenceTurnEndKind,
+  type TurnEvidenceBinding,
 } from './types.ts'
 
 declare module '@redspark/rsh-native-runtime' {
@@ -58,9 +59,22 @@ export class NativeTaskEvidence {
   }
 
   /**
+   * Bind per-turn unique execution identity, actual workspace Git snapshot, grant, and assertion version
+   * BEFORE the turn executes, returning `undefined` when `enabled` is `false`.
+   * @param workspaceRoot - target workspace root before model or tool execution begins.
+   * @param nowUtc - optional UTC clock override.
+   * @returns immutable per-turn binding, or `undefined` when disabled.
+   */
+  beginTurnExecution(workspaceRoot: string, nowUtc?: string): TurnEvidenceBinding | undefined {
+    if (this.lifetime.aborted) throw new Error('task-evidence: service is disposed')
+    if (!this.config.enabled) return undefined
+    return beginTurnEvidenceExecution(this.config, workspaceRoot, nowUtc)
+  }
+
+  /**
    * Attempt post-task minimal redacted evidence export after a turn settles and its writer closes.
    * Returns `{ status: 'disabled' }` immediately when `enabled` is `false`.
-   * @param input - settled workspace, turn-end kind, and exit code without prompt or session IDs.
+   * @param input - settled workspace, turn-end kind, exit code, and pre-turn binding.
    * @returns export status (`disabled`, `unauthorized`, `rejected`, or `exported`).
    */
   exportAfterTask(input: ExportAfterTaskInput): Promise<ExportTaskEvidenceResult> {

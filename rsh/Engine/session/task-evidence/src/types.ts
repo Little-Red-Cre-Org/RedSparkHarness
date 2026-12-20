@@ -89,6 +89,12 @@ export const DEFAULT_MAX_EVIDENCE_METADATA_BYTES = 65_536
 /** Pattern for random non-session-derived evidence identifiers (`tev_<16 hex>`). */
 export const EVIDENCE_ID_PATTERN = /^tev_[a-f0-9]{16}$/u
 
+/** Pattern for per-turn unique execution identities (`tex_<16 hex>`). */
+export const EXECUTION_ID_PATTERN = /^tex_[a-f0-9]{16}$/u
+
+/** Pattern for explicit run-verification `execution_id` tokens (`8..64 [a-z0-9_-]`). */
+export const RUN_EXECUTION_ID_PATTERN = /^[a-z0-9_-]{8,64}$/u
+
 /** Pattern for opaque workspace scope tokens (`ws_<8..32 alnum>`). */
 export const WORKSPACE_SCOPE_PATTERN = /^ws_[a-z0-9]{8,32}$/u
 
@@ -210,6 +216,9 @@ export const TASK_EVIDENCE_SAFE_AUDIT_REASONS = [
   'missing-assertion',
   'missing-run-record',
   'invalid-run-record',
+  'unmatched-run-execution',
+  'snapshot-drifted-during-turn',
+  'duplicate-execution',
   'contradictory-success-outcome',
   'rejected',
 ] as const
@@ -231,6 +240,7 @@ export interface WorkspaceExportGrant {
 /** Trusted verification record produced outside the workspace observing actual run results. */
 export interface TaskRunVerificationV1 {
   readonly schema: 'TaskRunVerification.v1'
+  readonly execution_id?: string
   readonly workspace_scope: string
   readonly repo_snapshot: string
   readonly assertion_ref: TaskEvidenceAssertionRef
@@ -238,6 +248,20 @@ export interface TaskRunVerificationV1 {
   readonly failure_class: TaskEvidenceFailureClass
   readonly catalog_label: TaskEvidenceCatalogLabel
   readonly visible_on: TaskEvidenceVisibleOn
+}
+
+/** Per-turn immutable execution binding captured BEFORE the task runs. */
+export interface TurnEvidenceBinding {
+  readonly executionId: string
+  readonly workspaceRoot: string
+  readonly canonicalWorkspace: string
+  readonly gitRoot: string
+  readonly startRepoSnapshot: string | undefined
+  readonly startGrantId: string | undefined
+  readonly startWorkspaceScope: string | undefined
+  readonly startAssertionName: string | undefined
+  readonly startAssertionVersion: string | undefined
+  readonly boundAtUtc: string
 }
 
 /** User-controlled export authorization registry (`grants.json`). */
@@ -278,8 +302,9 @@ export interface TaskEvidenceConfig {
   readonly maxMetadataBytes?: number
 }
 
-/** Inputs supplied by Headless or SDK after a turn settles. */
+/** Inputs supplied by Headless or SDK after a turn settles, paired with pre-turn binding. */
 export interface ExportAfterTaskInput {
+  readonly binding: TurnEvidenceBinding
   readonly workspaceRoot: string
   readonly turnEndKind: TaskEvidenceTurnEndKind
   readonly exitCode: number

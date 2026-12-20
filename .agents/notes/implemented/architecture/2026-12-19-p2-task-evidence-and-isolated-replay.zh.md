@@ -10,11 +10,11 @@ Status: implemented
 
 ## 决策
 
-[任务取证包](../../../../rsh/Engine/session/task-evidence/README.zh.md) 提供 `taskEvidence` Native Host 服务，在 `native-headless`、`native-headless-query` 与 `native-sdk` 模板中默认关闭（`enabled: false`）。导出仅在回合结束后触发，且要求在用户受控目录 `$RSH_HOME/rsi/evidence/grants.json` 中存在匹配的工作区授权；相关路径必须严格位于工作区和 Git 根目录之外且不含符号链接。`grants.json` 不再携带可伪造结果的字段，而是由 `exportTaskEvidence` 独立核对工作区真实 Git `HEAD`、`assertions/` 下的可信断言 SHA-256、`runs/` 下的 `TaskRunVerification.v1` 记录与真实执行结果（`hadExecutionFailure`、退出码与回合结束态），拒绝普通成功任务冒充已复现失败、拒绝 `A` 授权后在 `B` 运行或缺失证据导出。`TaskEvidence.v1` 生成随机 `tev_` 标识，同时扫描对象键与字符串值，使用封闭安全原因码（`SAFE_AUDIT_REASONS`）记录拒绝并禁止落盘被拒原始标识或载荷，且先将 `'export'` 审计写入并同步后再将暂存样本切换为可见状态。
+[任务取证包](../../../../rsh/Engine/session/task-evidence/README.zh.md) 提供 `taskEvidence` Native Host 服务，在 `native-headless`、`native-headless-query` 与 `native-sdk` 模板中默认关闭（`enabled: false`）。每次根回合开始前，`beginTurnExecution` 生成唯一 `tex_` 执行标识并绑定回合前真实 Git `HEAD`、授权与断言摘要，并在回合结束时传给 `exportTaskEvidence`，从而拒绝回合内快照漂移（`snapshot-drifted-during-turn`）并按单次消费约束防止跨轮借用运行记录（`missing-run-record`、`unmatched-run-execution`、`duplicate-execution`）。导出要求用户受控目录 `$RSH_HOME/rsi/evidence/grants.json` 存在匹配授权且严格位于工作区和 Git 根目录之外、无符号链接，独立核验前后 Git `HEAD`、断言 SHA-256、`TaskRunVerification.v1` 与真实执行失败态，同时扫描键值并仅在 `store.lock` 下完成审计 `'export'` 同步后公开样本。
 
-追加式 `audit.jsonl` 使用封闭安全原因码记录 `export`、`reject`、`replay`、`delete` 与 `revoke` 结果；在审计 I/O 失败时不留下可见完整样本，并在删除与撤销路径提供回滚一致保护。`NativeHeadlessApplication.run` 与 `NativeSdkApplication.prompt` 在收集 `turn/end` 与 `tool/result` 失败态后捕获导出异常，保证用户任务退出状态与 SDK idle 结算不受影响，且任何证据内容都不进入模型提示词或 `request/context`。
+追加式 `audit.jsonl` 在 TypeScript 与 Python 共享的 `<evidenceRoot>/store.lock` 互斥锁下记录 `export`、`reject`、`replay`、`delete` 与 `revoke` 安全原因码；若 `os.fsync` / `fsyncSync` 或提交阶段失败，事务逻辑在锁内截断或删除未提交字节并回滚样本、消费标记或 `revocations.json`，同时保留已提交与并发记录。`NativeHeadlessApplication.run` 与 `NativeSdkApplication.prompt` 捕获回合前绑定与回合后导出异常，保证用户退出码和 SDK idle 结算不受影响，且无证据进入模型提示词或 `request/context`。
 
-在 Python 侧，`rsi.task_evidence` 执行一致的严格 RFC 8259 JSON 解析、键值红线扫描、封闭安全原因码与脱敏报错。`verify_and_replay_evidence` 与 `replay_behavior_clean` 在启动重放前强制核验可信路径、规范工作区、Git 快照与断言摘要、当前有效授权及撤销列表，并强制通过 Linux 用户与挂载命名空间（`rsi.isolate`）隔离执行，任一前提或隔离不成立即拒绝且禁止回退原进程或无隔离子进程。`ReplayReceipt.v1` 故意省略工具、费用、模型与补丁绑定，且继续被 `require_score_credential` 与 `store.promote` 拒绝。
+在 Python 侧，`rsi.task_evidence` 执行一致的严格 RFC 8259 JSON 解析、键值红线扫描、封闭安全原因码，并清除 `TaskEvidenceError` 的 `__cause__` 与 `__context__`，使完整标准 traceback、异常链、审计日志与 CLI stderr 均不泄露被拒敏感标识或路径。`verify_and_replay_evidence` 与 `replay_behavior_clean` 即使在无外部包裹器直接调用时也自身强制核验全部前提与用户/挂载/`tmpfs`+`chroot`/网络（`CLONE_NEWNET`）最小隔离（`rsi.isolate`），任一前提或隔离失败即中止而不回退原进程或无隔离子进程。`ReplayReceipt.v1` 故意省略工具、费用、模型与补丁绑定，且继续被 `require_score_credential` 与 `store.promote` 拒绝。
 
 ## 考虑过的替代方案
 

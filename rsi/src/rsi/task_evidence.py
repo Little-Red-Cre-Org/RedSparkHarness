@@ -31,6 +31,7 @@ This module implements the Python consumer/replay side of Stage-2 task evidence:
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import hmac
 import json
@@ -41,10 +42,12 @@ import stat as stat_mod
 import subprocess
 import sys
 import tempfile
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, Mapping, Sequence
+from typing import Any, Callable, Iterator, Mapping, NoReturn, Sequence
 
 from .export_v1 import StrictJsonError, assert_no_symlink, canonical_json, parse_strict_json
 
@@ -145,6 +148,9 @@ SAFE_AUDIT_REASONS = frozenset(
         "missing-assertion",
         "missing-run-record",
         "invalid-run-record",
+        "unmatched-run-execution",
+        "snapshot-drifted-during-turn",
+        "duplicate-execution",
         "contradictory-success-outcome",
         "invalid-grant-store",
         "invalid-revocations",
@@ -224,12 +230,31 @@ class ReplayOutcome:
     receipt: dict[str, Any]
 
 
+def _make_clean_error(code: str, message: str) -> TaskEvidenceError:
+    err = TaskEvidenceError(code, message)
+    err.__cause__ = None
+    err.__context__ = None
+    return err
+
+
+def _raise_clean(code: str, message: str) -> NoReturn:
+    raise _make_clean_error(code, message) from None
+
+
 def sha256_file(path: Path) -> str:
     """Return the lowercase SHA-256 hex digest of a regular, symlink-free ``path``."""
     _assert_no_symlinks_in_chain(path)
     if not path.is_file():
-        raise TaskEvidenceError("untrusted-path", "expected regular file for digest calculation")
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+        _raise_clean("untrusted-path", "expected regular file for digest calculation")
+    read_failed = False
+    raw = b""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        read_failed = True
+    if read_failed:
+        _raise_clean("untrusted-path", "unable to read regular file for digest calculation")
+    return hashlib.sha256(raw).hexdigest()
 
 
 def parse_utc_seconds(value: str) -> datetime | None:
@@ -249,24 +274,39 @@ def format_utc_seconds(dt: datetime | None = None) -> str:
 
 
 def _assert_no_symlinks_in_chain(path: Path) -> None:
+    failed = False
     try:
         assert_no_symlink(path)
-    except Exception as exc:
-        raise TaskEvidenceError("symlink-forbidden", "symlink rejected in evidence path") from exc
+    except Exception:
+        failed = True
+    if failed:
+        _raise_clean("symlink-forbidden", "symlink rejected in evidence path")
 
 
 def load_strict_json_file(path: Path, *, max_bytes: int = MAX_METADATA_BYTES) -> dict[str, Any]:
     """Read a symlink-free bounded JSON object under strict RFC 8259 rules without echoing raw input."""
     _assert_no_symlinks_in_chain(path)
     if not path.is_file():
-        raise TaskEvidenceError("untrusted-path", "expected regular JSON file")
-    raw = path.read_bytes()
-    if len(raw) > max_bytes:
-        raise TaskEvidenceError("oversized-metadata", f"metadata file exceeds {max_bytes} bytes")
+        _raise_clean("untrusted-path", "expected regular JSON file")
+    read_failed = False
+    raw = b""
     try:
-        return parse_strict_json(raw, ascii_keys=True)
-    except StrictJsonError as exc:
-        raise TaskEvidenceError("strict-json", "metadata failed strict JSON parsing") from exc
+        raw = path.read_bytes()
+    except OSError:
+        read_failed = True
+    if read_failed:
+        _raise_clean("untrusted-path", "unable to read regular JSON file")
+    if len(raw) > max_bytes:
+        _raise_clean("oversized-metadata", f"metadata file exceeds {max_bytes} bytes")
+    parse_failed = False
+    parsed: dict[str, Any] = {}
+    try:
+        parsed = parse_strict_json(raw, ascii_keys=True)
+    except StrictJsonError:
+        parse_failed = True
+    if parse_failed:
+        _raise_clean("strict-json", "metadata failed strict JSON parsing")
+    return parsed
 
 
 def walk_strings(value: object) -> Iterator[str]:
@@ -524,23 +564,27 @@ def refuse_repo_write(path: Path, repo_checkout: Path | None) -> None:
         raise TaskEvidenceError("untrusted-path", "refusing to write inside untrusted checkout")
 
 
+CLONE_NEWNET = 0x40000000
+
+
 def replay_behavior_clean(
     behavior_src: Path,
     *,
     plant_cache_trap: bool = True,
     repo_checkout: Path | None = None,
-    confine_hide_paths: Sequence[Path],
+    confine_hide_paths: Sequence[Path] | None = None,
 ) -> tuple[dict[str, Any], str]:
-    """Execute ``behavior.run_original_session()`` strictly inside user/mount-namespace confinement.
+    """Execute ``behavior.run_original_session()`` strictly behind namespace + minimal-root + network confinement.
 
-    Never falls back to an unconfined subprocess or the parent process when ``confine_hide_paths``
-    is empty, missing, or OS namespace isolation fails.
+    Enforces user, mount, minimal ``tmpfs`` + ``chroot`` visibility, and network isolation
+    directly in this entrypoint without relying on an external caller wrapper, and never falls back
+    to an unconfined subprocess or the parent process when isolation fails.
     """
     _assert_no_symlinks_in_chain(behavior_src)
     if not behavior_src.is_file():
-        raise TaskEvidenceError("untrusted-path", "behavior file not found")
-    if not confine_hide_paths:
-        raise TaskEvidenceError("confinement-failed", "non-empty confine_hide_paths required")
+        _raise_clean("untrusted-path", "behavior file not found")
+    if confine_hide_paths is not None and len(confine_hide_paths) == 0:
+        _raise_clean("confinement-failed", "non-empty confine_hide_paths required")
     refuse_repo_write(Path(tempfile.gettempdir()), repo_checkout)
     work = Path(tempfile.mkdtemp(prefix="rsh-p2-replay-"))
     os.chmod(work, 0o700)
@@ -553,23 +597,25 @@ def replay_behavior_clean(
             nested.mkdir(parents=True)
             (nested / "answer.txt").write_text("PASS\n", encoding="utf-8")
 
-        snapshot = _run_behavior_confined(work, list(confine_hide_paths))
+        snapshot = _run_behavior_confined(work, list(confine_hide_paths or ()))
         digest = hashlib.sha256(canonical_json(snapshot).encode("utf-8")).hexdigest()
         return snapshot, digest
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
-def _run_behavior_subprocess(work: Path) -> dict[str, Any]:
+def _run_behavior_subprocess(work: Path, *, python_exe: str | None = None) -> dict[str, Any]:
     code = (
         "import json, sys\n"
         "sys.path.insert(0, sys.argv[1])\n"
         "import behavior\n"
         "json.dump(behavior.run_original_session(), sys.stdout)\n"
     )
-    env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1"}
+    exe = python_exe if python_exe is not None else sys.executable
+    path_parts = [str(Path(exe).parent), "/usr/bin", "/bin"]
+    env = {"PATH": ":".join(dict.fromkeys(path_parts)), "PYTHONDONTWRITEBYTECODE": "1"}
     proc = subprocess.run(
-        [sys.executable, "-P", "-I", "-c", code, str(work)],
+        [exe, "-P", "-I", "-c", code, str(work)],
         cwd=work,
         env=env,
         capture_output=True,
@@ -577,24 +623,106 @@ def _run_behavior_subprocess(work: Path) -> dict[str, Any]:
         check=False,
     )
     if proc.returncode != 0:
-        raise TaskEvidenceError("replay-failed", f"confined replay subprocess exited {proc.returncode}")
-    parsed = json.loads(proc.stdout)
-    if not isinstance(parsed, dict):
-        raise TaskEvidenceError("replay-failed", "replay did not return a JSON object")
+        _raise_clean("replay-failed", f"confined replay subprocess exited {proc.returncode}")
+    bad_json = False
+    parsed: Any = None
+    try:
+        parsed = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        bad_json = True
+    if bad_json or not isinstance(parsed, dict):
+        _raise_clean("replay-failed", "replay did not return valid JSON object")
     return parsed
 
 
-def _run_behavior_confined(work: Path, hide_paths: list[Path]) -> dict[str, Any]:
-    from .isolate import _covers, begin_user_namespace, drop_mount_admin, finish_mount_namespace
+def _mount_fs(lib: Any, source: str, target: str, fstype: str | None, flags: int) -> None:
+    rc = lib.mount(
+        os.fsencode(source),
+        os.fsencode(target),
+        os.fsencode(fstype) if fstype is not None else None,
+        flags,
+        None,
+    )
+    if rc != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), target)
 
-    try:
-        resolved_hide = _covers(hide_paths, work)
-    except Exception as exc:
-        raise TaskEvidenceError("confinement-failed", "confinement hide validation failed") from exc
+
+def _runtime_prefixes(resolved_exe: Path) -> list[Path]:
+    standard = [Path("/bin"), Path("/lib"), Path("/lib64"), Path("/usr")]
+    prefixes = [path for path in standard if path.exists()]
+    for extra in (resolved_exe.parent.parent, Path(sys.base_prefix).resolve()):
+        if not extra.exists() or extra == Path("/"):
+            continue
+        if any(extra == base or base in extra.parents for base in prefixes):
+            continue
+        prefixes.append(extra)
+    prefixes.sort(key=lambda item: len(item.parts))
+    return prefixes
+
+
+def _enter_isolated_replay_root(
+    *,
+    work: Path,
+    new_root: Path,
+    hide_paths: Sequence[Path],
+    runtime_prefixes: Sequence[Path],
+    empty_dir: Path,
+    empty_file: Path,
+) -> None:
+    from .isolate import CLONE_NEWNS, MS_BIND, MS_PRIVATE, MS_REC, _libc
+
+    if os.environ.get("RSI_CONFINE_FAIL") == "1" or os.environ.get("RSI_NET_ISOLATE_FAIL") == "1":
+        raise OSError("confinement disabled by environment guard")
+    if os.name != "posix" or not hasattr(os, "unshare"):
+        raise OSError("this platform cannot confine a candidate")
+    os.unshare(getattr(os, "CLONE_NEWNS", CLONE_NEWNS) | getattr(os, "CLONE_NEWNET", CLONE_NEWNET))
+    lib = _libc()
+    _mount_fs(lib, "none", "/", None, MS_REC | MS_PRIVATE)
+    _mount_fs(lib, "tmpfs", str(new_root), "tmpfs", 0)
+    for prefix in runtime_prefixes:
+        target = new_root / prefix.relative_to("/")
+        target.mkdir(parents=True, exist_ok=True, mode=0o755)
+        _mount_fs(lib, str(prefix), str(target), None, MS_BIND | MS_REC)
+    for hidden in hide_paths:
+        rel = hidden.relative_to("/")
+        mapped = new_root / rel
+        if mapped.exists():
+            source = empty_dir if mapped.is_dir() else empty_file
+            _mount_fs(lib, str(source), str(mapped), None, MS_BIND)
+    work_target = new_root / "work"
+    work_target.mkdir(mode=0o700)
+    _mount_fs(lib, str(work), str(work_target), None, MS_BIND | MS_REC)
+    os.chroot(str(new_root))
+    os.chdir("/work")
+
+
+def _run_behavior_confined(work: Path, hide_paths: list[Path]) -> dict[str, Any]:
+    from .isolate import _covers, begin_user_namespace, drop_mount_admin
+
+    if os.environ.get("RSI_CONFINE_FAIL") == "1" or os.environ.get("RSI_NET_ISOLATE_FAIL") == "1":
+        _raise_clean("confinement-failed", "namespace isolation disabled or unavailable")
+    if os.name != "posix" or not hasattr(os, "unshare"):
+        _raise_clean("confinement-failed", "POSIX namespace isolation unavailable")
+
+    cover_failed = False
+    resolved_hide: list[Path] = []
+    if hide_paths:
+        try:
+            resolved_hide = _covers(hide_paths, work)
+        except Exception:
+            cover_failed = True
+    if cover_failed:
+        _raise_clean("confinement-failed", "confinement hide validation failed")
+
+    resolved_exe = Path(sys.executable).resolve()
+    runtime_prefixes = _runtime_prefixes(resolved_exe)
 
     cover_dir = Path(tempfile.mkdtemp(prefix="rsh-p2-cover-"))
+    new_root = cover_dir / "root"
     empty_dir = cover_dir / "empty-dir"
     empty_file = cover_dir / "empty-file"
+    new_root.mkdir(mode=0o755)
     empty_dir.mkdir(mode=0o755)
     empty_file.write_bytes(b"")
     os.chmod(empty_file, 0o644)
@@ -613,9 +741,16 @@ def _run_behavior_confined(work: Path, hide_paths: list[Path]) -> dict[str, Any]
                 os.close(w_ready)
                 os.read(r_go, 1)
                 os.close(r_go)
-                finish_mount_namespace([str(p) for p in resolved_hide], work, str(empty_dir), str(empty_file))
-                drop_mount_admin([str(p) for p in resolved_hide])
-                snapshot = _run_behavior_subprocess(work)
+                _enter_isolated_replay_root(
+                    work=work,
+                    new_root=new_root,
+                    hide_paths=resolved_hide,
+                    runtime_prefixes=runtime_prefixes,
+                    empty_dir=empty_dir,
+                    empty_file=empty_file,
+                )
+                drop_mount_admin(["/work"])
+                snapshot = _run_behavior_subprocess(Path("/work"), python_exe=str(resolved_exe))
                 os.write(w_out, json.dumps(snapshot, sort_keys=True).encode("utf-8"))
             except Exception as exc:
                 err_msg = "confined child failed" if not isinstance(exc, TaskEvidenceError) else exc.code
@@ -632,7 +767,7 @@ def _run_behavior_confined(work: Path, hide_paths: list[Path]) -> dict[str, Any]
             os.close(w_go)
             os.close(r_out)
             os.waitpid(pid, 0)
-            raise TaskEvidenceError("confinement-failed", "user namespace setup failed")
+            _raise_clean("confinement-failed", "user namespace setup failed")
         proc = Path(f"/proc/{pid}")
         (proc / "setgroups").write_text("deny\n", encoding="ascii")
         (proc / "uid_map").write_text(f"0 {os.geteuid()} 1\n", encoding="ascii")
@@ -647,9 +782,17 @@ def _run_behavior_confined(work: Path, hide_paths: list[Path]) -> dict[str, Any]
             chunks.append(piece)
         os.close(r_out)
         os.waitpid(pid, 0)
-        out = json.loads(b"".join(chunks).decode("utf-8") or "{}")
-        if not isinstance(out, dict) or "__error__" in out:
-            raise TaskEvidenceError("confinement-failed", "confined namespace replay failed")
+        raw_out = b"".join(chunks).decode("utf-8", errors="replace") or "{}"
+        bad_child = False
+        out: Any = {}
+        try:
+            out = json.loads(raw_out)
+        except json.JSONDecodeError:
+            bad_child = True
+        if bad_child or not isinstance(out, dict) or "__error__" in out:
+            code = out.get("__error__", "confinement-failed") if isinstance(out, dict) else "confinement-failed"
+            safe_code = "replay-failed" if code == "replay-failed" else "confinement-failed"
+            _raise_clean(safe_code, "confined namespace replay failed")
         return out
     finally:
         shutil.rmtree(cover_dir, ignore_errors=True)
@@ -751,7 +894,57 @@ def _resolve_git_head(canonical_workspace: Path) -> str:
     return sha
 
 
-def append_audit_record(
+def _unlink_quietly(path: Path) -> None:
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+@contextmanager
+def _store_lock(store_dir: Path, *, timeout_seconds: float = 10.0) -> Iterator[None]:
+    _assert_no_symlinks_in_chain(store_dir)
+    store_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lock_path = store_dir / "store.lock"
+    _assert_no_symlinks_in_chain(lock_path)
+    deadline = time.monotonic() + timeout_seconds
+    backoff = 0.005
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)
+    while True:
+        try:
+            fd = os.open(lock_path, flags, 0o600)
+            os.close(fd)
+            break
+        except FileExistsError:
+            if time.monotonic() >= deadline:
+                _raise_clean("untrusted-path", "timed out waiting for evidence store lock")
+            time.sleep(backoff)
+            backoff = min(backoff * 1.5, 0.05)
+    try:
+        yield
+    finally:
+        _unlink_quietly(lock_path)
+
+
+def _write_bytes_atomic(target_path: Path, data: bytes) -> None:
+    _assert_no_symlinks_in_chain(target_path)
+    target_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = target_path.with_name(f".{target_path.name}.{os.getpid()}.tmp")
+    _assert_no_symlinks_in_chain(tmp)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        view = memoryview(data)
+        written = 0
+        while written < len(view):
+            written += os.write(fd, view[written:])
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, target_path)
+
+
+def _append_audit_transactional(
     audit_log_path: Path,
     *,
     action: str,
@@ -761,10 +954,14 @@ def append_audit_record(
     trial_id: object = None,
     workspace_scope: object = None,
     reason: str,
+    on_synced_commit: Callable[[], None] | None = None,
+    on_rollback: Callable[[], None] | None = None,
+    already_locked: bool = False,
 ) -> None:
-    """Append one sanitized ``TaskEvidenceAudit.v1`` line without copying rejected payloads."""
     if action not in {"export", "reject", "replay", "delete", "revoke"}:
-        raise TaskEvidenceError("invalid-audit-action", "unsupported audit action")
+        _raise_clean("invalid-audit-action", "unsupported audit action")
+    if parse_utc_seconds(timestamp) is None:
+        _raise_clean("not-before", "invalid audit timestamp format")
     _assert_no_symlinks_in_chain(audit_log_path)
     audit_log_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
 
@@ -783,16 +980,85 @@ def append_audit_record(
         "workspace_scope": _safe(workspace_scope, WORKSPACE_SCOPE_RE),
         "reason": to_safe_audit_reason(reason),
     }
-    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(audit_log_path, flags, 0o600)
-    try:
-        st = os.fstat(fd)
-        if not stat_mod.S_ISREG(st.st_mode):
-            raise TaskEvidenceError("untrusted-path", "audit path must be a regular file")
-        os.write(fd, (canonical_json(record) + "\n").encode("utf-8"))
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+
+    def _run_locked() -> None:
+        _assert_no_symlinks_in_chain(audit_log_path)
+        had_before = audit_log_path.exists()
+        if had_before:
+            st_pre = os.lstat(audit_log_path)
+            if not stat_mod.S_ISREG(st_pre.st_mode):
+                _raise_clean("untrusted-path", "audit path must be a regular file")
+            pre_size = st_pre.st_size
+        else:
+            pre_size = 0
+
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(audit_log_path, flags, 0o600)
+        closed = False
+        try:
+            st = os.fstat(fd)
+            if not stat_mod.S_ISREG(st.st_mode):
+                _raise_clean("untrusted-path", "audit path must be a regular file")
+            payload = (canonical_json(record) + "\n").encode("utf-8")
+            written = 0
+            view = memoryview(payload)
+            while written < len(view):
+                written += os.write(fd, view[written:])
+            os.fsync(fd)
+            os.close(fd)
+            closed = True
+            if on_synced_commit is not None:
+                on_synced_commit()
+        except Exception:
+            try:
+                if had_before:
+                    if closed:
+                        os.truncate(audit_log_path, pre_size)
+                    else:
+                        os.ftruncate(fd, pre_size)
+                else:
+                    if not closed:
+                        os.close(fd)
+                        closed = True
+                    _unlink_quietly(audit_log_path)
+            except OSError:
+                pass
+            finally:
+                if not closed:
+                    os.close(fd)
+            if on_rollback is not None:
+                on_rollback()
+            raise
+
+    if already_locked:
+        _run_locked()
+    else:
+        with _store_lock(audit_log_path.parent):
+            _run_locked()
+
+
+def append_audit_record(
+    audit_log_path: Path,
+    *,
+    action: str,
+    timestamp: str,
+    evidence_id: object = None,
+    grant_id: object = None,
+    trial_id: object = None,
+    workspace_scope: object = None,
+    reason: str,
+) -> None:
+    """Append one sanitized ``TaskEvidenceAudit.v1`` line transactionally without copying rejected payloads."""
+    _append_audit_transactional(
+        audit_log_path,
+        action=action,
+        timestamp=timestamp,
+        evidence_id=evidence_id,
+        grant_id=grant_id,
+        trial_id=trial_id,
+        workspace_scope=workspace_scope,
+        reason=reason,
+    )
 
 
 def read_audit_records(audit_log_path: Path) -> list[dict[str, Any]]:
@@ -812,20 +1078,22 @@ def revoke_grant(
     now_utc: str,
     audit_log_path: Path | None = None,
 ) -> None:
-    """Record a revoked ``grant_id`` atomically and restore previous state if audit append fails."""
+    """Record a revoked ``grant_id`` idempotently and atomically with post-sync audit consistency."""
     if not GRANT_ID_RE.fullmatch(grant_id):
-        raise TaskEvidenceError("grant-id", "invalid grant_id format")
+        _raise_clean("grant-id", "invalid grant_id format")
     if not reason or sensitive_violation(reason) is not None:
-        raise TaskEvidenceError("invalid-revocations", "revocation reason violates redaction policy")
+        _raise_clean("invalid-revocations", "revocation reason violates redaction policy")
     if parse_utc_seconds(now_utc) is None:
-        raise TaskEvidenceError("not-before", "invalid UTC timestamp format")
+        _raise_clean("not-before", "invalid UTC timestamp format")
     _assert_no_symlinks_in_chain(revocations_path)
-    revocations_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    had_previous = revocations_path.exists()
-    previous_bytes = revocations_path.read_bytes() if had_previous else None
-    existing = load_strict_json_file(revocations_path)["grants"] if had_previous else []
-    grants = list(existing)
-    if not any(item.get("grant_id") == grant_id for item in grants):
+    lock_root = audit_log_path.parent if audit_log_path is not None else revocations_path.parent
+    with _store_lock(lock_root):
+        _assert_no_symlinks_in_chain(revocations_path)
+        revocations_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        existing = load_strict_json_file(revocations_path)["grants"] if revocations_path.exists() else []
+        grants = list(existing)
+        if any(item.get("grant_id") == grant_id for item in grants):
+            return
         grants.append(
             {
                 "grant_id": grant_id,
@@ -834,26 +1102,34 @@ def revoke_grant(
                 "effect": "replay-forbidden",
             }
         )
-    doc = {"schema": REVOCATION_LIST_SCHEMA, "grants": grants}
-    tmp = revocations_path.with_name(f".{revocations_path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, revocations_path)
-    if audit_log_path is not None:
+        doc = {"schema": REVOCATION_LIST_SCHEMA, "grants": grants}
+        encoded = (json.dumps(doc, indent=2) + "\n").encode("utf-8")
+        if audit_log_path is None:
+            _write_bytes_atomic(revocations_path, encoded)
+            return
+
+        tmp = revocations_path.with_name(f".{revocations_path.name}.{os.getpid()}.tmp")
+        _assert_no_symlinks_in_chain(tmp)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
         try:
-            append_audit_record(
-                audit_log_path,
-                action="revoke",
-                timestamp=now_utc,
-                grant_id=grant_id,
-                reason="revoked",
-            )
-        except Exception:
-            if previous_bytes is not None:
-                revocations_path.write_bytes(previous_bytes)
-            elif revocations_path.exists():
-                revocations_path.unlink()
-            raise
+            view = memoryview(encoded)
+            written = 0
+            while written < len(view):
+                written += os.write(fd, view[written:])
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.chmod(tmp, 0o600)
+        _append_audit_transactional(
+            audit_log_path,
+            action="revoke",
+            timestamp=now_utc,
+            grant_id=grant_id,
+            reason="revoked",
+            on_synced_commit=lambda: os.replace(tmp, revocations_path),
+            on_rollback=lambda: _unlink_quietly(tmp),
+            already_locked=True,
+        )
 
 
 def delete_evidence_sample(
@@ -863,30 +1139,30 @@ def delete_evidence_sample(
     now_utc: str,
     audit_log_path: Path | None = None,
 ) -> bool:
-    """Delete one evidence artifact atomically with audit logging, restoring if audit append fails."""
+    """Delete one evidence artifact atomically with post-sync audit consistency."""
     if not EVIDENCE_ID_RE.fullmatch(evidence_id):
-        raise TaskEvidenceError("evidence-id", "invalid evidence_id format")
+        _raise_clean("evidence-id", "invalid evidence_id format")
     _assert_no_symlinks_in_chain(sample_path)
-    if not sample_path.exists():
-        return False
-    if not sample_path.is_file():
-        raise TaskEvidenceError("untrusted-path", "refusing non-regular sample file")
-    backup = sample_path.read_bytes()
-    sample_path.unlink()
-    if audit_log_path is not None:
-        try:
-            append_audit_record(
-                audit_log_path,
-                action="delete",
-                timestamp=now_utc,
-                evidence_id=evidence_id,
-                reason="sample-deleted",
-            )
-        except Exception:
-            sample_path.write_bytes(backup)
-            os.chmod(sample_path, 0o600)
-            raise
-    return True
+    lock_root = audit_log_path.parent if audit_log_path is not None else sample_path.parent
+    with _store_lock(lock_root):
+        _assert_no_symlinks_in_chain(sample_path)
+        if not sample_path.exists():
+            return False
+        if not sample_path.is_file():
+            _raise_clean("untrusted-path", "refusing non-regular sample file")
+        if audit_log_path is None:
+            sample_path.unlink()
+            return True
+        _append_audit_transactional(
+            audit_log_path,
+            action="delete",
+            timestamp=now_utc,
+            evidence_id=evidence_id,
+            reason="sample-deleted",
+            on_synced_commit=lambda: sample_path.unlink(),
+            already_locked=True,
+        )
+        return True
 
 
 def verify_and_replay_evidence(
@@ -934,10 +1210,11 @@ def verify_and_replay_evidence(
                 workspace_scope=ws_sc,
                 reason=safe_code,
             )
-        return TaskEvidenceError(safe_code, f"verification rejected: {safe_code}")
+        return _make_clean_error(safe_code, f"verification rejected: {safe_code}")
 
     evidence: dict[str, Any] | None = None
     receipt: dict[str, Any] | None = None
+    rejected_err: TaskEvidenceError | None = None
     try:
         _assert_no_symlinks_in_chain(workspace_root)
         if not workspace_root.exists() or not workspace_root.is_dir():
@@ -988,6 +1265,11 @@ def verify_and_replay_evidence(
 
         evidence = load_strict_json_file(evidence_path)
         evidence_sha = sha256_file(evidence_path)
+        max_str_chars = int((vocab or DEFAULT_VOCAB).get("max_string_chars", MAX_STRING_CHARS))
+        for item_str in walk_strings(evidence):
+            violation = sensitive_violation(item_str, max_chars=max_str_chars)
+            if violation is not None:
+                raise TaskEvidenceError(violation, "sensitive content rejected in evidence")
         revocations = load_revocations(revocations_path)
 
         assertion_name = (
@@ -1057,7 +1339,11 @@ def verify_and_replay_evidence(
         if evidence["redacted_result"]["catalog_label"] != snapshot.get("catalog"):
             raise TaskEvidenceError("claim-mismatch", "replayed snapshot catalog label does not match claimed catalog_label")
     except TaskEvidenceError as exc:
-        raise _reject_audit(exc.code, evidence_doc=evidence, receipt_doc=receipt) from exc
+        rejected_err = _reject_audit(exc.code, evidence_doc=evidence, receipt_doc=receipt)
+    if rejected_err is not None:
+        rejected_err.__cause__ = None
+        rejected_err.__context__ = None
+        raise rejected_err from None
 
     if audit_log_path is not None:
         append_audit_record(

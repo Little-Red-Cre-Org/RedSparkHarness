@@ -44,7 +44,7 @@ Install the Provider in a native Headless or SDK profile. Default profile templa
 | `grantsPath` | `<evidenceRoot>/grants.json` | Explicit workspace export authorization registry |
 | `revocationsPath` | `<evidenceRoot>/revocations.json` | Grant revocation list (`RevocationList.v1`) forbidding export and replay |
 | `assertionsDir` | `<evidenceRoot>/assertions` | Symlink-free user-controlled directory holding trusted `<name>.json` assertion files |
-| `runsDir` | `<evidenceRoot>/runs` | Symlink-free user-controlled directory holding trusted `<workspace_scope>.json` (`TaskRunVerification.v1`) records |
+| `runsDir` | `<evidenceRoot>/runs` | Symlink-free directory holding trusted `<execution_id>.json` or single-use `<workspace_scope>.json` (`TaskRunVerification.v1`) records |
 | `maxMetadataBytes` | `65536` | UTF-8 byte ceiling for grant, revocation, assertion, run, and evidence JSON files |
 
 Configuration is validated with strict Zod schemas at plugin load; unknown fields or invalid limits fail boot immediately.
@@ -52,7 +52,7 @@ Configuration is validated with strict Zod schemas at plugin load; unknown field
 <a id="dev-note"></a>
 ## Dev Note
 
-No invariant companion is published: the service is stateless between calls and serializes disk mutations under `<evidenceRoot>/store.lock` with atomic replacement, leaving no mutable in-memory projection that can diverge from storage.
+No invariant companion is published: the service is stateless between turns (binding one-turn snapshot/grant/execution facts via `beginTurnExecution` into `exportAfterTask`), serializes disk mutations under `<evidenceRoot>/store.lock` with post-sync audit rollback, and has no mutable in-memory cache that can diverge from storage.
 
 ## Model Experience
 
