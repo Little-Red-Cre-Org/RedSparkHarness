@@ -71,6 +71,8 @@ import type { NativeCodeRuntime } from '@redspark/rsh-code-runtime-definition'
 import type { NativeAgentInstructions } from '@redspark/rsh-agent-instructions/native'
 import type { PinnedPolicySnapshot, ResolvedSessionPolicy } from '@redspark/rsh-rsi-policy'
 import type { NativeRsiPolicy } from '@redspark/rsh-rsi-policy/native'
+import type { TaskEvidenceTurnEndKind } from '@redspark/rsh-task-evidence'
+import { toTaskEvidenceTurnEndKind, type NativeTaskEvidence } from '@redspark/rsh-task-evidence/native'
 import type { NativeSessionReferenceOperations } from '@redspark/rsh-session-reference/native'
 import type { NativeRequestContexts } from '@redspark/rsh-request-context-definition'
 import type { NativeTimeContext } from '@redspark/rsh-native-time-context'
@@ -791,6 +793,7 @@ export class NativeHeadlessApplication implements NativeApplication {
     private readonly sessionReference?: NativeSessionReferenceOperations,
     private readonly promptToolPreparation?: NativePromptToolPreparation,
     private readonly rsiPolicy?: NativeRsiPolicy,
+    private readonly taskEvidence?: NativeTaskEvidence,
   ) {
     const route = resolveRootRoute(config)
     this.workspaceRoutes = new NativeWorkspaceRoutes(route, config.workspaceRoutes, workspaceRegistry, fs, sandboxPolicy, context.signal,
@@ -3119,6 +3122,8 @@ export class NativeHeadlessApplication implements NativeApplication {
     let unavailableApprovals = 0
     let usedSteps = 0
     let completedTurns = 0
+    const trackTurnEvents = reportsUnavailableApproval || report !== undefined || checks.length > 0 || this.taskEvidence?.enabled === true
+    let observedTurnEndKind: TaskEvidenceTurnEndKind = 'absent'
     let finalReviewFailure: ReviewFailure | undefined
     let settled: { result: NativeTurnResult; checkFailed: boolean } | { cause: unknown }
     try {
@@ -3127,13 +3132,16 @@ export class NativeHeadlessApplication implements NativeApplication {
         ...request.prompt.length === 0 ? {} : {
           message: createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: request.prompt }] }),
         },
-        ...!reportsUnavailableApproval && report === undefined && checks.length === 0 ? {} : { onEvent: (event) => {
+        ...!trackTurnEvents ? {} : { onEvent: (event) => {
           if (reportsUnavailableApproval && event.type === 'native-approval/decided' && event.data.outcome === 'unavailable') {
             unavailableApprovals++
           }
           report?.observe(id, event)
           if (event.type === 'step/start') usedSteps++
-          if (event.type === 'turn/end' && event.data.reason.kind === 'completed') completedTurns++
+          if (event.type === 'turn/end') {
+            observedTurnEndKind = toTaskEvidenceTurnEndKind(event.data.reason)
+            if (event.data.reason.kind === 'completed') completedTurns++
+          }
         } },
       }
       let deliveryCheckStatus: readonly DeliveryCheckResult[] | undefined
@@ -3219,7 +3227,10 @@ export class NativeHeadlessApplication implements NativeApplication {
       const cause = 'cause' in settled ? new AggregateError([drainFailure.cause, settled.cause]) : drainFailure.cause
       throw new HarnessError(message, 'HEADLESS_PROCESS_DRAIN_FAILED', { cause })
     }
-    if ('cause' in settled) throw settled.cause
+    if ('cause' in settled) {
+      await this.exportTaskEvidenceSafely(observedTurnEndKind, signal.aborted ? 130 : 1)
+      throw settled.cause
+    }
     const { result } = settled
     if (result.answer !== undefined) process.stdout.write(result.answer + '\n')
     const outputs = undeliveredOutputs(delivery?.requiredOutputPaths ?? [])
@@ -3236,7 +3247,9 @@ export class NativeHeadlessApplication implements NativeApplication {
       process.stderr.write(JSON.stringify({ code: 'HEADLESS_INTERMEDIATE_REVIEW_FAILED', phase: 'delivery',
         path: review?.reportPath, ...reviewFailure }) + '\n')
     }
-    return result.exitCode || (outputs.length > 0 || reviewFailure !== undefined || settled.checkFailed ? 1 : 0)
+    const finalExitCode = result.exitCode || (outputs.length > 0 || reviewFailure !== undefined || settled.checkFailed ? 1 : 0)
+    await this.exportTaskEvidenceSafely(observedTurnEndKind, finalExitCode)
+    return finalExitCode
   }
 
   private async executeCheckedRootTurn(request: NativeTurnRequest, signal: AbortSignal, observation: RootTurnObservation,
@@ -4641,6 +4654,19 @@ export class NativeHeadlessApplication implements NativeApplication {
     return this.rsiPolicy.resolveNewRoot(cwd)
   }
 
+  private async exportTaskEvidenceSafely(turnEndKind: TaskEvidenceTurnEndKind, exitCode: number): Promise<void> {
+    if (this.taskEvidence === undefined || !this.taskEvidence.enabled) return
+    try {
+      await this.taskEvidence.exportAfterTask({
+        workspaceRoot: this.config.cwd,
+        turnEndKind,
+        exitCode,
+      })
+    } catch {
+      /* Post-task evidence export is best-effort so boundary or I/O failures never alter the user task exit code. */
+    }
+  }
+
   private async disposeInternal(): Promise<void> {
     this.operationCancellation.abort({ kind: 'disposed' })
     await this.workspaceRoutes.close()
@@ -4678,12 +4704,15 @@ function createPromptToolPreparation(): NativePromptToolPreparation {
   }
 }
 
-function readOptionalRsiPolicy(context: NativeContext): NativeRsiPolicy | undefined {
+function readOptionalStageService<Key extends 'rsiPolicy' | 'taskEvidence'>(
+  context: NativeContext,
+  key: Key,
+): (Key extends 'rsiPolicy' ? NativeRsiPolicy : NativeTaskEvidence) | undefined {
   try {
-    return context.optional('rsiPolicy')
+    return context.optional(key) as (Key extends 'rsiPolicy' ? NativeRsiPolicy : NativeTaskEvidence) | undefined
   } catch (error: unknown) {
-    // Callers outside Stage-1 Headless/SDK profiles omit rsiPolicy from optional[]; keep wiring/availability errors fatal.
-    if (error instanceof Error && error.message.endsWith(' did not declare optional rsiPolicy')) {
+    // Callers outside Stage-1/2 Headless/SDK profiles omit optional Stage services from optional[]; keep wiring/availability errors fatal.
+    if (error instanceof Error && error.message.endsWith(` did not declare optional ${key}`)) {
       return undefined
     }
     throw error
@@ -4722,7 +4751,8 @@ export function createNativeHeadlessApplication(context: NativeContext, config: 
     context.optional('agentInstructions'), authority?.attachments ?? context.optional('attachments'),
     context.optional('requestContexts'), context.optional('sessionReference'),
     promptToolPreparation,
-    readOptionalRsiPolicy(context),
+    readOptionalStageService(context, 'rsiPolicy'),
+    readOptionalStageService(context, 'taskEvidence'),
   )
   context.own(() => application.dispose())
   return application
@@ -4732,7 +4762,7 @@ export function createNativeHeadlessApplication(context: NativeContext, config: 
 export const plugin: NativePlugin = {
   apiVersion: 1, name: '@redspark/rsh-native-headless', targets: ['host'],
   requires: ['fs', 'sessionPersistence', 'modelExecution', 'agents'],
-  optional: ['tools', 'promptSections', 'sandboxPolicy', 'sandbox', 'approval', 'codeRuntime', 'timeContext', 'tmuxContext', 'sessionExecution', 'activeSessions', 'modelSelection', 'agentPresets', 'workspaceRegistry', 'agentInstructions', 'rsiPolicy', 'attachments', 'requestContexts', 'sessionReference', 'shell'],
+  optional: ['tools', 'promptSections', 'sandboxPolicy', 'sandbox', 'approval', 'codeRuntime', 'timeContext', 'tmuxContext', 'sessionExecution', 'activeSessions', 'modelSelection', 'agentPresets', 'workspaceRegistry', 'agentInstructions', 'rsiPolicy', 'taskEvidence', 'attachments', 'requestContexts', 'sessionReference', 'shell'],
   provides: ['application', 'rootExecution', 'promptToolPreparation'],
   resolve(input) {
     if (typeof input !== 'object' || input === null || Array.isArray(input)) throw new Error('native-headless: configuration must be an object')

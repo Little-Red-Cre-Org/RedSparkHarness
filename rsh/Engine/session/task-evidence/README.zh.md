@@ -1,0 +1,70 @@
+---
+description: "面向 Native Headless 与 SDK 会话的可选任务后最小脱敏 TaskEvidence.v1 导出器、白名单校验器、撤销列表与追加式审计日志。"
+kind: "package-reference"
+---
+
+# @redspark/rsh-task-evidence
+
+[English](README.md) | 中文
+
+## 概述
+
+`@redspark/rsh-task-evidence` 提供 `taskEvidence` Native Host 服务，用于在 Headless 或 SDK 任务结束后、且仅当 `$RSH_HOME` 下用户受控目录中存在显式授权时，导出最小白名单脱敏的 `TaskEvidence.v1` 证据。导出默认关闭（`enabled: false`），拒绝仓库内 `.rsi/` 目录与符号链接路径，生成随机且不派生自会话号的 `tev_` 标识，直接整份拒绝命中敏感模式、会话标记、家目录路径、超长字符串或未知字段的样本（不通过截断或删字段改写接收），强制执行授权时间窗口与撤销列表，在删除样本后保留追加式 `audit.jsonl` 记录，且导出失败绝不改变用户任务退出码。
+
+## 目录
+
+- [使用本包](#use-this-package)
+- [开发备注](#dev-note)
+- [模型体验](#model-experience)
+- [已知限制与后续工作](#known-limitations-and-deferred-work)
+
+-----
+
+<a id="use-this-package"></a>
+## 使用本包
+
+在 Native Headless 或 SDK profile 中安装该 Provider。默认模板保持 `enabled: false`；当用户显式开启并在 `<evidenceRoot>/grants.json` 配置有效工作区授权时，通过 profile patch 启用导出。
+
+```json
+{
+  "id": "task-evidence",
+  "plugin": "@redspark/rsh-task-evidence",
+  "scope": "root",
+  "config": {
+    "enabled": false
+  }
+}
+```
+
+| 字段 | 默认值 | 含义 |
+|---|---|---|
+| `enabled` | `false` | 总开关；`false` 跳过所有任务后证据写入 |
+| `rshHome` | `$RSH_HOME` 或 `~/.redspark` | 存放 `rsi/evidence/` 的用户受控根目录 |
+| `evidenceRoot` | `<rshHome>/rsi/evidence` | 位于工作区与 Git 根目录之外的无符号链接目录，用于存放 `samples/` 与 `audit.jsonl` |
+| `grantsPath` | `<evidenceRoot>/grants.json` | 显式工作区导出授权注册表 |
+| `revocationsPath` | `<evidenceRoot>/revocations.json` | 禁止导出与重放的授权撤销列表（`RevocationList.v1`） |
+| `maxMetadataBytes` | `65536` | 授权、撤销与证据 JSON 文件的 UTF-8 字节上限 |
+
+配置在插件装载阶段通过严格的 Zod schema 校验，未知字段或非法上限会在启动时立即报错。
+
+<a id="dev-note"></a>
+## 开发备注
+
+本包不发布 invariant companion：服务本身在调用间无状态，并通过 `<evidenceRoot>/store.lock` 串行化原子写入与删除操作，不存在可能与磁盘存储产生分歧的内存可变投影。
+
+## 模型体验
+
+<a id="model-experience"></a>
+
+无，因本服务仅在回合结束后将脱敏产物导出到用户受控存储，不向模型提示词、工具或会话上下文写入任何内容。
+
+#### KV Cache 影响
+
+无；本插件不追加系统或用户消息，也不会在轮次间改变模型请求前缀。
+
+## 已知限制与后续工作
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- 第二阶段导出优先覆盖 Native Headless 与 SDK 任务；Desktop 与 TUI 取证界面属于 P4 范围。
+- 导出的 `TaskEvidence.v1` 产物与离线 `ReplayReceipt.v1` 校验严格独立于 `ScoreReceipt`，不授予任何生产晋升或移动 `stable` 指针的权限。

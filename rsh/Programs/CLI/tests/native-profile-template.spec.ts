@@ -372,6 +372,11 @@ it.each(['native-sdk', 'native-sdk-dsh-child', 'native-acp'] as const)('installs
       ? { id: 'rsi-policy', plugin: '@redspark/rsh-rsi-policy', scope: 'root', config: { enabled: false } }
       : undefined,
   )
+  expect(profile.installations.find(row => row.id === 'task-evidence')).toEqual(
+    profileName === 'native-sdk'
+      ? { id: 'task-evidence', plugin: '@redspark/rsh-task-evidence', scope: 'root', config: { enabled: false } }
+      : undefined,
+  )
 })
 
 it.each(['native-headless', 'native-sdk', 'native-sdk-dsh-child', 'native-web', 'native-acp', 'native-tui'] as const)(
@@ -601,8 +606,15 @@ it('keeps exact query default and selects one SQLite provider only in the explic
 
 it('keeps Native tmux context opt-in in the two shipped headless profiles', () => {
   for (const profileName of ['native-headless', 'native-headless-query'] as const) {
-    expect(shippedNativeProfileComposition('C:/rsh-native-tmux', profileName, 'linux').installations.find(row => row.id === 'tmux-context'))
+    const profile = shippedNativeProfileComposition('C:/rsh-native-tmux', profileName, 'linux')
+    expect(profile.installations.find(row => row.id === 'tmux-context'))
       .toEqual({ id: 'tmux-context', plugin: '@redspark/rsh-native-tmux-context', scope: 'root', disabled: true })
+    expect(profile.installations.find(row => row.id === 'task-evidence'))
+      .toEqual({ id: 'task-evidence', plugin: '@redspark/rsh-task-evidence', scope: 'root', config: { enabled: false } })
+  }
+  for (const profileName of ['native-web', 'native-acp', 'native-tui'] as const) {
+    expect(shippedNativeProfileComposition('C:/rsh-native-tmux', profileName, 'linux').installations.some(row => row.id === 'task-evidence'))
+      .toBe(false)
   }
   for (const profileName of ['native-sdk', 'native-web', 'native-acp', 'native-tui'] as const) {
     expect(shippedNativeProfileComposition('C:/rsh-native-tmux', profileName, 'linux').installations.some(row => row.id === 'tmux-context'))

@@ -12,7 +12,9 @@
 | TrialSpec JSON Schema | `rsi/contracts/v1/trial-spec.schema.json` |
 | ExecutionReceipt JSON Schema | `rsi/contracts/v1/execution-receipt.schema.json` |
 | ScoreReceipt JSON Schema | `rsi/contracts/v1/score-receipt.schema.json` |
-| Python 构造与校验 | `rsi/src/rsi/contracts.py` |
+| TaskEvidence JSON Schema | `rsi/contracts/v1/task-evidence.schema.json` |
+| ReplayReceipt JSON Schema | `rsi/contracts/v1/replay-receipt.schema.json` |
+| Python 构造与校验 | `rsi/src/rsi/contracts.py`、`rsi/src/rsi/task_evidence.py` |
 | 已签认代际里的证明 | `<research-store>/generations/<id>/evidence/attestation.json` |
 | 已签认代际里的清单正文 | `<research-store>/generations/<id>/evidence/generation-manifest.json` |
 | 研究库 stable 指针 | `<research-store>/refs/stable.json` |

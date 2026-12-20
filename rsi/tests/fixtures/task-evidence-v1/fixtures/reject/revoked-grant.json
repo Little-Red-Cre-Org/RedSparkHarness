@@ -1,0 +1,32 @@
+{
+  "allowed_context": [
+    "exit-code",
+    "turn-end-kind",
+    "visible-state-label"
+  ],
+  "assertion_ref": {
+    "name": "original-session-before-reselect",
+    "version": "49c7e88cbc09c8ada814d344ff13e1230b2ab78bf6eb650b9fa4531dd95fb4b0"
+  },
+  "authorization": {
+    "approver": "local-user",
+    "grant_id": "grant_p2_fixture_revoked",
+    "not_after": "2027-12-16T00:00:00Z",
+    "not_before": "2026-12-16T00:00:00Z",
+    "scope": "export-replay",
+    "state": "granted"
+  },
+  "evidence_id": "tev_2222222222222222",
+  "failure_class": "refresh-observation-order",
+  "goal": "refresh-observation-order",
+  "redacted_result": {
+    "catalog_label": "initial",
+    "exit_code": 130,
+    "outcome": "reproduced",
+    "turn_end_kind": "aborted",
+    "visible_on": "original-session"
+  },
+  "repo_snapshot": "581feaa62c4f55bab1ec9da7fac3b0d46821d0df",
+  "schema": "TaskEvidence.v1",
+  "workspace_scope": "ws_p2fixture01"
+}
