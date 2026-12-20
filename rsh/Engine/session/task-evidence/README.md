@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@redspark/rsh-task-evidence` provides the `taskEvidence` Native Host service for exporting minimal redacted `TaskEvidence.v1` artifacts after Headless or SDK tasks settle, disabled by default (`enabled: false`) and requiring a matching `$RSH_HOME` grant. It verifies actual workspace Git `HEAD`, trusted assertion digests, and `TaskRunVerification.v1` observations so ordinary completions never claim failures and snapshot drift or missing evidence refuses export. Samples stage outside visibility until `'export'` audits commit cleanly with closed safe reason codes, leaving user exit codes unchanged.
+`@redspark/rsh-task-evidence` provides the `taskEvidence` Native Host service for exporting minimal redacted `TaskEvidence.v1` artifacts after Headless or SDK tasks settle. It defaults to disabled and requires a matching `$RSH_HOME` grant and a trusted observation of the authorized Git commit for that turn. The service rejects unsupported observations and preserves user task exit codes when export fails.
 
 ## Table of Contents
 
@@ -44,10 +44,12 @@ Install the Provider in a native Headless or SDK profile. Default profile templa
 | `grantsPath` | `<evidenceRoot>/grants.json` | Explicit workspace export authorization registry |
 | `revocationsPath` | `<evidenceRoot>/revocations.json` | Grant revocation list (`RevocationList.v1`) forbidding export and replay |
 | `assertionsDir` | `<evidenceRoot>/assertions` | Symlink-free user-controlled directory holding trusted `<name>.json` assertion files |
-| `runsDir` | `<evidenceRoot>/runs` | Symlink-free directory holding trusted `<execution_id>.json` or single-use `<workspace_scope>.json` (`TaskRunVerification.v1`) records |
+| `runsDir` | `<evidenceRoot>/runs` | Symlink-free trusted directory holding active execution metadata and single-use `TaskRunVerification.v2` records |
 | `maxMetadataBytes` | `65536` | UTF-8 byte ceiling for grant, revocation, assertion, run, and evidence JSON files |
 
 Configuration is validated with strict Zod schemas at plugin load; unknown fields or invalid limits fail boot immediately.
+
+A trusted external observer calls `recordPinnedTaskObservation` with the same store configuration, the workspace, the in-flight `execution_id` from `runs/.active/<workspace_scope>.json`, and the repository-relative files required by its assertion. Keep the store writable only by trusted principals. The observer must associate the ID with the exact turn it observes. The package checks the active grant, reads regular files through the authorized commit's verified Git objects, and passes those bytes and the versioned assertion to the observer. The observer evaluates those inputs and runs any candidate code in isolation from the live checkout, assertion and trusted store. The package writes the resulting `runs/<execution_id>.json` record and binds it to the canonical workspace and grant. Legacy observations without fixed inputs cannot authorize an export.
 
 <a id="dev-note"></a>
 ## Dev Note
@@ -65,4 +67,5 @@ None; the plugin adds no system or user messages and never modifies model reques
 ## Known Limitations and Deferred Work
 
 - Stage-2 export targets Native Headless and SDK tasks first; Desktop and TUI evidence workflows belong to P4.
+- Observation requires a separately configured trusted observer and locally available Git objects. Git replacement objects and lazy fetching are disabled.
 - Exported `TaskEvidence.v1` artifacts and offline `ReplayReceipt.v1` checks remain strictly separate from `ScoreReceipt` and grant no production promotion or `stable` pointer authority.

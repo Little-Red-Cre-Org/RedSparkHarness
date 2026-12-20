@@ -16,6 +16,7 @@ import {
   EVIDENCE_ID_PATTERN,
   GRANT_ID_PATTERN,
   MAX_EVIDENCE_STRING_CODE_POINTS,
+  PINNED_TASK_RUN_VERIFICATION_SCHEMA,
   REPO_SNAPSHOT_PATTERN,
   RUN_EXECUTION_ID_PATTERN,
   SHA256_HEX_PATTERN,
@@ -44,6 +45,7 @@ import {
   type TaskEvidenceTurnEndKind,
   type TaskEvidenceV1,
   type TaskRunVerificationV1,
+  type TaskRunVerificationV2,
 } from './types.ts'
 
 const EVIDENCE_KEYS = [
@@ -72,7 +74,7 @@ const RUN_VERIFICATION_KEYS = [
   'visible_on',
   'workspace_scope',
 ] as const
-const RUN_VERIFICATION_KEY_SET: ReadonlySet<string> = new Set([...RUN_VERIFICATION_KEYS, 'execution_id'])
+const RUN_VERIFICATION_KEY_SET: ReadonlySet<string> = new Set([...RUN_VERIFICATION_KEYS, 'execution_id', 'grant_digest'])
 
 const SAFE_AUDIT_REASON_SET: ReadonlySet<string> = new Set<string>(TASK_EVIDENCE_SAFE_AUDIT_REASONS)
 
@@ -217,17 +219,23 @@ export function toSafeAuditReason(reason: string): string {
 }
 
 /**
- * Validate a trusted `TaskRunVerification.v1` record produced outside the workspace.
+ * Validate the observation fields and version-specific identity fields of a trusted run record.
  * Enforces exact keys, sensitivity bounds, and consistency between `outcome`, `failure_class`, and `catalog_label`.
  * @param doc - parsed verification record object.
- * @returns rejection reason code, or `undefined` when valid.
+ * @returns whether the record has a supported schema and valid fields.
  */
-export function validateRunVerificationRecord(doc: unknown): doc is TaskRunVerificationV1 {
+export function validateRunVerificationRecord(doc: unknown): doc is TaskRunVerificationV1 | TaskRunVerificationV2 {
   if (!isPlainObject(doc)) return false
   const actualKeys = Object.keys(doc)
   if (actualKeys.some(key => !RUN_VERIFICATION_KEY_SET.has(key))) return false
   if (RUN_VERIFICATION_KEYS.some(key => !(key in doc))) return false
-  if (doc.schema !== TASK_RUN_VERIFICATION_SCHEMA) return false
+  if (doc.schema === PINNED_TASK_RUN_VERIFICATION_SCHEMA) {
+    if (typeof doc.execution_id !== 'string' || typeof doc.grant_digest !== 'string' || !SHA256_HEX_PATTERN.test(doc.grant_digest)) {
+      return false
+    }
+  } else if (doc.schema !== TASK_RUN_VERIFICATION_SCHEMA || 'grant_digest' in doc) {
+    return false
+  }
   if (doc.execution_id !== undefined && (typeof doc.execution_id !== 'string' || !RUN_EXECUTION_ID_PATTERN.test(doc.execution_id))) {
     return false
   }
@@ -289,7 +297,16 @@ export function validateTaskEvidenceSchema(doc: unknown, nowUtc: string): string
   if (typeof assertion.name !== 'string' || !ASSERTION_NAME_PATTERN.test(assertion.name)) return 'assertion-name'
   if (typeof assertion.version !== 'string' || !SHA256_HEX_PATTERN.test(assertion.version)) return 'assertion-version'
 
-  const auth = doc.authorization
+  return validateTaskEvidenceAuthorization(doc.authorization, nowUtc)
+}
+
+/**
+ * Validate grant identity, approval and the inclusive authorization window.
+ * @param auth - parsed authorization fields.
+ * @param nowUtc - timestamp at which authorization is required.
+ * @returns closed rejection reason, or `undefined` for a valid grant.
+ */
+export function validateTaskEvidenceAuthorization(auth: unknown, nowUtc: string): string | undefined {
   if (!isPlainObject(auth) || checkExactKeys(auth, AUTH_KEYS) !== undefined) return 'authorization'
   if (typeof auth.state !== 'string' || !AUTH_STATE_SET.has(auth.state)) return 'auth-state'
   if (typeof auth.scope !== 'string' || !AUTH_SCOPE_SET.has(auth.scope)) return 'auth-scope'

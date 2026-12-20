@@ -24,7 +24,13 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execa } from 'execa'
 import { afterEach, describe, expect, it } from 'vitest'
-import { parseTaskEvidenceConfig, readTaskEvidenceAuditLog, revokeTaskEvidenceGrant } from '@redspark/rsh-task-evidence'
+import {
+  parseTaskEvidenceConfig,
+  readTaskEvidenceAuditLog,
+  recordPinnedTaskObservation,
+  revokeTaskEvidenceGrant,
+  type TaskRunObservation,
+} from '@redspark/rsh-task-evidence'
 
 const REPO_ROOT = fileURLToPath(new URL('../../../../../../', import.meta.url))
 const SRC_BIN = fileURLToPath(new URL('../../../src/bin.ts', import.meta.url))
@@ -201,12 +207,35 @@ interface TurnObservationPlan {
   readonly blockConsume?: boolean
   readonly dirtyMidTurn?: 'worktree' | 'index'
   readonly workspaceScope?: string
+  readonly observeContent?: 'pinned' | 'live'
+}
+
+function evaluateSyntheticBehavior(bytes: Buffer, assertion: Readonly<Record<string, unknown>>): TaskRunObservation {
+  const code = [
+    'import json, sys',
+    'scope = {}',
+    'exec(compile(sys.stdin.buffer.read(), "<candidate>", "exec"), scope)',
+    'json.dump(scope["run_original_session"](), sys.stdout)',
+  ].join('\n')
+  const raw = execFileSync('python3', ['-I', '-c', code], {
+    input: bytes,
+    env: { PATH: process.env.PATH ?? '' },
+    encoding: 'utf8',
+    timeout: 5_000,
+  })
+  const snapshot = JSON.parse(raw) as Record<string, unknown>
+  expect(snapshot.observed).toBe('original-session')
+  if (snapshot.catalog === 'initial') {
+    expect(snapshot).toEqual(assertion)
+    return { outcome: 'reproduced', failure_class: 'refresh-observation-order', catalog_label: 'initial', visible_on: 'original-session' }
+  }
+  expect(snapshot).toEqual({ ...assertion, catalog: 'fresh', pending: false })
+  return { outcome: 'not-reproduced', failure_class: 'none', catalog_label: 'fresh', visible_on: 'original-session' }
 }
 
 /**
- * External scorer stand-in. It reads the turn's active execution marker while the
- * model call is in flight and writes a matching observation. It never rewrites an
- * anonymous record onto a later turn.
+ * The model request holds the turn open while the external observer runs.
+ * Transport and I/O fault controls inject records directly at the parser.
  */
 function createTurnObservationBinder(options: {
   readonly evidenceRoot: string
@@ -220,14 +249,14 @@ function createTurnObservationBinder(options: {
     queue(promptNeedle: string, plan: TurnObservationPlan): void {
       queued.set(promptNeedle, plan)
     },
-    apply(rawBody: string): void {
+    async apply(rawBody: string): Promise<void> {
       let needle: string | undefined
       for (const key of queued.keys()) {
         if (rawBody.includes(key) && (needle === undefined || key.length > needle.length)) needle = key
       }
       if (needle === undefined) return
       const activePath = join(options.evidenceRoot, 'runs', '.active', 'ws_p2fixture01.json')
-      const active = JSON.parse(readFileSync(activePath, 'utf8')) as { execution_id?: unknown }
+      const active = JSON.parse(readFileSync(activePath, 'utf8')) as { execution_id?: unknown; grant_digest: string }
       if (typeof active.execution_id !== 'string' || !/^tex_[0-9a-f]{16}$/.test(active.execution_id)) {
         throw new Error('active execution marker missing during turn')
       }
@@ -235,6 +264,47 @@ function createTurnObservationBinder(options: {
       applied.add(active.execution_id)
       const plan = queued.get(needle)!
       queued.delete(needle)
+      if (plan.observeContent !== undefined) {
+        const behaviorPath = join(options.workspace, 'behavior.py')
+        const original = readFileSync(behaviorPath)
+        const changed = original.toString('utf8').replace('AUTO_REFRESH = False', 'AUTO_REFRESH = True')
+        expect(changed).not.toBe(original.toString('utf8'))
+        const oracle = JSON.parse(readFileSync(P2_ORACLE_PATH, 'utf8')) as Record<string, unknown>
+        writeFileSync(behaviorPath, changed)
+        try {
+          const live = evaluateSyntheticBehavior(readFileSync(behaviorPath), oracle)
+          expect(live.outcome).toBe('not-reproduced')
+          if (plan.observeContent === 'pinned') {
+            const config = parseTaskEvidenceConfig({ enabled: true, evidenceRoot: options.evidenceRoot })
+            await recordPinnedTaskObservation(config, {
+              workspaceRoot: options.workspace,
+              executionId: active.execution_id,
+              candidatePaths: ['behavior.py'],
+              observe([file], assertion) {
+                expect(readFileSync(behaviorPath, 'utf8')).toBe(changed)
+                const observed = evaluateSyntheticBehavior(file!, assertion)
+                expect(observed.outcome).toBe('reproduced')
+                return observed
+              },
+            })
+          } else {
+            writeJson(join(options.evidenceRoot, 'runs', `${active.execution_id}.json`), {
+              schema: 'TaskRunVerification.v1',
+              execution_id: active.execution_id,
+              workspace_scope: 'ws_p2fixture01',
+              repo_snapshot: options.repoSnapshot,
+              assertion_ref: { name: 'original-session-before-reselect', version: options.oracleSha },
+              ...live,
+            })
+          }
+        } finally {
+          writeFileSync(behaviorPath, original)
+        }
+        const git = (...args: string[]) => execFileSync('git', args, { cwd: options.workspace, encoding: 'utf8' }).trim()
+        expect(git('rev-parse', 'HEAD')).toBe(options.repoSnapshot)
+        expect(git('status', '--porcelain', '--untracked-files=no')).toBe('')
+        return
+      }
       const record: Record<string, unknown> = {
         schema: 'TaskRunVerification.v1',
         workspace_scope: plan.workspaceScope ?? 'ws_p2fixture01',
@@ -245,7 +315,11 @@ function createTurnObservationBinder(options: {
         catalog_label: plan.outcome === 'reproduced' ? 'initial' : 'absent',
         visible_on: 'original-session',
       }
-      if (plan.omitExecutionId !== true) record.execution_id = active.execution_id
+      if (plan.omitExecutionId !== true) {
+        record.execution_id = active.execution_id
+        record.schema = 'TaskRunVerification.v2'
+        record.grant_digest = active.grant_digest
+      }
       writeJson(join(options.evidenceRoot, 'runs', 'ws_p2fixture01.json'), record)
       if (plan.blockConsume === true) {
         // The run record is readable, but its directory is not writable, so the
@@ -363,7 +437,7 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
       oracleSha,
     })
     const server = await startMockOpenAiServer(async (capture) => {
-      bindObservation.apply(capture.rawBody)
+      await bindObservation.apply(capture.rawBody)
       if (capture.rawBody.includes('run synthetic coding check') && !capture.rawBody.includes('"role":"tool"')) {
         return {
           content: '',
@@ -494,8 +568,14 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
       expect((await runHeadless(patchOn, 'consume-record-io-nodup')).exitCode).toBe(0)
       expect(readExportedSamples(evidenceRoot)).toHaveLength(2)
 
-      // 5. Real synthetic coding failure (tool failure in repo) -> exported as reproduced / refresh-observation-order
-      bindObservation.queue('run synthetic coding check secret-prompt-check', { outcome: 'reproduced' })
+      bindObservation.queue('headless restored live observation', { outcome: 'not-reproduced', observeContent: 'live' })
+      expect((await runHeadless(patchOn, 'headless restored live observation')).exitCode).toBe(0)
+      expect(readExportedSamples(evidenceRoot)).toHaveLength(2)
+      expect(readTaskEvidenceAuditLog(parseTaskEvidenceConfig({ enabled: true, rshHome })).at(-1)?.reason)
+        .toBe('unverified-observation-content')
+
+      // The in-flight observer runs A while the checked-out file has the opposite behavior.
+      bindObservation.queue('run synthetic coding check secret-prompt-check', { outcome: 'reproduced', observeContent: 'pinned' })
       expect((await runHeadless(patchOn, 'run synthetic coding check secret-prompt-check')).exitCode).toBe(0)
       const samplesAfterFailure = readExportedSamples(evidenceRoot)
       expect(samplesAfterFailure).toHaveLength(3)
@@ -638,7 +718,7 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
       oracleSha,
     })
     const server = await startMockOpenAiServer(async (capture) => {
-      bindObservation.apply(capture.rawBody)
+      await bindObservation.apply(capture.rawBody)
       if (capture.rawBody.includes('sdk cancel mid turn')) {
         onSlowStarted?.()
         onSlowStarted = undefined
@@ -777,8 +857,18 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
         await sdk.waitForIdle('sdk-p2-consume-nodup')
         expect(readExportedSamples(evidenceRoot)).toHaveLength(2)
 
-        // 3. Cancelled failure turn on commit A -> exports reproduced / refresh-observation-order
-        bindObservation.queue('sdk cancel mid turn', { outcome: 'reproduced' })
+        bindObservation.queue('sdk restored live observation', { outcome: 'not-reproduced', observeContent: 'live' })
+        await sdk.rpc('session/prompt', {
+          sessionId: 'sdk-restored-live',
+          contentBlocks: [{ type: 'text', text: 'sdk restored live observation' }],
+        })
+        await sdk.waitForIdle('sdk-restored-live')
+        expect(readExportedSamples(evidenceRoot)).toHaveLength(2)
+        expect(readTaskEvidenceAuditLog(parseTaskEvidenceConfig({ enabled: true, rshHome })).at(-1)?.reason)
+          .toBe('unverified-observation-content')
+
+        // The product cancellation follows the in-flight observation of A and worktree restoration.
+        bindObservation.queue('sdk cancel mid turn', { outcome: 'reproduced', observeContent: 'pinned' })
         const p2 = await sdk.rpc('session/prompt', {
           sessionId: 'sdk-p2-session-2',
           contentBlocks: [{ type: 'text', text: 'sdk cancel mid turn' }],

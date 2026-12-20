@@ -150,6 +150,7 @@ SAFE_AUDIT_REASONS = frozenset(
         "missing-run-record",
         "invalid-run-record",
         "unmatched-run-execution",
+        "unverified-observation-content",
         "snapshot-drifted-during-turn",
         "duplicate-execution",
         "contradictory-success-outcome",

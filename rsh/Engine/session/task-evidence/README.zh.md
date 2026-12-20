@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@redspark/rsh-task-evidence` 提供默认关闭（`enabled: false`）的 `taskEvidence` Native Host 服务，仅在 Headless 或 SDK 任务结束后且存在 `$RSH_HOME` 有效授权时导出最小脱敏 `TaskEvidence.v1` 证据。它独立核验工作区 Git `HEAD`、可信断言摘要与 `TaskRunVerification.v1` 记录，确保普通成功任务不被标为已复现失败且版本漂移或缺失证据拒绝导出；同时以封闭安全原因码记录审计并先同步 `'export'` 日志再公开样本，不影响用户退出码。
+`@redspark/rsh-task-evidence` 提供 `taskEvidence` Native Host 服务，在 Headless 或 SDK 任务结束后导出最小脱敏 `TaskEvidence.v1` 证据。该服务默认关闭，启用后需要 `$RSH_HOME` 中匹配的授权和可信方对当轮授权 Git 提交的观察。服务拒绝无从核验的观察，导出失败时保留用户任务的退出码。
 
 ## 目录
 
@@ -44,10 +44,12 @@ kind: "package-reference"
 | `grantsPath` | `<evidenceRoot>/grants.json` | 显式工作区导出授权注册表 |
 | `revocationsPath` | `<evidenceRoot>/revocations.json` | 禁止导出与重放的授权撤销列表（`RevocationList.v1`） |
 | `assertionsDir` | `<evidenceRoot>/assertions` | 位于工作区之外、无符号链接的可信断言 `<name>.json` 目录 |
-| `runsDir` | `<evidenceRoot>/runs` | 位于工作区之外、无符号链接的可信运行记录 `<execution_id>.json` 或单次消费 `<workspace_scope>.json`（`TaskRunVerification.v1`）目录 |
+| `runsDir` | `<evidenceRoot>/runs` | 存放活动执行元数据和单次消费 `TaskRunVerification.v2` 记录的无符号链接可信目录 |
 | `maxMetadataBytes` | `65536` | 授权、撤销、断言、运行记录与证据 JSON 文件的 UTF-8 字节上限 |
 
 配置在插件装载阶段通过严格的 Zod schema 校验，未知字段或非法上限会在启动时立即报错。
+
+外部可信观察器调用 `recordPinnedTaskObservation`，传入相同的存储配置、工作区、`runs/.active/<workspace_scope>.json` 中的当轮 `execution_id`，以及断言所需的仓库相对文件路径。存储仅允许可信方写入。观察器必须将执行 ID 与其观察的确切回合关联。取证包检查活动授权，经授权提交的已核验 Git 对象读取普通文件，并将文件字节和指定版本的断言交给观察器。观察器使用这些输入求值，并将候选代码与实时检出目录、断言和可信存储隔离。取证包将结果写到 `runs/<execution_id>.json`，绑定规范化工作区及授权。未绑定固定输入的旧版观察记录无法授权导出。
 
 <a id="dev-note"></a>
 ## 开发备注
@@ -69,4 +71,5 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 
 - 第二阶段导出优先覆盖 Native Headless 与 SDK 任务；Desktop 与 TUI 取证界面属于 P4 范围。
+- 观察需要单独配置可信观察器和本地可用的 Git 对象。Git 对象替换和按需拉取均关闭。
 - 导出的 `TaskEvidence.v1` 产物与离线 `ReplayReceipt.v1` 校验严格独立于 `ScoreReceipt`，不授予任何生产晋升或移动 `stable` 指针的权限。

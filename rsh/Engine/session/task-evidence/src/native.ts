@@ -59,8 +59,8 @@ export class NativeTaskEvidence {
   }
 
   /**
-   * Bind per-turn unique execution identity, actual workspace Git snapshot, grant, and assertion version
-   * BEFORE the turn executes, returning `undefined` when `enabled` is `false`.
+   * Bind a turn's execution ID, workspace Git snapshot, grant, and assertion version before it runs.
+   * Publish the active execution metadata for a trusted observer when its grant and assertion are present.
    * @param workspaceRoot - target workspace root before model or tool execution begins.
    * @param nowUtc - optional UTC clock override.
    * @returns immutable per-turn binding, or `undefined` when disabled.
@@ -72,7 +72,7 @@ export class NativeTaskEvidence {
   }
 
   /**
-   * Attempt post-task minimal redacted evidence export after a turn settles and its writer closes.
+   * Attempt minimal redacted evidence export with a matching pinned observation after the turn and writer settle.
    * Returns `{ status: 'disabled' }` immediately when `enabled` is `false`.
    * @param input - settled workspace, turn-end kind, exit code, and pre-turn binding.
    * @returns export status (`disabled`, `unauthorized`, `rejected`, or `exported`).

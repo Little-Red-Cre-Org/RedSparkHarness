@@ -94,7 +94,10 @@ describe('native-headless post-task TaskEvidence export', () => {
     const scope = new NativeScope()
     let abortDuringTurn: AbortController | undefined
     const bindObserved = (outcome: 'reproduced' | 'not-reproduced', omitExecutionId = false) => {
-      const active = JSON.parse(readFileSync(join(evidenceRoot, 'runs', '.active', 'ws_p2fixture01.json'), 'utf8')) as { execution_id?: unknown }
+      const active = JSON.parse(readFileSync(join(evidenceRoot, 'runs', '.active', 'ws_p2fixture01.json'), 'utf8')) as {
+        execution_id?: unknown
+        grant_digest: string
+      }
       if (typeof active.execution_id !== 'string') throw new Error('active execution marker missing')
       const record: Record<string, unknown> = {
         schema: 'TaskRunVerification.v1',
@@ -106,7 +109,11 @@ describe('native-headless post-task TaskEvidence export', () => {
         catalog_label: outcome === 'reproduced' ? 'initial' : 'absent',
         visible_on: 'original-session',
       }
-      if (!omitExecutionId) record.execution_id = active.execution_id
+      if (!omitExecutionId) {
+        record.execution_id = active.execution_id
+        record.schema = 'TaskRunVerification.v2'
+        record.grant_digest = active.grant_digest
+      }
       writeFileSync(join(evidenceRoot, 'runs', 'ws_p2fixture01.json'), JSON.stringify(record, null, 2))
     }
     const model = new MockAdapter([

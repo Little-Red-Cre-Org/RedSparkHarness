@@ -13,23 +13,27 @@ import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } fr
 import { withFileLock, writeFileAtomic } from '@redspark/rsh-atomic-write'
 import { parseStrictJsonObject } from '@redspark/rsh-rsi-policy'
 import { type ResolvedTaskEvidenceConfig } from './config.ts'
+import { readSnapshotFiles } from './snapshot.ts'
 import {
   ASSERTION_NAME_PATTERN,
   EVIDENCE_ID_PATTERN,
   EXECUTION_ID_PATTERN,
   GRANT_ID_PATTERN,
+  PINNED_TASK_RUN_VERIFICATION_SCHEMA,
   REPO_SNAPSHOT_PATTERN,
   REVOCATION_LIST_SCHEMA,
   TASK_EVIDENCE_AUDIT_SCHEMA,
   WORKSPACE_SCOPE_PATTERN,
   type ExportAfterTaskInput,
   type ExportTaskEvidenceResult,
+  type PinnedTaskObservationInput,
   type RevocationListV1,
   type RevokedGrantEntry,
   type TaskEvidenceAuditAction,
   type TaskEvidenceAuditRecord,
   type TaskEvidenceGoal,
   type TaskRunVerificationV1,
+  type TaskRunVerificationV2,
   type TurnEvidenceBinding,
   type WorkspaceExportGrant,
 } from './types.ts'
@@ -42,6 +46,7 @@ import {
   parseStrictUtcTimestamp,
   toSafeAuditReason,
   validateRunVerificationRecord,
+  validateTaskEvidenceAuthorization,
 } from './validator.ts'
 
 /** Error codes emitted when trusted evidence storage or boundaries fail. */
@@ -303,9 +308,10 @@ function canonicalizeJson(value: unknown): unknown {
   return value
 }
 
-function computeGrantDigest(grant: Record<string, unknown>): string {
-  const { workspaceRoot: _ignoredRoot, ...comparable } = grant
-  return createHash('sha256').update(JSON.stringify(canonicalizeJson(comparable))).digest('hex')
+function computeGrantDigest(grant: Record<string, unknown>, canonicalWorkspace: string): string {
+  return createHash('sha256')
+    .update(JSON.stringify(canonicalizeJson({ ...grant, workspaceRoot: canonicalWorkspace })))
+    .digest('hex')
 }
 
 function activeExecutionPath(config: ResolvedTaskEvidenceConfig, workspaceScope: string): string {
@@ -318,6 +324,8 @@ function writeActiveExecutionMarkerSync(
     readonly executionId: string
     readonly workspaceScope: string
     readonly repoSnapshot: string
+    readonly grantDigest: string
+    readonly assertionVersion: string
     readonly boundAtUtc: string
   },
 ): void {
@@ -329,10 +337,12 @@ function writeActiveExecutionMarkerSync(
   try {
     fs.mkdirSync(activeDir, { recursive: true, mode: 0o700 })
     const body = `${JSON.stringify({
-      schema: 'TaskEvidenceActiveExecution.v1',
+      schema: 'TaskEvidenceActiveExecution.v2',
       execution_id: binding.executionId,
       workspace_scope: binding.workspaceScope,
       repo_snapshot: binding.repoSnapshot,
+      grant_digest: binding.grantDigest,
+      assertion_version: binding.assertionVersion,
       bound_at_utc: binding.boundAtUtc,
     }, null, 2)}\n`
     fs.writeFileSync(tmp, body, { encoding: 'utf8', mode: 0o600 })
@@ -354,10 +364,11 @@ function clearActiveExecutionMarker(config: ResolvedTaskEvidenceConfig, workspac
   }
 }
 
-function verifyTrustedAssertionVersion(
+function readTrustedAssertion(
   config: ResolvedTaskEvidenceConfig,
   assertionName: string,
-): { readonly ok: true; readonly version: string } | { readonly ok: false; readonly reason: string } {
+): { readonly ok: true; readonly version: string; readonly assertion: Record<string, unknown> }
+  | { readonly ok: false; readonly reason: string } {
   if (!ASSERTION_NAME_PATTERN.test(assertionName)) {
     return { ok: false, reason: 'assertion-name' }
   }
@@ -368,20 +379,21 @@ function verifyTrustedAssertionVersion(
     return { ok: false, reason: 'missing-assertion' }
   }
   const rawBytes = readBoundedFile(assertionPath, config.maxMetadataBytes)
+  let assertion: Record<string, unknown>
   try {
-    parseStrictJsonObject(rawBytes, { asciiKeysOnly: true })
+    assertion = parseStrictJsonObject(rawBytes, { asciiKeysOnly: true })
   } catch {
     throw new TaskEvidenceStoreError('UNTRUSTED_EVIDENCE_PATH', 'Trusted assertion file failed strict JSON parsing')
   }
   const version = createHash('sha256').update(rawBytes).digest('hex')
-  return { ok: true, version }
+  return { ok: true, version, assertion }
 }
 
 function loadTurnRunVerification(
   config: ResolvedTaskEvidenceConfig,
   workspaceScope: string,
   executionId: string,
-): { readonly ok: true; readonly record: TaskRunVerificationV1; readonly sourcePath: string }
+): { readonly ok: true; readonly record: TaskRunVerificationV1 | TaskRunVerificationV2; readonly sourcePath: string }
   | { readonly ok: false; readonly reason: string } {
   if (!WORKSPACE_SCOPE_PATTERN.test(workspaceScope)) {
     return { ok: false, reason: 'workspace-scope' }
@@ -550,6 +562,71 @@ function consumedRunPath(config: ResolvedTaskEvidenceConfig, executionId: string
 }
 
 /**
+ * Execute a trusted observation against verified Git files and assertion bytes for an active turn.
+ * The caller must correlate its observation to the actual in-flight execution and isolate candidate
+ * code from the live checkout and trusted store. Only the closed result fields are persisted.
+ * @param config - resolved task-evidence configuration shared with the running profile.
+ * @param input - active execution, observer-selected files, and trusted evaluator.
+ * @returns the path of the single-use run record, or rejects without publishing a record.
+ */
+export async function recordPinnedTaskObservation(config: ResolvedTaskEvidenceConfig, input: PinnedTaskObservationInput): Promise<string> {
+  const { executionId, nowUtc } = input
+  const fail = () => new TaskEvidenceStoreError('UNTRUSTED_EVIDENCE_PATH', 'Pinned task observation could not be verified')
+  if (!config.enabled || !EXECUTION_ID_PATTERN.test(executionId) || input.candidatePaths.length === 0) throw fail()
+  const { canonicalWorkspace, gitRoot } = assertUntrustedWorkspaceDisjoint(input.workspaceRoot, trustedDirsFor(config))
+  const grant = findWorkspaceGrant(config, canonicalWorkspace)
+  if (grant === undefined || findNestedSensitiveStringViolation({ ...grant, workspaceRoot: '' }) !== undefined) throw fail()
+  const workspaceScope = asStringField(grant.workspaceScope)
+  const repoSnapshot = asStringField(grant.repoSnapshot)
+  if (!WORKSPACE_SCOPE_PATTERN.test(workspaceScope) || !REPO_SNAPSHOT_PATTERN.test(repoSnapshot)) throw fail()
+
+  const grantDigest = computeGrantDigest(grant, canonicalWorkspace)
+  const grantAssertion = asPlainRecord(grant.assertionRef)
+  const assertionName = asStringField(grantAssertion.name)
+  const assertion = readTrustedAssertion(config, assertionName)
+  if (!assertion.ok || assertion.version !== grantAssertion.version) throw fail()
+
+  const markerPath = activeExecutionPath(config, workspaceScope)
+  const checkActiveAuthorization = (): void => {
+    const marker = readStrictMetadataJson(markerPath, config.maxMetadataBytes, 'UNTRUSTED_EVIDENCE_PATH')
+    const liveGrant = findWorkspaceGrant(config, canonicalWorkspace)
+    const grantId = asPlainRecord(grant.authorization).grant_id
+    if (marker.schema !== 'TaskEvidenceActiveExecution.v2'
+      || marker.execution_id !== executionId || marker.workspace_scope !== workspaceScope
+      || marker.repo_snapshot !== repoSnapshot || marker.grant_digest !== grantDigest
+      || marker.assertion_version !== assertion.version
+      || liveGrant === undefined || computeGrantDigest(liveGrant, canonicalWorkspace) !== grantDigest
+      || validateTaskEvidenceAuthorization(grant.authorization, asStringField(marker.bound_at_utc)) !== undefined
+      || validateTaskEvidenceAuthorization(grant.authorization, nowUtc ?? formatUtcSeconds()) !== undefined
+      || loadRevocationDocument(config).grants.some(entry => entry.grant_id === grantId)) throw fail()
+  }
+  checkActiveAuthorization()
+
+  const result = await input.observe(readSnapshotFiles(gitRoot, repoSnapshot, input.candidatePaths), assertion.assertion)
+  const record: TaskRunVerificationV2 = {
+    schema: PINNED_TASK_RUN_VERIFICATION_SCHEMA,
+    execution_id: executionId,
+    workspace_scope: workspaceScope,
+    repo_snapshot: repoSnapshot,
+    assertion_ref: { name: assertionName, version: assertion.version },
+    grant_digest: grantDigest,
+    outcome: result.outcome,
+    failure_class: result.failure_class,
+    catalog_label: result.catalog_label,
+    visible_on: result.visible_on,
+  }
+  if (!validateRunVerificationRecord(record)) throw fail()
+  const path = join(config.runsDir, `${executionId}.json`)
+  return withFileLock(lockTarget(config), async () => {
+    checkActiveAuthorization()
+    assertNoSymlinksOnExistingSegments(path)
+    if (fs.existsSync(path) || fs.existsSync(consumedRunPath(config, executionId))) throw fail()
+    await writeFileAtomic(path, `${JSON.stringify(record)}\n`, { mode: 0o600, dirMode: 0o700 })
+    return path
+  })
+}
+
+/**
  * Capture a unique per-turn execution identity, actual workspace Git snapshot, grant binding,
  * and trusted assertion version BEFORE executing a Headless or SDK turn.
  * @param config - resolved task-evidence configuration.
@@ -583,10 +660,10 @@ export function beginTurnEvidenceExecution(
       const rawAssertionName = asStringField(assertion.name)
       startGrantId = rawGrantId.length > 0 ? rawGrantId : undefined
       startWorkspaceScope = rawScope.length > 0 ? rawScope : undefined
-      startGrantDigest = computeGrantDigest(grant)
+      startGrantDigest = computeGrantDigest(grant, canonicalWorkspace)
       startAssertionName = rawAssertionName.length > 0 ? rawAssertionName : undefined
       if (startAssertionName !== undefined) {
-        const checked = verifyTrustedAssertionVersion(config, startAssertionName)
+        const checked = readTrustedAssertion(config, startAssertionName)
         if (checked.ok) startAssertionVersion = checked.version
       }
     }
@@ -603,11 +680,15 @@ export function beginTurnEvidenceExecution(
     && startWorkspaceScope !== undefined
     && WORKSPACE_SCOPE_PATTERN.test(startWorkspaceScope)
     && startRepoSnapshot !== undefined
+    && startGrantDigest !== undefined
+    && startAssertionVersion !== undefined
   ) {
     writeActiveExecutionMarkerSync(config, {
       executionId,
       workspaceScope: startWorkspaceScope,
       repoSnapshot: startRepoSnapshot,
+      grantDigest: startGrantDigest,
+      assertionVersion: startAssertionVersion,
       boundAtUtc: nowUtc,
     })
   }
@@ -703,7 +784,7 @@ export async function exportTaskEvidence(
         return rejectAndAudit(config, nowUtc, grant, 'unpinned-snapshot')
       }
 
-      const assertionCheck = verifyTrustedAssertionVersion(config, grantAssertionName)
+      const assertionCheck = readTrustedAssertion(config, grantAssertionName)
       if (!assertionCheck.ok) {
         return rejectAndAudit(config, nowUtc, grant, assertionCheck.reason)
       }
@@ -713,7 +794,7 @@ export async function exportTaskEvidence(
       if (assertionCheck.version !== grantAssertionVersion) {
         return rejectAndAudit(config, nowUtc, grant, 'assertion-mismatch')
       }
-      if (binding.startGrantDigest !== undefined && computeGrantDigest(grant) !== binding.startGrantDigest) {
+      if (binding.startGrantDigest !== undefined && computeGrantDigest(grant, canonicalWorkspace) !== binding.startGrantDigest) {
         return rejectAndAudit(config, nowUtc, grant, 'unknown-grant')
       }
 
@@ -770,6 +851,10 @@ export async function exportTaskEvidence(
       })
       if (rejection !== undefined) {
         return rejectAndAudit(config, nowUtc, grant, rejection)
+      }
+      if (runRecord.schema !== PINNED_TASK_RUN_VERIFICATION_SCHEMA || runRecord.grant_digest !== binding.startGrantDigest
+        || binding.startAssertionName !== grantAssertionName || binding.startAssertionVersion !== assertionCheck.version) {
+        return rejectAndAudit(config, nowUtc, grant, 'unverified-observation-content')
       }
 
       const evidence = candidate

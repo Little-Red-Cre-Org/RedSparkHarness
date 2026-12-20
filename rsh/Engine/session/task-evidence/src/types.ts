@@ -218,6 +218,7 @@ export const TASK_EVIDENCE_SAFE_AUDIT_REASONS = [
   'missing-run-record',
   'invalid-run-record',
   'unmatched-run-execution',
+  'unverified-observation-content',
   'snapshot-drifted-during-turn',
   'duplicate-execution',
   'contradictory-success-outcome',
@@ -226,6 +227,9 @@ export const TASK_EVIDENCE_SAFE_AUDIT_REASONS = [
 
 /** Versioned schema identifier for trusted post-task run verification records. */
 export const TASK_RUN_VERIFICATION_SCHEMA = 'TaskRunVerification.v1' as const
+
+/** Run record written by the trusted observer API after verification of its snapshot inputs. */
+export const PINNED_TASK_RUN_VERIFICATION_SCHEMA = 'TaskRunVerification.v2' as const
 
 /** One workspace-scoped export authorization grant stored in user-controlled `$RSH_HOME`. */
 export interface WorkspaceExportGrant {
@@ -238,7 +242,7 @@ export interface WorkspaceExportGrant {
   readonly authorization: TaskEvidenceAuthorization
 }
 
-/** Trusted verification record produced outside the workspace observing actual run results. */
+/** Legacy observation record. Export cannot establish which content it observed. */
 export interface TaskRunVerificationV1 {
   readonly schema: 'TaskRunVerification.v1'
   readonly execution_id?: string
@@ -249,6 +253,33 @@ export interface TaskRunVerificationV1 {
   readonly failure_class: TaskEvidenceFailureClass
   readonly catalog_label: TaskEvidenceCatalogLabel
   readonly visible_on: TaskEvidenceVisibleOn
+}
+
+/** Single-use observation produced from the authorized commit and assertion for one live turn. */
+export interface TaskRunVerificationV2 extends Omit<TaskRunVerificationV1, 'schema' | 'execution_id'> {
+  readonly schema: 'TaskRunVerification.v2'
+  readonly execution_id: string
+  readonly grant_digest: string
+}
+
+/** Closed outcome fields supplied by a trusted observer after evaluating its fixed inputs. */
+export type TaskRunObservation = Pick<TaskRunVerificationV2, 'outcome' | 'failure_class' | 'catalog_label' | 'visible_on'>
+
+/** Inputs for observing pinned content on behalf of a specific in-flight turn. */
+export interface PinnedTaskObservationInput {
+  readonly workspaceRoot: string
+  readonly executionId: string
+  /** Regular files selected by the observer, relative to the repository root. */
+  readonly candidatePaths: readonly [string, ...string[]]
+  /**
+   * Evaluate only these verified file bytes, in selection order, against the verified assertion.
+   * Run candidate code in an isolated environment with access only to the supplied candidate files and trusted runtime.
+   */
+  readonly observe: (
+    files: readonly Buffer[],
+    assertion: Readonly<Record<string, unknown>>,
+  ) => TaskRunObservation | Promise<TaskRunObservation>
+  readonly nowUtc?: string
 }
 
 /** Per-turn immutable execution binding captured BEFORE the task runs. */
