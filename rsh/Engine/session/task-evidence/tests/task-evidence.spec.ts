@@ -55,8 +55,11 @@ function makeSyntheticBinding(workspaceRoot: string, startRepoSnapshot?: string)
     canonicalWorkspace: workspaceRoot,
     gitRoot: workspaceRoot,
     startRepoSnapshot,
+    startRepoClean: true,
+    startWorktreeDigest: undefined,
     startGrantId: undefined,
     startWorkspaceScope: undefined,
+    startGrantDigest: undefined,
     startAssertionName: undefined,
     startAssertionVersion: undefined,
     boundAtUtc: CLOCK,
@@ -472,21 +475,38 @@ describe('@redspark/rsh-task-evidence', () => {
       workspaceRoot: workspace, turnEndKind: 'error', exitCode: 1, hadExecutionFailure: true, nowUtc: CLOCK,
     })).toEqual({ status: 'rejected', reason: 'missing-run-record' })
 
-    // Contradictory reproduced claim on clean success is rejected (ordinary success never marked reproduced)
+    // Missing execution_id in run record -> rejected (unmatched-run-execution), never borrows anonymous records
     writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', snapshotA, ORACLE_SHA)
     expect(await exportTaskEvidence(cfg, {
       binding: beginTurnEvidenceExecution(cfg, workspace, CLOCK),
+      workspaceRoot: workspace, turnEndKind: 'error', exitCode: 1, hadExecutionFailure: true, nowUtc: CLOCK,
+    })).toEqual({ status: 'rejected', reason: 'unmatched-run-execution' })
+
+    // Contradictory reproduced claim on clean success -> rejected & unconsumed; Turn 2 without fresh record CANNOT borrow Turn 1
+    const contraBinding = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
+    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', snapshotA, ORACLE_SHA, {
+      execution_id: contraBinding.executionId,
+    })
+    expect(await exportTaskEvidence(cfg, {
+      binding: contraBinding,
       workspaceRoot: workspace, turnEndKind: 'completed', exitCode: 0, hadExecutionFailure: false, nowUtc: CLOCK,
     })).toEqual({ status: 'rejected', reason: 'contradictory-success-outcome' })
+    expect(existsSync(join(cfg.runsDir, 'ws_p2fixture01.json'))).toBe(true)
+    expect(await exportTaskEvidence(cfg, {
+      binding: beginTurnEvidenceExecution(cfg, workspace, CLOCK),
+      workspaceRoot: workspace, turnEndKind: 'error', exitCode: 1, hadExecutionFailure: true, nowUtc: CLOCK,
+    })).toEqual({ status: 'rejected', reason: 'unmatched-run-execution' })
 
-    // Ordinary success with verified clean run record exports not-reproduced / none
+    // Ordinary success with verified clean run record matching current execution_id exports not-reproduced / none
+    const cleanSuccessBinding = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
     writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', snapshotA, ORACLE_SHA, {
+      execution_id: cleanSuccessBinding.executionId,
       outcome: 'not-reproduced',
       failure_class: 'none',
       catalog_label: 'absent',
     })
     const exportedSuccess = await exportTaskEvidence(cfg, {
-      binding: beginTurnEvidenceExecution(cfg, workspace, CLOCK),
+      binding: cleanSuccessBinding,
       workspaceRoot: workspace, turnEndKind: 'completed', exitCode: 0, hadExecutionFailure: false, nowUtc: CLOCK,
     })
     expect(exportedSuccess).toMatchObject({
@@ -559,11 +579,33 @@ describe('@redspark/rsh-task-evidence', () => {
       workspaceRoot: workspace, turnEndKind: 'aborted', exitCode: 130, hadExecutionFailure: true, nowUtc: CLOCK,
     })).toEqual({ status: 'rejected', reason: 'unmatched-run-execution' })
 
+    // Mid-turn dirty tracked file (HEAD unchanged) -> snapshot-drifted-during-turn
+    const midDirtyBinding = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
+    writeFileSync(join(workspace, 'behavior.py'), 'AUTO_REFRESH = True  # dirty\n', 'utf8')
+    expect(await exportTaskEvidence(cfg, {
+      binding: midDirtyBinding,
+      workspaceRoot: workspace, turnEndKind: 'aborted', exitCode: 130, hadExecutionFailure: true, nowUtc: CLOCK,
+    })).toEqual({ status: 'rejected', reason: 'snapshot-drifted-during-turn' })
+
+    // Dirty at start (tracked edit or staged index while HEAD unchanged) -> dirty-worktree
+    expect(await exportTaskEvidence(cfg, {
+      binding: beginTurnEvidenceExecution(cfg, workspace, CLOCK),
+      workspaceRoot: workspace, turnEndKind: 'aborted', exitCode: 130, hadExecutionFailure: true, nowUtc: CLOCK,
+    })).toEqual({ status: 'rejected', reason: 'dirty-worktree' })
+    execFileSync('git', ['add', 'behavior.py'], { cwd: workspace, stdio: 'ignore' })
+    expect(await exportTaskEvidence(cfg, {
+      binding: beginTurnEvidenceExecution(cfg, workspace, CLOCK),
+      workspaceRoot: workspace, turnEndKind: 'aborted', exitCode: 130, hadExecutionFailure: true, nowUtc: CLOCK,
+    })).toEqual({ status: 'rejected', reason: 'dirty-worktree' })
+    execFileSync('git', ['reset', '--hard', snapshotA], { cwd: workspace, stdio: 'ignore' })
+
     // Mid-turn snapshot drift (bind A, commit B during turn, grant updated to B) -> snapshot-drifted-during-turn
     const midTurnDriftBinding = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
     const snapshotB = commitGitChange(workspace, 'behavior.py', 'AUTO_REFRESH = True\n')
     expect(snapshotB).not.toBe(snapshotA)
-    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', snapshotA, ORACLE_SHA)
+    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', snapshotA, ORACLE_SHA, {
+      execution_id: midTurnDriftBinding.executionId,
+    })
     expect(await exportTaskEvidence(cfg, {
       binding: midTurnDriftBinding,
       workspaceRoot: workspace, turnEndKind: 'aborted', exitCode: 130, hadExecutionFailure: true, nowUtc: CLOCK,
@@ -577,21 +619,30 @@ describe('@redspark/rsh-task-evidence', () => {
 
     // Advance grant to B while run record still reports A -> rejected
     writeGrantRegistry(cfg.grantsPath, workspace, snapshotB)
+    const bVsABinding = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
+    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', snapshotA, ORACLE_SHA, { execution_id: bVsABinding.executionId })
     expect(await exportTaskEvidence(cfg, {
-      binding: beginTurnEvidenceExecution(cfg, workspace, CLOCK),
+      binding: bVsABinding,
       workspaceRoot: workspace, turnEndKind: 'aborted', exitCode: 130, hadExecutionFailure: true, nowUtc: CLOCK,
     })).toEqual({ status: 'rejected', reason: 'unpinned-snapshot' })
 
     // Drifted run record scope or assertion version -> rejected
-    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', snapshotB, ORACLE_SHA, { workspace_scope: 'ws_other0001' })
+    const crossWsBinding = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
+    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', snapshotB, ORACLE_SHA, {
+      execution_id: crossWsBinding.executionId,
+      workspace_scope: 'ws_other0001',
+    })
     expect(await exportTaskEvidence(cfg, {
-      binding: beginTurnEvidenceExecution(cfg, workspace, CLOCK),
+      binding: crossWsBinding,
       workspaceRoot: workspace, turnEndKind: 'aborted', exitCode: 130, hadExecutionFailure: true, nowUtc: CLOCK,
     })).toEqual({ status: 'rejected', reason: 'cross-workspace' })
 
-    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', snapshotB, 'f'.repeat(64))
+    const badRunAssertionBinding = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
+    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', snapshotB, 'f'.repeat(64), {
+      execution_id: badRunAssertionBinding.executionId,
+    })
     expect(await exportTaskEvidence(cfg, {
-      binding: beginTurnEvidenceExecution(cfg, workspace, CLOCK),
+      binding: badRunAssertionBinding,
       workspaceRoot: workspace, turnEndKind: 'aborted', exitCode: 130, hadExecutionFailure: true, nowUtc: CLOCK,
     })).toEqual({ status: 'rejected', reason: 'assertion-mismatch' })
 
@@ -602,10 +653,10 @@ describe('@redspark/rsh-task-evidence', () => {
       workspaceRoot: workspace, turnEndKind: 'aborted', exitCode: 130, hadExecutionFailure: true, nowUtc: CLOCK,
     })).toEqual({ status: 'rejected', reason: 'assertion-mismatch' })
 
-    // Mid-turn grant_id, workspaceScope, and assertion drift -> rejected cleanly
+    // Mid-turn grant_id, workspaceScope, assertion, and grant-field drift -> rejected cleanly
     writeTrustedAssertion(cfg.assertionsDir)
-    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', snapshotB, ORACLE_SHA)
     const preGrantSwap = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
+    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', snapshotB, ORACLE_SHA, { execution_id: preGrantSwap.executionId })
     writeGrantRegistry(cfg.grantsPath, workspace, snapshotB, {
       authorization: {
         state: 'granted', grant_id: 'grant_p2_swapped_mid', scope: 'export-replay',
@@ -630,13 +681,21 @@ describe('@redspark/rsh-task-evidence', () => {
       binding: preAssertionSwap, workspaceRoot: workspace, turnEndKind: 'aborted', exitCode: 130, hadExecutionFailure: true, nowUtc: CLOCK,
     })).toEqual({ status: 'rejected', reason: 'assertion-mismatch' })
 
-    // Restore matching assertion and run record, then revoke and delete cleanly
     writeTrustedAssertion(cfg.assertionsDir)
-    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', snapshotB, ORACLE_SHA)
+    const preGoalSwap = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
+    writeGrantRegistry(cfg.grantsPath, workspace, snapshotB, { allowedContext: ['exit-code'] })
+    expect(await exportTaskEvidence(cfg, {
+      binding: preGoalSwap, workspaceRoot: workspace, turnEndKind: 'aborted', exitCode: 130, hadExecutionFailure: true, nowUtc: CLOCK,
+    })).toEqual({ status: 'rejected', reason: 'unknown-grant' })
+
+    // Restore matching assertion and run record, then revoke and delete cleanly
+    writeGrantRegistry(cfg.grantsPath, workspace, snapshotB)
+    const revokeBinding = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
+    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', snapshotB, ORACLE_SHA, { execution_id: revokeBinding.executionId })
     await revokeTaskEvidenceGrant(cfg, 'grant_p2_fixture_live', 'user-revoked', CLOCK)
     await revokeTaskEvidenceGrant(cfg, 'grant_p2_fixture_live', 'user-revoked', CLOCK)
     expect(await exportTaskEvidence(cfg, {
-      binding: beginTurnEvidenceExecution(cfg, workspace, CLOCK),
+      binding: revokeBinding,
       workspaceRoot: workspace, turnEndKind: 'aborted', exitCode: 130, hadExecutionFailure: true, nowUtc: CLOCK,
     })).toEqual({ status: 'rejected', reason: 'revoked-grant' })
 
@@ -657,10 +716,10 @@ describe('@redspark/rsh-task-evidence', () => {
     const cfg = parseTaskEvidenceConfig({ enabled: true, rshHome })
     writeGrantRegistry(cfg.grantsPath, workspace, sha)
     writeTrustedAssertion(cfg.assertionsDir)
-    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', sha, ORACLE_SHA)
+    const firstBinding = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
+    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', sha, ORACLE_SHA, { execution_id: firstBinding.executionId })
 
     // 1. Happy path creates initial sample + export audit
-    const firstBinding = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
     const first = await exportTaskEvidence(cfg, {
       binding: firstBinding,
       workspaceRoot: workspace, turnEndKind: 'error', exitCode: 1, hadExecutionFailure: true, nowUtc: CLOCK,
@@ -687,7 +746,7 @@ describe('@redspark/rsh-task-evidence', () => {
     const freshCommitBinding = beginTurnEvidenceExecution(freshCfg, workspace, CLOCK)
     writeGrantRegistry(freshCfg.grantsPath, workspace, sha)
     writeTrustedAssertion(freshCfg.assertionsDir)
-    writeTrustedRunRecord(freshCfg.runsDir, 'ws_p2fixture01', sha, ORACLE_SHA)
+    writeTrustedRunRecord(freshCfg.runsDir, 'ws_p2fixture01', sha, ORACLE_SHA, { execution_id: freshCommitBinding.executionId })
     const renameSpyFresh = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
       throw new Error('simulated renameSync failure on initial audit create')
     })
@@ -701,7 +760,7 @@ describe('@redspark/rsh-task-evidence', () => {
     // Post-close onSyncedCommit failure when hadBefore=true truncates via fs.truncateSync
     const beforeCommitErrSize = readFileSync(auditPath, 'utf8').length
     const commitErrBinding = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
-    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', sha, ORACLE_SHA)
+    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', sha, ORACLE_SHA, { execution_id: commitErrBinding.executionId })
     const renameSpyFail = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
       throw new Error('simulated renameSync failure after audit close')
     })
@@ -713,6 +772,47 @@ describe('@redspark/rsh-task-evidence', () => {
     expect(readFileSync(auditPath, 'utf8').length).toBe(beforeCommitErrSize)
     expect(readdirSync(samplesDir).filter(name => !name.startsWith('.'))).toEqual([`${first.evidence.evidence_id}.json`])
 
+    // Post-write run-record consumption I/O failure AFTER audit write+fsync AND sample visibility renameSync:
+    // MUST roll back audit line, UNLINK visible samplePath, keep run record unconsumed, preserve prior data,
+    // allow clean single retry, and reject duplicate re-export with duplicate-execution.
+    const realRenameSync = fs.renameSync.bind(fs)
+    const consumeFailBinding = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
+    const consumeRunPath = join(cfg.runsDir, 'ws_p2fixture01.json')
+    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', sha, ORACLE_SHA, { execution_id: consumeFailBinding.executionId })
+    const preConsumeFailAuditSize = readFileSync(auditPath, 'utf8').length
+    let renameCalls = 0
+    const renameSpyConsumeFail = vi.spyOn(fs, 'renameSync').mockImplementation((src, dst) => {
+      renameCalls++
+      if (renameCalls === 1) {
+        realRenameSync(src, dst)
+        return
+      }
+      throw new Error('simulated EIO while consuming run verification record')
+    })
+    await expect(exportTaskEvidence(cfg, {
+      binding: consumeFailBinding,
+      workspaceRoot: workspace, turnEndKind: 'error', exitCode: 1, hadExecutionFailure: true, nowUtc: CLOCK,
+    })).rejects.toThrow('simulated EIO while consuming run verification record')
+    renameSpyConsumeFail.mockRestore()
+    expect(readdirSync(samplesDir).filter(name => !name.startsWith('.'))).toEqual([`${first.evidence.evidence_id}.json`])
+    expect(readFileSync(auditPath, 'utf8').length).toBe(preConsumeFailAuditSize)
+    expect(existsSync(consumeRunPath)).toBe(true)
+    expect(existsSync(join(cfg.runsDir, '.consumed', `${consumeFailBinding.executionId}.json`))).toBe(false)
+
+    // Retry the exact consumeFailBinding -> succeeds ONCE; immediate repeat -> duplicate-execution
+    const retriedConsume = await exportTaskEvidence(cfg, {
+      binding: consumeFailBinding,
+      workspaceRoot: workspace, turnEndKind: 'error', exitCode: 1, hadExecutionFailure: true, nowUtc: CLOCK,
+    })
+    expect(retriedConsume.status).toBe('exported')
+    if (retriedConsume.status !== 'exported') throw new Error('expected retriedConsume')
+    expect(existsSync(consumeRunPath)).toBe(false)
+    expect(existsSync(join(cfg.runsDir, '.consumed', `${consumeFailBinding.executionId}.json`))).toBe(true)
+    expect(await exportTaskEvidence(cfg, {
+      binding: consumeFailBinding,
+      workspaceRoot: workspace, turnEndKind: 'error', exitCode: 1, hadExecutionFailure: true, nowUtc: CLOCK,
+    })).toEqual({ status: 'rejected', reason: 'duplicate-execution' })
+
     // 2. Post-write fsync failure across export, delete, AND revoke -> rolls back uncommitted audit & state, leaves zero false success
     const realFsyncSync = fs.fsyncSync.bind(fs)
     const preSyncFailureSize = readFileSync(auditPath, 'utf8').length
@@ -720,14 +820,17 @@ describe('@redspark/rsh-task-evidence', () => {
     const fsyncSpyExport = vi.spyOn(fs, 'fsyncSync').mockImplementation(() => {
       throw new Error('simulated EIO during audit fsync (export)')
     })
-    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', sha, ORACLE_SHA)
     const syncFailBinding = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
+    writeTrustedRunRecord(cfg.runsDir, 'ws_p2fixture01', sha, ORACLE_SHA, { execution_id: syncFailBinding.executionId })
     await expect(exportTaskEvidence(cfg, {
       binding: syncFailBinding,
       workspaceRoot: workspace, turnEndKind: 'error', exitCode: 1, hadExecutionFailure: true, nowUtc: CLOCK,
     })).rejects.toThrow('simulated EIO during audit fsync (export)')
     fsyncSpyExport.mockRestore()
-    expect(readdirSync(samplesDir).filter(name => !name.startsWith('.'))).toEqual([`${first.evidence.evidence_id}.json`])
+    expect(readdirSync(samplesDir).filter(name => !name.startsWith('.')).sort()).toEqual([
+      `${first.evidence.evidence_id}.json`,
+      `${retriedConsume.evidence.evidence_id}.json`,
+    ].sort())
     expect(existsSync(join(cfg.runsDir, '.consumed', `${syncFailBinding.executionId}.json`))).toBe(false)
     expect(readFileSync(auditPath, 'utf8').length).toBe(preSyncFailureSize)
 
@@ -752,11 +855,15 @@ describe('@redspark/rsh-task-evidence', () => {
 
     // Read-only (0o400) audit.jsonl control -> fails across export, delete, revoke without false visibility
     chmodSync(auditPath, 0o400)
+    const roBinding = beginTurnEvidenceExecution(cfg, workspace, CLOCK)
     await expect(exportTaskEvidence(cfg, {
-      binding: beginTurnEvidenceExecution(cfg, workspace, CLOCK),
+      binding: roBinding,
       workspaceRoot: workspace, turnEndKind: 'error', exitCode: 1, hadExecutionFailure: true, nowUtc: CLOCK,
     })).rejects.toThrow()
-    expect(readdirSync(samplesDir)).toEqual([`${first.evidence.evidence_id}.json`])
+    expect(readdirSync(samplesDir).sort()).toEqual([
+      `${first.evidence.evidence_id}.json`,
+      `${retriedConsume.evidence.evidence_id}.json`,
+    ].sort())
 
     await expect(deleteTaskEvidence(cfg, first.evidence.evidence_id, CLOCK)).rejects.toThrow()
     expect(existsSync(first.path)).toBe(true)
@@ -799,12 +906,14 @@ describe('@redspark/rsh-task-evidence', () => {
     const finalSamples = readdirSync(samplesDir).filter(name => !name.startsWith('.')).sort()
     expect(finalSamples).toEqual([
       `${first.evidence.evidence_id}.json`,
+      `${retriedConsume.evidence.evidence_id}.json`,
       `${retriedAfterSyncFail.evidence.evidence_id}.json`,
     ].sort())
     const allAudit = readTaskEvidenceAuditLog(cfg)
     const exportEntries = allAudit.filter(entry => entry.action === 'export')
     expect(exportEntries.map(entry => entry.evidence_id)).toEqual([
       first.evidence.evidence_id,
+      retriedConsume.evidence.evidence_id,
       retriedAfterSyncFail.evidence.evidence_id,
     ])
     expect(allAudit.some(entry => entry.action === 'revoke' && entry.grant_id === 'grant_p2_other_0003')).toBe(true)
@@ -948,10 +1057,12 @@ describe('@redspark/rsh-task-evidence', () => {
     writeGrantRegistry(badAuditCfg.grantsPath, badWs, badSha)
     writeTrustedAssertion(badAuditCfg.assertionsDir)
     writeTrustedRunRecord(badAuditCfg.runsDir, 'ws_p2fixture01', badSha, ORACLE_SHA)
+    const badAuditBinding = beginTurnEvidenceExecution(badAuditCfg, badWs, CLOCK)
+    writeTrustedRunRecord(badAuditCfg.runsDir, 'ws_p2fixture01', badSha, ORACLE_SHA, { execution_id: badAuditBinding.executionId })
     mkdirSync(join(badAuditCfg.evidenceRoot, 'audit.jsonl'), { recursive: true })
     expect(() => readTaskEvidenceAuditLog(badAuditCfg)).toThrow(TaskEvidenceStoreError)
     await expect(exportTaskEvidence(badAuditCfg, {
-      binding: beginTurnEvidenceExecution(badAuditCfg, badWs, CLOCK),
+      binding: badAuditBinding,
       workspaceRoot: badWs, turnEndKind: 'error', exitCode: 1, hadExecutionFailure: true, nowUtc: CLOCK,
     })).rejects.toThrow()
 
@@ -1010,7 +1121,6 @@ describe('@redspark/rsh-task-evidence', () => {
       goal: 123,
     })
     writeTrustedAssertion(badCfg.assertionsDir)
-    writeTrustedRunRecord(badCfg.runsDir, 'ws_p2fixture01', metaSha, ORACLE_SHA)
     writeFileSync(badCfg.revocationsPath, JSON.stringify({ schema: 'Wrong', grants: [] }))
     await expect(exportTaskEvidence(badCfg, {
       binding: beginTurnEvidenceExecution(badCfg, badWorkspace, CLOCK),
@@ -1033,8 +1143,38 @@ describe('@redspark/rsh-task-evidence', () => {
     })).rejects.toMatchObject({ code: 'INVALID_REVOCATION_LIST' })
 
     writeFileSync(badCfg.revocationsPath, JSON.stringify({ schema: 'RevocationList.v1', grants: [] }))
+    const badGoalBinding = beginTurnEvidenceExecution(badCfg, badWorkspace, CLOCK)
+    writeTrustedRunRecord(badCfg.runsDir, 'ws_p2fixture01', metaSha, ORACLE_SHA, { execution_id: badGoalBinding.executionId })
     expect(await exportTaskEvidence(badCfg, {
-      binding: beginTurnEvidenceExecution(badCfg, badWorkspace, CLOCK),
+      binding: badGoalBinding,
+      workspaceRoot: badWorkspace, turnEndKind: 'error', exitCode: 1, hadExecutionFailure: true, nowUtc: CLOCK,
+    })).toEqual({ status: 'rejected', reason: 'goal' })
+
+    // Resilience of .active marker when write fails or .active marker is malformed JSON
+    const roActiveCfg = parseTaskEvidenceConfig({
+      enabled: true,
+      evidenceRoot: join(badMetaRoot, 'ro-active-ev'),
+      grantsPath: badCfg.grantsPath,
+      assertionsDir: badCfg.assertionsDir,
+      runsDir: join(badMetaRoot, 'ro-runs'),
+    })
+    writeFileSync(join(badMetaRoot, 'ro-runs'), 'not-a-dir', 'utf8')
+    const roActiveBinding = beginTurnEvidenceExecution(roActiveCfg, badWorkspace, CLOCK)
+    expect(roActiveBinding.startWorkspaceScope).toBe('ws_p2fixture01')
+
+    const malformedActiveCfg = parseTaskEvidenceConfig({
+      enabled: true,
+      evidenceRoot: join(badMetaRoot, 'bad-active-ev'),
+      grantsPath: badCfg.grantsPath,
+      assertionsDir: badCfg.assertionsDir,
+    })
+    const malformedActiveBinding = beginTurnEvidenceExecution(malformedActiveCfg, badWorkspace, CLOCK)
+    writeTrustedRunRecord(malformedActiveCfg.runsDir, 'ws_p2fixture01', metaSha, ORACLE_SHA, {
+      execution_id: malformedActiveBinding.executionId,
+    })
+    writeFileSync(join(malformedActiveCfg.runsDir, '.active', 'ws_p2fixture01.json'), '{bad-json', 'utf8')
+    expect(await exportTaskEvidence(malformedActiveCfg, {
+      binding: malformedActiveBinding,
       workspaceRoot: badWorkspace, turnEndKind: 'error', exitCode: 1, hadExecutionFailure: true, nowUtc: CLOCK,
     })).toEqual({ status: 'rejected', reason: 'goal' })
 
@@ -1085,8 +1225,10 @@ describe('@redspark/rsh-task-evidence', () => {
       assertionsDir: badCfg.assertionsDir,
       runsDir: badCfg.runsDir,
     })
+    const deepBinding = beginTurnEvidenceExecution(deepCfg, badWorkspace, CLOCK)
+    writeTrustedRunRecord(deepCfg.runsDir, 'ws_p2fixture01', metaSha, ORACLE_SHA, { execution_id: deepBinding.executionId })
     expect(await exportTaskEvidence(deepCfg, {
-      binding: beginTurnEvidenceExecution(deepCfg, badWorkspace, CLOCK),
+      binding: deepBinding,
       workspaceRoot: badWorkspace, turnEndKind: 'error', exitCode: 1, hadExecutionFailure: true, nowUtc: CLOCK,
     })).toEqual({ status: 'rejected', reason: 'grant-id' })
   })

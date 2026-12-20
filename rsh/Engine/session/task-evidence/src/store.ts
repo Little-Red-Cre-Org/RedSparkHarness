@@ -263,22 +263,94 @@ function findWorkspaceGrant(
   return undefined
 }
 
-function resolveActualGitSnapshot(canonicalWorkspace: string, gitRoot: string): string | undefined {
+interface GitWorkspaceState {
+  readonly commitSha: string
+  readonly clean: boolean
+  readonly worktreeDigest: string
+}
+
+function resolveGitWorkspaceState(canonicalWorkspace: string, gitRoot: string): GitWorkspaceState | undefined {
   if (!fs.existsSync(join(gitRoot, '.git'))) return undefined
+  const opts = { encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'ignore'] as const }
   try {
-    const toplevel = execFileSync('git', ['-C', canonicalWorkspace, 'rev-parse', '--show-toplevel'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
+    const toplevel = execFileSync('git', ['-C', canonicalWorkspace, 'rev-parse', '--show-toplevel'], opts).trim()
     if (fs.realpathSync(toplevel) !== gitRoot) return undefined
-    const headSha = execFileSync('git', ['-C', canonicalWorkspace, 'rev-parse', '--verify', '--end-of-options', 'HEAD'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
+    const headSha = execFileSync('git', ['-C', canonicalWorkspace, 'rev-parse', '--verify', '--end-of-options', 'HEAD'], opts).trim()
     /* v8 ignore next -- git rev-parse --verify HEAD returns 40 lowercase hex chars in SHA-1 repositories. */
-    return REPO_SNAPSHOT_PATTERN.test(headSha) ? headSha : undefined
+    if (!REPO_SNAPSHOT_PATTERN.test(headSha)) return undefined
+    const statusOut = execFileSync('git', ['-C', gitRoot, 'status', '--porcelain=v1', '-z', '--untracked-files=no'], opts)
+    const indexDiffOut = execFileSync('git', ['-C', gitRoot, 'diff-index', '--cached', '--no-ext-diff', 'HEAD'], opts)
+    const worktreeDiffOut = execFileSync('git', ['-C', gitRoot, 'diff', '--no-ext-diff', 'HEAD'], opts)
+    const clean = statusOut.length === 0 && indexDiffOut.length === 0 && worktreeDiffOut.length === 0
+    const worktreeDigest = createHash('sha256')
+      .update(`${headSha}\0${statusOut}\0${indexDiffOut}\0${worktreeDiffOut}`)
+      .digest('hex')
+    return { commitSha: headSha, clean, worktreeDigest }
   } catch {
     return undefined
+  }
+}
+
+function canonicalizeJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(item => canonicalizeJson(item))
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([a], [b]) => a < b ? -1 : 1)
+        .map(([k, v]) => [k, canonicalizeJson(v)]),
+    )
+  }
+  return value
+}
+
+function computeGrantDigest(grant: Record<string, unknown>): string {
+  const { workspaceRoot: _ignoredRoot, ...comparable } = grant
+  return createHash('sha256').update(JSON.stringify(canonicalizeJson(comparable))).digest('hex')
+}
+
+function activeExecutionPath(config: ResolvedTaskEvidenceConfig, workspaceScope: string): string {
+  return join(config.runsDir, '.active', `${workspaceScope}.json`)
+}
+
+function writeActiveExecutionMarkerSync(
+  config: ResolvedTaskEvidenceConfig,
+  binding: {
+    readonly executionId: string
+    readonly workspaceScope: string
+    readonly repoSnapshot: string
+    readonly boundAtUtc: string
+  },
+): void {
+  const activeDir = join(config.runsDir, '.active')
+  assertNoSymlinksOnExistingSegments(activeDir)
+  const target = activeExecutionPath(config, binding.workspaceScope)
+  assertNoSymlinksOnExistingSegments(target)
+  const tmp = join(activeDir, `.${binding.workspaceScope}.${process.pid}.tmp`)
+  try {
+    fs.mkdirSync(activeDir, { recursive: true, mode: 0o700 })
+    const body = `${JSON.stringify({
+      schema: 'TaskEvidenceActiveExecution.v1',
+      execution_id: binding.executionId,
+      workspace_scope: binding.workspaceScope,
+      repo_snapshot: binding.repoSnapshot,
+      bound_at_utc: binding.boundAtUtc,
+    }, null, 2)}\n`
+    fs.writeFileSync(tmp, body, { encoding: 'utf8', mode: 0o600 })
+    fs.renameSync(tmp, target)
+  } catch {
+    unlinkQuietly(tmp)
+  }
+}
+
+function clearActiveExecutionMarker(config: ResolvedTaskEvidenceConfig, workspaceScope: string, executionId: string): void {
+  const target = activeExecutionPath(config, workspaceScope)
+  assertNoSymlinksOnExistingSegments(target)
+  if (!fs.existsSync(target)) return
+  try {
+    const raw = readStrictMetadataJson(target, config.maxMetadataBytes, 'UNTRUSTED_EVIDENCE_PATH')
+    if (raw.execution_id === executionId) unlinkQuietly(target)
+  } catch {
+    /* Stale malformed active markers remain inert and never block export or cleanup. */
   }
 }
 
@@ -491,9 +563,13 @@ export function beginTurnEvidenceExecution(
   nowUtc: string = formatUtcSeconds(),
 ): TurnEvidenceBinding {
   const { canonicalWorkspace, gitRoot } = assertUntrustedWorkspaceDisjoint(workspaceRoot, trustedDirsFor(config))
-  const startRepoSnapshot = resolveActualGitSnapshot(canonicalWorkspace, gitRoot)
+  const startState = resolveGitWorkspaceState(canonicalWorkspace, gitRoot)
+  const startRepoSnapshot = startState?.commitSha
+  const startRepoClean = startState?.clean === true
+  const startWorktreeDigest = startState?.worktreeDigest
   let startGrantId: string | undefined
   let startWorkspaceScope: string | undefined
+  let startGrantDigest: string | undefined
   let startAssertionName: string | undefined
   let startAssertionVersion: string | undefined
 
@@ -507,6 +583,7 @@ export function beginTurnEvidenceExecution(
       const rawAssertionName = asStringField(assertion.name)
       startGrantId = rawGrantId.length > 0 ? rawGrantId : undefined
       startWorkspaceScope = rawScope.length > 0 ? rawScope : undefined
+      startGrantDigest = computeGrantDigest(grant)
       startAssertionName = rawAssertionName.length > 0 ? rawAssertionName : undefined
       if (startAssertionName !== undefined) {
         const checked = verifyTrustedAssertionVersion(config, startAssertionName)
@@ -520,14 +597,32 @@ export function beginTurnEvidenceExecution(
     }
   }
 
+  const executionId = `tex_${randomBytes(8).toString('hex')}`
+  if (
+    config.enabled
+    && startWorkspaceScope !== undefined
+    && WORKSPACE_SCOPE_PATTERN.test(startWorkspaceScope)
+    && startRepoSnapshot !== undefined
+  ) {
+    writeActiveExecutionMarkerSync(config, {
+      executionId,
+      workspaceScope: startWorkspaceScope,
+      repoSnapshot: startRepoSnapshot,
+      boundAtUtc: nowUtc,
+    })
+  }
+
   return Object.freeze({
-    executionId: `tex_${randomBytes(8).toString('hex')}`,
+    executionId,
     workspaceRoot,
     canonicalWorkspace,
     gitRoot,
     startRepoSnapshot,
+    startRepoClean,
+    startWorktreeDigest,
     startGrantId,
     startWorkspaceScope,
+    startGrantDigest,
     startAssertionName,
     startAssertionVersion,
     boundAtUtc: nowUtc,
@@ -558,148 +653,181 @@ export async function exportTaskEvidence(
   }
 
   return withFileLock(lockTarget(config), async () => {
-    const consumedDir = join(config.runsDir, '.consumed')
-    assertNoSymlinksOnExistingSegments(consumedDir)
-    const consumedPath = consumedRunPath(config, binding.executionId)
-    assertNoSymlinksOnExistingSegments(consumedPath)
-    if (fs.existsSync(consumedPath)) {
-      return rejectAndAudit(config, nowUtc, {}, 'duplicate-execution')
-    }
+    try {
+      const consumedDir = join(config.runsDir, '.consumed')
+      assertNoSymlinksOnExistingSegments(consumedDir)
+      const consumedPath = consumedRunPath(config, binding.executionId)
+      assertNoSymlinksOnExistingSegments(consumedPath)
+      if (fs.existsSync(consumedPath)) {
+        return rejectAndAudit(config, nowUtc, {}, 'duplicate-execution')
+      }
 
-    const grant = findWorkspaceGrant(config, canonicalWorkspace)
-    if (grant === undefined) {
-      return { status: 'unauthorized', reason: fs.existsSync(config.grantsPath) ? 'workspace-ungranted' : 'missing-grant-store' }
-    }
-    const revokedGrantIds = new Set(loadRevocationDocument(config).grants.map(entry => entry.grant_id))
-    const grantSnapshot = asStringField(grant.repoSnapshot)
-    const grantScope = asStringField(grant.workspaceScope)
-    const grantAssertion = asPlainRecord(grant.assertionRef)
-    const grantAssertionName = asStringField(grantAssertion.name)
-    const grantAssertionVersion = asStringField(grantAssertion.version)
-    const auth = asPlainRecord(grant.authorization) as unknown as WorkspaceExportGrant['authorization']
+      const grant = findWorkspaceGrant(config, canonicalWorkspace)
+      if (grant === undefined) {
+        return { status: 'unauthorized', reason: fs.existsSync(config.grantsPath) ? 'workspace-ungranted' : 'missing-grant-store' }
+      }
+      const revokedGrantIds = new Set(loadRevocationDocument(config).grants.map(entry => entry.grant_id))
+      const grantSnapshot = asStringField(grant.repoSnapshot)
+      const grantScope = asStringField(grant.workspaceScope)
+      const grantAssertion = asPlainRecord(grant.assertionRef)
+      const grantAssertionName = asStringField(grantAssertion.name)
+      const grantAssertionVersion = asStringField(grantAssertion.version)
+      const auth = asPlainRecord(grant.authorization) as unknown as WorkspaceExportGrant['authorization']
 
-    // Scan grant metadata excluding workspaceRoot (host paths naturally sit under $HOME and never enter TaskEvidence.v1).
-    if (findNestedSensitiveStringViolation({ ...grant, workspaceRoot: '' }) !== undefined) {
-      return rejectAndAudit(config, nowUtc, {}, 'secret-pattern')
-    }
-    if (binding.startGrantId !== undefined && auth.grant_id !== binding.startGrantId) {
-      return rejectAndAudit(config, nowUtc, grant, 'unknown-grant')
-    }
-    if (binding.startWorkspaceScope !== undefined && grantScope !== binding.startWorkspaceScope) {
-      return rejectAndAudit(config, nowUtc, grant, 'cross-workspace')
-    }
+      // Scan grant metadata excluding workspaceRoot (host paths naturally sit under $HOME and never enter TaskEvidence.v1).
+      if (findNestedSensitiveStringViolation({ ...grant, workspaceRoot: '' }) !== undefined) {
+        return rejectAndAudit(config, nowUtc, {}, 'secret-pattern')
+      }
+      if (binding.startGrantId !== undefined && auth.grant_id !== binding.startGrantId) {
+        return rejectAndAudit(config, nowUtc, grant, 'unknown-grant')
+      }
+      if (binding.startWorkspaceScope !== undefined && grantScope !== binding.startWorkspaceScope) {
+        return rejectAndAudit(config, nowUtc, grant, 'cross-workspace')
+      }
 
-    const postRepoSnapshot = resolveActualGitSnapshot(canonicalWorkspace, gitRoot)
-    if (binding.startRepoSnapshot === undefined || postRepoSnapshot === undefined) {
-      return rejectAndAudit(config, nowUtc, grant, 'missing-snapshot')
-    }
-    if (postRepoSnapshot !== binding.startRepoSnapshot) {
-      return rejectAndAudit(config, nowUtc, grant, 'snapshot-drifted-during-turn')
-    }
-    if (postRepoSnapshot !== grantSnapshot) {
-      return rejectAndAudit(config, nowUtc, grant, 'unpinned-snapshot')
-    }
+      const postState = resolveGitWorkspaceState(canonicalWorkspace, gitRoot)
+      if (binding.startRepoSnapshot === undefined || postState === undefined) {
+        return rejectAndAudit(config, nowUtc, grant, 'missing-snapshot')
+      }
+      if (!binding.startRepoClean) {
+        return rejectAndAudit(config, nowUtc, grant, 'dirty-worktree')
+      }
+      const trackedTreeDrifted = postState.commitSha !== binding.startRepoSnapshot
+        || !postState.clean
+        || postState.worktreeDigest !== binding.startWorktreeDigest
+      if (trackedTreeDrifted) {
+        return rejectAndAudit(config, nowUtc, grant, 'snapshot-drifted-during-turn')
+      }
+      const postRepoSnapshot = postState.commitSha
+      if (postRepoSnapshot !== grantSnapshot) {
+        return rejectAndAudit(config, nowUtc, grant, 'unpinned-snapshot')
+      }
 
-    const assertionCheck = verifyTrustedAssertionVersion(config, grantAssertionName)
-    if (!assertionCheck.ok) {
-      return rejectAndAudit(config, nowUtc, grant, assertionCheck.reason)
-    }
-    if (binding.startAssertionVersion !== undefined && assertionCheck.version !== binding.startAssertionVersion) {
-      return rejectAndAudit(config, nowUtc, grant, 'assertion-mismatch')
-    }
-    if (assertionCheck.version !== grantAssertionVersion) {
-      return rejectAndAudit(config, nowUtc, grant, 'assertion-mismatch')
-    }
+      const assertionCheck = verifyTrustedAssertionVersion(config, grantAssertionName)
+      if (!assertionCheck.ok) {
+        return rejectAndAudit(config, nowUtc, grant, assertionCheck.reason)
+      }
+      if (binding.startAssertionVersion !== undefined && assertionCheck.version !== binding.startAssertionVersion) {
+        return rejectAndAudit(config, nowUtc, grant, 'assertion-mismatch')
+      }
+      if (assertionCheck.version !== grantAssertionVersion) {
+        return rejectAndAudit(config, nowUtc, grant, 'assertion-mismatch')
+      }
+      if (binding.startGrantDigest !== undefined && computeGrantDigest(grant) !== binding.startGrantDigest) {
+        return rejectAndAudit(config, nowUtc, grant, 'unknown-grant')
+      }
 
-    const runCheck = loadTurnRunVerification(config, grantScope, binding.executionId)
-    if (!runCheck.ok) {
-      return rejectAndAudit(config, nowUtc, grant, runCheck.reason)
-    }
-    const runRecord = runCheck.record
-    if (runRecord.execution_id !== undefined && runRecord.execution_id !== binding.executionId) {
-      return rejectAndAudit(config, nowUtc, grant, 'unmatched-run-execution')
-    }
-    if (runRecord.workspace_scope !== grantScope) {
-      return rejectAndAudit(config, nowUtc, grant, 'cross-workspace')
-    }
-    if (runRecord.repo_snapshot !== postRepoSnapshot) {
-      return rejectAndAudit(config, nowUtc, grant, 'unpinned-snapshot')
-    }
-    if (runRecord.assertion_ref.name !== grantAssertionName || runRecord.assertion_ref.version !== assertionCheck.version) {
-      return rejectAndAudit(config, nowUtc, grant, 'assertion-mismatch')
-    }
+      const runCheck = loadTurnRunVerification(config, grantScope, binding.executionId)
+      if (!runCheck.ok) {
+        return rejectAndAudit(config, nowUtc, grant, runCheck.reason)
+      }
+      const runRecord = runCheck.record
+      if (runRecord.execution_id !== binding.executionId) {
+        return rejectAndAudit(config, nowUtc, grant, 'unmatched-run-execution')
+      }
+      if (runRecord.workspace_scope !== grantScope) {
+        return rejectAndAudit(config, nowUtc, grant, 'cross-workspace')
+      }
+      if (runRecord.repo_snapshot !== postRepoSnapshot) {
+        return rejectAndAudit(config, nowUtc, grant, 'unpinned-snapshot')
+      }
+      if (runRecord.assertion_ref.name !== grantAssertionName || runRecord.assertion_ref.version !== assertionCheck.version) {
+        return rejectAndAudit(config, nowUtc, grant, 'assertion-mismatch')
+      }
 
-    const cleanSuccessTurn = input.turnEndKind === 'completed'
-      && input.exitCode === 0
-      && input.hadExecutionFailure !== true
-    if (cleanSuccessTurn && (runRecord.outcome === 'reproduced' || runRecord.failure_class === 'refresh-observation-order')) {
-      return rejectAndAudit(config, nowUtc, grant, 'contradictory-success-outcome')
+      const cleanSuccessTurn = input.turnEndKind === 'completed'
+        && input.exitCode === 0
+        && input.hadExecutionFailure !== true
+      if (cleanSuccessTurn && (runRecord.outcome === 'reproduced' || runRecord.failure_class === 'refresh-observation-order')) {
+        return rejectAndAudit(config, nowUtc, grant, 'contradictory-success-outcome')
+      }
+
+      const allowedContext = Array.isArray(grant.allowedContext) ? grant.allowedContext : []
+      const candidate = buildMinimalTaskEvidence({
+        workspaceScope: grantScope,
+        repoSnapshot: postRepoSnapshot,
+        goal: asStringField(grant.goal) as TaskEvidenceGoal,
+        allowedContext: allowedContext as WorkspaceExportGrant['allowedContext'],
+        outcome: runRecord.outcome,
+        turnEndKind: input.turnEndKind,
+        exitCode: input.exitCode,
+        visibleOn: runRecord.visible_on,
+        catalogLabel: runRecord.catalog_label,
+        failureClass: runRecord.failure_class,
+        assertionRef: {
+          name: grantAssertionName,
+          version: assertionCheck.version,
+        },
+        authorization: auth,
+      })
+
+      const rejection = admitTaskEvidence(candidate, {
+        nowUtc,
+        pinnedRepoSnapshot: postRepoSnapshot,
+        pinnedWorkspaceScope: grantScope,
+        expectedAssertionVersion: assertionCheck.version,
+        revokedGrantIds,
+      })
+      if (rejection !== undefined) {
+        return rejectAndAudit(config, nowUtc, grant, rejection)
+      }
+
+      const evidence = candidate
+      const samplesDir = join(config.evidenceRoot, 'samples')
+      assertNoSymlinksOnExistingSegments(samplesDir)
+      const samplePath = join(samplesDir, `${evidence.evidence_id}.json`)
+      assertNoSymlinksOnExistingSegments(samplePath)
+      const stagingPath = join(samplesDir, `.staging-${evidence.evidence_id}.tmp`)
+      assertNoSymlinksOnExistingSegments(stagingPath)
+
+      await writeFileAtomic(stagingPath, `${JSON.stringify(evidence, null, 2)}\n`, {
+        mode: 0o600,
+        dirMode: 0o700,
+      })
+
+      let movedToSample = false
+      let movedToConsumed = false
+      appendAuditTransactional(
+        config,
+        {
+          action: 'export',
+          timestamp: nowUtc,
+          evidenceId: evidence.evidence_id,
+          grantId: evidence.authorization.grant_id,
+          workspaceScope: evidence.workspace_scope,
+          reason: 'granted',
+        },
+        () => {
+          fs.mkdirSync(consumedDir, { recursive: true, mode: 0o700 })
+          assertNoSymlinksOnExistingSegments(samplePath)
+          assertNoSymlinksOnExistingSegments(consumedPath)
+          fs.renameSync(stagingPath, samplePath)
+          movedToSample = true
+          fs.renameSync(runCheck.sourcePath, consumedPath)
+          movedToConsumed = true
+        },
+        () => {
+          /* v8 ignore start -- run consumption runs last inside commit; restored if a subsequent commit step is ever added. */
+          if (movedToConsumed) {
+            try {
+              fs.renameSync(consumedPath, runCheck.sourcePath)
+            } catch {
+              /* Best-effort run record restoration after partial commit failure. */
+            }
+          }
+          /* v8 ignore stop */
+          if (movedToSample) {
+            unlinkQuietly(samplePath)
+          }
+          unlinkQuietly(stagingPath)
+        },
+      )
+      return { status: 'exported', evidence, path: samplePath }
+    } finally {
+      if (binding.startWorkspaceScope !== undefined) {
+        clearActiveExecutionMarker(config, binding.startWorkspaceScope, binding.executionId)
+      }
     }
-
-    const allowedContext = Array.isArray(grant.allowedContext) ? grant.allowedContext : []
-    const candidate = buildMinimalTaskEvidence({
-      workspaceScope: grantScope,
-      repoSnapshot: postRepoSnapshot,
-      goal: asStringField(grant.goal) as TaskEvidenceGoal,
-      allowedContext: allowedContext as WorkspaceExportGrant['allowedContext'],
-      outcome: runRecord.outcome,
-      turnEndKind: input.turnEndKind,
-      exitCode: input.exitCode,
-      visibleOn: runRecord.visible_on,
-      catalogLabel: runRecord.catalog_label,
-      failureClass: runRecord.failure_class,
-      assertionRef: {
-        name: grantAssertionName,
-        version: assertionCheck.version,
-      },
-      authorization: auth,
-    })
-
-    const rejection = admitTaskEvidence(candidate, {
-      nowUtc,
-      pinnedRepoSnapshot: postRepoSnapshot,
-      pinnedWorkspaceScope: grantScope,
-      expectedAssertionVersion: assertionCheck.version,
-      revokedGrantIds,
-    })
-    if (rejection !== undefined) {
-      return rejectAndAudit(config, nowUtc, grant, rejection)
-    }
-
-    const evidence = candidate
-    const samplesDir = join(config.evidenceRoot, 'samples')
-    assertNoSymlinksOnExistingSegments(samplesDir)
-    const samplePath = join(samplesDir, `${evidence.evidence_id}.json`)
-    assertNoSymlinksOnExistingSegments(samplePath)
-    const stagingPath = join(samplesDir, `.staging-${evidence.evidence_id}.tmp`)
-    assertNoSymlinksOnExistingSegments(stagingPath)
-
-    await writeFileAtomic(stagingPath, `${JSON.stringify(evidence, null, 2)}\n`, {
-      mode: 0o600,
-      dirMode: 0o700,
-    })
-
-    appendAuditTransactional(
-      config,
-      {
-        action: 'export',
-        timestamp: nowUtc,
-        evidenceId: evidence.evidence_id,
-        grantId: evidence.authorization.grant_id,
-        workspaceScope: evidence.workspace_scope,
-        reason: 'granted',
-      },
-      () => {
-        fs.mkdirSync(consumedDir, { recursive: true, mode: 0o700 })
-        assertNoSymlinksOnExistingSegments(samplePath)
-        fs.renameSync(stagingPath, samplePath)
-        fs.renameSync(runCheck.sourcePath, consumedPath)
-      },
-      () => {
-        unlinkQuietly(stagingPath)
-      },
-    )
-    return { status: 'exported', evidence, path: samplePath }
   })
 }
 

@@ -500,7 +500,54 @@ class TaskEvidenceReplayTests(unittest.TestCase):
                     )
                 self.assertEqual(gid_exc.exception.code, "unknown-grant")
 
-                # 1e. Snapshot drift in Git HEAD -> refused before replay
+                # 1e. HEAD unchanged but the tracked worktree or index is dirty -> refused before replay.
+                behavior = bundle["workspace"] / "behavior.py"
+                original_behavior = behavior.read_text(encoding="utf-8")
+                behavior.write_text(original_behavior + "# dirty-worktree\n", encoding="utf-8")
+                with self.assertRaises(TaskEvidenceError) as dirty_exc:
+                    verify_and_replay_evidence(
+                        evidence_path=bundle["evidence_path"],
+                        receipt_path=bundle["receipt_path"],
+                        behavior_path=bundle["behavior_path"],
+                        oracle_path=self.oracle_path,
+                        scorer_key_path=SCORER_KEY_PATH,
+                        grants_path=bundle["grants_path"],
+                        revocations_path=bundle["revocations_path"],
+                        workspace_root=bundle["workspace"],
+                        pinned_repo_snapshot=bundle["head_sha"],
+                        pinned_workspace_scope="ws_p2fixture01",
+                        live_grant_id="grant_p2_fixture_live",
+                        vocab=bundle["vocab"],
+                        now_utc=CLOCK,
+                        audit_log_path=bundle["audit_path"],
+                    )
+                self.assertEqual(dirty_exc.exception.code, "dirty-worktree")
+                subprocess.run(
+                    ["git", "-C", str(bundle["workspace"]), "add", "--", "behavior.py"],
+                    check=True,
+                )
+                with self.assertRaises(TaskEvidenceError) as index_exc:
+                    verify_and_replay_evidence(
+                        evidence_path=bundle["evidence_path"],
+                        receipt_path=bundle["receipt_path"],
+                        behavior_path=bundle["behavior_path"],
+                        oracle_path=self.oracle_path,
+                        scorer_key_path=SCORER_KEY_PATH,
+                        grants_path=bundle["grants_path"],
+                        revocations_path=bundle["revocations_path"],
+                        workspace_root=bundle["workspace"],
+                        pinned_repo_snapshot=bundle["head_sha"],
+                        pinned_workspace_scope="ws_p2fixture01",
+                        live_grant_id="grant_p2_fixture_live",
+                        vocab=bundle["vocab"],
+                        now_utc=CLOCK,
+                        audit_log_path=bundle["audit_path"],
+                    )
+                self.assertEqual(index_exc.exception.code, "dirty-worktree")
+                subprocess.run(["git", "-C", str(bundle["workspace"]), "reset", "--hard"], check=True)
+                self.assertEqual(behavior.read_text(encoding="utf-8"), original_behavior)
+
+                # 1f. Snapshot drift in Git HEAD -> refused before replay. Clean retry reaches this distinct refusal.
                 other_sha = _commit_update(bundle["workspace"], "notes.txt", "drift\n")
                 with self.assertRaises(TaskEvidenceError) as drift_exc:
                     verify_and_replay_evidence(

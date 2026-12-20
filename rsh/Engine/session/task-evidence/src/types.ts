@@ -207,6 +207,7 @@ export const TASK_EVIDENCE_SAFE_AUDIT_REASONS = [
   'not-after',
   'grant-window',
   'unpinned-snapshot',
+  'dirty-worktree',
   'cross-workspace',
   'revoked-grant',
   'unknown-grant',
@@ -257,8 +258,11 @@ export interface TurnEvidenceBinding {
   readonly canonicalWorkspace: string
   readonly gitRoot: string
   readonly startRepoSnapshot: string | undefined
+  readonly startRepoClean: boolean
+  readonly startWorktreeDigest: string | undefined
   readonly startGrantId: string | undefined
   readonly startWorkspaceScope: string | undefined
+  readonly startGrantDigest: string | undefined
   readonly startAssertionName: string | undefined
   readonly startAssertionVersion: string | undefined
   readonly boundAtUtc: string

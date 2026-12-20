@@ -92,14 +92,39 @@ describe('native-headless post-task TaskEvidence export', () => {
     setupTrustedStore(evidenceRoot, workspace, snapshotSha, 'not-reproduced')
 
     const scope = new NativeScope()
+    let abortDuringTurn: AbortController | undefined
+    const bindObserved = (outcome: 'reproduced' | 'not-reproduced', omitExecutionId = false) => {
+      const active = JSON.parse(readFileSync(join(evidenceRoot, 'runs', '.active', 'ws_p2fixture01.json'), 'utf8')) as { execution_id?: unknown }
+      if (typeof active.execution_id !== 'string') throw new Error('active execution marker missing')
+      const record: Record<string, unknown> = {
+        schema: 'TaskRunVerification.v1',
+        workspace_scope: 'ws_p2fixture01',
+        repo_snapshot: snapshotSha,
+        assertion_ref: { name: 'original-session-before-reselect', version: ORACLE_SHA },
+        outcome,
+        failure_class: outcome === 'reproduced' ? 'refresh-observation-order' : 'none',
+        catalog_label: outcome === 'reproduced' ? 'initial' : 'absent',
+        visible_on: 'original-session',
+      }
+      if (!omitExecutionId) record.execution_id = active.execution_id
+      writeFileSync(join(evidenceRoot, 'runs', 'ws_p2fixture01.json'), JSON.stringify(record, null, 2))
+    }
     const model = new MockAdapter([
-      textResponse('headless done'),
-      toolCallResponse('call_fail_1', 'missing_tool', {}),
+      () => { bindObserved('not-reproduced'); return textResponse('headless done') },
+      () => { bindObserved('reproduced'); return textResponse('contradictory clean') },
+      textResponse('second round without observation'),
+      () => { bindObserved('not-reproduced', true); return textResponse('missing execution id') },
+      () => { bindObserved('reproduced'); return toolCallResponse('call_fail_1', 'missing_tool', {}) },
       textResponse('recovered after tool fail'),
       toolCallResponse('call_fail_2', 'missing_tool', {}),
       textResponse('recovered without new run record'),
-      () => { throw new Error('model stream broke') },
-      toolCallResponse('call_fail_3', 'missing_tool', {}),
+      () => {
+        bindObserved('reproduced')
+        abortDuringTurn?.abort({ kind: 'user' })
+        return textResponse('abort after observation')
+      },
+      () => { bindObserved('reproduced'); throw new Error('model stream broke') },
+      () => { bindObserved('reproduced'); return toolCallResponse('call_fail_3', 'missing_tool', {}) },
       textResponse('ok despite export error'),
     ])
     let app: NativeHeadlessApplication | undefined
@@ -139,6 +164,17 @@ describe('native-headless post-task TaskEvidence export', () => {
         redacted_result: { outcome: 'not-reproduced', turn_end_kind: 'completed', exit_code: 0 },
       })
 
+      // Contradictory observation for this execution is rejected. The next turn has no matching observation and must not borrow it.
+      expect(await app!.run(['contradictory clean success'], new AbortController().signal)).toBe(0)
+      expect(readdirSync(samplesDir).filter(name => !name.startsWith('.'))).toHaveLength(1)
+      expect(await app!.run(['no matching observation'], new AbortController().signal)).toBe(0)
+      expect(readdirSync(samplesDir).filter(name => !name.startsWith('.'))).toHaveLength(1)
+      expect(await app!.run(['missing execution id'], new AbortController().signal)).toBe(0)
+      expect(readdirSync(samplesDir).filter(name => !name.startsWith('.'))).toHaveLength(1)
+      const hostAudit = readFileSync(join(evidenceRoot, 'audit.jsonl'), 'utf8')
+      expect(hostAudit).toContain('contradictory-success-outcome')
+      expect(hostAudit).toContain('unmatched-run-execution')
+
       // 2. Turn with real failing tool call (isError tool/result) -> hadExecutionFailure=true -> reproduced allowed
       setupTrustedStore(evidenceRoot, workspace, snapshotSha, 'reproduced')
       expect(await app!.run(['tool failure task'], new AbortController().signal)).toBe(0)
@@ -148,11 +184,12 @@ describe('native-headless post-task TaskEvidence export', () => {
       expect(await app!.run(['missing run record after previous fail'], new AbortController().signal)).toBe(0)
       expect(readdirSync(samplesDir).filter(name => !name.startsWith('.'))).toHaveLength(2)
 
-      // 4. Pre-aborted signal hits 'cause' in settled with signal.aborted = true -> exit_code 130
+      // 4. Observation is bound, then the caller aborts before any assistant text is emitted -> exit_code 130
       setupTrustedStore(evidenceRoot, workspace, snapshotSha, 'reproduced')
       const abortedCtrl = new AbortController()
-      abortedCtrl.abort({ kind: 'user' })
+      abortDuringTurn = abortedCtrl
       await expect(app!.run(['aborted task'], abortedCtrl.signal)).rejects.toThrow()
+      abortDuringTurn = undefined
       expect(readdirSync(samplesDir).filter(name => !name.startsWith('.'))).toHaveLength(3)
 
       // 5. Model error hits 'cause' in settled with signal.aborted = false -> exit_code 1

@@ -139,6 +139,7 @@ SAFE_AUDIT_REASONS = frozenset(
         "not-after",
         "grant-window",
         "unpinned-snapshot",
+        "dirty-worktree",
         "cross-workspace",
         "revoked-grant",
         "unknown-grant",
@@ -872,16 +873,17 @@ def _load_and_match_live_grant(
 
 
 def _resolve_git_head(canonical_workspace: Path) -> str:
-    if not (canonical_workspace / ".git").exists() and not (_find_git_root(canonical_workspace) / ".git").exists():
-        raise TaskEvidenceError("missing-snapshot", "canonical workspace lacks Git snapshot")
+    git_root = _find_git_root(canonical_workspace)
+    if not (canonical_workspace / ".git").exists() and not (git_root / ".git").exists():
+        _raise_clean("missing-snapshot", "canonical workspace lacks Git snapshot")
     top = subprocess.run(
         ["git", "-C", str(canonical_workspace), "rev-parse", "--show-toplevel"],
         capture_output=True,
         text=True,
         check=False,
     )
-    if top.returncode != 0 or Path(top.stdout.strip()).resolve() != _find_git_root(canonical_workspace):
-        raise TaskEvidenceError("missing-snapshot", "unable to verify Git repository root")
+    if top.returncode != 0 or Path(top.stdout.strip()).resolve() != git_root:
+        _raise_clean("missing-snapshot", "unable to verify Git repository root")
     head = subprocess.run(
         ["git", "-C", str(canonical_workspace), "rev-parse", "--verify", "--end-of-options", "HEAD"],
         capture_output=True,
@@ -890,7 +892,26 @@ def _resolve_git_head(canonical_workspace: Path) -> str:
     )
     sha = head.stdout.strip()
     if head.returncode != 0 or not SNAPSHOT_SHA_RE.fullmatch(sha):
-        raise TaskEvidenceError("missing-snapshot", "unable to resolve Git HEAD snapshot")
+        _raise_clean("missing-snapshot", "unable to resolve Git HEAD snapshot")
+    status_proc = subprocess.run(
+        ["git", "-C", str(git_root), "status", "--porcelain=v1", "-z", "--untracked-files=no"],
+        capture_output=True,
+        check=False,
+    )
+    index_diff = subprocess.run(
+        ["git", "-C", str(git_root), "diff-index", "--cached", "--no-ext-diff", "HEAD"],
+        capture_output=True,
+        check=False,
+    )
+    worktree_diff = subprocess.run(
+        ["git", "-C", str(git_root), "diff", "--no-ext-diff", "HEAD"],
+        capture_output=True,
+        check=False,
+    )
+    if status_proc.returncode != 0 or index_diff.returncode != 0 or worktree_diff.returncode != 0:
+        _raise_clean("missing-snapshot", "unable to verify Git index and working tree state")
+    if status_proc.stdout or index_diff.stdout or worktree_diff.stdout:
+        _raise_clean("dirty-worktree", "workspace index or working tree has uncommitted changes")
     return sha
 
 

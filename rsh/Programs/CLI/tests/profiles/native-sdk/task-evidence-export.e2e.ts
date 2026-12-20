@@ -9,6 +9,7 @@ import { createHash, createHmac } from 'node:crypto'
 import {
   chmodSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -194,27 +195,76 @@ function writeTrustedAssertion(evidenceRoot: string, oracleBody: string): string
   return createHash('sha256').update(oracleBody).digest('hex')
 }
 
-function writeTrustedRunRecord(
-  evidenceRoot: string,
-  repoSnapshot: string,
-  oracleSha: string,
-  outcome: 'reproduced' | 'not-reproduced',
-  overrides: Record<string, unknown> = {},
-): void {
-  writeJson(join(evidenceRoot, 'runs', 'ws_p2fixture01.json'), {
-    schema: 'TaskRunVerification.v1',
-    workspace_scope: 'ws_p2fixture01',
-    repo_snapshot: repoSnapshot,
-    assertion_ref: {
-      name: 'original-session-before-reselect',
-      version: oracleSha,
+interface TurnObservationPlan {
+  readonly outcome: 'reproduced' | 'not-reproduced'
+  readonly omitExecutionId?: boolean
+  readonly blockConsume?: boolean
+  readonly dirtyMidTurn?: 'worktree' | 'index'
+  readonly workspaceScope?: string
+}
+
+/**
+ * External scorer stand-in. It reads the turn's active execution marker while the
+ * model call is in flight and writes a matching observation. It never rewrites an
+ * anonymous record onto a later turn.
+ */
+function createTurnObservationBinder(options: {
+  readonly evidenceRoot: string
+  readonly workspace: string
+  readonly repoSnapshot: string
+  readonly oracleSha: string
+}) {
+  const queued = new Map<string, TurnObservationPlan>()
+  const applied = new Set<string>()
+  return {
+    queue(promptNeedle: string, plan: TurnObservationPlan): void {
+      queued.set(promptNeedle, plan)
     },
-    outcome,
-    failure_class: outcome === 'reproduced' ? 'refresh-observation-order' : 'none',
-    catalog_label: outcome === 'reproduced' ? 'initial' : 'absent',
-    visible_on: 'original-session',
-    ...overrides,
-  })
+    apply(rawBody: string): void {
+      let needle: string | undefined
+      for (const key of queued.keys()) {
+        if (rawBody.includes(key) && (needle === undefined || key.length > needle.length)) needle = key
+      }
+      if (needle === undefined) return
+      const activePath = join(options.evidenceRoot, 'runs', '.active', 'ws_p2fixture01.json')
+      const active = JSON.parse(readFileSync(activePath, 'utf8')) as { execution_id?: unknown }
+      if (typeof active.execution_id !== 'string' || !/^tex_[0-9a-f]{16}$/.test(active.execution_id)) {
+        throw new Error('active execution marker missing during turn')
+      }
+      if (applied.has(active.execution_id)) return
+      applied.add(active.execution_id)
+      const plan = queued.get(needle)!
+      queued.delete(needle)
+      const record: Record<string, unknown> = {
+        schema: 'TaskRunVerification.v1',
+        workspace_scope: plan.workspaceScope ?? 'ws_p2fixture01',
+        repo_snapshot: options.repoSnapshot,
+        assertion_ref: { name: 'original-session-before-reselect', version: options.oracleSha },
+        outcome: plan.outcome,
+        failure_class: plan.outcome === 'reproduced' ? 'refresh-observation-order' : 'none',
+        catalog_label: plan.outcome === 'reproduced' ? 'initial' : 'absent',
+        visible_on: 'original-session',
+      }
+      if (plan.omitExecutionId !== true) record.execution_id = active.execution_id
+      writeJson(join(options.evidenceRoot, 'runs', 'ws_p2fixture01.json'), record)
+      if (plan.blockConsume === true) {
+        // The run record is readable, but its directory is not writable, so the
+        // post-sample rename into .consumed fails after the sample is visible.
+        chmodSync(join(options.evidenceRoot, 'runs'), 0o555)
+      }
+      if (plan.dirtyMidTurn === 'worktree' || plan.dirtyMidTurn === 'index') {
+        writeFileSync(join(options.workspace, 'behavior.py'), 'AUTO_REFRESH = True  # mid-turn-dirty\n', 'utf8')
+      }
+      if (plan.dirtyMidTurn === 'index') {
+        execFileSync('git', ['add', '--', 'behavior.py'], { cwd: options.workspace, stdio: 'ignore' })
+      }
+    },
+  }
+}
+
+function restoreWorkspace(workspace: string, snapshot: string): void {
+  execFileSync('git', ['reset', '--hard', snapshot], { cwd: workspace, stdio: 'ignore' })
+  execFileSync('git', ['clean', '-fd'], { cwd: workspace, stdio: 'ignore' })
 }
 
 function spawnSdkProcess(opts: {
@@ -306,7 +356,14 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
     // Rogue repo-local grants file inside workspace/.rsi must never authorize export
     writeWorkspaceGrant(join(workspace, '.rsi', 'evidence', 'grants.json'), workspace, snapshotA, oracleSha)
 
+    const bindObservation = createTurnObservationBinder({
+      evidenceRoot,
+      workspace,
+      repoSnapshot: snapshotA,
+      oracleSha,
+    })
     const server = await startMockOpenAiServer(async (capture) => {
+      bindObservation.apply(capture.rawBody)
       if (capture.rawBody.includes('run synthetic coding check') && !capture.rawBody.includes('"role":"tool"')) {
         return {
           content: '',
@@ -374,13 +431,44 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
       expect((await runHeadless(patchOn, 'headless missing run record')).exitCode).toBe(0)
       expect(readExportedSamples(evidenceRoot)).toHaveLength(0)
 
-      // 3. Contradictory reproduced claim on ordinary successful task -> rejected (NEVER marked reproduced)
-      writeTrustedRunRecord(evidenceRoot, snapshotA, oracleSha, 'reproduced')
+      // 3. A contradictory observation for this execution is rejected.
+      // The next turn has no matching observation and must not borrow it.
+      bindObservation.queue('ordinary clean task secret-prompt-check', { outcome: 'reproduced' })
       expect((await runHeadless(patchOn, 'ordinary clean task secret-prompt-check')).exitCode).toBe(0)
       expect(readExportedSamples(evidenceRoot)).toHaveLength(0)
+      expect((await runHeadless(patchOn, 'no-observation-after-contradict')).exitCode).toBe(0)
+      expect(readExportedSamples(evidenceRoot)).toHaveLength(0)
 
-      // 4. Ordinary successful task with honest clean run record -> exported as not-reproduced / none
-      writeTrustedRunRecord(evidenceRoot, snapshotA, oracleSha, 'not-reproduced')
+      // Missing execution_id is rejected. A later matching observation remains the positive case.
+      bindObservation.queue('missing-execution-id-clean', { outcome: 'not-reproduced', omitExecutionId: true })
+      expect((await runHeadless(patchOn, 'missing-execution-id-clean')).exitCode).toBe(0)
+      expect(readExportedSamples(evidenceRoot)).toHaveLength(0)
+
+      // HEAD unchanged, tracked worktree or index dirty at start -> dirty-worktree, no snapshot stamped.
+      writeFileSync(join(workspace, 'behavior.py'), 'AUTO_REFRESH = True  # start-worktree\n', 'utf8')
+      bindObservation.queue('dirty-worktree-start', { outcome: 'not-reproduced' })
+      expect((await runHeadless(patchOn, 'dirty-worktree-start')).exitCode).toBe(0)
+      expect(readExportedSamples(evidenceRoot)).toHaveLength(0)
+      restoreWorkspace(workspace, snapshotA)
+      writeFileSync(join(workspace, 'behavior.py'), 'AUTO_REFRESH = True  # start-index\n', 'utf8')
+      execFileSync('git', ['add', '--', 'behavior.py'], { cwd: workspace, stdio: 'ignore' })
+      bindObservation.queue('dirty-index-start', { outcome: 'not-reproduced' })
+      expect((await runHeadless(patchOn, 'dirty-index-start')).exitCode).toBe(0)
+      expect(readExportedSamples(evidenceRoot)).toHaveLength(0)
+      restoreWorkspace(workspace, snapshotA)
+
+      // Same HEAD, tracked file or index changes during the turn -> do not export the original snapshot.
+      bindObservation.queue('mid-turn-worktree', { outcome: 'not-reproduced', dirtyMidTurn: 'worktree' })
+      expect((await runHeadless(patchOn, 'mid-turn-worktree')).exitCode).toBe(0)
+      expect(readExportedSamples(evidenceRoot)).toHaveLength(0)
+      restoreWorkspace(workspace, snapshotA)
+      bindObservation.queue('mid-turn-index', { outcome: 'not-reproduced', dirtyMidTurn: 'index' })
+      expect((await runHeadless(patchOn, 'mid-turn-index')).exitCode).toBe(0)
+      expect(readExportedSamples(evidenceRoot)).toHaveLength(0)
+      restoreWorkspace(workspace, snapshotA)
+
+      // 4. Ordinary successful task with an observation bound to this execution -> not-reproduced / none
+      bindObservation.queue('ordinary clean success', { outcome: 'not-reproduced' })
       expect((await runHeadless(patchOn, 'ordinary clean success')).exitCode).toBe(0)
       const samplesAfterSuccess = readExportedSamples(evidenceRoot)
       expect(samplesAfterSuccess).toHaveLength(1)
@@ -390,11 +478,27 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
         redacted_result: { outcome: 'not-reproduced', catalog_label: 'absent', turn_end_kind: 'completed', exit_code: 0 },
       })
 
+      // After the sample is visible, run-record consumption fails.
+      // Roll back that sample and audit line, keep prior data, retry once, and refuse a duplicate.
+      const headlessAuditPath = join(evidenceRoot, 'audit.jsonl')
+      const auditBeforeConsume = readFileSync(headlessAuditPath, 'utf8')
+      bindObservation.queue('consume-record-io-fail', { outcome: 'not-reproduced', blockConsume: true })
+      expect((await runHeadless(patchOn, 'consume-record-io-fail')).exitCode).toBe(0)
+      expect(readExportedSamples(evidenceRoot)).toHaveLength(1)
+      expect(readFileSync(headlessAuditPath, 'utf8')).toBe(auditBeforeConsume)
+      expect(existsSync(join(evidenceRoot, 'runs', 'ws_p2fixture01.json'))).toBe(true)
+      chmodSync(join(evidenceRoot, 'runs'), 0o700)
+      bindObservation.queue('consume-record-io-retry', { outcome: 'not-reproduced' })
+      expect((await runHeadless(patchOn, 'consume-record-io-retry')).exitCode).toBe(0)
+      expect(readExportedSamples(evidenceRoot)).toHaveLength(2)
+      expect((await runHeadless(patchOn, 'consume-record-io-nodup')).exitCode).toBe(0)
+      expect(readExportedSamples(evidenceRoot)).toHaveLength(2)
+
       // 5. Real synthetic coding failure (tool failure in repo) -> exported as reproduced / refresh-observation-order
-      writeTrustedRunRecord(evidenceRoot, snapshotA, oracleSha, 'reproduced')
+      bindObservation.queue('run synthetic coding check secret-prompt-check', { outcome: 'reproduced' })
       expect((await runHeadless(patchOn, 'run synthetic coding check secret-prompt-check')).exitCode).toBe(0)
       const samplesAfterFailure = readExportedSamples(evidenceRoot)
-      expect(samplesAfterFailure).toHaveLength(2)
+      expect(samplesAfterFailure).toHaveLength(3)
       const reproSample = samplesAfterFailure.find(s => s.doc.failure_class === 'refresh-observation-order')
       expect(reproSample).toBeDefined()
       expect(reproSample!.doc).toMatchObject({
@@ -426,33 +530,33 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
       // 5b. Consecutive Turn 2 fails WITHOUT a fresh run record -> must NOT borrow Turn 1's consumed record; failed count stays 1
       expect((await runHeadless(patchOn, 'run synthetic coding check consecutive turn missing run')).exitCode).toBe(0)
       const samplesAfterTurn2Missing = readExportedSamples(evidenceRoot)
-      expect(samplesAfterTurn2Missing).toHaveLength(2)
+      expect(samplesAfterTurn2Missing).toHaveLength(3)
       expect(samplesAfterTurn2Missing.filter(s => s.doc.failure_class === 'refresh-observation-order')).toHaveLength(1)
 
-      // 6. Audit I/O failure (chmod 0o400) leaves NO new visible sample, preserves existing 2, keeps exit 0, and retry succeeds
-      writeTrustedRunRecord(evidenceRoot, snapshotA, oracleSha, 'reproduced')
+      // 6. Audit I/O failure (chmod 0o400) leaves NO new visible sample, preserves existing 3, keeps exit 0, and retry succeeds
+      bindObservation.queue('run synthetic coding check during ro audit', { outcome: 'reproduced' })
+      bindObservation.queue('run synthetic coding check retry after audit', { outcome: 'reproduced' })
       const auditPath = join(evidenceRoot, 'audit.jsonl')
       chmodSync(auditPath, 0o400)
       try {
         expect((await runHeadless(patchOn, 'run synthetic coding check during ro audit')).exitCode).toBe(0)
-        expect(readExportedSamples(evidenceRoot)).toHaveLength(2)
+        expect(readExportedSamples(evidenceRoot)).toHaveLength(3)
       } finally {
         chmodSync(auditPath, 0o600)
       }
       expect((await runHeadless(patchOn, 'run synthetic coding check retry after audit')).exitCode).toBe(0)
-      expect(readExportedSamples(evidenceRoot)).toHaveLength(3)
+      expect(readExportedSamples(evidenceRoot)).toHaveLength(4)
 
       // 7. Drifted assertion hash & drifted Git snapshot B -> rejected, never stamp A onto B
-      writeTrustedRunRecord(evidenceRoot, snapshotA, oracleSha, 'reproduced')
       writeTrustedAssertion(evidenceRoot, '{"catalog":"drifted"}\n')
       expect((await runHeadless(patchOn, 'run synthetic coding check drifted oracle')).exitCode).toBe(0)
-      expect(readExportedSamples(evidenceRoot)).toHaveLength(3)
+      expect(readExportedSamples(evidenceRoot)).toHaveLength(4)
       writeTrustedAssertion(evidenceRoot, oracleBody)
 
       const snapshotB = commitWorkspaceDrift(workspace, 'notes.txt', 'commit-B-after-A-grant\n')
       expect(snapshotB).not.toBe(snapshotA)
       expect((await runHeadless(patchOn, 'run synthetic coding check in B after grant A')).exitCode).toBe(0)
-      expect(readExportedSamples(evidenceRoot)).toHaveLength(3)
+      expect(readExportedSamples(evidenceRoot)).toHaveLength(4)
 
       // Non-git workspace with its own RSH_HOME (so shipped profile binds nonGitWs cwd) -> missing-snapshot -> rejected
       const nonGitRshHome = join(sandbox, 'rsh-home-nongit')
@@ -481,6 +585,9 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
       const audit = readTaskEvidenceAuditLog(cfg)
       const nonGitAudit = readTaskEvidenceAuditLog(parseTaskEvidenceConfig({ enabled: true, rshHome: nonGitRshHome }))
       expect(audit.some(entry => entry.reason === 'contradictory-success-outcome')).toBe(true)
+      expect(audit.some(entry => entry.reason === 'unmatched-run-execution')).toBe(true)
+      expect(audit.some(entry => entry.reason === 'dirty-worktree')).toBe(true)
+      expect(audit.some(entry => entry.reason === 'snapshot-drifted-during-turn')).toBe(true)
       expect(audit.some(entry => entry.reason === 'assertion-mismatch')).toBe(true)
       expect(audit.some(entry => entry.reason === 'unpinned-snapshot')).toBe(true)
       expect(nonGitAudit.some(entry => entry.reason === 'missing-snapshot')).toBe(true)
@@ -524,7 +631,14 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
     let onSlowStarted: (() => void) | undefined
     const awaitNextSlowStart = () => new Promise<void>((resolve) => { onSlowStarted = resolve })
     let slowStartedPromise = awaitNextSlowStart()
+    const bindObservation = createTurnObservationBinder({
+      evidenceRoot,
+      workspace,
+      repoSnapshot: snapshotA,
+      oracleSha,
+    })
     const server = await startMockOpenAiServer(async (capture) => {
+      bindObservation.apply(capture.rawBody)
       if (capture.rawBody.includes('sdk cancel mid turn')) {
         onSlowStarted?.()
         onSlowStarted = undefined
@@ -565,25 +679,106 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
         })
         expect(initRes.error).toBeUndefined()
 
-        // 1. Ordinary completed turn with clean run record -> not-reproduced / none (never reproduced)
-        writeTrustedRunRecord(evidenceRoot, snapshotA, oracleSha, 'not-reproduced')
-        const p1 = await sdk.rpc('session/prompt', {
-          sessionId: 'sdk-p2-session-1',
-          contentBlocks: [{ type: 'text', text: 'sdk ordinary success' }],
-        })
-        expect(p1.error).toBeUndefined()
-        await sdk.waitForIdle('sdk-p2-session-1')
-
-        // 2. Contradictory reproduced claim on clean completion -> rejected (nothing exported)
-        writeTrustedRunRecord(evidenceRoot, snapshotA, oracleSha, 'reproduced')
+        // Contradictory observation bound to this execution is rejected. The next turn has no matching observation and must not borrow it.
+        bindObservation.queue('sdk clean contradictory', { outcome: 'reproduced' })
         const pBad = await sdk.rpc('session/prompt', {
           sessionId: 'sdk-p2-session-contradict',
           contentBlocks: [{ type: 'text', text: 'sdk clean contradictory' }],
         })
         expect(pBad.error).toBeUndefined()
         await sdk.waitForIdle('sdk-p2-session-contradict')
+        expect(readExportedSamples(evidenceRoot)).toHaveLength(0)
+        const pNoBorrow = await sdk.rpc('session/prompt', {
+          sessionId: 'sdk-p2-session-no-borrow',
+          contentBlocks: [{ type: 'text', text: 'sdk no observation after contradict' }],
+        })
+        expect(pNoBorrow.error).toBeUndefined()
+        await sdk.waitForIdle('sdk-p2-session-no-borrow')
+        expect(readExportedSamples(evidenceRoot)).toHaveLength(0)
+
+        bindObservation.queue('sdk missing execution id', { outcome: 'not-reproduced', omitExecutionId: true })
+        const pMissingId = await sdk.rpc('session/prompt', {
+          sessionId: 'sdk-p2-missing-id',
+          contentBlocks: [{ type: 'text', text: 'sdk missing execution id' }],
+        })
+        expect(pMissingId.error).toBeUndefined()
+        await sdk.waitForIdle('sdk-p2-missing-id')
+        expect(readExportedSamples(evidenceRoot)).toHaveLength(0)
+
+        writeFileSync(join(workspace, 'behavior.py'), 'AUTO_REFRESH = True  # sdk-start-worktree\n', 'utf8')
+        bindObservation.queue('sdk dirty worktree start', { outcome: 'not-reproduced' })
+        await sdk.rpc('session/prompt', {
+          sessionId: 'sdk-p2-dirty-worktree',
+          contentBlocks: [{ type: 'text', text: 'sdk dirty worktree start' }],
+        })
+        await sdk.waitForIdle('sdk-p2-dirty-worktree')
+        expect(readExportedSamples(evidenceRoot)).toHaveLength(0)
+        restoreWorkspace(workspace, snapshotA)
+        writeFileSync(join(workspace, 'behavior.py'), 'AUTO_REFRESH = True  # sdk-start-index\n', 'utf8')
+        execFileSync('git', ['add', '--', 'behavior.py'], { cwd: workspace, stdio: 'ignore' })
+        bindObservation.queue('sdk dirty index start', { outcome: 'not-reproduced' })
+        await sdk.rpc('session/prompt', {
+          sessionId: 'sdk-p2-dirty-index',
+          contentBlocks: [{ type: 'text', text: 'sdk dirty index start' }],
+        })
+        await sdk.waitForIdle('sdk-p2-dirty-index')
+        expect(readExportedSamples(evidenceRoot)).toHaveLength(0)
+        restoreWorkspace(workspace, snapshotA)
+        bindObservation.queue('sdk mid worktree', { outcome: 'not-reproduced', dirtyMidTurn: 'worktree' })
+        await sdk.rpc('session/prompt', {
+          sessionId: 'sdk-p2-mid-worktree',
+          contentBlocks: [{ type: 'text', text: 'sdk mid worktree' }],
+        })
+        await sdk.waitForIdle('sdk-p2-mid-worktree')
+        expect(readExportedSamples(evidenceRoot)).toHaveLength(0)
+        restoreWorkspace(workspace, snapshotA)
+        bindObservation.queue('sdk mid index', { outcome: 'not-reproduced', dirtyMidTurn: 'index' })
+        await sdk.rpc('session/prompt', {
+          sessionId: 'sdk-p2-mid-index',
+          contentBlocks: [{ type: 'text', text: 'sdk mid index' }],
+        })
+        await sdk.waitForIdle('sdk-p2-mid-index')
+        expect(readExportedSamples(evidenceRoot)).toHaveLength(0)
+        restoreWorkspace(workspace, snapshotA)
+
+        // 1. Ordinary completed turn with an observation bound to this execution -> not-reproduced / none
+        bindObservation.queue('sdk ordinary success', { outcome: 'not-reproduced' })
+        const p1 = await sdk.rpc('session/prompt', {
+          sessionId: 'sdk-p2-session-1',
+          contentBlocks: [{ type: 'text', text: 'sdk ordinary success' }],
+        })
+        expect(p1.error).toBeUndefined()
+        await sdk.waitForIdle('sdk-p2-session-1')
+        expect(readExportedSamples(evidenceRoot)).toHaveLength(1)
+
+        const sdkAuditPathEarly = join(evidenceRoot, 'audit.jsonl')
+        const sdkAuditBeforeConsume = readFileSync(sdkAuditPathEarly, 'utf8')
+        bindObservation.queue('sdk consume io fail', { outcome: 'not-reproduced', blockConsume: true })
+        await sdk.rpc('session/prompt', {
+          sessionId: 'sdk-p2-consume-fail',
+          contentBlocks: [{ type: 'text', text: 'sdk consume io fail' }],
+        })
+        await sdk.waitForIdle('sdk-p2-consume-fail')
+        expect(readExportedSamples(evidenceRoot)).toHaveLength(1)
+        expect(readFileSync(sdkAuditPathEarly, 'utf8')).toBe(sdkAuditBeforeConsume)
+        expect(existsSync(join(evidenceRoot, 'runs', 'ws_p2fixture01.json'))).toBe(true)
+        chmodSync(join(evidenceRoot, 'runs'), 0o700)
+        bindObservation.queue('sdk consume io retry', { outcome: 'not-reproduced' })
+        await sdk.rpc('session/prompt', {
+          sessionId: 'sdk-p2-consume-retry',
+          contentBlocks: [{ type: 'text', text: 'sdk consume io retry' }],
+        })
+        await sdk.waitForIdle('sdk-p2-consume-retry')
+        expect(readExportedSamples(evidenceRoot)).toHaveLength(2)
+        await sdk.rpc('session/prompt', {
+          sessionId: 'sdk-p2-consume-nodup',
+          contentBlocks: [{ type: 'text', text: 'sdk consume io nodup' }],
+        })
+        await sdk.waitForIdle('sdk-p2-consume-nodup')
+        expect(readExportedSamples(evidenceRoot)).toHaveLength(2)
 
         // 3. Cancelled failure turn on commit A -> exports reproduced / refresh-observation-order
+        bindObservation.queue('sdk cancel mid turn', { outcome: 'reproduced' })
         const p2 = await sdk.rpc('session/prompt', {
           sessionId: 'sdk-p2-session-2',
           contentBlocks: [{ type: 'text', text: 'sdk cancel mid turn' }],
@@ -608,7 +803,7 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
         await sdk.waitForIdle('sdk-p2-session-2b')
         for (const fn of releaseSlowReplies.splice(0)) fn()
         const sdkSamplesAfterConsec = readExportedSamples(evidenceRoot)
-        expect(sdkSamplesAfterConsec).toHaveLength(2)
+        expect(sdkSamplesAfterConsec).toHaveLength(3)
         expect(sdkSamplesAfterConsec.filter(s => s.doc.failure_class === 'refresh-observation-order')).toHaveLength(1)
 
         // 4. Missing assertion & drifted assertion & cross-workspace run record on SDK -> all refused cleanly
@@ -627,15 +822,16 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
         await sdk.waitForIdle('sdk-p2-drift-assert')
         writeTrustedAssertion(evidenceRoot, oracleBody)
 
-        writeTrustedRunRecord(evidenceRoot, snapshotA, oracleSha, 'not-reproduced', { workspace_scope: 'ws_other0001' })
+        bindObservation.queue('sdk cross scope', { outcome: 'not-reproduced', workspaceScope: 'ws_other0001' })
         await sdk.rpc('session/prompt', {
           sessionId: 'sdk-p2-cross-ws',
           contentBlocks: [{ type: 'text', text: 'sdk cross scope' }],
         })
         await sdk.waitForIdle('sdk-p2-cross-ws')
-        writeTrustedRunRecord(evidenceRoot, snapshotA, oracleSha, 'not-reproduced')
 
-        // 5. Audit I/O failure on SDK leaves existing 2 samples intact, keeps idle settlement, and retry exports #3
+        // 5. Audit I/O failure on SDK leaves existing 3 samples intact, keeps idle settlement, and retry exports #4
+        bindObservation.queue('sdk ro audit', { outcome: 'not-reproduced' })
+        bindObservation.queue('sdk retry after audit', { outcome: 'not-reproduced' })
         const sdkAuditPath = join(evidenceRoot, 'audit.jsonl')
         chmodSync(sdkAuditPath, 0o400)
         try {
@@ -644,7 +840,7 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
             contentBlocks: [{ type: 'text', text: 'sdk ro audit' }],
           })
           await sdk.waitForIdle('sdk-p2-audit-ro')
-          expect(readExportedSamples(evidenceRoot)).toHaveLength(2)
+          expect(readExportedSamples(evidenceRoot)).toHaveLength(3)
         } finally {
           chmodSync(sdkAuditPath, 0o600)
         }
@@ -658,17 +854,17 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
       }
 
       const samples = readExportedSamples(evidenceRoot)
-      expect(samples).toHaveLength(3)
+      expect(samples).toHaveLength(4)
       const sdkAuditPreReplay = readTaskEvidenceAuditLog(parseTaskEvidenceConfig({ enabled: true, rshHome }))
+      expect(sdkAuditPreReplay.some(entry => entry.reason === 'contradictory-success-outcome')).toBe(true)
+      expect(sdkAuditPreReplay.some(entry => entry.reason === 'unmatched-run-execution')).toBe(true)
+      expect(sdkAuditPreReplay.some(entry => entry.reason === 'dirty-worktree')).toBe(true)
+      expect(sdkAuditPreReplay.some(entry => entry.reason === 'snapshot-drifted-during-turn')).toBe(true)
       expect(sdkAuditPreReplay.some(entry => entry.reason === 'missing-assertion')).toBe(true)
       expect(sdkAuditPreReplay.some(entry => entry.reason === 'assertion-mismatch')).toBe(true)
       expect(sdkAuditPreReplay.some(entry => entry.reason === 'cross-workspace')).toBe(true)
-      const byOutcome = new Map(samples.map(s => [
-        (s.doc.redacted_result as { outcome: string }).outcome,
-        s,
-      ]))
-      const cleanSample = byOutcome.get('not-reproduced')
-      const abortedSample = byOutcome.get('reproduced')
+      const cleanSample = samples.find(sample => (sample.doc.redacted_result as { outcome?: string }).outcome === 'not-reproduced')
+      const abortedSample = samples.find(sample => (sample.doc.redacted_result as { turn_end_kind?: string }).turn_end_kind === 'aborted')
       expect(cleanSample).toBeDefined()
       expect(cleanSample!.doc.failure_class).toBe('none')
       expect(abortedSample).toBeDefined()
@@ -693,7 +889,7 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
       } finally {
         await sdkDrift.close()
       }
-      expect(readExportedSamples(evidenceRoot)).toHaveLength(3)
+      expect(readExportedSamples(evidenceRoot)).toHaveLength(4)
 
       // Reset workspace back to A for Python confined isolated replay
       execFileSync('git', ['reset', '--hard', snapshotA], { cwd: workspace, stdio: 'ignore' })
@@ -783,7 +979,7 @@ describe('Real-entry Headless & SDK TaskEvidence.v1 export and Python isolated r
       expect(JSON.parse(revokedPyRes.stdout)).toEqual({ error: 'revoked-grant' })
 
       const audit = readTaskEvidenceAuditLog(parseTaskEvidenceConfig({ enabled: true, rshHome }))
-      expect(audit.filter(e => e.action === 'export')).toHaveLength(3)
+      expect(audit.filter(e => e.action === 'export')).toHaveLength(4)
       expect(audit.some(e => e.action === 'replay')).toBe(true)
       expect(audit.some(e => e.action === 'revoke' && e.reason === 'revoked')).toBe(true)
       expect(audit.some(e => e.action === 'reject' && e.reason === 'revoked-grant')).toBe(true)
