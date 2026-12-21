@@ -72,4 +72,5 @@ kind: "package-reference"
 
 - 第二阶段导出优先覆盖 Native Headless 与 SDK 任务；Desktop 与 TUI 取证界面属于 P4 范围。
 - 观察需要单独配置可信观察器和本地可用的 Git 对象。Git 对象替换和按需拉取均关闭。
+- 观察允许单个 Git blob 最大 2 MiB，单个 Git 提交或树最大 1 MiB。对象超限时不调用观察器，也不发布该次运行记录。
 - 导出的 `TaskEvidence.v1` 产物与离线 `ReplayReceipt.v1` 校验严格独立于 `ScoreReceipt`，不授予任何生产晋升或移动 `stable` 指针的权限。

@@ -14,6 +14,8 @@ Status: implemented
 
 `recordPinnedTaskObservation` 核验授权提交中观察器选定文件的 Git 对象，并读取回合准入时记录的断言版本。可信观察器在回合工作区之外对这些输入求值。运行记录绑定规范化工作区、授权、快照、断言和活动执行 ID。跟踪文件可能在结算前恢复，因此回合起止的 Git 清洁检查用于补充固定内容观察。
 
+观察使用的 Git 子进程按对象限制输出字节数。Blob 上限允许读取超过 Node 默认子进程缓冲区大小的普通跟踪文件，提交和树仍采用该默认大小。输出超限时在调用观察器之前拒绝，错误信息省略 Git 输出、文件路径及部分内容。
+
 追加式 `audit.jsonl` 在 TypeScript 与 Python 共享的 `<evidenceRoot>/store.lock` 互斥锁下记录 `export`、`reject`、`replay`、`delete` 与 `revoke` 安全原因码；若 `os.fsync` / `fsyncSync` 或提交阶段失败，事务逻辑在锁内截断或删除未提交字节并回滚样本、消费标记或 `revocations.json`，同时保留已提交与并发记录。`NativeHeadlessApplication.run` 与 `NativeSdkApplication.prompt` 捕获回合前绑定与回合后导出异常，保证用户退出码和 SDK idle 结算不受影响，且无证据进入模型提示词或 `request/context`。
 
 在 Python 侧，`rsi.task_evidence` 执行一致的严格 RFC 8259 JSON 解析、键值红线扫描、封闭安全原因码，并清除 `TaskEvidenceError` 的 `__cause__` 与 `__context__`，使完整标准 traceback、异常链、审计日志与 CLI stderr 均不泄露被拒敏感标识或路径。`verify_and_replay_evidence` 与 `replay_behavior_clean` 即使在无外部包裹器直接调用时也自身强制核验全部前提与用户/挂载/`tmpfs`+`chroot`/网络（`CLONE_NEWNET`）最小隔离（`rsi.isolate`），任一前提或隔离失败即中止而不回退原进程或无隔离子进程。`ReplayReceipt.v1` 故意省略工具、费用、模型与补丁绑定，且继续被 `require_score_credential` 与 `store.promote` 拒绝。
