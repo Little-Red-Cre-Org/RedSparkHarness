@@ -35,7 +35,6 @@ import hashlib
 import hmac
 import json
 import os
-import select
 import shutil
 import subprocess
 import sys
@@ -55,6 +54,7 @@ from .export_v1 import (
     ExportError,
     ExportTrust,
     _pretty,
+    _publish_lock,
     assert_independent_root,
     new_export_key,
     read_stable_ref,
@@ -63,24 +63,22 @@ from .export_v1 import (
     write_policy_export,
 )
 from .export_v1 import assert_no_symlink, load_public_key_file
-from .isolate import (
-    ConfineError,
-    _covers,
-    begin_user_namespace,
-    drop_mount_admin,
-    finish_mount_namespace,
-)
+from .isolate import ConfineError
 from .rsh_adapter import (
     RSH_POLICY_FILE,
     RSH_POLICY_SURFACE,
     RshAdapterError,
+    RshPolicyCandidate,
     RshTaskSpec,
+    admit_rsh_evidence,
     parse_rsh_policy_tree,
     policy_tree_from_doc,
     validate_rsh_experience_doc,
     validate_rsh_policy_doc,
 )
 from .store import Store, StoreError, content_hash, content_sha256, open_store
+from .rsh_trial_sandbox import observe_behavior, provider_port, run_candidate
+from .task_evidence import ASSERTION_NAME_RE
 from .trials import (
     IDENTITY_FIELDS,
     PURPOSES,
@@ -97,7 +95,6 @@ from .trials import (
     _hex64,
     _read_json,
     _scorer_view,
-    _trusted_executor_id,
     assert_cas_parent,
     assert_partition,
     assert_separated,
@@ -110,9 +107,12 @@ from .trials import (
 )
 
 RSH_TOOLCHAIN = "rsh-p3"
-RSH_EXECUTION_POLICY = "rsh-isolated-v1"
-RSH_SCORER_VERSION = "rsh-hidden-oracle-1"
+RSH_EXECUTION_POLICY = "rsh-isolated-v2"
+RSH_SCORER_VERSION = "rsh-hidden-oracle-2"
 RSH_IDENTITY_FIELDS = IDENTITY_FIELDS + ("entry_profile",)
+RSH_ADMISSIBLE_TOOLS = ("read", "edit", "write")
+RSH_OFFLINE_ENVIRONMENT = "offline-loopback"
+_GIT_ENV = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
 
 DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -170,18 +170,6 @@ def _dsh_command(repo_root: Path, built_bin: Path | None = None) -> list[str]:
     ]
 
 
-def _task_input_digest(task: RshTaskSpec) -> str:
-    return sha256_canonical(
-        {
-            "id": task.id,
-            "prompt": task.prompt,
-            "repo_snapshot": task.repo_snapshot,
-            "entry_profile": task.entry_profile,
-            "assertion_name": task.assertion_name,
-        }
-    )
-
-
 def _task_snapshot(task: RshTaskSpec) -> dict[str, Any]:
     return {
         "id": task.id,
@@ -191,6 +179,7 @@ def _task_snapshot(task: RshTaskSpec) -> dict[str, Any]:
         "entry_profile": task.entry_profile,
         "assertion_name": task.assertion_name,
         "assertion_version": task.assertion_version,
+        "source_evidence_id": task.source_evidence_id,
     }
 
 
@@ -208,6 +197,7 @@ def _snapshot_digests(snapshot: Mapping[str, Any]) -> dict[str, str]:
             "repo_snapshot": repo_snapshot,
             "entry_profile": entry_profile,
             "assertion_name": assertion_name,
+            "source_evidence_id": snapshot.get("source_evidence_id"),
         }
     )
     t_out = assertion_version
@@ -373,7 +363,7 @@ def plan_rsh_batch(
     parent_id: str,
     parent_digest: str,
     parent_sha256: str,
-    candidate_policy: Mapping[str, Any],
+    candidate: RshPolicyCandidate,
     baseline_policy: Mapping[str, Any],
     purpose_tasks: Mapping[str, Sequence[RshTaskSpec]],
     model: str,
@@ -385,20 +375,29 @@ def plan_rsh_batch(
     seed: str,
     retry_limit: int = 0,
     failure_policy: str = "record",
+    provider_base_url: str = "",
 ) -> dict[str, Any]:
     """Plan a full Stage-3 ``TrialBatch`` across ``train`` and ``promotion`` splits."""
     if not purpose_tasks or set(purpose_tasks) != {"train", "promotion"}:
         raise TrialError("a promotion batch needs both train and promotion splits")
     if int(budget) <= 0:
         raise TrialError("trial budget must be a positive number of seconds")
+    if provider_base_url:
+        provider_port(provider_base_url)
+        if environment != RSH_OFFLINE_ENVIRONMENT or permissions != "workspace-only" or str(seed) != "unseeded":
+            raise TrialError("offline product trials require workspace-only permissions and an unseeded provider")
     base_tree = policy_tree_from_doc(baseline_policy)
-    cand_tree = policy_tree_from_doc(candidate_policy)
+    cand_tree = candidate.to_tree()
     base_digest = content_hash(base_tree)
     base_sha256 = content_sha256(base_tree)
     cand_digest = content_hash(cand_tree)
     cand_sha256 = content_sha256(cand_tree)
     if base_digest != parent_digest or base_sha256 != parent_sha256:
         raise TrialError("baseline is not the CAS parent")
+    if candidate.baseline_sha256 != parent_sha256:
+        raise TrialError("candidate was proposed against another parent policy")
+    if proposer_model != (candidate.proposer_model or "manual"):
+        raise TrialError("proposer model does not match the candidate source")
     if cand_sha256 == base_sha256:
         raise TrialError("candidate policy does not change the parent policy")
 
@@ -458,7 +457,7 @@ def plan_rsh_batch(
                         }
                     )
                 )
-    return {
+    batch = {
         "contract": "TrialBatch",
         "format_version": FORMAT_VERSION,
         "batch_kind": "promotion-decision",
@@ -471,12 +470,17 @@ def plan_rsh_batch(
         "parent_sha256": parent_sha256,
         "candidate_digest": cand_digest,
         "candidate_sha256": cand_sha256,
+        "candidate_experience_sha256": sha256_canonical(candidate.experience),
+        "provider_endpoint_sha256": sha256_canonical(provider_base_url),
         "baseline_digest": base_digest,
         "baseline_sha256": base_sha256,
         "signer": "orchestrator",
         "trials": trials,
         "task_snapshots": [snapshots[key] for key in sorted(snapshots)],
+        "evidence_sources": [sample.trial_source() for sample in candidate.admitted_samples],
     }
+    _verify_rsh_sources(batch)
+    return batch
 
 
 def _snapshot_index(batch: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
@@ -494,7 +498,58 @@ def _snapshot_index(batch: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _verify_rsh_sources(
+    batch: Mapping[str, Any], *, now_utc: str | None = None, workspace_id: str | None = None
+) -> None:
+    sources = batch.get("evidence_sources")
+    if not isinstance(sources, list) or not sources:
+        raise TrialError("a Stage-3 decision needs admitted observation sources")
+    snapshots = _snapshot_index(batch)
+    by_id = {source["evidence_id"]: source for source in sources}
+    if len(by_id) != len(sources):
+        raise TrialError("a Stage-3 decision cannot repeat observation sources")
+
+    used: set[str] = set()
+    for ident in batch["trials"]:
+        snapshot = snapshots[ident["task_id"]]
+        evidence_id = snapshot["source_evidence_id"]
+        if ident["purpose"] == "promotion" and evidence_id is None:
+            continue
+        source = by_id.get(evidence_id)
+        if source is None or any(
+            snapshot[key] != source[key] for key in ("repo_snapshot", "assertion_name", "assertion_version")
+        ) or snapshot["repo_path"] != source["workspace_root"]:
+            raise TrialError("trial does not match its admitted observation source")
+        used.add(evidence_id)
+    if used != set(by_id):
+        raise TrialError("every candidate observation must be bound to a registered task")
+
+    for source in sources:
+        if workspace_id is not None and source["workspace_scope"] != workspace_id:
+            raise TrialError("observation source belongs to another workspace")
+        if now_utc is None:
+            continue
+        try:
+            admitted = admit_rsh_evidence(
+                Path(source["evidence_path"]),
+                grants_path=Path(source["grants_path"]),
+                revocations_path=Path(source["revocations_path"]),
+                workspace_root=Path(source["workspace_root"]),
+                pinned_repo_snapshot=source["repo_snapshot"],
+                pinned_workspace_scope=source["workspace_scope"],
+                oracle_sha=source["assertion_version"],
+                now_utc=now_utc,
+                oracle_name=source["assertion_name"],
+            )
+        except RshAdapterError as exc:
+            raise TrialError(f"observation source is no longer admitted: {exc.code}") from exc
+        if admitted.trial_source() != source:
+            raise TrialError("observation or its grant changed after the proposal")
+
+
 def _assert_rsh_snapshot(ident: Mapping[str, Any], snapshot: Mapping[str, Any]) -> None:
+    if not ASSERTION_NAME_RE.fullmatch(str(snapshot.get("assertion_name") or "")):
+        raise TrialError("frozen snapshot has an invalid assertion name")
     if str(snapshot.get("id") or "") != str(ident.get("task_id") or ""):
         raise TrialError("frozen snapshot is for another task")
     if str(snapshot.get("repo_snapshot") or "") != str(ident.get("repo_snapshot") or ""):
@@ -508,6 +563,31 @@ def _assert_rsh_snapshot(ident: Mapping[str, Any], snapshot: Mapping[str, Any]) 
         raise TrialError(f"task {ident.get('task_id')} assertion version does not match frozen digest")
     if ident.get("task_full_digest") != digests["task_full_digest"]:
         raise TrialError(f"task {ident.get('task_id')} full digest does not match frozen task")
+
+
+def _assert_rsh_pairs(batch: Mapping[str, Any]) -> None:
+    sides: dict[str, set[str]] = {}
+    controls: dict[str, dict] = {}
+    side_fields = {"side", "trial_id", "binding_digest", "tree_digest", "tree_sha256"}
+    for ident in batch["trials"]:
+        task = ident["task_id"]
+        side = ident["side"]
+        if side in sides.setdefault(task, set()):
+            raise TrialError(f"duplicate {side} trial for {task}")
+        sides[task].add(side)
+        if (
+            ident["tree_digest"] != batch[f"{side}_digest"]
+            or ident["tree_sha256"] != batch[f"{side}_sha256"]
+            or ident["candidate_digest"] != batch["candidate_digest"]
+        ):
+            raise TrialError(f"{side} trial for {task} uses an unregistered policy tree")
+        identity_controls = {key: value for key, value in ident.items() if key not in side_fields}
+        if controls.setdefault(task, identity_controls) != identity_controls:
+            raise TrialError(f"baseline and candidate controls differ for {task}")
+    if {ident["purpose"] for ident in batch["trials"]} != {"train", "promotion"} or any(
+        pair != set(SIDES) for pair in sides.values()
+    ):
+        raise TrialError("each train and promotion task requires a matched baseline and candidate pair")
 
 
 def inspect_rsh_run(dest: Path, identity: Mapping[str, Any], trust: Trust) -> str:
@@ -553,6 +633,7 @@ def register_rsh_batch(
         raise TrialError("a batch needs at least one trial")
     assert_cas_parent(store, batch)
     assert_partition(listed)
+    _verify_rsh_sources(batch, now_utc=_utc_now())
     snaps = _snapshot_index(batch)
     for ident in listed:
         check_rsh_identity(ident)
@@ -564,6 +645,7 @@ def register_rsh_batch(
             raise TrialError(
                 "trial " + ident["trial_id"] + " already has a result; register the batch first"
             )
+    _assert_rsh_pairs(batch)
     body = dict(batch)
     body["signature"] = trust.sign("orchestrator", body)
     _create_exclusive(path, canonical(body))
@@ -587,6 +669,7 @@ def _load_rsh_checklist(ledger: Ledger, trust: Trust, batch_id: str) -> dict[str
         frozen = check_rsh_identity(ident)
         if frozen["batch_id"] != batch_id:
             raise TrialError("trial " + frozen["trial_id"] + " belongs to another batch")
+    _assert_rsh_pairs(batch)
     return batch
 
 
@@ -595,6 +678,7 @@ def _clone_pinned_snapshot(repo_path: Path, commit_sha: str, dest: Path) -> None
         shutil.rmtree(dest)
     proc = subprocess.run(
         ["git", "clone", "--no-hardlinks", "--quiet", str(repo_path), str(dest)],
+        env=_GIT_ENV,
         capture_output=True,
         text=True,
         check=False,
@@ -609,6 +693,7 @@ def _clone_pinned_snapshot(repo_path: Path, commit_sha: str, dest: Path) -> None
     ):
         res = subprocess.run(
             ["git", "-C", str(dest), *args],
+            env=_GIT_ENV,
             capture_output=True,
             text=True,
             check=False,
@@ -617,6 +702,7 @@ def _clone_pinned_snapshot(repo_path: Path, commit_sha: str, dest: Path) -> None
             raise RshP3Error(f"git {' '.join(args)} failed: {res.stderr.strip()}")
     head = subprocess.run(
         ["git", "-C", str(dest), "rev-parse", "--verify", "HEAD"],
+        env=_GIT_ENV,
         capture_output=True,
         text=True,
         check=False,
@@ -627,23 +713,23 @@ def _clone_pinned_snapshot(repo_path: Path, commit_sha: str, dest: Path) -> None
 
 def _capture_immutable_patch(work_copy: Path) -> bytes:
     """Capture tracked and untracked changes made inside ``work_copy`` as a binary diff."""
-    subprocess.run(["git", "-C", str(work_copy), "add", "-A"], check=False, capture_output=True)
+    subprocess.run(["git", "-C", str(work_copy), "add", "-A"], env=_GIT_ENV, check=True, capture_output=True)
     proc = subprocess.run(
         ["git", "-C", str(work_copy), "diff", "--cached", "--binary", "HEAD"],
+        env=_GIT_ENV,
         capture_output=True,
-        check=False,
+        check=True,
     )
-    if proc.returncode != 0:
-        return b""
     return proc.stdout
 
 
-def _read_session_policy_and_calls(rsh_home: Path) -> tuple[dict[str, Any] | None, list[str]]:
+def _read_trial_session(rsh_home: Path) -> tuple[list[dict], list[dict], list[dict], list[str], list[dict]]:
     sessions_dir = rsh_home / "sessions"
-    if not sessions_dir.is_dir():
-        return None, []
-    applied: dict[str, Any] | None = None
+    applied: list[dict] = []
+    headers: list[dict] = []
+    routes: list[dict] = []
     tools: list[str] = []
+    endings: list[dict] = []
     for path in sorted(sessions_dir.rglob("*.jsonl")):
         try:
             lines = path.read_text(encoding="utf-8").splitlines()
@@ -656,13 +742,50 @@ def _read_session_policy_and_calls(rsh_home: Path) -> tuple[dict[str, Any] | Non
                 ev = json.loads(line)
             except ValueError:
                 continue
-            if ev.get("type") == "policy/applied" and isinstance(ev.get("data"), dict):
-                applied = dict(ev["data"])
-            elif ev.get("type") == "tool/call" and isinstance(ev.get("data"), dict):
-                name = ev["data"].get("name")
+            data = ev.get("data")
+            if not isinstance(data, dict):
+                continue
+            if ev.get("type") == "policy/applied":
+                applied.append(data)
+            elif ev.get("type") == "request/header":
+                headers.append(data["header"])
+            elif ev.get("type") == "assistant/message":
+                routes.append(data["message"].get("source", {}))
+            elif ev.get("type") == "turn/end":
+                endings.append(data["reason"])
+            elif ev.get("type") == "tool/call":
+                name = data.get("name")
                 if isinstance(name, str) and name:
                     tools.append(name)
-    return applied, tools
+    return applied, headers, routes, tools, endings
+
+
+def _verified_trial_facts(
+    rsh_home: Path, workspace_id: str, ident: Mapping[str, Any], exported: Mapping[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
+    applied, headers, routes, tools, _ = _read_trial_session(rsh_home)
+    expected_policy = {
+        "workspaceId": workspace_id,
+        "status": "applied",
+        "generationId": exported["generation"],
+        "manifestDigest": exported["manifestDigest"],
+        "policyDigest": exported["policyDigest"],
+        "experienceDigest": None,
+    }
+    if len(applied) != 1 or any(applied[0].get(key) != value for key, value in expected_policy.items()):
+        raise TrialError("observed policy does not match the trial export")
+    provider = "deepseek-official" if ident["entry_profile"] == "native-sdk" else "deepseek"
+    expected_route = {"provider": provider, "model": ident["model"]}
+    if not routes or any(route != {"kind": "model", **expected_route} for route in routes):
+        raise TrialError("observed model route does not match the registered trial")
+    if not headers or any(
+        any(header["config"].get(key) != value for key, value in expected_route.items())
+        or header["config"].get("reasoningEffort") != ident["reasoning"]
+        or {tool["name"] for tool in header.get("tools", [])} != set(RSH_ADMISSIBLE_TOOLS)
+        for header in headers
+    ) or set(tools) - set(RSH_ADMISSIBLE_TOOLS):
+        raise TrialError("observed request controls do not match the registered trial")
+    return {"policy": expected_policy, "route": expected_route, "reasoning": ident["reasoning"]}, tools
 
 
 def _prepare_trial_rsh_home(
@@ -674,6 +797,7 @@ def _prepare_trial_rsh_home(
     entry_profile: str,
     provider_base_url: str,
     provider_model: str,
+    reasoning: str,
 ) -> tuple[Path, Path, Path, dict[str, Any]]:
     trial_rsh_home = trial_root / "rsh-home"
     trial_home = trial_root / "home"
@@ -740,7 +864,7 @@ def _prepare_trial_rsh_home(
                     "apiKeyEnv": "DEEPSEEK_API_KEY",
                     "api": "openai-completions",
                     "baseURL": provider_base_url,
-                    "models": [{"id": provider_model}],
+                    "models": [{"id": provider_model, "reasoningEfforts": {reasoning: reasoning}}],
                 }
             }
         },
@@ -748,7 +872,16 @@ def _prepare_trial_rsh_home(
     installations: list[dict[str, Any]] = [
         pi_ai_patch,
         {"id": "rsi-policy", "config": {"enabled": True}},
+        {"id": "sandbox-policy", "config": {"mode": "workspace-write", "workspaceRoot": str(work_copy)}},
     ]
+    if entry_profile == "native-sdk":
+        installations.extend((
+            {"id": "fs", "disabled": True},
+            {"id": "p3-sandbox", "plugin": "@redspark/rsh-sandbox-local", "scope": "root"},
+            {"id": "p3-fs", "plugin": "@redspark/rsh-fs-sandbox", "scope": "root"},
+            {"id": "p3-file-policy", "plugin": "@redspark/rsh-fs-observation-policy", "scope": "root"},
+            {"id": "p3-file-tools", "plugin": "@redspark/rsh-tool-fs", "scope": "root"},
+        ))
     if entry_profile == "native-headless":
         installations.append(
             {
@@ -759,7 +892,10 @@ def _prepare_trial_rsh_home(
                     "systemPrompt": "You are a helpful coding assistant.",
                     "maxSteps": 8,
                     "cwd": str(work_copy.resolve()),
+                    "workspaceWriteRoot": str(work_copy),
                     "allowWorkspaceFileMutations": True,
+                    "allowedTools": list(RSH_ADMISSIBLE_TOOLS),
+                    "reasoningEffort": reasoning,
                 },
             }
         )
@@ -772,148 +908,16 @@ def _prepare_trial_rsh_home(
     return trial_rsh_home, trial_home, patch_path, export_res
 
 
-def _run_confined_subprocess(
-    *,
-    cmd: list[str],
-    cwd: Path,
-    env: dict[str, str],
-    hide_paths: Sequence[Path],
-    timeout_s: float,
-    stdin_text: str | None = None,
-) -> tuple[int, str, str, bool]:
-    """Run ``cmd`` inside a Linux user+mount namespace hiding ``hide_paths``."""
-    if os.environ.get("RSI_CONFINE_FAIL") == "1":
-        raise ConfineError("confinement disabled by RSI_CONFINE_FAIL")
-    if os.name != "posix" or not hasattr(os, "fork") or not hasattr(os, "unshare"):
-        raise ConfineError("this platform cannot confine a candidate; refusing the run")
-    resolved_hide = _covers(list(hide_paths), cwd)
-    cover_dir = Path(tempfile.mkdtemp(prefix="rsh-p3-cover-"))
-    empty_dir = cover_dir / "empty-dir"
-    empty_file = cover_dir / "empty-file"
-    empty_dir.mkdir(mode=0o755)
-    empty_file.write_bytes(b"")
-    os.chmod(empty_file, 0o644)
-
-    r_ready, w_ready = os.pipe()
-    r_go, w_go = os.pipe()
-    r_out, w_out = os.pipe()
-    try:
-        pid = os.fork()
-        if pid == 0:
-            try:
-                os.close(r_ready)
-                os.close(w_go)
-                os.close(r_out)
-                begin_user_namespace()
-                os.write(w_ready, b"1")
-                os.close(w_ready)
-                os.read(r_go, 1)
-                os.close(r_go)
-                finish_mount_namespace(
-                    [str(path) for path in resolved_hide],
-                    cwd,
-                    str(empty_dir),
-                    str(empty_file),
-                )
-                drop_mount_admin([str(path) for path in resolved_hide])
-                try:
-                    proc = subprocess.run(
-                        cmd,
-                        cwd=str(cwd),
-                        env=env,
-                        input=stdin_text,
-                        capture_output=True,
-                        text=True,
-                        timeout=timeout_s,
-                        check=False,
-                    )
-                    payload = {
-                        "rc": proc.returncode,
-                        "stdout": proc.stdout,
-                        "stderr": proc.stderr,
-                        "timed_out": False,
-                    }
-                except subprocess.TimeoutExpired as exc:
-                    payload = {
-                        "rc": -1,
-                        "stdout": exc.stdout.decode("utf-8", errors="replace")
-                        if isinstance(exc.stdout, bytes)
-                        else str(exc.stdout or ""),
-                        "stderr": exc.stderr.decode("utf-8", errors="replace")
-                        if isinstance(exc.stderr, bytes)
-                        else str(exc.stderr or ""),
-                        "timed_out": True,
-                    }
-                os.write(w_out, json.dumps(payload, ensure_ascii=False).encode("utf-8"))
-            except Exception as exc:
-                os.write(
-                    w_out,
-                    json.dumps(
-                        {"confine_error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False
-                    ).encode("utf-8"),
-                )
-            finally:
-                os.close(w_out)
-                os._exit(0)
-        os.close(w_ready)
-        os.close(r_go)
-        os.close(w_out)
-        ready = os.read(r_ready, 1)
-        os.close(r_ready)
-        if ready != b"1":
-            os.close(w_go)
-            os.close(r_out)
-            os.waitpid(pid, 0)
-            raise ConfineError("user namespace setup failed")
-        proc_dir = Path(f"/proc/{pid}")
-        (proc_dir / "setgroups").write_text("deny\n", encoding="ascii")
-        (proc_dir / "uid_map").write_text(f"0 {os.geteuid()} 1\n", encoding="ascii")
-        (proc_dir / "gid_map").write_text(f"0 {os.getegid()} 1\n", encoding="ascii")
-        os.write(w_go, b"1")
-        os.close(w_go)
-        deadline = time.monotonic() + float(timeout_s) + 15.0
-        chunks: list[bytes] = []
-        while True:
-            remain = deadline - time.monotonic()
-            if remain <= 0:
-                try:
-                    os.kill(pid, 9)
-                except OSError:
-                    pass
-                os.waitpid(pid, 0)
-                return -1, "", "trial wrapper timed out", True
-            ready_fds, _, _ = select.select([r_out], [], [], remain)
-            if not ready_fds:
-                continue
-            piece = os.read(r_out, 65536)
-            if not piece:
-                break
-            chunks.append(piece)
-        os.close(r_out)
-        os.waitpid(pid, 0)
-        raw = b"".join(chunks).decode("utf-8", errors="replace") or "{}"
-        parsed = json.loads(raw)
-        if "confine_error" in parsed:
-            raise ConfineError(str(parsed["confine_error"]))
-        return (
-            int(parsed.get("rc", -1)),
-            str(parsed.get("stdout", "")),
-            str(parsed.get("stderr", "")),
-            bool(parsed.get("timed_out", False)),
-        )
-    finally:
-        shutil.rmtree(cover_dir, ignore_errors=True)
-
-
 def _run_dsh_sdk_confined(
     *,
     cmd: list[str],
     cwd: Path,
     env: dict[str, str],
-    hide_paths: Sequence[Path],
+    sandbox: Mapping[str, Any],
     timeout_s: float,
     provider_id: str,
     model_id: str,
+    reasoning: str,
     prompt_text: str,
 ) -> tuple[int, str, str, bool]:
     """Run ``dsh --profile native-sdk`` over JSON-RPC stdio behind namespace confinement."""
@@ -940,7 +944,8 @@ def _run_dsh_sdk_confined(
         "            return frame\n"
         "try:\n"
         "    send({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', "
-        "'params': {'cwd': cfg['cwd'], 'provider': cfg['provider'], 'model': cfg['model']}})\n"
+        "'params': {'cwd': cfg['cwd'], 'provider': cfg['provider'], 'model': cfg['model'], "
+        "'reasoningEffort': cfg['reasoning'], 'allowedTools': cfg['tools'], 'workspaceWriteRoot': cfg['cwd']}})\n"
         "    init = recv(lambda f: f.get('id') == 1)\n"
         "    if 'error' in init:\n"
         "        raise RuntimeError(str(init['error']))\n"
@@ -972,16 +977,18 @@ def _run_dsh_sdk_confined(
             "timeout": float(timeout_s),
             "provider": provider_id,
             "model": model_id,
+            "reasoning": reasoning,
+            "tools": list(RSH_ADMISSIBLE_TOOLS),
             "prompt": prompt_text,
         }
     )
-    rc, out, err, timed_out = _run_confined_subprocess(
-        cmd=[sys.executable, "-I", "-c", driver],
-        cwd=cwd,
+    rc, out, err, timed_out = run_candidate(
+        cmd=[str(Path(sys.executable).resolve()), "-I", "-c", driver],
+        workspace=cwd,
         env=env,
-        hide_paths=hide_paths,
-        timeout_s=float(timeout_s) + 10.0,
+        timeout_s=float(timeout_s),
         stdin_text=payload,
+        **sandbox,
     )
     if timed_out or rc != 0:
         return rc, out, err, timed_out
@@ -1007,7 +1014,6 @@ def execute_rsh_trial(
     retry_limit: int,
     provider_base_url: str = "",
     provider_model: str = "deepseek-flash",
-    api_key: str = "rsh-p3-offline-key",
     repo_root: Path = DEFAULT_REPO_ROOT,
     built_bin: Path | None = None,
     trial_runner_fn: Callable[[Path, Mapping[str, Any], Mapping[str, Any]], dict[str, Any]]
@@ -1020,6 +1026,24 @@ def execute_rsh_trial(
     tree = policy_tree_from_doc(policy_doc)
     if content_hash(tree) != ident["tree_digest"] or content_sha256(tree) != ident["tree_sha256"]:
         raise TrialError("trial policy tree digest does not match registered identity")
+    if trial_runner_fn is None:
+        checklist = _load_rsh_checklist(workspace_bundle.ledger, workspace_bundle.trust, ident["batch_id"])
+        if (
+            sha256_canonical(checklist) != checklist_sha256 or ident not in checklist["trials"]
+            or snapshot != _snapshot_index(checklist).get(ident["task_id"])
+        ):
+            raise TrialError("product trial is not in the registered checklist")
+        if checklist.get("provider_endpoint_sha256") != sha256_canonical(provider_base_url):
+            raise TrialError("offline provider endpoint does not match the registered batch")
+        if (
+            ident["environment"] != RSH_OFFLINE_ENVIRONMENT or ident["permissions"] != "workspace-only"
+            or ident["seed"] != "unseeded"
+        ):
+            raise TrialError("registered runtime controls do not admit an offline product trial")
+        protected = (workspace_bundle.root, Path(snapshot["repo_path"])) + tuple(
+            Path(source[key]) for source in checklist["evidence_sources"]
+            for key in ("evidence_path", "grants_path", "revocations_path")
+        )
 
     dest = run_dir(workspace_bundle.runs_root, ident)
     state = inspect_rsh_run(dest, ident, workspace_bundle.trust)
@@ -1029,6 +1053,11 @@ def execute_rsh_trial(
             raise TrialError("execution credential is not bound to the registered checklist")
         if receipt is not None and _attempts_exceed_signed_retry(receipt, retry_limit):
             raise TrialError("sealed receipt attempts exceed the signed retry limit")
+        if (
+            trial_runner_fn is None and state == "resume" and receipt is not None
+            and not _is_isolated_rsh_execution(receipt)
+        ):
+            raise TrialError("research execution cannot resume as an isolated product trial")
         return dest
 
     budget_s = int(ident["budget"])
@@ -1047,14 +1076,9 @@ def execute_rsh_trial(
     policy_applied: dict[str, Any] | None = None
     seconds_ms = 0
     tokens = 0
-    model_actual = str(ident["model"])
+    model_actual = ""
     confined = False
-
-    hide_paths = [
-        workspace_bundle.trust.root,
-        workspace_bundle.ledger.root,
-        workspace_bundle.oracle_root,
-    ]
+    observed_facts: dict[str, Any] | None = None
 
     for attempt in range(int(retry_limit) + 1):
         trial_root = Path(tempfile.mkdtemp(prefix="rsh-p3-trial-"))
@@ -1071,11 +1095,11 @@ def execute_rsh_trial(
                 entry_profile=entry_profile,
                 provider_base_url=provider_base_url,
                 provider_model=provider_model,
+                reasoning=str(ident["reasoning"]),
             )
 
             if trial_runner_fn is not None:
                 outcome = trial_runner_fn(work_copy, policy_doc, ident)
-                confined = bool(outcome.get("confined", False))
                 timed_out = bool(outcome.get("timed_out", False))
                 rc = int(outcome.get("rc", 0 if not timed_out else -1))
                 answer_text = str(outcome.get("stdout", ""))
@@ -1090,18 +1114,32 @@ def execute_rsh_trial(
                 tool_calls = list(outcome.get("tool_calls", []))
                 transcript = str(outcome.get("transcript", ""))
             else:
-                dsh_prefix = _dsh_command(repo_root, built_bin)
-                node_exe = os.environ.get("NODE_EXECUTABLE") or shutil.which("node") or "node"
+                if provider_model != ident["model"] or ident["runtime"] != runtime_label():
+                    raise TrialError("launch model or runtime does not match the registered trial")
+                node = os.environ.get("NODE_EXECUTABLE") or shutil.which("node")
+                if not node:
+                    raise TrialError("Node is required for the registered trial")
+                node_exe = Path(node).resolve()
+                dsh_prefix = _dsh_command(repo_root.resolve(), built_bin)
                 env = {
-                    "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                    "PATH": "/usr/bin:/bin",
                     "HOME": str(trial_home),
                     "RSH_HOME": str(trial_rsh_home),
-                    "DEEPSEEK_API_KEY": api_key,
+                    "DEEPSEEK_API_KEY": "offline-model-placeholder",
                     "RSH_TELEMETRY_DISABLED": "1",
+                }
+                sandbox = {
+                    "trial_home": trial_home,
+                    "rsh_home": trial_rsh_home,
+                    "patch_path": patch_path,
+                    "repo_root": repo_root.resolve(),
+                    "runtime_executable": node_exe,
+                    "endpoint": provider_base_url,
+                    "protected": protected,
                 }
                 if entry_profile == "native-headless":
                     cmd = [
-                        node_exe,
+                        str(node_exe),
                         *dsh_prefix,
                         "--profile",
                         "native-headless",
@@ -1109,16 +1147,16 @@ def execute_rsh_trial(
                         str(patch_path),
                         str(snapshot["prompt"]),
                     ]
-                    rc, answer_text, stderr_text, timed_out = _run_confined_subprocess(
+                    rc, answer_text, stderr_text, timed_out = run_candidate(
                         cmd=cmd,
-                        cwd=work_copy,
+                        workspace=work_copy,
                         env=env,
-                        hide_paths=hide_paths,
                         timeout_s=float(budget_s),
+                        **sandbox,
                     )
                 else:
                     cmd = [
-                        node_exe,
+                        str(node_exe),
                         *dsh_prefix,
                         "--profile",
                         "native-sdk",
@@ -1129,15 +1167,29 @@ def execute_rsh_trial(
                         cmd=cmd,
                         cwd=work_copy,
                         env=env,
-                        hide_paths=hide_paths,
+                        sandbox=sandbox,
                         timeout_s=float(budget_s),
                         provider_id="deepseek-official",
                         model_id=provider_model,
+                        reasoning=str(ident["reasoning"]),
                         prompt_text=str(snapshot["prompt"]),
                     )
                 confined = True
-                error_msg = stderr_text.strip()
-                policy_applied, tool_calls = _read_session_policy_and_calls(trial_rsh_home)
+                error_msg = (stderr_text or answer_text).strip() if rc else ""
+                if rc and not error_msg:
+                    _, _, _, _, endings = _read_trial_session(trial_rsh_home)
+                    error_msg = f"dsh exit {rc}: {canonical(endings)}"
+                if rc == 0 and not timed_out:
+                    observed_facts, tool_calls = _verified_trial_facts(
+                        trial_rsh_home, workspace_bundle.workspace_id, ident, export_info
+                    )
+                    observed_facts.update(
+                        provider_endpoint_sha256=sha256_canonical(provider_base_url),
+                        runtime=runtime_label(), environment=RSH_OFFLINE_ENVIRONMENT,
+                        permissions="workspace-only", seed="unseeded",
+                    )
+                    policy_applied = observed_facts["policy"]
+                    model_actual = observed_facts["route"]["model"]
                 transcript = answer_text
 
             seconds_ms = int(round((time.monotonic() - started) * 1000))
@@ -1203,10 +1255,11 @@ def execute_rsh_trial(
         "tool_calls": tool_calls,
         "rsh_entry": entry_profile,
         "policy_applied": policy_applied,
+        "observed_facts": observed_facts,
         "error": error_msg[:400],
         "channel": "independent-controlled" if confined else "research",
         "synthetic": not confined,
-        "isolation": "user-mount-namespace" if confined else "process",
+        "isolation": "bubblewrap-user-mount-network" if confined else "process",
     }
     receipt["signature"] = workspace_bundle.trust.sign("execution", receipt)
     _atomic_text(partial / "execution.json", canonical(receipt))
@@ -1228,7 +1281,6 @@ def run_rsh_batch(
     budget: int,
     provider_base_url: str = "",
     provider_model: str = "deepseek-flash",
-    api_key: str = "rsh-p3-offline-key",
     repo_root: Path = DEFAULT_REPO_ROOT,
     built_bin: Path | None = None,
     trial_runner_fn: Callable[[Path, Mapping[str, Any], Mapping[str, Any]], dict[str, Any]]
@@ -1237,6 +1289,7 @@ def run_rsh_batch(
     """Run every trial listed in the persisted signed ``TrialBatch``."""
     batch_id = str(batch.get("batch_id") or "")
     persisted = _load_rsh_checklist(workspace_bundle.ledger, workspace_bundle.trust, batch_id)
+    _verify_rsh_sources(persisted, now_utc=_utc_now(), workspace_id=workspace_bundle.workspace_id)
     if [row.get("binding_digest") for row in persisted["trials"]] != [
         row.get("binding_digest") for row in batch.get("trials") or []
     ]:
@@ -1262,7 +1315,6 @@ def run_rsh_batch(
                 retry_limit=signed_retry,
                 provider_base_url=provider_base_url,
                 provider_model=provider_model,
-                api_key=api_key,
                 repo_root=repo_root,
                 built_bin=built_bin,
                 trial_runner_fn=trial_runner_fn,
@@ -1288,6 +1340,15 @@ def run_rsh_batch(
     return rows
 
 
+def _is_isolated_rsh_execution(receipt: Mapping[str, Any]) -> bool:
+    return (
+        receipt.get("channel") == "independent-controlled"
+        and receipt.get("synthetic") is False
+        and receipt.get("isolation") == "bubblewrap-user-mount-network"
+        and isinstance(receipt.get("observed_facts"), dict)
+    )
+
+
 def _sign_score(trust: Trust, payload: dict[str, Any]) -> dict[str, Any]:
     body = {key: value for key, value in payload.items() if key not in ("signature", "score_sha256")}
     body["score_sha256"] = sha256_canonical(body)
@@ -1304,13 +1365,23 @@ def score_rsh_trial(
     execution_sha256: str,
     answer_bytes: bytes,
     patch_bytes: bytes,
-    oracle_evaluator: Callable[[Path, Mapping[str, Any], Mapping[str, Any], bytes], dict[str, Any] | None],
+    oracle_evaluator: Callable[[Path, Mapping[str, Any], Mapping[str, Any], bytes], dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
     """Replay ``patch_bytes`` on a fresh copy and grade against hidden assertions in ``oracle_root``.
 
     If ``oracle_evaluator`` returns ``None``, raises, or the receipt is non-finished
     or mismatched, returns a failed ``ScoreReceipt`` with ``scoreable=False``.
     """
+    ident = check_rsh_identity(ident)
+    _assert_rsh_snapshot(ident, snapshot)
+    if oracle_evaluator is None and _is_isolated_rsh_execution(receipt):
+        checklist = _load_rsh_checklist(workspace_bundle.ledger, workspace_bundle.trust, ident["batch_id"])
+        if (
+            receipt.get("checklist_sha256") != sha256_canonical(checklist)
+            or ident not in checklist["trials"]
+            or snapshot != _snapshot_index(checklist).get(ident["task_id"])
+        ):
+            raise TrialError("isolated score requires the registered trial and assertion")
     scorer_view = _scorer_view(workspace_bundle.trust)
     scorer_trust = Trust(scorer_view)
     base: dict[str, Any] = {
@@ -1325,13 +1396,15 @@ def score_rsh_trial(
         "batch_id": str(ident.get("batch_id") or ""),
         "tree_sha256": str(ident.get("tree_sha256") or ""),
         "task_id": str(ident.get("task_id") or ""),
+        "assertion_sha256": snapshot["assertion_version"],
         "scoreable": False,
         "passed": False,
         "value_ok": False,
         "shape": "rejected",
         "status": str(receipt.get("status") or "rejected"),
         "hidden": True,
-        "synthetic": False,
+        "synthetic": oracle_evaluator is not None or not _is_isolated_rsh_execution(receipt),
+        "scoring_source": "research",
     }
     fresh_root = Path(tempfile.mkdtemp(prefix="rsh-p3-score-"))
     try:
@@ -1357,6 +1430,7 @@ def score_rsh_trial(
             return _sign_score(scorer_trust, base)
 
         oracle_path = workspace_bundle.oracle_root / f"{snapshot['assertion_name']}.json"
+        assert_no_symlink(oracle_path)
         if not oracle_path.is_file():
             base["status"] = "missing-oracle"
             return _sign_score(scorer_trust, base)
@@ -1371,6 +1445,7 @@ def score_rsh_trial(
         if patch_bytes:
             apply_proc = subprocess.run(
                 ["git", "-C", str(fresh_work), "apply", "--binary", "-"],
+                env=_GIT_ENV,
                 input=patch_bytes,
                 capture_output=True,
                 check=False,
@@ -1380,7 +1455,17 @@ def score_rsh_trial(
                 return _sign_score(scorer_trust, base)
 
         try:
-            verdict = oracle_evaluator(fresh_work, snapshot, oracle_doc, answer_bytes)
+            if oracle_evaluator is None:
+                observation = observe_behavior(
+                    fresh_work, timeout_s=int(ident["budget"]),
+                    protected=(workspace_bundle.root, Path(snapshot["repo_path"])),
+                )
+                passed = observation == oracle_doc
+                verdict = {"passed": passed, "value_ok": passed, "shape": "passed" if passed else "failed"}
+                base["scoring_source"] = "isolated-behavior-observation"
+                base["observation_sha256"] = sha256_canonical(observation)
+            else:
+                verdict = oracle_evaluator(fresh_work, snapshot, oracle_doc, answer_bytes)
         except Exception:
             base["status"] = "scorer-failed"
             return _sign_score(scorer_trust, base)
@@ -1406,7 +1491,7 @@ def score_rsh_batch(
     workspace_bundle: RshP3Workspace,
     batch: Mapping[str, Any],
     *,
-    oracle_evaluator: Callable[[Path, Mapping[str, Any], Mapping[str, Any], bytes], dict[str, Any] | None],
+    oracle_evaluator: Callable[[Path, Mapping[str, Any], Mapping[str, Any], bytes], dict[str, Any] | None] | None = None,
 ) -> list[dict[str, Any]]:
     """Score every trial in a persisted ``TrialBatch`` on independent fresh copies."""
     batch_id = str(batch.get("batch_id") or "")
@@ -1467,7 +1552,8 @@ def score_rsh_batch(
             patch_bytes=patch_path.read_bytes(),
             oracle_evaluator=oracle_evaluator,
         )
-        _atomic_text(workspace_bundle.ledger.score_path(ident["binding_digest"]), canonical(score))
+        score_path = workspace_bundle.ledger.diagnostic_path if score["synthetic"] else workspace_bundle.ledger.score_path
+        _atomic_text(score_path(ident["binding_digest"]), canonical(score))
         scores.append(score)
     return scores
 
@@ -1482,21 +1568,24 @@ def collect_rsh_patch(
 ) -> dict[str, Any]:
     """Record the Stage-1 policy diff outside the trial."""
     parent_doc = parse_rsh_policy_tree(cas_store.tree_of(parent_id))
-    cand_doc = validate_rsh_policy_doc(candidate_policy)
+    record = _policy_patch_record(parent_doc, validate_rsh_policy_doc(candidate_policy))
+    _atomic_text(ledger.patch_path(batch_id), canonical(record))
+    return record
+
+
+def _policy_patch_record(parent_doc: Mapping[str, Any], cand_doc: Mapping[str, Any]) -> dict[str, Any]:
     changed = [field for field in POLICY_FIELDS if parent_doc.get(field) != cand_doc.get(field)]
     summary = {
         "added": [field for field in changed if field not in parent_doc],
         "removed": [field for field in changed if field not in cand_doc],
         "modified": [field for field in changed if field in parent_doc and field in cand_doc],
     }
-    record = {
+    return {
         "contract": "PatchCollection",
         "format_version": FORMAT_VERSION,
         "digest": sha256_canonical(summary),
         "summary": summary,
     }
-    _atomic_text(ledger.patch_path(batch_id), canonical(record))
-    return record
 
 
 def authorize_rsh_execution(
@@ -1525,6 +1614,8 @@ def authorize_rsh_execution(
             raise TrialError("execution receipt is invalid")
         if receipt.get("checklist_sha256") != checklist_sha:
             raise TrialError("execution credential is not bound to the registered checklist")
+        if receipt.get("identity") != frozen or not _is_isolated_rsh_execution(receipt):
+            raise TrialError("execution authorization requires independently isolated product runs")
         rows.append(
             {
                 "binding_digest": frozen["binding_digest"],
@@ -1588,6 +1679,116 @@ def _consumed_approval_paths(ledger: Ledger, approval_sha256: str, approval_id: 
     return base / f"{approval_sha256}.json", base / f"id-{safe_id}.json"
 
 
+def _sync_directory(path: Path) -> None:
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _publication_path(bundle: RshP3Workspace) -> Path:
+    return bundle.ledger.root / "pending-rsh-publication.json"
+
+
+def _read_export_pointer(bundle: RshP3Workspace) -> dict:
+    current = read_stable_ref(bundle.export_root, public_pem=bundle.public_pem, key_id=bundle.key_id)
+    if current is None:
+        raise ExportError("export root has no existing stable ref")
+    return current
+
+
+def _recover_publication(bundle: RshP3Workspace) -> None:
+    """Reconcile a prepared test-store move to the signed export commit point under the stable lock."""
+    path = _publication_path(bundle)
+    if not path.exists():
+        return
+    journal = _canonical_file(path)
+    if journal is None or not verify_signature(bundle.trust, "orchestrator", journal):
+        raise AdoptionError("Stage-3 publication journal does not verify")
+    with _publish_lock(bundle.export_root):
+        _reconcile_publication(bundle, journal)
+    path.unlink()
+    _sync_directory(path.parent)
+
+
+def _reconcile_publication(bundle: RshP3Workspace, journal: Mapping[str, Any]) -> None:
+    export = _read_export_pointer(bundle)
+    if export["revision"] == journal["previous_revision"] and export["generation"] == journal["previous"]:
+        committed = False
+    elif export["revision"] == journal["revision"] and export["generation"] == journal["target"]:
+        committed = True
+    else:
+        raise AdoptionError("signed export pointer does not match the pending Stage-3 publication")
+    generation = journal["target"] if committed else journal["previous"]
+    if not committed or bundle.cas_store.current("stable").id != generation:
+        bundle.cas_store.set_ref("stable", generation, by="p3-recovery", reason="reconcile signed export")
+    _sync_directory(bundle.cas_store.refs_dir)
+    consumed = journal["consumed"]
+    if consumed is not None:
+        by_sha, by_id = _consumed_approval_paths(bundle.ledger, consumed["approval_sha256"], consumed["approval_id"])
+        payload = canonical(consumed)
+        for record_path in (by_sha, by_id):
+            if record_path.exists() and record_path.read_text(encoding="utf-8") != payload:
+                raise AdoptionError("approval consumption conflicts with the pending publication")
+            if committed and not record_path.exists():
+                _create_exclusive(record_path, payload)
+            elif not committed:
+                record_path.unlink(missing_ok=True)
+        if by_sha.parent.exists():
+            _sync_directory(by_sha.parent)
+        if not committed:
+            draft = bundle.export_root / "generations" / journal["target"]
+            if draft.exists():
+                manifest = _read_json(draft / "manifest.v1.json")
+                if manifest is None or manifest.get("verification", {}).get("verdictId") != journal["verdict_id"]:
+                    raise AdoptionError("unpublished export draft does not match the pending decision")
+                shutil.rmtree(draft)
+                _sync_directory(draft.parent)
+            bundle.cas_store._drop_generation(journal["target"])
+
+
+def _publish_test_pointer(
+    bundle: RshP3Workspace, *, previous: Mapping[str, Any], target: str, by: str, reason: str,
+    publish: Callable[[], dict], consumed: dict | None = None, verdict_id: str | None = None,
+) -> dict:
+    """Prepare CAS and approval consumption, then commit by publishing export stable last."""
+    if sys.platform != "linux":
+        raise AdoptionError("Stage-3 test publication requires Linux directory durability and locking")
+    path = _publication_path(bundle)
+    journal = {
+        "previous": previous["generation"], "previous_revision": previous["revision"],
+        "target": target, "revision": previous["revision"] + 1, "consumed": consumed, "verdict_id": verdict_id,
+    }
+    journal["signature"] = bundle.trust.sign("orchestrator", journal)
+    _create_exclusive(path, canonical(journal))
+    _sync_directory(path.parent)
+    try:
+        bundle.cas_store.set_ref("stable", target, by=by, reason=reason)
+        _sync_directory(bundle.cas_store.refs_dir)
+        if consumed is not None:
+            paths = _consumed_approval_paths(bundle.ledger, consumed["approval_sha256"], consumed["approval_id"])
+            for record_path in paths:
+                _create_exclusive(record_path, canonical(consumed))
+            _sync_directory(paths[0].parent)
+        result = publish()
+    except Exception:
+        export = _read_export_pointer(bundle)
+        if export["generation"] != target or export["revision"] != journal["revision"]:
+            _recover_publication(bundle)
+            raise
+        # Once the signed pointer is visible the authoritative publication succeeded.
+        manifest = verify_store(bundle.export_root, bundle.public_key_path)
+        result = {**manifest, "store": str(bundle.export_root)}
+    try:
+        _sync_directory(bundle.export_root / "refs")
+        _recover_publication(bundle)
+    except OSError:
+        # The signed pointer committed. The next open can finish journal cleanup.
+        result["recoveryPending"] = True
+    return result
+
+
 def _verify_single_use_approval(
     ledger: Ledger,
     trust: Trust,
@@ -1625,6 +1826,7 @@ def _verify_single_use_approval(
 def _load_and_verify_scores(
     workspace_bundle: RshP3Workspace,
     registered_batch: Mapping[str, Any],
+    authorized_trials: object,
     scores: Sequence[Mapping[str, Any]] | None,
 ) -> list[dict[str, Any]]:
     ledger = workspace_bundle.ledger
@@ -1634,13 +1836,17 @@ def _load_and_verify_scores(
     snaps = _snapshot_index(registered_batch)
 
     loaded: list[dict[str, Any]] = []
+    expected_authorization: list[dict[str, str]] = []
     provided_by_digest: dict[str, Mapping[str, Any]] = {}
     if scores is not None:
         for item in scores:
             if not isinstance(item, Mapping):
                 raise AdoptionError("score entry is not an object")
             require_score_credential(item)
-            provided_by_digest[str(item.get("binding_digest") or "")] = item
+            binding = str(item.get("binding_digest") or "")
+            if binding in provided_by_digest:
+                raise AdoptionError("duplicate ScoreReceipt for one trial")
+            provided_by_digest[binding] = item
 
     for ident in registered_batch["trials"]:
         ident = check_rsh_identity(ident)
@@ -1658,12 +1864,29 @@ def _load_and_verify_scores(
             raise AdoptionError("execution attempts exceed signed retry limit")
         if receipt.get("status") != "finished":
             raise AdoptionError(f"trial {ident['trial_id']} did not finish ({receipt.get('status')})")
+        if not _is_isolated_rsh_execution(receipt):
+            raise AdoptionError(f"trial {ident['trial_id']} has no isolated product execution")
+        facts = receipt["observed_facts"]
+        if (
+            facts.get("provider_endpoint_sha256") != registered_batch.get("provider_endpoint_sha256")
+            or any(facts.get(key) != ident[key] for key in ("runtime", "environment", "permissions", "seed", "reasoning"))
+            or facts.get("route", {}).get("model") != ident["model"]
+        ):
+            raise AdoptionError(f"trial {ident['trial_id']} observed controls do not match its registered identity")
 
         exec_sha = hashlib.sha256(raw_exec).hexdigest()
         ans_sha = hashlib.sha256((dest / "answer.txt").read_bytes()).hexdigest()
         patch_sha = hashlib.sha256((dest / "patch.diff").read_bytes()).hexdigest()
 
         b_digest = str(ident["binding_digest"])
+        expected_authorization.append(
+            {
+                "binding_digest": b_digest,
+                "execution_sha256": exec_sha,
+                "answer_sha256": ans_sha,
+                "patch_sha256": patch_sha,
+            }
+        )
         if scores is not None:
             if b_digest not in provided_by_digest:
                 raise AdoptionError(f"missing ScoreReceipt for trial {ident['trial_id']}")
@@ -1676,6 +1899,8 @@ def _load_and_verify_scores(
             score_obj = parsed_score
 
         require_score_credential(score_obj)
+        if score_obj.get("scoring_source") != "isolated-behavior-observation":
+            raise AdoptionError(f"trial {ident['trial_id']} has no independent isolated score")
         if not verify_signature(trust, "scorer", score_obj):
             raise AdoptionError(f"ScoreReceipt signature invalid for {ident['trial_id']}")
         body = {k: v for k, v in score_obj.items() if k not in ("signature", "score_sha256")}
@@ -1688,6 +1913,8 @@ def _load_and_verify_scores(
             or score_obj.get("batch_id") != batch_id
             or score_obj.get("tree_sha256") != ident["tree_sha256"]
             or score_obj.get("binding_digest") != b_digest
+            or score_obj.get("task_id") != ident["task_id"]
+            or score_obj.get("assertion_sha256") != ident["task_output_digest"]
         ):
             raise AdoptionError(f"ScoreReceipt is not bound to execution for {ident['trial_id']}")
         if not score_obj.get("scoreable"):
@@ -1695,6 +1922,10 @@ def _load_and_verify_scores(
                 f"trial {ident['trial_id']} is not scoreable ({score_obj.get('status')})"
             )
         loaded.append(score_obj)
+    if authorized_trials != expected_authorization:
+        raise AdoptionError("ExecutionAuthorization trial digests do not match the verified trials")
+    if scores is not None and len(provided_by_digest) != len(loaded):
+        raise AdoptionError("provided ScoreReceipts include a trial outside the batch")
     return loaded
 
 
@@ -1720,12 +1951,11 @@ def adopt_rsh_candidate(
     trust = workspace_bundle.trust
     ledger = workspace_bundle.ledger
 
-    if cas_store.library == "production" or workspace_bundle.export_trust.production:
-        if _trusted_executor_id(trust) is None:
-            raise AdoptionError(
-                "production admission is closed until a trusted executor is configured; "
-                "a research credential or a test double is not an execution source"
-            )
+    with cas_store.ref_lock("stable"):
+        cas_store.reread()
+        if cas_store.library == "production" or workspace_bundle.export_trust.production:
+            raise AdoptionError("production admission is closed for Stage-3 manual adoption")
+        _recover_publication(workspace_bundle)
 
     registered = _load_rsh_checklist(ledger, trust, batch_id)
     cand_doc = validate_rsh_policy_doc(candidate_policy)
@@ -1740,6 +1970,12 @@ def adopt_rsh_candidate(
         or content_sha256(cand_tree) != registered["candidate_sha256"]
     ):
         raise AdoptionError("candidate policy digest does not match the registered batch")
+    if sha256_canonical(cand_exp) != registered.get("candidate_experience_sha256"):
+        raise AdoptionError("candidate experience digest does not match the registered batch")
+    try:
+        _verify_rsh_sources(registered, now_utc=_utc_now(), workspace_id=workspace_bundle.workspace_id)
+    except TrialError as exc:
+        raise AdoptionError(str(exc)) from exc
 
     assert_cas_parent(cas_store, registered)
     assert_partition(list(registered["trials"]))
@@ -1748,9 +1984,10 @@ def adopt_rsh_candidate(
         ledger, trust, registered, approval, workspace_path
     )
 
-    patch_doc = _read_json(ledger.patch_path(batch_id))
-    if patch_doc is None or patch_doc.get("contract") != "PatchCollection":
-        raise AdoptionError("adoption needs a collected PatchCollection")
+    patch_doc = _canonical_file(ledger.patch_path(batch_id))
+    parent_doc = parse_rsh_policy_tree(cas_store.tree_of(registered["parent_id"]))
+    if patch_doc != _policy_patch_record(parent_doc, cand_doc):
+        raise AdoptionError("PatchCollection does not match the registered parent and candidate")
 
     auth_doc = _canonical_file(ledger.authorization_path(batch_id))
     if (
@@ -1763,7 +2000,7 @@ def adopt_rsh_candidate(
     ):
         raise AdoptionError("adoption needs an ExecutionAuthorization bound to this batch")
 
-    verified_scores = _load_and_verify_scores(workspace_bundle, registered, scores)
+    verified_scores = _load_and_verify_scores(workspace_bundle, registered, auth_doc.get("trials"), scores)
     train_diff = diff_for(registered, verified_scores, "train")
     promo_diff = diff_for(registered, verified_scores, "promotion")
     expected_train = {
@@ -1782,6 +2019,16 @@ def adopt_rsh_candidate(
     allowed_fields = [field for field in POLICY_FIELDS if field in cand_doc]
     now_iso = _utc_now()
     reason_text = note.strip() or f"Manual Stage-3 adoption for batch {batch_id}"
+    decision = {
+        "batch_sha256": sha256_canonical(registered),
+        "approval_sha256": approval_sha,
+        "authorization_sha256": sha256_canonical(auth_doc),
+        "patch_collection_sha256": sha256_canonical(patch_doc),
+        "score_sha256": [score["score_sha256"] for score in verified_scores],
+        "train": train_diff,
+        "promotion": promo_diff,
+    }
+    verdict_id = f"rsh-p3-{sha256_canonical(decision)}"
 
     with cas_store.ref_lock("stable"):
         cas_store.reread()
@@ -1798,13 +2045,7 @@ def adopt_rsh_candidate(
                 f"stable is {current_cas.id} ({current_cas.content_hash}), not compared parent "
                 f"{registered['parent_id']} ({registered['parent_digest']}); re-evaluate"
             )
-        current_stable = read_stable_ref(
-            workspace_bundle.export_root,
-            public_pem=workspace_bundle.public_pem,
-            key_id=workspace_bundle.key_id,
-        )
-        if current_stable is None:
-            raise AdoptionError("export root has no existing stable ref")
+        current_stable = _read_export_pointer(workspace_bundle)
         if current_stable.get("generation") != registered["parent_id"]:
             raise ParentMoved(
                 f"export stable is {current_stable.get('generation')}, not compared parent "
@@ -1817,20 +2058,31 @@ def adopt_rsh_candidate(
         evidence_files = {
             "batch.json": canonical(registered),
             "approval.json": canonical(dict(approval)),  # type: ignore[arg-type]
+            "decision.json": canonical(decision),
+            "execution-authorization.json": canonical(auth_doc),
+            "patch-collection.json": canonical(patch_doc),
+            "scores.json": canonical(verified_scores),
             "train.json": canonical(train_diff),
             "promotion.json": canonical(promo_diff),
         }
-        new_gen = cas_store.commit(
-            registered["parent_id"],
-            cand_tree,
-            kind="manual",
-            note=reason_text,
-            ref=None,
-            evidence=evidence_files,
-        )
+        new_gen = cas_store.find_by_hash(registered["candidate_digest"])
+        if new_gen is None:
+            new_gen = cas_store.commit(
+                registered["parent_id"], cand_tree, kind="manual", note=reason_text, ref=None, evidence=evidence_files,
+            )
+        elif (
+            (workspace_bundle.export_root / "generations" / new_gen.id).exists()
+            or cas_store.tree_of(new_gen.id) != cand_tree
+            or any(
+                not (path := cas_store.evidence_dir(new_gen.id) / name).is_file()
+                or path.read_text(encoding="utf-8") != payload for name, payload in evidence_files.items()
+            )
+        ):
+            raise AdoptionError("candidate tree already exists outside this pending Stage-3 decision")
         next_revision = int(current_stable["revision"]) + 1
-        try:
-            export_res = write_policy_export(
+
+        def publish() -> dict:
+            return write_policy_export(
                 workspace_bundle.export_root,
                 private_key=private_key,
                 key_id=workspace_bundle.key_id,
@@ -1851,24 +2103,26 @@ def adopt_rsh_candidate(
                 parent_manifest_digest=str(current_stable["manifestDigest"]),
                 last_usable_generation_id=current_cas.id,
                 summary="Restricted test export. Not a production adoption.",
+                verdict_id=verdict_id,
                 trust=workspace_bundle.export_trust,
             )
-        except Exception as exc:
-            cas_store._drop_generation(new_gen.id)
-            raise AdoptionError(f"export publish failed: {exc}") from exc
 
-        consumed_record = canonical(
-            {
+        export_res = _publish_test_pointer(
+            workspace_bundle,
+            previous=current_stable,
+            target=new_gen.id,
+            by="manual-adopt",
+            reason=reason_text,
+            publish=publish,
+            verdict_id=verdict_id,
+            consumed={
                 "approval_id": approval_id,
                 "approval_sha256": approval_sha,
                 "batch_id": batch_id,
                 "generation": new_gen.id,
                 "consumed_at": now_iso,
-            }
+            },
         )
-        _create_exclusive(by_sha, consumed_record)
-        _create_exclusive(by_id, consumed_record)
-        cas_store.set_ref("stable", new_gen.id, by="manual-adopt", reason=reason_text)
 
     return {
         "generation": new_gen.id,
@@ -1890,34 +2144,43 @@ def rollback_rsh_candidate(
     reason: str = "",
     by: str = "rollback",
 ) -> dict[str, Any]:
-    """Atomically roll back both the CAS store and the ``export_v1`` test pointer."""
+    """Roll back the independent test-store pointer and reconcile the CAS copy."""
     cas_store = workspace_bundle.cas_store
     with cas_store.ref_lock("stable"):
-        cas_store._require_generation_id(target_generation_id)
+        cas_store.reread()
+        if cas_store.library == "production" or workspace_bundle.export_trust.production:
+            raise AdoptionError("production admission is closed for Stage-3 rollback")
+        _recover_publication(workspace_bundle)
+        try:
+            cas_store._require_intact(target_generation_id)
+        except StoreError as exc:
+            raise ExportError("rollback target is not an intact CAS generation") from exc
         cas_store._guard_stable_move("stable", target_generation_id, by=by)
-        current_stable = read_stable_ref(
-            workspace_bundle.export_root,
-            public_pem=workspace_bundle.public_pem,
-            key_id=workspace_bundle.key_id,
+        current_stable = _read_export_pointer(workspace_bundle)
+        if cas_store.current("stable").id != current_stable["generation"]:
+            raise AdoptionError("CAS and export stable pointers disagree")
+        rollback_reason = reason or f"rolled back to {target_generation_id}"
+
+        def publish() -> dict:
+            return rollback_policy_export(
+                workspace_bundle.export_root,
+                private_key=private_key,
+                key_id=workspace_bundle.key_id,
+                public_pem=workspace_bundle.public_pem,
+                workspace_id=workspace_bundle.workspace_id,
+                target_generation_id=target_generation_id,
+                revision=int(current_stable["revision"]) + 1,
+                updated_at=_utc_now(),
+                reason=rollback_reason,
+                by=by,
+                require_ancestor=True,
+                trust=workspace_bundle.export_trust,
+            )
+
+        res = _publish_test_pointer(
+            workspace_bundle, previous=current_stable, target=target_generation_id,
+            by=by, reason=rollback_reason, publish=publish,
         )
-        if current_stable is None:
-            raise ExportError("export root has no existing refs/stable.json")
-        next_revision = int(current_stable["revision"]) + 1
-        res = rollback_policy_export(
-            workspace_bundle.export_root,
-            private_key=private_key,
-            key_id=workspace_bundle.key_id,
-            public_pem=workspace_bundle.public_pem,
-            workspace_id=workspace_bundle.workspace_id,
-            target_generation_id=target_generation_id,
-            revision=next_revision,
-            updated_at=_utc_now(),
-            reason=reason or f"rolled back to {target_generation_id}",
-            by=by,
-            require_ancestor=True,
-            trust=workspace_bundle.export_trust,
-        )
-        cas_store.rollback(target_generation_id, name="stable", by=by)
         verified = verify_store(workspace_bundle.export_root, workspace_bundle.public_key_path)
     return {
         "generation": res["generation"],
@@ -1966,7 +2229,7 @@ def open_rsh_p3_bundle(
         public_pem=pub_pem,
         key_id=key_id,
     )
-    return RshP3Workspace(
+    bundle = RshP3Workspace(
         root=root,
         workspace_id=workspace_id,
         cas_store=cas_store,
@@ -1980,6 +2243,10 @@ def open_rsh_p3_bundle(
         public_pem=pub_pem,
         public_key_path=Path(public_key_path),
     )
+    if not production and cas_store.library != "production" and _publication_path(bundle).exists():
+        with cas_store.ref_lock("stable"):
+            _recover_publication(bundle)
+    return bundle
 
 
 __all__ = [

@@ -1052,6 +1052,7 @@ def write_policy_export(
     parent_manifest_digest: str | None = None,
     last_usable_generation_id: str | None = None,
     summary: str = "Restricted policy export",
+    verdict_id: str | None = None,
     research_store: Path | None = None,
     workspace: Path | None = None,
     payload_kind: str = "policy-bundle",
@@ -1118,7 +1119,7 @@ def write_policy_export(
         },
         "lastUsableGenerationId": last_usable_generation_id,
         "verification": {
-            "verdictId": f"verdict-{generation_id}",
+            "verdictId": verdict_id if verdict_id is not None else f"verdict-{generation_id}",
             "passed": True,
             "evaluatedAt": created_at,
             "summary": summary,

@@ -24,6 +24,9 @@ jobs:
       - name: Install the export signer
         run: python -m pip install --disable-pip-version-check cryptography
 
+      - name: Prepare isolated Stage-3 scoring
+        run: bash rsh/Scripts/ci/prepare-ci-bubblewrap.sh
+
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then

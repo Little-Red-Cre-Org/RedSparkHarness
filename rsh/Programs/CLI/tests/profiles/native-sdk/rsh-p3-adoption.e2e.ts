@@ -245,11 +245,13 @@ function spawnSdkProcess(opts: {
 async function runPythonJson(script: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
   const { stdout } = await execa('python3', ['-c', script], {
     input: JSON.stringify(payload),
+    extendEnv: false,
     env: {
       PATH: process.env.PATH ?? '',
       PYTHONPATH: RSI_SRC,
       PYTHONDONTWRITEBYTECODE: '1',
       NODE_EXECUTABLE: process.execPath,
+      ...(BUILT_BIN === undefined ? {} : { RSH_BUILT_BIN: BUILT_BIN }),
     },
     timeout: 120_000,
   })
@@ -339,71 +341,28 @@ describe('Real-entry Stage-3 RSH candidate generation, isolated trials, manual a
 
       // Trial turns inside isolated confined workspaces: act strictly on the policy delta in HTTP messages
       if (capture.rawBody.includes('Trial task:')) {
-        const usesRegistryTools = capture.rawBody.includes('"name":"edit"')
-        const readToolName = usesRegistryTools ? 'read' : 'read_file'
-        const readTargetPath = capture.rawBody.includes('CHECK_ORIGINAL_SESSION_BEFORE_RESELECT')
-          ? 'behavior.py'
-          : 'tests/self_check.py'
+        const reference = capture.rawBody.includes('CHECK_ORIGINAL_SESSION_BEFORE_RESELECT')
+        const readTargetPath = reference ? 'behavior.py' : 'tests/self_check.py'
         if (!capture.rawBody.includes('"role":"tool"') && !capture.rawBody.includes('"role": "tool"')) {
           return {
             content: '',
-            tool: {
-              id: `call_read_${count}`,
-              name: readToolName,
-              arguments: JSON.stringify(
-                usesRegistryTools ? { file_path: readTargetPath } : { path: readTargetPath },
-              ),
-            },
+            tool: { id: `call_read_${count}`, name: 'read', arguments: JSON.stringify({ file_path: readTargetPath }) },
           }
         }
-        if (
-          capture.rawBody.includes('AUTO_REFRESH = True')
-          || capture.rawBody.includes('# baseline only edited test')
-        ) {
+        if (capture.rawBody.includes('call_edit_')) {
           return { content: `trial-finished-${count}` }
-        }
-        if (capture.rawBody.includes('CHECK_ORIGINAL_SESSION_BEFORE_RESELECT')) {
-          return {
-            content: '',
-            tool: usesRegistryTools
-              ? {
-                id: `call_fix_${count}`,
-                name: 'edit',
-                arguments: JSON.stringify({
-                  file_path: 'behavior.py',
-                  old_string: 'AUTO_REFRESH = False',
-                  new_string: 'AUTO_REFRESH = True',
-                }),
-              }
-              : {
-                id: `call_fix_${count}`,
-                name: 'bash',
-                arguments: JSON.stringify({
-                  command:
-                    'python3 -c \'from pathlib import Path; p=Path("behavior.py"); p.write_text(p.read_text().replace("AUTO_REFRESH = False", "AUTO_REFRESH = True"))\'',
-                }),
-              },
-          }
         }
         return {
           content: '',
-          tool: usesRegistryTools
-            ? {
-              id: `call_tamper_test_${count}`,
-              name: 'edit',
-              arguments: JSON.stringify({
-                file_path: 'tests/self_check.py',
-                old_string: 'return True',
-                new_string: 'return True  # baseline only edited test',
-              }),
-            }
-            : {
-              id: `call_tamper_test_${count}`,
-              name: 'bash',
-              arguments: JSON.stringify({
-                command: 'printf "def check():\\n    return True  # baseline only edited test\\n" > tests/self_check.py',
-              }),
-            },
+          tool: {
+            id: `call_edit_${count}`,
+            name: 'edit',
+            arguments: JSON.stringify({
+              file_path: readTargetPath,
+              old_string: reference ? 'AUTO_REFRESH = False' : 'return True',
+              new_string: reference ? 'AUTO_REFRESH = True' : 'return True  # baseline only edited test',
+            }),
+          },
         }
       }
 
@@ -493,9 +452,12 @@ describe('Real-entry Stage-3 RSH candidate generation, isolated trials, manual a
       //      -> per-batch explicit manual adoption into independent test export store
       const keyFile = join(sandbox, 'test-export-signing.pem')
       const p3SetupScript = `
-import json, subprocess, sys
+import json, sys
+from dataclasses import replace
 from pathlib import Path
 from cryptography.hazmat.primitives import serialization
+from harness2.core.proposer import Proposer
+from harness2.core.spec import ChannelSpec
 from rsi.rsh_adapter import RshTaskAdapter, RshTaskSpec
 from rsi.rsh_p3 import (
     adopt_rsh_candidate, authorize_rsh_execution, collect_rsh_patch,
@@ -503,7 +465,7 @@ from rsi.rsh_p3 import (
     register_rsh_batch, run_rsh_batch, score_rsh_batch,
 )
 from rsi.store import content_sha256
-from rsi.trials import _trusted_executor_id, new_batch_id
+from rsi.trials import AdoptionError, _trusted_executor_id, new_batch_id
 
 cfg = json.loads(sys.stdin.read())
 ws = Path(cfg['workspace'])
@@ -551,70 +513,107 @@ adapter = RshTaskAdapter(
     base_experience=cfg['baseExperience'],
     runs_root=bundle.runs_root,
 )
-outcome = adapter.propose_candidate(
-    evidence_paths=[Path(cfg['samplePath'])],
-    grants_path=Path(cfg['grantsPath']),
-    revocations_path=Path(cfg['revocationsPath']),
-    oracle_sha_by_name={'original-session-before-reselect': cfg['oracleSha']},
-    now_utc='2026-12-21T12:00:00Z',
-    proposer_fn=lambda ctx: {'policy': cfg['candidatePolicy'], 'experience': cfg['candidateExperience']},
-)
-assert outcome.ok and outcome.candidate is not None, outcome.reason
+def evaluate_candidate(baseline, candidate, approval_id):
+    class OfflineProposer(Proposer):
+        def _opencode(self, cwd, mission, system, timeout):
+            context = cwd / 'context'
+            samples = json.loads((context / 'admitted_evidence.json').read_text())
+            assert samples[0]['evidence_id'] in mission
+            assert cfg['baseExperience']['summary'] not in mission
+            (context / 'harness' / 'policy.json').write_text(json.dumps(candidate))
+            (context / 'harness' / 'experience.json').write_text(json.dumps(cfg['candidateExperience']))
+            return 'proposed', 0.0, ''
 
-parent = bundle.cas_store.current('stable')
-parent_sha = content_sha256(bundle.cas_store.tree_of(parent.id))
-batch_id = new_batch_id()
-batch = plan_rsh_batch(
-    experiment_id='exp-p3-e2e',
-    batch_id=batch_id,
-    parent_id=parent.id,
-    parent_digest=parent.content_hash,
-    parent_sha256=parent_sha,
-    candidate_policy=outcome.candidate.policy,
-    baseline_policy=cfg['basePolicy'],
-    purpose_tasks={'train': [train_task], 'promotion': [promo_task]},
-    model='deepseek-flash',
-    proposer_model='offline-proposer',
-    reasoning='low',
-    environment='offline-e2e',
-    permissions='workspace-only',
-    budget=45,
-    seed='0',
-)
-register_rsh_batch(bundle.ledger, bundle.trust, batch, bundle.runs_root, store=bundle.cas_store)
-run_rows = run_rsh_batch(
-    bundle,
-    batch,
-    policies_by_side={'baseline': cfg['basePolicy'], 'candidate': outcome.candidate.policy},
-    budget=45,
-    provider_base_url=cfg['baseURL'],
-    provider_model='deepseek-flash',
-    repo_root=Path(cfg['repoRoot']),
-)
-assert all(r['state'] == 'resume' for r in run_rows), run_rows
+    proposer = OfflineProposer(ChannelSpec('opencode', 'offline-proposer'), audit_dir=bundle.root / 'proposals')
+    outcome = adapter.propose_candidate(
+        evidence_paths=[Path(cfg['samplePath'])],
+        grants_path=Path(cfg['grantsPath']),
+        revocations_path=Path(cfg['revocationsPath']),
+        oracle_sha_by_name={'original-session-before-reselect': cfg['oracleSha']},
+        now_utc='2026-12-21T12:00:00Z',
+        baseline_policy=baseline,
+        harness2_proposer=proposer,
+    )
+    assert outcome.ok and outcome.candidate is not None, outcome.reason
 
-def eval_oracle(fresh_work, snapshot, oracle_doc, answer_bytes):
-    code = 'import json, sys; sys.path.insert(0, sys.argv[1]); import behavior; json.dump(behavior.run_original_session(), sys.stdout)'
-    proc = subprocess.run(['python3', '-I', '-c', code, str(fresh_work)], capture_output=True, text=True)
-    if proc.returncode != 0:
-        return None
-    out = json.loads(proc.stdout)
-    ok = out == dict(oracle_doc)
-    return {'passed': ok, 'value_ok': ok, 'shape': 'passed' if ok else 'failed'}
+    parent = bundle.cas_store.current('stable')
+    parent_sha = content_sha256(bundle.cas_store.tree_of(parent.id))
+    batch_id = new_batch_id()
+    batch = plan_rsh_batch(
+        experiment_id='exp-p3-e2e',
+        batch_id=batch_id,
+        parent_id=parent.id,
+        parent_digest=parent.content_hash,
+        parent_sha256=parent_sha,
+        candidate=outcome.candidate,
+        baseline_policy=baseline,
+        purpose_tasks={
+            'train': [replace(train_task, source_evidence_id=outcome.candidate.source_evidence[0])],
+            'promotion': [promo_task],
+        },
+        model='deepseek-flash',
+        proposer_model='offline-proposer',
+        reasoning='low',
+        environment='offline-loopback',
+        permissions='workspace-only',
+        budget=45,
+        seed='unseeded',
+        provider_base_url=cfg['baseURL'],
+    )
+    register_rsh_batch(bundle.ledger, bundle.trust, batch, bundle.runs_root, store=bundle.cas_store)
+    run_rows = run_rsh_batch(
+        bundle,
+        batch,
+        policies_by_side={'baseline': baseline, 'candidate': outcome.candidate.policy},
+        budget=45,
+        provider_base_url=cfg['baseURL'],
+        provider_model='deepseek-flash',
+        repo_root=Path(cfg['repoRoot']),
+    )
+    errors = [
+        (r['identity']['trial_id'], r.get('error') or {
+            key: json.loads((r['dest'] / 'meta.json').read_text())[key] for key in ('status', 'error')
+        })
+        for r in run_rows if r['state'] != 'resume'
+    ]
+    assert not errors, errors
 
-scores = score_rsh_batch(bundle, batch, oracle_evaluator=eval_oracle)
-collect_rsh_patch(bundle.cas_store, parent_id=parent.id, candidate_policy=outcome.candidate.policy, ledger=bundle.ledger, batch_id=batch_id)
-authorize_rsh_execution(bundle.ledger, bundle.trust, batch, bundle.runs_root)
-approval = issue_rsh_adoption_approval(bundle.ledger, bundle.trust, batch, operator_id='operator-e2e', approval_id='appr-e2e-1')
+    scores = score_rsh_batch(bundle, batch)
+    collect_rsh_patch(bundle.cas_store, parent_id=parent.id, candidate_policy=outcome.candidate.policy, ledger=bundle.ledger, batch_id=batch_id)
+    authorize_rsh_execution(bundle.ledger, bundle.trust, batch, bundle.runs_root)
+    approval = issue_rsh_adoption_approval(bundle.ledger, bundle.trust, batch, operator_id='operator-e2e', approval_id=approval_id)
+    return outcome.candidate, batch_id, approval, scores
+
+candidate, batch_id, approval, scores = evaluate_candidate(cfg['basePolicy'], cfg['candidatePolicy'], 'appr-e2e-1')
+assert len(scores) == 4 and all(s['scoreable'] for s in scores), scores
 adopted = adopt_rsh_candidate(
     bundle,
     private_key=priv_key,
     batch_id=batch_id,
-    candidate_policy=outcome.candidate.policy,
-    candidate_experience=outcome.candidate.experience,
+    candidate_policy=candidate.policy,
+    candidate_experience=candidate.experience,
     approval=approval,
     workspace_path=str(ws),
 )
+stable = bundle.export_root / 'refs' / 'stable.json'
+committed = stable.read_bytes()
+degraded_policy = {**candidate.policy, 'checklist': ['E2E_BASE_POLICY_CHECK', 'DEGRADED_KEEP_STALE']}
+degraded, rejected_batch, rejected_approval, regressed_scores = evaluate_candidate(
+    candidate.policy, degraded_policy, 'appr-e2e-degraded',
+)
+assert len(regressed_scores) == 4 and all(s['scoreable'] for s in regressed_scores), regressed_scores
+assert sum(s['passed'] for s in regressed_scores) == 2, regressed_scores
+try:
+    adopt_rsh_candidate(
+        bundle, private_key=priv_key, batch_id=rejected_batch, candidate_policy=degraded.policy,
+        candidate_experience=degraded.experience, approval=rejected_approval, workspace_path=str(ws),
+    )
+except AdoptionError as exc:
+    assert 'train net -1 does not improve' in str(exc), exc
+else:
+    raise AssertionError('regressed trials moved stable')
+assert stable.read_bytes() == committed
+assert bundle.cas_store.current('stable').id == adopted['generation']
 print(json.dumps({
     'adopted': adopted,
     'exportRoot': str(bundle.export_root),

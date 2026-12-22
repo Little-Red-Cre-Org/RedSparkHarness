@@ -25,15 +25,17 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives import serialization
 
 from rsi import improve
 from rsi.cli import main as cli_main
-from rsi.contracts import POLICY_PAYLOAD, canonical, policy_bundle_document, rsh_session_policy_ok
+from rsi.contracts import POLICY_PAYLOAD, canonical, policy_bundle_document, rsh_session_policy_ok, sha256_canonical
 from rsi.export_v1 import ExportError, ExportTrust, verify_store, write_policy_export
 from rsi.rsh_adapter import (
     RshAdapterError,
+    RshPolicyCandidate,
     RshTaskAdapter,
     RshTaskSpec,
     admit_rsh_evidence,
@@ -46,6 +48,7 @@ from rsi.rsh_p3 import (
     collect_rsh_patch,
     init_rsh_p3_test_store,
     issue_rsh_adoption_approval,
+    open_rsh_p3_bundle,
     plan_rsh_batch,
     register_rsh_batch,
     rollback_rsh_candidate,
@@ -106,6 +109,8 @@ GOOD_EXPERIENCE = {
         }
     ],
 }
+
+OFFLINE_ENDPOINT = "http://127.0.0.1:1/v1"
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -224,29 +229,6 @@ def _write_evidence_fixture(
     return sample_path, grants_path, revocations_path
 
 
-def _hidden_oracle_evaluator(
-    fresh_work: Path, snapshot: Mapping, oracle_doc: Mapping, answer_bytes: bytes
-) -> dict | None:
-    del snapshot, answer_bytes
-    code = (
-        "import json, sys\n"
-        "sys.path.insert(0, sys.argv[1])\n"
-        "import behavior\n"
-        "json.dump(behavior.run_original_session(), sys.stdout)\n"
-    )
-    proc = subprocess.run(
-        ["python3", "-I", "-c", code, str(fresh_work)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if proc.returncode != 0:
-        return None
-    out = json.loads(proc.stdout)
-    passed = out == dict(oracle_doc)
-    return {"passed": passed, "value_ok": passed, "shape": "passed" if passed else "failed"}
-
-
 class RshP3Tests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="rsh-p3-unit-")
@@ -273,6 +255,7 @@ class RshP3Tests(unittest.TestCase):
             assertion_name="original-session-before-reselect",
             assertion_version=self.oracle_sha,
             entry_profile="native-headless",
+            source_evidence_id="tev_0123456789abcdef",
         )
         self.promo_task = RshTaskSpec(
             id="rsh-promo-watcher",
@@ -288,15 +271,33 @@ class RshP3Tests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def _adapter(self) -> RshTaskAdapter:
+    def _adapter(self, *, base_experience=BASE_EXPERIENCE) -> RshTaskAdapter:
         return RshTaskAdapter(
             workspace_scope="ws_p3fixture01",
             workspace_root=self.workspace,
             tasks=[self.train_task, self.promo_task],
             base_policy=BASE_POLICY,
-            base_experience=BASE_EXPERIENCE,
+            base_experience=base_experience,
             runs_root=self.bundle.runs_root,
         )
+
+    def _propose(self, policy: dict, experience: dict | None = None) -> RshPolicyCandidate:
+        sample, grants, revocations = _write_evidence_fixture(
+            self.root / "batch-evidence",
+            workspace=self.workspace,
+            repo_snapshot=self.repo_snapshot,
+            oracle_sha=self.oracle_sha,
+        )
+        outcome = self._adapter(base_experience=None).propose_candidate(
+            evidence_paths=[sample],
+            grants_path=grants,
+            revocations_path=revocations,
+            oracle_sha_by_name={"original-session-before-reselect": self.oracle_sha},
+            now_utc="2026-12-21T12:00:00Z",
+            proposer_fn=lambda ctx: {"policy": policy, "experience": experience},
+        )
+        assert outcome.candidate is not None, outcome.reason
+        return outcome.candidate
 
     def _register_and_run(
         self,
@@ -306,6 +307,7 @@ class RshP3Tests(unittest.TestCase):
         evaluator=None,
         budget: int = 30,
         retry_limit: int = 0,
+        candidate_experience: dict | None = None,
     ) -> tuple[dict, list[dict]]:
         parent = self.bundle.cas_store.current("stable")
         parent_tree = self.bundle.cas_store.tree_of(parent.id)
@@ -316,17 +318,18 @@ class RshP3Tests(unittest.TestCase):
             parent_id=parent.id,
             parent_digest=parent.content_hash,
             parent_sha256=content_sha256(parent_tree),
-            candidate_policy=candidate_policy,
+            candidate=self._propose(candidate_policy, candidate_experience),
             baseline_policy=BASE_POLICY,
             purpose_tasks={"train": [self.train_task], "promotion": [self.promo_task]},
             model="offline-sim",
-            proposer_model="offline-proposer",
+            proposer_model="manual",
             reasoning="low",
-            environment="offline-test",
+            environment="offline-loopback",
             permissions="workspace-only",
             budget=budget,
-            seed="0",
+            seed="unseeded",
             retry_limit=retry_limit,
+            provider_base_url=OFFLINE_ENDPOINT,
         )
         register_rsh_batch(
             self.bundle.ledger,
@@ -357,17 +360,47 @@ class RshP3Tests(unittest.TestCase):
                 "confined": False,
             }
 
-        run_rsh_batch(
-            self.bundle,
-            batch,
-            policies_by_side={"baseline": BASE_POLICY, "candidate": candidate_policy},
-            budget=budget,
-            trial_runner_fn=runner_fn or default_runner,
-        )
+        def fixture_launcher(*, cmd, workspace, rsh_home, stdin_text=None, **kwargs):
+            store = rsh_home / "rsi" / "stores" / self.bundle.workspace_id
+            generation = store / "generations" / "g0001"
+            policy = json.loads((generation / "policy.json").read_text())
+            manifest = json.loads((generation / "manifest.v1.json").read_text())
+            provider = "deepseek" if "native-headless" in cmd else "deepseek-official"
+            route = {"provider": provider, "model": "offline-sim"}
+            events = [
+                {},
+                {"type": "policy/applied", "data": {
+                    "workspaceId": self.bundle.workspace_id, "status": "applied", "generationId": "g0001",
+                    "manifestDigest": manifest["manifestDigest"], "policyDigest": manifest["policySnapshot"]["digest"],
+                    "experienceDigest": None,
+                }},
+                {"type": "request/header", "data": {"header": {
+                    "config": {**route, "reasoningEffort": "low"},
+                    "tools": [{"name": "read"}, {"name": "edit"}, {"name": "write"}],
+                }}},
+                {"type": "assistant/message", "data": {"message": {"source": {"kind": "model", **route}}}},
+            ]
+            (rsh_home / "sessions").mkdir()
+            (rsh_home / "sessions" / "fixture.jsonl").write_text("\n".join(map(json.dumps, events)) + "\n")
+            default_runner(workspace, policy, {"side": "fixture"})
+            stdout = "finished" if stdin_text is None else json.dumps({"rc": 0, "stdout": "finished"})
+            return 0, stdout, "", False
+
+        with patch("rsi.rsh_p3.run_candidate", side_effect=fixture_launcher):
+            run_rsh_batch(
+                self.bundle,
+                batch,
+                policies_by_side={"baseline": BASE_POLICY, "candidate": candidate_policy},
+                budget=budget,
+                provider_base_url=OFFLINE_ENDPOINT,
+                provider_model="offline-sim",
+                built_bin=self.root / "fixture-dsh.mjs",
+                trial_runner_fn=runner_fn,
+            )
         scores = score_rsh_batch(
             self.bundle,
             batch,
-            oracle_evaluator=evaluator or _hidden_oracle_evaluator,
+            oracle_evaluator=evaluator,
         )
         collect_rsh_patch(
             self.bundle.cas_store,
@@ -376,12 +409,13 @@ class RshP3Tests(unittest.TestCase):
             ledger=self.bundle.ledger,
             batch_id=batch_id,
         )
-        authorize_rsh_execution(
-            self.bundle.ledger,
-            self.bundle.trust,
-            batch,
-            self.bundle.runs_root,
-        )
+        if runner_fn is None:
+            authorize_rsh_execution(
+                self.bundle.ledger,
+                self.bundle.trust,
+                batch,
+                self.bundle.runs_root,
+            )
         return batch, scores
 
     # -- Adapter & Negative Evidence Rules -----------------------------------
@@ -499,7 +533,7 @@ class RshP3Tests(unittest.TestCase):
     # -- Positive Adoption & Rollback ----------------------------------------
 
     def test_manual_adoption_single_use_and_rollback(self) -> None:
-        batch, _scores = self._register_and_run(GOOD_CANDIDATE_POLICY)
+        batch, _scores = self._register_and_run(GOOD_CANDIDATE_POLICY, candidate_experience=GOOD_EXPERIENCE)
         approval = issue_rsh_adoption_approval(
             self.bundle.ledger,
             self.bundle.trust,
@@ -523,6 +557,9 @@ class RshP3Tests(unittest.TestCase):
         verified = verify_store(self.bundle.export_root, self.bundle.public_key_path)
         self.assertEqual(verified["generation"], "g0002")
         self.assertEqual(verified["revision"], 2)
+        manifest = json.loads((self.bundle.export_root / "generations/g0002/manifest.v1.json").read_text())
+        decision = json.loads((self.bundle.cas_store.evidence_dir("g0002") / "decision.json").read_text())
+        self.assertEqual(manifest["verification"]["verdictId"], f"rsh-p3-{sha256_canonical(decision)}")
 
         # Reusing the exact same approval on a second batch is refused
         with self.assertRaises(AdoptionError):
@@ -531,6 +568,7 @@ class RshP3Tests(unittest.TestCase):
                 private_key=self.priv_key,
                 batch_id=batch["batch_id"],
                 candidate_policy=GOOD_CANDIDATE_POLICY,
+                candidate_experience=GOOD_EXPERIENCE,
                 approval=approval,
                 workspace_path=str(self.workspace),
             )
@@ -556,6 +594,115 @@ class RshP3Tests(unittest.TestCase):
                 target_generation_id="g9999",
             )
         self.assertEqual(verify_store(self.bundle.export_root, self.bundle.public_key_path)["generation"], "g0001")
+
+    def test_research_execution_is_not_an_adoption_source(self) -> None:
+        def research_runner(workspace, policy, ident):
+            if ident["side"] == "candidate":
+                behavior = workspace / "behavior.py"
+                behavior.write_text(behavior.read_text().replace("AUTO_REFRESH = False", "AUTO_REFRESH = True"))
+            return {"rc": 0, "stdout": "synthetic result", "model": "offline-sim", "confined": True}
+
+        batch, scores = self._register_and_run(GOOD_CANDIDATE_POLICY, runner_fn=research_runner)
+        self.assertTrue(all(score["synthetic"] for score in scores))
+        self.assertEqual(sum(score["passed"] for score in scores), 2)
+        approval = issue_rsh_adoption_approval(self.bundle.ledger, self.bundle.trust, batch, operator_id="op")
+        with self.assertRaisesRegex(TrialError, "authorization requires independently isolated product runs"):
+            authorize_rsh_execution(self.bundle.ledger, self.bundle.trust, batch, self.bundle.runs_root)
+        with self.assertRaisesRegex(AdoptionError, "needs an ExecutionAuthorization"):
+            adopt_rsh_candidate(self.bundle, private_key=self.priv_key, batch_id=batch["batch_id"],
+                                candidate_policy=GOOD_CANDIDATE_POLICY, approval=approval)
+        self.assertEqual(self.bundle.cas_store.current("stable").id, "g0001")
+
+    def test_adoption_rechecks_live_evidence_and_decision_material(self) -> None:
+        batch, _ = self._register_and_run(GOOD_CANDIDATE_POLICY, candidate_experience=GOOD_EXPERIENCE)
+        approval = issue_rsh_adoption_approval(self.bundle.ledger, self.bundle.trust, batch, operator_id="op")
+        source, = batch["evidence_sources"]
+        self.assertEqual(source["evidence_id"], self.train_task.source_evidence_id)
+        self.assertEqual(len(source["observation_digest"]), 64)
+        ref = self.bundle.export_root / "refs/stable.json"
+        before = ref.read_bytes()
+
+        def adopt(experience):
+            return adopt_rsh_candidate(self.bundle, private_key=self.priv_key, batch_id=batch["batch_id"],
+                                       candidate_policy=GOOD_CANDIDATE_POLICY, approval=approval,
+                                       candidate_experience=experience)
+
+        with self.assertRaisesRegex(AdoptionError, "candidate experience digest"):
+            adopt(BASE_EXPERIENCE)
+        auth_path = self.bundle.ledger.authorization_path(batch["batch_id"])
+        auth_before = auth_path.read_text()
+        auth = json.loads(auth_before)
+        auth["trials"][0]["patch_sha256"] = "0" * 64
+        auth["signature"] = self.bundle.trust.sign("execution", auth)
+        auth_path.write_text(canonical(auth))
+        with self.assertRaisesRegex(AdoptionError, "ExecutionAuthorization trial digests"):
+            adopt(GOOD_EXPERIENCE)
+        auth_path.write_text(auth_before)
+        patch_path = self.bundle.ledger.patch_path(batch["batch_id"])
+        patch_before = patch_path.read_text()
+        patch_doc = json.loads(patch_before)
+        patch_doc["digest"] = "0" * 64
+        patch_path.write_text(canonical(patch_doc))
+        with self.assertRaisesRegex(AdoptionError, "PatchCollection does not match"):
+            adopt(GOOD_EXPERIENCE)
+        patch_path.write_text(patch_before)
+        evidence_path = Path(source["evidence_path"])
+        evidence_before = evidence_path.read_bytes()
+        updated = json.loads(evidence_before)
+        updated["redacted_result"]["exit_code"] = 1
+        _write_json(evidence_path, updated)
+        with self.assertRaisesRegex(AdoptionError, "observation or its grant changed"):
+            adopt(GOOD_EXPERIENCE)
+        evidence_path.write_bytes(evidence_before)
+        _write_json(Path(source["revocations_path"]), {
+            "schema": "RevocationList.v1", "grants": [{"grant_id": source["grant_id"], "effect": "replay-forbidden"}],
+        })
+        with self.assertRaisesRegex(AdoptionError, "revoked-grant"):
+            adopt(GOOD_EXPERIENCE)
+        self.assertEqual(ref.read_bytes(), before)
+
+    def test_publish_recovery_uses_the_signed_stable_pointer(self) -> None:
+        batch, _ = self._register_and_run(GOOD_CANDIDATE_POLICY)
+        approval = issue_rsh_adoption_approval(self.bundle.ledger, self.bundle.trust, batch, operator_id="op")
+        export_ref = self.bundle.export_root / "refs/stable.json"
+        before = export_ref.read_bytes()
+        journal = self.bundle.ledger.root / "pending-rsh-publication.json"
+
+        def adopt():
+            return adopt_rsh_candidate(self.bundle, private_key=self.priv_key, batch_id=batch["batch_id"],
+                                       candidate_policy=GOOD_CANDIDATE_POLICY, approval=approval)
+
+        with patch("rsi.rsh_p3.write_policy_export", side_effect=OSError("test publish failure")):
+            with self.assertRaisesRegex(OSError, "test publish failure"):
+                adopt()
+        self.assertEqual(export_ref.read_bytes(), before)
+        self.assertEqual(self.bundle.cas_store.current("stable").id, "g0001")
+        self.assertFalse(journal.exists())
+        with patch("rsi.rsh_p3.write_policy_export", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                adopt()
+        self.assertTrue(journal.exists())
+        reopened = open_rsh_p3_bundle(root=self.bundle.root, workspace_root=self.workspace,
+                                     workspace_id=self.bundle.workspace_id, public_key_path=self.bundle.public_key_path)
+        self.assertFalse(journal.exists())
+        self.assertEqual(reopened.cas_store.current("stable").id, "g0001")
+        self.assertEqual(export_ref.read_bytes(), before)
+        self.assertEqual(tuple((self.bundle.ledger.root / "consumed_approvals").iterdir()), ())
+
+        def fail_after_publish(*args, **kwargs):
+            write_policy_export(*args, **kwargs)
+            raise OSError("after signed pointer replaced")
+
+        with patch("rsi.rsh_p3.write_policy_export", side_effect=fail_after_publish):
+            adopted = adopt()
+        committed = export_ref.read_bytes()
+        self.assertEqual(reopened.cas_store.current("stable").id, adopted["generation"])
+        self.assertEqual(len(list((self.bundle.ledger.root / "consumed_approvals").iterdir())), 2)
+        with patch("rsi.rsh_p3.rollback_policy_export", side_effect=OSError("rollback publish failure")):
+            with self.assertRaisesRegex(OSError, "rollback publish failure"):
+                rollback_rsh_candidate(reopened, private_key=self.priv_key, target_generation_id="g0001")
+        self.assertEqual(export_ref.read_bytes(), committed)
+        self.assertEqual(reopened.cas_store.current("stable").id, adopted["generation"])
 
     def test_cli_rsh_adopt_and_rollback(self) -> None:
         batch, _scores = self._register_and_run(GOOD_CANDIDATE_POLICY)
@@ -827,6 +974,7 @@ class RshP3Tests(unittest.TestCase):
                         "has_policy": (source_ctx / "harness" / "policy.json").is_file(),
                         "has_exp": (source_ctx / "experience.json").is_file(),
                         "has_evidence": (source_ctx / "admitted_evidence.json").is_file(),
+                        "mission": mission,
                         "label": label,
                         "harvest": harvest,
                     }
@@ -847,6 +995,8 @@ class RshP3Tests(unittest.TestCase):
         self.assertTrue(seen_calls[0]["has_policy"])
         self.assertTrue(seen_calls[0]["has_exp"])
         self.assertTrue(seen_calls[0]["has_evidence"])
+        self.assertNotIn(BASE_EXPERIENCE["summary"], seen_calls[0]["mission"])
+        self.assertIn("tev_0123456789abcdef", seen_calls[0]["mission"])
         self.assertEqual(seen_calls[0]["harvest"], "context/harness")
         self.assertEqual(outcome.candidate.experience["summary"], GOOD_EXPERIENCE["summary"])
         self.assertEqual(set(outcome.policy_tree), {"policy.json"})
@@ -860,17 +1010,18 @@ class RshP3Tests(unittest.TestCase):
             parent_id=parent.id,
             parent_digest=parent.content_hash,
             parent_sha256=content_sha256(parent_tree),
-            candidate_policy=GOOD_CANDIDATE_POLICY,
+            candidate=self._propose(GOOD_CANDIDATE_POLICY),
             baseline_policy=BASE_POLICY,
             purpose_tasks={"train": [self.train_task], "promotion": [self.promo_task]},
             model="offline-sim",
-            proposer_model="offline-proposer",
+            proposer_model="manual",
             reasoning="low",
-            environment="offline-test",
+            environment="offline-loopback",
             permissions="workspace-only",
             budget=10,
-            seed="0",
+            seed="unseeded",
             retry_limit=0,
+            provider_base_url="http://127.0.0.1:1/v1",
         )
         register_rsh_batch(
             self.bundle.ledger,
@@ -890,6 +1041,8 @@ class RshP3Tests(unittest.TestCase):
                     batch,
                     policies_by_side={"baseline": BASE_POLICY, "candidate": GOOD_CANDIDATE_POLICY},
                     budget=10,
+                    provider_model="offline-sim",
+                    provider_base_url="http://127.0.0.1:1/v1",
                     # The confinement guard must reject before the launcher is needed.
                     built_bin=self.root / "unused-dsh.mjs",
                     trial_runner_fn=None,
