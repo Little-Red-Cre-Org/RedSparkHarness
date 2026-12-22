@@ -2,8 +2,9 @@ RedSpark Harness runtime wheel licensing
 
 This wheel combines the Python launcher and a packaged dsh executable.
 LICENSE-PYTHON-MIT.txt contains the Python launcher's existing MIT terms.
-Independently MIT-licensed dsh packages retain their own MIT grants,
-including the CLI. LICENSE-UPSTREAM-MIT.txt contains the unmodified
+LICENSE-CLI-MIT.txt contains the existing MIT terms for the bundled CLI
+package (@redspark/rsh). Other independently MIT-licensed dsh packages
+retain their own grants. LICENSE-UPSTREAM-MIT.txt contains the unmodified
 DeepSeek Harness MIT license and copyright notice.
 
 The executable includes the ACP child package (@redspark/rsh-acp-child).

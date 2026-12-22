@@ -143,6 +143,7 @@ def test_stage_runtime_copies_platform_payload(
     expected_licenses = {
         "LICENSE": ROOT / "rsh/Programs/SDK/python/sdk-runtime/LICENSE",
         "LICENSE-PYTHON-MIT.txt": ROOT / "rsh/Programs/SDK/python/sdk/LICENSE",
+        "LICENSE-CLI-MIT.txt": ROOT / "rsh/Programs/CLI/LICENSE",
         "LICENSE-UPSTREAM-MIT.txt": ROOT / "LICENSE-UPSTREAM-MIT.txt",
         "LICENSE-REDSPARK-RESEARCH.txt": ROOT / "LICENSE-REDSPARK-RESEARCH.txt",
         "LICENSE-MITNC-TEMPLATE.txt": ROOT / "LICENSE-MITNC-TEMPLATE.txt",
@@ -160,15 +161,16 @@ def test_stage_runtime_refuses_missing_license_source(tmp_path: Path) -> None:
         build_python_release.stage_runtime_licenses(tmp_path / "staging", tmp_path)
 
 
+@pytest.mark.parametrize("filename", ["LICENSE-REDSPARK-RESEARCH.txt", "LICENSE-CLI-MIT.txt"])
 @pytest.mark.parametrize(
-    ("replacement", "message"),
+    ("replacement", "diagnostic"),
     [
-        (None, "missing license file: LICENSE-REDSPARK-RESEARCH.txt"),
-        (b"stale evaluation license", "license file does not match LICENSE-REDSPARK-RESEARCH.txt"),
+        (None, "missing license file"),
+        (b"stale license text", "license file does not match"),
     ],
 )
 def test_verify_wheel_licenses_rejects_missing_or_stale_text(
-    tmp_path: Path, replacement: bytes | None, message: str
+    tmp_path: Path, filename: str, replacement: bytes | None, diagnostic: str
 ) -> None:
     wheel = tmp_path / "runtime.whl"
     info = "runtime.dist-info/"
@@ -178,13 +180,13 @@ def test_verify_wheel_licenses_rejects_missing_or_stale_text(
     with zipfile.ZipFile(wheel, "w") as archive:
         archive.writestr(info + "METADATA", metadata)
         for name, source in sources.items():
-            if name == "LICENSE-REDSPARK-RESEARCH.txt":
+            if name == filename:
                 if replacement is not None:
                     archive.writestr(info + "licenses/" + name, replacement)
             else:
                 archive.write(ROOT / source, info + "licenses/" + name)
 
-    with zipfile.ZipFile(wheel) as archive, pytest.raises(RuntimeError, match=message):
+    with zipfile.ZipFile(wheel) as archive, pytest.raises(RuntimeError, match=f"{diagnostic}.*{filename}"):
         build_python_release.verify_wheel_licenses(archive, info + "METADATA", "runtime")
 
 
