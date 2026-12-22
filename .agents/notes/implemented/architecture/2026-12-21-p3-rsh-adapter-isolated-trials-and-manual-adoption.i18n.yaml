@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-21-p3-rsh-adapter-isolated-trials-and-manual-adoption.md
-2026-12-21-p3-rsh-adapter-isolated-trials-and-manual-adoption.md: 316dd061f3f863f193d7e28726960d253a89f8d0
-2026-12-21-p3-rsh-adapter-isolated-trials-and-manual-adoption.zh.md: a3248b15a520504c2b94f83f4af0116fb91a8303
+2026-12-21-p3-rsh-adapter-isolated-trials-and-manual-adoption.md: 1c7ab4e0bf9b160b3431acb9896957cffd00f4ed
+2026-12-21-p3-rsh-adapter-isolated-trials-and-manual-adoption.zh.md: 4a51c3e22c472594d2375f6b6ce354b743d84858

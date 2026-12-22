@@ -98,7 +98,10 @@ interface MockReplyAction {
   readonly tool?: { readonly id: string; readonly name: string; readonly arguments: string }
 }
 
-async function startMockOpenAiServer(onRequest: (capture: HttpCapture, count: number) => Promise<MockReplyAction> | MockReplyAction) {
+async function startMockOpenAiServer(
+  usageMode: 'reported' | 'zero-and-missing',
+  onRequest: (capture: HttpCapture, count: number) => Promise<MockReplyAction> | MockReplyAction,
+) {
   const captures: HttpCapture[] = []
   let count = 0
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -111,6 +114,11 @@ async function startMockOpenAiServer(onRequest: (capture: HttpCapture, count: nu
         const capture: HttpCapture = { rawBody }
         captures.push(capture)
         const reply = await onRequest(capture, count)
+        const usage = usageMode === 'reported' || !rawBody.includes('Trial task:')
+          ? { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 }
+          : rawBody.includes('CHECK_ORIGINAL_SESSION_BEFORE_RESELECT')
+            ? undefined
+            : { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
         res.write('data: {"choices":[{"index":0,"delta":{"role":"assistant","content":null},"finish_reason":null}]}\n\n')
         if (reply.tool !== undefined) {
@@ -128,11 +136,11 @@ async function startMockOpenAiServer(onRequest: (capture: HttpCapture, count: nu
               finish_reason: null,
             }],
           })}\n\n`)
-          res.write('data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":12,"completion_tokens":6,"total_tokens":18}}\n\n')
         } else {
           res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: reply.content }, finish_reason: null }] })}\n\n`)
-          res.write('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":6,"total_tokens":18}}\n\n')
         }
+        const finishReason = reply.tool === undefined ? 'stop' : 'tool_calls'
+        res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: finishReason }], usage })}\n\n`)
         res.end('data: [DONE]\n\n')
       })()
     })
@@ -266,7 +274,7 @@ async function runPythonJson(script: string, payload: Record<string, unknown>): 
 }
 
 describe('Real-entry Stage-3 RSH candidate generation, isolated trials, manual adoption, and rollback E2E', () => {
-  it('completes the full P3 evidence -> candidate -> confined RSH trials -> manual adoption -> reload -> rollback lifecycle', async () => {
+  it.each(['reported', 'zero-and-missing'] as const)('completes the full P3 lifecycle with %s provider usage', async (usageMode) => {
     const sandbox = makeTempDir('rsh-p3-e2e-')
     const isolatedHome = join(sandbox, 'home')
     const rshHome = join(sandbox, 'rsh-home')
@@ -314,7 +322,7 @@ describe('Real-entry Stage-3 RSH candidate generation, isolated trials, manual a
     })
 
     let observedTurn = false
-    const server = await startMockOpenAiServer(async (capture, count) => {
+    const server = await startMockOpenAiServer(usageMode, async (capture, count) => {
       // Phase 2 evidence turn: trigger a real tool error so outcome=reproduced is non-contradictory,
       // and record pinned observation while request is in flight.
       if (capture.rawBody.includes('capture synthetic refresh observation') && !capture.rawBody.includes('"role":"tool"')) {
@@ -598,8 +606,16 @@ def evaluate_candidate(baseline, candidate, approval_id):
         facts = receipt['observed_facts']
         assert facts['build'] == batch['rsh_build'], facts
         assert facts['turn_end'] == 'completed', facts
-        assert facts['usage']['calls'] and all(call['totalTokens'] == 18 for call in facts['usage']['calls']), facts
-        assert receipt['tokens'] == 18 * len(facts['usage']['calls']), receipt['tokens']
+        trial_policy = baseline if row['identity']['side'] == 'baseline' else outcome.candidate.policy
+        calls = facts['usage']['calls']
+        assert calls, facts
+        if cfg['usageMode'] == 'reported':
+            assert all(call['totalTokens'] == 18 for call in calls), facts
+            assert receipt['tokens'] == 18 * len(calls), receipt['tokens']
+        elif 'CHECK_ORIGINAL_SESSION_BEFORE_RESELECT' in trial_policy['checklist']:
+            assert all(call is None for call in calls) and receipt['tokens'] is None, receipt
+        else:
+            assert all(call['totalTokens'] == 0 for call in calls) and receipt['tokens'] == 0, receipt
         if row['identity']['entry_profile'] == 'native-sdk':
             assert facts['sdk_delivery']['answer_id'] and facts['sdk_delivery']['prompt_id'], facts
             assert (row['dest'] / 'answer.txt').read_text().startswith('trial-finished-')
@@ -676,6 +692,7 @@ print(json.dumps({
       }
 
       const p3Out = await runPythonJson(p3SetupScript, {
+        usageMode,
         workspace,
         bundleRoot,
         keyFile,
