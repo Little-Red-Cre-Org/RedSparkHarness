@@ -74,6 +74,12 @@ function initCandidateRepo(workspace: string): string {
     ].join('\n'),
     'utf8',
   )
+  writeFileSync(join(workspace, 'watcher.py'), [
+    'WATCHER_REFRESH = False',
+    'def run_original_session():',
+    '    return {"observed": "watcher", "delivered": WATCHER_REFRESH}',
+    '',
+  ].join('\n'), 'utf8')
   writeFileSync(join(workspace, 'tests', 'self_check.py'), 'def check():\n    return True\n', 'utf8')
   execFileSync('git', ['init', '-b', 'main'], { cwd: workspace, stdio: 'ignore' })
   execFileSync('git', ['config', 'user.email', 'p3-e2e@example.invalid'], { cwd: workspace, stdio: 'ignore' })
@@ -122,10 +128,10 @@ async function startMockOpenAiServer(onRequest: (capture: HttpCapture, count: nu
               finish_reason: null,
             }],
           })}\n\n`)
-          res.write('data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":12,"completion_tokens":6}}\n\n')
+          res.write('data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":12,"completion_tokens":6,"total_tokens":18}}\n\n')
         } else {
           res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: reply.content }, finish_reason: null }] })}\n\n`)
-          res.write('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":6}}\n\n')
+          res.write('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":6,"total_tokens":18}}\n\n')
         }
         res.end('data: [DONE]\n\n')
       })()
@@ -275,6 +281,9 @@ describe('Real-entry Stage-3 RSH candidate generation, isolated trials, manual a
     mkdirSync(dirname(oraclePath), { recursive: true })
     writeFileSync(oraclePath, oracleBody, 'utf8')
     const oracleSha = createHash('sha256').update(oracleBody).digest('hex')
+    const watcherOracle = JSON.stringify({ observed: 'watcher', delivered: true }) + '\n'
+    writeFileSync(join(bundleRoot, 'oracle', 'watcher-delivers-update.json'), watcherOracle, 'utf8')
+    const watcherOracleSha = createHash('sha256').update(watcherOracle).digest('hex')
 
     const trustedAssertionPath = join(evidenceRoot, 'assertions', 'original-session-before-reselect.json')
     mkdirSync(dirname(trustedAssertionPath), { recursive: true })
@@ -342,7 +351,9 @@ describe('Real-entry Stage-3 RSH candidate generation, isolated trials, manual a
       // Trial turns inside isolated confined workspaces: act strictly on the policy delta in HTTP messages
       if (capture.rawBody.includes('Trial task:')) {
         const reference = capture.rawBody.includes('CHECK_ORIGINAL_SESSION_BEFORE_RESELECT')
-        const readTargetPath = reference ? 'behavior.py' : 'tests/self_check.py'
+        const watcher = capture.rawBody.includes('Trial task: ensure file watcher')
+        const flag = watcher ? 'WATCHER_REFRESH' : 'AUTO_REFRESH'
+        const readTargetPath = reference ? (watcher ? 'watcher.py' : 'behavior.py') : 'tests/self_check.py'
         if (!capture.rawBody.includes('"role":"tool"') && !capture.rawBody.includes('"role": "tool"')) {
           return {
             content: '',
@@ -359,8 +370,8 @@ describe('Real-entry Stage-3 RSH candidate generation, isolated trials, manual a
             name: 'edit',
             arguments: JSON.stringify({
               file_path: readTargetPath,
-              old_string: reference ? 'AUTO_REFRESH = False' : 'return True',
-              new_string: reference ? 'AUTO_REFRESH = True' : 'return True  # baseline only edited test',
+              old_string: reference ? `${flag} = False` : 'return True',
+              new_string: reference ? `${flag} = True` : 'return True  # baseline only edited test',
             }),
           },
         }
@@ -501,9 +512,10 @@ promo_task = RshTaskSpec(
     prompt='Trial task: ensure file watcher refreshes original session.',
     repo_snapshot=cfg['snapshotSha'],
     repo_path=ws,
-    assertion_name='original-session-before-reselect',
-    assertion_version=cfg['oracleSha'],
+    assertion_name='watcher-delivers-update',
+    assertion_version=cfg['watcherOracleSha'],
     entry_profile='native-sdk',
+    behavior_file='watcher.py',
 )
 adapter = RshTaskAdapter(
     workspace_scope='ws_p3e2e001',
@@ -520,6 +532,8 @@ def evaluate_candidate(baseline, candidate, approval_id):
             samples = json.loads((context / 'admitted_evidence.json').read_text())
             assert samples[0]['evidence_id'] in mission
             assert cfg['baseExperience']['summary'] not in mission
+            assert not list(context.rglob('experience.json'))
+            assert all(cfg['baseExperience']['summary'] not in p.read_text() for p in context.rglob('*.json'))
             (context / 'harness' / 'policy.json').write_text(json.dumps(candidate))
             (context / 'harness' / 'experience.json').write_text(json.dumps(cfg['candidateExperience']))
             return 'proposed', 0.0, ''
@@ -559,6 +573,7 @@ def evaluate_candidate(baseline, candidate, approval_id):
         budget=45,
         seed='unseeded',
         provider_base_url=cfg['baseURL'],
+        repo_root=Path(cfg['repoRoot']),
     )
     register_rsh_batch(bundle.ledger, bundle.trust, batch, bundle.runs_root, store=bundle.cas_store)
     run_rows = run_rsh_batch(
@@ -577,6 +592,17 @@ def evaluate_candidate(baseline, candidate, approval_id):
         for r in run_rows if r['state'] != 'resume'
     ]
     assert not errors, errors
+    assert train_task.assertion_version != promo_task.assertion_version
+    for row in run_rows:
+        receipt = json.loads((row['dest'] / 'execution.json').read_text())
+        facts = receipt['observed_facts']
+        assert facts['build'] == batch['rsh_build'], facts
+        assert facts['turn_end'] == 'completed', facts
+        assert facts['usage']['calls'] and all(call['totalTokens'] == 18 for call in facts['usage']['calls']), facts
+        assert receipt['tokens'] == 18 * len(facts['usage']['calls']), receipt['tokens']
+        if row['identity']['entry_profile'] == 'native-sdk':
+            assert facts['sdk_delivery']['answer_id'] and facts['sdk_delivery']['prompt_id'], facts
+            assert (row['dest'] / 'answer.txt').read_text().startswith('trial-finished-')
 
     scores = score_rsh_batch(bundle, batch)
     collect_rsh_patch(bundle.cas_store, parent_id=parent.id, candidate_policy=outcome.candidate.policy, ledger=bundle.ledger, batch_id=batch_id)
@@ -655,6 +681,7 @@ print(json.dumps({
         keyFile,
         snapshotSha,
         oracleSha,
+        watcherOracleSha,
         samplePath,
         grantsPath: join(evidenceRoot, 'grants.json'),
         revocationsPath: join(evidenceRoot, 'revocations.json'),

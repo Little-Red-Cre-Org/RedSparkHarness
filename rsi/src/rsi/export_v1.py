@@ -524,6 +524,16 @@ def _atomic_bytes(path: Path, data: bytes) -> None:
     os.replace(tmp, path)
 
 
+def _sync_directory(path: Path) -> None:
+    if os.name != "posix":
+        return
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _pretty(doc: Mapping) -> bytes:
     return (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
@@ -1153,7 +1163,7 @@ def write_policy_export(
         **ref_body,
         "signature": _sign(private_key, _ref_message(REF_DOMAIN, ref_body)),
     }
-    published = False
+    stable_bytes = _pretty(stable)
     staging = root / ".staging" / generation_id
     with _publish_lock(root):
         rebound = _bind_export_root(dest, trust)  # type: ignore[arg-type]
@@ -1192,18 +1202,29 @@ def write_policy_export(
                 _atomic_bytes(staging / "experience.json", experience_bytes)
             _atomic_bytes(staging / "manifest.v1.json", _pretty(manifest))
             _verify_generation(staging, public_key, key_id, workspace_id)
+            _sync_directory(staging)
             gen_dir.parent.mkdir(parents=True, exist_ok=True)
             if staging.stat().st_dev != gen_dir.parent.stat().st_dev:
                 raise ExportError("staged generation is not on the export volume")
             os.rename(staging, gen_dir)
+            _sync_directory(gen_dir.parent)
+            _sync_directory(root)
             _verify(public_key, _ref_message(REF_DOMAIN, stable), stable["signature"])
-            _atomic_bytes(stable_path, _pretty(stable))
-            published = True
+            _atomic_bytes(stable_path, stable_bytes)
+            _sync_directory(stable_path.parent)
         except BaseException:
-            if not published:
-                shutil.rmtree(staging, ignore_errors=True)
-                if gen_dir.exists():
+            # An interruption can arrive after replace and before the write returns.
+            if gen_dir.exists():
+                try:
+                    visible = _read_capped(stable_path, MAX_METADATA_BYTES)
+                except FileNotFoundError:
+                    visible = None
+                except (OSError, ExportError):
+                    visible = stable_bytes  # Without a readable pointer, preserve the generation.
+                if visible != stable_bytes:
                     shutil.rmtree(gen_dir, ignore_errors=True)
+                    _sync_directory(gen_dir.parent)
+            shutil.rmtree(staging, ignore_errors=True)
             raise
         finally:
             if staging.parent.is_dir() and not any(staging.parent.iterdir()):
@@ -1359,6 +1380,7 @@ def rollback_policy_export(
         }
         _verify(public_key, _ref_message(REF_DOMAIN, stable), stable["signature"])
         _atomic_bytes(stable_path, _pretty(stable))
+        _sync_directory(stable_path.parent)
     return {
         "generation": target_generation_id,
         "revision": revision,

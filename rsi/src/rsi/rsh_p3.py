@@ -55,6 +55,7 @@ from .export_v1 import (
     ExportTrust,
     _pretty,
     _publish_lock,
+    _sync_directory,
     assert_independent_root,
     new_export_key,
     read_stable_ref,
@@ -107,7 +108,7 @@ from .trials import (
 )
 
 RSH_TOOLCHAIN = "rsh-p3"
-RSH_EXECUTION_POLICY = "rsh-isolated-v2"
+RSH_EXECUTION_POLICY = "rsh-isolated-v3"
 RSH_SCORER_VERSION = "rsh-hidden-oracle-2"
 RSH_IDENTITY_FIELDS = IDENTITY_FIELDS + ("entry_profile",)
 RSH_ADMISSIBLE_TOOLS = ("read", "edit", "write")
@@ -153,21 +154,43 @@ def _atomic_text(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
-def _dsh_command(repo_root: Path, built_bin: Path | None = None) -> list[str]:
-    if built_bin is not None:
-        return [str(built_bin)]
-    env_bin = os.environ.get("RSH_BUILT_BIN", "").strip()
-    if env_bin:
-        return [env_bin]
-    tsx_cli = repo_root / "node_modules" / "tsx" / "dist" / "cli.mjs"
-    if not tsx_cli.is_file():
-        raise RshP3Error(f"missing tsx entrypoint at {tsx_cli}")
-    return [
-        str(tsx_cli),
-        "--tsconfig",
-        str(repo_root / "tsconfig.json"),
-        str(repo_root / "rsh" / "Programs" / "CLI" / "src" / "bin.ts"),
-    ]
+def _file_sha256(path: Path) -> str:
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def _measure_rsh_build(repo_root: Path, built_bin: Path | None) -> tuple[Path, Path, dict[str, str]]:
+    """Resolve the launched Node and built DSH and measure their runtime artifacts."""
+    root = repo_root.resolve()
+    cli = root / "rsh/Programs/CLI"
+    entry = (built_bin or Path(os.environ.get("RSH_BUILT_BIN") or cli / "lib/bin.js")).resolve()
+    node = os.environ.get("NODE_EXECUTABLE") or shutil.which("node")
+    if not node or not entry.is_file() or not entry.is_relative_to(root / "rsh"):
+        raise TrialError("offline product trial needs a built DSH entrypoint under the runtime checkout and Node")
+    node_path = Path(node).resolve()
+    files = {str(entry.relative_to(root)): _file_sha256(entry)}
+    for path, directories, names in os.walk(root / "rsh"):
+        directories[:] = [name for name in directories if name not in {"node_modules", "target", ".git"}]
+        relative = Path(path).relative_to(root)
+        for name in names:
+            if name == "package.json" or name.endswith(".node") or (
+                "lib" in relative.parts and Path(name).suffix in {".js", ".cjs", ".mjs", ".json", ".wasm"}
+            ):
+                files[str(relative / name)] = _file_sha256(Path(path) / name)
+    lock = root / "pnpm-lock.yaml"
+    if lock.is_file():
+        files[lock.name] = _file_sha256(lock)
+    node_version = subprocess.run(
+        [str(node_path), "--version"], env=_GIT_ENV, check=True, capture_output=True, text=True, timeout=5,
+    ).stdout.strip()
+    return node_path, entry, {
+        "node_version": node_version,
+        "node_sha256": _file_sha256(node_path),
+        "rsh_version": json.loads((cli / "package.json").read_bytes())["version"],
+        "dsh_entrypoint": str(entry.relative_to(root)),
+        "dsh_sha256": files[str(entry.relative_to(root))],
+        "rsh_build_sha256": sha256_canonical(files),
+    }
 
 
 def _task_snapshot(task: RshTaskSpec) -> dict[str, Any]:
@@ -180,6 +203,7 @@ def _task_snapshot(task: RshTaskSpec) -> dict[str, Any]:
         "assertion_name": task.assertion_name,
         "assertion_version": task.assertion_version,
         "source_evidence_id": task.source_evidence_id,
+        "behavior_file": task.behavior_file,
     }
 
 
@@ -198,6 +222,7 @@ def _snapshot_digests(snapshot: Mapping[str, Any]) -> dict[str, str]:
             "entry_profile": entry_profile,
             "assertion_name": assertion_name,
             "source_evidence_id": snapshot.get("source_evidence_id"),
+            "behavior_file": snapshot["behavior_file"],
         }
     )
     t_out = assertion_version
@@ -376,6 +401,8 @@ def plan_rsh_batch(
     retry_limit: int = 0,
     failure_policy: str = "record",
     provider_base_url: str = "",
+    repo_root: Path = DEFAULT_REPO_ROOT,
+    built_bin: Path | None = None,
 ) -> dict[str, Any]:
     """Plan a full Stage-3 ``TrialBatch`` across ``train`` and ``promotion`` splits."""
     if not purpose_tasks or set(purpose_tasks) != {"train", "promotion"}:
@@ -386,6 +413,7 @@ def plan_rsh_batch(
         provider_port(provider_base_url)
         if environment != RSH_OFFLINE_ENVIRONMENT or permissions != "workspace-only" or str(seed) != "unseeded":
             raise TrialError("offline product trials require workspace-only permissions and an unseeded provider")
+    build = _measure_rsh_build(repo_root, built_bin)[2] if provider_base_url else None
     base_tree = policy_tree_from_doc(baseline_policy)
     cand_tree = candidate.to_tree()
     base_digest = content_hash(base_tree)
@@ -472,6 +500,7 @@ def plan_rsh_batch(
         "candidate_sha256": cand_sha256,
         "candidate_experience_sha256": sha256_canonical(candidate.experience),
         "provider_endpoint_sha256": sha256_canonical(provider_base_url),
+        "rsh_build": build,
         "baseline_digest": base_digest,
         "baseline_sha256": base_sha256,
         "signer": "orchestrator",
@@ -480,6 +509,7 @@ def plan_rsh_batch(
         "evidence_sources": [sample.trial_source() for sample in candidate.admitted_samples],
     }
     _verify_rsh_sources(batch)
+    _assert_rsh_pairs(batch)
     return batch
 
 
@@ -588,6 +618,11 @@ def _assert_rsh_pairs(batch: Mapping[str, Any]) -> None:
         pair != set(SIDES) for pair in sides.values()
     ):
         raise TrialError("each train and promotion task requires a matched baseline and candidate pair")
+    snapshots = _snapshot_index(batch)
+    for key in ("assertion_name", "assertion_version"):
+        training = {snapshots[ident["task_id"]][key] for ident in batch["trials"] if ident["purpose"] == "train"}
+        if any(snapshots[ident["task_id"]][key] in training for ident in batch["trials"] if ident["purpose"] == "promotion"):
+            raise TrialError("train and promotion tasks must use distinct assertions")
 
 
 def inspect_rsh_run(dest: Path, identity: Mapping[str, Any], trust: Trust) -> str:
@@ -723,13 +758,26 @@ def _capture_immutable_patch(work_copy: Path) -> bytes:
     return proc.stdout
 
 
-def _read_trial_session(rsh_home: Path) -> tuple[list[dict], list[dict], list[dict], list[str], list[dict]]:
+@dataclass
+class _TrialSessionFacts:
+    policies: list[dict]
+    headers: list[dict]
+    messages: list[dict]
+    tools: list[str]
+    endings: list[dict]
+    prompt_ids: set[str]
+    usage: list[dict | None]
+
+
+def _read_trial_session(rsh_home: Path) -> _TrialSessionFacts:
     sessions_dir = rsh_home / "sessions"
     applied: list[dict] = []
     headers: list[dict] = []
-    routes: list[dict] = []
+    messages: list[dict] = []
     tools: list[str] = []
     endings: list[dict] = []
+    prompt_ids: set[str] = set()
+    usage: list[dict | None] = []
     for path in sorted(sessions_dir.rglob("*.jsonl")):
         try:
             lines = path.read_text(encoding="utf-8").splitlines()
@@ -750,20 +798,44 @@ def _read_trial_session(rsh_home: Path) -> tuple[list[dict], list[dict], list[di
             elif ev.get("type") == "request/header":
                 headers.append(data["header"])
             elif ev.get("type") == "assistant/message":
-                routes.append(data["message"].get("source", {}))
+                messages.append(data)
+                usage.append(data.get("usage"))
+            elif ev.get("type") == "assistant/attempt":
+                usage.append(None)
             elif ev.get("type") == "turn/end":
-                endings.append(data["reason"])
+                endings.append(data)
+            elif ev.get("type") == "agent/inbox/spliced":
+                prompt_ids.update(item["id"] for item in data["inserted"])
             elif ev.get("type") == "tool/call":
                 name = data.get("name")
                 if isinstance(name, str) and name:
                     tools.append(name)
-    return applied, headers, routes, tools, endings
+    return _TrialSessionFacts(applied, headers, messages, tools, endings, prompt_ids, usage)
+
+
+def _observed_usage(rows: list[dict | None]) -> dict:
+    measurements = []
+    for row in rows:
+        counts = {
+            key: row[key] for key in (
+                "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens", "totalTokens",
+            ) if isinstance(row, dict) and type(row.get(key)) is int and row[key] >= 0
+        }
+        measurements.append(counts or None)
+    totals = [row.get("totalTokens") if row is not None else None for row in measurements]
+    return {
+        "calls": measurements,
+        "total_tokens": sum(totals) if totals and all(total is not None for total in totals) else None,
+    }
 
 
 def _verified_trial_facts(
-    rsh_home: Path, workspace_id: str, ident: Mapping[str, Any], exported: Mapping[str, Any]
+    rsh_home: Path, workspace_id: str, ident: Mapping[str, Any], exported: Mapping[str, Any],
+    *, answer: str, sdk_delivery: Mapping[str, Any] | None,
 ) -> tuple[dict[str, Any], list[str]]:
-    applied, headers, routes, tools, _ = _read_trial_session(rsh_home)
+    session = _read_trial_session(rsh_home)
+    applied, headers, tools = session.policies, session.headers, session.tools
+    routes = [data["message"].get("source", {}) for data in session.messages]
     expected_policy = {
         "workspaceId": workspace_id,
         "status": "applied",
@@ -785,7 +857,25 @@ def _verified_trial_facts(
         for header in headers
     ) or set(tools) - set(RSH_ADMISSIBLE_TOOLS):
         raise TrialError("observed request controls do not match the registered trial")
-    return {"policy": expected_policy, "route": expected_route, "reasoning": ident["reasoning"]}, tools
+    if len(session.endings) != 1 or session.endings[0]["reason"]["kind"] != "completed":
+        raise TrialError("trial did not persist a completed turn")
+    ending = session.endings[0]
+    if ident["entry_profile"] == "native-sdk":
+        if (
+            sdk_delivery is None or sdk_delivery.get("turn") != ending["turn"]
+            or sdk_delivery.get("prompt_id") not in session.prompt_ids
+        ):
+            raise TrialError("SDK delivery does not match the persisted prompt and turn")
+        last_message = session.messages[-1]
+        delivered = last_message["message"]
+        text = "".join(block["text"] for block in delivered["content"] if block["type"] == "text")
+        if last_message["turn"] != ending["turn"] or not text.strip() or text != answer or delivered["id"] != sdk_delivery.get("answer_id"):
+            raise TrialError("SDK delivery does not match the persisted assistant response")
+    return {
+        "policy": expected_policy, "route": expected_route, "reasoning": ident["reasoning"],
+        "turn_end": ending["reason"]["kind"], "sdk_delivery": dict(sdk_delivery) if sdk_delivery is not None else None,
+        "usage": _observed_usage(session.usage),
+    }, tools
 
 
 def _prepare_trial_rsh_home(
@@ -919,62 +1009,80 @@ def _run_dsh_sdk_confined(
     model_id: str,
     reasoning: str,
     prompt_text: str,
-) -> tuple[int, str, str, bool]:
+) -> tuple[int, str, str, bool, dict | None]:
     """Run ``dsh --profile native-sdk`` over JSON-RPC stdio behind namespace confinement."""
-    driver = (
-        "import json, subprocess, sys, time\n"
-        "cfg = json.loads(sys.stdin.read())\n"
-        "proc = subprocess.Popen(cfg['cmd'], cwd=cfg['cwd'], stdin=subprocess.PIPE, "
-        "stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)\n"
-        "def send(obj):\n"
-        "    proc.stdin.write(json.dumps(obj) + '\\n')\n"
-        "    proc.stdin.flush()\n"
-        "def recv(pred):\n"
-        "    deadline = time.monotonic() + cfg['timeout']\n"
-        "    while True:\n"
-        "        line = proc.stdout.readline()\n"
-        "        if not line:\n"
-        "            if proc.poll() is not None:\n"
-        "                raise RuntimeError('sdk exited: ' + proc.stderr.read())\n"
-        "            if time.monotonic() > deadline:\n"
-        "                raise TimeoutError('sdk timed out')\n"
-        "            continue\n"
-        "        frame = json.loads(line)\n"
-        "        if pred(frame):\n"
-        "            return frame\n"
-        "try:\n"
-        "    send({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', "
-        "'params': {'cwd': cfg['cwd'], 'provider': cfg['provider'], 'model': cfg['model'], "
-        "'reasoningEffort': cfg['reasoning'], 'allowedTools': cfg['tools'], 'workspaceWriteRoot': cfg['cwd']}})\n"
-        "    init = recv(lambda f: f.get('id') == 1)\n"
-        "    if 'error' in init:\n"
-        "        raise RuntimeError(str(init['error']))\n"
-        "    send({'jsonrpc': '2.0', 'id': 2, 'method': 'session/prompt', "
-        "'params': {'sessionId': 'rsh-p3-trial', 'contentBlocks': [{'type': 'text', 'text': cfg['prompt']}]}})\n"
-        "    p_res = recv(lambda f: f.get('id') == 2)\n"
-        "    if 'error' in p_res:\n"
-        "        raise RuntimeError(str(p_res['error']))\n"
-        "    recv(lambda f: f.get('method') == 'session.status' and "
-        "f.get('params', {}).get('sessionId') == 'rsh-p3-trial' and "
-        "f.get('params', {}).get('status') == 'idle')\n"
-        "    send({'jsonrpc': '2.0', 'id': 3, 'method': 'shutdown'})\n"
-        "    recv(lambda f: f.get('id') == 3)\n"
-        "    rc = proc.wait(timeout=10)\n"
-        "    print(json.dumps({'rc': rc, 'stdout': 'sdk-ok', 'stderr': proc.stderr.read(), 'timed_out': False}))\n"
-        "except TimeoutError as exc:\n"
-        "    proc.kill()\n"
-        "    proc.wait(timeout=5)\n"
-        "    print(json.dumps({'rc': -1, 'stdout': '', 'stderr': str(exc), 'timed_out': True}))\n"
-        "except Exception as exc:\n"
-        "    proc.kill()\n"
-        "    proc.wait(timeout=5)\n"
-        "    print(json.dumps({'rc': 1, 'stdout': '', 'stderr': str(exc), 'timed_out': False}))\n"
-    )
+    driver = r"""
+import json, subprocess, sys
+cfg = json.loads(sys.stdin.read())
+session_id = 'rsh-p3-trial'
+proc = subprocess.Popen(cfg['cmd'], cwd=cfg['cwd'], stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+events = []
+
+def send(method, request_id, params=None):
+    request = {'jsonrpc': '2.0', 'id': request_id, 'method': method}
+    if params is not None:
+        request['params'] = params
+    proc.stdin.write(json.dumps(request) + '\n')
+    proc.stdin.flush()
+
+def receive(predicate):
+    for line in proc.stdout:
+        frame = json.loads(line)
+        params = frame.get('params', {})
+        if frame.get('method') == 'session.event' and params.get('sessionId') == session_id:
+            events.append(params['event'])
+        if predicate(frame):
+            return frame
+    raise RuntimeError('SDK stream ended before confirmation: ' + proc.stderr.read())
+
+def response(request_id):
+    frame = receive(lambda f: f.get('id') == request_id)
+    if 'error' in frame:
+        raise RuntimeError(str(frame['error']))
+    return frame['result']
+
+try:
+    send('initialize', 1, {'cwd': cfg['cwd'], 'provider': cfg['provider'], 'model': cfg['model'],
+                           'reasoningEffort': cfg['reasoning'], 'allowedTools': cfg['tools'],
+                           'workspaceWriteRoot': cfg['cwd']})
+    response(1)
+    send('session/prompt', 2, {'sessionId': session_id, 'contentBlocks': [{'type': 'text', 'text': cfg['prompt']}]})
+    prompt_id = response(2).get('messageId')
+    if not isinstance(prompt_id, str) or not prompt_id:
+        raise RuntimeError('SDK did not acknowledge the prompt')
+    receive(lambda f: f.get('method') == 'session.status' and
+            f.get('params') == {'sessionId': session_id, 'status': 'idle'})
+    admitted = [i for i, e in enumerate(events) if e['type'] == 'agent/inbox/spliced'
+                and any(item['id'] == prompt_id for item in e['data']['inserted'])]
+    endings = [i for i, e in enumerate(events) if e['type'] == 'turn/end']
+    if len(admitted) != 1 or len(endings) != 1 or admitted[0] >= endings[0]:
+        raise RuntimeError('SDK idle did not confirm a completed admitted turn')
+    ending = events[endings[0]]['data']
+    if ending['reason']['kind'] != 'completed':
+        raise RuntimeError('SDK idle did not confirm a completed admitted turn')
+    turn = ending['turn']
+    messages = [e['data']['message'] for e in events[admitted[0] + 1:endings[0]]
+                if e['type'] == 'assistant/message' and e['data']['turn'] == turn]
+    delivery = messages[-1] if messages else {}
+    answer = ''.join(block['text'] for block in delivery.get('content', []) if block['type'] == 'text')
+    if not answer.strip() or not delivery.get('id'):
+        raise RuntimeError('SDK completed without an assistant delivery')
+    send('shutdown', 3)
+    response(3)
+    rc = proc.wait(timeout=10)
+    print(json.dumps({'rc': rc, 'stdout': answer, 'stderr': proc.stderr.read(),
+                      'completion': {'turn': turn, 'prompt_id': prompt_id, 'answer_id': delivery['id']}}))
+except Exception as exc:
+    if proc.poll() is None:
+        proc.kill()
+        proc.wait(timeout=5)
+    print(json.dumps({'rc': 1, 'stdout': '', 'stderr': str(exc)}))
+"""
     payload = json.dumps(
         {
             "cmd": cmd,
             "cwd": str(cwd),
-            "timeout": float(timeout_s),
             "provider": provider_id,
             "model": model_id,
             "reasoning": reasoning,
@@ -991,16 +1099,17 @@ def _run_dsh_sdk_confined(
         **sandbox,
     )
     if timed_out or rc != 0:
-        return rc, out, err, timed_out
+        return rc, out, err, timed_out, None
     try:
         res = json.loads(out.strip().splitlines()[-1])
     except (ValueError, IndexError):
-        return 1, out, err, False
+        return 1, out, err, False, None
     return (
         int(res.get("rc", 1)),
         str(res.get("stdout", "")),
         str(res.get("stderr", "")),
-        bool(res.get("timed_out", False)),
+        False,
+        res.get("completion"),
     )
 
 
@@ -1075,7 +1184,7 @@ def execute_rsh_trial(
     tool_calls: list[str] = []
     policy_applied: dict[str, Any] | None = None
     seconds_ms = 0
-    tokens = 0
+    tokens: int | None = None
     model_actual = ""
     confined = False
     observed_facts: dict[str, Any] | None = None
@@ -1105,7 +1214,7 @@ def execute_rsh_trial(
                 answer_text = str(outcome.get("stdout", ""))
                 error_msg = str(outcome.get("error", ""))
                 model_actual = str(outcome.get("model", model_actual))
-                tokens = int(outcome.get("tokens", 0))
+                tokens = int(outcome["tokens"]) if outcome.get("tokens") is not None else None
                 policy_applied = outcome.get("policy_applied") or {
                     "generationId": export_info["generation"],
                     "policyDigest": export_info["policyDigest"],
@@ -1116,11 +1225,9 @@ def execute_rsh_trial(
             else:
                 if provider_model != ident["model"] or ident["runtime"] != runtime_label():
                     raise TrialError("launch model or runtime does not match the registered trial")
-                node = os.environ.get("NODE_EXECUTABLE") or shutil.which("node")
-                if not node:
-                    raise TrialError("Node is required for the registered trial")
-                node_exe = Path(node).resolve()
-                dsh_prefix = _dsh_command(repo_root.resolve(), built_bin)
+                node_exe, dsh_entry, build = _measure_rsh_build(repo_root, built_bin)
+                if build != checklist.get("rsh_build"):
+                    raise TrialError("launch build does not match the registered RSH and Node build")
                 env = {
                     "PATH": "/usr/bin:/bin",
                     "HOME": str(trial_home),
@@ -1137,10 +1244,11 @@ def execute_rsh_trial(
                     "endpoint": provider_base_url,
                     "protected": protected,
                 }
+                sdk_delivery = None
                 if entry_profile == "native-headless":
                     cmd = [
                         str(node_exe),
-                        *dsh_prefix,
+                        str(dsh_entry),
                         "--profile",
                         "native-headless",
                         "--patch",
@@ -1157,13 +1265,13 @@ def execute_rsh_trial(
                 else:
                     cmd = [
                         str(node_exe),
-                        *dsh_prefix,
+                        str(dsh_entry),
                         "--profile",
                         "native-sdk",
                         "--patch",
                         str(patch_path),
                     ]
-                    rc, answer_text, stderr_text, timed_out = _run_dsh_sdk_confined(
+                    rc, answer_text, stderr_text, timed_out, sdk_delivery = _run_dsh_sdk_confined(
                         cmd=cmd,
                         cwd=work_copy,
                         env=env,
@@ -1177,19 +1285,23 @@ def execute_rsh_trial(
                 confined = True
                 error_msg = (stderr_text or answer_text).strip() if rc else ""
                 if rc and not error_msg:
-                    _, _, _, _, endings = _read_trial_session(trial_rsh_home)
-                    error_msg = f"dsh exit {rc}: {canonical(endings)}"
+                    error_msg = f"dsh exit {rc}: {canonical(_read_trial_session(trial_rsh_home).endings)}"
                 if rc == 0 and not timed_out:
+                    if _measure_rsh_build(repo_root, built_bin)[2] != build:
+                        raise TrialError("RSH or Node build changed during the trial")
                     observed_facts, tool_calls = _verified_trial_facts(
-                        trial_rsh_home, workspace_bundle.workspace_id, ident, export_info
+                        trial_rsh_home, workspace_bundle.workspace_id, ident, export_info,
+                        answer=answer_text, sdk_delivery=sdk_delivery,
                     )
                     observed_facts.update(
                         provider_endpoint_sha256=sha256_canonical(provider_base_url),
                         runtime=runtime_label(), environment=RSH_OFFLINE_ENVIRONMENT,
                         permissions="workspace-only", seed="unseeded",
+                        build=build,
                     )
                     policy_applied = observed_facts["policy"]
                     model_actual = observed_facts["route"]["model"]
+                    tokens = observed_facts["usage"]["total_tokens"]
                 transcript = answer_text
 
             seconds_ms = int(round((time.monotonic() - started) * 1000))
@@ -1459,6 +1571,7 @@ def score_rsh_trial(
                 observation = observe_behavior(
                     fresh_work, timeout_s=int(ident["budget"]),
                     protected=(workspace_bundle.root, Path(snapshot["repo_path"])),
+                    behavior_file=snapshot["behavior_file"],
                 )
                 passed = observation == oracle_doc
                 verdict = {"passed": passed, "value_ok": passed, "shape": "passed" if passed else "failed"}
@@ -1679,14 +1792,6 @@ def _consumed_approval_paths(ledger: Ledger, approval_sha256: str, approval_id: 
     return base / f"{approval_sha256}.json", base / f"id-{safe_id}.json"
 
 
-def _sync_directory(path: Path) -> None:
-    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-
-
 def _publication_path(bundle: RshP3Workspace) -> Path:
     return bundle.ledger.root / "pending-rsh-publication.json"
 
@@ -1721,7 +1826,15 @@ def _reconcile_publication(bundle: RshP3Workspace, journal: Mapping[str, Any]) -
     else:
         raise AdoptionError("signed export pointer does not match the pending Stage-3 publication")
     generation = journal["target"] if committed else journal["previous"]
-    if not committed or bundle.cas_store.current("stable").id != generation:
+    if committed:
+        verify_store(bundle.export_root, bundle.public_key_path)
+        if journal["verdict_id"] is not None:
+            manifest = _read_json(bundle.export_root / "generations" / generation / "manifest.v1.json")
+            if manifest is None or manifest["verification"]["verdictId"] != journal["verdict_id"]:
+                raise AdoptionError("published generation does not match the pending Stage-3 decision")
+        _sync_directory(bundle.export_root / "refs")
+    ref = bundle.cas_store.get_ref("stable")
+    if not committed or ref is None or ref.generation != generation:
         bundle.cas_store.set_ref("stable", generation, by="p3-recovery", reason="reconcile signed export")
     _sync_directory(bundle.cas_store.refs_dir)
     consumed = journal["consumed"]
@@ -1869,6 +1982,12 @@ def _load_and_verify_scores(
         facts = receipt["observed_facts"]
         if (
             facts.get("provider_endpoint_sha256") != registered_batch.get("provider_endpoint_sha256")
+            or facts.get("build") != registered_batch.get("rsh_build")
+            or not isinstance(facts.get("build"), dict)
+            or facts.get("turn_end") != "completed"
+            or not isinstance(facts.get("usage"), dict)
+            or receipt.get("tokens") != facts["usage"].get("total_tokens")
+            or (ident["entry_profile"] == "native-sdk" and not isinstance(facts.get("sdk_delivery"), dict))
             or any(facts.get(key) != ident[key] for key in ("runtime", "environment", "permissions", "seed", "reasoning"))
             or facts.get("route", {}).get("model") != ident["model"]
         ):

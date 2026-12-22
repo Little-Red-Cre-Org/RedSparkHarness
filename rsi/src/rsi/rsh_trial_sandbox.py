@@ -163,20 +163,24 @@ def run_candidate(
 
 
 _OBSERVE_BEHAVIOR = """
-import json, sys
+import json, runpy, sys
 sys.path.insert(0, '/work')
-import behavior
-print(json.dumps(behavior.run_original_session(), allow_nan=False))
+behavior = runpy.run_path(sys.argv[1])
+print(json.dumps(behavior['run_original_session'](), allow_nan=False))
 """
 
 
-def observe_behavior(workspace: Path, *, timeout_s: int, protected: tuple[Path, ...]) -> dict:
+def observe_behavior(workspace: Path, *, timeout_s: int, protected: tuple[Path, ...], behavior_file: str) -> dict:
     """Observe a replayed checkout in a read-only, network-isolated scorer subprocess."""
     argv = _sandbox_command(protected)
     _require_separation([workspace], protected)
+    entry = workspace / behavior_file
+    if not entry.resolve().is_relative_to(workspace.resolve()) or not entry.is_file():
+        raise ConfineError("behavior input is outside the scoring checkout or missing")
     argv.extend((
         "--ro-bind", str(workspace), "/work", "--chdir", "/work",
         str(Path(sys.executable).resolve()), "-I", "-B", "-c", _OBSERVE_BEHAVIOR,
+        str(Path("/work") / behavior_file),
     ))
     result = subprocess.run(
         argv, env={"PATH": "/usr/bin:/bin"}, stdin=subprocess.DEVNULL,

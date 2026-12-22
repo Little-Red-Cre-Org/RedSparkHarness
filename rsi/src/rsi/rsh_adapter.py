@@ -26,7 +26,7 @@ import json
 import shutil
 import tempfile
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Mapping, Sequence
 
 from harness2.core import tree as harness_tree
@@ -216,10 +216,14 @@ class RshTaskSpec:
     entry_profile: str = "native-headless"
     note: str = ""
     source_evidence_id: str | None = None
+    behavior_file: str = "behavior.py"
 
     def __post_init__(self) -> None:
         if not ASSERTION_NAME_RE.fullmatch(self.assertion_name):
             raise ValueError("RSH task assertion_name must be a local assertion identifier")
+        file = PurePosixPath(self.behavior_file)
+        if file.is_absolute() or ".." in file.parts or file.suffix != ".py" or str(file) != self.behavior_file:
+            raise ValueError("RSH task behavior_file must be a normalized checkout-relative Python file")
         if self.entry_profile not in ("native-headless", "native-sdk"):
             raise ValueError(
                 f"unsupported RSH entry_profile {self.entry_profile!r}; "
@@ -723,8 +727,6 @@ class RshTaskAdapter:
             harness_dir = tmp / "harness"
             harness_dir.mkdir(parents=True)
             (harness_dir / RSH_POLICY_FILE).write_bytes(_pretty(base_doc))
-            if base_exp is not None:
-                (tmp / "experience.json").write_bytes(_pretty(base_exp))
             (tmp / "admitted_evidence.json").write_text(
                 json.dumps([item.to_sanitized_dict() for item in samples], indent=2),
                 encoding="utf-8",
