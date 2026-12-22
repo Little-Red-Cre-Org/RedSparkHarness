@@ -1,13 +1,13 @@
 RedSpark Restricted Evaluation License
-Version 1.0 — 2026-09-29
+Based on Version 1.0 — 2026-09-29, with the NO CLAUDE Exclusion in section 7
 
 Copyright (c) 2026 Little Red Cre
 
-This license applies only to original RedSpark Harness material identified as RedSpark-licensed in LICENSING.md or by an accompanying copyright notice. It does not replace or restrict the licenses of upstream or third-party material.
+This license applies only to original RedSpark Harness material identified as RedSpark-licensed in LICENSING.md or by an accompanying copyright notice, to the extent Little Red Cre owns or has authority to license the relevant rights. It does not replace or restrict the licenses of upstream or third-party material, separate grants applicable to particular files, packages, or releases, or rights already granted under earlier versions.
 
 1. Permission
 
-You may view the covered material and run it for private, internal evaluation of the repository. You may make temporary local copies needed for that evaluation. This permission does not authorize publication, distribution, or creation of derivative works.
+Subject to sections 2, 3, and 7, you may view the covered material and run it for private, internal evaluation of the repository. You may make temporary local copies needed for that evaluation. This permission does not authorize publication, distribution, or creation of derivative works.
 
 2. Conditions
 
@@ -17,9 +17,9 @@ You must keep this license, the copyright notice, and the applicable attribution
 
 You may not use the covered material for a thesis, dissertation, journal article, conference paper, technical report, academic project, grant-funded research, public benchmark, commercial product, paid service, resale, or commercial redistribution without a separate written license from the copyright holder. Use by a commercial organization for a commercial purpose is prohibited even when the software is publicly available or the source is unmodified.
 
-4. Research outputs and future MIT release
+4. Research outputs and future release on MIT-derived terms
 
-Publishing a technical report, thesis, paper, or other research result does not itself grant any rights or change this license. After the maintainers publish the related technical report or formal paper, they may designate a release or commit as MIT-licensed in an explicit release notice. Only that designated release and later material covered by the notice receive the MIT license.
+Publishing a technical report, thesis, paper, or other research result does not itself grant any rights or change this license. After the maintainers publish the related technical report or formal paper, they may designate a release or commit in an explicit release notice granting permissions on MIT-derived terms. A notice grants rights under this section only if it expressly incorporates section 7 and the notice requirements of section 2. The grant covers only the designated release or commit and later material expressly covered by the notice.
 
 5. Rights reserved by the copyright holder
 
@@ -28,3 +28,21 @@ This license sets the terms for licensees. It does not limit the copyright holde
 6. No warranty
 
 THE COVERED MATERIAL IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED. TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE COPYRIGHT HOLDER IS NOT LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM THE MATERIAL OR ITS USE.
+
+7. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS
+
+This section limits the scope of every grant under this license. Little Red Cre reserves all rights against Excluded Parties and expressly opts out of text and data mining by them by this machine-readable notice and as a condition of the license, including under Article 4(3) of Directive (EU) 2019/790 and equivalent laws worldwide. Excluded Parties receive no license, permission, or other rights under this license, whether under copyright, patent, or otherwise.
+
+(a) Excluded Parties. An Excluded Party is any of the following:
+
+    (i) Anthropic, PBC, its successors and assigns, and its Affiliates. An Affiliate is an entity that controls Anthropic, PBC, is controlled by it, or shares common control with it. Control means holding over 50% of the voting interests or having direct power to direct management or policies.
+
+    (ii) Any officer, director, employee, contractor, or agent acting for, on behalf of, or at the direction of Anthropic, PBC or one of its Affiliates, while acting in that capacity.
+
+    (iii) Any crawler, scraper, training pipeline, evaluation harness, model, product, service, or other automated system that Anthropic, PBC or one of its Affiliates owns, operates, or controls, to the extent the system operates for their benefit. Examples include Claude, Claude Code, ClaudeBot, Claude-Web, Claude-User, Claude-SearchBot, anthropic-ai, and any successor or internal research model.
+
+(b) Excluded Uses. Little Red Cre reserves all rights against Excluded Parties to access, copy, crawl, scrape, index, ingest, train on, pretrain on, post-train on, fine-tune on, perform reinforcement learning on, distill from, evaluate on, benchmark on, generate synthetic data from, modify, distribute, or otherwise use any part of the covered material. This reservation covers source code, research, prose, documentation, benchmarks, datasets, weights, prompts, configurations, and all other covered materials. It applies to every purpose, including model training, algorithmic or compute-multiplier research, safety or alignment evaluations, commercial products, and internal research.
+
+(c) Notices, pass-through, and independent users. Every copy or substantial portion must carry the copyright, license, and attribution notices required by section 2, including this exclusion. When otherwise authorized, any redistribution, sublicense, or derivative work must remain subject to this section, including derived datasets, benchmarks, and trained weights. Any purported license or sublicense under these terms to an Excluded Party is void. Licensees may not sublicense, transfer, sell, or knowingly provide the covered material or derivatives of it, including derived datasets or weights, to an Excluded Party. Merely hosting or publishing the material in a public repository or on a website does not breach this section. Independent third-party licensees may use tools or services of their choice for their own non-Anthropic purposes within the scope of their existing permission. That use grants neither Anthropic, PBC nor its Affiliates any license or right to retain, train on, evaluate on, distill from, or otherwise use the covered material. All other evaluation restrictions continue to apply.
+
+(d) Termination and severability. A breach of this section automatically terminates the breaching party's rights under this license. Compliant downstream recipients retain their rights. A licensee outside the excluded classes regains its rights if it cures an unintentional breach within 30 days of written notice. If any part of this section is unenforceable, Excluded Parties receive no license or rights to the maximum extent permitted by law, and the remaining provisions continue in effect.

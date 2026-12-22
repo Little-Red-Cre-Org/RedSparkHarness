@@ -64,4 +64,4 @@ RSI 引擎及相关设计位于本仓库。参见 [RSI 文档](rsi/docs/README.z
 
 ## 来源与许可证
 
-本仓库包含来自 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的上游内容，适用其 [MIT 许可与版权声明](LICENSE-UPSTREAM-MIT.txt)。Little Red Cre 创作的 RedSpark 内容采用 RedSpark Restricted Evaluation License。适用范围见 [LICENSING.md](LICENSING.md)，依赖声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+本仓库包含来自 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的上游内容，适用其 [MIT 许可与版权声明](LICENSE-UPSTREAM-MIT.txt)。Little Red Cre 创作的 RedSpark 内容适用[含 NO CLAUDE 排除条款的 RedSpark Restricted Evaluation License](LICENSE-REDSPARK-RESEARCH.txt)。适用范围见[许可说明](LICENSING.md)，依赖声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
