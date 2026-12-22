@@ -882,15 +882,18 @@ class RshP3Tests(unittest.TestCase):
         prev = os.environ.get("RSI_CONFINE_FAIL")
         os.environ["RSI_CONFINE_FAIL"] = "1"
         try:
-            with self.assertRaises(TrialError) as ctx:
+            with self.assertRaisesRegex(
+                TrialError, "candidate confinement refused the run: confinement disabled by RSI_CONFINE_FAIL"
+            ):
                 run_rsh_batch(
                     self.bundle,
                     batch,
                     policies_by_side={"baseline": BASE_POLICY, "candidate": GOOD_CANDIDATE_POLICY},
                     budget=10,
+                    # The confinement guard must reject before the launcher is needed.
+                    built_bin=self.root / "unused-dsh.mjs",
                     trial_runner_fn=None,
                 )
-            self.assertIn("confinement", str(ctx.exception))
         finally:
             if prev is None:
                 os.environ.pop("RSI_CONFINE_FAIL", None)
