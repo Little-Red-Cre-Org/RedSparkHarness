@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write SAFETY.md
-SAFETY.md: ee316b78f22aa1ac92c71af8f69009d373819e70
-SAFETY.zh.md: 422d0a046869993742f1113df30e59737db2a56b
+SAFETY.md: fe6f8e98a7974c2ee29f574313bece5996107f68
+SAFETY.zh.md: 5dedf3f66b52dcce226a6712eecc822f3d9c7e86

@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (rsh/Docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-12-22-redspark-no-claude-exclusion.md
+2026-12-22-redspark-no-claude-exclusion.md: 44a84f338a858d761d8356cd2b5d1a31150f4e78
+2026-12-22-redspark-no-claude-exclusion.zh.md: 3d7209fb06f57b23d350e5ab4094b24a7ea90c2a

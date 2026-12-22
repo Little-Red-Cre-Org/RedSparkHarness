@@ -33,10 +33,22 @@ function createWorkspace(): string {
   return root
 }
 
+const ACP_CHILD = 'rsh/Modules/Official/subagent/acp-child'
+const ACP_LICENSE_FILES = ['LICENSE-MITNC-TEMPLATE.txt', 'LICENSE-REDSPARK-RESEARCH.txt', 'LICENSE-UPSTREAM-MIT.txt']
+
+function writeAcpLicenseFiles(root: string): void {
+  writeText(root, `${ACP_CHILD}/LICENSE`, 'Package license index\n')
+  for (const file of ACP_LICENSE_FILES) {
+    writeText(root, file, `${file} fixture\n`)
+    writeText(root, `${ACP_CHILD}/${file}`, `${file} fixture\n`)
+  }
+}
+
 describe('DSH package license gate', () => {
   it('checks unhyphenated CLI and rsh-prefixed package names while ignoring private root and other families', () => {
     const root = createWorkspace()
     writeManifest(root, 'rsh/Programs/CLI/package.json', { name: '@redspark/rsh', license: 'MIT' })
+    writeText(root, 'rsh/Programs/CLI/LICENSE', 'CLI MIT fixture\n')
     writeManifest(root, 'rsh/Engine/core/agent/package.json', {
       name: '@redspark/rsh-agent',
       license: 'BSD-3-Clause',
@@ -54,6 +66,15 @@ describe('DSH package license gate', () => {
     })
   })
 
+  it('rejects a CLI package that would fall back to the repository index', () => {
+    const root = createWorkspace()
+    writeManifest(root, 'rsh/Programs/CLI/package.json', { name: '@redspark/rsh', license: 'MIT' })
+
+    expect(inspectRshPackageLicenses(root).failures).toEqual([
+      'rsh/Programs/CLI/package.json: missing package MIT license LICENSE.',
+    ])
+  })
+
   it('rejects a missing license declaration', () => {
     const root = createWorkspace()
     writeManifest(root, 'rsh/Engine/core/agent/package.json', { name: '@redspark/rsh-agent' })
@@ -66,13 +87,11 @@ describe('DSH package license gate', () => {
   it('accepts the exact ACP child research-license package and payload', () => {
     const root = createWorkspace()
     const manifestPath = 'rsh/Modules/Official/subagent/acp-child/package.json'
-    const licenseText = 'RedSpark research license fixture\n'
-    writeText(root, 'LICENSE-REDSPARK-RESEARCH.txt', licenseText)
-    writeText(root, 'rsh/Modules/Official/subagent/acp-child/LICENSE-REDSPARK-RESEARCH.txt', licenseText)
+    writeAcpLicenseFiles(root)
     writeManifest(root, manifestPath, {
       name: '@redspark/rsh-acp-child',
       license: 'SEE LICENSE IN LICENSE-REDSPARK-RESEARCH.txt',
-      files: ['LICENSE-REDSPARK-RESEARCH.txt', 'lib/index.js'],
+      files: [...ACP_LICENSE_FILES, 'lib/index.js'],
     })
 
     expect(inspectRshPackageLicenses(root)).toEqual({ packageCount: 1, failures: [] })
@@ -105,9 +124,7 @@ describe('DSH package license gate', () => {
 
   it('requires the research declaration and packaged license file entry', () => {
     const root = createWorkspace()
-    const licenseText = 'RedSpark research license fixture\n'
-    writeText(root, 'LICENSE-REDSPARK-RESEARCH.txt', licenseText)
-    writeText(root, 'rsh/Modules/Official/subagent/acp-child/LICENSE-REDSPARK-RESEARCH.txt', licenseText)
+    writeAcpLicenseFiles(root)
     writeManifest(root, 'rsh/Modules/Official/subagent/acp-child/package.json', {
       name: '@redspark/rsh-acp-child',
       license: 'MIT',
@@ -117,36 +134,38 @@ describe('DSH package license gate', () => {
     expect(inspectRshPackageLicenses(root).failures).toEqual([
       'rsh/Modules/Official/subagent/acp-child/package.json: @redspark/rsh-acp-child must declare '
       + '"license": "SEE LICENSE IN LICENSE-REDSPARK-RESEARCH.txt"; found "MIT".',
-      'rsh/Modules/Official/subagent/acp-child/package.json: @redspark/rsh-acp-child must include '
-      + '"LICENSE-REDSPARK-RESEARCH.txt" in "files".',
+      ...ACP_LICENSE_FILES.map(file => (
+        `${ACP_CHILD}/package.json: @redspark/rsh-acp-child must include "${file}" in "files".`
+      )),
     ])
   })
 
-  it('rejects a missing or changed package license copy', () => {
+  it.each(ACP_LICENSE_FILES)('rejects a missing or changed package copy of %s', (file) => {
     const root = createWorkspace()
-    const licenseText = 'RedSpark research license fixture\n'
-    const rootLicense = 'LICENSE-REDSPARK-RESEARCH.txt'
-    const packageLicense = 'rsh/Modules/Official/subagent/acp-child/LICENSE-REDSPARK-RESEARCH.txt'
-    writeManifest(root, 'rsh/Modules/Official/subagent/acp-child/package.json', {
+    const manifestPath = `${ACP_CHILD}/package.json`
+    const packageLicense = `${ACP_CHILD}/${file}`
+    writeAcpLicenseFiles(root)
+    writeManifest(root, manifestPath, {
       name: '@redspark/rsh-acp-child',
       license: 'SEE LICENSE IN LICENSE-REDSPARK-RESEARCH.txt',
-      files: ['LICENSE-REDSPARK-RESEARCH.txt'],
+      files: ACP_LICENSE_FILES,
     })
+    rmSync(join(root, file))
+    rmSync(join(root, packageLicense))
 
     expect(inspectRshPackageLicenses(root).failures).toEqual([
-      'rsh/Modules/Official/subagent/acp-child/package.json: missing repository license LICENSE-REDSPARK-RESEARCH.txt.',
-      'rsh/Modules/Official/subagent/acp-child/package.json: missing package license LICENSE-REDSPARK-RESEARCH.txt.',
+      `${manifestPath}: missing repository license ${file}.`,
+      `${manifestPath}: missing package license ${file}.`,
     ])
 
-    writeText(root, rootLicense, licenseText)
+    writeText(root, file, 'license fixture\n')
     expect(inspectRshPackageLicenses(root).failures).toEqual([
-      'rsh/Modules/Official/subagent/acp-child/package.json: missing package license LICENSE-REDSPARK-RESEARCH.txt.',
+      `${manifestPath}: missing package license ${file}.`,
     ])
 
     writeText(root, packageLicense, 'different license text\n')
     expect(inspectRshPackageLicenses(root).failures).toEqual([
-      'rsh/Modules/Official/subagent/acp-child/package.json: package license LICENSE-REDSPARK-RESEARCH.txt '
-      + 'must match repository LICENSE-REDSPARK-RESEARCH.txt.',
+      `${manifestPath}: package license ${file} must match repository ${file}.`,
     ])
   })
 })

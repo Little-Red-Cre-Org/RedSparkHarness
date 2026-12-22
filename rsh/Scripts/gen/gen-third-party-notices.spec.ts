@@ -31,7 +31,7 @@ describe('THIRD_PARTY_NOTICES.md', () => {
     timeout: 120_000,
   }, async () => {
     const generated = await render()
-    expect(generated).toContain('It depends on the third-party software listed below.')
+    expect(generated).toContain('RedSpark Harness uses the component-specific terms listed in the [project license index](LICENSE).')
     expect(readFileSync(resolve(root, 'THIRD_PARTY_NOTICES.md'), 'utf8'), 'stale notices — run `pnpm run gen-third-party-notices`').toBe(generated)
   })
 })

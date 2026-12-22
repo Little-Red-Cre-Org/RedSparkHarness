@@ -62,4 +62,4 @@ External pull requests are welcome. Report bugs, discuss ideas, or share modules
 
 ## Attribution and licenses
 
-This repository includes material from [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) under its [MIT license and copyright notice](LICENSE-UPSTREAM-MIT.txt). Original RedSpark material by Little Red Cre uses the RedSpark Restricted Evaluation License. See [LICENSING.md](LICENSING.md) for scope and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for dependency notices.
+This repository includes material from [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) under its [MIT license and copyright notice](LICENSE-UPSTREAM-MIT.txt). Original RedSpark material by Little Red Cre uses the [RedSpark Restricted Evaluation License with the NO CLAUDE Exclusion](LICENSE-REDSPARK-RESEARCH.txt). See [LICENSING.md](LICENSING.md) for scope and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for dependency notices.

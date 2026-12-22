@@ -1,0 +1,11 @@
+RedSpark Harness ACP child package licensing
+
+The RedSpark Restricted Evaluation License with the NO CLAUDE Exclusion
+covers the original material in this package that Little Red Cre has
+authority to license under that license. See LICENSE-REDSPARK-RESEARCH.txt. LICENSE-MITNC-TEMPLATE.txt contains the
+upstream template for that exclusion.
+
+Material from DeepSeek Harness retains the MIT license and copyright
+notice in LICENSE-UPSTREAM-MIT.txt. Dependencies retain their respective
+licenses. Separate grants and rights already granted to earlier versions
+continue to apply to the material they cover.
