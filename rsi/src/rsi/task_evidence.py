@@ -829,7 +829,8 @@ def _load_and_match_live_grant(
     oracle_name: str,
     oracle_sha: str,
     now_utc: str,
-) -> None:
+) -> Mapping[str, Any]:
+    """Return the matching grant after verifying its workspace, assertion, and active window."""
     _assert_no_symlinks_in_chain(grants_path)
     if not grants_path.exists():
         raise TaskEvidenceError("invalid-grant-store", "grants.json is missing")
@@ -871,6 +872,7 @@ def _load_and_match_live_grant(
     now_dt = parse_utc_seconds(now_utc)
     if not_before is None or not_after is None or now_dt is None or not (not_before <= now_dt <= not_after):
         raise TaskEvidenceError("grant-window", "grant authorization outside active window")
+    return matched
 
 
 def _resolve_git_head(canonical_workspace: Path) -> str:

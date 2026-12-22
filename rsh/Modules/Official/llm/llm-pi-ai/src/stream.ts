@@ -137,7 +137,8 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number)
  *   in-band terminal error an aborted finish.
  * @param requestedProvider - RSH route recorded in the assistant source.
  * @param requestedModel - request model identity for durable replay provenance.
- * @returns the harness chunks, ending with `usage` then `finish`; throws
+ * @param usageReported - per-request observation from the provider stream when presence is tracked.
+ * @returns the harness chunks, ending with optional `usage` then `finish`; throws
  *   `LlmError` (`STREAM_CLOSED`) if the source ends without a terminal event.
  */
 export async function* toStreamChunks(
@@ -146,6 +147,7 @@ export async function* toStreamChunks(
   callerSignal?: AbortSignal,
   requestedModel?: string,
   requestedProvider?: string,
+  usageReported?: () => boolean,
 ): AsyncGenerator<StreamChunk> {
   // pi-ai contentIndex ↔ our block index map 1:1 (both count blocks from 0
   // in stream order), but we track ids per index for tool calls.
@@ -208,7 +210,7 @@ export async function* toStreamChunks(
         }
         break
       case 'done':
-        yield { type: 'usage', usage: mapUsage(event.message.usage) }
+        if (usageReported?.() !== false) yield { type: 'usage', usage: mapUsage(event.message.usage) }
         yield {
           type: 'finish',
           reason: mapStopReason(event.message, contextWindow),
@@ -218,7 +220,7 @@ export async function* toStreamChunks(
       case 'error':
         // In-stream error delivery (pi-ai's style) → error finish chunk
         // (the harness's other sanctioned error path besides throwing).
-        yield { type: 'usage', usage: mapUsage(event.error.usage) }
+        if (usageReported?.() !== false) yield { type: 'usage', usage: mapUsage(event.error.usage) }
         yield {
           type: 'finish',
           reason: mapStopReason(

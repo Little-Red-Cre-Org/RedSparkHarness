@@ -26,14 +26,14 @@ import json
 import shutil
 import tempfile
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Mapping, Sequence
 
 from harness2.core import tree as harness_tree
 from harness2.core.spec import BenchPrompts, BenchSpec, ChannelSpec
 from harness2.core.tree import SurfaceSpec, Tree
 
-from .contracts import rsh_session_policy_ok
+from .contracts import rsh_session_policy_ok, sha256_canonical
 from .export_v1 import (
     MAX_POLICY_BYTES,
     POLICY_FIELDS,
@@ -45,7 +45,9 @@ from .export_v1 import (
     parse_strict_json,
     refuse_internal_document,
 )
+from .store import content_sha256
 from .task_evidence import (
+    ASSERTION_NAME_RE,
     TASK_EVIDENCE_SCHEMA,
     TaskEvidenceError,
     _find_git_root,
@@ -123,6 +125,31 @@ class RshAdmittedSample:
     assertion_name: str
     assertion_version: str
     grant_id: str
+    evidence_path: Path
+    grants_path: Path
+    revocations_path: Path
+    workspace_root: Path
+    evidence_digest: str
+    grant_digest: str
+
+    def trial_source(self) -> dict[str, Any]:
+        """Return digests and source locations for checklist verification by the operator."""
+        return {
+            "evidence_id": self.evidence_id,
+            "workspace_scope": self.workspace_scope,
+            "repo_snapshot": self.repo_snapshot,
+            "goal": self.goal,
+            "assertion_name": self.assertion_name,
+            "assertion_version": self.assertion_version,
+            "grant_id": self.grant_id,
+            "evidence_digest": self.evidence_digest,
+            "grant_digest": self.grant_digest,
+            "observation_digest": sha256_canonical(self.to_sanitized_dict()),
+            "evidence_path": str(self.evidence_path),
+            "grants_path": str(self.grants_path),
+            "revocations_path": str(self.revocations_path),
+            "workspace_root": str(self.workspace_root),
+        }
 
     def to_sanitized_dict(self) -> dict[str, Any]:
         """Return only redacted structural observation fields (never secrets or oracles)."""
@@ -148,9 +175,16 @@ class RshPolicyCandidate:
 
     policy: dict[str, Any]
     allowed_fields: tuple[str, ...]
-    source_evidence: tuple[str, ...]
     diff_summary: dict[str, Any]
+    baseline_sha256: str
     experience: dict[str, Any] | None = None
+    admitted_samples: tuple[RshAdmittedSample, ...] = ()
+    proposer_model: str | None = None
+
+    @property
+    def source_evidence(self) -> tuple[str, ...]:
+        """The admitted observation IDs used by the proposal."""
+        return tuple(sample.evidence_id for sample in self.admitted_samples)
 
     def to_tree(self) -> Tree:
         """Serialize the candidate policy into the single-file CAS surface tree."""
@@ -181,8 +215,15 @@ class RshTaskSpec:
     assertion_version: str
     entry_profile: str = "native-headless"
     note: str = ""
+    source_evidence_id: str | None = None
+    behavior_file: str = "behavior.py"
 
     def __post_init__(self) -> None:
+        if not ASSERTION_NAME_RE.fullmatch(self.assertion_name):
+            raise ValueError("RSH task assertion_name must be a local assertion identifier")
+        file = PurePosixPath(self.behavior_file)
+        if file.is_absolute() or ".." in file.parts or file.suffix != ".py" or str(file) != self.behavior_file:
+            raise ValueError("RSH task behavior_file must be a normalized checkout-relative Python file")
         if self.entry_profile not in ("native-headless", "native-sdk"):
             raise ValueError(
                 f"unsupported RSH entry_profile {self.entry_profile!r}; "
@@ -331,7 +372,7 @@ def admit_rsh_evidence(
         if not isinstance(auth, Mapping) or not isinstance(auth.get("grant_id"), str):
             raise RshAdapterError("authorization", "missing authorization grant_id")
         grant_id = str(auth["grant_id"])
-        _load_and_match_live_grant(
+        live_grant = _load_and_match_live_grant(
             grants_path,
             canonical_workspace=canonical_workspace,
             pinned_workspace_scope=pinned_workspace_scope,
@@ -353,6 +394,15 @@ def admit_rsh_evidence(
         )
         if err is not None:
             raise RshAdapterError(err, f"evidence admission failed: {err}")
+        granted_context = live_grant.get("allowedContext")
+        if (
+            live_grant.get("goal") != doc["goal"]
+            or not isinstance(granted_context, list)
+            or not all(isinstance(item, str) for item in granted_context)
+            or list(dict.fromkeys(granted_context)) != doc["allowed_context"]
+            or live_grant.get("authorization") != auth
+        ):
+            raise RshAdapterError("authorization", "observation does not match its live grant")
     except TaskEvidenceError as exc:
         raise RshAdapterError(exc.code, str(exc)) from None
 
@@ -367,6 +417,12 @@ def admit_rsh_evidence(
         assertion_name=str(doc["assertion_ref"]["name"]),
         assertion_version=str(doc["assertion_ref"]["version"]),
         grant_id=str(doc["authorization"]["grant_id"]),
+        evidence_path=evidence_path.absolute(),
+        grants_path=grants_path.absolute(),
+        revocations_path=revocations_path.absolute(),
+        workspace_root=canonical_workspace,
+        evidence_digest=sha256_canonical(doc),
+        grant_digest=sha256_canonical(live_grant),
     )
 
 
@@ -386,13 +442,11 @@ def _policy_diff_summary(baseline: Mapping[str, Any], candidate: Mapping[str, An
 def _default_proposal_prompt(
     samples: Sequence[RshAdmittedSample],
     baseline_policy: Mapping[str, Any],
-    experience: Mapping[str, Any] | None,
 ) -> str:
     payload = {
         "allowed_fields": list(POLICY_FIELDS),
         "baseline_policy": dict(baseline_policy),
         "admitted_evidence": [sample.to_sanitized_dict() for sample in samples],
-        "experience": dict(experience) if experience is not None else None,
     }
     return (
         "# PROPOSE ONE RSH STAGE-1 POLICY EDIT\n\n"
@@ -585,7 +639,6 @@ class RshTaskAdapter:
             "allowed_fields": list(POLICY_FIELDS),
             "baseline_policy": base_doc,
             "admitted_evidence": [item.to_sanitized_dict() for item in admitted],
-            "experience": base_exp,
         }
 
         raw_proposal: Mapping[str, Any] | None = None
@@ -645,9 +698,13 @@ class RshTaskAdapter:
         candidate = RshPolicyCandidate(
             policy=candidate_policy,
             allowed_fields=allowed,
-            source_evidence=tuple(item.evidence_id for item in admitted),
             diff_summary=diff,
+            baseline_sha256=content_sha256(policy_tree_from_doc(base_doc)),
             experience=candidate_exp,
+            admitted_samples=tuple(admitted),
+            proposer_model=(
+                getattr(getattr(harness2_proposer, "spec", None), "model", None) if proposer_fn is None else None
+            ),
         )
         return RshProposalOutcome(
             ok=True,
@@ -670,13 +727,11 @@ class RshTaskAdapter:
             harness_dir = tmp / "harness"
             harness_dir.mkdir(parents=True)
             (harness_dir / RSH_POLICY_FILE).write_bytes(_pretty(base_doc))
-            if base_exp is not None:
-                (tmp / "experience.json").write_bytes(_pretty(base_exp))
             (tmp / "admitted_evidence.json").write_text(
                 json.dumps([item.to_sanitized_dict() for item in samples], indent=2),
                 encoding="utf-8",
             )
-            mission = _default_proposal_prompt(samples, base_doc, base_exp)
+            mission = _default_proposal_prompt(samples, base_doc)
             reply = proposer.call(
                 mission,
                 tmp,

@@ -23,6 +23,7 @@ it('replays a native ACP turn with exact model input, output and durable Session
   const recorded = existsSync(fixture) ? parseSessionLog(readFileSync(fixture, 'utf8')) : undefined
   const answer = recorded?.find(event => event.type === 'assistant/message')
   const task = 'say hello through native ACP'
+  const zeroUsageTask = 'say hello with an explicit zero-token report'
   const linkedText = `${task}\n[resource_link name="notes \\"draft\\"" uri="file:///reference.md"]\n`
   const reply = answer?.type === 'assistant/message' && answer.data.message.content[0]?.type === 'text'
     ? answer.data.message.content[0].text : 'native ACP snapshot reply'
@@ -37,7 +38,9 @@ it('replays a native ACP turn with exact model input, output and durable Session
       const payload = JSON.parse(body) as Record<string, unknown>
       requests.push(payload)
       response.writeHead(200, { 'content-type': 'text/event-stream' })
-      const messages = payload.messages as readonly { role: string }[]
+      const messages = payload.messages as readonly { role: string; content: unknown }[]
+      const usage = messages.at(-1)?.content === zeroUsageTask
+        ? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } : undefined
       const events = permissionTurn && messages.at(-1)?.role !== 'tool'
         ? [{ choices: [{ delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'permission-proof-call', type: 'function',
           function: mcpTurn ? { name: 'mcp__fixture__add', arguments: JSON.stringify({ a: 2, b: 3 }) }
@@ -45,7 +48,7 @@ it('replays a native ACP turn with exact model input, output and durable Session
           { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }]
         : [
         { choices: [{ delta: { role: 'assistant', content: reply } }] },
-        { choices: [{ delta: {}, finish_reason: 'stop' }] },
+        { choices: [{ delta: {}, finish_reason: 'stop' }], usage },
       ]
       response.end(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n')
     })
@@ -109,8 +112,7 @@ it('replays a native ACP turn with exact model input, output and durable Session
     expect(result).toMatchObject({ stopReason: 'end_turn' })
     expect(output).toMatchObject([{ sessionUpdate: 'available_commands_update' }, { sessionUpdate: 'config_option_update' },
       { sessionUpdate: 'config_option_update' },
-      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } },
-      { sessionUpdate: 'usage_update', used: expect.any(Number), size: expect.any(Number) }])
+      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } }])
     const protocol = JSON.stringify(output.map(({ messageId: _messageId, ...update }) => update), null, 2) + '\n'
     await transport.request('session/close', { sessionId: created.sessionId }, signal)
     const listed = await transport.request('session/list', { cwd: workspace }, signal) as { sessions: unknown[] }
@@ -119,9 +121,8 @@ it('replays a native ACP turn with exact model input, output and durable Session
       configOptions: { id: string; currentValue: string }[]; _meta?: Record<string, unknown> }
     expect(resumed).toMatchObject({ configOptions: [{ id: 'model', currentValue: JSON.stringify(['fixture', 'fixture-model-next']) },
       { id: 'reasoning_effort', currentValue: 'high' }], _meta: policyMetadata })
-    expect(output).toHaveLength(8)
-    expect(output.slice(5)).toMatchObject([{ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } },
-      { sessionUpdate: 'usage_update', used: expect.any(Number), size: expect.any(Number) },
+    expect(output).toHaveLength(6)
+    expect(output.slice(4)).toMatchObject([{ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } },
       { sessionUpdate: 'available_commands_update' }])
     expect(requests).toHaveLength(1)
     const request = requests[0]
@@ -257,6 +258,24 @@ it('replays a native ACP turn with exact model input, output and durable Session
       } else expect(expected).toBe(readFileSync(join(mcpScene, name), 'utf8'))
     }
     await transport.request('session/close', { sessionId: mcpCreated.sessionId }, signal)
+    permissionTurn = false
+    const zeroSession = await transport.request('session/new', { cwd: workspace, mcpServers: [] }, signal) as { sessionId: string }
+    const beforeZero = output.length
+    expect(await transport.request('session/prompt', { sessionId: zeroSession.sessionId,
+      prompt: [{ type: 'text', text: zeroUsageTask }] }, signal)).toMatchObject({ stopReason: 'end_turn' })
+    expect(output.slice(beforeZero).filter(update => update.sessionUpdate === 'usage_update'))
+      .toEqual([{ sessionUpdate: 'usage_update', used: expect.any(Number), size: expect.any(Number) }])
+    const zeroLog = readdirSync(sessions, { recursive: true }).filter(path => String(path).endsWith('session.v3.jsonl'))
+      .map(path => readFileSync(join(sessions, String(path)), 'utf8'))
+      .find(log => (JSON.parse(log.split('\n')[0]!) as { id: string }).id === zeroSession.sessionId)
+    if (zeroLog === undefined) throw new Error('native ACP explicit usage Session missing')
+    expect(parseSessionLog(zeroLog).filter(event => event.type === 'assistant/message'))
+      .toMatchObject([{ data: { usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 } } }])
+    await transport.request('session/close', { sessionId: zeroSession.sessionId }, signal)
+    const beforeZeroResume = output.length
+    await transport.request('session/resume', { sessionId: zeroSession.sessionId, cwd: workspace, mcpServers: [] }, signal)
+    expect(output.slice(beforeZeroResume).filter(update => update.sessionUpdate === 'usage_update')).toHaveLength(1)
+    await transport.request('session/close', { sessionId: zeroSession.sessionId }, signal)
   } finally {
     child.stdin.end()
     const exited = await child
