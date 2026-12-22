@@ -1226,6 +1226,147 @@ def load_public_key_material(pem: str) -> object:
     return key
 
 
+def read_stable_ref(dest: Path, *, public_pem: str, key_id: str) -> dict | None:
+    """Read and verify ``refs/stable.json`` if present, or return ``None``."""
+    root = assert_independent_root(dest)
+    stable_path = root / "refs" / "stable.json"
+    if not stable_path.exists():
+        return None
+    public_key = load_public_key_material(public_pem)
+    stable = parse_strict_json(_read_capped(stable_path, MAX_METADATA_BYTES), ascii_keys=True)
+    _exact_keys(stable, STABLE_KEYS, "refs/stable.json")
+    if not isinstance(stable.get("signer"), Mapping):
+        raise ExportError("stable signer must be an object")
+    _signer_stamp(stable["signer"], key_id)
+    _verify(public_key, _ref_message(REF_DOMAIN, stable), stable["signature"])
+    return stable
+
+
+def _is_export_ancestor(
+    root: Path,
+    workspace_id: str,
+    current_gen_id: str,
+    target_gen_id: str,
+    public_key: object,
+    key_id: str,
+) -> bool:
+    cursor: str | None = current_gen_id
+    seen: set[str] = set()
+    while cursor is not None:
+        if cursor == target_gen_id:
+            return True
+        if cursor in seen:
+            return False
+        seen.add(cursor)
+        gen_dir = root / "generations" / cursor
+        if not (gen_dir / "manifest.v1.json").is_file():
+            return False
+        manifest = _verify_generation(gen_dir, public_key, key_id, workspace_id)
+        parent = manifest.get("parentGenerationId")
+        cursor = str(parent) if isinstance(parent, str) and parent else None
+    return False
+
+
+def rollback_policy_export(
+    dest: Path,
+    *,
+    private_key: object,
+    key_id: str,
+    public_pem: str,
+    workspace_id: str,
+    target_generation_id: str,
+    revision: int,
+    updated_at: str,
+    reason: str,
+    by: str = "rollback",
+    require_ancestor: bool = True,
+    trust: ExportTrust | None = None,
+) -> dict:
+    """Atomically move ``refs/stable.json`` back to an existing verified generation at ``revision``.
+
+    Reuses the monotonic ``revision`` rule so ``rsi-policy`` accepts the rollback as a newer
+    pointer move without copying or mutating generation directories or workspace files.
+    """
+    if not isinstance(trust, ExportTrust):
+        raise ExportError("export rollback needs a trusted export configuration")
+    root = _bind_export_root(dest, trust)
+    _workspace_id(workspace_id)
+    _generation_id(target_generation_id, "target_generation_id")
+    _timestamp(updated_at, "updatedAt")
+    if not isinstance(by, str) or not by or len(by) > 128:
+        raise ExportError("rollback by is missing")
+    if not isinstance(reason, str) or len(reason) > 1024:
+        raise ExportError("rollback reason is too long")
+    if "PRIVATE KEY" in public_pem or "PRIVATE KEY" in trust.public_pem:
+        raise ExportError("refusing to write a private key into the export")
+    if trust.production and key_id == RESTRICTED_TEST_SIGNER:
+        raise ExportError("a restricted test signer cannot publish a production export")
+    if not trust.production and key_id != RESTRICTED_TEST_SIGNER:
+        raise ExportError("a test export can only use the restricted test signer")
+
+    stable_path = root / "refs" / "stable.json"
+    revoked_path = root / "refs" / "revoked.json"
+    with _publish_lock(root):
+        rebound = _bind_export_root(dest, trust)
+        if rebound != root:
+            raise ExportError("export destination is not the trusted root")
+        configured_id, public_key = _configured_signer(trust, key_id, public_pem)
+        previous = _reject_rollback(stable_path, revision, public_key, configured_id, "stable")
+        if previous is None:
+            raise ExportError("cannot rollback an export root without an existing refs/stable.json")
+        if previous.get("workspaceId") != workspace_id:
+            raise ExportError("existing stable workspaceId does not match rollback workspace")
+        target_dir = root / "generations" / target_generation_id
+        if not target_dir.is_dir():
+            raise ExportError(f"rollback target generation {target_generation_id} is not in the export")
+        target_manifest = _verify_generation(target_dir, public_key, configured_id, workspace_id)
+        approver_id = str((target_manifest.get("approver") or {}).get("id") or "")
+        _require_export_role(trust, configured_id, approver_id)
+
+        if revoked_path.exists():
+            revoked = parse_strict_json(_read_capped(revoked_path, MAX_METADATA_BYTES), ascii_keys=True)
+            _verify(public_key, _ref_message(REVOKED_DOMAIN, revoked), revoked["signature"])
+            if target_generation_id in revoked.get("revokedGenerations", []):
+                raise ExportError(f"{target_generation_id} is revoked")
+            if target_manifest["manifestDigest"] in revoked.get("revokedManifestDigests", []):
+                raise ExportError(f"{target_generation_id} manifest digest is revoked")
+            if configured_id in (revoked.get("revokedSignerKeyIds") or []):
+                raise ExportError("the signing key is revoked")
+
+        current_gen = str(previous.get("generation") or "")
+        if require_ancestor and not _is_export_ancestor(
+            root, workspace_id, current_gen, target_generation_id, public_key, configured_id
+        ):
+            raise ExportError(
+                f"rollback target {target_generation_id} is not an ancestor of {current_gen}"
+            )
+
+        ref_body = {
+            "schemaVersion": 1,
+            "workspaceId": workspace_id,
+            "generation": target_generation_id,
+            "manifestDigest": target_manifest["manifestDigest"],
+            "revision": revision,
+            "updatedAt": updated_at,
+            "by": by,
+            "reason": reason,
+            "signer": {"keyId": configured_id, "algorithm": "ed25519", "signedAt": updated_at},
+        }
+        stable = {
+            **ref_body,
+            "signature": _sign(private_key, _ref_message(REF_DOMAIN, ref_body)),
+        }
+        _verify(public_key, _ref_message(REF_DOMAIN, stable), stable["signature"])
+        _atomic_bytes(stable_path, _pretty(stable))
+    return {
+        "generation": target_generation_id,
+        "revision": revision,
+        "manifestDigest": target_manifest["manifestDigest"],
+        "policyDigest": target_manifest["policySnapshot"]["digest"],
+        "store": str(root),
+    }
+
+
 def write_revocation(
     dest: Path,
     *,
@@ -1417,8 +1558,10 @@ __all__ = [
     "main",
     "new_export_key",
     "parse_strict_json",
+    "read_stable_ref",
     "refuse_internal_document",
     "require_policy_bundle",
+    "rollback_policy_export",
     "verify_store",
     "write_policy_export",
     "write_restricted_test_export",
