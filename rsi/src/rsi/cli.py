@@ -475,6 +475,70 @@ def cmd_rollback(args) -> int:
     return 0
 
 
+def cmd_rsh_adopt(args) -> int:
+    """Explicit single-use manual adoption of a Stage-3 candidate into an independent test store."""
+    from .rsh_p3 import (
+        adopt_rsh_candidate,
+        load_ed25519_private_key_file,
+        open_rsh_p3_bundle,
+    )
+
+    bundle = open_rsh_p3_bundle(
+        root=Path(args.bundle_root),
+        workspace_root=Path(args.workspace),
+        workspace_id=args.workspace_id,
+        public_key_path=Path(args.public_key),
+        production=bool(args.production),
+    )
+    private_key = load_ed25519_private_key_file(Path(args.signing_key))
+    candidate_policy = json.loads(Path(args.candidate_policy).read_text(encoding="utf-8"))
+    approval = json.loads(Path(args.approval).read_text(encoding="utf-8"))
+    candidate_experience = (
+        json.loads(Path(args.experience).read_text(encoding="utf-8"))
+        if args.experience
+        else None
+    )
+    res = adopt_rsh_candidate(
+        bundle,
+        private_key=private_key,
+        batch_id=args.batch_id,
+        candidate_policy=candidate_policy,
+        approval=approval,
+        candidate_experience=candidate_experience,
+        workspace_path=args.workspace,
+        note=args.note,
+    )
+    print(json.dumps(res, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_rsh_rollback(args) -> int:
+    """Atomically roll back an independent Stage-3 test store export pointer."""
+    from .rsh_p3 import (
+        load_ed25519_private_key_file,
+        open_rsh_p3_bundle,
+        rollback_rsh_candidate,
+    )
+
+    bundle = open_rsh_p3_bundle(
+        root=Path(args.bundle_root),
+        workspace_root=Path(args.workspace),
+        workspace_id=args.workspace_id,
+        public_key_path=Path(args.public_key),
+        production=bool(args.production),
+    )
+    private_key = load_ed25519_private_key_file(Path(args.signing_key))
+    res = rollback_rsh_candidate(
+        bundle,
+        private_key=private_key,
+        target_generation_id=args.generation,
+        reason=args.reason,
+        by="cli",
+    )
+    print(json.dumps(res, indent=2, ensure_ascii=False))
+    return 0
+
+
 def cmd_verify(args) -> int:
     store = _store(args)
     problems = store.verify()
@@ -608,6 +672,31 @@ def build_parser() -> argparse.ArgumentParser:
 
     u = sub.add_parser("unlock", help="clear write protection on the store (for deletion)")
     u.set_defaults(func=cmd_unlock)
+
+    ra = sub.add_parser("rsh-adopt", help="manually adopt one approved Stage-3 RSH test candidate")
+    ra.add_argument("--bundle-root", required=True)
+    ra.add_argument("--workspace", required=True)
+    ra.add_argument("--workspace-id", required=True)
+    ra.add_argument("--batch-id", required=True)
+    ra.add_argument("--candidate-policy", required=True)
+    ra.add_argument("--approval", required=True)
+    ra.add_argument("--public-key", required=True)
+    ra.add_argument("--signing-key", required=True)
+    ra.add_argument("--experience", default="")
+    ra.add_argument("--note", default="")
+    ra.add_argument("--production", action="store_true")
+    ra.set_defaults(func=cmd_rsh_adopt)
+
+    rr = sub.add_parser("rsh-rollback", help="roll back a Stage-3 RSH export pointer to an ancestor")
+    rr.add_argument("generation", metavar="GEN")
+    rr.add_argument("--bundle-root", required=True)
+    rr.add_argument("--workspace", required=True)
+    rr.add_argument("--workspace-id", required=True)
+    rr.add_argument("--public-key", required=True)
+    rr.add_argument("--signing-key", required=True)
+    rr.add_argument("--reason", default="")
+    rr.add_argument("--production", action="store_true")
+    rr.set_defaults(func=cmd_rsh_rollback)
     return p
 
 

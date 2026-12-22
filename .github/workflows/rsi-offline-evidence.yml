@@ -48,6 +48,7 @@ jobs:
           tests.test_store
           tests.test_gate
           tests.test_server
+          tests.test_rsh_p3
 
   windows-publish-lock:
     name: python 3.12 / windows publish lock
