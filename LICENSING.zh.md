@@ -14,6 +14,8 @@ Little Red Cre 创作的 RedSpark Harness 源代码、文档、美术、品牌�
 
 同一文件同时包含上游材料和 RedSpark 材料时，各版权声明及其对应的许可适用于该声明所指的材料。RedSpark 许可不会重新授权上游代码。
 
+[ACP child 软件包](rsh/Modules/Official/subagent/acp-child/LICENSE)及 [Python 运行时 wheel](rsh/Programs/SDK/python/sdk-runtime/LICENSE)随附各自的许可索引。单独分发的 [CLI 软件包](rsh/Programs/CLI/LICENSE)和 [Python SDK 客户端](rsh/Programs/SDK/python/sdk/LICENSE)随附原有 MIT 条款。[固定版本的 MITNC 源模板](LICENSE-MITNC-TEMPLATE.txt)记录了 NO CLAUDE 排除条款的出处。
+
 ## 未来按 MIT 衍生条款发布的条件
 
 RedSpark 原创材料继续适用评估许可。维护者如要改按 MIT 衍生条款授权，须在发表相关技术报告或正式论文之后，通过发行公告明确指定发行版或提交。此类授权必须保留 NO CLAUDE 排除条款及其声明保留和向下游传递义务。发行公告必须指明授权涵盖的材料。单独发表研究成果不会授予任何权利。

@@ -3,7 +3,7 @@ Based on Version 1.0 — 2026-09-29, with the NO CLAUDE Exclusion in section 7
 
 Copyright (c) 2026 Little Red Cre
 
-This license applies only to original RedSpark Harness material identified as RedSpark-licensed in LICENSING.md or by an accompanying copyright notice, to the extent Little Red Cre owns or has authority to license the relevant rights. It does not replace or restrict the licenses of upstream or third-party material, separate grants applicable to particular files, packages, or releases, or rights already granted under earlier versions.
+This license applies only to original RedSpark Harness material identified as RedSpark-licensed in the repository's LICENSING.md, an accompanying distribution license index, or a copyright notice, to the extent Little Red Cre owns or has authority to license the relevant rights. It does not replace or restrict the licenses of upstream or third-party material, separate grants applicable to particular files, packages, or releases, or rights already granted under earlier versions.
 
 1. Permission
 
@@ -30,6 +30,8 @@ This license sets the terms for licensees. It does not limit the copyright holde
 THE COVERED MATERIAL IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED. TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE COPYRIGHT HOLDER IS NOT LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM THE MATERIAL OR ITS USE.
 
 7. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS
+
+This section adapts the exclusion and downstream obligations of the MIT + NO CLAUDE License (MITNC-1.0), copyright (c) 2026 The Shop, at https://github.com/the-shop/mitnc/blob/c60939f0d38bcd3368c16680de33d2cf96adb87a/LICENSE. See LICENSE-MITNC-TEMPLATE.txt for the source template. The Shop's copyright notice and the MITNC-1.0 grant in that file apply to the template text.
 
 This section limits the scope of every grant under this license. Little Red Cre reserves all rights against Excluded Parties and expressly opts out of text and data mining by them by this machine-readable notice and as a condition of the license, including under Article 4(3) of Directive (EU) 2019/790 and equivalent laws worldwide. Excluded Parties receive no license, permission, or other rights under this license, whether under copyright, patent, or otherwise.
 

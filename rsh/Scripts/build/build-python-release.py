@@ -173,45 +173,36 @@ def rewrite_version(pyproject: Path, version: str) -> None:
     pyproject.write_text(text)
 
 
+SDK_PROJECT = Path("rsh/Programs/SDK/python/sdk")
+RUNTIME_PROJECT = SDK_PROJECT.with_name("sdk-runtime")
 CODEX_LEGAL_DIRECTORY = Path("rsh/Engine/core/native-headless/rust-turn-control")
-RUNTIME_CODEX_LICENSE_FILES = (
-    "third-party/codex/LICENSE",
-    "third-party/codex/NOTICE",
-)
+RUNTIME_LICENSE_EXPRESSION = "LicenseRef-RedSpark-Harness-Runtime"
+RUNTIME_LICENSE_SOURCES = {
+    "LICENSE": RUNTIME_PROJECT / "LICENSE",
+    "LICENSE-PYTHON-MIT.txt": SDK_PROJECT / "LICENSE",
+    "LICENSE-UPSTREAM-MIT.txt": Path("LICENSE-UPSTREAM-MIT.txt"),
+    "LICENSE-REDSPARK-RESEARCH.txt": Path("LICENSE-REDSPARK-RESEARCH.txt"),
+    "LICENSE-MITNC-TEMPLATE.txt": Path("LICENSE-MITNC-TEMPLATE.txt"),
+    "THIRD_PARTY_NOTICES.md": Path("THIRD_PARTY_NOTICES.md"),
+    "third-party/codex/LICENSE": CODEX_LEGAL_DIRECTORY / "LICENSE",
+    "third-party/codex/NOTICE": CODEX_LEGAL_DIRECTORY / "NOTICE",
+}
 
 
-def codex_legal_files(root: Path) -> tuple[Path, Path]:
-    directory = root / CODEX_LEGAL_DIRECTORY
-    return directory / "LICENSE", directory / "NOTICE"
+def stage_runtime_licenses(destination: Path, root: Path = ROOT) -> None:
+    """Stage and declare the runtime wheel's package and component license files."""
+    for name, relative_source in RUNTIME_LICENSE_SOURCES.items():
+        source = root / relative_source
+        if not source.is_file():
+            raise RuntimeError(f"runtime release is missing license file: {source}")
+        target = destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
 
-
-def stage_codex_legal_files(destination: Path, root: Path = ROOT) -> None:
-    """Copy the turn-controller Apache LICENSE and NOTICE into the wheel project."""
-    license_path, notice_path = codex_legal_files(root)
-    missing = [path for path in (license_path, notice_path) if not path.is_file()]
-    if missing:
-        formatted = ", ".join(str(path) for path in missing)
-        raise RuntimeError(f"runtime release is missing the Codex turn-controller legal files: {formatted}")
-    legal = destination / "third-party" / "codex"
-    legal.mkdir(parents=True)
-    shutil.copy2(license_path, legal / "LICENSE")
-    shutil.copy2(notice_path, legal / "NOTICE")
-
-
-def stage_license_files(destination: Path, *, include_notices: bool, root: Path = ROOT) -> None:
-    """Copy legal files and declare them as wheel license payloads."""
-    if include_notices:
-        stage_codex_legal_files(destination, root)
-    shutil.copy2(root / "LICENSE", destination / "LICENSE")
-    license_files = ["LICENSE"]
-    if include_notices:
-        shutil.copy2(root / "THIRD_PARTY_NOTICES.md", destination / "THIRD_PARTY_NOTICES.md")
-        license_files.extend(["THIRD_PARTY_NOTICES.md", *RUNTIME_CODEX_LICENSE_FILES])
-    license_files = "[" + ", ".join(f'"{name}"' for name in license_files) + "]"
     pyproject = destination / "pyproject.toml"
     text, count = re.subn(
-        r'^(license = "[^"]+")$',
-        rf"\1\nlicense-files = {license_files}",
+        rf'^license = "{RUNTIME_LICENSE_EXPRESSION}"$',
+        lambda match: f"{match[0]}\nlicense-files = {json.dumps(list(RUNTIME_LICENSE_SOURCES))}",
         pyproject.read_text(),
         count=1,
         flags=re.MULTILINE,
@@ -222,8 +213,7 @@ def stage_license_files(destination: Path, *, include_notices: bool, root: Path 
 
 
 def stage_sdk(destination: Path, version: str) -> None:
-    copy_package(ROOT / "rsh" / "Programs" / "SDK" / "python" / "sdk", destination)
-    stage_license_files(destination, include_notices=False)
+    copy_package(ROOT / SDK_PROJECT, destination)
     pyproject = destination / "pyproject.toml"
     rewrite_version(pyproject, version)
     text, count = re.subn(
@@ -242,8 +232,8 @@ def stage_runtime(destination: Path, version: str, executable: Path, executable_
         raise ValueError(
             f"runtime executable must be named {executable_name}, got {executable.name}"
         )
-    copy_package(ROOT / "rsh" / "Programs" / "SDK" / "python" / "sdk-runtime", destination)
-    stage_license_files(destination, include_notices=True)
+    copy_package(ROOT / RUNTIME_PROJECT, destination)
+    stage_runtime_licenses(destination)
     rewrite_version(destination / "pyproject.toml", version)
     module_dir = destination / "src" / RUNTIME_MODULE
     (module_dir / RUNTIME_METADATA_FILENAME).write_text(
@@ -255,6 +245,28 @@ def stage_runtime(destination: Path, version: str, executable: Path, executable_
     source_directory = executable.parent
     for filename in runtime_filenames(executable_name):
         shutil.copy2(source_directory / filename, runtime_dir / filename)
+
+
+def verify_wheel_licenses(archive: zipfile.ZipFile, metadata_path: str, package: str) -> None:
+    """Verify the wheel's license expression, declared files, and exact packaged text."""
+    expression = "MIT" if package == "sdk" else RUNTIME_LICENSE_EXPRESSION
+    sources = {"LICENSE": SDK_PROJECT / "LICENSE"} if package == "sdk" else RUNTIME_LICENSE_SOURCES
+    metadata = email.message_from_bytes(archive.read(metadata_path))
+    if metadata.get("License-Expression") != expression:
+        raise RuntimeError(
+            f"{archive.filename} has license expression {metadata.get('License-Expression')}, expected {expression}"
+        )
+    files = metadata.get_all("License-File") or []
+    if sorted(files) != sorted(sources):
+        raise RuntimeError(f"{archive.filename} has license files {files}, expected {list(sources)}")
+
+    license_prefix = metadata_path.removesuffix("METADATA") + "licenses/"
+    for name, source in sources.items():
+        archive_path = license_prefix + name
+        if archive_path not in archive.namelist():
+            raise RuntimeError(f"{archive.filename} is missing license file: {name}")
+        if archive.read(archive_path) != (ROOT / source).read_bytes():
+            raise RuntimeError(f"{archive.filename} license file does not match {source}: {name}")
 
 
 def verify_wheel(
@@ -278,33 +290,7 @@ def verify_wheel(
             raise RuntimeError(
                 f"{wheel} has distribution name {metadata.get('Name')}, expected {expected_distribution}"
             )
-        if metadata.get("License-Expression") != "MIT":
-            raise RuntimeError(
-                f"{wheel} has license expression {metadata.get('License-Expression')}, expected MIT"
-            )
-        expected_license_files = (
-            ["LICENSE"] if package == "sdk"
-            else ["LICENSE", "THIRD_PARTY_NOTICES.md", *RUNTIME_CODEX_LICENSE_FILES]
-        )
-        license_files = list(metadata.get_all("License-File") or [])
-        if license_files != expected_license_files:
-            raise RuntimeError(
-                f"{wheel} has license files {license_files}, expected {expected_license_files}"
-            )
-        if package == "runtime":
-            payloads = {
-                name.split(".dist-info/licenses/", 1)[1]: archive.read(name)
-                for name in archive.namelist()
-                if ".dist-info/licenses/" in name and not name.endswith("/")
-            }
-            codex_license = payloads.get(RUNTIME_CODEX_LICENSE_FILES[0])
-            codex_notice = payloads.get(RUNTIME_CODEX_LICENSE_FILES[1])
-            crate_license = (ROOT / CODEX_LEGAL_DIRECTORY / "LICENSE").read_bytes()
-            crate_notice = (ROOT / CODEX_LEGAL_DIRECTORY / "NOTICE").read_bytes()
-            if codex_license is None or codex_notice is None:
-                raise RuntimeError(f"{wheel} is missing the Codex LICENSE or NOTICE")
-            if codex_license != crate_license or codex_notice != crate_notice:
-                raise RuntimeError(f"{wheel} Codex legal files do not match the turn-controller crate")
+        verify_wheel_licenses(archive, metadata_path, package)
         runtime_files = [
             name for name in archive.namelist() if "/runtime/redspark-harness-sdk-runtime-" in name
         ]

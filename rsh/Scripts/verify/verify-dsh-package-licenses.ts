@@ -12,9 +12,9 @@ const RESEARCH_LICENSE_PACKAGE = {
   manifestPath: 'rsh/Modules/Official/subagent/acp-child/package.json',
   name: '@redspark/rsh-acp-child',
   license: 'SEE LICENSE IN LICENSE-REDSPARK-RESEARCH.txt',
-  file: 'LICENSE-REDSPARK-RESEARCH.txt',
+  files: ['LICENSE-MITNC-TEMPLATE.txt', 'LICENSE-REDSPARK-RESEARCH.txt', 'LICENSE-UPSTREAM-MIT.txt'],
 }
-const ROOT_RESEARCH_LICENSE = 'LICENSE-REDSPARK-RESEARCH.txt'
+const CLI_MANIFEST = 'rsh/Programs/CLI/package.json'
 
 /** Result of checking every DSH package reachable through the root workspace list. */
 export interface DshPackageLicenseReport {
@@ -95,32 +95,36 @@ export function inspectRshPackageLicenses(root: string): DshPackageLicenseReport
           + `${JSON.stringify(RESEARCH_LICENSE_PACKAGE.license)}; found ${printable(manifest.license)}.`,
         )
       }
-      if (!isStringArray(manifest.files) || !manifest.files.includes(RESEARCH_LICENSE_PACKAGE.file)) {
-        failures.push(
-          `${normalizedFile}: ${RESEARCH_LICENSE_PACKAGE.name} must include `
-          + `${JSON.stringify(RESEARCH_LICENSE_PACKAGE.file)} in "files".`,
-        )
+      if (!existsSync(resolve(root, dirname(file), 'LICENSE'))) {
+        failures.push(`${normalizedFile}: missing package license index LICENSE.`)
       }
+      for (const licenseFile of RESEARCH_LICENSE_PACKAGE.files) {
+        if (!isStringArray(manifest.files) || !manifest.files.includes(licenseFile)) {
+          failures.push(
+            `${normalizedFile}: ${RESEARCH_LICENSE_PACKAGE.name} must include ${JSON.stringify(licenseFile)} in "files".`,
+          )
+        }
 
-      const rootLicensePath = resolve(root, ROOT_RESEARCH_LICENSE)
-      const packageLicensePath = resolve(root, dirname(file), RESEARCH_LICENSE_PACKAGE.file)
-      if (!existsSync(rootLicensePath)) {
-        failures.push(`${normalizedFile}: missing repository license ${ROOT_RESEARCH_LICENSE}.`)
-      }
-      if (!existsSync(packageLicensePath)) {
-        failures.push(`${normalizedFile}: missing package license ${RESEARCH_LICENSE_PACKAGE.file}.`)
-      } else if (existsSync(rootLicensePath)
-        && !readFileSync(packageLicensePath).equals(readFileSync(rootLicensePath))) {
-        failures.push(
-          `${normalizedFile}: package license ${RESEARCH_LICENSE_PACKAGE.file} `
-          + `must match repository ${ROOT_RESEARCH_LICENSE}.`,
-        )
+        const rootLicensePath = resolve(root, licenseFile)
+        const packageLicensePath = resolve(root, dirname(file), licenseFile)
+        if (!existsSync(rootLicensePath)) {
+          failures.push(`${normalizedFile}: missing repository license ${licenseFile}.`)
+        }
+        if (!existsSync(packageLicensePath)) {
+          failures.push(`${normalizedFile}: missing package license ${licenseFile}.`)
+        } else if (existsSync(rootLicensePath)
+          && !readFileSync(packageLicensePath).equals(readFileSync(rootLicensePath))) {
+          failures.push(`${normalizedFile}: package license ${licenseFile} must match repository ${licenseFile}.`)
+        }
       }
       continue
     }
 
     if (!isRshPackage) continue
     packageCount++
+    if (normalizedFile === CLI_MANIFEST && !existsSync(resolve(root, dirname(file), 'LICENSE'))) {
+      failures.push(`${normalizedFile}: missing package MIT license LICENSE.`)
+    }
     if (manifest.license !== 'MIT') {
       failures.push(
         `${normalizedFile}: ${name} must declare "license": "MIT"; found ${printable(manifest.license)}.`,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import zipfile
 import runpy
 from pathlib import Path
 from types import SimpleNamespace
@@ -91,7 +92,7 @@ def test_stage_sdk_keeps_distribution_module_and_runtime_pin_distinct(tmp_path: 
     assert 'license = "MIT"' in pyproject
     assert '"redspark-harness-runtime-bin==1.2.3"' in pyproject
     assert 'license-files = ["LICENSE"]' in pyproject
-    assert (destination / "LICENSE").read_bytes() == (ROOT / "LICENSE").read_bytes()
+    assert (destination / "LICENSE").read_bytes() == (ROOT / build_python_release.SDK_PROJECT / "LICENSE").read_bytes()
     assert (destination / "src" / "redspark_harness" / "__init__.py").is_file()
 
 
@@ -134,25 +135,57 @@ def test_stage_runtime_copies_platform_payload(
         for path in runtime_dir.glob("redspark-harness-sdk-runtime-*")
     } == expected
     pyproject = (destination / "pyproject.toml").read_text()
-    assert 'license = "MIT"' in pyproject
+    assert 'license = "LicenseRef-RedSpark-Harness-Runtime"' in pyproject
     assert 'dsh = "redspark_harness_runtime:main"' in pyproject
     assert (destination / "platforms.json").read_bytes() == (
         ROOT / "rsh" / "Programs" / "SDK" / "python" / "sdk-runtime" / "platforms.json"
     ).read_bytes()
-    assert (destination / "LICENSE").read_bytes() == (ROOT / "LICENSE").read_bytes()
-    assert (destination / "THIRD_PARTY_NOTICES.md").read_bytes() == (
-        ROOT / "THIRD_PARTY_NOTICES.md"
-    ).read_bytes()
-    codex = ROOT / "rsh" / "Engine" / "core" / "native-headless" / "rust-turn-control"
-    staged_codex = destination / "third-party" / "codex"
-    assert (staged_codex / "LICENSE").read_bytes() == (codex / "LICENSE").read_bytes()
-    assert (staged_codex / "NOTICE").read_bytes() == (codex / "NOTICE").read_bytes()
-    assert 'license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "third-party/codex/LICENSE", "third-party/codex/NOTICE"]' in pyproject
+    expected_licenses = {
+        "LICENSE": ROOT / "rsh/Programs/SDK/python/sdk-runtime/LICENSE",
+        "LICENSE-PYTHON-MIT.txt": ROOT / "rsh/Programs/SDK/python/sdk/LICENSE",
+        "LICENSE-UPSTREAM-MIT.txt": ROOT / "LICENSE-UPSTREAM-MIT.txt",
+        "LICENSE-REDSPARK-RESEARCH.txt": ROOT / "LICENSE-REDSPARK-RESEARCH.txt",
+        "LICENSE-MITNC-TEMPLATE.txt": ROOT / "LICENSE-MITNC-TEMPLATE.txt",
+        "THIRD_PARTY_NOTICES.md": ROOT / "THIRD_PARTY_NOTICES.md",
+        "third-party/codex/LICENSE": ROOT / "rsh/Engine/core/native-headless/rust-turn-control/LICENSE",
+        "third-party/codex/NOTICE": ROOT / "rsh/Engine/core/native-headless/rust-turn-control/NOTICE",
+    }
+    assert f"license-files = {json.dumps(list(expected_licenses))}" in pyproject
+    for name, source in expected_licenses.items():
+        assert (destination / name).read_bytes() == source.read_bytes()
 
 
-def test_stage_runtime_refuses_missing_codex_legal_files(tmp_path: Path) -> None:
-    with pytest.raises(RuntimeError, match="missing the Codex turn-controller legal files"):
-        build_python_release.stage_codex_legal_files(tmp_path / "staging", tmp_path)
+def test_stage_runtime_refuses_missing_license_source(tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError, match="missing license file"):
+        build_python_release.stage_runtime_licenses(tmp_path / "staging", tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("replacement", "message"),
+    [
+        (None, "missing license file: LICENSE-REDSPARK-RESEARCH.txt"),
+        (b"stale evaluation license", "license file does not match LICENSE-REDSPARK-RESEARCH.txt"),
+    ],
+)
+def test_verify_wheel_licenses_rejects_missing_or_stale_text(
+    tmp_path: Path, replacement: bytes | None, message: str
+) -> None:
+    wheel = tmp_path / "runtime.whl"
+    info = "runtime.dist-info/"
+    sources = build_python_release.RUNTIME_LICENSE_SOURCES
+    metadata = "License-Expression: LicenseRef-RedSpark-Harness-Runtime\n"
+    metadata += "".join(f"License-File: {name}\n" for name in sources)
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr(info + "METADATA", metadata)
+        for name, source in sources.items():
+            if name == "LICENSE-REDSPARK-RESEARCH.txt":
+                if replacement is not None:
+                    archive.writestr(info + "licenses/" + name, replacement)
+            else:
+                archive.write(ROOT / source, info + "licenses/" + name)
+
+    with zipfile.ZipFile(wheel) as archive, pytest.raises(RuntimeError, match=message):
+        build_python_release.verify_wheel_licenses(archive, info + "METADATA", "runtime")
 
 
 def test_stage_runtime_rejects_a_noncanonical_executable_name(tmp_path: Path) -> None:

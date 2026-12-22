@@ -14,6 +14,8 @@ The [RedSpark Restricted Evaluation License with the NO CLAUDE Exclusion](LICENS
 
 Where a file combines upstream and RedSpark material, each copyright notice and the corresponding license apply to the material identified by that notice. The RedSpark license does not relicense upstream code.
 
+The [ACP child package](rsh/Modules/Official/subagent/acp-child/LICENSE) and the [Python runtime wheel](rsh/Programs/SDK/python/sdk-runtime/LICENSE) ship their own licensing indexes. The separately distributed [CLI package](rsh/Programs/CLI/LICENSE) and [Python SDK client](rsh/Programs/SDK/python/sdk/LICENSE) carry their existing MIT terms. The [fixed MITNC source template](LICENSE-MITNC-TEMPLATE.txt) documents the origin of the NO CLAUDE Exclusion.
+
 ## Conditions for a future release on MIT-derived terms
 
 The RedSpark original material remains under the evaluation license unless the maintainers publish the related technical report or formal paper and then expressly grant permissions for a designated release or commit in a release notice. Any such grant on MIT-derived terms must carry forward the NO CLAUDE Exclusion and its notice and pass-through requirements. The release notice must identify the covered material. Publication alone grants no rights.

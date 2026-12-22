@@ -1,0 +1,19 @@
+RedSpark Harness runtime wheel licensing
+
+This wheel combines the Python launcher and a packaged dsh executable.
+LICENSE-PYTHON-MIT.txt contains the Python launcher's existing MIT terms.
+Independently MIT-licensed dsh packages retain their own MIT grants,
+including the CLI. LICENSE-UPSTREAM-MIT.txt contains the unmodified
+DeepSeek Harness MIT license and copyright notice.
+
+The executable includes the ACP child package (@redspark/rsh-acp-child).
+LICENSE-REDSPARK-RESEARCH.txt applies to its covered RedSpark original
+material and includes the NO CLAUDE Exclusion. LICENSE-MITNC-TEMPLATE.txt
+records the upstream template and its terms. The evaluation license
+preserves separate grants, including rights already granted to earlier
+versions.
+
+THIRD_PARTY_NOTICES.md identifies dependency licenses. The Codex
+turn-controller license and attribution are in third-party/codex/LICENSE
+and third-party/codex/NOTICE. Each third-party component retains its own
+terms.

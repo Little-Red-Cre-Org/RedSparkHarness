@@ -20,3 +20,5 @@ The RedSpark license incorporates the exclusion and downstream obligations from 
 ## Consequences
 
 The [ACP child package](../../../../rsh/Modules/Official/subagent/acp-child/LICENSE-REDSPARK-RESEARCH.txt) carries a byte-identical copy of the evaluation license under the [package license rule](2026-10-13-dsh-package-research-license-exception.md). The [licensing notice](../../../../LICENSING.md) defines how the evaluation license applies alongside upstream, package-specific, and earlier grants.
+
+The [CLI package](../../../../rsh/Programs/CLI/LICENSE) and [Python client wheel](../../../../rsh/Programs/SDK/python/sdk/LICENSE) ship their independent MIT terms. The [ACP child index](../../../../rsh/Modules/Official/subagent/acp-child/LICENSE) and [Python runtime wheel index](../../../../rsh/Programs/SDK/python/sdk-runtime/LICENSE) identify the evaluation-covered portion and the separately licensed material. The runtime wheel describes its combined contents with a custom license reference and verifies the declared license payload byte for byte.

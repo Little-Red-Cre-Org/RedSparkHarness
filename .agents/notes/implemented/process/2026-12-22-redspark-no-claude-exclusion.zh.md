@@ -20,3 +20,5 @@ RedSpark 许可对 Little Red Cre 有权许可的材料采用[固定版本的 MI
 ## Consequences
 
 [ACP child 软件包](../../../../rsh/Modules/Official/subagent/acp-child/LICENSE-REDSPARK-RESEARCH.txt)依照[软件包许可规则](2026-10-13-dsh-package-research-license-exception.zh.md)附带一份逐字节一致的评估许可。[许可说明](../../../../LICENSING.md)阐明评估许可与上游许可、软件包单独许可及既有授权如何各自适用。
+
+[CLI 软件包](../../../../rsh/Programs/CLI/LICENSE)和 [Python 客户端 wheel](../../../../rsh/Programs/SDK/python/sdk/LICENSE)随附各自独立的 MIT 条款。[ACP child 许可索引](../../../../rsh/Modules/Official/subagent/acp-child/LICENSE)和 [Python 运行时 wheel 许可索引](../../../../rsh/Programs/SDK/python/sdk-runtime/LICENSE)分别标示适用评估许可及其他独立许可的材料。运行时 wheel 以自定义许可标识描述组合产物，并逐字节校验元数据所列的许可文件。

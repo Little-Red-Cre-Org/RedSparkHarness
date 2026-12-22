@@ -453,7 +453,8 @@ const packageFileOverrides: Readonly<Record<string, readonly string[]>> = {
   '@redspark/rsh-sdk-client': ['lib/*.js', 'lib/types/**/*.d.ts'],
   // This package must publish its exact RedSpark research license with its native entries.
   '@redspark/rsh-acp-child': [
-    'LICENSE-REDSPARK-RESEARCH.txt', 'lib/index.js', 'lib/native.js', 'lib/shared-*.js', 'lib/types/**/*.d.ts',
+    'LICENSE-MITNC-TEMPLATE.txt', 'LICENSE-REDSPARK-RESEARCH.txt', 'LICENSE-UPSTREAM-MIT.txt',
+    'lib/index.js', 'lib/native.js', 'lib/shared-*.js', 'lib/types/**/*.d.ts',
   ],
   '@redspark/rsh-session-log-export': [
     'lib/index.js', 'lib/native.js', 'lib/shared-*.js', 'lib/types/**/*.d.ts',
