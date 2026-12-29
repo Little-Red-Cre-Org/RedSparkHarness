@@ -1,0 +1,114 @@
+name: Desktop Windows installer smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      previous_ref:
+        description: Previous released tag or commit with package:win:x64:unsigned
+        required: true
+      candidate_ref:
+        description: Candidate tag or commit; empty uses the selected ref
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-windows-smoke-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-previous:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.previous_ref }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Package previous unsigned Windows installer
+        env:
+          RSH_DESKTOP_BASH_DIR: C:\Program Files\Git
+        run: pnpm --dir rsh/Programs/Desktop run package:win:x64:unsigned
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows-previous
+          path: rsh/Programs/Desktop/.desktop-build/targets/win-x64/unsigned-artifacts/*.exe
+          if-no-files-found: error
+
+  build-candidate:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.candidate_ref || github.ref }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Test Desktop host and recovery behavior
+        run: pnpm exec vitest run rsh/Programs/Desktop/tests
+      - name: Package candidate unsigned Windows installer
+        env:
+          RSH_DESKTOP_BASH_DIR: C:\Program Files\Git
+        run: pnpm --dir rsh/Programs/Desktop run package:win:x64:unsigned
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows-candidate
+          path: rsh/Programs/Desktop/.desktop-build/targets/win-x64/unsigned-artifacts/*.exe
+          if-no-files-found: error
+
+  qualify:
+    needs: [build-previous, build-candidate]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.candidate_ref || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-windows-previous
+          path: installers/previous
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-windows-candidate
+          path: installers/candidate
+      - name: Install previous and candidate, then verify Session preservation
+        shell: pwsh
+        run: |
+          $previous = Get-ChildItem installers/previous -Filter *.exe | Select-Object -First 1
+          $candidate = Get-ChildItem installers/candidate -Filter *.exe | Select-Object -First 1
+          if ($null -eq $previous -or $null -eq $candidate) { throw 'Expected one installer per artifact.' }
+          & rsh/Programs/Desktop/scripts/qualify-windows-install.ps1 `
+            -PreviousInstaller $previous.FullName `
+            -CandidateInstaller $candidate.FullName `
+            -RepositoryRoot $env:GITHUB_WORKSPACE `
+            -EvidenceRoot (Join-Path $env:RUNNER_TEMP 'desktop-windows-evidence')
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: desktop-windows-evidence
+          path: ${{ runner.temp }}/desktop-windows-evidence
+          if-no-files-found: warn

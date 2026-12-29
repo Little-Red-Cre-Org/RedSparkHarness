@@ -33,10 +33,10 @@ jobs:
   # These native runtime carriers are post-merge checks; release keeps all targets.
   python-runtime:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    name: python runtime / macOS and Linux ARM64
+    name: python runtime / Linux ARM64
     uses: .github/workflows/build-exe-for-python-sdk.yml
     with:
-      targets: node24-linux-arm64,node24-macos-arm64,node24-macos-x64
+      targets: node24-linux-arm64
       ci: true
     secrets:
       DEEPSEEK_API_KEY_EXTERNAL: ${{ secrets.DEEPSEEK_API_KEY_EXTERNAL }}
@@ -181,37 +181,6 @@ jobs:
           RSH_PUBLINT_CONCURRENCY: '1'
           RSH_SNAPSHOT_MAX_CONCURRENCY: '1'
         run: pnpm run check:ci:linux-primary
-
-  # TODO(hosted-serial-ci): Re-enable the one remaining disabled hosted serial
-  # reference job (serial-macos) before release. Re-enabling serial-macos does
-  # not restore a Linux hosted-cache producer: decide whether to add a master
-  # seeder or remove the restore-only steps if cold starts become a concern.
-  serial-macos:
-    if: false
-    name: serial / macos
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: pnpm/action-setup@v4
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: ${{ env.PRIMARY_NODE_VERSION }}
-
-      - name: Install (immutable)
-        run: pnpm install --frozen-lockfile
-
-      - name: Run complete unsharded primary Node CI serially
-        env:
-          RSH_COVERAGE_MAX_WORKERS: '1'
-          RSH_E2E_MAX_WORKERS: '1'
-          RSH_GATE_CONCURRENCY: '1'
-          RSH_PUBLINT_CONCURRENCY: '1'
-          RSH_SNAPSHOT_MAX_CONCURRENCY: '1'
-        run: pnpm run check:ci
 
   # Hot-standby drill for the in-house self-hosted Windows pool: every master
   # move re-runs the complete unsharded Windows gate inventory on the persistent

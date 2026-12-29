@@ -443,7 +443,7 @@ jobs:
 
   # The reusable builder owns each published executable, wheel, clean-install,
   # keyless black-box, and trusted real-API path. Linux/Windows x64 block PRs;
-  # Linux ARM64 and both macOS architectures run in ci-master.yml.
+  # Linux ARM64 runs in ci-master.yml.
   python-runtime:
     if: github.event_name == 'pull_request'
     name: python runtime / release-shaped matrix
