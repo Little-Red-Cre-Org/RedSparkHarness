@@ -2,6 +2,20 @@
 
 ## Current Checkpoint
 
+- Current todo: 目标阻塞：等待P0/P2/Step5外部条件
+- Active slice: blocked
+- Completed todos:
+- CodeGraph索引同步
+- 第三轮稳定阻塞复检
+- Evidence refs:
+- docs/aegis/work/2026-12-29-desktop-session-execution/evidence/final-blocker-state.md
+- Blocked on: P0真实桌面目标/产物/签名；P2真实模型API/许可；Step5账号配额402
+- Next step: 外部条件恢复后resume目标；优先补Step5审核，再执行P0/P2真实验收
+
+## Recent Checkpoint History
+
+## Checkpoint Update
+
 - Current todo: 等待外部条件恢复后执行P0/P2/Step5
 - Active slice: blocked-recheck
 - Completed todos:
@@ -10,9 +24,6 @@
 - docs/aegis/work/2026-12-29-desktop-session-execution/evidence/codegraph-status.md
 - Blocked on: P0真实桌面目标/产物/签名；P2真实模型API/许可；Step5账号配额402
 - Next step: 下一轮重查外部条件；若Step5配额恢复，优先补独立审核
-
-## Recent Checkpoint History
-
 ## Checkpoint Update
 
 - Current todo: 等待外部条件恢复后执行P0/P2/Step5
@@ -60,13 +71,3 @@
 - docs/aegis/work/2026-12-29-desktop-session-execution/evidence/stage0-preflight.md
 - Blocked on: P0真实桌面目标/产物/签名；P2真实模型API额度
 - Next step: 等待step1-toolchain-low完成并审核，然后执行P1性能基线
-## Checkpoint Update
-
-- Current todo: 阶段0环境与外部依赖预检
-- Active slice: stage0-preflight
-- Completed todos:
-- none
-- Evidence refs:
-- none
-- Blocked on: none
-- Next step: 运行本机与产物预检，确定可执行线和外部阻塞

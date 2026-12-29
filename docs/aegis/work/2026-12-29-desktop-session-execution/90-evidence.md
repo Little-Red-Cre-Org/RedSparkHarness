@@ -7,3 +7,4 @@
 - P2：`evidence/rsi-p3-mock-e2e.log` 与 `rsi-pilot-design.md`；mock 生命周期 2/2 通过，真实模型试点外部阻塞。
 - Step5：high 三次与 low 一次启动均因账号配额 HTTP 402 失败；见 `evidence/step5-self-review.md`。
 - CodeGraph：`evidence/codegraph-status.md` 记录本轮同步后的最新索引状态。
+- 第三轮稳定阻塞：`evidence/final-blocker-state.md` 记录连续三轮未变化的 P0/P2/Step5 条件。

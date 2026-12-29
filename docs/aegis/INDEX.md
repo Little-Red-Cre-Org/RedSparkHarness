@@ -33,3 +33,4 @@ Entries are workspace records, not authoritative runtime decisions.
 | 2026-12-29 | artifact | docs/aegis/work/2026-12-29-desktop-session-execution/evidence/step5-self-review.md | Step5配额阻塞与协调者自审 |
 | 2026-12-29 | artifact | docs/aegis/work/2026-12-29-desktop-session-execution/evidence/perf/benchmark-variance.md | Benchmark 全量运行方差记录 |
 | 2026-12-29 | artifact | docs/aegis/work/2026-12-29-desktop-session-execution/evidence/codegraph-status.md | CodeGraph 项目索引状态 |
+| 2026-12-29 | artifact | docs/aegis/work/2026-12-29-desktop-session-execution/evidence/final-blocker-state.md | 第三轮稳定阻塞状态 |
