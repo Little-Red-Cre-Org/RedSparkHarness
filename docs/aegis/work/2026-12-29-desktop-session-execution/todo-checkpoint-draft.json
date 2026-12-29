@@ -1,16 +1,16 @@
 {
   "schemaVersion": "aegis.schema.v0",
   "taskId": "2026-12-29-desktop-session-execution",
-  "currentTodo": "目标阻塞：等待P0/P2/Step5外部条件",
+  "currentTodo": "交付Windows远端CI结果",
   "completedTodos": [
-    "CodeGraph索引同步",
-    "第三轮稳定阻塞复检"
+    "删除CI/CD macOS作业与目标",
+    "Windows远端安装升级smoke"
   ],
-  "activeSlice": "blocked",
+  "activeSlice": "delivery",
   "evidenceRefs": [
-    "docs/aegis/work/2026-12-29-desktop-session-execution/evidence/final-blocker-state.md"
+    "docs/aegis/work/2026-12-29-desktop-session-execution/evidence/windows-ci-remote.md"
   ],
-  "blockedOn": "P0真实桌面目标/产物/签名；P2真实模型API/许可；Step5账号配额402",
-  "nextStep": "外部条件恢复后resume目标；优先补Step5审核，再执行P0/P2真实验收",
+  "blockedOn": "P0完整签名/GUI验收；P2真实模型API/许可；Step5账号配额402",
+  "nextStep": "提交并推送最终证据，向用户汇报",
   "updatedAt": "2026-12-29"
 }

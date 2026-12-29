@@ -14,7 +14,7 @@ GitHub Actions 不再包含 macOS runner、macOS matrix、macOS Python wheel、m
 
 [desktop-windows-smoke.yml](../../../../.github/workflows/desktop-windows-smoke.yml) 是手动且由 PR 触发的 Windows lane。它为调用者提供的 previous ref 与 candidate ref 构建无签名安装包，先安装旧版，再安装候选版覆盖升级，验证打包后的 dsh runtime 与 native-headless profile，并用现有 SHA-256 树校验器检查 Session fixture。[redspark-ci.yml](../../../../.github/workflows/redspark-ci.yml) 的 `workflow_dispatch` 会以 reusable workflow 调用它。验收失败时也会上传证据。
 
-该 workflow 明确为无签名。它不验收签名自动更新元数据、EV 签名、公证或 macOS 产物；这些仍属于独立发布环境检查。
+该 workflow 明确为无签名，并使用 `com.redspark.harness.smoke` 作为安装器标识。它不验收签名自动更新元数据、EV 签名、公证或 macOS 产物；这些仍属于独立发布环境检查。
 
 ## Alternatives considered
 
@@ -33,3 +33,5 @@ GitHub Actions 不再包含 macOS runner、macOS matrix、macOS Python wheel、m
 ## Testing
 
 变更后的 GitHub 与 GitLab CI YAML 通过 PyYAML 解析，全仓 CI grep 未发现 macOS/darwin/seatbelt 引用。CI workflow 契约测试 57 项通过。`check:ci:static` 48 项中 47 项通过；剩余 Issue-management policy 因本地 GitHub Project 上下文不可用而独立失败。本机没有 `pwsh`，未做 PowerShell 本地语法解析；Windows runner 会在执行前解析。
+
+远端 run [52509949768](https://github.com/Little-Red-Cre-Org/RedSparkHarness/actions/runs/52509949768) 的四个 SPH/SPH packed 作业、两个安装包构建和安装升级验收全部通过。由于仓库没有 release tag，previous 与 candidate 安装包都是 1.0.0；该 run 证明相邻提交替换，不证明两个已发布版本。Session fixture 哈希保持不变，打包后的 native-headless profile 解析成功。

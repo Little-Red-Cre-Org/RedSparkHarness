@@ -8,3 +8,4 @@
 - Step5：high 三次与 low 一次启动均因账号配额 HTTP 402 失败；见 `evidence/step5-self-review.md`。
 - CodeGraph：`evidence/codegraph-status.md` 记录本轮同步后的最新索引状态。
 - 第三轮稳定阻塞：`evidence/final-blocker-state.md` 记录连续三轮未变化的 P0/P2/Step5 条件。
+- Windows 远端 CI：`evidence/windows-ci-remote.md`、`windows-install-result.json`、`windows-session-verify.json`；run 52509949768 全通过，macOS 已从 CI/CD 删除。

@@ -2,10 +2,10 @@
   "schemaVersion": "aegis.schema.v0",
   "taskId": "2026-12-29-desktop-session-execution",
   "lastCheckpointRef": "docs/aegis/work/2026-12-29-desktop-session-execution/todo-checkpoint-draft.json",
-  "resumeInstruction": "读20-checkpoint、final-blocker-state和tree-2c579a6d852f1c21；先确认外部凭证与Step5配额",
+  "resumeInstruction": "读20-checkpoint、windows-ci-remote和tree-2c579a6d852f1c21；远端run 52509949768已通过",
   "knownPartialWork": [
-    "CodeGraph索引同步",
-    "第三轮稳定阻塞复检"
+    "删除CI/CD macOS作业与目标",
+    "Windows远端安装升级smoke"
   ],
   "mustReadBeforeContinuing": [
     "docs/aegis/work/2026-12-29-desktop-session-execution/10-intent.md",
