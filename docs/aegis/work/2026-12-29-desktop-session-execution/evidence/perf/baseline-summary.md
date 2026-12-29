@@ -36,10 +36,14 @@
 ## 结论与下一步
 
 - 首个优化候选：first-open Agent resume 的迁移/发布/验证路径，目标 p95 相对 443.4ms 降低 20%（约 354.7ms）。
-- 在缺少生产级 CPU profile 前，不把某个 phase 认定为唯一根因；open p95 174.4ms 只是可归属的一部分。
+- 测量区间 CPU profile 已补充；open p95 174.4ms 只是可归属的一部分，不把单个 phase 认定为唯一根因。
 - Browser 3 样本只能作为诊断，不能宣称稳定 p95；需要固定 runner 多轮采样后才能设浏览器硬门禁。
 - 任何优化必须同时保持 retained heap、128MB constrained-heap completion、Session 恢复和 snapshot 回放不回归。
 
 ## CPU profile 方向
 
 对同一 first-open Agent-resume worker 做整进程 `node --cpu-prof`，耗时 450.4ms。最大 self-time 项为 idle 211.9ms、ESM 模块编译约 129.5ms、GC 45.5ms、JSON 解析 20.5ms、帧解码 15.8ms 和 JSON 序列化 15.1ms。模块编译发生在 benchmark 测量区间之前，因此该 profile 只提供方向，不能作为测量阶段归因。没有限定到 maintenance 调用的 profiler 证据，不做生产改动。
+
+## 测量区间 CPU profile
+
+使用 Inspector `Profiler.start/stop` 仅包裹 `host.measure()`，first-open Agent-resume 耗时 471.8ms。主要 self-time 为 idle 224.8ms、GC 40.1ms、JSON parse 26.0ms、成功发布写入 16.7ms、JSON stringify 16.7ms、事件 freeze 9.9ms。成本分布在 I/O、JSON 编解码和 GC；现有证据不支持低风险修改迁移或验证核心，因此本轮保留生产代码不变，并将 p95 354.7ms 作为后续专项优化目标。
