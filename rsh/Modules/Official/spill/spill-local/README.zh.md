@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-spill-local` 把调用方的超大文本保存到宿主文件系统中私有的会话级文件，并以该文件路径作为定位信息返回，同时给出告诉模型读取或搜索它的取回指引。只要组合需要在 agent（智能体）运行所在的同一台机器上进行 spill 存储，就挂载它。文件对当前用户私有、名称不可预测，且每个会话的文件归入稳定的目录，因此共享根目录既不会泄露输出，也不会被预置的符号链接重定向。配置选择根目录与启动清理保留期；预览与 spill 决策由其他包负责。
+`rsh-spill-local` 把调用方的超大文本保存到宿主文件系统中私有的会话级文件，并以该文件路径作为定位信息返回，同时给出告诉模型读取或搜索它的取回指引。只要组合需要在 agent（智能体）运行所在的同一台机器上进行 spill 存储，就挂载它。文件对当前用户私有、名称不可预测，且每个会话的文件归入稳定的目录，因此共享根目录既不会泄露输出，也不会被预置的符号链接重定向。配置选择根目录与启动清理保留期；预览与 spill 决策由其他包负责。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在需要把文本 spill 到本地文件系统的组合中挂载此后端。它注册为 `dsh-spill-policy` 插件与其他调用方使用的 `spillStore` 服务。
+在需要把文本 spill 到本地文件系统的组合中挂载此后端。它注册为 `rsh-spill-policy` 插件与其他调用方使用的 `spillStore` 服务。
 
 ### 最小配置
 
@@ -102,7 +102,7 @@ kind: "package-reference"
 
 - [spill 存储服务](../spill/README.zh.md)——此后端实现的 `saveText` 约定与词汇。
 - [spill 包映射](../README.zh.md)——三包家族与各自职责。
-- [dsh-spill-policy](../spill-policy/README.zh.md)——结果过大时调用此后端的策略。
+- [rsh-spill-policy](../spill-policy/README.zh.md)——结果过大时调用此后端的策略。
 - [spill 子系统](../../../../Docs/subsystems/spill.zh.md)——穷尽式词汇与归属。
 - [工具输出 spill 决策](../../../../../.agents/notes/implemented/architecture/2026-07-08-tool-output-spill-files.zh.md)——能力边界与设计依据。
 

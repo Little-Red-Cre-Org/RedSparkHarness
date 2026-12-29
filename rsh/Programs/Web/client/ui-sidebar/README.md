@@ -1,5 +1,5 @@
 ---
-description: "Sidebar shell plugin for the dsh web client: brand row, New Session action, collapse control, scroll-aware region seat, and bottom-pinned Settings seat."
+description: "Sidebar shell plugin for the RSH web client: brand row, New Session action, collapse control, scroll-aware region seat, and bottom-pinned Settings seat."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The dsh web client sidebar shows the active build, starts sessions, collapses navigation to a 56px rail, browses Workspaces and Sessions, and opens Settings. It preserves a bottom-pinned Settings entry and hides idle scrollbars without moving browser rows. New Session uses an explicitly selected Workspace, then the current Session's Workspace, then the most recently active Workspace; if none exists, it opens a blank New Session page. Deployments can replace the brand mark or name while retaining navigation controls and rail geometry. The native-web profile shares the shell, with native Session rows, a live scheduled-task manager, and compact appearance controls.
+The RSH Web client sidebar shows the active build, starts sessions, collapses navigation to a 56px rail, browses Workspaces and Sessions, and opens Settings. It preserves a bottom-pinned Settings entry and hides idle scrollbars without moving browser rows. New Session uses an explicitly selected Workspace, then the current Session's Workspace, then the most recently active Workspace; if none exists, it opens a blank New Session page. Deployments can replace the brand mark or name while retaining navigation controls and rail geometry. The native-web profile shares the shell, with native Session rows, a live scheduled-task manager, and compact appearance controls.
 
 ## Table of Contents
 

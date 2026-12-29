@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-persona` 在 Agent 预设作用域的提示词注册表上登记 persona 前缀和后缀。
+`rsh-native-persona` 在 Agent 预设作用域的提示词注册表上登记 persona 前缀和后缀。
 
 ## 目录
 

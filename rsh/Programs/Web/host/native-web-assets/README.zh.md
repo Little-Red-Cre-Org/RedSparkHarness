@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-web-assets` 解析已安装的前端，提供选中的原生 Client 页面及 Host 编译的资源，并将静态文件读取限制在前端分发目录。`listenNativeHttpHost` 增加了无 Cordis 的 node:http 载体：绑定共享 Connection registry，认证 `/api` 与已注册 RPC channel，并负责监听器销毁。Desktop Host 使用这些资源提供显式原生组合与兼容模式下的可选预览。
+`rsh-native-web-assets` 解析已安装的前端，提供选中的原生 Client 页面及 Host 编译的资源，并将静态文件读取限制在前端分发目录。`listenNativeHttpHost` 增加了无 Cordis 的 node:http 载体：绑定共享 Connection registry，认证 `/api` 与已注册 RPC channel，并负责监听器销毁。Desktop Host 使用这些资源提供显式原生组合与兼容模式下的可选预览。
 
 ## 目录
 

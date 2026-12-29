@@ -9,7 +9,7 @@ English | [中文](README.md)
 
 ## 概述
 
-`dsh-json-rpc-line` 让调用方通过自己拥有的 Node 流交换 JSON-RPC 请求、响应和通知。SDK 协议与 Codex app-server 适配器共用这层传输，各自仍拥有自己的协议消息。流和子进程的生命周期由调用方负责。
+`rsh-json-rpc-line` 让调用方通过自己拥有的 Node 流交换 JSON-RPC 请求、响应和通知。SDK 协议与 Codex app-server 适配器共用这层传输，各自仍拥有自己的协议消息。流和子进程的生命周期由调用方负责。
 
 ## 目录
 

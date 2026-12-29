@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-webhook-github` registers a signed GitHub endpoint on the Native HTTP listener. Trusted `WebhookRule` callbacks select Session requests. The endpoint returns `202` after each selected request has a durable inbox message.
+`rsh-webhook-github` registers a signed GitHub endpoint on the Native HTTP listener. Trusted `WebhookRule` callbacks select Session requests. The endpoint returns `202` after each selected request has a durable inbox message.
 
 ## Table of Contents
 

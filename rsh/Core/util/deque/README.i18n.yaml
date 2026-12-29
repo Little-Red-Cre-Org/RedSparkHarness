@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Core/util/deque/README.md
-README.md: 9c343c977c7c3f753ae1bd6596d987b9f0d0ab23
-README.zh.md: fa5ad781851313d1f2cf9be926f11cb3c9d4371e
+README.md: bbada303ee14c364cdf1ab5eeb8b3bd556eeb033
+README.zh.md: 0bcaba63a0001aefaed688f075ef5e0db11983b0

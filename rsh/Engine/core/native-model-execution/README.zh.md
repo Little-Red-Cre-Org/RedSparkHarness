@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-model-execution` 为安装流式 `model` Provider 的原生 Host profile 提供 `modelExecution`。Consumer 提供模型可见输入已持久化的 Session 步骤。服务通过共享 LLM assembler 处理一条模型请求流，并在返回终止原因前持久化 `assistant/message`。取消或无效的流会追加 `assistant/attempt`；调用方的 Session 关闭路径负责持久化这条部分记录。
+`rsh-native-model-execution` 为安装流式 `model` Provider 的原生 Host profile 提供 `modelExecution`。Consumer 提供模型可见输入已持久化的 Session 步骤。服务通过共享 LLM assembler 处理一条模型请求流，并在返回终止原因前持久化 `assistant/message`。取消或无效的流会追加 `assistant/attempt`；调用方的 Session 关闭路径负责持久化这条部分记录。
 
 ## 目录
 

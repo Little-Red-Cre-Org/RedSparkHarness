@@ -58,7 +58,7 @@ Cordis 入口通过注入面读取 goal projection 与进程本地 activation，
 
 当 goal 界面不够用时阅读以下页面。它们从浏览器条带进入 goal 领域与它所填充的 slot。
 
-- [dsh-goal](../../../../Engine/goal/goal/README.zh.md)——本界面读取并变更的 goal 领域、投影与 `/goal` 命令。
+- [rsh-goal](../../../../Engine/goal/goal/README.zh.md)——本界面读取并变更的 goal 领域、投影与 `/goal` 命令。
 - [native-application](../native-application/README.zh.md)——根据已加载 Session 事件渲染只读条带的 Native 页面。
 - [ui-conversation](../ui-conversation/README.zh.md)——声明 `conversation.input.dock` slot 并拥有 composer。
 - [客户端包映射](../README.zh.md)——相邻的浏览器 UI 包。

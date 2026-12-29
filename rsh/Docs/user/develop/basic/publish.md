@@ -20,7 +20,7 @@ Create `hello-plugin/package.json`:
 
 ```json
 {
-  "name": "dsh-hello-plugin",
+  "name": "rsh-hello-plugin",
   "version": "0.1.0",
   "type": "module",
   "exports": { ".": "./index.js" },
@@ -78,7 +78,7 @@ Then add one installation row to `rsh.profile.json`:
   "formatVersion": 1,
   "scopes": [{ "id": "root" }],
   "installations": [
-    { "id": "hello", "plugin": "dsh-hello-plugin", "scope": "root" }
+    { "id": "hello", "plugin": "rsh-hello-plugin", "scope": "root" }
   ]
 }
 ```
@@ -118,7 +118,7 @@ Publishing to a registry is not required — `pnpm add github:you/hello-plugin` 
 ```yaml
 # $RSH_HOME/profiles/demo/pnpm-workspace.yaml
 allowBuilds:
-  dsh-hello-plugin: true
+  rsh-hello-plugin: true
 ```
 
 Treat that allowance as permission to execute the package's code on your machine at install time, outside any sandbox the agent runs under. Pin a commit (`github:you/hello-plugin#<sha>`) so a later push cannot silently change what runs. Publishing built artifacts to npm or shipping a tarball avoids the build permission entirely.

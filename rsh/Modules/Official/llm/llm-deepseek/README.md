@@ -68,7 +68,7 @@ A request selects the route with `provider: deepseek-official`; the model id pas
 | `fileExpiresAfterSeconds` | `604,800` | Requested uploaded-image lifetime |
 | `fileRefreshMarginSeconds` | `3,600` | Remaining lifetime below which an id is replaced |
 | `fileQuotaCleanupBatch` | `100` | Oldest harness-owned files removed before one quota retry |
-| `retryPolicy` | normal, 5 retries | Provider-owned retry policy executed by `dsh-llm-retry` |
+| `retryPolicy` | normal, 5 retries | Provider-owned retry policy executed by `rsh-llm-retry` |
 
 See the [configuration fields](src/config.ts) for the accepted options.
 
@@ -138,7 +138,7 @@ One `stream()` call normally makes one chat request: resolve deterministic reque
 
 Read these pages when the package-level contract is not enough. They move from the service contract to the twin adapter, the retry executor, and the shared types.
 
-- [dsh-llm service](../../../../Engine/llm/README.md) — the provider-neutral service this adapter registers on.
+- [rsh-llm service](../../../../Engine/llm/README.md) — the provider-neutral service this adapter registers on.
 - [llm-pi-ai adapter](../llm-pi-ai/README.md) — the library-backed twin serving other providers and gateways.
 - [LLM streaming subsystem](../../../../Docs/subsystems/llm-streaming.md) — the `StreamChunk` protocol and adapter contract.
 - [llm-retry](../../../../Engine/llm/llm-retry/README.md) — the retry executor that applies this adapter's `retryPolicy`.

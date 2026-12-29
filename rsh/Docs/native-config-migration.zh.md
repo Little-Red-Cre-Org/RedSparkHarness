@@ -81,4 +81,4 @@ Native CLI 启动会从启动环境快照解析进程代理，并在加载 profi
 
 按冲突诊断中指出的来源或目标文件与键处理。要保留 Native 值，就移除对应的旧 setting；要使用旧值产生的 Native 值，就修改 Native 键后重新启动。本文列出每个受支持旧键及其 Native 目标。
 
-Profile 启动与 patch 行为见[dsh CLI 行为参考](../Programs/CLI/reference/README.zh.md)。
+Profile 启动与 patch 行为见[RSH CLI 行为参考](../Programs/CLI/reference/README.zh.md)。

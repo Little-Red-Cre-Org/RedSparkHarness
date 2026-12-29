@@ -29,7 +29,7 @@ Session 引用为模型提供其他 Session 的有界只读快照。Native Provi
 
 ### mention 语法
 
-规范 mention 是 Markdown 形式的 `@[label](dsh-session:<base64url 编码的 id>)`，或裸 `dsh-session:` URI；每个 JavaScript 字符串会话 id 都能精确往返。显式 Markdown mention 会拒绝格式错误的 URI；空或只含标点符号的 scheme mention 仍是普通讨论文本。
+规范 mention 是 Markdown 形式的 `@[label](rsh-session:<base64url 编码的 id>)`，或裸 `rsh-session:` URI；每个 JavaScript 字符串会话 id 都能精确往返。显式 Markdown mention 会拒绝格式错误的 URI；空或只含标点符号的 scheme mention 仍是普通讨论文本。
 
 ### agent（智能体）能得到什么
 
@@ -70,7 +70,7 @@ Session 引用为模型提供其他 Session 的有界只读快照。Native Provi
 |---|---|
 | [`src/native.ts`](src/native.ts) | Native Provider 和 Session 上下文准备 |
 | [`src/config.ts`](src/config.ts) | `Config` schema、`SessionReferenceError` 错误分类体系 |
-| [`src/uri.ts`](src/uri.ts) | `dsh-session:` URI 编解码、mention 格式化与解析 |
+| [`src/uri.ts`](src/uri.ts) | `rsh-session:` URI 编解码、mention 格式化与解析 |
 | [`src/projection.ts`](src/projection.ts) | 当前表层投影与字节预算保留 |
 | [`src/serialization.ts`](src/serialization.ts) | 快照载荷的标签安全 JSON 转义 |
 | [`src/spill.ts`](src/spill.ts) | 完整 transcript 序列化与模型可见省略通知 |

@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Engine/goal/goal-round-driver/README.md
-README.md: de85823a77ab382204e0e2b69cda0a90e81e6259
-README.zh.md: b87148d509858ebf7f3b57b6830c29b16ffc3b8e
+README.md: d429d2c72f97950bf6ae2eadf251a1a2449d31e5
+README.zh.md: e5b441d5bb243efeb91610012dfe86a728085056

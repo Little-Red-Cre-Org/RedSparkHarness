@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-shell-env` 提供每次模型 shell 调用——bash 或 pwsh——所运行的受信 `RSH_*` 环境：内置事实如 `RSH_HOME`、`RSH_SHELL=1` 与 agent（智能体）的 `RSH_SESSION_ID`。插件作者可以注册自己的事实，带声明键、按每次执行收集，并随插件释放；重复所有权或未声明的运行时键会明确报错，而不是静默覆盖。注册表不会改变模型看到的其他任何内容——shell 工具拥有各自的 schema 与提示词。任何挂载了模型 shell 工具的组合都适合选择它；配置只决定 Harness 主目录。
+`rsh-shell-env` 提供每次模型 shell 调用——bash 或 pwsh——所运行的受信 `RSH_*` 环境：内置事实如 `RSH_HOME`、`RSH_SHELL=1` 与 agent（智能体）的 `RSH_SESSION_ID`。插件作者可以注册自己的事实，带声明键、按每次执行收集，并随插件释放；重复所有权或未声明的运行时键会明确报错，而不是静默覆盖。注册表不会改变模型看到的其他任何内容——shell 工具拥有各自的 schema 与提示词。任何挂载了模型 shell 工具的组合都适合选择它；配置只决定 Harness 主目录。
 
 ## 目录
 
@@ -119,7 +119,7 @@ contributor 必须声明它返回的每个键；返回未声明或非字符串�
 <a id="model-experience"></a>
 ## 模型体验
 
-通过 shell 工具（`dsh-tool-bash`、`dsh-tool-pwsh`）间接产生影响；这些工具把本注册表的受管 `RSH_*` 事实暴露在每次 shell 工具调用中。
+通过 shell 工具（`rsh-tool-bash`、`rsh-tool-pwsh`）间接产生影响；这些工具把本注册表的受管 `RSH_*` 事实暴露在每次 shell 工具调用中。
 
 #### KV Cache 影响
 

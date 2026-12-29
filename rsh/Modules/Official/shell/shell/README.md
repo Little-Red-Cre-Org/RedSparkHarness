@@ -50,7 +50,7 @@ Every execution starts from a `ShellExecRequest` with optional fields; the execu
 
 ### Choosing and composing an executor
 
-A Native composition selects exactly one shell Provider for its tools. On POSIX, `dsh-bash-local` runs commands as fresh `bash -c` processes and `dsh-bash-sandbox` confines every command through the sandbox capability; on Windows, `dsh-pwsh-local` and `dsh-pwsh-sandbox` are the counterparts. The `bash` and `pwsh` tools advertise escalation fields only while a sandboxing executor is mounted.
+A Native composition selects exactly one shell Provider for its tools. On POSIX, `rsh-bash-local` runs commands as fresh `bash -c` processes and `rsh-bash-sandbox` confines every command through the sandbox capability; on Windows, `rsh-pwsh-local` and `rsh-pwsh-sandbox` are the counterparts. The `bash` and `pwsh` tools advertise escalation fields only while a sandboxing executor is mounted.
 
 ### The shared exit-status contract
 
@@ -113,7 +113,7 @@ A Provider may expose `assertOneShotConfinement` when it can enforce the complet
 
 ## Model Experience
 
-Indirectly, through `dsh-tool-bash`, which turns executor output and sandbox facts into guidance and retained tool-result tokens.
+Indirectly, through `rsh-tool-bash`, which turns executor output and sandbox facts into guidance and retained tool-result tokens.
 
 #### KV Cache effect
 

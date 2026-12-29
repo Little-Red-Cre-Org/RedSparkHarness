@@ -1,9 +1,9 @@
 ---
-description: "经验证的外部事件、程序化规则与即发即弃 DSH 会话创建的包映射。"
+description: "经验证的外部事件、程序化规则与即发即弃 RSH 会话创建的包映射。"
 kind: "package-group"
 ---
 
-# webhook/ — 从已验证外部事件到 DSH 会话
+# webhook/ — 从已验证外部事件到 RSH 会话
 
 [English](README.md) | 中文
 

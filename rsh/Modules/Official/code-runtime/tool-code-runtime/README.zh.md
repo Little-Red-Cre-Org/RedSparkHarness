@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-tool-code-runtime` 向原生 profile 的工具注册表添加 `run_code`。所选代码运行时执行 TypeScript 或 Python 程序，并返回有界日志、JSON 值或程序失败。移除本模块会停止代码工具接收新调用，并取消及排空在途调用。应用记录一个普通工具结果；只安装代码运行时不会公开该工具。
+`rsh-tool-code-runtime` 向原生 profile 的工具注册表添加 `run_code`。所选代码运行时执行 TypeScript 或 Python 程序，并返回有界日志、JSON 值或程序失败。移除本模块会停止代码工具接收新调用，并取消及排空在途调用。应用记录一个普通工具结果；只安装代码运行时不会公开该工具。
 
 ## 目录
 

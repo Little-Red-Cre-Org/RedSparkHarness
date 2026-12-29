@@ -2,7 +2,7 @@
 
 English | [中文](lsp.zh.md)
 
-The LSP seam — a [capability seam](../glossary.md#capability-seam) exposing semantic code navigation on one `lsp` service, split across packages: Service Definition ([dsh-lsp](../../Modules/Official/lsp/lsp), `lsp` + the provider registry), a generic Service Provider ([dsh-lsp-stdio](../../Modules/Official/lsp/lsp-stdio), a configured stdio language-server host), and Consumer ([dsh-tool-lsp](../../Modules/Official/lsp/tool-lsp), the `lsp` tool schema). LSP is **one optional capability**, not part of the agent-loop spine — so its vocabulary lives here, not in [core.md](core.md). A provider swap does not change how the model asks for navigation.
+The LSP seam — a [capability seam](../glossary.md#capability-seam) exposing semantic code navigation on one `lsp` service, split across packages: Service Definition ([rsh-lsp](../../Modules/Official/lsp/lsp), `lsp` + the provider registry), a generic Service Provider ([rsh-lsp-stdio](../../Modules/Official/lsp/lsp-stdio), a configured stdio language-server host), and Consumer ([rsh-tool-lsp](../../Modules/Official/lsp/tool-lsp), the `lsp` tool schema). LSP is **one optional capability**, not part of the agent-loop spine — so its vocabulary lives here, not in [core.md](core.md). A provider swap does not change how the model asks for navigation.
 
 Source: [`rsh/Modules/Official/lsp/lsp/src/types.ts`](../../Modules/Official/lsp/lsp/src/types.ts)
 
@@ -162,4 +162,4 @@ interface LspService {
 }
 ```
 
-`LspProviderId` is the seam's branded id (`Branded<'LspProviderId'>` from [dsh-brand](../../Core/util/brand)); `LspError` extends `HarnessError` with stable codes such as `LSP_INVALID_PROVIDER`, `LSP_CONFLICT`, `LSP_UNAVAILABLE`, `LSP_DISPOSED`, `LSP_UNSUPPORTED_OPERATION`, and `LSP_MALFORMED_RESPONSE`, which callers route on instead of parsing `message`.
+`LspProviderId` is the seam's branded id (`Branded<'LspProviderId'>` from [rsh-brand](../../Core/util/brand)); `LspError` extends `HarnessError` with stable codes such as `LSP_INVALID_PROVIDER`, `LSP_CONFLICT`, `LSP_UNAVAILABLE`, `LSP_DISPOSED`, `LSP_UNSUPPORTED_OPERATION`, and `LSP_MALFORMED_RESPONSE`, which callers route on instead of parsing `message`.

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-tool-bash` lets an agent run one-shot `bash` commands and inspect stdout, stderr, and exit status. Each call uses a fresh shell and receives managed `RSH_*` facts. Sandbox escalation requires a wider policy, justification, and user approval.
+`rsh-tool-bash` lets an agent run one-shot `bash` commands and inspect stdout, stderr, and exit status. Each call uses a fresh shell and receives managed `RSH_*` facts. Sandbox escalation requires a wider policy, justification, and user approval.
 
 The `./native` entry supports foreground commands and Agent-owned background jobs when native job services are installed. It requests application approval before applying a wider policy to one call.
 
@@ -84,7 +84,7 @@ Prefix-stable while visibility, background support, and executor sandbox capabil
 
 #### What the model sees
 
-The renderer emits the data-dependent stdout tail, then optional `[stderr]` and the stderr tail. With no output it emits exactly `(no output)`. Conditional lines are exactly `[output truncated; full output: <path-or-(unavailable)>]`, `[sandbox: file access denied under <mode> mode]`, `[timed out after <timeoutMs>ms]`, `[killed by signal: <signal>]`, and `[exit code: <exitCode>]`; the sandbox escalation and runner-failure lines are quoted in [`dsh-bash-sandbox`](../bash-sandbox/README.md). When an attachment store is installed, the canonical foreground result names a collector spill, and the selected text is still this render, settlement streams that output. The preview includes the exit marker and uses the spill-policy named cap, or 8192 bytes when that policy is absent. A truncated stream without a spill keeps this render.
+The renderer emits the data-dependent stdout tail, then optional `[stderr]` and the stderr tail. With no output it emits exactly `(no output)`. Conditional lines are exactly `[output truncated; full output: <path-or-(unavailable)>]`, `[sandbox: file access denied under <mode> mode]`, `[timed out after <timeoutMs>ms]`, `[killed by signal: <signal>]`, and `[exit code: <exitCode>]`; the sandbox escalation and runner-failure lines are quoted in [`rsh-bash-sandbox`](../bash-sandbox/README.md). When an attachment store is installed, the canonical foreground result names a collector spill, and the selected text is still this render, settlement streams that output. The preview includes the exit marker and uses the spill-policy named cap, or 8192 bytes when that policy is absent. A truncated stream without a spill keeps this render.
 
 #### Token effect
 

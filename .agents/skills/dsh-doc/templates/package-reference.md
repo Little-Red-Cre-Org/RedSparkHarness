@@ -14,7 +14,7 @@ kind: "package-reference"
 ## Skeleton
 
 ```markdown
-# @deepseek-ai/dsh-<name>
+# @redspark/rsh-<name>
 
 English | [中文](README.zh.md)
 

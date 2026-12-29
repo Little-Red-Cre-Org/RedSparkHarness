@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to give agents and users one catalog of reusable, task-specific instructions collected from local directories, embedded plugin data, or remote services. It resolves duplicate names predictably, validates entries, tolerates unavailable sources without discarding usable results, and loads the selected skill's full instructions on demand. Mount it when a composition needs skills from multiple or non-filesystem sources; pair it with `dsh-skill-filesystem` for local discovery and `dsh-tool-skill` for model access, because it includes no skill content itself.
+Use this package to give agents and users one catalog of reusable, task-specific instructions collected from local directories, embedded plugin data, or remote services. It resolves duplicate names predictably, validates entries, tolerates unavailable sources without discarding usable results, and loads the selected skill's full instructions on demand. Mount it when a composition needs skills from multiple or non-filesystem sources; pair it with `rsh-skill-filesystem` for local discovery and `rsh-tool-skill` for model access, because it includes no skill content itself.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Mount the plugin to give a composition one skill registry. Skill sources (provid
 
 ### When to choose it
 
-Use `dsh-skill` when agents should load skills from more than one source through one interface, or when the source of skills is not the local filesystem. Avoid it when a composition needs no skill loading at all — the plugin adds a service and a per-lookup discovery cost. The shipped local provider (`dsh-skill-filesystem`) and the model-facing consumer (`dsh-tool-skill`) are separate packages; mount them alongside when the deployment wants local skills and model access.
+Use `rsh-skill` when agents should load skills from more than one source through one interface, or when the source of skills is not the local filesystem. Avoid it when a composition needs no skill loading at all — the plugin adds a service and a per-lookup discovery cost. The shipped local provider (`rsh-skill-filesystem`) and the model-facing consumer (`rsh-tool-skill`) are separate packages; mount them alongside when the deployment wants local skills and model access.
 
 ### Mount and configure
 
@@ -46,7 +46,7 @@ installations:
 |---|---|---|
 | `collectCacheMaxEntries` | `128` | Completed cwd/provider catalogs kept in memory |
 
-Native Host profiles select this package's `./native` entry, which provides the scope-aware `skills` service. A Native provider registers with `registerProvider(scope, create)` and receives a registration-specific abort signal and `invalidate()` callback; `list`, `snapshot`, and `get` use the dynamic Agent scope supplied by their caller. Native provider disposers abort their signal and wait for that registration's `list` and `get` work to settle. `NativeSkillRegistry.dispose()` closes lookup admission and waits for admitted `list`, `snapshot`, and `get` calls and provider work to settle. The Native Definition also declares `skillInvocations`, which `dsh-tool-skill` provides for manual Skill routing through the selected Program's `requestContexts` registry; see the [Skills subsystem reference](../../../../Docs/subsystems/skills.md).
+Native Host profiles select this package's `./native` entry, which provides the scope-aware `skills` service. A Native provider registers with `registerProvider(scope, create)` and receives a registration-specific abort signal and `invalidate()` callback; `list`, `snapshot`, and `get` use the dynamic Agent scope supplied by their caller. Native provider disposers abort their signal and wait for that registration's `list` and `get` work to settle. `NativeSkillRegistry.dispose()` closes lookup admission and waits for admitted `list`, `snapshot`, and `get` calls and provider work to settle. The Native Definition also declares `skillInvocations`, which `rsh-tool-skill` provides for manual Skill routing through the selected Program's `requestContexts` registry; see the [Skills subsystem reference](../../../../Docs/subsystems/skills.md).
 
 ### What the registry gives you
 
@@ -125,7 +125,7 @@ Read these pages when the package-level contract is not enough. They move from t
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through `dsh-tool-skill`, which renders provider summaries into durable initial or replacement catalog messages and loaded instruction bodies into retained tool results.
+Indirectly, through `rsh-tool-skill`, which renders provider summaries into durable initial or replacement catalog messages and loaded instruction bodies into retained tool results.
 
 #### KV Cache effect
 

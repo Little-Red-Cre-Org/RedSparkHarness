@@ -50,7 +50,7 @@ console.log(result.exitCode, result.stdout.text)
 
 ### 选择并组合一个执行器
 
-每个 Native 组合为工具选择一个 Shell 提供方。在 POSIX 上，`dsh-bash-local` 以全新的 `bash -c` 进程运行命令，`dsh-bash-sandbox` 则通过沙箱能力限制每条命令；在 Windows 上，对应实现是 `dsh-pwsh-local` 与 `dsh-pwsh-sandbox`。`bash` 与 `pwsh` 工具只在挂载沙箱执行器时公布升权字段。
+每个 Native 组合为工具选择一个 Shell 提供方。在 POSIX 上，`rsh-bash-local` 以全新的 `bash -c` 进程运行命令，`rsh-bash-sandbox` 则通过沙箱能力限制每条命令；在 Windows 上，对应实现是 `rsh-pwsh-local` 与 `rsh-pwsh-sandbox`。`bash` 与 `pwsh` 工具只在挂载沙箱执行器时公布升权字段。
 
 ### 共享的退出状态约定
 
@@ -113,7 +113,7 @@ Provider 若能实施完整文件策略，并在[一次性 Headless 交付](../.
 
 ## 模型体验
 
-通过 `dsh-tool-bash` 间接影响；该工具会将执行器输出与沙箱事实转为指引和保留的工具结果 token。
+通过 `rsh-tool-bash` 间接影响；该工具会将执行器输出与沙箱事实转为指引和保留的工具结果 token。
 
 #### KV Cache 影响
 

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-挂载 `dsh-subprocess-local` 可在宿主运行子进程。它解析可执行文件、管理 Linux/Windows 进程范围，并通过 `node-pty` 提供终端会话；不支持的宿主使用已说明的较弱 fallback。spawn 请求指定 stdio、限制、终端尺寸和宽限期。输出保留有界尾部，可选 spill 文件恢复完整流。普通子进程采用 scrub-overlay；child connection 可请求完整环境替换。
+挂载 `rsh-subprocess-local` 可在宿主运行子进程。它解析可执行文件、管理 Linux/Windows 进程范围，并通过 `node-pty` 提供终端会话；不支持的宿主使用已说明的较弱 fallback。spawn 请求指定 stdio、限制、终端尺寸和宽限期。输出保留有界尾部，可选 spill 文件恢复完整流。普通子进程采用 scrub-overlay；child connection 可请求完整环境替换。
 
 `./native` 将本地 Provider 安装到 Native Host，`./child-connection` 为独立客户端提供受管的进程连接。
 
@@ -115,8 +115,8 @@ spill 文件以 `0600` 权限、`O_EXCL` 与随机名称在 `0700` 每进程目�
 当提供方级约定不够用时阅读以下页面。它们从穷尽式类型参考逐步进入抽象约定，以及宿主机制背后的决策。
 
 - [子进程子系统](../../../Docs/subsystems/subprocess.zh.md)——spawn spec、输出读取器、结果与完整的 `RSH_*` 环境。
-- [dsh-subprocess](../subprocess/README.zh.md)——本提供方实现的抽象约定。
-- [dsh-bash-local](../../../Modules/Official/shell/bash-local/README.zh.md)——最大的消费方及其请求的具体 stdio 形态。
+- [rsh-subprocess](../subprocess/README.zh.md)——本提供方实现的抽象约定。
+- [rsh-bash-local](../../../Modules/Official/shell/bash-local/README.zh.md)——最大的消费方及其请求的具体 stdio 形态。
 - [subprocess seam Agent Note](../../../../.agents/notes/archived/architecture/2026-07-26-subprocess-seam.md)——进程部分为何成为独立的 seam。
 - [同步子进程退出清理](../../../../.agents/notes/archived/bug-fix/2026-08-11-synchronous-subprocess-exit-cleanup.md)——宿主退出最终清理决策及其失败模式。
 

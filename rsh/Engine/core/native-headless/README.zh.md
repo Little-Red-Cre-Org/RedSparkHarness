@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-headless` 为原生 `dsh --profile` 组合提供一个应用。它把用户提示词发送给选定模型，执行限定在工作目录内的 UTF-8 文件读写，可选地在 profile 选择的 worker runtime 中运行 TypeScript，将模型可见消息与工具结果写入 Session 日志，并在返回前完成 writer 的结算。原生 profile 须安装文件系统、观察策略、Session 持久化、模型、模型执行及 Agent Provider。新 Session 或已记录的 Rust Session 使用 `native/<platform>-<arch>/turn-control.node`，并记录读取时必需的 `native-turn/executor`。缺少载荷时，在接纳输入之前拒绝。已经跑过轮次且没有该事实的 Session 留在 TypeScript 循环。
+`rsh-native-headless` 为原生 `dsh --profile` 组合提供一个应用。它把用户提示词发送给选定模型，执行限定在工作目录内的 UTF-8 文件读写，可选地在 profile 选择的 worker runtime 中运行 TypeScript，将模型可见消息与工具结果写入 Session 日志，并在返回前完成 writer 的结算。原生 profile 须安装文件系统、观察策略、Session 持久化、模型、模型执行及 Agent Provider。新 Session 或已记录的 Rust Session 使用 `native/<platform>-<arch>/turn-control.node`，并记录读取时必需的 `native-turn/executor`。缺少载荷时，在接纳输入之前拒绝。已经跑过轮次且没有该事实的 Session 留在 TypeScript 循环。
 
 ## 目录
 
@@ -147,7 +147,7 @@ CLI 在原本成功的回合结束后验证最终报告。检查涵盖报告结�
 
 可选的 allowedTools 列表会过滤每个请求中的内置工具和注册工具 schema，并拒绝不在该列表中的调用。提示词 section 收到的名称来自同一份已发送 schema 快照；既有 Session writer 会持久化组装后的系统提示词，并在恢复和分叉时校验。恢复和分叉会在已绑定的 `promptToolPreparation` 安装器应用该次接纳的工具可见性之后、写入 closers、创建分叉或 `session/root-origin` 之前做这次校验。校验被拒绝时，只移除该次尝试创建的注册。Headless 将该端口放在 `rootExecution` 上；安装其自身插件时也提供 `promptToolPreparation`。任务调度器绑定可见的端口。
 
-应用在每次模型可见输入、助手响应及工具结果后刷新 Session JSONL 日志。安装 `timeContext` 时，它会在派生每个模型请求前追加返回的带来源时钟消息。安装 `approval` 时，它会在调用应答者前持久追加 `native-approval/asked`，并在执行获准操作前持久追加匹配的 `native-approval/decided`；未中止的非授权结果会变为 `APPROVAL_*` 工具结果错误。取消在决定审计刷新后保留借用 signal 的原始原因；审计或清理失败仍作为错误传播。每个 Session 使用一个由其标识派生的子作用域原生 Agent。Turn 在该 Agent 的显式 initiator boundary 内运行，Program 在已接纳工作排空后释放身份。中断时会记录部分助手输出，按调用顺序持久化已经完成的工具结果，并只为仍不能确定的调用补齐结果，然后关闭 turn。模型 Provider 必须提供原生 `model` 服务及 `dsh-llm` 流协议。
+应用在每次模型可见输入、助手响应及工具结果后刷新 Session JSONL 日志。安装 `timeContext` 时，它会在派生每个模型请求前追加返回的带来源时钟消息。安装 `approval` 时，它会在调用应答者前持久追加 `native-approval/asked`，并在执行获准操作前持久追加匹配的 `native-approval/decided`；未中止的非授权结果会变为 `APPROVAL_*` 工具结果错误。取消在决定审计刷新后保留借用 signal 的原始原因；审计或清理失败仍作为错误传播。每个 Session 使用一个由其标识派生的子作用域原生 Agent。Turn 在该 Agent 的显式 initiator boundary 内运行，Program 在已接纳工作排空后释放身份。中断时会记录部分助手输出，按调用顺序持久化已经完成的工具结果，并只为仍不能确定的调用补齐结果，然后关闭 turn。模型 Provider 必须提供原生 `model` 服务及 `rsh-llm` 流协议。
 
 普通根审批可以通过既有审批服务记住精确操作范围。Headless 通过唯一续接写入者读取已接受的授权，匹配原 Session、工具、冻结参数、解析目标与 cwd，并在进入工具前 flush 每个决定。固定 `write_file` 在审批前解析一次，执行时使用同一目标。同一 Session 的冷恢复可以复用授权，fork 或复制历史不能复用。拒绝与精确所有者策略保持优先，委派执行和沙箱升级不能创建记住的授权。
 

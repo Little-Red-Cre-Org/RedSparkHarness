@@ -27,7 +27,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用此包
 
-在明确选择原生运行时的 `dsh` profile 中，将 Host `./native` 入口与 `dsh-subprocess-local`、`dsh-sandbox-local`、`dsh-native-sandbox-policy` 一同选择。本包不更改默认应用 profile。可选 `computeMs`、`maxWallMs`、`maxOutputBytes` 和 `maxOldGenerationSizeMb` 使用[代码运行时 Definition](../native-code-runtime/README.zh.md#configuration)所说明的已校验默认值。
+在明确选择原生运行时的 `dsh` profile 中，将 Host `./native` 入口与 `rsh-subprocess-local`、`rsh-sandbox-local`、`rsh-native-sandbox-policy` 一同选择。本包不更改默认应用 profile。可选 `computeMs`、`maxWallMs`、`maxOutputBytes` 和 `maxOldGenerationSizeMb` 使用[代码运行时 Definition](../native-code-runtime/README.zh.md#configuration)所说明的已校验默认值。
 
 runner 不可用时会以 `SANDBOX_UNAVAILABLE` 失败。程序异常、时间预算、中止、无效 JSON 值或输出超限会返回结构化 `run_code` 失败；Host 关闭时会先终止并等待受管理进程范围退出。
 

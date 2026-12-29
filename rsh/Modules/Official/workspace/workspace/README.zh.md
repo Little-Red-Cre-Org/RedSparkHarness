@@ -82,7 +82,7 @@ ctx.workspaceRegistry.list() // shows the project, newest first
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
-WorkspaceId 和 Workspace 由 [dsh-workspace-definition](../../../../Engine/workspace/workspace-definition/README.zh.md) 声明，./workspace-types 重新导出。存储、目录校验及原生活跃 Session 跟踪仍属于本 Provider。
+WorkspaceId 和 Workspace 由 [rsh-workspace-definition](../../../../Engine/workspace/workspace-definition/README.zh.md) 声明，./workspace-types 重新导出。存储、目录校验及原生活跃 Session 跟踪仍属于本 Provider。
 
 <details>
 <summary>实现细节——点击展开</summary>

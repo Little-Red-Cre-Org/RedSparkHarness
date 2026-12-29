@@ -51,7 +51,7 @@ agent 可以在会话期间发现并加载 skill。在首次请求前，如果�
 |---|---|---|
 | `catalogDescriptionMaxLength` | `500` | 会话目录中渲染的规范化描述最大长度；最小为 3 |
 
-Native Host profile 会与 Native `dsh-skill`、`dsh-native-tools` 和 request-context 提供方一起选择本包的 `./native` 入口。Native 消费方提供 `skillInvocations` 供手动 Skill 路由使用：调用方必须传入同一个 `requestContexts` 注册表、该 consumer 的安装 scope 必须包含所选 Agent scope，并且精确的 request-context 注册必须在加载前后仍是最近的可见胜者，才会接受允许用户调用的 Skill。匹配的指令通过共享 request-context 服务准备；目录发布仍会检查本轮捕获的精确 `skill` 工具注册。
+Native Host profile 会与 Native `rsh-skill`、`rsh-native-tools` 和 request-context 提供方一起选择本包的 `./native` 入口。Native 消费方提供 `skillInvocations` 供手动 Skill 路由使用：调用方必须传入同一个 `requestContexts` 注册表、该 consumer 的安装 scope 必须包含所选 Agent scope，并且精确的 request-context 注册必须在加载前后仍是最近的可见胜者，才会接受允许用户调用的 Skill。匹配的指令通过共享 request-context 服务准备；目录发布仍会检查本轮捕获的精确 `skill` 工具注册。
 
 ### 模型得到什么
 
@@ -76,7 +76,7 @@ Native Host profile 会与 Native `dsh-skill`、`dsh-native-tools` 和 request-c
 
 ### 设计理念
 
-本包建立在两个想法之上。第一，目录是一种持久投影，按已发布条目的 digest 而非渲染后的正文做差异比较，因此 `<system-reminder>` 包装永远不会强制重新发布，消费方也不需要重新解析 `<available_skills>` 块。第二，一条规范渲染服务两条加载路径——工具结果与用户显式注入——经由共享自 `dsh-skill` 的 `renderSkillContent`，因此无论加载由谁发起，模型看到的都是同一种 `<skill_content>` 形态。
+本包建立在两个想法之上。第一，目录是一种持久投影，按已发布条目的 digest 而非渲染后的正文做差异比较，因此 `<system-reminder>` 包装永远不会强制重新发布，消费方也不需要重新解析 `<available_skills>` 块。第二，一条规范渲染服务两条加载路径——工具结果与用户显式注入——经由共享自 `rsh-skill` 的 `renderSkillContent`，因此无论加载由谁发起，模型看到的都是同一种 `<skill_content>` 形态。
 
 ### 源码地图
 

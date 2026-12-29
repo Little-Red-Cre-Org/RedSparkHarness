@@ -104,7 +104,7 @@ An automatic match adds the rendered upstream `<skill_content name="archify">` b
 
 #### Token effect
 
-Unmatched requests add zero Archify tokens. A matched request adds the full pinned upstream instructions once for that admitted user batch; direct `/archify` loads the same body through `dsh-tool-skill` instead.
+Unmatched requests add zero Archify tokens. A matched request adds the full pinned upstream instructions once for that admitted user batch; direct `/archify` loads the same body through `rsh-tool-skill` instead.
 
 #### KV Cache effect
 

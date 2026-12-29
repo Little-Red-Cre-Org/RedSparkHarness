@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-jobs` 为由一个精确存活 Agent 所有的工作提供原生 `jobs` 注册表。它分配带 kind 前缀的 id，将读取和取消限制为同一个 Agent 对象，记录状态与有界的实时和最终输出，并在 Host 释放或手动释放 Agent 时排空协作式 runner。它不决定哪些 job 事实变为模型可见内容或持久化 Session 事件。
+`rsh-native-jobs` 为由一个精确存活 Agent 所有的工作提供原生 `jobs` 注册表。它分配带 kind 前缀的 id，将读取和取消限制为同一个 Agent 对象，记录状态与有界的实时和最终输出，并在 Host 释放或手动释放 Agent 时排空协作式 runner。它不决定哪些 job 事实变为模型可见内容或持久化 Session 事件。
 
 ## 目录
 

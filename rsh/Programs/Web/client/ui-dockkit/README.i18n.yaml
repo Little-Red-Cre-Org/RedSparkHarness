@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Programs/Web/client/ui-dockkit/README.md
-README.md: ed73358137ee0d401b88dcdfe27e719bb53aa2ef
-README.zh.md: 7dcd1c0acdb69f21df143336759c4a69dbcd1c40
+README.md: 99f2f9e2db497b5f00104b5f0a46198b0cf8245f
+README.zh.md: fe45b7434c0985f9b06ea492857f440d41a8f0d6

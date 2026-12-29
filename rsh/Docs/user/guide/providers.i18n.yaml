@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/user/guide/providers.md
-providers.md: b0e0519e3789adc189523c454b1101bcad177862
-providers.zh.md: b3cf382baba0f2216f82c9c8e4e1585e10359fa3
+providers.md: d3466542ab308d319fac8784ac83f640bdc9bcd1
+providers.zh.md: 078257c907c9c9b6989fe861ac3f951cf2005420

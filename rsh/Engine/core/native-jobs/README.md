@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-jobs` provides a native `jobs` registry for work owned by one exact live Agent. It assigns kind-prefixed ids, fences reads and cancellation to that same Agent object, records status and bounded live and final output, and drains cooperative runners during Host teardown or manual Agent release. It does not decide which job facts become model-visible or durable Session events.
+`rsh-native-jobs` provides a native `jobs` registry for work owned by one exact live Agent. It assigns kind-prefixed ids, fences reads and cancellation to that same Agent object, records status and bounded live and final output, and drains cooperative runners during Host teardown or manual Agent release. It does not decide which job facts become model-visible or durable Session events.
 
 ## Table of Contents
 

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-tool-jobs` registers `job_output`, `job_list`, and `job_kill` on a selected native tool registry. It reads and cancels work from the selected native job registry under the exact initiating Agent. The consuming application appends each call and result to its Session; this package does not create a second Agent, job, or Session authority.
+`rsh-native-tool-jobs` registers `job_output`, `job_list`, and `job_kill` on a selected native tool registry. It reads and cancels work from the selected native job registry under the exact initiating Agent. The consuming application appends each call and result to its Session; this package does not create a second Agent, job, or Session authority.
 
 ## Table of Contents
 

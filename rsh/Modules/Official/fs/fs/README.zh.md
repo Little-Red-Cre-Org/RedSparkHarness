@@ -11,7 +11,7 @@ kind: "package-reference"
 
 文件系统 Definition 提供稳定目标标识、有上限的读取、目录列表，以及可附带版本守卫的原子修改。Native Host 为 `fs` 服务选择本地、受限或远程 Provider。
 
-`FsError` 继承 `dsh-errors` 的共享 Core `HarnessError`，与 LLM 重新导出的构造函数身份保持一致，而不依赖模型服务。
+`FsError` 继承 `rsh-errors` 的共享 Core `HarnessError`，与 LLM 重新导出的构造函数身份保持一致，而不依赖模型服务。
 
 ## 目录
 
@@ -27,7 +27,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-你很少直接加载 `dsh-fs`：你挂载一个注册为 `fs` 的后端，然后从自己的插件调用该服务，或让 `dsh-tool-fs` 工具替你调用。本页服务于确实接触它的两类读者——选择后端的部署方，以及实现或消费该约定的开发者。
+你很少直接加载 `rsh-fs`：你挂载一个注册为 `fs` 的后端，然后从自己的插件调用该服务，或让 `rsh-tool-fs` 工具替你调用。本页服务于确实接触它的两类读者——选择后端的部署方，以及实现或消费该约定的开发者。
 
 根入口与 `./native` 都导出 `FileSystemOperations`，并声明 `fs` 服务及作用域内的观测事件。Host 选中的后端负责提供该服务。
 
@@ -54,7 +54,7 @@ kind: "package-reference"
 该约定建立在一个分离与三项承诺之上：
 
 - **约定高于机制。** 服务只命名存储层能做什么——解析、stat、读取、列出、写入、编辑——绝不规定如何存储字节。后端拥有目标身份、执行世界坐标、解码、二进制拒绝与原子性。
-- **策略不放在基类上。** 已观察状态、编辑前读取与版本防护的变更是插件（`dsh-fs-observation-policy`）的职责，通过提供可选防护来添加——因此沙箱化或远程后端不会继承任何面向模型的观察策略。
+- **策略不放在基类上。** 已观察状态、编辑前读取与版本防护的变更是插件（`rsh-fs-observation-policy`）的职责，通过提供可选防护来添加——因此沙箱化或远程后端不会继承任何面向模型的观察策略。
 - **`editText` 留在 seam 上。** 版本校验、字面量匹配与原子重写共享同一个临界区，错误归因与一方胜出/一方陈旧的并发语义因此保持正确；远程后端也可以将其实现为原生比较并编辑操作。
 - **界限制在此 seam 上。** `readBytes` 要求 `maxBytes`，并以 `FS_TOO_LARGE` 失败而不是截断，因此任何后端都不会无界缓冲文件。`readByteRange` 则以窗口为界：后端最多传输所请求的 `length` 字节（外加为到达 `offset` 而跳过的前缀），因此由调用方对 `length` 的上限承担防护。
 
@@ -72,7 +72,7 @@ kind: "package-reference"
 
 ### `fs/*` 策略事件
 
-本包声明三个事件，使发出方（`dsh-tool-fs`）与策略监听器（`dsh-fs-observation-policy`）共享词汇，而无需让发出方依赖策略插件。`fs/write-intent` 与 `fs/edit-intent` 是单槽决策 waterfall（瀑布式事件）：第一个监听器直接决策，绝不调用 `next()`。`fs/observed` 是发后即忘的记录事件，携带 `FsObservation`——存在并带版本，或确认缺失。事件只携带 `dsh-fs` 词汇和一个不透明 `object` 参与者。
+本包声明三个事件，使发出方（`rsh-tool-fs`）与策略监听器（`rsh-fs-observation-policy`）共享词汇，而无需让发出方依赖策略插件。`fs/write-intent` 与 `fs/edit-intent` 是单槽决策 waterfall（瀑布式事件）：第一个监听器直接决策，绝不调用 `next()`。`fs/observed` 是发后即忘的记录事件，携带 `FsObservation`——存在并带版本，或确认缺失。事件只携带 `rsh-fs` 词汇和一个不透明 `object` 参与者。
 
 ### 不变式
 
@@ -101,7 +101,7 @@ kind: "package-reference"
 <a id="model-experience"></a>
 ## 模型体验
 
-通过 `dsh-tool-fs` 间接产生影响；该消费方把提供方文本和错误渲染为有界且保留的文件系统工具结果。
+通过 `rsh-tool-fs` 间接产生影响；该消费方把提供方文本和错误渲染为有界且保留的文件系统工具结果。
 
 #### KV Cache 影响
 

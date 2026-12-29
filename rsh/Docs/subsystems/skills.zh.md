@@ -2,7 +2,7 @@
 
 [English](skills.md) | 中文
 
-Native `skills` 服务合并本地、打包和运行时提供的 Skill。[dsh-skill](../../Modules/Official/skill/skill/README.zh.md) 管理注册表，[dsh-skill-filesystem](../../Modules/Official/skill/skill-filesystem/README.zh.md) 扫描本地目录，[dsh-tool-skill](../../Modules/Official/skill/tool-skill/README.zh.md) 记录会话目录并注册面向模型的加载工具。
+Native `skills` 服务合并本地、打包和运行时提供的 Skill。[rsh-skill](../../Modules/Official/skill/skill/README.zh.md) 管理注册表，[rsh-skill-filesystem](../../Modules/Official/skill/skill-filesystem/README.zh.md) 扫描本地目录，[rsh-tool-skill](../../Modules/Official/skill/tool-skill/README.zh.md) 记录会话目录并注册面向模型的加载工具。
 
 源码见 [Native 注册表](../../Modules/Official/skill/skill/src/native.ts)、[文件系统提供方](../../Modules/Official/skill/skill-filesystem/src/native.ts)和 [Skill 工具](../../Modules/Official/skill/tool-skill/src/native.ts)。
 
@@ -66,7 +66,7 @@ interface SkillProviderControl {
 
 ## Native Host 服务
 
-`dsh-skill` 还会在 `skills` 键下提供 Native Host 服务。Native 提供方和运行时 skill 贡献按 `NativeScope` 注册；读取时选择一个 Agent scope，并包含其祖先中可见的条目。`NativeSkillLookupOptions` 在共享的 cwd 与取消选项上增加必需 scope。移除提供方会中止其注册信号，并等待该注册尚未完成的调用排空。
+`rsh-skill` 还会在 `skills` 键下提供 Native Host 服务。Native 提供方和运行时 skill 贡献按 `NativeScope` 注册；读取时选择一个 Agent scope，并包含其祖先中可见的条目。`NativeSkillLookupOptions` 在共享的 cwd 与取消选项上增加必需 scope。移除提供方会中止其注册信号，并等待该注册尚未完成的调用排空。
 
 ```ts type-equiv
 /** Lookup context for one dynamic Agent scope. */
@@ -117,7 +117,7 @@ interface NativeSkills {
 }
 ```
 
-`dsh-tool-skill` 提供 `skillInvocations`，供 Native 手动 Skill 路由使用。仅当调用方传入选定 Program 的精确 `requestContexts` 注册表、消费方安装 scope 包含所选 Agent scope，且消费方的精确 request-context 注册在 Skill 解析前后仍是最近的可见胜者时，能力才会接受该查询；请求取消时查询会拒绝。
+`rsh-tool-skill` 提供 `skillInvocations`，供 Native 手动 Skill 路由使用。仅当调用方传入选定 Program 的精确 `requestContexts` 注册表、消费方安装 scope 包含所选 Agent scope，且消费方的精确 request-context 注册在 Skill 解析前后仍是最近的可见胜者时，能力才会接受该查询；请求取消时查询会拒绝。
 
 ```ts type-equiv
 /** Lookup request from a Program that can route a manual invocation. */
@@ -163,7 +163,7 @@ interface NativeSkillInvocations {
 
 随附的创造预设在 `creation` scope 上增加第二个文件系统提供方，且 `includeDefaultRoots` 为 false。Profile 展开时把它的 `bundledSkillDir` 设为已安装 `@redspark/rsh-agent-presets` 包内的 `presets/creation/skills`。standard scope 不包含该提供方。
 
-`dsh-skill-badge` 在 `BUNDLED_SKILL_RANK` 注册一个不可变的打包候选项，通过 `resourceBase` 提供资源目录。可从 Native profile 中禁用或省略该条目。
+`rsh-skill-badge` 在 `BUNDLED_SKILL_RANK` 注册一个不可变的打包候选项，通过 `resourceBase` 提供资源目录。可从 Native profile 中禁用或省略该条目。
 
 Chokidar 会监视现有根目录中直属 bundle 和平铺条目的添加与移除，以及直属 skill 条目的变更。缺失的根目录会从最近的现有祖先开始，逐个跟踪缺失路径段，直至 Chokidar 可以附加。bundle 下的资源文件变更不属于目录变更。面向模型的 `write` 和 `edit` 观测会在目标路径与目录相关时同步使提供方目录失效，而宿主 watcher 覆盖 IDE、Git、shell 和外部进程产生的变更。watcher 失败会使当前观测不完整，但不会在直接加载时隐藏可读候选项；项目作用域 watcher 使用按配置设限的 LRU。
 
@@ -292,7 +292,7 @@ interface SkillLookupOptions {
 
 ## 会话目录与工具约定
 
-`dsh-tool-skill` 在首次完整观察到非空目录且 `skill` 工具可见时，写入持久化的用户角色 `<system-reminder>`。目录只显示排序后的名称及规范化、XML 转义后的描述。
+`rsh-tool-skill` 在首次完整观察到非空目录且 `skill` 工具可见时，写入持久化的用户角色 `<system-reminder>`。目录只显示排序后的名称及规范化、XML 转义后的描述。
 
 请求上下文提供方根据请求捕获的确切工具注册判断可见性，并比较目录条目与适用会话历史中的最新 `skill-catalog`。目录变化会追加完整替换，所有条目消失时写入空目录。不完整的观察保留上一份视图。
 

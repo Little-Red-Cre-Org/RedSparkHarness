@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-time-context` 提供原生 `timeContext` 服务，源码不直接导入 Cordis。Consumer 请求准备一条请求读数；到期时，服务返回一条带来源的用户消息，由 Consumer 在派生模型请求前追加到 Session。读数包含当前时间、当前轮次的浏览器时区策略和经过时长。本包不会把自身安装到 Agent 循环，也不改变 Session 事件格式。 Consumer 必须先调用 `seed()`，随后对每条已提交事件调用 `record()`；未初始化的 Session 会被拒绝。
+`rsh-native-time-context` 提供原生 `timeContext` 服务，源码不直接导入 Cordis。Consumer 请求准备一条请求读数；到期时，服务返回一条带来源的用户消息，由 Consumer 在派生模型请求前追加到 Session。读数包含当前时间、当前轮次的浏览器时区策略和经过时长。本包不会把自身安装到 Agent 循环，也不改变 Session 事件格式。 Consumer 必须先调用 `seed()`，随后对每条已提交事件调用 `record()`；未初始化的 Session 会被拒绝。
 
 ## 目录
 

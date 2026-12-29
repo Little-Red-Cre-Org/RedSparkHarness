@@ -109,7 +109,7 @@ const price = tokenMeter.estimateMessage(message)
 当包级约定不够用时阅读以下页面。它们从计量服务逐步进入压缩消费方与共享类型。
 
 - [Token 计量子系统](../../../Docs/subsystems/token-meter.zh.md)——`tokenMeter` 背后的测量语义。
-- [dsh-llm 服务](../llm/README.zh.md)——其容量元数据由 `resolveModelInfo()` 提供的模型调用服务。
+- [rsh-llm 服务](../llm/README.zh.md)——其容量元数据由 `resolveModelInfo()` 提供的模型调用服务。
 - [压缩能力](../../../Docs/subsystems/compaction.zh.md)——读取 `measure()` 的压力敏感消费方。
 - [投影 token 用量](../../../../.agents/notes/implemented/architecture/2026-07-29-projected-token-usage-and-request-context.zh.md)——`projectedTokens` 背后的设计与被否决的原子配对比较。
 - [LLM 流式子系统](../../../Docs/subsystems/llm-streaming.zh.md)——本服务计价的消息与块类型。
@@ -119,7 +119,7 @@ const price = tokenMeter.estimateMessage(message)
 <a id="model-experience"></a>
 ## 模型体验
 
-间接地，通过 `dsh-compaction-basic` 等消费方；服务本身不添加任何提示词、消息、schema、工具或模型调用。
+间接地，通过 `rsh-compaction-basic` 等消费方；服务本身不添加任何提示词、消息、schema、工具或模型调用。
 
 #### KV Cache 影响
 

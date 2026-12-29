@@ -87,7 +87,7 @@ The service is built on one separation and three commitments:
 - **Live-preferred corpus.** The active owner supplies live history. The selected persistence provider supplies cold history. Conflicting immutable headers fail the read.
 - **Detached results.** All returned headers, events, and records are cloned; nothing exposes live state or a retained subscription.
 - **Shared exact reads.** The search backend supplies two full-text operations to the same runtime that serves exact reads, filters and traces.
-- **One canonical surface fold.** `listEvents`, `readSurface`, and `traceEvent` validate the whole log with the same `dsh-session` fold, so search and traces agree with model-history derivation.
+- **One canonical surface fold.** `listEvents`, `readSurface`, and `traceEvent` validate the whole log with the same `rsh-session` fold, so search and traces agree with model-history derivation.
 
 The decision history lives in the [unified service decision](../../../../.agents/notes/archived/architecture/2026-07-23-unified-session-query-service.md), the [tracing note](../../../../.agents/notes/archived/feature/2026-07-13-session-query-tracing.md), and the [SQLite provider note](../../../../.agents/notes/archived/feature/2026-07-10-sqlite-session-query-provider.md).
 
@@ -132,8 +132,8 @@ Exact log, surface and window reads validate detached cold history with `Session
 Read these pages when the package-level contract is not enough. They move from the shared query vocabulary to the concrete backend and the decision evidence.
 
 - [Session Query subsystem reference](../../../Docs/subsystems/session-query.md) — the full type-level contract: records, filters, search pages, lineage, bounded reads, and errors.
-- [dsh-session-query-sqlite](../session-query-sqlite/README.md) — the shipped full-text backend and its index lifecycle.
-- [dsh-tool-session-query](../tool-session-query/README.md) — the model-facing consumer built on this service.
+- [rsh-session-query-sqlite](../session-query-sqlite/README.md) — the shipped full-text backend and its index lifecycle.
+- [rsh-tool-session-query](../tool-session-query/README.md) — the model-facing consumer built on this service.
 - [Session query relationship tracing](../../../../.agents/notes/archived/feature/2026-07-13-session-query-tracing.md) — trace semantics and the validation boundary.
 - [SQLite FTS5 session search](../../../../.agents/notes/archived/feature/2026-07-10-sqlite-session-query-provider.md) — how the search surface is implemented and reconciled.
 

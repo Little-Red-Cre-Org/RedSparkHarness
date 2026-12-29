@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/subsystems/filesystem.md
-filesystem.md: f4d32f2ce157d5e5a165c1d9b2d66bf428526f69
-filesystem.zh.md: 3d687a26e62cd3b780b0e2f1422aa92575a08bb6
+filesystem.md: 37c12275a0778360ef48f9465b107cf0aeed98fe
+filesystem.zh.md: b0e5f703f4ee7ca836eb09cb26062a61d688ce37

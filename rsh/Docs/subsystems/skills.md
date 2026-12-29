@@ -2,7 +2,7 @@
 
 English | [中文](skills.zh.md)
 
-The Native `skills` service merges local, bundled, and runtime Skill contributions. [dsh-skill](../../Modules/Official/skill/skill/README.md) owns the registry, [dsh-skill-filesystem](../../Modules/Official/skill/skill-filesystem/README.md) scans local roots, and [dsh-tool-skill](../../Modules/Official/skill/tool-skill/README.md) records the session catalog and registers the model-facing loader.
+The Native `skills` service merges local, bundled, and runtime Skill contributions. [rsh-skill](../../Modules/Official/skill/skill/README.md) owns the registry, [rsh-skill-filesystem](../../Modules/Official/skill/skill-filesystem/README.md) scans local roots, and [rsh-tool-skill](../../Modules/Official/skill/tool-skill/README.md) records the session catalog and registers the model-facing loader.
 
 See the [Native registry](../../Modules/Official/skill/skill/src/native.ts), [filesystem provider](../../Modules/Official/skill/skill-filesystem/src/native.ts), and [Skill tool](../../Modules/Official/skill/tool-skill/src/native.ts).
 
@@ -66,7 +66,7 @@ interface SkillProviderControl {
 
 ## Native host service
 
-`dsh-skill` provides a Native Host service under the `skills` key. Native providers and runtime contributions register against a `NativeScope`; reads select an Agent scope and include entries visible from its ancestry. `NativeSkillLookupOptions` adds that required scope to the shared cwd and cancellation options. Removing a provider aborts its registration signal and drains its outstanding calls.
+`rsh-skill` provides a Native Host service under the `skills` key. Native providers and runtime contributions register against a `NativeScope`; reads select an Agent scope and include entries visible from its ancestry. `NativeSkillLookupOptions` adds that required scope to the shared cwd and cancellation options. Removing a provider aborts its registration signal and drains its outstanding calls.
 
 ```ts type-equiv
 /** Lookup context for one dynamic Agent scope. */
@@ -117,7 +117,7 @@ interface NativeSkills {
 }
 ```
 
-`dsh-tool-skill` supplies `skillInvocations` for manual Native Skill routing. The consumer accepts a lookup only when the caller supplies its exact selected `requestContexts` registry, the consumer installation scope contains the selected Agent scope, and the consumer's exact request-context registration remains the nearest visible winner before and after Skill resolution; an aborted lookup rejects.
+`rsh-tool-skill` supplies `skillInvocations` for manual Native Skill routing. The consumer accepts a lookup only when the caller supplies its exact selected `requestContexts` registry, the consumer installation scope contains the selected Agent scope, and the consumer's exact request-context registration remains the nearest visible winner before and after Skill resolution; an aborted lookup rejects.
 
 ```ts type-equiv
 /** Lookup request from a Program that can route a manual invocation. */
@@ -163,7 +163,7 @@ The project root is the nearest ancestor containing `.git`, or the current worki
 
 The shipped creation preset adds a second filesystem provider on the `creation` scope with `includeDefaultRoots: false`. Profile expansion sets its `bundledSkillDir` to `presets/creation/skills` inside the installed `@redspark/rsh-agent-presets` package. The standard scope does not include that provider.
 
-`dsh-skill-badge` registers one immutable bundled candidate at `BUNDLED_SKILL_RANK` and exposes its asset directory through `resourceBase`. A Native profile can disable or omit its installation row.
+`rsh-skill-badge` registers one immutable bundled candidate at `BUNDLED_SKILL_RANK` and exposes its asset directory through `resourceBase`. A Native profile can disable or omit its installation row.
 
 Chokidar watches existing roots for direct bundle/flat-entry additions and removals plus direct skill-entry changes. A missing root is followed one absent path segment at a time from its nearest existing ancestor until Chokidar can attach. Resource files below a bundle are not catalog changes. Model-facing `write` and `edit` observations synchronously invalidate the provider when their target is catalog-relevant, while the host watcher covers IDE, Git, shell, and external-process mutations. Watcher failures make the current observation incomplete without hiding readable candidates from direct loads; project-scoped watchers use a configured bounded LRU.
 
@@ -292,7 +292,7 @@ The registry keeps up to 128 completed catalogs by default. Set `collectCacheMax
 
 ## Session catalog and tool contract
 
-`dsh-tool-skill` writes a durable user-role `<system-reminder>` on the first complete non-empty observation where the `skill` tool is visible. The catalog contains sorted names and normalized, XML-escaped descriptions.
+`rsh-tool-skill` writes a durable user-role `<system-reminder>` on the first complete non-empty observation where the `skill` tool is visible. The catalog contains sorted names and normalized, XML-escaped descriptions.
 
 The request-context provider checks the exact captured tool registration and compares the entries with the latest applicable `skill-catalog` message. A change appends a complete replacement. An empty replacement retires exposed entries, and an incomplete observation preserves the previous view.
 

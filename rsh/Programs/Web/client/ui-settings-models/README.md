@@ -1,5 +1,5 @@
 ---
-description: "Models settings and product-onboarding plugin for the dsh web client: provider rows, API-key management, model lists, and the DeepSeek first-run dialogs."
+description: "Models settings and product-onboarding plugin for the RSH web client: provider rows, API-key management, model lists, and the DeepSeek first-run dialogs."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-client-ui-settings-models` lets Web users configure API keys, provider model lists and custom pi-ai routes, and sign in through provider-owned flows. Provider rows combine the current directory, Settings document and credential status. First-run onboarding presents a versioned notice and, when needed, a provider credential step. `ui-primitives` shares the API forms, onboarding content and stylesheets with the native application.
+`rsh-client-ui-settings-models` lets Web users configure API keys, provider model lists and custom pi-ai routes, and sign in through provider-owned flows. Provider rows combine the current directory, Settings document and credential status. First-run onboarding presents a versioned notice and, when needed, a provider credential step. `ui-primitives` shares the API forms, onboarding content and stylesheets with the native application.
 
 ## Table of Contents
 

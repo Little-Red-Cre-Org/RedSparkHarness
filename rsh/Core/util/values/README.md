@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-util-values` gives runtime packages one implementation for symbol-keyed private values, lossless JSON values, immutable object graphs, structural JSON equality, and exhaustive closed-union failures. Callers can retain a value on its owning object, validate untrusted JSON, detach a snapshot, freeze a published value, compare JSON-compatible data, or terminate an unreachable branch without importing a capability package. Values stay on their target objects; the package holds no shared registry, constructor identity, or mutable module state.
+`rsh-util-values` gives runtime packages one implementation for symbol-keyed private values, lossless JSON values, immutable object graphs, structural JSON equality, and exhaustive closed-union failures. Callers can retain a value on its owning object, validate untrusted JSON, detach a snapshot, freeze a published value, compare JSON-compatible data, or terminate an unreachable branch without importing a capability package. Values stay on their target objects; the package holds no shared registry, constructor identity, or mutable module state.
 
 ## Table of Contents
 

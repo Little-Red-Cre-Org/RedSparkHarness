@@ -27,7 +27,7 @@ Use this Provider in a native Host profile that permits `run_code` under `read-o
 <a id="use-this-package"></a>
 ## Use this package
 
-Select the Host `./native` entry beside `dsh-subprocess-local`, `dsh-sandbox-local`, and `dsh-native-sandbox-policy` in an explicitly native `dsh` profile. This package does not change the default application profile. Its optional `computeMs`, `maxWallMs`, `maxOutputBytes`, and `maxOldGenerationSizeMb` settings use the validated defaults documented by [the code-runtime definition](../native-code-runtime/README.md#configuration).
+Select the Host `./native` entry beside `rsh-subprocess-local`, `rsh-sandbox-local`, and `rsh-native-sandbox-policy` in an explicitly native `dsh` profile. This package does not change the default application profile. Its optional `computeMs`, `maxWallMs`, `maxOutputBytes`, and `maxOldGenerationSizeMb` settings use the validated defaults documented by [the code-runtime definition](../native-code-runtime/README.md#configuration).
 
 An unavailable runner fails with `SANDBOX_UNAVAILABLE`. A program exception, time budget, abort, invalid JSON value, or output cap returns a structured `run_code` failure; Host shutdown terminates the managed process range before completing.
 

@@ -43,7 +43,7 @@ Add the Provider to the profile's installation list. It accepts no configuration
 }
 ```
 
-The Provider publishes `requestContexts`; applications and other Providers obtain its declaration from [`dsh-request-context-definition`](../request-context-definition/README.md).
+The Provider publishes `requestContexts`; applications and other Providers obtain its declaration from [`rsh-request-context-definition`](../request-context-definition/README.md).
 
 <a id="understand-the-implementation"></a>
 

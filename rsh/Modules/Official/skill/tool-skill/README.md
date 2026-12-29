@@ -51,7 +51,7 @@ Load the plugin together with the skill registry and at least one provider. The 
 |---|---|---|
 | `catalogDescriptionMaxLength` | `500` | Maximum normalized description length rendered in the session catalog; minimum 3 |
 
-Native Host profiles select this package's `./native` entry alongside the Native `dsh-skill`, `dsh-native-tools`, and request-context providers. The Native consumer provides `skillInvocations` for manual Skill routing: it accepts only a user-invocable definition when the caller supplies the same `requestContexts` registry, its install scope contains the selected Agent scope, and its exact request-context registration remains the nearest winner before and after loading. Matching instructions are prepared through the shared request-context service, while catalog publication still checks the exact captured `skill` tool registration.
+Native Host profiles select this package's `./native` entry alongside the Native `rsh-skill`, `rsh-native-tools`, and request-context providers. The Native consumer provides `skillInvocations` for manual Skill routing: it accepts only a user-invocable definition when the caller supplies the same `requestContexts` registry, its install scope contains the selected Agent scope, and its exact request-context registration remains the nearest winner before and after loading. Matching instructions are prepared through the shared request-context service, while catalog publication still checks the exact captured `skill` tool registration.
 
 ### What the model gets
 
@@ -76,7 +76,7 @@ This section explains how the catalog and the invocation boundary are built; the
 
 ### Design concept
 
-The package is built on two ideas. First, the catalog is a durable projection, diffed by a digest over the published entries rather than the rendered prose, so the `<system-reminder>` framing can never force a republish and consumers never re-parse the `<available_skills>` block. Second, one canonical rendering serves both load paths — the tool result and the user-explicit injection — through `renderSkillContent` shared from `dsh-skill`, so the model sees the same `<skill_content>` shape regardless of who initiated the load.
+The package is built on two ideas. First, the catalog is a durable projection, diffed by a digest over the published entries rather than the rendered prose, so the `<system-reminder>` framing can never force a republish and consumers never re-parse the `<available_skills>` block. Second, one canonical rendering serves both load paths — the tool result and the user-explicit injection — through `renderSkillContent` shared from `rsh-skill`, so the model sees the same `<skill_content>` shape regardless of who initiated the load.
 
 ### Source map
 

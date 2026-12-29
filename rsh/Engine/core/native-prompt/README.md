@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-prompt` collects named system-prompt sections for a native application. Sections render in numeric order and use their names as a deterministic tie-breaker. The application chooses where the resulting text appears and records that final model-visible prompt in its Session.
+`rsh-native-prompt` collects named system-prompt sections for a native application. Sections render in numeric order and use their names as a deterministic tie-breaker. The application chooses where the resulting text appears and records that final model-visible prompt in its Session.
 
 ## Table of Contents
 

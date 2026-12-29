@@ -44,7 +44,7 @@ No runtime invariant companion is published because the policy retains no packag
 Read these pages when the package-level contract is not enough. They move from the tool-call pipeline to the timeout-library split, the enforced limits, and the guard group map.
 
 - [Timeout deadline library Agent Note](../../../../../.agents/notes/implemented/architecture/2026-07-06-timeout-deadline-library.md) — the timing/termination split and why the deadline only notifies.
-- [Web tool configuration](../../web/tool-web/README.md#configuration) — `dsh-tool-web`'s `fetchTimeoutMs`/`searchTimeoutMs` budgets the policy enforces.
+- [Web tool configuration](../../web/tool-web/README.md#configuration) — `rsh-tool-web`'s `fetchTimeoutMs`/`searchTimeoutMs` budgets the policy enforces.
 - [guard group map](../README.md) — the sibling guard packages and the loop-hygiene family.
 
 -----
@@ -75,7 +75,7 @@ These limits define when the policy is a poor fit. They are current package cons
 
 - **Cooperative, never a hard kill** — the deadline only notifies via the derived signal; a tool that ignores the signal does not stop on timeout, the registry awaits its settlement, and the model receives no timeout result until downstream settles.
 - **No blanket budget** — only tools that declare `timeoutMs` on their `NativeToolContribution` get a deadline; undeclared tools (the shipped `bash`, `read`, `write`, and `edit` declare none) have no registry-wide default.
-- **Native budgets are opt-in per tool** — a native tool that keeps an internal timer and declares no `timeoutMs` still reports its own error shape; `dsh-tool-fs-search` keeps its internal timer as a fallback behind the declared budget.
+- **Native budgets are opt-in per tool** — a native tool that keeps an internal timer and declares no `timeoutMs` still reports its own error shape; `rsh-tool-fs-search` keeps its internal timer as a fallback behind the declared budget.
 
 <a id="dev-note"></a>
 ### Dev Note

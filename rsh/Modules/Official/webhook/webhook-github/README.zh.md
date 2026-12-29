@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-webhook-github` 在 Native HTTP listener 上注册签名的 GitHub 端点。可信的 `WebhookRule` 回调选择 Session 请求。每个选中请求的 inbox 消息持久化后，端点返回 `202`。
+`rsh-webhook-github` 在 Native HTTP listener 上注册签名的 GitHub 端点。可信的 `WebhookRule` 回调选择 Session 请求。每个选中请求的 inbox 消息持久化后，端点返回 `202`。
 
 ## 目录
 
@@ -92,4 +92,4 @@ Native listener 会在通用路由前保留 `/api` token 与已挂载 channel �
 
 </details>
 
-**运行时不变式：** 不发布伴生入口。authentication 与 input validation 在对应 HTTP 操作中完成；route/disposer 对称性由 `dsh-host-webserver` 负责。
+**运行时不变式：** 不发布伴生入口。authentication 与 input validation 在对应 HTTP 操作中完成；route/disposer 对称性由 `rsh-native-web-host` 负责。

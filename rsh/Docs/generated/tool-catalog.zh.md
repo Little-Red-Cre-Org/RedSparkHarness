@@ -2027,7 +2027,7 @@ Native Host 将三个提醒工具附加到每个实际运行的根会话。管�
 
 来源：[`rsh/Modules/Community/experimental/tool-agent-team/src/index.ts`](../../Modules/Community/experimental/tool-agent-team/src/index.ts)
 
-这 10 个工具限定于隐式 Team Lead 与持久 teammate 作用域。随产品发布的 dsh-base bundle 默认禁用该包；文档中的 Agent Teams profile patch 会启用它，并禁用旧 continuable child 的同名控制工具。
+这 9 个工具限定于隐式 Team Lead 与持久 teammate 的作用域。Native 安装器把它们挂载到每个活跃成员的作用域，因此 profile 仅在选择 Agent Teams 作为协作方式时安装此包。
 
 
 <a id="redsparkrsh-tool-todo"></a>
