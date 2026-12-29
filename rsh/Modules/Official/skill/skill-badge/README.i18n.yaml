@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Modules/Official/skill/skill-badge/README.md
-README.md: 85a16e5ac65a5a462fcef38a6f0f628899a43295
-README.zh.md: 1d28420adaeaa019dc7bca278cba09253f92c2d4
+README.md: 90e233f34d219febb0d716ecadf0c6114da511ba
+README.zh.md: 4fe71156cf696895f10cbf6b43868a337cbbc9c7

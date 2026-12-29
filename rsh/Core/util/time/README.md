@@ -3,7 +3,7 @@ description: "IANA time-zone validation and canonicalization for maintainers acc
 kind: "package-library"
 ---
 
-# dsh-util-time
+# rsh-util-time
 
 English | [中文](README.zh.md)
 
@@ -46,7 +46,7 @@ import { canonicalClientTimeZone } from '@redspark/rsh-util-time'
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the consumer that records a canonical zone on a durable message, from which `dsh-time-context` renders the turn's model-visible zone instruction and timestamp.
+Indirectly, through the consumer that records a canonical zone on a durable message, from which `rsh-native-time-context` renders the turn's model-visible zone instruction and timestamp.
 
 #### KV Cache effect
 

@@ -2,7 +2,7 @@
 
 [English](commands.md) | 中文
 
-[`dsh-commands`](../../Modules/Official/interaction/commands) 提供的用户命令注册表服务。交互式适配器用它发现插件拥有的命令，并针对确切的 agent（智能体）直接执行这些命令，而不创建模型消息。[命令 Agent Note](../../../.agents/notes/implemented/feature/2026-07-19-plugin-command-registration.zh.md) 负责分发与生命周期的决策依据；[包 README](../../Modules/Official/interaction/commands/README.zh.md) 负责组合方式与限制。
+[`rsh-commands`](../../Modules/Official/interaction/commands) 提供的用户命令注册表服务。交互式适配器用它发现插件拥有的命令，并针对确切的 agent（智能体）直接执行这些命令，而不创建模型消息。[命令 Agent Note](../../../.agents/notes/implemented/feature/2026-07-19-plugin-command-registration.zh.md) 负责分发与生命周期的决策依据；[包 README](../../Modules/Official/interaction/commands/README.zh.md) 负责组合方式与限制。
 
 来源：[`index.ts`](../../Modules/Official/interaction/commands/src/native.ts)、[共享声明](../../Modules/Official/interaction/commands/src/facts.ts)与[解析器](../../Modules/Official/interaction/commands/src/parse.ts)。
 

@@ -132,7 +132,7 @@ Claude Code 子级在一次新的 SDK 查询中收到独立任务。部署选择
 
 #### 模型看到什么
 
-通过 `dsh-tool-subagent`，前台调用会让父级模型看到符合严格成功条件的 Claude Code 最终答案；若结果未完成，错误中会包含终止原因和可选的安全诊断。该诊断可以区分粗粒度行动类别、生命周期阶段和已观测的进程结果，而不复制原始产品文本或版本专属 subtype 名称。后台调用会先返回 job id；随后通用作业控制面会送达完成通知，通过 `job_output` 公开同一最终答案或失败状态详情，并允许 `job_kill` 请求取消。Claude Code 的推理、工具活动、中间消息、stderr、工作区差异、用量信息、工具输入和原始协议载荷仍只保留在产品内部。父级将 SDK 返回的会话 id 作为不透明的 `remoteId` 写入父级 `subagent/external-start` 及其匹配的 `subagent/external-end` 事件，以及关联父级 `tool/result` metadata；不会投影 Claude 协议数据。
+通过 `rsh-tool-subagent`，前台调用会让父级模型看到符合严格成功条件的 Claude Code 最终答案；若结果未完成，错误中会包含终止原因和可选的安全诊断。该诊断可以区分粗粒度行动类别、生命周期阶段和已观测的进程结果，而不复制原始产品文本或版本专属 subtype 名称。后台调用会先返回 job id；随后通用作业控制面会送达完成通知，通过 `job_output` 公开同一最终答案或失败状态详情，并允许 `job_kill` 请求取消。Claude Code 的推理、工具活动、中间消息、stderr、工作区差异、用量信息、工具输入和原始协议载荷仍只保留在产品内部。父级将 SDK 返回的会话 id 作为不透明的 `remoteId` 写入父级 `subagent/external-start` 及其匹配的 `subagent/external-end` 事件，以及关联父级 `tool/result` metadata；不会投影 Claude 协议数据。
 
 #### Token 影响
 

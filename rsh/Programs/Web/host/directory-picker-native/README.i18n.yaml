@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Programs/Web/host/directory-picker-native/README.md
-README.md: 364fb768a4bb3adc01cdb8a91ea20980f52283b0
-README.zh.md: 77984a73f3b8d671497f0a62ea1732efbd383ce3
+README.md: dfe3a25fd3d6fd39e001cc6bf89f1597afac3fcd
+README.zh.md: d66501f9074b9a3fb11e52a0d0fffc89fa6870a1

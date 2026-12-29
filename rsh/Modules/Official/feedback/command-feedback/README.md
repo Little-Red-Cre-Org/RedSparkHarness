@@ -93,7 +93,7 @@ The exact Program owner trims and appends the remark to its Session. The provide
 
 Read these pages when the package-level contract is not enough. They cover the command registry, persistence, and identity facts this capture path relies on.
 
-- [dsh-commands](../../interaction/commands/README.md) — the registry that discovers the global command and its `recordInput` semantics.
+- [rsh-commands](../../interaction/commands/README.md) — the registry that discovers the global command and its `recordInput` semantics.
 - [Session persistence subsystem](../../../../Docs/subsystems/persistence.md) — how appended events become durable and what a flush barrier means.
 - [Anonymous user identity](../../../../Core/identity/anonymous-user-id/README.md) — the id the acknowledgement reports.
 - [ui-message-feedback](../../../../Programs/Web/client/ui-message-feedback/README.md) — the Web feedback dialog that records through the `sessionFeedback` service.

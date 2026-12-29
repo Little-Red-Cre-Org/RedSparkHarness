@@ -1,5 +1,5 @@
 ---
-description: "通过 dsh profile 启动原生 Code OSS IDE。"
+description: "通过 RSH profile 启动原生 Code OSS IDE。"
 kind: "package-reference"
 ---
 

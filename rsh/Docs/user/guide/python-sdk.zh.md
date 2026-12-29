@@ -2,7 +2,7 @@
 
 [English](python-sdk.md) | 中文
 
-本教程安装已发布的 Python SDK，运行随附的独立极简 profile，并说明如何从自己的程序自定义同一个 `dsh` profile。
+本教程安装已发布的 Python SDK，运行随附的独立极简 profile，并说明如何从自己的程序自定义同一个 RSH profile。
 
 ## 前置条件
 
@@ -127,4 +127,4 @@ SDK 会延迟启动内置的 `dsh --profile sdk` 进程，并复用到上下文�
 
 需要隔离 profile、插件、凭据、设置与会话时，应使用新的 home。独立工作应使用新的 session id；只有继续同一段持久对话和会话资源时，才同时复用 harness、home 与 id。
 
-[示例参考](../../../Programs/SDK/python/sdk/examples/README.zh.md)定义可运行程序，该程序选择 `sdk`。[Python SDK 参考](../../../Programs/SDK/python/sdk/README.zh.md)介绍生命周期、结果、通知与底层行为；[dsh CLI 参考](../../../Programs/CLI/reference/README.zh.md)介绍 profile 分层。
+[示例参考](../../../Programs/SDK/python/sdk/examples/README.zh.md)定义可运行程序，该程序选择 `sdk`。[Python SDK 参考](../../../Programs/SDK/python/sdk/README.zh.md)介绍生命周期、结果、通知与底层行为；[RSH CLI 参考](../../../Programs/CLI/reference/README.zh.md)介绍 profile 分层。

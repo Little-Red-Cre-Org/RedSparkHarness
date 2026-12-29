@@ -109,7 +109,7 @@ Each `measure()` call synchronizes the fold to the current durable tail, then re
 Read these pages when the package-level contract is not enough. They move from the measurement service to the compaction consumer and the shared types.
 
 - [Token meter subsystem](../../../Docs/subsystems/token-meter.md) — the measurement semantics behind `tokenMeter`.
-- [dsh-llm service](../llm/README.md) — the model-call service whose capacity metadata `resolveModelInfo()` serves.
+- [rsh-llm service](../llm/README.md) — the model-call service whose capacity metadata `resolveModelInfo()` serves.
 - [Compaction capability](../../../Docs/subsystems/compaction.md) — the pressure-sensitive consumer that reads `measure()`.
 - [Projected token usage](../../../../.agents/notes/implemented/architecture/2026-07-29-projected-token-usage-and-request-context.md) — the design behind `projectedTokens` and the rejected atomic-pair comparison.
 - [LLM streaming subsystem](../../../Docs/subsystems/llm-streaming.md) — the message and block types this service prices.
@@ -119,7 +119,7 @@ Read these pages when the package-level contract is not enough. They move from t
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through consumers such as `dsh-compaction-basic`; the service itself adds no prompt, message, schema, tool, or model call.
+Indirectly, through consumers such as `rsh-compaction-basic`; the service itself adds no prompt, message, schema, tool, or model call.
 
 #### KV Cache effect
 

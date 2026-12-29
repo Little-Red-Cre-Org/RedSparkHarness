@@ -44,7 +44,7 @@ Native 配置挂载此策略，为声明预算的工具启用协作式截止时�
 当包级约定不够用时阅读以下页面。它们从工具调用流水线逐步进入超时库拆分、被执行的限时与 guard 组映射。
 
 - [超时截止时间库 Agent Note](../../../../../.agents/notes/implemented/architecture/2026-07-06-timeout-deadline-library.zh.md)——时序／终止拆分以及截止时间为何只通知。
-- [Web 工具配置](../../web/tool-web/README.zh.md#configuration)——策略所执行的 `dsh-tool-web` 的 `fetchTimeoutMs`／`searchTimeoutMs` 预算。
+- [Web 工具配置](../../web/tool-web/README.zh.md#configuration)——策略所执行的 `rsh-tool-web` 的 `fetchTimeoutMs`／`searchTimeoutMs` 预算。
 - [guard 组映射](../README.zh.md)——同组的 guard 包与循环卫生家族。
 
 -----
@@ -75,7 +75,7 @@ Native 配置挂载此策略，为声明预算的工具启用协作式截止时�
 
 - **协作式，绝不是硬终止**——截止时间只通过 衍生信号 通知；忽略该信号的工具不会在超时时停止，包装层仍停留在 `await next()` 内，模型要等下游完成后才可能收到超时结果。
 - **没有统一预算**——只有声明 `timeoutMs` 并将其放在 `NativeToolContribution` 上的工具才会获得截止时间；未声明工具（随附的 `bash`、`read`、`write`、`edit` 有意不声明）没有注册表级默认值。
-- **原生预算由各工具自行选择**——保留内部计时器但不声明 `timeoutMs` 的原生工具仍报告其自身的错误形态；`dsh-tool-fs-search` 在声明的预算之后保留内部计时器作为兜底。
+- **原生预算由各工具自行选择**——保留内部计时器但不声明 `timeoutMs` 的原生工具仍报告其自身的错误形态；`rsh-tool-fs-search` 在声明的预算之后保留内部计时器作为兜底。
 
 <a id="dev-note"></a>
 ### 开发备注

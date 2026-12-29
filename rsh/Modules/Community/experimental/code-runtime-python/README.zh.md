@@ -1,5 +1,5 @@
 ---
-description: "CPython 子进程代码 runtime：为 Python 模型代码实现 dsh-code-runtime seam，及其使用的 fd-3 wire 协议。"
+description: "CPython 子进程代码 runtime：为 Python 模型代码实现 rsh-code-runtime-definition seam，及其使用的 fd-3 wire 协议。"
 kind: "package-reference"
 ---
 

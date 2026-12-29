@@ -1,5 +1,5 @@
 ---
-description: "Shared TypeScript declarations for package identity, runtime requirements, and DSH plugin metadata."
+description: "Shared TypeScript declarations for package identity, runtime requirements, and RSH plugin metadata."
 kind: "package-library"
 ---
 
@@ -43,7 +43,7 @@ const manifest: DshPackageManifest = {
 }
 ```
 
-`DshPackageManifest` describes the package.json fields used by DSH, with required `name` and `version`; it is not an exhaustive npm schema. Local profile readers use `Partial<DshPackageManifest>` because profiles need no published version. `DshManifest` describes only public author fields under `dsh`. TypeScript checks the example and erases `import type`; these interfaces do not parse JSON or write a file.
+`DshPackageManifest` describes the package.json fields used by RSH, with required `name` and `version`; it is not an exhaustive npm schema. Local profile readers use `Partial<DshPackageManifest>` because profiles need no published version. `DshManifest` describes only public author fields under `dsh`. TypeScript checks the example and erases `import type`; these interfaces do not parse JSON or write a file.
 
 `dependencies`, `optionalDependencies`, and `peerDependencies` are package-name/version maps. This package does not check whether those packages are installed; each profile loader decides how to resolve them.
 
@@ -52,7 +52,7 @@ The following metadata fields are optional. Omitting them leaves the format vers
 | Field | Meaning |
 |---|---|
 | `dsh.manifestVersion` | Manifest format identifier; the declared format is `1`, independent of the npm package version and Session format version. |
-| `engines.dsh` | Author-declared compatible DSH versions as a SemVer range, including exact prerelease versions. This field sits beside `engines.node` and `engines.npm`; an engines object may omit `dsh`. |
+| `engines.dsh` | Author-declared compatible RSH versions as a SemVer range, including exact prerelease versions. This field sits beside `engines.node` and `engines.npm`; an engines object may omit `dsh`. |
 | `dsh.runtime` | RSH runtime role declaration: API revision, capability domain, and Definition, Provider, Consumer, policy, projection, or adapter role. Readers validate the declaration they consume. |
 | `dsh.profile.runtime` | Profile execution marker: `native` selects `rsh.profile.json`, and `legacy` selects the Cordis bundle runtime. |
 

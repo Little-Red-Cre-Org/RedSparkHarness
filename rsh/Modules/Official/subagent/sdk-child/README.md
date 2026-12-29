@@ -1,5 +1,5 @@
 ---
-description: "Native Subagent adapter that runs one child through the standard dsh Native SDK profile and Host-managed stdio connection."
+description: "Native Subagent adapter that runs one child through the standard RSH Native SDK profile and Host-managed stdio connection."
 kind: "package-reference"
 ---
 

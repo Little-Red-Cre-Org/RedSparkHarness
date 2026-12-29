@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-tools` adds scoped model tools and typed program bindings to a native profile. Contributions share validation, approval, cancellation and result processing. The application keeps the only Session writer and decides when a completed result becomes durable.
+`rsh-native-tools` adds scoped model tools and typed program bindings to a native profile. Contributions share validation, approval, cancellation and result processing. The application keeps the only Session writer and decides when a completed result becomes durable.
 
 ## Table of Contents
 

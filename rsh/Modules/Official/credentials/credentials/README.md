@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-credentials` keeps secrets out of settings and Native profiles by using references such as `DEEPSEEK_API_KEY`. It stores durable authorization grants and provider values; rotated keys apply to the next request. Configuration UIs can report presence, source, and writability without exposing values. Empty keys are absent, while empty records are deliberate. Native Host and Client consumers use `./native` for references, record types, key constructors, and the `NativeCredentials` interface; a composition supplies the provider.
+`rsh-credentials` keeps secrets out of settings and Native profiles by using references such as `DEEPSEEK_API_KEY`. It stores durable authorization grants and provider values; rotated keys apply to the next request. Configuration UIs can report presence, source, and writability without exposing values. Empty keys are absent, while empty records are deliberate. Native Host and Client consumers use `./native` for references, record types, key constructors, and the `NativeCredentials` interface; a composition supplies the provider.
 
 ## Table of Contents
 

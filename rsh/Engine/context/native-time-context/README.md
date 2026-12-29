@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-time-context` provides the native `timeContext` service without directly importing Cordis. A consumer asks it to prepare one request reading; when due, the service returns a source-attributed user message that the consumer appends to the Session before deriving the model request. The reading includes the current time, the current turn's browser-zone policy, and elapsed time. The package does not install itself into an Agent loop or change the Session event format. A consumer must call `seed()` before preparation and `record()` for each committed event; an unseeded Session is rejected.
+`rsh-native-time-context` provides the native `timeContext` service without directly importing Cordis. A consumer asks it to prepare one request reading; when due, the service returns a source-attributed user message that the consumer appends to the Session before deriving the model request. The reading includes the current time, the current turn's browser-zone policy, and elapsed time. The package does not install itself into an Agent loop or change the Session event format. A consumer must call `seed()` before preparation and `record()` for each committed event; an unseeded Session is rejected.
 
 ## Table of Contents
 

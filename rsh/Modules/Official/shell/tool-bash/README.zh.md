@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-tool-bash` 让 agent 运行一次性 `bash` 命令，并查看 stdout、stderr 与退出状态。每次调用都使用全新 shell，并收到受管 `RSH_*` 事实。沙箱升权需要更宽策略、理由和用户批准。
+`rsh-tool-bash` 让 agent 运行一次性 `bash` 命令，并查看 stdout、stderr 与退出状态。每次调用都使用全新 shell，并收到受管 `RSH_*` 事实。沙箱升权需要更宽策略、理由和用户批准。
 
 `./native` 入口通过原生 shell 执行前台命令；安装原生任务服务后，也支持由 Agent 持有的后台任务。它在为单次调用应用更宽策略前请求应用审批。
 
@@ -84,7 +84,7 @@ Native 配置将 `@redspark/rsh-tool-bash` 与选定的 `shell` Provider、`tool
 
 #### 模型看到什么
 
-renderer 输出依数据而定的 stdout 尾部，再输出可选的 `[stderr]` 和 stderr 尾部。没有输出时，它精确输出 `(no output)`。条件行精确为 `[output truncated; full output: <path-or-(unavailable)>]`、`[sandbox: file access denied under <mode> mode]`、`[timed out after <timeoutMs>ms]`、`[killed by signal: <signal>]` 与 `[exit code: <exitCode>]`；沙箱升权与 runner 故障行原文列于 [`dsh-bash-sandbox`](../bash-sandbox/README.zh.md)。安装了附件存储、前台规范结果带有收集器 spill、且所选文本仍是这次渲染时，结算会流式写入该输出。预览包含退出标记，并使用 spill-policy 的工具上限；没有该策略时为 8192 字节。被截断但没有 spill 的流保留这次渲染。
+renderer 输出依数据而定的 stdout 尾部，再输出可选的 `[stderr]` 和 stderr 尾部。没有输出时，它精确输出 `(no output)`。条件行精确为 `[output truncated; full output: <path-or-(unavailable)>]`、`[sandbox: file access denied under <mode> mode]`、`[timed out after <timeoutMs>ms]`、`[killed by signal: <signal>]` 与 `[exit code: <exitCode>]`；沙箱升权与 runner 故障行原文列于 [`rsh-bash-sandbox`](../bash-sandbox/README.zh.md)。安装了附件存储、前台规范结果带有收集器 spill、且所选文本仍是这次渲染时，结算会流式写入该输出。预览包含退出标记，并使用 spill-policy 的工具上限；没有该策略时为 8192 字节。被截断但没有 spill 的流保留这次渲染。
 
 #### Token 影响
 

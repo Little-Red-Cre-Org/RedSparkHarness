@@ -1,5 +1,5 @@
 ---
-description: "Native Subagent 适配器：使用标准 dsh Native SDK profile 与 Host 受管 stdio 连接运行子任务。"
+description: "Native Subagent 适配器：使用标准 RSH Native SDK profile 与 Host 受管 stdio 连接运行子任务。"
 kind: "package-reference"
 ---
 

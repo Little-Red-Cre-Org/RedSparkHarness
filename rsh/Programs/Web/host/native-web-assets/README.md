@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-web-assets` resolves the installed frontend, serves a selected native Client page and its Host-built assets, and confines static-file reads to the frontend distribution. `listenNativeHttpHost` adds the Cordis-free node:http carrier: it binds the shared Connection registry, authenticates `/api` and registered RPC channels, and owns listener teardown. The Desktop Host uses these assets for explicit native composition and optional compatibility-mode previews.
+`rsh-native-web-assets` resolves the installed frontend, serves a selected native Client page and its Host-built assets, and confines static-file reads to the frontend distribution. `listenNativeHttpHost` adds the Cordis-free node:http carrier: it binds the shared Connection registry, authenticates `/api` and registered RPC channels, and owns listener teardown. The Desktop Host uses these assets for explicit native composition and optional compatibility-mode previews.
 
 ## Table of Contents
 

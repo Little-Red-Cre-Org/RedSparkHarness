@@ -1,5 +1,5 @@
 ---
-description: "包身份、运行时要求和 DSH 插件元数据的共享 TypeScript 声明。"
+description: "包身份、运行时要求和 RSH 插件元数据的共享 TypeScript 声明。"
 kind: "package-library"
 ---
 
@@ -43,7 +43,7 @@ const manifest: DshPackageManifest = {
 }
 ```
 
-`DshPackageManifest` 描述 DSH 使用的 package.json 字段，其中 `name` 和 `version` 必填；它不是完整的 npm schema（模式）。本地 profile 读取方使用 `Partial<DshPackageManifest>`，因为 profile 无需发布版本。`DshManifest` 仅描述 `dsh` 下的公共作者字段。TypeScript 检查示例并删除 `import type`；这些接口不解析 JSON，也不写入文件。
+`DshPackageManifest` 描述 RSH 使用的 package.json 字段，其中 `name` 和 `version` 必填；它不是完整的 npm schema（模式）。本地 profile 读取方使用 `Partial<DshPackageManifest>`，因为 profile 无需发布版本。`DshManifest` 仅描述 `dsh` 下的公共作者字段。TypeScript 检查示例并删除 `import type`；这些接口不解析 JSON，也不写入文件。
 
 `dependencies`、`optionalDependencies` 和 `peerDependencies` 均为包名到版本范围的映射。本包不会检查这些包是否已安装；各 profile 加载器负责决定如何解析它们。
 
@@ -52,7 +52,7 @@ const manifest: DshPackageManifest = {
 | 字段 | 含义 |
 |---|---|
 | `dsh.manifestVersion` | manifest（元数据清单）格式标识；声明的格式为 `1`，独立于 npm 包版本和 Session 格式版本。 |
-| `engines.dsh` | 作者声明的兼容 DSH 版本，使用 SemVer 范围，也可填写精确的预发布版本。此字段与 `engines.node`、`engines.npm` 并列；engines 对象可省略 `dsh`。 |
+| `engines.dsh` | 作者声明的兼容 RSH 版本，使用 SemVer 范围，也可填写精确的预发布版本。此字段与 `engines.node`、`engines.npm` 并列；engines 对象可省略 `dsh`。 |
 | `dsh.runtime` | RSH 运行时角色声明：API 修订、能力域，以及 Definition、Provider、Consumer、policy、projection 或 adapter 角色。读取方验证其消费的声明。 |
 | `dsh.profile.runtime` | Profile 执行标记：`native` 选择 `rsh.profile.json`，`legacy` 选择 Cordis 组合包运行时。 |
 

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-web-host` runs a selected native Web Client profile behind one authenticated `node:http` listener. It prepares the Client bundle, creates the shared Host Connection registry from native credentials, and publishes a Native Runtime application and Host service. It supplies the carrier and lifecycle; domain API providers still need to register their own channels on the shared Connection authority.
+`rsh-native-web-host` runs a selected native Web Client profile behind one authenticated `node:http` listener. It prepares the Client bundle, creates the shared Host Connection registry from native credentials, and publishes a Native Runtime application and Host service. It supplies the carrier and lifecycle; domain API providers still need to register their own channels on the shared Connection authority.
 
 No runtime invariant companion is published because the carrier's authoritative guarantees are route authentication, owned listener cleanup, and native composition tests.
 
@@ -35,7 +35,7 @@ The native profile selects this package with `projectDir` and `runtimeDir`. `pro
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Activation prepares the Client graph through `dsh-native-web-assets`, creates one Host Connection registry through `dsh-client-connection/native-host`, and binds its Fetch-shaped routes through the native `node:http` bridge. Domain providers register RPC channels and exact Fetch routes on `hostConnection`, the same handle used by the listener. `nativeWebHost` exposes the HTTP carrier; neither service creates a second registry. Live reload observes Client source dependencies and publishes complete rebuilt assets and revisions together. Failed builds retain the current page. NativeHost drains the watcher, routes and listener during shutdown. The package imports no Cordis Loader or legacy Web Server.
+Activation prepares the Client graph through `rsh-native-web-assets`, creates one Host Connection registry through `@redspark/rsh-client-connection/native-host`, and binds its Fetch-shaped routes through the native `node:http` bridge. Domain providers register RPC channels and exact Fetch routes on `hostConnection`, the same handle used by the listener. `nativeWebHost` exposes the HTTP carrier; neither service creates a second registry. Live reload observes Client source dependencies and publishes complete rebuilt assets and revisions together. Failed builds retain the current page. NativeHost drains the watcher, routes and listener during shutdown. The package imports no Cordis Loader or legacy Web Server.
 
 </details>
 

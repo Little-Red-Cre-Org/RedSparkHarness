@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-web-host` 在一个认证的 `node:http` 监听器后运行选定的原生 Web Client profile。它准备 Client bundle，从原生凭据创建共享 Host Connection registry，并发布一个 Native Runtime application 与 Host 服务。本包提供载体和生命周期；领域 API Provider 仍需在共享 Connection 权威上注册自己的 channel。
+`rsh-native-web-host` 在一个认证的 `node:http` 监听器后运行选定的原生 Web Client profile。它准备 Client bundle，从原生凭据创建共享 Host Connection registry，并发布一个 Native Runtime application 与 Host 服务。本包提供载体和生命周期；领域 API Provider 仍需在共享 Connection 权威上注册自己的 channel。
 
 本包不发布 runtime invariant companion，因为 carrier 的权威保证是路由认证、所拥有 listener 的清理和原生组合测试。
 
@@ -35,7 +35,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-激活通过 `dsh-native-web-assets` 准备 Client 图，通过 `dsh-client-connection/native-host` 创建一个 Host Connection registry，并通过原生 `node:http` bridge 绑定 Fetch 路由。领域 Provider 在 `hostConnection` 上注册 RPC channel 和精确 Fetch 路由；监听器使用同一个 handle。`nativeWebHost` 暴露 HTTP 载体，两项服务都不会创建第二个 registry。实时模式观察 Client 源码依赖，并同时发布完整的重建资源与 revision。构建失败时保留当前页面。NativeHost 在关闭时等待 watcher、路由和监听器结束。本包不导入 Cordis Loader 或旧 Web Server。
+激活通过 `rsh-native-web-assets` 准备 Client 图，通过 `@redspark/rsh-client-connection/native-host` 创建一个 Host Connection registry，并通过原生 `node:http` bridge 绑定 Fetch 路由。领域 Provider 在 `hostConnection` 上注册 RPC channel 和精确 Fetch 路由；监听器使用同一个 handle。`nativeWebHost` 暴露 HTTP 载体，两项服务都不会创建第二个 registry。实时模式观察 Client 源码依赖，并同时发布完整的重建资源与 revision。构建失败时保留当前页面。NativeHost 在关闭时等待 watcher、路由和监听器结束。本包不导入 Cordis Loader 或旧 Web Server。
 
 </details>
 

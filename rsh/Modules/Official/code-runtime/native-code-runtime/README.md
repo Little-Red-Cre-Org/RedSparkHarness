@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-code-runtime` provides a native Host `codeRuntime` service that runs one model-written TypeScript program in a fresh Node worker. It accepts explicit host bindings, returns ordered logs plus a lossless JSON completion value or structured failure, and owns worker disposal through the native profile lifecycle. It imports no Cordis service or scope. The existing Cordis worker-thread backend remains active for Cordis profiles until the default-assembly phase.
+`rsh-native-code-runtime` provides a native Host `codeRuntime` service that runs one model-written TypeScript program in a fresh Node worker. It accepts explicit host bindings, returns ordered logs plus a lossless JSON completion value or structured failure, and owns worker disposal through the native profile lifecycle. It imports no Cordis service or scope. The existing Cordis worker-thread backend remains active for Cordis profiles until the default-assembly phase.
 
 ## Table of Contents
 

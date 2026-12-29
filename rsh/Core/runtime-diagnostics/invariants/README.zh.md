@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-invariants` 在 RedSpark Harness 组合中运行包自有的运行时检查——不变量：任何包都可以发布一个 `./invariant` 配套入口，在组合运行期间验证其自身的持久关系（权威事件流与可变快照）。检查自动运行，失败的检查会报告归因到拥有被违反关系的包的 `InvariantError`。需要带全局开关与包名过滤器的自检诊断时选择它；标准 agent（智能体）组合已挂载它及四个核心配套入口，而单独加载服务不会安装任何检查。
+`rsh-invariants` 在 RedSpark Harness 组合中运行包自有的运行时检查——不变量：任何包都可以发布一个 `./invariant` 配套入口，在组合运行期间验证其自身的持久关系（权威事件流与可变快照）。检查自动运行，失败的检查会报告归因到拥有被违反关系的包的 `InvariantError`。需要带全局开关与包名过滤器的自检诊断时选择它；标准 agent（智能体）组合已挂载它及四个核心配套入口，而单独加载服务不会安装任何检查。
 
 仅 Host 的 `./native` 入口在原生 profile 上提供 `invariants`。它使用同一套 `enabled`、`package_allowlist` 和 `package_blocklist` 规则，错误的模式会在 profile 解析时失败。原生 installer 拿到的是注册期结束时一并释放订阅和资源的 host，而不是 Cordis 子 context。
 

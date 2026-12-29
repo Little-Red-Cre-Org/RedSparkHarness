@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-session-execution` publishes the `sessionExecution` and `activeSessions` Definitions and Provider. Programs register their existing active Session executor; delegation modules read its resolved configuration and request fresh child turns through that same owner. The registry creates no Agent, turn loop, Session or writer.
+`rsh-native-session-execution` publishes the `sessionExecution` and `activeSessions` Definitions and Provider. Programs register their existing active Session executor; delegation modules read its resolved configuration and request fresh child turns through that same owner. The registry creates no Agent, turn loop, Session or writer.
 
 ## Table of Contents
 

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-tools` 为原生 profile 添加按作用域可见的模型工具和类型化程序绑定。贡献共享校验、审批、取消和结果处理。应用保留唯一 Session writer，并决定完成的结果何时持久化。
+`rsh-native-tools` 为原生 profile 添加按作用域可见的模型工具和类型化程序绑定。贡献共享校验、审批、取消和结果处理。应用保留唯一 Session writer，并决定完成的结果何时持久化。
 
 ## 目录
 

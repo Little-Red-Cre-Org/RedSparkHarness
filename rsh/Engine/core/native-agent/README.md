@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-agent` provides the `agents` capability to a native Host profile. It registers live Agent identities in child native scopes, preserves each explicit initiator across asynchronous work, and waits for admitted initiator work before registry disposal. An Agent release makes the identity unavailable, drains its registered cleanup work, then publishes its paired disposal event. It neither owns Sessions nor implements the Agent loop.
+`rsh-native-agent` provides the `agents` capability to a native Host profile. It registers live Agent identities in child native scopes, preserves each explicit initiator across asynchronous work, and waits for admitted initiator work before registry disposal. An Agent release makes the identity unavailable, drains its registered cleanup work, then publishes its paired disposal event. It neither owns Sessions nor implements the Agent loop.
 
 ## Table of Contents
 

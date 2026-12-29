@@ -79,7 +79,7 @@ For a target under an additional Host grant, the Provider uses that exact canoni
 Read these pages when the package-level contract is not enough. They move from this backend to the shared policy home and the confinement decisions behind it.
 
 - [Filesystem subsystem](../../../../Docs/subsystems/filesystem.md) — exhaustive provider contract, policy events, and error taxonomy.
-- [dsh-fs](../fs/README.md) — the `fs` contract this backend implements.
+- [rsh-fs](../fs/README.md) — the `fs` contract this backend implements.
 - [fs-local](../fs-local/README.md) — the local backend this one extends.
 - [native-sandbox-policy](../../sandbox/native-sandbox-policy/README.md) — the Native per-session policy provider.
 - [Process sandbox subsystem](../../../../Docs/subsystems/sandbox.md) — modes, per-call policy, and fail-closed errors.

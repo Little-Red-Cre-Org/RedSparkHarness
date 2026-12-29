@@ -27,13 +27,13 @@ Use `@redspark/rsh-llm` to stream model calls through configured provider adapte
 
 Any composition that calls a model provider — an agent loop, a session-title generator, a compaction summarizer — streams its requests through this service. Mount it together with at least one provider adapter; the service itself has no configuration and no provider wire code.
 
-`dsh-errors` is a required peer of this package so the re-exported `HarnessError` constructor has one identity across consumers.
+`rsh-errors` is a required peer of this package so the re-exported `HarnessError` constructor has one identity across consumers.
 
-The published content declarations reference Attachment types, so `dsh-attachment` is an installed dependency even though authored Llm imports use it only as a type. The dependency policy retains this exact reviewed declaration relationship and rejects it when its source type import disappears.
+The published content declarations reference Attachment types, so `rsh-attachment` is an installed dependency even though authored Llm imports use it only as a type. The dependency policy retains this exact reviewed declaration relationship and rejects it when its source type import disappears.
 
 ### When to choose it
 
-Choose this package whenever a plugin or composition needs to call a model: it is the only supported path into provider adapters, and it keeps one vocabulary across the loop, the session log, and every consumer. Do not reach for it when you need provider-specific wire behavior (that belongs in an adapter such as `dsh-llm-deepseek` or `dsh-llm-pi-ai`) or retry execution (that belongs in `dsh-llm-retry`).
+Choose this package whenever a plugin or composition needs to call a model: it is the only supported path into provider adapters, and it keeps one vocabulary across the loop, the session log, and every consumer. Do not reach for it when you need provider-specific wire behavior (that belongs in an adapter such as `rsh-llm-deepseek` or `rsh-llm-pi-ai`) or retry execution (that belongs in `rsh-llm-retry`).
 
 ### Minimal composition
 
@@ -71,7 +71,7 @@ After a successful mount, `ctx.llm.listProviders()` reports the registered route
 
 ### Failures and recovery
 
-Every stream ends in exactly one terminal `finish` chunk: `{ kind: 'error', failure }` on failure, `{ kind: 'aborted', failure }` on cancellation. Failures carry stable codes such as `NO_ADAPTER`, `MISSING_CREDENTIAL`, `AUTH`, `RATE_LIMIT`, and `CONTEXT_WINDOW_EXCEEDED`; consumers route on the code, never on message text. A request naming an unregistered provider fails with `NO_ADAPTER`, and a malformed credential fails with `INVALID_CREDENTIAL` instead of surfacing as an opaque fetch error. This service never re-runs a request: retrying is the job of `dsh-llm-retry` at the agent's failed-step extension point.
+Every stream ends in exactly one terminal `finish` chunk: `{ kind: 'error', failure }` on failure, `{ kind: 'aborted', failure }` on cancellation. Failures carry stable codes such as `NO_ADAPTER`, `MISSING_CREDENTIAL`, `AUTH`, `RATE_LIMIT`, and `CONTEXT_WINDOW_EXCEEDED`; consumers route on the code, never on message text. A request naming an unregistered provider fails with `NO_ADAPTER`, and a malformed credential fails with `INVALID_CREDENTIAL` instead of surfacing as an opaque fetch error. This service never re-runs a request: retrying is the job of `rsh-llm-retry` at the agent's failed-step extension point.
 
 -----
 
@@ -161,7 +161,7 @@ These limits define where this service stops and other packages or future work b
 - **`GenerateOptions` sampling is `temperature`/`maxTokens`/`stop` only** — no `tool_choice`, `top_p`, or penalty fields; the vocabulary grows when a producer lands ([dropped inert knobs](../../../../.agents/notes/archived/simplification/2026-07-04-drop-inert-request-knobs.md)).
 - **Producer-gated variants stay out until produced** — `prefill`, per-tool `strict`, block `cache` hints, and the `agent` message-source variant have no producer ([Agent Note](../../../../.agents/notes/archived/simplification/2026-07-04-prune-producerless-vocabulary-variants.md)).
 - **`BlockAssembler` handles core block kinds only** — a plugin-added block type whose stream is never closed by `block-end` makes `blocks()` throw.
-- **`GenerateOptions.sessionId` is a locally-declared brand** — importing dsh-session's `SessionId` would create a dependency cycle.
+- **`GenerateOptions.sessionId` is a locally-declared brand** — importing rsh-session's `SessionId` would create a dependency cycle.
 
 `resolveCallConfigWithModel` resolves explicit request controls against the captured Provider metadata. Prepared dispatch uses this result for both the durable request header and the actual model call; advisory directory defaults cannot replace explicit controls.
 
@@ -177,7 +177,7 @@ This Dev Note is non-authoritative working context: open questions and undecided
 
 #### Open items
 
-- `GenerateOptions.sessionId` is a locally-declared brand because importing dsh-session's `SessionId` would create a dependency cycle; a future ids-owning package could dissolve the workaround.
+- `GenerateOptions.sessionId` is a locally-declared brand because importing rsh-session's `SessionId` would create a dependency cycle; a future ids-owning package could dissolve the workaround.
 - Reasoning-effort identifiers are adapter-owned opaque strings resolved only against each adapter's advertised set; a shared cross-adapter effort vocabulary is not decided.
 - The `llm/adapters-updated` event is payload-free by design; consumers re-read the registries instead of receiving the new topology in the event.
 

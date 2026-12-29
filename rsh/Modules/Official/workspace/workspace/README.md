@@ -82,7 +82,7 @@ Hide a session from the grouping when it should stop appearing there: it disappe
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-WorkspaceId and Workspace are declared by [dsh-workspace-definition](../../../../Engine/workspace/workspace-definition/README.md); ./workspace-types re-exports them. Storage, directory validation and native active-session tracking remain owned by this Provider.
+WorkspaceId and Workspace are declared by [rsh-workspace-definition](../../../../Engine/workspace/workspace-definition/README.md); ./workspace-types re-exports them. Storage, directory validation and native active-session tracking remain owned by this Provider.
 
 <details>
 <summary>Implementation internals — click to expand</summary>

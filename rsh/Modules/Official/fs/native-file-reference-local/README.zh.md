@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-file-reference-local` 通过所选 `fs` 服务提供 Native 文件引用候选。它将发现范围限定到确切的活动 Agent 与 Session owner，只公开路径；只有该 Agent 的作用域 `modelSchemas` 中存在 `read`，且 Session allowlist 未将其排除时，才会贡献稳定模型指引。它不会读取候选内容，也不会直接访问宿主文件系统。
+`rsh-native-file-reference-local` 通过所选 `fs` 服务提供 Native 文件引用候选。它将发现范围限定到确切的活动 Agent 与 Session owner，只公开路径；只有该 Agent 的作用域 `modelSchemas` 中存在 `read`，且 Session allowlist 未将其排除时，才会贡献稳定模型指引。它不会读取候选内容，也不会直接访问宿主文件系统。
 
 ## 目录
 

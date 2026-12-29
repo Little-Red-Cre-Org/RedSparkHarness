@@ -2,7 +2,7 @@
 
 [English](lsp.md) | 中文
 
-LSP seam 是一个[能力 seam](../glossary.zh.md#capability-seam)：它在单一 `lsp` 服务上公开语义代码导航，并拆分到多个包：Service Definition（[dsh-lsp](../../Modules/Official/lsp/lsp)，`lsp` + 提供方注册表）、通用 Service Provider（[dsh-lsp-stdio](../../Modules/Official/lsp/lsp-stdio)，经过配置的 stdio 语言服务器宿主）和 Consumer（[dsh-tool-lsp](../../Modules/Official/lsp/tool-lsp)，即 `lsp` 工具 schema）。LSP 是**一项可选能力**，不属于 agent loop（智能体循环）主干，因此其词汇定义在此而非 [core.md](core.zh.md) 中。更换提供方不会改变模型请求导航的方式。
+LSP seam 是一个[能力 seam](../glossary.zh.md#capability-seam)：它在单一 `lsp` 服务上公开语义代码导航，并拆分到多个包：Service Definition（[rsh-lsp](../../Modules/Official/lsp/lsp)，`lsp` + 提供方注册表）、通用 Service Provider（[rsh-lsp-stdio](../../Modules/Official/lsp/lsp-stdio)，经过配置的 stdio 语言服务器宿主）和 Consumer（[rsh-tool-lsp](../../Modules/Official/lsp/tool-lsp)，即 `lsp` 工具 schema）。LSP 是**一项可选能力**，不属于 agent loop（智能体循环）主干，因此其词汇定义在此而非 [core.md](core.zh.md) 中。更换提供方不会改变模型请求导航的方式。
 
 源文件：[`rsh/Modules/Official/lsp/lsp/src/types.ts`](../../Modules/Official/lsp/lsp/src/types.ts)
 
@@ -162,4 +162,4 @@ interface LspService {
 }
 ```
 
-`LspProviderId` 是该 seam 的品牌化 id（来自 [dsh-brand](../../Core/util/brand) 的 `Branded<'LspProviderId'>`）；`LspError` 扩展 `HarnessError`，提供 `LSP_INVALID_PROVIDER`、`LSP_CONFLICT`、`LSP_UNAVAILABLE`、`LSP_DISPOSED`、`LSP_UNSUPPORTED_OPERATION` 和 `LSP_MALFORMED_RESPONSE` 等稳定错误码，调用方应按错误码路由，而不是解析 `message`。
+`LspProviderId` 是该 seam 的品牌化 id（来自 [rsh-brand](../../Core/util/brand) 的 `Branded<'LspProviderId'>`）；`LspError` 扩展 `HarnessError`，提供 `LSP_INVALID_PROVIDER`、`LSP_CONFLICT`、`LSP_UNAVAILABLE`、`LSP_DISPOSED`、`LSP_UNSUPPORTED_OPERATION` 和 `LSP_MALFORMED_RESPONSE` 等稳定错误码，调用方应按错误码路由，而不是解析 `message`。

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-persona` registers persona prefix and suffix sections in an Agent preset’s prompt registry.
+`rsh-native-persona` registers persona prefix and suffix sections in an Agent preset’s prompt registry.
 
 ## Table of Contents
 

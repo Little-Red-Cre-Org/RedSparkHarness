@@ -2,7 +2,7 @@
 
 English | [中文](subprocess.zh.md)
 
-The subprocess seam is split across a Service Definition ([dsh-subprocess](../../Core/subprocess/subprocess), `ctx.subprocess`) and Service Provider ([dsh-subprocess-local](../../Core/subprocess/subprocess-local)); its Consumers are other capability seams and out-of-process backends: the [bash executor family](shell.md) uses collected batch output, LSP uses raw protocol pipes, the PTY backend uses the terminal primitive, and the ACP subagent backend uses piped ndjson plus inherited stderr. This seam owns the managed `RSH_*` environment namespace, the shared credential scrub (`scrubbedParentEnv`), and the `CollectedOutput` shape; [dsh-shell](../../Modules/Official/shell/shell) re-exports the vocabulary so bash consumers keep one import root.
+The subprocess seam is split across a Service Definition ([rsh-subprocess](../../Core/subprocess/subprocess), `ctx.subprocess`) and Service Provider ([rsh-subprocess-local](../../Core/subprocess/subprocess-local)); its Consumers are other capability seams and out-of-process backends: the [bash executor family](shell.md) uses collected batch output, LSP uses raw protocol pipes, the PTY backend uses the terminal primitive, and the ACP subagent backend uses piped ndjson plus inherited stderr. This seam owns the managed `RSH_*` environment namespace, the shared credential scrub (`scrubbedParentEnv`), and the `CollectedOutput` shape; [rsh-shell](../../Modules/Official/shell/shell) re-exports the vocabulary so bash consumers keep one import root.
 
 Source: [`rsh/Core/subprocess/subprocess/src/types.ts`](../../Core/subprocess/subprocess/src/types.ts) and [`rsh/Core/subprocess/subprocess/src/index.ts`](../../Core/subprocess/subprocess/src/index.ts)
 

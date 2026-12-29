@@ -3,4 +3,4 @@
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/native-config-migration.md
 native-config-migration.md: f9239127e70852233625adb177f80ce723aed91f
-native-config-migration.zh.md: 4a035c595c89484349dc1445de1a64fb056435a6
+native-config-migration.zh.md: 2f8095758b72f8fbed2571b554e151c83fae7fbe

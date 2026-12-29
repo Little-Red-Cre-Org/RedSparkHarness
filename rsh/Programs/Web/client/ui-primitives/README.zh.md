@@ -1,5 +1,5 @@
 ---
-description: "dsh Web 客户端共享的零 Cordis React 组件：控件、Workspace 行、目录浏览、聊天转录与 composer 展示、图标、Markdown 与 agent 输出卡片。"
+description: "RSH Web 客户端共享的零 Cordis React 组件：控件、Workspace 行、目录浏览、聊天转录与 composer 展示、图标、Markdown 与 agent 输出卡片。"
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-使用 `dsh-client-ui-primitives` 为 Web 客户端构建共享控件、侧边栏、聊天视图、首次引导和 agent 输出卡片。它提供 Workspace 与 Session 行、目录浏览、`SidebarPathBar`、Session 文件树行和 Markdown、代码、HTML、图片预览、聊天与 composer 布局、图标、浮层、Settings 表单，以及安全的 Markdown、代码、终端、文件、差异、搜索、网页和 JSON 渲染。组件使用 React 与 `--dsw-*` token，接收本地化文案和数据回调，不 import Cordis。
+使用 `rsh-client-ui-primitives` 为 Web 客户端构建共享控件、侧边栏、聊天视图、首次引导和 agent 输出卡片。它提供 Workspace 与 Session 行、目录浏览、`SidebarPathBar`、Session 文件树行和 Markdown、代码、HTML、图片预览、聊天与 composer 布局、图标、浮层、Settings 表单，以及安全的 Markdown、代码、终端、文件、差异、搜索、网页和 JSON 渲染。组件使用 React 与 `--dsw-*` token，接收本地化文案和数据回调，不 import Cordis。
 
 ## 目录
 

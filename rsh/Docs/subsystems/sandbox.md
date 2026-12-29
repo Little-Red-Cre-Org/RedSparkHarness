@@ -2,7 +2,7 @@
 
 English | [中文](sandbox.zh.md)
 
-The process-sandbox seam of [dsh-sandbox](../../Modules/Official/sandbox/sandbox) wraps a same-world subprocess argv in a file-effect policy without coupling consumers to a platform runner. [dsh-sandbox-local](../../Modules/Official/sandbox/sandbox-local) supplies Linux bwrap/Landlock, macOS Seatbelt, and the Windows ACL restricted-token backend; [dsh-bash-sandbox](../../Modules/Official/shell/bash-sandbox) and [dsh-pwsh-sandbox](../../Modules/Official/shell/pwsh-sandbox) consume it. Containers, microVMs, and remote execution are sibling implementations of whole capability seams, not providers of `sandbox`.
+The process-sandbox seam of [rsh-sandbox](../../Modules/Official/sandbox/sandbox) wraps a same-world subprocess argv in a file-effect policy without coupling consumers to a platform runner. [rsh-sandbox-local](../../Modules/Official/sandbox/sandbox-local) supplies Linux bwrap/Landlock, macOS Seatbelt, and the Windows ACL restricted-token backend; [rsh-bash-sandbox](../../Modules/Official/shell/bash-sandbox) and [rsh-pwsh-sandbox](../../Modules/Official/shell/pwsh-sandbox) consume it. Containers, microVMs, and remote execution are sibling implementations of whole capability seams, not providers of `sandbox`.
 
 Source: [`rsh/Modules/Official/sandbox/sandbox/src/index.ts`](../../Modules/Official/sandbox/sandbox/src/index.ts)
 

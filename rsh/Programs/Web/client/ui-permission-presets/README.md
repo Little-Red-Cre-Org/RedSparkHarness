@@ -56,7 +56,7 @@ The `./native` entry keeps the facts and drops the Cordis plumbing. Its `clientN
 
 Read these pages when the permission surface is not enough. They move from the browser surfaces to the host policy and the command shell.
 
-- [dsh-permission-presets](../../../../Modules/Official/interaction/permission-presets/README.md) — the host-side permission preset policy these surfaces write.
+- [rsh-permission-presets](../../../../Modules/Official/interaction/permission-presets/README.md) — the host-side permission preset policy these surfaces write.
 - [ui-commands](../ui-commands/README.md) — the popupSelect shell the `/permission` decoration registers into.
 - [ui-conversation](../ui-conversation/README.md) — the composer chip that renders the same permissions projection.
 - [Client package map](../README.md) — adjacent browser UI packages.

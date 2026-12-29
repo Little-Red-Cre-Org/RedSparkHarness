@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Modules/Official/sandbox/sandbox-windows-acl/README.md
-README.md: 69b9c88a95b03d020355b9311dde912d1fc32eb5
-README.zh.md: b630f9b6a6c502baae75fe17decec40d4dd5960a
+README.md: cde4e4bd495bb5b4bb1d619ebc813ba6aa18cf54
+README.zh.md: 0bd818a7d879e7a49d592b7c606c21859233175d
