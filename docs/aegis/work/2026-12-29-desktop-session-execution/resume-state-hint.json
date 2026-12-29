@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "aegis.schema.v0",
+  "taskId": "2026-12-29-desktop-session-execution",
+  "lastCheckpointRef": "docs/aegis/work/2026-12-29-desktop-session-execution/todo-checkpoint-draft.json",
+  "resumeInstruction": "读20-checkpoint、90-evidence和tree-2c579a6d852f1c21；先收取step5-final-review-low-retry",
+  "knownPartialWork": [
+    "阶段0环境预检",
+    "P0 Session完整性工具",
+    "P1性能p95基线",
+    "P1工具链与scope快检",
+    "P1文档与命名约定",
+    "P2试点设计与mock生命周期"
+  ],
+  "mustReadBeforeContinuing": [
+    "docs/aegis/work/2026-12-29-desktop-session-execution/10-intent.md",
+    "docs/aegis/work/2026-12-29-desktop-session-execution/20-checkpoint.md",
+    "docs/aegis/work/2026-12-29-desktop-session-execution/todo-checkpoint-draft.json"
+  ],
+  "unsafeToAssume": []
+}

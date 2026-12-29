@@ -1,0 +1,27 @@
+{
+  "schemaVersion": "aegis.schema.v0",
+  "requestedOutcome": "完成阶段0–3并提交Step5审核",
+  "goal": "完成阶段0–3并提交Step5审核",
+  "successEvidence": [
+    "阶段0环境/版本/许可/样本预检记录",
+    "P0真实目标平台安装升级与故障注入证据，或明确外部阻塞",
+    "P1性能raw样本、p95基线、归因与回归结果",
+    "P1开发反馈工具链、scope快检、命名文档与packed验证",
+    "P2独立训练/验收集trial、成本与回滚证据",
+    "Step5独立审核报告"
+  ],
+  "stopCondition": "Stop when success evidence is satisfied or a blocker/risk requires pause.",
+  "nonGoals": [
+    "不把应用回退等同于Session格式降级",
+    "不绕过签名、公证、EV、许可或模型预算",
+    "不将mock E2E当作真实桌面或真实模型试点结论"
+  ],
+  "scope": "P0桌面验证、P1基准与反馈、P2 RSI试点",
+  "changeKinds": ["feature"],
+  "riskHints": [
+    "缺少Windows/macOS真实目标机或签名/更新产物",
+    "外部团队或商业用途许可未确认",
+    "真实模型试点需要API额度与费用上限",
+    "长会话p95需要足够fresh samples且受机器噪声影响"
+  ]
+}

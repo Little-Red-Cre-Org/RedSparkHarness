@@ -229,6 +229,15 @@ pnpm run prepare:desktop
 
 更新失败会将原始详情写入日志。更新状态只暴露固定错误类型，且仅在日志写入成功时附带日志路径；本地化错误弹窗会显示错误类型，以及日志路径或通用的本地日志提示。
 
+验证已安装产物的升级时，可在更新前后对 Session 根目录做快照与核对：
+
+```sh
+pnpm --dir rsh/Programs/Desktop run verify:session-tree -- snapshot "$RSH_HOME/sessions" /tmp/sessions-before.json
+pnpm --dir rsh/Programs/Desktop run verify:session-tree -- verify "$RSH_HOME/sessions" /tmp/sessions-before.json --allow-successor <current-version>
+```
+
+校验器会计算每个 Session 文件的哈希，拒绝已变更或缺失的前代文件，并且只允许指定的当前后继文件与前代文件共存。它不证明应用可回退，也不证明降级兼容。
+
 签名打包为 `RSH_DESKTOP_AUTO_UPDATE_ENV` 选择的部署生成 generic-provider 频道元数据。NSIS 差分包与 macOS ZIP 目标让 electron-updater 可以复用未变化的数据块；供手动安装的 DMG 经过公证，但不生成 blockmap，因为它不是 macOS updater 的载荷。运行时与桌面壳仍属于同一个签名 Desktop 发布。macOS 签名与公证凭据使用 electron-builder 的标准环境变量；Windows EV 签名使用上文所述的公开证书、已验证 SignTool、SafeNet 容器和 runner PIN。必填 Desktop 发布环境选择构建所验证的应用身份与平台签名身份。
 
 ## 底层开发覆盖项

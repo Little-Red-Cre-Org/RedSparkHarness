@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "aegis.schema.v0",
+  "taskId": "2026-12-29-desktop-session-execution",
+  "requiredBaselineRefs": [
+    "Desktop/Session/benchmark/CI/RSI/license authorities"
+  ],
+  "deliveredContextRefs": [],
+  "acknowledgedBeforePlanRefs": [
+    "tree-4053923741cae85a static research"
+  ],
+  "citedInPlanRefs": [
+    "approved plan reply"
+  ],
+  "missingRefs": [
+    "real installers/update channel/signing/pilot license/model quota"
+  ],
+  "decision": "continue"
+}

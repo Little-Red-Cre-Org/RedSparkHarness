@@ -1,0 +1,4 @@
+*.log
+profile/
+__pycache__/
+session-open-p95-run-*.log

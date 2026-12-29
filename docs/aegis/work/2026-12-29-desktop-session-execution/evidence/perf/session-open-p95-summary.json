@@ -1,0 +1,206 @@
+{
+  "session-open/first-open/agent-resume": {
+    "cpuUserMs": {
+      "count": 50,
+      "p50": 524.9,
+      "p95": 567.5,
+      "max": 581.7
+    },
+    "peakRssMb": {
+      "count": 50,
+      "p50": 175.7,
+      "p95": 177.3,
+      "max": 177.7
+    },
+    "retainedHeapMb": {
+      "count": 50,
+      "p50": 5.2,
+      "p95": 5.3,
+      "max": 5.4
+    },
+    "totalMs": {
+      "count": 50,
+      "p50": 407.5,
+      "p95": 443.4,
+      "max": 467.5
+    }
+  },
+  "session-open/first-open/first-history": {
+    "cpuUserMs": {
+      "count": 50,
+      "p50": 218,
+      "p95": 249.2,
+      "max": 272.4
+    },
+    "peakRssMb": {
+      "count": 50,
+      "p50": 119.4,
+      "p95": 121.7,
+      "max": 121.9
+    },
+    "retainedHeapMb": {
+      "count": 50,
+      "p50": 4.5,
+      "p95": 4.5,
+      "max": 4.5
+    },
+    "totalMs": {
+      "count": 50,
+      "p50": 152.2,
+      "p95": 183.9,
+      "max": 219.4
+    }
+  },
+  "session-open/first-open/phases": {
+    "cpuUserMs": {
+      "count": 50,
+      "p50": 248.5,
+      "p95": 269.3,
+      "max": 280.6
+    },
+    "openMs": {
+      "count": 50,
+      "p50": 151.3,
+      "p95": 174.4,
+      "max": 182.3
+    },
+    "peakRssMb": {
+      "count": 50,
+      "p50": 119.5,
+      "p95": 121.1,
+      "max": 121.6
+    },
+    "projectionMs": {
+      "count": 50,
+      "p50": 15.5,
+      "p95": 18.4,
+      "max": 23.7
+    },
+    "readMs": {
+      "count": 50,
+      "p50": 0.8,
+      "p95": 1.1,
+      "max": 1.6
+    },
+    "retainedHeapMb": {
+      "count": 50,
+      "p50": 5.1,
+      "p95": 5.1,
+      "max": 5.1
+    },
+    "sessionRestoreMs": {
+      "count": 50,
+      "p50": 3,
+      "p95": 4,
+      "max": 6.1
+    },
+    "totalMs": {
+      "count": 50,
+      "p50": 171,
+      "p95": 200,
+      "max": 206.7
+    }
+  },
+  "session-open/post-upgrade-reopen/agent-resume": {
+    "cpuUserMs": {
+      "count": 50,
+      "p50": 91.6,
+      "p95": 104.4,
+      "max": 106
+    },
+    "peakRssMb": {
+      "count": 50,
+      "p50": 106.5,
+      "p95": 108,
+      "max": 108.5
+    },
+    "retainedHeapMb": {
+      "count": 50,
+      "p50": 4.4,
+      "p95": 4.4,
+      "max": 4.4
+    },
+    "totalMs": {
+      "count": 50,
+      "p50": 81.5,
+      "p95": 95.6,
+      "max": 99.6
+    }
+  },
+  "session-open/post-upgrade-reopen/first-history": {
+    "cpuUserMs": {
+      "count": 50,
+      "p50": 65.1,
+      "p95": 74.8,
+      "max": 79.1
+    },
+    "peakRssMb": {
+      "count": 50,
+      "p50": 103.3,
+      "p95": 105.1,
+      "max": 105.7
+    },
+    "retainedHeapMb": {
+      "count": 50,
+      "p50": 3.9,
+      "p95": 4.3,
+      "max": 4.3
+    },
+    "totalMs": {
+      "count": 50,
+      "p50": 57.2,
+      "p95": 67.8,
+      "max": 79.1
+    }
+  },
+  "session-open/post-upgrade-reopen/phases": {
+    "cpuUserMs": {
+      "count": 50,
+      "p50": 97,
+      "p95": 108.6,
+      "max": 120
+    },
+    "openMs": {
+      "count": 50,
+      "p50": 56,
+      "p95": 62.8,
+      "max": 69.4
+    },
+    "peakRssMb": {
+      "count": 50,
+      "p50": 106.7,
+      "p95": 108.1,
+      "max": 108.2
+    },
+    "projectionMs": {
+      "count": 50,
+      "p50": 20,
+      "p95": 23.4,
+      "max": 24.9
+    },
+    "readMs": {
+      "count": 50,
+      "p50": 1,
+      "p95": 1.7,
+      "max": 3.9
+    },
+    "retainedHeapMb": {
+      "count": 50,
+      "p50": 4.6,
+      "p95": 4.6,
+      "max": 4.6
+    },
+    "sessionRestoreMs": {
+      "count": 50,
+      "p50": 3.3,
+      "p95": 4.1,
+      "max": 9.1
+    },
+    "totalMs": {
+      "count": 50,
+      "p50": 81.2,
+      "p95": 90.7,
+      "max": 102.4
+    }
+  }
+}

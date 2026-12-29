@@ -1,0 +1,8 @@
+# 桌面交付与长会话改进执行 - 证据
+
+- 阶段0：`evidence/stage0-preflight.md` 记录 Linux x64 环境、缺失的桌面目标/产物/签名/模型额度。
+- P0：`rsh/Programs/Desktop/scripts/session-tree-integrity.mjs` 与 4 个测试验证前代哈希和指定后继；真实安装升级仍外部阻塞。
+- P1 性能：`evidence/perf/session-open-p95-summary.json`、`baseline-summary.md`、`cpuprofile-top.txt`；first-open agent-resume p95 443.4ms。
+- P1 反馈：doctor 19 测试、scope 推荐 4 测试、combined focused 35 测试、Host typecheck、constraints、test:docs 17/17、doc-sync 31/31。
+- P2：`evidence/rsi-p3-mock-e2e.log` 与 `rsi-pilot-design.md`；mock 生命周期 2/2 通过，真实模型试点外部阻塞。
+- Step5：待独立审核。
