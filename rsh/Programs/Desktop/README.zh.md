@@ -238,7 +238,7 @@ pnpm --dir rsh/Programs/Desktop run verify:session-tree -- verify "$RSH_HOME/ses
 
 校验器会计算每个 Session 文件的哈希，拒绝已变更或缺失的前代文件，并且只允许指定的当前后继文件与前代文件共存。它不证明应用可回退，也不证明降级兼容。
 
-手动的 `Desktop Windows installer smoke` GitHub Actions workflow 会为 previous 与 candidate ref 构建无签名安装包，在 Windows runner 上依次安装，验证打包后的 dsh runtime 与 native-headless profile，并检查 Session 文件保留。它不验收签名自动更新元数据，也不验收 GUI 任务审批。
+手动且由 PR 触发的 `Desktop Windows installer smoke` GitHub Actions workflow 会为 previous 与 candidate ref 构建无签名安装包，在 Windows runner 上依次安装，验证打包后的 dsh runtime 与 native-headless profile，并检查 Session 文件保留。它不验收签名自动更新元数据，也不验收 GUI 任务审批。
 
 签名打包为 `RSH_DESKTOP_AUTO_UPDATE_ENV` 选择的部署生成 generic-provider 频道元数据。NSIS 差分包与 macOS ZIP 目标让 electron-updater 可以复用未变化的数据块；供手动安装的 DMG 经过公证，但不生成 blockmap，因为它不是 macOS updater 的载荷。运行时与桌面壳仍属于同一个签名 Desktop 发布。macOS 签名与公证凭据使用 electron-builder 的标准环境变量；Windows EV 签名使用上文所述的公开证书、已验证 SignTool、SafeNet 容器和 runner PIN。必填 Desktop 发布环境选择构建所验证的应用身份与平台签名身份。
 

@@ -10,6 +10,11 @@ on:
         description: Candidate tag or commit; empty uses the selected ref
         required: false
         default: ''
+  pull_request:
+    paths:
+      - '.github/workflows/desktop-windows-smoke.yml'
+      - '.github/workflows/**'
+      - 'rsh/Programs/Desktop/**'
 
 permissions:
   contents: read
@@ -25,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.previous_ref }}
+          ref: ${{ inputs.previous_ref || github.event.pull_request.base.sha || github.ref }}
           persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v6
@@ -52,7 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.candidate_ref || github.ref }}
+          ref: ${{ inputs.candidate_ref || github.event.pull_request.head.sha || github.ref }}
           persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v6
@@ -82,7 +87,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.candidate_ref || github.ref }}
+          ref: ${{ inputs.candidate_ref || github.event.pull_request.head.sha || github.ref }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
