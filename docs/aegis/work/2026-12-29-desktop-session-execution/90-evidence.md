@@ -5,4 +5,5 @@
 - P1 性能：`evidence/perf/session-open-p95-summary.json`、`baseline-summary.md`、`cpuprofile-measured-top.txt`、`benchmark-variance.md`；first-open agent-resume p95 443.4ms，测量区间 profile 471.8ms；全量 benchmark 的 request-history 方差已记录。
 - P1 反馈：doctor 19 测试、scope 推荐 4 测试、combined focused 35 测试、Host typecheck、constraints、test:docs 17/17、doc-sync 31/31。
 - P2：`evidence/rsi-p3-mock-e2e.log` 与 `rsi-pilot-design.md`；mock 生命周期 2/2 通过，真实模型试点外部阻塞。
-- Step5：high/low/high 三次启动均因账号配额 HTTP 402 失败；见 `evidence/step5-self-review.md`。
+- Step5：high 三次与 low 一次启动均因账号配额 HTTP 402 失败；见 `evidence/step5-self-review.md`。
+- CodeGraph：`evidence/codegraph-status.md` 记录本轮同步后的最新索引状态。

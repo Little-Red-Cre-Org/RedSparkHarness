@@ -4,8 +4,7 @@
   "lastCheckpointRef": "docs/aegis/work/2026-12-29-desktop-session-execution/todo-checkpoint-draft.json",
   "resumeInstruction": "读20-checkpoint、90-evidence和tree-2c579a6d852f1c21；先重查Step5配额与外部凭证",
   "knownPartialWork": [
-    "P1测量区间CPU profile与优化边界评估",
-    "P1全量benchmark方差诊断"
+    "CodeGraph索引同步"
   ],
   "mustReadBeforeContinuing": [
     "docs/aegis/work/2026-12-29-desktop-session-execution/10-intent.md",

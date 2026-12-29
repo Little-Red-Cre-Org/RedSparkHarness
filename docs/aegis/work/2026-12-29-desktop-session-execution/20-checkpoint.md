@@ -5,15 +5,25 @@
 - Current todo: 等待外部条件恢复后执行P0/P2/Step5
 - Active slice: blocked-recheck
 - Completed todos:
+- CodeGraph索引同步
+- Evidence refs:
+- docs/aegis/work/2026-12-29-desktop-session-execution/evidence/codegraph-status.md
+- Blocked on: P0真实桌面目标/产物/签名；P2真实模型API/许可；Step5账号配额402
+- Next step: 下一轮重查外部条件；若Step5配额恢复，优先补独立审核
+
+## Recent Checkpoint History
+
+## Checkpoint Update
+
+- Current todo: 等待外部条件恢复后执行P0/P2/Step5
+- Active slice: blocked-recheck
+- Completed todos:
 - P1测量区间CPU profile与优化边界评估
 - P1全量benchmark方差诊断
 - Evidence refs:
 - docs/aegis/work/2026-12-29-desktop-session-execution/evidence/perf/benchmark-variance.md
 - Blocked on: P0真实桌面目标/产物/签名；P2真实模型API/许可；Step5账号配额402
 - Next step: 下一轮重查外部条件；若Step5配额恢复，优先补独立审核
-
-## Recent Checkpoint History
-
 ## Checkpoint Update
 
 - Current todo: 等待外部条件恢复后执行P0/P2/Step5

@@ -3,12 +3,11 @@
   "taskId": "2026-12-29-desktop-session-execution",
   "currentTodo": "等待外部条件恢复后执行P0/P2/Step5",
   "completedTodos": [
-    "P1测量区间CPU profile与优化边界评估",
-    "P1全量benchmark方差诊断"
+    "CodeGraph索引同步"
   ],
   "activeSlice": "blocked-recheck",
   "evidenceRefs": [
-    "docs/aegis/work/2026-12-29-desktop-session-execution/evidence/perf/benchmark-variance.md"
+    "docs/aegis/work/2026-12-29-desktop-session-execution/evidence/codegraph-status.md"
   ],
   "blockedOn": "P0真实桌面目标/产物/签名；P2真实模型API/许可；Step5账号配额402",
   "nextStep": "下一轮重查外部条件；若Step5配额恢复，优先补独立审核",
