@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-12-29-windows-only-ci-and-desktop-smoke.md
-2026-12-29-windows-only-ci-and-desktop-smoke.md: 9e83fbc637774cca009c6da135e56bf298f7c7f6
-2026-12-29-windows-only-ci-and-desktop-smoke.zh.md: e4c7944a437ffbfddfe0d0e4f22ff7501ba69291
+2026-12-29-windows-only-ci-and-desktop-smoke.md: b240b44f48adfd23724e564f65e85efb638a11a9
+2026-12-29-windows-only-ci-and-desktop-smoke.zh.md: 13de4ce289dbc8b21fcf3c73170c1a78a063e984

@@ -12,7 +12,7 @@ P0 Desktop qualification could not run on the Linux development host, while the 
 
 GitHub Actions no longer contains macOS runners, macOS matrix entries, macOS Python wheels, macOS sandbox legs, or macOS release-publish targets. Python runtime CI covers Linux/Windows x64 on pull requests and Linux ARM64 on master pushes; releases retain Linux x64, Linux ARM64, and Windows x64.
 
-[desktop-windows-smoke.yml](../../../../.github/workflows/desktop-windows-smoke.yml) is a manual and pull-request Windows lane. It builds unsigned installers for a caller-supplied previous ref and candidate ref, installs the previous version, installs the candidate over it, verifies the packaged dsh runtime and native-headless profile, and checks a Session fixture with the existing SHA-256 tree verifier. The lane uploads its evidence even when qualification fails.
+[desktop-windows-smoke.yml](../../../../.github/workflows/desktop-windows-smoke.yml) is a manual and pull-request Windows lane. It builds unsigned installers for a caller-supplied previous ref and candidate ref, installs the previous version, installs the candidate over it, verifies the packaged dsh runtime and native-headless profile, and checks a Session fixture with the existing SHA-256 tree verifier. A `workflow_dispatch` run of [redspark-ci.yml](../../../../.github/workflows/redspark-ci.yml) calls it as a reusable workflow. The lane uploads its evidence even when qualification fails.
 
 The workflow is explicitly unsigned. It does not qualify signed auto-update metadata, EV signing, notarization, or macOS artifacts. Those remain separate release-environment checks.
 

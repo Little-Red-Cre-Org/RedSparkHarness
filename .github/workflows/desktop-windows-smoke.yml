@@ -1,6 +1,14 @@
 name: Desktop Windows installer smoke
 
 on:
+  workflow_call:
+    inputs:
+      previous_ref:
+        required: true
+        type: string
+      candidate_ref:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       previous_ref:

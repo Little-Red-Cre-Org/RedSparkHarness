@@ -12,7 +12,7 @@ P0 Desktop 验收无法在 Linux 开发机上执行，而仓库仍在 CI 中运�
 
 GitHub Actions 不再包含 macOS runner、macOS matrix、macOS Python wheel、macOS sandbox leg 或 macOS 发布目标。Python runtime CI 在 PR 覆盖 Linux/Windows x64，在 master 覆盖 Linux ARM64；发布保留 Linux x64、Linux ARM64 和 Windows x64。
 
-[desktop-windows-smoke.yml](../../../../.github/workflows/desktop-windows-smoke.yml) 是手动且由 PR 触发的 Windows lane。它为调用者提供的 previous ref 与 candidate ref 构建无签名安装包，先安装旧版，再安装候选版覆盖升级，验证打包后的 dsh runtime 与 native-headless profile，并用现有 SHA-256 树校验器检查 Session fixture。验收失败时也会上传证据。
+[desktop-windows-smoke.yml](../../../../.github/workflows/desktop-windows-smoke.yml) 是手动且由 PR 触发的 Windows lane。它为调用者提供的 previous ref 与 candidate ref 构建无签名安装包，先安装旧版，再安装候选版覆盖升级，验证打包后的 dsh runtime 与 native-headless profile，并用现有 SHA-256 树校验器检查 Session fixture。[redspark-ci.yml](../../../../.github/workflows/redspark-ci.yml) 的 `workflow_dispatch` 会以 reusable workflow 调用它。验收失败时也会上传证据。
 
 该 workflow 明确为无签名。它不验收签名自动更新元数据、EV 签名、公证或 macOS 产物；这些仍属于独立发布环境检查。
 
