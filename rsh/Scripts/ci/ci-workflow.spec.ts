@@ -424,24 +424,10 @@ describe('CI workflow', () => {
     }
   })
 
-  it('seatbelt unit step builds, installs Playwright Chromium, then runs the unit suite', () => {
+  it('does not define macOS sandbox steps', () => {
     const sandbox = workflowJob(loadWorkflow('.github/workflows/sandbox.yml'), 'sandbox-e2e')
-    if (!Array.isArray(sandbox.steps)) throw new TypeError('sandbox-e2e must define steps')
-    const steps = sandbox.steps.filter(isRecord)
-    const buildIndex = steps.findIndex(step => step.if === "matrix.runner == 'seatbelt'" && step.run === 'pnpm run build')
-    const browserIndex = steps.findIndex(step => step.if === "matrix.runner == 'seatbelt'"
-      && step.run === 'pnpm --filter @redspark/rsh-web-frontend exec playwright install chromium')
-    const testIndex = steps.findIndex(step => step.if === "matrix.runner == 'seatbelt'" && step.run === 'pnpm run test')
-
-    expect(sandbox['timeout-minutes']).toBe(60)
-    expect(sandbox['continue-on-error']).toBeUndefined()
-    expect(buildIndex).toBeGreaterThanOrEqual(0)
-    expect(browserIndex).toBe(buildIndex + 1)
-    expect(testIndex).toBe(browserIndex + 1)
-    expect(steps[buildIndex]).not.toHaveProperty('continue-on-error')
-    expect(steps[browserIndex]).not.toHaveProperty('continue-on-error')
-    expect(steps[testIndex]).not.toHaveProperty('continue-on-error')
-    expect(steps.some(step => step.run === 'pnpm run build' && step.if !== "matrix.runner == 'seatbelt'")).toBe(false)
+    expect(JSON.stringify(sandbox)).not.toContain('seatbelt')
+    expect(JSON.stringify(sandbox)).not.toContain('macos')
   })
 
   it('runs sandbox for pull requests into main without canceling a main push', () => {
@@ -469,7 +455,6 @@ describe('CI workflow', () => {
       'bwrap/ubuntu-latest',
       'landlock/ubuntu-24.04',
       'landlock/ubuntu-24.04-arm',
-      'seatbelt/macos-latest',
     ])
   })
 
@@ -497,7 +482,6 @@ describe('CI workflow', () => {
     }
     expect(kernel.run).toContain('bwrap) tests=12')
     expect(kernel.run).toContain('landlock) tests=9')
-    expect(kernel.run).toContain('seatbelt) tests=10')
     expect(kernel.run).toContain('Test Files[[:space:]]+2 passed \\(2\\)')
     expect(packed.run).toContain('Test Files[[:space:]]+1 passed \\(1\\)')
     expect(packed.run).toContain('Tests[[:space:]]+3 passed \\(3\\)')
@@ -792,7 +776,7 @@ describe('Python release workflows', () => {
     expect(build).toMatchObject({
       uses: '.github/workflows/build-exe-for-python-sdk.yml',
       with: {
-        targets: 'node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64,node24-win-x64',
+        targets: 'node24-linux-x64,node24-linux-arm64,node24-win-x64',
         release: true,
       },
     })
@@ -861,7 +845,6 @@ describe('Python release workflows', () => {
 
     const buildSteps: unknown[] = build.steps
     const manylinuxAddon = buildSteps.find(step => isRecord(step) && step.name === 'Rebuild Linux node-pty against manylinux 2.28')
-    const macosCheck = buildSteps.find(step => isRecord(step) && step.name === 'Check macOS payload architecture and deployment target')
     const manylinuxSmoke = buildSteps.find(step => isRecord(step) && step.name === 'Run wheel in a manylinux 2.28 container')
     const cleanVenvPosix = buildSteps.find(step => isRecord(step) && step.name === 'Install local SDK and runtime wheels into a clean venv (POSIX)')
     const cleanVenvWindows = buildSteps.find(step => isRecord(step) && step.name === 'Install local SDK and runtime wheels into a clean venv (Windows)')
@@ -871,8 +854,7 @@ describe('Python release workflows', () => {
     const realApiPreflightWindows = buildSteps.find(step => isRecord(step) && step.name === 'Preflight installed-wheel real API test (Windows)')
     const installedRealApiPosix = buildSteps.find(step => isRecord(step) && step.name === 'Run installed-wheel real API black-box test (POSIX)')
     const installedRealApiWindows = buildSteps.find(step => isRecord(step) && step.name === 'Run installed-wheel real API black-box test (Windows)')
-    if (!isRecord(macosCheck) || typeof macosCheck.run !== 'string'
-      || !isRecord(cleanVenvPosix) || !isRecord(cleanVenvWindows)
+    if (!isRecord(cleanVenvPosix) || !isRecord(cleanVenvWindows)
       || !isRecord(installedKeylessPosix) || !isRecord(installedKeylessWindows)
       || !isRecord(realApiPreflightPosix) || !isRecord(realApiPreflightWindows)
       || !isRecord(installedRealApiPosix) || !isRecord(installedRealApiWindows)) {
@@ -894,10 +876,7 @@ describe('Python release workflows', () => {
     expect(plan.if).toContain('inputs.release')
     expect(JSON.stringify(plan.steps)).toContain('pep440_version')
     const workflowJson = JSON.stringify(workflow)
-    expect(workflowJson).toContain('macosx_14_0_arm64')
-    expect(workflowJson).toContain('macosx_14_0_x86_64')
-    expect(workflowJson).toContain('node24-macos-x64')
-    expect(workflowJson).toContain('macos-15-intel')
+    expect(workflowJson).not.toContain('macos')
     expect(workflowJson).toContain('win_amd64')
     expect(workflowJson).toContain('node24-win-x64')
     expect(workflowJson).toContain('windows-2025')
@@ -920,11 +899,6 @@ describe('Python release workflows', () => {
     expect(workflowJson).toContain('build-portable-turn-control.sh')
     expect(workflowJson).toContain('x86_64-unknown-linux-gnu')
     expect(workflowJson).toContain('aarch64-unknown-linux-gnu')
-    expect(macosCheck).toMatchObject({ if: "runner.os == 'macOS'" })
-    expect(macosCheck.run).toContain('rsh/Scripts/verify/check-macos-deployment-target.py')
-    expect(macosCheck.run).toContain('lipo "$payload" -verify_arch')
-    expect(macosCheck.run).toContain('$EXE-rg')
-    expect(macosCheck.run).toContain('$EXE-spawn-helper')
     expect(JSON.stringify(installedKeylessPosix)).toContain('--scenario all')
     expect(JSON.stringify(installedKeylessPosix)).toContain('env -u PYTHONPATH')
     expect(JSON.stringify(installedKeylessWindows)).toContain('--scenario all --installed-wheel')
@@ -952,37 +926,19 @@ describe('Python release workflows', () => {
     expect(JSON.stringify(manylinuxSmoke)).toContain('-e RSH_TELEMETRY_DISABLED')
   })
 
-  it('uses the shared macOS deployment-target check in GitLab', () => {
+  it('does not define macOS runtime jobs in GitLab', () => {
     const workflow = loadWorkflow('.gitlab-ci.yml')
-    const runtimeWheel = workflow['.runtime-wheel']
-    if (!isRecord(runtimeWheel) || !Array.isArray(runtimeWheel.script)) {
-      throw new TypeError('GitLab CI must define the runtime wheel script')
-    }
-    const runtimeScript: unknown[] = runtimeWheel.script
-    const macosCheck = runtimeScript.find(
-      step => typeof step === 'string' && step.includes('${PLATFORM#macos-}'),
-    )
-    if (typeof macosCheck !== 'string') {
-      throw new TypeError('GitLab CI must check the macOS deployment target')
-    }
-
-    expect(macosCheck).toContain('rsh/Scripts/verify/check-macos-deployment-target.py')
-    expect(macosCheck).toContain('lipo "$payload" -verify_arch')
-    expect(macosCheck).toContain('"$EXE" "$EXE-rg" "$EXE-spawn-helper"')
+    expect(JSON.stringify(workflow)).not.toContain('macos')
   })
 
-  it('builds the macOS x64 wheel on the matching GitLab runner', () => {
+  it('publishes four Linux and Windows wheels in GitLab', () => {
     const workflow = loadWorkflow('.gitlab-ci.yml')
-    const macosX64 = workflow['runtime-macos-x64']
     const publish = workflow['publish-python']
-    if (!isRecord(macosX64) || !isRecord(publish) || !Array.isArray(publish.needs)) {
-      throw new TypeError('GitLab CI must define the macOS x64 runtime and publication jobs')
+    if (!isRecord(publish) || !Array.isArray(publish.needs) || !Array.isArray(publish.script)) {
+      throw new TypeError('GitLab CI must define aggregate publication jobs')
     }
-
-    expect(macosX64.tags).toEqual(['macos-x64'])
-    expect(macosX64.variables).toMatchObject({ PKG_TARGET: 'node24-macos-x64', PLATFORM: 'macos-x64' })
-    expect(publish.needs).toContainEqual({ job: 'runtime-macos-x64', artifacts: true })
-    expect(JSON.stringify(publish.script)).toContain('macosx_14_0_x86_64.whl')
+    expect(JSON.stringify(publish.script)).toContain('= 4')
+    expect(JSON.stringify(publish.script)).not.toContain('macos')
   })
 
   it('builds and black-box tests the Windows x64 wheel in GitLab', () => {

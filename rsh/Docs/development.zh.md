@@ -16,6 +16,8 @@
 - 使用 [`package.json`](../../package.json) 中 `packageManager` 指定的 pnpm 版本。
 - Git 2.26 或更新版本，用于安装检出目录本地的 Git 钩子。
 - Cargo、Rust 和目标平台的原生编译器。完整构建会编译回合控制器与系统插件。
+- Windows 上需要 Python 来编译原生模块。
+- PowerShell 脚本和 `pwsh` 工具测试需要 PowerShell 7。
 
 ### Windows 与 WSL 2
 
@@ -31,6 +33,12 @@
 
 ```sh
 pnpm install
+```
+
+首次构建前请运行工具链诊断。它检查 Node 与 pnpm 声明、PATH 解析、Rust 工具，以及仓库脚本使用的平台工具：
+
+```sh
+pnpm run doctor
 ```
 
 安装过程还会通过 `rsh/Scripts/install-lefthook.mjs` 配置 worktree 本地的 Lefthook 钩子和 `dsh-translation-pairing` Git 合并驱动。[worktree 本地钩子 Agent Note](../../.agents/notes/implemented/process/2026-07-27-worktree-local-lefthook.zh.md) 负责钩子路径的安全约定；[自动配对合并 Agent Note](../../.agents/notes/implemented/process/2026-08-08-automatic-translation-pairing-merges.zh.md) 负责合并驱动。
@@ -50,6 +58,10 @@ pnpm run typecheck
 ```
 
 `pnpm run typecheck` 成功退出即表示搭建完成。
+
+### 命名约定
+
+产品名使用 `RedSpark Harness`，简称使用 `RSH`。npm 包使用 `@redspark/rsh-*` 作用域；CLI 包为 `@redspark/rsh`，受支持的命令为 `dsh`。Native profile 使用 CLI profile loader 声明的 `native-*` 名称，产品环境变量使用 `RSH_` 前缀。未来若迁移 CLI 或配置键，必须单独定义兼容窗口和退出条件。
 
 ## 贡献者参考
 
@@ -100,7 +112,7 @@ lefthook 在 `lefthook.yml` 中配置，作为快速的本地检查点：
 
 vendor manifest 守卫检查 `rsh/Core/vendor/*/src` 下的改动是否连同对应的 `rsh/Core/vendor/README.md` manifest 更新一起暂存。请在编辑 vendor 代码前先阅读 `rsh/Core/vendor/README.md`。
 
-除限定范围的暂存记录校验外，这些钩子有意不运行测试、快照、文档检查、构建或 `hygiene`。贡献者只运行一次[与改动行为相关的检查](../../AGENTS.md#run-relevant-checks-locally)；CI 负责全量覆盖率门禁、构建产物冒烟测试，以及 Node 22.19、24 和 26 兼容性矩阵。
+除限定范围的暂存记录校验外，这些钩子有意不运行测试、快照、文档检查、构建或 `hygiene`。贡献者只运行一次[与改动行为相关的检查](../../AGENTS.md#run-relevant-checks-locally)；必需的 `SPH` 与 `SPH packed` 检查覆盖当前 Linux 和 Windows 拉取请求基线。
 
 贡献者可以选择运行 `pnpm run check:all`，执行全面的本地门禁集。该命令独立于 Git 钩子，也不是对 agent 的指令。
 
@@ -111,6 +123,14 @@ vendor manifest 守卫检查 `rsh/Core/vendor/*/src` 下的改动是否连同对
 ### 日常命令
 
 根目录的[贡献者说明](../../AGENTS.md#commands)概述常用命令，[`package.json`](../../package.json) 与 [rsh/Scripts/run-gates.ts](../Scripts/run-gates.ts) 则负责当前脚本和门禁清单。请选择覆盖变更表面的最小检查集。文档变更使用 `pnpm run doc-sync`；包公开行为变更还需更新所属 README 或 JSDoc，而基于构建产物的检查需要先运行 `pnpm run build`。
+
+要为分支获取聚焦反馈，可让 change-scope 推荐本地检查：
+
+```sh
+pnpm run check:scope -- --base origin/main
+```
+
+推荐结果只是快速起点，不能替代必需 CI。纯文档变更可先运行 `pnpm run test:docs`；完整 `pnpm run doc-sync` 仍是仓库文档门禁。
 
 ### TODO 标记
 

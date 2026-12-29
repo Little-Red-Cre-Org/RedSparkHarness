@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "aegis.schema.v0",
+  "taskId": "2026-12-29-desktop-session-execution",
+  "currentTodo": "交付Windows远端CI结果",
+  "completedTodos": [
+    "删除CI/CD macOS作业与目标",
+    "Windows远端安装升级smoke"
+  ],
+  "activeSlice": "delivery",
+  "evidenceRefs": [
+    "docs/aegis/work/2026-12-29-desktop-session-execution/evidence/windows-ci-remote.md"
+  ],
+  "blockedOn": "P0完整签名/GUI验收；P2真实模型API/许可；Step5账号配额402",
+  "nextStep": "提交并推送最终证据，向用户汇报",
+  "updatedAt": "2026-12-29"
+}

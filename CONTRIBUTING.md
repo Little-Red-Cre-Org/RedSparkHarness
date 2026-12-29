@@ -15,3 +15,7 @@ The [project licenses](LICENSING.md) apply according to the material you change.
 Open a [pull request](https://github.com/Little-Red-Cre-Org/RedSparkHarness/pulls) against `main`. Explain what changes and include the checks you ran. Link any related issue.
 
 The [development guide](rsh/Docs/development.md) covers setup, and the [testing guide](rsh/Docs/testing.md) helps you choose checks for the change.
+
+## First local check
+
+After `pnpm install`, run `pnpm run doctor`. For a branch based on `origin/main`, run `pnpm run check:scope -- --base origin/main` to get focused check recommendations. Documentation-only changes can start with `pnpm run test:docs`; required CI still applies.

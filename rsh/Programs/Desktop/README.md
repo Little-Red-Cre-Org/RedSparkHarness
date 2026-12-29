@@ -229,6 +229,17 @@ If the installation handoff fails and the user has not requested an ordinary qui
 
 Update failures are logged with their raw details. Update state exposes only a fixed error type and includes the log path only when the write succeeds; localized error dialogs show that type and either the path or generic local-log advice.
 
+For installed-update qualification, snapshot the Session root before the update and verify it afterward:
+
+```sh
+pnpm --dir rsh/Programs/Desktop run verify:session-tree -- snapshot "$RSH_HOME/sessions" /tmp/sessions-before.json
+pnpm --dir rsh/Programs/Desktop run verify:session-tree -- verify "$RSH_HOME/sessions" /tmp/sessions-before.json --allow-successor <current-version>
+```
+
+The verifier hashes every Session file, rejects changed or missing predecessors, and permits only the named current successor beside them. It does not prove application rollback or downgrade compatibility.
+
+The manual and pull-request `Desktop Windows installer smoke` GitHub Actions workflow builds unsigned installers for a previous and candidate ref, installs them in sequence on a Windows runner, verifies the packaged dsh runtime and native-headless profile, and checks Session-file preservation. It does not qualify signed auto-update metadata or GUI task approval.
+
 Signed packaging emits generic-provider channel metadata for the deployment selected by `RSH_DESKTOP_AUTO_UPDATE_ENV`. NSIS differential packages and the macOS ZIP target allow electron-updater to reuse unchanged blocks; the manually installed DMG is notarized without a blockmap because it is not a macOS updater payload. The runtime and shell still form one signed Desktop release. macOS signing and notarization credentials use electron-builder's standard environment; Windows EV signing uses the public certificate, validated SignTool, SafeNet container, and runner PIN described above. The required Desktop release environment selects the application and platform signature identities that the build verifies.
 
 ## Low-level development overrides

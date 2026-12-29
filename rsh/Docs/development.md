@@ -12,6 +12,8 @@ The setup tutorial takes a new contributor from prerequisites to a checked check
 - The pnpm version specified by `packageManager` in [`package.json`](../../package.json).
 - Git 2.26 or newer for checkout-local Git hooks.
 - Cargo, Rust, and the target platform’s native compiler. A full build compiles the turn controller and system addon.
+- On Windows, Python is required to compile native modules.
+- PowerShell 7 is required for PowerShell scripts and `pwsh` tool tests.
 
 ### Windows and WSL 2
 
@@ -27,6 +29,12 @@ Install dependencies from the repo root:
 
 ```sh
 pnpm install
+```
+
+Run the toolchain doctor before the first build. It checks the Node and pnpm declarations, PATH resolution, Rust tools, and platform tools that repository scripts use:
+
+```sh
+pnpm run doctor
 ```
 
 The install also configures worktree-local Lefthook hooks and the `dsh-translation-pairing` Git merge driver through `rsh/Scripts/install-lefthook.mjs`. The [worktree-local hooks Agent Note](../../.agents/notes/implemented/process/2026-07-27-worktree-local-lefthook.md) owns the hook-path safety contract; the [automatic pairing merges Agent Note](../../.agents/notes/implemented/process/2026-08-08-automatic-translation-pairing-merges.md) owns the merge driver.
@@ -46,6 +54,10 @@ pnpm run typecheck
 ```
 
 Setup is complete when `pnpm run typecheck` exits successfully.
+
+### Naming conventions
+
+Use `RedSpark Harness` for the product name and `RSH` for its short name. npm packages use the `@redspark/rsh-*` scope; the CLI package is `@redspark/rsh` and its supported command is `dsh`. Native profiles use the `native-*` names declared by the CLI profile loader, and product environment variables use the `RSH_` prefix. A future CLI or configuration-key migration requires a separate compatibility window and removal condition.
 
 ## Contributor reference
 
@@ -94,7 +106,7 @@ lefthook is configured in `lefthook.yml` as a fast local checkpoint:
 
 The vendor manifest guard checks that changes under `rsh/Core/vendor/*/src` are staged with the matching `rsh/Core/vendor/README.md` manifest update. See `rsh/Core/vendor/README.md` before editing vendored code.
 
-Apart from the scoped staged-record verification, the hooks intentionally do not run tests, snapshots, documentation checks, builds, or hygiene. Contributors run the [checks relevant to the changed behavior](../../AGENTS.md#run-relevant-checks-locally) once; CI owns exhaustive coverage, built-artifact smokes, and the Node 22.19, 24, and 26 compatibility matrix.
+Apart from the scoped staged-record verification, the hooks intentionally do not run tests, snapshots, documentation checks, builds, or hygiene. Contributors run the [checks relevant to the changed behavior](../../AGENTS.md#run-relevant-checks-locally) once; the required `SPH` and `SPH packed` checks cover the current Linux and Windows pull-request baseline.
 
 Contributors can opt into the comprehensive local gate set with `pnpm run check:all`. The command is independent of the Git hooks and is not an agent instruction.
 
@@ -105,6 +117,14 @@ The [GitHub workflows](../../.github/workflows/) define platform, trigger, and c
 ### Daily commands
 
 The root [contributor instructions](../../AGENTS.md#commands) summarize common commands, while [`package.json`](../../package.json) and [rsh/Scripts/run-gates.ts](../Scripts/run-gates.ts) own the current script and gate inventories. Select the smallest checks that cover the changed surface. Documentation changes use `pnpm run doc-sync`; package-public behavior changes also update the owning README or JSDoc, and built-artifact checks require `pnpm run build` first.
+
+For focused feedback on a branch, ask change-scope to recommend local checks:
+
+```sh
+pnpm run check:scope -- --base origin/main
+```
+
+The recommendation is a quick starting point, not a replacement for required CI. A documentation-only change can start with `pnpm run test:docs`; the full `pnpm run doc-sync` remains the repository documentation gate.
 
 ### TODO markers
 

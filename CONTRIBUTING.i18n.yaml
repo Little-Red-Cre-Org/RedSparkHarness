@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write CONTRIBUTING.md
-CONTRIBUTING.md: 83bdb2231a8d76b26090a6dd0e8153fc23e90ac4
-CONTRIBUTING.zh.md: 3be7603f8545e0723360ba0059ac8d430c7154e5
+CONTRIBUTING.md: f69185f6b06bcbc80fa736df257f1f0a608de0d4
+CONTRIBUTING.zh.md: 41a77bc2b99808a86d73b67a7fe4684e8ec9fdb8

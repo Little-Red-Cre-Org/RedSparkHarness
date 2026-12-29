@@ -29,12 +29,6 @@ jobs:
           - id: linux-arm64
             runner: ubuntu-24.04-arm
             portable: aarch64-unknown-linux-gnu
-          - id: darwin-arm64
-            runner: macos-15
-            portable: ''
-          - id: darwin-x64
-            runner: macos-15-intel
-            portable: ''
           - id: win32-x64
             runner: windows-2025
             portable: ''
@@ -220,7 +214,7 @@ jobs:
           root="rsh/Engine/core/native-headless/native"
           test -f "$root/LICENSE"
           test -f "$root/NOTICE"
-          for id in linux-x64 linux-arm64 darwin-arm64 darwin-x64 win32-x64; do
+          for id in linux-x64 linux-arm64 win32-x64; do
             test -f "$root/$id/turn-control.node"
           done
 
