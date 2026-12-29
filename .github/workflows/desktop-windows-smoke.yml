@@ -52,6 +52,7 @@ jobs:
       - name: Package previous unsigned Windows installer
         env:
           RSH_DESKTOP_BASH_DIR: C:\Program Files\Git
+          RSH_DESKTOP_APP_ID: com.redspark.harness.smoke
         run: pnpm --dir rsh/Programs/Desktop run package:win:x64:unsigned
       - uses: actions/upload-artifact@v7
         with:
@@ -81,6 +82,7 @@ jobs:
       - name: Package candidate unsigned Windows installer
         env:
           RSH_DESKTOP_BASH_DIR: C:\Program Files\Git
+          RSH_DESKTOP_APP_ID: com.redspark.harness.smoke
         run: pnpm --dir rsh/Programs/Desktop run package:win:x64:unsigned
       - uses: actions/upload-artifact@v7
         with:
