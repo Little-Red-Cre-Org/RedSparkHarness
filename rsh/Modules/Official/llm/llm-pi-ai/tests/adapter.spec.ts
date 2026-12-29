@@ -88,6 +88,25 @@ beforeEach(() => {
 })
 
 describe('PiAiAdapter provider routing', () => {
+  it('distinguishes missing Chat Completions usage from explicitly reported zero', async () => {
+    const terminal = { index: 0, delta: {}, finish_reason: 'stop' }
+    const zero = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }
+    const reply = (event: unknown) => [...textEvents.slice(0, 2), JSON.stringify(event), '[DONE]']
+    const server = await mockServer([
+      { events: reply({ choices: [terminal], usage: null }) },
+      { events: reply({ choices: [terminal], usage: zero }) },
+      { events: reply({ choices: [{ ...terminal, usage: zero }] }) },
+      { events: reply({ choices: [terminal] }) },
+    ])
+    const ctx = await harness(server.url)
+    const request = { model: 'deepseek-flash', messages: [] }
+    const explicitZero = { inputTokens: 0, outputTokens: 0, totalTokens: 0 }
+    expect((await assemble(ctx, request)).usage).toBeUndefined()
+    expect((await assemble(ctx, request)).usage).toEqual(explicitZero)
+    expect((await assemble(ctx, request)).usage).toEqual(explicitZero)
+    expect((await assemble(ctx, request)).usage).toBeUndefined()
+  })
+
   it('resolves a catalog model dynamically and uses a private endpoint', async () => {
     const server = await mockServer([{ events: textEvents }])
     const ctx = await harness(server.url)

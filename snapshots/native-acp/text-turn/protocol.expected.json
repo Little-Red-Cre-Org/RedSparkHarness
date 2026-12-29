@@ -112,10 +112,5 @@
       "type": "text",
       "text": "native ACP snapshot reply"
     }
-  },
-  {
-    "sessionUpdate": "usage_update",
-    "used": 1748,
-    "size": 262144
   }
 ]

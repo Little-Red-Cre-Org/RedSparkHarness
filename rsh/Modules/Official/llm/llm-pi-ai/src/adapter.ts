@@ -78,6 +78,15 @@ import { parseCodexRateLimitEvent, parseCodexRateLimitHeaders } from './rate-lim
 import type { CodexUsageIdentity, CodexUsageObservation } from './rate-limits.ts'
 import { toStreamChunks } from './stream.ts'
 
+function reportsChatCompletionUsage(data: unknown): boolean {
+  if (typeof data !== 'object' || data === null) return false
+  if ('usage' in data && typeof data.usage === 'object' && data.usage !== null) return true
+  // Some compatible providers put usage on the first choice.
+  const choice: unknown = 'choices' in data && Array.isArray(data.choices) ? data.choices[0] : undefined
+  return typeof choice === 'object' && choice !== null && 'usage' in choice
+    && typeof choice.usage === 'object' && choice.usage !== null
+}
+
 /** One resolution's frozen view: the profiles and the collection built from them. */
 interface PiAiSnapshot {
   /** The resolved profiles this collection was built from, used as its identity. */
@@ -930,6 +939,8 @@ export class PiAiAdapter extends LlmAdapter {
             maxBytes: profile.requestImageMaxBytes,
           },
         }, onReplayDegrade)
+      const observeChatUsage = requestModel.api === 'openai-completions'
+      let reportedChatUsage = false
       const events = options.provider === CODEX_SUBSCRIPTION_ROUTE
         ? streamModels.stream(model as Model<'openai-responses'>, context, {
           ...apiKey === undefined ? {} : { apiKey },
@@ -964,6 +975,9 @@ export class PiAiAdapter extends LlmAdapter {
           ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
           ...openAiAuth?.result?.env === undefined ? {} : { env: openAiAuth.result.env },
           signal: watchdog.signal,
+          ...observeChatUsage ? {
+            onProviderStreamEvent: (data: unknown) => { reportedChatUsage ||= reportsChatCompletionUsage(data) },
+          } : {},
           // Profile headers are deployment-owned; Harness attribution names are Harness-owned and win collisions.
           headers: requestHeaders({
             ...openAiAuth?.result?.auth.headers,
@@ -977,6 +991,7 @@ export class PiAiAdapter extends LlmAdapter {
         options.signal,
         model.id,
         options.provider === 'azure-openai-responses' ? options.provider : undefined,
+        observeChatUsage ? () => reportedChatUsage : undefined,
       )[Symbol.asyncIterator]()
       let exhausted = false
       try {
