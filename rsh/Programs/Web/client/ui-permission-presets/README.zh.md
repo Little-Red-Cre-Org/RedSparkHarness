@@ -56,7 +56,7 @@ kind: "package-reference"
 
 需要了解权限界面以外的内容时，请阅读以下页面。这些页面从浏览器界面进一步介绍宿主策略与命令外壳。
 
-- [dsh-permission-presets](../../../../Modules/Official/interaction/permission-presets/README.zh.md)——这些界面写入的宿主侧权限预设策略。
+- [rsh-permission-presets](../../../../Modules/Official/interaction/permission-presets/README.zh.md)——这些界面写入的宿主侧权限预设策略。
 - [ui-commands](../ui-commands/README.zh.md)——`/permission` 装饰注册进的 popupSelect 外壳。
 - [ui-conversation](../ui-conversation/README.zh.md)——渲染同一份权限投影的 composer chip。
 - [客户端包映射](../README.zh.md)——相邻的浏览器 UI 包。

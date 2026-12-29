@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Core/runtime-diagnostics/invariants/README.md
-README.md: e7812dc0b5f7674238fd39e837efb930952388ff
-README.zh.md: ee0e41bce862960d1add065558a04eaf529f7261
+README.md: d583d3a0572dc5197eb4c437f0a401386bf6bef4
+README.zh.md: 899299a985e2fc4fcaecab0815c9af1345d54484

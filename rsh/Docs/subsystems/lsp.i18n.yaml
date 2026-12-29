@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/subsystems/lsp.md
-lsp.md: 8016dee2767fc8a3deb4aba0b43994b3d21b07e5
-lsp.zh.md: 291099bcf3c552b3bbaa9f9581e0d700f284dd6a
+lsp.md: a4169d11b78dd832b917bc5440d57fc374817c89
+lsp.zh.md: d519f0d623e8583ef13c253792da744bc0de12d8

@@ -1,5 +1,5 @@
 ---
-description: "Launch a native Code OSS IDE through a dsh profile."
+description: "Launch a native Code OSS IDE through a RSH profile."
 kind: "package-reference"
 ---
 

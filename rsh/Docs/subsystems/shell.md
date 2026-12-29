@@ -2,13 +2,13 @@
 
 English | [中文](shell.zh.md)
 
-The bash execution seam is split across a Service Definition ([dsh-shell](../../Modules/Official/shell/shell), `shell`), Service Providers ([dsh-bash-local](../../Modules/Official/shell/bash-local) and [dsh-bash-sandbox](../../Modules/Official/shell/bash-sandbox)), and Consumer ([dsh-tool-bash](../../Modules/Official/shell/tool-bash), the `bash` schema). Generic background-job ids, ownership, and controls live in [jobs.md](jobs.md); this seam returns a task-free process handle. Managed-range mechanics live behind the [subprocess seam](subprocess.md).
+The bash execution seam is split across a Service Definition ([rsh-shell](../../Modules/Official/shell/shell), `shell`), Service Providers ([rsh-bash-local](../../Modules/Official/shell/bash-local) and [rsh-bash-sandbox](../../Modules/Official/shell/bash-sandbox)), and Consumer ([rsh-tool-bash](../../Modules/Official/shell/tool-bash), the `bash` schema). Generic background-job ids, ownership, and controls live in [jobs.md](jobs.md); this seam returns a task-free process handle. Managed-range mechanics live behind the [subprocess seam](subprocess.md).
 
 Source: [`rsh/Modules/Official/shell/shell/src/types.ts`](../../Modules/Official/shell/shell/src/types.ts)
 
 ## Managed shell environment namespace
 
-`RSH_*` variables are Harness-owned child-process facts. The model-facing bash tool collects them through `shellEnv` and passes them through `ShellExecRequest.rshEnv`; the subprocess service removes inherited `RSH_*` names before merging the current snapshot. The `RshEnvironmentKey`/`RshEnvironment` vocabulary is owned by the [subprocess seam](subprocess.md) and re-exported by `dsh-shell`.
+`RSH_*` variables are Harness-owned child-process facts. The model-facing bash tool collects them through `shellEnv` and passes them through `ShellExecRequest.rshEnv`; the subprocess service removes inherited `RSH_*` names before merging the current snapshot. The `RshEnvironmentKey`/`RshEnvironment` vocabulary is owned by the [subprocess seam](subprocess.md) and re-exported by `rsh-shell`.
 
 ## Request vs. spec: the `resolve()` split
 
@@ -109,7 +109,7 @@ interface ShellExecSpec {
 }
 ```
 
-`stdin` and `env` are trusted in-process plugin inputs and are not exposed by `dsh-tool-bash`. The local executor scrubs ambient credentials before merging explicit caller-supplied env.
+`stdin` and `env` are trusted in-process plugin inputs and are not exposed by `rsh-tool-bash`. The local executor scrubs ambient credentials before merging explicit caller-supplied env.
 
 `stdoutMaxBytes` is also trusted-plugin-only. It lets a foreground consumer request complete stdout up to a bounded parser budget without changing stderr, background jobs, or the model-facing bash tool's ordinary output cap.
 
@@ -148,7 +148,7 @@ interface ShellRunResult {
 }
 ```
 
-Each stream is a `CollectedOutput` — the (possibly truncated) text plus recovery info; when truncated, `text` is the **tail** and the complete stream spills to a private file. The fields are owned by the [subprocess seam](subprocess.md) and re-exported by `dsh-shell`.
+Each stream is a `CollectedOutput` — the (possibly truncated) text plus recovery info; when truncated, `text` is the **tail** and the complete stream spills to a private file. The fields are owned by the [subprocess seam](subprocess.md) and re-exported by `rsh-shell`.
 
 ## File sandbox: `ShellSandboxInfo`
 
@@ -178,7 +178,7 @@ The `SANDBOX_UNAVAILABLE` error code (owned by the [sandbox seam](sandbox.md)) i
 
 ## Background processes: `ShellProcess`
 
-`start()` returns a handle with no id or owner. `dsh-tool-bash` adapts it into `jobs.start()` hooks; the generic runtime then owns job identity and lifecycle. `done` awaits managed-range cleanup after cancellation or provider failure; failure to observe cleanup rejects. A subprocess provider rejection becomes a `killed` process with a stage-neutral error on stderr. Reads remain valid after settlement, and sandbox facts are stamped before `done` resolves.
+`start()` returns a handle with no id or owner. `rsh-tool-bash` adapts it into `jobs.start()` hooks; the generic runtime then owns job identity and lifecycle. `done` awaits managed-range cleanup after cancellation or provider failure; failure to observe cleanup rejects. A subprocess provider rejection becomes a `killed` process with a stage-neutral error on stderr. Reads remain valid after settlement, and sandbox facts are stamped before `done` resolves.
 
 ```ts type-equiv
 /**
@@ -234,4 +234,4 @@ interface ShellProcessRead {
 
 ## The service
 
-`ShellOperations` owns `resolve`, foreground `run`, background-process `start`, and the `sandboxMode` capability fact. `dsh-bash-local` owns command defaulting, timeout/abort classification, the terminal environment, and the background read merge; managed-range termination, bounded collectors, spill files, credential scrubbing, and disposal quiescence are the [subprocess service](subprocess.md)'s. The Bash and PowerShell tools render model-visible results and delegate background work to Native Jobs. Web terminal cards use `parseExitStatus` to read exit status from persisted tool results.
+`ShellOperations` owns `resolve`, foreground `run`, background-process `start`, and the `sandboxMode` capability fact. `rsh-bash-local` owns command defaulting, timeout/abort classification, the terminal environment, and the background read merge; managed-range termination, bounded collectors, spill files, credential scrubbing, and disposal quiescence are the [subprocess service](subprocess.md)'s. The Bash and PowerShell tools render model-visible results and delegate background work to Native Jobs. Web terminal cards use `parseExitStatus` to read exit status from persisted tool results.

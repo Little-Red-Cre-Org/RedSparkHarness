@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-shell-env` provides the trusted `RSH_*` environment that every model shell call — bash or pwsh — runs with: built-in facts such as `RSH_HOME`, `RSH_SHELL=1`, and the agent's `RSH_SESSION_ID`. Plugin authors can register their own facts with declared keys, collected per execution and disposed with their plugin; duplicate ownership or undeclared runtime keys fail loudly instead of silently overwriting. The registry changes nothing else the model sees — the shell tools own their own schemas and prompts. Choose it in any composition that mounts a model shell tool; configuration only picks the Harness home directory.
+`rsh-shell-env` provides the trusted `RSH_*` environment that every model shell call — bash or pwsh — runs with: built-in facts such as `RSH_HOME`, `RSH_SHELL=1`, and the agent's `RSH_SESSION_ID`. Plugin authors can register their own facts with declared keys, collected per execution and disposed with their plugin; duplicate ownership or undeclared runtime keys fail loudly instead of silently overwriting. The registry changes nothing else the model sees — the shell tools own their own schemas and prompts. Choose it in any composition that mounts a model shell tool; configuration only picks the Harness home directory.
 
 ## Table of Contents
 
@@ -119,7 +119,7 @@ Read these pages when the package-level contract is not enough. They move from t
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the shell tools (`dsh-tool-bash`, `dsh-tool-pwsh`), which expose this registry's managed `RSH_*` facts in every shell-tool call.
+Indirectly, through the shell tools (`rsh-tool-bash`, `rsh-tool-pwsh`), which expose this registry's managed `RSH_*` facts in every shell-tool call.
 
 #### KV Cache effect
 

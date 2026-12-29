@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-这个库解析显式选择的插件，并在不使用 Cordis 或 Node 导入的情况下激活它们。它只依赖可移植的 `dsh-brand` 类型辅助包。原生执行 API 修订版 1 独立于 `dsh.runtime` 角色元数据和 Session 版本。
+这个库解析显式选择的插件，并在不使用 Cordis 或 Node 导入的情况下激活它们。它只依赖可移植的 `rsh-brand` 类型辅助包。原生执行 API 修订版 1 独立于 `dsh.runtime` 角色元数据和 Session 版本。
 
 ## 目录
 

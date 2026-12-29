@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-credentials` 让 settings 与 Native profile 使用 `DEEPSEEK_API_KEY` 等引用，使机密值留在配置之外。它持久化授权 grant 与提供方值；轮换后的密钥作用于下一次请求。配置界面能报告是否存在、来源和可写性，而不暴露值。空密钥视为不存在，空记录则是有意存储的记录。原生 Host 和 Client 消费者从 `./native` 获取引用、记录类型、键构造函数和 `NativeCredentials` 接口；组合负责提供 Provider。
+`rsh-credentials` 让 settings 与 Native profile 使用 `DEEPSEEK_API_KEY` 等引用，使机密值留在配置之外。它持久化授权 grant 与提供方值；轮换后的密钥作用于下一次请求。配置界面能报告是否存在、来源和可写性，而不暴露值。空密钥视为不存在，空记录则是有意存储的记录。原生 Host 和 Client 消费者从 `./native` 获取引用、记录类型、键构造函数和 `NativeCredentials` 接口；组合负责提供 Provider。
 
 ## 目录
 

@@ -27,13 +27,13 @@ kind: "package-reference"
 
 任何调用模型提供方的组合——agent loop（智能体循环）、会话标题生成器、压缩（compaction）摘要器——都会通过本服务流式发起请求。与至少一个提供方适配器一起挂载它；服务本身没有任何配置，也不包含提供方协议代码。
 
-`dsh-errors` 是本包的必需 peer，使重新导出的 `HarnessError` 构造函数在各消费者之间保持同一身份。
+`rsh-errors` 是本包的必需 peer，使重新导出的 `HarnessError` 构造函数在各消费者之间保持同一身份。
 
-发布的内容声明引用 Attachment 类型，因此即使 Llm 的手写源码只将其作为类型使用，`dsh-attachment` 仍是安装依赖。依赖策略保留这一条经过审查的声明关系，并在其源码类型引用消失时拒绝该登记。
+发布的内容声明引用 Attachment 类型，因此即使 Llm 的手写源码只将其作为类型使用，`rsh-attachment` 仍是安装依赖。依赖策略保留这一条经过审查的声明关系，并在其源码类型引用消失时拒绝该登记。
 
 ### 何时选择
 
-当插件或组合需要调用模型时选择本包：它是进入提供方适配器的唯一受支持路径，并在 loop、会话日志与每个消费方之间保持同一套词汇。当需要提供方特定的协议行为（那属于 `dsh-llm-deepseek` 或 `dsh-llm-pi-ai` 之类的适配器）或重试执行（那属于 `dsh-llm-retry`）时，不要选择它。
+当插件或组合需要调用模型时选择本包：它是进入提供方适配器的唯一受支持路径，并在 loop、会话日志与每个消费方之间保持同一套词汇。当需要提供方特定的协议行为（那属于 `rsh-llm-deepseek` 或 `rsh-llm-pi-ai` 之类的适配器）或重试执行（那属于 `rsh-llm-retry`）时，不要选择它。
 
 ### 最小组合
 
@@ -71,7 +71,7 @@ for await (const chunk of ctx.llm.stream({
 
 ### 失败与恢复
 
-每个流都恰好以一个终止 `finish` 分片结束：失败为 `{ kind: 'error', failure }`，取消为 `{ kind: 'aborted', failure }`。失败携带稳定 code，如 `NO_ADAPTER`、`MISSING_CREDENTIAL`、`AUTH`、`RATE_LIMIT` 与 `CONTEXT_WINDOW_EXCEEDED`；消费方依据 code 路由，绝不解析消息文本。点名未注册提供方的请求会以 `NO_ADAPTER` 失败，格式错误的凭据会以 `INVALID_CREDENTIAL` 失败，而不是表现为不透明的 fetch 错误。本服务从不自行重跑请求：重试是 `dsh-llm-retry` 在 agent 失败步骤扩展点上的职责。
+每个流都恰好以一个终止 `finish` 分片结束：失败为 `{ kind: 'error', failure }`，取消为 `{ kind: 'aborted', failure }`。失败携带稳定 code，如 `NO_ADAPTER`、`MISSING_CREDENTIAL`、`AUTH`、`RATE_LIMIT` 与 `CONTEXT_WINDOW_EXCEEDED`；消费方依据 code 路由，绝不解析消息文本。点名未注册提供方的请求会以 `NO_ADAPTER` 失败，格式错误的凭据会以 `INVALID_CREDENTIAL` 失败，而不是表现为不透明的 fetch 错误。本服务从不自行重跑请求：重试是 `rsh-llm-retry` 在 agent 失败步骤扩展点上的职责。
 
 -----
 
@@ -161,7 +161,7 @@ for await (const chunk of ctx.llm.stream({
 - **`GenerateOptions` 采样只包含 `temperature`／`maxTokens`／`stop`**——没有 `tool_choice`、`top_p` 或 penalty 字段；有产生方落地时词汇才会增长（见[已删除惰性旋钮](../../../../.agents/notes/archived/simplification/2026-07-04-drop-inert-request-knobs.md)）。
 - **只有出现实际产生方后，相应变体才会加入**——`prefill`、逐工具 `strict`、内容块 `cache` 提示和 `agent` 消息来源变体都没有产生方（见 [Agent Note](../../../../.agents/notes/archived/simplification/2026-07-04-prune-producerless-vocabulary-variants.md)）。
 - **`BlockAssembler` 只处理核心块类型**——插件添加块类型的流若从未由 `block-end` 关闭，`blocks()` 会抛出异常。
-- **`GenerateOptions.sessionId` 是本地声明的品牌类型**——导入 dsh-session 的 `SessionId` 会产生依赖循环。
+- **`GenerateOptions.sessionId` 是本地声明的品牌类型**——导入 rsh-session 的 `SessionId` 会产生依赖循环。
 
 `resolveCallConfigWithModel` 根据已捕获的 Provider 元数据解析显式请求参数。预备派发将同一结果用于持久请求头和实际模型调用；目录中的建议默认值不能替代显式参数。
 
@@ -177,7 +177,7 @@ for await (const chunk of ctx.llm.stream({
 
 #### 开放事项
 
-- `GenerateOptions.sessionId` 是本地声明的品牌类型，因为导入 dsh-session 的 `SessionId` 会造成依赖循环；未来拥有 id 的包可以消除该权宜之计。
+- `GenerateOptions.sessionId` 是本地声明的品牌类型，因为导入 rsh-session 的 `SessionId` 会造成依赖循环；未来拥有 id 的包可以消除该权宜之计。
 - 推理强度标识符是由适配器定义的不透明字符串，只对照各适配器公布集合解析；跨适配器共享强度词汇尚未决定。
 - `llm/adapters-updated` 事件按设计不携带载荷；消费方重新读取注册表，而不是在事件中接收新拓扑。
 

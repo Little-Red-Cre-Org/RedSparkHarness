@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-code-runtime` 提供原生 Host `codeRuntime` 服务，在全新的 Node worker 中运行一段模型编写的 TypeScript。它接受显式宿主绑定，返回顺序日志及无损 JSON 完成值或结构化失败，并通过原生 profile 生命周期拥有 worker 的释放。它不导入 Cordis service 或 scope。现有 Cordis worker-thread 后端会继续供 Cordis profile 使用，直到默认装配阶段。
+`rsh-native-code-runtime` 提供原生 Host `codeRuntime` 服务，在全新的 Node worker 中运行一段模型编写的 TypeScript。它接受显式宿主绑定，返回顺序日志及无损 JSON 完成值或结构化失败，并通过原生 profile 生命周期拥有 worker 的释放。它不导入 Cordis service 或 scope。现有 Cordis worker-thread 后端会继续供 Cordis profile 使用，直到默认装配阶段。
 
 ## 目录
 

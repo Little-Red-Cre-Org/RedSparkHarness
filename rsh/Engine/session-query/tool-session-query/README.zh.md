@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-使用 `dsh-tool-session-query` 可让模型搜索既往会话、检查事件匹配、追踪会话或事件关系，并读取精确事件数据。它的五个只读工具返回无游标文本；只有目标会话的 `cwd` 与调用方完全匹配时才允许跨会话访问，没有 `cwd` 的调用方只能检查自己。搜索会排除调用方会话，并在达到部署结果上限时要求模型缩小查询。本包是 opt-in；启用后，每次模型请求都会增加固定指引与五个工具 schema。
+使用 `rsh-tool-session-query` 可让模型搜索既往会话、检查事件匹配、追踪会话或事件关系，并读取精确事件数据。它的五个只读工具返回无游标文本；只有目标会话的 `cwd` 与调用方完全匹配时才允许跨会话访问，没有 `cwd` 的调用方只能检查自己。搜索会排除调用方会话，并在达到部署结果上限时要求模型缩小查询。本包是 opt-in；启用后，每次模型请求都会增加固定指引与五个工具 schema。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当 agent 应该能搜索自己的既往会话并检查其关系与事件时挂载本包。常用路径是显式的：在 `sessionQuery`（由 `dsh-session-query-sqlite` 支撑）之上挂载插件，然后让模型调用这些工具。
+当 agent 应该能搜索自己的既往会话并检查其关系与事件时挂载本包。常用路径是显式的：在 `sessionQuery`（由 `rsh-session-query-sqlite` 支撑）之上挂载插件，然后让模型调用这些工具。
 
 Native CLI 用户可以选择内置的 `native-headless-query` profile。它会选择一个组合式 SQLite 查询 Provider、Session 投影注册表与持久缓存、`session-reference` 以及本包的 Native Consumer；SQLite 搜索索引在首次搜索时打开，而 `openAt` 为 `never` 时精确追踪与读取仍可用。
 
@@ -104,8 +104,8 @@ Native CLI 用户可以选择内置的 `native-headless-query` profile。它会�
 
 当包级约定不够用时阅读以下页面。它们从工具表面逐步进入底层服务、schema 目录与设计证据。
 
-- [dsh-session-query](../session-query/README.zh.md)——这些工具调用的服务。
-- [dsh-session-query-sqlite](../session-query-sqlite/README.zh.md)——两个搜索工具背后的全文后端。
+- [rsh-session-query](../session-query/README.zh.md)——这些工具调用的服务。
+- [rsh-session-query-sqlite](../session-query-sqlite/README.zh.md)——两个搜索工具背后的全文后端。
 - [会话查询子系统参考](../../../Docs/subsystems/session-query.zh.md)——工具之下的类型级约定。
 - [面向模型的会话查询工具](../../../../.agents/notes/archived/feature/2026-07-24-model-facing-session-query-tools.md)——工作区授权、无游标结果与 spill 决策。
 

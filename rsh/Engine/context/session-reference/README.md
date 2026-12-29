@@ -29,7 +29,7 @@ Enable this service when hosts should let a user mention another session and giv
 
 ### Mention syntax
 
-A canonical mention is `@[label](dsh-session:<base64url-encoded-id>)` in Markdown, or the bare `dsh-session:` URI; every JavaScript string session id round-trips exactly. Explicit Markdown mentions reject malformed URIs; empty or punctuation-only scheme mentions stay ordinary discussion text.
+A canonical mention is `@[label](rsh-session:<base64url-encoded-id>)` in Markdown, or the bare `rsh-session:` URI; every JavaScript string session id round-trips exactly. Explicit Markdown mentions reject malformed URIs; empty or punctuation-only scheme mentions stay ordinary discussion text.
 
 ### What the agent gets
 
@@ -70,7 +70,7 @@ The budget uses the provider and model captured after `system-prompt/assemble` c
 |---|---|
 | [`src/native.ts`](src/native.ts) | Native Provider and Session context preparation |
 | [`src/config.ts`](src/config.ts) | `Config` schema, `SessionReferenceError` taxonomy |
-| [`src/uri.ts`](src/uri.ts) | `dsh-session:` URI codec, mention formatting and parsing |
+| [`src/uri.ts`](src/uri.ts) | `rsh-session:` URI codec, mention formatting and parsing |
 | [`src/projection.ts`](src/projection.ts) | Current-surface projection and byte-budget retention |
 | [`src/serialization.ts`](src/serialization.ts) | Tag-safe JSON escaping for snapshot payloads |
 | [`src/spill.ts`](src/spill.ts) | Full transcript serialization and model-visible omission notices |

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-session-persistence-jsonl` stores each session in a current append-only JSONL log and retains immutable historical format generations — raw newline-delimited lines by default, checksummed Zstandard frames when `compression: 'zstd'` is selected. It serves the logical `SessionEvent` stream through persistence handles, so migration, decoding, and crash recovery stay internal. Choose it when consumers need a per-session file on disk; the default logs are readable as plain lines, and selecting `compression: 'zstd'` trades that readability for smaller artifacts. A root directory is the one required configuration; durability, lazy materialization, [supported historical-format migration](../session-format-catalog/README.md), and torn-tail crash recovery come with the backend.
+`rsh-session-persistence-jsonl` stores each session in a current append-only JSONL log and retains immutable historical format generations — raw newline-delimited lines by default, checksummed Zstandard frames when `compression: 'zstd'` is selected. It serves the logical `SessionEvent` stream through persistence handles, so migration, decoding, and crash recovery stay internal. Choose it when consumers need a per-session file on disk; the default logs are readable as plain lines, and selecting `compression: 'zstd'` trades that readability for smaller artifacts. A root directory is the one required configuration; durability, lazy materialization, [supported historical-format migration](../session-format-catalog/README.md), and torn-tail crash recovery come with the backend.
 
 ## Table of Contents
 

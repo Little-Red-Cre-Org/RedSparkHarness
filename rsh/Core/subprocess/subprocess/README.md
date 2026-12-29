@@ -95,7 +95,7 @@ This section explains the design decisions behind the seam and points at the cod
 
 ### Design concept
 
-The seam is built on one separation: the service owns process coordinates and lifetime; consumers own what a process means and every default that shapes one. That is why the spawn request is fully explicit — no hidden subprocess-service default — and why `SubprocessOutcome` carries exit facts only: callers own deadlines, teardown ladders, and cause classification. The `dsh-shell` request/spec split is the owning template.
+The seam is built on one separation: the service owns process coordinates and lifetime; consumers own what a process means and every default that shapes one. That is why the spawn request is fully explicit — no hidden subprocess-service default — and why `SubprocessOutcome` carries exit facts only: callers own deadlines, teardown ladders, and cause classification. The `rsh-shell` request/spec split is the owning template.
 
 ### Source map
 
@@ -124,9 +124,9 @@ The Native Host selects the visible Provider for each scope. Provider teardown t
 Read these pages when the package-level contract is not enough. They move from the exhaustive type reference to the providers and the decision evidence behind the seam.
 
 - [Subprocess subsystem](../../../Docs/subsystems/subprocess.md) — spawn specs, output readers, outcomes, and the `RSH_*` environment in full.
-- [dsh-subprocess-local](../subprocess-local/README.md) — the local host provider that implements this contract.
-- [dsh-subprocess-e2b](../../../Modules/Official/e2b/subprocess-e2b/README.md) — the remote E2B provider for the same seam.
-- [dsh-bash-local](../../../Modules/Official/shell/bash-local/README.md) — the largest consumer: bash commands over this service.
+- [rsh-subprocess-local](../subprocess-local/README.md) — the local host provider that implements this contract.
+- [rsh-subprocess-e2b](../../../Modules/Official/e2b/subprocess-e2b/README.md) — the remote E2B provider for the same seam.
+- [rsh-bash-local](../../../Modules/Official/shell/bash-local/README.md) — the largest consumer: bash commands over this service.
 - [Subprocess seam Agent Note](../../../../.agents/notes/archived/architecture/2026-07-26-subprocess-seam.md) — why the process half became its own seam and what moved with it.
 
 -----

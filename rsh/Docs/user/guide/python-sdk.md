@@ -2,7 +2,7 @@
 
 English | [中文](python-sdk.zh.md)
 
-This tutorial installs the published Python SDK, runs the shipped standalone minimal profile, and shows how to customize the same `dsh` profile from your own program.
+This tutorial installs the published Python SDK, runs the shipped standalone minimal profile, and shows how to customize the same RSH profile from your own program.
 
 ## Prerequisites
 
@@ -127,4 +127,4 @@ The installed wheel packages the same `dsh` CLI. Run `dsh --profile native-web` 
 
 Use a fresh home when profiles, plugins, credentials, settings, and sessions must be isolated. Use a fresh session id for independent work; reuse a harness, home, and id only to continue the same durable conversation and session-owned resources.
 
-The [example reference](../../../Programs/SDK/python/sdk/examples/README.md) owns the runnable program, which selects `sdk`. The [Python SDK reference](../../../Programs/SDK/python/sdk/README.md) covers lifecycle, results, notifications, and low-level behavior; the [dsh CLI reference](../../../Programs/CLI/reference/README.md) covers profile layering.
+The [example reference](../../../Programs/SDK/python/sdk/examples/README.md) owns the runnable program, which selects `sdk`. The [Python SDK reference](../../../Programs/SDK/python/sdk/README.md) covers lifecycle, results, notifications, and low-level behavior; the [RSH CLI reference](../../../Programs/CLI/reference/README.md) covers profile layering.

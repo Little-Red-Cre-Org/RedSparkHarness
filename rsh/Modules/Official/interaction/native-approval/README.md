@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-approval` provides the native `approval` service. Its `ask` policy queries registered answerers in registration order, while `never` rejects without querying an answerer. An unanswered or failed request is unavailable, cancellation is cancelled, and only `allowed-once` permits the requested operation. The service accepts only the exact registered native Agent so a stale or substituted identity cannot decide a tool action.
+`rsh-native-approval` provides the native `approval` service. Its `ask` policy queries registered answerers in registration order, while `never` rejects without querying an answerer. An unanswered or failed request is unavailable, cancellation is cancelled, and only `allowed-once` permits the requested operation. The service accepts only the exact registered native Agent so a stale or substituted identity cannot decide a tool action.
 
 ## Table of Contents
 

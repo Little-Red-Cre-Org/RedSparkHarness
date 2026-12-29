@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Programs/ACP/packages/native-acp/README.md
-README.md: 3457c2a595509895cce98f228d633141bc0248ae
-README.zh.md: 8e4a91b035bc8f4cba838d152ae9b340d6e2a50d
+README.md: a2a8f794d87a60015e5ae0b6308a2133944bbca5
+README.zh.md: e5ebac8025811a74a8f44a6b1d550a2d958ff599

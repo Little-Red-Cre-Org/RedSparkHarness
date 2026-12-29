@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-`dsh-sdk-runtime` 所有唯一一份 Harness SDK wire client 与高层 Session API 的 TypeScript 实现。它通过一个受管 child connection 运行，不选择可执行文件，也不组装产品 profile。公开的 [`dsh-sdk-client`](../../../Programs/SDK/packages/client/README.zh.md) facade 保留调用方 API 并提供同版本 `dsh` launcher；Native Module 通过该 Program 提供的固定 launcher capability 使用 runtime。
+`rsh-sdk-runtime` 所有唯一一份 Harness SDK wire client 与高层 Session API 的 TypeScript 实现。它通过一个受管 child connection 运行，不选择可执行文件，也不组装产品 profile。公开的 [`rsh-sdk-client`](../../../Programs/SDK/packages/client/README.zh.md) facade 保留调用方 API 并提供同版本 `dsh` launcher；Native Module 通过该 Program 提供的固定 launcher capability 使用 runtime。
 
 ## 目录
 

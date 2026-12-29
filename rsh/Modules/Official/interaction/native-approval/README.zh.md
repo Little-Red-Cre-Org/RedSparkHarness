@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-approval` 提供原生 `approval` 服务。其 `ask` 策略按注册顺序询问应答者，`never` 则不询问任何应答者而拒绝。未得到回答或应答者失败的请求为 unavailable，取消为 cancelled，只有 `allowed-once` 会允许所请求的操作。该服务只接受精确登记的原生 Agent，因此过期或被替换的标识不能决定工具操作。
+`rsh-native-approval` 提供原生 `approval` 服务。其 `ask` 策略按注册顺序询问应答者，`never` 则不询问任何应答者而拒绝。未得到回答或应答者失败的请求为 unavailable，取消为 cancelled，只有 `allowed-once` 会允许所请求的操作。该服务只接受精确登记的原生 Agent，因此过期或被替换的标识不能决定工具操作。
 
 ## 目录
 

@@ -103,7 +103,7 @@ Native 请求上下文 Provider 扫描不超过 `maxUserTextChars` 的直接用�
 
 #### Token 影响
 
-未匹配请求增加零个 Archify token。匹配请求会为这个已准入用户批次加入一次完整的固定上游指令；直接 `/archify` 则经由 `dsh-tool-skill` 加载同一正文。
+未匹配请求增加零个 Archify token。匹配请求会为这个已准入用户批次加入一次完整的固定上游指令；直接 `/archify` 则经由 `rsh-tool-skill` 加载同一正文。
 
 #### KV Cache 影响
 

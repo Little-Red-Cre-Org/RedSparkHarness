@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-sdk-runtime` owns the single TypeScript implementation of the Harness SDK wire client and high-level Session API. It runs over one managed child connection and does not choose an executable or construct a product profile. The public [`dsh-sdk-client`](../../../Programs/SDK/packages/client/README.md) facade keeps the supported caller API and supplies the same-version `dsh` launcher; Native Modules use the runtime through the fixed launcher capability supplied by that Program.
+`rsh-sdk-runtime` owns the single TypeScript implementation of the Harness SDK wire client and high-level Session API. It runs over one managed child connection and does not choose an executable or construct a product profile. The public [`rsh-sdk-client`](../../../Programs/SDK/packages/client/README.md) facade keeps the supported caller API and supplies the same-version `dsh` launcher; Native Modules use the runtime through the fixed launcher capability supplied by that Program.
 
 ## Table of Contents
 

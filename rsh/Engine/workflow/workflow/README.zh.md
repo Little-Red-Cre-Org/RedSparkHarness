@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 模型侧路径
 
-模型通过 `dsh-tool-workflow` 的 `workflow` 工具触达该能力；该工具拥有调用 schema 与结果包络，引擎提供其下的执行。一次工具调用提交 `meta`、`script` 与可选 `args`，运行完成时返回 `{ runId, agentsStarted, result }`。工具会阻塞父级轮次直到整个工作流结算，因此模型只看到最终结果，永远不会看到中间子 agent 消息。
+模型通过 `rsh-tool-workflow` 的 `workflow` 工具触达该能力；该工具拥有调用 schema 与结果包络，引擎提供其下的执行。一次工具调用提交 `meta`、`script` 与可选 `args`，运行完成时返回 `{ runId, agentsStarted, result }`。工具会阻塞父级轮次直到整个工作流结算，因此模型只看到最终结果，永远不会看到中间子 agent 消息。
 
 Native 组合会分别安装 `@redspark/rsh-workflow/native` Definition、一个选定的执行 Provider 与面向模型的 Consumer。worker Provider 经由 Program 已有的 NativeSubagent 与 Session executor 委派工作，因此不会创建第二套 Agent loop 或 Session owner。Native Definition 使用 provider-neutral 的 `@redspark/rsh-workflow/types` 运行句柄；可选的 `@redspark/rsh-agent` peer 仅供旧 Cordis 入口使用。
 
@@ -114,7 +114,7 @@ Definition 不发布独立的运行时 invariant companion。工具的持久记�
 <a id="model-experience"></a>
 ## 模型体验
 
-间接地，通过其消费方 `dsh-tool-workflow` 与一个工作流引擎，由它们渲染父级工具结果与子 agent 请求。
+间接地，通过其消费方 `rsh-tool-workflow` 与一个工作流引擎，由它们渲染父级工具结果与子 agent 请求。
 
 #### KV Cache 影响
 

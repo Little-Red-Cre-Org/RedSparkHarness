@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-model-execution` provides `modelExecution` to native Host profiles that install a streaming `model` Provider. A consumer supplies a Session step whose model-visible inputs are already persisted. The service streams one request, assembles its assistant message with the shared LLM assembler, and persists `assistant/message` before returning its terminal finish reason. A cancelled or invalid stream appends `assistant/attempt`; the caller's Session close path persists that partial record.
+`rsh-native-model-execution` provides `modelExecution` to native Host profiles that install a streaming `model` Provider. A consumer supplies a Session step whose model-visible inputs are already persisted. The service streams one request, assembles its assistant message with the shared LLM assembler, and persists `assistant/message` before returning its terminal finish reason. A cancelled or invalid stream appends `assistant/attempt`; the caller's Session close path persists that partial record.
 
 ## Table of Contents
 

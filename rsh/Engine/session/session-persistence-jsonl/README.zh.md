@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-session-persistence-jsonl` 把每个会话存为当前的仅追加 JSONL 日志，并保留不可变的历史格式 generation——默认以换行分隔的原始文本行存储，选择 `compression: 'zstd'` 时以带校验和的 Zstandard 帧存储。它通过持久化句柄提供逻辑 `SessionEvent` 流，因此迁移、解码与崩溃恢复仍是存储内部细节。当消费方需要按会话的磁盘文件时选择它；默认日志即可作为纯文本按行读取，选择 `compression: 'zstd'` 则以可读性换取更小的产物。根目录是唯一必填配置；持久性、延迟实体化、[受支持的历史格式迁移](../session-format-catalog/README.zh.md)与撕裂尾部崩溃恢复都随后端提供。
+`rsh-session-persistence-jsonl` 把每个会话存为当前的仅追加 JSONL 日志，并保留不可变的历史格式 generation——默认以换行分隔的原始文本行存储，选择 `compression: 'zstd'` 时以带校验和的 Zstandard 帧存储。它通过持久化句柄提供逻辑 `SessionEvent` 流，因此迁移、解码与崩溃恢复仍是存储内部细节。当消费方需要按会话的磁盘文件时选择它；默认日志即可作为纯文本按行读取，选择 `compression: 'zstd'` 则以可读性换取更小的产物。根目录是唯一必填配置；持久性、延迟实体化、[受支持的历史格式迁移](../session-format-catalog/README.zh.md)与撕裂尾部崩溃恢复都随后端提供。
 
 ## 目录
 

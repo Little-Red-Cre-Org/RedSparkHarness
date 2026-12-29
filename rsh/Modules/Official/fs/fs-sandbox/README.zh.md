@@ -79,7 +79,7 @@ Host 必须通过 `@redspark/rsh-native-sandbox-policy` 提供 `sandboxPolicy`�
 当包级约定不够用时阅读以下页面。它们从本后端逐步进入共享策略归属及其背后的隔离决策。
 
 - [文件系统子系统](../../../../Docs/subsystems/filesystem.zh.md)——穷尽式提供方约定、策略事件与错误分类体系。
-- [dsh-fs](../fs/README.zh.md)——本后端实现的 `fs` 约定。
+- [rsh-fs](../fs/README.zh.md)——本后端实现的 `fs` 约定。
 - [fs-local](../fs-local/README.zh.md)——本后端扩展的本地后端。
 - [native-sandbox-policy](../../sandbox/native-sandbox-policy/README.zh.md)——Native 逐会话策略提供方。
 - [进程沙箱子系统](../../../../Docs/subsystems/sandbox.zh.md)——模式、逐调用策略与故障关闭错误。

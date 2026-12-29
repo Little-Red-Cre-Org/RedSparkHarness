@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Mount `dsh-subprocess-local` to run host processes. It resolves executables, manages Linux and Windows process ranges, and provides `node-pty` sessions; unsupported hosts use the documented weaker fallback. Spawn requests set stdio, limits, terminal dimensions, and grace. Output keeps a bounded tail, with optional spill recovery. Ordinary subprocesses use scrub-overlay; child connections can request full environment replacement.
+Mount `rsh-subprocess-local` to run host processes. It resolves executables, manages Linux and Windows process ranges, and provides `node-pty` sessions; unsupported hosts use the documented weaker fallback. Spawn requests set stdio, limits, terminal dimensions, and grace. Output keeps a bounded tail, with optional spill recovery. Ordinary subprocesses use scrub-overlay; child connections can request full environment replacement.
 
 `./native` installs the local Provider in the Native Host. Standalone clients use `./child-connection` for an owned process connection.
 
@@ -114,8 +114,8 @@ Spill files are opened `0600` with `O_EXCL` and random names under a `0700` per-
 Read these pages when the provider-level contract is not enough. They move from the exhaustive type reference to the abstract contract and the decisions behind the host mechanics.
 
 - [Subprocess subsystem](../../../Docs/subsystems/subprocess.md) — spawn specs, output readers, outcomes, and the `RSH_*` environment in full.
-- [dsh-subprocess](../subprocess/README.md) — the abstract contract this provider implements.
-- [dsh-bash-local](../../../Modules/Official/shell/bash-local/README.md) — the largest consumer and the concrete stdio shapes it asks for.
+- [rsh-subprocess](../subprocess/README.md) — the abstract contract this provider implements.
+- [rsh-bash-local](../../../Modules/Official/shell/bash-local/README.md) — the largest consumer and the concrete stdio shapes it asks for.
 - [Subprocess seam Agent Note](../../../../.agents/notes/archived/architecture/2026-07-26-subprocess-seam.md) — why the process half became its own seam.
 - [Synchronous subprocess exit cleanup](../../../../.agents/notes/archived/bug-fix/2026-08-11-synchronous-subprocess-exit-cleanup.md) — the host-exit finalization decision and its failure modes.
 

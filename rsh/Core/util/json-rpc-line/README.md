@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-json-rpc-line` lets a caller exchange JSON-RPC requests, responses, and notifications over its own Node streams. The SDK protocol and Codex app-server adapter use the same transport without making either protocol own the other's messages. The caller owns stream and child-process lifetime.
+`rsh-json-rpc-line` lets a caller exchange JSON-RPC requests, responses, and notifications over its own Node streams. The SDK protocol and Codex app-server adapter use the same transport without making either protocol own the other's messages. The caller owns stream and child-process lifetime.
 
 ## Table of Contents
 

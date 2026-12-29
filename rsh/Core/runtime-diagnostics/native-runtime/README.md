@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This library resolves explicit plugin selections and activates them without Cordis or Node imports. It depends only on the portable `dsh-brand` type helper. Native execution API revision 1 is independent of `dsh.runtime` role metadata and Session versions.
+This library resolves explicit plugin selections and activates them without Cordis or Node imports. It depends only on the portable `rsh-brand` type helper. Native execution API revision 1 is independent of `dsh.runtime` role metadata and Session versions.
 
 ## Table of Contents
 

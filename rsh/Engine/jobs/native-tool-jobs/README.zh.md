@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-tool-jobs` 向选定的原生工具注册表登记 `job_output`、`job_list` 和 `job_kill`。它按精确的发起 Agent 从选定的原生任务注册表读取或取消工作。消费它的应用负责把每次调用和结果写入 Session；此包不创建第二套 Agent、任务或 Session 权威。
+`rsh-native-tool-jobs` 向选定的原生工具注册表登记 `job_output`、`job_list` 和 `job_kill`。它按精确的发起 Agent 从选定的原生任务注册表读取或取消工作。消费它的应用负责把每次调用和结果写入 Session；此包不创建第二套 Agent、任务或 Session 权威。
 
 ## 目录
 

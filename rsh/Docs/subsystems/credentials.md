@@ -2,7 +2,7 @@
 
 English | [中文](credentials.zh.md)
 
-The credential seam of [dsh-credentials](../../Modules/Official/credentials/credentials) keeps secrets out of configuration: settings sections and Native profiles carry *references* (environment-variable names), providers such as [dsh-credentials-local](../../Modules/Official/credentials/credentials-local) own the values, and consumers resolve a reference once per operation — the LLM adapters resolve once per model request, so a rotated credential reaches the very next request without any restart. One seam-wide rule binds every provider: an empty stored value is absent everywhere.
+The credential seam of [rsh-credentials](../../Modules/Official/credentials/credentials) keeps secrets out of configuration: settings sections and Native profiles carry *references* (environment-variable names), providers such as [rsh-credentials-local](../../Modules/Official/credentials/credentials-local) own the values, and consumers resolve a reference once per operation — the LLM adapters resolve once per model request, so a rotated credential reaches the very next request without any restart. One seam-wide rule binds every provider: an empty stored value is absent everywhere.
 
 Source: [`rsh/Modules/Official/credentials/credentials/src/native.ts`](../../Modules/Official/credentials/credentials/src/native.ts)
 

@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Modules/Official/code-runtime/native-code-runtime/README.md
-README.md: 8ab45fb996e8f504288a0dba1b68c4400714e628
-README.zh.md: 698afb6fa522d3df9bc4c834d6477baa0bae378e
+README.md: 3a1cbdbf1536df25cafcf27ab015bef991d2afab
+README.zh.md: 71b5769599437fc33a677f3cf33e2ba126c238bf

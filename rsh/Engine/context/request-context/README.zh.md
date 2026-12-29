@@ -43,7 +43,7 @@ Native request-context Provider 提供按作用域管理的持久模型请求上
 }
 ```
 
-Provider 提供 `requestContexts`；应用和其他 Provider 从 [`dsh-request-context-definition`](../request-context-definition/README.zh.md) 获取其声明。
+Provider 提供 `requestContexts`；应用和其他 Provider 从 [`rsh-request-context-definition`](../request-context-definition/README.zh.md) 获取其声明。
 
 <a id="understand-the-implementation"></a>
 

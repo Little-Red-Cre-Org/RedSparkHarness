@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-`dsh-client-web` 提供无 Cordis 的浏览器 API，用于导入选中的 Native Client 行、在 `NativeHost` 中安装它们并挂载必需的渲染器。无框架启动页会在渲染器挂载前报告进度与失败。包根和 `./native` 导出相同的 Native API；`./native-wire` 仅导出 Host 注入数据的类型声明。本包不包含 Cordis Loader 或兼容模块表。模型永远看不到本包。
+`rsh-client-web` 提供无 Cordis 的浏览器 API，用于导入选中的 Native Client 行、在 `NativeHost` 中安装它们并挂载必需的渲染器。无框架启动页会在渲染器挂载前报告进度与失败。包根和 `./native` 导出相同的 Native API；`./native-wire` 仅导出 Host 注入数据的类型声明。本包不包含 Cordis Loader 或兼容模块表。模型永远看不到本包。
 
 ## 目录
 

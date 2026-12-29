@@ -1,5 +1,5 @@
 ---
-description: "Shared Cordis-free React components for the dsh web client: controls, workspace rows, directory browsing, chat transcript and composer presentation, icons, Markdown, and agent-output cards."
+description: "Shared Cordis-free React components for the RSH web client: controls, workspace rows, directory browsing, chat transcript and composer presentation, icons, Markdown, and agent-output cards."
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh-client-ui-primitives` to build shared controls, sidebars, chat views, onboarding, and agent-output cards in the Web client. It includes workspace and Session rows, directory browsing, `SidebarPathBar`, Session file-tree rows and Markdown, code, HTML, and image previews, chat and composer layouts, icons, overlays, Settings forms, and safe Markdown, code, terminal, file, diff, search, web, and JSON rendering. Components use React and `--dsw-*` tokens, accept localized labels and data callbacks, and do not import Cordis.
+Use `rsh-client-ui-primitives` to build shared controls, sidebars, chat views, onboarding, and agent-output cards in the Web client. It includes workspace and Session rows, directory browsing, `SidebarPathBar`, Session file-tree rows and Markdown, code, HTML, and image previews, chat and composer layouts, icons, overlays, Settings forms, and safe Markdown, code, terminal, file, diff, search, web, and JSON rendering. Components use React and `--dsw-*` tokens, accept localized labels and data callbacks, and do not import Cordis.
 
 ## Table of Contents
 

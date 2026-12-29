@@ -1,5 +1,5 @@
 ---
-description: "Durable workflow-run Conversation Node for the dsh web client: reconstructs top-level workflow runs as independent chat nodes with nested member disclosure."
+description: "Durable workflow-run Conversation Node for the RSH web client: reconstructs top-level workflow runs as independent chat nodes with nested member disclosure."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh-client-ui-workflow-run` to inspect each durable top-level workflow run as an independent Chat node. Expand a run to see its phases and expand a phase to see members; running, failed, cancelled, and interrupted levels open by default, while completed levels remain closed. A running member can open its child Session only when it belongs to the current Session and is available locally. The node shows identities and statuses only; scripts, outputs, errors, logs, usage, topology, and controls remain outside this surface.
+Use `rsh-client-ui-workflow-run` to inspect each durable top-level workflow run as an independent Chat node. Expand a run to see its phases and expand a phase to see members; running, failed, cancelled, and interrupted levels open by default, while completed levels remain closed. A running member can open its child Session only when it belongs to the current Session and is available locally. The node shows identities and statuses only; scripts, outputs, errors, logs, usage, topology, and controls remain outside this surface.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Use `dsh-client-ui-workflow-run` to inspect each durable top-level workflow run 
 <a id="use-this-package"></a>
 ## Use this package
 
-A top-level workflow run through `dsh-tool-workflow` appears in the conversation as its own node: expand the run to see its phases, and expand a phase to see its members. Phase groups come only from members that started, and settlement changes status without removing or reordering members.
+A top-level workflow run through `rsh-tool-workflow` appears in the conversation as its own node: expand the run to see its phases, and expand a phase to see its members. Phase groups come only from members that started, and settlement changes status without removing or reordering members.
 
 The `./native` export provides `workflowRunsFromSessionEvents`, `navigableWorkflowMembers`, and `NativeWorkflowRunPanel`. Native renders one panel at each run-start sequence from the selected Session history, alongside ordinary tool cards. A member row opens its child when the shell passes both an eligible id list and a select callback; without that callback the row stays non-interactive. Only closure of the owning Step or Turn permits inferred interruption; transport activity does not.
 
@@ -87,7 +87,7 @@ None; this package neither assembles nor sends a provider request.
 
 These limits define which runs produce records and what the node exposes; they are current package constraints.
 
-- **Only top-level calls through `dsh-tool-workflow` produce these records** — nested PTC mode calls and direct `WorkflowEngine` consumers do not.
+- **Only top-level calls through `rsh-tool-workflow` produce these records** — nested PTC mode calls and direct `WorkflowEngine` consumers do not.
 - **Navigation is intentionally live-only** — terminal members remain visible for review but never expose a cold-session opener from this node.
 - **The node shows run, phase, member identity, and status only** — scripts, outputs, errors, logs, usage, static topology, and controls remain outside this surface.
 

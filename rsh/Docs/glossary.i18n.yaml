@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Docs/glossary.md
-glossary.md: c7858310e0b50f4fa35691dca3ee15dd66fb6aa6
-glossary.zh.md: 240f2d38289ab88d4e52e184f23e44b19b6dfc89
+glossary.md: 8f31b22e39cac0df7272843732dcc7ef6c6eb562
+glossary.zh.md: 766250d00776537a3b38717ac65da0f229928a66

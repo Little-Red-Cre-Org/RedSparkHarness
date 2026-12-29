@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Modules/Official/guard/timeout-policy/README.md
-README.md: f82e7b9c2bedc54efa5575385e42a0b03f67a06a
-README.zh.md: e0109677c752411bb3fce17d206c4e837c4fae0b
+README.md: 420826f12ff6e64f5aea6db5228762b47f70dc3b
+README.zh.md: b28bec4a719d0c059e831ab3723e0b17fffa5e78

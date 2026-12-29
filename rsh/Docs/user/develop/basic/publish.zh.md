@@ -20,7 +20,7 @@ hello-plugin/
 
 ```json
 {
-  "name": "dsh-hello-plugin",
+  "name": "rsh-hello-plugin",
   "version": "0.1.0",
   "type": "module",
   "exports": { ".": "./index.js" },
@@ -78,7 +78,7 @@ pnpm add /path/to/hello-plugin
   "formatVersion": 1,
   "scopes": [{ "id": "root" }],
   "installations": [
-    { "id": "hello", "plugin": "dsh-hello-plugin", "scope": "root" }
+    { "id": "hello", "plugin": "rsh-hello-plugin", "scope": "root" }
   ]
 }
 ```
@@ -118,7 +118,7 @@ dsh --profile demo --patch ./hello-overlay.json
 ```yaml
 # $RSH_HOME/profiles/demo/pnpm-workspace.yaml
 allowBuilds:
-  dsh-hello-plugin: true
+  rsh-hello-plugin: true
 ```
 
 这一许可是允许该包在安装期于你的机器上执行代码，位于 agent 沙箱之外。请固定 commit（`github:you/hello-plugin#<sha>`），使后续 push 无法静默改变实际运行的代码。发布构建产物到 npm 或交付 tarball 则完全不需要构建许可。

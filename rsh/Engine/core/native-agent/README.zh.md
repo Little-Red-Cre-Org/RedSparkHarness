@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-agent` 为原生 Host profile 提供 `agents` 能力。它在子原生作用域中登记存活 Agent 标识，跨异步工作保留每个显式 initiator，并在注册表释放前等待已接收的 initiator 工作结束。Agent 开始释放后，标识会变为不可用、排空已登记的清理工作，再触发配对的释放事件。它不拥有 Session，也不实现 Agent loop。
+`rsh-native-agent` 为原生 Host profile 提供 `agents` 能力。它在子原生作用域中登记存活 Agent 标识，跨异步工作保留每个显式 initiator，并在注册表释放前等待已接收的 initiator 工作结束。Agent 开始释放后，标识会变为不可用、排空已登记的清理工作，再触发配对的释放事件。它不拥有 Session，也不实现 Agent loop。
 
 ## 目录
 

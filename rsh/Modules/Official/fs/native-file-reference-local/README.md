@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-native-file-reference-local` provides Native file-reference candidates through the selected `fs` service. It scopes discovery to the exact active Agent and Session owner, exposes paths only, and contributes stable model guidance only when `read` exists in that Agent scope and the Session allowlist does not exclude it. It does not read candidate contents or access the host filesystem directly.
+`rsh-native-file-reference-local` provides Native file-reference candidates through the selected `fs` service. It scopes discovery to the exact active Agent and Session owner, exposes paths only, and contributes stable model guidance only when `read` exists in that Agent scope and the Session allowlist does not exclude it. It does not read candidate contents or access the host filesystem directly.
 
 ## Table of Contents
 

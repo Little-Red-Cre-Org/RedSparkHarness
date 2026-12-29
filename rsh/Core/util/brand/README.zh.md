@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-`dsh-brand` 让结构相同的字符串或数字在类型层面不可互换：`SessionId` 无法传给期望 `ToolCallId` 的位置，事件序号也无法传给需要日志偏移量的位置。`brandString<T>()` 与 `brandNumber<T>()` 在不持有共享运行时状态的情况下应用名义品牌，让所属包可以定义领域类型，而无需导入不相关的能力。
+`rsh-brand` 让结构相同的字符串或数字在类型层面不可互换：`SessionId` 无法传给期望 `ToolCallId` 的位置，事件序号也无法传给需要日志偏移量的位置。`brandString<T>()` 与 `brandNumber<T>()` 在不持有共享运行时状态的情况下应用名义品牌，让所属包可以定义领域类型，而无需导入不相关的能力。
 
 manifest 不包含框架 peer 依赖；原生依赖检查将本包与其消费者一起验证。
 
@@ -57,7 +57,7 @@ const seq = brandNumber<SessionSeq>(7)
 
 ### 何时添加品牌
 
-为跨包边界且可能被混淆的值添加品牌——`dsh-llm` 中的 `ToolCallId`、`dsh-session` 中由 agent（智能体）和会话共享的 `SessionId`、`dsh-jobs` 中的 `NativeJobId`，以及 `dsh-session` 中的 `SessionSeq` 与 `SessionLogOffset`。保持局部或无法混淆的值不需要这种抽象。
+为跨包边界且可能被混淆的值添加品牌——`rsh-llm` 中的 `ToolCallId`、`rsh-session` 中由 agent（智能体）和会话共享的 `SessionId`、`rsh-native-jobs` 中的 `NativeJobId`，以及 `rsh-session` 中的 `SessionSeq` 与 `SessionLogOffset`。保持局部或无法混淆的值不需要这种抽象。
 
 -----
 
@@ -82,7 +82,7 @@ const seq = brandNumber<SessionSeq>(7)
 
 ### 为何保持无依赖
 
-把这些 helper 放在独立包中，意味着 `dsh-jobs` 可以为 `NativeJobId` 添加品牌，而无需导入不相关的能力包；每个能力仍然拥有其具体 id 的含义与校验。
+把这些 helper 放在独立包中，意味着 `rsh-native-jobs` 可以为 `NativeJobId` 添加品牌，而无需导入不相关的能力包；每个能力仍然拥有其具体 id 的含义与校验。
 
 </details>
 

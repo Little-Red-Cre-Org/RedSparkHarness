@@ -58,7 +58,7 @@ The Cordis entry reads the goal projection and process-local activation through 
 
 Read these pages when the goal surface is not enough. They move from the browser strip to the goal domain and the slots it fills.
 
-- [dsh-goal](../../../../Engine/goal/goal/README.md) — the goal domain, projection, and `/goal` command this surface reads and mutates.
+- [rsh-goal](../../../../Engine/goal/goal/README.md) — the goal domain, projection, and `/goal` command this surface reads and mutates.
 - [native-application](../native-application/README.md) — the Native page that renders the read-only bar from loaded Session events.
 - [ui-conversation](../ui-conversation/README.md) — declares the `conversation.input.dock` slot and owns the composer.
 - [Client package map](../README.md) — adjacent browser UI packages.

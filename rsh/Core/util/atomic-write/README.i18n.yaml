@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write rsh/Core/util/atomic-write/README.md
-README.md: d37284d4c1af3062ce40889d047298d42a5b4191
-README.zh.md: 29bf735ad4239994b8447973e7acedbb1ea44def
+README.md: c61efef9233b8476cf009885d89b1a83cd7ae92c
+README.zh.md: d763964b3289c40a9d830750797d94b3a3edf7c5

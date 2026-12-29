@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh-tool-session-query` to let a model search earlier sessions, inspect event matches, trace session or event relationships, and read exact event data. Its five read-only tools return cursor-free text and authorize cross-session access only when the target session's `cwd` exactly matches the caller's; callers without a `cwd` can inspect only themselves. Search excludes the caller session and asks the model to narrow its query when the deployment result cap is reached. The package is opt-in, and enabling it adds fixed guidance plus five tool schemas to every model request.
+Use `rsh-tool-session-query` to let a model search earlier sessions, inspect event matches, trace session or event relationships, and read exact event data. Its five read-only tools return cursor-free text and authorize cross-session access only when the target session's `cwd` exactly matches the caller's; callers without a `cwd` can inspect only themselves. Search excludes the caller session and asks the model to narrow its query when the deployment result cap is reached. The package is opt-in, and enabling it adds fixed guidance plus five tool schemas to every model request.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Use `dsh-tool-session-query` to let a model search earlier sessions, inspect eve
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this package when the agent should be able to search its own prior sessions and inspect their relationships and events. The common path is explicit: mount the plugin over `sessionQuery` (backed by `dsh-session-query-sqlite`), then let the model call the tools.
+Mount this package when the agent should be able to search its own prior sessions and inspect their relationships and events. The common path is explicit: mount the plugin over `sessionQuery` (backed by `rsh-session-query-sqlite`), then let the model call the tools.
 
 Native CLI users can select the shipped `native-headless-query` profile. It selects one combined SQLite query provider, the Session projection registry and durable cache, `session-reference`, and this package's Native Consumer; its SQLite search index opens on first search, while exact trace and read operations remain available when `openAt` is `never`.
 
@@ -104,8 +104,8 @@ Each executor derives the caller, normalizes the model's arguments into service 
 
 Read these pages when the package-level contract is not enough. They move from the tool surface to the underlying service, the schema catalog, and the design evidence.
 
-- [dsh-session-query](../session-query/README.md) — the service these tools call.
-- [dsh-session-query-sqlite](../session-query-sqlite/README.md) — the full-text backend behind the two search tools.
+- [rsh-session-query](../session-query/README.md) — the service these tools call.
+- [rsh-session-query-sqlite](../session-query-sqlite/README.md) — the full-text backend behind the two search tools.
 - [Session Query subsystem reference](../../../Docs/subsystems/session-query.md) — the type-level contract under the tools.
 - [Model-facing session query tools](../../../../.agents/notes/archived/feature/2026-07-24-model-facing-session-query-tools.md) — workspace authority, cursor-free results, and spill decisions.
 

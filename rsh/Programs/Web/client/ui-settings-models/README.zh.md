@@ -1,5 +1,5 @@
 ---
-description: "dsh Web 客户端的模型设置与产品引导插件：提供方行、API 密钥管理、模型列表与 DeepSeek 首次运行弹窗。"
+description: "RSH Web 客户端的模型设置与产品引导插件：提供方行、API 密钥管理、模型列表与 DeepSeek 首次运行弹窗。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-client-ui-settings-models` 让 Web 用户配置 API 密钥、提供方模型列表和自定义 pi-ai 路由，并通过提供方自有流程登录。提供方行汇总当前目录、Settings 文档与凭据状态。首次运行时，页面显示版本化声明，并在需要时要求配置提供方凭据。`ui-primitives` 与 native application 共享 API 表单、引导内容和样式表。
+`rsh-client-ui-settings-models` 让 Web 用户配置 API 密钥、提供方模型列表和自定义 pi-ai 路由，并通过提供方自有流程登录。提供方行汇总当前目录、Settings 文档与凭据状态。首次运行时，页面显示版本化声明，并在需要时要求配置提供方凭据。`ui-primitives` 与 native application 共享 API 表单、引导内容和样式表。
 
 ## 目录
 

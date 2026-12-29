@@ -181,7 +181,7 @@ The generated [tool catalog](../generated/tool-catalog.md#redsparkrsh-schedule) 
 
 When the optional Session projection registry is present, Schedule registers the client-visible `schedule` key whose value is the complete active `ScheduleRecord[]`. Live, cache, history, and detached reads use the same header-aware strict fold; malformed authoritative input fails the existing read path instead of publishing a partial value.
 
-[`dsh-client-ui-schedule`](../../Programs/Web/client/ui-schedule/README.md) owns the header interaction, [`dsh-client-ui-workspace`](../../Programs/Web/client/ui-sidebar/README.md) owns list-row presentation, and the durable Schedule Agent Note owns their shared active-state boundary. The shared value represents current active state, never delivery history or a receipt; due reminders still appear through the ordinary Assistant output described below.
+[`rsh-client-ui-schedule`](../../Programs/Web/client/ui-schedule/README.md) owns the header interaction, [`rsh-client-ui-sidebar`](../../Programs/Web/client/ui-sidebar/README.md) owns list-row presentation, and the durable Schedule Agent Note owns their shared active-state boundary. The shared value represents current active state, never delivery history or a receipt; due reminders still appear through the ordinary Assistant output described below.
 
 ## Live delivery
 

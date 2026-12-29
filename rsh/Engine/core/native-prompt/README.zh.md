@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-prompt` 为原生应用收集具名系统提示词 section。section 按数值顺序渲染，并以名称作为确定性的并列排序依据。应用决定结果文本出现的位置，并在 Session 中记录最终的模型可见提示词。
+`rsh-native-prompt` 为原生应用收集具名系统提示词 section。section 按数值顺序渲染，并以名称作为确定性的并列排序依据。应用决定结果文本出现的位置，并在 Session 中记录最终的模型可见提示词。
 
 ## 目录
 

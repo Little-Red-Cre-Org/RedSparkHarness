@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-client-web` provides the Cordis-free browser API for importing selected Native Client rows, installing them in a `NativeHost`, and mounting the required renderer. Its framework-free boot page reports progress and failures before the renderer mounts. The package root and `./native` export the same Native API; `./native-wire` exposes only the Host-injected wire declarations. The package contains no Cordis loader or compatibility module table. The model never sees this package.
+`rsh-client-web` provides the Cordis-free browser API for importing selected Native Client rows, installing them in a `NativeHost`, and mounting the required renderer. Its framework-free boot page reports progress and failures before the renderer mounts. The package root and `./native` export the same Native API; `./native-wire` exposes only the Host-injected wire declarations. The package contains no Cordis loader or compatibility module table. The model never sees this package.
 
 ## Table of Contents
 

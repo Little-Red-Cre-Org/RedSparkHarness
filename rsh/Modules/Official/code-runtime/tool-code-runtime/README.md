@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-tool-code-runtime` adds `run_code` to a native profile's tool registry. The selected code runtime executes a TypeScript or Python program and returns its bounded logs, JSON value, or program failure. Removing this module removes code-tool admission and cancels and drains its in-flight calls. The application records one ordinary tool result; installing a code runtime alone does not expose the tool.
+`rsh-tool-code-runtime` adds `run_code` to a native profile's tool registry. The selected code runtime executes a TypeScript or Python program and returns its bounded logs, JSON value, or program failure. Removing this module removes code-tool admission and cancels and drains its in-flight calls. The application records one ordinary tool result; installing a code runtime alone does not expose the tool.
 
 ## Table of Contents
 

@@ -10,7 +10,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-native-session-execution` 发布 `sessionExecution` 与 `activeSessions` Definition 及 Provider。Program 注册已有的活动 Session 执行器；委派模块读取其已解析配置，并通过同一所有者请求新的子任务 turn。注册表不创建 Agent、turn 循环、Session 或 writer。
+`rsh-native-session-execution` 发布 `sessionExecution` 与 `activeSessions` Definition 及 Provider。Program 注册已有的活动 Session 执行器；委派模块读取其已解析配置，并通过同一所有者请求新的子任务 turn。注册表不创建 Agent、turn 循环、Session 或 writer。
 
 ## 目录
 

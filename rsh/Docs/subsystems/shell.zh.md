@@ -2,13 +2,13 @@
 
 [English](shell.md) | 中文
 
-bash 执行 seam 分为 Service Definition（[dsh-shell](../../Modules/Official/shell/shell)，`shell`）、Service Provider（[dsh-bash-local](../../Modules/Official/shell/bash-local) 与 [dsh-bash-sandbox](../../Modules/Official/shell/bash-sandbox)）和 Consumer（[dsh-tool-bash](../../Modules/Official/shell/tool-bash)，即 `bash` schema）。通用后台任务的 job id、所有权与控制位于 [jobs.md](jobs.zh.md)；本 seam 返回一个不含任务概念的进程句柄。managed-range 机制封装在[子进程 seam](subprocess.zh.md)之后。
+bash 执行 seam 分为 Service Definition（[rsh-shell](../../Modules/Official/shell/shell)，`shell`）、Service Provider（[rsh-bash-local](../../Modules/Official/shell/bash-local) 与 [rsh-bash-sandbox](../../Modules/Official/shell/bash-sandbox)）和 Consumer（[rsh-tool-bash](../../Modules/Official/shell/tool-bash)，即 `bash` schema）。通用后台任务的 job id、所有权与控制位于 [jobs.md](jobs.zh.md)；本 seam 返回一个不含任务概念的进程句柄。managed-range 机制封装在[子进程 seam](subprocess.zh.md)之后。
 
 源码：[`rsh/Modules/Official/shell/shell/src/types.ts`](../../Modules/Official/shell/shell/src/types.ts)
 
 ## 受管 shell 环境命名空间
 
-`RSH_*` 变量是归 Harness 所有的子进程事实。面向模型的 bash 工具通过 `shellEnv` 收集它们，再经由 `ShellExecRequest.rshEnv` 传递；子进程服务在合并当前快照之前会移除继承而来的 `RSH_*` 名称。`RshEnvironmentKey`／`RshEnvironment` 词汇归[子进程 seam](subprocess.zh.md)所有，由 `dsh-shell` 重导出。
+`RSH_*` 变量是归 Harness 所有的子进程事实。面向模型的 bash 工具通过 `shellEnv` 收集它们，再经由 `ShellExecRequest.rshEnv` 传递；子进程服务在合并当前快照之前会移除继承而来的 `RSH_*` 名称。`RshEnvironmentKey`／`RshEnvironment` 词汇归[子进程 seam](subprocess.zh.md)所有，由 `rsh-shell` 重导出。
 
 ## 请求与规格：`resolve()` 拆分
 
@@ -109,7 +109,7 @@ interface ShellExecSpec {
 }
 ```
 
-`stdin` 和 `env` 是受信任的进程内插件输入，不由 `dsh-tool-bash` 暴露。本地执行器会先清除环境中的凭据，再合并调用方显式提供的 env。
+`stdin` 和 `env` 是受信任的进程内插件输入，不由 `rsh-tool-bash` 暴露。本地执行器会先清除环境中的凭据，再合并调用方显式提供的 env。
 
 `stdoutMaxBytes` 同样仅供受信任插件使用。它让前台消费方能在有界解析预算内请求完整 stdout，而不会改变 stderr、后台任务或面向模型的 bash 工具的常规输出上限。
 
@@ -148,7 +148,7 @@ interface ShellRunResult {
 }
 ```
 
-每个流是一个 `CollectedOutput`：（可能被截断的）文本加恢复信息；截断时，`text` 是**尾部**，完整流溢出到一个私有文件。这些字段归[子进程 seam](subprocess.zh.md)所有，由 `dsh-shell` 重导出。
+每个流是一个 `CollectedOutput`：（可能被截断的）文本加恢复信息；截断时，`text` 是**尾部**，完整流溢出到一个私有文件。这些字段归[子进程 seam](subprocess.zh.md)所有，由 `rsh-shell` 重导出。
 
 ## 文件沙箱：`ShellSandboxInfo`
 
@@ -178,7 +178,7 @@ interface ShellSandboxInfo {
 
 ## 后台进程：`ShellProcess`
 
-`start()` 返回不含 id 或所有者的句柄。`dsh-tool-bash` 将它适配为 `jobs.start()` 钩子；随后由通用运行时拥有任务标识与生命周期。`done` 在取消或提供方失败后等待托管进程范围清理；清理观察失败会 reject。subprocess 提供方的 rejection 会生成状态为 `killed` 的进程，并把不声明阶段的错误写入 stderr。进程结算后仍可读取，并且沙箱事实会在 `done` 完成前写入。
+`start()` 返回不含 id 或所有者的句柄。`rsh-tool-bash` 将它适配为 `jobs.start()` 钩子；随后由通用运行时拥有任务标识与生命周期。`done` 在取消或提供方失败后等待托管进程范围清理；清理观察失败会 reject。subprocess 提供方的 rejection 会生成状态为 `killed` 的进程，并把不声明阶段的错误写入 stderr。进程结算后仍可读取，并且沙箱事实会在 `done` 完成前写入。
 
 ```ts type-equiv
 /**
@@ -234,4 +234,4 @@ interface ShellProcessRead {
 
 ## 服务
 
-`ShellOperations` 拥有 `resolve`、前台 `run`、后台进程 `start` 以及 `sandboxMode` 能力事实。`dsh-bash-local` 拥有命令默认值补全、超时/中止分类、终端环境以及后台读取合并；managed-range 终止、有界收集器、spill 文件、凭据清除与 dispose（资源释放）后完全停稳归[子进程服务](subprocess.zh.md)所有。Bash 与 PowerShell 工具呈现模型可见的结果，后台工作由 Native Jobs 管理。Web 终端卡片用 `parseExitStatus` 从已持久化的工具结果读取退出状态。
+`ShellOperations` 拥有 `resolve`、前台 `run`、后台进程 `start` 以及 `sandboxMode` 能力事实。`rsh-bash-local` 拥有命令默认值补全、超时/中止分类、终端环境以及后台读取合并；managed-range 终止、有界收集器、spill 文件、凭据清除与 dispose（资源释放）后完全停稳归[子进程服务](subprocess.zh.md)所有。Bash 与 PowerShell 工具呈现模型可见的结果，后台工作由 Native Jobs 管理。Web 终端卡片用 `parseExitStatus` 从已持久化的工具结果读取退出状态。
