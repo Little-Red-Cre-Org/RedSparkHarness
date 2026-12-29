@@ -47,3 +47,7 @@
 ## 测量区间 CPU profile
 
 使用 Inspector `Profiler.start/stop` 仅包裹 `host.measure()`，first-open Agent-resume 耗时 471.8ms。主要 self-time 为 idle 224.8ms、GC 40.1ms、JSON parse 26.0ms、成功发布写入 16.7ms、JSON stringify 16.7ms、事件 freeze 9.9ms。成本分布在 I/O、JSON 编解码和 GC；现有证据不支持低风险修改迁移或验证核心，因此本轮保留生产代码不变，并将 p95 354.7ms 作为后续专项优化目标。
+
+## 全量 benchmark 方差
+
+完整 `test:bench` 两次均在 browser 之后运行到 `agent-continuation/request-history` 时失败，median 分别为 331.4ms 和 319.7ms；单独 request-history 为 292.2ms，单独完整 agent-continuation 文件为 283.6ms 并通过 10/10。Session-open 17/17 与 browser 在全量运行中通过。证据支持本地机器在长 browser 负载后的频率/温度波动，不支持代码回归；保留 297ms 预算，详见 `benchmark-variance.md`。
