@@ -35,14 +35,12 @@ jobs:
   # an OS×runner matrix — bwrap and Landlock on Linux (separate legs: the
   # Landlock files force the bwrap rung off, so each leg proves exactly one
   # rung; Landlock twice, once per architecture, each confining through the
-  # locally built launcher), Seatbelt on macOS (sandbox-exec ships with
-  # the OS). One node
+  # locally built launcher). One node
   # version only: kernel confinement does not vary by node, and ci.yml's
   # node matrix already covers the node axis.
   #
   # The e2e files self-skip where their runner is absent, so a leg that lost
-  # its runner (no bwrap, kernel without Landlock, macOS without
-  # sandbox-exec) would otherwise pass as a false green — the same trap
+  # its runner (no bwrap or kernel without Landlock) would otherwise pass as a false green — the same trap
   # e2e.yml's key preflight guards against. Each leg therefore asserts BOTH
   # its platform files actually ran: `Test Files  2 passed (2)`, no skips.
   sandbox-e2e:

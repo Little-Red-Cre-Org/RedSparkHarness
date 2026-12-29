@@ -32,4 +32,4 @@ Remote Windows installer smoke can run without a local Windows machine. CI no lo
 
 ## Testing
 
-Changed workflow YAML parses with PyYAML, and a repository-wide workflow grep finds no macOS/darwin/seatbelt references. `check:ci:static` passes 47 of 48 gates; the remaining Issue-management policy gate fails independently because the local GitHub Project context is unavailable. PowerShell syntax is not locally parsed because `pwsh` is absent; the Windows runner parses it before execution.
+Changed GitHub and GitLab CI YAML parses with PyYAML, and a repository-wide CI grep finds no macOS/darwin/seatbelt references. The CI workflow contract suite passes 57 tests. `check:ci:static` passes 47 of 48 gates; the remaining Issue-management policy gate fails independently because the local GitHub Project context is unavailable. PowerShell syntax is not locally parsed because `pwsh` is absent; the Windows runner parses it before execution.

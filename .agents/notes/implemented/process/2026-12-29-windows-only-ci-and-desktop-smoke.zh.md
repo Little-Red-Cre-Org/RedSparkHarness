@@ -32,4 +32,4 @@ GitHub Actions 不再包含 macOS runner、macOS matrix、macOS Python wheel、m
 
 ## Testing
 
-变更后的 workflow YAML 通过 PyYAML 解析，全仓 workflow grep 未发现 macOS/darwin/seatbelt 引用。`check:ci:static` 48 项中 47 项通过；剩余 Issue-management policy 因本地 GitHub Project 上下文不可用而独立失败。本机没有 `pwsh`，未做 PowerShell 本地语法解析；Windows runner 会在执行前解析。
+变更后的 GitHub 与 GitLab CI YAML 通过 PyYAML 解析，全仓 CI grep 未发现 macOS/darwin/seatbelt 引用。CI workflow 契约测试 57 项通过。`check:ci:static` 48 项中 47 项通过；剩余 Issue-management policy 因本地 GitHub Project 上下文不可用而独立失败。本机没有 `pwsh`，未做 PowerShell 本地语法解析；Windows runner 会在执行前解析。
